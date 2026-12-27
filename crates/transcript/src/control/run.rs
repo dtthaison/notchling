@@ -9,6 +9,7 @@ pub enum ControlError {
     DaemonAuth(String),
     TrustFailed,
     Failed(String),
+    TimedOut(String),
     Kept(Kept),
 }
 
@@ -17,7 +18,8 @@ impl std::fmt::Display for ControlError {
         match self {
             ControlError::Untrusted(message)
             | ControlError::DaemonAuth(message)
-            | ControlError::Failed(message) => f.write_str(message),
+            | ControlError::Failed(message)
+            | ControlError::TimedOut(message) => f.write_str(message),
             ControlError::Kept(kept) => write!(f, "Claude Code kept {}. {}", kept.job, kept.why),
             ControlError::TrustFailed => f.write_str(
                 "Couldn't trust the folder. Run claude there once and accept its prompt.",
@@ -106,7 +108,7 @@ fn run_step(run: &RunStep, launcher: &dyn Launcher) -> Result<Option<String>, Co
     let out = launcher
         .run(&run.command, Duration::from_secs(run.timeout_secs))
         .map_err(|e| match e {
-            LaunchError::Timeout(_) => ControlError::Failed(format!(
+            LaunchError::Timeout(_) => ControlError::TimedOut(format!(
                 "claude {program} didn't finish in {} s.",
                 run.timeout_secs
             )),

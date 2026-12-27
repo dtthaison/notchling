@@ -9,7 +9,7 @@ use crate::outbox_verify::SafeModes;
 use notchling_engine::control::{Command, LaunchError, LaunchOutput, Launcher, PtyScript};
 use notchling_engine::outbox::{Anchor, OutboxStore, QueuedVerdict, Row, Verdict, Via};
 use notchling_engine::reply::keys::ENTER;
-use notchling_engine::sessions::fresh::Ended;
+use notchling_engine::sessions::fresh::{Ended, StopId};
 use notchling_engine::sessions::{Agent, Roots};
 use notchling_engine::transcript::queue_state::QueueState;
 use notchling_engine::transcript::sent::Seen;
@@ -50,6 +50,7 @@ pub(crate) const NO_BOX: &[&str] = &["Resume a session", "  1. fix-hook"];
 pub struct FakeFiles {
     pub rows: Mutex<HashMap<String, Agent>>,
     pub states: Mutex<HashMap<String, String>>,
+    pub written: AtomicI64,
     pub statuses: Mutex<HashMap<String, String>>,
     pub restarted: AtomicBool,
     pub queue: Mutex<Option<QueueState>>,
@@ -89,6 +90,11 @@ impl JobFiles for FakeFiles {
             _ => Ended::No,
         }
     }
+    fn stop_id(&self, job: &str) -> Option<StopId> {
+        let states = self.states.lock().unwrap();
+        let stopped = states.get(job).is_some_and(|state| state == "stopped");
+        stopped.then(|| StopId::At(self.written.load(Ordering::SeqCst)))
+    }
     fn status(&self, job: &str) -> Option<String> {
         self.statuses.lock().unwrap().get(job).cloned()
     }
@@ -124,6 +130,7 @@ impl FakeFiles {
             .insert(job.into(), status.into());
     }
     pub(crate) fn set_state(&self, job: &str, state: &str) {
+        self.written.fetch_add(1, Ordering::SeqCst);
         self.states.lock().unwrap().insert(job.into(), state.into());
     }
     pub(crate) fn read_as(&self, job: &str, ended: Ended) {
@@ -194,12 +201,21 @@ impl Verifier for Script {
 pub struct Recorder {
     pub runs: Mutex<Vec<Vec<String>>>,
     pub refuses: AtomicBool,
+    pub hangs: AtomicBool,
     pub says: Mutex<String>,
+    pub during: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Launcher for Recorder {
     fn run(&self, command: &Command, _timeout: Duration) -> Result<LaunchOutput, LaunchError> {
         self.runs.lock().unwrap().push(command.argv.clone());
+        let during = self.during.lock().unwrap().take();
+        if let Some(during) = during {
+            during();
+        }
+        if self.hangs.load(Ordering::SeqCst) {
+            return Err(LaunchError::Timeout(60));
+        }
         let refused = self.refuses.load(Ordering::SeqCst);
         Ok(LaunchOutput {
             code: i32::from(refused),

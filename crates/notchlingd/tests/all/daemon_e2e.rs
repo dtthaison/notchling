@@ -294,3 +294,39 @@ fn ensure_daemon_starts_one_and_then_finds_it() {
     }
     assert!(!socket.exists());
 }
+
+#[test]
+fn what_the_daemon_starts_does_not_see_the_session_that_opened_it() {
+    use notchling_platform::caller_env::SESSION_VARIABLES;
+    use std::os::unix::fs::PermissionsExt;
+
+    const KEPT: &str = "CLAUDE_CODE_USE_BEDROCK";
+    let dir = scratch("e2e-env");
+    let root = fixture_root(&dir.0);
+    let (bin, seen) = (dir.0.join("bin"), dir.0.join("seen"));
+    std::fs::create_dir_all(&bin).unwrap();
+    let ps = bin.join("ps");
+    let script = format!(
+        "#!/bin/sh\n/usr/bin/env > '{0}.new' && /bin/mv '{0}.new' '{0}'\nexec /bin/ps \"$@\"\n",
+        seen.display()
+    );
+    std::fs::write(&ps, script).unwrap();
+    std::fs::set_permissions(&ps, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut command = daemon(&root, &dir.0);
+    command
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env(KEPT, "planted")
+        .envs(SESSION_VARIABLES.map(|name| (name, "planted")));
+    let _running = Daemon::child(command.spawn_daemon());
+    let socket = root.join("notchling/notchlingd.sock");
+    wait_for_socket(&socket);
+    let mut client = Client::connect(&socket, ClientKind::Cli, "0.1.0").unwrap();
+    let report = notchling_local_api::ops::DIAGNOSTICS_REPORT;
+    client.call(report, serde_json::json!({})).unwrap();
+    let env = std::fs::read_to_string(&seen).unwrap();
+    let planted: Vec<&str> = env
+        .lines()
+        .filter_map(|line| line.strip_suffix("=planted"))
+        .collect();
+    assert_eq!(planted, [KEPT]);
+}

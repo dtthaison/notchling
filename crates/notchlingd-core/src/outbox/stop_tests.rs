@@ -74,7 +74,7 @@ fn a_done_job_stops_after_the_tries_on_it_fail_and_resume_and_send_tries_it_agai
     }
     p.pass(r.at(at));
     assert_eq!(r.row(&row.id).unwrap().state, State::Stopped);
-    r.ops.set_resume(Arc::new(|_| Ok(())));
+    r.ops.set_resume(Arc::new(|_, _| Ok(())));
     call(&r, "outbox.resend", json!({"id": row.id, "resume": true}));
     let resumed = r.row(&row.id).unwrap();
     assert_eq!((resumed.tries, resumed.done_from), (0, None));

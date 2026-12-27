@@ -1,7 +1,7 @@
 use super::*;
 use crate::outbox_courier::JobFiles;
 use crate::outbox_testkit::FakeFiles;
-use notchling_engine::sessions::fresh::Ended;
+use notchling_engine::sessions::fresh::{Ended, StopId};
 use notchling_engine::sessions::Agent;
 
 struct Elsewhere {
@@ -27,6 +27,9 @@ impl JobFiles for Elsewhere {
     }
     fn ended(&self, job: &str) -> Ended {
         self.inner.ended(job)
+    }
+    fn stop_id(&self, job: &str) -> Option<StopId> {
+        self.inner.stop_id(job)
     }
     fn status(&self, job: &str) -> Option<String> {
         self.inner.status(job)

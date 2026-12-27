@@ -209,6 +209,8 @@ fn spawn_request_has_resume_and_a_scrubbed_environment() {
         ("PATH", "/bin"),
         ("CLAUDE_CODE_ENTRYPOINT", "cli"),
         ("CLAUDECODE", "1"),
+        ("CLAUDE_JOB_DIR", "/jobs/1"),
+        ("CLAUDE_PID", "7"),
         ("HOME", "/h"),
     ]
     .iter()
@@ -218,8 +220,14 @@ fn spawn_request_has_resume_and_a_scrubbed_environment() {
     assert_eq!(request.executable, "/x/claude");
     assert_eq!(request.arguments, ["--resume", ID]);
     assert_eq!(request.cwd, f.cwd);
-    assert!(!request.environment.contains_key("CLAUDE_CODE_ENTRYPOINT"));
-    assert!(!request.environment.contains_key("CLAUDECODE"));
+    for name in [
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDECODE",
+        "CLAUDE_JOB_DIR",
+        "CLAUDE_PID",
+    ] {
+        assert!(!request.environment.contains_key(name), "{name}");
+    }
     assert_eq!(request.environment["PATH"], "/bin");
     assert_eq!(request.environment["TERM"], "xterm-256color");
     assert_eq!(request.environment, scrubbed(&env));

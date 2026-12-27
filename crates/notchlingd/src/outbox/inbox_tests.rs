@@ -22,7 +22,7 @@ fn env() -> Env {
     let notice = OutboxNotice::new(r.ops.clone(), inbox.ops.clone());
     let resumed = Arc::new(AtomicUsize::new(0));
     let count = resumed.clone();
-    r.ops.set_resume(Arc::new(move |_| {
+    r.ops.set_resume(Arc::new(move |_, _| {
         count.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }));
@@ -169,6 +169,72 @@ fn send_applies_each_rows_own_action() {
     let item = e.items().remove(0);
     assert_eq!(item.state, ItemState::Answered);
     assert_eq!(item.answer, Some(ActionId::Send));
+}
+
+impl Env {
+    fn wakes_for_real(&self) {
+        let courier = self.r.courier.clone();
+        self.r
+            .ops
+            .set_resume(Arc::new(move |row, press| courier.resume(row, press)));
+    }
+
+    fn left_stopped(&self, job: &str, text: &str) -> String {
+        let mut states = self.r.files.states.lock().unwrap();
+        states.insert(IDLE.into(), job.into());
+        drop(states);
+        let id = self.add(IDLE, text, OLD);
+        self.put(&id, State::Queued, State::Stopped, None);
+        id
+    }
+
+    fn open(&self) -> Vec<Item> {
+        let mut items = self.items();
+        items.retain(|item| item.state == ItemState::Open);
+        items
+    }
+
+    fn respawns(&self) -> usize {
+        self.r.launched.runs.lock().unwrap().len()
+    }
+}
+
+#[test]
+fn send_never_wakes_a_session_the_user_stopped_and_the_card_says_so() {
+    let e = env();
+    e.wakes_for_real();
+    let unsure = e.add(IDLE, "unsure", OLD);
+    e.put(&unsure, State::Queued, State::Unsure, Some(Why::NotFound));
+    let stopped = e.left_stopped("stopped", "stopped");
+    let behind = e.add(IDLE, "behind it", OLD);
+    e.notice.sweep(T0);
+    e.answer(ActionId::Send);
+    assert_eq!(e.respawns(), 0);
+    assert_eq!(e.state(&unsure).unwrap().0, State::Queued);
+    assert_eq!(e.state(&stopped).unwrap().0, State::Stopped);
+    let open = e.open();
+    assert_eq!(open.len(), 1, "the card is back for the messages left");
+    assert_eq!(
+        open[0].detail,
+        "3 messages to n haven't gone out for 7 days. \
+         The session is stopped. Use Resume and Send in Chat."
+    );
+    e.answer(ActionId::Discard);
+    for id in [&unsure, &stopped, &behind] {
+        assert_eq!(e.state(id), None, "Discard covers every message left");
+    }
+}
+
+#[test]
+fn send_still_wakes_a_session_that_ended_by_itself() {
+    let e = env();
+    e.wakes_for_real();
+    let id = e.left_stopped("done", "later");
+    e.notice.sweep(T0);
+    e.answer(ActionId::Send);
+    assert_eq!(e.respawns(), 1);
+    assert_eq!(e.state(&id).unwrap().0, State::Queued);
+    assert!(e.open().is_empty());
 }
 
 #[test]

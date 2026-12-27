@@ -71,6 +71,19 @@ fn no_color_is_never_passed_and_the_environment_applies() {
 }
 
 #[test]
+fn the_callers_session_is_not_passed_on_and_what_the_turn_sets_wins() {
+    for name in ["CLAUDE_CODE_SESSION_ID", "CLAUDE_JOB_DIR", "CLAUDE_EFFORT"] {
+        std::env::set_var(name, "of the caller");
+    }
+    let mut spec = sh(
+        "echo [${CLAUDE_CODE_SESSION_ID-unset}][${CLAUDE_JOB_DIR-unset}][${CLAUDE_EFFORT-unset}]",
+    );
+    spec.env.push(("CLAUDE_EFFORT".into(), Some("high".into())));
+    let (lines, _) = drain(&RealSpawner.spawn(&spec).expect("starts"));
+    assert_eq!(lines, [out("[unset][unset][high]")]);
+}
+
+#[test]
 fn it_runs_in_the_given_folder() {
     let (lines, _) = drain(&RealSpawner.spawn(&sh("pwd")).expect("starts"));
     assert_eq!(lines, [out("/")]);

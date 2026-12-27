@@ -4,6 +4,7 @@
 mod app_procs;
 pub mod apps;
 pub mod awake;
+pub mod caller_env;
 pub mod clock;
 pub mod dir_stamp;
 pub mod files;

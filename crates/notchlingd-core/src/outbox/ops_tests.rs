@@ -886,7 +886,7 @@ fn resend_resume_calls_hook_then_queues() {
     let seen = Arc::new(Mutex::new(Vec::<(String, State)>::new()));
     let hook = seen.clone();
     let store = r.store.clone();
-    r.ops.set_resume(Arc::new(move |row| {
+    r.ops.set_resume(Arc::new(move |row, _| {
         let state = store.get(&row.id).unwrap().unwrap().state;
         hook.lock().unwrap().push((row.id.clone(), state));
         Ok(())
@@ -899,7 +899,7 @@ fn resend_resume_calls_hook_then_queues() {
     r.store
         .set_state(&id, &[State::Queued], State::Stopped, None, None, 12)
         .unwrap();
-    r.ops.set_resume(Arc::new(|_| {
+    r.ops.set_resume(Arc::new(|_, _| {
         Err(ApiError::new(ErrorCode::Failed, "It would not start."))
     }));
     assert_eq!(
@@ -934,7 +934,7 @@ fn resend_resume_starts_the_tries_again() {
         .set_state(&id, &[State::Waiting], State::Stopped, None, None, 20)
         .unwrap();
     assert_eq!(r.store.get(&id).unwrap().unwrap().tries, 3);
-    r.ops.set_resume(Arc::new(|_| Ok(())));
+    r.ops.set_resume(Arc::new(|_, _| Ok(())));
     call(&r, ops::OUTBOX_RESEND, json!({"id": id, "resume": true})).unwrap();
     let row = r.store.get(&id).unwrap().unwrap();
     assert_eq!((row.state, row.tries), (State::Queued, 0));

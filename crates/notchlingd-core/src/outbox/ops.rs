@@ -34,7 +34,6 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 pub type Wake = Arc<dyn Fn(&str) + Send + Sync>;
 pub type Gate = Arc<dyn Fn(bool) -> Result<(), ApiError> + Send + Sync>;
 pub type Check = Arc<dyn Fn(&str) -> Result<(), ApiError> + Send + Sync>;
-pub type Resume = Arc<dyn Fn(&Row) -> Result<(), ApiError> + Send + Sync>;
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 pub type Tell = Arc<dyn Fn(&str, &str, &Value) + Send + Sync>;
 
@@ -590,11 +589,6 @@ impl OutboxOps {
         fresh::job_row(&self.roots, &Probes::from_proc(), key).map(|a| a.name)
     }
 
-    pub fn resend_row(&self, id: &str) -> Result<Value, ApiError> {
-        let args = json!({"id": id, "clear_box": true, "resume": true});
-        self.resend(&args, &Whose::User)
-    }
-
     fn key_of(&self, id: &str) -> String {
         if tool_of(id) != Some(Tool::Claude) {
             return foreign_key(id).unwrap_or_else(|| id.to_string());
@@ -840,45 +834,6 @@ impl OutboxOps {
         self.remove_row(&row, marked.then_some(State::Unsure), marked)
     }
 
-    fn resend(&self, args: &Value, whose: &Whose) -> Result<Value, ApiError> {
-        let row = self.row(args)?;
-        let (from, clear_box) = match (row.state, row.why) {
-            (State::Unsure, _) => (State::Unsure, false),
-            (State::Box, _) => {
-                if !flag(args, "clear_box") {
-                    return Err(bad("The box has other text; clear it to send."));
-                }
-                (State::Box, true)
-            }
-            (State::Stopped, _) => {
-                if !flag(args, "resume") {
-                    return Err(bad("Resume the session to send."));
-                }
-                let resume = lock(&self.resume)
-                    .clone()
-                    .ok_or_else(|| failed("Resume isn't available."))?;
-                resume(&row)?;
-                (State::Stopped, row.clear_box)
-            }
-            (State::Waiting, Some(Why::Retry)) => (State::Waiting, row.clear_box),
-            _ => return Err(bad(NOTHING_TO_RESEND)),
-        };
-        let now = now_ms();
-        match self.change(&row.id, whose, || match from {
-            State::Stopped => self.store.restart(&row.id, &[from], clear_box, now),
-            _ => self.store.requeue(&row.id, &[from], clear_box, now),
-        })? {
-            Change::Done => {}
-            Change::Busy | Change::Stale => return Err(failed("The message changed; try again.")),
-            Change::Missing => return Err(bad(NO_MESSAGE)),
-        }
-        if let Ok(Some(queued)) = self.store.get(&row.id) {
-            self.publish_changed(&queued);
-        }
-        self.wake_session(&row.session);
-        Ok(json!({"state": "queued"}))
-    }
-
     fn discard(&self, args: &Value) -> Result<Value, ApiError> {
         let count = self.discard_session(text_arg(args, "session")?)?;
         Ok(json!({"discarded": count}))
@@ -992,6 +947,9 @@ pub use hosted::{Ahead, Claim, Claims, Owner};
 #[cfg(test)]
 #[path = "mine_tests.rs"]
 mod mine_tests;
+#[path = "resend.rs"]
+mod resend;
+pub use resend::{Press, Resume};
 #[cfg(test)]
 #[path = "ops_tests.rs"]
 mod tests;

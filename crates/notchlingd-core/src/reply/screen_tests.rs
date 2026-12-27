@@ -137,3 +137,16 @@ fn the_head_says_why_how_long_the_message_was_and_where_the_cursor_is() {
         ]
     );
 }
+
+#[test]
+fn why_a_session_could_not_wake_is_kept_without_accounts_or_folders() {
+    let said = "No conversation for mia@example.com in /Users/mia/work";
+    for failure in [Failure::Wake(said.into()), Failure::Untrusted(said.into())] {
+        let head = head("ab12cd34", &failure, 2, None, &[]).join("\n");
+        assert!(
+            head.contains("No conversation for m***@e***.com in …"),
+            "{head}"
+        );
+        assert!(!head.contains("/Users/mia"), "{head}");
+    }
+}

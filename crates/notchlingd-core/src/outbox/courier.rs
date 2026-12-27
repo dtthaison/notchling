@@ -1,6 +1,8 @@
-use crate::acting_events::{attach_why, session_ref, why_of};
+use crate::acting_events::{attach_why, session_ref, why_of, TryNote};
 use crate::acting_ops::{shown_box, ActingOps, NoLog};
+use crate::outbox_ops::Press;
 use crate::outbox_postman::Couriers;
+use crate::outbox_respawn::{shown, Refusal};
 use crate::outbox_rows::reply_via;
 use crate::outbox_running::holds_retry;
 use crate::outbox_verify::SafeModes;
@@ -13,7 +15,7 @@ use notchling_engine::outbox::{
 use notchling_engine::reply::exec::{execute_clearing, execute_suggesting, Clearing, Failure, Pty};
 use notchling_engine::reply::plan;
 use notchling_engine::reply::read;
-use notchling_engine::sessions::fresh::{Ended, Look, Mark, Watch};
+use notchling_engine::sessions::fresh::{Ended, Look, Mark, StopId, Watch};
 use notchling_engine::sessions::jobs::{read_jobs, read_sessions};
 use notchling_engine::sessions::AgentTarget;
 use notchling_engine::sessions::{config_dirs, fresh, Agent, AgentGroup, Probes, Roots};
@@ -24,6 +26,7 @@ use notchling_engine::transcript::locate::{
 };
 use notchling_engine::transcript::queue_state::{queue_state, QueueState};
 use notchling_engine::transcript::restart;
+use notchling_events::kinds::agents::RespawnEnd;
 use notchling_events::kinds::choices::FailWhy;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::Value;
@@ -55,6 +58,7 @@ pub trait Courier: Send + Sync {
     fn deliver(&self, row: &Row, guarded: bool) -> (TryEnd, Tried, Option<String>);
     fn close(&self, session: &str);
     fn stop(&self) {}
+    fn needs_user(&self, _row: &Row) {}
     fn verifies(&self) -> bool;
     fn text_left(&self, _row: &Row) -> Option<bool> {
         None
@@ -109,10 +113,14 @@ pub(crate) trait JobFiles: Send + Sync {
     fn row(&self, job: &str) -> Option<Agent>;
     fn state(&self, job: &str) -> Option<String>;
     fn ended(&self, job: &str) -> Ended;
+    fn stop_id(&self, job: &str) -> Option<StopId>;
     fn status(&self, job: &str) -> Option<String>;
     fn restarted(&self, agent: &Agent, now_ms: i64) -> bool;
     fn queue(&self, transcript: &str) -> Option<QueueState>;
     fn process(&self, job: &str) -> Option<(u32, Option<i64>)>;
+    fn runs(&self, job: &str) -> bool {
+        self.process(job).is_some()
+    }
     fn locate(&self, _agent: &Agent) -> Option<String> {
         None
     }
@@ -166,6 +174,10 @@ impl JobFiles for LiveFiles {
         fresh::job_ended(&self.roots, &look, job)
     }
 
+    fn stop_id(&self, job: &str) -> Option<StopId> {
+        fresh::job_stop(&self.roots, job)
+    }
+
     fn status(&self, job: &str) -> Option<String> {
         fresh::job_status(&self.roots, &Probes::from_proc(), job)
     }
@@ -181,6 +193,10 @@ impl JobFiles for LiveFiles {
 
     fn process(&self, job: &str) -> Option<(u32, Option<i64>)> {
         fresh::job_process(&self.roots, &Probes::from_proc(), job)
+    }
+
+    fn runs(&self, job: &str) -> bool {
+        fresh::job_runs(&self.roots, &crate::process_facts::process, job)
     }
 
     fn locate(&self, agent: &Agent) -> Option<String> {
@@ -281,6 +297,8 @@ struct Memo {
     last_seen: Option<i64>,
     answer: Option<AnswerWatch>,
     untrusted: Option<String>,
+    respawn: Option<(String, Refusal)>,
+    resumed: HashMap<String, StopId>,
 }
 
 pub struct ClaudeCourier {
@@ -364,7 +382,7 @@ impl ClaudeCourier {
         let memo = memos.entry(row.session.clone()).or_default();
         if !confirmed {
             memo.untrusted = None;
-            return Failure::Wake(why);
+            return Failure::Wake(shown(&why, None));
         }
         memo.untrusted = Some(agent.cwd.clone());
         drop(memos);
@@ -378,17 +396,150 @@ impl ClaudeCourier {
         }
     }
 
+    fn resumed(&self, row: &Row) -> bool {
+        let answered = lock(&self.memos)
+            .get(&row.session)
+            .and_then(|memo| memo.resumed.get(&row.id).cloned());
+        answered.is_some() && answered == self.files.stop_id(&row.session)
+    }
+
+    fn forget_resume(&self, row: &Row) {
+        if let Some(memo) = lock(&self.memos).get_mut(&row.session) {
+            memo.resumed.remove(&row.id);
+        }
+    }
+
+    fn wakes(&self, row: &Row, ended: Ended) -> bool {
+        ended == Ended::Done || (ended == Ended::Stopped && self.resumed(row))
+    }
+
+    fn asleep(&self, row: &Row) -> bool {
+        self.wakes(row, self.files.ended(&row.session))
+    }
+
     fn respawn(&self, row: &Row) -> Result<(), ControlError> {
         self.acting
-            .respawn_if(&row.session, || {
-                self.files.ended(&row.session) == Ended::Done
-            })
+            .respawn_if(&row.session, || self.asleep(row))
             .map(|_| ())
     }
 
-    pub fn resume(&self, row: &Row) -> Result<(), ApiError> {
-        self.respawn(row)
-            .map_err(|e| ApiError::new(ErrorCode::Failed, e.to_string()))
+    pub fn resume(&self, row: &Row, press: Press) -> Result<(), ApiError> {
+        if press == Press::Card && self.files.ended(&row.session) == Ended::Stopped {
+            let stopped = notchling_locale::chat::outbox_stopped();
+            return Err(ApiError::new(ErrorCode::Failed, stopped));
+        }
+        let stop = match press {
+            Press::Button => self.files.stop_id(&row.session),
+            Press::Card => None,
+        };
+        {
+            let mut memos = lock(&self.memos);
+            let memo = memos.entry(row.session.clone()).or_default();
+            memo.respawn = None;
+            memo.resumed.remove(&row.id);
+            memo.resumed.extend(stop.map(|stop| (row.id.clone(), stop)));
+        }
+        self.start_for(row).inspect_err(|_| self.forget_resume(row))
+    }
+
+    fn start_for(&self, row: &Row) -> Result<(), ApiError> {
+        let Err(e) = self.respawn(row) else {
+            return Ok(());
+        };
+        let why = e.to_string();
+        let Some(agent) = self.files.row(&row.session).filter(Agent::can_reply) else {
+            return Err(ApiError::new(ErrorCode::Failed, shown(&why, None)));
+        };
+        let trusts = || {
+            !self
+                .acting
+                .needs_trust(&agent.cwd, agent.config_dir.as_deref())
+        };
+        if is_untrusted(&why) && !trusts() {
+            return Err(ApiError::new(ErrorCode::Failed, why));
+        }
+        let refusal = self.keep_refusal(row, &e);
+        self.attach_next(row, refusal);
+        Ok(())
+    }
+
+    fn keep_refusal(&self, row: &Row, error: &ControlError) -> Refusal {
+        let refusal = Refusal::of(error);
+        if let Some(file) = &self.acting.reply_screen_file {
+            crate::reply_screen::keep_respawn(file, &row.session, &refusal.why, (self.clock)());
+        }
+        refusal
+    }
+
+    fn attach_next(&self, row: &Row, refusal: Refusal) {
+        lock(&self.memos)
+            .entry(row.session.clone())
+            .or_default()
+            .respawn = Some((row.id.clone(), refusal));
+    }
+
+    fn earlier_refusal(&self, row: &Row) -> Option<Refusal> {
+        let kept = lock(&self.memos).get_mut(&row.session)?.respawn.take();
+        kept.filter(|(id, _)| *id == row.id)
+            .map(|(_, refusal)| refusal)
+    }
+
+    fn start_again(&self, row: &Row, agent: &Agent) -> Result<Option<Refusal>, Failure> {
+        if let Some(earlier) = self.earlier_refusal(row) {
+            return Ok(Some(earlier));
+        }
+        let Err(e) = self.respawn(row) else {
+            return Ok(None);
+        };
+        let why = e.to_string();
+        if is_untrusted(&why) {
+            let failure = self.refused(row, agent, why);
+            if matches!(failure, Failure::Untrusted(_)) {
+                self.note(
+                    row,
+                    agent,
+                    Some(FailWhy::Untrusted),
+                    Some(RespawnEnd::Refused),
+                );
+                return Err(failure);
+            }
+        }
+        self.forget_refusal(row);
+        let refusal = self.keep_refusal(row, &e);
+        let up = || self.files.ended(&row.session) == Ended::No && self.files.runs(&row.session);
+        if refusal.end == RespawnEnd::TimedOut && !up() {
+            self.note(row, agent, Some(FailWhy::Timeout), Some(refusal.end));
+            self.attach_next(row, refusal);
+            return Err(Failure::Timeout);
+        }
+        Ok(Some(refusal))
+    }
+
+    fn never_woke(&self, row: &Row, refusal: Option<&Refusal>) -> Option<Failure> {
+        let refusal = refusal?;
+        let asleep = !self.stopped.load(Ordering::SeqCst) && self.asleep(row);
+        asleep.then(|| Failure::Wake(refusal.why.clone()))
+    }
+
+    fn why_asleep(
+        &self,
+        row: &Row,
+        agent: &Agent,
+        failure: Failure,
+        tried: Tried,
+        refusal: Option<&Refusal>,
+    ) -> Failure {
+        let failure = match failure {
+            Failure::Timeout | Failure::NoInput | Failure::Pty(_) if !tried.pasted => {
+                self.never_woke(row, refusal).unwrap_or(failure)
+            }
+            other => other,
+        };
+        match failure {
+            Failure::Wake(why) if is_untrusted(&why) => self.refused(row, agent, why),
+            Failure::Wake(why) => Failure::Wake(shown(&why, refusal)),
+            other => other,
+        }
     }
 
     #[cfg(any(test, feature = "testkit"))]
@@ -438,11 +589,16 @@ impl ClaudeCourier {
         let asked = (self.stopwatch)();
         let ended = self.files.ended(&row.session);
         let late = (self.stopwatch)() - asked >= SLOW_READ_MS;
+        if matches!(ended, Ended::No | Ended::Done) {
+            if let Some(memo) = lock(&self.memos).get_mut(&row.session) {
+                memo.resumed.clear();
+            }
+        }
         match (fresh, state.as_deref(), ended) {
             (_, _, Ended::Unknown) => (Job::Unknown, false),
             (_, _, Ended::Stopped | Ended::Done) if late => (Job::Unknown, false),
-            (_, _, Ended::Stopped) => (Job::Stopped, false),
-            (_, _, Ended::Done) => (Job::Done, false),
+            (_, _, ended) if self.wakes(row, ended) => (Job::Done, false),
+            (_, _, Ended::Stopped | Ended::Done) => (Job::Stopped, false),
             (None, None, _) => (Job::Missing { since_ms: now_ms }, true),
             (Some(agent), _, _) if !agent.can_reply() => (
                 Job::Missing {
@@ -460,14 +616,26 @@ impl ClaudeCourier {
         }
     }
 
-    fn try_once(&self, row: &Row, agent: &Agent, guarded: bool) -> (TryEnd, Tried, Option<String>) {
+    fn try_once(
+        &self,
+        row: &Row,
+        agent: &Agent,
+        guarded: bool,
+        refusal: Option<&Refusal>,
+    ) -> (TryEnd, Tried, Option<String>) {
+        let respawn = refusal.map(|refusal| refusal.end);
         let open = lock(&self.attaches).remove(&row.session);
         let (mut pty, plan) = match open {
             Some(pty) => (pty, plan::reply_in(&row.text)),
             None => match self.acting.attach(agent) {
                 Ok(pty) => (pty, plan::reply_waking(&row.text)),
                 Err(err) => {
-                    self.note(row, agent, Some(attach_why(&err)));
+                    if let Some(failure) = self.never_woke(row, refusal) {
+                        self.note(row, agent, Some(why_of(&failure)), respawn);
+                        let why = refusal.map(|refusal| refusal.why.clone());
+                        return (TryEnd::Failed(failure), NOTHING, why);
+                    }
+                    self.note(row, agent, Some(attach_why(&err)), respawn);
                     return (TryEnd::AttachFailed, NOTHING, None);
                 }
             },
@@ -518,19 +686,19 @@ impl ClaudeCourier {
             self.acting.attempts.note(&agent.id, text, began);
         }
         if refused.load(Ordering::SeqCst) {
-            self.note(row, agent, Some(FailWhy::NotIdle));
+            self.note(row, agent, Some(FailWhy::NotIdle), respawn);
             return (TryEnd::NotIdle, tried, None);
         }
         match played {
             Ok(_) if row.kind == Kind::Command && asks_something(pty.as_mut(), &row.text) => {
                 self.acting.attempts.forget(&agent.id);
-                self.note(row, agent, None);
+                self.note(row, agent, None, respawn);
                 (TryEnd::Asked, tried, None)
             }
             Ok(_) => {
                 self.acting.attempts.forget(&agent.id);
                 lock(&self.attaches).insert(row.session.clone(), pty);
-                self.note(row, agent, None);
+                self.note(row, agent, None, respawn);
                 (TryEnd::Ok, tried, None)
             }
             Err(failure) => {
@@ -539,9 +707,10 @@ impl ClaudeCourier {
                         notchling_engine::transcript::login::login_needed_in_file(&path)
                     })
                 });
+                let failure = self.why_asleep(row, agent, failure, tried, refusal);
                 self.keep(row, &failure, pty.as_mut(), &trail);
                 let note = self.note_of(row, &failure, tried.entered, pty.as_mut());
-                self.note(row, agent, Some(why_of(&failure)));
+                self.note(row, agent, Some(why_of(&failure)), respawn);
                 (TryEnd::Failed(failure), tried, note)
             }
         }
@@ -585,17 +754,26 @@ impl ClaudeCourier {
         crate::reply_screen::keep(file, &row.session, failure, &head, &pty.screen(), now);
     }
 
-    fn note(&self, row: &Row, agent: &Agent, failure: Option<FailWhy>) {
-        let waited = row
+    fn note(
+        &self,
+        row: &Row,
+        agent: &Agent,
+        failure: Option<FailWhy>,
+        respawn: Option<RespawnEnd>,
+    ) {
+        let waited_ms = row
             .attempt_ms
             .map(|at| at.saturating_sub(row.queued_ms))
             .and_then(|ms| u64::try_from(ms).ok());
-        self.acting.note_reply(
+        self.acting.note_try(
             session_ref(agent),
             reply_via(row.via),
             row.text.chars().count(),
-            failure,
-            waited,
+            TryNote {
+                failure,
+                waited_ms,
+                respawn,
+            },
             false,
         );
     }
@@ -670,44 +848,39 @@ impl Courier for ClaudeCourier {
         let asked = (self.stopwatch)();
         let read = self.files.ended(&row.session);
         let late = (self.stopwatch)() - asked >= SLOW_READ_MS;
-        let ended = read == Ended::Done && !late;
+        let ended = !late && self.wakes(row, read);
         if ended {
             self.close(&row.session);
         }
-        if ended {
-            if let Err(e) = self.respawn(row) {
-                let (why, failure) = match e {
-                    ControlError::Untrusted(why) | ControlError::Failed(why)
-                        if is_untrusted(&why) =>
-                    {
-                        (why.clone(), self.refused(row, &agent, why))
-                    }
-                    _ => {
-                        let why = notchling_locale::chat::outbox_ended_unresumable().to_string();
-                        self.forget_refusal(row);
-                        (why.clone(), Failure::Wake(why))
-                    }
-                };
-                self.note(row, &agent, Some(why_of(&failure)));
-                return (TryEnd::Failed(failure), NOTHING, Some(why));
+        let refusal = match ended {
+            true => match self.start_again(row, &agent) {
+                Ok(refusal) => refusal,
+                Err(failure) => {
+                    let why = match &failure {
+                        Failure::Untrusted(why) => why.clone(),
+                        other => other.to_string(),
+                    };
+                    return (TryEnd::Failed(failure), NOTHING, Some(why));
+                }
+            },
+            false => {
+                self.earlier_refusal(row);
+                None
             }
-        }
-        let (end, tried, note) = self.try_once(row, &agent, guarded);
-        let end = match end {
-            TryEnd::Failed(Failure::Wake(why)) if is_untrusted(&why) => {
-                TryEnd::Failed(self.refused(row, &agent, why))
-            }
-            TryEnd::Failed(failure) => {
-                self.forget_refusal(row);
-                TryEnd::Failed(failure)
-            }
-            other => other,
         };
+        let (end, tried, note) = self.try_once(row, &agent, guarded, refusal.as_ref());
+        if matches!(&end, TryEnd::Failed(failure) if !matches!(failure, Failure::Untrusted(_))) {
+            self.forget_refusal(row);
+        }
         (end, tried, note)
     }
 
     fn stop(&self) {
         self.stopped.store(true, Ordering::SeqCst);
+    }
+
+    fn needs_user(&self, row: &Row) {
+        self.forget_resume(row);
     }
 
     fn close(&self, session: &str) {

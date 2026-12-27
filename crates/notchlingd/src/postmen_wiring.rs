@@ -31,7 +31,7 @@ pub(crate) fn postmen_for(
         safe.clone(),
     ));
     let resume = courier.clone();
-    outbox.set_resume(Arc::new(move |row| resume.resume(row)));
+    outbox.set_resume(Arc::new(move |row, press| resume.resume(row, press)));
     let postmen = Postmen::build(
         outbox.clone(),
         Couriers {

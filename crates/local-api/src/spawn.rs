@@ -189,6 +189,7 @@ fn daemon_command(
         .stdin(Stdio::null());
     command.env_remove(crate::tier::APP_TIER_PATHS_ENV);
     command.env_remove("XPC_SERVICE_NAME");
+    notchling_platform::caller_env::drop_from(&mut command);
     for name in inherited {
         if name.to_str().is_some_and(|n| n.starts_with(KNOB_PREFIX)) {
             command.env_remove(name);
@@ -343,6 +344,33 @@ mod tests {
         assert!(command
             .get_envs()
             .any(|(k, v)| k == crate::tier::APP_TIER_PATHS_ENV && v.is_none()));
+    }
+
+    #[test]
+    fn the_daemon_inherits_no_session_that_asked_for_it() {
+        use notchling_platform::caller_env::SESSION_VARIABLES;
+        let dir = TempDir::new("spawn-session");
+        let binary = file(dir.path(), "repo/target/debug/notchling");
+        let socket = dir.path().join("notchlingd.sock");
+        let of_the_user = [
+            "CLAUDE_CONFIG_DIR",
+            "ANTHROPIC_BASE_URL",
+            "CLAUDE_CODE_USE_BEDROCK",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+        ];
+        let inherited = SESSION_VARIABLES
+            .iter()
+            .chain(&of_the_user)
+            .map(OsString::from);
+        let command =
+            daemon_command(&binary, &socket, &SpawnOptions::default(), inherited).unwrap();
+        let envs: Vec<(&OsStr, Option<&OsStr>)> = command.get_envs().collect();
+        for name in SESSION_VARIABLES {
+            assert!(envs.contains(&(OsStr::new(name), None)), "{name}");
+        }
+        for name in of_the_user {
+            assert!(!envs.iter().any(|(k, _)| *k == name), "{name}");
+        }
     }
 
     #[cfg(unix)]

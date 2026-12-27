@@ -1,4 +1,5 @@
 use crate::acting_events::why_of;
+use crate::outbox_respawn::kept;
 use crate::screen_keep::keep_screen;
 use notchling_engine::reply::exec::Failure;
 pub(crate) use notchling_engine::terminal::input_box::masked;
@@ -220,6 +221,20 @@ pub(crate) fn keep(
     prune(&dir);
 }
 
+pub(crate) fn keep_respawn(file: &Path, job: &str, why: &str, now_ms: i64) {
+    let _one_at_a_time = KEEPING.lock().unwrap_or_else(|held| held.into_inner());
+    let Some(dir) = file.parent().map(|parent| parent.join(SCREENS_DIR)) else {
+        return;
+    };
+    if !private_dir(&dir) {
+        return;
+    }
+    let name = format!("{}-{}-respawn.txt", stamp(now_ms), word(job));
+    let head = [format!("job: {job}"), format!("respawn: {why}")];
+    write_new(&dir, &name, &head, &[]);
+    prune(&dir);
+}
+
 pub(crate) fn head(
     job: &str,
     failure: &Failure,
@@ -233,7 +248,7 @@ pub(crate) fn head(
     };
     let mut head = vec![
         format!("job: {job}"),
-        format!("refused: {failure}"),
+        format!("refused: {}", kept(failure)),
         format!("message: {chars} characters"),
         cursor,
         format!("----- what each step saw ({} notes) -----", trail.len()),

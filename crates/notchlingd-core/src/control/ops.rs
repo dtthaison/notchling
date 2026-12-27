@@ -527,7 +527,7 @@ impl ActingOps {
                 }
                 if caller.client == ClientKind::Node
                     && token.is_none()
-                    && matches!(e, ControlError::Failed(_))
+                    && matches!(e, ControlError::Failed(_) | ControlError::TimedOut(_))
                     && self.claude_signed_out(dir.as_deref())
                 {
                     return Err(ApiError::new(ErrorCode::Failed, SIGNED_OUT_TEXT)

@@ -49,6 +49,8 @@ log_choice! {
         NoTerminal = "no_terminal",
         NotIdle = "not_idle",
         AttachFailed = "attach_failed",
+        Wake = "wake",
+        Untrusted = "untrusted",
         IoNotFound = "io_not_found",
         IoPermissionDenied = "io_permission_denied",
         IoOther = "io_other",

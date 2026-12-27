@@ -118,6 +118,34 @@ impl Mark {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StopId {
+    At(i64),
+    File(Mark),
+}
+
+pub fn job_stop(roots: &Roots, short_id: &str) -> Option<StopId> {
+    if !named(short_id) {
+        return None;
+    }
+    let mut best: Option<(Rank, PathBuf)> = None;
+    for config in config_dirs(roots) {
+        let path = config.dir.join("jobs").join(short_id).join("state.json");
+        let Some(job) = read_json(&path) else {
+            continue;
+        };
+        let this = rank(&job);
+        if best.as_ref().is_none_or(|(top, _)| this > *top) {
+            best = Some((this, path));
+        }
+    }
+    let (top, path) = best.filter(|(top, _)| !top.live)?;
+    Some(match top.updated_ms {
+        i64::MIN => StopId::File(Mark::of(&path)),
+        at => StopId::At(at),
+    })
+}
+
 struct Sight {
     stamp: Stamp,
     since_ms: i64,

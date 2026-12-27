@@ -139,7 +139,7 @@ fn stop_within(process: &Arc<dyn ToolProcess>, wait: Duration) {
     let _ = stopped_rx.recv_timeout(wait);
 }
 
-const SCRUBBED: [&str; 13] = [
+const OTHER_LOGINS: [&str; 9] = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "CLAUDE_CODE_OAUTH_TOKEN",
@@ -149,14 +149,14 @@ const SCRUBBED: [&str; 13] = [
     "CLAUDE_CODE_USE_FOUNDRY",
     "AWS_BEARER_TOKEN_BEDROCK",
     "ANTHROPIC_FOUNDRY_API_KEY",
-    "CLAUDECODE",
-    "CLAUDE_CODE_ENTRYPOINT",
-    crate::contract::caller::CLAUDE,
-    crate::contract::caller::CODEX,
 ];
 
 pub fn scrubbed_names(present: impl IntoIterator<Item = String>) -> Vec<String> {
-    let mut names: Vec<String> = SCRUBBED.iter().map(|n| n.to_string()).collect();
+    let mut names: Vec<String> = OTHER_LOGINS
+        .into_iter()
+        .chain(notchling_platform::caller_env::SESSION_VARIABLES)
+        .map(String::from)
+        .collect();
     for name in present {
         if name.starts_with("CLAUDE_CODE_") && name.contains("SESSION") && !names.contains(&name) {
             names.push(name);

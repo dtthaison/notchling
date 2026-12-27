@@ -3,7 +3,7 @@ use crate::acting_ops::now_ms;
 use crate::inbox_ops::{InboxOps, Responder};
 use crate::outbox_ops::OutboxOps;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
-use notchling_engine::outbox::Row;
+use notchling_engine::outbox::{Row, State as RowState};
 use notchling_events::kinds::agents::OutboxThen;
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -62,10 +62,14 @@ fn plain(text: &str) -> String {
         .to_string()
 }
 
-fn detail(count: usize, name: &str) -> String {
-    match count {
+fn detail(count: usize, name: &str, why: Option<&str>) -> String {
+    let waited = match count {
         1 => format!("1 message to {name} hasn't gone out for 7 days."),
         n => format!("{n} messages to {name} haven't gone out for 7 days."),
+    };
+    match why {
+        Some(why) => format!("{waited} {why}"),
+        None => waited,
     }
 }
 
@@ -110,11 +114,11 @@ impl OutboxNotice {
             for row in &rows {
                 self.outbox.emit_then(row, OutboxThen::Noticed);
             }
-            self.raise(session, ids, now_ms);
+            self.raise(session, ids, None, now_ms);
         }
     }
 
-    fn raise(&self, session: String, ids: Vec<String>, now_ms: i64) {
+    fn raise(&self, session: String, ids: Vec<String>, why: Option<&str>, now_ms: i64) {
         let name = self
             .outbox
             .session_name(&session)
@@ -126,7 +130,7 @@ impl OutboxNotice {
             id: id.clone(),
             kind: Kind::OutboxUnsent,
             title: "Messages Not Sent".to_string(),
-            detail: detail(ids.len(), &name),
+            detail: detail(ids.len(), &name, why),
             source: Source {
                 node: None,
                 session: Some(session.clone()),
@@ -205,7 +209,7 @@ impl OutboxNotice {
                 .filter(|id| matches!(store.get(id), Ok(Some(_)) | Err(_)))
                 .collect();
             if !left.is_empty() {
-                self.raise(session, left, now_ms());
+                self.raise(session, left, None, now_ms());
             }
             return;
         }
@@ -213,6 +217,16 @@ impl OutboxNotice {
             ActionId::Send => {
                 for id in &ids {
                     let _ = self.outbox.resend_row(id);
+                }
+                let store = self.outbox.store();
+                let rows: Vec<_> = ids
+                    .iter()
+                    .filter_map(|id| store.get(id).ok().flatten())
+                    .collect();
+                if rows.iter().any(|row| row.state == RowState::Stopped) {
+                    let left = rows.into_iter().map(|row| row.id).collect();
+                    let why = notchling_locale::inbox::outbox_still_stopped();
+                    self.raise(session, left, Some(why), now_ms());
                 }
             }
             ActionId::Discard => {

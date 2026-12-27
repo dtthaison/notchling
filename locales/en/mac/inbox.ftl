@@ -7,6 +7,8 @@ inbox-question-by-main = main session
 inbox-worker-switch-gone = That machine is no longer in the cluster.
 # Title of a request from another machine in the cluster to turn on one of its switches. $switch is what it asks, such as "Turn on Act on Sessions"; $machine is the start of that machine's id.
 inbox-worker-switch-title = { $switch } on machine { $machine }
+# Added to the card "Messages Not Sent" when Send was pressed on it and messages stayed because their session is stopped. Resume and Send is the button on the message in Chat (chat-outbox-resume-send).
+inbox-outbox-still-stopped = The session is stopped. Use Resume and Send in Chat.
 
 ## Notchling Agent's card for one tool call
 

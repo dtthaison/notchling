@@ -117,9 +117,20 @@ fn a_timeout_names_the_command_and_the_limit() {
     fake.push_output(Err(LaunchError::Timeout(60)));
     assert_eq!(
         execute(&stop_then_start(), &fake, &|_| {}),
-        Err(ControlError::Failed(
+        Err(ControlError::TimedOut(
             "claude stop didn't finish in 60 s.".into()
         ))
+    );
+}
+
+#[test]
+fn the_same_words_from_claude_code_are_a_failure_and_not_a_timeout() {
+    let said = "claude stop didn't finish in 60 s.";
+    let fake = FakeLauncher::new();
+    fake.push_output(Ok(LaunchOutput::failed(1, said)));
+    assert_eq!(
+        execute(&stop_then_start(), &fake, &|_| {}),
+        Err(ControlError::Failed(said.into()))
     );
 }
 

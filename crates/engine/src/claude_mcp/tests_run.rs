@@ -38,6 +38,19 @@ fn a_run_records_its_arguments_and_returns_output() {
 }
 
 #[test]
+fn a_run_does_not_carry_the_callers_session() {
+    for name in ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_JOB_DIR"] {
+        std::env::set_var(name, "of the caller");
+    }
+    let (script, _dir) = fake(
+        "session",
+        "echo \"${CLAUDECODE-unset} ${CLAUDE_CODE_SESSION_ID-unset} ${CLAUDE_JOB_DIR-unset}\"",
+    );
+    let ran = run_claude(&script, &[], None, Duration::from_secs(10)).unwrap();
+    assert_eq!(ran.stdout.trim(), "unset unset unset");
+}
+
+#[test]
 fn a_run_past_its_limit_is_stopped() {
     let (script, _dir) = fake("slow", "sleep 30");
     let error = run_claude(&script, &[], None, Duration::from_millis(300)).unwrap_err();

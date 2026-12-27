@@ -227,6 +227,31 @@ mod tests {
         assert_eq!(env_of(&command, "NO_COLOR"), None);
     }
 
+    #[test]
+    fn neither_carries_the_session_notchling_was_opened_from() {
+        use notchling_platform::caller_env::SESSION_VARIABLES;
+        for name in SESSION_VARIABLES {
+            std::env::set_var(name, "of the caller");
+        }
+        std::env::set_var("CLAUDE_CODE_NL_ATTACH_PROBE", "kept");
+        let claude = Path::new("/c/claude");
+        let attach = attach_command(claude, "abcd1234", Some("/lanes/b"));
+        let trust = script_command(&plan_trust_folder("/work/new", Some("/lanes/b")), claude);
+        for command in [&attach, &trust] {
+            for name in SESSION_VARIABLES {
+                assert_eq!(env_of(command, name), None, "{name}");
+            }
+            assert_eq!(
+                env_of(command, "CLAUDE_CODE_NL_ATTACH_PROBE").as_deref(),
+                Some("kept")
+            );
+            assert_eq!(
+                env_of(command, "CLAUDE_CONFIG_DIR").as_deref(),
+                Some("/lanes/b")
+            );
+        }
+    }
+
     struct Scripted {
         screens: Vec<Vec<String>>,
         reads: usize,

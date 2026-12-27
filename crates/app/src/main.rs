@@ -11,6 +11,7 @@ static MEMORY: Capped<notchling_app::mac::big_blocks::BigBlocks> =
 static MEMORY: Capped<std::alloc::System> = Capped(std::alloc::System);
 
 fn main() {
+    notchling_platform::caller_env::drop_own();
     let parsed = cli::parse(std::env::args().skip(1));
     if let Ok(Command::DrawSvg { room, deadline }) = parsed {
         std::process::exit(notchling_app::chat::svg_helper::serve(room, deadline));

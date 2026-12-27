@@ -19,8 +19,18 @@ Every command but the hooks and the sidecar uses one table of exit codes (`contr
 
 `commands.rs` is the registry: one row per command (usage, summary, its ops with tier and whether they act, consent, exits, skill) and the lists `PLANNED`, `USER_ONLY` and `INTERNAL`, which with the rows hold every op exactly once (`notchlingd/src/commands/tests.rs`). `usage()`, `notchling help [--json]`, `notchling capabilities`, `Handler::agent_path` (the `data.reason` an agent gets for an op it may not call), `docs/agent-paths.md` and `tests/golden/agent-paths.json` all come from it; rewrite the two files with `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd commands`. A new op goes in a row, or in a list with its phase or reason: `op_kinds_tests.rs` and `GUARD-AGENT-PATH` fail otherwise. An old daemon that answers `unknown_op` to a newer command is exit 3 with reason `old_daemon`.
 
+### Whose environment
+
+The app or the daemon may be started by a command inside an agent's session (`open`, `notchling status`), and then holds that session's variables. `platform::caller_env::SESSION_VARIABLES` names them: the caller's id, job folder, process, message socket and token, effort and subagent model. Names only, never all of `CLAUDE_CODE_*`: `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_OAUTH_TOKEN` or `CLAUDE_CODE_MAX_OUTPUT_TOKENS` may be the user's own setting, and so may `ANTHROPIC_*` and `CLAUDE_CONFIG_DIR`. One name on the list can be a setting too, `CLAUDE_CODE_SUBAGENT_MODEL`: kept in `settings.json` it still applies, since Claude Code reads it there itself; exported in a shell it no longer reaches what Notchling starts. The list is dropped in two places:
+
+- **At the start of the app and the daemon** (`caller_env::drop_own`, the first line of the app's `main` and of `run_daemon`, before any thread), so whatever they start is clean, also a terminal in Chat or `git`. The daemon's call is held by `tests/all/daemon_e2e.rs`; the app's has no test, since it needs a window.
+- **On each start that the command line shares with them**: `local-api/src/spawn.rs::daemon_command`, `RealLauncher`, `PtyCommand::new`, the Codex and ACP spawners, `claude mcp`, shell jobs and delegated Claude Code. The `notchling` command line keeps its own copy, because `CLAUDE_CODE_SESSION_ID` and `CODEX_THREAD_ID` say who called it (`engine::contract::caller`). What a plan sets itself is applied after the drop and wins.
+
+Places that dropped every `CLAUDE_CODE_*` before still do (`caller_env::is_session_or_claude_code`: the terminal host, a takeover; shell jobs through `ENV_PREFIXES`). When a new Claude Code adds a variable to its commands, add its name to the list.
+
 ## Things that bit before
 
+- The daemon and the app inherited the session that opened Notchling, and Claude Code refused to restart or open that one session (#713, [replies.md](replies.md)).
 - Polling lstat'ed every file each second, a third of a core on a real `~/.claude` (53k files). macOS uses FSEvents (`platform::watch`; `examples/watch_cpu.rs` measures). Its debounce restarts on every change, so steady writes flush only through `max_latency`; Chat coalesces reloads (`chat::reload::ReloadGate`) and watches a folder reached twice through lane symlinks once.
 - The daemon has no main run loop, so `NSWorkspace`'s running apps go stale there. `platform::apps::is_running` reads the process table; a login switch must never write while its app runs.
 - Reading the session list before binding made the socket miss `ensure_daemon`'s 3 s wait, which killed the daemon, and the app read files for good. Now: locks, bind, read; `sessions.list` waits up to 4 s, under the client's 5 s.

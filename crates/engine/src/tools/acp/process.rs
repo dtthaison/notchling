@@ -144,7 +144,7 @@ impl Spawner for RealSpawner {
             std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into()),
         ];
         let mut command = Command::new(program);
-        command
+        notchling_platform::caller_env::drop_from(&mut command)
             .args(args)
             .current_dir(cwd)
             .env("PATH", path.join(":"))
@@ -455,6 +455,29 @@ mod tests {
             .recv_timeout(Duration::from_secs(10))
             .unwrap();
         assert_eq!(got, line("unset set"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_callers_session_is_not_passed_on_and_a_given_value_wins() {
+        for name in ["CLAUDE_CODE_SESSION_ID", "CLAUDE_JOB_DIR", "CLAUDE_EFFORT"] {
+            std::env::set_var(name, "of the caller");
+        }
+        let args = [
+            "-c",
+            "echo \"${CLAUDE_CODE_SESSION_ID-unset} ${CLAUDE_JOB_DIR-unset} ${CLAUDE_EFFORT-unset}\"",
+        ]
+        .map(String::from);
+        let env = [("CLAUDE_EFFORT".to_string(), "high".to_string())];
+        let folder = std::env::temp_dir();
+        let spawned = RealSpawner::new(&folder)
+            .spawn_with_env("/bin/sh", &args, &folder.to_string_lossy(), &env)
+            .unwrap();
+        let got = spawned
+            .output
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap();
+        assert_eq!(got, line("unset unset high"));
     }
 
     #[cfg(unix)]

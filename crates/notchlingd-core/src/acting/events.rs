@@ -6,8 +6,8 @@ use notchling_engine::sessions::Agent;
 use notchling_events::envelope::ActorTier;
 use notchling_events::field::{Count, Millis, Tool};
 use notchling_events::kinds::agents::{
-    AnswerKind, AnswerSurface, ControlAction, PromptKind, ReplyVia, SendResult, SessionAnswered,
-    SessionControl, SessionReply,
+    AnswerKind, AnswerSurface, ControlAction, PromptKind, ReplyVia, RespawnEnd, SendResult,
+    SessionAnswered, SessionControl, SessionReply,
 };
 use notchling_events::kinds::choices::{DoneOrFailed, FailWhy, SwitchName};
 use notchling_events::kinds::security::SwitchChanged;
@@ -52,7 +52,9 @@ pub(crate) fn why_of(failure: &Failure) -> FailWhy {
         Failure::NotCleared => FailWhy::NotCleared,
         Failure::NotTaken => FailWhy::NotTaken,
         Failure::NotSent | Failure::Mixed => FailWhy::NotSent,
-        Failure::LoginNeeded | Failure::Wake(_) | Failure::Untrusted(_) => FailWhy::Other,
+        Failure::Wake(_) => FailWhy::Wake,
+        Failure::Untrusted(_) => FailWhy::Untrusted,
+        Failure::LoginNeeded => FailWhy::Other,
     }
 }
 
@@ -61,6 +63,13 @@ pub(crate) fn attach_why(err: &ApiError) -> FailWhy {
         ErrorCode::Unimplemented => FailWhy::NoTerminal,
         _ => FailWhy::AttachFailed,
     }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct TryNote {
+    pub(crate) failure: Option<FailWhy>,
+    pub(crate) waited_ms: Option<u64>,
+    pub(crate) respawn: Option<RespawnEnd>,
 }
 
 pub(crate) struct Who {
@@ -223,10 +232,26 @@ impl ActingOps {
         waited_ms: Option<u64>,
         commit: bool,
     ) -> bool {
+        let told = TryNote {
+            failure,
+            waited_ms,
+            respawn: None,
+        };
+        self.note_try(session, via, chars, told, commit)
+    }
+
+    pub(crate) fn note_try(
+        &self,
+        session: Ref<Session>,
+        via: ReplyVia,
+        chars: usize,
+        told: TryNote,
+        commit: bool,
+    ) -> bool {
         let Some(events) = &self.events else {
             return true;
         };
-        let (result, outcome) = match failure {
+        let (result, outcome) = match told.failure {
             None => (SendResult::Sent, Outcome::Ok),
             Some(_) => (SendResult::Failed, Outcome::Failed),
         };
@@ -237,8 +262,9 @@ impl ActingOps {
                 chars: Count(chars as u64),
                 images: Count(0),
                 result,
-                why: failure,
-                waited_ms: waited_ms.map(Millis),
+                why: told.failure,
+                waited_ms: told.waited_ms.map(Millis),
+                respawn: told.respawn,
             },
             outcome,
             now_ms(),

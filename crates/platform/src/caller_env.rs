@@ -1,0 +1,50 @@
+use std::ffi::OsStr;
+use std::process::Command;
+
+pub const SESSION_VARIABLES: [&str; 16] = [
+    "AI_AGENT",
+    "CLAUDECODE",
+    "CLAUDE_CODE_CHILD_NOTES_DIR",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_EXECPATH",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+    "CLAUDE_CODE_SUBAGENT_MODEL",
+    "CLAUDE_EFFORT",
+    "CLAUDE_JOB_DIR",
+    "CLAUDE_PID",
+    "CODEX_THREAD_ID",
+];
+
+const CLAUDE_CODE_PREFIX: &str = "CLAUDE_CODE_";
+
+pub fn is_session(name: impl AsRef<OsStr>) -> bool {
+    SESSION_VARIABLES
+        .iter()
+        .any(|known| name.as_ref() == OsStr::new(known))
+}
+
+pub fn is_session_or_claude_code(name: &str) -> bool {
+    name.starts_with(CLAUDE_CODE_PREFIX) || is_session(name)
+}
+
+pub fn drop_from(command: &mut Command) -> &mut Command {
+    for name in SESSION_VARIABLES {
+        command.env_remove(name);
+    }
+    command
+}
+
+pub fn drop_own() {
+    for name in SESSION_VARIABLES {
+        std::env::remove_var(name);
+    }
+}
+
+#[cfg(test)]
+#[path = "caller_env_tests.rs"]
+mod tests;

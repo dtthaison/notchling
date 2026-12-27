@@ -412,6 +412,7 @@ impl RealLauncher {
         for key in DROPPED_ENV {
             process.env_remove(key);
         }
+        notchling_platform::caller_env::drop_from(&mut process);
         for (key, value) in &command.env {
             match value {
                 Some(v) => process.env(key, v),
@@ -609,6 +610,28 @@ mod tests {
         .for_config_dir(Some("/lanes/a"));
         let got = real().run(&command, Duration::from_secs(10)).expect("runs");
         assert_eq!(got.output.trim(), "[unset][/lanes/a][unset]");
+    }
+
+    #[test]
+    fn the_session_notchling_was_opened_from_is_not_inherited_but_the_users_settings_are() {
+        use notchling_platform::caller_env::SESSION_VARIABLES;
+        for name in SESSION_VARIABLES {
+            std::env::set_var(name, "of the caller");
+        }
+        std::env::set_var("CLAUDE_CODE_NL_LAUNCH_PROBE", "kept");
+        let planned = SESSION_VARIABLES[0];
+        let command = Command::new(&["/usr/bin/env"]).with_env(planned, Some("of the plan"));
+        let got = real().run(&command, Duration::from_secs(10)).expect("runs");
+        let value = |name: &str| {
+            got.output
+                .lines()
+                .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+        };
+        for name in SESSION_VARIABLES {
+            let expected = (name == planned).then_some("of the plan");
+            assert_eq!(value(name), expected, "{name}");
+        }
+        assert_eq!(value("CLAUDE_CODE_NL_LAUNCH_PROBE"), Some("kept"));
     }
 
     fn files_while_running(dir: &Path) -> Vec<(PathBuf, u32)> {
