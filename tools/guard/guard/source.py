@@ -1,14 +1,24 @@
 from __future__ import annotations
 
+import re
+from functools import lru_cache
 from typing import Optional, Tuple
 
 SLASH = {".swift", ".rs", ".dart", ".js", ".ts", ".kt", ".java", ".c", ".h", ".m"}
 HASH = {".sh", ".py", ".rb", ".yml", ".yaml", ".toml"}
+MARKS = re.compile("[\"'/#`]")
+TOP_STOPS = re.compile("[\"'/#`]|b?r(?=[#\"'])")
+NESTED_STOPS = re.compile("[\"'/#`(){}]|b?r(?=[#\"'])")
+STRING_STOPS = {quote: re.compile(r"[\\$" + quote + "]") for quote in "\"'"}
 
 
 def _ext(path: str) -> str:
     dot = path.rfind(".")
     return path[dot:].lower() if dot > path.rfind("/") else ""
+
+
+def kind(path: str) -> str:
+    return _ext(path)
 
 
 def _rust_char_literal(line: str, i: int) -> bool:
@@ -22,26 +32,31 @@ def strip_comments(path: str, line: str) -> str:
 
 
 class _Scan:
-    def __init__(self, ext: str, line: str, keep_strings: bool) -> None:
-        self.line, self.n, self.keep = line, len(line), keep_strings
-        self.out = list(line)
+    def __init__(self, ext: str, line: str) -> None:
+        self.line, self.n = line, len(line)
+        self.code_out, self.kept_out = list(line), list(line)
         self.swift, self.rust, self.dart = ext == ".swift", ext == ".rs", ext == ".dart"
         self.slash, self.hash = ext in SLASH, ext in HASH
         self.quotes = "\"" if self.swift or self.rust else "\"'"
 
     def _blank(self, a: int, b: int) -> None:
         for k in range(a, min(b, self.n)):
-            self.out[k] = " "
+            self.code_out[k] = self.kept_out[k] = " "
 
     def _blank_string(self, a: int, b: int) -> None:
-        if not self.keep:
-            self._blank(a, b)
+        for k in range(a, min(b, self.n)):
+            self.code_out[k] = " "
 
     def code(self, i: int, closer: str = "") -> Tuple[int, bool]:
         line, n = self.line, self.n
         opener = {")": "(", "}": "{"}.get(closer, "")
         depth = 0
+        stops = NESTED_STOPS if closer else TOP_STOPS
         while i < n:
+            stop = stops.search(line, i)
+            if stop is None:
+                break
+            i = stop.start()
             c = line[i]
             if self.slash and line.startswith("//", i):
                 self._blank(i, n)
@@ -119,14 +134,17 @@ class _Scan:
     def _string(self, i: int, quote: str, hashes: int, raw: bool = False) -> int:
         line, n = self.line, self.n
         end, esc = quote + "#" * hashes, "\\" + "#" * hashes
+        if raw:
+            at = line.find(end, i)
+            self._blank_string(i, n if at < 0 else at)
+            return n if at < 0 else at + len(end)
         start = j = i
+        stops = STRING_STOPS[quote]
         while j < n:
-            if raw:
-                if line.startswith(end, j):
-                    self._blank_string(start, j)
-                    return j + len(end)
-                j += 1
-                continue
+            stop = stops.search(line, j)
+            if stop is None:
+                break
+            j = stop.start()
             if line.startswith(esc, j):
                 k = j + len(esc)
                 if self.swift and line.startswith("(", k):
@@ -154,13 +172,26 @@ class _Scan:
         return after
 
 
-def strip_code(path: str, line: str, keep_strings: bool = False) -> str:
-    ext = _ext(path)
-    if ext not in SLASH and ext not in HASH:
-        return line
-    scan = _Scan(ext, line, keep_strings)
+@lru_cache(maxsize=1 << 16)
+def _scanned(ext: str, line: str) -> Tuple[str, str]:
+    scan = _Scan(ext, line)
     try:
         scan.code(0)
     except RecursionError:
+        return line, line
+    return "".join(scan.code_out), "".join(scan.kept_out)
+
+
+def stripped(path: str, line: str) -> Tuple[str, str]:
+    if not MARKS.search(line):
+        return line, line
+    ext = _ext(path)
+    if ext not in SLASH and ext not in HASH:
+        return line, line
+    return _scanned(ext, line)
+
+
+def strip_code(path: str, line: str, keep_strings: bool = False) -> str:
+    if not MARKS.search(line):
         return line
-    return "".join(scan.out)
+    return stripped(path, line)[1 if keep_strings else 0]

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Iterator, List, Optional, Set, Tuple
 
-from guard.source import strip_code, strip_comments
+from guard.source import MARKS, kind, stripped
 
 Found = List[Tuple[int, str]]
 
@@ -17,6 +18,7 @@ CONFIG_PATH = re.compile(
     r"|(?:\A|/)\.claude/+settings(?:\.local)?\.json\Z"
     r"|(?:\A|/)\.codex/+(?:config\.toml|auth\.json|models_cache\.json)\Z"
     r"|(?:\A|/)\.gemini/+(?:oauth_creds\.json|jetski-standalone-oauth-token)\Z")
+BRACES = re.compile(r"[{}]")
 FN_START = re.compile(r"^\s*(?:pub(?:\([a-z]+\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s")
 
 
@@ -49,6 +51,12 @@ def _left_open(code: str) -> Tuple[str, bool]:
 
 
 def code_lines(path: str, lines: List[str]) -> Tuple[List[str], List[str]]:
+    code, kept = _code_lines(kind(path), tuple(lines))
+    return list(code), list(kept)
+
+
+@lru_cache(maxsize=1024)
+def _code_lines(ext: str, lines: Tuple[str, ...]) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
     code: List[str] = []
     kept: List[str] = []
     open_string: Optional[Tuple[str, bool]] = None
@@ -61,14 +69,17 @@ def code_lines(path: str, lines: List[str]) -> Tuple[List[str], List[str]]:
                 kept.append(line)
                 continue
             open_string = None
+        elif not MARKS.search(line):
+            code.append(line)
+            kept.append(line)
+            continue
         rest = line[head:]
-        c = strip_code(path, rest + SENTINEL)
-        k = strip_comments(path, rest + SENTINEL)
+        c, k = stripped(ext, rest + SENTINEL)
         if not c.endswith(SENTINEL) and k.endswith(SENTINEL):
             open_string = _left_open(c[:len(rest)])
         code.append(" " * head + c[:len(rest)])
         kept.append(line[:head] + k[:len(rest)])
-    return code, kept
+    return tuple(code), tuple(kept)
 
 
 def call_args(code: List[str], kept: List[str], i: int, col: int) -> Optional[List[str]]:
@@ -181,11 +192,12 @@ def _test_fns(code: List[str]) -> Iterator[Tuple[int, int, int]]:
             continue
         depth, opened = 0, None
         for k in range(j, len(code)):
-            for col, ch in enumerate(code[k]):
+            for brace in BRACES.finditer(code[k]):
+                ch = brace.group()
                 if ch == "{":
                     depth += 1
                     if opened is None:
-                        opened = (k, col)
+                        opened = (k, brace.start())
                 elif ch == "}" and opened is not None:
                     depth -= 1
                     if depth == 0:
@@ -231,6 +243,8 @@ def tautologies(path: str, lines: List[str]) -> Found:
     code, kept = code_lines(path, lines)
     hits = {}
     for i, c in enumerate(code):
+        if "assert" not in c:
+            continue
         for m in ASSERT_CALL.finditer(c):
             args = call_args(code, kept, i, m.end() - 1)
             if args is not None and _assert_always_holds(m.group(1), args):
