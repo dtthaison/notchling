@@ -173,6 +173,9 @@ impl Lister {
             match over {
                 Some(over) if over.offered() => row["jobOver"] = Value::Bool(true),
                 Some(Over::Unsure) => row["jobUnsure"] = Value::Bool(true),
+                Some(Over::Continued(later)) => {
+                    row["jobContinued"] = serde_json::json!({"id": later.id, "name": later.name});
+                }
                 _ => {}
             }
         }
@@ -731,6 +734,38 @@ mod tests {
         let [over, cannot_tell] = marked("{ half a wri");
         assert_eq!(over, ["done0001", "done0002", "stopped1"]);
         assert_eq!(cannot_tell, unsure);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_lister_marks_the_job_whose_conversation_went_on() {
+        let root = std::env::temp_dir().join(format!("nl-lister-on-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for (job, from) in [("old00001", ""), ("new00001", "old00001")] {
+            let dir = root.join("claude/jobs").join(job);
+            std::fs::create_dir_all(&dir).unwrap();
+            let record = json!({
+                "state": "stopped", "sessionId": job, "name": job, "movedFromSessionId": from
+            });
+            std::fs::write(dir.join("state.json"), record.to_string()).unwrap();
+        }
+        let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
+        let rows = Lister::new(layout).poll();
+        let row = |id: &str| {
+            let rows = rows.as_array().unwrap();
+            rows.iter().find(|row| row["id"] == id).unwrap().clone()
+        };
+        let old = row("old00001");
+        let went_on = json!({"id": "new00001", "name": "new00001"});
+        assert_eq!(
+            (&old["jobOver"], &old["jobContinued"]),
+            (&Value::Null, &went_on)
+        );
+        let new = row("new00001");
+        assert_eq!(
+            (&new["jobOver"], &new["jobContinued"]),
+            (&json!(true), &Value::Null)
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

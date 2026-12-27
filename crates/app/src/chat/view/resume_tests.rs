@@ -154,6 +154,19 @@ fn resume_says_when_nobody_can_tell_and_is_never_for_a_shell_job(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn resume_of_a_job_whose_conversation_went_on_says_so(cx: &mut TestAppContext) {
+    let (chat, mut window, calls) = open(cx);
+    let mut old = row("old", "Stopped", false);
+    old["jobContinued"] = json!({"id": "new", "name": "lane copy"});
+    list(&chat, &mut window, vec![old]);
+    assert_eq!(
+        resume(&chat, &mut window, "old").as_deref(),
+        Some("This conversation continued in another session.")
+    );
+    assert_eq!(resumed(&calls), Vec::<String>::new());
+}
+
+#[gpui::test]
 fn a_job_that_starts_again_loses_resume(cx: &mut TestAppContext) {
     let (chat, mut window, calls) = open(cx);
     list(&chat, &mut window, vec![row("done", "Done", true)]);

@@ -2,6 +2,7 @@ use super::*;
 use notchling_engine::control::{LaunchError, PtyScript};
 use notchling_engine::lanes::take_turn;
 use std::path::Path;
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -9,6 +10,7 @@ const RUNNING: &str = "That session is still running.";
 const UNSURE: &str = "Notchling can't tell whether this session is still running.";
 const SLOW: &str = "Claude Code hasn't started this session yet. Try again in a minute.";
 const LOOK: Duration = Duration::from_millis(150);
+const HELD: Duration = Duration::from_secs(20);
 
 fn record(base: &Path, job: &str, record: &Value) {
     let dir = base.join("jobs").join(job);
@@ -176,4 +178,140 @@ fn a_job_nobody_can_tell_about_says_so_and_is_not_restarted() {
     session_file(&claude, "{ half a wri");
     assert_eq!(resume(&s), refused(UNSURE));
     assert!(fake.calls().is_empty());
+}
+
+fn went_on() -> Result<Value, (ErrorCode, String)> {
+    refused("This conversation continued in lane copy.")
+}
+
+fn line_of(from: &str, to: &str) -> String {
+    json!({"type": "continued-in", "sessionId": from, "continuedInSessionId": to}).to_string()
+}
+
+#[test]
+fn a_conversation_that_went_on_under_a_new_id_is_not_restarted() {
+    for (tag, moved) in [("moved", true), ("record", false)] {
+        let (d, s, fake) = control(&format!("resume-went-on-{tag}"), true);
+        let claude = d.0.join("claude");
+        let file = claude.join(format!("projects/-w/{SESSION}.jsonl"));
+        let mut newer = json!({"state": "done", "sessionId": "new-conv", "name": "lane copy"});
+        if moved {
+            newer["movedFromSessionId"] = json!(SESSION);
+        } else {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, line_of(SESSION, "new-conv") + "\n").unwrap();
+        }
+        let older = json!({"state": "stopped", "sessionId": SESSION, "linkScanPath": file});
+        record(&claude, "abcd1234", &older);
+        record(&claude, "moved001", &newer);
+        assert_eq!(resume(&s), went_on(), "{tag}");
+        let elsewhere = json!({"id": "job-a", "model": "opus"});
+        let e = s.ops.resume_session(&elsewhere).unwrap_err();
+        assert_eq!(Err((e.code, e.message)), went_on(), "{tag}: on a model");
+        assert!(fake.calls().is_empty(), "{tag}");
+    }
+}
+
+#[test]
+fn a_second_resume_before_the_job_shows_up_does_not_start_it_again() {
+    let (d, s, fake) = control("resume-twice", true);
+    let claude = d.0.join("claude");
+    job_file(&claude, "stopped");
+    for press in ["first", "second"] {
+        assert_eq!(resume(&s), started(), "{press}");
+        assert_eq!(fake.calls().len(), 1, "{press}");
+    }
+    let again = json!({
+        "state": "stopped", "sessionId": SESSION, "updatedAt": "2026-12-27T05:00:00.000Z"
+    });
+    record(&claude, "abcd1234", &again);
+    assert_eq!(resume(&s), started());
+    assert_eq!(fake.calls().len(), 2, "it was stopped once more");
+}
+
+struct Held {
+    asked: Mutex<Sender<()>>,
+    go: Mutex<Receiver<()>>,
+}
+
+impl Launcher for Held {
+    fn run(&self, command: &Command, _: Duration) -> Result<LaunchOutput, LaunchError> {
+        if command.argv.last().is_some_and(|job| job == "abcd1234") {
+            self.asked.lock().unwrap().send(()).unwrap();
+            let _ = self.go.lock().unwrap().recv_timeout(HELD);
+        }
+        Ok(LaunchOutput::ok(""))
+    }
+
+    fn run_pty(&self, _: &PtyScript) -> Result<bool, LaunchError> {
+        Err(LaunchError::Unsupported)
+    }
+}
+
+#[test]
+fn a_restart_holds_up_only_its_own_job() {
+    let (d, roots) = roots("resume-held");
+    let lanes_file = roots.lanes_file.clone();
+    let claude = d.0.join("claude");
+    let ((asked, asks), (go, waits)) = (channel(), channel());
+    let launcher: Arc<dyn Launcher> = Arc::new(Held {
+        asked: Mutex::new(asked),
+        go: Mutex::new(waits),
+    });
+    let s = setup_in(true, PROMPT, sessions(), roots, Some(launcher));
+    job_file(&claude, "done");
+    record(&claude, "idle0001", &json!({"state": "done"}));
+    let ops = &s.ops;
+    std::thread::scope(|scope| {
+        let first = scope.spawn(move || ops.resume_session(&json!({"id": "job-a"})));
+        asks.recv_timeout(HELD).unwrap();
+        let free = take_turn(&lanes_file, Duration::ZERO).is_some();
+        let other = ops.resume_session(&json!({"id": "job-idle"}));
+        let to = json!({"id": "job-a", "to_config_dir": claude, "config_dir": claude});
+        let answers = [
+            ops.resume_session(&json!({"id": "job-a"})),
+            ops.resume_session(&to),
+            ops.call(&app(), ops::SESSION_MOVE, &to),
+        ];
+        go.send(()).unwrap();
+        assert!(first.join().unwrap().is_ok());
+        assert!(free, "the turn is free during the restart");
+        assert_eq!(other.unwrap(), json!({"jobId": "idle0001"}));
+        for e in answers.map(Result::unwrap_err) {
+            assert_eq!((e.code, e.message.as_str()), (ErrorCode::Failed, SLOW));
+            assert_eq!(e.data.unwrap()["reason"], "moving");
+        }
+    });
+}
+
+struct Ends(Mutex<Option<LaunchError>>);
+
+impl Launcher for Ends {
+    fn run(&self, _: &Command, _: Duration) -> Result<LaunchOutput, LaunchError> {
+        let how = self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+        Err(how.expect("the restart broke"))
+    }
+
+    fn run_pty(&self, _: &PtyScript) -> Result<bool, LaunchError> {
+        Err(LaunchError::Unsupported)
+    }
+}
+
+#[test]
+fn a_claim_ends_with_the_restart_however_that_ends() {
+    for (tag, how) in [
+        ("timeout", Some(LaunchError::Timeout(60))),
+        ("error", Some(LaunchError::Unsupported)),
+        ("panic", None),
+    ] {
+        let (d, roots) = roots(&format!("resume-claim-{tag}"));
+        let lanes_file = roots.lanes_file.clone();
+        let launcher: Arc<dyn Launcher> = Arc::new(Ends(Mutex::new(how)));
+        let s = setup_in(true, PROMPT, sessions(), roots, Some(launcher));
+        job_file(&d.0.join("claude"), "done");
+        let tried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| resume(&s)));
+        assert!(!matches!(tried, Ok(Ok(_))), "{tag}: {tried:?}");
+        let turn = take_turn(&lanes_file, Duration::ZERO).expect(tag);
+        assert!(!turn.claimed("abcd1234"), "{tag}");
+    }
 }

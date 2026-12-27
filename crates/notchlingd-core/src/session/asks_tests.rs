@@ -9,6 +9,7 @@ use crate::limits_ops_tests::TempDir;
 use crate::session_children::FREE_PER_HOUR;
 use notchling_engine::consent::ConsentStore;
 use notchling_engine::inbox::{ActionId, Item};
+use notchling_engine::sessions::fresh::Later;
 use notchling_events::{MemorySink, Salt};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -27,9 +28,17 @@ struct FakeDir {
     live_models: Mutex<Offered>,
     defaults: Mutex<Defaults>,
     catalog: Mutex<Option<Arc<CatalogService>>>,
+    stop: Mutex<Option<String>>,
+    later: Mutex<Option<Later>>,
 }
 
 impl Directory for FakeDir {
+    fn stop_of(&self, _target: &Target) -> Option<String> {
+        self.stop.lock().unwrap().clone()
+    }
+    fn continued_in(&self, _target: &Target) -> Option<Later> {
+        self.later.lock().unwrap().clone()
+    }
     fn offered_instead(&self, model: &str) -> Option<Vec<String>> {
         self.catalog.lock().unwrap().as_ref()?.instead_of(model)
     }
@@ -130,6 +139,7 @@ fn kept(by: &str) -> Child {
         folder: "/work/a".to_string(),
         started_ms: 10,
         stopped_ms: None,
+        stop: None,
     }
 }
 

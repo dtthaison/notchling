@@ -1,6 +1,7 @@
 use notchling_engine::control::ControlError;
 use notchling_engine::inbox::clean_reason;
 use notchling_engine::reply::exec::Failure;
+use notchling_engine::sessions::fresh::StopId;
 use notchling_events::kinds::agents::RespawnEnd;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -9,12 +10,25 @@ use crate::typing_locks::TypingLocks;
 
 pub(crate) const STARTING_MS: i64 = 60_000;
 
-type Slow = HashMap<String, (i64, String)>;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Start {
+    Slow(String),
+    Ran { from: Option<StopId> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Respawned {
+    Now,
+    JustBefore,
+    NotEnded,
+}
+
+type Starts = HashMap<String, (i64, Start)>;
 
 #[derive(Default)]
 pub(crate) struct Respawns {
     locks: TypingLocks,
-    slow: Mutex<Slow>,
+    starts: Mutex<Starts>,
 }
 
 impl Respawns {
@@ -22,22 +36,37 @@ impl Respawns {
         self.locks.for_job(job)
     }
 
-    fn slow(&self) -> MutexGuard<'_, Slow> {
-        self.slow.lock().unwrap_or_else(PoisonError::into_inner)
+    fn starts(&self) -> MutexGuard<'_, Starts> {
+        self.starts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn out_of_time(&self, job: &str, now_ms: i64, why: &str) {
-        self.slow().insert(job.into(), (now_ms, why.into()));
+        self.starts()
+            .insert(job.into(), (now_ms, Start::Slow(why.into())));
     }
 
-    pub(crate) fn still_starting(&self, job: &str, now_ms: i64) -> Option<String> {
-        let mut slow = self.slow();
-        slow.retain(|_, (at, _)| (0..STARTING_MS).contains(&(now_ms - *at)));
-        slow.get(job).map(|(_, why)| why.clone())
+    pub(crate) fn ran(&self, job: &str, now_ms: i64, from: Option<StopId>) {
+        self.starts()
+            .insert(job.into(), (now_ms, Start::Ran { from }));
+    }
+
+    pub(crate) fn still_starting(
+        &self,
+        job: &str,
+        now_ms: i64,
+        stop: Option<&StopId>,
+    ) -> Option<Start> {
+        let mut starts = self.starts();
+        starts.retain(|_, (at, _)| (0..STARTING_MS).contains(&(now_ms - *at)));
+        let (_, start) = starts.get(job)?;
+        match start {
+            Start::Ran { from } if stop.is_some() && from.as_ref() != stop => None,
+            start => Some(start.clone()),
+        }
     }
 
     pub(crate) fn came_up(&self, job: &str) {
-        self.slow().remove(job);
+        self.starts().remove(job);
     }
 }
 

@@ -517,25 +517,55 @@ impl SessionAsks {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stopper {
+    Parent,
+    SomebodyElse,
+    Nobody,
+}
+
 impl SessionAsks {
     pub(super) fn names_of(target: &Target) -> impl Iterator<Item = &String> {
         std::iter::once(&target.id).chain(&target.also)
     }
 
-    pub(super) fn stopped_by_the_user(&self, target: &Target) -> bool {
-        target.state == TargetState::Stopped
-            && !Self::names_of(target)
-                .filter_map(|id| self.children.get(id))
-                .any(|child| child.stopped_ms.is_some())
+    pub(super) fn stopper(&self, target: &Target) -> Stopper {
+        let told: Vec<Child> = Self::names_of(target)
+            .filter_map(|id| self.children.get(id))
+            .filter(|child| child.stopped_ms.is_some())
+            .collect();
+        let stop = self.dir.stop_of(target);
+        let parents = told.iter().any(|child| child.stop == stop);
+        match (&stop, parents) {
+            (Some(_), true) => Stopper::Parent,
+            (Some(_), false) => Stopper::SomebodyElse,
+            (None, _) if target.state == TargetState::Stopped => Stopper::SomebodyElse,
+            (None, true) => Stopper::Parent,
+            (None, false) => Stopper::Nobody,
+        }
     }
 
-    pub(super) fn check_resumable(target: &Target, own: bool) -> Result<(), ApiError> {
+    pub(super) fn stopped_by_another(&self, target: &Target) -> bool {
+        target.state == TargetState::Stopped && self.stopper(target) != Stopper::Parent
+    }
+
+    pub(super) fn went_on(&self, target: &Target) -> ApiError {
+        match self.dir.continued_in(target) {
+            Some(later) => crate::control_ops::went_on(&later),
+            None => bad(notchling_locale::chat::session_resume_unsure()).with_reason("usage"),
+        }
+    }
+
+    pub(super) fn check_resumable(&self, target: &Target, own: bool) -> Result<(), ApiError> {
         let hosted = target.tool == "notchling";
         if !hosted && target.tool != "claude" {
             return Err(bad("That can't be done to this kind of session.").with_reason("not_yet"));
         }
         if own || target.state == TargetState::Running {
             return Err(bad("That session is still running.").with_reason("usage"));
+        }
+        if target.state == TargetState::Continued {
+            return Err(self.went_on(target));
         }
         if target.state == TargetState::Unsure {
             return Err(bad(notchling_locale::chat::session_resume_unsure()).with_reason("usage"));

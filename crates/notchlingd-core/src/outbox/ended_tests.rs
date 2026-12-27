@@ -425,7 +425,7 @@ fn a_respawn_out_of_time_is_known_to_a_resume_and_to_a_message_alike() {
     let r = hanging();
     r.send("job-idle", "first");
     r.postmen.postman(IDLE).pass(r.at(T0));
-    let starting = |at: i64| r.acting.respawns.still_starting(IDLE, at).is_some();
+    let starting = |at: i64| r.acting.respawns.still_starting(IDLE, at, None).is_some();
     assert!(starting(T0 + 59_999), "a resume would not start it again");
     assert!(!starting(T0 + 60_000));
 
@@ -440,6 +440,17 @@ fn a_respawn_out_of_time_is_known_to_a_resume_and_to_a_message_alike() {
     p.pass(r.at(r.row(&row.id).unwrap().next_ms.unwrap()));
     assert_eq!((respawns(&r), r.attaches()), (0, 1));
     assert_eq!(typed_times(&r, "is it green?"), 1);
+}
+
+#[test]
+fn a_message_right_after_a_respawn_attaches_and_starts_nothing() {
+    let r = ended(PROMPT);
+    for (message, after, starts) in [("one", 0, 1), ("two", 59_999, 1), ("three", 60_000, 2)] {
+        r.send("job-idle", message);
+        r.postmen.postman(IDLE).pass(r.at(T0 + after));
+        assert_eq!(respawns(&r), starts, "{message}");
+        assert_eq!(typed_times(&r, message), 1, "{message}");
+    }
 }
 
 #[test]

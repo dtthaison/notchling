@@ -63,7 +63,7 @@ impl World {
     }
 
     fn one(&self, agent: &Agent) -> Option<Over> {
-        self.over(std::slice::from_ref(agent))[0]
+        self.over(std::slice::from_ref(agent)).remove(0)
     }
 }
 

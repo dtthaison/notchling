@@ -437,7 +437,15 @@ impl SessionAsks {
                 "change": change,
                 "request": null, "error": null}));
         }
+        let stopped = action == Action::Stop
+            && (target.state == TargetState::Stopped || self.dir.stop_of(target).is_some());
         let result = self.execute_with(target, action, text, args)?;
+        if action == Action::Stop && !stopped {
+            let stop = self.dir.stop_made(target);
+            for id in Self::names_of(target) {
+                self.children.stopped(id, (self.clock)(), stop.clone());
+            }
+        }
         Ok(json!({"free": true, "action": action.word(), "session": target.id, "result": result}))
     }
 
@@ -492,16 +500,13 @@ impl SessionAsks {
             (Action::Stop | Action::Interrupt, Relation::Own | Relation::Child) => {
                 self.free(args, &target, action, None, organization)
             }
-            (Action::Remove, Relation::Child) => {
-                let stopped = self
-                    .children
-                    .get(&target.id)
-                    .is_some_and(|c| c.stopped_ms.is_some());
-                if !stopped {
-                    return Err(bad("Stop that session first.").with_reason("usage"));
+            (Action::Remove, Relation::Child) => match self.stopper(&target) {
+                Stopper::Parent => self.free(args, &target, action, None, organization),
+                Stopper::SomebodyElse => {
+                    self.card(caller, args, &target, action, None, organization)
                 }
-                self.free(args, &target, action, None, organization)
-            }
+                Stopper::Nobody => Err(bad("Stop that session first.").with_reason("usage")),
+            },
             (Action::Say, _) => {
                 self.say_to(caller, args, &target, text.as_deref(), &who, organization)
             }
@@ -527,7 +532,7 @@ impl SessionAsks {
             }
             let id = text_of(args, "id", RESUME_USAGE)?;
             let target = self.target_of(id, Some(Action::Resume))?;
-            Self::check_resumable(&target, false)?;
+            self.check_resumable(&target, false)?;
             if dry_run(args) {
                 let organization = self.dir.organization(&target.folder);
                 return Ok(
@@ -545,9 +550,9 @@ impl SessionAsks {
         let who = self.consent.who(caller);
         let organization = self.check_org(&who, &target.folder)?;
         let relation = self.relation(&who, &target);
-        Self::check_resumable(&target, relation == Relation::Own)?;
+        self.check_resumable(&target, relation == Relation::Own)?;
         match relation {
-            Relation::Child if target.tool != "notchling" && !self.stopped_by_the_user(&target) => {
+            Relation::Child if target.tool != "notchling" && !self.stopped_by_another(&target) => {
                 self.free(args, &target, Action::Resume, None, organization)
             }
             _ => self.card(caller, args, &target, Action::Resume, None, organization),
@@ -610,11 +615,8 @@ impl SessionAsks {
             Self::carry_said(&mut args, extra);
         }
         let result = (self.run)(&op, &args)?;
-        if action == Action::Stop {
-            Self::names_of(target).for_each(|id| self.children.stopped(id, (self.clock)()));
-        }
         if action == Action::Remove {
-            self.children.forget(&target.id);
+            Self::names_of(target).for_each(|id| self.children.forget(id));
             for id in std::iter::once(&target.id).chain(&target.also) {
                 self.consent.end_say_grants_of(id);
             }
@@ -639,6 +641,7 @@ impl SessionAsks {
                         folder: target.folder.clone(),
                         started_ms: (self.clock)(),
                         stopped_ms: None,
+                        stop: None,
                     },
                 );
             }
@@ -686,6 +689,7 @@ impl SessionAsks {
                     folder: folder.to_string(),
                     started_ms: (self.clock)(),
                     stopped_ms: None,
+                    stop: None,
                 },
             );
         }
@@ -718,7 +722,7 @@ impl SessionAsks {
             .find(id)
             .ok_or_else(|| said("the session is gone"))?;
         if action == Action::Resume {
-            Self::check_resumable(&target, false)?;
+            self.check_resumable(&target, false)?;
         }
         if action == Action::Continue {
             return self.run_continue(&target, &row.change);
@@ -776,6 +780,7 @@ impl SessionAsks {
                     TargetState::Unsure => {
                         Err(notchling_locale::chat::session_resume_unsure().to_string())
                     }
+                    TargetState::Continued => Err(self.went_on(&target).message),
                     TargetState::Running => Err("the session is already running".to_string()),
                     TargetState::Ended if target.tool == "notchling" => Ok(()),
                     TargetState::Ended => Err("the session can no longer be resumed".to_string()),
@@ -899,6 +904,7 @@ pub use action::Action;
 
 #[path = "acts.rs"]
 mod acts;
+use acts::Stopper;
 
 #[path = "continue.rs"]
 mod continuing;

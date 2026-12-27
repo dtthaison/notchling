@@ -14,7 +14,7 @@ use notchling_agent::defaults::Defaults;
 use notchling_engine::control::slash::SlashCommand;
 use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::sessions::continue_on::{self, Gist, Tool};
-use notchling_engine::sessions::fresh::Over;
+use notchling_engine::sessions::fresh::{self, Later, Over};
 use notchling_engine::sessions::history::{self, History};
 use notchling_engine::sessions::lanes::read_lanes;
 use notchling_engine::sessions::{Agent, AgentTarget, Roots};
@@ -25,6 +25,10 @@ use notchling_local_api::{ops, Caller, ClientKind, Tier};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+const STOP_WAIT: Duration = Duration::from_secs(2);
+const STOP_LOOK: Duration = Duration::from_millis(100);
 
 pub struct LiveDirectory {
     sessions: Arc<Mutex<Value>>,
@@ -102,6 +106,20 @@ impl LiveDirectory {
     pub fn with_agent_home(mut self, home: std::path::PathBuf) -> LiveDirectory {
         self.agent_home = Some(home);
         self
+    }
+
+    fn job_of(&self, target: &Target) -> Option<String> {
+        if target.tool != "claude" || target.remote {
+            return None;
+        }
+        match self.agent(&target.id)?.target {
+            AgentTarget::Job(job) => Some(job),
+            _ => None,
+        }
+    }
+
+    fn stop_text(&self, job: &str) -> Option<String> {
+        fresh::job_stop(&self.roots, job)?.text()
     }
 
     fn past(&self, id: &str) -> Option<Agent> {
@@ -259,6 +277,7 @@ impl Directory for LiveDirectory {
             Some(Over::Stopped) => TargetState::Stopped,
             Some(Over::Done) => TargetState::Resumable,
             Some(Over::Unread | Over::Unsure) => TargetState::Unsure,
+            Some(Over::Continued(_)) => TargetState::Continued,
             Some(Over::Runs) | None => target.state,
         };
         Some(target)
@@ -269,6 +288,30 @@ impl Directory for LiveDirectory {
             return self.find(id);
         }
         self.hosted_target(id, true)
+    }
+
+    fn stop_of(&self, target: &Target) -> Option<String> {
+        self.stop_text(&self.job_of(target)?)
+    }
+
+    fn stop_made(&self, target: &Target) -> Option<String> {
+        let job = self.job_of(target)?;
+        let until = Instant::now() + STOP_WAIT;
+        loop {
+            let stop = self.stop_text(&job);
+            let runs = fresh::job_runs(&self.roots, &crate::process_facts::process, &job);
+            if (stop.is_some() && !runs) || Instant::now() >= until {
+                return stop;
+            }
+            std::thread::sleep(STOP_LOOK);
+        }
+    }
+
+    fn continued_in(&self, target: &Target) -> Option<Later> {
+        match self.over.of(&self.agent(&target.id)?)? {
+            Over::Continued(later) => Some(later),
+            _ => None,
+        }
     }
 
     fn organization(&self, folder: &str) -> String {

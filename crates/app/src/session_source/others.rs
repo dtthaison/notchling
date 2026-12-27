@@ -56,7 +56,14 @@ fn flagged(row: &Value, key: &str) -> bool {
 }
 
 fn flagged_ids<'a>(rows: impl Iterator<Item = &'a Value>, key: &str) -> BTreeSet<String> {
-    rows.filter(|row| flagged(row, key))
+    ids_where(rows, |row| flagged(row, key))
+}
+
+fn ids_where<'a>(
+    rows: impl Iterator<Item = &'a Value>,
+    wanted: impl Fn(&Value) -> bool,
+) -> BTreeSet<String> {
+    rows.filter(|row| wanted(row))
         .filter_map(|row| row.get("id")?.as_str().map(str::to_owned))
         .collect()
 }
@@ -65,14 +72,19 @@ fn flagged_ids<'a>(rows: impl Iterator<Item = &'a Value>, key: &str) -> BTreeSet
 pub struct JobMarks {
     pub over: BTreeSet<String>,
     pub unsure: BTreeSet<String>,
+    pub continued: BTreeSet<String>,
 }
 
 impl JobMarks {
     pub(super) fn of(list: &Value) -> JobMarks {
-        let marked = |key: &str| flagged_ids(list.as_array().into_iter().flatten(), key);
+        let rows = || list.as_array().into_iter().flatten();
+        let marked = |key: &str| flagged_ids(rows(), key);
         JobMarks {
             over: marked("jobOver"),
             unsure: marked("jobUnsure"),
+            continued: ids_where(rows(), |row| {
+                row.get("jobContinued").is_some_and(Value::is_object)
+            }),
         }
     }
 }

@@ -74,6 +74,52 @@ fn session_resume_is_offered_for_a_job_that_has_ended_and_not_for_one_that_runs(
     listed.lock().unwrap()[0]["command"] = json!("npm test");
     let shell = "Only an ended Claude Code session can be resumed.".to_string();
     assert_eq!(ask(), Err(shell));
+    listed.lock().unwrap()[0]["command"] = Value::Null;
+    let next = claude.join("jobs/next0001");
+    std::fs::create_dir_all(&next).unwrap();
+    let went_on = json!({
+        "state": "done", "sessionId": "next", "name": "lane copy", "movedFromSessionId": ID
+    });
+    std::fs::write(next.join("state.json"), went_on.to_string()).unwrap();
+    let named = "This conversation continued in lane copy.".to_string();
+    assert_eq!(ask(), Err(named));
+    wired.close();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_directory_tells_one_stop_of_a_job_from_the_next() {
+    use crate::session_asks::{Directory, TargetState};
+
+    let root = std::env::temp_dir().join(format!("nl-wiring-stops-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
+    let listed = Arc::new(Mutex::new(json!([{
+        "id": ID, "name": "n", "project": "p", "cwd": "/w", "group": "completed", "label": "",
+        "detail": null, "sinceMs": 0, "target": {"job": "abcd1234"}, "suggestedReply": null,
+        "transcriptPath": null, "host": "Background", "headless": false, "configDir": null,
+        "command": null, "resumeSessionId": null
+    }])));
+    let room = Arc::new(FakeRoom::default());
+    let wired = Wired::build(&layout, listed.clone(), room, (0, 0));
+    let reads = crate::daemon_wiring_setup::reads(&wired, &layout, &listed);
+    let directory = crate::daemon_wiring_setup::directory(&wired, &layout, &listed, reads);
+    let job = layout.roots().main_dir.join("jobs/abcd1234");
+    std::fs::create_dir_all(&job).unwrap();
+    let stop = |state: &str, at: Option<&str>| {
+        let record = json!({"state": state, "sessionId": ID, "updatedAt": at});
+        std::fs::write(job.join("state.json"), record.to_string()).unwrap();
+        let target = directory.find(ID).unwrap();
+        (target.state, directory.stop_of(&target))
+    };
+    let first = stop("stopped", Some("2026-12-27T05:00:00.000Z"));
+    assert_eq!(first.0, TargetState::Stopped);
+    let target = directory.find(ID).unwrap();
+    assert_eq!(directory.stop_made(&target), first.1);
+    let second = stop("stopped", Some("2026-12-27T05:00:01.000Z"));
+    assert!(first.1.is_some() && second.1.is_some() && first.1 != second.1);
+    assert!(stop("stopped", None).1.is_some(), "the file itself");
+    assert_eq!(stop("working", None).1, None);
     wired.close();
     let _ = std::fs::remove_dir_all(&root);
 }

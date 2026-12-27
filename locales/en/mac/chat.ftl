@@ -76,6 +76,10 @@ chat-session-resume-running = This session is still running.
 chat-session-resume-unsure = Notchling can't tell whether this session is still running.
 # Answer to a resume when Claude Code didn't finish restarting the session in time. It may still be starting, so Notchling doesn't restart it again for a minute.
 chat-session-resume-slow = Claude Code hasn't started this session yet. Try again in a minute.
+# Answer to a resume of a background session whose conversation goes on in another session. $name is the name of that session.
+chat-session-resume-continued = This conversation continued in { $name }.
+# Tooltip on the greyed-out Resume of a background session whose conversation goes on in another session. Its row already names that session.
+chat-session-resume-elsewhere = This conversation continued in another session.
 # Tooltip on the greyed-out Resume of a background session that Claude Code marked as failed.
 chat-session-resume-failed = A failed session can’t resume.
 # Menu item that opens the sheet to continue a session on another account, model or tool.

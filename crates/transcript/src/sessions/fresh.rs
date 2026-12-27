@@ -2,6 +2,8 @@ use super::agent::Agent;
 use super::iso::parse_iso_ms;
 use super::jobs::{agent_from_job, pid_of, rank, read_json, read_sessions, stale_busy, Rank};
 use super::lanes::{config_dirs, Roots};
+pub use super::later::Later;
+use super::later::{stem_of, Links, Own};
 use super::monitor::Probes;
 use crate::chrome::status::tasks_in_flight;
 use crate::transcript::util::modified_secs;
@@ -123,6 +125,19 @@ impl Mark {
 pub enum StopId {
     At(i64),
     File(Mark),
+}
+
+impl StopId {
+    pub fn text(&self) -> Option<String> {
+        match self {
+            StopId::At(at) => Some(format!("at {at}")),
+            StopId::File(mark) => {
+                let (size, modified) = mark.stamp?;
+                let modified = modified?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+                Some(format!("file {size} {}", modified.as_nanos()))
+            }
+        }
+    }
 }
 
 pub fn job_stop(roots: &Roots, short_id: &str) -> Option<StopId> {
@@ -264,6 +279,7 @@ struct Record {
     state: Option<String>,
     held: bool,
     ids: Vec<String>,
+    path: Option<String>,
 }
 
 fn record_of(roots: &Roots, look: &Look, short_id: &str) -> Option<Record> {
@@ -297,12 +313,8 @@ fn record_of(roots: &Roots, look: &Look, short_id: &str) -> Option<Record> {
         state: job.as_ref().map(|_| text("state").unwrap_or_default()),
         held,
         ids: ids.into_iter().flatten().collect(),
+        path: text("linkScanPath"),
     })
-}
-
-fn stem_of(path: &str) -> Option<String> {
-    let stem = Path::new(path).file_stem()?.to_str()?;
-    Some(stem.to_string())
 }
 
 struct Open {
@@ -360,43 +372,50 @@ pub fn job_ended(roots: &Roots, look: &Look, short_id: &str) -> Ended {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Over {
     Runs,
     Stopped,
     Done,
     Unread,
     Unsure,
+    Continued(Later),
 }
 
 impl Over {
-    pub fn ended(self) -> bool {
+    pub fn ended(&self) -> bool {
         matches!(self, Over::Stopped | Over::Done)
     }
 
-    pub fn offered(self) -> bool {
-        self.ended() || self == Over::Unread
+    pub fn offered(&self) -> bool {
+        self.ended() || *self == Over::Unread
     }
 }
 
+#[derive(Default)]
+struct Seen<'a> {
+    open: OnceCell<Open>,
+    links: OnceCell<Links<'a>>,
+}
+
 pub fn job_over(roots: &Roots, look: &Look, agent: &Agent) -> Option<Over> {
-    over_among(roots, look, &OnceCell::new(), agent)
+    over_among(roots, look, &Seen::default(), agent)
 }
 
 pub fn jobs_over(roots: &Roots, look: &Look, agents: &[Agent]) -> Vec<Option<Over>> {
-    let open = OnceCell::new();
+    let seen = Seen::default();
     agents
         .iter()
-        .map(|agent| over_among(roots, look, &open, agent))
+        .map(|agent| over_among(roots, look, &seen, agent))
         .collect()
 }
 
-fn over_among(roots: &Roots, look: &Look, open: &OnceCell<Open>, agent: &Agent) -> Option<Over> {
+fn over_among<'a>(roots: &'a Roots, look: &Look, seen: &Seen<'a>, agent: &Agent) -> Option<Over> {
     let short_id = agent.restartable_job().filter(|id| named(id))?;
     let Some(record) = record_of(roots, look, short_id) else {
         return Some(Over::Unsure);
     };
-    let open = open.get_or_init(|| Open::read(roots, look));
+    let open = seen.open.get_or_init(|| Open::read(roots, look));
     let stem = agent.transcript_path.as_deref().and_then(stem_of);
     let ids: Vec<&str> = [Some(&agent.id), agent.resume_session_id.as_ref()]
         .into_iter()
@@ -409,6 +428,18 @@ fn over_among(roots: &Roots, look: &Look, open: &OnceCell<Open>, agent: &Agent) 
     let runs = open.names("jobId", &[short_id])
         || open.names("parkedJobId", &[short_id])
         || open.names("sessionId", &ids);
+    let ended = matches!(record.state.as_deref(), Some("stopped" | "done"));
+    if ended && !runs && !record.held {
+        let own = Own {
+            short_id,
+            ids: &ids,
+            paths: [agent.transcript_path.as_deref(), record.path.as_deref()],
+        };
+        let links = seen.links.get_or_init(|| Links::read(roots));
+        if let Some(later) = links.later(&own, &open.sessions) {
+            return Some(Over::Continued(later));
+        }
+    }
     Some(match record.state.as_deref() {
         _ if runs => Over::Runs,
         _ if record.held => Over::Unsure,
@@ -517,3 +548,7 @@ mod trailing_tests;
 #[cfg(test)]
 #[path = "fresh_over_tests.rs"]
 mod over_tests;
+
+#[cfg(test)]
+#[path = "fresh_later_tests.rs"]
+mod later_tests;
