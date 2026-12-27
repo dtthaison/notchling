@@ -65,10 +65,13 @@ pub fn support(c: Capability) -> Support {
         }
         Capability::SignalNeedsYou => Support::native("ACP request_permission"),
         Capability::TurnSend => Support::native("ACP session/prompt"),
-        Capability::TurnHold => Support::gap("phase 4: held-queue"),
-        Capability::TurnTakeBack => {
-            Support::native("Notchling holds it in its outbox until the turn starts on it")
-        }
+        Capability::TurnHold => Support::fallback(
+            Flow::HeldQueue,
+            "agy acp takes one prompt per turn; Notchling holds the rest. The sidecar doesn't hold",
+        ),
+        Capability::TurnTakeBack => Support::native(
+            "Held until agy starts on it; the sidecar gives it back only before it picks it up",
+        ),
         Capability::TurnInterrupt => Support::native("ACP session/cancel"),
         Capability::TurnOptions => Support::native("ACP session/set_config_option"),
         Capability::PromptQuestion => {

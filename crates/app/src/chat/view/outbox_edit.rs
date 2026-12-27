@@ -237,7 +237,7 @@ impl ChatView {
             if let Err(failure) = result {
                 this.update(cx, |view, cx| {
                     let typed = view.tools.editor.read(cx).text().to_owned();
-                    let end = editing.hold_refused(&failure.message, &typed);
+                    let end = editing.hold_refused(&failure, &typed);
                     view.end_edit(&editing, end, cx);
                     cx.notify();
                 })
@@ -306,13 +306,15 @@ impl ChatView {
         if let Some(open) = self.tools.editing.as_mut() {
             open.sending = true;
         }
-        self.spawn_send(
+        self.spawn_send_full(
             &editing.chat_row.clone(),
             Job::Outbox,
             request,
             move |view, result, cx| {
-                let end =
-                    editing.finished(result.as_ref().map(|_| ()).map_err(String::as_str), &text);
+                let end = match &result {
+                    Ok(_) => editing.finished(Ok(()), &text),
+                    Err(failure) => editing.refused(failure, &text),
+                };
                 view.end_edit(&editing, end, cx);
             },
             cx,

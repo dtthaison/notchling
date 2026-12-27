@@ -127,7 +127,7 @@ impl ChatTool for Antigravity {
             return Some(elsewhere_note(note));
         }
         let in_the_app = view.tools.agy_app && view.selected.as_deref() == Some(id);
-        (in_the_app && view.tools.live.is_working(&session.agent.id)).then_some(t::chat::agy_busy())
+        in_the_app.then_some(t::chat::agy_reply_in_app())
     }
 
     fn state_known(&self, view: &ChatView, session: &Session) -> bool {

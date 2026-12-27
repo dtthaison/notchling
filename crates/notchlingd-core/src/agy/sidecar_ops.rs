@@ -29,8 +29,9 @@ use notchling_events::{scope, Event};
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, ErrorCode, OpSpec};
 use notchling_platform::paths::Os;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 pub const OPS: [&str; 5] = [
@@ -60,6 +61,7 @@ pub const MAYBE_STARTED: &str =
 
 pub struct SidecarLink {
     queue: Queue,
+    withdrawn: Mutex<HashSet<String>>,
     stops: Stops,
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
     patience: Patience,
@@ -82,6 +84,7 @@ impl SidecarLink {
     ) -> Arc<SidecarLink> {
         Arc::new(SidecarLink {
             queue: Queue::new(),
+            withdrawn: Mutex::new(HashSet::new()),
             stops: Stops::new(),
             clock,
             patience,
@@ -156,11 +159,30 @@ impl SidecarLink {
             Some(Outcome::Delivered { .. }) => Ok(()),
             Some(Outcome::Unconfirmed { .. }) => Err(Delivery::Cut),
             Some(Outcome::Failed(why)) => Err(Delivery::Failed(why)),
-            None => match self.queue.cancel(&id) {
-                Cancelled::Withdrawn => Err(Delivery::Failed(self.unpicked())),
-                Cancelled::Taken | Cancelled::Gone => Err(Delivery::Cut),
-            },
+            None => {
+                let mut withdrawn = self.withdrawn();
+                if withdrawn.remove(&id) {
+                    return Err(Delivery::Withdrawn);
+                }
+                match self.queue.cancel(&id) {
+                    Cancelled::Withdrawn => Err(Delivery::Failed(self.unpicked())),
+                    Cancelled::Taken | Cancelled::Gone => Err(Delivery::Cut),
+                }
+            }
         }
+    }
+
+    fn withdrawn(&self) -> MutexGuard<'_, HashSet<String>> {
+        self.withdrawn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn withdraw(&self, job: &str) -> bool {
+        let mut withdrawn = self.withdrawn();
+        let gone = self.queue.cancel(job) == Cancelled::Withdrawn;
+        if gone {
+            withdrawn.insert(job.to_string());
+        }
+        gone
     }
 
     pub fn start(

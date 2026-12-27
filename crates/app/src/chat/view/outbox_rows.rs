@@ -4,19 +4,21 @@ use gpui::{Div, Styled};
 use notchling_kit::ui::icon;
 use notchling_kit::{Appearance, Icon, Ink};
 
-use notchling_engine::outbox::{is_settled, Tool, CHANGED, HOLD_LEASE_MS};
+use notchling_engine::outbox::{is_settled, Tool, CHANGED, HOLD_LEASE_MS, STARTED_REASON};
 use notchling_engine::reply::exec::wake_open_elsewhere;
 use notchling_locale as t;
 use serde_json::{json, Value};
 
 use crate::acting::Request;
+use crate::actions::SendFailure;
 use crate::chat::activity::work_stats;
 use crate::chat::busy::Busy;
 use crate::chat::outbox::{Bubble, Button, OutboxRow, Status};
 use crate::tools::requests::Pick;
 
-fn has_started(message: &str) -> bool {
-    message == t::chat::outbox_started()
+fn has_started(failure: &SendFailure) -> bool {
+    let reason = failure.data.as_ref().and_then(|data| data.get("reason"));
+    reason.and_then(|reason| reason.as_str()) == Some(STARTED_REASON)
 }
 
 pub(super) fn tool_name(tool: Tool) -> &'static str {
@@ -266,13 +268,10 @@ impl Editing {
                 note: Some(t::chat::outbox_changed().to_owned()),
                 refresh: true,
             },
-            Err(message) if is_settled(message) || has_started(message) => EditEnd {
+            Err(message) if is_settled(message) => EditEnd {
                 leave: true,
                 draft: Some(text.to_owned()),
-                note: Some(match has_started(message) {
-                    true => message.to_owned(),
-                    false => t::chat::outbox_already_sent().to_owned(),
-                }),
+                note: Some(t::chat::outbox_already_sent().to_owned()),
                 refresh: false,
             },
             Err(message) => EditEnd {
@@ -284,9 +283,30 @@ impl Editing {
         }
     }
 
-    pub fn hold_refused(&self, message: &str, text: &str) -> EditEnd {
-        if is_settled(message) || has_started(message) {
-            return self.finished(Err(message), text);
+    pub fn refused(&self, failure: &SendFailure, text: &str) -> EditEnd {
+        if has_started(failure) {
+            return EditEnd {
+                leave: true,
+                draft: Some(text.to_owned()),
+                note: Some(failure.message.clone()),
+                refresh: false,
+            };
+        }
+        self.finished(Err(&failure.message), text)
+    }
+
+    pub fn hold_refused(&self, failure: &SendFailure, text: &str) -> EditEnd {
+        let message = failure.message.as_str();
+        if has_started(failure) || is_settled(message) {
+            return self.refused(failure, text);
+        }
+        if text != self.was {
+            return EditEnd {
+                leave: false,
+                draft: None,
+                note: Some(message.to_owned()),
+                refresh: false,
+            };
         }
         EditEnd {
             leave: true,

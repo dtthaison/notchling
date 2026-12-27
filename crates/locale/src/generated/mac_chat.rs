@@ -147,38 +147,38 @@ pub mod words {
             crate::format(Text(22912, 26), &[Arg::Str(title)])
         }
 
-        pub const AGY_BUSY: Text = Text(22912, 27);
-
-        pub fn agy_busy() -> &'static str {
-            AGY_BUSY.get()
-        }
-
-        pub const AGY_IN_APP: Text = Text(22912, 28);
+        pub const AGY_IN_APP: Text = Text(22912, 27);
 
         pub fn agy_in_app() -> &'static str {
             AGY_IN_APP.get()
         }
 
-        pub const AGY_LOADING: Text = Text(22912, 29);
+        pub const AGY_LOADING: Text = Text(22912, 28);
 
         pub fn agy_loading() -> &'static str {
             AGY_LOADING.get()
         }
 
-        pub const AGY_NOT_STARTED: Text = Text(22912, 30);
+        pub const AGY_NOT_STARTED: Text = Text(22912, 29);
 
         pub fn agy_not_started() -> &'static str {
             AGY_NOT_STARTED.get()
         }
 
-        pub const AGY_OPENING: Text = Text(22912, 31);
+        pub const AGY_OPENING: Text = Text(22912, 30);
 
         pub fn agy_opening() -> &'static str {
             AGY_OPENING.get()
         }
 
         pub fn agy_option_tip(name: &str) -> String {
-            crate::format(Text(22912, 32), &[Arg::Str(name)])
+            crate::format(Text(22912, 31), &[Arg::Str(name)])
+        }
+
+        pub const AGY_REPLY_IN_APP: Text = Text(22912, 32);
+
+        pub fn agy_reply_in_app() -> &'static str {
+            AGY_REPLY_IN_APP.get()
         }
 
         pub const AGY_THROUGH_DAEMON: Text = Text(22912, 33);
@@ -5327,12 +5327,12 @@ pub(super) const MODULE: Module = Module {
         "chat-agent-still-too-long",
         "chat-agent-too-long",
         "chat-agent-wants-to",
-        "chat-agy-busy",
         "chat-agy-in-app",
         "chat-agy-loading",
         "chat-agy-not-started",
         "chat-agy-opening",
         "chat-agy-option-tip",
+        "chat-agy-reply-in-app",
         "chat-agy-through-daemon",
         "chat-allow",
         "chat-allow-always",
@@ -6284,12 +6284,12 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Str(0), Part::Lit(" Shortening the conversation didn't help: start a new session, or pick a model that reads more.")]),
             Body::Plain("This conversation is longer than the model can read. Shortening earlier parts and trying again."),
             Body::Parts(&[Part::Lit("Notchling Agent wants to "), Part::Str(0)]),
-            Body::Plain("Antigravity is still on the last turn. Send again when it ends."),
             Body::Plain("This conversation is in the Antigravity app: change its model and effort there."),
             Body::Plain("Loading from Antigravity…"),
             Body::Plain("Your first message starts the session; then this can be picked here."),
             Body::Plain("Antigravity is still opening this session."),
             Body::Parts(&[Part::Str(0), Part::Lit(" for this session's next turns.")]),
+            Body::Plain("This conversation is in the Antigravity app. Choose \"Antigravity app (full)\" in Settings > Agents to reply."),
             Body::Plain("Antigravity sessions load through the daemon while acting is on."),
             Body::Plain("Allow"),
             Body::Plain("Always allow this"),

@@ -348,9 +348,23 @@ fn the_antigravity_box_stays_open_while_its_turn_runs(cx: &mut TestAppContext) {
     });
     assert_eq!(
         (in_the_app.enabled, in_the_app.tooltip),
-        (false, Some(notchling_locale::chat::agy_busy()))
+        (false, Some(IN_THE_APP))
+    );
+    w.tell_turn(false);
+    let idle = w.row(real, AgentGroup::Completed);
+    w.list(&[&idle], talk(false));
+    let (working, control) = w.edit(|view, cx| {
+        view.tools.agy_app = true;
+        (view.tools.live.is_working(real), view.composer_control(cx))
+    });
+    assert!(!working, "the turn is over");
+    assert_eq!(
+        (control.enabled, control.tooltip),
+        (false, Some(IN_THE_APP))
     );
 }
+
+const IN_THE_APP: &str = "This conversation is in the Antigravity app. Choose \"Antigravity app (full)\" in Settings > Agents to reply.";
 
 struct Refusing(Fake);
 

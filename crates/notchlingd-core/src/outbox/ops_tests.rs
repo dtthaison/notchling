@@ -88,8 +88,6 @@ fn id_of(sent: &Value) -> String {
     sent["outboxId"].as_str().unwrap().to_string()
 }
 
-const STARTED: &str = "It has already started on this message. Press Stop instead.";
-
 #[test]
 fn what_waits_ahead_of_a_message_is_told_apart() {
     let r = rig();
@@ -405,7 +403,7 @@ fn busy_refusal_is_worded_from_the_row_as_it_is_now() {
     r.store.take(&id, 10).unwrap().unwrap();
     assert_eq!(
         code(Err(r.ops.busy_refusal(&id))),
-        (ErrorCode::Failed, STARTED.into())
+        (ErrorCode::Failed, "It's being sent.".into())
     );
     r.store
         .set_state(&id, &[State::Sending], State::InQueue, None, None, 11)
@@ -571,18 +569,18 @@ fn edit_changes_a_queued_row_and_publishes() {
 }
 
 #[test]
-fn edit_on_sending_row_says_it_has_started() {
+fn edit_on_sending_row_fails_being_sent() {
     let r = rig();
     let id = id_of(&send(&r, "job-idle", "hello"));
     r.store.take(&id, 10).unwrap().unwrap();
     let before = r.room.named("outbox.changed").len();
     assert_eq!(
         code(call(&r, ops::OUTBOX_EDIT, json!({"id": id, "text": "x"}))),
-        (ErrorCode::Failed, STARTED.into())
+        (ErrorCode::Failed, "It's being sent.".into())
     );
     assert_eq!(
         code(call(&r, ops::OUTBOX_REMOVE, json!({"id": id}))),
-        (ErrorCode::Failed, STARTED.into())
+        (ErrorCode::Failed, "It's being sent.".into())
     );
     assert_eq!(r.store.get(&id).unwrap().unwrap().text, "hello");
     assert_eq!(r.room.named("outbox.changed").len(), before);

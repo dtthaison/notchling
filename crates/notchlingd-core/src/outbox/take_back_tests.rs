@@ -81,35 +81,133 @@ fn the_postman_leaves_an_agy_row_a_take_back_owns() {
     drop(claim);
 }
 
+enum Way {
+    TakeBack,
+    Remove,
+    Edit,
+    Hold,
+    Unsay,
+}
+
+const WAYS: [Way; 5] = [Way::TakeBack, Way::Remove, Way::Edit, Way::Hold, Way::Unsay];
+
+fn try_way(b: &Bench, way: &Way, row: &Row) -> Result<Value, notchling_local_api::ApiError> {
+    let call = |op, args| b.outbox.call(&app(), op, &args);
+    match way {
+        Way::TakeBack => b.outbox.take_back_latest(&row.session),
+        Way::Remove => call(ops::OUTBOX_REMOVE, json!({"id": row.id})),
+        Way::Edit => call(ops::OUTBOX_EDIT, json!({"id": row.id, "text": "changed"})),
+        Way::Hold => call(ops::OUTBOX_HOLD, json!({"id": row.id, "on": true})),
+        Way::Unsay => b.outbox.unsay_row(row),
+    }
+}
+
 #[test]
-fn once_the_turn_starts_every_way_back_says_the_same() {
-    let (a, load) = agy_holding(None, std::time::Duration::from_secs(10));
-    let row = a.b.send(ROW, "hi");
-    let mut p = a.b.postmen.postman(&row.session);
+fn an_agy_message_still_loading_comes_back_every_way() {
+    for way in WAYS {
+        let (a, load) = agy_holding(None, std::time::Duration::from_secs(20));
+        let row = a.b.send_with(ROW, "hi", Some(json!({"by": ME})));
+        let mut p = a.b.postmen.postman(&row.session);
+        let at = a.b.at(T0);
+        let passing = std::thread::spawn(move || {
+            p.pass(at);
+            p
+        });
+        let request = wait_for_load(&load);
+        assert_eq!(a.b.state(&row.id), Some((State::Sending, None)));
+        let done = try_way(&a.b, &way, &row);
+        let mut p = passing.join().unwrap();
+        let answer = done.unwrap();
+        let process = a.rig.process();
+        assert!(process.requests("session/prompt").is_empty());
+        process.push(&json!({"jsonrpc": "2.0", "id": request["id"], "result": {}}));
+        p.pass(a.b.at(T0 + 5_000));
+        let prompts = process.requests("session/prompt");
+        match way {
+            Way::TakeBack => assert_eq!(answer, json!({"taken": true})),
+            Way::Remove => assert_eq!(answer, json!({"removed": true})),
+            Way::Unsay => assert_eq!(answer, json!({"unsaid": true})),
+            Way::Edit => assert_eq!(answer, json!({"edited": true})),
+            Way::Hold => assert_eq!(answer, json!({"held": true})),
+        }
+        match way {
+            Way::TakeBack | Way::Remove | Way::Unsay => {
+                assert_eq!(a.b.row(&row.id), None);
+                assert!(prompts.is_empty(), "nothing goes out");
+            }
+            Way::Edit => {
+                assert_eq!(prompts.len(), 1, "run once");
+                assert_eq!(prompts[0]["params"]["prompt"][0]["text"], "changed");
+            }
+            Way::Hold => {
+                assert!(prompts.is_empty(), "held");
+                assert!(a.b.row(&row.id).is_some());
+            }
+        }
+    }
+}
+
+#[test]
+fn once_agy_has_the_prompt_every_way_back_says_it_started() {
+    for way in WAYS {
+        let a = agy();
+        a.rig.loaded();
+        let row = a.b.send_with(ROW, "hi", Some(json!({"by": ME})));
+        let taken = a.b.outbox.store().take(&row.id, T0).unwrap().unwrap();
+        assert_eq!(a.courier.deliver(&taken, false).0, TryEnd::Ok);
+        assert_eq!(a.b.state(&row.id), Some((State::Sending, None)));
+        assert_eq!(refused(try_way(&a.b, &way, &taken)), STARTED);
+        assert_eq!(a.b.row(&row.id).map(|r| r.text), Some("hi".to_string()));
+    }
+}
+
+#[test]
+fn a_message_on_its_way_is_being_sent_whatever_the_tool() {
+    let r = rig();
+    for id in ["codex:t1", "agy:c9", "job-idle"] {
+        for way in WAYS {
+            let row = r.send(id, "now");
+            r.ops.store().take(&row.id, T0).unwrap().unwrap();
+            let call = |op, args| r.ops.call(&app(), op, &args);
+            let done = match way {
+                Way::TakeBack => r
+                    .acting
+                    .call(&app(), ops::SESSION_TAKE_BACK, &json!({"id": id})),
+                Way::Remove => call(ops::OUTBOX_REMOVE, json!({"id": row.id})),
+                Way::Edit => call(ops::OUTBOX_EDIT, json!({"id": row.id, "text": "no"})),
+                Way::Hold => call(ops::OUTBOX_HOLD, json!({"id": row.id, "on": true})),
+                Way::Unsay => r.ops.unsay_row(&row),
+            };
+            assert_eq!(refused(done), "It's being sent.", "{id}");
+            r.ops.store().delete(&row.id).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_message_waits_while_antigravitys_own_process_works() {
+    let (a, load) = agy_holding(None, std::time::Duration::from_secs(20));
+    let first = a.b.send(ROW, "one");
+    let mut p = a.b.postmen.postman(&first.session);
     let at = a.b.at(T0);
-    let passing = std::thread::spawn(move || p.pass(at));
+    let passing = std::thread::spawn(move || {
+        p.pass(at);
+        p
+    });
     let request = wait_for_load(&load);
-    assert_eq!(a.b.state(&row.id), Some((State::Sending, None)));
-    let call = |op, args| a.b.outbox.call(&app(), op, &args);
-    assert_eq!(refused(a.b.outbox.take_back_latest(ROW)), STARTED);
-    assert_eq!(
-        refused(call(ops::OUTBOX_REMOVE, json!({"id": row.id}))),
-        STARTED
-    );
-    assert_eq!(
-        refused(call(ops::OUTBOX_EDIT, json!({"id": row.id, "text": "no"}))),
-        STARTED
-    );
-    assert_eq!(
-        refused(call(ops::OUTBOX_HOLD, json!({"id": row.id, "on": true}))),
-        STARTED
-    );
-    assert_eq!(refused(a.b.outbox.unsay_row(&row)), STARTED);
     let process = a.rig.process();
     process.push(&json!({"jsonrpc": "2.0", "id": request["id"], "result": {}}));
-    passing.join().unwrap();
-    assert_eq!(a.b.row(&row.id), None);
-    assert_eq!(process.requests("session/prompt").len(), 1, "run once");
+    let mut p = passing.join().unwrap();
+    assert_eq!(a.b.row(&first.id), None, "the turn started");
+    let second = a.b.send(ROW, "two");
+    p.pass(a.b.at(T0 + 1_000));
+    assert_eq!(
+        a.b.state(&second.id),
+        Some((State::Waiting, Some(Why::Turn)))
+    );
+    assert_eq!(process.requests("session/prompt").len(), 1);
+    assert_eq!(taken(&a.b, ROW), json!({"taken": true}));
+    assert_eq!(a.b.row(&second.id), None);
 }
 
 #[test]
@@ -181,20 +279,6 @@ fn session_take_back_takes_the_held_message_of_every_tool() {
         .unwrap();
     assert_eq!(done, json!({"taken": true}), "Claude Code");
     assert_eq!(r.row(&row.id), None);
-}
-
-#[test]
-fn session_take_back_says_a_started_message_stays() {
-    let r = rig();
-    for id in ["codex:t1", "agy:c9", "job-idle"] {
-        let row = r.send(id, "now");
-        r.ops.store().take(&row.id, T0).unwrap().unwrap();
-        let done = r
-            .acting
-            .call(&app(), ops::SESSION_TAKE_BACK, &json!({"id": id}));
-        assert_eq!(refused(done), STARTED, "{id}");
-        assert!(r.row(&row.id).is_some(), "{id}");
-    }
 }
 
 #[test]

@@ -14,7 +14,8 @@ use notchling_engine::contract::Tool as RowTool;
 use notchling_engine::control::slash::opens_menu;
 use notchling_engine::outbox::{
     verdict, Change, InsertError, New, OutboxStore, Row, State, Tool, Verdict, Via, Why,
-    BEING_SENT, BUSY, CHANGED, HOLD_LEASE_MS, IN_QUEUE, MAX_TEXT, NO_MESSAGE, VERIFY_LOOK_MS,
+    BEING_SENT, BUSY, CHANGED, HOLD_LEASE_MS, IN_QUEUE, MAX_TEXT, NO_MESSAGE, STARTED_REASON,
+    VERIFY_LOOK_MS,
 };
 use notchling_engine::sessions::{fresh, Agent, Probes, Roots};
 use notchling_engine::tools::codex::plan::valid_session_id;
@@ -80,6 +81,7 @@ pub struct OutboxOps {
     codex_check: OnceLock<Check>,
     agy_check: OnceLock<Check>,
     agy_gate: OnceLock<Gate>,
+    agy_flight: OnceLock<Arc<dyn Flight>>,
     user_message: OnceLock<Wake>,
     notchling: OnceLock<Arc<dyn Hosted>>,
     consent: OnceLock<std::sync::Weak<crate::consent_ops::ConsentOps>>,
@@ -103,7 +105,7 @@ fn save_failed() -> ApiError {
 }
 
 fn started() -> ApiError {
-    failed(notchling_locale::chat::outbox_started())
+    failed(notchling_locale::chat::outbox_started()).with_reason(STARTED_REASON)
 }
 
 fn tool_of(id: &str) -> Option<Tool> {
@@ -203,6 +205,7 @@ impl OutboxOps {
             codex_check: OnceLock::new(),
             agy_check: OnceLock::new(),
             agy_gate: OnceLock::new(),
+            agy_flight: OnceLock::new(),
             user_message: OnceLock::new(),
             notchling: OnceLock::new(),
             consent: OnceLock::new(),
@@ -353,6 +356,30 @@ impl OutboxOps {
 
     pub fn set_agy_gate(&self, gate: Gate) {
         let _ = self.agy_gate.set(gate);
+    }
+
+    pub fn set_agy_flight(&self, flight: Arc<dyn Flight>) {
+        let _ = self.agy_flight.set(flight);
+    }
+
+    pub(crate) fn withdraw(&self, row: &Row) -> bool {
+        row.tool == Tool::Antigravity
+            && self
+                .agy_flight
+                .get()
+                .is_some_and(|flight| flight.withdraw(row))
+    }
+
+    pub(crate) fn mid_send(&self, row: &Row) -> ApiError {
+        let known = row.tool == Tool::Antigravity
+            && self
+                .agy_flight
+                .get()
+                .is_some_and(|flight| flight.started(row));
+        match known {
+            true => started(),
+            false => failed(BEING_SENT),
+        }
     }
 
     pub fn set_notchling(&self, host: Arc<dyn Hosted>) {
@@ -779,7 +806,7 @@ impl OutboxOps {
     pub(crate) fn busy_refusal(&self, id: &str) -> ApiError {
         match self.store.get(id) {
             Ok(Some(row)) if row.state == State::InQueue => failed(IN_QUEUE),
-            Ok(Some(row)) if row.state == State::Sending => started(),
+            Ok(Some(row)) if row.state == State::Sending => self.mid_send(&row),
             Ok(Some(_)) => failed(BEING_SENT),
             Ok(None) => bad(NO_MESSAGE),
             Err(_) => save_failed(),
@@ -813,6 +840,7 @@ impl OutboxOps {
     fn hold(&self, args: &Value, whose: &Whose) -> Result<Value, ApiError> {
         let row = self.row(args)?;
         let on = flag(args, "on");
+        let _claim = self.claim_to_hold(&row, on)?;
         let now = self.now();
         let until = on.then_some(now + HOLD_LEASE_MS);
         let whose = if on { &Whose::Same } else { whose };
@@ -948,7 +976,7 @@ mod blank_tests;
 #[path = "ops_hosted.rs"]
 mod hosted;
 pub(crate) use hosted::take_back_held;
-pub use hosted::{Ahead, Claim, Claims, Owner};
+pub use hosted::{Ahead, Claim, Claims, Flight, Owner};
 #[cfg(test)]
 #[path = "mine_tests.rs"]
 mod mine_tests;

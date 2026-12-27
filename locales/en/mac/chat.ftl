@@ -612,7 +612,8 @@ chat-add-files = Add files or photos
 chat-add-folder = Add folder
 chat-slash-commands = Slash commands
 chat-read-only = Read only here. Reply where the session runs.
-chat-agy-busy = { -brand-antigravity } is still on the last turn. Send again when it ends.
+# Why the reply box is off for a conversation that lives in the Antigravity app while Notchling has no channel into the app. The quoted words are a choice under Settings > Agents.
+chat-agy-reply-in-app = This conversation is in the { -brand-antigravity } app. Choose "{ -brand-antigravity } app (full)" in Settings > Agents to reply.
 chat-session-exited = This session has exited.
 # $message is the reason, given by the tool.
 chat-change-failed = Couldn't change it: { $message }

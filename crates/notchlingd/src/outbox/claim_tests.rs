@@ -1,6 +1,6 @@
 use super::*;
 use crate::outbox_ops::Owner;
-use notchling_engine::outbox::{BUSY, IN_QUEUE};
+use notchling_engine::outbox::{BEING_SENT, BUSY, IN_QUEUE};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
@@ -93,11 +93,11 @@ fn a_take_back_while_the_postman_sends_the_row_is_refused_as_being_sent() {
         });
         inside_rx.recv_timeout(LONG).unwrap();
         let e = b.outbox.take_back_latest(SESSION).unwrap_err();
-        assert_eq!(e.message, STARTED);
+        assert_eq!(e.message, BEING_SENT);
         let e = b
             .call(ops::OUTBOX_REMOVE, json!({"id": row.id}))
             .unwrap_err();
-        assert_eq!(e.message, STARTED);
+        assert_eq!(e.message, BEING_SENT);
         assert_eq!(b.state(&row.id), Some(State::Sending));
         go_tx.send(()).unwrap();
         sender.join().unwrap();
@@ -124,7 +124,7 @@ fn a_take_back_never_passes_over_the_newest_row_while_it_is_being_sent() {
         .set_state(&second.id, &from, State::Sending, None, None, T0)
         .unwrap());
     let e = b.outbox.take_back_latest(SESSION).unwrap_err();
-    assert_eq!(e.message, STARTED);
+    assert_eq!(e.message, BEING_SENT);
     assert_eq!(b.state(&first.id), Some(State::InQueue));
     assert_eq!(b.state(&second.id), Some(State::Sending));
     assert_eq!(asked_back(&b), 0);
@@ -138,7 +138,7 @@ fn a_take_back_is_refused_at_once_while_the_sender_owns_the_row() {
     let claim = b.outbox.claim(&row.id, Owner::Gate).expect("free");
     claim.sending();
     let e = b.outbox.take_back_latest(SESSION).unwrap_err();
-    assert_eq!(e.message, STARTED);
+    assert_eq!(e.message, BEING_SENT);
     assert!(b.row(&row.id).is_some());
     assert!(b.row(&older.id).is_some());
     drop(claim);
@@ -174,7 +174,7 @@ fn a_take_back_waiting_on_the_gate_is_refused_when_the_gate_goes_on_to_send() {
         let taker = scope.spawn(|| b.outbox.take_back_latest(SESSION));
         assert!(b.outbox.until_a_take_back_waits(LONG));
         claim.sending();
-        assert_eq!(taker.join().unwrap().unwrap_err().message, STARTED);
+        assert_eq!(taker.join().unwrap().unwrap_err().message, BEING_SENT);
     });
     assert!(b.row(&row.id).is_some());
 }
@@ -244,7 +244,7 @@ fn a_row_that_moved_under_the_host_call_is_not_deleted() {
         assert_eq!(moved, Ok(true));
     }));
     let e = b.outbox.take_back_latest(SESSION).unwrap_err();
-    assert_eq!(e.message, STARTED);
+    assert_eq!(e.message, BEING_SENT);
     assert_eq!(b.state(&row.id), Some(State::Sending));
 }
 

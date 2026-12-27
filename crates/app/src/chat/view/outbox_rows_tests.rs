@@ -1,5 +1,6 @@
 use super::*;
 use crate::acting::ops;
+use crate::actions::SendFailure;
 use crate::chat::outbox::{bubble, OutboxRow};
 use crate::chat::rows::{tail_rows, Row};
 use notchling_engine::outbox::{BEING_SENT, CHANGED, IN_QUEUE, NO_MESSAGE};
@@ -74,16 +75,46 @@ fn an_edit_of_a_message_that_is_gone_or_sent_keeps_the_text_as_a_draft() {
     }
 }
 
+fn said(message: &str) -> SendFailure {
+    SendFailure {
+        message: message.to_owned(),
+        data: None,
+    }
+}
+
 #[test]
-fn a_message_the_turn_started_on_ends_the_edit_with_the_daemons_words() {
-    const STARTED: &str = "It has already started on this message. Press Stop instead.";
-    let typed = editing().finished(Err(STARTED), "new words");
-    let held = editing().hold_refused(STARTED, "new words");
+fn a_message_the_turn_started_on_ends_the_edit_with_the_daemons_words_in_any_language() {
+    let started = SendFailure {
+        data: Some(serde_json::json!({"reason": "started"})),
+        ..said("Bereits gestartet.")
+    };
+    let typed = editing().refused(&started, "new words");
+    let held = editing().hold_refused(&started, "new words");
     for end in [typed, held] {
         assert!(end.leave);
         assert_eq!(end.draft.as_deref(), Some("new words"));
-        assert_eq!(end.note.as_deref(), Some(STARTED));
+        assert_eq!(end.note.as_deref(), Some("Bereits gestartet."));
     }
+}
+
+#[test]
+fn an_older_daemons_already_delivered_keeps_the_typed_text() {
+    let delivered = said("Already delivered.");
+    let typed = editing().refused(&delivered, "new words");
+    let held = editing().hold_refused(&delivered, "new words");
+    for end in [typed, held] {
+        assert!(end.leave);
+        assert_eq!(end.draft.as_deref(), Some("new words"));
+        assert_eq!(end.note.as_deref(), Some("Already sent"));
+    }
+}
+
+#[test]
+fn a_hold_refused_after_typing_keeps_the_edit_and_the_text() {
+    let end = editing().hold_refused(&said("It's busy. Try again."), "new words");
+    assert!(!end.leave);
+    assert_eq!(end.draft, None);
+    assert_eq!(end.note.as_deref(), Some("It's busy. Try again."));
 }
 
 #[test]
@@ -319,12 +350,12 @@ fn an_open_edit_renews_its_hold_well_before_the_lease_runs_out() {
 fn a_refused_hold_ends_the_edit_and_says_why() {
     let open = editing();
     for message in [NO_MESSAGE, BEING_SENT, IN_QUEUE] {
-        let end = open.hold_refused(message, "my words");
+        let end = open.hold_refused(&said(message), "my words");
         assert!(end.leave, "{message}");
         assert_eq!(end.draft.as_deref(), Some("my words"));
         assert_eq!(end.note.as_deref(), Some(t::chat::outbox_already_sent()));
     }
-    let end = open.hold_refused("Couldn't reach Notchling.", "my words");
+    let end = open.hold_refused(&said("Couldn't reach Notchling."), "the queued text");
     assert!(end.leave);
     assert_eq!(end.draft.as_deref(), Some("a half-typed line"));
     assert_eq!(end.note.as_deref(), Some("Couldn't reach Notchling."));

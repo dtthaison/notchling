@@ -18,6 +18,7 @@
   "antigravity signal.needs_you",
   "antigravity signal.turn_finished",
   "antigravity turn.gate",
+  "antigravity turn.hold",
   "antigravity turn.options",
   "antigravity turn.send",
   "antigravity usage.cost",

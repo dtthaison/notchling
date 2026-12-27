@@ -811,9 +811,10 @@ impl AgyOps {
         if self.left_running(session) || self.elsewhere.check(session).is_some() {
             return Err(Delivery::Busy);
         }
+        let wait = self.setup.dispatch_wait;
         let sent = self
             .runner
-            .dispatch(session, text, &folder, self.setup.dispatch_wait);
+            .dispatch_tagged(job, session, text, &folder, wait);
         let off = !self.acting.is_on();
         if off {
             self.acting_off();
@@ -825,8 +826,18 @@ impl AgyOps {
             Err(RunError::Busy | RunError::NotAllowed) => Err(Delivery::Busy),
             Err(_) if off => Err(Delivery::Busy),
             Err(RunError::TakenBack) => Err(Delivery::TakenBack),
+            Err(RunError::Withdrawn) => Err(Delivery::Withdrawn),
             Err(other) => Err(Delivery::Failed(run_error(other).message)),
         }
+    }
+
+    pub(crate) fn withdraw(&self, job: &str, session: &str) -> bool {
+        self.sidecar.get().is_some_and(|link| link.withdraw(job))
+            || self.runner.withdraw(session, job)
+    }
+
+    pub(crate) fn has_prompt(&self, job: &str, session: &str) -> bool {
+        self.runner.has_prompt(session, job)
     }
 
     fn settle(&self) {

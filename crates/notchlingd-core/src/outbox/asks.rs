@@ -477,6 +477,7 @@ impl OutboxOps {
     }
 
     fn hold_shown(&self, row: &Row, shown: &str, on: bool) -> Result<Value, ApiError> {
+        let _claim = self.claim_to_hold(row, on)?;
         let now = self.now();
         let until = on.then_some(now + HOLD_LEASE_MS);
         let whose = if on { Whose::Same } else { Whose::User };

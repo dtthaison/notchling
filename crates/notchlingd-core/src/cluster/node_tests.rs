@@ -361,3 +361,15 @@ fn a_line_from_a_certificate_that_only_shares_a_members_id_is_ignored() {
     assert_eq!(status["cluster"]["home"], json!(a.id()));
     assert!(online(&status, &b.id()));
 }
+
+#[test]
+fn a_forwarded_refusal_keeps_the_reason_that_a_turn_started() {
+    let refused = notchling_local_api::ApiError::new(
+        notchling_local_api::ErrorCode::Failed,
+        "It has already started on this message. Press Stop instead.",
+    )
+    .with_reason("started");
+    let back = super::api_error(super::wire_error(refused));
+    let data = back.data.expect("data");
+    assert_eq!(data["reason"], "started");
+}
