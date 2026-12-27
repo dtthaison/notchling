@@ -1,6 +1,8 @@
 use super::*;
+use crate::acting_ops::now_ms;
 use notchling_engine::control::{LaunchError, PtyScript};
 use notchling_engine::lanes::take_turn;
+use notchling_engine::sessions::fresh;
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;
@@ -227,6 +229,20 @@ fn a_second_resume_before_the_job_shows_up_does_not_start_it_again() {
     record(&claude, "abcd1234", &again);
     assert_eq!(resume(&s), started());
     assert_eq!(fake.calls().len(), 2, "it was stopped once more");
+}
+
+#[test]
+fn a_job_that_died_right_after_its_start_is_started_again_soon() {
+    for state in ["done", "stopped"] {
+        let (d, s, fake) = control(&format!("resume-died-{state}"), true);
+        job_file(&d.0.join("claude"), state);
+        let stop = fresh::job_stop(&s.ops.roots, "abcd1234");
+        for (ago, starts) in [(10_000, 0), (15_000, 1)] {
+            s.ops.respawns.ran("abcd1234", now_ms() - ago, stop.clone());
+            assert_eq!(resume(&s), started(), "{state}: {ago} ms");
+            assert_eq!(fake.calls().len(), starts, "{state}: {ago} ms");
+        }
+    }
 }
 
 struct Held {

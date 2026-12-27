@@ -290,6 +290,10 @@ impl Directory for LiveDirectory {
         self.hosted_target(id, true)
     }
 
+    fn keeps_stops(&self, target: &Target) -> bool {
+        self.job_of(target).is_some()
+    }
+
     fn stop_of(&self, target: &Target) -> Option<String> {
         self.stop_text(&self.job_of(target)?)
     }

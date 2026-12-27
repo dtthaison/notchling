@@ -87,6 +87,7 @@ fn a_child_its_parent_stopped_goes_by_its_row_id_too() {
     r.make_child("kid-job", "parent");
     over(&r, TargetState::Running);
     halted(&r);
+    over(&r, TargetState::Resumable);
     let gone = r.call(ops::SESSION_DISCARD, json!({"id": "kid-row"}));
     assert_eq!(gone.unwrap()["free"], json!(true));
     assert!(r.asks.children().get("kid-job").is_none());
@@ -135,12 +136,72 @@ fn the_parents_stop_counts_only_for_that_very_stop() {
 
 #[test]
 fn a_child_that_runs_again_after_its_parents_stop_is_not_removed() {
-    let r = stopped_by_its_parent("remove-runs-again", Some("at 5"));
-    stopped_at(&r, None);
-    let e = r
-        .call(ops::SESSION_DISCARD, json!({"id": "kid-row"}))
-        .unwrap_err();
-    assert_eq!(e.message, "Stop that session first.");
+    for (tag, told, now) in [
+        ("restarted", Some("at 5"), None),
+        ("in-a-terminal", Some("at 5"), Some("at 5")),
+        ("no-data", None, None),
+    ] {
+        let r = stopped_by_its_parent(&format!("remove-runs-{tag}"), told);
+        *r.dir.stop.lock().unwrap() = now.map(String::from);
+        over(&r, TargetState::Running);
+        let e = r
+            .call(ops::SESSION_DISCARD, json!({"id": "kid-row"}))
+            .expect_err(tag);
+        assert_eq!(e.message, "Stop that session first.", "{tag}");
+        assert_eq!(r.ops_run(), [ops::SESSION_STOP], "{tag}");
+    }
+}
+
+#[test]
+fn a_child_whose_tool_keeps_no_stops_goes_by_its_parents_note_alone() {
+    let r = rig("remove-no-stops");
+    r.dir.no_stops.store(true, Ordering::SeqCst);
+    r.make_child("kid-job", "parent");
+    over(&r, TargetState::Running);
+    halted(&r);
+    let gone = r.call(ops::SESSION_DISCARD, json!({"id": "kid-row"}));
+    assert_eq!(gone.unwrap()["free"], json!(true));
+}
+
+fn continued(r: &Rig, dry: bool) -> Result<Value, ApiError> {
+    let args = json!({"id": "kid-row", "account": "work", "model": "opus", "dryRun": dry});
+    r.call(ops::SESSION_CONTINUE, args)
+}
+
+#[test]
+fn a_child_the_user_stopped_continues_elsewhere_only_with_a_card() {
+    for (tag, state, stop) in [
+        ("stopped", TargetState::Stopped, None),
+        ("another-stop", TargetState::Stopped, Some("at 9")),
+        ("unsure", TargetState::Unsure, Some("at 9")),
+        ("in-a-terminal", TargetState::Running, Some("at 9")),
+    ] {
+        let r = stopped_by_its_parent(&format!("continue-{tag}"), Some("at 5"));
+        *r.dir.stop.lock().unwrap() = stop.map(String::from);
+        over(&r, state);
+        assert_eq!(continued(&r, true).unwrap()["would"], "ask", "{tag}");
+        let asked = continued(&r, false).unwrap();
+        assert_eq!(r.ops_run(), [ops::SESSION_STOP], "{tag}: before the card");
+        let card = r.card_of(&asked);
+        assert_eq!(r.allow(&card, "mac").state.as_str(), "applied", "{tag}");
+        assert_eq!(r.ops_run(), [ops::SESSION_STOP, ops::SESSION_RESUME]);
+    }
+}
+
+#[test]
+fn a_child_its_parent_stopped_or_that_runs_or_is_done_continues_elsewhere_freely() {
+    for (tag, state, stop) in [
+        ("own-stop", TargetState::Stopped, Some("at 5")),
+        ("runs", TargetState::Running, None),
+        ("done", TargetState::Resumable, None),
+    ] {
+        let r = stopped_by_its_parent(&format!("continue-free-{tag}"), Some("at 5"));
+        *r.dir.stop.lock().unwrap() = stop.map(String::from);
+        over(&r, state);
+        assert_eq!(continued(&r, true).unwrap()["would"], "apply", "{tag}");
+        assert_eq!(continued(&r, false).unwrap()["free"], json!(true), "{tag}");
+        assert_eq!(r.cards(), 0, "{tag}");
+    }
 }
 
 #[test]
@@ -166,9 +227,12 @@ fn a_conversation_that_went_on_elsewhere_is_named_and_gets_no_card() {
         id: "new-row".into(),
         name: "lane copy".into(),
     });
-    let e = resumed(&r).unwrap_err();
-    assert_eq!(e.message, "This conversation continued in lane copy.");
-    assert_eq!(field(&e, "continuedIn")["id"], "new-row");
+    *r.dir.stop.lock().unwrap() = Some("at 5".into());
+    for asked in [resumed(&r), continued(&r, true), continued(&r, false)] {
+        let e = asked.unwrap_err();
+        assert_eq!(e.message, "This conversation continued in lane copy.");
+        assert_eq!(field(&e, "continuedIn")["id"], "new-row");
+    }
     assert_eq!(r.cards(), 0);
     assert!(r.ops_run().is_empty());
 }

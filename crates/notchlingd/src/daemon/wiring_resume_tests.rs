@@ -115,6 +115,7 @@ fn the_directory_tells_one_stop_of_a_job_from_the_next() {
     let first = stop("stopped", Some("2026-12-27T05:00:00.000Z"));
     assert_eq!(first.0, TargetState::Stopped);
     let target = directory.find(ID).unwrap();
+    assert!(directory.keeps_stops(&target));
     assert_eq!(directory.stop_made(&target), first.1);
     let second = stop("stopped", Some("2026-12-27T05:00:01.000Z"));
     assert!(first.1.is_some() && second.1.is_some() && first.1 != second.1);

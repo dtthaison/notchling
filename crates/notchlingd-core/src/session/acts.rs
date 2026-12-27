@@ -536,17 +536,17 @@ impl SessionAsks {
             .collect();
         let stop = self.dir.stop_of(target);
         let parents = told.iter().any(|child| child.stop == stop);
+        let runs = target.state == TargetState::Running && self.dir.keeps_stops(target);
         match (&stop, parents) {
-            (Some(_), true) => Stopper::Parent,
             (Some(_), false) => Stopper::SomebodyElse,
             (None, _) if target.state == TargetState::Stopped => Stopper::SomebodyElse,
-            (None, true) => Stopper::Parent,
-            (None, false) => Stopper::Nobody,
+            (_, true) if !runs => Stopper::Parent,
+            _ => Stopper::Nobody,
         }
     }
 
     pub(super) fn stopped_by_another(&self, target: &Target) -> bool {
-        target.state == TargetState::Stopped && self.stopper(target) != Stopper::Parent
+        self.stopper(target) == Stopper::SomebodyElse
     }
 
     pub(super) fn went_on(&self, target: &Target) -> ApiError {

@@ -30,9 +30,13 @@ struct FakeDir {
     catalog: Mutex<Option<Arc<CatalogService>>>,
     stop: Mutex<Option<String>>,
     later: Mutex<Option<Later>>,
+    no_stops: AtomicBool,
 }
 
 impl Directory for FakeDir {
+    fn keeps_stops(&self, _target: &Target) -> bool {
+        !self.no_stops.load(Ordering::SeqCst)
+    }
     fn stop_of(&self, _target: &Target) -> Option<String> {
         self.stop.lock().unwrap().clone()
     }
@@ -491,6 +495,11 @@ fn remove_is_free_on_a_stopped_child_and_a_card_on_anything_else() {
     assert_eq!(early.code, ErrorCode::BadRequest);
     r.call(ops::SESSION_HALT, json!({"id": "kid", "how": "stop"}))
         .unwrap();
+    r.dir
+        .sessions
+        .lock()
+        .unwrap()
+        .insert("kid".to_string(), ended("kid", "/work/a"));
     let free = r.call(ops::SESSION_DISCARD, json!({"id": "kid"})).unwrap();
     assert_eq!(free["free"], json!(true));
     assert_eq!(

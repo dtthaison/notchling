@@ -59,6 +59,11 @@ fn a_dry_run_remove_of_a_stopped_child_keeps_the_child() {
     assert_eq!(early.code, ErrorCode::BadRequest);
     r.call(ops::SESSION_HALT, json!({"id": "kid", "how": "stop"}))
         .unwrap();
+    r.dir
+        .sessions
+        .lock()
+        .unwrap()
+        .insert("kid".to_string(), ended("kid", "/work/a"));
     let before = r.ops_run();
     let said = r.call(ops::SESSION_DISCARD, dry("kid", json!({}))).unwrap();
     assert_eq!(said["dryRun"], json!(true));

@@ -445,7 +445,7 @@ fn a_respawn_out_of_time_is_known_to_a_resume_and_to_a_message_alike() {
 #[test]
 fn a_message_right_after_a_respawn_attaches_and_starts_nothing() {
     let r = ended(PROMPT);
-    for (message, after, starts) in [("one", 0, 1), ("two", 59_999, 1), ("three", 60_000, 2)] {
+    for (message, after, starts) in [("one", 0, 1), ("two", 14_999, 1), ("three", 15_000, 2)] {
         r.send("job-idle", message);
         r.postmen.postman(IDLE).pass(r.at(T0 + after));
         assert_eq!(respawns(&r), starts, "{message}");

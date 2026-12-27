@@ -9,11 +9,21 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use crate::typing_locks::TypingLocks;
 
 pub(crate) const STARTING_MS: i64 = 60_000;
+pub(crate) const SETTLING_MS: i64 = 15_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Start {
     Slow(String),
     Ran { from: Option<StopId> },
+}
+
+impl Start {
+    fn lasts_ms(&self) -> i64 {
+        match self {
+            Start::Slow(_) => STARTING_MS,
+            Start::Ran { .. } => SETTLING_MS,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,7 +67,7 @@ impl Respawns {
         stop: Option<&StopId>,
     ) -> Option<Start> {
         let mut starts = self.starts();
-        starts.retain(|_, (at, _)| (0..STARTING_MS).contains(&(now_ms - *at)));
+        starts.retain(|_, (at, start)| (0..start.lasts_ms()).contains(&(now_ms - *at)));
         let (_, start) = starts.get(job)?;
         match start {
             Start::Ran { from } if stop.is_some() && from.as_ref() != stop => None,
