@@ -369,6 +369,7 @@ impl BotStore {
         &self,
         bot: Option<&str>,
         project: Option<&str>,
+        organization: Option<&str>,
         limit: u32,
     ) -> Result<Vec<Run>, StoreError> {
         let db = self.lock();
@@ -380,9 +381,15 @@ impl BotStore {
              LEFT JOIN work_items w ON w.id = r.item
              WHERE (?1 IS NULL OR t.bot = ?1)
                AND (?2 IS NULL OR COALESCE(t.project, w.project) = ?2)
-             ORDER BY r.started_ms DESC, r.rowid DESC LIMIT ?3",
+               AND (?3 IS NULL OR (
+                    COALESCE(t.project, w.project) IS NOT NULL
+                    AND NOT EXISTS (
+                        SELECT 1 FROM bot_instances i
+                        WHERE i.project = COALESCE(t.project, w.project)
+                          AND i.organization <> ?3)))
+             ORDER BY r.started_ms DESC, r.rowid DESC LIMIT ?4",
         )?;
-        let rows = query.query_map(params![bot, project, limit], |r| {
+        let rows = query.query_map(params![bot, project, organization, limit], |r| {
             let outcome: Option<String> = r.get(9)?;
             Ok(Run {
                 id: r.get(0)?,

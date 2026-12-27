@@ -1,15 +1,14 @@
 use super::model::{Outcome, OutcomeState, REASON_MAX};
+use crate::github::token_shape;
 
 const SECRET_LIKE: usize = 24;
 const GAP: &str = "…";
 
-const GITHUB_STARTS: [&str; 6] = ["ghs_", "ghp_", "gho_", "ghu_", "ghr_", "github_pat_"];
-
 fn holds_github_token(word: &str) -> bool {
-    GITHUB_STARTS.iter().any(|start| {
-        word.find(start)
-            .is_some_and(|at| word.len() - at >= SECRET_LIKE)
-    })
+    token_shape::new_at(word).is_some()
+        || word
+            .char_indices()
+            .any(|(at, _)| token_shape::plain_start(&word[at..]))
 }
 
 fn hides(word: &str) -> bool {
@@ -175,6 +174,12 @@ mod tests {
             clean_reason("see (ghs_api), then"),
             Some("see (ghs_api), then".to_string())
         );
+    }
+
+    #[test]
+    fn a_file_name_that_starts_like_a_github_token_stays() {
+        let text = "wrote (ghr_v0.16.2_darwin_amd64.zip) now";
+        assert_eq!(clean_reason(text), Some(text.to_string()));
     }
 
     #[test]
