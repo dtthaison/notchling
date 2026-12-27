@@ -26,10 +26,13 @@ fn rank(row: &Value) -> u8 {
     if row.get("group").and_then(Value::as_str) != Some("completed") {
         return 0;
     }
-    let runs = |target: &Value| target.get("job").is_some() || target.get("process").is_some();
-    match row.get("target").is_some_and(runs) {
-        true => 1,
-        false => FINISHED,
+    let Some(target) = row.get("target") else {
+        return FINISHED;
+    };
+    match (target.get("process").is_some(), target.get("job").is_some()) {
+        (true, _) => 0,
+        (false, true) => 1,
+        (false, false) => FINISHED,
     }
 }
 
@@ -209,6 +212,21 @@ mod tests {
                 names(&[]),
             ]
         );
+    }
+
+    #[test]
+    fn an_open_idle_session_stays_before_newer_jobs_at_rest() {
+        let mut open = row("open", "completed", 1);
+        open["target"] = json!({"process": 7});
+        let mut rows = vec![open];
+        for n in 0..20 {
+            let mut job = row(&format!("job{n}"), "completed", 100 + n);
+            job["target"] = json!({"job": n});
+            rows.push(job);
+        }
+        let left = newest(rows, 5, 10_000);
+        assert_eq!(left.len(), 5);
+        assert_eq!(left[0]["id"], "open");
     }
 
     #[test]
