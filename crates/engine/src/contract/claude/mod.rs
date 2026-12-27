@@ -4,6 +4,7 @@ use crate::control::slash::{self, SlashCommand};
 use std::path::Path;
 
 pub mod chrome;
+pub mod job_command;
 pub mod subagents;
 pub mod support;
 

@@ -484,7 +484,7 @@ fn a_take_back_never_starts_a_session_that_has_ended() {
         let list = json!([row("job-a", target, "completed", Some(&path))]);
         let roots = Roots {
             main_dir: dir.clone(),
-            lanes_file: PathBuf::from("/nonexistent/lanes.json"),
+            lanes_file: dir.join("lanes.json"),
         };
         let s = setup_in(true, PROMPT, list, roots, None);
         let args = json!({"id": "job-a"});
