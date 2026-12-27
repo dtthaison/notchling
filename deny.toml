@@ -30,6 +30,7 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant is unmaintained. gpui > oo7 and ashpd > zbus; the Linux desktop portal, not compiled on macOS." },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names is unmaintained. Same path as zvariant: gpui > oo7 and ashpd > zbus." },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is unmaintained. Same path as zvariant: gpui > oo7 and ashpd > zbus." },
+    { id = "RUSTSEC-2026-0724", reason = "zbus before 6.9 stops reading after an unknown header field. Same path as zvariant: gpui > oo7 and ashpd > zbus; no build of ours compiles it, and gpui's ashpd and oo7 need zbus 5." },
 ]
 
 [licenses]
