@@ -495,7 +495,7 @@ fn a_change_the_user_approved_is_the_users_before_anyone_wakes() {
     let grant = f.granted(&mut p);
     let row = f.under("hello");
     let out = f
-        .agent(ops::OUTBOX_EDIT, json!({"id": row.id, "text": "/compact"}))
+        .agent(ops::OUTBOX_EDIT, json!({"id": row.id, "text": "/tidy the notes"}))
         .expect("asks");
     let card = card_of(&out);
     f.close_quietly(&grant);
