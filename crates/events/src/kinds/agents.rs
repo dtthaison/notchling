@@ -36,6 +36,13 @@ log_choice! {
 }
 
 log_choice! {
+    pub enum RespawnEnd {
+        Refused = "refused",
+        TimedOut = "timed_out",
+    }
+}
+
+log_choice! {
     pub enum HeldThen {
         SentAtTurnEnd = "sent_at_turn_end",
         Replaced = "replaced",
@@ -183,6 +190,7 @@ kinds! {
             result: SendResult,
             why: Option<FailWhy>,
             waited_ms: Option<Millis>,
+            respawn: Option<RespawnEnd>,
         }
     }
     SessionReplyHeld = "session.reply_held", kv 1 {

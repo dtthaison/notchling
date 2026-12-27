@@ -204,11 +204,53 @@ fn a_not_trusted_text_for_a_folder_that_is_trusted_is_only_a_wake_retry() {
     );
 }
 
+fn ended_and_refused_for_trust(tag: &str) -> (Rig, Folder, String, String) {
+    let r = rig_with(Options::default());
+    let (keep, cwd, dir) = folder(&r, tag);
+    r.launched.refuses.store(true, Ordering::SeqCst);
+    *r.launched.says.lock().unwrap() = REASON.to_string();
+    r.files.set_state(IDLE, "done");
+    (r, keep, cwd, dir)
+}
+
+#[test]
+fn an_ended_job_refused_for_trust_is_not_attached_and_noted_as_untrusted() {
+    let (r, _keep, _cwd, _dir) = ended_and_refused_for_trust("noted");
+    let row = r.send("job-idle", "hi");
+    r.postmen.postman(IDLE).pass(r.at(T0));
+    assert_eq!((r.attaches(), r.typed()), (0, String::new()));
+    assert_eq!(listed(&r, &row.id)["error"], REASON);
+    let why: Vec<_> = crate::event_assert::of(&r.sink, "session.reply")
+        .iter()
+        .map(|e| crate::event_assert::text(e, "why"))
+        .collect();
+    assert_eq!(why, [Some("untrusted".to_string())]);
+}
+
+#[test]
+fn resume_of_a_job_refused_for_trust_says_so_and_starts_nothing() {
+    let (r, _keep, _cwd, _dir) = ended_and_refused_for_trust("resume");
+    let row = r.send("job-idle", "hi");
+    assert_eq!(r.courier.resume(&row).unwrap_err().message, REASON);
+    assert_eq!(r.attaches(), 0);
+}
+
+#[test]
+fn a_not_trusted_respawn_in_a_trusted_folder_goes_on_to_the_attach() {
+    let (r, _keep, cwd, dir) = ended_and_refused_for_trust("wrong");
+    trust_in(&dir, &cwd);
+    let row = r.send("job-idle", "is it green?");
+    r.postmen.postman(IDLE).pass(r.at(T0));
+    assert_eq!(r.typed().matches("is it green?").count(), 1);
+    assert_eq!(r.row(&row.id), None);
+}
+
 #[test]
 fn a_refusal_on_the_last_counted_try_still_waits_for_the_trust() {
     let r = rig_with(Options::default());
     let (_keep, _cwd, _dir) = folder(&r, "last");
     r.launched.refuses.store(true, Ordering::SeqCst);
+    r.refuse.store(true, Ordering::SeqCst);
     r.files.set_state(IDLE, "done");
     let row = r.send("job-idle", "hi");
     let mut p = r.postmen.postman(IDLE);

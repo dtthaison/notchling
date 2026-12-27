@@ -1,4 +1,4 @@
-use super::run::is_untrusted;
+use super::run::{is_timeout, is_untrusted};
 use super::*;
 use std::cell::RefCell;
 
@@ -121,6 +121,18 @@ fn a_timeout_names_the_command_and_the_limit() {
             "claude stop didn't finish in 60 s.".into()
         ))
     );
+}
+
+#[test]
+fn only_our_own_words_for_a_command_out_of_time_count_as_a_timeout() {
+    assert!(is_timeout("claude respawn didn't finish in 60 s."));
+    for other in [
+        "No job to respawn",
+        "claude respawn exited with code 1.",
+        "The worker didn't finish in time",
+    ] {
+        assert!(!is_timeout(other), "{other}");
+    }
 }
 
 fn rm_plan(current_keeps_going: bool) -> Plan {

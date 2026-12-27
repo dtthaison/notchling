@@ -14,6 +14,8 @@ pub(crate) mod outbox_login_tests;
 pub mod outbox_ops;
 #[path = "postman.rs"]
 pub mod outbox_postman;
+#[path = "respawn.rs"]
+pub(crate) mod outbox_respawn;
 #[cfg(test)]
 #[path = "restart_tests.rs"]
 pub(crate) mod outbox_restart_tests;

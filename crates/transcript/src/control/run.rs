@@ -38,6 +38,10 @@ pub fn is_untrusted(message: &str) -> bool {
     message.contains("not trusted")
 }
 
+pub fn is_timeout(message: &str) -> bool {
+    message.starts_with("claude ") && message.contains(" didn't finish in ")
+}
+
 pub fn is_daemon_auth(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     lower.contains("control key") && has_word(message, "EAUTH")

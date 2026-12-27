@@ -1,6 +1,7 @@
-use crate::acting_events::{attach_why, session_ref, why_of};
+use crate::acting_events::{attach_why, session_ref, why_of, TryNote};
 use crate::acting_ops::{shown_box, ActingOps, NoLog};
 use crate::outbox_postman::Couriers;
+use crate::outbox_respawn::{shown, Refusal};
 use crate::outbox_rows::reply_via;
 use crate::outbox_running::holds_retry;
 use crate::outbox_verify::SafeModes;
@@ -24,6 +25,7 @@ use notchling_engine::transcript::locate::{
 };
 use notchling_engine::transcript::queue_state::{queue_state, QueueState};
 use notchling_engine::transcript::restart;
+use notchling_events::kinds::agents::RespawnEnd;
 use notchling_events::kinds::choices::FailWhy;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::Value;
@@ -281,6 +283,7 @@ struct Memo {
     last_seen: Option<i64>,
     answer: Option<AnswerWatch>,
     untrusted: Option<String>,
+    respawn: Option<Refusal>,
 }
 
 pub struct ClaudeCourier {
@@ -364,7 +367,7 @@ impl ClaudeCourier {
         let memo = memos.entry(row.session.clone()).or_default();
         if !confirmed {
             memo.untrusted = None;
-            return Failure::Wake(why);
+            return Failure::Wake(shown(&why, None));
         }
         memo.untrusted = Some(agent.cwd.clone());
         drop(memos);
@@ -387,8 +390,104 @@ impl ClaudeCourier {
     }
 
     pub fn resume(&self, row: &Row) -> Result<(), ApiError> {
-        self.respawn(row)
-            .map_err(|e| ApiError::new(ErrorCode::Failed, e.to_string()))
+        let Err(e) = self.respawn(row) else {
+            return Ok(());
+        };
+        let why = e.to_string();
+        let Some(agent) = self.files.row(&row.session).filter(Agent::can_reply) else {
+            return Err(ApiError::new(ErrorCode::Failed, shown(&why, None)));
+        };
+        let trusts = || {
+            !self
+                .acting
+                .needs_trust(&agent.cwd, agent.config_dir.as_deref())
+        };
+        if is_untrusted(&why) && !trusts() {
+            return Err(ApiError::new(ErrorCode::Failed, why));
+        }
+        let refusal = self.keep_refusal(row, &why);
+        if refusal.end == RespawnEnd::Refused {
+            self.attach_next(row, refusal);
+        }
+        Ok(())
+    }
+
+    fn keep_refusal(&self, row: &Row, why: &str) -> Refusal {
+        let refusal = Refusal::of(why);
+        if let Some(file) = &self.acting.reply_screen_file {
+            crate::reply_screen::keep_respawn(file, &row.session, &refusal.why, (self.clock)());
+        }
+        refusal
+    }
+
+    fn attach_next(&self, row: &Row, refusal: Refusal) {
+        lock(&self.memos)
+            .entry(row.session.clone())
+            .or_default()
+            .respawn = Some(refusal);
+    }
+
+    fn earlier_refusal(&self, row: &Row) -> Option<Refusal> {
+        lock(&self.memos).get_mut(&row.session)?.respawn.take()
+    }
+
+    fn start_again(&self, row: &Row, agent: &Agent) -> Result<Option<Refusal>, Failure> {
+        if let Some(earlier) = self.earlier_refusal(row) {
+            return Ok(Some(earlier));
+        }
+        let Err(e) = self.respawn(row) else {
+            return Ok(None);
+        };
+        let why = e.to_string();
+        if is_untrusted(&why) {
+            let failure = self.refused(row, agent, why.clone());
+            if matches!(failure, Failure::Untrusted(_)) {
+                self.note(
+                    row,
+                    agent,
+                    Some(FailWhy::Untrusted),
+                    Some(RespawnEnd::Refused),
+                );
+                return Err(failure);
+            }
+        }
+        self.forget_refusal(row);
+        let refusal = self.keep_refusal(row, &why);
+        let up = || self.files.ended(&row.session) == Ended::No;
+        if refusal.end == RespawnEnd::TimedOut && !up() {
+            self.note(row, agent, Some(FailWhy::Timeout), Some(refusal.end));
+            self.attach_next(row, refusal);
+            return Err(Failure::Timeout);
+        }
+        Ok(Some(refusal))
+    }
+
+    fn never_woke(&self, row: &Row, refusal: Option<&Refusal>) -> Option<Failure> {
+        let refusal = refusal?;
+        let asleep =
+            !self.stopped.load(Ordering::SeqCst) && self.files.ended(&row.session) == Ended::Done;
+        asleep.then(|| Failure::Wake(refusal.why.clone()))
+    }
+
+    fn why_asleep(
+        &self,
+        row: &Row,
+        agent: &Agent,
+        failure: Failure,
+        tried: Tried,
+        refusal: Option<&Refusal>,
+    ) -> Failure {
+        let failure = match failure {
+            Failure::Timeout | Failure::NoInput | Failure::Pty(_) if !tried.pasted => {
+                self.never_woke(row, refusal).unwrap_or(failure)
+            }
+            other => other,
+        };
+        match failure {
+            Failure::Wake(why) if is_untrusted(&why) => self.refused(row, agent, why),
+            Failure::Wake(why) => Failure::Wake(shown(&why, refusal)),
+            other => other,
+        }
     }
 
     #[cfg(any(test, feature = "testkit"))]
@@ -460,14 +559,26 @@ impl ClaudeCourier {
         }
     }
 
-    fn try_once(&self, row: &Row, agent: &Agent, guarded: bool) -> (TryEnd, Tried, Option<String>) {
+    fn try_once(
+        &self,
+        row: &Row,
+        agent: &Agent,
+        guarded: bool,
+        refusal: Option<&Refusal>,
+    ) -> (TryEnd, Tried, Option<String>) {
+        let respawn = refusal.map(|refusal| refusal.end);
         let open = lock(&self.attaches).remove(&row.session);
         let (mut pty, plan) = match open {
             Some(pty) => (pty, plan::reply_in(&row.text)),
             None => match self.acting.attach(agent) {
                 Ok(pty) => (pty, plan::reply_waking(&row.text)),
                 Err(err) => {
-                    self.note(row, agent, Some(attach_why(&err)));
+                    if let Some(failure) = self.never_woke(row, refusal) {
+                        self.note(row, agent, Some(why_of(&failure)), respawn);
+                        let why = refusal.map(|refusal| refusal.why.clone());
+                        return (TryEnd::Failed(failure), NOTHING, why);
+                    }
+                    self.note(row, agent, Some(attach_why(&err)), respawn);
                     return (TryEnd::AttachFailed, NOTHING, None);
                 }
             },
@@ -518,19 +629,19 @@ impl ClaudeCourier {
             self.acting.attempts.note(&agent.id, text, began);
         }
         if refused.load(Ordering::SeqCst) {
-            self.note(row, agent, Some(FailWhy::NotIdle));
+            self.note(row, agent, Some(FailWhy::NotIdle), respawn);
             return (TryEnd::NotIdle, tried, None);
         }
         match played {
             Ok(_) if row.kind == Kind::Command && asks_something(pty.as_mut(), &row.text) => {
                 self.acting.attempts.forget(&agent.id);
-                self.note(row, agent, None);
+                self.note(row, agent, None, respawn);
                 (TryEnd::Asked, tried, None)
             }
             Ok(_) => {
                 self.acting.attempts.forget(&agent.id);
                 lock(&self.attaches).insert(row.session.clone(), pty);
-                self.note(row, agent, None);
+                self.note(row, agent, None, respawn);
                 (TryEnd::Ok, tried, None)
             }
             Err(failure) => {
@@ -539,9 +650,10 @@ impl ClaudeCourier {
                         notchling_engine::transcript::login::login_needed_in_file(&path)
                     })
                 });
+                let failure = self.why_asleep(row, agent, failure, tried, refusal);
                 self.keep(row, &failure, pty.as_mut(), &trail);
                 let note = self.note_of(row, &failure, tried.entered, pty.as_mut());
-                self.note(row, agent, Some(why_of(&failure)));
+                self.note(row, agent, Some(why_of(&failure)), respawn);
                 (TryEnd::Failed(failure), tried, note)
             }
         }
@@ -585,17 +697,26 @@ impl ClaudeCourier {
         crate::reply_screen::keep(file, &row.session, failure, &head, &pty.screen(), now);
     }
 
-    fn note(&self, row: &Row, agent: &Agent, failure: Option<FailWhy>) {
-        let waited = row
+    fn note(
+        &self,
+        row: &Row,
+        agent: &Agent,
+        failure: Option<FailWhy>,
+        respawn: Option<RespawnEnd>,
+    ) {
+        let waited_ms = row
             .attempt_ms
             .map(|at| at.saturating_sub(row.queued_ms))
             .and_then(|ms| u64::try_from(ms).ok());
-        self.acting.note_reply(
+        self.acting.note_try(
             session_ref(agent),
             reply_via(row.via),
             row.text.chars().count(),
-            failure,
-            waited,
+            TryNote {
+                failure,
+                waited_ms,
+                respawn,
+            },
             false,
         );
     }
@@ -674,35 +795,26 @@ impl Courier for ClaudeCourier {
         if ended {
             self.close(&row.session);
         }
-        if ended {
-            if let Err(e) = self.respawn(row) {
-                let (why, failure) = match e {
-                    ControlError::Untrusted(why) | ControlError::Failed(why)
-                        if is_untrusted(&why) =>
-                    {
-                        (why.clone(), self.refused(row, &agent, why))
-                    }
-                    _ => {
-                        let why = notchling_locale::chat::outbox_ended_unresumable().to_string();
-                        self.forget_refusal(row);
-                        (why.clone(), Failure::Wake(why))
-                    }
-                };
-                self.note(row, &agent, Some(why_of(&failure)));
-                return (TryEnd::Failed(failure), NOTHING, Some(why));
+        let refusal = match ended {
+            true => match self.start_again(row, &agent) {
+                Ok(refusal) => refusal,
+                Err(failure) => {
+                    let why = match &failure {
+                        Failure::Untrusted(why) => why.clone(),
+                        other => other.to_string(),
+                    };
+                    return (TryEnd::Failed(failure), NOTHING, Some(why));
+                }
+            },
+            false => {
+                self.earlier_refusal(row);
+                None
             }
-        }
-        let (end, tried, note) = self.try_once(row, &agent, guarded);
-        let end = match end {
-            TryEnd::Failed(Failure::Wake(why)) if is_untrusted(&why) => {
-                TryEnd::Failed(self.refused(row, &agent, why))
-            }
-            TryEnd::Failed(failure) => {
-                self.forget_refusal(row);
-                TryEnd::Failed(failure)
-            }
-            other => other,
         };
+        let (end, tried, note) = self.try_once(row, &agent, guarded, refusal.as_ref());
+        if matches!(&end, TryEnd::Failed(failure) if !matches!(failure, Failure::Untrusted(_))) {
+            self.forget_refusal(row);
+        }
         (end, tried, note)
     }
 

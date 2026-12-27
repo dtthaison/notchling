@@ -194,12 +194,21 @@ impl Verifier for Script {
 pub struct Recorder {
     pub runs: Mutex<Vec<Vec<String>>>,
     pub refuses: AtomicBool,
+    pub hangs: AtomicBool,
     pub says: Mutex<String>,
+    pub during: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Launcher for Recorder {
     fn run(&self, command: &Command, _timeout: Duration) -> Result<LaunchOutput, LaunchError> {
         self.runs.lock().unwrap().push(command.argv.clone());
+        let during = self.during.lock().unwrap().take();
+        if let Some(during) = during {
+            during();
+        }
+        if self.hangs.load(Ordering::SeqCst) {
+            return Err(LaunchError::Timeout(60));
+        }
         let refused = self.refuses.load(Ordering::SeqCst);
         Ok(LaunchOutput {
             code: i32::from(refused),
