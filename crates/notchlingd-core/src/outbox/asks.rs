@@ -461,6 +461,9 @@ impl OutboxOps {
         {
             return Ok(json!({"removed": true}));
         }
+        if digest(row) == shown {
+            self.settles_earlier(&row.id, super::untyped::Named::Words(&row.text))?;
+        }
         match self
             .store
             .remove_shown(&row.id, shown)

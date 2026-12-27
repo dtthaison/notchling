@@ -244,6 +244,7 @@ fn a_message_with_no_known_holder_is_never_called_lost_while_a_process_runs() {
     let (e, first) = queued();
     let row = Row {
         held_by: None,
+        earlier: None,
         ..e.r.row(&first).unwrap()
     };
     starts_again(&e, Some(10 * MINUTE));

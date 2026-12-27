@@ -150,7 +150,10 @@ impl Shared {
         if self.calls(JOBS[n], ops::OUTBOX_DISCARD, &args).is_ok() {
             let mut book = self.book.lock().unwrap();
             for row in rows.iter().filter(|row| row.state != State::Sending) {
-                book.taken_away(&words_in(&row.text), row.state);
+                match row.earlier {
+                    Some(_) => book.hidden(&words_in(&row.text)),
+                    None => book.taken_away(&words_in(&row.text), row.state),
+                }
             }
         }
     }

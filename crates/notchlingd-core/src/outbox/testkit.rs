@@ -52,8 +52,9 @@ thread_local! {
     static CLOCK: RefCell<Option<Arc<AtomicI64>>> = const { RefCell::new(None) };
 }
 
-pub(crate) fn clock_of_this_thread() -> Option<i64> {
-    CLOCK.with_borrow(|clock| clock.as_ref().map(|clock| clock.load(Ordering::SeqCst)))
+pub fn now_ms() -> i64 {
+    let set = CLOCK.with_borrow(|clock| clock.as_ref().map(|clock| clock.load(Ordering::SeqCst)));
+    set.unwrap_or_else(notchling_engine::reply::popall::now_ms)
 }
 
 pub(crate) fn set_clock_of_this_thread(clock: Option<Arc<AtomicI64>>) {

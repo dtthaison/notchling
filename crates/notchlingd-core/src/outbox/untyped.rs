@@ -129,6 +129,15 @@ impl OutboxOps {
         Ok(joint.map_or_else(Vec::new, |joint| joint.others))
     }
 
+    pub(super) fn names(&self, row: &Row, named: Named<'_>) -> bool {
+        match named {
+            Named::Words(words) if words != row.text => {
+                named.parts(lock(&self.untyped).joints.get(&row.id))
+            }
+            _ => true,
+        }
+    }
+
     fn publish_parted(&self, id: &str, others: &[Row]) {
         for id in std::iter::once(id).chain(others.iter().map(|row| row.id.as_str())) {
             if let Ok(Some(row)) = self.store.get(id) {
@@ -188,11 +197,14 @@ impl OutboxOps {
         &self,
         id: &str,
         whose: &Whose,
-        from: Option<&str>,
+        (from, takes): (Option<&str>, bool),
         change: impl Fn() -> Result<Change, String>,
     ) -> Result<Change, ApiError> {
         match self.change(id, whose, &change)? {
             Change::Busy if self.pull_untyped(id, Named::by(from))? => {
+                if takes {
+                    self.settles_earlier(id, Named::by(from))?;
+                }
                 self.change(id, whose, &change)
             }
             done => Ok(done),

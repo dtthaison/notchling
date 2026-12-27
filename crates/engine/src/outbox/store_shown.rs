@@ -48,7 +48,8 @@ impl OutboxStore {
         }
         let changed = tx
             .execute(
-                "DELETE FROM outbox WHERE id = ?1 AND state NOT IN ('sending', 'in_queue')",
+                "DELETE FROM outbox WHERE id = ?1 AND state NOT IN ('sending', 'in_queue')
+                   AND (earlier IS NULL OR state = 'unsure')",
                 [id],
             )
             .map_err(db_err)?;
@@ -68,7 +69,7 @@ impl OutboxStore {
         let Some(row) = fetch(&tx, id)? else {
             return Ok((Change::Missing, None));
         };
-        if matches!(row.state, State::Sending | State::InQueue) {
+        if matches!(row.state, State::Sending | State::InQueue) || row.copy_may_be_in() {
             return Ok((Change::Busy, None));
         }
         if row.text != words {
@@ -135,9 +136,15 @@ impl OutboxStore {
                 "UPDATE outbox SET state = 'queued', clear_box = ?2, why = NULL,
                      next_ms = NULL, updated_ms = ?3,
                      aside_at_ms = NULL, aside_ms = NULL, hold_ms = NULL,
-                     done_from = NULL, woke = 0, unsent = 0
+                     done_from = NULL, woke = 0, unsent = 0, earlier = ?5
                  WHERE id = ?1 AND state = ?4",
-                params![id, i64::from(clear_box), now_ms, from.as_str()],
+                params![
+                    id,
+                    i64::from(clear_box),
+                    now_ms,
+                    from.as_str(),
+                    earlier::text_of(earlier::earlier_of(&row))
+                ],
             )
             .map_err(db_err)?;
         tx.commit().map_err(db_err)?;

@@ -18,7 +18,10 @@ use users::{Deed, Names};
 use world::{Armed, By, Crash, Door, Moment, Record, Shared, Wake, JOBS};
 
 const SEEDS: &str = "NOTCHLING_QUEUE_SEEDS";
-const EACH_RUN: u64 = 400;
+const EACH_RUN: u64 = 60;
+const RETRIED: u64 = 1_000_000;
+const EACH_RETRIED: u64 = 10;
+const FOUND_A_FAULT: [u64; 8] = [110, 340, 409, 742, 822, 6_003, 15_165, 16_249];
 const MOST_PASSES: usize = 30_000;
 const SECOND: i64 = 1_000;
 const MINUTE: i64 = 60 * SECOND;
@@ -199,6 +202,45 @@ impl Dice {
             _ if self.below(8) == 0 => Event::Card(self.pick()),
             _ => Event::Presses(self.pick(), self.below(3) == 0),
         }
+    }
+
+    fn retried(&mut self) -> Vec<Event> {
+        let at = self.of(&[Moment::Enters, Moment::Typed, Moment::Proves]);
+        let turn = self.of(&[SECOND, 20 * SECOND, 10 * MINUTE]);
+        let late = self.of(&[0, 3 * SECOND, 20 * SECOND, 45 * SECOND]);
+        let door = self.of(&[
+            Door::Open,
+            Door::Dialog,
+            Door::NeverUp,
+            Door::Shut,
+            Door::NoBox,
+        ]);
+        let mut events = vec![Event::TurnsTake(0, turn), Event::Late(0, late)];
+        if self.below(2) == 0 {
+            events.push(Event::UserTypes(0));
+        }
+        events.extend([
+            Event::During(at, 0, Deed::Crash),
+            Event::Sends(0, self.of(&[1, 2, 3])),
+            Event::Doors(0, door),
+        ]);
+        let between = self.below(3);
+        events.extend((0..between).map(|_| self.event()));
+        events.push(Event::Presses(0, false));
+        let between = self.below(3);
+        events.extend((0..between).map(|_| self.event()));
+        events.push(Event::Does(self.deed()));
+        events
+    }
+
+    fn events_of(seed: u64) -> Vec<Event> {
+        let mut dice = Dice::new(seed);
+        let mut events = match seed >= RETRIED {
+            true => dice.retried(),
+            false => Vec::new(),
+        };
+        events.extend(dice.events());
+        events
     }
 
     fn events(&mut self) -> Vec<Event> {
@@ -437,23 +479,25 @@ fn told(seed: u64, events: &[Event], rule: Rule) -> String {
     format!("seed {seed}: {rule:?}: {what}\n    {kept:?}")
 }
 
-fn seeds() -> (std::ops::Range<u64>, bool) {
+fn seeds() -> (Vec<u64>, bool) {
     let Ok(asked) = std::env::var(SEEDS) else {
-        return (0..EACH_RUN, false);
+        let retried = RETRIED..RETRIED + EACH_RETRIED;
+        let all = (0..EACH_RUN).chain(FOUND_A_FAULT).chain(retried);
+        return (all.collect(), false);
     };
     let number = |text: &str| text.trim().parse::<u64>().expect("a number of seeds");
     let range = match asked.split_once("..") {
         Some((from, to)) => number(from)..number(to),
         None => 0..number(&asked),
     };
-    (range, true)
+    (range.collect(), true)
 }
 
-fn faults_in(seeds: std::ops::Range<u64>, each: usize) -> Vec<String> {
+fn faults_in(seeds: Vec<u64>, each: usize) -> Vec<String> {
     let mut seen: std::collections::HashMap<Rule, usize> = Default::default();
     let mut found = Vec::new();
     for seed in seeds {
-        let events = Dice::new(seed).events();
+        let events = Dice::events_of(seed);
         let Some(fault) = fault_of(&events) else {
             continue;
         };

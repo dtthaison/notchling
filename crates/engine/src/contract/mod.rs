@@ -37,7 +37,7 @@ pub use capability::{Capability, Group};
 pub use notchling_transcript::tool::Tool;
 pub use provider::{Provider, Removal};
 pub use registry::{Cell, Registry};
-pub use send_back::WhenSending;
+pub use send_back::{EarlierCopy, WhenSending};
 pub use session_action::{SessionAction, ToolCommands};
 pub use support::{Flow, Kind, Support, Unsupported};
 

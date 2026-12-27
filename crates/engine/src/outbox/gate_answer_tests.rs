@@ -31,6 +31,7 @@ fn row(why: Option<Why>, updated_ms: i64) -> Row {
         unsent: false,
         handed: false,
         held_by: None,
+        earlier: None,
     }
 }
 

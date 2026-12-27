@@ -977,13 +977,10 @@ pub fn age<K>(marks: &Mutex<HashMap<K, Instant>>, by: Duration) {
     }
 }
 
-pub fn now_ms() -> i64 {
-    #[cfg(test)]
-    if let Some(now) = crate::outbox_testkit::clock_of_this_thread() {
-        return now;
-    }
-    notchling_engine::reply::popall::now_ms()
-}
+#[cfg(test)]
+pub use crate::outbox_testkit::now_ms;
+#[cfg(not(test))]
+pub use notchling_engine::reply::popall::now_ms;
 
 fn typing_key(agent: &Agent) -> String {
     match &agent.target {

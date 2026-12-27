@@ -82,8 +82,18 @@ impl Book {
         }
     }
 
+    pub(super) fn hidden(&mut self, words: &[String]) {
+        self.each(words, |told| told.may_be_in = true);
+    }
+
     pub(super) fn taken_away(&mut self, words: &[String], state: State) {
         let may_be_in = matches!(state, State::Unsure | State::InQueue);
+        let read = |told: &&Told| told.reached > 0 && words.contains(&told.words);
+        let read = self.told.iter().find(read).map(|told| told.words.clone());
+        if let Some(words) = read.filter(|_| !may_be_in) {
+            let what = format!("{words:?} was taken away after the session read it");
+            self.fault(Rule::TakenBack, what);
+        }
         self.each(words, |told| match may_be_in {
             true => told.may_be_in = true,
             false => told.away = true,

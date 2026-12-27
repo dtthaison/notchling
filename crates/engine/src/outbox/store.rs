@@ -10,6 +10,8 @@ use rusqlite::{params, Connection, TransactionBehavior};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
+#[path = "store_earlier.rs"]
+mod earlier;
 #[path = "store_memory.rs"]
 mod memory;
 #[path = "store_part.rs"]
@@ -22,7 +24,7 @@ mod stops;
 const COLUMNS: &str = "n, id, session, tool, kind, text, options, via, state, why, clear_box, \
     queued_ms, updated_ms, attempt_ms, seen_before, queued_before, tries, next_ms, noticed_ms, \
     anchor_file, anchor_slack_ms, aside_at_ms, aside_ms, hold_ms, joined, awaited, done_from, unsent, \
-    handed, held_by";
+    handed, held_by, earlier";
 
 const JOIN: &str = "\n\n";
 
@@ -128,6 +130,7 @@ fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         unsent,
         handed: r.get::<_, i64>(28)? != 0 || tries > 0,
         held_by: shown::held_in(r.get(29)?, r.get(13)?),
+        earlier: earlier::read(r.get(30)?),
     })
 }
 
@@ -511,6 +514,7 @@ impl OutboxStore {
             || head.kind != Kind::Prompt
             || head.clear_box
             || head.awaited
+            || head.earlier.is_some()
             || typed_as_command(head.tool, &head.text)
             || spoken_by(&head)
             || (head.tool == Tool::Notchling && head.tries > 1)
@@ -618,7 +622,7 @@ impl OutboxStore {
                  attempt_ms = NULL, seen_before = NULL, queued_before = NULL,
                  anchor_file = NULL, anchor_slack_ms = NULL,
                  handed = CASE WHEN ?5 THEN 0 ELSE handed END
-             WHERE id = ?1 AND state IN ({})",
+             WHERE id = ?1 AND earlier IS NULL AND state IN ({})",
             states(EDITABLE)
         );
         let kind = Kind::of(row.tool, text);
@@ -654,7 +658,8 @@ impl OutboxStore {
         }
         let changed = tx
             .execute(
-                "DELETE FROM outbox WHERE id = ?1 AND state NOT IN ('sending', 'in_queue')",
+                "DELETE FROM outbox WHERE id = ?1 AND state NOT IN ('sending', 'in_queue')
+                   AND (earlier IS NULL OR state = 'unsure')",
                 [id],
             )
             .map_err(db_err)?;
@@ -825,56 +830,6 @@ impl OutboxStore {
             true => row.done_from,
             false => seen.done_from,
         }))
-    }
-
-    fn requeue_with(
-        &self,
-        id: &str,
-        from: &[State],
-        clear_box: bool,
-        (tries, afresh): (Option<u32>, bool),
-        now_ms: i64,
-    ) -> Result<Change, String> {
-        let mut db = self.lock();
-        let tx = db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(db_err)?;
-        if fetch(&tx, id)?.is_none() {
-            return Ok(Change::Missing);
-        }
-        let sql = format!(
-            "UPDATE outbox SET state = 'queued', clear_box = ?2, why = NULL,
-                 attempt_ms = CASE WHEN ?4 IS NULL THEN attempt_ms END,
-                 seen_before = CASE WHEN ?4 IS NULL THEN seen_before END,
-                 queued_before = CASE WHEN ?4 IS NULL THEN queued_before END,
-                 anchor_file = CASE WHEN ?4 IS NULL THEN anchor_file END,
-                 anchor_slack_ms = CASE WHEN ?4 IS NULL THEN anchor_slack_ms END,
-                 next_ms = NULL, updated_ms = ?3,
-                 tries = COALESCE(?4, tries), aside_at_ms = NULL, aside_ms = NULL, hold_ms = NULL,
-                 done_from = CASE WHEN ?5 THEN NULL ELSE done_from END,
-                 woke = CASE WHEN ?5 THEN 0 ELSE woke END,
-                 unsent = CASE WHEN ?5 THEN 0 ELSE unsent END
-             WHERE id = ?1 AND state IN ({})",
-            states(from)
-        );
-        let changed = tx
-            .execute(
-                &sql,
-                params![
-                    id,
-                    i64::from(clear_box),
-                    now_ms,
-                    tries.map(i64::from),
-                    afresh
-                ],
-            )
-            .map_err(db_err)?;
-        tx.commit().map_err(db_err)?;
-        Ok(if changed > 0 {
-            Change::Done
-        } else {
-            Change::Busy
-        })
     }
 
     pub fn delete(&self, id: &str) -> Result<bool, String> {

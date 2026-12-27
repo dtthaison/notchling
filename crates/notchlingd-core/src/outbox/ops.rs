@@ -76,6 +76,7 @@ pub struct OutboxOps {
     wake: Mutex<Option<Wake>>,
     forget: Mutex<Option<Wake>>,
     resume: Mutex<Option<Resume>>,
+    looks: Mutex<Option<earlier::Looks>>,
     tell: Mutex<Option<Tell>>,
     remote: Mutex<Option<Arc<dyn RemoteRows>>>,
     codex_check: OnceLock<Check>,
@@ -201,6 +202,7 @@ impl OutboxOps {
             wake: Mutex::new(None),
             forget: Mutex::new(None),
             resume: Mutex::new(None),
+            looks: Mutex::new(None),
             tell: Mutex::new(None),
             remote: Mutex::new(None),
             codex_check: OnceLock::new(),
@@ -317,6 +319,7 @@ impl OutboxOps {
         lock(&self.wake).take();
         lock(&self.forget).take();
         lock(&self.resume).take();
+        lock(&self.looks).take();
         lock(&self.tell).take();
         lock(&self.remote).take();
     }
@@ -803,7 +806,8 @@ impl OutboxOps {
         refuse_menu(row.tool, text)?;
         let from = args.get("from").and_then(Value::as_str);
         let (_claim, fresh) = self.claim_to_edit(&row, from)?;
-        match self.change_untyped(&row.id, whose, from, || match fresh {
+        self.settles_earlier(&row.id, untyped::Named::by(from))?;
+        match self.change_untyped(&row.id, whose, (from, true), || match fresh {
             true => self.store.edit_fresh(&row.id, text, from, now_ms()),
             false => self.store.edit_from(&row.id, text, from, now_ms()),
         })? {
@@ -829,7 +833,7 @@ impl OutboxOps {
         let whose = if on { &Whose::Same } else { whose };
         let hold = || self.store.hold(&row.id, until, now);
         match match on {
-            true => self.change_untyped(&row.id, whose, None, hold)?,
+            true => self.change_untyped(&row.id, whose, (None, false), hold)?,
             false => self.change(&row.id, whose, hold)?,
         } {
             Change::Done => {}
@@ -971,6 +975,8 @@ mod mine_tests;
 #[path = "resend.rs"]
 mod resend;
 pub use resend::{Press, Resume};
+#[path = "earlier.rs"]
+mod earlier;
 #[cfg(test)]
 #[path = "ops_tests.rs"]
 mod tests;

@@ -204,6 +204,9 @@ impl Life {
     }
 
     fn ends(&mut self) {
+        for (_, line) in std::mem::take(&mut self.unwritten) {
+            append(&self.path, &line);
+        }
         self.runs = false;
         self.epoch += 1;
         self.queue.clear();
@@ -370,7 +373,7 @@ impl Shared {
                 false => AgentGroup::Completed,
             };
         }
-        let state = json!({"state": life.state, "name": "n", "cwd": "/tmp/none/demo",
+        let state = json!({"state": life.state, "name": "n", "cwd": main.join("demo").to_string_lossy(),
             "sessionId": life.path.file_stem().unwrap().to_string_lossy(),
             "linkScanPath": life.path.to_string_lossy(), "updatedAt": iso8601(life.written_ms),
             "inFlight": {"tasks": 0, "queued": 0}});
