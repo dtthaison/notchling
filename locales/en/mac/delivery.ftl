@@ -215,8 +215,8 @@ delivery-head-moved = the head moved while the files were read
 
 # In notchling delivery shadow, why the last look at a project was not complete: the GitHub App lacks permissions.
 delivery-shadow-needs-checks = the App needs the Checks and Commit statuses permissions (read)
-# Same place. GitHub refused to give the App a token. Checks and Commit statuses are names of permissions on GitHub.
-delivery-shadow-app-needs-results = The GitHub App needs read access to Checks and Commit statuses.
+# Same place. GitHub refused to give the App a token. Contents, Issues, Pull requests, Checks and Commit statuses are names of permissions on GitHub.
+delivery-shadow-app-needs-results = The GitHub App needs read access to Contents, Issues, Pull requests, Checks and Commit statuses.
 # Same place. Contents, Issues and Pull requests are names of permissions on GitHub.
 delivery-shadow-app-needs-basics = The GitHub App needs read access to Contents, Issues and Pull requests.
 # In notchling delivery status, under a project. $why is why the last look at it was not complete.

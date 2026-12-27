@@ -460,19 +460,18 @@ fn a_token_refused_for_a_permission_names_what_the_app_may_lack() {
         results: vec!["checks", "statuses"],
         ..app()
     };
-    for (app, lacks, told) in [
+    let everything = "The GitHub App needs read access to Contents, Issues, Pull requests, Checks and Commit statuses.";
+    for (tag, app, lacks, told) in [
+        ("results-checks", results.clone(), "checks", everything),
+        ("results-issues", results, "issues", everything),
         (
-            results,
-            "checks",
-            "The GitHub App needs read access to Checks and Commit statuses.",
-        ),
-        (
+            "basics-issues",
             app(),
             "issues",
             "The GitHub App needs read access to Contents, Issues and Pull requests.",
         ),
     ] {
-        let made = setup_with(&format!("sweep-lacks-{lacks}"), Some(app), false);
+        let made = setup_with(&format!("sweep-lacks-{tag}"), Some(app), false);
         made.github.lacks.lock().expect("lock").push(lacks);
         made.github.open(vec![row(1)]);
         made.pass();
@@ -482,13 +481,6 @@ fn a_token_refused_for_a_permission_names_what_the_app_may_lack() {
         assert_eq!(kept.as_deref(), Some(told));
         assert_eq!(made.rig.train.shadow_error_of("octo/other"), None);
     }
-}
-
-#[test]
-fn a_refused_token_of_the_reads_names_the_permissions_too() {
-    let told = super::unread(&Error::Status(422));
-    assert_eq!(told, words::shadow_app_needs_basics());
-    assert_eq!(super::unread(&Error::Status(500)), "GitHub answered 500");
 }
 
 #[test]

@@ -444,7 +444,7 @@ impl Recipe for VerifyHeads {
         let wait = Wait::read(&ctx.store, &project);
         let held = wait.fails > 0 && wait.until > now;
         if held {
-            let _ = ctx.store.set_run_note(&ctx.run.id, &wait.note());
+            ctx.keep_reason(&wait.note());
         }
         let Ok(Some(mapped)) = ctx.store.project_repo(&project) else {
             return RecipeOutcome::Blocked;
@@ -547,7 +547,7 @@ impl Recipe for VerifyHeads {
         if let Some(why) = refused {
             let next = wait.after_failure(&why, now);
             next.write(&ctx.store, &project);
-            let _ = ctx.store.set_run_note(&ctx.run.id, &next.note());
+            ctx.keep_reason(&next.note());
         } else if wait.fails > 0 && !held {
             Wait::default().write(&ctx.store, &project);
         }

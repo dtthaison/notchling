@@ -75,6 +75,7 @@ pub fn refusal(unseated: Unseated, now: i64) -> (ReviewError, String) {
         }
         Unseated::Refused(why) => (ReviewError::Failed, why),
     };
+    let why = crate::search_redact::mask(&why);
     (error, why.chars().take(MAX_WHY).collect())
 }
 

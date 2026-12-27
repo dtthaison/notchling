@@ -120,6 +120,18 @@ fn a_known_prefix_stays_so_the_kind_is_readable() {
 }
 
 #[test]
+fn a_gitlab_key_is_masked_in_quotes_and_before_a_comma() {
+    let key = concat!("glpat", "-Fake-Fake_Fake123456");
+    for (before, after) in [("\"", "\""), ("'", "'"), ("(", ", then"), ("saw ", ".")] {
+        assert_eq!(
+            mask(&format!("{before}{key}{after}")),
+            format!("{before}glpat-***{after}")
+        );
+    }
+    assert_eq!(mask("a glpat-key is short"), "a glpat-key is short");
+}
+
+#[test]
 fn an_email_takes_the_mask_email_form_and_keeps_the_sentence() {
     assert_eq!(
         mask("write to carol.jones@private-corp.example.com."),

@@ -466,6 +466,36 @@ fn status_says_why_the_last_shadow_pass_was_not_complete() {
 }
 
 #[test]
+fn status_lists_a_known_repository_with_a_shadow_error_and_nothing_kept() {
+    let rig = rig("shadow-error-listed");
+    let delivery = rig.delivery(vec![
+        ("one".to_string(), "Octo/Hello".to_string()),
+        ("again".to_string(), "octo/hello".to_string()),
+        ("two".to_string(), "octo/quiet".to_string()),
+    ]);
+    delivery.bind_shadow_errors(Arc::new(|project| {
+        project
+            .eq_ignore_ascii_case("octo/hello")
+            .then(|| "no App".to_string())
+    }));
+    let reply = delivery.status(&json!({})).expect("status");
+    let rows = reply["projects"].as_array().expect("rows");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["project"], "Octo/Hello");
+    assert_eq!(rows[0]["shadowError"], "no App");
+    assert!(rows[0]["last"].is_null());
+    assert_eq!(reply["hint"], HINT);
+    let text = crate::delivery_cli::delivery_text::status(&reply, NOW);
+    assert!(text.contains("no App"), "{text}");
+    delivery.metrics(&hello()).expect("metrics");
+    let kept = delivery.status(&json!({})).expect("status");
+    let rows = kept["projects"].as_array().expect("rows");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0]["last"].is_object());
+    assert_eq!(rows[0]["shadowError"], "no App");
+}
+
+#[test]
 fn config_get_reads_one_key() {
     let rig = rig("get-key");
     let delivery = rig.delivery(Vec::new());

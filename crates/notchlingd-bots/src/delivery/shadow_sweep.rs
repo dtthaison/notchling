@@ -15,7 +15,7 @@ use notchling_work::delivery::train::gates::{
 use notchling_work::delivery::train::github::{GithubHost, Jwt, READS_OF_RESULTS};
 use notchling_work::delivery::train::host::{Host, HostError};
 use notchling_work::github::write::WriteTransport;
-use notchling_work::github::{installs, Error, ReadTokens, Repo};
+use notchling_work::github::{installs, ReadTokens, Repo};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -217,10 +217,10 @@ impl ShadowSweep {
         let source = self.train.source();
         let branch = source
             .default_branch(repo)
-            .map_err(|e| words::shadow_branch_unreadable(&unread(&e)))?;
+            .map_err(|e| words::shadow_branch_unreadable(&e.to_string()))?;
         let text = source
             .config_text(repo, &branch)
-            .map_err(|e| words::shadow_file_unreadable(config::FILE, &unread(&e)))?;
+            .map_err(|e| words::shadow_file_unreadable(config::FILE, &e.to_string()))?;
         let loaded = config::load(text.as_deref());
         match loaded.state {
             ConfigState::Valid => Ok(Some(Project {
@@ -326,13 +326,6 @@ impl ShadowSweep {
             }
         }
         Ok(errors)
-    }
-}
-
-fn unread(error: &Error) -> String {
-    match error {
-        Error::Status(422) => words::shadow_app_needs_basics().to_string(),
-        other => other.to_string(),
     }
 }
 

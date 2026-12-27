@@ -712,7 +712,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("nobody"),
             Body::Plain("unknown"),
             Body::Plain("The GitHub App needs read access to Contents, Issues and Pull requests."),
-            Body::Plain("The GitHub App needs read access to Checks and Commit statuses."),
+            Body::Plain("The GitHub App needs read access to Contents, Issues, Pull requests, Checks and Commit statuses."),
             Body::Parts(&[Part::Lit("the default branch can't be read: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("the check runs can't be read: "), Part::Str(0)]),
             Body::Parts(&[Part::Str(0), Part::Lit(" is broken")]),

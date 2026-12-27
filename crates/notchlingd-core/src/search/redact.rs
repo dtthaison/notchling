@@ -4,7 +4,7 @@ use std::ops::Range;
 
 const HIDDEN: &str = "***";
 
-const PREFIXES: [(&str, usize); 13] = [
+const PREFIXES: [(&str, usize); 14] = [
     ("sk-ant-", 20),
     ("sk-", 20),
     ("github_pat_", 20),
@@ -13,6 +13,7 @@ const PREFIXES: [(&str, usize); 13] = [
     ("ghs_", 20),
     ("ghu_", 20),
     ("ghr_", 20),
+    ("glpat-", 22),
     ("xoxb-", 15),
     ("xoxp-", 15),
     ("xoxa-", 15),

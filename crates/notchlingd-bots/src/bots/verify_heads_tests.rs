@@ -334,6 +334,23 @@ fn a_refused_check_keeps_the_pass_and_stops_posting_for_a_while() {
 }
 
 #[test]
+fn a_refused_check_is_noted_without_addresses() {
+    let rig = Rig::new(&[42], 42, &["bug"]);
+    rig.forge.fail(
+        "post_check_run",
+        SHA_A,
+        ForgeError::denied("not carol.jones@private.example.com"),
+    );
+    let recipe = rig.recipe(Some(FakeVerifier::new("reproduced")));
+    for run in ["r1", "r2"] {
+        rig.store.start_run(&rig.ctx(run).run).unwrap();
+        assert_eq!(rig.tick(&recipe, run), RecipeOutcome::Pass);
+        let note = rig.store.run_note(run).unwrap().expect("a note");
+        assert!(!note.contains("jones"), "{note}");
+    }
+}
+
+#[test]
 fn without_a_verifier_the_run_is_blocked() {
     let rig = Rig::new(&[42], 42, &["bug"]);
     assert_eq!(rig.tick(&rig.recipe(None), "r1"), RecipeOutcome::Blocked);
