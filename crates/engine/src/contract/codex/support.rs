@@ -87,9 +87,7 @@ pub fn support(c: Capability) -> Support {
             "Mac Sidebar row: the active login's email; the phone row has no account field",
         ),
         Capability::SessionNewApp => Support::native("New Session sheet, Codex section"),
-        Capability::SessionNewAgent => {
-            Support::gap("v2: session.start with tool codex; it answers not_yet")
-        }
+        Capability::SessionNewAgent => Support::native("session.start with tool codex"),
         Capability::PhoneReply => Support::native("The exec channel takes phone replies"),
         Capability::TurnGate => Support::native(
             "After the turn: Codex has no Stop hook, so a failure goes back as the next message",

@@ -2,6 +2,7 @@ use super::subagents::Subagents;
 use super::{Capability, Provider, Support, Tool};
 
 pub mod chrome;
+pub mod start;
 pub mod subagents;
 pub mod support;
 
@@ -12,6 +13,7 @@ pub struct AntigravityProvider;
 
 impl AntigravityProvider {
     pub const WIRED: &'static [Capability] = &[
+        Capability::SessionNewAgent,
         Capability::SessionStop,
         Capability::SessionRemove,
         Capability::SessionResume,

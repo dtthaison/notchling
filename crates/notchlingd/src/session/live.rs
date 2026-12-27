@@ -307,8 +307,12 @@ impl Directory for LiveDirectory {
         defaults_beside(self.endpoints.as_deref())
     }
 
-    fn offered_instead(&self, model: &str) -> Option<Vec<String>> {
-        self.catalog.as_ref()?.instead_of(model)
+    fn offered_instead(
+        &self,
+        tool: notchling_engine::contract::Tool,
+        model: &str,
+    ) -> Option<Vec<String>> {
+        self.catalog.as_ref()?.offered_instead(tool, model)
     }
 
     fn slash_commands(&self, target: &Target) -> Option<Vec<SlashCommand>> {

@@ -465,6 +465,31 @@ fn a_start_says_where_it_trusts_and_what_the_agent_keeps() {
 }
 
 #[test]
+fn a_start_of_any_tool_names_it_with_its_effort_and_whole_message() {
+    for tool in ["claude", "codex", "antigravity", "notchling"] {
+        let mut view = session_say();
+        view["change"]["action"] = json!("start");
+        view["facts"] = json!([
+            {"line": "consent-session-start", "args": {"tool": tool, "folder": "/work/shop", "name": "/work/shop"}},
+            {"line": "consent-session-effort", "args": {"effort": "high"}},
+        ]);
+        let card = ConsentCard::build(&view, &env()).expect("card");
+        assert_eq!(
+            card.facts,
+            vec![
+                t::consent::card_fact_session_start(super::tool_name(tool), "/work/shop"),
+                t::consent::card_fact_session_effort("high"),
+            ]
+        );
+        assert_ne!(super::tool_name(tool), super::tool_name(""));
+        assert_eq!(
+            card.value.expect("message").text,
+            "run the tests\nthen push"
+        );
+    }
+}
+
+#[test]
 fn a_start_with_a_model_names_it_and_one_without_shows_no_model_line() {
     let mut view = session_say();
     view["change"]["action"] = json!("start");

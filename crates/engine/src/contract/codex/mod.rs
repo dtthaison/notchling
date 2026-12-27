@@ -8,6 +8,7 @@ use crate::tools::codex::children::ChildSource;
 use crate::tools::codex::list;
 
 pub mod chrome;
+pub mod start;
 pub mod subagents;
 pub mod support;
 
@@ -26,6 +27,7 @@ impl CodexProvider {
     }
 
     pub const WIRED: &'static [Capability] = &[
+        Capability::SessionNewAgent,
         Capability::SessionStop,
         Capability::SessionRemove,
         Capability::SessionResume,

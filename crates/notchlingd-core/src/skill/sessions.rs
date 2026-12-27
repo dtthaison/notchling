@@ -83,7 +83,9 @@ Exit 4 with `other_organization` or `no_session` is not fixable by asking: the s
 - {reason} 300 characters or fewer, and never a secret.
 - {key} One key per logical request; a new request gets a new key.
 - `session new --message`: the first line names the task in a few words; the next lines say the rest. The first line is how the user finds the session later.
-- `session new --tool agent --endpoint <name> --model <model> [--mode plan|ask|edits]` starts a Notchling Agent session in the user's terminal over a saved endpoint (`agent endpoint list`). It takes no `--message` and never Full mode: the user picks that in Notchling.
+- `session new --tool claude|codex|agy|agent` picks the tool; without it the session is Claude Code. Every tool takes `--message` and `--model`. Codex and Antigravity need the message, and take `--effort`. The answer's `result.session` is the id that `sessions`, `session reply` and `watch` take.
+- `session new --tool agent --endpoint <name> --model <model> [--mode plan|ask|edits] [--effort low|medium|high|off]` starts a Notchling Agent session over a saved endpoint (`agent endpoint list`), never in Full mode: the user picks that in Notchling. `--terminal` opens it in the user's terminal instead; it then takes no message or effort, and the answer has no id.
+- A session starts on this Mac. For one on another machine, send a job with `dispatch`.
 - A reply, a command or an answer shows on the card as you wrote it: never put a token or a password in one."#;
 
 pub fn content(binary: &str) -> String {

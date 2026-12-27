@@ -1,5 +1,6 @@
 use crate::agent_launch::Listed;
 use notchling_agent::defaults::Defaults;
+use notchling_engine::contract::Tool as ToolId;
 use notchling_engine::control::slash::SlashCommand;
 use notchling_local_api::ApiError;
 use serde_json::json;
@@ -49,7 +50,7 @@ pub trait Directory: Send + Sync {
     fn agent_defaults(&self) -> Defaults {
         Defaults::default()
     }
-    fn offered_instead(&self, _model: &str) -> Option<Vec<String>> {
+    fn offered_instead(&self, _tool: ToolId, _model: &str) -> Option<Vec<String>> {
         None
     }
     fn slash_commands(&self, _target: &Target) -> Option<Vec<SlashCommand>> {
@@ -63,8 +64,12 @@ pub trait Directory: Send + Sync {
     }
 }
 
-pub(crate) fn check_model(dir: &dyn Directory, model: Option<&str>) -> Result<(), ApiError> {
-    let Some(names) = model.and_then(|model| dir.offered_instead(model)) else {
+pub(crate) fn check_model(
+    dir: &dyn Directory,
+    tool: ToolId,
+    model: Option<&str>,
+) -> Result<(), ApiError> {
+    let Some(names) = model.and_then(|model| dir.offered_instead(tool, model)) else {
         return Ok(());
     };
     let names = names.join(", ");

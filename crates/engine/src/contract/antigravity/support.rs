@@ -98,9 +98,7 @@ pub fn support(c: Capability) -> Support {
             "Mac Sidebar row: the active login's email; the phone row has no account field",
         ),
         Capability::SessionNewApp => Support::native("New Session sheet, Antigravity section"),
-        Capability::SessionNewAgent => {
-            Support::gap("v2: session.start with tool agy; it answers not_yet")
-        }
+        Capability::SessionNewAgent => Support::native("session.start with tool agy"),
         Capability::PhoneReply => Support::native("The ACP channel takes phone replies"),
         Capability::TurnGate => Support::native(
             "After the turn: agy has no Stop hook, so a failure goes back as the next message",

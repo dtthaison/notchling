@@ -495,8 +495,8 @@ const BASE_REST: &[Row] = &[
     ),
     waits(row(
         "session new",
-        "notchling session new <folder> [--tool claude|agent] [--endpoint <name>] [--model <name>] [--mode plan|ask|edits] [--message <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "start a Claude Code session in a folder, or with --tool agent a Notchling Agent session over a saved endpoint (--endpoint, --model, --mode; never Full); the user says yes on a card, and the session becomes yours",
+        "notchling session new <folder> [--tool claude|codex|agy|agent] [--endpoint <name>] [--model <name>] [--effort <level>] [--mode plan|ask|edits] [--terminal] [--message <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "start a session of any tool in a folder: Claude Code (the default), Codex or Antigravity (both need --message), or a Notchling Agent over a saved endpoint (--endpoint, --model, --mode; never Full); the user says yes on a card, and the session becomes yours",
         &[with_switch(acts("session.start"), "acting")],
         "request",
         true,

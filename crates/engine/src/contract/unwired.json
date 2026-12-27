@@ -40,7 +40,6 @@
   "claude session.list",
   "claude session.move",
   "claude session.new",
-  "claude session.new.agent",
   "claude session.new.app",
   "claude session.row_account",
   "claude session.status",
@@ -82,7 +81,6 @@
   "notchling account.manage",
   "notchling delegate.caller",
   "notchling session.history",
-  "notchling session.new.agent",
   "notchling session.row_account",
   "notchling setup.skills",
   "notchling turn.gate"

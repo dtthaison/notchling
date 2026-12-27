@@ -269,6 +269,9 @@ fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-session-browse-off" => named(args, t::consent::card_fact_session_browse_off),
         "consent-session-tune" => named(args, t::consent::card_fact_session_tune),
         "consent-session-model" => Some(t::consent::card_fact_session_model(text(args, "model")?)),
+        "consent-session-effort" => {
+            Some(t::consent::card_fact_session_effort(text(args, "effort")?))
+        }
         "consent-session-endpoint" => Some(t::consent::card_fact_session_endpoint(
             text(args, "endpoint")?,
             text(args, "host").unwrap_or(""),

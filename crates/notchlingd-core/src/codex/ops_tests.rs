@@ -579,6 +579,9 @@ fn closing_stops_every_running_turn() {
 
 #[path = "acting_tests.rs"]
 mod acting_off;
+#[path = "start_tests.rs"]
+mod starts;
+
 #[path = "slow_tests.rs"]
 mod late;
 

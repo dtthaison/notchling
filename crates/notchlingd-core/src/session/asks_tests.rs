@@ -7,7 +7,9 @@ use crate::inbox_ops::InboxOps;
 use crate::late_emit::Events;
 use crate::limits_ops_tests::TempDir;
 use crate::session_children::FREE_PER_HOUR;
+use ::notchling_agent::defaults::Defaults;
 use notchling_engine::consent::ConsentStore;
+use notchling_engine::contract::Tool as ToolId;
 use notchling_engine::inbox::{ActionId, Item};
 use notchling_events::{MemorySink, Salt};
 use std::collections::{HashMap, HashSet};
@@ -30,8 +32,9 @@ struct FakeDir {
 }
 
 impl Directory for FakeDir {
-    fn offered_instead(&self, model: &str) -> Option<Vec<String>> {
-        self.catalog.lock().unwrap().as_ref()?.instead_of(model)
+    fn offered_instead(&self, tool: ToolId, model: &str) -> Option<Vec<String>> {
+        let catalog = self.catalog.lock().unwrap();
+        catalog.as_ref()?.offered_instead(tool, model)
     }
     fn agent_defaults(&self) -> Defaults {
         self.defaults.lock().unwrap().clone()
@@ -195,7 +198,15 @@ fn rig_with(tag: &str, children: Arc<Children>) -> Rig {
             }
         }
         Ok(match op {
+            ops::SESSION_NEW if args["tool"] == json!("notchling") => {
+                json!({"session": "notchling:new-1"})
+            }
             ops::SESSION_NEW => json!({"jobId": "job-new"}),
+            ops::CODEX_SEND | ops::AGY_SEND if args["check"] == json!(true) => {
+                json!({"checked": true})
+            }
+            ops::CODEX_SEND => json!({"id": "codex:new-1", "state": "started"}),
+            ops::AGY_SEND => json!({"id": "agy:new-1", "sent": true}),
             ops::SESSION_RESUME => json!({"jobId": "job-resumed"}),
             ops::SESSION_DIALOG => json!({"dialog": seen_dialog.lock().unwrap().clone()}),
             ops::SESSION_QUESTION => seen_question.lock().unwrap().clone(),
@@ -386,13 +397,6 @@ fn a_bad_start_is_a_bad_request() {
         let e = r.call(ops::SESSION_START, args.clone()).unwrap_err();
         assert_eq!(e.code, ErrorCode::BadRequest, "{args}");
     }
-    let later = r
-        .call(
-            ops::SESSION_START,
-            json!({"folder": "/work/a", "tool": "codex"}),
-        )
-        .unwrap_err();
-    assert_eq!(reason(&later), "not_yet");
     assert_eq!(r.cards(), 0);
 }
 
@@ -776,6 +780,9 @@ mod acts;
 
 #[path = "agent_tests.rs"]
 mod agent_tests;
+
+#[path = "start_tests.rs"]
+mod starts;
 
 #[path = "dry_tests.rs"]
 mod dry;

@@ -148,6 +148,8 @@ consent-card-fact-session-browse-off = Turn Chrome off for { $name } ({ $folder 
 consent-card-fact-session-tune = Change an option of { $name } ({ $folder })
 # Said on a start request that picks a model. $model is the model name, such as opus.
 consent-card-fact-session-model = Uses the model { $model }
+# Said on a start request that picks how hard the model thinks. $effort is the tool's own word for it, such as low, medium or high; it stays as it is.
+consent-card-fact-session-effort = Thinks with { $effort } effort
 # Said on a Notchling Agent start request: the endpoint's name and the host the prompts and code go to.
 consent-card-fact-session-endpoint = Sends to the endpoint { $endpoint } ({ $host })
 # Said on a Notchling Agent start request. $mode is the permission mode: plan, ask or edits.

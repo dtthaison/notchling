@@ -4,6 +4,7 @@ use crate::control::slash::{self, SlashCommand};
 use std::path::Path;
 
 pub mod chrome;
+pub mod start;
 pub mod subagents;
 pub mod support;
 
@@ -11,6 +12,7 @@ pub struct ClaudeProvider;
 
 impl ClaudeProvider {
     pub const WIRED: &'static [Capability] = &[
+        Capability::SessionNewAgent,
         Capability::SessionStop,
         Capability::SessionRemove,
         Capability::SessionResume,

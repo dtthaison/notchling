@@ -53,8 +53,10 @@ impl SessionAsks {
             model: model.as_deref(),
         };
         let mode = continue_on::mode(from, &wish).map_err(refusal)?;
-        if matches!(mode, Mode::Handoff(_)) {
-            check_model(self.dir.as_ref(), model.as_deref())?;
+        if let Mode::Handoff(tool) = mode {
+            let to = notchling_engine::contract::Tool::parse(tool.word())
+                .ok_or_else(|| bad(CONTINUE_USAGE))?;
+            check_model(self.dir.as_ref(), to, model.as_deref())?;
         }
         let config_dir = match &account {
             None => None,

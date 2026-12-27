@@ -10,6 +10,7 @@ use notchling_engine::catalog::{acp_options, claude_code, claude_live};
 use notchling_engine::catalog::{
     family_of, model_key, override_file, Catalog, LiveModel, ModelInfo, Tier as ModelTier, Tool,
 };
+use notchling_engine::contract::session_start::{self, Models};
 use notchling_engine::delegate::role_models::{codex_hints_with, Live};
 use notchling_engine::delegate::role_view;
 use notchling_engine::tools::agy::ConfigOption;
@@ -391,6 +392,17 @@ impl CatalogService {
 
     pub fn instead_of(&self, model: &str) -> Option<Vec<String>> {
         (!self.starts(model)).then(|| self.start_names())
+    }
+
+    pub fn offered_instead(&self, tool: Tool, model: &str) -> Option<Vec<String>> {
+        match session_start::of(tool).models() {
+            Models::Aliases => self.instead_of(model),
+            Models::OfEndpoint => None,
+            Models::Listed => {
+                let names = self.allowed(tool);
+                (!names.is_empty() && !self.is_allowed(tool, model)).then_some(names)
+            }
+        }
     }
 
     pub fn context_window(&self, tool: Tool, model: &str) -> Option<u64> {

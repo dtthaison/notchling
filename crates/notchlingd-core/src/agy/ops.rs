@@ -685,44 +685,7 @@ impl AgyOps {
             sent.map_err(run_error)?;
             return Ok(json!({"id": row_id(&session), "sent": true}));
         }
-        let folder = text_arg(args, "draft_folder")
-            .map_err(|_| bad("id or draft_folder is needed"))?
-            .to_string();
-        let path = Path::new(&folder);
-        if !path.is_absolute() || !path.is_dir() {
-            return Err(bad(
-                "draft_folder is an absolute path to a folder that exists",
-            ));
-        }
-        let real = std::fs::canonicalize(path)
-            .map_err(|_| bad("draft_folder is an absolute path to a folder that exists"))?;
-        if broad_folder(&real, &self.setup.home) {
-            return Err(bad(
-                "a new session never starts in the root or the home folder",
-            ));
-        }
-        if self.sidecar_chosen() {
-            return self.sidecar_start(args, text);
-        }
-        let wait = match args.get("draft") {
-            Some(Value::String(_)) => self.setup.slow_start_wait,
-            _ => self.setup.start_wait,
-        };
-        let started = self.runner.start(&folder, wait);
-        self.settle();
-        let session = started.map_err(run_error)?;
-        lock(&self.shared.started).insert(
-            session.clone(),
-            Started {
-                name: summaries::title(text),
-                folder: folder.clone(),
-                at: now_secs(),
-            },
-        );
-        let sent = self.runner.prompt(&session, text, &folder);
-        self.settle();
-        sent.map_err(run_error)?;
-        Ok(json!({"id": row_id(&session), "sent": true}))
+        self.start_new(args, text)
     }
 
     fn sidecar_start(&self, args: &Value, text: &str) -> Result<Value, ApiError> {
@@ -936,6 +899,9 @@ impl AgyOps {
         .with_settings(settings)
     }
 }
+
+#[path = "start.rs"]
+mod start;
 
 #[cfg(any(test, feature = "testkit"))]
 #[cfg_attr(

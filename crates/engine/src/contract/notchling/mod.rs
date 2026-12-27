@@ -4,12 +4,14 @@ use crate::sessions::Agent;
 use crate::tools::notchling_agent::list;
 
 pub mod chrome;
+pub mod start;
 pub mod support;
 
 pub struct NotchlingProvider;
 
 impl NotchlingProvider {
     pub const WIRED: &'static [Capability] = &[
+        Capability::SessionNewAgent,
         Capability::SessionResume,
         Capability::SessionCopyId,
         Capability::SessionClose,
