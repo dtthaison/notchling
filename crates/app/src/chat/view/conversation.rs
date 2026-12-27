@@ -430,7 +430,7 @@ pub(super) fn notice_line(text: &str, icon: Icon, a: Appearance, cx: &App) -> Di
         .items_center()
         .gap(px(6.0))
         .child(notchling_kit::ui::icon(icon, 10.0, Ink::TextMuted, a))
-        .child(label(text, TypeRole::Meta, Ink::TextMuted, a))
+        .child(label(text, TypeRole::Meta, Ink::TextMuted, a).min_w(px(0.0)))
         .part_at("Notice", Corner::Leading, a, cx)
 }
 

@@ -81,6 +81,7 @@ pub struct ChatTools {
     pub held: BTreeSet<String>,
     pub drafts: HashMap<String, String>,
     pub preview_sending: bool,
+    pub preview_compact_failed: Option<String>,
     pub gate: SendGate,
     pub error: Option<String>,
     pub unknown_slash: Option<(String, String, bool)>,
@@ -145,6 +146,7 @@ impl ChatTools {
                 .map(|d| d.0.clone())
                 .unwrap_or_default(),
             preview_sending: false,
+            preview_compact_failed: None,
             gate: SendGate::default(),
             error: None,
             unknown_slash: None,

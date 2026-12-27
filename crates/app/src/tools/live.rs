@@ -118,9 +118,7 @@ impl ToolLive {
                 if id.starts_with(AGY_PREFIX) {
                     self.agy_changed(id, text(data, "change"), text(data, "error"));
                 }
-                if RowTool::of(id) == Some(RowTool::Notchling) {
-                    self.compaction_told(id, data);
-                }
+                self.compaction_told(id, data);
                 if text(data, "change").is_some_and(|change| change != "chunk") {
                     *self.row_changes.entry(id.to_owned()).or_default() += 1;
                 }

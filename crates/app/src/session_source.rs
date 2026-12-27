@@ -8,10 +8,12 @@ use notchling_engine::catalog::{ModelInfo, Tool as CatalogTool};
 use notchling_engine::sessions::Agent;
 use notchling_engine::transcript::model::Conversation;
 use notchling_local_api::{
-    ensure_daemon, ensure_daemon_after, ops, topics, Client, ClientError, Event, Started,
-    SOCKET_NAME,
+    ensure_daemon, ensure_daemon_after, ops, topics, Client, ClientError, Started, SOCKET_NAME,
 };
 use serde_json::Value;
+
+#[cfg(test)]
+use notchling_local_api::Event;
 
 use crate::chat::asks::{self, AskFeed};
 use crate::chat::data::DataRoot;
@@ -22,9 +24,11 @@ use crate::chat::running::{self, Running};
 use crate::leftover::{replace_at, Holder, Replaced};
 use crate::tools::live::ToolLive;
 
+mod apply;
 mod connect;
 mod others;
 
+use apply::held_change;
 use connect::{connect, Connected};
 use others::FirstList;
 pub use others::{JobMarks, Others};
@@ -241,93 +245,6 @@ impl Shared {
         if state.prompts != prompts {
             state.prompts = prompts;
             state.generation += 1;
-        }
-    }
-
-    fn apply(&self, event: Event) {
-        match event.event.as_str() {
-            topics::SESSIONS_CHANGED => {
-                self.set_job_marks(JobMarks::of(&event.data));
-                if let Ok(agents) = serde_json::from_value::<Vec<Agent>>(event.data) {
-                    self.set(Link::Daemon, Some(agents));
-                }
-            }
-            topics::SESSIONS_REMOTE_SHELL => {
-                if let Ok(rows) = serde_json::from_value::<Vec<Agent>>(event.data) {
-                    self.set_shells(remote_shells(rows));
-                }
-            }
-            topics::SESSIONS_REMOTE_CODEX => {
-                if let Ok(rows) = serde_json::from_value::<Vec<Agent>>(event.data) {
-                    self.set_remote_codex(remote_codex(rows));
-                }
-            }
-            topics::SESSIONS_OTHERS => {
-                if let Some(others) = Others::from_event(&event.data) {
-                    self.set_others(Some(others));
-                }
-            }
-            topics::PROMPT_PENDING | topics::PROMPT_RESOLVED => {
-                let mut prompts = self
-                    .state
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .prompts
-                    .clone();
-                if let Some(list) = &mut prompts {
-                    held_change(list, &event);
-                    self.set_prompts(prompts);
-                }
-            }
-            topics::OUTBOX_CHANGED | topics::OUTBOX_REMOVED => {
-                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                if state.outbox.apply(&event, now_ms()) {
-                    state.generation += 1;
-                }
-            }
-            topics::ASK_CHANGED | topics::ASK_REMOVED => {
-                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                if state.asks.apply(&event.event, &event.data) {
-                    state.generation += 1;
-                }
-            }
-            topics::RELOAD_CHANGED => {
-                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                if state.reloads.apply(&event.data) {
-                    state.generation += 1;
-                }
-            }
-            topics::CHECKS_GATE => {
-                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                if state.gates.apply(&event.data) {
-                    state.generation += 1;
-                }
-            }
-            topics::CHAT_OPEN_FILE => {
-                if let Some(path) = event.data.get("path").and_then(Value::as_str) {
-                    let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                    state.opens.push(PathBuf::from(path));
-                    state.generation += 1;
-                }
-            }
-            topics::INBOX_OPEN => {
-                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                state.inbox_asked = true;
-            }
-            topics::SETTINGS_OPEN => {
-                if let Some(key) = event.data.get("key").and_then(Value::as_str) {
-                    let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                    state.settings_opens.push(key.to_owned());
-                    state.generation += 1;
-                }
-            }
-            topics::CODEX_TURN | topics::SESSION_CHANGED => {
-                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                if state.tools.apply(&event) {
-                    state.generation += 1;
-                }
-            }
-            _ => {}
         }
     }
 
@@ -876,19 +793,6 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
-}
-
-fn held_change(list: &mut Vec<Value>, event: &Event) {
-    let id = event.data.get("id").cloned().unwrap_or(Value::Null);
-    match event.event.as_str() {
-        topics::PROMPT_PENDING => {
-            if !list.iter().any(|p| p.get("id") == Some(&id)) {
-                list.push(event.data.clone());
-            }
-        }
-        topics::PROMPT_RESOLVED => list.retain(|p| p.get("id") != Some(&id)),
-        _ => {}
-    }
 }
 
 const CATALOG_EVERY: Duration = Duration::from_secs(3600);

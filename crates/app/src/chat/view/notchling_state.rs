@@ -115,11 +115,9 @@ impl ChatView {
     }
 
     pub(super) fn compact_failed_note(&self) -> Option<String> {
-        let why = self
-            .tools
-            .live
-            .compact_failed
-            .get(self.selected.as_ref()?)?;
+        let preview = self.tools.preview_compact_failed.as_ref();
+        let told = || self.tools.live.compact_failed.get(self.selected.as_ref()?);
+        let why = preview.or_else(told)?;
         (self.tools.error.as_ref() != Some(why)).then(|| t::chat::compact_failed(why))
     }
 
