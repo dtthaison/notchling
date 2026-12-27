@@ -10,6 +10,12 @@ fn locales() -> PathBuf {
 }
 
 #[test]
+fn another_crate_reads_english_in_a_constant() {
+    const SEPARATOR: &str = notchling_locale::units::LIST_SEPARATOR.english();
+    assert_eq!(SEPARATOR, ", ");
+}
+
+#[test]
 fn every_message_matches_fluent() {
     for tag in shipped() {
         fluent_ref::compare(&locales(), tag, testing::messages(tag), &|key, args| {

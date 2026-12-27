@@ -4,9 +4,11 @@ import re
 from pathlib import Path
 from typing import Dict, Iterable, List, Set, Tuple
 
+import emit_rust
+
 FN_RE = re.compile(r"        pub fn (\w+)\(([^)]*)\) -> ([^{]+?) \{\n\s+(.*?)\n        \}")
-CONST_RE = re.compile(r"pub const (\w+): Text = Text\(\d+, (\d+)\);")
-KEYS_RE = re.compile(r"keys: &\[\n(.*?)\n    \],", re.S)
+CONST_RE = re.compile(r"pub const (\w+): Text = (Text\(\w+\));")
+KEY_RE = re.compile(r'^        \("([^"]+)", Body::', re.M)
 MOD_RE = re.compile(r"^    pub mod (\w+) \{", re.M)
 
 
@@ -18,9 +20,8 @@ def messages(rust_files: Dict[str, str]) -> Dict[str, Dict[str, Tuple[str, str, 
         found = MOD_RE.search(text)
         if not found:
             continue
-        keys_block = KEYS_RE.search(text)
-        keys = re.findall(r'"([^"]+)"', keys_block.group(1)) if keys_block else []
-        consts = {const: int(index) for const, index in CONST_RE.findall(text)}
+        keys = {emit_rust.text_expr(key): key for key in KEY_RE.findall(text)}
+        consts = dict(CONST_RE.findall(text))
         fns = {}
         for match in FN_RE.finditer(text):
             fn, params, ret, body = match.groups()
@@ -29,9 +30,9 @@ def messages(rust_files: Dict[str, str]) -> Dict[str, Dict[str, Tuple[str, str, 
             if plain:
                 fns[fn] = ("text", params, ret, keys[consts[plain.group(1)]], "")
                 continue
-            formatted = re.match(r"crate::format\(Text\(\d+, (\d+)\), (&\[.*\])\)$", body)
+            formatted = re.match(r"crate::format\((Text\(\w+\)), (&\[.*\])\)$", body)
             if formatted:
-                fns[fn] = ("say", params, ret, keys[int(formatted.group(1))], formatted.group(2))
+                fns[fn] = ("say", params, ret, keys[formatted.group(1)], formatted.group(2))
                 continue
             raise ValueError(f"{name}: {fn}: unknown generated body")
         modules.setdefault(found.group(1), {}).update(fns)
@@ -125,6 +126,6 @@ def render(rust_files: Dict[str, str], engine_srcs: List[Path]) -> str:
         raise ValueError("the engine uses words that locales/ lacks: " + ", ".join(missing))
     lines: list = []
     for module in sorted({m for m, _ in wanted if m in modules}):
-        names = sorted(f for m, f in wanted if m == module)
+        names = [f for f in modules[module] if (module, f) in wanted]
         lines.extend(lines_for(module, names, modules[module]))
     return "\n".join(lines)
