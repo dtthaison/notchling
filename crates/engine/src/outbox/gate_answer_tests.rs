@@ -30,6 +30,7 @@ fn row(why: Option<Why>, updated_ms: i64) -> Row {
         done_from: None,
         unsent: false,
         handed: false,
+        held_by: None,
     }
 }
 
@@ -152,5 +153,13 @@ fn a_dialog_held_open_too_long_turns_unsure_with_its_reason() {
 fn a_dialog_seen_closed_after_the_cap_is_still_delivered() {
     let asked = row(Some(Why::Answer), 1_000);
     let f = facts(1_000 + ANSWER_HOLD_MS * 2, "idle");
+    assert_eq!(gate(&asked, &f), Gate::Delivered);
+}
+
+#[test]
+fn a_command_that_asked_something_is_never_sent_again_because_its_session_died() {
+    let asked = row(Some(Why::Answer), 1_000);
+    let mut f = facts(1_000 + ANSWER_GRACE_MS, "idle");
+    f.job = Job::Vanished;
     assert_eq!(gate(&asked, &f), Gate::Delivered);
 }

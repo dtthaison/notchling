@@ -557,6 +557,13 @@ impl SessionAsks {
         }
     }
 
+    pub(super) fn cannot_tell(&self, target: &Target) -> ApiError {
+        if self.dir.starting(target) {
+            return crate::control_ops::starting();
+        }
+        bad(notchling_locale::chat::session_resume_unsure()).with_reason("usage")
+    }
+
     pub(super) fn check_resumable(&self, target: &Target, own: bool) -> Result<(), ApiError> {
         let hosted = target.tool == "notchling";
         if !hosted && target.tool != "claude" {
@@ -569,7 +576,7 @@ impl SessionAsks {
             return Err(self.went_on(target));
         }
         if target.state == TargetState::Unsure {
-            return Err(bad(notchling_locale::chat::session_resume_unsure()).with_reason("usage"));
+            return Err(self.cannot_tell(target));
         }
         if !hosted && !matches!(target.state, TargetState::Resumable | TargetState::Stopped) {
             return Err(

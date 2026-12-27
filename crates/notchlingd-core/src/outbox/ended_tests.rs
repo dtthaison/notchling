@@ -15,22 +15,22 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-type Screen = &'static [&'static str];
+pub(super) type Screen = &'static [&'static str];
 
-const NO_JOB: &str = "No job to respawn";
+pub(super) const NO_JOB: &str = "No job to respawn";
 const NO_WORDS: Screen = &["claude: no such job"];
-const CANT_WAKE: Screen = &[
+pub(super) const CANT_WAKE: Screen = &[
     "Waking session 5de74ffd…",
     "Couldn't wake 5de74ffd — No conversation for mia@example.com in /Users/mia/work/app",
 ];
-const CANT_WAKE_SHOWN: &str = "No conversation for m***@e***.com in …";
-const NEVER_UP_MS: u64 = 10_000_000;
+pub(super) const CANT_WAKE_SHOWN: &str = "No conversation for m***@e***.com in …";
+pub(super) const NEVER_UP_MS: u64 = 10_000_000;
 
 fn respawned() -> Vec<String> {
     ["claude", "respawn", IDLE].map(String::from).to_vec()
 }
 
-fn listed(r: &Rig, id: &str) -> Value {
+pub(super) fn listed(r: &Rig, id: &str) -> Value {
     let list = r
         .ops
         .call(&app(), "outbox.list", &json!({"session": "job-idle"}))
@@ -52,7 +52,7 @@ fn ended(screen: Screen) -> Rig {
     r
 }
 
-fn refusing(screen: Screen, says: &str) -> Rig {
+pub(super) fn refusing(screen: Screen, says: &str) -> Rig {
     let r = ended(screen);
     r.launched.refuses.store(true, Ordering::SeqCst);
     *r.launched.says.lock().unwrap() = says.to_string();
@@ -65,13 +65,13 @@ fn hanging() -> Rig {
     r
 }
 
-fn runs(files: &FakeFiles) {
+pub(super) fn runs(files: &FakeFiles) {
     files.set_state(IDLE, "working");
     let process = (4242, Some(1));
     files.processes.lock().unwrap().insert(IDLE.into(), process);
 }
 
-fn during_the_respawn(r: &Rig, then: fn(&FakeFiles)) {
+pub(super) fn during_the_respawn(r: &Rig, then: fn(&FakeFiles)) {
     let files = r.files.clone();
     *r.launched.during.lock().unwrap() = Some(Box::new(move || then(&files)));
 }
@@ -99,28 +99,28 @@ fn stopped_by_the_user(r: &Rig, message: &str) -> String {
     id
 }
 
-fn respawns(r: &Rig) -> usize {
+pub(super) fn respawns(r: &Rig) -> usize {
     let runs = r.launched.runs.lock().unwrap();
     assert!(runs.iter().all(|run| *run == respawned()), "{runs:?}");
     runs.len()
 }
 
-fn typed_times(r: &Rig, message: &str) -> usize {
+pub(super) fn typed_times(r: &Rig, message: &str) -> usize {
     r.typed().matches(message).count()
 }
 
-fn noted(r: &Rig) -> Vec<[Option<String>; 3]> {
+pub(super) fn noted(r: &Rig) -> Vec<[Option<String>; 3]> {
     of(&r.sink, "session.reply")
         .iter()
         .map(|e| ["result", "why", "respawn"].map(|field| text(e, field)))
         .collect()
 }
 
-fn note(result: &str, why: Option<&str>, respawn: Option<&str>) -> [Option<String>; 3] {
+pub(super) fn note(result: &str, why: Option<&str>, respawn: Option<&str>) -> [Option<String>; 3] {
     [Some(result), why, respawn].map(|word| word.map(String::from))
 }
 
-fn resend(r: &Rig, id: &str) -> Result<Value, ApiError> {
+pub(super) fn resend(r: &Rig, id: &str) -> Result<Value, ApiError> {
     let courier = r.courier.clone();
     r.ops
         .set_resume(Arc::new(move |row, press| courier.resume(row, press)));
@@ -290,9 +290,10 @@ fn a_session_that_ran_again_forgets_the_respawn_that_ran_out_of_time() {
     r.send("job-idle", "first");
     let mut p = r.postmen.postman(IDLE);
     p.pass(r.at(T0));
-    r.files.set_state(IDLE, "working");
+    runs(&r.files);
     p.pass(r.at(T0 + 60_000));
     r.launched.hangs.store(false, Ordering::SeqCst);
+    r.files.processes.lock().unwrap().remove(IDLE);
     r.files.set_state(IDLE, "done");
     r.send("job-idle", "second");
     p.pass(r.at(T0 + 120_000));
@@ -547,7 +548,9 @@ fn a_resume_wakes_a_stopped_session_only_for_its_own_message() {
     r.courier.resume(&resumed, Press::Button).unwrap();
     assert_eq!(r.courier.facts(&resumed, T0).job, Job::Done);
     let later = r.send("job-idle", "second");
-    assert_eq!(r.courier.facts(&later, T0).job, Job::Stopped);
+    assert_eq!(r.courier.facts(&later, T0).job, Job::Vanished, "it starts");
+    r.postmen.postman(IDLE).pass(r.at(T0 + 15_000));
+    assert_eq!(r.courier.facts(&later, T0 + 15_000).job, Job::Stopped);
 }
 
 fn runs_then_stops_again(files: &FakeFiles) {

@@ -1,5 +1,5 @@
 use crate::acting::Acting;
-use crate::acting_ops::Room;
+use crate::acting_ops::{ActingOps, Room};
 use crate::cluster_blobs::Blobs;
 use crate::cluster_callers::DaemonCalls;
 use crate::cluster_dispatch::{DispatchCalls, DispatchOps, NodeReporter};
@@ -44,6 +44,7 @@ use crate::cluster_tail_mask::MaskedTails;
 use crate::cluster_versions::{own, with_logins, with_own, with_probed, with_tools};
 use crate::cluster_workspace::{Workspace, WorkspaceCalls};
 use crate::cluster_workspace_send::{CodeSender, NodePeers, ReturnOps, Sender};
+use crate::control_stops::NotingLauncher;
 use crate::grant_broker::GrantBroker;
 use crate::grant_calls::{
     ClusterUseAudit, EventAudit, GrantCalls, InboxNotices, NodeAsker, NodeLink, NodeView,
@@ -354,7 +355,7 @@ impl ClusterParts {
         versions: (Arc<VersionsOps>, BridgeFactsFn),
         (inbox, vault): (Arc<InboxOps>, Arc<VaultOps>),
         events: Events,
-        (sessions, acting): (Arc<Mutex<Value>>, Arc<Acting>),
+        (sessions, acting, ops): (Arc<Mutex<Value>>, Arc<Acting>, Arc<ActingOps>),
     ) -> ClusterParts {
         let _ = crate::cluster_fence::drop_stale_at_start(&layout.cluster_dir());
         if let OnDisk::Cluster { me: Some(me), .. } = on_disk(&layout.cluster_dir()) {
@@ -557,7 +558,7 @@ impl ClusterParts {
                         let holder = holder.clone();
                         Arc::new(move || holder.get().map(|node| node.me().clone()))
                     },
-                    launcher: move_launcher.clone(),
+                    launcher: Arc::new(NotingLauncher::new(ops, move_launcher.clone())),
                     roots: layout.roots(),
                     pause: Arc::new(|ms| std::thread::sleep(std::time::Duration::from_millis(ms))),
                 }),

@@ -1,11 +1,40 @@
 use super::*;
 use crate::bridge::net::crypto::sha256_hex;
+use crate::sessions::fresh::ProcessId;
 
 fn digest_of(row: &Row) -> String {
     sha256_hex(row.text.as_bytes())
 }
 
+pub(super) fn held_in(text: Option<String>, attempt_ms: Option<i64>) -> Option<ProcessId> {
+    let text = text?;
+    let mut parts = text.split(':');
+    let attempt: i64 = parts.next()?.parse().ok()?;
+    let pid = parts.next()?.parse().ok()?;
+    let start = parts.next()?.parse().ok()?;
+    (attempt_ms == Some(attempt)).then_some(ProcessId {
+        pid,
+        start: Some(start),
+    })
+}
+
 impl OutboxStore {
+    pub fn set_held_by(&self, taken: &Row, process: ProcessId) -> Result<bool, String> {
+        let Some((attempt, start)) = taken.attempt_ms.zip(process.start) else {
+            return Ok(false);
+        };
+        let held = format!("{attempt}:{}:{start}", process.pid);
+        let changed = self
+            .lock()
+            .execute(
+                "UPDATE outbox SET held_by = ?2
+                 WHERE id = ?1 AND state = 'sending' AND attempt_ms = ?3",
+                params![taken.id, held, attempt],
+            )
+            .map_err(db_err)?;
+        Ok(changed > 0)
+    }
+
     pub fn remove_shown(&self, id: &str, digest: &str) -> Result<(Change, Option<Row>), String> {
         let mut db = self.lock();
         let tx = db
@@ -29,6 +58,26 @@ impl OutboxStore {
         } else {
             (Change::Busy, None)
         })
+    }
+
+    pub fn remove_words(&self, id: &str, words: &str) -> Result<(Change, Option<Row>), String> {
+        let mut db = self.lock();
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_err)?;
+        let Some(row) = fetch(&tx, id)? else {
+            return Ok((Change::Missing, None));
+        };
+        if matches!(row.state, State::Sending | State::InQueue) {
+            return Ok((Change::Busy, None));
+        }
+        if row.text != words {
+            return Ok((Change::Stale, None));
+        }
+        tx.execute("DELETE FROM outbox WHERE id = ?1", [id])
+            .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        Ok((Change::Done, Some(row)))
     }
 
     pub fn hold_shown(

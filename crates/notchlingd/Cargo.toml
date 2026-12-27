@@ -41,7 +41,7 @@ libc.workspace = true
 # and the phone's end of the bridge for the end-to-end tests.
 [dev-dependencies]
 notchling-notchlingd-bots = { path = "../notchlingd-bots", features = ["testkit"] }
-notchling-engine = { path = "../engine", features = ["test-words"] }
+notchling-engine = { path = "../engine", features = ["testkit", "test-words"] }
 libc.workspace = true
 rcgen.workspace = true
 p12.workspace = true

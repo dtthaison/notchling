@@ -1,7 +1,9 @@
 use crate::outbox_courier::{real_clock, Clock};
 use crate::outbox_postman::{Baseline, Verifier};
 use crate::outbox_runners::Hosted;
+use crate::outbox_verify::LOOK_GAP_MS;
 use notchling_engine::outbox::{QueuedVerdict, Row, Verdict, Why, VERIFY_LOOK_MS};
+use notchling_engine::sessions::fresh::ProcessId;
 use notchling_engine::transcript::agent::landed::Landed;
 use notchling_engine::transcript::sent::Seen;
 use std::collections::HashMap;
@@ -13,12 +15,17 @@ const POLL_MS: i64 = 50;
 
 pub(crate) type Nap = Arc<dyn Fn(i64) + Send + Sync>;
 
+struct Absent {
+    since: i64,
+    looked: i64,
+}
+
 pub struct HostedVerifier {
     host: Arc<dyn Hosted>,
     clock: Clock,
     nap: Nap,
     closed: AtomicBool,
-    absent: Mutex<HashMap<String, i64>>,
+    absent: Mutex<HashMap<String, Absent>>,
 }
 
 impl HostedVerifier {
@@ -38,12 +45,17 @@ impl HostedVerifier {
     }
 
     fn landed(&self, row: &Row) -> Landed {
-        let id = row
-            .session
-            .strip_prefix("notchling:")
-            .unwrap_or(&row.session);
-        self.host.landed(id, &row.id)
+        self.host.landed(id_of(row), &row.id)
     }
+
+    fn holds(&self, row: &Row) -> bool {
+        self.host.open(id_of(row)) || self.host.answers(id_of(row))
+    }
+}
+
+fn id_of(row: &Row) -> &str {
+    let bare = row.session.strip_prefix("notchling:");
+    bare.unwrap_or(&row.session)
 }
 
 impl Verifier for HostedVerifier {
@@ -56,7 +68,7 @@ impl Verifier for HostedVerifier {
             match self.landed(row) {
                 Landed::Taken => return Verdict::Sent,
                 Landed::Queued => return Verdict::InQueue,
-                Landed::Dropped => return Verdict::Unsure,
+                Landed::Dropped | Landed::Lost => return Verdict::Unsure,
                 Landed::No => {}
             }
             if self.closed.load(Ordering::SeqCst) {
@@ -72,27 +84,38 @@ impl Verifier for HostedVerifier {
     fn watch(&self, row: &Row, _before: Seen, now_ms: i64) -> QueuedVerdict {
         let line = self.landed(row);
         let mut absent = self.absent.lock().unwrap_or_else(|e| e.into_inner());
-        if line != Landed::No {
-            absent.remove(&row.id);
-        }
-        match line {
+        let judged = match line {
             Landed::Taken => QueuedVerdict::Sent,
             Landed::Dropped => QueuedVerdict::Unsure,
-            Landed::Queued => QueuedVerdict::Stay,
-            Landed::No => {
-                let since = *absent.entry(row.id.clone()).or_insert(now_ms);
-                if now_ms - since < VERIFY_LOOK_MS {
+            Landed::Lost => QueuedVerdict::Lost,
+            Landed::Queued if self.host.open(id_of(row)) => QueuedVerdict::Stay,
+            Landed::Queued | Landed::No => {
+                let first = Absent {
+                    since: now_ms,
+                    looked: now_ms,
+                };
+                let seen = absent.entry(row.id.clone()).or_insert(first);
+                if (now_ms - seen.looked).abs() > LOOK_GAP_MS {
+                    seen.since = now_ms;
+                }
+                seen.looked = now_ms;
+                if now_ms - seen.since < VERIFY_LOOK_MS {
                     return QueuedVerdict::Stay;
                 }
-                absent.remove(&row.id);
-                QueuedVerdict::Unsure
+                match line {
+                    Landed::Queued if self.host.answers(id_of(row)) => QueuedVerdict::Stay,
+                    Landed::Queued => QueuedVerdict::Lost,
+                    _ => QueuedVerdict::Unsure,
+                }
             }
-        }
+        };
+        absent.remove(&row.id);
+        judged
     }
 
     fn next_look_ms(&self, row: &Row) -> Option<i64> {
         let absent = self.absent.lock().unwrap_or_else(|e| e.into_inner());
-        absent.get(&row.id).map(|since| since + VERIFY_LOOK_MS)
+        absent.get(&row.id).map(|seen| seen.since + VERIFY_LOOK_MS)
     }
 
     fn forget(&self, id: &str) {
@@ -109,7 +132,7 @@ impl Verifier for HostedVerifier {
     }
 
     fn queued_late(&self, row: &Row) -> bool {
-        self.landed(row) == Landed::Queued
+        self.landed(row) == Landed::Queued && self.holds(row)
     }
 
     fn unsure_why(&self, row: &Row) -> Why {
@@ -169,6 +192,10 @@ impl Verifier for Routed {
 
     fn unsure_why(&self, row: &Row) -> Why {
         self.of(row).unsure_why(row)
+    }
+
+    fn held_by(&self, row: &Row) -> Option<ProcessId> {
+        self.of(row).held_by(row)
     }
 
     fn forget(&self, id: &str) {

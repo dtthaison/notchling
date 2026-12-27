@@ -70,8 +70,8 @@ fn other_rows_get_no_terminal_button() {
 
 #[test]
 fn the_terminal_and_dismiss_buttons_have_no_outbox_request() {
-    assert_eq!(Button::ShowTerminal.request("o1", "ab12cd34"), None);
-    assert_eq!(Button::Dismiss.request("o1", "ab12cd34"), None);
+    assert_eq!(Button::ShowTerminal.request("o1", "ab12cd34", "hi"), None);
+    assert_eq!(Button::Dismiss.request("o1", "ab12cd34", "hi"), None);
 }
 
 #[test]

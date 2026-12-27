@@ -10,6 +10,7 @@ pub enum Job {
     Missing { since_ms: i64 },
     Stopped,
     Unknown,
+    Vanished,
     Done,
     Live { status: Option<String> },
 }
@@ -60,10 +61,23 @@ pub fn gate(row: &Row, facts: &Facts) -> Gate {
             }
             return Gate::Wait { why, until_ms };
         }
+        Job::Vanished if row.why != Some(Why::Answer) => {
+            let tried = row.next_ms.filter(|next| *next > now);
+            return match tried {
+                Some(until_ms) => Gate::Wait {
+                    why: Why::Retry,
+                    until_ms,
+                },
+                None => Gate::Wait {
+                    why: Why::Waking,
+                    until_ms: now + RECHECK_MS,
+                },
+            };
+        }
         Job::Done if done_tries(row) >= DONE_STOPS_AFTER_TRIES => {
             return Gate::NeedsUser(State::Stopped);
         }
-        Job::Done => None,
+        Job::Done | Job::Vanished => None,
         Job::Live { status } => status.as_deref(),
     };
     if row.why == Some(Why::Answer) {
@@ -122,6 +136,7 @@ fn done_tries(row: &Row) -> u32 {
 pub fn recount(row: &Row, job: &Job) -> Option<bool> {
     let counting = match job {
         Job::Unknown => return None,
+        Job::Vanished if row.state != State::Queued => return None,
         Job::Done => true,
         _ => false,
     };

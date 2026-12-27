@@ -8,6 +8,7 @@ pub enum Landed {
     Queued,
     Taken,
     Dropped,
+    Lost,
 }
 
 pub fn landed(path: &str, outbox: &str) -> Landed {
@@ -15,7 +16,7 @@ pub fn landed(path: &str, outbox: &str) -> Landed {
         return Landed::No;
     };
     let mut queued: Option<String> = None;
-    let mut dropped = false;
+    let mut dropped: Option<Landed> = None;
     for line in BufReader::new(file).lines().map_while(Result::ok) {
         let mine = line.contains(outbox);
         if !mine && !(queued.is_some() && line.contains("\"dropped\"")) {
@@ -30,18 +31,23 @@ pub fn landed(path: &str, outbox: &str) -> Landed {
             Some("user") if named => return Landed::Taken,
             Some("queued") if named => {
                 queued = value.get("id").and_then(Value::as_str).map(String::from);
-                dropped = false;
+                dropped = None;
             }
             Some("dropped") if queued.is_some() => {
                 let id = value.get("id").and_then(Value::as_str);
-                dropped |= id == queued.as_deref();
+                if id == queued.as_deref() {
+                    let reason = value.get("reason").and_then(Value::as_str);
+                    dropped = Some(match reason {
+                        Some("host_gone") => Landed::Lost,
+                        _ => Landed::Dropped,
+                    });
+                }
             }
             _ => {}
         }
     }
-    match (queued.is_some(), dropped) {
-        (true, true) => Landed::Dropped,
-        (true, false) => Landed::Queued,
-        _ => Landed::No,
+    match queued {
+        Some(_) => dropped.unwrap_or(Landed::Queued),
+        None => Landed::No,
     }
 }

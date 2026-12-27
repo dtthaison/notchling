@@ -511,6 +511,8 @@ chat-outbox-untrusted = Trust { $folder } so { -brand-claude-code } can wake the
 chat-outbox-trust-folder = Trust Folder
 # The session couldn't wake and gave no reason.
 chat-outbox-wake-unknown = Couldn't wake the session. Trying again
+# The session's process ended (the Mac restarted, it crashed) and a message waits for it: Notchling first gives Claude Code half a minute to start the session again by itself, then starts it, then the message goes in.
+chat-outbox-waking = Waking the session…
 # Shown as $why in chat-outbox-wake when Claude Code gave no reason that can be shown: a background session had ended, and Claude Code refused to start it again so it could take the message.
 chat-outbox-ended-unresumable = it had ended and Claude Code didn't start it again
 # The session's status could not be read yet (the Mac may be busy). Notchling keeps looking; nothing is wrong yet.
@@ -565,7 +567,9 @@ chat-start-lost = Lost track of this session while it started. If it isn't in th
 chat-outbox-maybe = May already be in the session
 # Stop caught this message before it reached the session. It stays here until the person sends it again or removes it.
 chat-outbox-not-sent = Not sent
-# $time is minutes and seconds, such as 1:42: when the messages behind an unsure one go on.
+# The message waited in the session's own queue and the session's process ended (the Mac restarted, it crashed) before the model read it. It never ran. Retry and Remove are beside it.
+chat-outbox-never-read = Not sent: the session ended before reading it
+# $time is minutes and seconds, such as 1:42: when the messages behind one that may not have arrived, or was not sent, go on.
 chat-outbox-hold-left = Next messages go in { $time }
 # $count is how many messages Notchling joined into one before sending.
 chat-outbox-joined = { $count ->
@@ -587,7 +591,7 @@ chat-outbox-edit = Edit
 chat-outbox-remove = Remove
 # On a ! command that runs in the session: stops it.
 chat-outbox-stop-command = Stop Command
-# The buttons on a message waiting in a Notchling Agent's queue: Steer puts it into the turn that runs, Take Back removes it.
+# The buttons on a message waiting in a Notchling Agent's queue: Steer puts it into the turn that runs, Take Back removes it and puts its text back in the reply box.
 chat-outbox-steer = Steer
 chat-outbox-take-back = Take Back
 chat-outbox-retry-send = Retry

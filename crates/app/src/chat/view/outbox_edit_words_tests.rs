@@ -65,7 +65,7 @@ pub(super) fn half_typed(chat: &mut Chat, text: &str) {
 }
 
 pub(super) fn edit(chat: &mut Chat, at: usize) {
-    chat.act(|view, cx| view.outbox_press(&format!("q{at}"), Button::Edit, cx));
+    chat.act(|view, cx| view.outbox_press(&format!("q{at}"), Button::Edit, "", cx));
 }
 
 pub(super) const RENAMED: &str = "renamed";

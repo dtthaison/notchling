@@ -1,10 +1,17 @@
 use super::*;
+use crate::control_stops::NotingLauncher;
+use notchling_engine::control::Launcher;
 
 pub(super) fn hook_command() -> String {
     let binary = std::env::current_exe()
         .and_then(std::fs::canonicalize)
         .unwrap_or_default();
     notchling_engine::install::hook_command(&binary, Os::current())
+}
+
+pub(super) fn session_launcher(wired: &Wired, real_home: &Path) -> Arc<dyn Launcher> {
+    let live = LiveLauncher::new(RealLauncher::with_claude(claude_path(real_home)));
+    Arc::new(NotingLauncher::new(wired.acting.clone(), Arc::new(live)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -42,9 +49,7 @@ pub fn recipes(
     let digest = ReviewDigest::new(Arc::new(InboxDigest::new(wired.inbox.clone())));
     let github: Arc<dyn GitHub> = reads;
     let session = Arc::new(ClaudePlanSession::new(
-        Arc::new(LiveLauncher::new(RealLauncher::with_claude(claude_path(
-            &real_home,
-        )))),
+        session_launcher(wired, &real_home),
         wired.outbox.clone(),
         layout.claude_dir.clone(),
         layout.data_dir.join("bots").join("plan-runs"),

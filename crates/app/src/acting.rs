@@ -232,8 +232,11 @@ impl Request {
         )
     }
 
-    pub fn outbox_remove(id: &str, session: &str) -> Request {
-        Request::new(ops::OUTBOX_REMOVE, json!({ "id": id, "session": session }))
+    pub fn outbox_remove(id: &str, session: &str, from: &str) -> Request {
+        Request::new(
+            ops::OUTBOX_REMOVE,
+            json!({ "id": id, "session": session, "from": from }),
+        )
     }
 
     pub fn outbox_mark_sent(id: &str, session: &str) -> Request {
@@ -560,10 +563,10 @@ mod tests {
             }
         );
         assert_eq!(
-            Request::outbox_remove("o1", "ab12cd34"),
+            Request::outbox_remove("o1", "ab12cd34", "old"),
             Request {
                 op: "outbox.remove",
-                args: json!({"id": "o1", "session": "ab12cd34"})
+                args: json!({"id": "o1", "session": "ab12cd34", "from": "old"})
             }
         );
         assert_eq!(

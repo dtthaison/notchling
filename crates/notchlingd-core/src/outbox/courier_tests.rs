@@ -1,7 +1,7 @@
 use super::*;
 use crate::acting_ops_tests::app;
 use crate::op_group::OpGroup;
-use crate::outbox_testkit::{rig, rig_with, Options, Rig, BUSY, IDLE, T0};
+use crate::outbox_testkit::{rig, rig_with, Options, Rig, BUSY, IDLE, RUNS, T0};
 use notchling_engine::outbox::{
     gate, Gate, State, Why, QUEUE_STALE_MS, SLOW_READ_MS, TURN_SETTLE_MS, UNREADABLE_AFTER_MS,
 };
@@ -155,6 +155,7 @@ fn a_state_file_caught_in_a_rename_is_unknown_and_the_next_read_decides() {
     assert_eq!(r.courier.facts(&row, T0).job, Job::Unknown);
     r.files.ended.lock().unwrap().clear();
     r.files.set_state(BUSY, "working");
+    r.files.run(BUSY, RUNS);
     let back = r.courier.facts(&row, T0 + 1_000);
     assert_eq!(
         back.job,

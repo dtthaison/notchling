@@ -99,6 +99,7 @@ impl Sweep for FenceSweep {
 #[path = "wiring_bots_recipes.rs"]
 mod recipes_part;
 pub use recipes_part::recipes;
+use recipes_part::session_launcher;
 
 fn repro_remote(
     store: &Arc<BotStore>,
@@ -829,9 +830,7 @@ pub fn wire(
     if let Some(dispatcher) = dispatcher {
         let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
         dispatcher.bind_session_stop(Arc::new(JobSessionStop::new(
-            Arc::new(LiveLauncher::new(RealLauncher::with_claude(claude_path(
-                &real_home,
-            )))),
+            session_launcher(wired, &real_home),
             layout.claude_dir.clone(),
         )));
         dispatcher.bind_budget(crate::delivery_budget_gate::spent_gate(Arc::downgrade(

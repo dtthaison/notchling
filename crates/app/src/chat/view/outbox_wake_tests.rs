@@ -20,7 +20,10 @@ fn a_session_open_in_another_terminal_says_it_can_not_wake_and_why() {
         "wake",
         Some("Can't open — this session is running in another terminal"),
     ));
-    assert_eq!(held.buttons, vec![Button::Edit, Button::Remove]);
+    assert_eq!(
+        held.buttons,
+        vec![Button::Retry, Button::Edit, Button::Remove]
+    );
     assert_eq!(
         status_line(&held.status),
         "Open somewhere else, so it can't wake. Close it there, trying again"
@@ -101,4 +104,10 @@ fn a_wake_reason_ending_in_a_period_gets_no_doubled_period() {
         status_line(&held.status),
         "Couldn't wake the session: it had no conversation left. Trying again"
     );
+}
+
+#[test]
+fn a_session_being_woken_says_so() {
+    let held = bubble(&row("waking", None));
+    assert_eq!(status_line(&held.status), "Waking the session…");
 }

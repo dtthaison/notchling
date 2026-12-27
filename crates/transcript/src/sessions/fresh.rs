@@ -7,6 +7,7 @@ use super::later::{stem_of, Links, Own};
 use super::monitor::Probes;
 use crate::chrome::status::tasks_in_flight;
 use crate::transcript::util::modified_secs;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -72,6 +73,7 @@ pub enum Ended {
     Unknown,
     Stopped,
     Done,
+    Vanished,
 }
 
 pub const MID_WRITE_MS: i64 = 10_000;
@@ -140,7 +142,7 @@ impl StopId {
     }
 }
 
-pub fn job_stop(roots: &Roots, short_id: &str) -> Option<StopId> {
+fn current_copy(roots: &Roots, short_id: &str) -> Option<(Rank, PathBuf)> {
     if !named(short_id) {
         return None;
     }
@@ -155,7 +157,19 @@ pub fn job_stop(roots: &Roots, short_id: &str) -> Option<StopId> {
             best = Some((this, path));
         }
     }
-    let (top, path) = best.filter(|(top, _)| !top.live)?;
+    best
+}
+
+pub fn job_written(roots: &Roots, short_id: &str) -> Option<i64> {
+    let (top, path) = current_copy(roots, short_id)?;
+    match top.updated_ms {
+        i64::MIN => modified_secs(&path.to_string_lossy()).map(|secs| (secs * 1_000.0) as i64),
+        at => Some(at),
+    }
+}
+
+pub fn job_stop(roots: &Roots, short_id: &str) -> Option<StopId> {
+    let (top, path) = current_copy(roots, short_id).filter(|(top, _)| !top.live)?;
     Some(match top.updated_ms {
         i64::MIN => StopId::File(Mark::of(&path)),
         at => StopId::At(at),
@@ -242,6 +256,119 @@ pub fn job_runs(roots: &Roots, process: &dyn Fn(u32) -> Process, short_id: &str)
                 .iter()
                 .any(|s| s.get("jobId").and_then(Value::as_str) == Some(short_id))
         })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessId {
+    pub pid: u32,
+    pub start: Option<u64>,
+}
+
+impl ProcessId {
+    pub fn is_other(self, than: ProcessId) -> bool {
+        let starts = self.start.zip(than.start);
+        self.pid != than.pid || starts.is_some_and(|(this, that)| this != that)
+    }
+
+    pub fn is_surely(self, that: ProcessId) -> bool {
+        self.start.is_some() && self == that
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holder {
+    Runs {
+        process: ProcessId,
+        since_ms: Option<i64>,
+    },
+    Unread,
+    Gone,
+}
+
+impl Holder {
+    pub fn queue_since(self) -> Option<i64> {
+        match self {
+            Holder::Runs { since_ms, .. } => since_ms,
+            Holder::Unread => None,
+            Holder::Gone => Some(i64::MAX),
+        }
+    }
+
+    pub fn process(self) -> Option<ProcessId> {
+        match self {
+            Holder::Runs { process, .. } => Some(process),
+            Holder::Unread | Holder::Gone => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    pub holder: Holder,
+    pub status: Option<String>,
+}
+
+struct Keeper {
+    process: ProcessId,
+    since_ms: Option<i64>,
+    dir: PathBuf,
+    session: Value,
+}
+
+pub fn job_held(roots: &Roots, look: &Look, short_id: &str) -> Held {
+    let nothing = |holder| Held {
+        holder,
+        status: None,
+    };
+    if !named(short_id) {
+        return nothing(Holder::Unread);
+    }
+    let mut unread = false;
+    let mut oldest: Option<Keeper> = None;
+    for config in config_dirs(roots) {
+        let Some(files) = session_files(&config.dir) else {
+            unread = true;
+            continue;
+        };
+        for path in files {
+            let Some(session) = read_json(&path) else {
+                unread |= look.holds(&path);
+                continue;
+            };
+            let ours = session.get("jobId").and_then(Value::as_str) == Some(short_id);
+            let Some(pid) = pid_of(&session).filter(|_| ours && look.runs(&session)) else {
+                continue;
+            };
+            let (started_ms, ticks) = match (look.process)(pid) {
+                Process::Ours { started_ms, ticks } => (started_ms, ticks),
+                Process::Gone | Process::Other => (None, None),
+            };
+            let began = [started_ms, session.get("startedAt").and_then(ms_of)];
+            let since_ms = began.into_iter().flatten().min();
+            let start = ticks.or_else(|| started_ms.and_then(|ms| u64::try_from(ms).ok()));
+            let own = Keeper {
+                process: ProcessId { pid, start },
+                since_ms: since_ms.map(|ms| ms.saturating_sub(START_SLACK_MS)),
+                dir: config.dir.clone(),
+                session,
+            };
+            let order = |own: &Keeper| (own.since_ms, own.process.pid);
+            if oldest.as_ref().is_none_or(|top| order(&own) < order(top)) {
+                oldest = Some(own);
+            }
+        }
+    }
+    match oldest {
+        Some(own) => Held {
+            holder: Holder::Runs {
+                process: own.process,
+                since_ms: own.since_ms,
+            },
+            status: status_in(&own.dir, short_id, &own.session),
+        },
+        None if unread => nothing(Holder::Unread),
+        None => nothing(Holder::Gone),
+    }
 }
 
 pub fn conversation_runs(roots: &Roots, process: &dyn Fn(u32) -> Process, id: &str) -> bool {
@@ -361,6 +488,8 @@ pub fn job_ended(roots: &Roots, look: &Look, short_id: &str) -> Ended {
     };
     let open = Open::read(roots, look);
     let live = open.names("jobId", &[short_id]);
+    let ids: Vec<&str> = record.ids.iter().map(String::as_str).collect();
+    let elsewhere = open.names("parkedJobId", &[short_id]) || open.names("sessionId", &ids);
     match (record.state.as_deref(), live, record.held || open.unread) {
         (Some("stopped"), true, _) => Ended::Unknown,
         (_, true, _) => Ended::No,
@@ -368,6 +497,7 @@ pub fn job_ended(roots: &Roots, look: &Look, short_id: &str) -> Ended {
         (Some("stopped" | "done"), false, true) => Ended::Unknown,
         (Some("stopped"), false, false) => Ended::Stopped,
         (Some("done"), false, false) => Ended::Done,
+        (Some(_), false, false) if !elsewhere => Ended::Vanished,
         (Some(_), false, _) => Ended::No,
     }
 }
@@ -505,10 +635,14 @@ fn live_file(
 
 pub fn job_status(roots: &Roots, probes: &Probes, short_id: &str) -> Option<String> {
     let (dir, live) = live_file(roots, probes.is_alive, short_id)?;
+    status_in(&dir, short_id, &live)
+}
+
+fn status_in(dir: &Path, short_id: &str, live: &Value) -> Option<String> {
     let status = live.get("status").and_then(Value::as_str)?;
     if status == "busy" {
         let job = read_json(&dir.join("jobs").join(short_id).join("state.json"));
-        if job.is_some_and(|j| stale_busy(&j, Some(&live))) {
+        if job.is_some_and(|j| stale_busy(&j, Some(live))) {
             return Some("idle".to_string());
         }
     }

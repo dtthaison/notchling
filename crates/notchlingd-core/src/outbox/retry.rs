@@ -1,7 +1,7 @@
 use super::{baseline, Again, Owed, Postman, TICK_MS};
 use notchling_engine::outbox::{
-    backoff_ms, typed_command, Row, State, Tried, TryEnd, Verdict, Why, NOT_SENT_RETRIES,
-    UNREADABLE_AFTER_MS,
+    backoff_ms, typed_command, Gate, Job, Row, State, Tried, TryEnd, Verdict, Why,
+    NOT_SENT_RETRIES, UNREADABLE_AFTER_MS,
 };
 use notchling_engine::reply::exec::Failure;
 use notchling_events::kinds::agents::OutboxThen;
@@ -13,6 +13,22 @@ pub(super) fn ignored_command(taken: &Row, end: &TryEnd, note: &Option<String>) 
 }
 
 impl Postman {
+    pub(super) fn shown_with(&self, row: &Row, verdict: &Gate, job: &Job) -> Option<Why> {
+        match verdict {
+            Gate::Wait { why, .. } => match why {
+                Why::Checking | Why::Unreadable | Why::LoginNeeded => Some(*why),
+                Why::Untrusted | Why::Waking => Some(*why),
+                Why::Retry => {
+                    let shown = self.inner.ops.shown(&row.id);
+                    shown.filter(|shown| *shown == Why::Wake)
+                }
+                _ => None,
+            },
+            Gate::Go { .. } => (*job == Job::Done).then_some(Why::Waking),
+            _ => None,
+        }
+    }
+
     pub(super) fn landed_while_waiting(&mut self, row: &Row, now: i64) -> bool {
         row.tries > 0
             && row.why != Some(Why::Answer)

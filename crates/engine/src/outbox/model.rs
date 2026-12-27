@@ -1,3 +1,4 @@
+use crate::sessions::fresh::ProcessId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -13,6 +14,8 @@ macro_rules! words {
         }
 
         impl $name {
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+
             pub fn as_str(self) -> &'static str {
                 match self {
                     $(Self::$variant => $word),+
@@ -74,16 +77,28 @@ words!(Why {
     Unreadable => "unreadable",
     LoginNeeded => "login_needed",
     Wake => "wake",
+    Waking => "waking",
     Untrusted => "untrusted",
     TakenBack => "taken_back",
+    Lost => "lost",
 });
 
 impl Why {
     pub fn stored(self) -> Option<Why> {
         match self {
-            Why::Checking | Why::Unreadable | Why::LoginNeeded | Why::Wake | Why::Untrusted => None,
+            Why::Checking | Why::Unreadable | Why::LoginNeeded => None,
+            Why::Wake | Why::Waking | Why::Untrusted => None,
             Why::TakenBack => Some(Why::Restart),
+            Why::Lost => Some(Why::Dropped),
             other => Some(other),
+        }
+    }
+
+    pub(super) fn never_in(self, unsent: bool) -> Why {
+        match self {
+            Why::Dropped if unsent => Why::Lost,
+            _ if unsent => Why::TakenBack,
+            other => other,
         }
     }
 }
@@ -138,6 +153,8 @@ pub struct Row {
     pub unsent: bool,
     #[serde(default)]
     pub handed: bool,
+    #[serde(default)]
+    pub held_by: Option<ProcessId>,
 }
 
 impl Row {

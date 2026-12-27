@@ -63,6 +63,23 @@ impl World {
         job_ended(&self.roots, &look, JOB)
     }
 
+    fn holder(&self) -> Holder {
+        self.held().holder
+    }
+
+    fn held(&self) -> Held {
+        let process = |pid: u32| {
+            let known = self.processes.borrow().get(&pid).copied();
+            known.unwrap_or(Process::Gone)
+        };
+        let settled = |mark: &Mark| self.watch.borrow_mut().settled(mark, self.now.get());
+        let look = Look {
+            process: &process,
+            settled: &settled,
+        };
+        job_held(&self.roots, &look, JOB)
+    }
+
     fn later(&self, ms: i64) -> Ended {
         self.now.set(self.now.get() + ms);
         self.ended()
@@ -186,7 +203,7 @@ fn a_copy_still_being_written_starts_the_wait_again() {
     assert_eq!(w.later(1), Ended::Unknown, "it changed");
     assert_eq!(w.later(MID_WRITE_MS - 1), Ended::Unknown);
     w.dir.write(LANE_STATE, &job("working"));
-    assert_eq!(w.later(1), Ended::No, "the newer copy is live");
+    assert_eq!(w.later(1), Ended::Vanished, "the newer copy says working");
 }
 
 #[test]
@@ -354,6 +371,9 @@ fn a_live_job_no_job_or_an_odd_name_has_not_ended() {
     let w = world("ended-none");
     assert_eq!(w.ended(), Ended::No);
     w.state("working");
+    w.dir
+        .write("claude/sessions/4242.json", &session(PID).to_string());
+    w.runs(PID, ITS_OWN);
     assert_eq!(w.ended(), Ended::No);
     let look = Look {
         process: &|_| Process::Gone,
@@ -516,4 +536,204 @@ fn a_process_start_at_the_other_end_of_the_number_line_does_not_overflow() {
     let dated = json!({"pid": PID, "jobId": JOB, "status": "idle", "procStart": BEGAN});
     w.dir.write("claude/sessions/4242.json", &dated.to_string());
     assert_eq!(w.ended(), Ended::Stopped);
+}
+
+#[test]
+fn the_holder_of_a_queue_is_the_jobs_own_process_with_its_start() {
+    let w = world("holder");
+    w.state("failed");
+    assert_eq!(w.holder(), Holder::Gone);
+    w.dir
+        .write("claude/sessions/4242.json", &session(PID).to_string());
+    assert_eq!(w.holder(), Holder::Gone, "a file the dead process left");
+    w.runs(PID, NEWER);
+    assert_eq!(w.holder(), Holder::Gone, "its pid, reused after a restart");
+    let holder = |start: Option<i64>, began: i64| Holder::Runs {
+        process: ProcessId {
+            pid: PID,
+            start: start.map(|start| u64::try_from(start).unwrap()),
+        },
+        since_ms: Some(began - START_SLACK_MS),
+    };
+    w.runs(PID, ITS_OWN);
+    assert_eq!(w.holder(), holder(Some(BEGAN_MS), BEGAN_MS));
+    assert_eq!(w.held().status.as_deref(), Some("idle"));
+    let unknown = Process::Ours {
+        started_ms: None,
+        ticks: None,
+    };
+    w.runs(PID, unknown);
+    assert_eq!(w.holder(), holder(None, BEGAN_MS + 1_600));
+}
+
+#[test]
+fn a_session_file_that_cannot_be_read_leaves_the_holder_unread() {
+    let w = world("holder-torn");
+    w.state("failed");
+    w.runs(PID, ITS_OWN);
+    w.dir.write("claude/sessions/4242.json", TORN);
+    assert_eq!(w.holder(), Holder::Unread);
+    assert_eq!(Holder::Unread.queue_since(), None);
+    assert_eq!(Holder::Gone.queue_since(), Some(i64::MAX));
+}
+
+#[test]
+fn a_terminal_that_only_parked_the_job_never_holds_its_queue() {
+    let w = world("holder-parked");
+    w.state("working");
+    let terminal = json!({
+        "pid": 77, "parkedJobId": JOB, "status": "idle", "startedAt": BEGAN_MS - 3_600_000
+    });
+    w.dir
+        .write("claude/sessions/77.json", &terminal.to_string());
+    let older = Process::Ours {
+        started_ms: Some(BEGAN_MS - 3_600_000),
+        ticks: None,
+    };
+    w.runs(77, older);
+    assert_eq!(w.holder(), Holder::Gone, "the job's own process is gone");
+    w.dir
+        .write("claude/sessions/4242.json", &session(PID).to_string());
+    w.runs(PID, ITS_OWN);
+    assert_eq!(w.holder().process().map(|own| own.pid), Some(PID));
+}
+
+#[test]
+fn a_clock_step_changes_neither_the_holder_nor_what_it_still_holds() {
+    let w = world("holder-step");
+    w.state("working");
+    let own = json!({
+        "pid": PID, "jobId": JOB, "status": "busy", "procStart": "7421",
+        "startedAt": BEGAN_MS + 1_600
+    });
+    w.dir.write("claude/sessions/4242.json", &own.to_string());
+    let read_at = |step: i64| {
+        let process = Process::Ours {
+            started_ms: Some(BEGAN_MS + step),
+            ticks: Some(7_421),
+        };
+        w.runs(PID, process);
+        w.holder()
+    };
+    let queued = BEGAN_MS + 2_000;
+    let before = read_at(0);
+    for step in [1_000, -1_000, 3_600_000, -3_600_000] {
+        let holder = read_at(step);
+        assert!(holder.queue_since().unwrap() <= queued, "{step}");
+        let (now, then) = (holder.process().unwrap(), before.process().unwrap());
+        assert!(now.is_surely(then) && !now.is_other(then), "{step}");
+    }
+}
+
+#[test]
+fn a_process_is_another_only_when_its_number_or_its_start_differs() {
+    let id = |pid, start| ProcessId { pid, start };
+    let known = id(100, Some(7));
+    for (other, differs, surely) in [
+        (id(100, Some(7)), false, true),
+        (id(100, Some(8)), true, false),
+        (id(101, Some(7)), true, false),
+        (id(100, None), false, false),
+        (id(101, None), true, false),
+    ] {
+        assert_eq!(known.is_other(other), differs, "{other:?}");
+        assert_eq!(known.is_surely(other), surely, "{other:?}");
+    }
+    assert!(!id(100, None).is_surely(id(100, None)));
+}
+
+fn left_mid_turn(state: &str) -> serde_json::Value {
+    json!({
+        "state": state, "detail": "Running the tests", "tempo": "active",
+        "inFlight": {"tasks": 0, "queued": 1, "kinds": []},
+        "sessionId": "5de74ffd", "resumeSessionId": "5de74ffd",
+        "updatedAt": "2026-11-20T09:58:13.000Z"
+    })
+}
+
+fn left_running() -> serde_json::Value {
+    let mut left = session(PID);
+    left["sessionId"] = json!("5de74ffd");
+    left["status"] = json!("busy");
+    left
+}
+
+#[test]
+fn a_job_whose_process_was_killed_has_vanished_whatever_its_file_still_says() {
+    for state in ["working", "blocked", "failed", "idle", "queued"] {
+        let w = world("ended-killed");
+        w.dir.write(STATE, &left_mid_turn(state).to_string());
+        let file = "claude/sessions/4242.json";
+        w.dir.write(file, &left_running().to_string());
+        w.runs(PID, ITS_OWN);
+        assert_eq!(w.ended(), Ended::No, "{state}: it runs");
+        for gone in [Process::Gone, Process::Other, NEWER] {
+            w.runs(PID, gone);
+            assert_eq!(w.ended(), Ended::Vanished, "{state} {gone:?}");
+        }
+        std::fs::remove_file(w.dir.path(file)).unwrap();
+        assert_eq!(w.ended(), Ended::Vanished, "{state}: no session file");
+    }
+}
+
+#[test]
+fn a_job_has_not_vanished_while_its_conversation_runs_elsewhere_or_a_file_is_half_written() {
+    let w = world("ended-elsewhere");
+    w.dir.write(STATE, &left_mid_turn("working").to_string());
+    let mut terminal = left_running();
+    terminal.as_object_mut().unwrap().remove("jobId");
+    terminal["pid"] = json!(77);
+    for moved_to in [None, Some("0c0de001")] {
+        if let Some(job) = moved_to {
+            terminal["jobId"] = json!(job);
+        }
+        w.dir
+            .write("lane-b/sessions/77.json", &terminal.to_string());
+        w.runs(77, ITS_OWN);
+        assert_eq!(w.ended(), Ended::No, "{moved_to:?}");
+        w.runs(77, Process::Gone);
+        assert_eq!(w.ended(), Ended::Vanished, "{moved_to:?}: closed");
+    }
+    w.dir.write("claude/sessions/88.json", TORN);
+    w.runs(88, ITS_OWN);
+    assert_eq!(w.later(MID_WRITE_MS), Ended::No, "nobody can say");
+}
+
+#[test]
+fn a_killed_job_a_terminal_parked_or_opened_from_its_transcript_has_not_vanished() {
+    let w = world("ended-parked");
+    let mut left = left_mid_turn("working");
+    left["linkScanPath"] = json!("projects/-w/file-1.jsonl");
+    w.dir.write(STATE, &left.to_string());
+    let parked = json!({"pid": 77, "sessionId": "term", "parkedJobId": JOB});
+    let opened = json!({"pid": 77, "sessionId": "file-1"});
+    let other = json!({"pid": 77, "sessionId": "term"});
+    let running = Process::Ours {
+        started_ms: None,
+        ticks: None,
+    };
+    w.runs(77, running);
+    for (terminal, want) in [
+        (parked, Ended::No),
+        (opened, Ended::No),
+        (other, Ended::Vanished),
+    ] {
+        w.dir
+            .write("claude/sessions/77.json", &terminal.to_string());
+        assert_eq!(w.ended(), want, "{terminal}");
+    }
+}
+
+#[test]
+fn a_job_was_written_when_its_newest_record_says_or_else_when_its_file_was() {
+    let w = world("ended-written");
+    let written = || job_written(&w.roots, JOB);
+    assert_eq!(written(), None, "no record");
+    w.dir.write(STATE, &json!({"state": "working"}).to_string());
+    w.stamp(STATE, 1_000);
+    assert_eq!(written(), Some(1_000_000), "the file's own time");
+    let at = |at: &str| json!({"state": "working", "updatedAt": at}).to_string();
+    w.dir.write(STATE, &at("2026-11-20T09:52:13.000Z"));
+    w.dir.write(LANE_STATE, &at("2026-11-20T09:52:13.001Z"));
+    assert_eq!(written(), Some(BEGAN_MS + 1), "the newer copy");
 }

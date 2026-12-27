@@ -437,7 +437,7 @@ fn operation(second: u32, operation: &str) -> String {
 fn listing(lines: &[String], text: &str) -> Listing {
     let dir = TempDir::new("queue-lists");
     let path = dir.write("t.jsonl", &lines.join("\n"));
-    queue_lists(&path.to_string_lossy(), &message(text)).unwrap()
+    queue_lists(&path.to_string_lossy(), &message(text), None).unwrap()
 }
 
 #[test]
@@ -452,12 +452,12 @@ fn a_listing_says_when_the_entry_was_taken_to_run() {
     let command = "!make all";
     let waits = Listing {
         waits: true,
-        left_ms: None,
+        ..Listing::default()
     };
     assert_eq!(listing(&lines[..2], command), waits);
     let left = |second| Listing {
-        waits: false,
         left_ms: at(second),
+        ..Listing::default()
     };
     assert_eq!(listing(&lines[..3], command), left(30));
     assert_eq!(listing(&lines, command), left(30), "its own leaving");
@@ -473,4 +473,74 @@ fn a_listing_says_when_the_entry_was_taken_to_run() {
     );
     let back_in_the_box = [enqueue(1, "make all"), operation(5, "popAll")];
     assert_eq!(listing(&back_in_the_box, command), Listing::default());
+}
+
+fn since(lines: &[String], second: Option<u32>) -> (QueueState, Listing) {
+    let dir = TempDir::new("queue-since");
+    let path = dir.write("t.jsonl", &lines.join("\n"));
+    let path = path.to_string_lossy();
+    let since = match second {
+        Some(second) => parse_iso_ms(&stamp(second)).unwrap(),
+        None => i64::MAX,
+    };
+    let listing = queue_lists(&path, &message("first"), Some(since)).unwrap();
+    (queue_state_since(&path, Some(since)).unwrap(), listing)
+}
+
+#[test]
+fn lines_from_before_the_process_began_hold_nothing_and_are_lost() {
+    let lines = [enqueue(1, "first"), enqueue(20, "second")];
+    for (second, waiting, waits, lost) in [
+        (Some(1), vec!["first", "second"], true, false),
+        (Some(10), vec!["second"], false, true),
+        (Some(30), vec![], false, true),
+        (None, vec![], false, true),
+    ] {
+        let (state, listing) = since(&lines, second);
+        assert_eq!(state.waiting, waiting, "{second:?}");
+        assert_eq!((listing.waits, listing.lost), (waits, lost), "{second:?}");
+    }
+}
+
+#[test]
+fn a_message_the_old_process_took_is_not_lost_and_one_queued_again_waits() {
+    let took = [enqueue(1, "first"), op("dequeue", None, 2)];
+    let (_, listing) = since(&took, Some(10));
+    assert_eq!((listing.waits, listing.lost), (false, false));
+    let again = [enqueue(1, "first"), enqueue(20, "first")];
+    let (_, listing) = since(&again, Some(10));
+    assert_eq!((listing.waits, listing.lost), (true, false));
+}
+
+#[test]
+fn a_turn_of_the_new_process_does_not_hide_what_the_old_one_lost() {
+    let lines = [
+        enqueue(1, "first"),
+        op("popAll", None, 20),
+        typed("typed in the terminal", 21),
+    ];
+    assert!(since(&lines, Some(10)).1.lost);
+}
+
+#[test]
+fn an_older_entry_with_the_same_words_is_not_what_was_lost() {
+    let lines = [
+        enqueue(1, "first"),
+        enqueue(20, "first"),
+        op("popAll", None, 30),
+        typed("first, but edited", 31),
+    ];
+    let (_, listing) = since(&lines, Some(10));
+    assert_eq!((listing.waits, listing.lost), (false, false), "it runs");
+    let (_, listing) = since(&lines[..3], None);
+    assert_eq!((listing.waits, listing.lost), (false, false), "it ended");
+    let taken_out = [
+        enqueue(1, "first"),
+        enqueue(20, "first"),
+        op("remove", Some("first"), 30),
+    ];
+    let (_, listing) = since(&taken_out, None);
+    assert!(!listing.lost, "one left by hand, and nobody knows which");
+    let (_, listing) = since(&taken_out[..2], None);
+    assert!(listing.lost, "both stood there when the last process ended");
 }

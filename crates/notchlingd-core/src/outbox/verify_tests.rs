@@ -92,49 +92,49 @@ impl Pause for FakePause {
     }
 }
 
-struct Env {
-    r: Rig,
+pub(super) struct Env {
+    pub(super) r: Rig,
     dir: Folder,
-    path: PathBuf,
+    pub(super) path: PathBuf,
     writes: Arc<Writes>,
-    verifier: Arc<TranscriptVerifier>,
-    postmen: Postmen,
+    pub(super) verifier: Arc<TranscriptVerifier>,
+    pub(super) postmen: Postmen,
 }
 
-fn stamp(ms: i64) -> String {
+pub(super) fn stamp(ms: i64) -> String {
     iso8601(T0 + ms)
 }
 
-fn enqueue(ms: i64, text: &str) -> String {
+pub(super) fn enqueue(ms: i64, text: &str) -> String {
     json!({"type": "queue-operation", "operation": "enqueue", "timestamp": stamp(ms),
         "sessionId": "s-1", "content": text})
     .to_string()
 }
 
-fn operation(ms: i64, op: &str) -> String {
+pub(super) fn operation(ms: i64, op: &str) -> String {
     json!({"type": "queue-operation", "operation": op, "timestamp": stamp(ms), "sessionId": "s-1"})
         .to_string()
 }
 
-fn remove(ms: i64, text: &str) -> String {
+pub(super) fn remove(ms: i64, text: &str) -> String {
     json!({"type": "queue-operation", "operation": "remove", "timestamp": stamp(ms),
         "sessionId": "s-1", "content": text})
     .to_string()
 }
 
-fn user(ms: i64, text: &str) -> String {
+pub(super) fn user(ms: i64, text: &str) -> String {
     json!({"type": "user", "message": {"role": "user", "content": text}, "uuid": "u",
         "timestamp": stamp(ms), "sessionId": "s-1", "cwd": "/work/demo"})
     .to_string()
 }
 
-fn queued_command(ms: i64, text: &str) -> String {
+pub(super) fn queued_command(ms: i64, text: &str) -> String {
     json!({"type": "attachment", "attachment": {"type": "queued_command", "prompt": text,
         "commandMode": "prompt"}, "uuid": "x", "timestamp": stamp(ms), "sessionId": "s-1"})
     .to_string()
 }
 
-fn append(path: &Path, lines: &[String]) {
+pub(super) fn append(path: &Path, lines: &[String]) {
     use std::io::Write as _;
     let mut file = std::fs::OpenOptions::new()
         .create(true)
@@ -146,7 +146,7 @@ fn append(path: &Path, lines: &[String]) {
     }
 }
 
-fn env() -> Env {
+pub(super) fn env() -> Env {
     let r = rig();
     let dir = Folder::new("env");
     let path = dir.0.join("idle.jsonl");
@@ -156,6 +156,18 @@ fn env() -> Env {
     agent.name = "worker".into();
     r.files.put(IDLE, agent);
     let writes = Arc::new(Writes::default());
+    let (verifier, postmen) = daemon(&r, &writes);
+    Env {
+        r,
+        dir,
+        path,
+        writes,
+        verifier,
+        postmen,
+    }
+}
+
+fn daemon(r: &Rig, writes: &Arc<Writes>) -> (Arc<TranscriptVerifier>, Postmen) {
     let ticks = r.clock.clone();
     let clock: Clock = Arc::new(move || ticks.load(Ordering::SeqCst));
     let pause = Arc::new(FakePause {
@@ -170,46 +182,58 @@ fn env() -> Env {
     ));
     let postmen = Postmen::build(
         r.ops.clone(),
-        Couriers::claude_only(r.courier.clone()),
+        Couriers::claude_only(r.new_courier()),
         verifier.clone(),
         r.acting_switch(),
         clock,
     );
-    Env {
-        r,
-        dir,
-        path,
-        writes,
-        verifier,
-        postmen,
-    }
+    (verifier, postmen)
 }
 
 impl Env {
-    fn later(&self, ms: i64, lines: Vec<String>) {
+    pub(super) fn restart_notchling(&mut self) {
+        (self.verifier, self.postmen) = daemon(&self.r, &self.writes);
+    }
+
+    pub(super) fn later(&self, ms: i64, lines: Vec<String>) {
         let path = self.path.clone();
         let write: Write = Box::new(move || append(&path, &lines));
         self.writes.at.lock().unwrap().push((T0 + ms, write));
     }
 
-    fn now(&self, ms: i64, lines: &[String]) {
+    pub(super) fn now(&self, ms: i64, lines: &[String]) {
         append(&self.path, lines);
         self.r.at(T0 + ms);
     }
 
-    fn pass(&self, ms: i64) {
+    pub(super) fn pass(&self, ms: i64) {
         self.postmen.postman(IDLE).pass(self.r.at(T0 + ms));
     }
 
-    fn clock(&self) -> i64 {
+    fn passes(&self, (from, to): (i64, i64)) {
+        for ms in (from..to).step_by(5_000) {
+            self.pass(ms);
+        }
+        self.pass(to);
+    }
+
+    fn looks(&self, row: &Row, (from, to): (i64, i64)) -> QueuedVerdict {
+        let look = |ms: i64| self.verifier.watch(row, before(row), T0 + ms);
+        for ms in (from..to).step_by(5_000) {
+            assert_eq!(look(ms), QueuedVerdict::Stay, "at {ms}");
+        }
+        look(to)
+    }
+
+    pub(super) fn clock(&self) -> i64 {
         self.r.clock.load(Ordering::SeqCst) - T0
     }
 
-    fn state(&self, id: &str) -> Option<(State, Option<Why>)> {
+    pub(super) fn state(&self, id: &str) -> Option<(State, Option<Why>)> {
         self.r.row(id).map(|row| (row.state, row.why))
     }
 
-    fn in_queue(&self, text: &str) -> Row {
+    pub(super) fn in_queue(&self, text: &str) -> Row {
         let row = self.r.send("job-idle", text);
         self.later(1_000, vec![enqueue(1_000, text)]);
         self.pass(0);
@@ -217,7 +241,7 @@ impl Env {
         self.r.row(&row.id).unwrap()
     }
 
-    fn changed_to(&self, state: &str) -> usize {
+    pub(super) fn changed_to(&self, state: &str) -> usize {
         self.r
             .room
             .named("outbox.changed")
@@ -227,7 +251,7 @@ impl Env {
     }
 }
 
-fn before(row: &Row) -> Seen {
+pub(super) fn before(row: &Row) -> Seen {
     Seen {
         taken: row.seen_before.unwrap_or(0) as usize,
         enqueued: row.queued_before.unwrap_or(0) as usize,
@@ -355,8 +379,7 @@ fn in_queue_dropped_by_restart_is_unsure() {
     let e = env();
     let row = e.in_queue("first");
     e.now(60_000, &[user(60_000, "something else")]);
-    e.pass(60_000);
-    e.pass(89_999);
+    e.passes((60_000, 89_999));
     assert_eq!(e.state(&row.id), Some((State::InQueue, None)));
     e.pass(90_000);
     assert_eq!(e.state(&row.id), Some((State::Unsure, Some(Why::Dropped))));
@@ -374,8 +397,7 @@ fn in_queue_dropped_by_restart_is_unsure() {
         .lock()
         .unwrap()
         .insert(IDLE.into(), (200, Some(2)));
-    e.pass(20_000);
-    e.pass(49_999);
+    e.passes((20_000, 49_999));
     assert_eq!(e.state(&row.id), Some((State::InQueue, None)));
     e.pass(50_000);
     assert_eq!(e.state(&row.id), Some((State::Unsure, Some(Why::Dropped))));
@@ -394,9 +416,7 @@ fn in_queue_popall_without_take_is_unsure() {
     let e = env();
     let row = e.in_queue("first");
     e.now(40_000, &[operation(40_000, "popAll")]);
-    e.pass(40_000);
-    assert_eq!(e.state(&row.id), Some((State::InQueue, None)));
-    e.pass(69_999);
+    e.passes((40_000, 69_999));
     assert_eq!(e.state(&row.id), Some((State::InQueue, None)));
     e.pass(70_000);
     assert_eq!(e.state(&row.id), Some((State::Unsure, Some(Why::Dropped))));
@@ -475,32 +495,18 @@ fn dropped_verdict_runs_at_30s_without_file_change() {
     e.now(40_000, &[remove(40_000, "first")]);
     e.pass(40_000);
     assert_eq!(e.verifier.next_look_ms(&row), Some(T0 + 70_000));
-    let base = before(&row);
-    assert_eq!(
-        e.verifier.watch(&row, base, T0 + 69_999),
-        QueuedVerdict::Stay
-    );
-    assert_eq!(
-        e.verifier.watch(&row, base, T0 + 70_000),
-        QueuedVerdict::Unsure
-    );
+    assert_eq!(e.looks(&row, (45_000, 69_999)), QueuedVerdict::Stay);
+    assert_eq!(e.looks(&row, (70_000, 70_000)), QueuedVerdict::Unsure);
 }
 
 #[test]
 fn listed_entry_in_a_stopped_or_restarted_job_is_not_listed() {
     let e = env();
     let row = e.in_queue("first");
-    let base = before(&row);
     e.r.files.set_state(IDLE, "stopped");
-    assert_eq!(
-        e.verifier.watch(&row, base, T0 + 10_000),
-        QueuedVerdict::Stay
-    );
+    assert_eq!(e.looks(&row, (10_000, 39_999)), QueuedVerdict::Stay);
     assert_eq!(e.verifier.next_look_ms(&row), Some(T0 + 40_000));
-    assert_eq!(
-        e.verifier.watch(&row, base, T0 + 40_000),
-        QueuedVerdict::Unsure
-    );
+    assert_eq!(e.looks(&row, (40_000, 40_000)), QueuedVerdict::Lost);
 
     let e = env();
     e.r.files
@@ -530,34 +536,30 @@ fn listed_entry_in_a_stopped_or_restarted_job_is_not_listed() {
 fn vanished_job_in_queue_waits_60s_then_30s() {
     let e = env();
     let row = e.in_queue("first");
+    e.r.files.set_status(IDLE, "busy");
     let base = before(&row);
     assert_eq!(
         e.verifier.watch(&row, base, T0 + 2_000),
         QueuedVerdict::Stay
     );
     let agent = e.r.files.vanish(IDLE).unwrap();
-    let at = |ms: i64| e.verifier.watch(&row, base, T0 + 10_000 + ms);
-    assert_eq!(at(0), QueuedVerdict::Stay);
-    assert_eq!(at(60_000), QueuedVerdict::Stay);
+    assert_eq!(e.looks(&row, (10_000, 70_000)), QueuedVerdict::Stay);
     assert_eq!(e.verifier.next_look_ms(&row), Some(T0 + 100_000));
-    assert_eq!(at(89_999), QueuedVerdict::Stay);
-    assert_eq!(at(90_000), QueuedVerdict::Unsure);
+    assert_eq!(e.looks(&row, (75_000, 99_999)), QueuedVerdict::Stay);
+    assert_eq!(e.looks(&row, (100_000, 100_000)), QueuedVerdict::Unsure);
 
     let e = env();
     let row = e.in_queue("first");
-    let base = before(&row);
-    let at = |ms: i64| e.verifier.watch(&row, base, T0 + 10_000 + ms);
-    assert_eq!(at(0), QueuedVerdict::Stay);
+    e.r.files.set_status(IDLE, "busy");
+    assert_eq!(e.looks(&row, (10_000, 10_000)), QueuedVerdict::Stay);
     e.r.files.vanish(IDLE);
-    assert_eq!(at(1), QueuedVerdict::Stay);
-    assert_eq!(at(50_000), QueuedVerdict::Stay);
+    assert_eq!(e.looks(&row, (10_001, 60_000)), QueuedVerdict::Stay);
     e.r.files.put(IDLE, agent);
-    assert_eq!(at(50_001), QueuedVerdict::Stay);
-    assert_eq!(at(200_000), QueuedVerdict::Stay);
+    assert_eq!(e.looks(&row, (60_001, 210_000)), QueuedVerdict::Stay);
     assert_eq!(e.verifier.next_look_ms(&row), None);
 }
 
-fn set_process(e: &Env, process: Option<(u32, Option<i64>)>) {
+pub(super) fn set_process(e: &Env, process: Option<(u32, Option<i64>)>) {
     let mut all = e.r.files.processes.lock().unwrap();
     match process {
         Some(p) => all.insert(IDLE.into(), p),
@@ -569,6 +571,7 @@ fn set_process(e: &Env, process: Option<(u32, Option<i64>)>) {
 fn a_watch_is_not_evicted_by_age() {
     let e = env();
     set_process(&e, Some((100, None)));
+    e.r.files.set_status(IDLE, "busy");
     let row = e.in_queue("first");
     let base = before(&row);
     assert_eq!(
@@ -595,6 +598,8 @@ fn a_row_that_ends_drops_its_watch() {
     e.r.ops.publish_removed(&row.id, &row.session, "discarded");
     assert_eq!(e.verifier.watching(), 0);
 
+    e.now(2_000, &[remove(2_000, "first")]);
+    e.r.at(T0);
     let row = e.in_queue("second");
     e.verifier.watch(&row, before(&row), T0 + 3_000);
     assert_eq!(e.verifier.watching(), 1);
@@ -607,36 +612,21 @@ fn a_changed_process_stays_changed_when_it_reads_as_none() {
     let e = env();
     set_process(&e, Some((100, None)));
     let row = e.in_queue("first");
-    let base = before(&row);
     set_process(&e, Some((200, None)));
-    assert_eq!(
-        e.verifier.watch(&row, base, T0 + 10_000),
-        QueuedVerdict::Stay
-    );
+    assert_eq!(e.looks(&row, (10_000, 10_000)), QueuedVerdict::Stay);
     set_process(&e, None);
-    assert_eq!(
-        e.verifier.watch(&row, base, T0 + 20_000),
-        QueuedVerdict::Stay
-    );
+    assert_eq!(e.looks(&row, (15_000, 39_999)), QueuedVerdict::Stay);
     assert_eq!(e.verifier.next_look_ms(&row), Some(T0 + 40_000));
-    assert_eq!(
-        e.verifier.watch(&row, base, T0 + 40_000),
-        QueuedVerdict::Unsure
-    );
+    assert_eq!(e.looks(&row, (40_000, 40_000)), QueuedVerdict::Lost);
 }
 
 #[test]
 fn the_first_watch_of_a_vanished_job_still_waits_60s_then_30s() {
     let e = env();
     let row = e.in_queue("first");
-    let base = before(&row);
     e.r.files.vanish(IDLE);
-    let at = |ms: i64| e.verifier.watch(&row, base, T0 + 10_000 + ms);
-    assert_eq!(at(0), QueuedVerdict::Stay);
-    assert_eq!(at(30_000), QueuedVerdict::Stay);
-    assert_eq!(at(60_000), QueuedVerdict::Stay);
-    assert_eq!(at(89_999), QueuedVerdict::Stay);
-    assert_eq!(at(90_000), QueuedVerdict::Unsure);
+    assert_eq!(e.looks(&row, (10_000, 99_999)), QueuedVerdict::Stay);
+    assert_eq!(e.looks(&row, (100_000, 100_000)), QueuedVerdict::Unsure);
 }
 
 #[test]

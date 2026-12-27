@@ -1,3 +1,4 @@
+use super::untyped::Named;
 use super::*;
 use crate::outbox_runners::{attempt_of, Back};
 use notchling_engine::consent::SayPass;
@@ -50,6 +51,7 @@ pub trait Flight: Send + Sync {
 pub struct Claim<'a> {
     ops: &'a OutboxOps,
     id: String,
+    withdrawn: bool,
 }
 
 impl Claim<'_> {
@@ -74,6 +76,33 @@ enum Reach {
     Row,
     Said,
     Granted,
+}
+
+impl Reach {
+    fn named(self) -> Named<'static> {
+        match self {
+            Reach::Queue => Named::Whole,
+            Reach::Row | Reach::Said | Reach::Granted => Named::Id,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Shown<'a> {
+    Any,
+    Words(&'a str),
+    Digest(&'a str),
+}
+
+impl Shown<'_> {
+    fn is(self, row: &Row) -> bool {
+        let digest = || notchling_engine::bridge::net::crypto::sha256_hex(row.text.as_bytes());
+        match self {
+            Shown::Any => true,
+            Shown::Words(words) => words == row.text,
+            Shown::Digest(shown) => shown == digest(),
+        }
+    }
 }
 
 enum Tried {
@@ -127,6 +156,7 @@ impl OutboxOps {
         Some(Claim {
             ops: self,
             id: id.to_string(),
+            withdrawn: false,
         })
     }
 
@@ -153,6 +183,7 @@ impl OutboxOps {
                     return Ok(Some(Claim {
                         ops: self,
                         id: id.to_string(),
+                        withdrawn: withdrawn.is_some(),
                     }));
                 }
                 Some((Owner::Send, sent)) if withdrawn != Some(sent) => {
@@ -204,7 +235,7 @@ impl OutboxOps {
 
     fn flight(&self, row: &Row) -> Option<&Arc<dyn Flight>> {
         match row.tool.when_sending() {
-            WhenSending::Committed => None,
+            WhenSending::Committed | WhenSending::UntilTyped => None,
             WhenSending::LoadsFirst => self.agy_flight.get(),
         }
     }
@@ -222,6 +253,9 @@ impl OutboxOps {
     }
 
     pub(crate) fn can_take_back(&self, row: &Row) -> bool {
+        if self.waits_for_its_session(row) {
+            return true;
+        }
         let sending = row.state == State::Sending
             && matches!(
                 lock(&self.claims).owned.get(&row.id),
@@ -265,12 +299,12 @@ impl OutboxOps {
     }
 
     fn retract(&self, id: &str, reach: Reach) -> Result<Tried, ApiError> {
-        self.retract_if(id, reach, None)
+        self.retract_if(id, reach, Shown::Any)
     }
 
     pub(super) fn take_back_shown(&self, id: &str, shown: &str) -> Result<bool, ApiError> {
         for _ in 0..ROUNDS {
-            match self.retract_if(id, Reach::Row, Some(shown))? {
+            match self.retract_if(id, Reach::Row, Shown::Digest(shown))? {
                 Tried::Removed => return Ok(true),
                 Tried::Parked => return Ok(false),
                 Tried::Missing => return Err(failed(CHANGED)),
@@ -280,30 +314,43 @@ impl OutboxOps {
         Err(failed(CHANGED))
     }
 
-    fn retract_if(&self, id: &str, reach: Reach, shown: Option<&str>) -> Result<Tried, ApiError> {
-        let Some(_claim) = self.claim_to_take_back(id)? else {
+    fn retract_if(&self, id: &str, reach: Reach, shown: Shown<'_>) -> Result<Tried, ApiError> {
+        let Some(claim) = self.claim_to_take_back(id)? else {
             return Ok(Tried::Missing);
         };
+        let named = match shown {
+            Shown::Any => claim.withdrawn.then(|| reach.named()),
+            Shown::Words(words) => Some(Named::Words(words)),
+            Shown::Digest(_) => None,
+        };
+        if let Some(named) = named {
+            self.part_waiting(id, named)?;
+        }
         self.retract_claimed(id, reach, shown)
     }
 
-    fn retract_claimed(
-        &self,
-        id: &str,
-        reach: Reach,
-        shown: Option<&str>,
-    ) -> Result<Tried, ApiError> {
-        let Some(row) = self.store.get(id).map_err(|_| save_failed())? else {
+    fn retract_claimed(&self, id: &str, reach: Reach, shown: Shown<'_>) -> Result<Tried, ApiError> {
+        let Some(mut row) = self.store.get(id).map_err(|_| save_failed())? else {
             return Ok(Tried::Missing);
         };
-        let digest =
-            |row: &Row| notchling_engine::bridge::net::crypto::sha256_hex(row.text.as_bytes());
-        if shown.is_some_and(|shown| shown != digest(&row)) {
+        if !shown.is(&row) {
             return Err(failed(CHANGED));
         }
         let granted = reach == Reach::Granted;
         if granted && self.pass(&row)? != SayPass::Over {
             return Ok(Tried::Parked);
+        }
+        if row.state == State::Sending {
+            let named = match shown {
+                Shown::Any => reach.named(),
+                Shown::Words(_) | Shown::Digest(_) => Named::Words(&row.text),
+            };
+            if self.pull_untyped(id, named)? {
+                match self.store.get(id).map_err(|_| save_failed())? {
+                    Some(pulled) => row = pulled,
+                    None => return Ok(Tried::Missing),
+                }
+            }
         }
         let hosted = is_notchling_row(&row.session) && row.state != State::Unsure;
         let queued = matches!(row.state, State::Queued | State::Waiting | State::InQueue);
@@ -351,19 +398,19 @@ impl OutboxOps {
     }
 
     pub(super) fn drop_granted(&self, row: &Row) -> Result<bool, ApiError> {
-        self.take_back_row(row, Reach::Granted)
+        self.take_back_row(row, Reach::Granted, Shown::Any)
     }
 
     pub(super) fn drop_claimed(&self, row: &Row) -> Result<(), ApiError> {
-        match self.retract_claimed(&row.id, Reach::Granted, None)? {
+        match self.retract_claimed(&row.id, Reach::Granted, Shown::Any)? {
             Tried::Stale => Err(failed(CHANGED)),
             _ => Ok(()),
         }
     }
 
-    fn take_back_row(&self, row: &Row, reach: Reach) -> Result<bool, ApiError> {
+    fn take_back_row(&self, row: &Row, reach: Reach, shown: Shown<'_>) -> Result<bool, ApiError> {
         for _ in 0..ROUNDS {
-            match self.retract(&row.id, reach)? {
+            match self.retract_if(&row.id, reach, shown)? {
                 Tried::Removed => return Ok(true),
                 Tried::Missing => return Err(bad(NO_MESSAGE)),
                 Tried::Parked => return Ok(false),
@@ -377,10 +424,13 @@ impl OutboxOps {
         if !on || row.state != State::Sending || !held_until_it_starts(row) {
             return Ok(None);
         }
-        match self.claim_to_take_back(&row.id)? {
-            Some(claim) => Ok(Some(claim)),
-            None => Err(bad(NO_MESSAGE)),
+        let Some(claim) = self.claim_to_take_back(&row.id)? else {
+            return Err(bad(NO_MESSAGE));
+        };
+        if claim.withdrawn {
+            self.part_waiting(&row.id, Named::Id)?;
         }
+        Ok(Some(claim))
     }
 
     pub(super) fn claim_to_edit(
@@ -394,6 +444,9 @@ impl OutboxOps {
         let Some(claim) = self.claim_to_take_back(&row.id)? else {
             return Err(bad(NO_MESSAGE));
         };
+        if claim.withdrawn {
+            self.part_waiting(&row.id, Named::by(from))?;
+        }
         let Some(now) = self.store.get(&row.id).map_err(|_| save_failed())? else {
             return Err(bad(NO_MESSAGE));
         };
@@ -414,17 +467,29 @@ impl OutboxOps {
     pub(super) fn remove_row(
         &self,
         row: &Row,
-        only: Option<State>,
+        from: Option<&str>,
         marked: bool,
     ) -> Result<Value, ApiError> {
-        if held_until_it_starts(row) && !marked && self.take_back_row(row, Reach::Row)? {
+        let from = from.filter(|_| !marked);
+        let shown = from.map_or(Shown::Any, Shown::Words);
+        if held_until_it_starts(row) && !marked && self.take_back_row(row, Reach::Row, shown)? {
             return Ok(json!({"removed": true}));
         }
-        match self
-            .store
-            .remove_when(&row.id, only)
-            .map_err(|_| save_failed())?
-        {
+        let only = marked.then_some(State::Unsure);
+        let remove = || match from {
+            Some(words) => self.store.remove_words(&row.id, words),
+            None => self.store.remove_when(&row.id, only),
+        };
+        let mut removed = remove().map_err(|_| save_failed())?;
+        let again = match removed.0 {
+            Change::Busy => self.pull_untyped(&row.id, Named::by(from))?,
+            Change::Stale if from.is_some() => self.part_waiting(&row.id, Named::by(from))?,
+            _ => false,
+        };
+        if again {
+            removed = remove().map_err(|_| save_failed())?;
+        }
+        match removed {
             (Change::Done, _) => {}
             (Change::Busy, _) => return Err(self.busy_refusal(&row.id)),
             (Change::Missing, _) => return Err(bad(NO_MESSAGE)),
@@ -470,7 +535,7 @@ impl OutboxOps {
         if row.state == State::Unsure {
             return Err(failed(MAY_BE_IN));
         }
-        match self.take_back_row(row, Reach::Said)? {
+        match self.take_back_row(row, Reach::Said, Shown::Any)? {
             true => Ok(json!({"unsaid": true})),
             false => Err(failed(CHANGED)),
         }

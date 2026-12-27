@@ -3,13 +3,13 @@ use self::retry::ignored_command;
 use crate::acting::Acting;
 use crate::outbox_courier::{real_clock, Clock, Courier, Refuse};
 use crate::outbox_login::hold_for_trust;
-use crate::outbox_ops::{Claim, OutboxOps, Owner, Wake};
+use crate::outbox_ops::{Claim, OpenSend, OutboxOps, Owner, Wake};
 use notchling_engine::outbox::{
-    after, forgiven, gate, idle_at_prompt, recount, After, Anchor, Facts, Gate, Job, QueuedVerdict,
-    Row, State, Tool, TryEnd, Verdict, Why, ATTACH_IDLE_MS, GONE_RECHECK_MS, POSTMEN_MAX,
-    TURN_SETTLE_MS,
+    after, forgiven, gate, idle_at_prompt, recount, After, Anchor, Facts, Gate, QueuedVerdict, Row,
+    State, Tool, TryEnd, Verdict, Why, ATTACH_IDLE_MS, POSTMEN_MAX, TURN_SETTLE_MS,
 };
 use notchling_engine::reply::exec::Failure;
+use notchling_engine::sessions::fresh::ProcessId;
 use notchling_engine::transcript::sent::Seen;
 use notchling_events::kinds::agents::OutboxThen;
 use std::collections::HashMap;
@@ -47,6 +47,9 @@ pub trait Verifier: Send + Sync {
     }
     fn unsure_why(&self, _row: &Row) -> Why {
         Why::Dropped
+    }
+    fn held_by(&self, _row: &Row) -> Option<ProcessId> {
+        None
     }
     fn forget(&self, _id: &str) {}
     fn close(&self) {}
@@ -400,8 +403,9 @@ impl Postman {
         }
     }
 
-    pub fn pass(&mut self, now: i64) -> Next {
+    pub fn pass(&mut self, began: i64) -> Next {
         loop {
+            let now = (self.inner.clock)().max(began);
             if !self.inner.acting.is_on() || self.inner.stopped() {
                 return self.end();
             }
@@ -566,7 +570,7 @@ impl Postman {
             return Early::Alone;
         }
         let facts = self.courier().facts(row, now);
-        if !idle_at_prompt(&facts) {
+        if row.why == Some(Why::Lost) || !idle_at_prompt(&facts) {
             self.idle_since = None;
             return Early::Waits;
         }
@@ -660,27 +664,6 @@ impl Postman {
         }
     }
 
-    fn recheck_gone(&mut self, row: &Row, now: i64) -> Option<i64> {
-        if let Some(at) = self.gone_checked.filter(|at| now - at < GONE_RECHECK_MS) {
-            return Some(at + GONE_RECHECK_MS);
-        }
-        self.gone_checked = Some(now);
-        let facts = self.courier().facts(row, now);
-        if matches!(facts.job, Job::Missing { .. }) {
-            return Some(now + GONE_RECHECK_MS);
-        }
-        let store = self.inner.ops.store();
-        if store
-            .requeue(&row.id, &[State::Gone], row.clear_box, now)
-            .is_err()
-        {
-            return Some(now + TICK_MS);
-        }
-        self.gone_checked = None;
-        self.publish(&row.id);
-        None
-    }
-
     fn watch(&mut self, row: &Row, now: i64) -> Option<i64> {
         let ops = self.inner.ops.clone();
         let Some(_claim) = ops.claim_row(row, Owner::Watch) else {
@@ -697,8 +680,11 @@ impl Postman {
                 self.sent(row);
                 None
             }
-            QueuedVerdict::Unsure => {
-                let why = Some(verifier.unsure_why(row));
+            judged @ (QueuedVerdict::Unsure | QueuedVerdict::Lost) => {
+                let why = Some(match judged {
+                    QueuedVerdict::Lost => Why::Lost,
+                    _ => verifier.unsure_why(row),
+                });
                 let then = Some(OutboxThen::Unsure);
                 self.moved(row, State::InQueue, State::Unsure, why, None, then);
                 None
@@ -744,18 +730,9 @@ impl Postman {
             return None;
         }
         let ops = &self.inner.ops;
-        let shown = match verdict {
-            Gate::Wait {
-                why: why @ (Why::Checking | Why::Unreadable | Why::LoginNeeded | Why::Untrusted),
-                ..
-            } => Some(why),
-            Gate::Wait {
-                why: Why::Retry, ..
-            } if ops.shown(&row.id) == Some(Why::Wake) => Some(Why::Wake),
-            _ => None,
-        };
-        if shown.is_none() {
-            ops.set_shown(&row.id, None);
+        let shown = self.shown_with(row, &verdict, &facts.job);
+        if shown.is_none() || matches!(verdict, Gate::Go { .. }) {
+            ops.set_shown(&row.id, shown);
         }
         let folder_changed = ops.folder(&row.id) != folder;
         if folder_changed {
@@ -826,7 +803,8 @@ impl Postman {
         if let Some(rest) = self.landed_before_retry(row, now) {
             return rest;
         }
-        let store = self.inner.ops.store();
+        let inner = self.inner.clone();
+        let (store, open) = (inner.ops.store(), inner.ops.open_send(row));
         let (mut taken, joined) = match self.inner.ops.take(row, now) {
             Ok(Some(taken)) => taken,
             Ok(None) => return None,
@@ -852,6 +830,9 @@ impl Postman {
         let (end, tried, note) = courier.deliver(&taken, guarded);
         let ended = (self.inner.clock)();
         self.attach_until = (end == TryEnd::Ok).then_some(ended + ATTACH_IDLE_MS);
+        if open.is_some_and(OpenSend::was_taken_back) {
+            return None;
+        }
         if self.inner.stopped() && forgiven(&end, tried) {
             let undone = store.put_back(row, taken.clear_box, ended);
             if undone.is_ok() {
@@ -868,6 +849,7 @@ impl Postman {
             After::Verify => match self.inner.verifier.wait(&looked, before, ended) {
                 Verdict::Sent => self.sent(&taken),
                 Verdict::InQueue => {
+                    self.keep_holder(&taken);
                     let then = Some(OutboxThen::InQueue);
                     self.moved(&taken, State::Sending, State::InQueue, None, None, then);
                     false

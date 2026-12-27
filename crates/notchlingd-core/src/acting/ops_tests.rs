@@ -469,6 +469,33 @@ fn a_take_back_reads_the_queue_from_the_transcript() {
 }
 
 #[test]
+fn a_take_back_never_starts_a_session_that_has_ended() {
+    for state in ["done", "stopped", "failed", "working"] {
+        let dir = std::env::temp_dir().join(format!("nl-ended-{state}-{}", std::process::id()));
+        let job = dir.join("jobs/abcd1234");
+        std::fs::create_dir_all(&job).unwrap();
+        let written = json!({"state": state, "sessionId": SESSION}).to_string();
+        std::fs::write(job.join("state.json"), written).unwrap();
+        let transcript = dir.join(format!("{SESSION}.jsonl"));
+        let left = r#"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-05T09:58:08.490Z","content":"Then say ONE"}"#;
+        std::fs::write(&transcript, format!("{left}\n")).unwrap();
+        let path = transcript.to_string_lossy().into_owned();
+        let target = json!({"job": "abcd1234"});
+        let list = json!([row("job-a", target, "completed", Some(&path))]);
+        let roots = Roots {
+            main_dir: dir.clone(),
+            lanes_file: dir.join("lanes.json"),
+        };
+        let s = setup_in(true, PROMPT, list, roots, None);
+        let args = json!({"id": "job-a"});
+        let refused = s.ops.call(&app(), ops::SESSION_TAKE_BACK, &args);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(refused.unwrap_err().message, "nothing is queued", "{state}");
+        assert!(s.attached.lock().unwrap().is_empty(), "{state}");
+    }
+}
+
+#[test]
 fn a_question_off_the_screen_waits_for_the_switch_and_the_app() {
     let screen = [
         "Where should it go?",
