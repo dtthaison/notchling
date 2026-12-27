@@ -1203,6 +1203,10 @@
         "seen": {
           "type": "boolean"
         },
+        "needsYou": {
+          "type": "boolean",
+          "description": "On an open item: true when it waits for the user and counts in the Inbox number, false when it only informs. Left out by an older Mac and on a closed item; a reader then counts every open item."
+        },
         "blocking": {
           "type": "boolean",
           "description": "True while something waits on this item: an agent, a vault request, a cluster step. Live: a Mac does not keep it across a restart."

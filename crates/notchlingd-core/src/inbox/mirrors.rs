@@ -147,6 +147,7 @@ pub fn display_named(
 
 fn sanitize(owner: &NodeId, mut item: Item, machine_name: Option<String>) -> Item {
     item.source.node = Some(owner.to_string());
+    item.needs_you = Some(item.verdict());
     item.open = None;
     let allowed = offered(item.kind);
     item.actions.retain(|action| allowed.contains(&action.id));

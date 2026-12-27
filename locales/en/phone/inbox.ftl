@@ -3,6 +3,9 @@
 # Shown in the Inbox.
 inbox-needs-you = Needs You
 
+# Title of the section with the open items that only tell you something: nothing waits for you.
+inbox-info = Info
+
 # Shown in the Inbox.
 inbox-done = Done
 

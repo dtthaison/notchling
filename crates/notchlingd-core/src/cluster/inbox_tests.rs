@@ -1,10 +1,11 @@
 use crate::cluster_inbox_follow::Follow;
 use crate::cluster_inbox_testkit::{cluster, node, Fabric, Spec, Wire};
-use crate::inbox_mirrors::InboxLink;
+use crate::cluster_move::raise_notice;
+use crate::inbox_mirrors::{display_named, InboxLink};
 use crate::inbox_ops::NO_SUCH_ITEM;
 use crate::inbox_ops_tests::{app, item};
 use crate::op_group::OpGroup;
-use notchling_engine::inbox::{ActionId, State};
+use notchling_engine::inbox::{Action, ActionId, Kind, State};
 use notchling_local_api::{ops, ErrorCode};
 use serde_json::json;
 use std::sync::Arc;
@@ -488,4 +489,83 @@ fn a_forwarded_answer_carries_the_note_only_when_there_is_one() {
     assert_eq!(calls[0]["note"], "rename it");
     assert_eq!(calls[0]["action"], "deny");
     assert!(calls[1].get("note").is_none());
+}
+
+#[test]
+fn a_worker_s_failed_action_counts_here_as_it_does_there() {
+    let fabric = trio();
+    let (home, worker) = (fabric.machine(&node(5)), fabric.machine(&node(9)));
+    let mut failed = item("checks-gate:s:1");
+    failed.kind = Kind::ActionFailed;
+    failed.actions = [ActionId::Stop, ActionId::Done]
+        .map(|id| Action {
+            id,
+            label: String::new(),
+            primary: false,
+        })
+        .to_vec();
+    assert!(failed.needs_user());
+    worker.rig.ops.raise(failed, None);
+    worker.outbox.flush();
+    settle(&fabric);
+    let mirrored = home
+        .rig
+        .ops
+        .items()
+        .into_iter()
+        .find(|i| i.id == format!("{}/checks-gate:s:1", node(9)))
+        .expect("the home holds the item");
+    assert!(mirrored.needs_user());
+}
+
+#[test]
+fn a_verdict_is_taken_before_a_card_is_cut_down_for_this_mac() {
+    let mut notice = item("verify-post-notice:a/b:comments:1");
+    notice.kind = Kind::Notice;
+    notice.actions = [ActionId::Open, ActionId::Done]
+        .map(|id| Action {
+            id,
+            label: String::new(),
+            primary: false,
+        })
+        .to_vec();
+    assert!(notice.needs_user());
+    let shown = display_named(&node(9), notice.clone(), None).unwrap();
+    assert_eq!(shown.actions.len(), 1);
+    assert!(shown.needs_user());
+
+    notice.id = "a-kind-this-mac-does-not-know".to_string();
+    notice.needs_you = Some(false);
+    assert!(!display_named(&node(9), notice, None).unwrap().needs_user());
+}
+
+#[test]
+fn a_failed_move_has_a_way_out_and_comes_back_when_it_fails_again() {
+    let fabric = trio();
+    let worker = fabric.machine(&node(9));
+    let id = "cluster-move-fence";
+    let fail = |at: i64| {
+        raise_notice(
+            &worker.rig.ops,
+            at,
+            id,
+            (Kind::ActionFailed, "Couldn't update the fence", "why"),
+        )
+    };
+    let card = || {
+        worker
+            .rig
+            .ops
+            .items()
+            .into_iter()
+            .find(|i| i.id == id)
+            .expect("the card")
+    };
+    fail(1);
+    assert!(card().needs_user());
+    assert_eq!(card().actions.len(), 1);
+    worker.rig.ops.decide(id, ActionId::Done, "mac").unwrap();
+    assert!(!card().needs_user());
+    fail(2);
+    assert!(card().needs_user());
 }

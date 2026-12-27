@@ -468,11 +468,18 @@ pub fn target(open: &Value) -> Option<Target> {
 
 pub const MERGE_PREFIX: &str = "pr-merge:";
 
+const CHECKS_PASSED: &str = "passing";
+
+fn checks_passed(open: &Value) -> bool {
+    open.pointer("/pr/checks").and_then(Value::as_str) == Some(CHECKS_PASSED)
+}
+
 pub fn mergeable<'a>(rows: impl IntoIterator<Item = &'a Row>) -> Vec<&'a Row> {
     rows.into_iter()
         .filter(|row| {
             row.id.starts_with(MERGE_PREFIX)
                 && row.enabled
+                && row.open.as_ref().is_some_and(checks_passed)
                 && row
                     .actions
                     .iter()

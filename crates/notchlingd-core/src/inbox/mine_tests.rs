@@ -31,6 +31,22 @@ fn a_session_hears_its_own_items_on_mine_inbox_and_nobody_else_does() {
 }
 
 #[test]
+fn an_own_open_item_says_whether_it_needs_the_user() {
+    let r = rig();
+    r.ops.raise(owned("a", Some("s-a")), None);
+    let mut told = owned("b", Some("s-a"));
+    told.kind = notchling_engine::inbox::Kind::LimitNotice;
+    r.ops.raise(told, None);
+    r.ops.flush();
+    let scoped = r.room.scoped.lock().unwrap().clone();
+    let needs: Vec<_> = scoped
+        .iter()
+        .map(|(_, _, _, data)| data["item"]["needsYou"].clone())
+        .collect();
+    assert_eq!(needs, [json!(true), json!(false)]);
+}
+
+#[test]
 fn a_mirrored_item_never_reaches_a_local_sessions_mine_inbox() {
     let r = rig();
     r.ops
