@@ -136,3 +136,7 @@ impl ChatView {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "resume_tests.rs"]
+mod tests;

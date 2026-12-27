@@ -15,6 +15,8 @@ pub struct Child {
     pub started_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<String>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -90,10 +92,11 @@ impl Children {
         lock(&self.book).children.get(id).cloned()
     }
 
-    pub fn stopped(&self, id: &str, at_ms: i64) {
+    pub fn stopped(&self, id: &str, at_ms: i64, stop: Option<String>) {
         let mut book = lock(&self.book);
         if let Some(child) = book.children.get_mut(id) {
             child.stopped_ms = Some(at_ms);
+            child.stop = stop;
             self.save(&book);
         }
     }
@@ -148,6 +151,7 @@ mod tests {
             folder: "/work".to_string(),
             started_ms: 10,
             stopped_ms: None,
+            stop: None,
         }
     }
 
@@ -158,11 +162,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let first = Children::open(file.clone());
         first.record("job-1", child("parent"));
-        first.stopped("job-1", 99);
+        first.stopped("job-1", 99, Some("at 98".into()));
         let again = Children::open(file);
         let kept = again.get("job-1").expect("kept");
         assert_eq!(kept.started_by, "parent");
         assert_eq!(kept.stopped_ms, Some(99));
+        assert_eq!(kept.stop.as_deref(), Some("at 98"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
