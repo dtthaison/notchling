@@ -79,7 +79,7 @@ pub const POLLS: u8 = 8;
 
 #[derive(Debug, Default)]
 struct Row {
-    seen: Option<(i64, bool)>,
+    seen: Option<(i64, bool, u64)>,
     changes: u64,
     seq: u64,
     polls: u8,
@@ -110,7 +110,9 @@ impl Track {
         let row = self.rows.entry(id.to_owned()).or_default();
         if row.changes != changes {
             row.changes = changes;
-            row.seen = None;
+            if changes > 0 {
+                row.seen = None;
+            }
         }
     }
 
@@ -118,7 +120,7 @@ impl Track {
         self.rows.entry(id.to_owned()).or_default().closing = true;
     }
 
-    pub fn start(&mut self, id: &str, key: (i64, bool)) -> Option<u64> {
+    pub fn start(&mut self, id: &str, key: (i64, bool, u64)) -> Option<u64> {
         let row = self.rows.entry(id.to_owned()).or_default();
         if row.seen == Some(key) {
             return None;
@@ -327,26 +329,26 @@ mod tests {
     #[test]
     fn a_track_ignores_the_same_key_and_drops_older_answers() {
         let mut track = Track::default();
-        let first = track.start("a", (5, false)).unwrap();
-        assert!(track.start("a", (5, false)).is_none());
-        let second = track.start("a", (5, true)).unwrap();
+        let first = track.start("a", (5, false, 1)).unwrap();
+        assert!(track.start("a", (5, false, 1)).is_none());
+        let second = track.start("a", (5, true, 1)).unwrap();
         assert!(!track.current("a", first));
         assert!(track.current("a", second));
         track.forget("a");
         assert!(!track.current("a", second));
-        assert!(track.start("a", (5, true)).is_some());
+        assert!(track.start("a", (5, true, 1)).is_some());
     }
 
     #[test]
     fn a_track_keeps_each_session_apart() {
         let mut track = Track::default();
-        let a = track.start("a", (1, false)).unwrap();
-        let b = track.start("b", (1, false)).unwrap();
+        let a = track.start("a", (1, false, 1)).unwrap();
+        let b = track.start("b", (1, false, 1)).unwrap();
         track.forget("b");
         track.closing("b");
         assert!(track.current("a", a));
         assert!(!track.current("b", b));
-        assert!(track.start("a", (1, false)).is_none());
+        assert!(track.start("a", (1, false, 1)).is_none());
         let open = HostState {
             open: true,
             ..parse(&hosted(), false)
@@ -360,7 +362,7 @@ mod tests {
     #[test]
     fn a_track_asks_again_while_a_host_opens_or_closes_and_gives_up() {
         let mut track = Track::default();
-        track.start("a", (0, false));
+        track.start("a", (0, false, 1));
         let opening = HostState {
             open: true,
             ..HostState::default()

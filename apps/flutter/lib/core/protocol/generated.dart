@@ -611,6 +611,7 @@ class Session {
     this.tool = 'claude',
     this.node,
     this.folderGone,
+    this.compacting,
     this.bot,
     this.gate,
     this.suggestedReply,
@@ -636,6 +637,7 @@ class Session {
     tool: _maybe(json, 'tool', _asString) ?? 'claude',
     node: _maybe(json, 'node', (Object? v) => SessionNode.fromJson(_asMap(v))),
     folderGone: _maybe(json, 'folderGone', _asBool),
+    compacting: _maybe(json, 'compacting', _asBool),
     bot: _maybe(json, 'bot', (Object? v) => SessionBot.fromJson(_asMap(v))),
     gate: _maybe(json, 'gate', (Object? v) => SessionGate.fromJson(_asMap(v))),
     suggestedReply: _maybe(json, 'suggestedReply', _asString),
@@ -661,6 +663,7 @@ class Session {
     'tool': tool,
     if (node != null) 'node': node!.toJson(),
     if (folderGone != null) 'folderGone': folderGone,
+    if (compacting != null) 'compacting': compacting,
     if (bot != null) 'bot': bot!.toJson(),
     if (gate != null) 'gate': gate!.toJson(),
     if (suggestedReply != null) 'suggestedReply': suggestedReply,
@@ -701,6 +704,9 @@ class Session {
 
   /// True when the session's folder (cwd) no longer exists on the Mac that owns the session, so it cannot be replied to or resumed. Sent only when true. Additive: an older Mac sends none (read as false), an older phone ignores it.
   final bool? folderGone;
+
+  /// True while a Notchling Agent session's conversation is being compacted. The state stays done: no turn runs, so there is no finished turn to announce. Sent only when true. Additive: an older Mac sends none (read as false), an older phone ignores it.
+  final bool? compacting;
   final SessionBot? bot;
   final SessionGate? gate;
 

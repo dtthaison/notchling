@@ -284,6 +284,41 @@ fn a_cancel_stops_a_compaction_and_keeps_the_conversation() {
 }
 
 #[test]
+fn a_message_waiting_on_a_stopped_compaction_runs_once() {
+    let rig = rig();
+    let id = talked(&rig);
+    rig.hold();
+    let pending = pending_compact(&rig, &id);
+    rig.wait_inside();
+    rig.ask(
+        "_notchling/queue",
+        json!({"sessionId": id, "text": "fourth question"}),
+    )
+    .unwrap();
+    rig.fake.push(Ok(heavy("Fourth answer.")));
+    rig.client
+        .notify("session/cancel", json!({"sessionId": id}));
+    let stopped = answered(&pending).unwrap_err();
+    assert!(stopped.contains("Couldn't compact"), "{stopped}");
+    rig.wait_inside();
+    rig.release();
+    let until = Instant::now() + WAIT;
+    while rig.notes("_notchling/turn_end").is_empty() {
+        assert!(Instant::now() < until, "the waiting message never ran");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(compactions(&rig, &id).is_empty());
+    say(&rig, &id, "fifth question", "Fifth answer.");
+    let next = rig.chat_bodies().pop().unwrap();
+    let asked = messages(&next)
+        .iter()
+        .filter(|m| text_of_message(m) == "fourth question")
+        .count();
+    assert_eq!(asked, 1);
+    assert_eq!(rig.notes("_notchling/turn_start").len(), 1);
+}
+
+#[test]
 fn a_model_chosen_before_compacting_writes_the_summary() {
     let rig = rig();
     let id = talked(&rig);

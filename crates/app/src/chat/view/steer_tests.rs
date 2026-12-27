@@ -728,6 +728,13 @@ fn a_compacting_agent_session_stops_and_says_why_a_message_waits(cx: &mut TestAp
         .any(|(op, args)| (op.as_str(), args) == (stop.op, &stop.args)));
 }
 
+fn changed(change: &str) -> Event {
+    Event {
+        event: "session.changed".into(),
+        data: json!({"id": "notchling:s1", "session": "s1", "row": null, "change": change}),
+    }
+}
+
 #[gpui::test]
 fn a_change_to_an_agent_session_reads_its_state_again(cx: &mut TestAppContext) {
     let source = Arc::new(SessionSource::attached());
@@ -736,10 +743,6 @@ fn a_change_to_an_agent_session_reads_its_state_again(cx: &mut TestAppContext) {
     show_agent(&chat, &mut window, AgentGroup::Completed);
     refresh(&chat, &mut window);
     window.update(|_, cx| assert!(!chat.read(cx).selected_can_stop()));
-    let changed = |change: &str| Event {
-        event: "session.changed".into(),
-        data: json!({"id": "notchling:s1", "session": "s1", "row": null, "change": change}),
-    };
     let reads = state_reads(&calls);
     source.seed_event(changed("chunk"));
     settle(&mut window);
@@ -755,4 +758,128 @@ fn a_change_to_an_agent_session_reads_its_state_again(cx: &mut TestAppContext) {
     settle(&mut window);
     settle(&mut window);
     window.update(|_, cx| assert!(!chat.read(cx).selected_can_stop()));
+}
+
+fn open_agent(
+    cx: &mut TestAppContext,
+    state: Value,
+    group: AgentGroup,
+) -> (
+    Entity<ChatView>,
+    VisualTestContext,
+    Calls,
+    Hosting,
+    Arc<SessionSource>,
+) {
+    let source = Arc::new(SessionSource::attached());
+    let (chat, mut window, calls, hosting, _) =
+        open_with(cx, None, None, Some(state), source.clone());
+    show_agent(&chat, &mut window, group);
+    refresh(&chat, &mut window);
+    (chat, window, calls, hosting, source)
+}
+
+fn hear(source: &SessionSource, window: &mut VisualTestContext, changes: &[&str]) {
+    for change in changes {
+        source.seed_event(changed(change));
+    }
+    settle(window);
+    settle(window);
+}
+
+#[gpui::test]
+fn a_restart_of_the_daemon_reads_the_agent_state_again(cx: &mut TestAppContext) {
+    let (chat, mut window, calls, hosting, source) =
+        open_agent(cx, hosted(true), AgentGroup::Completed);
+    hear(&source, &mut window, &["turn_ended"]);
+    let reads = state_reads(&calls);
+    *hosting.lock().unwrap() = None;
+    source.seed_loss();
+    hear(&source, &mut window, &[]);
+    assert_eq!(state_reads(&calls), reads, "losing the daemon is no change");
+    *hosting.lock().unwrap() = Some(hosted(true));
+    source.seed_daemon(7);
+    hear(&source, &mut window, &[]);
+    assert_eq!(state_reads(&calls), reads + 1);
+    assert_eq!(host_of(&chat, &mut window), Some((true, false, false)));
+}
+
+#[gpui::test]
+fn a_compaction_gone_with_the_daemon_is_not_shown_after_the_restart(cx: &mut TestAppContext) {
+    let (chat, mut window, _, hosting, source) =
+        open_agent(cx, compacting_host(), AgentGroup::Completed);
+    window.update(|_, cx| assert!(chat.read(cx).selected_compacting()));
+    source.seed_loss();
+    hear(&source, &mut window, &[]);
+    *hosting.lock().unwrap() = Some(hosted(true));
+    source.seed_daemon(7);
+    hear(&source, &mut window, &[]);
+    window.update(|_, cx| assert!(!chat.read(cx).selected_compacting()));
+}
+
+fn working_host() -> Value {
+    json!({"id": "notchling:s1", "open": true, "working": true, "options": [
+        {"id": "mode", "name": "Mode", "current": "ask", "values": [
+            {"value": "ask", "name": "Ask"}]}
+    ]})
+}
+
+fn interrupts(calls: &Calls) -> usize {
+    let stop = Request::interrupt("notchling:s1");
+    let calls = calls.lock().unwrap();
+    calls
+        .iter()
+        .filter(|(op, args)| (op.as_str(), args) == (stop.op, &stop.args))
+        .count()
+}
+
+fn press_stop(chat: &Entity<ChatView>, window: &mut VisualTestContext) {
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            assert_eq!(
+                action(false, view.selected_can_stop(), view.stopping(), false),
+                Action::Stop { dim: false }
+            );
+            view.stop(cx);
+            assert!(view.stopping(), "the button shows it was asked");
+        })
+    });
+    settle(window);
+}
+
+#[gpui::test]
+fn the_turn_after_a_stopped_compaction_can_be_stopped(cx: &mut TestAppContext) {
+    let (chat, mut window, calls, hosting, source) =
+        open_agent(cx, compacting_host(), AgentGroup::Completed);
+    press_stop(&chat, &mut window);
+    *hosting.lock().unwrap() = Some(working_host());
+    show_agent(&chat, &mut window, AgentGroup::Working);
+    hear(&source, &mut window, &["compacted", "working"]);
+    press_stop(&chat, &mut window);
+    assert_eq!(interrupts(&calls), 2);
+}
+
+#[gpui::test]
+fn the_queued_turn_after_a_stopped_turn_can_be_stopped(cx: &mut TestAppContext) {
+    let (chat, mut window, calls, _, source) = open_agent(cx, working_host(), AgentGroup::Working);
+    press_stop(&chat, &mut window);
+    hear(&source, &mut window, &["turn_ended", "working"]);
+    press_stop(&chat, &mut window);
+    assert_eq!(interrupts(&calls), 2);
+}
+
+#[gpui::test]
+fn a_turn_that_ended_before_the_click_does_not_undo_the_stop(cx: &mut TestAppContext) {
+    let (chat, mut window, _, _, source) = open_agent(cx, working_host(), AgentGroup::Working);
+    source.seed_event(changed("turn_ended"));
+    press_stop(&chat, &mut window);
+    window.update(|_, cx| assert!(chat.read(cx).stopping()));
+}
+
+#[gpui::test]
+fn a_stop_stays_shown_while_what_it_stops_still_runs(cx: &mut TestAppContext) {
+    let (chat, mut window, _, _, source) = open_agent(cx, working_host(), AgentGroup::Working);
+    press_stop(&chat, &mut window);
+    hear(&source, &mut window, &["permission_gone", "config"]);
+    window.update(|_, cx| assert!(chat.read(cx).stopping()));
 }

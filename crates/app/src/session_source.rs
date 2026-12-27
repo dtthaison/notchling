@@ -191,6 +191,7 @@ struct State {
     link: Link,
     holder: Option<Holder>,
     daemon: Option<(u32, Instant)>,
+    connection: u64,
     generation: u64,
 }
 
@@ -361,6 +362,7 @@ impl Shared {
     fn set_daemon(&self, pid: Option<u32>) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.daemon = pid.map(|pid| (pid, Instant::now())).or(state.daemon);
+        state.connection += 1;
     }
 
     fn reseed_reloads(&self, fresh: ReloadFeed) {
@@ -467,6 +469,7 @@ impl SessionSource {
                     link,
                     holder: None,
                     daemon: None,
+                    connection: 0,
                     generation: 0,
                 }),
                 stop: AtomicBool::new(false),
@@ -534,6 +537,11 @@ impl SessionSource {
     pub fn catalog(&self, tool: CatalogTool) -> Vec<ModelInfo> {
         let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         state.catalog.get(&tool).cloned().unwrap_or_default()
+    }
+
+    pub fn connection(&self) -> u64 {
+        let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.connection
     }
 
     pub fn catalog_generation(&self) -> u64 {

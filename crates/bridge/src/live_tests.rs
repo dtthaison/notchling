@@ -511,12 +511,14 @@ fn notchling_world(dir: &TempDir, working: bool) -> FakeSources {
 }
 
 #[test]
-fn a_notchling_session_with_a_message_behind_a_compaction_is_not_idle() {
+fn a_compacting_notchling_session_stays_done_so_nothing_is_announced_as_finished() {
     let dir = TempDir::new("bridge-notchling-compacting");
     let mut world = notchling_world(&dir, false);
-    world.live.waits_on_compaction = HashSet::from(["notchling:5a1b0001".to_string()]);
+    world.live.compacting = HashSet::from(["notchling:5a1b0001".to_string()]);
     let backend = LiveBackend::new(world, RecordingActing::default());
-    assert_eq!(backend.sessions()[0].state, SessionState::Running);
+    let session = &backend.sessions()[0];
+    assert_eq!(session.state, SessionState::Done);
+    assert_eq!(session.to_wire().compacting, Some(true));
 }
 
 #[test]

@@ -108,7 +108,8 @@ impl ChatView {
         self.tools
             .notchling_track
             .heard(id, changes.copied().unwrap_or(0));
-        let Some(seq) = self.tools.notchling_track.start(id, (changed, held)) else {
+        let key = (changed, held, self.source.connection());
+        let Some(seq) = self.tools.notchling_track.start(id, key) else {
             return;
         };
         let actions = self.acts(cx).actions;
