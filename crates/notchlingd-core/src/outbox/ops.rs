@@ -29,7 +29,7 @@ use notchling_events::spec::Outcome;
 use notchling_events::{scope, Event, Ref, Session};
 use notchling_local_api::{bound_identity, ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
@@ -75,6 +75,7 @@ pub struct OutboxOps {
     notes: Mutex<HashMap<String, String>>,
     shown: Mutex<HashMap<String, Why>>,
     folders: Mutex<HashMap<String, String>>,
+    unprompted: Mutex<HashSet<String>>,
     wake: Mutex<Option<Wake>>,
     forget: Mutex<Option<Wake>>,
     resume: Mutex<Option<Resume>>,
@@ -202,6 +203,7 @@ impl OutboxOps {
             notes: Mutex::new(HashMap::new()),
             shown: Mutex::new(HashMap::new()),
             folders: Mutex::new(HashMap::new()),
+            unprompted: Mutex::new(HashSet::new()),
             wake: Mutex::new(None),
             forget: Mutex::new(None),
             resume: Mutex::new(None),
@@ -473,12 +475,33 @@ impl OutboxOps {
     }
 
     pub(crate) fn holds_untrusted(&self, real: &std::path::Path) -> bool {
+        !self.held_untrusted(real).is_empty()
+    }
+
+    fn held_untrusted(&self, real: &std::path::Path) -> Vec<String> {
         let folders = lock(&self.folders).clone();
         let shown = lock(&self.shown);
-        folders.iter().any(|(id, folder)| {
-            shown.get(id) == Some(&Why::Untrusted)
-                && std::fs::canonicalize(folder).is_ok_and(|held| held == real)
-        })
+        folders
+            .into_iter()
+            .filter(|(id, folder)| {
+                shown.get(id) == Some(&Why::Untrusted)
+                    && std::fs::canonicalize(folder).is_ok_and(|held| held == real)
+            })
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    pub(crate) fn no_trust_prompt(&self, real: &std::path::Path) {
+        let held = self.held_untrusted(real);
+        lock(&self.unprompted).extend(held);
+    }
+
+    pub(crate) fn unprompted(&self, id: &str) -> bool {
+        lock(&self.unprompted).contains(id)
+    }
+
+    pub(crate) fn offer_trust(&self, id: &str) {
+        lock(&self.unprompted).remove(id);
     }
 
     pub fn shown(&self, id: &str) -> Option<Why> {
@@ -520,6 +543,7 @@ impl OutboxOps {
         self.set_note(id, None);
         self.set_shown(id, None);
         self.set_folder(id, None);
+        self.offer_trust(id);
         let forget = lock(&self.forget).clone();
         if let Some(forget) = forget {
             forget(id);
@@ -542,6 +566,7 @@ impl OutboxOps {
         self.set_note(id, None);
         self.set_shown(id, None);
         self.set_folder(id, None);
+        self.offer_trust(id);
         let forget = lock(&self.forget).clone();
         if let Some(forget) = forget {
             forget(id);

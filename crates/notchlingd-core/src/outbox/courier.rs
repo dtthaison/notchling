@@ -812,7 +812,7 @@ impl Courier for ClaudeCourier {
             .files
             .row(&row.session)
             .and_then(|agent| agent.config_dir);
-        if self.acting.needs_trust(&folder, config_dir.as_deref()) {
+        if !self.unprompted(row) && self.acting.still_untrusted(&folder, config_dir.as_deref()) {
             return Some(folder);
         }
         lock(&self.memos)
@@ -853,6 +853,10 @@ mod ended_tests;
 #[cfg(test)]
 #[path = "untrusted_tests.rs"]
 mod untrusted_tests;
+
+#[cfg(test)]
+#[path = "trust_op_tests.rs"]
+mod trust_op_tests;
 
 #[cfg(test)]
 #[path = "vanished_tests.rs"]

@@ -58,6 +58,11 @@ pub fn countdown(until_ms: i64, now_ms: i64) -> String {
     format!("{}:{:02}", left / 60, left % 60)
 }
 
+fn under_home(folder: &str) -> String {
+    let home = notchling_platform::paths::home().unwrap_or_default();
+    crate::chat::format::short_path(folder, &home)
+}
+
 fn holding(line: &str, until_ms: Option<i64>, now_ms: Option<i64>) -> String {
     match until_ms.zip(now_ms) {
         Some((until, now)) => {
@@ -95,7 +100,7 @@ pub fn status_line_at(status: &Status, now_ms: Option<i64>) -> String {
         }
         Status::CantWake(Some(why)) => t::chat::outbox_wake(shortened(why).trim_end_matches('.')),
         Status::Waking => t::chat::outbox_waking().to_owned(),
-        Status::NeedsTrust(folder) => t::chat::outbox_untrusted(folder),
+        Status::NeedsTrust(folder) => t::chat::outbox_untrusted(&under_home(folder)),
         Status::Checking => t::chat::outbox_checking().to_owned(),
         Status::Unreadable => t::chat::outbox_unreadable().to_owned(),
         Status::LoginNeeded => t::chat::outbox_login_needed().to_owned(),

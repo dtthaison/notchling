@@ -7,19 +7,20 @@ Every command and check, what CI requires, which changes may merge on their own,
 ```sh
 tools/bundle-next.sh      # build/next/Notchling.app: the Rust app, its daemon and terminal host (--install replaces /Applications/Notchling.app: the maintainer only)
 export PYTHONPATH=tools/guard
-tools/test-python.sh      # every Python suite (guard, agents, release, protocol, locale) as CI runs them; tools/locale/gen.py checks locales/ and writes the words
+tools/test-python.sh      # every Python suite (guard, agents, release, protocol, locale, try_build) as CI runs them; tools/locale/gen.py checks locales/ and writes the words
 python3 -m guard lint                 # architecture lint; fails only on new or changed lines
 python3 -m guard rules                # every rule in docs/rules.md has a check that fires
 python3 -m guard pins                 # workflow actions pinned and allowlisted
 python3 -m guard codeowners --check   # CODEOWNERS matches tools/guard/zones.json
 python3 -m guard rulesets             # the rulesets require checks the workflows run
 python3 -m guard claudemd             # CLAUDE.md is only @AGENTS.md, and there is no other (featuremap: every crate folder is mapped)
+tools/try-build.sh                    # tries a build with real sessions in a home of its own (tools/try_build/README.md)
 cargo test --workspace --locked       # the Rust crates (also: cargo clippy --workspace --all-targets -- -D warnings, cargo fmt --check, cargo deny check)
 ```
 
 The `notchling` binary (the daemon, its clients with `--json`, `hook`, `service`), running it over fixtures with `NOTCHLING_DATA_ROOT`, and the switches that are off at every start are in [daemon.md](daemon.md) and [hook.md](hook.md).
 
-The phone app's checks are in [apps/flutter/AGENTS.md](../../apps/flutter/AGENTS.md) (`flutter analyze`, `flutter test`). Run `cargo test` after a change to logic, and add a test with any new pure logic or parser. Guard code is Python 3.9+ standard library only. Never run `tools/bundle-next.sh --install`: it quits the running app and replaces `/Applications/Notchling.app`. Only the maintainer installs. The checks `main` will require once the rulesets are applied (they aren't yet; see GOVERNANCE.md): `guard`, `phone-analyze`, `phone-test`, `rust-test`, `rust-clippy`, `rust-deny` and `maintainer-gate`.
+The phone app's checks are in [apps/flutter/AGENTS.md](../../apps/flutter/AGENTS.md) (`flutter analyze`, `flutter test`). Run `cargo test` after a change to logic, and add a test with any new pure logic or parser. Guard code is Python 3.9+ standard library only. Never run `tools/bundle-next.sh --install`: it quits the running app and replaces `/Applications/Notchling.app`. Only the maintainer installs. A reported fault that a user hit gets a case in `tools/try_build/cases/`, and no install is offered before `tools/try-build.sh --build <the build's folder>` passes. The checks `main` will require once the rulesets are applied (they aren't yet; see GOVERNANCE.md): `guard`, `phone-analyze`, `phone-test`, `rust-test`, `rust-clippy`, `rust-deny` and `maintainer-gate`.
 
 ## The line
 
