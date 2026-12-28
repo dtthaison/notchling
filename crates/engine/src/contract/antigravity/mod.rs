@@ -53,7 +53,7 @@ impl Provider for AntigravityProvider {
     }
 
     fn removal(&self) -> Removal {
-        Removal::ForGood
+        Removal::KeepsConversation
     }
 
     fn subagents(&self) -> &dyn Subagents {

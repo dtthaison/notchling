@@ -228,6 +228,7 @@ fn removing_a_child_goes_by_who_stopped_it_and_whether_the_tool_keeps_it() {
     for (tool, row, for_good) in [
         (ToolId::Claude, "job-kid", false),
         (ToolId::Codex, "codex:kid", true),
+        (ToolId::Antigravity, "agy:kid", false),
         (ToolId::Notchling, "notchling:kid", false),
     ] {
         for stopper in ["parent", "user", "nobody"] {

@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use super::conformance::Checked;
 use super::{Capability, Tool};
-use crate::control::{self, FakeLauncher, LaunchOutput, Launcher, PlanError, CONFIG_DIR_VAR};
+use crate::control::{self, FakeLauncher, LaunchOutput, PlanError, CONFIG_DIR_VAR};
+use crate::removed_sessions;
 use crate::reply::exec::{self as reply_exec, Markers, NoQueueLog, Outcome as ReplyOutcome};
 use crate::reply::fake::FakePrompt;
 use crate::reply::plan as reply_plan;
@@ -16,7 +17,7 @@ use crate::tools::acp::fake::{
 use crate::tools::agy::runner::{
     Change as AgyChange, Runner as AgyRunner, Sink as AgySink, Timing as AgyTiming,
 };
-use crate::tools::agy::{session_actions as agy_actions, summaries as agy_summaries};
+use crate::tools::agy::summaries as agy_summaries;
 use crate::tools::codex::commands::{self as codex_commands, Route as CodexRoute};
 use crate::tools::codex::fake::{FakeRun as CodexFakeRun, FakeSpawner as CodexFakeSpawner};
 use crate::tools::codex::list as codex_list;
@@ -192,36 +193,18 @@ fn antigravity_interrupt(root: &Path) -> bool {
 }
 
 fn antigravity_remove(root: &Path) -> bool {
-    let Some((_keep, home, row)) = agy_fixture(root) else {
+    let Some((keep, home, row)) = agy_fixture(root) else {
         return false;
     };
-    for invalid in ["", "--older-than", "../another-session", "some name"] {
-        if agy_actions::remove_command("/fake/agy", &home, invalid).is_some() {
-            return false;
-        }
-    }
-    let Some(command) = agy_actions::remove_command("/fake/agy", &home, &row.id) else {
+    let data = keep.0.join("data");
+    let used = row.modified * 1000.0;
+    let Ok(removed) = removed_sessions::remember(&data, &row.row_id(), used + 1.0) else {
         return false;
     };
-    let launcher = FakeLauncher::new();
-    launcher.push_output(Ok(LaunchOutput::ok("")));
-    let Ok(done) = launcher.run(&command, Duration::from_secs(3)) else {
-        return false;
-    };
-    let home_text = home.to_string_lossy().into_owned();
-    let commands = launcher.commands();
-    done.code == 0
-        && commands.len() == 1
-        && commands[0].argv
-            == [
-                "/fake/agy",
-                "conversations",
-                "clean",
-                "--yes",
-                row.id.as_str(),
-            ]
-        && commands[0].cwd.as_deref() == Some(home_text.as_str())
-        && commands[0].env.get("HOME") == Some(&Some(home_text))
+    let kept = agy_summaries::rows(&home, &keep.0.join("copy"), row.modified + 1.0);
+    removed.hides(&row.row_id(), used)
+        && !removed.hides(&row.row_id(), used + 2.0)
+        && kept.iter().any(|r| r.id == row.id)
 }
 
 struct ClaudeWorld {

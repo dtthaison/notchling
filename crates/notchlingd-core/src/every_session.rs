@@ -159,7 +159,14 @@ impl EverySession {
     }
 
     pub fn attach_agy(&self, agy: Arc<AgyOps>) {
+        if let Some(removals) = agy.removals() {
+            self.kept.attach_removals(removals);
+        }
         let _ = self.agy.set(agy);
+    }
+
+    pub fn runs(&self, row: &str) -> bool {
+        self.agy.get().is_some_and(|agy| agy.runs(row))
     }
 
     pub fn attach_left(&self, left: Arc<LeftTurns>) {

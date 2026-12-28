@@ -203,3 +203,35 @@ fn continue_on_has_its_menu_word_and_a_row_id() {
     assert_eq!((item.id, item.label), ("row-continue", "Continue On…"));
     assert!(actions().any(|a| a == SessionAction::Continue));
 }
+
+#[test]
+fn remove_is_offered_for_an_antigravity_app_session_unless_it_runs() {
+    let s = session(Tool::Antigravity, agent(AgentTarget::Job("j1".into())));
+    let app = SessionState {
+        desktop: true,
+        ..state(&s)
+    };
+    let remove = MenuAction::new(SessionAction::Remove, &app);
+    assert_eq!(remove.label, t::chat::remove_session());
+    assert_eq!(remove.availability(&app), Ok(()));
+    for (running, why) in [
+        (
+            SessionState {
+                working: true,
+                ..state(&s)
+            },
+            t::chat::session_remove_running(),
+        ),
+        (
+            SessionState {
+                elsewhere: true,
+                ..state(&s)
+            },
+            t::chat::session_action_outside(),
+        ),
+    ] {
+        assert_eq!(remove.availability(&running), Err(why));
+    }
+    assert_eq!(tool::adapter(&s).remove_note(), t::chat::remove_agy_note());
+    assert!(!t::chat::remove_agy_note().contains("permanently"));
+}

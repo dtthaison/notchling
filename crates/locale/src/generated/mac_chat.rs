@@ -489,12 +489,6 @@ pub mod words {
             SESSION_AGY_DESKTOP_RESUME.get()
         }
 
-        pub const SESSION_AGY_DESKTOP_REMOVE: Text = Text(0x1c7b8c6c);
-
-        pub fn session_agy_desktop_remove() -> &'static str {
-            SESSION_AGY_DESKTOP_REMOVE.get()
-        }
-
         pub const SESSION_ACTION_OUTSIDE: Text = Text(0xf402833d);
 
         pub fn session_action_outside() -> &'static str {
@@ -5561,7 +5555,6 @@ pub(super) const MODULE: Module = Module {
         ("chat-session-remove-running", Body::Plain("Stop this session before removing it.")),
         ("chat-session-agy-desktop-stop", Body::Plain("Stop this session in the Antigravity app.")),
         ("chat-session-agy-desktop-resume", Body::Plain("Resume this session in the Antigravity app.")),
-        ("chat-session-agy-desktop-remove", Body::Plain("Remove this session in the Antigravity app.")),
         ("chat-session-action-outside", Body::Plain("This session is open in another process.")),
         ("chat-session-shell-action", Body::Plain("Shell jobs don’t support this session action.")),
         ("chat-session-remove-failed", Body::Plain("The provider couldn’t remove this session.")),
@@ -5570,7 +5563,7 @@ pub(super) const MODULE: Module = Module {
         ("chat-remove-title", Body::Parts(&[Part::Lit("Remove “"), Part::Str(0), Part::Lit("”?")])),
         ("chat-remove-note", Body::Plain("Claude Code removes the background job from its list. This can't be undone.")),
         ("chat-remove-codex-note", Body::Plain("Codex permanently deletes this session.")),
-        ("chat-remove-agy-note", Body::Plain("Antigravity permanently deletes this session.")),
+        ("chat-remove-agy-note", Body::Plain("Notchling takes it off its list. Antigravity keeps the conversation, and new activity brings it back.")),
         ("chat-remove-notchling-note", Body::Plain("Notchling moves this session to the Trash.")),
         ("chat-remove-kept", Body::Parts(&[Part::Lit("Claude Code kept this session. Its worktree is still at "), Part::Str(0), Part::Lit(". "), Part::Str(1)])),
         ("chat-remove-kept-no-worktree", Body::Parts(&[Part::Lit("Claude Code kept this session. "), Part::Str(0)])),

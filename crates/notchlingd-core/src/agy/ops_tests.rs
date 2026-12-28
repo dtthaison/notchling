@@ -90,6 +90,7 @@ pub struct Rig {
     pub room: Arc<FakeRoom>,
     pub spawner: Arc<FakeSpawner>,
     pub folder: PathBuf,
+    pub data: PathBuf,
     pub acting: Arc<Acting>,
 }
 
@@ -120,6 +121,7 @@ pub fn rig_waiting(
     let spawner = Arc::new(spawner);
     let root = sweep.keep(antigravity_root(&folder));
     let copies = sweep.keep(scratch("copy"));
+    let data = sweep.keep(scratch("data"));
     let ops = AgyOps::new(
         acting.clone(),
         room.clone(),
@@ -134,7 +136,8 @@ pub fn rig_waiting(
             dispatch_wait,
             timing: Timing::default(),
         },
-    );
+    )
+    .keeping_removals_in(data.clone());
     Rig {
         sweep,
         root,
@@ -143,6 +146,7 @@ pub fn rig_waiting(
         room,
         spawner,
         folder,
+        data,
         acting,
     }
 }

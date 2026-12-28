@@ -59,7 +59,8 @@ fn world(tag: &str) -> World {
             dispatch_wait: Duration::from_secs(1),
             timing: Timing::default(),
         },
-    );
+    )
+    .keeping_removals_in(base.join("data"));
     World {
         base,
         ops: Arc::new(ops),
@@ -339,3 +340,6 @@ fn a_conversation_the_sidecar_just_started_is_a_row_at_once_before_the_app_lists
     assert!(w.ops.app.is_app(FRESH));
     assert!(w.spawner.calls().is_empty());
 }
+
+#[path = "removal_app_tests.rs"]
+mod removing;

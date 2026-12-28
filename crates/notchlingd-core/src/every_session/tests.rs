@@ -1,5 +1,6 @@
 use super::kept::{same, ReadRows};
 use super::*;
+use notchling_engine::removed_sessions::Removals;
 use notchling_engine::tools::agy::summaries::Row;
 use notchling_platform::watch::Batch;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -492,4 +493,21 @@ fn a_turn_that_just_ended_is_read_again_and_never_called_elsewhere() {
     rig.mark("one/rollout.jsonl");
     let later = AT + 2 * CACHE_MS;
     assert_eq!(elsewhere_of(&rig, later), ["codex:here"], "a terminal's");
+}
+
+#[test]
+fn a_removed_session_leaves_the_list_until_it_is_used_again() {
+    let rig = Rig::new();
+    let removals = Arc::new(Removals::new(rig.dir.path().join("data")));
+    rig.every.kept.attach_removals(removals.clone());
+    let ids = |now| {
+        let agents = rig.every.agents_now(ANTIGRAVITY, now);
+        agents.into_iter().map(|a| a.id).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(AT), ["agy:b"]);
+    removals.remember("agy:b", 5.0).unwrap();
+    assert!(ids(AT).is_empty());
+    rig.second
+        .give(vec![agent("agy:b", AgentGroup::Completed, 10)]);
+    assert_eq!(ids(AT + 60_000), ["agy:b"]);
 }

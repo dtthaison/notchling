@@ -128,7 +128,6 @@ chat-continue-no-models = No model list for this tool yet.
 chat-session-remove-running = Stop this session before removing it.
 chat-session-agy-desktop-stop = Stop this session in the Antigravity app.
 chat-session-agy-desktop-resume = Resume this session in the Antigravity app.
-chat-session-agy-desktop-remove = Remove this session in the Antigravity app.
 chat-session-action-outside = This session is open in another process.
 chat-session-shell-action = Shell jobs don’t support this session action.
 chat-session-remove-failed = The provider couldn’t remove this session.
@@ -138,7 +137,7 @@ chat-remove-session = Remove Session…
 chat-remove-title = Remove “{ $title }”?
 chat-remove-note = { -brand-claude-code } removes the background job from its list. This can't be undone.
 chat-remove-codex-note = { -brand-codex } permanently deletes this session.
-chat-remove-agy-note = { -brand-antigravity } permanently deletes this session.
+chat-remove-agy-note = { -brand-notchling } takes it off its list. { -brand-antigravity } keeps the conversation, and new activity brings it back.
 chat-remove-notchling-note = { -brand-notchling } moves this session to the Trash.
 # The error line when { -brand-claude-code } keeps a Background session instead of removing it. $worktree is the path of the session's worktree and $why is { -brand-claude-code }'s own reason, in its words.
 chat-remove-kept = { -brand-claude-code } kept this session. Its worktree is still at { $worktree }. { $why }

@@ -329,6 +329,10 @@ impl Directory for LiveDirectory {
         self.hosted_target(id, true)
     }
 
+    fn runs(&self, target: &Target) -> bool {
+        self.every.runs(&target.id)
+    }
+
     fn keeps_stops(&self, target: &Target) -> bool {
         self.job_of(target).is_some()
     }

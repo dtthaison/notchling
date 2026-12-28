@@ -29,8 +29,8 @@ pub mod providers;
 pub mod reload;
 pub mod settings;
 pub use notchling_core::{
-    cluster_db, db_gate, docfile, file_edit, guard, logs, markdown, naming, sql_error, store,
-    store_class, text, words,
+    cluster_db, db_gate, docfile, file_edit, guard, logs, markdown, naming, removed_sessions,
+    sql_error, store, store_class, text, words,
 };
 #[cfg(any(test, feature = "testkit"))]
 pub use notchling_core::{test_golden, test_tmp};

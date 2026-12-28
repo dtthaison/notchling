@@ -413,8 +413,8 @@ impl SessionAsks {
             None => (None, false),
         };
         if action == Action::Remove
-            && target.tool == "notchling"
-            && target.state == TargetState::Running
+            && ((target.tool == "notchling" && target.state == TargetState::Running)
+                || self.dir.runs(&target))
         {
             return Err(bad("That session is still running.").with_reason("usage"));
         }
@@ -513,9 +513,8 @@ impl SessionAsks {
                 (ops::AGY_CANCEL.into(), json!({"id": id}))
             }
             ("claude", Action::Interrupt) => (ops::SESSION_INTERRUPT.into(), json!({"id": id})),
-            ("claude", Action::Remove) => (ops::SESSION_REMOVE.into(), json!({"id": id})),
             ("codex", Action::Remove) => (ops::CODEX_DELETE.into(), json!({"id": id})),
-            ("notchling", Action::Remove) => (ops::SESSION_REMOVE.into(), json!({"id": id})),
+            (_, Action::Remove) => (ops::SESSION_REMOVE.into(), json!({"id": id})),
             ("notchling", Action::Stop) => (ops::SESSION_STOP.into(), json!({"id": id})),
             ("notchling", Action::Interrupt) => (ops::SESSION_INTERRUPT.into(), json!({"id": id})),
             ("notchling", Action::Resume) => (ops::SESSION_RESUME.into(), json!({"id": id})),

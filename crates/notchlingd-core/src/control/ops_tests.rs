@@ -171,7 +171,7 @@ fn foreign_codex_session_stop_and_remove_reach_the_provider() {
 #[cfg(unix)]
 #[test]
 fn foreign_antigravity_session_stop_and_remove_reach_the_provider() {
-    use crate::agy_ops::tests::{rig, ROW, SESSION};
+    use crate::agy_ops::tests::{rig, ROW};
 
     let (_dir, acting, fake) = control("agy-actions", true);
     let agy = rig(true);
@@ -189,10 +189,7 @@ fn foreign_antigravity_session_stop_and_remove_reach_the_provider() {
         call(&acting, ops::SESSION_REMOVE, args),
         Ok(json!({"removed": true}))
     );
-    assert_eq!(
-        fake.commands()[0].argv,
-        ["/fake/agy", "conversations", "clean", "--yes", SESSION]
-    );
+    assert!(fake.commands().is_empty(), "nothing of Antigravity's goes");
     assert!(agy
         .room
         .named("session.changed")

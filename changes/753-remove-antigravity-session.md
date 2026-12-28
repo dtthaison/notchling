@@ -1,0 +1,4 @@
+---
+kind: fix
+---
+Remove works for an Antigravity session, from Chat, the command line and an agent, for terminal and desktop app sessions. Notchling takes it off its lists and search, Antigravity keeps the conversation, and new activity brings it back.
