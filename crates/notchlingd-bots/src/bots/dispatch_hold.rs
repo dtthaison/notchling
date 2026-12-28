@@ -87,6 +87,8 @@ impl Dispatcher {
                 trigger: live.trigger.clone(),
                 items,
                 release_at: now + wait,
+                since: now,
+                reason: "The tool or network was offline; waiting to retry.",
                 origin,
                 cycle,
             },
@@ -124,6 +126,8 @@ impl Dispatcher {
                 trigger: live.trigger.clone(),
                 items,
                 release_at: resets_at + jitter,
+                since: now,
+                reason: "The model's usage limit was reached.",
                 origin,
                 cycle,
             },
@@ -258,7 +262,7 @@ impl Dispatcher {
             return true;
         };
         if let Err(why) = self.admit(&hold.instance, recipe.as_ref(), &hold.items, now) {
-            self.record_hold(&hold.trigger.id, now, why);
+            self.record_hold(&hold.trigger.id, hold.since, why);
             report.skip(why);
             return false;
         }

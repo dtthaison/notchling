@@ -2,7 +2,7 @@ use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
 use crate::bots_recipe::told;
 use notchling_local_api::{ApiError, Caller};
 use notchling_work::bots::templates::TEMPLATES;
-use notchling_work::bots::{next_fire, Instance, Run, State, Trigger, TriggerKind};
+use notchling_work::bots::{next_fire, Instance, Level, Run, State, Trigger, TriggerKind};
 use serde_json::{json, Value};
 
 const GET_USAGE: &str = "bots.get takes {\"bot\": text, \"project\": text}";
@@ -124,14 +124,17 @@ impl BotsOps {
         let mut out = crate::bots_ops::instance_json(&found, paused);
         out["grants"] = json!(grants);
         out["triggers"] = json!(triggers.len());
-        if let Some((at, why)) = self.dispatcher().and_then(|d| {
-            triggers
-                .iter()
-                .filter_map(|t| d.hold_of(t))
-                .min_by_key(|(at, _)| *at)
-        }) {
-            out["heldSinceMs"] = json!(at);
-            out["heldReason"] = json!(why.plain());
+        if self.switch.is_on() && found.level != Level::Off && !paused {
+            if let Some((at, reason)) = self.dispatcher().and_then(|d| {
+                triggers
+                    .iter()
+                    .filter(|t| t.on)
+                    .filter_map(|t| d.hold_of(t))
+                    .min_by_key(|(at, _)| *at)
+            }) {
+                out["heldSinceMs"] = json!(at);
+                out["heldReason"] = json!(reason);
+            }
         }
         let failed = self
             .store

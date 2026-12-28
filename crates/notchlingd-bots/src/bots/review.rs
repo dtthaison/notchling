@@ -37,13 +37,28 @@ const VERDICT_TOO_LARGE: &str = "too_large";
 type Key = (String, String, u64, String);
 type PullKey = (String, String, u64);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum FailureKind {
+    Review,
+    List,
+}
+
+impl FailureKind {
+    fn other(self) -> FailureKind {
+        match self {
+            FailureKind::Review => FailureKind::List,
+            FailureKind::List => FailureKind::Review,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Tally {
     claimed: HashSet<Key>,
     attempts: HashMap<Key, u32>,
     backoff: HashMap<Key, (u32, i64)>,
-    consecutive_failures: HashMap<String, u32>,
-    failure_told: HashSet<String>,
+    consecutive_failures: HashMap<(FailureKind, String), u32>,
+    failure_told: HashSet<(FailureKind, String)>,
     told: HashSet<(Setup, i64)>,
     labels: HashMap<PullKey, (String, String, bool)>,
 }
@@ -188,16 +203,14 @@ impl ReviewHeads {
         entry.1 = now.saturating_add(head_backoff_ms(entry.0));
     }
 
-    fn note_failure(&self, project: &str, reason: &str) {
+    fn note_failure(&self, project: &str, kind: FailureKind, reason: &str) {
+        let key = (kind, project.to_string());
         let count = {
             let mut tally = self.tally();
-            let count = tally
-                .consecutive_failures
-                .entry(project.to_string())
-                .or_insert(0);
+            let count = tally.consecutive_failures.entry(key.clone()).or_insert(0);
             *count += 1;
             let current = *count;
-            if current >= REPEAT_NOTICE_AT && tally.failure_told.insert(project.to_string()) {
+            if current >= REPEAT_NOTICE_AT && tally.failure_told.insert(key) {
                 Some(current)
             } else {
                 None
@@ -208,12 +221,18 @@ impl ReviewHeads {
         }
     }
 
-    fn clear_failures(&self, project: &str) {
-        let mut tally = self.tally();
-        tally.consecutive_failures.remove(project);
-        tally.failure_told.remove(project);
-        drop(tally);
-        self.notices.clear_failures(project);
+    fn clear_failures(&self, project: &str, kind: FailureKind) {
+        let key = (kind, project.to_string());
+        let other = (kind.other(), project.to_string());
+        let clear_notice = {
+            let mut tally = self.tally();
+            tally.consecutive_failures.remove(&key);
+            let had = tally.failure_told.remove(&key);
+            (kind == FailureKind::Review || had) && !tally.failure_told.contains(&other)
+        };
+        if clear_notice {
+            self.notices.clear_failures(project);
+        }
     }
 
     fn label_ok(&self, project: &str, pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
@@ -642,7 +661,8 @@ impl Pass<'_> {
                     row.head_sha.clone(),
                 ));
                 if reviewed {
-                    self.recipe.clear_failures(&row.project);
+                    self.recipe
+                        .clear_failures(&row.project, FailureKind::Review);
                 }
                 Step::Saved {
                     findings: row.total,
@@ -702,12 +722,13 @@ impl Recipe for ReviewHeads {
         }
         let Ok(saved) = ctx.store.poll(BOT, &project) else {
             let reason = "Could not read saved pull request state.";
-            self.note_failure(&project, reason);
+            self.note_failure(&project, FailureKind::List, reason);
             return ctx.failed(reason);
         };
         let sent = saved.etag.as_deref().and_then(Etag::new);
         let page = match self.github.open_pulls(&repo, sent.as_ref()) {
             Ok(Page::NotModified { .. }) => {
+                self.clear_failures(&project, FailureKind::List);
                 ctx.keep_reason("Nothing changed on GitHub.");
                 return RecipeOutcome::Pass;
             }
@@ -724,16 +745,17 @@ impl Recipe for ReviewHeads {
             }
             Err(error) => {
                 let reason = notes::pulls_error_note(&error);
-                self.note_failure(&project, &reason);
+                self.note_failure(&project, FailureKind::List, &reason);
                 return ctx.failed(&reason);
             }
         };
         let fresh_etag = page.etag().map(|e| e.as_str().to_string());
         let Some(pulls) = page.fresh() else {
             let reason = "GitHub gave no pull request list.";
-            self.note_failure(&project, reason);
+            self.note_failure(&project, FailureKind::List, reason);
             return ctx.failed(reason);
         };
+        self.clear_failures(&project, FailureKind::List);
         let mut state = PollState::from_json(&saved.state);
         state.forget_closed(&repo, &pulls);
         let mut own = authors::OwnAuthors::new(self.github.as_ref(), &repo, &mapped.trusted);
@@ -837,7 +859,7 @@ impl Recipe for ReviewHeads {
         if skipped && !saved_any {
             let reason = last_reason.unwrap_or_else(|| "The review did not finish.".to_string());
             ctx.keep_reason(&reason);
-            self.note_failure(&project, &reason);
+            self.note_failure(&project, FailureKind::Review, &reason);
             return RecipeOutcome::Failed;
         }
         if capped && !saved_any {

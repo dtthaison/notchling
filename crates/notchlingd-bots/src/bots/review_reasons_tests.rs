@@ -347,3 +347,95 @@ fn waiting_heads_do_not_consume_run_slots() {
     assert_eq!(reviewer.calls().last(), Some(&(6, SHA_B.to_string())));
     assert!(rig.store.has_review("p1", "octo/hello", 6, SHA_B).unwrap());
 }
+
+#[test]
+fn list_failures_count_apart_from_review_failures_and_clear_on_readable_list() {
+    let rig = Rig::new();
+    let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
+    let notices = Arc::new(FakeSetupNotices::default());
+    let recipe = rig.recipe(reviewer).with_notices(notices.clone());
+
+    rig.github
+        .transport()
+        .fail(PULLS, Error::Unavailable("no network"));
+    rig.list(&[], Some("W/\"e0\""));
+    rig.github
+        .transport()
+        .fail(PULLS, Error::Unavailable("no network"));
+    rig.list(&[], Some("W/\"e0\""));
+    rig.github
+        .transport()
+        .fail(PULLS, Error::Unavailable("no network"));
+    rig.github
+        .transport()
+        .fail(PULLS, Error::Unavailable("no network"));
+    rig.github
+        .transport()
+        .fail(PULLS, Error::Unavailable("no network"));
+    rig.list(&[], Some("W/\"e0\""));
+
+    assert_eq!(rig.tick(&recipe, "blip-1"), RecipeOutcome::Failed);
+    assert_eq!(rig.tick(&recipe, "empty-1"), RecipeOutcome::Pass);
+    assert_eq!(rig.tick(&recipe, "blip-2"), RecipeOutcome::Failed);
+    assert_eq!(rig.tick(&recipe, "not-mod-1"), RecipeOutcome::Pass);
+    assert_eq!(rig.tick(&recipe, "blip-3"), RecipeOutcome::Failed);
+    assert!(notices.repeated().is_empty(), "{:?}", notices.repeated());
+
+    assert_eq!(rig.tick(&recipe, "blip-4"), RecipeOutcome::Failed);
+    assert_eq!(rig.tick(&recipe, "blip-5"), RecipeOutcome::Failed);
+    assert_eq!(notices.repeated().len(), 1);
+    assert_eq!(notices.repeated()[0].2, 3);
+    assert!(notices.cleared().is_empty());
+
+    assert_eq!(rig.tick(&recipe, "not-mod-clear"), RecipeOutcome::Pass);
+    assert_eq!(notices.cleared(), vec!["p1"]);
+
+    let mix_rig = Rig::new();
+    let mix_reviewer = Arc::new(FakeReviewer::new(vec![
+        Err(ReviewError::NoPick),
+        Err(ReviewError::NoPick),
+        Err(ReviewError::NoPick),
+    ]));
+    let mix_notices = Arc::new(FakeSetupNotices::default());
+    let mix_recipe = mix_rig
+        .recipe(mix_reviewer)
+        .with_notices(mix_notices.clone());
+    mix_rig
+        .github
+        .transport()
+        .fail(PULLS, Error::Unavailable("no network"));
+    mix_rig
+        .github
+        .transport()
+        .fail(PULLS, Error::Unavailable("no network"));
+    mix_rig.list(&[spec(7, SHA_A)], Some("W/\"m1\""));
+    mix_rig.list(&[spec(7, SHA_A)], Some("W/\"m1\""));
+    mix_rig.list(&[spec(7, SHA_A)], Some("W/\"m1\""));
+    mix_rig.list(&[], Some("W/\"m2\""));
+    mix_rig.diff(7, DIFF);
+
+    assert_eq!(mix_rig.tick(&mix_recipe, "l1"), RecipeOutcome::Failed);
+    assert_eq!(mix_rig.tick(&mix_recipe, "l2"), RecipeOutcome::Failed);
+    mix_rig.clock.set(1_000);
+    assert_eq!(mix_rig.tick(&mix_recipe, "rf1"), RecipeOutcome::Failed);
+    mix_rig.clock.set(1_000 + 3_600_000);
+    assert_eq!(mix_rig.tick(&mix_recipe, "rf2"), RecipeOutcome::Failed);
+    assert!(
+        mix_notices.repeated().is_empty(),
+        "{:?}",
+        mix_notices.repeated()
+    );
+    mix_rig.clock.set(1_000 + 3 * 3_600_000);
+    assert_eq!(mix_rig.tick(&mix_recipe, "rf3"), RecipeOutcome::Failed);
+    assert_eq!(mix_notices.repeated().len(), 1);
+    assert_eq!(mix_notices.repeated()[0].2, 3);
+    assert_eq!(
+        mix_rig.tick(&mix_recipe, "empty-after-rf"),
+        RecipeOutcome::Pass
+    );
+    assert!(
+        mix_notices.cleared().is_empty(),
+        "{:?}",
+        mix_notices.cleared()
+    );
+}

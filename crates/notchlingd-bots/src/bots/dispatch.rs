@@ -130,6 +130,8 @@ struct Hold {
     trigger: Trigger,
     items: Vec<String>,
     release_at: i64,
+    since: i64,
+    reason: &'static str,
     origin: String,
     cycle: u32,
 }
@@ -405,9 +407,14 @@ impl Dispatcher {
         (at >= trigger.since).then(|| (at, why.event()))
     }
 
-    pub(crate) fn hold_of(&self, trigger: &Trigger) -> Option<(i64, Why)> {
-        let (at, why) = *self.lock().trigger_holds.get(&trigger.id)?;
-        (at >= trigger.since).then_some((at, why))
+    pub(crate) fn hold_of(&self, trigger: &Trigger) -> Option<(i64, &'static str)> {
+        let inner = self.lock();
+        let found = inner
+            .trigger_holds
+            .get(&trigger.id)
+            .map(|(at, why)| (*at, why.plain()))
+            .or_else(|| inner.holds.get(&trigger.id).map(|h| (h.since, h.reason)))?;
+        (found.0 >= trigger.since).then_some(found)
     }
 
     pub(crate) fn record_hold(&self, trigger: &str, now: i64, why: Why) {
@@ -429,7 +436,7 @@ impl Dispatcher {
         inner.trigger_holds.remove(trigger);
     }
 
-    fn skip_fire(&self, trigger: &Trigger, now: i64, why: Why, report: &mut TickReport) {
+    pub(super) fn note_skip(&self, trigger: &Trigger, now: i64, why: Why, report: &mut TickReport) {
         let mut inner = self.lock();
         let last = inner
             .trigger_skips
@@ -438,12 +445,12 @@ impl Dispatcher {
         if now >= last.0 {
             *last = (now, why);
         }
-        let hold = inner
-            .trigger_holds
-            .entry(trigger.id.clone())
-            .or_insert((now, why));
-        hold.1 = why;
         report.skip(why);
+    }
+
+    pub(super) fn skip_fire(&self, trigger: &Trigger, now: i64, why: Why, report: &mut TickReport) {
+        self.note_skip(trigger, now, why, report);
+        self.record_hold(&trigger.id, now, why);
     }
 
     fn visit(
@@ -488,7 +495,7 @@ impl Dispatcher {
                 Decision::Idle => {}
                 Decision::Skipped { fire_at } => {
                     let _ = self.parts.store.mark_fired(&trigger.id, fire_at);
-                    self.skip_fire(&trigger, now, Why::Overlap, report);
+                    self.note_skip(&trigger, now, Why::Overlap, report);
                 }
                 Decision::Fire(fire) => ready.push(Ready {
                     instance: instance.clone(),
@@ -640,7 +647,7 @@ impl Dispatcher {
             return;
         };
         if self.lock().holds.contains_key(&trigger.id) {
-            self.skip_fire(trigger, now, Why::Held, report);
+            self.note_skip(trigger, now, Why::Held, report);
             return;
         }
         let item = recipe.item(trigger);
@@ -650,7 +657,7 @@ impl Dispatcher {
             return;
         }
         if !self.permitted(instance, generation) {
-            self.skip_fire(trigger, now, Why::Held, report);
+            self.note_skip(trigger, now, Why::Held, report);
             return;
         }
         let run = self.new_run(id, key, trigger, item);

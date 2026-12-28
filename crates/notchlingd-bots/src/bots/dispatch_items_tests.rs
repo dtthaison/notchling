@@ -404,3 +404,99 @@ fn an_off_instance_reopens_no_plan_card() {
     tick(&r);
     assert!(r.plans.opened().is_empty());
 }
+
+#[test]
+fn item_runs_record_and_clear_holds() {
+    use crate::bots_ops::BotsOps;
+    use crate::consent_testkit::app_caller;
+    use crate::op_group::OpGroup;
+    use notchling_local_api::ops;
+    use serde_json::json;
+    use std::sync::Mutex;
+
+    struct MutableLimits(Mutex<Reading>);
+    impl LimitsGate for MutableLimits {
+        fn reading(&self, _tool: &str) -> Option<Reading> {
+            Some(*self.0.lock().unwrap_or_else(|e| e.into_inner()))
+        }
+    }
+
+    let store = Arc::new(BotStore::in_memory_for_tests());
+    let clock = FakeClock::at(10 * HOUR);
+    let recipe = FakeRecipe::new(
+        templates::PLAN_RECIPE,
+        vec![Script::Finish(RecipeOutcome::Pass)],
+    );
+    store.upsert_instance(&instance(Level::Active)).unwrap();
+    store
+        .upsert_grant(&Grant {
+            bot: "planner".to_string(),
+            project: "p".to_string(),
+            tools: Vec::new(),
+            paths: Vec::new(),
+            network: Vec::new(),
+            commands: Vec::new(),
+            card_id: "c1".to_string(),
+            expires_at: FAR,
+        })
+        .unwrap();
+    for t in triggers() {
+        store.add_trigger(&t).unwrap();
+    }
+    let switches = Arc::new(Switches::off());
+    switches.bots.set(true);
+    let limits = Arc::new(MutableLimits(Mutex::new(Reading {
+        five_hour: Some(61.0),
+        ..Reading::room()
+    })));
+    let dispatcher = Dispatcher::new(Parts {
+        store: store.clone(),
+        clock: clock.clone(),
+        limits: limits.clone(),
+        recipes: Arc::new(Recipes::new().with(recipe)),
+        notices: Arc::new(NoNotices),
+        cards: Arc::new(NoCards),
+        plans: Arc::new(FakePlanCards::new()),
+        jitter: Arc::new(FixedJitter(60_000)),
+        switches: switches.clone(),
+        events: None,
+    });
+    let c = crate::setup_testkit::cards("item-hold");
+    let group_clock = clock.clone();
+    let group = BotsOps::new(
+        store.clone(),
+        c.consent.clone(),
+        switches.bots.clone(),
+        Arc::new(move || group_clock.now_ms()),
+    );
+    group.bind_dispatcher(&dispatcher);
+    let show = || {
+        group
+            .call(
+                &app_caller(),
+                ops::BOTS_GET,
+                &json!({"bot": "planner", "project": "p"}),
+            )
+            .expect("show")
+    };
+    store
+        .insert_item(&item("w-1", State::Queued, "personal"))
+        .unwrap();
+
+    assert_eq!(dispatcher.tick().skipped(Why::FiveHour), 1);
+    let held = show();
+    assert_eq!(held["heldSinceMs"], 10 * HOUR);
+    let reason = held["heldReason"].as_str().expect("heldReason");
+    assert!(
+        reason.contains("5-hour") || reason.contains("60%"),
+        "{reason}"
+    );
+
+    *limits.0.lock().unwrap_or_else(|e| e.into_inner()) = Reading::room();
+    clock.set(11 * HOUR);
+    assert_eq!(dispatcher.tick().fired, 1);
+    assert!(dispatcher.wait_idle(WAIT));
+    let cleared = show();
+    assert!(cleared.get("heldSinceMs").is_none(), "{cleared}");
+    assert!(cleared.get("heldReason").is_none(), "{cleared}");
+}
