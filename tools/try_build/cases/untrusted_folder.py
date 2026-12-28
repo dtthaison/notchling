@@ -25,13 +25,14 @@ def run(at):
         job.end()
     claude.trust_only(at.work)
     at.start()
-    for job in jobs.values():
-        at.send(job.id(), "UNTRUSTED hello")
-    for (what, job), folder in zip(jobs.items(), (plain, inner)):
-        trust(at, what, job, folder)
+    words = ("UNTRUSTED plain", "UNTRUSTED inner")
+    for job, text in zip(jobs.values(), words):
+        at.send(job.id(), text)
+    for (what, job), folder, text in zip(jobs.items(), (plain, inner), words):
+        trust(at, what, job, folder, text)
 
 
-def trust(at, what, job, folder):
+def trust(at, what, job, folder, text):
     session = job.id()
     found = {}
 
@@ -47,7 +48,7 @@ def trust(at, what, job, folder):
         at.call("folder.trust", {"folder": folder})
     except api.Refused as refused:
         raise Failed("%s: Trust Folder was refused: %s" % (what, refused.reason))
-    at.wait("%s: the message after Trust Folder" % what, lambda: job.typed("UNTRUSTED"), 40)
+    at.wait("%s: the message after Trust Folder" % what, lambda: job.typed(text), 40)
     at.wait("%s: the waiting message to go" % what, lambda: not at.outbox(session), 40)
     at.pause(SETTLE)
-    at.check(job.typed("UNTRUSTED") == 1, "%s: typed %d times" % (what, job.typed("UNTRUSTED")))
+    at.check(job.typed(text) == 1, "%s: typed %d times" % (what, job.typed(text)))
