@@ -1859,6 +1859,8 @@ settings-checks-stacks = Found: { $stacks }
 
 # Shown when no known stack (Rust, TypeScript, Python, Go, Dart, Swift) was found.
 settings-checks-no-stack = No known stack found
+# Shown when no programming language was recognised. { $kinds } lists file endings with a count of each, such as ".zig 12, .md 2".
+settings-checks-no-stack-seen = No known stack found. Files seen: { $kinds }. You can name the build and test commands in .notchling/checks.json.
 
 # Note on an item: in how many of the project's packages it was found.
 settings-checks-packages = { $with } of { $of } packages
@@ -2280,6 +2282,9 @@ settings-checks-item-walkthroughs = Walkthroughs
 
 # Name of a check item: Go tests run with the race detector in CI.
 settings-checks-item-race = Race Detector
+
+# Name of a check item: C and C++ tests also run with AddressSanitizer or a similar compiler sanitizer.
+settings-checks-item-sanitizers = Sanitizers
 
 # Name of a check item: Swift's full data-race checks at compile time.
 settings-checks-item-strict-concurrency = Strict Concurrency

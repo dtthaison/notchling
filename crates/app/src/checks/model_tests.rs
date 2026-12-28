@@ -42,6 +42,19 @@ fn a_missing_core_item_is_a_red_dot() {
 }
 
 #[test]
+fn an_unknown_language_names_the_files_seen() {
+    let mut card: notchling_engine::checks::model::Scorecard =
+        serde_json::from_str(include_str!("fixtures/scorecard-empty.json")).expect("fixture");
+    card.seen = vec![notchling_engine::checks::model::FileKind {
+        kind: ".zig".to_string(),
+        files: 12,
+    }];
+    let line = stacks(&card);
+    assert!(line.contains(".zig 12"), "{line}");
+    assert!(line.contains(".notchling/checks.json"), "{line}");
+}
+
+#[test]
 fn a_rescan_replaces_the_kept_card_and_keeps_the_choice() {
     let mut model = renders::model();
     let project = model.begin_scan();

@@ -1,4 +1,5 @@
 pub mod approvals;
+pub use notchling_engine::checks::build_files;
 pub use notchling_engine::checks::card;
 pub use notchling_engine::checks::catalogue;
 pub use notchling_engine::checks::ci;
@@ -30,6 +31,7 @@ pub mod upgrades;
 pub mod warm;
 pub mod write_under;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use notchling_engine::tools::acp::process::{Spawned, Spawner};
@@ -38,10 +40,10 @@ use catalogue::{ItemDef, CATALOGUE};
 use detect::{evaluate, is_ci, package_scope, repo_scope};
 use files::{DiskFiles, Files};
 use model::{
-    Evidence, ItemCard, ItemState, Layer, LayerCard, LayerState, PackageCard, PackageItem,
-    Scorecard, Stack, Summary, DETECTOR_VERSION,
+    Evidence, FileKind, ItemCard, ItemState, Layer, LayerCard, LayerState, PackageCard,
+    PackageItem, Scorecard, Stack, Summary, DETECTOR_VERSION,
 };
-use packages::{is_fixture, Package};
+use packages::{extension, is_fixture, Package};
 
 pub fn item_title(id: &str) -> Option<&'static str> {
     catalogue::item_def(id)?;
@@ -49,6 +51,7 @@ pub fn item_title(id: &str) -> Option<&'static str> {
 }
 
 pub const MAX_EVIDENCE: usize = 5;
+pub const MAX_KINDS: usize = 6;
 
 pub struct NoSpawn;
 
@@ -173,7 +176,33 @@ pub fn scan_with(
         summary,
         gate_ready: false,
         files_cut: listing.cut,
+        seen: if found.is_empty() {
+            kinds(&paths)
+        } else {
+            Vec::new()
+        },
     }
+}
+
+fn kinds(paths: &[String]) -> Vec<FileKind> {
+    let mut counts: BTreeMap<String, u32> = BTreeMap::new();
+    for path in paths {
+        if path.split('/').any(|part| part.starts_with('.')) {
+            continue;
+        }
+        if let Some(extension) = extension(path) {
+            *counts
+                .entry(format!(".{}", extension.to_ascii_lowercase()))
+                .or_default() += 1;
+        }
+    }
+    let mut kinds: Vec<FileKind> = counts
+        .into_iter()
+        .map(|(kind, files)| FileKind { kind, files })
+        .collect();
+    kinds.sort_by_key(|k| std::cmp::Reverse(k.files));
+    kinds.truncate(MAX_KINDS);
+    kinds
 }
 
 type ItemResult<'a> = (&'a ItemDef, ItemState, Vec<Evidence>);
@@ -248,6 +277,10 @@ pub fn layer_state(items: &[ItemCard]) -> LayerState {
 #[cfg(test)]
 #[path = "checks_tests.rs"]
 mod checks_tests;
+
+#[cfg(test)]
+#[path = "c_stack_tests.rs"]
+mod c_stack_tests;
 
 #[cfg(test)]
 #[path = "golden_tests.rs"]

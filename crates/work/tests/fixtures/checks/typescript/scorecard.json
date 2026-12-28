@@ -1,6 +1,6 @@
 {
   "project": "typescript",
-  "detectorVersion": 1,
+  "detectorVersion": 2,
   "stacks": [
     "typescript"
   ],
@@ -63,6 +63,10 @@
         },
         {
           "item": "race",
+          "state": "n.a."
+        },
+        {
+          "item": "sanitizers",
           "state": "n.a."
         },
         {
@@ -275,6 +279,12 @@
         },
         {
           "item": "race",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "sanitizers",
           "core": false,
           "state": "n.a.",
           "evidence": []

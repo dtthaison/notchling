@@ -1,3 +1,5 @@
+pub use super::build_files::uncommented;
+use super::build_files::{is_build_file, test_declaration};
 use super::catalogue::{ItemDef, Rule, Src};
 use super::files::{Files, MAX_READ};
 use super::model::{Evidence, ItemState, Stack, EVIDENCE_TEXT_MAX};
@@ -77,18 +79,6 @@ fn find_text<'p>(
     find_line(candidates, files, |line| {
         needles.iter().any(|n| line.contains(n))
     })
-}
-
-pub fn uncommented<'a>(line: &'a str, marker: &str) -> &'a str {
-    let mut from = 0;
-    while let Some(at) = line[from..].find(marker) {
-        let at = from + at;
-        if marker != "#" || at == 0 || line[..at].ends_with(char::is_whitespace) {
-            return &line[..at];
-        }
-        from = at + marker.len();
-    }
-    line
 }
 
 pub fn commands(text: &str) -> Vec<(usize, String)> {
@@ -231,6 +221,31 @@ fn hit(rule: &Rule, scope: &Scope, files: &dyn Files) -> Option<Evidence> {
                     text: None,
                 })
             }),
+        Src::TestTarget => scope
+            .entries
+            .iter()
+            .filter(wanted)
+            .filter(|(_, rel)| is_build_file(base(rel)) || rel.ends_with(".cmake"))
+            .take(MAX_READS_PER_RULE)
+            .find_map(|(path, rel)| {
+                let text = files.read(path, MAX_READ)?;
+                let line = test_declaration(base(rel), &text)?;
+                Some(Evidence {
+                    file: path.to_string(),
+                    line: Some(line),
+                    text: text.lines().nth(line as usize - 1).map(clip),
+                })
+            }),
+        Src::Locked(_, locks) => scope
+            .entries
+            .iter()
+            .filter(wanted)
+            .find(|(_, rel)| matches(locks, rel))
+            .map(|(path, _)| Evidence {
+                file: path.to_string(),
+                line: None,
+                text: None,
+            }),
         Src::Language => scope.marker.map(|m| Evidence {
             file: m.to_string(),
             line: None,
@@ -247,8 +262,17 @@ pub fn applies(def: &ItemDef, stack: Option<Stack>) -> bool {
     })
 }
 
+fn nothing_to_lock(def: &ItemDef, scope: &Scope) -> bool {
+    def.rules.iter().any(|rule| match rule.src {
+        Src::Locked(manifests, _) if rule.stack == scope.stack => {
+            !scope.entries.iter().any(|(_, rel)| matches(manifests, rel))
+        }
+        _ => false,
+    })
+}
+
 pub fn evaluate(def: &ItemDef, scope: &Scope, files: &dyn Files) -> (ItemState, Vec<Evidence>) {
-    if !applies(def, scope.stack) {
+    if !applies(def, scope.stack) || nothing_to_lock(def, scope) {
         return (ItemState::NotApplicable, Vec::new());
     }
     let mut partial: Option<Evidence> = None;

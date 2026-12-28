@@ -3,7 +3,7 @@ use crate::op_group::OpGroup;
 use notchling_engine::bridge::net::files::iso8601;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use notchling_work::checks::files::DiskFiles;
-use notchling_work::checks::model::Scorecard;
+use notchling_work::checks::model::{Scorecard, DETECTOR_VERSION};
 use notchling_work::checks::{scan, NoSpawn};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -166,11 +166,22 @@ impl ChecksOps {
         roots.into_iter().collect()
     }
 
+    fn usable(&self, label: &str) -> Option<Scorecard> {
+        self.kept
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(label)
+            .filter(|card| card.detector_version >= DETECTOR_VERSION || !card.stacks.is_empty())
+            .cloned()
+    }
+
     fn scan_unseen(&self) {
-        let seen = self.kept_projects();
-        for root in self.known_projects() {
-            let label = root.display().to_string();
-            if !seen.contains(&label) {
+        let mut roots = self.known_projects();
+        roots.extend(self.kept_projects().into_iter().map(PathBuf::from));
+        roots.sort();
+        roots.dedup();
+        for root in roots {
+            if root.is_dir() && self.usable(&root.display().to_string()).is_none() {
                 self.scan_path(&root);
             }
         }
@@ -198,13 +209,7 @@ impl ChecksOps {
             return Ok(json!({"scorecards": cards}));
         };
         let label = project_root(&root).display().to_string();
-        let found = self
-            .kept
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&label)
-            .cloned();
-        let card = match found {
+        let card = match self.usable(&label) {
             Some(card) => self.shown(&card),
             None => self.scan_path(&root),
         };

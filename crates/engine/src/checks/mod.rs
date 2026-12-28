@@ -1,3 +1,4 @@
+pub mod build_files;
 pub mod card;
 pub mod catalogue;
 pub mod ci;

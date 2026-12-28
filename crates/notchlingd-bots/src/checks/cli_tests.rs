@@ -202,3 +202,24 @@ fn gate_set_and_pause_send_the_fields_the_gate_takes() {
     )
     .is_err());
 }
+
+#[test]
+fn a_folder_of_an_unknown_language_says_how_to_name_commands_by_hand() {
+    let reply = json!({"scorecards": [{
+        "project": "/work/zig",
+        "stacks": [],
+        "summary": {"good": 0, "of": 7, "partial": 0},
+        "layers": [],
+        "seen": [{"kind": ".zig", "files": 12}, {"kind": ".md", "files": 1}],
+    }]});
+    let out = text(&reply);
+    assert!(out.contains("(no stack found)"), "{out}");
+    assert!(out.contains("Files seen: .zig 12, .md 1"), "{out}");
+    assert!(out.contains(BY_HAND), "{out}");
+    assert!(
+        out.contains("notchling checks request-approval /work/zig --set fast"),
+        "{out}"
+    );
+    let parsed = notchling_work::checks::config::parse(BY_HAND);
+    assert!(parsed.is_ok_and(|file| file.sets.contains_key("fast")));
+}

@@ -234,6 +234,29 @@ fn mark(state: &str) -> &'static str {
     }
 }
 
+pub const BY_HAND: &str =
+    r#"{"version":1,"sets":{"fast":{"steps":[{"id":"test","run":["<program>","<argument>"]}]}}}"#;
+
+fn by_hand_text(card: &Value, out: &mut String) {
+    let kinds: Vec<String> = card["seen"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|k| format!("{} {}", k["kind"].as_str().unwrap_or("?"), k["files"]))
+        .collect();
+    if kinds.is_empty() {
+        return;
+    }
+    out.push_str(&format!(
+        "Files seen: {}\n\
+         To name the build and test commands by hand, write .notchling/checks.json:\n\
+         \x20 {BY_HAND}\n\
+         then ask the user to approve it: notchling checks request-approval {} --set fast\n",
+        kinds.join(", "),
+        card["project"].as_str().unwrap_or("<path>"),
+    ));
+}
+
 fn card_text(card: &Value, out: &mut String) {
     let project = card["project"].as_str().unwrap_or("?");
     let stacks: Vec<&str> = card["stacks"]
@@ -251,6 +274,9 @@ fn card_text(card: &Value, out: &mut String) {
         card["summary"]["of"],
         card["summary"]["partial"],
     ));
+    if stacks.is_empty() {
+        by_hand_text(card, out);
+    }
     for layer in card["layers"].as_array().into_iter().flatten() {
         out.push_str(&format!(
             "\n{}  {}\n",
