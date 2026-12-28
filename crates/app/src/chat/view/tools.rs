@@ -5,9 +5,15 @@ use std::sync::Arc;
 use gpui::{App, AppContext, Context, Entity, FocusHandle, Focusable, Global, Subscription};
 
 #[derive(Clone, Default)]
-struct SavedDrafts(HashMap<String, String>);
+pub(super) struct SavedDrafts(HashMap<String, String>);
 
 impl Global for SavedDrafts {}
+
+#[cfg(test)]
+pub(super) struct DraftsAt(pub std::path::PathBuf);
+
+#[cfg(test)]
+impl Global for DraftsAt {}
 use notchling_engine::catalog::{ModelInfo, Tool as CatalogTool};
 use notchling_engine::contract::channel::{self, Channel};
 use notchling_engine::contract::Tool as RowTool;
@@ -23,6 +29,7 @@ use crate::acting::{Acting, Request};
 use crate::actions::SendFailure;
 use crate::chat::claude_picker::Picks;
 use crate::chat::data::{Session, Tool};
+use crate::chat::drafts::KeptEdit;
 use crate::chat::outbox::{
     deliver, drop_covered, forget, hidden_by_bubbles, hidden_queued, unbubbled_entries, waiting_in,
     Bubble,
@@ -93,6 +100,7 @@ pub struct ChatTools {
     pub agy_note: Option<(String, &'static str)>,
     pub edit_notes: HashMap<String, String>,
     pub editing: Option<Editing>,
+    pub kept: HashMap<String, KeptEdit>,
     pub edit_round: u64,
     pub hold_sent_ms: i64,
     pub picks: HashMap<String, Pick>,
@@ -138,16 +146,17 @@ impl ChatTools {
                 TextEditorEvent::Submit => this.send_text(cx),
             },
         );
+        let (drafts, kept) = cx
+            .try_global::<SavedDrafts>()
+            .map(|saved| crate::chat::drafts::split(&saved.0))
+            .unwrap_or_default();
         ChatTools {
             live: ToolLive::default(),
             elsewhere: Arc::default(),
             failed_rows: Arc::default(),
             job_marks: Arc::default(),
             held: BTreeSet::new(),
-            drafts: cx
-                .try_global::<SavedDrafts>()
-                .map(|d| d.0.clone())
-                .unwrap_or_default(),
+            drafts,
             preview_sending: false,
             preview_compact_failed: None,
             gate: SendGate::default(),
@@ -159,6 +168,7 @@ impl ChatTools {
             agy_note: None,
             edit_notes: HashMap::new(),
             editing: None,
+            kept,
             edit_round: 0,
             hold_sent_ms: 0,
             picks: HashMap::new(),
@@ -382,15 +392,20 @@ impl ChatView {
     }
 
     pub(super) fn share_drafts(&self, cx: &mut Context<Self>) {
-        cx.set_global(SavedDrafts(self.tools.drafts.clone()));
+        cx.set_global(SavedDrafts(self.tools.saved_drafts()));
     }
 
-    pub(super) fn save_draft(&self, id: &str, text: &str, _cx: &mut Context<Self>) -> bool {
-        self.drafts_dir()
-            .is_none_or(|dir| crate::chat::drafts::put(&dir, id, text).is_ok())
+    pub(super) fn save_draft(&self, id: &str, text: &str, cx: &mut Context<Self>) -> bool {
+        self.drafts_dir(cx).is_none_or(|dir| {
+            crate::chat::drafts::put_all(&dir, &self.tools.entries(id, text)).is_ok()
+        })
     }
 
-    fn drafts_dir(&self) -> Option<std::path::PathBuf> {
+    fn drafts_dir(&self, _cx: &App) -> Option<std::path::PathBuf> {
+        #[cfg(test)]
+        if let Some(at) = _cx.try_global::<DraftsAt>() {
+            return Some(at.0.clone());
+        }
         self.root
             .fixture
             .is_none()
@@ -401,10 +416,11 @@ impl ChatView {
         if cx.has_global::<SavedDrafts>() {
             return;
         }
-        let Some(dir) = self.drafts_dir() else {
+        let Some(dir) = self.drafts_dir(cx) else {
             return;
         };
-        self.tools.drafts = crate::chat::drafts::load(&dir);
+        let saved = crate::chat::drafts::load(&dir);
+        (self.tools.drafts, self.tools.kept) = crate::chat::drafts::split(&saved);
         self.share_drafts(cx);
     }
 
@@ -532,7 +548,7 @@ impl ChatView {
         if tool.intercept(self, &session, &text, cx) {
             return;
         }
-        if editing.as_ref().is_some_and(|e| e.sending) {
+        if editing.as_ref().is_some_and(|e| e.is_saving()) {
             self.keep_in_box(&id, t::chat::session_action_busy(), cx);
             return;
         }
@@ -834,7 +850,8 @@ impl ChatView {
         };
         self.source
             .settle_outbox_for(&session.agent, &self.conversation);
-        self.leave_lost_edit(&session.agent, cx);
+        self.resume_edit(&session.agent, cx);
+        self.follow_edit(&session.agent, cx);
         let id = session.agent.id;
         let now = now_ms();
         if let Some(list) = self.tools.outgoing.get_mut(&id) {

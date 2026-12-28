@@ -772,7 +772,24 @@ impl OutboxOps {
         let row = self.row(args)?;
         self.refuse_command(row.tool, text)?;
         let from = args.get("from").and_then(Value::as_str);
-        let (_claim, fresh) = self.claim_to_edit(&row, from)?;
+        if row.text == text && from.is_some_and(|from| from != text) {
+            return Ok(self.already_edited(&row.id));
+        }
+        match self.rewrite(&row, text, from, whose) {
+            Ok(()) => Ok(json!({"edited": true})),
+            Err(_) if self.says(&row.id, text) => Ok(self.already_edited(&row.id)),
+            Err(refused) => Err(refused),
+        }
+    }
+
+    fn rewrite(
+        &self,
+        row: &Row,
+        text: &str,
+        from: Option<&str>,
+        whose: &Whose,
+    ) -> Result<(), ApiError> {
+        let (_claim, fresh) = self.claim_to_edit(row, from)?;
         self.settles_earlier(&row.id, untyped::Named::by(from))?;
         match self.change_untyped(&row.id, whose, (from, true), || match fresh {
             true => self.store.edit_fresh(&row.id, text, from, now_ms()),
@@ -788,7 +805,7 @@ impl OutboxOps {
             self.emit_then(&edited, OutboxThen::Edited);
         }
         self.wake_session(&row.session);
-        Ok(json!({"edited": true}))
+        Ok(())
     }
 
     fn hold(&self, args: &Value, whose: &Whose) -> Result<Value, ApiError> {
@@ -949,6 +966,8 @@ mod resend;
 pub use resend::{Press, Resume};
 #[path = "earlier.rs"]
 mod earlier;
+#[path = "repeat.rs"]
+mod repeat;
 #[cfg(test)]
 #[path = "ops_tests.rs"]
 mod tests;

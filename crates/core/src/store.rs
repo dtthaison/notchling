@@ -574,20 +574,28 @@ pub fn drafts(data_dir: &Path) -> Result<HashMap<String, String>, String> {
 }
 
 pub fn put_draft(data_dir: &Path, row_id: &str, text: &str, now_ms: i64) -> Result<(), String> {
-    if text.is_empty() && !exists(data_dir) {
+    put_drafts(data_dir, &[(row_id, text)], now_ms)
+}
+
+pub fn put_drafts(data_dir: &Path, drafts: &[(&str, &str)], now_ms: i64) -> Result<(), String> {
+    if drafts.iter().all(|(_, text)| text.is_empty()) && !exists(data_dir) {
         return Ok(());
     }
-    let db = open(data_dir)?;
-    let changed = if text.is_empty() {
-        db.execute("DELETE FROM drafts WHERE row_id = ?1", [row_id])
-    } else {
-        db.execute(
-            "INSERT INTO drafts (row_id, text, updated_ms) VALUES (?1, ?2, ?3)
-             ON CONFLICT(row_id) DO UPDATE SET text = excluded.text, updated_ms = excluded.updated_ms",
-            params![row_id, text, now_ms],
-        )
-    };
-    changed.map(|_| ()).map_err(|e| e.to_string())
+    let mut db = open(data_dir)?;
+    let tx = db.transaction().map_err(|e| e.to_string())?;
+    for (row_id, text) in drafts {
+        let changed = if text.is_empty() {
+            tx.execute("DELETE FROM drafts WHERE row_id = ?1", [row_id])
+        } else {
+            tx.execute(
+                "INSERT INTO drafts (row_id, text, updated_ms) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(row_id) DO UPDATE SET text = excluded.text, updated_ms = excluded.updated_ms",
+                params![row_id, text, now_ms],
+            )
+        };
+        changed.map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())
 }
 
 pub fn settings(data_dir: &Path) -> Result<HashMap<String, String>, String> {

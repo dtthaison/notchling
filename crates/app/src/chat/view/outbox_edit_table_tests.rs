@@ -60,6 +60,7 @@ struct Cell {
 #[derive(Debug, PartialEq)]
 struct Found {
     first_box: String,
+    beside: String,
     other_box: String,
     editing: Option<&'static str>,
     held: String,
@@ -184,6 +185,7 @@ impl Cell {
         };
         Found {
             first_box,
+            beside: String::new(),
             other_box: OTHERS.to_owned(),
             editing: open.then_some("q0"),
             held: if open {
@@ -217,7 +219,8 @@ impl Cell {
         if !self.cancels() && !self.replaced() {
             return self.live();
         }
-        let refused = self.asked == Asked::Save && self.answer != Answer::Accepted;
+        let silent = self.asked == Asked::Save && self.answer == Answer::Silent;
+        let refused = self.asked == Asked::Save && self.answer != Answer::Accepted && !silent;
         let first_box = match (self.then, self.cancels()) {
             (Then::EditsSameChat, false) => "second words".to_owned(),
             (_, false) => self.left(),
@@ -233,6 +236,7 @@ impl Cell {
         };
         Found {
             first_box,
+            beside: if silent { SENT } else { "" }.to_owned(),
             other_box: other_box.to_owned(),
             editing,
             held,
@@ -326,12 +330,13 @@ impl Cell {
             Some(edit) => (
                 Some(edit.outbox_id.clone()),
                 edit.before.clone(),
-                edit.sending,
+                edit.is_saving(),
             ),
             None => (None, String::new(), false),
         });
         let mut found = Found {
             first_box: draft(&mut chat, 0),
+            beside: chat.act(|view, _| view.unsure_here().unwrap_or_default().to_owned()),
             other_box: draft(&mut chat, 1),
             editing: editing.map(|id| match id.as_str() {
                 "q0" => "q0",

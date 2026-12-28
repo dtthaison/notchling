@@ -14,6 +14,9 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+#[path = "repeat_tests.rs"]
+mod repeat;
+
 const UUID_ROW: &str = "5b6c7d8e-1f2a-4b3c-8d4e-9f0a1b2c3d4e";
 
 struct Rig {
