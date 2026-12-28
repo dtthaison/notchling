@@ -120,11 +120,19 @@ impl BotsOps {
         let triggers = self
             .store
             .list_triggers(&found.bot, &found.project)
-            .map_err(store_error)?
-            .len();
+            .map_err(store_error)?;
         let mut out = crate::bots_ops::instance_json(&found, paused);
         out["grants"] = json!(grants);
-        out["triggers"] = json!(triggers);
+        out["triggers"] = json!(triggers.len());
+        if let Some((at, why)) = self.dispatcher().and_then(|d| {
+            triggers
+                .iter()
+                .filter_map(|t| d.hold_of(t))
+                .min_by_key(|(at, _)| *at)
+        }) {
+            out["heldSinceMs"] = json!(at);
+            out["heldReason"] = json!(why.plain());
+        }
         let failed = self
             .store
             .last_failed_run(&found.bot, &found.project)

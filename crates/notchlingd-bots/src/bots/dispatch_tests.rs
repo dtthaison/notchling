@@ -832,6 +832,121 @@ fn a_running_run_keeps_its_lease_alive() {
     r.dispatcher.close();
 }
 
+struct PanicRecipe;
+
+impl crate::bots_recipe::Recipe for PanicRecipe {
+    fn name(&self) -> &str {
+        "panic"
+    }
+
+    fn tool(&self) -> String {
+        "claude".to_string()
+    }
+
+    fn run(
+        &self,
+        _ctx: crate::bots_recipe::RunCtx,
+        _cancel: crate::bots_recipe::CancelToken,
+    ) -> RecipeOutcome {
+        panic!("secret-panic-payload")
+    }
+}
+
+#[test]
+fn a_panicking_run_saves_a_plain_reason_without_panic_text() {
+    let r = rig(Recipes::new().with(Arc::new(PanicRecipe)));
+    set_up(&r, &[one_off("t1", "p", "panic", HOUR)]);
+    assert_eq!(r.dispatcher.tick().fired, 1);
+    assert!(r.dispatcher.wait_idle(WAIT));
+    let runs = r.store.runs_of_trigger("t1", 1).expect("runs");
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].outcome, Some(Outcome::Failed));
+    let note = r
+        .store
+        .run_note(&runs[0].id)
+        .expect("run note")
+        .expect("saved note");
+    assert!(!note.is_empty());
+    assert!(!note.contains("secret-panic-payload"), "{note}");
+}
+
+#[test]
+fn show_reports_held_since_and_reason_until_a_run_fires() {
+    use crate::bots_ops::BotsOps;
+    use crate::consent_testkit::app_caller;
+    use crate::op_group::OpGroup;
+    use notchling_local_api::ops;
+    use serde_json::json;
+
+    let r = rig(Recipes::new().with(FakeRecipe::new(
+        "r",
+        vec![Script::Finish(RecipeOutcome::Pass)],
+    )));
+    set_up(&r, &[hourly("t1", "r", 9 * HOUR)]);
+    let c = crate::setup_testkit::cards("show-held");
+    let clock = r.clock.clone();
+    let group = BotsOps::new(
+        r.store.clone(),
+        c.consent.clone(),
+        r.switches.bots.clone(),
+        Arc::new(move || clock.now_ms()),
+    );
+    group.bind_dispatcher(&r.dispatcher);
+    let show = || {
+        group
+            .call(
+                &app_caller(),
+                ops::BOTS_GET,
+                &json!({"bot": "reviewer", "project": "p"}),
+            )
+            .expect("show")
+    };
+    let before = show();
+    assert!(before.get("heldSinceMs").is_none(), "{before}");
+    assert!(before.get("heldReason").is_none(), "{before}");
+
+    r.limits.set(
+        "claude",
+        Reading {
+            five_hour: Some(61.0),
+            ..Reading::room()
+        },
+    );
+    assert_eq!(r.dispatcher.tick().skipped(Why::FiveHour), 1);
+    let held = show();
+    assert_eq!(held["heldSinceMs"], 10 * HOUR);
+    let reason = held["heldReason"].as_str().expect("heldReason");
+    assert!(
+        reason.contains("5-hour") || reason.contains("60%"),
+        "{reason}"
+    );
+
+    r.limits.set(
+        "claude",
+        Reading {
+            weekly: Some(71.0),
+            ..Reading::room()
+        },
+    );
+    r.clock.set(11 * HOUR);
+    assert_eq!(r.dispatcher.tick().skipped(Why::Weekly), 1);
+    let held_again = show();
+    assert_eq!(held_again["heldSinceMs"], 10 * HOUR);
+    let reason_again = held_again["heldReason"].as_str().expect("heldReason");
+    assert!(
+        reason_again.contains("weekly") || reason_again.contains("70%"),
+        "{reason_again}"
+    );
+
+    r.limits.set("claude", Reading::room());
+    r.clock.set(12 * HOUR);
+    assert_eq!(r.dispatcher.tick().fired, 1);
+    assert!(r.dispatcher.wait_idle(WAIT));
+    let after = show();
+    assert!(after.get("heldSinceMs").is_none(), "{after}");
+    assert!(after.get("heldReason").is_none(), "{after}");
+}
+
 #[path = "dispatch_order_tests.rs"]
 mod order;
 

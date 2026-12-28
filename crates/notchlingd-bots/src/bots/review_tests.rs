@@ -528,7 +528,7 @@ fn the_daily_cap_stops_model_reviews_and_the_next_day_resumes_them() {
     }
     let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[Severity::High])]));
     let recipe = rig.recipe(reviewer.clone());
-    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Failed);
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Pass);
     assert!(reviewer.calls().is_empty());
     assert_eq!(rig.store.poll("reviewer", "p1").unwrap().etag, None);
     rig.clock.set(1_000 + 86_400_000);

@@ -202,3 +202,30 @@ fn the_review_failed_notice_is_one_per_project_and_redacts_secrets_and_paths() {
     assert!(!item.detail.contains("carol"), "{}", item.detail);
     assert!(!item.detail.contains("/Users"), "{}", item.detail);
 }
+
+#[test]
+fn review_failed_notice_reappears_after_being_closed() {
+    let dir = temp_dir();
+    let inbox = InboxOps::new(
+        dir.clone(),
+        Arc::new(crate::acting_ops_tests::FakeRoom::default()),
+    );
+    let setup = InboxSetup::new(inbox.clone());
+    setup.repeated_failure("acme/app", "GitHub refused the App's login.", 3);
+    let id = "bot-review-failed:acme/app";
+    assert_eq!(inbox.own_item(id).map(|i| i.state), Some(State::Open));
+    inbox.resolve(id, State::Answered, Some(ActionId::Done), Some("user"));
+    assert_eq!(inbox.own_item(id).map(|i| i.state), Some(State::Answered));
+    setup.repeated_failure("acme/app", "GitHub can't be reached.", 3);
+    let reopened = inbox.own_item(id).expect("notice should reopen");
+    assert_eq!(reopened.state, State::Open);
+    assert!(
+        reopened.detail.contains("can't be reached"),
+        "{}",
+        reopened.detail
+    );
+    setup.clear_failures("acme/app");
+    assert!(inbox.own_item(id).is_none());
+    inbox.close();
+    let _ = std::fs::remove_dir_all(&dir);
+}

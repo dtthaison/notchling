@@ -103,13 +103,16 @@ fn fast_failure_paths_always_keep_a_plain_reason() {
     let ctx = rig.ctx("r-capped");
     rig.store.start_run(&ctx.run).unwrap();
     let recipe = rig.recipe(Arc::new(FakeReviewer::new(vec![reviewed(&[])])));
-    assert_eq!(recipe.run(ctx, CancelToken::new()), RecipeOutcome::Failed);
+    assert_eq!(recipe.run(ctx, CancelToken::new()), RecipeOutcome::Pass);
     let note = rig
         .store
         .run_note("r-capped")
         .unwrap()
         .expect("capped note");
-    assert!(note.to_lowercase().contains("limit"), "{note}");
+    assert!(
+        note.to_lowercase().contains("today's reviews are used up"),
+        "{note}"
+    );
 
     let rig = Rig::new();
     rig.list(&[spec(7, SHA_A)], Some("W/\"e1\""));
@@ -219,8 +222,10 @@ fn repeated_failures_notify_once_and_back_off_then_clear_on_success() {
     assert_eq!(notices.repeated().len(), 1);
 
     rig.clock.set(t0 + 15 * hour);
+    assert!(notices.cleared().is_empty());
     assert_eq!(rig.tick(&recipe, "r5"), RecipeOutcome::Pass);
     assert_eq!(reviewer.calls().len(), 5);
+    assert_eq!(notices.cleared(), vec!["p1"]);
     assert!(rig.store.has_review("p1", "octo/hello", 7, SHA_A).unwrap());
 
     let mut pr2 = spec(8, SHA_B);
@@ -237,4 +242,108 @@ fn repeated_failures_notify_once_and_back_off_then_clear_on_success() {
     rig.clock.set(t0 + 23 * hour);
     assert_eq!(rig.tick(&recipe, "f3"), RecipeOutcome::Failed);
     assert_eq!(notices.repeated().len(), 2);
+}
+
+#[test]
+fn unreadable_pull_list_counts_toward_repeated_failure_notice_with_plain_reason() {
+    let rig = Rig::new();
+    rig.github.transport().fail(PULLS, Error::Forbidden);
+    let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
+    let notices = Arc::new(FakeSetupNotices::default());
+    let recipe = rig.recipe(reviewer).with_notices(notices.clone());
+
+    let run = |id: &str| {
+        let ctx = rig.ctx(id);
+        rig.store.start_run(&ctx.run).unwrap();
+        recipe.run(ctx, CancelToken::new())
+    };
+    assert_eq!(run("p1"), RecipeOutcome::Failed);
+    let note = rig.store.run_note("p1").unwrap().expect("note");
+    assert_eq!(note, "GitHub refused the App's login.");
+    assert!(notices.repeated().is_empty());
+
+    assert_eq!(run("p2"), RecipeOutcome::Failed);
+    assert!(notices.repeated().is_empty());
+
+    assert_eq!(run("p3"), RecipeOutcome::Failed);
+    assert_eq!(notices.repeated().len(), 1);
+    assert_eq!(notices.repeated()[0].0, "p1");
+    assert_eq!(notices.repeated()[0].1, "GitHub refused the App's login.");
+    assert_eq!(notices.repeated()[0].2, 3);
+
+    let net_rig = Rig::new();
+    net_rig
+        .github
+        .transport()
+        .fail(PULLS, Error::Unavailable("no network"));
+    let net_recipe = net_rig.recipe(Arc::new(FakeReviewer::new(vec![reviewed(&[])])));
+    let net_ctx = net_rig.ctx("p4");
+    net_rig.store.start_run(&net_ctx.run).unwrap();
+    assert_eq!(
+        net_recipe.run(net_ctx, CancelToken::new()),
+        RecipeOutcome::Failed
+    );
+    let net_note = net_rig.store.run_note("p4").unwrap().expect("net note");
+    assert_eq!(net_note, "GitHub can't be reached.");
+}
+
+#[test]
+fn daily_review_cap_is_not_a_failure_and_raises_no_notice() {
+    let rig = Rig::new();
+    rig.list(&[spec(7, SHA_A)], Some("W/\"e1\""));
+    rig.diff(7, DIFF);
+    for _ in 0..REVIEW_DAILY_CAP {
+        rig.store
+            .take_quota("project:p1", "review.model", REVIEW_DAILY_CAP, 1_000)
+            .unwrap();
+    }
+    let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
+    let notices = Arc::new(FakeSetupNotices::default());
+    let recipe = rig.recipe(reviewer).with_notices(notices.clone());
+    for i in 1..=4 {
+        let id = format!("cap-{i}");
+        let ctx = rig.ctx(&id);
+        rig.store.start_run(&ctx.run).unwrap();
+        assert_eq!(recipe.run(ctx, CancelToken::new()), RecipeOutcome::Pass);
+        let note = rig.store.run_note(&id).unwrap().expect("cap note");
+        assert!(
+            note.to_lowercase().contains("today's reviews are used up"),
+            "{note}"
+        );
+    }
+    assert!(notices.repeated().is_empty());
+}
+
+#[test]
+fn waiting_heads_do_not_consume_run_slots() {
+    let rig = Rig::new();
+    let specs = [
+        spec(1, SHA_A),
+        spec(2, SHA_A),
+        spec(3, SHA_A),
+        spec(4, SHA_A),
+        spec(5, SHA_A),
+        spec(6, SHA_B),
+    ];
+    rig.list(&specs, Some("W/\"e1\""));
+    for n in 1..=6 {
+        rig.diff(n, DIFF);
+    }
+    let reviewer = Arc::new(FakeReviewer::new(vec![
+        Err(ReviewError::NoPick),
+        Err(ReviewError::NoPick),
+        Err(ReviewError::NoPick),
+        Err(ReviewError::NoPick),
+        Err(ReviewError::NoPick),
+        reviewed(&[]),
+    ]));
+    let recipe = rig.recipe(reviewer.clone());
+    rig.clock.set(1_000);
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Failed);
+    assert_eq!(reviewer.calls().len(), 5);
+
+    rig.clock.set(1_000 + 60_000);
+    assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Pass);
+    assert_eq!(reviewer.calls().last(), Some(&(6, SHA_B.to_string())));
+    assert!(rig.store.has_review("p1", "octo/hello", 6, SHA_B).unwrap());
 }

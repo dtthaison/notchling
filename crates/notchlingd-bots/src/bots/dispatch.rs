@@ -73,6 +73,26 @@ impl Why {
             Why::Store => BotWhy::Store,
         }
     }
+
+    pub(crate) fn plain(self) -> &'static str {
+        match self {
+            Why::NoGrant => "No active grant allows this bot to run.",
+            Why::FiveHour => "The 5-hour usage limit reached 60%.",
+            Why::Weekly => "The weekly usage limit reached 70%.",
+            Why::Unusable => "Usage limits could not be trusted.",
+            Why::NoReading => "Usage limits could not be read.",
+            Why::NoAccount => "No free account is available.",
+            Why::Sessions => "Too many bot sessions are already running.",
+            Why::SessionsInProject => "Too many bot sessions are already running in this project.",
+            Why::Cards => "Too many bot cards are waiting in the Inbox.",
+            Why::Lease => "The work item is already held by another run.",
+            Why::Held => "This trigger is waiting for a previous hold to clear.",
+            Why::Overlap => "A previous run of this trigger is still running.",
+            Why::Capped => "The daily limit is reached.",
+            Why::Budget => "The project budget is reached.",
+            Why::Store => "Could not read or write bot state.",
+        }
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -128,6 +148,7 @@ struct Inner {
     served: HashMap<String, i64>,
     last_skips: Vec<(Why, u32)>,
     trigger_skips: HashMap<String, (i64, Why)>,
+    trigger_holds: HashMap<String, (i64, Why)>,
     busy: usize,
 }
 
@@ -384,8 +405,28 @@ impl Dispatcher {
         (at >= trigger.since).then(|| (at, why.event()))
     }
 
+    pub(crate) fn hold_of(&self, trigger: &Trigger) -> Option<(i64, Why)> {
+        let (at, why) = *self.lock().trigger_holds.get(&trigger.id)?;
+        (at >= trigger.since).then_some((at, why))
+    }
+
+    pub(crate) fn record_hold(&self, trigger: &str, now: i64, why: Why) {
+        let mut inner = self.lock();
+        let entry = inner
+            .trigger_holds
+            .entry(trigger.to_string())
+            .or_insert((now, why));
+        entry.1 = why;
+    }
+
+    pub(crate) fn clear_hold(&self, trigger: &str) {
+        self.lock().trigger_holds.remove(trigger);
+    }
+
     pub(crate) fn forget_skip(&self, trigger: &str) {
-        self.lock().trigger_skips.remove(trigger);
+        let mut inner = self.lock();
+        inner.trigger_skips.remove(trigger);
+        inner.trigger_holds.remove(trigger);
     }
 
     fn skip_fire(&self, trigger: &Trigger, now: i64, why: Why, report: &mut TickReport) {
@@ -397,6 +438,11 @@ impl Dispatcher {
         if now >= last.0 {
             *last = (now, why);
         }
+        let hold = inner
+            .trigger_holds
+            .entry(trigger.id.clone())
+            .or_insert((now, why));
+        hold.1 = why;
         report.skip(why);
     }
 
@@ -616,6 +662,7 @@ impl Dispatcher {
                 let _ = self.parts.store.mark_fired(&trigger.id, fire.fire_at);
                 report.merged += fire.merged_missed;
                 if self.launch(instance, trigger, recipe, run, items, (now, generation)) {
+                    self.clear_hold(&trigger.id);
                     report.fired += 1;
                 } else {
                     self.skip_fire(trigger, now, Why::Lease, report);
@@ -697,13 +744,19 @@ impl Dispatcher {
         inner.busy += 1;
         inner.workers.retain(|w| !w.is_finished());
         let me = self.clone();
+        let store = self.parts.store.clone();
         let id = run.id.clone();
         let spawned = std::thread::Builder::new()
             .name("notchling-bots-run".into())
             .spawn(move || {
                 let outcome =
-                    std::panic::catch_unwind(AssertUnwindSafe(|| recipe.run(ctx, cancel)))
-                        .unwrap_or(RecipeOutcome::Failed);
+                    match std::panic::catch_unwind(AssertUnwindSafe(|| recipe.run(ctx, cancel))) {
+                        Ok(outcome) => outcome,
+                        Err(_) => {
+                            let _ = store.set_run_note(&id, "The run stopped unexpectedly.");
+                            RecipeOutcome::Failed
+                        }
+                    };
                 me.finished(&id, outcome);
                 let mut inner = me.lock();
                 inner.busy = inner.busy.saturating_sub(1);

@@ -239,8 +239,27 @@ impl SetupNotices for InboxSetup {
     }
 
     fn repeated_failure(&self, project: &str, reason: &str, count: u32) {
+        let id = format!("{REVIEW_FAILED_PREFIX}{project}");
+        if self
+            .inbox
+            .own_item(&id)
+            .is_some_and(|item| item.state != State::Open)
+        {
+            self.inbox.remove(&id);
+        }
         self.inbox
             .raise(review_failed_item(project, reason, count, now_ms()), None);
+    }
+
+    fn clear_failures(&self, project: &str) {
+        let id = format!("{REVIEW_FAILED_PREFIX}{project}");
+        if self
+            .inbox
+            .own_item(&id)
+            .is_some_and(|item| item.state == State::Open)
+        {
+            self.inbox.remove(&id);
+        }
     }
 }
 

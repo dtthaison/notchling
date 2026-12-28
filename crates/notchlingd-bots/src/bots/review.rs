@@ -3,6 +3,7 @@ use crate::bots_review_ports::{
     NoSetupNotices, ReviewError, ReviewRequest, Reviewed, Reviewer, Setup, SetupNotices,
 };
 use crate::bots_review_post::{AfterReview, Done, PENDING};
+use notchling_engine::forge::github::{CLI_NOT_INSTALLED, CLI_SIGNED_OUT};
 use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_work::bots::review::{
     changed_lines, failed_report, report, too_large_report, ReportInput, Severity,
@@ -211,6 +212,8 @@ impl ReviewHeads {
         let mut tally = self.tally();
         tally.consecutive_failures.remove(project);
         tally.failure_told.remove(project);
+        drop(tally);
+        self.notices.clear_failures(project);
     }
 
     fn label_ok(&self, project: &str, pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
@@ -463,7 +466,7 @@ impl Pass<'_> {
         match self.ctx.store.take_quotas(&wants, self.ctx.clock.now_ms()) {
             Ok(None) => {}
             Ok(Some(0)) => {
-                self.ctx.keep_reason("Daily review limit reached.");
+                self.ctx.keep_reason(notes::DAILY_CAP_NOTE);
                 return Step::Capped;
             }
             Ok(Some(_)) => {
@@ -698,7 +701,9 @@ impl Recipe for ReviewHeads {
             return RecipeOutcome::Blocked;
         }
         let Ok(saved) = ctx.store.poll(BOT, &project) else {
-            return ctx.failed("Could not read saved pull request state.");
+            let reason = "Could not read saved pull request state.";
+            self.note_failure(&project, reason);
+            return ctx.failed(reason);
         };
         let sent = saved.etag.as_deref().and_then(Etag::new);
         let page = match self.github.open_pulls(&repo, sent.as_ref()) {
@@ -709,19 +714,25 @@ impl Recipe for ReviewHeads {
             Ok(page) => page,
             Err(Error::Unavailable(GH_NOT_FOUND)) => {
                 self.missing(Setup::NoGh, ctx.clock.now_ms());
-                ctx.keep_reason("gh is not installed.");
+                ctx.keep_reason(CLI_NOT_INSTALLED);
                 return RecipeOutcome::Blocked;
             }
             Err(Error::Unavailable(GH_SIGNED_OUT)) => {
                 self.missing(Setup::NoAuth, ctx.clock.now_ms());
-                ctx.keep_reason("gh is not signed in.");
+                ctx.keep_reason(CLI_SIGNED_OUT);
                 return RecipeOutcome::Blocked;
             }
-            Err(error) => return ctx.failed(&error.to_string()),
+            Err(error) => {
+                let reason = notes::pulls_error_note(&error);
+                self.note_failure(&project, &reason);
+                return ctx.failed(&reason);
+            }
         };
         let fresh_etag = page.etag().map(|e| e.as_str().to_string());
         let Some(pulls) = page.fresh() else {
-            return ctx.failed("GitHub gave no pull request list.");
+            let reason = "GitHub gave no pull request list.";
+            self.note_failure(&project, reason);
+            return ctx.failed(reason);
         };
         let mut state = PollState::from_json(&saved.state);
         state.forget_closed(&repo, &pulls);
@@ -742,7 +753,7 @@ impl Recipe for ReviewHeads {
         let mut found = 0u32;
         let mut saved_any = false;
         let mut skipped = false;
-        let mut waiting = 0usize;
+        let mut capped = false;
         let mut pull_capped = 0usize;
         let mut last_reason: Option<String> = None;
         let persist = |state: &PollState, etag: Option<String>| {
@@ -760,7 +771,13 @@ impl Recipe for ReviewHeads {
             root: mapped.root.clone(),
         };
         let now = ctx.clock.now_ms();
-        let mut ordered: Vec<&Pull> = fresh.iter().collect();
+        let (mut ordered, waiting) = notes::ready_to_review(&fresh, |p| {
+            let key: Key = (project.clone(), repo.full(), p.number, p.head_sha.clone());
+            self.waiting(&key, now)
+        });
+        if waiting > 0 {
+            complete = false;
+        }
         ordered.sort_by_key(|p| {
             self.tried(&(project.clone(), repo.full(), p.number, p.head_sha.clone()))
         });
@@ -769,17 +786,6 @@ impl Recipe for ReviewHeads {
                 persist(&state, saved.etag.clone());
                 ctx.keep_reason("Cancelled.");
                 return RecipeOutcome::Failed;
-            }
-            let key: Key = (
-                project.clone(),
-                repo.full(),
-                pull.number,
-                pull.head_sha.clone(),
-            );
-            if self.waiting(&key, now) {
-                complete = false;
-                waiting += 1;
-                continue;
             }
             let step = pass.step(pull);
             if let Some(note) = self.reviewer.take_note() {
@@ -809,8 +815,7 @@ impl Recipe for ReviewHeads {
                 }
                 Step::Capped => {
                     complete = false;
-                    skipped = true;
-                    last_reason = Some("Daily review limit reached.".to_string());
+                    capped = true;
                     break;
                 }
                 Step::Limit { resets_at } => {
@@ -834,6 +839,10 @@ impl Recipe for ReviewHeads {
             ctx.keep_reason(&reason);
             self.note_failure(&project, &reason);
             return RecipeOutcome::Failed;
+        }
+        if capped && !saved_any {
+            ctx.keep_reason(notes::DAILY_CAP_NOTE);
+            return RecipeOutcome::Pass;
         }
         if !saved_any {
             let note = notes::empty_pass_note(
