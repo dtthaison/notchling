@@ -12,19 +12,26 @@ import unittest
 from unittest import mock
 
 import api
+import leftovers
+import procs
 import runner
 import world
 
 TOP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-STOPPED = """
+SLOW = """
 import sys
 sys.path.insert(0, %r)
 import subprocess
 import runner
 
+DEAF = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(1, flush=True); time.sleep(60)"
+
 def run(at):
-    at.keeper.add(subprocess.Popen(["/bin/sleep", "60"], env=at.env()))
+    pipes = dict(stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    child = subprocess.Popen([sys.executable, "-c", DEAF], env=at.env(), start_new_session=True, **pipes)
+    child.stdout.readline()
+    at.keeper.add(child)
     print("started", at.root, flush=True)
     at.pause(50)
 
@@ -96,12 +103,12 @@ class Outcomes(Folder):
         self.assertEqual(os.listdir(self.folder), [])
 
     def test_a_skipped_case_never_counts_as_passed(self):
-        ok, failed, skipped = [{"state": state} for state in ("ok", "FAILED", "skipped")]
-        self.assertEqual(runner.exit_code([skipped]), 1)
-        self.assertEqual(runner.exit_code([ok, skipped]), 0)
-        self.assertEqual(runner.exit_code([ok, failed]), 1)
-        self.assertEqual(runner.exit_code([]), 1)
-        self.assertTrue(runner.last_line([ok, skipped], 3).startswith("1 ok, 0 failed, 1 skipped"))
+        ok, failed, skipped = [{"state": state, "name": state} for state in ("ok", "FAILED", "skipped")]
+        codes = [([ok], 0, 0), ([ok, skipped], 3, 0), ([skipped], 3, 3), ([], 3, 3), ([ok, failed, skipped], 1, 1)]
+        for rows, strict, allowed in codes:
+            self.assertEqual((runner.exit_code(rows), runner.exit_code(rows, True)), (strict, allowed), rows)
+        self.assertEqual(runner.last_line([ok, skipped], 3), "1 ok, 0 failed, 1 skipped in 3 s. 1 SKIPPED, NOT TRIED: skipped")
+        self.assertEqual(runner.last_line([ok], 3), "1 ok, 0 failed, 0 skipped in 3 s")
 
     def test_at_most_four_run_at_once(self):
         lock, now, most = threading.Lock(), [0], [0]
@@ -166,7 +173,7 @@ class Refusals(Folder):
         with mock.patch.object(world, "real_home", return_value=inner):
             for base in (inner, os.path.join(self.folder, "link"), self.folder, "/", "relative"):
                 with self.assertRaises(runner.Refusal, msg=base):
-                    runner.run_folder(base)
+                    runner.base_folder(base)
         self.assertEqual(os.listdir(inner), [])
 
     def test_the_installed_app_is_refused(self):
@@ -179,20 +186,39 @@ class Refusals(Folder):
             self.assertTrue(runner.program_in(self.program("build")).endswith("build/notchling"))
 
 
-class Interrupted(unittest.TestCase):
-    def test_ctrl_c_stops_every_program_and_removes_the_folder(self):
-        with tempfile.TemporaryDirectory() as build:
-            world.script(os.path.join(build, "notchling"), "#!/bin/sh\nexit 0\n")
-            for number in (signal.SIGINT, signal.SIGTERM):
-                self.stop(build, number)
+class CutOff(unittest.TestCase):
+    def setUp(self):
+        self.base = os.path.realpath(tempfile.mkdtemp(dir="/tmp"))
+        self.addCleanup(shutil.rmtree, self.base, True)
+        world.script(os.path.join(self.base, "build", "notchling"), "#!/bin/sh\nexit 0\n")
 
-    def stop(self, build, number):
-        args = [sys.executable, "-c", STOPPED % TOP, build]
-        child = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        root = child.stdout.readline().split()[1]
-        child.send_signal(number)
-        _, said = child.communicate(timeout=20)
-        self.assertEqual(child.returncode, 130, said)
-        self.assertFalse(os.path.exists(os.path.dirname(root)))
-        shown = subprocess.run(["/bin/ps", "-axwwE", "-o", "command="], capture_output=True, text=True, errors="replace")
-        self.assertNotIn("HOME=" + root, shown.stdout)
+    def start(self):
+        args = [sys.executable, "-c", SLOW % TOP, os.path.join(self.base, "build")]
+        env = dict(os.environ, NOTCHLING_TRY_TEMP=self.base)
+        child = subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(child.communicate)
+        self.addCleanup(child.kill)
+        return child, child.stdout.readline().split()[1]
+
+    def programs(self, root):
+        return [row.command for row in procs.table().values() if procs.marked(root).search(row.command)]
+
+    def test_ctrl_c_stops_every_program_and_removes_the_folder(self):
+        for number in (signal.SIGINT, signal.SIGTERM):
+            child, root = self.start()
+            self.assertEqual(len(self.programs(root)), 1)
+            for _ in range(8):
+                child.send_signal(number)
+                time.sleep(0.1)
+            _, said = child.communicate(timeout=60)
+            self.assertEqual(child.returncode, 130, said)
+            self.assertEqual((os.listdir(self.base), self.programs(root)), (["build"], []))
+
+    def test_the_next_run_clears_what_a_killed_one_left(self):
+        child, root = self.start()
+        self.assertEqual(leftovers.clear(self.base), {})
+        child.kill()
+        child.wait(60)
+        self.assertEqual(len(self.programs(root)), 1)
+        self.assertEqual(leftovers.clear(self.base), {os.path.dirname(root): []})
+        self.assertEqual((os.listdir(self.base), self.programs(root)), (["build"], []))

@@ -1,7 +1,7 @@
 import os
 
 import api
-from claude import Claude
+from claude import SETTLE, Claude
 from world import Failed
 
 NAME = "untrusted-folder"
@@ -49,4 +49,5 @@ def trust(at, what, job, folder):
         raise Failed("%s: Trust Folder was refused: %s" % (what, refused.reason))
     at.wait("%s: the message after Trust Folder" % what, lambda: job.typed("UNTRUSTED"), 40)
     at.wait("%s: the waiting message to go" % what, lambda: not at.outbox(session), 40)
+    at.pause(SETTLE)
     at.check(job.typed("UNTRUSTED") == 1, "%s: typed %d times" % (what, job.typed("UNTRUSTED")))

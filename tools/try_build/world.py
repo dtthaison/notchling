@@ -70,13 +70,21 @@ def script(path, text):
     os.chmod(path, 0o755)
 
 
+def lines_in(path):
+    try:
+        with open(path) as lines:
+            return len(lines.readlines())
+    except OSError:
+        return 0
+
+
 class World:
     def __init__(self, folder, program, seconds=100, cancel=None):
         self.root = os.path.realpath(refuse_real(folder))
         self.program = program
         self.cancel = cancel or threading.Event()
         self.end = time.time() + seconds
-        self.keeper = procs.Keeper(self.root)
+        self.keeper = procs.Keeper(self.root, self.root + ".json")
         self.fake = None
         self.daemon = None
         self.link = None
@@ -149,6 +157,7 @@ class World:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
+            start_new_session=True,
         )
         self.keeper.add(child)
         try:

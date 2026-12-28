@@ -4,8 +4,10 @@ import os
 import re
 import shutil
 
+import model
 import world
 
+SETTLE = 4
 USUAL = (".local/bin/claude",)
 SHARED = ("/opt/homebrew/bin/claude", "/usr/local/bin/claude")
 
@@ -136,6 +138,17 @@ class Job:
             if line.get("type") == "user" and needle in json.dumps(content):
                 count += 1
         return count
+
+    def typing(self):
+        attach = "%s attach %s" % (self.claude.bin, self.short)
+        return any(row.command.startswith(attach) for row in self.at.keeper.look().values())
+
+    def once(self, needle, seconds=60):
+        at = self.at
+        at.wait("%s in the conversation" % needle, lambda: self.typed(needle), seconds)
+        at.wait("the list of waiting messages to empty", lambda: not at.outbox(self.id()), 40)
+        at.pause(SETTLE)
+        at.check(self.typed(needle) == 1, "%s is in the conversation %d times" % (needle, self.typed(needle)))
 
     def id(self):
         row = self.at.wait("the session in the list", lambda: self.at.row(self.short), 30)

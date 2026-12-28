@@ -18,6 +18,4 @@ def run(at):
     at.pause(4)
     at.check(at.model().saw("WHILEBUSY") == 0, "the message reached the model before the turn ended")
     at.model().release()
-    at.wait("the message in the conversation", lambda: job.typed("WHILEBUSY"), 40)
-    at.wait("the message to leave the list of waiting ones", lambda: not at.outbox(), 40)
-    at.check(job.typed("WHILEBUSY") == 1, "the message is in the conversation %d times" % job.typed("WHILEBUSY"))
+    job.once("WHILEBUSY", 40)

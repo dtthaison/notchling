@@ -1,6 +1,11 @@
+import json
+
+import model
+from claude import lines_of
 from world import Failed
 
 STEADY = 4
+SAID = ("assistant", "agent_message")
 
 
 def listed(at, session):
@@ -27,6 +32,20 @@ def stays(at, group):
         at.pause(0.2)
 
 
-def answered(at, group):
+def shown(at, session):
+    path = (at.row(session, tools="all") or {}).get("transcriptPath")
+    return bool(path) and any(answers(line) for line in lines_of(path))
+
+
+def answers(line):
+    kind = (line.get("payload") or {}).get("type") or line.get("t") or line.get("type")
+    return kind in SAID and model.ANSWER in json.dumps(line)
+
+
+def answered(at, group, answer):
     at.wait("the end of the first turn", lambda: group() != "working", 30)
     at.check(group(), "the new session went out of the list after its first answer")
+    try:
+        at.wait("the answer", answer, 10)
+    except Failed:
+        raise Failed("the first turn ended without an answer in the conversation")

@@ -12,7 +12,7 @@ import threading
 import time
 
 import api
-import procs
+import leftovers
 import world
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -21,6 +21,8 @@ NEEDED = ("NAME", "ISSUE", "SEES", "CHECKS", "STAND_INS")
 AT_ONCE = 4
 SECONDS = 100
 BASE = "NOTCHLING_TRY_TEMP"
+STOPS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+NOT_TRIED = 3
 OK, FAILED, SKIPPED = "ok", "FAILED", "skipped"
 
 
@@ -97,15 +99,24 @@ def debug_build(root):
     return program_in(os.path.join(json.loads(found.stdout)["target_directory"], "debug"))
 
 
-def run_folder(base=None):
+def base_folder(base=None):
     base = base or os.environ.get(BASE) or "/tmp"
     if not os.path.isabs(base) or not os.path.isdir(base):
         raise Refusal("%s is no folder for temporary files" % base)
     try:
-        world.refuse_real(base)
+        return os.path.realpath(world.refuse_real(base))
     except world.Failed as error:
         raise Refusal(str(error))
-    return os.path.realpath(tempfile.mkdtemp(prefix="nltry-", dir=base))
+
+
+def run_folder(base):
+    folder = tempfile.mkdtemp(prefix=leftovers.PREFIX, dir=base)
+    try:
+        leftovers.claim(folder)
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return folder
 
 
 def own_copy(program, folder):
@@ -114,7 +125,18 @@ def own_copy(program, folder):
     with open(os.path.join(folder, "target", "CACHEDIR.TAG"), "w"):
         pass
     shutil.copy2(program, copy)
+    first_start(copy, folder)
     return copy
+
+
+def first_start(copy, folder):
+    env = {"HOME": folder, "PATH": world.PATH}
+    try:
+        done = subprocess.run([copy, "--version"], cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Refusal("the program does not start: %s" % error)
+    if done.returncode:
+        raise Refusal("the program does not start: code %d" % done.returncode)
 
 
 def one_line(text, size=400):
@@ -203,11 +225,6 @@ class Run:
             except concurrent.futures.TimeoutError:
                 pass
 
-    def sweep(self):
-        left = procs.Keeper(self.folder).stop()
-        shutil.rmtree(self.folder, ignore_errors=True)
-        return left
-
 
 def with_stand_ins(names):
     return ", stand-in for " + " and ".join(names) if names else ""
@@ -224,15 +241,25 @@ def counts(rows):
 
 def last_line(rows, seconds):
     n = counts(rows)
-    return "%d ok, %d failed, %d skipped (a skipped case was not tried) in %.0f s" % (n[OK], n[FAILED], n[SKIPPED], seconds)
+    line = "%d ok, %d failed, %d skipped in %.0f s" % (n[OK], n[FAILED], n[SKIPPED], seconds)
+    skipped = [row["name"] for row in rows if row["state"] == SKIPPED]
+    return "%s. %d SKIPPED, NOT TRIED: %s" % (line, len(skipped), ", ".join(skipped)) if skipped else line
 
 
-def exit_code(rows):
+def exit_code(rows, allow_skipped=False):
     n = counts(rows)
-    return 0 if n[OK] and not n[FAILED] else 1
+    if n[FAILED]:
+        return 1
+    return 0 if n[OK] and (allow_skipped or not n[SKIPPED]) else NOT_TRIED
+
+
+def quiet():
+    for number in STOPS:
+        signal.signal(number, signal.SIG_IGN)
 
 
 def interrupted(number, frame):
+    quiet()
     raise KeyboardInterrupt
 
 
@@ -257,22 +284,30 @@ def main(argv=None, root=None):
     ap.add_argument("--case", action="append", default=[], help="only this case; can be given more than once")
     ap.add_argument("--list", action="store_true", help="the cases, and what each one checks")
     ap.add_argument("--json", action="store_true", help="one JSON object at the end instead of lines")
+    ap.add_argument("--allow-skipped", action="store_true", help="exit with 0 though a case was skipped")
     ns = ap.parse_args(argv)
     try:
         cases = pick(load(), ns.case)
         if ns.list:
             print(listing(cases, ns.json))
             return 0
-        for number in (signal.SIGTERM, signal.SIGHUP):
+        base = base_folder()
+        for number in STOPS:
             signal.signal(number, interrupted)
-        folder = run_folder()
+        for folder, left in leftovers.clear(base).items():
+            told = "these programs of it did not stop: %s" % left if left else "its programs and its folder are gone"
+            print("try-build: an earlier run was cut off (%s); %s" % (folder, told), file=sys.stderr)
+        folder = run_folder(base)
         try:
-            program = program_in(ns.build) if ns.build else debug_build(root or os.path.dirname(os.path.dirname(HERE)))
-            copy = own_copy(program, folder)
-        except BaseException:
-            shutil.rmtree(folder, ignore_errors=True)
-            raise
-        return finish(cases, folder, copy, ns.json)
+            try:
+                program = program_in(ns.build) if ns.build else debug_build(root or os.path.dirname(os.path.dirname(HERE)))
+                return try_all(cases, folder, own_copy(program, folder), ns)
+            finally:
+                quiet()
+        finally:
+            left = leftovers.sweep(folder)
+            if left:
+                print("try-build: these programs did not stop: %s" % left, file=sys.stderr)
     except Refusal as error:
         print("try-build: %s" % error, file=sys.stderr)
         return 2
@@ -281,19 +316,12 @@ def main(argv=None, root=None):
         return 130
 
 
-def finish(cases, folder, program, as_json):
-    say = (lambda line: print(line, file=sys.stderr, flush=True)) if as_json else (lambda line: print(line, flush=True))
-    run = Run(folder, program, say)
+def try_all(cases, folder, program, ns):
+    out = sys.stderr if ns.json else sys.stdout
     started = time.time()
-    try:
-        rows = run.all(cases)
-    finally:
-        left = run.sweep()
-        if left:
-            print("try-build: these programs did not stop: %s" % left, file=sys.stderr)
+    rows = Run(folder, program, lambda line: print(line, file=out, flush=True)).all(cases)
     seconds = time.time() - started
-    if as_json:
+    print(last_line(rows, seconds), file=out)
+    if ns.json:
         print(json.dumps(dict(counts(rows), seconds=round(seconds, 1), cases=rows)))
-    else:
-        print(last_line(rows, seconds))
-    return exit_code(rows)
+    return exit_code(rows, ns.allow_skipped)

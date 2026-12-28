@@ -5,20 +5,27 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import urllib.request
 from unittest import mock
 
+import fresh
 import model
 import procs
 import tools
 import world
 
 HOME = "/tmp/nltry-a/01"
+LONG = 60
 
 
-def row(parent, command, started="Mon Dec 28 08:00:00 2026"):
-    return (parent, started, command)
+EARLY, LATE = "Mon Dec 28 08:00:00 2026", "Mon Dec 28 09:00:00 2026"
+SOCKETS = "/tmp/cc-daemon-501/%s"
+
+
+def row(parent, command, started=EARLY, group=0):
+    return procs.Row(parent, group, started, command)
 
 
 class Ours(unittest.TestCase):
@@ -28,38 +35,70 @@ class Ours(unittest.TestCase):
             11: row(10, "a child without a readable environment"),
             12: row(1, "claude HOME=%s1 PATH=/bin" % HOME),
             13: row(1, "kept from before"),
-            14: row(1, "the number was given to another program", "Mon Dec 28 09:00:00 2026"),
-            15: row(1, "started here"),
+            14: row(1, "the number was given to another program", LATE),
+            15: row(14, "a child of that other program", LATE),
         }
-        kept = {13: rows[13][1], 14: rows[13][1]}
-        self.assertEqual(procs.ours(rows, HOME, {15, 99}, kept), {10, 11, 13, 15})
+        self.assertEqual(procs.ours(rows, HOME, {13: EARLY, 14: EARLY, 99: EARLY}), {10, 11, 13})
+
+    def test_a_programs_start_reads_the_same_every_time(self):
+        first = procs.table()[os.getpid()]
+        time.sleep(1.1)
+        self.assertEqual(procs.table()[os.getpid()].started, first.started)
+        self.assertEqual(first.group, os.getpgrp())
 
     def test_the_command_itself_is_never_ours(self):
         rows = {os.getpid(): row(1, "python HOME=%s" % HOME), 1: row(0, "launchd HOME=%s" % HOME)}
-        self.assertEqual(procs.ours(rows, HOME, set(), {}), set())
+        self.assertEqual(procs.ours(rows, HOME, {}), set())
 
 
 class Stopping(unittest.TestCase):
-    def keeper(self, deaf):
-        rows = {10: row(1, "x HOME=" + HOME), 20: row(1, "x HOME=/Users/me")}
-        sent = []
+    def setUp(self):
+        self.rows = {10: row(1, "x HOME=" + HOME), 20: row(1, "x HOME=/Users/me")}
+        self.sent, self.deaf = [], False
+        self.keeper = procs.Keeper(HOME, None, lambda: dict(self.rows), self.kill, self.killpg)
 
-        def kill(pid, number):
-            sent.append((pid, number))
-            if number == signal.SIGKILL or not deaf:
-                rows.pop(pid)
+    def kill(self, pid, number):
+        self.sent.append((pid, number))
+        if number == signal.SIGKILL or not self.deaf:
+            self.rows.pop(pid)
 
-        return procs.Keeper(HOME, lambda: dict(rows), kill), sent
+    def killpg(self, group, number):
+        self.sent.append(("group", group, number))
+        for pid in [pid for pid, found in self.rows.items() if found.group == group]:
+            self.rows.pop(pid)
 
     def test_a_program_that_ends_is_asked_once(self):
-        keeper, sent = self.keeper(False)
-        self.assertEqual(keeper.stop(patience=0.01), [])
-        self.assertEqual(sent, [(10, signal.SIGTERM)])
+        self.assertEqual(self.keeper.stop(patience=0.01), [])
+        self.assertEqual(self.sent, [(10, signal.SIGTERM)])
 
     def test_a_deaf_program_is_killed_and_others_are_left_alone(self):
-        keeper, sent = self.keeper(True)
-        self.assertEqual(keeper.stop(patience=0.01), [])
-        self.assertEqual(sent, [(10, signal.SIGTERM), (10, signal.SIGKILL)])
+        self.deaf = True
+        self.assertEqual(self.keeper.stop(patience=0.01), [])
+        self.assertEqual(self.sent, [(10, signal.SIGTERM), (10, signal.SIGKILL)])
+
+    def test_a_number_given_to_a_stranger_is_let_go(self):
+        self.rows[30] = row(1, "ours", group=30)
+        self.keeper.add(mock.Mock(pid=30))
+        self.rows[30] = row(1, "a stranger with " + SOCKETS % "0123abcd", LATE, 30)
+        self.rows[31] = row(30, "the stranger's child", LATE, 30)
+        self.assertEqual(self.keeper.stop([30], 0.01), [])
+        self.assertEqual(self.keeper.stop(None, 0.01), [])
+        self.assertEqual(self.sent, [(10, signal.SIGTERM)])
+        self.assertEqual((set(self.rows), self.keeper.sockets), ({20, 30, 31}, set()))
+
+    def test_what_the_run_started_goes_as_a_group(self):
+        self.rows[30] = row(1, "ours", group=30)
+        self.rows[31] = row(1, "left its parent, no readable environment", group=30)
+        self.keeper.add(mock.Mock(pid=30))
+        self.assertEqual(self.keeper.stop([30], 0.01), [])
+        self.assertEqual(self.sent, [("group", 30, signal.SIGTERM)])
+        self.assertEqual(set(self.rows), {10, 20})
+
+    def test_only_a_marked_program_names_its_socket_folder(self):
+        self.rows[10] = row(1, "claude %s/a.sock HOME=%s" % (SOCKETS % "0123abcd", HOME))
+        self.rows[11] = row(10, "less %s/b.sock" % (SOCKETS % "aaaabbbb"))
+        self.keeper.look()
+        self.assertEqual(self.keeper.sockets, {SOCKETS % "0123abcd"})
 
 
 class Folder(unittest.TestCase):
@@ -81,7 +120,7 @@ class Worlds(Folder):
 
     def test_login_programs_do_nothing(self):
         for name in ("security", "ssh", "gh", "osascript"):
-            code, said = self.at.run([self.at.path("bin", name)], 5)
+            code, said = self.at.run([self.at.path("bin", name)], LONG)
             self.assertEqual((code, said), (world.BLOCKED[name], ""))
         self.assertTrue(self.at.env()["PATH"].startswith(self.at.path("bin") + ":"))
 
@@ -104,13 +143,13 @@ class StandIns(Folder):
     def test_codex_writes_a_rollout_and_can_go_on_with_it(self):
         tools.codex(self.at)
         codex = self.at.path(".local/bin/codex")
-        code, said = self.at.run([codex, "exec", "--json", "-c", "a=1", "-C", self.at.work, "first"], 10)
+        code, said = self.at.run([codex, "exec", "--json", "-c", "a=1", "-C", self.at.work, "first"], LONG)
         events = [json.loads(line) for line in said.splitlines()]
         kinds = [event["type"] for event in events]
         self.assertEqual((code, kinds), (0, ["thread.started", "turn.started", "item.completed", "turn.completed"]))
         again = [codex, "exec", "resume", "--json", events[0]["thread_id"], "second"]
-        self.assertEqual(self.at.run(again, 10)[0], 0)
-        self.assertNotEqual(self.at.run([codex, "login"], 10)[0], 0)
+        self.assertEqual(self.at.run(again, LONG)[0], 0)
+        self.assertNotEqual(self.at.run([codex, "login"], LONG)[0], 0)
         tree = os.walk(self.at.path("codex/sessions"))
         found = [os.path.join(top, name) for top, _, names in tree for name in names]
         self.assertEqual(len(found), 1)
@@ -140,8 +179,25 @@ class StandIns(Folder):
         self.assertEqual(said["stopReason"], "end_turn")
         self.assertTrue(os.path.exists(listed))
         child.stdin.close()
-        child.wait(timeout=5)
+        child.wait(timeout=LONG)
         child.stdout.close()
+
+
+class Answers(unittest.TestCase):
+    def test_only_what_the_tool_said_is_an_answer(self):
+        blocks = [{"type": "text", "text": model.ANSWER}]
+        for line in (
+            {"type": "assistant", "message": {"content": blocks}},
+            {"t": "assistant", "blocks": blocks},
+            {"type": "event_msg", "payload": {"type": "agent_message", "message": model.ANSWER}},
+        ):
+            self.assertTrue(fresh.answers(line), line)
+        for line in (
+            {"type": "user", "message": {"content": blocks}},
+            {"type": "assistant", "message": {"content": "API Error"}},
+            {"type": "event_msg", "payload": {"type": "task_complete", "last_agent_message": model.ANSWER}},
+        ):
+            self.assertFalse(fresh.answers(line), line)
 
 
 class Models(unittest.TestCase):
@@ -152,7 +208,7 @@ class Models(unittest.TestCase):
     def ask(self, text):
         body = {"model": "fake-a", "stream": True, "messages": [{"role": "user", "content": text}]}
         request = urllib.request.Request(self.model.url + "/v1/messages", json.dumps(body).encode())
-        with urllib.request.urlopen(request, timeout=10) as answer:
+        with urllib.request.urlopen(request, timeout=LONG) as answer:
             events = [json.loads(line[6:]) for line in answer.read().decode().splitlines() if line.startswith("data: ")]
         return "".join(event.get("delta", {}).get("text", "") for event in events)
 
@@ -170,7 +226,7 @@ class Models(unittest.TestCase):
             asking.join(0.01)
         self.assertEqual((self.model.holding, got), (1, []))
         self.model.release()
-        asking.join(5)
+        asking.join(LONG)
         self.assertEqual(got, [model.ANSWER])
 
     def test_the_question_for_a_state_gets_a_state(self):

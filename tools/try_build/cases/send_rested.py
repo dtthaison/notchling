@@ -14,7 +14,5 @@ def run(at):
     session = job.id()
     answers = job.answers()
     at.send(session, "WAKEUP now")
-    at.wait("the message in the conversation", lambda: job.typed("WAKEUP"), 60)
+    job.once("WAKEUP")
     at.wait("the answer", lambda: job.answers() > answers, 30)
-    at.wait("the message to leave the list of waiting ones", lambda: not at.outbox(), 40)
-    at.check(job.typed("WAKEUP") == 1, "the message is in the conversation %d times" % job.typed("WAKEUP"))

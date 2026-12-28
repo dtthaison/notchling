@@ -27,8 +27,7 @@ def run(at):
 
 
 def start(at, number):
-    ask = {"draft_folder": at.work, "text": "SLOWTURN %d" % number, "draft": "codex-new:%d" % number}
-    group = fresh.listed(at, at.call("codex.send", ask)["id"])
+    group = fresh.listed(at, tools.codex_session(at, "SLOWTURN %d" % number, number))
     at.wait("the run to say Working", lambda: group() == "working", 20)
     return group
 
@@ -39,5 +38,5 @@ def processes(at):
 
 
 def two(at, program):
-    found = [pid for pid, row in at.keeper.look().items() if program + " exec" in row[2].split(" HOME=")[0]]
+    found = [pid for pid, row in at.keeper.look().items() if program + " exec" in row.command.split(" HOME=")[0]]
     return found if len(found) == 2 else None

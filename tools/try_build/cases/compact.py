@@ -17,5 +17,4 @@ def run(at):
     at.call("session.command", {"id": session, "command": "/compact"})
     at.wait("the compaction in the conversation", job.compacted, 40)
     at.send(session, "AFTERIT hello")
-    at.wait("the next message in the conversation", lambda: job.typed("AFTERIT"), 60)
-    at.check(job.typed("AFTERIT") == 1, "the message is in the conversation %d times" % job.typed("AFTERIT"))
+    job.once("AFTERIT")

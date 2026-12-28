@@ -25,6 +25,7 @@ class Api:
             raise
         self.lines = self.socket.makefile("rb")
         self.number = 0
+        self.partial = False
         hello = {"client": "app", "version": "0.1.0", "api": 1}
         if longest:
             hello["maxLine"] = longest
@@ -49,6 +50,7 @@ class Api:
             raise Gone("Notchling's daemon went away during %s (%s)" % (op, error))
         if "err" in message:
             raise Refused(op, message["err"])
+        self.partial = bool(message.get("partial"))
         return message.get("ok")
 
     def close(self):

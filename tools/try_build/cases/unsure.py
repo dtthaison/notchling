@@ -23,7 +23,8 @@ def run(at):
     for n, session in enumerate(ids):
         at.send(session, "LOST%d please" % n)
     at.wait("the messages to be handed over", lambda: states(at) == ["in_queue"] * 3)
-    at.keeper.signal([job.process() for job in jobs], signal.SIGKILL)
+    killed = at.keeper.signal([job.process() for job in jobs], signal.SIGKILL)
+    at.check(len(killed) == 3, "only %d of the 3 sessions could be killed" % len(killed))
     at.model().release()
     at.wait("the messages to be marked unsure", lambda: states(at) == ["unsure"] * 3, 50)
 
@@ -34,8 +35,7 @@ def run(at):
     back = at.call("session.take_back", {"id": ids[1]})
     at.check(back.get("taken"), "Take Back took nothing back: %s" % back)
     at.call("outbox.resend", {"id": retried["id"]})
-    at.wait("the message after Retry", lambda: jobs[0].typed("LOST0"), 40)
-    at.wait("the list of waiting messages to empty", lambda: not at.outbox(), 40)
+    jobs[0].once("LOST0", 40)
     counts = [job.typed("LOST%d" % n) for n, job in enumerate(jobs)]
     at.check(counts == [1, 0, 0], "typed after Retry, Take Back, Remove: %s, not [1, 0, 0]" % counts)
 
