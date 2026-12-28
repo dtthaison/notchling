@@ -48,6 +48,25 @@ fn a_session_the_user_stopped_is_woken_only_by_their_press_whatever_its_file_say
 }
 
 #[test]
+fn a_message_types_nothing_into_a_session_that_is_being_stopped() {
+    let r = rig();
+    let row = r.send("job-idle", "are you there?");
+    let mut p = r.postmen.postman(IDLE);
+    let at = r.at(T0);
+    *r.launched.during.lock().unwrap() = Some(Box::new(move || {
+        p.pass(at);
+    }));
+    stopped_here(&r);
+    assert_eq!((respawns(&r), r.attaches()), (0, 0));
+    dies(&r, "done");
+    let mut p = r.postmen.postman(IDLE);
+    p.pass(r.at(T0 + SECOND));
+    p.pass(r.at(T0 + 20 * SECOND));
+    assert_eq!((respawns(&r), r.attaches()), (0, 0));
+    assert_eq!(r.row(&row.id).unwrap().state, State::Stopped);
+}
+
+#[test]
 fn a_message_that_looks_while_the_stop_is_running_wakes_nothing() {
     let r = rig();
     let row = r.send("job-idle", "are you there?");

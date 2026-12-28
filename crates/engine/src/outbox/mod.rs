@@ -37,7 +37,8 @@ pub use answer::{AnswerWatch, Seen};
 pub use command::{holds_command, typed_command, BOX_SHOWN_MAX};
 pub use gate::{gate, idle_at_prompt, may_run, recount, waits_for_idle, Facts, Gate, Job};
 pub use model::{
-    new_id, Anchor, Change, InsertError, Kind, New, Row, State, Tool, Via, Why, MAX_ROWS, MAX_TEXT,
+    new_id, Anchor, Change, Earlier, InsertError, Kind, New, Row, State, Tool, Via, Why, MAX_ROWS,
+    MAX_TEXT,
 };
 pub use outcome::{after, backoff_ms, forgiven, After, Tried, TryEnd};
 pub use refusal::{
@@ -82,6 +83,9 @@ mod store_blank_tests;
 #[cfg(test)]
 #[path = "store_done_tests.rs"]
 mod store_done_tests;
+#[cfg(test)]
+#[path = "store_earlier_tests.rs"]
+mod store_earlier_tests;
 #[cfg(test)]
 #[path = "store_join_tests.rs"]
 mod store_join_tests;

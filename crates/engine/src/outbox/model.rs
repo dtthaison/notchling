@@ -119,6 +119,16 @@ pub struct Anchor {
     pub slack_ms: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Earlier {
+    pub why: Why,
+    pub attempt_ms: Option<i64>,
+    pub seen_before: Option<i64>,
+    pub queued_before: Option<i64>,
+    pub anchor: Option<Anchor>,
+    pub held_by: Option<ProcessId>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Row {
     pub n: i64,
@@ -155,9 +165,19 @@ pub struct Row {
     pub handed: bool,
     #[serde(default)]
     pub held_by: Option<ProcessId>,
+    #[serde(default)]
+    pub earlier: Option<Earlier>,
 }
 
 impl Row {
+    pub fn copy_may_be_in(&self) -> bool {
+        self.earlier.is_some()
+            && matches!(
+                self.state,
+                State::Queued | State::Waiting | State::Box | State::Stopped | State::Gone
+            )
+    }
+
     pub fn unmoved_since(&self, before: &Row) -> bool {
         self.state == before.state
             && self.why == before.why

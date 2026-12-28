@@ -751,7 +751,10 @@ impl Courier for ClaudeCourier {
             }
         };
         let moved = || self.acting.just_moved(&row.session, (self.clock)());
-        if ended && (self.taken_back(row) || self.stopped_meanwhile(row, stop) || moved()) {
+        let stops =
+            self.stopped_meanwhile(row, stop) || self.acting.respawns.stopping(&row.session);
+        if stops || (ended && (self.taken_back(row) || moved())) {
+            self.close(&row.session);
             return (TryEnd::AttachFailed, NOTHING, None);
         }
         let (end, tried, note) = self.try_once(row, &agent, guarded, refusal.as_ref());

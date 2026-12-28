@@ -12,6 +12,9 @@ pub mod outbox_login;
 pub(crate) mod outbox_login_tests;
 #[path = "ops.rs"]
 pub mod outbox_ops;
+#[cfg(test)]
+#[path = "orders_tests.rs"]
+pub(crate) mod outbox_orders_tests;
 #[path = "over.rs"]
 pub mod outbox_over;
 #[path = "postman.rs"]

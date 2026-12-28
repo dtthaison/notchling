@@ -195,6 +195,7 @@ fn edit_remove_and_resend_ignore_the_session_the_cluster_routes_by() {
         json!({"id": id, "session": "idle0001"}),
     );
     assert!(resent.is_ok(), "{resent:?}");
+    r.ops.set_looks(Arc::new(|_| true));
     let removed = call(
         &r,
         ops::OUTBOX_REMOVE,
