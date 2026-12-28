@@ -318,6 +318,10 @@ fn dates_folders_and_titles() {
     assert_eq!(folder("[]"), "");
     assert_eq!(folder("[\"file:///a%2"), "");
     assert_eq!(folder("[\"file:///a%41%\"]"), "/aA%");
+    assert_eq!(folder("[\"file:///C:/work/app\"]"), "C:/work/app");
+    assert_eq!(folder("[\"file:///c%3A/work/app\"]"), "c:/work/app");
+    assert_eq!(folder("[\"file:///ab:/work\"]"), "/ab:/work");
+    assert_eq!(folder("[\"file:///a:b/work\"]"), "/a:b/work");
     assert_eq!(title("one\ntwo"), "one");
     assert_eq!(title(&"x".repeat(80)).chars().count(), 58);
     assert!(title(&"x".repeat(80)).ends_with('…'));
