@@ -32,6 +32,7 @@ pub const POSTMEN_MAX: usize = 32;
 pub const UNSURE_HOLD_MS: i64 = 120_000;
 pub const NOT_SENT_RETRIES: u32 = 3;
 pub const HOLD_LEASE_MS: i64 = 600_000;
+pub const CLAIM_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
 pub use answer::{AnswerWatch, Seen};
 pub use command::{holds_command, typed_command, BOX_SHOWN_MAX};

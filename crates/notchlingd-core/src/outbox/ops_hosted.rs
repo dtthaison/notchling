@@ -4,10 +4,10 @@ use super::*;
 use crate::outbox_runners::{attempt_of, Back};
 use notchling_engine::consent::SayPass;
 use notchling_engine::contract::WhenSending;
+use notchling_engine::outbox::CLAIM_WAIT;
 use std::time::{Duration, Instant};
 
 const ROUNDS: usize = 8;
-const CLAIM_WAIT: Duration = Duration::from_secs(15);
 const PULL_AGAIN: Duration = Duration::from_millis(20);
 const NOT_QUEUED: &str = "nothing is queued";
 const NOT_YOURS: &str = "That isn't your message.";

@@ -479,6 +479,7 @@ pub struct OutboxFeed {
     rows: BTreeMap<String, Vec<OutboxRow>>,
     sent: BTreeMap<String, Vec<SentRow>>,
     gone: VecDeque<String>,
+    known: bool,
 }
 
 fn queue_order(row: &OutboxRow) -> (i64, usize) {
@@ -496,6 +497,7 @@ fn place(list: &mut Vec<OutboxRow>, row: OutboxRow) {
 
 impl OutboxFeed {
     pub fn seed(&mut self, list: &[Value]) {
+        self.known = true;
         self.rows.clear();
         for row in list.iter().filter_map(OutboxRow::from_wire) {
             place(self.rows.entry(row.session.clone()).or_default(), row);
@@ -504,15 +506,21 @@ impl OutboxFeed {
     }
 
     pub fn clear_rows(&mut self) {
+        self.known = false;
         self.rows.clear();
     }
 
     pub fn reseed_rows(&mut self, fresh: OutboxFeed) {
+        self.known = fresh.known;
         self.rows = fresh.rows;
         for (session, list) in fresh.sent {
             self.sent.entry(session).or_default().extend(list);
         }
         self.prune_sent();
+    }
+
+    pub fn known(&self) -> bool {
+        self.known
     }
 
     pub fn shows(&self, id: &str) -> bool {

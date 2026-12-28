@@ -8,6 +8,7 @@ use super::outbox_rows::{both, hold_due, holds_words, settle_edit, EditEnd, Edit
 use super::ChatView;
 use crate::acting::{Acting, Request};
 use crate::actions::SendFailure;
+use crate::chat::drafts::KeptEdit;
 use crate::chat::outbox::Button;
 use crate::chat::send_gate::Job;
 
@@ -86,7 +87,12 @@ impl ChatView {
         let row = self.tools.resolved(chat_row);
         let open = self.tools.editing.as_mut();
         match open.filter(|open| open.chat_row == row) {
-            Some(open) => open.before = both(&text, &open.before),
+            Some(open) => {
+                open.before = both(&text, &open.before);
+                let shown = self.tools.draft(&row).to_owned();
+                self.save_draft(&row, &shown, cx);
+                self.share_drafts(cx);
+            }
             None => self.put_text_back(&row, text, cx),
         }
     }
@@ -194,6 +200,7 @@ impl ChatView {
         let Some(session) = self.selected_session().map(|s| s.agent.clone()) else {
             return;
         };
+        self.resume_edit(&session, cx);
         if self.tools.editing.as_ref().is_some_and(|open| open.sending) {
             self.keep_in_box(&session.id, t::chat::session_action_busy(), cx);
             return;
@@ -223,12 +230,19 @@ impl ChatView {
         {
             return;
         }
-        let before = match &self.tools.editing {
+        let mut before = match &self.tools.editing {
             Some(open) if open.chat_row == chat_row => open.left(self.tools.draft(&chat_row)),
             _ => self.tools.draft(&chat_row).to_owned(),
         };
+        let mut shown = row.text.clone();
+        if let Some(kept) = self.tools.kept.remove(&chat_row).filter(KeptEdit::changed) {
+            match kept.outbox_id == row.id {
+                true => shown = kept.text,
+                false => before = both(&kept.text, &before),
+            }
+        }
         self.tools.edit_round += 1;
-        if let Some(open) = self.tools.editing.clone() {
+        if let Some(open) = self.tools.editing.take() {
             self.hold_row(&open.outbox_id, &open.session, false, cx);
             if open.chat_row != chat_row {
                 let left = open.left(self.tools.draft(&open.chat_row));
@@ -247,11 +261,11 @@ impl ChatView {
         self.tools.editing = Some(editing.clone());
         self.tools.gate.unmark(&chat_row);
         self.hold_open(editing, cx);
-        self.put_draft(&chat_row, row.text, cx);
+        self.put_draft(&chat_row, shown, cx);
         cx.notify();
     }
 
-    fn hold_open(&mut self, editing: Editing, cx: &mut Context<Self>) {
+    pub(super) fn hold_open(&mut self, editing: Editing, cx: &mut Context<Self>) {
         self.tools.hold_sent_ms = super::now_ms();
         let actions = self.acts(cx).actions;
         let request = Request::outbox_hold(&editing.outbox_id, &editing.session, true);
@@ -296,7 +310,7 @@ impl ChatView {
         cx.notify();
     }
 
-    fn hold_row(&mut self, id: &str, session: &str, on: bool, cx: &mut Context<Self>) {
+    pub(super) fn hold_row(&mut self, id: &str, session: &str, on: bool, cx: &mut Context<Self>) {
         let actions = self.acts(cx).actions;
         let request = Request::outbox_hold(id, session, on);
         cx.background_executor()
@@ -392,7 +406,7 @@ impl ChatView {
         self.edit_note(&row, note);
     }
 
-    fn edit_note(&mut self, row: &str, note: Option<String>) {
+    pub(super) fn edit_note(&mut self, row: &str, note: Option<String>) {
         if self.is_open_row(row) {
             self.tools.error = note;
             return;

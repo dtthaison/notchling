@@ -57,6 +57,7 @@ mod notchling_state;
 mod occlusion;
 mod opinions;
 mod outbox_edit;
+mod outbox_keep;
 mod outbox_rows;
 #[cfg(test)]
 mod outbox_wake_tests;

@@ -115,6 +115,11 @@ fn open(cx: &mut TestAppContext) -> Chat {
     })));
     actions.refresh();
     cx.update(|cx| cx.set_global(AppActions(actions)));
+    cx.update(|cx| {
+        if cx.has_global::<crate::chat::view::tools::SavedDrafts>() {
+            cx.remove_global::<crate::chat::view::tools::SavedDrafts>();
+        }
+    });
     let window = cx.add_empty_window();
     let view = new_view(window);
     window.run_until_parked();
@@ -755,6 +760,9 @@ mod edit_words;
 
 #[path = "outbox_edit_table_tests.rs"]
 mod edit_table;
+
+#[path = "outbox_edit_restart_tests.rs"]
+mod edit_restart;
 
 #[path = "outbox_take_back_tests.rs"]
 mod take_back;
