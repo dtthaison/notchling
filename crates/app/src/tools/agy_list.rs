@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::SystemTime;
 
-use notchling_engine::removed_sessions::Removed;
+use notchling_engine::removed_sessions::{Count, Removed};
 use notchling_engine::sessions::Agent;
 use notchling_engine::store;
 use notchling_engine::tools::agy::app_store;
@@ -33,7 +33,7 @@ struct State {
     read_at_ms: i64,
     stamps: Option<[Stamp; 4]>,
     rows: Vec<Agent>,
-    counts: Vec<(String, Option<u64>)>,
+    counts: Vec<(String, Option<Count>)>,
     removed: Option<([Stamp; 2], Removed)>,
 }
 
@@ -169,7 +169,10 @@ mod tests {
             folder: "/w".into(),
             modified: 1_000.0,
             running: false,
-            steps: Some(4),
+            steps: Some(Count {
+                store: "cli",
+                steps: 4,
+            }),
         }
     }
 
@@ -208,7 +211,11 @@ mod tests {
         let data = scratch.path().join("data");
         let list = list.keeping_removals_in(data.clone());
         let ids = |rows: Vec<Agent>| rows.into_iter().map(|a| a.id).collect::<Vec<_>>();
-        let read = |modified: f64, steps: Option<u64>| {
+        let counted = |steps: u64| {
+            let store = "cli";
+            Some(Count { store, steps })
+        };
+        let read = |modified: f64, steps: Option<Count>| {
             move |_: &Path, _: &Path, _: f64| {
                 let mut a = row("a");
                 (a.modified, a.steps) = (modified, steps);
@@ -216,17 +223,17 @@ mod tests {
             }
         };
         let both = ["agy:a", "agy:b"];
-        assert_eq!(ids(list.rows_with(1_000, read(1_000.0, Some(4)))), both);
+        assert_eq!(ids(list.rows_with(1_000, read(1_000.0, counted(4)))), both);
         notchling_engine::removed_sessions::Removals::new(data)
-            .remember("agy:a", 1_400, [4])
+            .remember("agy:a", 1_400, counted(4))
             .expect("remembered");
-        assert_eq!(ids(list.rows_with(1_500, read(1.0, Some(4)))), ["agy:b"]);
-        for (at, text, steps) in [(20_000, "rewritten", Some(4)), (40_000, "torn", None)] {
+        assert_eq!(ids(list.rows_with(1_500, read(1.0, counted(4)))), ["agy:b"]);
+        for (at, text, steps) in [(20_000, "rewritten", counted(4)), (40_000, "torn", None)] {
             std::fs::write(list.root.join(DB_NAME), text).expect("a write");
             assert_eq!(ids(list.rows_with(at, read(9_000.0, steps))), ["agy:b"]);
         }
         std::fs::write(list.root.join(DB_NAME), "used again!").expect("a write");
-        assert_eq!(ids(list.rows_with(60_000, read(9_000.0, Some(6)))), both);
+        assert_eq!(ids(list.rows_with(60_000, read(9_000.0, counted(6)))), both);
     }
 
     #[test]

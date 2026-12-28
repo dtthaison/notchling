@@ -1,4 +1,5 @@
 use crate::bridge::foreign::ForeignRow;
+use crate::removed_sessions::Count;
 use crate::sessions::iso::parse_iso_ms;
 use crate::sessions::own_runs::is_own_run;
 use rusqlite::{Connection, OpenFlags};
@@ -14,6 +15,8 @@ const LIMIT: usize = 200;
 pub const DB_NAME: &str = "conversation_summaries.db";
 
 const COPY_NAME: &str = "summaries.db";
+
+const STORE: &str = "cli";
 
 const COPY_LASTS: Duration = Duration::from_secs(300);
 
@@ -39,7 +42,7 @@ pub struct Row {
     pub folder: String,
     pub modified: f64,
     pub running: bool,
-    pub steps: Option<u64>,
+    pub steps: Option<Count>,
 }
 
 impl Row {
@@ -69,8 +72,8 @@ pub fn rows(root: &Path, copy_dir: &Path, now_secs: f64) -> Vec<Row> {
 }
 
 pub fn rows_cached(root: &Path, copy_dir: &Path, now_secs: f64, reuse: Duration) -> Vec<Row> {
-    with_copy(root, copy_dir, reuse, |copy| {
-        read_copy(copy, now_secs).unwrap_or_default()
+    with_copy(root, copy_dir, reuse, |copy, whole| {
+        read_copy(copy, now_secs, whole).unwrap_or_default()
     })
     .unwrap_or_default()
 }
@@ -84,7 +87,9 @@ pub fn rows_checked(
     if !root.join(DB_NAME).is_file() {
         return Some(Vec::new());
     }
-    with_copy(root, copy_dir, reuse, |copy| read_copy(copy, now_secs).ok())?
+    with_copy(root, copy_dir, reuse, |copy, whole| {
+        read_copy(copy, now_secs, whole).ok()
+    })?
 }
 
 pub fn children_cached(
@@ -93,12 +98,12 @@ pub fn children_cached(
     reuse: Duration,
     parent: &str,
 ) -> Vec<ChildRow> {
-    with_copy(root, copy_dir, reuse, |copy| children(copy, parent)).unwrap_or_default()
+    with_copy(root, copy_dir, reuse, |copy, _| children(copy, parent)).unwrap_or_default()
 }
 
 pub fn steps(root: &Path, copy_dir: &Path, reuse: Duration, id: &str) -> Option<u64> {
     let query = "SELECT step_count FROM conversation_summaries WHERE conversation_id = ?1";
-    with_copy(root, copy_dir, reuse, |copy| {
+    with_copy(root, copy_dir, reuse, |copy, _| {
         let db = Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_WRITE).ok()?;
         let steps = db.query_row(query, [id], |row| row.get::<_, i64>(0)).ok()?;
         u64::try_from(steps).ok()
@@ -113,7 +118,7 @@ pub(super) fn with_copy<T>(
     root: &Path,
     copy_dir: &Path,
     reuse: Duration,
-    read: impl FnOnce(&Path) -> T,
+    read: impl FnOnce(&Path, bool) -> T,
 ) -> Option<T> {
     let source = root.join(DB_NAME);
     if !source.is_file() {
@@ -143,7 +148,8 @@ pub(super) fn with_copy<T>(
         let at = Instant::now();
         made.insert(copy.clone(), Made { at, from });
     }
-    Some(read(&copy))
+    let whole = made.get(&copy).is_some_and(|made| made.from.is_some());
+    Some(read(&copy, whole))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -208,7 +214,7 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn read_copy(copy: &Path, now_secs: f64) -> Result<Vec<Row>, rusqlite::Error> {
+fn read_copy(copy: &Path, now_secs: f64, whole: bool) -> Result<Vec<Row>, rusqlite::Error> {
     let db = Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     let mut statement = db.prepare(&format!(
         "SELECT conversation_id, title, preview, workspace_uris, status, last_modified_time, \
@@ -230,7 +236,7 @@ fn read_copy(copy: &Path, now_secs: f64) -> Result<Vec<Row>, rusqlite::Error> {
             text(row, 3),
             text(row, 4),
             text(row, 5),
-            counted(row, 6),
+            counted(row, 6, STORE).filter(|_| whole),
         ))
     })?;
     let mut out = Vec::new();
@@ -269,9 +275,10 @@ pub(super) fn steps_column(db: &Connection) -> &'static str {
     }
 }
 
-pub(super) fn counted(row: &rusqlite::Row<'_>, at: usize) -> Option<u64> {
+pub(super) fn counted(row: &rusqlite::Row<'_>, at: usize, store: &'static str) -> Option<Count> {
     let steps = row.get::<_, Option<i64>>(at).ok().flatten()?;
-    u64::try_from(steps).ok()
+    let steps = u64::try_from(steps).ok()?;
+    Some(Count { store, steps })
 }
 
 pub fn date(text: &str) -> Option<f64> {

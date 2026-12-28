@@ -521,7 +521,7 @@ fn a_removed_session_leaves_the_list_until_the_removal_ends() {
         agents.into_iter().map(|a| a.id).collect::<Vec<_>>()
     };
     assert_eq!(ids(), ["agy:b"]);
-    removals.remember("agy:b", 1, [1]).unwrap();
+    removals.remember("agy:b", 1, []).unwrap();
     assert!(ids().is_empty());
     removals.forget("agy:b").unwrap();
     assert_eq!(ids(), ["agy:b"]);

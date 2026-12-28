@@ -104,9 +104,54 @@ fn after_a_removal_a_list_with_nothing_changed_reads_no_store() {
 fn a_queued_message_puts_it_back_when_it_is_delivered() {
     let r = rig(true);
     let every = removed(&r);
-    let _ = r.ops.deliver("job-1", SESSION, "go on");
+    assert!(r.ops.deliver("job-1", SESSION, "go on").is_ok());
     assert!(listed(&every, 2));
     assert!(every.removed_row(ROW).is_none());
+}
+
+#[test]
+fn a_queued_message_that_was_not_sent_leaves_it_removed() {
+    let r = rig(false);
+    let every = removed(&r);
+    assert!(r.ops.deliver("job-1", SESSION, "go on").is_err());
+    assert!(!listed(&every, 2));
+    assert!(every.removed_row(ROW).is_some());
+}
+
+#[test]
+fn a_message_still_waiting_in_the_outbox_leaves_it_removed() {
+    let r = rig(true);
+    let every = removed(&r);
+    let outbox = crate::outbox_testkit::rig();
+    crate::outbox_runners::link_agy(&outbox.ops, &r.ops);
+    let message = json!({"id": ROW, "text": "go on"});
+    let sent = r.call(crate::agy_ops::SEND, message).unwrap();
+    assert!(sent["outboxId"].is_string(), "{sent}");
+    assert!(!listed(&every, 2));
+    assert!(every.removed_row(ROW).is_some());
+}
+
+#[test]
+fn a_slow_refresh_does_not_bring_a_removed_row_back() {
+    let r = rig(true);
+    let every = kept_over(&r);
+    let left = Arc::new(LeftTurns::default());
+    every.attach_left(left.clone());
+    assert!(listed(&every, 0));
+    let parked = left.parked();
+    let pause = std::time::Duration::from_millis(300);
+    let rows = std::thread::scope(|scope| {
+        let slow = scope.spawn(|| every.rows_now(now_ms()));
+        std::thread::sleep(pause);
+        let held = every.kept.held_state();
+        drop(parked);
+        std::thread::sleep(pause);
+        let removals = r.ops.removals().unwrap();
+        removals.remember(ROW, now_ms(), []).unwrap();
+        drop(held);
+        slow.join().unwrap()
+    });
+    assert!(rows.iter().all(|row| row.id != ROW));
 }
 
 #[test]

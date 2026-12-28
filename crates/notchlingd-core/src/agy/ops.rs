@@ -640,7 +640,6 @@ impl AgyOps {
                     options: None,
                     via: Via::Chat,
                 })?;
-                self.sent_to(&session);
                 return Ok(json!({"id": row_id(&session), "sent": true, "outboxId": row.id}));
             }
             let folder = self.folder_for(&session)?;

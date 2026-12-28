@@ -317,6 +317,11 @@ impl Kept {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn held_state(&self) -> impl Sized + '_ {
+        lock(&self.state)
+    }
+
     pub fn refresh(&self, now: i64, rule: Rule, only: Option<&str>) {
         let mut read = self.refresh_jobs(now, rule);
         for (index, (source, _)) in self.sources.iter().enumerate() {
@@ -330,8 +335,8 @@ impl Kept {
             ours = self.runs();
         }
         let left = self.left.get().map(|left| left.held()).unwrap_or_default();
-        let gone = self.removals.get().map(|r| r.current()).unwrap_or_default();
         let mut state = lock(&self.state);
+        let gone = self.removals.get().map(|r| r.current()).unwrap_or_default();
         let moved = state.ours != ours || state.left != left || state.gone != gone;
         state.ours = ours;
         state.left = left;

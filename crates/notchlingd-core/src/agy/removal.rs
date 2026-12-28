@@ -79,7 +79,7 @@ impl AgyOps {
         let stored = self.stored_rows();
         let removed = self.removed_after(&stored, asked);
         let counted = stored.iter().filter(|found| found.id == session);
-        let counts: Vec<u64> = counted.filter_map(|found| found.steps).collect();
+        let counts: Vec<_> = counted.filter_map(|found| found.steps).collect();
         let known = stored.iter().any(|found| found.id == session)
             || self.app.rows().iter().any(|found| found.id == session)
             || lock(&self.shared.started).contains_key(&session);

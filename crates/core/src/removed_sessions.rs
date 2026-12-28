@@ -1,6 +1,6 @@
 use crate::store;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -8,19 +8,25 @@ pub const DOC: &str = "removedSessions";
 
 pub const KEPT: usize = 4_096;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Count {
+    pub store: &'static str,
+    pub steps: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Gone {
     at: i64,
     #[serde(default)]
-    lengths: Vec<u64>,
+    counts: BTreeMap<String, u64>,
 }
 
 type Kept = HashMap<String, Gone>;
 
-struct Change {
-    row: String,
-    was: Gone,
-    now: Option<Gone>,
+enum Verdict {
+    Stays,
+    Takes(Count),
+    Ends,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -31,27 +37,31 @@ fn parsed(text: Option<&str>) -> Kept {
         .unwrap_or_default()
 }
 
-fn judged(row: String, was: Gone, length: Option<u64>, read_ms: i64) -> Option<Change> {
-    let length = length.filter(|length| *length > 0 && read_ms > was.at)?;
-    if was.lengths.contains(&length) {
-        return None;
+fn verdict(was: &Gone, count: Option<Count>, read_ms: i64) -> Verdict {
+    let Some(count) = count.filter(|count| count.steps > 0 && read_ms > was.at) else {
+        return Verdict::Stays;
+    };
+    match was.counts.get(count.store) {
+        None => Verdict::Takes(count),
+        Some(kept) if *kept == count.steps => Verdict::Stays,
+        Some(_) => Verdict::Ends,
     }
-    let now = was.lengths.is_empty().then(|| Gone {
-        lengths: vec![length],
-        ..was.clone()
-    });
-    Some(Change { row, was, now })
 }
 
-fn apply(kept: &mut Kept, changes: Vec<Change>) {
-    for change in changes {
-        if kept.get(&change.row) != Some(&change.was) {
+fn judge(kept: &mut Kept, rows: &[(String, Option<Count>)], read_ms: i64) {
+    for (row, count) in rows {
+        let Some(was) = kept.get_mut(row) else {
             continue;
-        }
-        match change.now {
-            Some(now) => kept.insert(change.row, now),
-            None => kept.remove(&change.row),
         };
+        match verdict(was, *count, read_ms) {
+            Verdict::Stays => {}
+            Verdict::Takes(count) => {
+                was.counts.insert(count.store.to_owned(), count.steps);
+            }
+            Verdict::Ends => {
+                kept.remove(row);
+            }
+        }
     }
 }
 
@@ -69,29 +79,24 @@ impl Removed {
         self.0.contains_key(row)
     }
 
-    fn changes(
-        &self,
-        rows: impl IntoIterator<Item = (String, Option<u64>)>,
-        read_ms: i64,
-    ) -> Vec<Change> {
-        if self.0.is_empty() {
-            return Vec::new();
-        }
-        rows.into_iter()
-            .filter_map(|(row, length)| {
-                let was = self.0.get(&row)?.clone();
-                judged(row, was, length, read_ms)
-            })
-            .collect()
+    fn moves(&self, rows: &[(String, Option<Count>)], read_ms: i64) -> bool {
+        rows.iter().any(|(row, count)| {
+            self.0
+                .get(row)
+                .is_some_and(|was| !matches!(verdict(was, *count, read_ms), Verdict::Stays))
+        })
     }
 
     pub fn after(
         &self,
-        rows: impl IntoIterator<Item = (String, Option<u64>)>,
+        rows: impl IntoIterator<Item = (String, Option<Count>)>,
         read_ms: i64,
     ) -> Removed {
         let mut after = self.clone();
-        apply(&mut after.0, self.changes(rows, read_ms));
+        if !after.0.is_empty() {
+            let rows: Vec<_> = rows.into_iter().collect();
+            judge(&mut after.0, &rows, read_ms);
+        }
         after
     }
 }
@@ -138,11 +143,15 @@ impl Removals {
         &self,
         row: &str,
         at_ms: i64,
-        lengths: impl IntoIterator<Item = u64>,
+        counts: impl IntoIterator<Item = Count>,
     ) -> Result<(), String> {
-        let lengths = lengths.into_iter().collect();
+        let counts: BTreeMap<String, u64> = counts
+            .into_iter()
+            .filter(|count| count.steps > 0)
+            .map(|count| (count.store.to_owned(), count.steps))
+            .collect();
         self.write(|kept| {
-            kept.insert(row.to_owned(), Gone { at: at_ms, lengths });
+            kept.insert(row.to_owned(), Gone { at: at_ms, counts });
             while kept.len() > KEPT {
                 let oldest = kept
                     .iter()
@@ -166,15 +175,19 @@ impl Removals {
 
     pub fn seen(
         &self,
-        rows: impl IntoIterator<Item = (String, Option<u64>)>,
+        rows: impl IntoIterator<Item = (String, Option<Count>)>,
         read_ms: i64,
     ) -> Arc<Removed> {
         let current = self.current();
-        let changes = current.changes(rows, read_ms);
-        if changes.is_empty() {
+        if current.0.is_empty() {
             return current;
         }
-        self.write(|kept| apply(kept, changes)).unwrap_or(current)
+        let rows: Vec<_> = rows.into_iter().collect();
+        if !current.moves(&rows, read_ms) {
+            return current;
+        }
+        self.write(|kept| judge(kept, &rows, read_ms))
+            .unwrap_or(current)
     }
 }
 
@@ -183,8 +196,18 @@ mod tests {
     use super::*;
     use crate::testutil::TempDir;
 
-    fn read(length: Option<u64>) -> [(String, Option<u64>); 1] {
-        [("agy:one".to_owned(), length)]
+    fn cli(steps: u64) -> Option<Count> {
+        let store = "cli";
+        Some(Count { store, steps })
+    }
+
+    fn app(steps: u64) -> Option<Count> {
+        let store = "app";
+        Some(Count { store, steps })
+    }
+
+    fn read(count: Option<Count>) -> [(String, Option<Count>); 1] {
+        [("agy:one".to_owned(), count)]
     }
 
     #[test]
@@ -194,27 +217,40 @@ mod tests {
         assert_eq!(Removed::read(&data), Removed::default());
         let removals = Removals::new(data.clone());
         assert!(!removals.current().hides("agy:one"));
-        removals.remember("agy:one", 1_000, [40, 38]).unwrap();
-        for length in [Some(40), Some(38), Some(0), None] {
-            assert!(removals.seen(read(length), 9_000).hides("agy:one"));
+        let counts = [cli(40), app(38)].into_iter().flatten();
+        removals.remember("agy:one", 1_000, counts).unwrap();
+        for count in [cli(40), app(38), cli(0), None] {
+            assert!(removals.seen(read(count), 9_000).hides("agy:one"));
         }
-        assert!(removals.seen(read(Some(34)), 1_000).hides("agy:one"));
-        assert!(!removals.seen(read(Some(34)), 9_000).hides("agy:one"));
-        assert!(!removals.seen(read(Some(40)), 9_000).hides("agy:one"));
+        assert!(removals.seen(read(cli(34)), 1_000).hides("agy:one"));
+        assert!(!removals.seen(read(cli(34)), 9_000).hides("agy:one"));
+        assert!(!removals.seen(read(cli(40)), 9_000).hides("agy:one"));
         assert!(!Removed::read(&data).hides("agy:one"));
     }
 
     #[test]
-    fn a_removal_without_a_count_takes_the_first_one_read() {
+    fn each_store_is_compared_with_its_own_count_only() {
+        let tmp = TempDir::new("removed-sessions-stores");
+        let removals = Removals::new(tmp.path("data"));
+        removals.remember("agy:one", 1_000, cli(40)).unwrap();
+        for count in [app(38), app(38), cli(40)] {
+            assert!(removals.seen(read(count), 9_000).hides("agy:one"));
+        }
+        assert!(!removals.seen(read(app(39)), 9_000).hides("agy:one"));
+    }
+
+    #[test]
+    fn a_removal_without_a_count_takes_the_first_one_of_each_store() {
         let tmp = TempDir::new("removed-sessions-uncounted");
         let data = tmp.path("data");
         let removals = Removals::new(data.clone());
         removals.remember("agy:one", 1_000, []).unwrap();
         assert!(removals.seen(read(None), 9_000).hides("agy:one"));
-        assert!(removals.seen(read(Some(4)), 9_000).hides("agy:one"));
+        assert!(removals.seen(read(cli(4)), 9_000).hides("agy:one"));
         let kept = Removed::read(&data);
-        assert!(kept.after(read(Some(4)), 9_000).hides("agy:one"));
-        assert!(!kept.after(read(Some(6)), 9_000).hides("agy:one"));
+        assert!(kept.after(read(cli(4)), 9_000).hides("agy:one"));
+        assert!(kept.after(read(app(9)), 9_000).hides("agy:one"));
+        assert!(!kept.after(read(cli(6)), 9_000).hides("agy:one"));
         assert!(kept.hides("agy:one"), "looking changes nothing");
     }
 
@@ -223,7 +259,7 @@ mod tests {
         let tmp = TempDir::new("removed-sessions-sent");
         let data = tmp.path("data");
         let removals = Removals::new(data.clone());
-        removals.remember("agy:one", 1_000, [4]).unwrap();
+        removals.remember("agy:one", 1_000, cli(4)).unwrap();
         removals.forget("agy:one").unwrap();
         assert!(!removals.current().hides("agy:one"));
         assert!(!Removed::read(&data).hides("agy:one"));
@@ -236,8 +272,8 @@ mod tests {
         let full: Kept = (0..KEPT)
             .map(|n| {
                 let at = n as i64;
-                let lengths = Vec::new();
-                (format!("agy:{n}"), Gone { at, lengths })
+                let counts = BTreeMap::new();
+                (format!("agy:{n}"), Gone { at, counts })
             })
             .collect();
         let text = serde_json::to_string(&full).unwrap();

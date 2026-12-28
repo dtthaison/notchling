@@ -205,8 +205,10 @@ fn antigravity_remove(root: &Path) -> bool {
         return false;
     }
     let kept = agy_summaries::rows(&home, &keep.0.join("copy"), row.modified + 1.0);
+    let mut further = steps;
+    further.steps += 1;
     removals.seen([(id.clone(), Some(steps))], 2).hides(&id)
-        && !removals.seen([(id.clone(), Some(steps + 1))], 2).hides(&id)
+        && !removals.seen([(id.clone(), Some(further))], 2).hides(&id)
         && kept.iter().any(|r| r.id == row.id)
 }
 

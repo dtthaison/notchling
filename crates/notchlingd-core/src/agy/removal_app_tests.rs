@@ -70,3 +70,70 @@ fn a_conversation_both_stores_list_stays_removed_though_their_counts_differ() {
         assert!(removals.seen(counted, i64::MAX).hides(&id));
     }
 }
+
+fn both_stores(tag: &str) -> (World, PathBuf, PathBuf) {
+    let w = world(tag);
+    let app = w.base.join("antigravity");
+    let cli = w.base.join("antigravity-cli");
+    std::fs::create_dir_all(&cli).unwrap();
+    std::fs::copy(app.join(summaries::DB_NAME), cli.join(summaries::DB_NAME)).unwrap();
+    (w, cli, app)
+}
+
+fn count(root: &Path, steps: &str) {
+    let update = "UPDATE conversation_summaries SET step_count = ?1 WHERE conversation_id = ?2";
+    rusqlite::Connection::open(root.join(summaries::DB_NAME))
+        .unwrap()
+        .execute(update, rusqlite::params![steps, OURS])
+        .unwrap();
+}
+
+fn still_removed(w: &World) -> bool {
+    let removals = w.ops.removals().unwrap();
+    let cli = w.base.join("antigravity-cli");
+    let copies = w.base.join("lists");
+    let now = now_secs();
+    let lists = [
+        summaries::rows_cached(&cli, &copies, now, Duration::ZERO),
+        app_store::rows_cached(&cli, &copies, now, Duration::ZERO),
+    ];
+    let mut hidden = true;
+    for rows in lists {
+        assert!(rows.iter().any(|row| row.id == OURS));
+        let counted = rows.iter().map(|row| (row.row_id(), row.steps));
+        hidden = removals
+            .seen(counted, i64::MAX)
+            .hides(&format!("agy:{OURS}"));
+    }
+    hidden
+}
+
+#[test]
+fn a_store_whose_count_could_not_be_read_at_removal_does_not_end_it() {
+    let (w, cli, app) = both_stores("remove-one-uncounted");
+    count(&cli, "40");
+    count(&app, "unreadable");
+    w.ops
+        .remove_session(&json!({"id": format!("agy:{OURS}")}))
+        .unwrap();
+    count(&app, "38");
+    assert!(still_removed(&w));
+    count(&app, "39");
+    assert!(!still_removed(&w));
+}
+
+#[test]
+fn with_no_count_at_removal_each_store_gives_its_own_first_one() {
+    let (w, cli, app) = both_stores("remove-none-counted");
+    count(&cli, "unreadable");
+    count(&app, "unreadable");
+    w.ops
+        .remove_session(&json!({"id": format!("agy:{OURS}")}))
+        .unwrap();
+    count(&cli, "40");
+    count(&app, "38");
+    assert!(still_removed(&w));
+    assert!(still_removed(&w));
+    count(&cli, "41");
+    assert!(!still_removed(&w));
+}
