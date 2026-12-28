@@ -25,10 +25,10 @@ pub fn running() -> usize {
     RUNNING.load(Ordering::SeqCst)
 }
 
-struct RunningGuard;
+pub struct RunningGuard;
 
 impl RunningGuard {
-    fn enter() -> RunningGuard {
+    pub fn enter() -> RunningGuard {
         RUNNING.fetch_add(1, Ordering::SeqCst);
         RunningGuard
     }
