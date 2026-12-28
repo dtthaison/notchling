@@ -199,21 +199,13 @@ fn assert_kept_for_later(chat: &mut Chat, case: &str) {
     assert_eq!(chat.box_text(), "two", "{case}");
 }
 
-fn look_at_other(chat: &mut Chat) {
-    let other = chat.row(1);
-    chat.act(|view, cx| {
-        view.selected = Some(other);
-        view.show_draft(cx);
-    });
-}
-
 #[gpui::test]
 fn a_terminal_on_the_open_notchling_session_says_nothing_about_another(cx: &mut TestAppContext) {
     let mut chat = open(cx);
     two_of(&mut chat, Tool::Notchling);
     chat.act(|view, cx| view.stop(cx));
     chat.enter("two");
-    look_at_other(&mut chat);
+    chat.go(1);
     host(&mut chat, 1, true);
     chat.settle(&["o1"]);
     assert_kept_for_later(&mut chat, "open one in a terminal");
@@ -225,7 +217,7 @@ fn a_free_open_notchling_session_says_nothing_about_another(cx: &mut TestAppCont
     two_of(&mut chat, Tool::Notchling);
     chat.act(|view, cx| view.stop(cx));
     chat.enter("two");
-    look_at_other(&mut chat);
+    chat.go(1);
     host(&mut chat, 1, false);
     chat.settle(&["o1"]);
     assert_kept_for_later(&mut chat, "open one free");
@@ -237,7 +229,7 @@ fn an_antigravity_session_open_elsewhere_says_nothing_about_another(cx: &mut Tes
     two_of(&mut chat, Tool::Antigravity);
     chat.act(|view, cx| view.stop(cx));
     chat.enter("two");
-    look_at_other(&mut chat);
+    chat.go(1);
     held_elsewhere(&mut chat, true);
     chat.settle(&["o1"]);
     assert_kept_for_later(&mut chat, "open one elsewhere");
@@ -249,7 +241,7 @@ fn a_free_open_antigravity_session_says_nothing_about_another(cx: &mut TestAppCo
     two_of(&mut chat, Tool::Antigravity);
     chat.act(|view, cx| view.stop(cx));
     chat.enter("two");
-    look_at_other(&mut chat);
+    chat.go(1);
     held_elsewhere(&mut chat, false);
     chat.settle(&["o1"]);
     assert_kept_for_later(&mut chat, "open one free");
