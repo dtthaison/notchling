@@ -11,7 +11,7 @@ use std::time::Duration;
 const CALL_WAIT: Duration = Duration::from_secs(15);
 const POLL_MS: u64 = 25_000;
 
-pub const USAGE: &str = "Usage: notchling session new <folder> [--tool claude|codex|agy|agent|notchling] [--endpoint <name>] [--model <name>] [--effort <level>] [--mode plan|ask|edits] [--terminal] [--message <text>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reply <id> <text> [--steer] [--as-text] [--as-command] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session unsay <id> <outbox> [--json] [--socket <path>]\n       notchling session rename <id> <name> [--json] [--socket <path>]\n       notchling session stop <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session interrupt <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session remove <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session resume <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session continue <id> [--account <name>] [--model <name>] [--tool claude|codex|agy] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session answer <id> --answers <json> [--question <json>] [--ask-id <id>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session command <id> <command> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session dialog <id> --pick <1-9>|--dismiss [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session chrome <id> on|off [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session options <id> (<option> <value> | --model <name> | --mode <mode> | --effort <level>) [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reload <id|self> [--after-turn] [--json]\n       notchling session grants [end <id>] [--json] [--socket <path>]\n       notchling session commands (<id> | --tool <tool> --folder <dir> [--account <name>]) [--json] [--socket <path>]";
+pub const USAGE: &str = "Usage: notchling session new <folder> [--tool claude|codex|agy|agent|notchling] [--endpoint <name>] [--model <name>] [--effort <level>] [--mode plan|ask|edits] [--terminal] [--message <text>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reply <id> <text> [--steer] [--as-text] [--as-command] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session unsay <id> <outbox> [--json] [--socket <path>]\n       notchling session rename <id> <name> [--json] [--socket <path>]\n       notchling session stop <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session interrupt <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session remove <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session resume <id> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session continue <id> [--account <name>] [--model <name>] [--tool claude|codex|agy] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session answer <id> --answers <json> [--question <json>] [--ask-id <id>] [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session command <id> <command> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session dialog <id> --pick <1-9>|--dismiss [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session chrome <id> on|off [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session options <id> (<option> <value> | --model <name> | --mode <mode> | --effort <level>) [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling session reload <id|self> [--after-turn] [--json]\n       notchling session grants [end <id>] [--json] [--socket <path>]\n       notchling session commands (<id> | --tool <tool> --folder <dir>) [--json] [--socket <path>]";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verb {
@@ -580,8 +580,7 @@ fn grants(rest: &[String], json: bool) -> i32 {
 }
 
 fn commands_args(rest: &[String]) -> Result<(Value, Option<PathBuf>), String> {
-    let (mut words, mut socket, mut tool, mut folder, mut account) =
-        (Vec::new(), None, None, None, None);
+    let (mut words, mut socket, mut tool, mut folder) = (Vec::new(), None, None, None);
     let mut rest = rest.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -598,23 +597,13 @@ fn commands_args(rest: &[String]) -> Result<(Value, Option<PathBuf>), String> {
                 Some(v) if !v.is_empty() => folder = Some(v.as_str()),
                 _ => return Err(USAGE.to_string()),
             },
-            "--account" => match rest.next() {
-                Some(v) if !v.is_empty() => account = Some(v.as_str()),
-                _ => return Err(USAGE.to_string()),
-            },
             other if other.starts_with("--") => return Err(USAGE.to_string()),
             word => words.push(word),
         }
     }
-    let args = match (words.as_slice(), tool, folder, account) {
-        ([id], None, None, None) => json!({"id": id}),
-        ([], Some(tool), Some(folder), account) => {
-            let mut body = json!({"tool": tool, "folder": folder});
-            if let Some(account) = account {
-                body["account"] = json!(account);
-            }
-            body
-        }
+    let args = match (words.as_slice(), tool, folder) {
+        ([id], None, None) => json!({"id": id}),
+        ([], Some(tool), Some(folder)) => json!({"tool": tool, "folder": folder}),
         _ => return Err(USAGE.to_string()),
     };
     Ok((args, socket))

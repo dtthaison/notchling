@@ -49,24 +49,9 @@ impl Directory for Dir {
         };
         Some(Tool::parse(target.tool)?.commands(&ground))
     }
-    fn commands_in(
-        &self,
-        tool: Tool,
-        folder: &str,
-        config_dir: Option<&str>,
-    ) -> Option<Result<Vec<Command>, NotLoaded>> {
-        let ground = Ground {
-            claude_dir: config_dir.map(std::path::Path::new),
-            ..Ground::at(std::path::Path::new("nonexistent-home-719"), folder)
-        };
+    fn commands_in(&self, tool: Tool, folder: &str) -> Option<Result<Vec<Command>, NotLoaded>> {
+        let ground = Ground::at(std::path::Path::new("nonexistent-home-719"), folder);
         Some(tool.commands(&ground))
-    }
-    fn account_dir(&self, account: &str) -> Option<Option<String>> {
-        match account {
-            "main" => Some(None),
-            "lane" => Some(Some("nonexistent-lane-719".to_string())),
-            _ => None,
-        }
     }
 }
 
@@ -504,17 +489,21 @@ fn commands_by_tool_and_folder_list_for_draft_chats() {
     let claude = r
         .call(
             ops::SESSION_COMMANDS,
-            json!({"tool": "claude", "folder": "/work/a", "account": "lane"}),
+            json!({"tool": "claude", "folder": "/work/a"}),
         )
         .unwrap();
     assert_eq!(claude["tool"], "claude");
     assert!(!claude["commands"].as_array().unwrap().is_empty());
 
-    let bad_account = r
+    let an_account = r
         .call(
             ops::SESSION_COMMANDS,
-            json!({"tool": "claude", "folder": "/work/a", "account": "nope"}),
+            json!({"tool": "claude", "folder": "/work/a", "account": "lane"}),
         )
         .unwrap_err();
-    assert_eq!(reason(&bad_account), "bad_value");
+    assert!(
+        an_account.message.starts_with("session.commands takes"),
+        "another account's commands are never listed: {}",
+        an_account.message
+    );
 }

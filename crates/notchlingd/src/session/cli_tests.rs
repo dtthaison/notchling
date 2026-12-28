@@ -494,25 +494,19 @@ fn commands_args_accept_a_session_or_tool_and_folder() {
         .0,
         json!({"tool": "codex", "folder": "/work/a"})
     );
-    assert_eq!(
-        commands_args(&words(&[
-            "--tool",
-            "claude",
-            "--folder",
-            "/work/a",
-            "--account",
-            "work"
-        ]))
-        .unwrap()
-        .0,
-        json!({"tool": "claude", "folder": "/work/a", "account": "work"})
-    );
     for bad in [
         &[][..],
         &["--tool", "codex"][..],
         &["--folder", "/work/a"][..],
         &["codex:abc", "--tool", "codex", "--folder", "/work/a"][..],
-        &["--account", "work"][..],
+        &[
+            "--tool",
+            "claude",
+            "--folder",
+            "/work/a",
+            "--account",
+            "work",
+        ][..],
     ] {
         assert!(commands_args(&words(bad)).is_err(), "{bad:?}");
     }

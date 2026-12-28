@@ -461,7 +461,6 @@ impl Directory for LiveDirectory {
         &self,
         tool: notchling_engine::contract::Tool,
         folder: &str,
-        config_dir: Option<&str>,
     ) -> Option<Result<Vec<Command>, NotLoaded>> {
         let target = Target {
             id: String::new(),
@@ -474,7 +473,7 @@ impl Directory for LiveDirectory {
         };
         commands_of(
             &target,
-            config_dir,
+            None,
             self.roots.main_dir.parent()?,
             self.codex_home.as_deref(),
             None,

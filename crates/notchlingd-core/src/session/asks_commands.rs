@@ -6,7 +6,7 @@ use notchling_local_api::{ApiError, Caller, ClientKind, Tier};
 use serde_json::{json, Value};
 
 const COMMANDS_USAGE: &str =
-    "session.commands takes {\"id\": text} or {\"tool\": text, \"folder\": \"/absolute/path\", \"account\"?: text}";
+    "session.commands takes {\"id\": text} or {\"tool\": text, \"folder\": \"/absolute/path\"}";
 
 impl SessionAsks {
     pub(super) fn tool_of_target(target: &Target) -> Result<Tool, ApiError> {
@@ -58,21 +58,12 @@ impl SessionAsks {
             return Ok(json!({"id": Value::Null, "tool": tool.name(),
                 "reason": "no_session", "commands": []}));
         }
-        let account = match args.get("account") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(s)) if word_ok(s) => Some(s.as_str()),
-            _ => return Err(bad(COMMANDS_USAGE)),
-        };
-        let config_dir = match account {
-            None => None,
-            Some(name) => self
-                .dir
-                .account_dir(name)
-                .ok_or_else(|| bad("No lane or account has that name.").with_reason("bad_value"))?,
-        };
+        if args.get("account").is_some_and(|v| !v.is_null()) {
+            return Err(bad(COMMANDS_USAGE));
+        }
         let commands = self
             .dir
-            .commands_in(tool, folder, config_dir.as_deref())
+            .commands_in(tool, folder)
             .ok_or_else(command_routes::not_here)?
             .map_err(|why| command_routes::not_loaded(why, tool))?;
         Ok(json!({
