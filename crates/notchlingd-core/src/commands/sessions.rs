@@ -33,7 +33,7 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "session commands",
-        "notchling session commands (<id> | --tool <tool> --folder <dir>) [--json] [--socket <path>]",
+        "notchling session commands [<id>] [--tool <tool>] [--folder <dir>] [--json] [--socket <path>]",
         "the slash commands of a session, for every tool, and where each one goes: a message, the tool's terminal, an option, an app action or compact",
         &[read("session.commands")],
         "none",
