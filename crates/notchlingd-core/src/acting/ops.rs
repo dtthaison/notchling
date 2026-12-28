@@ -977,9 +977,10 @@ pub fn age<K>(marks: &Mutex<HashMap<K, Instant>>, by: Duration) {
     }
 }
 
-pub fn now_ms() -> i64 {
-    notchling_engine::reply::popall::now_ms()
-}
+#[cfg(test)]
+pub use crate::outbox_testkit::now_ms;
+#[cfg(not(test))]
+pub use notchling_engine::reply::popall::now_ms;
 
 fn typing_key(agent: &Agent) -> String {
     match &agent.target {

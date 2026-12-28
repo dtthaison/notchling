@@ -79,8 +79,13 @@ impl FakeRoom {
 
 pub(crate) type CloseHook = Arc<dyn Fn() + Send + Sync>;
 
+pub(crate) type KeyHook = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+pub(crate) type KeyHooks = Arc<Mutex<Option<Arc<dyn Fn(&str) -> KeyHook + Send + Sync>>>>;
+
 struct FakePty {
     prompt: FakePrompt,
+    keys: Option<KeyHook>,
     writes: Arc<Mutex<Vec<String>>>,
     closed: Arc<Mutex<Option<CloseHook>>>,
 }
@@ -96,10 +101,11 @@ impl Drop for FakePty {
 
 impl Pty for FakePty {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
-        self.writes
-            .lock()
-            .unwrap()
-            .push(String::from_utf8_lossy(bytes).into_owned());
+        let typed = String::from_utf8_lossy(bytes).into_owned();
+        if self.keys.as_ref().is_some_and(|keys| !keys(&typed)) {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        self.writes.lock().unwrap().push(typed);
         self.prompt.write(bytes)
     }
     fn wait_quiet(&mut self, quiet: Duration, timeout: Duration) -> bool {
@@ -135,6 +141,7 @@ struct FakeAttacher {
     dialog: DialogSlot,
     refuse: Arc<AtomicBool>,
     attaching: Arc<Mutex<Option<CloseHook>>>,
+    keys: KeyHooks,
 }
 
 impl Attacher for FakeAttacher {
@@ -172,6 +179,7 @@ impl Attacher for FakeAttacher {
         }
         Ok(Box::new(FakePty {
             prompt,
+            keys: self.keys.lock().unwrap().as_ref().map(|keys| keys(job)),
             writes: self.writes.clone(),
             closed: self.closed.clone(),
         }))
@@ -219,6 +227,7 @@ pub struct Setup {
     pub dialog: DialogSlot,
     pub refuse: Arc<AtomicBool>,
     pub attaching: Arc<Mutex<Option<CloseHook>>>,
+    pub(crate) keys: KeyHooks,
 }
 
 pub fn setup(on: bool, screen: &[&str], list: Value) -> Setup {
@@ -250,6 +259,7 @@ pub fn setup_in(
     let dialog = attacher.dialog.clone();
     let refuse = attacher.refuse.clone();
     let attaching = attacher.attaching.clone();
+    let keys = attacher.keys.clone();
     let me = std::process::id();
     let mut ops = ActingOps::new(
         Arc::new(Acting::in_memory(on)),
@@ -278,6 +288,7 @@ pub fn setup_in(
         dialog,
         refuse,
         attaching,
+        keys,
     }
 }
 

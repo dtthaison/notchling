@@ -8,7 +8,7 @@ pub use crate::sql_error::{io_failed, once_more_on_io, sql_text};
 
 pub const DB_NAME: &str = "notchling.db";
 
-pub const SCHEMA: i64 = 26;
+pub const SCHEMA: i64 = 27;
 
 #[path = "store_columns.rs"]
 mod columns;
@@ -159,7 +159,8 @@ pub fn migrate(db: &Connection) -> Result<(), String> {
              woke INTEGER NOT NULL DEFAULT 0,
              unsent INTEGER NOT NULL DEFAULT 0,
              handed INTEGER NOT NULL DEFAULT 0,
-             held_by TEXT
+             held_by TEXT,
+             earlier TEXT
          );
          CREATE INDEX IF NOT EXISTS outbox_session ON outbox(session, n);
          CREATE INDEX IF NOT EXISTS outbox_age ON outbox(queued_ms);

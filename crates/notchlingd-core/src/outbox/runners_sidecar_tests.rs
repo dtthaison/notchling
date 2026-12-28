@@ -313,6 +313,8 @@ fn an_edited_unsure_row_is_a_new_attempt_even_though_its_tries_start_again() {
     store
         .requeue(&id, &[State::Unsure], false, T0 + 15)
         .unwrap();
+    let queued = store.get(&id).unwrap().unwrap();
+    assert!(store.forget_earlier(&queued).unwrap());
     store.edit(&id, "edited words", T0 + 20).unwrap();
     let retaken = store.take(&id, T0 + 1_000).unwrap().unwrap();
     assert_eq!(retaken.tries, 1);

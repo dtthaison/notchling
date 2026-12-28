@@ -1,3 +1,4 @@
+use super::earlier::MAY_BE_IN;
 use super::untyped::Named;
 use super::*;
 use crate::outbox_runners::{attempt_of, Back};
@@ -10,7 +11,6 @@ const CLAIM_WAIT: Duration = Duration::from_secs(15);
 const PULL_AGAIN: Duration = Duration::from_millis(20);
 const NOT_QUEUED: &str = "nothing is queued";
 const NOT_YOURS: &str = "That isn't your message.";
-const MAY_BE_IN: &str = "That message may already be in the session.";
 const UNSAY_USAGE: &str = "session.unsay takes {\"id\": text, \"outbox\": text}";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,7 +94,14 @@ enum Shown<'a> {
     Digest(&'a str),
 }
 
-impl Shown<'_> {
+impl<'a> Shown<'a> {
+    fn named(self, whole: Named<'a>) -> Named<'a> {
+        match self {
+            Shown::Words(words) => Named::Words(words),
+            Shown::Any | Shown::Digest(_) => whole,
+        }
+    }
+
     fn is(self, row: &Row) -> bool {
         let digest = || notchling_engine::bridge::net::crypto::sha256_hex(row.text.as_bytes());
         match self {
@@ -318,6 +325,9 @@ impl OutboxOps {
         let Some(claim) = self.claim_to_take_back(id)? else {
             return Ok(Tried::Missing);
         };
+        if reach != Reach::Granted {
+            self.settles_earlier(id, shown.named(Named::Whole))?;
+        }
         let named = match shown {
             Shown::Any => claim.withdrawn.then(|| reach.named()),
             Shown::Words(words) => Some(Named::Words(words)),
@@ -346,10 +356,20 @@ impl OutboxOps {
                 Shown::Words(_) | Shown::Digest(_) => Named::Words(&row.text),
             };
             if self.pull_untyped(id, named)? {
+                if !granted {
+                    self.settles_earlier(id, Named::Whole)?;
+                }
                 match self.store.get(id).map_err(|_| save_failed())? {
                     Some(pulled) => row = pulled,
                     None => return Ok(Tried::Missing),
                 }
+            }
+        }
+        if granted && row.copy_may_be_in() {
+            self.settles_earlier(id, Named::Whole)?;
+            match self.store.get(id).map_err(|_| save_failed())? {
+                Some(settled) => row = settled,
+                None => return Ok(Tried::Missing),
             }
         }
         let hosted = is_notchling_row(&row.session) && row.state != State::Unsure;
@@ -480,6 +500,9 @@ impl OutboxOps {
             Some(words) => self.store.remove_words(&row.id, words),
             None => self.store.remove_when(&row.id, only),
         };
+        if !marked {
+            self.settles_earlier(&row.id, Named::by(from))?;
+        }
         let mut removed = remove().map_err(|_| save_failed())?;
         let again = match removed.0 {
             Change::Busy => self.pull_untyped(&row.id, Named::by(from))?,
@@ -487,6 +510,7 @@ impl OutboxOps {
             _ => false,
         };
         if again {
+            self.settles_earlier(&row.id, Named::by(from))?;
             removed = remove().map_err(|_| save_failed())?;
         }
         match removed {

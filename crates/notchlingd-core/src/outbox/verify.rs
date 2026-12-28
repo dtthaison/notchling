@@ -1,7 +1,8 @@
-use crate::outbox_anchor::{count_anchored, count_row, is_clear, message_of};
+use crate::outbox_anchor::{anchor_file, count_anchored, count_row, is_clear, message_of};
 use crate::outbox_courier::{live_files, real_clock, Clock, JobFiles};
-use crate::outbox_postman::{Baseline, Verifier};
+use crate::outbox_postman::{baseline, Baseline, Verifier};
 use crate::outbox_running::still_runs;
+use notchling_engine::contract::EarlierCopy;
 use notchling_engine::outbox::{
     line_within, queued_verdict, typed_command, verdict, Anchor, Listed, QueuedVerdict, Row, State,
     Verdict, Why, GONE_AFTER_MS, QUEUE_LINE_MS, VERIFY_LOOK_MS, VERIFY_WATCH_MS,
@@ -241,7 +242,7 @@ impl TranscriptVerifier {
         let gone = watch.changed || holder == Holder::Gone;
         let over = gone || state.as_deref() == Some("stopped");
         if let (Some(path), Some(agent)) = (watch.path.clone(), watch.agent.clone()) {
-            let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+            let size = size_of(&path) + anchor_file(row).map_or(0, size_of);
             let folder = Path::new(&path)
                 .parent()
                 .and_then(|dir| std::fs::metadata(dir).ok())
@@ -298,14 +299,14 @@ impl TranscriptVerifier {
     }
 }
 
+fn size_of(path: &str) -> u64 {
+    std::fs::metadata(path).map_or(0, |m| m.len())
+}
+
 fn listing_of(row: &Row, path: &str, message: &Message, since_ms: Option<i64>) -> Listing {
     let read = |file: &str| queue_lists(file, message, since_ms).unwrap_or_default();
     let listing = read(path);
-    let earlier = row
-        .anchor
-        .as_ref()
-        .and_then(|anchor| anchor.file.as_deref());
-    match earlier.filter(|file| *file != path && !listing.waits) {
+    match anchor_file(row).filter(|file| *file != path && !listing.waits) {
         Some(file) => Listing {
             lost: listing.lost || (!listing.again && read(file).lost),
             ..listing
@@ -448,6 +449,30 @@ impl Verifier for TranscriptVerifier {
         }
     }
 
+    fn earlier_is_gone(&self, row: &Row) -> bool {
+        let traced = row.tool.earlier_copy() == EarlierCopy::Traced;
+        let Some(earlier) = row.earlier.as_ref().filter(|_| traced) else {
+            return false;
+        };
+        let tried = Row {
+            attempt_ms: earlier.attempt_ms,
+            seen_before: earlier.seen_before,
+            queued_before: earlier.queued_before,
+            anchor: earlier.anchor.clone(),
+            held_by: earlier.held_by,
+            ..row.clone()
+        };
+        let ended = self.files.held(&row.session).holder == Holder::Gone;
+        let (mut watch, before) = (Watch::default(), baseline(&tried));
+        let listed = self.refresh(&tried, &mut watch, before, (self.clock)());
+        let Some(seen) = watch.seen.filter(|seen| seen.taken <= before.taken) else {
+            return false;
+        };
+        let gone = ended || watch.changed;
+        let no_trace = seen.enqueued <= before.enqueued && !typed_command(row.tool, &row.text);
+        listed == Listed::Lost || (gone && no_trace)
+    }
+
     fn held_by(&self, row: &Row) -> Option<ProcessId> {
         let watches = lock(&self.watches);
         watches.get(&row.id).and_then(|watch| watch.process)
@@ -465,6 +490,10 @@ impl Verifier for TranscriptVerifier {
 #[cfg(test)]
 #[path = "verify_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "earlier_tests.rs"]
+mod earlier_tests;
 
 #[cfg(test)]
 #[path = "dead_queue_tests.rs"]
