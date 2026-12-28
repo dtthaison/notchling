@@ -37,7 +37,7 @@ type OnStop = Box<dyn Fn(Arc<AtomicBool>) + Send + Sync>;
 
 #[derive(Default)]
 pub(super) struct FakeBrain {
-    seen: Mutex<Vec<Vec<String>>>,
+    pub(super) seen: Mutex<Vec<Vec<String>>>,
     judge_saw_subject: Mutex<Vec<bool>>,
     judge_model: Mutex<Option<String>>,
     on_call: Mutex<Option<OnCall>>,
@@ -193,7 +193,7 @@ pub(super) struct Rig {
     pub dir: PathBuf,
     now: Arc<AtomicI64>,
     pub(super) checks: Arc<ChecksOps>,
-    inbox: Arc<InboxOps>,
+    pub(super) inbox: Arc<InboxOps>,
     pub(super) brain: Arc<FakeBrain>,
     trees: Arc<FakeTrees>,
     grader: Arc<FakeGrader>,
@@ -223,6 +223,16 @@ pub(super) fn rig(name: &str, approved: bool) -> Rig {
 }
 
 fn rig_in(name: &str, approved: bool, trials: &str) -> Rig {
+    rig_with(name, approved, trials, Arc::new(Pool), None)
+}
+
+pub(super) fn rig_with(
+    name: &str,
+    approved: bool,
+    trials: &str,
+    picker: Arc<dyn crate::checks_mistakes_build::Picker>,
+    custom_grader: Option<Arc<dyn Grader>>,
+) -> Rig {
     let dir = temp(name);
     let now = Arc::new(AtomicI64::new(T0));
     let n = now.clone();
@@ -233,14 +243,14 @@ fn rig_in(name: &str, approved: bool, trials: &str) -> Rig {
     let brain = Arc::new(FakeBrain::default());
     let trees = Arc::new(FakeTrees::default());
     *trees.user_home.lock().unwrap() = Some(dir.join("home"));
-    checks.link_builder(brain.clone(), trees.clone(), Arc::new(Pool));
+    checks.link_builder(brain.clone(), trees.clone(), picker);
     let grader = Arc::new(FakeGrader {
         approved: AtomicBool::new(approved),
         fail: AtomicBool::new(false),
         graded: Mutex::new(Vec::new()),
         faked: Mutex::new(Vec::new()),
     });
-    checks.link_evals(grader.clone());
+    checks.link_evals(custom_grader.unwrap_or_else(|| grader.clone()));
     let _ = checks.evals.trials_root.set(dir.join(trials));
     let project = dir.join("project");
     std::fs::create_dir_all(project.join(".claude/rules")).unwrap();

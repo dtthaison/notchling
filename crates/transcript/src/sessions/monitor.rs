@@ -1,5 +1,6 @@
 use super::agent::{Agent, AgentGroup};
 use super::exited_store::{ExitedStore, Row};
+use super::fresh::{session_runs, Process};
 use super::jobs::{agent_from_job, agent_from_session, rank, read_jobs, read_sessions, Rank};
 use super::lanes::{config_dirs, Roots};
 use super::own_runs::is_own_run;
@@ -87,8 +88,28 @@ impl Monitor {
     }
 
     pub fn poll(&mut self, roots: &Roots, probes: &Probes, now_ms: i64) -> Vec<Agent> {
+        let process = |pid: u32| {
+            if (probes.is_alive)(pid) {
+                Process::Ours {
+                    started_ms: None,
+                    ticks: None,
+                }
+            } else {
+                Process::Gone
+            }
+        };
+        self.poll_with_process(roots, probes, &process, now_ms)
+    }
+
+    pub fn poll_with_process(
+        &mut self,
+        roots: &Roots,
+        probes: &Probes,
+        process: &dyn Fn(u32) -> Process,
+        now_ms: i64,
+    ) -> Vec<Agent> {
         let alive = |dir: &Path| read_sessions(dir, probes.is_alive);
-        self.poll_sessions(roots, &alive, probes.host_app, now_ms)
+        self.poll_sessions_with(roots, &alive, probes.host_app, process, now_ms)
     }
 
     pub(crate) fn poll_sessions(
@@ -96,6 +117,21 @@ impl Monitor {
         roots: &Roots,
         sessions_in: &dyn Fn(&Path) -> Vec<Value>,
         host_app: &dyn Fn(u32) -> Option<String>,
+        now_ms: i64,
+    ) -> Vec<Agent> {
+        let process = |_: u32| Process::Ours {
+            started_ms: None,
+            ticks: None,
+        };
+        self.poll_sessions_with(roots, sessions_in, host_app, &process, now_ms)
+    }
+
+    pub(crate) fn poll_sessions_with(
+        &mut self,
+        roots: &Roots,
+        sessions_in: &dyn Fn(&Path) -> Vec<Value>,
+        host_app: &dyn Fn(u32) -> Option<String>,
+        process: &dyn Fn(u32) -> Process,
         now_ms: i64,
     ) -> Vec<Agent> {
         let mut result: Vec<Agent> = Vec::new();
@@ -182,7 +218,7 @@ impl Monitor {
                     continue;
                 };
                 if is_own_run(&agent.cwd) {
-                    if agent.group == AgentGroup::Working {
+                    if agent.group == AgentGroup::Working && session_runs(s, process) {
                         own_working += 1;
                     }
                     continue;

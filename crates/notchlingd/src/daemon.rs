@@ -157,9 +157,12 @@ impl Lister {
                 self.monitor.completed_window_ms = keep.window_ms();
             }
         }
-        let mut agents = self
-            .monitor
-            .poll(&self.layout.roots(), &Probes::from_proc(), now_ms());
+        let mut agents = self.monitor.poll_with_process(
+            &self.layout.roots(),
+            &Probes::from_proc(),
+            &crate::process_facts::process,
+            now_ms(),
+        );
         let file = crate::session_asks::names::file(&self.layout.data_dir);
         names::apply(&names::NameStore::new(file).load(), &mut agents);
         let mut list = serde_json::to_value(&agents).unwrap_or(Value::Array(Vec::new()));

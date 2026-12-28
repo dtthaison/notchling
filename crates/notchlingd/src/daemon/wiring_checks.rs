@@ -164,6 +164,8 @@ impl Wired {
         self.awake.add_own_runs(Box::new(move || {
             eval_checks.upgrade().map_or(0, |c| c.evals_running())
         }));
+        self.awake
+            .add_own_runs(Box::new(notchling_engine::delegate::command::running));
         checks
     }
 }

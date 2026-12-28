@@ -15,9 +15,30 @@ use crate::tools::codex::process::RealSpawner;
 use crate::transcript::util::now_secs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
+
+static RUNNING: AtomicUsize = AtomicUsize::new(0);
+
+pub fn running() -> usize {
+    RUNNING.load(Ordering::SeqCst)
+}
+
+struct RunningGuard;
+
+impl RunningGuard {
+    fn enter() -> RunningGuard {
+        RUNNING.fetch_add(1, Ordering::SeqCst);
+        RunningGuard
+    }
+}
+
+impl Drop for RunningGuard {
+    fn drop(&mut self) {
+        RUNNING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 pub const CHECKS_FAILED: &str = "checks_failed";
 pub const CHECKS_SKIPPED: &str = "checks_skipped";
@@ -63,6 +84,7 @@ pub fn run_with(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
+    let _running = RunningGuard::enter();
     if args.first().is_some_and(|a| target::is_agent(a)) {
         deps.depth = match options::enter_depth(ctx.depth) {
             Ok(depth) => depth,
