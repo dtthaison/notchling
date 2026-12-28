@@ -63,6 +63,7 @@ impl Row {
             working,
             needs_input: false,
             transcript_path: None,
+            turn_failed: None,
         }
     }
 }

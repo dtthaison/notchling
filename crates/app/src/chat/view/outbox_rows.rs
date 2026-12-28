@@ -4,7 +4,9 @@ use gpui::{Div, Styled};
 use notchling_kit::ui::icon;
 use notchling_kit::{Appearance, Icon, Ink};
 
-use notchling_engine::outbox::{is_settled, Tool, CHANGED, HOLD_LEASE_MS, STARTED_REASON};
+use notchling_engine::outbox::{
+    is_settled, Tool, BEING_SENT, BUSY, CHANGED, HOLD_LEASE_MS, STARTED_REASON,
+};
 use notchling_engine::reply::exec::wake_open_elsewhere;
 use notchling_locale as t;
 use serde_json::{json, Value};
@@ -19,6 +21,13 @@ use crate::tools::requests::Pick;
 fn has_started(failure: &SendFailure) -> bool {
     let reason = failure.data.as_ref().and_then(|data| data.get("reason"));
     reason.and_then(|reason| reason.as_str()) == Some(STARTED_REASON)
+}
+
+pub fn may_have_gone_in(failure: &SendFailure, session: &str) -> bool {
+    let refused = has_started(failure)
+        || is_settled(&failure.message)
+        || matches!(failure.message.as_str(), CHANGED | BEING_SENT | BUSY);
+    failure.unanswered() || (!refused && notchling_cluster::Qualified::parse(session).is_some())
 }
 
 pub(super) fn tool_name(tool: Tool) -> &'static str {
@@ -224,7 +233,24 @@ fn options_of(pick: &Pick) -> Option<Value> {
 pub const HOLD_RENEW_MS: i64 = HOLD_LEASE_MS / 4;
 
 pub fn hold_due(editing: Option<&Editing>, held_ms: i64, now_ms: i64) -> bool {
-    editing.is_some_and(|open| !open.sending) && now_ms - held_ms >= HOLD_RENEW_MS
+    editing.is_some_and(|open| !open.is_saving()) && now_ms - held_ms >= HOLD_RENEW_MS
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Save {
+    #[default]
+    Settled,
+    Asked(String),
+    Unanswered(String),
+}
+
+impl Save {
+    pub fn sent(&self) -> Option<&str> {
+        match self {
+            Save::Settled => None,
+            Save::Asked(sent) | Save::Unanswered(sent) => Some(sent),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -235,7 +261,7 @@ pub struct Editing {
     pub before: String,
     pub was: String,
     pub round: u64,
-    pub sending: bool,
+    pub save: Save,
 }
 
 #[derive(Debug, PartialEq)]
@@ -266,6 +292,7 @@ pub struct EditEnd {
     pub draft: Option<String>,
     pub note: Option<String>,
     pub refresh: bool,
+    pub unsure: Option<String>,
 }
 
 impl Editing {
@@ -276,38 +303,50 @@ impl Editing {
                 draft: Some(self.before.clone()),
                 note: None,
                 refresh: false,
+                unsure: None,
             },
             Err(CHANGED) => EditEnd {
                 leave: false,
                 draft: None,
                 note: Some(t::chat::outbox_changed().to_owned()),
                 refresh: true,
+                unsure: None,
             },
-            Err(message) if is_settled(message) => EditEnd {
-                leave: true,
-                draft: Some(self.left(text)),
-                note: Some(t::chat::outbox_already_sent().to_owned()),
-                refresh: false,
-            },
+            Err(message) if is_settled(message) => self.gone(text, t::chat::outbox_already_sent()),
             Err(message) => EditEnd {
                 leave: false,
                 draft: None,
                 note: Some(message.to_owned()),
                 refresh: false,
+                unsure: None,
             },
         }
     }
 
     pub fn refused(&self, failure: &SendFailure, text: &str) -> EditEnd {
         if has_started(failure) {
-            return EditEnd {
-                leave: true,
-                draft: Some(self.left(text)),
-                note: Some(failure.message.clone()),
-                refresh: false,
-            };
+            return self.gone(text, &failure.message);
         }
         self.finished(Err(&failure.message), text)
+    }
+
+    pub fn removed(&self, why: &str, text: &str) -> EditEnd {
+        let note = match why {
+            "sent" | "joined" => t::chat::outbox_already_sent(),
+            _ => t::chat::outbox_not_queued(),
+        };
+        self.gone(text, note)
+    }
+
+    fn gone(&self, text: &str, note: &str) -> EditEnd {
+        let unsure = self.unsure(text);
+        EditEnd {
+            leave: true,
+            draft: Some(self.left(text)),
+            note: unsure.is_none().then(|| note.to_owned()),
+            refresh: false,
+            unsure,
+        }
     }
 
     pub fn hold_refused(&self, failure: &SendFailure, text: &str) -> EditEnd {
@@ -315,19 +354,13 @@ impl Editing {
         if has_started(failure) || is_settled(message) {
             return self.refused(failure, text);
         }
-        if text != self.was {
-            return EditEnd {
-                leave: false,
-                draft: None,
-                note: Some(message.to_owned()),
-                refresh: false,
-            };
-        }
+        let stays = text != self.was || self.unanswered().is_some();
         EditEnd {
-            leave: true,
-            draft: Some(self.before.clone()),
+            leave: !stays,
+            draft: (!stays).then(|| self.before.clone()),
             note: Some(message.to_owned()),
             refresh: false,
+            unsure: None,
         }
     }
 
@@ -342,11 +375,49 @@ impl Editing {
         !typed.is_empty() && typed != self.was.trim()
     }
 
-    pub fn left(&self, text: &str) -> String {
-        match self.own(text) {
-            true => both(text, &self.before),
-            false => self.before.clone(),
+    pub fn after(&self, sent: &str, failure: &SendFailure) -> Save {
+        match may_have_gone_in(failure, &self.session) {
+            true => Save::Unanswered(sent.to_owned()),
+            false => self.save.clone(),
         }
+    }
+
+    pub fn is_open_with(&self, text: &str) -> bool {
+        self.own(text) || self.unanswered().is_some()
+    }
+
+    pub fn is_saving(&self) -> bool {
+        matches!(self.save, Save::Asked(_))
+    }
+
+    pub fn unanswered(&self) -> Option<&str> {
+        self.save.sent().filter(|sent| self.own(sent))
+    }
+
+    pub fn left(&self, text: &str) -> String {
+        let unsent = match self.unanswered() {
+            _ if !self.own(text) => "",
+            Some(sent) => since(sent, text).unwrap_or_default(),
+            None => text,
+        };
+        both(unsent, &self.before)
+    }
+
+    pub fn unsure(&self, text: &str) -> Option<String> {
+        let sent = self.unanswered()?;
+        let reworded = self.own(text) && since(sent, text).is_none();
+        Some(if reworded { text } else { sent }.trim().to_owned())
+    }
+
+    pub fn went_in(&mut self, shown: &str) -> bool {
+        let known = self
+            .unanswered()
+            .is_some_and(|sent| sent.trim() == shown.trim());
+        if known {
+            self.was = shown.to_owned();
+            self.save = Save::Settled;
+        }
+        known
     }
 
     pub fn current_text<'a>(&self, rows: &'a [OutboxRow]) -> Option<&'a str> {
@@ -365,7 +436,7 @@ impl Editing {
     }
 
     pub fn lost(&self, chat_row: &str, rows: &[OutboxRow]) -> bool {
-        self.chat_row == chat_row && !self.sending && self.is_lost(rows)
+        self.chat_row == chat_row && !self.is_saving() && self.is_lost(rows)
     }
 
     pub fn same_edit(&self, other: &Editing) -> bool {
@@ -394,21 +465,25 @@ pub fn holds_words(text: &str, sent: &str) -> bool {
 }
 
 fn added<'a>(sent: &str, text: &'a str) -> &'a str {
+    since(sent, text).unwrap_or(text)
+}
+
+fn since<'a>(sent: &str, text: &'a str) -> Option<&'a str> {
     let typed = text.trim();
     if typed.is_empty() || typed == sent.trim() {
-        return "";
+        return Some("");
     }
     if let Some(after) = text.strip_prefix(sent) {
         if after.starts_with(char::is_whitespace) || sent.ends_with(char::is_whitespace) {
-            return after.trim();
+            return Some(after.trim());
         }
     }
     if let Some(ahead) = text.strip_suffix(sent) {
         if ahead.ends_with(char::is_whitespace) || sent.starts_with(char::is_whitespace) {
-            return ahead.trim();
+            return Some(ahead.trim());
         }
     }
-    text
+    None
 }
 
 pub fn settle_edit(current: Option<&Editing>, asked: &Editing, end: EditEnd) -> Option<EditEnd> {

@@ -121,7 +121,7 @@ pub fn failure_of(exit: &ExitInfo, last_error: &str) -> Option<String> {
     if exit.signaled || exit.code == Some(0) || exit.code == Some(130) {
         return None;
     }
-    if !last_error.is_empty() {
+    if !last_error.trim().is_empty() {
         return Some(last_error.to_string());
     }
     Some(match exit.code {

@@ -362,6 +362,15 @@ impl SessionSource {
     }
 
     #[cfg(test)]
+    pub fn take_event(&self, name: &str, data: Value) {
+        let event = notchling_local_api::Event {
+            event: name.into(),
+            data,
+        };
+        self.shared.apply(event);
+    }
+
+    #[cfg(test)]
     pub fn seed_outbox(&self, rows: &[Value]) {
         let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         state.outbox.seed(rows);
@@ -577,6 +586,16 @@ impl SessionSource {
     pub fn outbox_holding_until(&self, agent: &Agent) -> Option<i64> {
         let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         state.outbox.holding_until(agent)
+    }
+
+    pub fn outbox_removed(&self, id: &str) -> Option<String> {
+        let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.outbox.removed(id).map(str::to_owned)
+    }
+
+    pub fn outbox_known(&self) -> bool {
+        let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.outbox.known()
     }
 
     pub fn outbox_rows(&self, agent: &Agent) -> Vec<OutboxRow> {

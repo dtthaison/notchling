@@ -100,6 +100,7 @@ pub struct Session {
     pub bot: Option<wire::SessionBot>,
     pub gate: Option<wire::SessionGate>,
     pub suggested_reply: Option<String>,
+    pub turn_failed: Option<String>,
 }
 
 impl Session {
@@ -134,6 +135,7 @@ impl Session {
             bot: None,
             gate: None,
             suggested_reply: None,
+            turn_failed: None,
         }
     }
 
@@ -173,6 +175,7 @@ impl Session {
             bot: self.bot.clone(),
             gate: self.gate.clone(),
             suggested_reply: self.suggested_reply.clone(),
+            turn_failed: self.turn_failed.clone(),
         }
     }
 }

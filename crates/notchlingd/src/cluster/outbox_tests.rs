@@ -190,7 +190,7 @@ fn a_node_that_may_not_follow_pulls_and_publishes_nothing() {
 }
 
 fn gone(id: &str) -> Value {
-    json!({"id": id, "session": format!("{}/ab12cd34", owner()), "why": "removed"})
+    json!({"id": id, "session": format!("{}/ab12cd34", owner()), "why": "unfollowed"})
 }
 
 #[test]

@@ -759,6 +759,15 @@
   "@chatToolsExpand": {
     "description": "Not shown yet."
   },
+  "chatTurnFailedNotice": "This turn failed. {why}",
+  "@chatTurnFailedNotice": {
+    "description": "Shown in the Chat screen above the message box when the session's last turn failed. $why is the reason, a sentence from the tool.",
+    "placeholders": {
+      "why": {
+        "type": "String"
+      }
+    }
+  },
   "chatUnmuteSession": "Unmute this session",
   "@chatUnmuteSession": {
     "description": "Shown in the Chat screen."

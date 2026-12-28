@@ -44,6 +44,7 @@ pub struct ForeignRow {
     pub working: bool,
     pub needs_input: bool,
     pub transcript_path: Option<String>,
+    pub turn_failed: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -124,6 +125,10 @@ pub fn session(row: &ForeignRow, working: bool, pending: Option<PendingPrompt>) 
     session.status_updated_ms = row.since_ms;
     session.started_ms = row.since_ms;
     session.transcript_path = row.transcript_path.clone();
+    session.turn_failed = row
+        .turn_failed
+        .clone()
+        .filter(|_| state != SessionState::Running);
     session.pending = pending;
     session.tool = tool.name().into();
     if tool == Tool::Notchling {

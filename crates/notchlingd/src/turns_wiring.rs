@@ -3,7 +3,7 @@ use crate::agent_runner::AgentHosts;
 use crate::agy_ops::AgyOps;
 use crate::codex_ops::CodexOps;
 use crate::delegate_claude_pids::RealPids;
-use crate::every_session::Running;
+use crate::every_session::{EverySession, Running};
 use crate::layout::Layout;
 use crate::left_turns::{signal_process, ApartSources, Left, LeftTurns};
 use crate::log_bus::wall_ms;
@@ -11,6 +11,7 @@ use crate::network_turns::{Follow, NetworkSources, NetworkTurns};
 use crate::outbox_ops::{OutboxOps, SendArgs};
 use crate::process_facts::booted_ms_if_starts_repeat;
 use crate::restart_turns::{self, RestartTurns, Tell, TurnSources};
+use crate::turn_failures::TurnFailures;
 use std::sync::Arc;
 
 pub fn running(codex: &Arc<CodexOps>, agy: &Arc<AgyOps>, hosts: &Arc<AgentHosts>) -> Running {
@@ -24,6 +25,13 @@ pub fn running(codex: &Arc<CodexOps>, agy: &Arc<AgyOps>, hosts: &Arc<AgentHosts>
         ];
         turns.into_iter().flatten().flatten().collect()
     })
+}
+
+pub fn keep_failures(codex: &CodexOps, agy: &AgyOps, every: &EverySession) {
+    let failures = Arc::new(TurnFailures::default());
+    codex.attach_failures(failures.clone());
+    agy.attach_failures(failures.clone());
+    every.attach_failures(failures);
 }
 
 fn turn_sources(

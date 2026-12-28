@@ -66,4 +66,5 @@ Session withSessionId(Session session, String id) => Session(
       facts: session.facts,
       lastMessage: session.lastMessage,
       node: session.node,
+      turnFailed: session.turnFailed,
     );

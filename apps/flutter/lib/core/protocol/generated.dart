@@ -614,6 +614,7 @@ class Session {
     this.compacting,
     this.bot,
     this.gate,
+    this.turnFailed,
     this.suggestedReply,
   });
 
@@ -640,6 +641,7 @@ class Session {
     compacting: _maybe(json, 'compacting', _asBool),
     bot: _maybe(json, 'bot', (Object? v) => SessionBot.fromJson(_asMap(v))),
     gate: _maybe(json, 'gate', (Object? v) => SessionGate.fromJson(_asMap(v))),
+    turnFailed: _maybe(json, 'turnFailed', _asString),
     suggestedReply: _maybe(json, 'suggestedReply', _asString),
   );
 
@@ -666,6 +668,7 @@ class Session {
     if (compacting != null) 'compacting': compacting,
     if (bot != null) 'bot': bot!.toJson(),
     if (gate != null) 'gate': gate!.toJson(),
+    if (turnFailed != null) 'turnFailed': turnFailed,
     if (suggestedReply != null) 'suggestedReply': suggestedReply,
   };
 
@@ -709,6 +712,9 @@ class Session {
   final bool? compacting;
   final SessionBot? bot;
   final SessionGate? gate;
+
+  /// Why the session's last turn failed, secrets masked. Sent until the next turn starts, and never for a turn the user stopped. The phone says it under the chat unless the chat already shows it. Additive: an older Mac sends none, an older phone ignores it.
+  final String? turnFailed;
 
   /// The next prompt Claude Code suggests for an idle background job, as it shows in the job's input box. Sent only while the job is idle and has one. The phone shows it as grey text in an empty reply box and takes it on a tap; it is never sent by itself. Additive: an older Mac sends none, an older phone ignores it.
   final String? suggestedReply;

@@ -1,5 +1,5 @@
 use crate::acting::{Acting, ACTING_OFF};
-use crate::acting_ops::{bad, broad_folder, forbidden, text_arg, Room};
+use crate::acting_ops::{bad, broad_folder, forbidden, now_ms, text_arg, Room};
 use crate::codex_fence::CodexFence;
 use crate::identity::Launches;
 use crate::launch_spawn::CodexLaunches;
@@ -7,6 +7,7 @@ use crate::layout::Layout;
 use crate::left_turns::{written_since, Left, LeftTurns};
 use crate::network_turns::{Follow, Turn};
 use crate::outbox_ops::OutboxOps;
+use crate::turn_failures::{told_reason, TurnFailures};
 use notchling_engine::contract::commands::Ground;
 use notchling_engine::contract::Tool;
 use notchling_engine::control::{Command, Launcher, RealLauncher};
@@ -72,6 +73,7 @@ pub struct CodexOps {
     fence: OnceLock<CodexFence>,
     job_link: OnceLock<Arc<dyn JobLink>>,
     follow: Arc<OnceLock<Follow>>,
+    failures: Arc<OnceLock<Arc<TurnFailures>>>,
     left: OnceLock<Arc<LeftTurns>>,
 }
 
@@ -84,10 +86,12 @@ impl CodexOps {
         room: Arc<dyn Room>,
     ) -> CodexOps {
         let follow = Arc::new(OnceLock::new());
+        let failures = Arc::new(OnceLock::new());
         let sink = Arc::new(RoomSink {
             room: room.clone(),
             sessions_dir: setup.codex_home.join("sessions"),
             follow: follow.clone(),
+            failures: failures.clone(),
         });
         let found = setup.clone();
         let runs = CodexRuns::new(spawner, PathBuf::new(), None, sink);
@@ -107,6 +111,7 @@ impl CodexOps {
             fence: OnceLock::new(),
             job_link: OnceLock::new(),
             follow,
+            failures,
             left: OnceLock::new(),
         }
     }
@@ -154,6 +159,10 @@ impl CodexOps {
     pub fn processes(&self) -> Vec<(String, u32)> {
         let running = self.runs.processes().into_iter();
         running.map(|(id, pid)| (row_id(&id), pid)).collect()
+    }
+
+    pub fn attach_failures(&self, failures: Arc<TurnFailures>) {
+        let _ = self.failures.set(failures);
     }
 
     pub fn follow_turns(&self, follow: Follow) {
@@ -515,9 +524,24 @@ struct RoomSink {
     room: Arc<dyn Room>,
     sessions_dir: PathBuf,
     follow: Arc<OnceLock<Follow>>,
+    failures: Arc<OnceLock<Arc<TurnFailures>>>,
 }
 
 impl RoomSink {
+    fn turn_began(&self, session: &str) {
+        if let Some(failures) = self.failures.get() {
+            failures.started(&row_id(session));
+        }
+    }
+
+    fn turn_failed(&self, session: Option<&str>, why: &str) -> String {
+        let why = told_reason(why);
+        if let Some((failures, session)) = self.failures.get().zip(session) {
+            failures.failed(&row_id(session), &why, now_ms());
+        }
+        why
+    }
+
     fn told(&self, session: &str, turn: Turn) {
         if let Some(follow) = self.follow.get() {
             follow(&row_id(session), turn);
@@ -554,6 +578,7 @@ impl TurnSink for RoomSink {
     fn event(&self, event: TurnEvent) {
         match event {
             TurnEvent::Started { session } => {
+                self.turn_began(&session);
                 self.turn(&json!({"id": row_id(&session), "session": session, "state": "started"}));
                 self.changed(&session, true);
                 self.told(&session, Turn::Started);
@@ -573,7 +598,7 @@ impl TurnSink for RoomSink {
                     "id": session.as_deref().map(row_id), "session": session, "state": state
                 });
                 if let Some(error) = failure {
-                    data["error"] = json!(error);
+                    data["error"] = json!(self.turn_failed(session.as_deref(), &error));
                 }
                 self.turn(&data);
                 if let Some(session) = session {

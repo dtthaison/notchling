@@ -581,6 +581,8 @@ mod acting_off;
 #[path = "start_tests.rs"]
 mod starts;
 
+#[path = "failed_tests.rs"]
+mod failed;
 #[path = "slow_tests.rs"]
 mod late;
 

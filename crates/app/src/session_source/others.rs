@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -17,6 +17,8 @@ pub struct Others {
     pub rows: Arc<Vec<Agent>>,
     pub delegated: Arc<Vec<Agent>>,
     pub elsewhere: Arc<BTreeSet<String>>,
+    pub failed: Arc<BTreeMap<String, String>>,
+    pub went_on: Arc<BTreeSet<String>>,
 }
 
 impl Others {
@@ -25,6 +27,8 @@ impl Others {
             rows: Arc::new(rows),
             delegated: Arc::new(delegated),
             elsewhere: Arc::default(),
+            failed: Arc::default(),
+            went_on: Arc::default(),
         }
     }
 
@@ -33,8 +37,10 @@ impl Others {
         both.map(|agent| agent.id.as_str())
     }
 
-    fn marking<'a>(mut self, rows: impl Iterator<Item = &'a Value>) -> Others {
-        self.elsewhere = Arc::new(flagged_ids(rows, "elsewhere"));
+    fn marking<'a>(mut self, rows: impl Iterator<Item = &'a Value> + Clone) -> Others {
+        self.elsewhere = Arc::new(flagged_ids(rows.clone(), "elsewhere"));
+        self.went_on = Arc::new(flagged_ids(rows.clone(), "wentOn"));
+        self.failed = Arc::new(rows.filter_map(turn_failed).collect());
         self
     }
 
@@ -54,6 +60,11 @@ impl Others {
         )
         .marking(list.iter())
     }
+}
+
+fn turn_failed(row: &Value) -> Option<(String, String)> {
+    let text = |key: &str| row.get(key).and_then(Value::as_str).map(str::to_owned);
+    Some((text("id")?, text("turnFailed")?))
 }
 
 fn flagged(row: &Value, key: &str) -> bool {
@@ -170,6 +181,9 @@ impl Shared {
                 for id in now.ids().filter(|id| !had.contains(id)) {
                     state.tools.listed_again(id);
                 }
+            }
+            for id in others.iter().flat_map(|now| now.went_on.iter()) {
+                state.tools.went_on(id);
             }
             state.others = others;
             state.generation += 1;

@@ -92,6 +92,12 @@ fn an_error_response_and_an_id_sent_back_as_text_both_resolve() {
         done(&second),
         Err("Antigravity returned an error.".to_string())
     );
+    let blank = call(&conn, "session/prompt");
+    process.push(&json!({"jsonrpc":"2.0","id":3,"error":{"code":-1,"message":" \n"}}));
+    assert_eq!(
+        done(&blank),
+        Err("Antigravity returned an error.".to_string())
+    );
 }
 
 #[test]

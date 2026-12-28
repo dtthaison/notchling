@@ -36,6 +36,8 @@ pub const MACHINES_APPLY_CALL_TIMEOUT: Duration = Duration::from_secs(3600);
 pub const CLAUDE_MCP_CALL_TIMEOUT: Duration = Duration::from_secs(130);
 pub const MODELS_CALL_TIMEOUT: Duration = Duration::from_secs(120);
 pub const DELIVERY_CALL_TIMEOUT: Duration = Duration::from_secs(150);
+pub const OUTBOX_CHANGE_CALL_TIMEOUT: Duration =
+    Duration::from_secs(CALL_TIMEOUT.as_secs() + notchling_engine::outbox::CLAIM_WAIT.as_secs());
 pub const DELIVERY_PROPOSE_CALL_TIMEOUT: Duration = Duration::from_secs(360);
 pub const ENDPOINT_PROBE_CALL_TIMEOUT: Duration = Duration::from_secs(150);
 pub const COST_PLAN_CALL_TIMEOUT: Duration =
@@ -98,6 +100,8 @@ pub fn call_timeout(op: &str) -> Duration {
         COST_PLAN_CALL_TIMEOUT
     } else if op == api_ops::COST_SETUP_APPLY || op == api_ops::COST_SETUP_CHECK {
         COST_APPLY_CALL_TIMEOUT
+    } else if op == ops::OUTBOX_EDIT || op == ops::OUTBOX_HOLD {
+        OUTBOX_CHANGE_CALL_TIMEOUT
     } else if op == ops::LANES_RESTART_SERVICE {
         LANE_SERVICE_CALL_TIMEOUT
     } else if op == ops::SESSION_RESUME {
@@ -135,6 +139,8 @@ pub enum CommandsError {
     Unavailable,
 }
 
+const UNANSWERED: &str = "unanswered";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SendFailure {
     pub message: String,
@@ -142,6 +148,26 @@ pub struct SendFailure {
 }
 
 impl SendFailure {
+    pub fn unanswered(&self) -> bool {
+        let reason = self.data.as_ref().and_then(|data| data.get("reason"));
+        reason.and_then(Value::as_str) == Some(UNANSWERED)
+    }
+
+    fn broke(error: ClientError) -> SendFailure {
+        let lost = matches!(
+            error,
+            ClientError::Timeout
+                | ClientError::Closed
+                | ClientError::Io(_)
+                | ClientError::Protocol(_)
+        );
+        let data = lost.then(|| json!({ "reason": UNANSWERED }));
+        SendFailure {
+            message: acting::failure_message(error),
+            data,
+        }
+    }
+
     fn said(message: &str) -> SendFailure {
         SendFailure {
             message: message.to_owned(),
@@ -279,7 +305,7 @@ impl Actions {
                         message: api.message,
                         data: api.data,
                     },
-                    other => SendFailure::said(&acting::failure_message(other)),
+                    other => SendFailure::broke(other),
                 }
             })
     }
@@ -366,6 +392,13 @@ mod tests {
     use crate::testutil::Noted;
     use notchling_local_api::{ApiError, ErrorCode};
     use std::sync::Arc;
+
+    #[test]
+    fn a_save_is_waited_for_longer_than_the_daemon_may_hold_it() {
+        for op in [ops::OUTBOX_EDIT, ops::OUTBOX_HOLD] {
+            assert!(call_timeout(op) > Duration::from_secs(15), "{op}");
+        }
+    }
 
     #[test]
     fn a_call_for_a_row_on_another_machine_waits_for_the_forward() {
@@ -515,9 +548,7 @@ mod tests {
         for op in [
             ops::SESSION_SEND,
             ops::OUTBOX_LIST,
-            ops::OUTBOX_EDIT,
             ops::OUTBOX_REMOVE,
-            ops::OUTBOX_HOLD,
             ops::OUTBOX_RESEND,
             ops::OUTBOX_DISCARD,
             api_ops::ASK_ANSWER,

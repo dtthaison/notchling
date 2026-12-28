@@ -59,7 +59,7 @@ fn a_send_that_timed_out_says_busy_and_acting_stays_on() {
         let failure = actions.send_full(&Request::send("s1", "hi")).unwrap_err();
         assert_eq!(actions.acting(true), Acting::On, "{label}");
         assert_eq!(failure.message, BUSY, "{label}");
-        assert_eq!(failure.data, None);
+        assert!(failure.unanswered(), "{label}");
         assert!(actions.send(&Request::send("s1", "hi")).is_ok(), "{label}");
         assert_eq!(actions.acting(true), Acting::On, "{label}");
     }
