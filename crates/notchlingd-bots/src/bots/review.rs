@@ -27,6 +27,7 @@ pub const REVIEW_DAILY_CAP: u32 = 40;
 pub const PULL_DAILY_CAP: u32 = 6;
 pub const QUOTA_KIND: &str = "review.model";
 pub const PULL_QUOTA_KIND: &str = "review.pull";
+pub use notes::{head_backoff_ms, HEAD_BACKOFF_BASE_MS, HEAD_BACKOFF_MAX_MS, REPEAT_NOTICE_AT};
 const MAX_TRACKED: usize = 2000;
 const DAY_MS: i64 = 86_400_000;
 const VERDICT_FAILED: &str = "failed";
@@ -39,6 +40,9 @@ type PullKey = (String, String, u64);
 struct Tally {
     claimed: HashSet<Key>,
     attempts: HashMap<Key, u32>,
+    backoff: HashMap<Key, (u32, i64)>,
+    consecutive_failures: HashMap<String, u32>,
+    failure_told: HashSet<String>,
     told: HashSet<(Setup, i64)>,
     labels: HashMap<PullKey, (String, String, bool)>,
 }
@@ -161,7 +165,52 @@ impl ReviewHeads {
     }
 
     fn forget(&self, key: &Key) {
-        self.tally().attempts.remove(key);
+        let mut tally = self.tally();
+        tally.attempts.remove(key);
+        tally.backoff.remove(key);
+    }
+
+    fn waiting(&self, key: &Key, now: i64) -> bool {
+        self.tally()
+            .backoff
+            .get(key)
+            .is_some_and(|(_, retry_at)| now < *retry_at)
+    }
+
+    fn back_off(&self, key: &Key, now: i64) {
+        let mut tally = self.tally();
+        if tally.backoff.len() >= MAX_TRACKED {
+            tally.backoff.clear();
+        }
+        let entry = tally.backoff.entry(key.clone()).or_insert((0, now));
+        entry.0 += 1;
+        entry.1 = now.saturating_add(head_backoff_ms(entry.0));
+    }
+
+    fn note_failure(&self, project: &str, reason: &str) {
+        let count = {
+            let mut tally = self.tally();
+            let count = tally
+                .consecutive_failures
+                .entry(project.to_string())
+                .or_insert(0);
+            *count += 1;
+            let current = *count;
+            if current >= REPEAT_NOTICE_AT && tally.failure_told.insert(project.to_string()) {
+                Some(current)
+            } else {
+                None
+            }
+        };
+        if let Some(count) = count {
+            self.notices.repeated_failure(project, reason, count);
+        }
+    }
+
+    fn clear_failures(&self, project: &str) {
+        let mut tally = self.tally();
+        tally.consecutive_failures.remove(project);
+        tally.failure_told.remove(project);
     }
 
     fn label_ok(&self, project: &str, pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
@@ -240,8 +289,8 @@ pub enum OneReview {
 }
 
 enum Step {
-    Saved { findings: u32 },
-    Skipped,
+    Saved { findings: u32, reviewed: bool },
+    Skipped { reason: String },
     Busy,
     Moved,
     Limit { resets_at: i64 },
@@ -302,12 +351,24 @@ impl Pass<'_> {
             .is_some_and(|now| now.head_sha != pull.head_sha)
     }
 
-    fn give_up(&self, key: &Key, pull: &Pull, repo: &str, permanent: bool) -> Step {
+    fn skip(&self, why: &str) -> Step {
+        self.ctx.keep_reason(why);
+        Step::Skipped {
+            reason: why.to_string(),
+        }
+    }
+
+    fn give_up(&self, key: &Key, pull: &Pull, repo: &str, permanent: bool, why: &str) -> Step {
         if !permanent && self.recipe.failed_once(key) < MAX_ATTEMPTS {
-            return Step::Skipped;
+            self.recipe.back_off(key, self.ctx.clock.now_ms());
+            return self.skip(why);
         }
         let bytes = failed_report(&input(repo, pull, "", false));
-        self.save(pull, repo, &bytes, None, Outcome::Failed)
+        let step = self.save(pull, repo, &bytes, None, Outcome::Failed);
+        if matches!(step, Step::Saved { .. }) {
+            self.ctx.keep_reason(why);
+        }
+        step
     }
 
     fn step(&self, pull: &Pull) -> Step {
@@ -319,17 +380,27 @@ impl Pass<'_> {
             pull.head_sha.clone(),
         );
         match self.reviewed(&repo, pull) {
-            Ok(true) => return Step::Saved { findings: 0 },
+            Ok(true) => {
+                return Step::Saved {
+                    findings: 0,
+                    reviewed: true,
+                }
+            }
             Ok(false) => {}
-            Err(()) => return Step::Skipped,
+            Err(()) => return self.skip("Could not check saved reviews."),
         }
         let Some(_claim) = self.recipe.claim(&key) else {
             return Step::Busy;
         };
         match self.reviewed(&repo, pull) {
-            Ok(true) => return Step::Saved { findings: 0 },
+            Ok(true) => {
+                return Step::Saved {
+                    findings: 0,
+                    reviewed: true,
+                }
+            }
             Ok(false) => {}
-            Err(()) => return Step::Skipped,
+            Err(()) => return self.skip("Could not check saved reviews."),
         }
         let pull_who = pull_quota_who(&self.instance().project, &repo, pull.number);
         match self
@@ -337,21 +408,28 @@ impl Pass<'_> {
             .store
             .quota_used(&pull_who, PULL_QUOTA_KIND, self.ctx.clock.now_ms())
         {
-            Ok(used) if used >= PULL_DAILY_CAP => return Step::PullCapped,
+            Ok(used) if used >= PULL_DAILY_CAP => {
+                self.ctx
+                    .keep_reason("Daily review limit reached for this pull request.");
+                return Step::PullCapped;
+            }
             Ok(_) => {}
-            Err(_) => return Step::Skipped,
+            Err(_) => return self.skip("Could not check daily review limit."),
         }
         let diff = match self.recipe.github.pull_diff(&self.repo, pull.number, None) {
             Ok(page) => match page.fresh() {
                 Some(diff) => diff,
-                None => return self.give_up(&key, pull, &repo, false),
+                None => return self.give_up(&key, pull, &repo, false, "GitHub gave no diff."),
             },
             Err(error) if permanent(&error) => {
                 let bytes = too_large_report(&input(&repo, pull, "", true));
                 return self.save(pull, &repo, &bytes, None, Outcome::TooLarge);
             }
-            Err(Error::RateLimited(_)) => return Step::Skipped,
-            Err(_) => return self.give_up(&key, pull, &repo, false),
+            Err(Error::RateLimited(_)) => {
+                self.recipe.back_off(&key, self.ctx.clock.now_ms());
+                return self.skip("GitHub rate limit reached.");
+            }
+            Err(error) => return self.give_up(&key, pull, &repo, false, &error.to_string()),
         };
         if self.moved(pull) {
             return Step::Moved;
@@ -362,6 +440,7 @@ impl Pass<'_> {
             return self.save(pull, &repo, &bytes, None, Outcome::TooLarge);
         }
         if self.cancel.is_cancelled() {
+            self.ctx.keep_reason("Cancelled.");
             return Step::Stopped;
         }
         let settings = self
@@ -383,9 +462,16 @@ impl Pass<'_> {
         ];
         match self.ctx.store.take_quotas(&wants, self.ctx.clock.now_ms()) {
             Ok(None) => {}
-            Ok(Some(0)) => return Step::Capped,
-            Ok(Some(_)) => return Step::PullCapped,
-            Err(_) => return Step::Skipped,
+            Ok(Some(0)) => {
+                self.ctx.keep_reason("Daily review limit reached.");
+                return Step::Capped;
+            }
+            Ok(Some(_)) => {
+                self.ctx
+                    .keep_reason("Daily review limit reached for this pull request.");
+                return Step::PullCapped;
+            }
+            Err(_) => return self.skip("Could not reserve daily review limit."),
         }
         let request = ReviewRequest {
             repo: repo.clone(),
@@ -398,8 +484,13 @@ impl Pass<'_> {
             truncated: diff.truncated,
             rules,
         };
-        match self.recipe.reviewer.review(&request, self.cancel) {
+        let result = self.recipe.reviewer.review(&request, self.cancel);
+        let note = self.recipe.reviewer.take_note();
+        match result {
             Ok(done) => {
+                if let Some(note) = note {
+                    self.ctx.keep_reason(&note);
+                }
                 let bytes = report(
                     &input(&repo, pull, &done.model, diff.truncated),
                     &done.findings,
@@ -424,18 +515,47 @@ impl Pass<'_> {
                 }
                 step
             }
-            Err(ReviewError::Limit { resets_at }) => Step::Limit { resets_at },
+            Err(ReviewError::Limit { resets_at }) => {
+                self.ctx
+                    .keep_reason(note.as_deref().unwrap_or("Usage limit reached."));
+                Step::Limit { resets_at }
+            }
             Err(ReviewError::ReplyLimit { resets_at }) => {
+                let why = note.as_deref().unwrap_or("Usage limit reached.");
                 if self.recipe.failed_once(&key) < MAX_WALLS {
+                    self.ctx.keep_reason(why);
                     Step::Limit { resets_at }
                 } else {
-                    self.give_up(&key, pull, &repo, true)
+                    self.give_up(&key, pull, &repo, true, why)
                 }
             }
-            Err(ReviewError::Cancelled) => Step::Stopped,
-            Err(ReviewError::NoPick) => Step::Skipped,
-            Err(ReviewError::Unparsable) => self.give_up(&key, pull, &repo, true),
-            Err(ReviewError::Failed) => self.give_up(&key, pull, &repo, false),
+            Err(ReviewError::Cancelled) => {
+                self.ctx
+                    .keep_reason(note.as_deref().unwrap_or("Cancelled."));
+                Step::Stopped
+            }
+            Err(ReviewError::NoPick) => {
+                self.recipe.back_off(&key, self.ctx.clock.now_ms());
+                self.skip(
+                    note.as_deref()
+                        .unwrap_or("No model is available to review with."),
+                )
+            }
+            Err(ReviewError::Unparsable) => self.give_up(
+                &key,
+                pull,
+                &repo,
+                true,
+                note.as_deref()
+                    .unwrap_or("The model reply could not be read."),
+            ),
+            Err(ReviewError::Failed) => self.give_up(
+                &key,
+                pull,
+                &repo,
+                false,
+                note.as_deref().unwrap_or("The review did not finish."),
+            ),
         }
     }
 
@@ -478,14 +598,21 @@ impl Pass<'_> {
             created_ms: now,
         };
         let Ok(sha) = self.recipe.outputs.put(&self.ctx.store, &new, bytes) else {
-            return Step::Skipped;
+            let key: Key = (
+                instance.project.clone(),
+                repo.to_string(),
+                pull.number,
+                pull.head_sha.clone(),
+            );
+            self.recipe.back_off(&key, now);
+            return self.skip("Could not save the review report.");
         };
         let found = done.map(|done| &done.findings);
         let count = |severity| found.map_or(0, |f| f.count(severity));
-        let (verdict, not_reviewed) = match outcome {
-            Outcome::Reviewed => (found.map_or("", |f| f.verdict.as_str()), false),
-            Outcome::TooLarge => (VERDICT_TOO_LARGE, true),
-            Outcome::Failed => (VERDICT_FAILED, true),
+        let (verdict, not_reviewed, reviewed) = match outcome {
+            Outcome::Reviewed => (found.map_or("", |f| f.verdict.as_str()), false, true),
+            Outcome::TooLarge => (VERDICT_TOO_LARGE, true, false),
+            Outcome::Failed => (VERDICT_FAILED, true, false),
         };
         let row = ReviewRow {
             project: instance.project.clone(),
@@ -511,11 +638,24 @@ impl Pass<'_> {
                     row.pull,
                     row.head_sha.clone(),
                 ));
+                if reviewed {
+                    self.recipe.clear_failures(&row.project);
+                }
                 Step::Saved {
                     findings: row.total,
+                    reviewed,
                 }
             }
-            Err(_) => Step::Skipped,
+            Err(_) => {
+                let key: Key = (
+                    instance.project.clone(),
+                    repo.to_string(),
+                    pull.number,
+                    pull.head_sha.clone(),
+                );
+                self.recipe.back_off(&key, now);
+                self.skip("Could not save the review row.")
+            }
         }
     }
 }
@@ -538,41 +678,50 @@ impl Recipe for ReviewHeads {
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
         let project = ctx.instance.project.clone();
         let Ok(mapped) = ctx.store.project_repo(&project) else {
+            ctx.keep_reason("Could not read the project repository.");
             return RecipeOutcome::Blocked;
         };
         let Some(mapped) = mapped else {
             self.missing(Setup::NoRepo, ctx.clock.now_ms());
+            ctx.keep_reason("No repository is set up for this project.");
             return RecipeOutcome::Blocked;
         };
         let Ok(repo) = Repo::parse(&mapped.repo) else {
             self.missing(Setup::NoRepo, ctx.clock.now_ms());
+            ctx.keep_reason("The project repository name is invalid.");
             return RecipeOutcome::Blocked;
         };
         self.retry_posts(&ctx, &repo, &mapped.root);
         if !self.reviewer.ready() {
             self.missing(Setup::NoPick, ctx.clock.now_ms());
+            ctx.keep_reason("No model is available to review with.");
             return RecipeOutcome::Blocked;
         }
         let Ok(saved) = ctx.store.poll(BOT, &project) else {
-            return RecipeOutcome::Failed;
+            return ctx.failed("Could not read saved pull request state.");
         };
         let sent = saved.etag.as_deref().and_then(Etag::new);
         let page = match self.github.open_pulls(&repo, sent.as_ref()) {
-            Ok(Page::NotModified { .. }) => return RecipeOutcome::Pass,
+            Ok(Page::NotModified { .. }) => {
+                ctx.keep_reason("Nothing changed on GitHub.");
+                return RecipeOutcome::Pass;
+            }
             Ok(page) => page,
             Err(Error::Unavailable(GH_NOT_FOUND)) => {
                 self.missing(Setup::NoGh, ctx.clock.now_ms());
+                ctx.keep_reason("gh is not installed.");
                 return RecipeOutcome::Blocked;
             }
             Err(Error::Unavailable(GH_SIGNED_OUT)) => {
                 self.missing(Setup::NoAuth, ctx.clock.now_ms());
+                ctx.keep_reason("gh is not signed in.");
                 return RecipeOutcome::Blocked;
             }
             Err(error) => return ctx.failed(&error.to_string()),
         };
         let fresh_etag = page.etag().map(|e| e.as_str().to_string());
         let Some(pulls) = page.fresh() else {
-            return RecipeOutcome::Failed;
+            return ctx.failed("GitHub gave no pull request list.");
         };
         let mut state = PollState::from_json(&saved.state);
         state.forget_closed(&repo, &pulls);
@@ -582,15 +731,20 @@ impl Recipe for ReviewHeads {
             .filter(|p| wanted(p, &repo, &own.trusted_for(p)))
             .cloned()
             .collect();
-        let fresh: Vec<Pull> = state
-            .new_heads(&repo, &eligible)
-            .into_iter()
+        let candidates = state.new_heads(&repo, &eligible);
+        let fresh: Vec<Pull> = candidates
+            .iter()
             .filter(|p| self.label_ok(&project, p, &repo, &own.trusted_for(p)))
+            .cloned()
             .collect();
+        let untrusted_labels = candidates.len().saturating_sub(fresh.len());
         let mut complete = fresh.len() <= MAX_PER_RUN && !own.unread();
         let mut found = 0u32;
         let mut saved_any = false;
         let mut skipped = false;
+        let mut waiting = 0usize;
+        let mut pull_capped = 0usize;
+        let mut last_reason: Option<String> = None;
         let persist = |state: &PollState, etag: Option<String>| {
             let poll = Poll {
                 etag,
@@ -605,6 +759,7 @@ impl Recipe for ReviewHeads {
             repo: repo.clone(),
             root: mapped.root.clone(),
         };
+        let now = ctx.clock.now_ms();
         let mut ordered: Vec<&Pull> = fresh.iter().collect();
         ordered.sort_by_key(|p| {
             self.tried(&(project.clone(), repo.full(), p.number, p.head_sha.clone()))
@@ -612,27 +767,50 @@ impl Recipe for ReviewHeads {
         for pull in ordered.into_iter().take(MAX_PER_RUN) {
             if cancel.is_cancelled() {
                 persist(&state, saved.etag.clone());
+                ctx.keep_reason("Cancelled.");
                 return RecipeOutcome::Failed;
+            }
+            let key: Key = (
+                project.clone(),
+                repo.full(),
+                pull.number,
+                pull.head_sha.clone(),
+            );
+            if self.waiting(&key, now) {
+                complete = false;
+                waiting += 1;
+                continue;
             }
             let step = pass.step(pull);
             if let Some(note) = self.reviewer.take_note() {
                 ctx.keep_reason(&note);
+                last_reason = Some(note);
             }
             match step {
-                Step::Saved { findings } => {
+                Step::Saved { findings, reviewed } => {
                     found += findings;
                     saved_any = true;
+                    if !reviewed {
+                        last_reason =
+                            last_reason.or_else(|| ctx.store.run_note(&ctx.run.id).ok().flatten());
+                    }
                     state.mark(&repo, pull.number, &pull.head_sha);
                     persist(&state, saved.etag.clone());
                 }
-                Step::Skipped => {
+                Step::Skipped { reason } => {
                     complete = false;
                     skipped = true;
+                    last_reason = Some(reason);
                 }
-                Step::Busy | Step::Moved | Step::PullCapped => complete = false,
+                Step::Busy | Step::Moved => complete = false,
+                Step::PullCapped => {
+                    complete = false;
+                    pull_capped += 1;
+                }
                 Step::Capped => {
                     complete = false;
                     skipped = true;
+                    last_reason = Some("Daily review limit reached.".to_string());
                     break;
                 }
                 Step::Limit { resets_at } => {
@@ -652,7 +830,21 @@ impl Recipe for ReviewHeads {
         };
         persist(&state, etag);
         if skipped && !saved_any {
+            let reason = last_reason.unwrap_or_else(|| "The review did not finish.".to_string());
+            ctx.keep_reason(&reason);
+            self.note_failure(&project, &reason);
             return RecipeOutcome::Failed;
+        }
+        if !saved_any {
+            let note = notes::empty_pass_note(
+                &pulls,
+                &eligible,
+                &fresh,
+                waiting,
+                untrusted_labels,
+                pull_capped,
+            );
+            ctx.keep_reason(&note);
         }
         if found > 0 {
             RecipeOutcome::Issues
@@ -666,9 +858,11 @@ impl ReviewHeads {
     pub fn review_one(&self, ctx: &RunCtx, cancel: &CancelToken, number: u64) -> OneReview {
         let project = &ctx.instance.project;
         let Ok(Some(mapped)) = ctx.store.project_repo(project) else {
+            ctx.keep_reason("No repository is set up for this project.");
             return OneReview::NotWanted;
         };
         let Ok(repo) = Repo::parse(&mapped.repo) else {
+            ctx.keep_reason("The project repository name is invalid.");
             return OneReview::NotWanted;
         };
         let Some(pull) = self
@@ -677,15 +871,23 @@ impl ReviewHeads {
             .ok()
             .and_then(|page| page.fresh())
         else {
+            ctx.keep_reason("Could not read pull request from GitHub.");
             return OneReview::Skipped;
         };
         if pull.closed {
             self.settle_closed(ctx, &repo, &pull);
+            ctx.keep_reason("Pull request is closed.");
             return OneReview::NotWanted;
         }
         let trusted = authors::OwnAuthors::new(self.github.as_ref(), &repo, &mapped.trusted)
             .trusted_for(&pull);
         if !wanted(&pull, &repo, &trusted) || !self.label_ok(project, &pull, &repo, &trusted) {
+            let why = if pull.is_draft && is_bot(&pull.author) {
+                "Bot draft pull request is skipped."
+            } else {
+                "Pull request author or label is not trusted."
+            };
+            ctx.keep_reason(why);
             return OneReview::NotWanted;
         }
         let pass = Pass {
@@ -698,11 +900,22 @@ impl ReviewHeads {
         match pass.reviewed(&pass.repo.full(), &pull) {
             Ok(true) => return self.post_again(ctx, &pass.repo, &mapped.root, &pull),
             Ok(false) => {}
-            Err(()) => return OneReview::Skipped,
+            Err(()) => {
+                ctx.keep_reason("Could not check saved reviews.");
+                return OneReview::Skipped;
+            }
         }
         match pass.step(&pull) {
             Step::Saved { .. } => OneReview::Reviewed,
-            Step::Skipped | Step::Busy | Step::Moved => OneReview::Skipped,
+            Step::Skipped { .. } => OneReview::Skipped,
+            Step::Busy => {
+                ctx.keep_reason("This pull request is already being reviewed.");
+                OneReview::Skipped
+            }
+            Step::Moved => {
+                ctx.keep_reason("The pull request head changed while reviewing.");
+                OneReview::Skipped
+            }
             Step::Capped | Step::PullCapped => OneReview::Capped,
             Step::Limit { .. } => OneReview::Limit,
             Step::Stopped => OneReview::Stopped,
@@ -712,6 +925,9 @@ impl ReviewHeads {
 
 #[path = "review_authors.rs"]
 mod authors;
+
+#[path = "review_notes.rs"]
+mod notes;
 
 #[path = "review_retry.rs"]
 mod retry;

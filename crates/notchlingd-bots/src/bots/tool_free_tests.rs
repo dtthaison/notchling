@@ -359,3 +359,20 @@ fn the_agent_writes_first_and_without_an_endpoint_the_delegate_does() {
         }
     }
 }
+
+#[test]
+fn an_unparsable_reply_on_the_first_pick_keeps_a_plain_reason_without_reply_text() {
+    let root = tempfile::tempdir().unwrap();
+    set_up(root.path(), &[Tool::Codex, Tool::Agy]);
+    let spawner = Arc::new(FakeSpawner::new());
+    spawner.push(answered("secret prompt echo from model"));
+    let (call, _) = claiming(picked());
+    let reviewer = reviewer(root.path(), spawner, call);
+    assert_eq!(
+        reviewer.review(&request(), &CancelToken::new()),
+        Err(ReviewError::Unparsable)
+    );
+    let note = reviewer.take_note().expect("unparsable note");
+    assert!(!note.contains("secret prompt echo"), "{note}");
+    assert!(note.contains("could not be read"), "{note}");
+}

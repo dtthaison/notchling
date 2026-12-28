@@ -548,6 +548,8 @@ fn a_failed_or_unreadable_review_leaves_the_head_for_the_next_tick() {
     let recipe = rig.recipe(reviewer.clone());
     assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Failed);
     assert_eq!(rig.store.poll("reviewer", "p1").unwrap().etag, None);
+    rig.clock
+        .set(1_000 + crate::bots_review::HEAD_BACKOFF_BASE_MS);
     assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Pass);
     assert_eq!(reviewer.calls().len(), 2);
 }
@@ -698,6 +700,9 @@ fn the_gate_tool_is_the_review_pick_and_none_without_one() {
 
 #[path = "review_heads_tests.rs"]
 mod heads;
+
+#[path = "review_reasons_tests.rs"]
+mod reasons;
 
 #[test]
 fn without_a_model_pick_nothing_is_spent_and_one_notice_a_day_is_raised() {

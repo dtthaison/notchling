@@ -17,6 +17,7 @@ pub const CARD_PREFIX: &str = "bot-card:";
 pub const LIMIT_PREFIX: &str = "bot-limit:";
 pub const UNREADABLE_PREFIX: &str = "bot-unreadable:";
 pub const SETUP_PREFIX: &str = "bot-setup:";
+pub const REVIEW_FAILED_PREFIX: &str = "bot-review-failed:";
 pub const GRANT_PREFIX: &str = "bot-grant:";
 pub const BUDGET_PREFIX: &str = "bot-budget:";
 pub const BUDGET_UNKNOWN_PREFIX: &str = "bot-budget-unknown:";
@@ -207,9 +208,39 @@ pub fn setup_item(what: Setup, day: i64, created_ms: i64) -> Item {
     }
 }
 
+pub fn review_failed_item(project: &str, reason: &str, count: u32, created_ms: i64) -> Item {
+    let shown =
+        crate::bots_recipe::told(reason).unwrap_or_else(|| "The review failed.".to_string());
+    Item {
+        id: format!("{REVIEW_FAILED_PREFIX}{project}"),
+        kind: Kind::Notice,
+        title: t::inbox::bots_review_failed_title(project),
+        detail: t::inbox::bots_review_failed_detail(&count.to_string(), &shown),
+        source: Source {
+            node: None,
+            session: None,
+            job: None,
+        },
+        created_ms,
+        expires_ms: None,
+        actions: vec![Action {
+            id: ActionId::Done,
+            label: t::inbox::decided_done().to_string(),
+            primary: false,
+        }],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
 impl SetupNotices for InboxSetup {
     fn missing(&self, what: Setup, day: i64) {
         self.inbox.raise(setup_item(what, day, now_ms()), None);
+    }
+
+    fn repeated_failure(&self, project: &str, reason: &str, count: u32) {
+        self.inbox
+            .raise(review_failed_item(project, reason, count, now_ms()), None);
     }
 }
 

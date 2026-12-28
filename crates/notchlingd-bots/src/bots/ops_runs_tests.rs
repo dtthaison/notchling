@@ -99,3 +99,67 @@ fn runs_without_a_project_list_only_the_callers_organization() {
         ["of-nobody", "theirs-2", "theirs-1", "mine-1"]
     );
 }
+
+#[test]
+fn show_reviewer_reports_last_reviewed_and_last_failed_reason() {
+    use notchling_work::bots::review_state::ReviewRow;
+    let r = rig("show-reviewer", true);
+    r.install("review-only", "p");
+    let empty = r
+        .agent(ops::BOTS_GET, json!({"bot": "reviewer", "project": "p"}))
+        .unwrap();
+    assert_eq!(empty["lastReviewedMs"], Value::Null);
+    assert_eq!(empty["lastFailedMs"], Value::Null);
+    assert_eq!(empty["lastFailedReason"], Value::Null);
+
+    let trigger = r.store.list_triggers("reviewer", "p").unwrap()[0]
+        .id
+        .clone();
+    failed_run(&r, "r-fail", Some(trigger));
+    let key = concat!("sk", "-proj-0123456789abcdefgh");
+    r.store
+        .set_run_note("r-fail", &format!("bad {key} at /Users/a/b"))
+        .unwrap();
+    r.store
+        .add_review(&ReviewRow {
+            project: "p".into(),
+            repo: "octo/hello".into(),
+            pull: 1,
+            head_sha: "1".repeat(40),
+            run: "r-ok".into(),
+            output: "o1".into(),
+            verdict: "merge".into(),
+            total: 0,
+            high: 0,
+            medium: 0,
+            low: 0,
+            too_large: false,
+            created_ms: 42_000,
+            model: Some("m1".into()),
+        })
+        .unwrap();
+    r.store
+        .add_review(&ReviewRow {
+            project: "p".into(),
+            repo: "octo/hello".into(),
+            pull: 2,
+            head_sha: "2".repeat(40),
+            run: "r-bad".into(),
+            output: "o2".into(),
+            verdict: "failed".into(),
+            total: 0,
+            high: 0,
+            medium: 0,
+            low: 0,
+            too_large: true,
+            created_ms: 99_000,
+            model: None,
+        })
+        .unwrap();
+    let got = r
+        .agent(ops::BOTS_GET, json!({"bot": "reviewer", "project": "p"}))
+        .unwrap();
+    assert_eq!(got["lastReviewedMs"], json!(42_000));
+    assert_eq!(got["lastFailedMs"], json!(2));
+    assert_eq!(got["lastFailedReason"], json!("bad sk-*** at …"));
+}

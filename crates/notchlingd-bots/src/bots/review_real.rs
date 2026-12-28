@@ -25,7 +25,11 @@ pub const MAX_WAIT_MS: i64 = 8 * 86_400_000;
 pub const PICK_TTL: Duration = Duration::from_secs(600);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 const MAX_NOTE: usize = 200;
-const NOT_STARTED: &str = "it did not start";
+const NO_PICK_NOTE: &str = "no model available to review with";
+const PROMPT_FAILED_NOTE: &str = "could not build the review prompt";
+const FOLDER_FAILED_NOTE: &str = "could not create the review folder";
+const PROMPT_WRITE_NOTE: &str = "could not write the review prompt";
+const CANCELLED_NOTE: &str = "cancelled";
 const EMPTY_FOLDER: &str = "empty";
 const PROMPT_FILE: &str = "prompt.txt";
 
@@ -155,6 +159,16 @@ pub fn failure_of(out: &str) -> String {
     };
     let why = crate::search_redact::mask(&why);
     why.chars().take(MAX_NOTE).collect()
+}
+
+fn failure_of_output(out: &str, err: &str) -> String {
+    if reply_of(out).is_none() {
+        let masked = crate::search_redact::mask(err);
+        if let Some(why) = notchling_engine::inbox::clean_reason(&masked) {
+            return why.chars().take(MAX_NOTE).collect();
+        }
+    }
+    failure_of(out)
 }
 
 pub fn fallback_note(tried: &[String], used: Option<&Pick>) -> Option<String> {
@@ -316,14 +330,14 @@ impl RealReviewer {
         pick: &Pick,
         prompt: &str,
         cancel: &CancelToken,
-    ) -> Result<String, (ReviewError, String)> {
+    ) -> Result<(String, String), (ReviewError, String)> {
         let stop = Arc::new(AtomicBool::new(false));
-        let unstarted = || (ReviewError::Failed, NOT_STARTED.to_string());
         let Some(dir) = self.run_dir() else {
-            return Err(unstarted());
+            return Err((ReviewError::Failed, FOLDER_FAILED_NOTE.to_string()));
         };
         let (empty, prompt_file) = (dir.empty(), dir.prompt());
-        std::fs::write(&prompt_file, prompt).map_err(|_| unstarted())?;
+        std::fs::write(&prompt_file, prompt)
+            .map_err(|_| (ReviewError::Failed, PROMPT_WRITE_NOTE.to_string()))?;
         let args = delegate_args(pick, &empty, &prompt_file);
         let ctx = Context {
             cwd: &empty,
@@ -351,9 +365,12 @@ impl RealReviewer {
         });
         drop(dir);
         if cancel.is_cancelled() {
-            return Err((ReviewError::Cancelled, NOT_STARTED.to_string()));
+            return Err((ReviewError::Cancelled, CANCELLED_NOTE.to_string()));
         }
-        Ok(String::from_utf8_lossy(&out).into_owned())
+        Ok((
+            String::from_utf8_lossy(&out).into_owned(),
+            String::from_utf8_lossy(&err).into_owned(),
+        ))
     }
 }
 
@@ -368,7 +385,7 @@ impl Delegate for RealReviewer {
     }
 
     fn ask(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<String, ReviewError> {
-        let text = self.run_model(pick, prompt, cancel).map_err(|(e, _)| e)?;
+        let (text, _) = self.run_model(pick, prompt, cancel).map_err(|(e, _)| e)?;
         reply_text(&text, now_ms())
     }
 }
@@ -395,6 +412,7 @@ impl Reviewer for RealReviewer {
         let stop = Arc::new(AtomicBool::new(false));
         let picks = self.picks_in_order(&stop);
         if picks.is_empty() {
+            self.keep_note(Some(NO_PICK_NOTE.to_string()));
             return Err(ReviewError::NoPick);
         }
         let meta = Meta {
@@ -407,15 +425,15 @@ impl Reviewer for RealReviewer {
         };
         let Some(text) = review::prompt_ruled(&meta, &request.diff, request.rules.as_deref())
         else {
+            self.keep_note(Some(PROMPT_FAILED_NOTE.to_string()));
             return Err(ReviewError::Failed);
         };
         let mut tried: Vec<String> = Vec::new();
         let mut failed: Vec<ReviewError> = Vec::new();
         for pick in &picks {
             let result = match self.run_model(pick, &text, cancel) {
-                Ok(out) => {
-                    interpret(&out, pick.1.clone(), now_ms()).map_err(|e| (e, failure_of(&out)))
-                }
+                Ok((out, err)) => interpret(&out, pick.1.clone(), now_ms())
+                    .map_err(|e| (e, failure_of_output(&out, &err))),
                 Err(failed) => Err(failed),
             };
             match result {
@@ -427,8 +445,10 @@ impl Reviewer for RealReviewer {
                     tried.push(format!("{} {} failed: {why}", pick.0, pick.1));
                     failed.push(e);
                 }
-                Err((e, _)) => {
-                    self.keep_note(fallback_note(&tried, None));
+                Err((e, why)) => {
+                    let note = fallback_note(&tried, None)
+                        .unwrap_or_else(|| format!("{} {} failed: {why}", pick.0, pick.1));
+                    self.keep_note(Some(note));
                     return Err(e);
                 }
             }

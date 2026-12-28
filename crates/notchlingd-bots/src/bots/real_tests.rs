@@ -185,3 +185,20 @@ fn the_budget_card_is_one_per_project_and_window_and_names_the_reset() {
     assert!(a.detail.contains("00:00 UTC"), "{}", a.detail);
     assert_eq!(a.expires_ms, Some(1_798_070_400_000));
 }
+
+#[test]
+fn the_review_failed_notice_is_one_per_project_and_redacts_secrets_and_paths() {
+    let key = concat!("sk", "-proj-0123456789abcdefgh");
+    let item = review_failed_item(
+        "acme/app",
+        &format!("bad {key} for carol@private.example.com in /Users/carol/log"),
+        3,
+        10,
+    );
+    assert_eq!(item.id, "bot-review-failed:acme/app");
+    assert!(item.title.contains("acme/app"), "{}", item.title);
+    assert!(item.detail.contains('3'), "{}", item.detail);
+    assert!(!item.detail.contains("0123456789"), "{}", item.detail);
+    assert!(!item.detail.contains("carol"), "{}", item.detail);
+    assert!(!item.detail.contains("/Users"), "{}", item.detail);
+}

@@ -125,6 +125,22 @@ impl BotsOps {
         let mut out = crate::bots_ops::instance_json(&found, paused);
         out["grants"] = json!(grants);
         out["triggers"] = json!(triggers);
+        let failed = self
+            .store
+            .last_failed_run(&found.bot, &found.project)
+            .map_err(store_error)?;
+        out["lastFailedMs"] = json!(failed.as_ref().map(|(at, _)| *at));
+        out["lastFailedReason"] = json!(failed
+            .as_ref()
+            .and_then(|(_, note)| note.as_deref())
+            .and_then(told));
+        if found.bot == crate::bots_review::BOT {
+            let reviewed = self
+                .store
+                .last_reviewed_ms(&found.project)
+                .map_err(store_error)?;
+            out["lastReviewedMs"] = json!(reviewed);
+        }
         Ok(out)
     }
 
