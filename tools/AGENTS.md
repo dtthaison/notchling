@@ -42,6 +42,11 @@ The code carries no comments (see [AGENTS.md](../AGENTS.md)). What a change coul
 - `tools/release/tests/test_release_workflows.py::workflow security`: Shell snippets must work on bash 3.2 (macOS runners) and 5.x; `printf | grep -Eq` passes a multi-line value whose first line is right; environments hand secrets to every step, and third-party actions get none.
 - `tools/release/version.py::build number`: CFBundleVersion is X*1000000+Y*10000+Z*100+N (+99 for a Stable) and Sparkle compares it as a number, so minor and patch stop at 99 and a beta number at 98.
 - `tools/test-python.sh::top folder`: The Python tests import their modules by bare name (`import preflight`), so each suite must run with the top folder CI gives it (guard.yml), or it fails with ModuleNotFoundError.
+- `tools/try_build/world.py::World.start`: The program runs from a copy in `<run>/target/debug/` with a `CACHEDIR.TAG`, because the daemon honours `NOTCHLING_APP_TIER_PATHS` only from a build folder; that works for a release build too, while `NOTCHLING_BOT_BRAIN` works only in a debug build, so no case may use it.
+- `tools/try_build/world.py::World`: `NOTCHLING_DATA_ROOT` makes the daemon read `<root>/claude` while Claude Code writes `<root>/.claude`, so one is a link to the other. A message sent in a session's very first turn is then never found by its path and ends `unsure`; cases send in a later turn.
+- `tools/try_build/procs.py::Keeper`: Claude Code starts a service of its own outside the process tree, so what a case started is found by `HOME=<its folder>` in the environment that `ps -E` shows, and kept by pid and start time. Its sockets in `/tmp/cc-daemon-<uid>/` go too.
+- `tools/try_build/claude.py::Claude.trust_only`: Claude Code's service remembers which folders are trusted, so all its programs stop before `.claude.json` changes.
+- `tools/try_build/model.py::answer_to`: Claude Code asks the model for a background session's state and wants JSON back; without it the session never rests.
 
 ## Fast lanes
 

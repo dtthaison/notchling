@@ -156,6 +156,7 @@ The Rust app, ported part by part from Phase 7, is the app on the maintainer's M
 | Area | Folders and files | Tests | Zone | Parts |
 | --- | --- | --- | --- | --- |
 | Build and release | `tools/bundle-next.sh` (the app bundle), `tools/build-node.sh` (the Linux nodes), `tools/release/release.py` and `.github/workflows/release.yml` (publishes the Rust app and the Linux nodes) | `tools/release/tests/` | protected | none |
+| Try a build | `tools/try-build.sh`, `tools/try_build/` (`runner.py` the command, `world.py` one home with its daemon, `claude.py` real Claude Code, `stand_ins/` for Codex and Antigravity, `model.py` the fake model, `cases/` one file a case, `data/` the made-up data folder of an older version) | `tools/try_build/tests/` | protected | none |
 | Guard rails | `tools/guard/`, `tools/github/`, `.github/` (the agents' and the release workflows are in the rows below) | `tools/guard/tests/` | protected | none (Phase 2) |
 | Version and changelog fragments | `tools/release/version.py`, `tools/release/fragments.py`, `changes/` (`README.md` is the guide), `CHANGELOG.md` | `tools/release/tests/test_version.py`, `tools/release/tests/test_fragments.py` | protected, `changes/` too: neither `auto` nor `new_files_only` names it, so an agent's pull request that adds a fragment waits for the maintainer | none (Phase 6) |
 | Update feed | `tools/release/appcast.py` (Sparkle 2 appcast: add, promote, verify) | `tools/release/tests/test_appcast.py`, golden files in `tools/release/tests/golden/` | protected | none (Phase 6) |
