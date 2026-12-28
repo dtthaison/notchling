@@ -479,11 +479,23 @@ pub struct OutboxFeed {
     rows: BTreeMap<String, Vec<OutboxRow>>,
     sent: BTreeMap<String, Vec<SentRow>>,
     gone: VecDeque<String>,
+    delivered: VecDeque<String>,
     known: bool,
 }
 
 fn queue_order(row: &OutboxRow) -> (i64, usize) {
     (row.queued_ms, row.position)
+}
+
+fn remember(list: &mut VecDeque<String>, id: &str) -> bool {
+    if list.iter().any(|known| known == id) {
+        return false;
+    }
+    list.push_back(id.to_owned());
+    if list.len() > GONE_KEPT {
+        list.pop_front();
+    }
+    true
 }
 
 fn place(list: &mut Vec<OutboxRow>, row: OutboxRow) {
@@ -500,6 +512,7 @@ impl OutboxFeed {
         self.known = true;
         self.rows.clear();
         for row in list.iter().filter_map(OutboxRow::from_wire) {
+            self.listed_again(&row.id);
             place(self.rows.entry(row.session.clone()).or_default(), row);
         }
         self.prune_sent();
@@ -513,6 +526,12 @@ impl OutboxFeed {
     pub fn reseed_rows(&mut self, fresh: OutboxFeed) {
         self.known = fresh.known;
         self.rows = fresh.rows;
+        self.gone.extend(fresh.gone);
+        self.delivered.extend(fresh.delivered);
+        let listed: Vec<String> = self.rows.values().flatten().map(|r| r.id.clone()).collect();
+        for id in listed {
+            self.listed_again(&id);
+        }
         for (session, list) in fresh.sent {
             self.sent.entry(session).or_default().extend(list);
         }
@@ -541,15 +560,16 @@ impl OutboxFeed {
         }
     }
 
-    fn remember_gone(&mut self, id: &str) -> bool {
-        if self.gone.iter().any(|gone| gone == id) {
-            return false;
-        }
-        self.gone.push_back(id.to_owned());
-        if self.gone.len() > GONE_KEPT {
-            self.gone.pop_front();
-        }
-        true
+    pub fn removed(&self, id: &str) -> bool {
+        self.gone
+            .iter()
+            .chain(&self.delivered)
+            .any(|gone| gone == id)
+    }
+
+    fn listed_again(&mut self, id: &str) {
+        self.gone.retain(|gone| gone != id);
+        self.delivered.retain(|gone| gone != id);
     }
 
     fn prune_sent(&mut self) -> bool {
@@ -601,16 +621,18 @@ impl OutboxFeed {
                     return false;
                 };
                 if word(&event.data, "why") == Some("sent") {
+                    remember(&mut self.delivered, id);
                     return self.sent(id, now_ms);
                 }
                 let taken = self.take(id).is_some();
-                self.remember_gone(id) || taken
+                remember(&mut self.gone, id) || taken
             }
             _ => false,
         }
     }
 
     fn upsert(&mut self, row: OutboxRow) -> bool {
+        self.listed_again(&row.id);
         let list = self.rows.entry(row.session.clone()).or_default();
         let changed = match list.iter_mut().find(|r| r.id == row.id) {
             Some(known) if *known == row => false,

@@ -4,7 +4,9 @@ use notchling_engine::sessions::Agent;
 use notchling_locale as t;
 use serde_json::Value;
 
-use super::outbox_rows::{both, hold_due, holds_words, settle_edit, EditEnd, Editing};
+use super::outbox_rows::{
+    both, hold_due, holds_words, may_have_gone_in, settle_edit, EditEnd, Editing,
+};
 use super::ChatView;
 use crate::acting::{Acting, Request};
 use crate::actions::SendFailure;
@@ -89,9 +91,7 @@ impl ChatView {
         match open.filter(|open| open.chat_row == row) {
             Some(open) => {
                 open.before = both(&text, &open.before);
-                let shown = self.tools.draft(&row).to_owned();
-                self.save_draft(&row, &shown, cx);
-                self.share_drafts(cx);
+                self.keep_edit(cx);
             }
             None => self.put_text_back(&row, text, cx),
         }
@@ -235,9 +235,10 @@ impl ChatView {
             _ => self.tools.draft(&chat_row).to_owned(),
         };
         let mut shown = row.text.clone();
+        let mut unheard = None;
         if let Some(kept) = self.tools.kept.remove(&chat_row).filter(KeptEdit::changed) {
             match kept.outbox_id == row.id {
-                true => shown = kept.text,
+                true => (shown, unheard) = (kept.text, kept.unheard),
                 false => before = both(&kept.text, &before),
             }
         }
@@ -257,6 +258,7 @@ impl ChatView {
             was: row.text.clone(),
             round: self.tools.edit_round,
             sending: false,
+            unheard,
         };
         self.tools.editing = Some(editing.clone());
         self.tools.gate.unmark(&chat_row);
@@ -346,10 +348,12 @@ impl ChatView {
         request: Request,
         cx: &mut Context<Self>,
     ) {
+        let sent = self.tools.draft(&editing.chat_row).to_owned();
         if let Some(open) = self.tools.editing.as_mut() {
             open.sending = true;
+            open.unheard = Some(sent.clone());
         }
-        let sent = self.tools.draft(&editing.chat_row).to_owned();
+        self.keep_edit(cx);
         self.spawn_send_full(
             &editing.chat_row.clone(),
             Job::Outbox,
@@ -367,12 +371,22 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         let open = self.tools.editing.clone();
-        let Some(open) = open.filter(|open| open.same_edit(editing)) else {
+        let Some(mut open) = open.filter(|open| open.same_edit(editing)) else {
             if let Err(failure) = result {
                 self.bring_refused_back(editing, sent, &failure, cx);
             }
             return;
         };
+        let refused = result
+            .as_ref()
+            .is_err_and(|failure| !may_have_gone_in(failure, &open.session));
+        if refused {
+            open.unheard = editing.unheard.clone();
+            if let Some(now) = self.tools.editing.as_mut() {
+                now.unheard = editing.unheard.clone();
+            }
+            self.keep_edit(cx);
+        }
         let mut typed = self.tools.draft(&open.chat_row).to_owned();
         let end = match &result {
             Ok(_) => open.saved(sent, &typed),
@@ -406,7 +420,7 @@ impl ChatView {
         self.edit_note(&row, note);
     }
 
-    pub(super) fn edit_note(&mut self, row: &str, note: Option<String>) {
+    fn edit_note(&mut self, row: &str, note: Option<String>) {
         if self.is_open_row(row) {
             self.tools.error = note;
             return;
@@ -471,7 +485,7 @@ impl ChatView {
             .tools
             .editing
             .clone()
-            .filter(|e| e.lost(&agent.id, &rows))
+            .filter(|e| e.lost(&agent.id, &rows) && self.source.outbox_removed(&e.outbox_id))
         else {
             return;
         };

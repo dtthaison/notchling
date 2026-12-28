@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use gpui::TestAppContext;
+use notchling_engine::outbox::{BUSY, NO_MESSAGE};
 use notchling_locale as t;
 
 use super::edit_words::{draft, edit, half_typed, seed};
@@ -10,6 +11,41 @@ use crate::chat::view::tools::{DraftsAt, SavedDrafts};
 use crate::testutil::Scratch;
 
 const SHOT: &str = "/tmp/shot.png";
+
+fn refused(chat: &mut Chat, op: &'static str, message: &str) {
+    let error = ApiError::new(ErrorCode::Failed, message);
+    chat.refusals.lock().unwrap().push((op, error));
+}
+
+fn unanswered(chat: &mut Chat) {
+    chat.silent.lock().unwrap().push(ops::OUTBOX_EDIT);
+}
+
+fn told_gone(chat: &mut Chat, why: &str) {
+    let id = chat.row(0);
+    chat.act(|view, cx| {
+        let session = view
+            .sessions
+            .iter()
+            .find(|s| s.agent.id == id)
+            .map(|s| s.agent.outbox_key())
+            .unwrap();
+        let data = json!({"id": "q0", "session": session, "why": why});
+        view.source.take_event("outbox.removed", data);
+        view.sync_tools(cx);
+    });
+    chat.window.run_until_parked();
+}
+
+fn edits_asked(chat: &Chat) -> Vec<Value> {
+    chat.calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(op, _)| op == ops::OUTBOX_EDIT)
+        .map(|(_, args)| serde_json::from_str(args).unwrap())
+        .collect()
+}
 
 fn opened(cx: &mut TestAppContext, dir: &Scratch) -> Chat {
     let at = dir.path().to_owned();
@@ -151,6 +187,7 @@ fn a_message_gone_while_the_app_was_away_leaves_the_change_in_the_box(cx: &mut T
     typed(&mut chat, " and more");
 
     restart(&mut chat);
+    refused(&mut chat, ops::OUTBOX_HOLD, NO_MESSAGE);
     seed(&mut chat, &[]);
     chat.pass(1000);
     assert!(!editing(&mut chat));
@@ -210,4 +247,152 @@ fn a_window_closed_in_the_middle_of_an_edit_opens_with_the_edit(cx: &mut TestApp
     assert_eq!(chat.box_text(), "queued words and more");
     chat.act(|view, cx| view.cancel_edit(cx));
     assert_eq!(chat.box_text(), "abc");
+}
+
+#[gpui::test]
+fn a_message_not_listed_yet_keeps_the_edit(cx: &mut TestAppContext) {
+    let dir = Scratch::new("edit-unlisted");
+    let mut chat = opened(cx, &dir);
+    started(&mut chat);
+    typed(&mut chat, " and more");
+
+    restart(&mut chat);
+    seed(&mut chat, &[]);
+    chat.pass(1000);
+    assert!(editing(&mut chat));
+    assert_eq!(chat.box_text(), "queued words and more");
+    assert_eq!(chat.error(), None);
+    queued(&mut chat);
+    chat.pass(1000);
+    press_return(&mut chat);
+    chat.window.run_until_parked();
+    assert_eq!(saved(&chat), ["queued words and more"]);
+    assert_eq!(chat.texts(), Vec::<String>::new());
+    assert_eq!(chat.box_text(), "abc");
+}
+
+#[gpui::test]
+fn an_open_edit_outlives_a_row_that_is_only_missing(cx: &mut TestAppContext) {
+    for (why, typed_on, back) in [
+        ("sent", " and more", "queued words and more\n\nabc"),
+        ("removed", "", "abc"),
+    ] {
+        let dir = Scratch::new("edit-missing");
+        let mut chat = opened(cx, &dir);
+        started(&mut chat);
+        typed(&mut chat, typed_on);
+        seed(&mut chat, &[]);
+        chat.pass(1000);
+        assert!(editing(&mut chat), "{why}");
+        assert_eq!(chat.error(), None, "{why}");
+
+        told_gone(&mut chat, why);
+        assert!(!editing(&mut chat), "{why}");
+        assert_eq!(chat.box_text(), back, "{why}");
+        let note = chat.error();
+        assert_eq!(note.as_deref(), Some(t::chat::outbox_already_sent()));
+    }
+}
+
+#[gpui::test]
+fn a_save_nobody_answered_is_not_put_back_as_unsent(cx: &mut TestAppContext) {
+    let dir = Scratch::new("edit-unheard");
+    let mut chat = opened(cx, &dir);
+    started(&mut chat);
+    typed(&mut chat, " and more");
+    unanswered(&mut chat);
+    press_return(&mut chat);
+    let id = chat.row(0);
+    let on_disk = crate::chat::drafts::split(&crate::chat::drafts::load(dir.path())).1;
+    let kept = on_disk.get(&id).and_then(|kept| kept.unheard.as_deref());
+    assert_eq!(kept, Some("queued words and more"), "kept before asking");
+    chat.window.run_until_parked();
+
+    restart(&mut chat);
+    refused(&mut chat, ops::OUTBOX_HOLD, NO_MESSAGE);
+    seed(&mut chat, &[]);
+    chat.pass(1000);
+    assert!(!editing(&mut chat));
+    assert_eq!(chat.box_text(), "abc");
+    let note = chat.error();
+    assert_eq!(note.as_deref(), Some(t::chat::outbox_maybe_sent()));
+}
+
+#[gpui::test]
+fn words_typed_after_an_unanswered_save_stay_in_the_box(cx: &mut TestAppContext) {
+    let dir = Scratch::new("edit-unheard-more");
+    let mut chat = opened(cx, &dir);
+    started(&mut chat);
+    typed(&mut chat, " and more");
+    unanswered(&mut chat);
+    press_return(&mut chat);
+    chat.window.run_until_parked();
+    assert!(editing(&mut chat));
+    typed(&mut chat, " also");
+
+    told_gone(&mut chat, "sent");
+    assert!(!editing(&mut chat));
+    assert_eq!(chat.box_text(), "also\n\nabc");
+    let note = chat.error();
+    assert_eq!(note.as_deref(), Some(t::chat::outbox_maybe_sent()));
+}
+
+#[gpui::test]
+fn a_save_the_daemon_refused_leaves_the_words_unsent(cx: &mut TestAppContext) {
+    let dir = Scratch::new("edit-refused");
+    let mut chat = opened(cx, &dir);
+    started(&mut chat);
+    typed(&mut chat, " and more");
+    refused(&mut chat, ops::OUTBOX_EDIT, BUSY);
+    press_return(&mut chat);
+    chat.window.run_until_parked();
+
+    told_gone(&mut chat, "sent");
+    assert_eq!(chat.box_text(), "queued words and more\n\nabc");
+    let note = chat.error();
+    assert_eq!(note.as_deref(), Some(t::chat::outbox_already_sent()));
+}
+
+#[gpui::test]
+fn a_save_that_went_in_unanswered_is_the_base_of_the_next(cx: &mut TestAppContext) {
+    let dir = Scratch::new("edit-went-in");
+    let mut chat = opened(cx, &dir);
+    started(&mut chat);
+    typed(&mut chat, " and more");
+    unanswered(&mut chat);
+    press_return(&mut chat);
+    chat.window.run_until_parked();
+    typed(&mut chat, " also");
+
+    restart(&mut chat);
+    chat.silent.lock().unwrap().clear();
+    seed(&mut chat, &[("q0", 0, "queued words and more")]);
+    chat.pass(1000);
+    assert!(editing(&mut chat));
+    press_return(&mut chat);
+    chat.window.run_until_parked();
+    let asked = edits_asked(&chat);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["from"], "queued words and more");
+    assert_eq!(asked[0]["text"], "queued words and more also");
+}
+
+#[gpui::test]
+fn a_save_that_never_arrived_leaves_the_words_unsent(cx: &mut TestAppContext) {
+    let dir = Scratch::new("edit-never-arrived");
+    let mut chat = opened(cx, &dir);
+    started(&mut chat);
+    typed(&mut chat, " and more");
+    unanswered(&mut chat);
+    press_return(&mut chat);
+    chat.window.run_until_parked();
+
+    restart(&mut chat);
+    queued(&mut chat);
+    chat.pass(1000);
+    assert!(editing(&mut chat));
+    told_gone(&mut chat, "sent");
+    assert_eq!(chat.box_text(), "queued words and more\n\nabc");
+    let note = chat.error();
+    assert_eq!(note.as_deref(), Some(t::chat::outbox_already_sent()));
 }

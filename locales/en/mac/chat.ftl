@@ -614,6 +614,8 @@ chat-outbox-copy-attach = Copy Attach Command
 chat-outbox-editing = Editing a queued message
 # The note when a queued message was taken before its edit went in.
 chat-outbox-already-sent = Already sent
+# The note when a queued message left while a save of the edit had no answer: the typed change may have gone out with it.
+chat-outbox-maybe-sent = Your change may have been sent. Check the conversation.
 # The note when a queued message got more text (another message joined it) while it was being edited. The box then shows its current text.
 chat-outbox-changed = It changed while you edited it. Check the text, then press Return again.
 # The same note when the box was reset to the message's current text, so the typed edit is gone.

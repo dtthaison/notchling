@@ -13,6 +13,7 @@ pub struct KeptEdit {
     pub session: String,
     pub was: String,
     pub text: String,
+    pub unheard: Option<String>,
 }
 
 impl KeptEdit {
@@ -24,6 +25,7 @@ impl KeptEdit {
     pub fn saved(&self) -> String {
         json!({
             "id": self.outbox_id, "session": self.session, "was": self.was, "text": self.text,
+            "unheard": self.unheard,
         })
         .to_string()
     }
@@ -36,6 +38,7 @@ impl KeptEdit {
             session: field("session")?,
             was: field("was")?,
             text: field("text")?,
+            unheard: field("unheard"),
         })
     }
 }
@@ -129,6 +132,7 @@ mod tests {
             session: "codex:s1".into(),
             was: "queued".into(),
             text: "queued, changed\n\"quoted\"".into(),
+            unheard: Some("queued, sent".into()),
         };
         put_all(
             dir.path(),

@@ -267,8 +267,9 @@ fn a_message_that_leaves_the_list_keeps_every_word(cx: &mut TestAppContext) {
         chat.type_more(typed);
         chat.window.run_until_parked();
         chat.act(|view, cx| {
-            view.source.seed_outbox(&[]);
             let agent = view.selected_session().unwrap().agent.clone();
+            let gone = json!({"id": "q0", "session": agent.outbox_key(), "why": "removed"});
+            view.source.take_event("outbox.removed", gone);
             view.leave_lost_edit(&agent, cx);
         });
         chat.window.run_until_parked();

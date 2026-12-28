@@ -2017,6 +2017,12 @@ pub mod words {
             OUTBOX_ALREADY_SENT.get()
         }
 
+        pub const OUTBOX_MAYBE_SENT: Text = Text(0x54589833);
+
+        pub fn outbox_maybe_sent() -> &'static str {
+            OUTBOX_MAYBE_SENT.get()
+        }
+
         pub const OUTBOX_CHANGED: Text = Text(0xaee47cfe);
 
         pub fn outbox_changed() -> &'static str {
@@ -5832,6 +5838,7 @@ pub(super) const MODULE: Module = Module {
         ("chat-outbox-copy-attach", Body::Plain("Copy Attach Command")),
         ("chat-outbox-editing", Body::Plain("Editing a queued message")),
         ("chat-outbox-already-sent", Body::Plain("Already sent")),
+        ("chat-outbox-maybe-sent", Body::Plain("Your change may have been sent. Check the conversation.")),
         ("chat-outbox-changed", Body::Plain("It changed while you edited it. Check the text, then press Return again.")),
         ("chat-outbox-changed-shown", Body::Plain("It changed while you edited it. Your edit was not saved; the box shows its current text.")),
         ("chat-outbox-changed-both", Body::Plain("It changed while you edited it. The box has your text first, then its current text. Check it, then press Return again.")),

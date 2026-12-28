@@ -4,7 +4,9 @@ use gpui::{Div, Styled};
 use notchling_kit::ui::icon;
 use notchling_kit::{Appearance, Icon, Ink};
 
-use notchling_engine::outbox::{is_settled, Tool, CHANGED, HOLD_LEASE_MS, STARTED_REASON};
+use notchling_engine::outbox::{
+    is_settled, Tool, BEING_SENT, BUSY, CHANGED, HOLD_LEASE_MS, STARTED_REASON,
+};
 use notchling_engine::reply::exec::wake_open_elsewhere;
 use notchling_locale as t;
 use serde_json::{json, Value};
@@ -19,6 +21,13 @@ use crate::tools::requests::Pick;
 fn has_started(failure: &SendFailure) -> bool {
     let reason = failure.data.as_ref().and_then(|data| data.get("reason"));
     reason.and_then(|reason| reason.as_str()) == Some(STARTED_REASON)
+}
+
+pub fn may_have_gone_in(failure: &SendFailure, session: &str) -> bool {
+    let refused = has_started(failure)
+        || is_settled(&failure.message)
+        || matches!(failure.message.as_str(), CHANGED | BEING_SENT | BUSY);
+    failure.unanswered() || (!refused && notchling_cluster::Qualified::parse(session).is_some())
 }
 
 pub(super) fn tool_name(tool: Tool) -> &'static str {
@@ -236,6 +245,7 @@ pub struct Editing {
     pub was: String,
     pub round: u64,
     pub sending: bool,
+    pub unheard: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -283,12 +293,7 @@ impl Editing {
                 note: Some(t::chat::outbox_changed().to_owned()),
                 refresh: true,
             },
-            Err(message) if is_settled(message) => EditEnd {
-                leave: true,
-                draft: Some(self.left(text)),
-                note: Some(t::chat::outbox_already_sent().to_owned()),
-                refresh: false,
-            },
+            Err(message) if is_settled(message) => self.gone(text, t::chat::outbox_already_sent()),
             Err(message) => EditEnd {
                 leave: false,
                 draft: None,
@@ -300,14 +305,28 @@ impl Editing {
 
     pub fn refused(&self, failure: &SendFailure, text: &str) -> EditEnd {
         if has_started(failure) {
-            return EditEnd {
-                leave: true,
-                draft: Some(self.left(text)),
-                note: Some(failure.message.clone()),
-                refresh: false,
-            };
+            return self.gone(text, &failure.message);
         }
         self.finished(Err(&failure.message), text)
+    }
+
+    fn gone(&self, text: &str, note: &str) -> EditEnd {
+        let (draft, note) = match &self.unheard {
+            Some(sent) => {
+                let since = match self.own(text) {
+                    true => added(sent, text),
+                    false => "",
+                };
+                (both(since, &self.before), t::chat::outbox_maybe_sent())
+            }
+            None => (self.left(text), note),
+        };
+        EditEnd {
+            leave: true,
+            draft: Some(draft),
+            note: Some(note.to_owned()),
+            refresh: false,
+        }
     }
 
     pub fn hold_refused(&self, failure: &SendFailure, text: &str) -> EditEnd {

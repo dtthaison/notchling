@@ -44,7 +44,8 @@ impl Shared {
             }
             topics::OUTBOX_CHANGED | topics::OUTBOX_REMOVED => {
                 let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                if state.outbox.apply(&event, now_ms()) {
+                let removal = event.event == topics::OUTBOX_REMOVED;
+                if state.outbox.apply(&event, now_ms()) || removal {
                     state.generation += 1;
                 }
             }

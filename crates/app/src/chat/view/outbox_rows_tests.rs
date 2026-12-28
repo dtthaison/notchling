@@ -14,6 +14,7 @@ fn editing() -> Editing {
         was: "the queued text".into(),
         round: 1,
         sending: false,
+        unheard: None,
     }
 }
 
@@ -436,5 +437,17 @@ fn a_sent_word_counts_as_kept_only_whole_or_typed_on_at_the_very_end() {
         ("", "no"),
     ] {
         assert!(!holds_words(text, sent), "{text:?} {sent:?}");
+    }
+}
+
+#[test]
+fn a_lost_answer_from_another_mac_may_mean_the_save_went_in() {
+    let local = "codex:abc";
+    let remote = "fedcba9876543210/codex:abc";
+    let lost = said("the cluster node didn't answer");
+    assert!(may_have_gone_in(&lost, remote));
+    assert!(!may_have_gone_in(&lost, local));
+    for refused in [CHANGED, BEING_SENT, NO_MESSAGE] {
+        assert!(!may_have_gone_in(&said(refused), remote), "{refused}");
     }
 }
