@@ -465,6 +465,10 @@ fn other_sessions_do_not_see_chrome_in_the_list() {
         hidden(session(Tool::Claude, agent(AgentTarget::Process(7)))),
         0
     );
+    assert_eq!(
+        hidden(session(Tool::Codex, agent(AgentTarget::Process(0)))),
+        0
+    );
     let mut remote = agent(AgentTarget::Job("j1".into()));
     remote.node = Some(NodeRef {
         id: "n1".into(),

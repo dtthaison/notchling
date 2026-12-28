@@ -30,6 +30,7 @@ pub(super) fn footer_status(
             .as_ref()
             .filter(|(row, _)| Some(row) == view.selected.as_ref())
             .is_none()
+        && view.unsure_here().is_none()
         && view.chrome_note().is_none()
         && view.reload_note().is_none()
         && view.offline_note().is_none()

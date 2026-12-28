@@ -33,6 +33,7 @@ import 'slash_commands.dart';
 import 'composer.dart';
 import 'pending_card.dart';
 import 'folder_gone_notice.dart';
+import 'turn_failed_notice.dart';
 
 class ChatScreen extends ConsumerWidget {
   const ChatScreen({super.key});
@@ -221,6 +222,7 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
+                  TurnFailedNotice(sessionId: id),
                   SmoothSize(
                     alignment: Alignment.bottomCenter,
                     child: Consumer(

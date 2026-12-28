@@ -3,6 +3,7 @@ use crate::agy_ops::AgyOps;
 use crate::agy_programs::{without_ended, Held, Programs};
 use crate::layout::Layout;
 use crate::left_turns::LeftTurns;
+use crate::turn_failures::{LastTurn, Seen, TurnFailures};
 use notchling_bridge::live::ForeignLive;
 use notchling_cluster::Qualified;
 use notchling_engine::bridge::foreign::{self, ForeignRow, Tool};
@@ -18,7 +19,7 @@ use notchling_engine::tools::codex::list as codex_list;
 use notchling_engine::tools::notchling_agent::list as notchling_list;
 use notchling_local_api::ApiError;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -58,6 +59,13 @@ pub struct EverySession {
 }
 
 type SharedRemovals = Arc<OnceLock<Arc<Removals>>>;
+pub(crate) type SharedFailures = Arc<OnceLock<Arc<TurnFailures>>>;
+
+#[derive(Clone, Default)]
+struct Counting {
+    removals: SharedRemovals,
+    failures: SharedFailures,
+}
 
 struct Roots {
     codex_sessions: PathBuf,
@@ -105,11 +113,11 @@ impl EverySession {
             folder: delegate_jobs::folder(&roots.data_dir),
             read: Box::new(move || delegate_jobs::hidden_in(&data_dir)),
         };
-        let removals = SharedRemovals::default();
+        let counting = Counting::default();
         let sources = vec![
             codex_source(&roots),
-            antigravity_cli_source(&roots, removals.clone()),
-            antigravity_app_source(&roots, removals.clone()),
+            antigravity_cli_source(&roots, counting.clone()),
+            antigravity_app_source(&roots, counting.clone()),
             notchling_source(&roots),
         ];
         let mut past = Vec::new();
@@ -121,10 +129,10 @@ impl EverySession {
                 &agent_home,
             )));
         }
-        let mut every = EverySession::of(agent_home, Kept::new(jobs, sources));
+        let mut every = EverySession::of(agent_home, Kept::new(jobs, sources, counting.failures));
         every.data_dir = roots.data_dir;
         every.past = past;
-        every.removals = removals;
+        every.removals = counting.removals;
         every
     }
 
@@ -199,6 +207,18 @@ impl EverySession {
         let _ = self.left.set(left);
     }
 
+    pub fn attach_failures(&self, failures: Arc<TurnFailures>) {
+        self.kept.attach_failures(failures);
+    }
+
+    pub fn settle_failures(&self, now_ms: i64) {
+        let unread = self.kept.unread_failures(now_ms);
+        let tools: BTreeSet<&str> = unread.iter().filter_map(|row| tool_of(row)).collect();
+        for tool in tools {
+            self.kept.refresh(now_ms, Rule::OnDemand, Some(tool));
+        }
+    }
+
     pub fn attach_running(&self, running: Running) {
         self.kept.attach_running(running);
     }
@@ -247,13 +267,23 @@ impl EverySession {
     }
 
     pub fn rows(&self, now_ms: i64) -> Vec<ForeignRow> {
-        self.agents(now_ms).iter().map(foreign_row).collect()
+        self.agents(now_ms)
+            .iter()
+            .map(|a| self.told_row(a))
+            .collect()
     }
 
     pub fn rows_now(&self, now_ms: i64) -> Vec<ForeignRow> {
         self.kept.refresh(now_ms, Rule::OnDemand, None);
         let rows = self.marked(self.kept.rows(None));
-        rows.iter().map(foreign_row).collect()
+        rows.iter().map(|a| self.told_row(a)).collect()
+    }
+
+    fn told_row(&self, agent: &Agent) -> ForeignRow {
+        ForeignRow {
+            turn_failed: self.kept.turn_failed(agent),
+            ..foreign_row(agent)
+        }
     }
 
     pub fn folders(&self, now_ms: i64) -> Vec<PathBuf> {
@@ -266,13 +296,14 @@ impl EverySession {
 
     pub fn values(&self, now_ms: i64) -> Vec<Value> {
         let agents = self.agents(now_ms);
-        as_values(&agents, &self.kept.elsewhere(&agents))
+        as_values(&agents, &self.kept.elsewhere(&agents), &self.kept)
     }
 
     pub fn delegated_values(&self, now_ms: i64) -> Vec<Value> {
         self.kept.refresh(now_ms, self.kept.caller_rule(), None);
         let delegated = self.kept.delegated();
-        let mut values = as_values(&delegated, &self.kept.elsewhere(&delegated));
+        let elsewhere = self.kept.elsewhere(&delegated);
+        let mut values = as_values(&delegated, &elsewhere, &self.kept);
         for value in &mut values {
             value["delegated"] = json!(true);
         }
@@ -286,7 +317,7 @@ impl Drop for EverySession {
     }
 }
 
-fn as_values(agents: &[Agent], elsewhere: &HashSet<String>) -> Vec<Value> {
+fn as_values(agents: &[Agent], elsewhere: &HashSet<String>, kept: &Kept) -> Vec<Value> {
     agents
         .iter()
         .filter_map(|agent| {
@@ -294,6 +325,11 @@ fn as_values(agents: &[Agent], elsewhere: &HashSet<String>) -> Vec<Value> {
             value["tool"] = json!(tool_of(&agent.id));
             if elsewhere.contains(&agent.id) {
                 value["elsewhere"] = json!(true);
+            }
+            match kept.last_turn(agent) {
+                Some(LastTurn::Failed(why)) => value["turnFailed"] = json!(why),
+                Some(LastTurn::WentOn) => value["wentOn"] = json!(true),
+                None => {}
             }
             Some(value)
         })
@@ -333,16 +369,16 @@ fn codex_source(roots: &Roots) -> Source {
 
 type ReadStore = fn(&Path, &Path, f64, Duration) -> Option<Vec<Row>>;
 
-fn antigravity_cli_source(roots: &Roots, removals: SharedRemovals) -> Source {
+fn antigravity_cli_source(roots: &Roots, counting: Counting) -> Source {
     let held = roots.agy_programs.cli.clone();
     let folder = roots.agy_root.clone();
-    antigravity_source(roots, folder, summaries::rows_checked, held, removals)
+    antigravity_source(roots, folder, summaries::rows_checked, held, counting)
 }
 
-fn antigravity_app_source(roots: &Roots, removals: SharedRemovals) -> Source {
+fn antigravity_app_source(roots: &Roots, counting: Counting) -> Source {
     let folder = app_store::root_beside(&roots.agy_root);
     let held = roots.agy_programs.app.clone();
-    antigravity_source(roots, folder, app_store::rows_checked, held, removals)
+    antigravity_source(roots, folder, app_store::rows_checked, held, counting)
 }
 
 fn antigravity_source(
@@ -350,7 +386,7 @@ fn antigravity_source(
     folder: PathBuf,
     read: ReadStore,
     held: Held,
-    removals: SharedRemovals,
+    counting: Counting,
 ) -> Source {
     let root = roots.agy_root.clone();
     let copy_dir = roots.agy_copy_dir.clone();
@@ -360,7 +396,14 @@ fn antigravity_source(
         read: Box::new(move |_, now_ms| {
             let now_secs = now_ms as f64 / 1000.0;
             let rows = read(&root, &copy_dir, now_secs, Duration::ZERO)?;
-            if let Some(removals) = removals.get() {
+            if let Some(failures) = counting.failures.get() {
+                failures.seen(rows.iter().map(|row| Seen {
+                    row: row.row_id(),
+                    count: row.steps,
+                    written_ms: written_ms(row),
+                }));
+            }
+            if let Some(removals) = counting.removals.get() {
                 let counted = rows.iter().map(|row| (row.row_id(), row.steps));
                 removals.seen(counted, now_ms);
             }
@@ -424,7 +467,12 @@ fn foreign_row(agent: &Agent) -> ForeignRow {
         working: agent.group == AgentGroup::Working,
         needs_input: agent.group == AgentGroup::NeedsInput,
         transcript_path: agent.transcript_path.clone(),
+        turn_failed: None,
     }
+}
+
+fn written_ms(row: &Row) -> i64 {
+    (row.modified * 1000.0) as i64
 }
 
 pub fn agy_agent(row: &Row) -> Agent {
@@ -452,7 +500,7 @@ pub fn agy_agent(row: &Row) -> Agent {
         }
         .to_owned(),
         detail: None,
-        since_ms: (row.modified * 1000.0) as i64,
+        since_ms: written_ms(row),
         target: AgentTarget::Resume {
             session_id: row.id.clone(),
             cwd: row.folder.clone(),
@@ -496,6 +544,9 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod failing_tests;
 
 #[cfg(test)]
 mod removing_tests;

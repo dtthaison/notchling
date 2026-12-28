@@ -618,6 +618,11 @@ class AppL10nEn extends AppL10n {
   String get chatToolsExpand => 'Expand';
 
   @override
+  String chatTurnFailedNotice(String why) {
+    return 'This turn failed. $why';
+  }
+
+  @override
   String get chatUnmuteSession => 'Unmute this session';
 
   @override

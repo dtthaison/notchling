@@ -358,10 +358,12 @@ fn a_turn_ends_as_the_swift_runner_judged_it() {
         "stopped on purpose"
     );
     assert_eq!(failure_of(&exit(None, true), "x"), None, "a signal");
-    assert_eq!(
-        failure_of(&exit(Some(1), false), ""),
-        Some("Codex exited with code 1.".to_string())
-    );
+    for nothing in ["", " \n"] {
+        assert_eq!(
+            failure_of(&exit(Some(1), false), nothing),
+            Some("Codex exited with code 1.".to_string())
+        );
+    }
     assert_eq!(
         failure_of(&exit(Some(1), false), "rate limited"),
         Some("rate limited".to_string())

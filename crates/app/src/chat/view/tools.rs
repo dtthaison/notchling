@@ -1,13 +1,19 @@
 use notchling_locale as t;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui::{App, AppContext, Context, Entity, FocusHandle, Focusable, Global, Subscription};
 
 #[derive(Clone, Default)]
-struct SavedDrafts(HashMap<String, String>);
+pub(super) struct SavedDrafts(HashMap<String, String>);
 
 impl Global for SavedDrafts {}
+
+#[cfg(test)]
+pub(super) struct DraftsAt(pub std::path::PathBuf);
+
+#[cfg(test)]
+impl Global for DraftsAt {}
 use notchling_engine::catalog::{ModelInfo, Tool as CatalogTool};
 use notchling_engine::contract::channel::{self, Channel};
 use notchling_engine::contract::Tool as RowTool;
@@ -23,6 +29,7 @@ use crate::acting::{Acting, Request};
 use crate::actions::SendFailure;
 use crate::chat::claude_picker::Picks;
 use crate::chat::data::{Session, Tool};
+use crate::chat::drafts::KeptEdit;
 use crate::chat::outbox::{
     deliver, drop_covered, forget, hidden_by_bubbles, hidden_queued, unbubbled_entries, waiting_in,
     Bubble,
@@ -78,6 +85,7 @@ pub fn remote_in(root: &crate::chat::data::DataRoot) -> String {
 pub struct ChatTools {
     pub live: ToolLive,
     pub elsewhere: Arc<BTreeSet<String>>,
+    pub failed_rows: Arc<BTreeMap<String, String>>,
     pub job_marks: Arc<crate::session_source::JobMarks>,
     pub held: BTreeSet<String>,
     pub drafts: HashMap<String, String>,
@@ -92,6 +100,7 @@ pub struct ChatTools {
     pub agy_note: Option<(String, &'static str)>,
     pub edit_notes: HashMap<String, String>,
     pub editing: Option<Editing>,
+    pub kept: HashMap<String, KeptEdit>,
     pub edit_round: u64,
     pub hold_sent_ms: i64,
     pub picks: HashMap<String, Pick>,
@@ -137,15 +146,17 @@ impl ChatTools {
                 TextEditorEvent::Submit => this.send_text(cx),
             },
         );
+        let (drafts, kept) = cx
+            .try_global::<SavedDrafts>()
+            .map(|saved| crate::chat::drafts::split(&saved.0))
+            .unwrap_or_default();
         ChatTools {
             live: ToolLive::default(),
             elsewhere: Arc::default(),
+            failed_rows: Arc::default(),
             job_marks: Arc::default(),
             held: BTreeSet::new(),
-            drafts: cx
-                .try_global::<SavedDrafts>()
-                .map(|d| d.0.clone())
-                .unwrap_or_default(),
+            drafts,
             preview_sending: false,
             preview_compact_failed: None,
             gate: SendGate::default(),
@@ -157,6 +168,7 @@ impl ChatTools {
             agy_note: None,
             edit_notes: HashMap::new(),
             editing: None,
+            kept,
             edit_round: 0,
             hold_sent_ms: 0,
             picks: HashMap::new(),
@@ -352,7 +364,7 @@ impl ChatView {
         self.tools.agy_note.take_if(|(row, _)| *row == id);
         self.tools.unknown_slash = None;
         self.tools.gate.unmark(&id);
-        self.slash_typed(&text);
+        self.slash_typed(&text, cx);
         self.save_draft(&id, &text, cx);
         if text.is_empty() {
             self.tools.drafts.remove(&id);
@@ -380,15 +392,20 @@ impl ChatView {
     }
 
     pub(super) fn share_drafts(&self, cx: &mut Context<Self>) {
-        cx.set_global(SavedDrafts(self.tools.drafts.clone()));
+        cx.set_global(SavedDrafts(self.tools.saved_drafts()));
     }
 
-    pub(super) fn save_draft(&self, id: &str, text: &str, _cx: &mut Context<Self>) -> bool {
-        self.drafts_dir()
-            .is_none_or(|dir| crate::chat::drafts::put(&dir, id, text).is_ok())
+    pub(super) fn save_draft(&self, id: &str, text: &str, cx: &mut Context<Self>) -> bool {
+        self.drafts_dir(cx).is_none_or(|dir| {
+            crate::chat::drafts::put_all(&dir, &self.tools.entries(id, text)).is_ok()
+        })
     }
 
-    fn drafts_dir(&self) -> Option<std::path::PathBuf> {
+    fn drafts_dir(&self, _cx: &App) -> Option<std::path::PathBuf> {
+        #[cfg(test)]
+        if let Some(at) = _cx.try_global::<DraftsAt>() {
+            return Some(at.0.clone());
+        }
         self.root
             .fixture
             .is_none()
@@ -399,10 +416,11 @@ impl ChatView {
         if cx.has_global::<SavedDrafts>() {
             return;
         }
-        let Some(dir) = self.drafts_dir() else {
+        let Some(dir) = self.drafts_dir(cx) else {
             return;
         };
-        self.tools.drafts = crate::chat::drafts::load(&dir);
+        let saved = crate::chat::drafts::load(&dir);
+        (self.tools.drafts, self.tools.kept) = crate::chat::drafts::split(&saved);
         self.share_drafts(cx);
     }
 
@@ -421,7 +439,9 @@ impl ChatView {
         let view = self.source.view();
         self.forget_ended_stop(&view.tools);
         self.tools.live = view.tools;
-        self.tools.elsewhere = view.others.map(|o| o.elsewhere).unwrap_or_default();
+        let others = view.others.unwrap_or_default();
+        self.tools.elsewhere = others.elsewhere;
+        self.tools.failed_rows = others.failed;
         self.tools.job_marks = view.job_marks;
     }
 
@@ -517,6 +537,10 @@ impl ChatView {
             self.mark_reply(&id, cx);
             return;
         }
+        let tool = super::tool::adapter(&session);
+        if tool.hand_off(self).is_some() && tool.intercept(self, &session, &text, cx) {
+            return;
+        }
         if anyway {
             self.tools.unknown_slash.take_if(|(row, _, _)| *row == id);
         }
@@ -524,11 +548,13 @@ impl ChatView {
         if from_box && checked && self.hold_unknown_slash(&session, &text, cx) {
             return;
         }
-        let tool = super::tool::adapter(&session);
+        if self.run_listed_command(&session, &text, from_box, cx) {
+            return;
+        }
         if tool.intercept(self, &session, &text, cx) {
             return;
         }
-        if editing.as_ref().is_some_and(|e| e.sending) {
+        if editing.as_ref().is_some_and(|e| e.is_saving()) {
             self.keep_in_box(&id, t::chat::session_action_busy(), cx);
             return;
         }
@@ -610,9 +636,10 @@ impl ChatView {
                     self.tools.adopted.remove(&held);
                     self.mark_used(&row);
                     if self.selected.as_deref() == Some(held.as_str()) {
-                        self.selected = Some(row);
+                        self.selected = Some(row.clone());
                         self.loading = true;
                         self.show_draft(cx);
+                        self.refresh_slash_commands(&row, cx);
                     }
                 }
                 self.reload_now(cx);
@@ -830,7 +857,8 @@ impl ChatView {
         };
         self.source
             .settle_outbox_for(&session.agent, &self.conversation);
-        self.leave_lost_edit(&session.agent, cx);
+        self.resume_edit(&session.agent, cx);
+        self.follow_edit(&session.agent, cx);
         let id = session.agent.id;
         let now = now_ms();
         if let Some(list) = self.tools.outgoing.get_mut(&id) {
@@ -843,6 +871,7 @@ impl ChatView {
         for (row, queued) in self.tools.queued.iter_mut() {
             queued.truncate(self.tools.live.waiting(row));
         }
+        self.refresh_slash_commands(&id, cx);
         if session.tool == Tool::Notchling {
             self.fetch_notchling(&id, session.agent.since_ms, cx);
             return;

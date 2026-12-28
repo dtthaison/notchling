@@ -37,6 +37,7 @@ impl ClaudeProvider {
         Capability::PhoneReply,
         Capability::ClusterLogin,
         Capability::DelegateCaller,
+        Capability::CommandSlash,
     ];
 }
 

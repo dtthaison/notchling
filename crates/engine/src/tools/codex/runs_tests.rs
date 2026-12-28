@@ -404,6 +404,23 @@ fn a_turn_the_user_stops_ends_without_an_error() {
 }
 
 #[test]
+fn a_turn_the_user_stops_has_no_reason_however_it_exits() {
+    for exit in exits_after_a_stop() {
+        let (runs, spawner, sink) = setup();
+        let mut run = FakeRun::held(&[STARTED, TURN_STARTED]).stderr("error: interrupted");
+        run.on_interrupt = exit;
+        spawner.push(run);
+        assert_eq!(
+            runs.send_if_idle(request("more", Some("sess-1"))),
+            went_out()
+        );
+        assert!(runs.stop("sess-1"));
+        assert_eq!(sink.wait_for(2)[1], ended("sess-1", None), "{exit:?}");
+        idle(&runs);
+    }
+}
+
+#[test]
 fn an_error_before_the_turn_ends_the_start_at_once() {
     for session in [Some("sess-1"), None] {
         let (runs, spawner, _sink) = setup();
@@ -926,3 +943,6 @@ fn a_message_queued_while_a_turn_is_starting_runs_in_its_folder() {
     idle(&runs);
     assert_eq!(spawner.specs()[1].cwd, "/work");
 }
+
+#[path = "runs_stop_tests.rs"]
+mod stop;

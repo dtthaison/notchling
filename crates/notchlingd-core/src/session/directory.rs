@@ -97,6 +97,9 @@ pub trait Directory: Send + Sync {
     ) -> Option<Result<Vec<Command>, NotLoaded>> {
         None
     }
+    fn commands_in(&self, _tool: ToolId, _folder: &str) -> Option<Result<Vec<Command>, NotLoaded>> {
+        None
+    }
     fn account_dir(&self, _account: &str) -> Option<Option<String>> {
         None
     }

@@ -27,7 +27,6 @@
   "claude account.manage",
   "claude account.switch",
   "claude catalog.models",
-  "claude command.slash",
   "claude conversation.context",
   "claude conversation.follow",
   "claude conversation.read",

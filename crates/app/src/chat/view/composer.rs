@@ -87,6 +87,7 @@ fn status(
     a: Appearance,
     cx: &Context<ChatView>,
 ) -> Option<Div> {
+    let mut copies = false;
     let (text, ink) = if let Some(state) = view.bring_back_note() {
         let ink = if state.failed() {
             Ink::Needs
@@ -109,6 +110,9 @@ fn status(
         .map(|(_, note)| *note)
     {
         (sentence(note), Ink::TextMuted)
+    } else if view.unsure_here().is_some() {
+        copies = true;
+        (sentence(t::chat::outbox_maybe_sent()), Ink::Needs)
     } else if let Some(note) = view.chrome_note().or_else(|| view.reload_note()) {
         (note, Ink::TextMuted)
     } else if let Some(note) = view.offline_note() {
@@ -129,12 +133,14 @@ fn status(
     } else {
         (sentence(control.tooltip?), Ink::TextFaint)
     };
-    Some(
-        label(&text, TypeRole::Meta, ink, a)
-            .w_full()
-            .elide()
-            .part_at("Composer Hint", Corner::Trailing, a, cx),
-    )
+    let line = label(&text, TypeRole::Meta, ink, a)
+        .w_full()
+        .elide()
+        .part_at("Composer Hint", Corner::Trailing, a, cx);
+    Some(match copies {
+        true => super::unsure_note::with_copy(line, a, cx),
+        false => line,
+    })
 }
 
 fn marked_here(view: &ChatView) -> bool {
@@ -374,7 +380,7 @@ pub struct Preview {
 #[derive(Default)]
 pub struct State {
     preview: Preview,
-    add_menu: bool,
+    pub(super) add_menu: bool,
 }
 
 impl Preview {
@@ -454,6 +460,11 @@ impl ChatView {
 
     fn toggle_add_menu(&mut self, cx: &mut Context<Self>) {
         self.composer.add_menu = !self.composer.add_menu;
+        if self.composer.add_menu {
+            if let Some(id) = self.selected.clone() {
+                self.fetch_slash_commands(&id, cx);
+            }
+        }
         cx.notify();
     }
 }
@@ -923,6 +934,7 @@ pub fn render(view: &ChatView, a: Appearance, window: &Window, cx: &mut Context<
                         )
                     }))
                     .children(view.compact_failed_row(a, cx))
+                    .children(view.turn_failed_row(a, cx))
                     .children(editing_row(view, a, cx))
                     .children(super::slash_unknown_row::unknown_slash_row(view, a, cx))
                     .children(super::picture_note::row(view, a, cx)),

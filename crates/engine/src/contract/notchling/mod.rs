@@ -44,6 +44,7 @@ impl NotchlingProvider {
         Capability::DelegateTarget,
         Capability::PhoneReply,
         Capability::ConversationVisualize,
+        Capability::CommandSlash,
     ];
 }
 

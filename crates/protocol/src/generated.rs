@@ -318,6 +318,9 @@ pub struct Session {
     pub bot: Option<SessionBot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate: Option<SessionGate>,
+    /// Why the session's last turn failed, secrets masked. Sent until the next turn starts, and never for a turn the user stopped. The phone says it under the chat unless the chat already shows it. Additive: an older Mac sends none, an older phone ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_failed: Option<String>,
     /// The next prompt Claude Code suggests for an idle background job, as it shows in the job's input box. Sent only while the job is idle and has one. The phone shows it as grey text in an empty reply box and takes it on a tap; it is never sent by itself. Additive: an older Mac sends none, an older phone ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggested_reply: Option<String>,

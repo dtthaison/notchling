@@ -57,6 +57,7 @@ mod notchling_state;
 mod occlusion;
 mod opinions;
 mod outbox_edit;
+mod outbox_keep;
 mod outbox_rows;
 #[cfg(test)]
 mod outbox_wake_tests;
@@ -95,6 +96,10 @@ mod tasks;
 mod terminal;
 mod tool;
 mod tools;
+mod turn_failed;
+#[cfg(test)]
+mod turn_failed_view_tests;
+mod unsure_note;
 mod vault_cards;
 mod whats_new;
 mod worktrees_ask;
@@ -271,7 +276,7 @@ pub struct ChatView {
     terminal: terminal::State,
     simulator: simulator::State,
     slash: crate::chat::slash_menu::SlashMenu,
-    slash_commands: Option<(String, Vec<notchling_engine::control::slash::SlashCommand>)>,
+    slash_cache: crate::chat::slash_menu::CommandCache,
     slash_preview: Option<String>,
     _appearance_changes: Subscription,
     _parts_escape: Subscription,
@@ -611,7 +616,7 @@ impl ChatView {
             terminal: terminal::State::default(),
             simulator: simulator::State::default(),
             slash: Default::default(),
-            slash_commands: None,
+            slash_cache: Default::default(),
             slash_preview: None,
             overlay_open: false,
             page_covered: false,

@@ -51,6 +51,7 @@ impl CodexProvider {
         Capability::PhoneReply,
         Capability::DelegateCaller,
         Capability::ConversationVisualize,
+        Capability::CommandSlash,
     ];
 }
 

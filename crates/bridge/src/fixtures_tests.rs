@@ -329,6 +329,13 @@ fn queries(run: &mut Run) {
     let bot = Some("SessionsListResponse.bot");
     run.round_trip(&phone, "SessionsListRequest", none(), bot);
     phone.rig.backend.with(|s| s.sessions[1].bot = None);
+    phone.rig.backend.with(|s| {
+        s.sessions[3].tool = "codex".into();
+        s.sessions[3].turn_failed = Some("Usage limit reached.".into());
+    });
+    let failed = Some("SessionsListResponse.turn-failed");
+    run.round_trip(&phone, "SessionsListRequest", none(), failed);
+    phone.rig.backend.with(|s| s.sessions[3].turn_failed = None);
     suggested::sessions_list(run, &phone);
     phone.rig.backend.with(|s| {
         let row = &mut s.sessions[3];

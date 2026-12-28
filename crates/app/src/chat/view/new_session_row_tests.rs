@@ -483,6 +483,7 @@ fn stop_uses_the_named_claude_row_before_chat_adopts_it(cx: &mut TestAppContext)
 
 const TYPED: &str = "typed after sending";
 const PICTURE: &str = "/tmp/dropped-after-send.png";
+const EARLIER: &str = "typed before the edit";
 
 fn fill_draft_state(view: &mut ChatView, draft: &str) {
     use crate::chat::claude_picker::Picks;
@@ -512,10 +513,10 @@ fn fill_draft_state(view: &mut ChatView, draft: &str) {
         chat_row: draft.to_owned(),
         outbox_id: "o1".into(),
         session: "s1".into(),
-        before: String::new(),
+        before: EARLIER.into(),
         was: String::new(),
         round: 1,
-        sending: false,
+        save: Default::default(),
     });
 }
 
@@ -617,7 +618,10 @@ fn adopting_a_new_session_moves_all_of_its_draft_state(cx: &mut TestAppContext) 
             .is_some_and(|(r, _)| r == case.real));
         assert!(!view.tools.starting.contains_key(case.real));
         let saved = crate::chat::drafts::load(&dir);
-        assert_eq!(saved.get(case.real).map(String::as_str), Some(TYPED));
+        assert_eq!(saved.get(case.real).map(String::as_str), Some(EARLIER));
+        let edits = crate::chat::drafts::split(&saved).1;
+        assert_eq!(edits.get(case.real).map(|e| e.text.as_str()), Some(TYPED));
+        assert!(!saved.contains_key(&crate::chat::drafts::edit_key(&draft)));
         assert_eq!(saved.get(&key).map(String::as_str), Some(PICTURE));
         assert!(
             !saved.contains_key(&draft),

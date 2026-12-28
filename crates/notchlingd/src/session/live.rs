@@ -457,6 +457,29 @@ impl Directory for LiveDirectory {
         )
     }
 
+    fn commands_in(
+        &self,
+        tool: notchling_engine::contract::Tool,
+        folder: &str,
+    ) -> Option<Result<Vec<Command>, NotLoaded>> {
+        let target = Target {
+            id: String::new(),
+            tool: tool.name(),
+            folder: folder.to_string(),
+            name: String::new(),
+            remote: false,
+            state: TargetState::Ended,
+            also: Vec::new(),
+        };
+        commands_of(
+            &target,
+            None,
+            self.roots.main_dir.parent()?,
+            self.codex_home.as_deref(),
+            None,
+        )
+    }
+
     fn account_dir(&self, account: &str) -> Option<Option<String>> {
         if account.eq_ignore_ascii_case("main") {
             return Some(None);
