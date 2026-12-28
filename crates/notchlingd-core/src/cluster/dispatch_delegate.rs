@@ -96,7 +96,7 @@ impl DelegateRunner for RealDelegate {
         let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
         let daemon_stop = self.stop.clone();
         let merged = combined.clone();
-        let watch = std::thread::spawn(move || loop {
+        std::thread::spawn(move || loop {
             if daemon_stop.load(Ordering::SeqCst) || stop.load(Ordering::SeqCst) {
                 merged.store(true, Ordering::SeqCst);
                 return;
@@ -110,7 +110,6 @@ impl DelegateRunner for RealDelegate {
         });
         let result = self.run_with_stop(args, combined);
         drop(done_tx);
-        let _ = watch.join();
         result
     }
 }
