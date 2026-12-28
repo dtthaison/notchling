@@ -508,6 +508,50 @@ fn a_bots_own_run_is_in_no_list_whichever_tool_ran_it() {
 }
 
 #[test]
+fn a_run_in_the_data_folder_is_in_no_list_and_the_same_names_elsewhere_are() {
+    const HELPERS: [&str; 4] = [
+        "bots/homes/personal/assistant",
+        "bots/judge/j-0123456789abcdef",
+        "cluster/bot-runs/homes/rmac-1-2-3",
+        "checks/corrections",
+    ];
+    const SHOWN: [&str; 2] = ["checks/worktrees/agent-rule-1", "bots/worktrees/app/item-1"];
+    let fixture = Fixture::new("every-data-run");
+    let data = fixture.layout.data_dir.clone();
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join(notchling_engine::store::DB_NAME), "").unwrap();
+    let mine = fixture.dir.path("mine");
+    let mut n = 0;
+    let mut wanted = vec!["job-1".to_string()];
+    let mut run = |folder: PathBuf, shown: bool| {
+        n += 1;
+        let folder = folder.to_string_lossy().into_owned();
+        let thread = format!("019bbbbb-0000-7000-8000-{n:012}");
+        fixture.codex_in(&thread, None, "Say hello", &folder);
+        let conversation = format!("c0ffee00-1111-4222-8333-{n:012}");
+        fixture.antigravity_in(&conversation, "Say hello", "RUNNING", 5, &folder);
+        if shown {
+            wanted.push(format!("codex:{thread}"));
+            wanted.push(format!("agy:{conversation}"));
+        }
+    };
+    for place in HELPERS {
+        run(data.join(place), false);
+        run(mine.join(place), true);
+    }
+    for place in SHOWN {
+        run(data.join(place), true);
+    }
+    let got = ops_over(&fixture)
+        .call(&cli(), ops::SESSIONS_LIST, &json!({"tools": "all"}))
+        .unwrap();
+    let mut listed: Vec<String> = ids(&got).into_iter().map(|(id, _)| id).collect();
+    listed.sort();
+    wanted.sort();
+    assert_eq!(listed, wanted);
+}
+
+#[test]
 fn a_row_left_running_by_a_program_that_ended_is_not_working() {
     let quiet = "c0ffee00-1111-4222-8333-444455558888";
     let fixture = Fixture::new("every-ended");

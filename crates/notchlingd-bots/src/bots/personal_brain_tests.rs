@@ -316,3 +316,18 @@ fn the_pool_comes_from_delegate_models_and_spreads_claude_over_its_accounts() {
         Some("gone")
     );
 }
+
+#[test]
+fn a_turn_of_the_assistant_is_no_session_of_the_users() {
+    use notchling_engine::sessions::own_runs::is_own_run;
+    let dir = temp("own-run");
+    let home = notchling_work::bots::personal::home_for(&dir, "Personal", "assistant");
+    let home = home.expect("home").root().to_path_buf();
+    let p = pick("codex", ACTIVE_ACCOUNT);
+    let args = args_of(&req(&home, None, Some(&p)), &p, Path::new("turn.txt"));
+    let at = args.iter().position(|a| a == "--folder").expect("folder");
+    assert!(!is_own_run(&args[at + 1]), "a folder of the user's");
+    std::fs::write(dir.join(notchling_engine::store::DB_NAME), "").expect("data folder");
+    assert!(is_own_run(&args[at + 1]), "{}", args[at + 1]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -210,6 +210,10 @@ impl Rig {
 }
 
 fn rig(name: &str, approved: bool) -> Rig {
+    rig_in(name, approved, "trials")
+}
+
+fn rig_in(name: &str, approved: bool, trials: &str) -> Rig {
     let dir = temp(name);
     let now = Arc::new(AtomicI64::new(T0));
     let n = now.clone();
@@ -228,7 +232,7 @@ fn rig(name: &str, approved: bool) -> Rig {
         faked: Mutex::new(Vec::new()),
     });
     checks.link_evals(grader.clone());
-    let _ = checks.evals.trials_root.set(dir.join("trials"));
+    let _ = checks.evals.trials_root.set(dir.join(trials));
     let project = dir.join("project");
     std::fs::create_dir_all(project.join(".claude/rules")).unwrap();
     std::fs::write(project.join(SUBJECT), "Never borrow needlessly.").unwrap();
@@ -375,6 +379,27 @@ fn not_now_declines_and_the_user_runs_at_once() {
         .clone();
     assert_eq!(done["verdict"], "toolable");
     assert_eq!(r.brain.seen.lock().unwrap().len(), 10);
+}
+
+#[test]
+fn a_trial_of_an_eval_is_no_session_of_the_users() {
+    use notchling_engine::sessions::own_runs::is_own_run;
+    let root = crate::checks_evals::default_trials_root();
+    let root = root.file_name().and_then(|n| n.to_str()).unwrap();
+    let r = rig_in("own-run", true, root);
+    r.call(
+        Tier::App,
+        ops::CHECKS_EVALS_RUN,
+        json!({"path": r.project(), "eval": "no-borrow", "trials": 5}),
+    )
+    .unwrap();
+    r.wait();
+    let seen = r.brain.seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 10);
+    for args in &seen {
+        let at = args.iter().position(|a| a == "--folder").unwrap();
+        assert!(is_own_run(&args[at + 1]), "{}", args[at + 1]);
+    }
 }
 
 #[test]

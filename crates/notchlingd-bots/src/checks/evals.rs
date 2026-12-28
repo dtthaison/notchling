@@ -73,7 +73,7 @@ pub struct Evals {
 }
 
 pub fn default_trials_root() -> PathBuf {
-    std::env::temp_dir().join("notchling-evals")
+    std::env::temp_dir().join(notchling_engine::sessions::own_runs::EVALS_ROOT)
 }
 
 impl Evals {

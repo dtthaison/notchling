@@ -761,6 +761,23 @@ fn a_scan_with_nothing_on_reads_no_session() {
 }
 
 #[test]
+fn a_run_that_reads_the_chats_is_no_session_of_the_users() {
+    use notchling_engine::sessions::own_runs::is_own_run;
+    let tmp = TempDir::new("checks-corrections-own-run");
+    let runner = Arc::new(FakeRunner {
+        code: 1,
+        ..Default::default()
+    });
+    let data = tmp.path("data");
+    let classifier = DelegateClassifier::new(runner.clone(), Arc::new(ReadPool), &data);
+    assert!(classifier.classify("/p", READ_KEY, &two(), &[]).is_err());
+    let args = runner.args.lock().unwrap()[0].clone();
+    let at = args.iter().position(|a| a == "--folder").unwrap();
+    std::fs::write(data.join(notchling_engine::store::DB_NAME), "").unwrap();
+    assert!(is_own_run(&args[at + 1]), "{}", args[at + 1]);
+}
+
+#[test]
 fn delegate_args_add_the_account_only_for_claude() {
     let pick = ("claude".to_string(), "haiku".to_string(), String::new());
     let args = delegate_args(&pick, Path::new("/d"), Path::new("/d/p.md"));
