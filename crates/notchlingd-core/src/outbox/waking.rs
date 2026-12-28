@@ -14,7 +14,9 @@ use std::sync::atomic::Ordering;
 impl ClaudeCourier {
     pub(super) fn refused(&self, row: &Row, agent: &Agent, why: String) -> Failure {
         let login = agent.config_dir.as_deref();
-        let folder = self.acting.claude_refused(&why, agent, login);
+        let folder = (!self.unprompted(row))
+            .then(|| self.acting.claude_refused(&why, agent, login))
+            .flatten();
         let trustable = folder.is_some();
         lock(&self.memos)
             .entry(row.session.clone())
@@ -24,6 +26,10 @@ impl ClaudeCourier {
             return Failure::Wake(shown(&why, None));
         }
         Failure::Untrusted(why)
+    }
+
+    pub(super) fn unprompted(&self, row: &Row) -> bool {
+        self.acting.outbox().is_some_and(|o| o.unprompted(&row.id))
     }
 
     pub(super) fn taken_back(&self, row: &Row) -> bool {
@@ -82,9 +88,8 @@ impl ClaudeCourier {
         let Some(agent) = self.files.row(&row.session).filter(Agent::can_reply) else {
             return Err(ApiError::new(ErrorCode::Failed, shown(&why, None)));
         };
-        let login = agent.config_dir.as_deref();
-        if is_untrusted(&why) && self.acting.claude_refused(&why, &agent, login).is_some() {
-            return Err(ApiError::new(ErrorCode::Failed, why));
+        if is_untrusted(&why) && matches!(self.refused(row, &agent, why), Failure::Untrusted(_)) {
+            return Ok(());
         }
         let refusal = self.keep_refusal(row, &e);
         self.attach_next(row, refusal);

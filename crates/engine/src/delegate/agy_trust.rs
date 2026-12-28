@@ -17,14 +17,13 @@ pub enum Trusted {
 }
 
 pub fn claude_trusts(claude_json: &str, folder: &Path) -> bool {
-    accepted_any(claude_json, folder.ancestors())
+    claude_trusts_any(claude_json, folder.ancestors())
 }
 
-pub fn claude_trusts_itself(claude_json: &str, folder: &Path) -> bool {
-    accepted_any(claude_json, std::iter::once(folder))
-}
-
-fn accepted_any<'a>(claude_json: &str, mut folders: impl Iterator<Item = &'a Path>) -> bool {
+pub fn claude_trusts_any<'a>(
+    claude_json: &str,
+    mut folders: impl Iterator<Item = &'a Path>,
+) -> bool {
     let Ok(Value::Object(root)) = serde_json::from_str::<Value>(claude_json) else {
         return false;
     };

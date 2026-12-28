@@ -201,7 +201,7 @@ fn a_trust_script_that_does_not_play_stops_before_starting() {
     fake.push_pty(Ok(false));
     assert_eq!(
         execute(&plan, &fake, &|_| {}),
-        Err(ControlError::TrustFailed)
+        Err(ControlError::NoTrustPrompt)
     );
     assert!(fake.commands().is_empty());
 

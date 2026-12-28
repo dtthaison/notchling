@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
-const REFUSED: &[&str] = &[
+pub(super) const REFUSED: &[&str] = &[
     "Waking session 5de74ffd…",
     "Couldn't wake 5de74ffd — Workspace not trusted. Run `claude` in /w/app once and accept the trust prompt, then retry.",
 ];
@@ -16,9 +16,9 @@ const REFUSED: &[&str] = &[
 const REASON: &str =
     "Workspace not trusted. Run `claude` in /w/app once and accept the trust prompt, then retry.";
 
-const NOT_REFUSED: &str = "only a folder a new session was just refused";
+pub(super) const NOT_REFUSED: &str = "only a folder a new session was just refused";
 
-struct Folder(PathBuf);
+pub(super) struct Folder(pub(super) PathBuf);
 
 impl Drop for Folder {
     fn drop(&mut self) {
@@ -48,7 +48,7 @@ fn trust_in(dir: &str, cwd: &str) {
     std::fs::write(PathBuf::from(dir).join(".claude.json"), file.to_string()).unwrap();
 }
 
-fn listed(r: &Rig, id: &str) -> Value {
+pub(super) fn listed(r: &Rig, id: &str) -> Value {
     let list = r
         .ops
         .call(&app(), "outbox.list", &json!({"session": "job-idle"}))
@@ -180,7 +180,7 @@ fn a_dead_session_refused_for_trust_keeps_the_trust_button() {
     assert_eq!(r.row(&row.id), None, "the reply went in");
 }
 
-struct News {
+pub(super) struct News {
     _keep: Folder,
     base: PathBuf,
     repo: String,
@@ -188,7 +188,7 @@ struct News {
 }
 
 impl News {
-    fn words(folder: &str) -> String {
+    pub(super) fn words(folder: &str) -> String {
         format!("Workspace not trusted. Run `claude` in {folder} once and accept the trust prompt, then retry.")
     }
 
@@ -273,7 +273,7 @@ fn the_named_folder_counts_only_when_it_is_the_sessions_own() {
     let agent = r.files.row(IDLE).unwrap();
     let login = agent.config_dir.as_deref();
     let chosen = |words: &str| r.acting.claude_refused(words, &agent, login);
-    assert_eq!(chosen(&News::words(&news.tree)), Some(news.tree.clone()));
+    assert_eq!(chosen(&News::words(&news.tree)), Some(news.repo.clone()));
     assert_eq!(chosen(&News::words(&news.repo)), Some(news.repo.clone()));
     let parent = news.base.join("w").to_string_lossy().into_owned();
     let elsewhere = news.base.to_string_lossy().into_owned();
@@ -380,14 +380,16 @@ fn an_ended_job_refused_for_trust_is_not_attached_and_noted_as_untrusted() {
 }
 
 #[test]
-fn resume_of_a_job_refused_for_trust_says_so_and_starts_nothing() {
-    let (r, _keep, _cwd, _dir) = ended_and_refused_for_trust("resume");
+fn resume_of_a_job_refused_for_trust_holds_the_row_and_starts_nothing() {
+    let (r, _keep, cwd, _dir) = ended_and_refused_for_trust("resume");
     let row = r.send("job-idle", "hi");
-    assert_eq!(
-        r.courier.resume(&row, Press::Button).unwrap_err().message,
-        REASON
-    );
+    r.courier.resume(&row, Press::Button).unwrap();
     assert_eq!(r.attaches(), 0);
+    r.postmen.postman(IDLE).pass(r.at(T0));
+    let wire = listed(&r, &row.id);
+    assert_eq!(wire["why"], "untrusted");
+    assert_eq!(wire["folder"], cwd.as_str());
+    assert_eq!((r.attaches(), r.typed()), (0, String::new()));
 }
 
 #[test]

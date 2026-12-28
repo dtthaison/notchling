@@ -335,7 +335,13 @@ impl ActingOps {
                     steps: vec![Step::Pty(plan_trust_folder(folder, dir.as_deref()))],
                     outcome: Outcome::Done,
                 };
-                self.run(&plan)?;
+                let ran = self.run_raw(&plan);
+                if matches!(ran, Err(ControlError::NoTrustPrompt)) {
+                    if let Some(outbox) = self.outbox() {
+                        outbox.no_trust_prompt(&real);
+                    }
+                }
+                ran.map_err(failed)?;
                 self.refusals().remove(&real);
                 Ok(json!({"trusted": true}))
             }

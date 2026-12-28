@@ -1,6 +1,6 @@
 use super::*;
 use notchling_engine::checks::repo::repo_dir;
-use notchling_engine::delegate::agy_trust::claude_trusts_itself;
+use notchling_engine::delegate::agy_trust::claude_trusts_any;
 
 impl ActingOps {
     pub(crate) fn claude_refused(
@@ -26,25 +26,20 @@ impl ActingOps {
         }
         let login =
             std::fs::read_to_string(claude_json_for(&self.roots, config_dir)).unwrap_or_default();
-        let repository = self.repository(&real);
-        let accepted = [
-            Some(Path::new(folder)),
-            Some(real.as_path()),
-            repository.as_deref(),
-        ]
-        .into_iter()
-        .flatten()
-        .any(|dir| claude_trusts_itself(&login, dir));
-        !accepted
+        let written_in = self.written_in(&real);
+        let counted = up_to_git(Path::new(folder))
+            .chain(up_to_git(&real))
+            .chain(written_in.as_deref());
+        !claude_trusts_any(&login, counted)
     }
 
     fn refused_folder(&self, words: &str, agent: &Agent) -> String {
-        let repository_of = |folder: &str| {
-            self.repository(Path::new(folder))
+        let written_for = |folder: &str| {
+            self.written_in(Path::new(folder))
                 .map(|found| found.to_string_lossy().into_owned())
         };
         let worktree = agent.worktree_path.as_deref();
-        let repository = repository_of(&agent.cwd).or_else(|| worktree.and_then(repository_of));
+        let repository = written_for(&agent.cwd).or_else(|| worktree.and_then(written_for));
         let own: Vec<&str> = [Some(agent.cwd.as_str()), worktree, repository.as_deref()]
             .into_iter()
             .flatten()
@@ -54,20 +49,41 @@ impl ActingOps {
             own.iter()
                 .find(|folder| std::fs::canonicalize(folder).is_ok_and(|real| real == wanted))
         };
-        named_folder(words)
+        let picked = named_folder(words)
             .and_then(find)
             .or_else(|| repository.as_deref().and_then(find))
-            .map_or_else(|| agent.cwd.clone(), |folder| folder.to_string())
+            .map_or(agent.cwd.as_str(), |folder| folder);
+        match written_for(picked) {
+            Some(written) => find(&written).map_or(written, |folder| folder.to_string()),
+            None => picked.to_string(),
+        }
     }
 
-    fn repository(&self, folder: &Path) -> Option<PathBuf> {
+    fn written_in(&self, folder: &Path) -> Option<PathBuf> {
+        let real = std::fs::canonicalize(folder).ok()?;
         let home = PathBuf::from(home_of(&self.roots));
-        let common = repo_dir(folder, Some(&home))?;
-        if common.file_name()? != ".git" {
-            return None;
-        }
-        common.parent().map(Path::to_path_buf)
+        let main = repo_dir(&real, Some(&home))
+            .filter(|common| common.file_name().is_some_and(|name| name == ".git"))
+            .and_then(|common| common.parent().map(Path::to_path_buf));
+        main.or_else(|| {
+            real.ancestors()
+                .find(|dir| holds_git(dir))
+                .map(Path::to_path_buf)
+        })
+        .filter(|found| !self.never_trusted(found))
     }
+}
+
+fn holds_git(folder: &Path) -> bool {
+    std::fs::symlink_metadata(folder.join(".git")).is_ok()
+}
+
+fn up_to_git(folder: &Path) -> impl Iterator<Item = &Path> {
+    let depth = folder
+        .ancestors()
+        .position(holds_git)
+        .map_or(usize::MAX, |at| at + 1);
+    folder.ancestors().take(depth)
 }
 
 fn named_folder(words: &str) -> Option<&str> {
