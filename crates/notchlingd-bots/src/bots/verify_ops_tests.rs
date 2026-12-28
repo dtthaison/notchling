@@ -1,5 +1,6 @@
 use super::*;
-use crate::bots_verify::tests::{rig, rig_with, Rig, NOW_MS, PROJECT, REPO};
+use crate::bots_verify::tests::{open_range, rig, rig_with, Rig, NOW_MS, PROJECT, REPO};
+use crate::bots_verify::turn::tests::while_two_run;
 use crate::consent_testkit::agent_caller;
 use notchling_work::bots::review_state::ProjectRepo;
 
@@ -181,6 +182,21 @@ fn verify_says_busy_while_the_issue_is_being_checked() {
     r.run_jobs();
     assert_eq!(r.numbers(), vec![12]);
     assert!(verify(&g, json!({"number": 12})).is_ok());
+}
+
+#[test]
+fn verify_says_queued_while_two_others_are_checked() {
+    let r = rig_with("verify-op-queued", "maintainer", true);
+    open_range(&r, &[9, 10, 11, 12, 13]);
+    let said = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (g, seen) = (group(&r), said.clone());
+    while_two_run(&r, move || {
+        for number in [9, 13] {
+            let got = verify(&g, json!({"number": number})).expect("an answer");
+            seen.lock().unwrap().push(got["state"].clone());
+        }
+    });
+    assert_eq!(*said.lock().unwrap(), ["queued", "queued"]);
 }
 
 #[test]

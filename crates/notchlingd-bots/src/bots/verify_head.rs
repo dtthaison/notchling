@@ -1,6 +1,10 @@
-use super::{is_open_issue, Hold, Target, Verifier};
+use super::{is_open_issue, Hold, Target, Verifier, Why};
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::{issue_hash, Outcome};
+use std::sync::mpsc::channel;
+use std::time::Duration;
+
+const LONGEST_WAIT: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HeadVerdict {
@@ -29,13 +33,19 @@ impl Verifier {
         if !is_open_issue(&issue) {
             return HeadVerdict::Gone;
         }
-        if !self.claim(target, number) {
+        if !self.claim(target, number, true) {
             return HeadVerdict::Busy;
         }
-        let _hold = Hold::new(self.me.clone(), &target.repo, number);
-        if self.admit(target, &issue, None, None).is_err() {
+        let hold = Hold::new(self.me.clone(), &target.repo, number);
+        if self.room(target, &issue, None).is_err() {
             return HeadVerdict::Busy;
         }
-        HeadVerdict::Row(Box::new(self.judge_and_store(target, &issue)))
+        let (done, answer) = channel();
+        self.enqueue(target, issue, Why::Head, hold, move |found| {
+            let _ = done.send(found);
+        });
+        answer
+            .recv_timeout(LONGEST_WAIT)
+            .unwrap_or(HeadVerdict::Busy)
     }
 }

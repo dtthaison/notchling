@@ -1,5 +1,6 @@
 use crate::bridge::foreign::ForeignRow;
 use crate::sessions::iso::parse_iso_ms;
+use crate::sessions::own_runs::is_own_run;
 use rusqlite::{Connection, OpenFlags};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -211,7 +212,7 @@ fn read_copy(copy: &Path, now_secs: f64) -> Result<Vec<Row>, rusqlite::Error> {
     let mut statement = db.prepare(
         "SELECT conversation_id, title, preview, workspace_uris, status, last_modified_time \
          FROM conversation_summaries WHERE nesting_depth = 0 \
-         ORDER BY last_modified_time DESC LIMIT ?1",
+         ORDER BY last_modified_time DESC",
     )?;
     let text = |row: &rusqlite::Row<'_>, i: usize| -> String {
         row.get::<_, Option<String>>(i)
@@ -219,7 +220,7 @@ fn read_copy(copy: &Path, now_secs: f64) -> Result<Vec<Row>, rusqlite::Error> {
             .flatten()
             .unwrap_or_default()
     };
-    let mapped = statement.query_map([LIMIT as i64], |row| {
+    let mapped = statement.query_map([], |row| {
         Ok((
             text(row, 0),
             text(row, 1),
@@ -235,7 +236,11 @@ fn read_copy(copy: &Path, now_secs: f64) -> Result<Vec<Row>, rusqlite::Error> {
         let Some(modified) = date(&modified) else {
             continue;
         };
-        if id.is_empty() || now_secs - modified >= RECENT_SECS {
+        if out.len() >= LIMIT {
+            break;
+        }
+        let folder = folder(&uris);
+        if id.is_empty() || now_secs - modified >= RECENT_SECS || is_own_run(&folder) {
             continue;
         }
         let title = [title, preview]
@@ -245,7 +250,7 @@ fn read_copy(copy: &Path, now_secs: f64) -> Result<Vec<Row>, rusqlite::Error> {
         out.push(Row {
             id,
             title: title.chars().take(80).collect(),
-            folder: folder(&uris),
+            folder,
             modified,
             running: status.contains("RUNNING"),
         });
@@ -267,7 +272,18 @@ pub fn folder(uris: &str) -> String {
         .and_then(|u| u.strip_prefix("file://"))
         .map(percent_decode)
         .filter(|p| p.starts_with('/'))
+        .map(|p| match on_a_drive(&p) {
+            Some(path) => path.to_string(),
+            None => p,
+        })
         .unwrap_or_default()
+}
+
+fn on_a_drive(path: &str) -> Option<&str> {
+    let path = path.strip_prefix('/')?;
+    let (drive, rest) = path.split_once(':')?;
+    let letter = drive.len() == 1 && drive.bytes().all(|b| b.is_ascii_alphabetic());
+    (letter && rest.starts_with('/')).then_some(path)
 }
 
 fn percent_decode(text: &str) -> String {

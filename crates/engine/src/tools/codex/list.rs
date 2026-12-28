@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use super::writer;
+use crate::sessions::own_runs::is_own_run;
 use crate::sessions::{Agent, AgentGroup, AgentTarget};
 pub use crate::transcript::codex::rollout_session;
 use crate::transcript::codex::{self, Lineage};
@@ -246,7 +247,8 @@ pub fn session(path: &Path) -> Option<Agent> {
     if codex::lineage(&text).is_some() {
         return None;
     }
-    Some(row(path, codex::meta(&text)?))
+    let meta = codex::meta(&text).filter(|meta| !is_own_run(&meta.cwd))?;
+    Some(row(path, meta))
 }
 
 pub fn child(path: &Path) -> Option<(Agent, Lineage)> {
@@ -357,6 +359,26 @@ mod tests {
         assert_eq!(short_id(""), "");
         assert_eq!(short_id("ééééééééé"), "éééééééé");
         assert_eq!(short_id("日本語日本語日本語"), "日本語日本語日本");
+    }
+
+    #[test]
+    fn a_bots_own_run_is_no_row() {
+        let tmp = Tmp::new();
+        let path = tmp.file("2026/11/08/rollout-2026-11-08T08-00-00-x.jsonl");
+        let own = "/w/notchling-bots-verify/0123456789abcdef0123456789abcdef/empty";
+        let write = |cwd: &str| {
+            std::fs::write(
+                &path,
+                format!(
+                    "{{\"timestamp\":\"2026-11-08T08:00:00.000Z\",\"type\":\"session_meta\",\"payload\":{{\"id\":\"x\",\"cwd\":\"{cwd}\"}}}}\n"
+                ),
+            )
+            .unwrap();
+        };
+        write("/work/app");
+        assert!(session(&path).is_some());
+        write(own);
+        assert_eq!(session(&path), None);
     }
 
     #[test]

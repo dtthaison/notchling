@@ -14,6 +14,7 @@ mod later;
 pub mod monitor;
 pub mod names;
 pub mod on_disk;
+pub mod own_runs;
 pub mod task_output;
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 use super::summaries::{self, Row, DB_NAME, RECENT_SECS};
+use crate::sessions::own_runs::is_own_run;
 use crate::tools::agy_sidecar::ids::is_uuid;
 use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
@@ -163,7 +164,8 @@ fn read_copy(copy: &Path, now_secs: f64) -> Result<Vec<Row>, rusqlite::Error> {
         if !is_uuid(&id) || now_secs - modified >= RECENT_SECS {
             continue;
         }
-        if !sidecar_of(&raw).is_some_and(|s| ours(&s)) {
+        let folder = summaries::folder(&uris);
+        if !sidecar_of(&raw).is_some_and(|s| ours(&s)) || is_own_run(&folder) {
             continue;
         }
         let title = [title, preview]
@@ -173,7 +175,7 @@ fn read_copy(copy: &Path, now_secs: f64) -> Result<Vec<Row>, rusqlite::Error> {
         out.push(Row {
             id,
             title: title.chars().take(80).collect(),
-            folder: summaries::folder(&uris),
+            folder,
             modified,
             running: status.contains("RUNNING"),
         });

@@ -491,7 +491,7 @@ impl ClusterParts {
                 WorkspaceCalls::new(sessions_calls, workspace)
                     .with_checks(checks, check_worker, shells.clone())
                     .with_bot_runs(Arc::new(crate::bots_reach::MemberRuns::real(
-                        layout.cluster_dir().join("bot-runs"),
+                        notchling_engine::sessions::own_runs::member_root(&layout.data_dir),
                     ))),
             ),
             snap.node.clone(),

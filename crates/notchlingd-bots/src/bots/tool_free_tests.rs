@@ -9,6 +9,7 @@ use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::switches;
 use notchling_engine::delegate::target::{keeps_tools_off, may_answer_outside_text};
+use notchling_engine::sessions::own_runs::{is_own_run, VERIFY_ROOT};
 use notchling_engine::settings::Settings;
 use notchling_engine::tools::codex::fake::{FakeRun, FakeSpawner};
 use notchling_local_api::ApiError;
@@ -162,7 +163,8 @@ fn antigravity_reviews_outside_text_but_never_writes_a_test_from_it() {
     let reviewer =
         RealReviewer::with_deps(folders(root.path()), make.clone(), root.path().join("work"));
     assert_eq!(reviewer.tool().as_deref(), Some("agy"));
-    let writer = DelegateWriter::with_deps(folders(root.path()), make, None);
+    let writer =
+        DelegateWriter::with_deps(folders(root.path()), make, root.path().join("work"), None);
     assert!(!writer.enforced());
 }
 
@@ -329,6 +331,7 @@ fn the_agent_writes_first_and_without_an_endpoint_the_delegate_does() {
         let delegate = DelegateWriter::with_deps(
             folders(root.path()),
             fakes(root.path(), spawner.clone()),
+            root.path().join(VERIFY_ROOT),
             Some(call),
         );
         let agent = AgentWriter::new(root.path().to_path_buf(), Arc::new(NoAgent));
@@ -349,6 +352,10 @@ fn the_agent_writes_first_and_without_an_endpoint_the_delegate_does() {
             "from_claude"
         };
         assert!(test.contains(wanted), "{test}");
-        assert_eq!(spawner.specs().len(), usize::from(!with_endpoint));
+        let specs = spawner.specs();
+        assert_eq!(specs.len(), usize::from(!with_endpoint));
+        for spec in specs {
+            assert!(is_own_run(&spec.cwd), "{}", spec.cwd);
+        }
     }
 }

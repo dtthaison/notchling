@@ -1,5 +1,6 @@
 use super::claude_past;
 use super::lanes::{config_dirs, Roots};
+use super::own_runs::is_own_run;
 use crate::search::{first_line_title, usable_title, SessionRole, TranscriptLine, MAX_LINE_BYTES};
 use crate::tool::Tool;
 use crate::transcript::{agent, codex};
@@ -434,7 +435,8 @@ impl History {
         drop(heads);
         self.reads.fetch_add(1, Ordering::Relaxed);
         let head = window(&entry.path, entry.size)
-            .and_then(|data| head_of(entry.reading, &entry.id, &entry.path, &data));
+            .and_then(|data| head_of(entry.reading, &entry.id, &entry.path, &data))
+            .filter(|head| !is_own_run(&head.folder));
         let mut heads = self.heads.lock().unwrap_or_else(|e| e.into_inner());
         if heads.len() >= CACHE_MAX {
             heads.clear();
@@ -451,7 +453,7 @@ impl History {
         let mut items: Vec<Item> = q
             .ended
             .iter()
-            .filter(|i| (q.keep)(&i.folder, i.modified_ms))
+            .filter(|i| !is_own_run(&i.folder) && (q.keep)(&i.folder, i.modified_ms))
             .filter(|i| q.since_ms.is_none_or(|s| i.modified_ms >= s))
             .filter(|i| after.as_ref().is_none_or(|k| i.key() > *k))
             .cloned()

@@ -1,9 +1,10 @@
 use crate::acting::Acting;
 use crate::acting_ops_tests::{setup, FakeRoom};
 use crate::agy_ops::AgyOps;
+use crate::agy_programs::Programs;
 use crate::bridge_backend::{Approvals, DaemonSources};
 use crate::daemon_wiring::Ops;
-use crate::every_session::{EverySession, CACHE_MS};
+use crate::every_session::{EverySession, CACHE_MS, CODEX_ROWS};
 use crate::inbox_ops::InboxOps;
 use crate::layout::Layout;
 use crate::limits_ops_tests::TempDir;
@@ -17,6 +18,7 @@ use notchling_engine::tools::agy::summaries::DB_NAME;
 use notchling_local_api::{ops, Caller, ClientKind, ErrorCode, Handler, Tier};
 use rusqlite::Connection;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -112,6 +114,17 @@ impl Fixture {
     }
 
     pub(crate) fn antigravity(&self, id: &str, title: &str, status: &str, age_secs: i64) {
+        self.antigravity_in(id, title, status, age_secs, "/work/agy-app");
+    }
+
+    pub(crate) fn antigravity_in(
+        &self,
+        id: &str,
+        title: &str,
+        status: &str,
+        age_secs: i64,
+        cwd: &str,
+    ) {
         let root = self.layout.antigravity_dir();
         std::fs::create_dir_all(&root).unwrap();
         let db = Connection::open(root.join(DB_NAME)).unwrap();
@@ -121,7 +134,9 @@ impl Fixture {
              last_modified_time TEXT, nesting_depth INTEGER);",
         )
         .unwrap();
-        let uris = json!(["file:///work/agy-app"]).to_string();
+        let path = cwd.replace('\\', "/");
+        let root = if path.starts_with('/') { "" } else { "/" };
+        let uris = json!([format!("file://{root}{path}")]).to_string();
         let when = summaries_date(now_ms() / 1000 - age_secs);
         db.execute(
             "INSERT INTO conversation_summaries VALUES (?1, ?2, '', ?3, ?4, ?5, 0)",
@@ -465,4 +480,94 @@ fn delegated_rows_are_listed_only_when_asked_and_are_marked() {
     let wrong = json!({"tools": "all", "delegated": "yes"});
     let e = ops.call(&cli(), ops::SESSIONS_LIST, &wrong).unwrap_err();
     assert_eq!(e.code, ErrorCode::BadRequest);
+}
+
+#[test]
+fn a_bots_own_run_is_in_no_list_whichever_tool_ran_it() {
+    let own = "/w/notchling-bots-verify/0123456789abcdef0123456789abcdef/empty";
+    let fixture = Fixture::new("every-own-run");
+    fixture.every_tool();
+    for i in 0..CODEX_ROWS {
+        let thread = format!("019bbbbb-0000-7000-8000-{i:012}");
+        fixture.codex_in(&thread, None, "Classify GitHub issue 7", own);
+    }
+    let helper = "c0ffee00-1111-4222-8333-444455557777";
+    fixture.antigravity_in(helper, "Classify GitHub issue 7", "RUNNING", 5, own);
+    let ops = ops_over(&fixture);
+    let got = ops
+        .call(&cli(), ops::SESSIONS_LIST, &json!({"tools": "all"}))
+        .unwrap();
+    let mut listed: Vec<String> = ids(&got).into_iter().map(|(id, _)| id).collect();
+    listed.sort();
+    assert_eq!(
+        listed,
+        [
+            format!("agy:{AGY_ID}"),
+            format!("codex:{CODEX_ID}"),
+            "job-1".to_string()
+        ]
+    );
+}
+
+#[test]
+fn a_run_in_the_data_folder_is_in_no_list_and_the_same_names_elsewhere_are() {
+    const HELPERS: [&str; 4] = [
+        "bots/homes/personal/assistant",
+        "bots/judge/j-0123456789abcdef",
+        "cluster/bot-runs/homes/rmac-1-2-3",
+        "checks/corrections",
+    ];
+    const SHOWN: [&str; 2] = ["checks/worktrees/agent-rule-1", "bots/worktrees/app/item-1"];
+    let fixture = Fixture::new("every-data-run");
+    let data = fixture.layout.data_dir.clone();
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join(notchling_engine::store::DB_NAME), "").unwrap();
+    let mine = fixture.dir.path("mine");
+    let mut n = 0;
+    let mut wanted = vec!["job-1".to_string()];
+    let mut run = |folder: PathBuf, shown: bool| {
+        n += 1;
+        let folder = folder.to_string_lossy().into_owned();
+        let thread = format!("019bbbbb-0000-7000-8000-{n:012}");
+        fixture.codex_in(&thread, None, "Say hello", &folder);
+        let conversation = format!("c0ffee00-1111-4222-8333-{n:012}");
+        fixture.antigravity_in(&conversation, "Say hello", "RUNNING", 5, &folder);
+        if shown {
+            wanted.push(format!("codex:{thread}"));
+            wanted.push(format!("agy:{conversation}"));
+        }
+    };
+    for place in HELPERS {
+        run(data.join(place), false);
+        run(mine.join(place), true);
+    }
+    for place in SHOWN {
+        run(data.join(place), true);
+    }
+    let got = ops_over(&fixture)
+        .call(&cli(), ops::SESSIONS_LIST, &json!({"tools": "all"}))
+        .unwrap();
+    let mut listed: Vec<String> = ids(&got).into_iter().map(|(id, _)| id).collect();
+    listed.sort();
+    wanted.sort();
+    assert_eq!(listed, wanted);
+}
+
+#[test]
+fn a_row_left_running_by_a_program_that_ended_is_not_working() {
+    let quiet = "c0ffee00-1111-4222-8333-444455558888";
+    let fixture = Fixture::new("every-ended");
+    fixture.antigravity(AGY_ID, "Its agy was killed", "RUNNING", 600);
+    fixture.antigravity(quiet, "Its agy thinks", "RUNNING", 600);
+    let mut programs = Programs::unknown();
+    programs.cli = Arc::new(|| Some(HashSet::from([quiet.to_string()])));
+    let every = EverySession::with_programs(&fixture.layout, programs);
+    let agents = every.agents(now_ms());
+    let of = |id: &str| {
+        let agent = agents.iter().find(|a| a.id == format!("agy:{id}"));
+        let agent = agent.expect("a row");
+        (agent.group, agent.label.as_str())
+    };
+    assert_eq!(of(AGY_ID), (AgentGroup::Completed, "Antigravity"));
+    assert_eq!(of(quiet), (AgentGroup::Working, "Working"));
 }

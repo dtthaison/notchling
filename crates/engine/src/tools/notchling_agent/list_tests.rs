@@ -222,3 +222,20 @@ fn the_env_home_is_listed_instead_of_the_data_folder() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, format!("notchling:{A}"));
 }
+
+#[test]
+fn a_bots_own_run_is_no_row() {
+    let dir = TempDir::new("agent-own-run");
+    let home = dir.root().join("agent");
+    let own = "/w/notchling-bots-verify/0123456789abcdef0123456789abcdef/empty";
+    let meta = A_TEXT.lines().next().unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(meta).unwrap();
+    let rel = format!("agent/sessions/2026/12/05/{A}.jsonl");
+    let mut row = |cwd: &str| {
+        value["cwd"] = cwd.into();
+        let path = dir.write(&rel, &A_TEXT.replacen(meta, &value.to_string(), 1));
+        session(&home, &path, noon(2026, 12, 5), &dead)
+    };
+    assert!(row("/work/app").is_some());
+    assert_eq!(row(own), None);
+}

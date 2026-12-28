@@ -318,6 +318,10 @@ fn dates_folders_and_titles() {
     assert_eq!(folder("[]"), "");
     assert_eq!(folder("[\"file:///a%2"), "");
     assert_eq!(folder("[\"file:///a%41%\"]"), "/aA%");
+    assert_eq!(folder("[\"file:///C:/work/app\"]"), "C:/work/app");
+    assert_eq!(folder("[\"file:///c%3A/work/app\"]"), "c:/work/app");
+    assert_eq!(folder("[\"file:///ab:/work\"]"), "/ab:/work");
+    assert_eq!(folder("[\"file:///a:b/work\"]"), "/a:b/work");
     assert_eq!(title("one\ntwo"), "one");
     assert_eq!(title(&"x".repeat(80)).chars().count(), 58);
     assert!(title(&"x".repeat(80)).ends_with('…'));
@@ -339,4 +343,27 @@ fn the_steps_of_a_session_are_read_when_the_table_counts_them() {
     assert_eq!((read("one"), read("two")), (Some(7), None));
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&copies);
+}
+
+const OWN_RUN: &str =
+    "[\"file:///w/notchling-bots-verify/0123456789abcdef0123456789abcdef/empty\"]";
+
+#[test]
+fn a_bots_own_runs_are_no_rows_and_leave_the_room_to_the_users() {
+    let root = scratch("own-root");
+    let copies = scratch("own-copy");
+    let db = antigravity_db(&root);
+    let at = "2026-11-07 10:00:00.000000+00:00";
+    let older = "2026-11-07 09:00:00.000000+00:00";
+    for i in 0..LIMIT {
+        let id = format!("own-{i}");
+        insert(&db, &id, "Classify", "", OWN_RUN, "RUNNING", at, 0);
+    }
+    let mine = "[\"file:///work/app\"]";
+    insert(&db, "mine", "Fix it", "", mine, "IDLE", older, 0);
+    let ids: Vec<String> = rows(&root, &copies, NOW)
+        .into_iter()
+        .map(|row| row.id)
+        .collect();
+    assert_eq!(ids, ["mine"]);
 }

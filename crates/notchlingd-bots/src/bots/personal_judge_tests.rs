@@ -218,3 +218,22 @@ fn the_judge_runs_notchling_delegate_read_only_with_another_family() {
         .any(|w| w[0] == "--model" && w[1] == "gemini-4-carbon"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_run_of_the_judge_is_no_session_of_the_users() {
+    use notchling_engine::sessions::own_runs::{is_own_run, judge_root};
+    let data = temp();
+    std::fs::write(data.join(notchling_engine::store::DB_NAME), "").expect("data folder");
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = seen.clone();
+    let run: Run = Arc::new(move |args: &[String], _: &(dyn Fn(u32) + Sync)| {
+        let at = args.iter().position(|a| a == "--folder").expect("folder");
+        log.lock().expect("log").push(args[at + 1].clone());
+        Err("stopped".into())
+    });
+    let judge = delegate_judge(run, Arc::new(pool), judge_root(&data));
+    assert!(judge(&draft("claude-sonnet")).is_none());
+    let folder = seen.lock().expect("log")[0].clone();
+    assert!(is_own_run(&folder), "{folder}");
+    let _ = std::fs::remove_dir_all(&data);
+}

@@ -2,6 +2,7 @@ use super::agent::{Agent, AgentGroup};
 use super::exited_store::{ExitedStore, Row};
 use super::jobs::{agent_from_job, agent_from_session, rank, read_jobs, read_sessions, Rank};
 use super::lanes::{config_dirs, Roots};
+use super::own_runs::is_own_run;
 use crate::settings::KeepFinished;
 use crate::transcript::continued;
 use crate::transcript::util::modified_secs;
@@ -69,7 +70,7 @@ impl Default for Monitor {
 
 impl Monitor {
     pub fn with_exited_store(mut self, store: ExitedStore) -> Monitor {
-        for agent in store.load() {
+        for agent in store.load().into_iter().filter(|a| !is_own_run(&a.cwd)) {
             self.exited.insert(agent.id.clone(), agent);
         }
         self.store = Some(store);
@@ -171,7 +172,9 @@ impl Monitor {
                     }
                     continue;
                 }
-                let Some(mut agent) = agent_from_session(s, host_app) else {
+                let Some(mut agent) =
+                    agent_from_session(s, host_app).filter(|a| !is_own_run(&a.cwd))
+                else {
                     continue;
                 };
                 agent.config_dir = lane_path.clone();
