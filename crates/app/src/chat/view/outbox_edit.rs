@@ -229,6 +229,7 @@ impl ChatView {
         }
         let mut before = self.tools.draft(&chat_row).to_owned();
         let mut shown = row.text.clone();
+        let mut was = row.text.clone();
         let mut save = Save::Settled;
         self.tools.edit_round += 1;
         if let Some(open) = self.tools.editing.clone() {
@@ -246,7 +247,7 @@ impl ChatView {
                 self.keep_unsure(&chat_row, kept.unsure(&typed), cx);
                 before = kept.left(&typed);
             } else if kept.is_open_with(&typed) {
-                (shown, save) = (typed, kept.save);
+                (shown, was, save) = (typed, kept.was, kept.save);
             }
             self.tools.kept.remove(&chat_row);
         }
@@ -255,7 +256,7 @@ impl ChatView {
             outbox_id: row.id,
             session: row.session,
             before,
-            was: row.text.clone(),
+            was,
             round: self.tools.edit_round,
             save,
         };

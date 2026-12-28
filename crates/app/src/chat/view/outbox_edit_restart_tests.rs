@@ -234,6 +234,34 @@ fn each_chat_keeps_its_own_draft_over_a_restart(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_edit_opened_again_still_knows_the_words_it_began_with(cx: &mut TestAppContext) {
+    let dir = Scratch::new("edit-base");
+    let mut chat = opened(cx, &dir);
+    started(&mut chat);
+    typed(&mut chat, " and more");
+
+    chat.act(|_, cx| cx.remove_global::<SavedDrafts>());
+    let view = new_view(&mut chat.window);
+    chat.view = view;
+    chat.window.run_until_parked();
+    chat.go(1);
+    let rows = [("q0", 0, "changed elsewhere"), ("q1", 1, "other words")];
+    seed(&mut chat, &rows);
+    edit(&mut chat, 1);
+    chat.window.run_until_parked();
+    chat.go(0);
+    chat.window.run_until_parked();
+    started(&mut chat);
+    assert_eq!(chat.box_text(), "queued words and more");
+    press_return(&mut chat);
+    chat.window.run_until_parked();
+    let asked = edits_asked(&chat);
+    let asked = asked.last().expect("a save");
+    assert_eq!(asked["text"], "queued words and more");
+    assert_eq!(asked["from"], "queued words");
+}
+
+#[gpui::test]
 fn a_window_closed_in_the_middle_of_an_edit_opens_with_the_edit(cx: &mut TestAppContext) {
     let dir = Scratch::new("edit-window");
     let mut chat = opened(cx, &dir);
