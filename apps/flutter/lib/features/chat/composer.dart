@@ -533,10 +533,6 @@ class SendDisc extends StatelessWidget {
 class _SlashList extends StatelessWidget {
   const _SlashList({required this.commands, required this.onPick});
   final List<SlashCommand> commands;
-  final String? slashReason;
-  final SlashHold? slashHold;
-  final void Function(SlashHold)? onSlashHold;
-  final VoidCallback? onDismissSlashHold;
   final void Function(SlashCommand) onPick;
 
   @override

@@ -467,6 +467,15 @@ class AppL10nEn extends AppL10n {
   String get chatShowOutput => 'Show output';
 
   @override
+  String get chatSlashBadgeMac => 'Mac app';
+
+  @override
+  String get chatSlashBadgeTerminal => 'Terminal';
+
+  @override
+  String get chatSlashBadgeUnavailable => 'Unavailable';
+
+  @override
   String get chatSlashClear => 'Clear the conversation and start fresh';
 
   @override
@@ -486,10 +495,48 @@ class AppL10nEn extends AppL10n {
   String get chatSlashHeader => 'Commands';
 
   @override
+  String chatSlashHeldCompact(String command) {
+    return '$command can\'t compact this session from the phone yet. Run it on your Mac.';
+  }
+
+  @override
+  String chatSlashHeldMac(String command) {
+    return '$command runs in the app on your Mac, so it wasn\'t sent.';
+  }
+
+  @override
+  String chatSlashHeldOption(String command) {
+    return '$command changes a setting on your Mac. Change it there instead.';
+  }
+
+  @override
+  String chatSlashHeldTerminal(String command) {
+    return '$command opens in the terminal on your Mac, so it wasn\'t sent.';
+  }
+
+  @override
+  String chatSlashHeldUnavailable(String command) {
+    return '$command isn\'t available in this session.';
+  }
+
+  @override
+  String chatSlashHeldUnknown(String command) {
+    return '$command isn\'t a command of this session, so it wasn\'t sent.';
+  }
+
+  @override
   String get chatSlashHelp => 'Show help';
 
   @override
   String get chatSlashInit => 'Write a CLAUDE.md for this project';
+
+  @override
+  String get chatSlashListNotHere =>
+      'Commands of this session can\'t be listed from this Mac.';
+
+  @override
+  String get chatSlashListNotLoaded =>
+      'Commands appear once this session is open.';
 
   @override
   String get chatSlashMemory => 'Edit memory files';
