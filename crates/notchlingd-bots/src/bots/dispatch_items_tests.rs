@@ -500,3 +500,21 @@ fn item_runs_record_and_clear_holds() {
     assert!(cleared.get("heldSinceMs").is_none(), "{cleared}");
     assert!(cleared.get("heldReason").is_none(), "{cleared}");
 }
+
+#[test]
+fn a_full_build_queue_says_which_limit_it_waits_for() {
+    use notchling_work::bots::build_caps::{admit_new, Load, BUILDING_AT_ONCE, PRS_WAITING};
+    let says = |load: Load| admit_new(&load).map_err(super::why_capped).unwrap_err();
+    let waiting = says(Load {
+        prs_waiting: PRS_WAITING,
+        ..Load::default()
+    });
+    assert_eq!(waiting, Why::PrsWaiting);
+    assert!(waiting.plain().contains("wait for you to merge"));
+    let building = says(Load {
+        building: BUILDING_AT_ONCE,
+        ..Load::default()
+    });
+    assert_eq!(building, Why::Building);
+    assert!(!building.plain().contains("daily"));
+}

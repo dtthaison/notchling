@@ -1,6 +1,6 @@
 use super::{opaque, Dispatcher, TickReport, Why, DAY_MS};
 use crate::work_ops::same_org;
-use notchling_work::bots::build_caps::admit_new;
+use notchling_work::bots::build_caps::{admit_new, Capped};
 use notchling_work::bots::build_state::build_run_key;
 use notchling_work::bots::plan_runs::run_key;
 use notchling_work::bots::templates::ITEM_STATE_PREFIX;
@@ -10,6 +10,14 @@ use std::sync::Arc;
 
 pub const PLAN_DAILY_CAP: u32 = 5;
 pub const BUILD_PREFIX: &str = "build_";
+
+fn why_capped(capped: Capped) -> Why {
+    match capped {
+        Capped::NewToday => Why::Capped,
+        Capped::Building => Why::Building,
+        Capped::PrsWaiting => Why::PrsWaiting,
+    }
+}
 
 fn state_of(trigger: &Trigger) -> Option<State> {
     let TriggerKind::Event { name } = &trigger.kind else {
@@ -133,7 +141,7 @@ impl Dispatcher {
             .store
             .build_load(project, now, DAY_MS)
             .map_err(|_| Why::Store)?;
-        admit_new(&load).map_err(|_| Why::Capped)
+        admit_new(&load).map_err(why_capped)
     }
 
     fn fire_item(

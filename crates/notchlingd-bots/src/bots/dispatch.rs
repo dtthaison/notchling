@@ -49,6 +49,8 @@ pub enum Why {
     Held,
     Overlap,
     Capped,
+    Building,
+    PrsWaiting,
     Budget,
     Store,
 }
@@ -68,7 +70,7 @@ impl Why {
             Why::Lease => BotWhy::Lease,
             Why::Held => BotWhy::Held,
             Why::Overlap => BotWhy::Overlap,
-            Why::Capped => BotWhy::Capped,
+            Why::Capped | Why::Building | Why::PrsWaiting => BotWhy::Capped,
             Why::Budget => BotWhy::Budget,
             Why::Store => BotWhy::Store,
         }
@@ -89,6 +91,8 @@ impl Why {
             Why::Held => "This trigger is waiting for a previous hold to clear.",
             Why::Overlap => "A previous run of this trigger is still running.",
             Why::Capped => "The daily limit is reached.",
+            Why::Building => "As many builds as allowed are already running.",
+            Why::PrsWaiting => "As many pull requests as allowed wait for you to merge them.",
             Why::Budget => "The project budget is reached.",
             Why::Store => "Could not read or write bot state.",
         }
