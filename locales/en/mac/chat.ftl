@@ -653,6 +653,8 @@ chat-slash-compact-unavailable = Compact isn't available in this session.
 chat-slash-compact-busy = Can't compact during a turn. Try again when it ends.
 # Shown in a chat whose conversation couldn't be compacted (/compact). $why is the error, a sentence from the tool.
 chat-compact-failed = Conversation not compacted. { $why }
+# Shown in a chat whose last turn failed. $why is the reason, a sentence from the tool.
+chat-turn-failed = This turn failed. { $why }
 # Said when Notchling Agent was asked to compact, changed nothing and gave no reason.
 chat-slash-compact-nothing = There's nothing to compact.
 # $command is the slash command, such as /model.

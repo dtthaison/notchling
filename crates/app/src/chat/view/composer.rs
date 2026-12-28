@@ -923,6 +923,7 @@ pub fn render(view: &ChatView, a: Appearance, window: &Window, cx: &mut Context<
                         )
                     }))
                     .children(view.compact_failed_row(a, cx))
+                    .children(view.turn_failed_row(a, cx))
                     .children(editing_row(view, a, cx))
                     .children(super::slash_unknown_row::unknown_slash_row(view, a, cx))
                     .children(super::picture_note::row(view, a, cx)),

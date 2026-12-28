@@ -1,5 +1,6 @@
 use super::kept::{same, ReadRows};
 use super::*;
+use crate::turn_failures::TurnFailures;
 use notchling_engine::removed_sessions::Removals;
 use notchling_engine::tools::agy::summaries::Row;
 use notchling_platform::watch::Batch;
@@ -525,4 +526,25 @@ fn a_removed_session_leaves_the_list_until_the_removal_ends() {
     assert!(ids().is_empty());
     removals.forget("agy:b").unwrap();
     assert_eq!(ids(), ["agy:b"]);
+}
+
+#[test]
+fn a_row_says_why_its_last_turn_failed_to_the_apps_and_the_phone() {
+    let rig = Rig::watched();
+    rig.first.give(vec![done("codex:a")]);
+    let failures = Arc::new(TurnFailures::default());
+    rig.every.attach_failures(failures.clone());
+    let why = |now: i64| {
+        let listed = rig.every.values(now);
+        let listed = listed.iter().find(|r| r["id"] == "codex:a").expect("a row");
+        let phone = rig.every.rows(now);
+        let phone = phone.iter().find(|r| r.id == "codex:a").expect("a row");
+        assert_eq!(listed["turnFailed"].as_str(), phone.turn_failed.as_deref());
+        phone.turn_failed.clone()
+    };
+    assert_eq!(why(AT), None);
+    failures.failed("codex:a", "rate limited", AT);
+    assert_eq!(why(AT + 1).as_deref(), Some("rate limited"));
+    failures.started("codex:a");
+    assert_eq!(why(AT + 2), None);
 }

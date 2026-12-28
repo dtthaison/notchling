@@ -1,4 +1,5 @@
 use crate::left_turns::LeftTurns;
+use crate::turn_failures::TurnFailures;
 use notchling_engine::removed_sessions::{Removals, Removed};
 use notchling_engine::sessions::{Agent, AgentGroup};
 use notchling_platform::watch::Batch;
@@ -197,6 +198,7 @@ pub(crate) struct Kept {
     sources: Vec<(Source, Door)>,
     running: OnceLock<super::Running>,
     left: OnceLock<Arc<LeftTurns>>,
+    failures: OnceLock<Arc<TurnFailures>>,
     removals: OnceLock<Arc<Removals>>,
     state: Mutex<State>,
     mode: AtomicU8,
@@ -222,6 +224,7 @@ impl Kept {
             sources: sources.into_iter().map(|s| (s, Door::default())).collect(),
             running: OnceLock::new(),
             left: OnceLock::new(),
+            failures: OnceLock::new(),
             removals: OnceLock::new(),
             state: Mutex::new(State {
                 jobs: Slot::new(),
@@ -243,6 +246,14 @@ impl Kept {
 
     pub fn attach_left(&self, left: Arc<LeftTurns>) {
         let _ = self.left.set(left);
+    }
+
+    pub fn attach_failures(&self, failures: Arc<TurnFailures>) {
+        let _ = self.failures.set(failures);
+    }
+
+    pub fn turn_failed(&self, agent: &Agent) -> Option<String> {
+        self.failures.get()?.of(agent)
     }
 
     pub fn attach_removals(&self, removals: Arc<Removals>) {

@@ -1,5 +1,5 @@
 use notchling_locale as t;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui::{App, AppContext, Context, Entity, FocusHandle, Focusable, Global, Subscription};
@@ -78,6 +78,7 @@ pub fn remote_in(root: &crate::chat::data::DataRoot) -> String {
 pub struct ChatTools {
     pub live: ToolLive,
     pub elsewhere: Arc<BTreeSet<String>>,
+    pub failed_rows: Arc<BTreeMap<String, String>>,
     pub job_marks: Arc<crate::session_source::JobMarks>,
     pub held: BTreeSet<String>,
     pub drafts: HashMap<String, String>,
@@ -140,6 +141,7 @@ impl ChatTools {
         ChatTools {
             live: ToolLive::default(),
             elsewhere: Arc::default(),
+            failed_rows: Arc::default(),
             job_marks: Arc::default(),
             held: BTreeSet::new(),
             drafts: cx
@@ -421,7 +423,9 @@ impl ChatView {
         let view = self.source.view();
         self.forget_ended_stop(&view.tools);
         self.tools.live = view.tools;
-        self.tools.elsewhere = view.others.map(|o| o.elsewhere).unwrap_or_default();
+        let others = view.others.unwrap_or_default();
+        self.tools.elsewhere = others.elsewhere;
+        self.tools.failed_rows = others.failed;
         self.tools.job_marks = view.job_marks;
     }
 

@@ -635,6 +635,9 @@ mod limits;
 #[path = "ops_elsewhere_tests.rs"]
 mod elsewhere;
 
+#[path = "ops_failed_tests.rs"]
+mod failed;
+
 #[test]
 fn a_turn_the_network_cut_off_is_told_apart_from_one_that_ended() {
     for (why, turn) in [

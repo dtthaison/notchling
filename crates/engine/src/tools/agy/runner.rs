@@ -263,6 +263,7 @@ impl Runner {
                 return Err(RunError::Withdrawn);
             }
             st.working = true;
+            st.cancelled = false;
             st.unsent = Some(told.clone());
             st.last_used = (inner.now)();
         }
@@ -331,6 +332,7 @@ impl Runner {
             }
             let unsent = st.unsent.take().filter(|m| m.claim.take(CLAIM_CANCELLED));
             st.working = unsent.is_none();
+            st.cancelled = true;
             (st.permission.take(), unsent)
         };
         if let Some(message) = unsent {

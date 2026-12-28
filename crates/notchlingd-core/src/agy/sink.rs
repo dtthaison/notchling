@@ -1,6 +1,8 @@
 use crate::acting_ops::{now_ms, Room};
 use crate::catalog_ops::CatalogService;
 use crate::network_turns::{Follow, Turn};
+use crate::search_redact::mask;
+use crate::turn_failures::TurnFailures;
 use notchling_engine::bridge::foreign::PROMPT_PREFIX;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::tools::agy::{lost_network, Change, Permission, Runner, Sink};
@@ -27,6 +29,7 @@ pub(crate) struct Shared {
     pub runner: OnceLock<Runner>,
     pub catalog: OnceLock<Arc<CatalogService>>,
     pub follow: OnceLock<Follow>,
+    pub failures: OnceLock<Arc<TurnFailures>>,
 }
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -57,7 +60,22 @@ impl Shared {
             runner: OnceLock::new(),
             catalog: OnceLock::new(),
             follow: OnceLock::new(),
+            failures: OnceLock::new(),
         }
+    }
+
+    fn turn_began(&self, session: &str) {
+        if let Some(failures) = self.failures.get() {
+            failures.started(&row_id(session));
+        }
+    }
+
+    fn turn_failed(&self, session: &str, why: &str) -> String {
+        let why = mask(why);
+        if let Some(failures) = self.failures.get() {
+            failures.failed(&row_id(session), &why, now_ms());
+        }
+        why
     }
 
     pub fn told(&self, session: &str, turn: Turn) {
@@ -194,6 +212,7 @@ impl Sink for DaemonSink {
             }
             Change::LoadFailed(e) => shared.session_changed(session, "load_failed", Some(e)),
             Change::TurnStarted => {
+                shared.turn_began(session);
                 shared.session_changed(session, "turn_started", None);
                 shared.told(session, Turn::Started);
             }
@@ -202,6 +221,7 @@ impl Sink for DaemonSink {
                     Some(why) if lost_network(why) => Turn::CutOff,
                     _ => Turn::Ended,
                 };
+                let error = error.map(|why| shared.turn_failed(session, &why));
                 shared.session_changed(session, "turn_ended", error);
                 shared.told(session, turn);
             }

@@ -19,6 +19,7 @@ fn row(id: &str, since_ms: f64) -> ForeignRow {
         transcript_path: id
             .starts_with("codex:")
             .then(|| "/tmp/rollout-x.jsonl".into()),
+        turn_failed: None,
     }
 }
 
@@ -40,6 +41,15 @@ fn diff(kind: DiffKind, text: &str) -> DiffLine {
         text: text.into(),
         number: None,
     }
+}
+
+#[test]
+fn the_phone_is_told_why_the_last_turn_failed_unless_one_is_running() {
+    let mut failed = row("codex:abc", SINCE);
+    failed.turn_failed = Some("rate limited".into());
+    let told = |working| session(&failed, working, None).expect("codex").turn_failed;
+    assert_eq!(told(false).as_deref(), Some("rate limited"));
+    assert_eq!(told(true), None);
 }
 
 #[test]

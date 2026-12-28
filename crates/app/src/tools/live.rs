@@ -18,6 +18,7 @@ pub struct ToolLive {
     pub row_changes: BTreeMap<String, u64>,
     pub turns_ended: BTreeMap<String, u64>,
     pub errors: BTreeMap<String, String>,
+    pub turned_over: BTreeSet<String>,
     pub compact_failed: BTreeMap<String, String>,
     pub named: BTreeMap<String, String>,
     pub unstarted: BTreeMap<String, String>,
@@ -69,7 +70,7 @@ impl ToolLive {
                     Some("started") => {
                         self.codex_running.insert(id.to_owned());
                         self.codex_ended.remove(id);
-                        self.errors.remove(id);
+                        self.turn_began(id);
                         if let Some(waiting) = self.codex_waiting.get_mut(id) {
                             *waiting = waiting.saturating_sub(1);
                             if *waiting == 0 {
@@ -158,22 +159,37 @@ impl ToolLive {
             Some("turn_started") => {
                 self.agy_open.insert(id.to_owned());
                 self.agy_working.insert(id.to_owned());
-                self.errors.remove(id);
+                self.turn_began(id);
             }
             Some("elsewhere") => {}
             Some("turn_ended") => {
                 self.agy_open.insert(id.to_owned());
                 self.agy_working.remove(id);
+                if let Some(error) = error {
+                    self.errors.insert(id.to_owned(), error.to_owned());
+                }
             }
             Some(_) => {
                 self.agy_open.insert(id.to_owned());
             }
             None => {}
         }
-        if let Some(error) = error {
-            self.errors.insert(id.to_owned(), error.to_owned());
-        }
         *self.agy_changes.entry(id.to_owned()).or_default() += 1;
+    }
+
+    fn turn_began(&mut self, id: &str) {
+        self.errors.remove(id);
+        self.turned_over.insert(id.to_owned());
+    }
+
+    pub fn turn_failure<'a>(
+        &'a self,
+        id: &str,
+        listed: &'a BTreeMap<String, String>,
+    ) -> Option<&'a str> {
+        let told = self.errors.get(id);
+        let kept = || listed.get(id).filter(|_| !self.turned_over.contains(id));
+        told.or_else(kept).map(String::as_str)
     }
 
     pub fn listed_again(&mut self, id: &str) {

@@ -2147,6 +2147,10 @@ pub mod words {
             crate::format(Text(0xf40164af), &[Arg::Str(why)])
         }
 
+        pub fn turn_failed(why: &str) -> String {
+            crate::format(Text(0x35625839), &[Arg::Str(why)])
+        }
+
         pub const SLASH_COMPACT_NOTHING: Text = Text(0x4ee7a973);
 
         pub fn slash_compact_nothing() -> &'static str {
@@ -5856,6 +5860,7 @@ pub(super) const MODULE: Module = Module {
         ("chat-slash-compact-unavailable", Body::Plain("Compact isn't available in this session.")),
         ("chat-slash-compact-busy", Body::Plain("Can't compact during a turn. Try again when it ends.")),
         ("chat-compact-failed", Body::Parts(&[Part::Lit("Conversation not compacted. "), Part::Str(0)])),
+        ("chat-turn-failed", Body::Parts(&[Part::Lit("This turn failed. "), Part::Str(0)])),
         ("chat-slash-compact-nothing", Body::Plain("There's nothing to compact.")),
         ("chat-slash-needs-value", Body::Parts(&[Part::Str(0), Part::Lit(" needs a value.")])),
         ("chat-slash-model-picker", Body::Parts(&[Part::Str(0), Part::Lit(" opens the model picker in Chat.")])),

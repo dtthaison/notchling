@@ -195,6 +195,7 @@ pub mod setup_testkit;
     allow(dead_code, unused_imports, unused_macros, unused_variables)
 )]
 pub mod test_tmp;
+pub mod turn_failures;
 pub mod wake_loop;
 pub mod watch_cli;
 #[cfg(test)]

@@ -66,6 +66,7 @@ pub(super) struct St {
     pub(super) when_loaded: Vec<Job>,
     pub(super) unsent: Option<Told>,
     pub(super) prompted: Option<String>,
+    pub(super) cancelled: bool,
 }
 
 impl Live {
@@ -377,6 +378,10 @@ impl Inner {
                 Ok(r) => {
                     let reason = r.get("stopReason").and_then(Value::as_str);
                     st.transcript.end_turn(reason, r.get("usage"), now);
+                    None
+                }
+                Err(_) if st.cancelled => {
+                    st.transcript.end_turn(Some("cancelled"), None, now);
                     None
                 }
                 Err(e) => {

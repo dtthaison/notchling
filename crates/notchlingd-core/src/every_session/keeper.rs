@@ -162,8 +162,8 @@ fn keep(kept: &Kept, room: &dyn Room, clock: &Clock, watch: &Watch, stop: &Atomi
         }
         for lists in kept.take_out().into_iter().filter(|_| followed) {
             let data = json!({
-                "rows": super::as_values(&lists.rows, &lists.elsewhere),
-                "delegated": super::as_values(&lists.delegated, &lists.elsewhere),
+                "rows": super::as_values(&lists.rows, &lists.elsewhere, kept),
+                "delegated": super::as_values(&lists.delegated, &lists.elsewhere, kept),
             });
             room.publish(topics::SESSIONS_OTHERS, topics::SESSIONS_OTHERS, &data);
         }

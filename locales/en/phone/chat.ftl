@@ -342,6 +342,10 @@ chat-mark-white = White
 # $path is the folder's path.
 chat-folder-gone-notice = This session's folder is gone: { $path }
 
+# Shown in the Chat screen above the message box when the session's last turn failed. $why is the
+# reason, a sentence from the tool.
+chat-turn-failed-notice = This turn failed. { $why }
+
 # Shown in place of the message box when the session's folder no longer exists on the Mac, so it can't be replied to or resumed.
 chat-folder-gone-reason = Can't reply or resume: this session's folder is gone
 

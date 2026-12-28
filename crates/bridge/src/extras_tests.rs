@@ -236,6 +236,7 @@ fn other_tools() -> World {
         working: false,
         needs_input: false,
         transcript_path,
+        turn_failed: None,
     };
     let write = |name: &str, lines: &[Value]| {
         let text: String = lines.iter().map(|line| format!("{line}\n")).collect();

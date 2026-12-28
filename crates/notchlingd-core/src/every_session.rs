@@ -3,6 +3,7 @@ use crate::agy_ops::AgyOps;
 use crate::agy_programs::{without_ended, Held, Programs};
 use crate::layout::Layout;
 use crate::left_turns::LeftTurns;
+use crate::turn_failures::TurnFailures;
 use notchling_bridge::live::ForeignLive;
 use notchling_cluster::Qualified;
 use notchling_engine::bridge::foreign::{self, ForeignRow, Tool};
@@ -199,6 +200,10 @@ impl EverySession {
         let _ = self.left.set(left);
     }
 
+    pub fn attach_failures(&self, failures: Arc<TurnFailures>) {
+        self.kept.attach_failures(failures);
+    }
+
     pub fn attach_running(&self, running: Running) {
         self.kept.attach_running(running);
     }
@@ -247,13 +252,23 @@ impl EverySession {
     }
 
     pub fn rows(&self, now_ms: i64) -> Vec<ForeignRow> {
-        self.agents(now_ms).iter().map(foreign_row).collect()
+        self.agents(now_ms)
+            .iter()
+            .map(|a| self.told_row(a))
+            .collect()
     }
 
     pub fn rows_now(&self, now_ms: i64) -> Vec<ForeignRow> {
         self.kept.refresh(now_ms, Rule::OnDemand, None);
         let rows = self.marked(self.kept.rows(None));
-        rows.iter().map(foreign_row).collect()
+        rows.iter().map(|a| self.told_row(a)).collect()
+    }
+
+    fn told_row(&self, agent: &Agent) -> ForeignRow {
+        ForeignRow {
+            turn_failed: self.kept.turn_failed(agent),
+            ..foreign_row(agent)
+        }
     }
 
     pub fn folders(&self, now_ms: i64) -> Vec<PathBuf> {
@@ -266,13 +281,14 @@ impl EverySession {
 
     pub fn values(&self, now_ms: i64) -> Vec<Value> {
         let agents = self.agents(now_ms);
-        as_values(&agents, &self.kept.elsewhere(&agents))
+        as_values(&agents, &self.kept.elsewhere(&agents), &self.kept)
     }
 
     pub fn delegated_values(&self, now_ms: i64) -> Vec<Value> {
         self.kept.refresh(now_ms, self.kept.caller_rule(), None);
         let delegated = self.kept.delegated();
-        let mut values = as_values(&delegated, &self.kept.elsewhere(&delegated));
+        let elsewhere = self.kept.elsewhere(&delegated);
+        let mut values = as_values(&delegated, &elsewhere, &self.kept);
         for value in &mut values {
             value["delegated"] = json!(true);
         }
@@ -286,7 +302,7 @@ impl Drop for EverySession {
     }
 }
 
-fn as_values(agents: &[Agent], elsewhere: &HashSet<String>) -> Vec<Value> {
+fn as_values(agents: &[Agent], elsewhere: &HashSet<String>, kept: &Kept) -> Vec<Value> {
     agents
         .iter()
         .filter_map(|agent| {
@@ -294,6 +310,9 @@ fn as_values(agents: &[Agent], elsewhere: &HashSet<String>) -> Vec<Value> {
             value["tool"] = json!(tool_of(&agent.id));
             if elsewhere.contains(&agent.id) {
                 value["elsewhere"] = json!(true);
+            }
+            if let Some(why) = kept.turn_failed(agent) {
+                value["turnFailed"] = json!(why);
             }
             Some(value)
         })
@@ -424,6 +443,7 @@ fn foreign_row(agent: &Agent) -> ForeignRow {
         working: agent.group == AgentGroup::Working,
         needs_input: agent.group == AgentGroup::NeedsInput,
         transcript_path: agent.transcript_path.clone(),
+        turn_failed: None,
     }
 }
 

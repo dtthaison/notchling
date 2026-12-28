@@ -95,6 +95,9 @@ mod tasks;
 mod terminal;
 mod tool;
 mod tools;
+mod turn_failed;
+#[cfg(test)]
+mod turn_failed_view_tests;
 mod vault_cards;
 mod whats_new;
 mod worktrees_ask;
