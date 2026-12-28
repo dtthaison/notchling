@@ -17,13 +17,20 @@ pub enum Trusted {
 }
 
 pub fn claude_trusts(claude_json: &str, folder: &Path) -> bool {
+    claude_trusts_any(claude_json, folder.ancestors())
+}
+
+pub fn claude_trusts_any<'a>(
+    claude_json: &str,
+    mut folders: impl Iterator<Item = &'a Path>,
+) -> bool {
     let Ok(Value::Object(root)) = serde_json::from_str::<Value>(claude_json) else {
         return false;
     };
     let Some(Value::Object(projects)) = root.get("projects") else {
         return false;
     };
-    folder.ancestors().any(|dir| {
+    folders.any(|dir| {
         let key = dir.to_string_lossy();
         projects
             .get(key.trim_end_matches('/'))

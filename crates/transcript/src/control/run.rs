@@ -8,6 +8,7 @@ pub enum ControlError {
     Untrusted(String),
     DaemonAuth(String),
     TrustFailed,
+    NoTrustPrompt,
     Failed(String),
     TimedOut(String),
     Kept(Kept),
@@ -21,7 +22,7 @@ impl std::fmt::Display for ControlError {
             | ControlError::Failed(message)
             | ControlError::TimedOut(message) => f.write_str(message),
             ControlError::Kept(kept) => write!(f, "Claude Code kept {}. {}", kept.job, kept.why),
-            ControlError::TrustFailed => f.write_str(
+            ControlError::TrustFailed | ControlError::NoTrustPrompt => f.write_str(
                 "Couldn't trust the folder. Run claude there once and accept its prompt.",
             ),
         }
@@ -93,7 +94,8 @@ pub fn execute(
             },
             Step::Pty(script) => match launcher.run_pty(script) {
                 Ok(true) => {}
-                Ok(false) | Err(_) => return Err(ControlError::TrustFailed),
+                Ok(false) => return Err(ControlError::NoTrustPrompt),
+                Err(_) => return Err(ControlError::TrustFailed),
             },
         }
     }
