@@ -140,6 +140,10 @@ impl Sources for DaemonSources {
         self.every.rows_now(self.now_ms() as i64)
     }
 
+    fn removed_row(&self, id: &str) -> Option<ForeignRow> {
+        self.every.removed_row(id)
+    }
+
     fn foreign_live(&self, rows: &[ForeignRow]) -> ForeignLive {
         let mut live = self.every.live(rows, self.now_ms() as i64);
         for row in rows {

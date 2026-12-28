@@ -1,4 +1,5 @@
 use super::*;
+use notchling_engine::tools::agy::app_store;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[test]
@@ -36,4 +37,36 @@ fn a_desktop_app_conversation_that_runs_is_not_removed() {
     open.store(false, Ordering::SeqCst);
     assert!(!w.ops.runs(&id));
     w.ops.remove_session(&json!({"id": id})).unwrap();
+}
+
+#[test]
+fn a_conversation_both_stores_list_stays_removed_though_their_counts_differ() {
+    let w = world("remove-both");
+    let cli = w.base.join("antigravity-cli");
+    std::fs::create_dir_all(&cli).unwrap();
+    std::fs::copy(
+        w.base.join("antigravity").join(summaries::DB_NAME),
+        cli.join(summaries::DB_NAME),
+    )
+    .unwrap();
+    rusqlite::Connection::open(cli.join(summaries::DB_NAME))
+        .unwrap()
+        .execute(
+            "UPDATE conversation_summaries SET step_count = 99 WHERE conversation_id = ?1",
+            [OURS],
+        )
+        .unwrap();
+    let id = format!("agy:{OURS}");
+    w.ops.remove_session(&json!({"id": id})).unwrap();
+    let removals = w.ops.removals().unwrap();
+    let now = now_secs();
+    let copies = w.base.join("lists");
+    for rows in [
+        summaries::rows_cached(&cli, &copies, now, Duration::ZERO),
+        app_store::rows_cached(&cli, &copies, now, Duration::ZERO),
+    ] {
+        assert!(rows.iter().any(|row| row.id == OURS));
+        let counted = rows.iter().map(|row| (row.row_id(), row.steps));
+        assert!(removals.seen(counted, i64::MAX).hides(&id));
+    }
 }

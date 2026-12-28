@@ -70,7 +70,7 @@ fn a_removed_session_leaves_the_lists_and_antigravity_keeps_it() {
     assert!(!listed(&r));
     assert!(r.ops.titles()().is_empty());
     assert_eq!(std::fs::read(&store).unwrap(), before);
-    assert!(Removed::read(&r.data).hides(ROW, 0.0, None));
+    assert!(Removed::read(&r.data).hides(ROW));
     let told = r.room.named(topics::SESSION_CHANGED);
     assert!(told.iter().any(|e| e["deleted"] == true && e["id"] == ROW));
     assert_eq!(remove(&r).unwrap_err().message, "No such session.");

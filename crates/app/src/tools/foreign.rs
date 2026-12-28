@@ -137,6 +137,7 @@ mod tests {
                 folder: "/w/p".into(),
                 modified: 0.0,
                 running: false,
+                steps: None,
             })
         }
     }
@@ -149,6 +150,7 @@ mod tests {
             folder: "/Users/me/work/api".into(),
             modified: 1_700_000_000.5,
             running: true,
+            steps: None,
         });
         assert_eq!(a.id, "agy:abc");
         assert_eq!(a.name, "Antigravity Session");

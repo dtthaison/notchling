@@ -8,6 +8,7 @@ use notchling_cluster::Qualified;
 use notchling_engine::bridge::foreign::{self, ForeignRow, Tool};
 use notchling_engine::contract::flows::delegate_jobs;
 use notchling_engine::contract::Tool as RowTool;
+use notchling_engine::removed_sessions::Removals;
 use notchling_engine::sessions::history;
 use notchling_engine::sessions::own_runs::is_own_run;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
@@ -52,8 +53,11 @@ pub struct EverySession {
     kept: Arc<Kept>,
     keeper: Mutex<Option<Keeper>>,
     agy: OnceLock<Arc<AgyOps>>,
+    removals: SharedRemovals,
     left: OnceLock<Arc<LeftTurns>>,
 }
+
+type SharedRemovals = Arc<OnceLock<Arc<Removals>>>;
 
 struct Roots {
     codex_sessions: PathBuf,
@@ -101,10 +105,11 @@ impl EverySession {
             folder: delegate_jobs::folder(&roots.data_dir),
             read: Box::new(move || delegate_jobs::hidden_in(&data_dir)),
         };
+        let removals = SharedRemovals::default();
         let sources = vec![
             codex_source(&roots),
-            antigravity_cli_source(&roots),
-            antigravity_app_source(&roots),
+            antigravity_cli_source(&roots, removals.clone()),
+            antigravity_app_source(&roots, removals.clone()),
             notchling_source(&roots),
         ];
         let mut past = Vec::new();
@@ -119,6 +124,7 @@ impl EverySession {
         let mut every = EverySession::of(agent_home, Kept::new(jobs, sources));
         every.data_dir = roots.data_dir;
         every.past = past;
+        every.removals = removals;
         every
     }
 
@@ -130,6 +136,7 @@ impl EverySession {
             kept: Arc::new(kept),
             keeper: Mutex::new(None),
             agy: OnceLock::new(),
+            removals: SharedRemovals::default(),
             left: OnceLock::new(),
         }
     }
@@ -169,9 +176,18 @@ impl EverySession {
 
     pub fn attach_agy(&self, agy: Arc<AgyOps>) {
         if let Some(removals) = agy.removals() {
+            let _ = self.removals.set(removals.clone());
             self.kept.attach_removals(removals);
         }
         let _ = self.agy.set(agy);
+    }
+
+    pub fn removed(&self, id: &str) -> Option<Agent> {
+        self.kept.removed(id)
+    }
+
+    pub fn removed_row(&self, id: &str) -> Option<ForeignRow> {
+        self.removed(id).as_ref().map(foreign_row)
     }
 
     pub fn runs(&self, row: &str) -> bool {
@@ -317,18 +333,25 @@ fn codex_source(roots: &Roots) -> Source {
 
 type ReadStore = fn(&Path, &Path, f64, Duration) -> Option<Vec<Row>>;
 
-fn antigravity_cli_source(roots: &Roots) -> Source {
+fn antigravity_cli_source(roots: &Roots, removals: SharedRemovals) -> Source {
     let held = roots.agy_programs.cli.clone();
-    antigravity_source(roots, roots.agy_root.clone(), summaries::rows_checked, held)
+    let folder = roots.agy_root.clone();
+    antigravity_source(roots, folder, summaries::rows_checked, held, removals)
 }
 
-fn antigravity_app_source(roots: &Roots) -> Source {
+fn antigravity_app_source(roots: &Roots, removals: SharedRemovals) -> Source {
     let folder = app_store::root_beside(&roots.agy_root);
     let held = roots.agy_programs.app.clone();
-    antigravity_source(roots, folder, app_store::rows_checked, held)
+    antigravity_source(roots, folder, app_store::rows_checked, held, removals)
 }
 
-fn antigravity_source(roots: &Roots, folder: PathBuf, read: ReadStore, held: Held) -> Source {
+fn antigravity_source(
+    roots: &Roots,
+    folder: PathBuf,
+    read: ReadStore,
+    held: Held,
+    removals: SharedRemovals,
+) -> Source {
     let root = roots.agy_root.clone();
     let copy_dir = roots.agy_copy_dir.clone();
     Source {
@@ -336,8 +359,12 @@ fn antigravity_source(roots: &Roots, folder: PathBuf, read: ReadStore, held: Hel
         folders: vec![folder],
         read: Box::new(move |_, now_ms| {
             let now_secs = now_ms as f64 / 1000.0;
-            read(&root, &copy_dir, now_secs, Duration::ZERO)
-                .map(|rows| without_ended(rows, &held).iter().map(agy_agent).collect())
+            let rows = read(&root, &copy_dir, now_secs, Duration::ZERO)?;
+            if let Some(removals) = removals.get() {
+                let counted = rows.iter().map(|row| (row.row_id(), row.steps));
+                removals.seen(counted, now_ms);
+            }
+            Some(without_ended(rows, &held).iter().map(agy_agent).collect())
         }),
     }
 }
@@ -469,3 +496,6 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod removing_tests;

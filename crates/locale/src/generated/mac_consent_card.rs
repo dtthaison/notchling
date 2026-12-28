@@ -429,6 +429,10 @@ pub mod words {
             CARD_FACT_SESSION_REMOVE_FOR_GOOD.get()
         }
 
+        pub fn card_fact_session_remove_kept(tool: &str) -> String {
+            crate::format(Text(0xd55b77ec), &[Arg::Str(tool)])
+        }
+
         pub const CARD_MESSAGE_LABEL: Text = Text(0xdda2339f);
 
         pub fn card_message_label() -> &'static str {
@@ -857,6 +861,7 @@ pub(super) const MODULE: Module = Module {
         ("consent-card-fact-session-terminal", Body::Plain("Opens in your terminal, where the agent can't send it messages.")),
         ("consent-card-fact-session-child", Body::Plain("The agent may send it messages and stop it until it ends.")),
         ("consent-card-fact-session-remove-for-good", Body::Plain("This deletes the conversation for good.")),
+        ("consent-card-fact-session-remove-kept", Body::Parts(&[Part::Str(0), Part::Lit(" keeps the conversation.")])),
         ("consent-card-message-label", Body::Plain("The message, as the agent wrote it")),
         ("consent-card-command-label", Body::Plain("The command, as the agent wrote it")),
         ("consent-card-answers-label", Body::Plain("The answers, as the agent chose them")),

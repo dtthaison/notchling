@@ -318,3 +318,30 @@ fn a_lost_link_gives_none_and_a_new_link_the_new_daemons_list() {
     wait_for(&source, "the new list", |v| shows(v, &["codex:b"]));
     daemon.stop();
 }
+
+#[test]
+fn a_removed_session_is_shown_again_once_a_later_list_brings_it_back() {
+    let source = SessionSource::attached();
+    let listing = |ids: &[&str]| {
+        let rows: Vec<Value> = ids.iter().map(|id| row(id, "antigravity")).collect();
+        Some(Others::from_event(&json!({"rows": rows})).unwrap())
+    };
+    let shown = |source: &SessionSource| {
+        let view = source.view();
+        let mut rows = view.others.map(|o| o.rows.to_vec()).unwrap_or_default();
+        view.tools.overlay(&mut rows);
+        rows.into_iter().map(|a| a.id).collect::<Vec<_>>()
+    };
+    source.shared.set_others(listing(&["agy:a"]));
+    source.shared.apply(Event {
+        event: topics::SESSION_CHANGED.to_string(),
+        data: json!({"id": "agy:a", "row": null, "deleted": true}),
+    });
+    source.shared.set_others(listing(&["agy:a", "agy:b"]));
+    assert_eq!(shown(&source), ["agy:b"], "a list from before the removal");
+    source.shared.set_others(listing(&["agy:b"]));
+    assert!(source.was_deleted("agy:a"));
+    source.shared.set_others(listing(&["agy:a", "agy:b"]));
+    assert_eq!(shown(&source), ["agy:a", "agy:b"]);
+    assert!(!source.was_deleted("agy:a"));
+}

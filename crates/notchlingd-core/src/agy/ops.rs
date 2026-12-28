@@ -300,10 +300,11 @@ impl AgyOps {
     }
 
     fn titled_sessions(&self) -> Vec<TitledSession> {
-        let hidden = self.hidden();
-        self.rows()
-            .into_iter()
-            .filter(|r| !hidden.hides(&r.row_id(), r.modified * 1000.0))
+        let asked = removal::copied_since();
+        let rows = self.rows();
+        let removed = self.removed_after(&rows, asked);
+        rows.into_iter()
+            .filter(|r| !removed.hides(&r.row_id()))
             .map(|r| TitledSession {
                 id: r.id,
                 title: r.title,
@@ -433,7 +434,10 @@ impl AgyOps {
         let working = self.runner.working();
         let mut out: Vec<Value> = Vec::new();
         let mut listed: Vec<String> = Vec::new();
-        for row in self.rows() {
+        let asked = removal::copied_since();
+        let (rows, app) = (self.rows(), self.app.rows());
+        let removed = self.removed_after(rows.iter().chain(&app), asked);
+        for row in rows {
             listed.push(row.id.clone());
             let name = self.runner.title(&row.id).unwrap_or(row.title.clone());
             out.push(session_json(
@@ -456,7 +460,7 @@ impl AgyOps {
                 ));
             }
         }
-        for row in self.app.rows() {
+        for row in app {
             if !listed.contains(&row.id) {
                 out.push(session_json(
                     &row.row_id(),
@@ -467,8 +471,7 @@ impl AgyOps {
                 ));
             }
         }
-        let hidden = self.hidden();
-        out.retain(|row| !hidden.hides(row["id"].as_str().unwrap_or_default(), since(row)));
+        out.retain(|row| !removed.hides(row["id"].as_str().unwrap_or_default()));
         out.sort_by(|a, b| since(b).total_cmp(&since(a)));
         Value::Array(out)
     }
@@ -637,6 +640,7 @@ impl AgyOps {
                     options: None,
                     via: Via::Chat,
                 })?;
+                self.sent_to(&session);
                 return Ok(json!({"id": row_id(&session), "sent": true, "outboxId": row.id}));
             }
             let folder = self.folder_for(&session)?;
@@ -646,6 +650,7 @@ impl AgyOps {
             let sent = self.runner.prompt(&session, text, &folder);
             self.settle();
             sent.map_err(run_error)?;
+            self.sent_to(&session);
             return Ok(json!({"id": row_id(&session), "sent": true}));
         }
         self.start_new(args, text)

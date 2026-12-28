@@ -132,12 +132,13 @@ pub fn watched_files(cli_root: &Path) -> [PathBuf; 2] {
 
 fn read_copy(copy: &Path, now_secs: f64) -> Result<Vec<Row>, rusqlite::Error> {
     let db = Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    let mut statement = db.prepare(
+    let mut statement = db.prepare(&format!(
         "SELECT conversation_id, title, preview, workspace_uris, status, last_modified_time, \
-         raw_summary FROM conversation_summaries \
+         raw_summary, {} FROM conversation_summaries \
          WHERE nesting_depth = 0 AND source NOT LIKE '%CLI%' \
          ORDER BY last_modified_time DESC LIMIT ?1",
-    )?;
+        summaries::steps_column(&db)
+    ))?;
     let text = |row: &rusqlite::Row<'_>, i: usize| -> String {
         row.get::<_, Option<String>>(i)
             .ok()
@@ -154,10 +155,11 @@ fn read_copy(copy: &Path, now_secs: f64) -> Result<Vec<Row>, rusqlite::Error> {
             text(row, 4),
             text(row, 5),
             raw.unwrap_or_default(),
+            summaries::counted(row, 7),
         ))
     })?;
     let mut out = Vec::new();
-    for (id, title, preview, uris, status, modified, raw) in mapped.flatten() {
+    for (id, title, preview, uris, status, modified, raw, steps) in mapped.flatten() {
         let Some(modified) = summaries::date(&modified) else {
             continue;
         };
@@ -178,6 +180,7 @@ fn read_copy(copy: &Path, now_secs: f64) -> Result<Vec<Row>, rusqlite::Error> {
             folder,
             modified,
             running: status.contains("RUNNING"),
+            steps,
         });
     }
     Ok(out)

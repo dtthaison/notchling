@@ -67,6 +67,11 @@ impl Router {
             .ok_or_else(|| BridgeFailure::not_found("No such session."))
     }
 
+    fn sendable(&self, id: &str) -> Result<Session, BridgeFailure> {
+        self.session(id)
+            .or_else(|missing| self.backend.removed_session(id).ok_or(missing))
+    }
+
     fn exclusive<T>(
         &self,
         connection: &Connection,
@@ -187,7 +192,7 @@ impl Router {
         if length > MAX_TEXT_CHARACTERS {
             return Err(BridgeFailure::invalid("The message is too long."));
         }
-        let target = self.session(session_id)?;
+        let target = self.sendable(session_id)?;
         if target.control == Control::ViewOnly {
             return Err(view_only());
         }
@@ -267,7 +272,7 @@ impl Router {
         if caption.chars().count() > MAX_TEXT_CHARACTERS {
             return Err(BridgeFailure::invalid("The caption is too long."));
         }
-        let target = self.session(session_id)?;
+        let target = self.sendable(session_id)?;
         if target.control == Control::ViewOnly {
             return Err(view_only());
         }
@@ -314,7 +319,7 @@ impl Router {
         let ext = ImageStore::detect(&upload.data).ok_or_else(|| {
             BridgeFailure::invalid("Only JPEG, PNG, GIF or WebP images are accepted.")
         })?;
-        let target = self.session(&upload.session_id)?;
+        let target = self.sendable(&upload.session_id)?;
         if target.control == Control::ViewOnly {
             return Err(view_only());
         }

@@ -56,6 +56,7 @@ impl Drop for Entry<'_> {
 
 impl AgyOps {
     pub(crate) fn deliver(&self, job: &str, session: &str, text: &str) -> Result<(), Delivery> {
+        self.sent_to(session);
         let entry = self.preparing.enter(job);
         let sent = self.send_prepared(&entry, job, session, text);
         match entry.asked_back() {

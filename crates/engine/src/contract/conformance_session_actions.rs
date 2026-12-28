@@ -196,14 +196,17 @@ fn antigravity_remove(root: &Path) -> bool {
     let Some((keep, home, row)) = agy_fixture(root) else {
         return false;
     };
-    let data = keep.0.join("data");
-    let used = row.modified * 1000.0;
-    let Ok(removed) = removed_sessions::remember(&data, &row.row_id(), used + 1.0, None) else {
+    let removals = removed_sessions::Removals::new(keep.0.join("data"));
+    let id = row.row_id();
+    let Some(steps) = row.steps else {
         return false;
     };
+    if removals.remember(&id, 1, [steps]).is_err() {
+        return false;
+    }
     let kept = agy_summaries::rows(&home, &keep.0.join("copy"), row.modified + 1.0);
-    removed.hides(&row.row_id(), used, None)
-        && !removed.hides(&row.row_id(), used + 2.0, None)
+    removals.seen([(id.clone(), Some(steps))], 2).hides(&id)
+        && !removals.seen([(id.clone(), Some(steps + 1))], 2).hides(&id)
         && kept.iter().any(|r| r.id == row.id)
 }
 

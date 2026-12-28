@@ -28,6 +28,11 @@ impl Others {
         }
     }
 
+    fn ids(&self) -> impl Iterator<Item = &str> {
+        let both = self.rows.iter().chain(self.delegated.iter());
+        both.map(|agent| agent.id.as_str())
+    }
+
     fn marking<'a>(mut self, rows: impl Iterator<Item = &'a Value>) -> Others {
         self.elsewhere = Arc::new(flagged_ids(rows, "elsewhere"));
         self
@@ -158,7 +163,14 @@ impl Shared {
 
     pub(super) fn set_others(&self, others: Option<Others>) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = &mut *state;
         if state.others != others {
+            if let (Some(was), Some(now)) = (&state.others, &others) {
+                let had: BTreeSet<&str> = was.ids().collect();
+                for id in now.ids().filter(|id| !had.contains(id)) {
+                    state.tools.listed_again(id);
+                }
+            }
             state.others = others;
             state.generation += 1;
         }

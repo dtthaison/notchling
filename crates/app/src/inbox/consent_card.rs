@@ -299,6 +299,9 @@ fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-session-remove-for-good" => {
             Some(t::consent::card_fact_session_remove_for_good().to_owned())
         }
+        "consent-session-remove-kept" => Some(t::consent::card_fact_session_remove_kept(
+            tool_name(text(args, "tool")?),
+        )),
         "consent-job-dispatch" => Some(t::consent::card_fact_job_dispatch(
             job_tool(text(args, "tool").unwrap_or("")),
             text(args, "machine")?,

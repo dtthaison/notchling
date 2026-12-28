@@ -265,6 +265,10 @@ impl SessionAsks {
         if action == Action::Remove && Self::removes_for_good(change["tool"].as_str()) {
             lines.push(json!({"line": "consent-session-remove-for-good", "args": {}}));
         }
+        if action == Action::Remove && Self::removal_keeps(change["tool"].as_str()) {
+            lines.push(json!({"line": "consent-session-remove-kept",
+                "args": {"tool": change["tool"]}}));
+        }
         Value::Array(lines)
     }
 
@@ -382,6 +386,12 @@ impl SessionAsks {
         Self::carry_said(&mut change, args);
         Self::carry_unknown(&mut change, args);
         self.open(caller, args, action, &target.id, change, false)
+    }
+
+    fn removal_keeps(tool: Option<&str>) -> bool {
+        tool.and_then(Tool::parse).is_some_and(|tool| {
+            Registry::standard().of(tool).removal() == Removal::KeepsConversation
+        })
     }
 
     fn removes_for_good(tool: Option<&str>) -> bool {

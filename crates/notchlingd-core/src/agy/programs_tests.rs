@@ -10,6 +10,7 @@ fn row(id: &str, running: bool) -> Row {
         folder: "/work/app".to_string(),
         modified: 0.0,
         running,
+        steps: None,
     }
 }
 

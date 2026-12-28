@@ -358,6 +358,7 @@ fn watcher_uses_the_claude_hook_id_and_antigravity_summary_time() {
         folder: r.project(),
         modified: 42.0,
         running: true,
+        steps: None,
     });
     let seen = super::seen_of(&[claude, agy]);
     assert_eq!(seen.len(), 2);

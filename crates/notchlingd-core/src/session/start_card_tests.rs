@@ -9,6 +9,7 @@ const NETWORK_WHEN_ALLOWED: &str = "consent-session-network-when-allowed";
 const REVIEWER: &str = "consent-session-reviewer";
 const UNLISTED: &str = "consent-session-unlisted";
 const FOR_GOOD: &str = "consent-session-remove-for-good";
+const KEPT: &str = "consent-session-remove-kept";
 
 fn link(r: &Rig, from: &str, to: &str) {
     let mut links = r.dir.links.lock().unwrap();
@@ -225,11 +226,11 @@ fn what_the_mac_changed_since_never_makes_a_retry_a_new_request() {
 
 #[test]
 fn removing_a_child_goes_by_who_stopped_it_and_whether_the_tool_keeps_it() {
-    for (tool, row, for_good) in [
-        (ToolId::Claude, "job-kid", false),
-        (ToolId::Codex, "codex:kid", true),
-        (ToolId::Antigravity, "agy:kid", false),
-        (ToolId::Notchling, "notchling:kid", false),
+    for (tool, row, for_good, kept) in [
+        (ToolId::Claude, "job-kid", false, true),
+        (ToolId::Codex, "codex:kid", true, false),
+        (ToolId::Antigravity, "agy:kid", false, true),
+        (ToolId::Notchling, "notchling:kid", false, false),
     ] {
         for stopper in ["parent", "user", "nobody"] {
             let word = format!("{} {stopper}", tool.name());
@@ -268,6 +269,7 @@ fn removing_a_child_goes_by_who_stopped_it_and_whether_the_tool_keeps_it() {
             if asks {
                 assert_eq!(r.ops_run().len(), before, "{word}: nothing goes unasked");
                 assert_eq!(says(&reply, FOR_GOOD), for_good, "{word}");
+                assert_eq!(says(&reply, KEPT), kept, "{word}");
                 let id = r.card_of(&reply);
                 assert_eq!(r.allow(&id, "mac").state.as_str(), "applied", "{word}");
             }

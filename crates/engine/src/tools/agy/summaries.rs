@@ -39,6 +39,7 @@ pub struct Row {
     pub folder: String,
     pub modified: f64,
     pub running: bool,
+    pub steps: Option<u64>,
 }
 
 impl Row {
@@ -209,11 +210,12 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 
 fn read_copy(copy: &Path, now_secs: f64) -> Result<Vec<Row>, rusqlite::Error> {
     let db = Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    let mut statement = db.prepare(
-        "SELECT conversation_id, title, preview, workspace_uris, status, last_modified_time \
-         FROM conversation_summaries WHERE nesting_depth = 0 \
+    let mut statement = db.prepare(&format!(
+        "SELECT conversation_id, title, preview, workspace_uris, status, last_modified_time, \
+         {} FROM conversation_summaries WHERE nesting_depth = 0 \
          ORDER BY last_modified_time DESC",
-    )?;
+        steps_column(&db)
+    ))?;
     let text = |row: &rusqlite::Row<'_>, i: usize| -> String {
         row.get::<_, Option<String>>(i)
             .ok()
@@ -228,11 +230,12 @@ fn read_copy(copy: &Path, now_secs: f64) -> Result<Vec<Row>, rusqlite::Error> {
             text(row, 3),
             text(row, 4),
             text(row, 5),
+            counted(row, 6),
         ))
     })?;
     let mut out = Vec::new();
     for entry in mapped.flatten() {
-        let (id, title, preview, uris, status, modified) = entry;
+        let (id, title, preview, uris, status, modified, steps) = entry;
         let Some(modified) = date(&modified) else {
             continue;
         };
@@ -253,9 +256,22 @@ fn read_copy(copy: &Path, now_secs: f64) -> Result<Vec<Row>, rusqlite::Error> {
             folder,
             modified,
             running: status.contains("RUNNING"),
+            steps,
         });
     }
     Ok(out)
+}
+
+pub(super) fn steps_column(db: &Connection) -> &'static str {
+    match db.prepare("SELECT step_count FROM conversation_summaries LIMIT 0") {
+        Ok(_) => "step_count",
+        Err(_) => "NULL",
+    }
+}
+
+pub(super) fn counted(row: &rusqlite::Row<'_>, at: usize) -> Option<u64> {
+    let steps = row.get::<_, Option<i64>>(at).ok().flatten()?;
+    u64::try_from(steps).ok()
 }
 
 pub fn date(text: &str) -> Option<f64> {

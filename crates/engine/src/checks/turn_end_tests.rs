@@ -39,6 +39,7 @@ fn agy(id: &str, running: bool) -> Agent {
         folder: "/work/app".to_string(),
         modified: 1_765_000_000.0,
         running,
+        steps: None,
     };
     Agent {
         id: row.row_id(),

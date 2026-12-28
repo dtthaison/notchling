@@ -3,11 +3,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::SystemTime;
 
-use notchling_engine::removed_sessions::{Hidden, Removals, Removed};
+use notchling_engine::removed_sessions::Removed;
 use notchling_engine::sessions::Agent;
 use notchling_engine::store;
 use notchling_engine::tools::agy::app_store;
-use notchling_engine::tools::agy::marks;
 use notchling_engine::tools::agy::summaries::{Row, DB_NAME};
 
 use super::foreign::agy_agent;
@@ -34,7 +33,8 @@ struct State {
     read_at_ms: i64,
     stamps: Option<[Stamp; 4]>,
     rows: Vec<Agent>,
-    hidden: Option<([Stamp; 2], Hidden)>,
+    counts: Vec<(String, Option<u64>)>,
+    removed: Option<([Stamp; 2], Removed)>,
 }
 
 #[derive(Clone, Debug)]
@@ -122,9 +122,9 @@ impl AgyList {
             let rows = read(&self.root, &self.copy_dir, now_ms as f64 / 1000.0);
             let failed = rows.is_empty() && stamps[0].0.is_some();
             state.rows = rows.iter().map(agy_agent).collect();
+            state.counts = rows.iter().map(|r| (r.row_id(), r.steps)).collect();
             state.stamps = (!failed).then_some(stamps);
             state.read_at_ms = now_ms;
-            state.hidden = None;
         }
         self.kept_rows(&mut state)
     }
@@ -135,25 +135,19 @@ impl AgyList {
         };
         let db = store::db_path(data_dir);
         let stamps = [Stamp::of(&db), Stamp::of(&with_wal(&db))];
-        if state.hidden.as_ref().is_none_or(|(at, _)| *at != stamps) {
-            state.hidden = Some((stamps, self.hidden(data_dir)));
+        if state.removed.as_ref().is_none_or(|(at, _)| *at != stamps) {
+            state.removed = Some((stamps, Removed::read(data_dir)));
         }
-        let hidden = state.hidden.as_ref().map(|(_, hidden)| hidden);
-        let hides =
-            |agent: &Agent| hidden.is_some_and(|h| h.hides(&agent.id, agent.since_ms as f64));
+        let counts = state.counts.iter().cloned();
+        let removed = state.removed.as_ref();
+        let removed = removed.map(|(_, removed)| removed.after(counts, state.read_at_ms));
+        let hides = |agent: &Agent| removed.as_ref().is_some_and(|r| r.hides(&agent.id));
         state
             .rows
             .iter()
             .filter(|agent| !hides(agent))
             .cloned()
             .collect()
-    }
-
-    fn hidden(&self, data_dir: &Path) -> Hidden {
-        let (root, copy_dir) = (self.root.clone(), self.copy_dir.clone());
-        Removals::new(data_dir.to_path_buf())
-            .measured_by(Arc::new(move || marks::lengths(&root, &copy_dir)))
-            .measure(Arc::new(Removed::read(data_dir)))
     }
 }
 
@@ -175,6 +169,7 @@ mod tests {
             folder: "/w".into(),
             modified: 1_000.0,
             running: false,
+            steps: Some(4),
         }
     }
 
@@ -208,23 +203,30 @@ mod tests {
     }
 
     #[test]
-    fn a_removed_session_is_left_out_until_it_is_used_again() {
+    fn a_removed_session_is_left_out_until_its_count_changes() {
         let (scratch, list) = rig("agy-list-removed");
         let data = scratch.path().join("data");
         let list = list.keeping_removals_in(data.clone());
         let ids = |rows: Vec<Agent>| rows.into_iter().map(|a| a.id).collect::<Vec<_>>();
-        let read = |_: &Path, _: &Path, _: f64| vec![row("a"), row("b")];
-        assert_eq!(ids(list.rows_with(1_000, read)), ["agy:a", "agy:b"]);
-        notchling_engine::removed_sessions::remember(&data, "agy:a", 1_000_000.0, None)
-            .expect("remembered");
-        assert_eq!(ids(list.rows_with(1_500, read)), ["agy:b"]);
-        std::fs::write(list.root.join(DB_NAME), "used again").expect("a write");
-        let used = |_: &Path, _: &Path, _: f64| {
-            let mut again = row("a");
-            again.modified = 1_001.0;
-            vec![again, row("b")]
+        let read = |modified: f64, steps: Option<u64>| {
+            move |_: &Path, _: &Path, _: f64| {
+                let mut a = row("a");
+                (a.modified, a.steps) = (modified, steps);
+                vec![a, row("b")]
+            }
         };
-        assert_eq!(ids(list.rows_with(20_000, used)), ["agy:a", "agy:b"]);
+        let both = ["agy:a", "agy:b"];
+        assert_eq!(ids(list.rows_with(1_000, read(1_000.0, Some(4)))), both);
+        notchling_engine::removed_sessions::Removals::new(data)
+            .remember("agy:a", 1_400, [4])
+            .expect("remembered");
+        assert_eq!(ids(list.rows_with(1_500, read(1.0, Some(4)))), ["agy:b"]);
+        for (at, text, steps) in [(20_000, "rewritten", Some(4)), (40_000, "torn", None)] {
+            std::fs::write(list.root.join(DB_NAME), text).expect("a write");
+            assert_eq!(ids(list.rows_with(at, read(9_000.0, steps))), ["agy:b"]);
+        }
+        std::fs::write(list.root.join(DB_NAME), "used again!").expect("a write");
+        assert_eq!(ids(list.rows_with(60_000, read(9_000.0, Some(6)))), both);
     }
 
     #[test]

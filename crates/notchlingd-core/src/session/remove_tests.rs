@@ -38,15 +38,14 @@ fn removing_an_antigravity_session_opens_the_same_card_and_runs_the_remove() {
     assert_eq!(would["would"], "ask", "{would}");
     assert_eq!(r.cards(), 0);
     let said = r.call(ops::SESSION_DISCARD, json!({"id": ID})).unwrap();
+    let facts = said["request"]["facts"].as_array().unwrap();
+    let lines: Vec<&str> = facts.iter().filter_map(|f| f["line"].as_str()).collect();
     assert_eq!(
-        said["request"]["facts"][0]["line"],
-        "consent-session-remove"
+        lines,
+        ["consent-session-remove", "consent-session-remove-kept"],
+        "it says the conversation is kept, not that it goes for good"
     );
-    assert_eq!(
-        said["request"]["facts"].as_array().map(Vec::len),
-        Some(1),
-        "nothing says it goes for good: {said}"
-    );
+    assert_eq!(facts[1]["args"], json!({"tool": "antigravity"}));
     let card = r.card_of(&said);
     assert_eq!(r.allow(&card, "mac").state.as_str(), "applied");
     assert_eq!(r.ops_run(), [ops::SESSION_REMOVE]);
