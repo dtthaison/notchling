@@ -235,7 +235,7 @@ fn the_add_menu_is_made_of_messages() {
         ["Add files or photos", "Add folder", "Slash commands"]
     );
     let codex: Vec<Add> = add_menu(Tool::Codex).iter().map(|i| i.add).collect();
-    assert_eq!(codex.len(), 2);
+    assert_eq!(codex, [Add::Files, Add::Folder, Add::Slash]);
 }
 
 #[test]

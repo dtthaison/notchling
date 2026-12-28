@@ -55,7 +55,7 @@ pub fn support(c: Capability) -> Support {
         Capability::PromptPermission => {
             Support::native("ACP request_permission, as a permission card")
         }
-        Capability::CommandSlash => Support::gap("v2: slash commands"),
+        Capability::CommandSlash => Support::native("session.commands lists built-ins in Chat; session.command runs them"),
         Capability::AccountSwitch => Support::not_applicable("Endpoints, not accounts"),
         Capability::AccountLanes => Support::not_applicable("Endpoints, not accounts"),
         Capability::UsageLimits => Support::not_applicable("No plan to limit; a 429 is an error"),

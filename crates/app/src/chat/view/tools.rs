@@ -352,7 +352,7 @@ impl ChatView {
         self.tools.agy_note.take_if(|(row, _)| *row == id);
         self.tools.unknown_slash = None;
         self.tools.gate.unmark(&id);
-        self.slash_typed(&text);
+        self.slash_typed(&text, cx);
         self.save_draft(&id, &text, cx);
         if text.is_empty() {
             self.tools.drafts.remove(&id);
@@ -522,6 +522,9 @@ impl ChatView {
         }
         let checked = !anyway || self.command_note_for(&session, &text).is_some();
         if from_box && checked && self.hold_unknown_slash(&session, &text, cx) {
+            return;
+        }
+        if self.run_listed_command(&session, &text, from_box, cx) {
             return;
         }
         let tool = super::tool::adapter(&session);
@@ -843,6 +846,7 @@ impl ChatView {
         for (row, queued) in self.tools.queued.iter_mut() {
             queued.truncate(self.tools.live.waiting(row));
         }
+        self.refresh_slash_commands(&id, cx);
         if session.tool == Tool::Notchling {
             self.fetch_notchling(&id, session.agent.since_ms, cx);
             return;

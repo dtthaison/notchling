@@ -1,6 +1,258 @@
+use std::collections::HashMap;
+
+use notchling_engine::contract::commands::{split, unknown_among, Command, SendBy, Source};
 use notchling_engine::control::slash::{matches, SlashCommand};
+use serde_json::Value;
 
 pub const ROWS: usize = 8;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Route {
+    Message,
+    Terminal,
+    Option(String),
+    App(String),
+    Compact,
+}
+
+impl Route {
+    fn from_kind(kind: &str, row: &Value) -> Route {
+        let field = |key: &str| {
+            row.get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        match kind {
+            "terminal" => Route::Terminal,
+            "option" => Route::Option(field("option")),
+            "app" => Route::App(field("action")),
+            "compact" => Route::Compact,
+            _ => Route::Message,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListedCommand {
+    pub command: SlashCommand,
+    pub route: Route,
+    pub route_with_value: Option<Route>,
+    pub source: String,
+    pub available: bool,
+}
+
+impl ListedCommand {
+    fn to_contract(&self) -> Command {
+        Command {
+            name: self.command.name.clone(),
+            description: self.command.description.clone(),
+            argument_hint: self.command.argument_hint.clone(),
+            source: match self.source.as_str() {
+                "built_in" => Source::BuiltIn,
+                "custom" => Source::Custom,
+                "plugin" => Source::Plugin,
+                _ => Source::Session,
+            },
+            available: self.available,
+        }
+    }
+}
+
+pub fn parse_reply(reply: &Value) -> Option<Vec<ListedCommand>> {
+    let text = |row: &Value, key: &str| row.get(key).and_then(Value::as_str).map(str::to_owned);
+    let array = reply.get("commands")?.as_array()?;
+    Some(
+        array
+            .iter()
+            .filter_map(|row| {
+                let name = text(row, "name")?;
+                let kind = row
+                    .get("route")
+                    .and_then(Value::as_str)
+                    .unwrap_or("message");
+                let route_with_value = row
+                    .get("routeWithValue")
+                    .and_then(Value::as_str)
+                    .map(|value| Route::from_kind(value, row));
+                Some(ListedCommand {
+                    command: SlashCommand {
+                        name,
+                        description: text(row, "description").unwrap_or_default(),
+                        argument_hint: text(row, "argumentHint"),
+                    },
+                    route: Route::from_kind(kind, row),
+                    route_with_value,
+                    source: text(row, "source").unwrap_or_default(),
+                    available: row
+                        .get("available")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true),
+                })
+            })
+            .collect(),
+    )
+}
+
+pub fn slash_list(commands: &[ListedCommand]) -> Vec<SlashCommand> {
+    commands.iter().map(|c| c.command.clone()).collect()
+}
+
+pub fn find_command<'a>(commands: &'a [ListedCommand], name: &str) -> Option<&'a ListedCommand> {
+    commands
+        .iter()
+        .find(|c| c.command.name.eq_ignore_ascii_case(name))
+}
+
+pub fn effective_route(command: &ListedCommand, args: &str) -> Route {
+    if !args.is_empty() {
+        if let Some(route) = &command.route_with_value {
+            return route.clone();
+        }
+    }
+    command.route.clone()
+}
+
+pub fn unknown_in_listed(commands: &[ListedCommand], text: &str) -> Option<String> {
+    let contract: Vec<Command> = commands.iter().map(ListedCommand::to_contract).collect();
+    unknown_among(text, &contract)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandState {
+    Empty,
+    NotLoaded,
+    Loaded(Vec<ListedCommand>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefreshKey {
+    pub agy_change: u64,
+    pub row_change: u64,
+    pub connection: u64,
+    pub cwd: String,
+}
+
+#[derive(Clone, Debug)]
+struct CacheEntry {
+    state: CommandState,
+    key: Option<RefreshKey>,
+    in_flight: Option<(u64, RefreshKey)>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct CommandCache {
+    next_seq: u64,
+    entries: HashMap<String, CacheEntry>,
+}
+
+impl CommandCache {
+    pub fn state_for(&self, id: &str) -> &CommandState {
+        self.entries
+            .get(id)
+            .map_or(&CommandState::Empty, |entry| &entry.state)
+    }
+
+    pub fn has_entry(&self, id: &str) -> bool {
+        self.entries.contains_key(id)
+    }
+
+    pub fn needs_fetch(&self, id: &str, key: &RefreshKey) -> bool {
+        match self.entries.get(id) {
+            None => true,
+            Some(entry) => {
+                if entry
+                    .in_flight
+                    .as_ref()
+                    .is_some_and(|(_, asked)| asked == key)
+                {
+                    return false;
+                }
+                entry.key.as_ref() != Some(key)
+            }
+        }
+    }
+
+    pub fn start(&mut self, id: &str, key: RefreshKey) -> Option<u64> {
+        if !self.needs_fetch(id, &key) {
+            return None;
+        }
+        self.next_seq = self.next_seq.wrapping_add(1);
+        let seq = self.next_seq;
+        let entry = self.entries.entry(id.to_owned()).or_insert(CacheEntry {
+            state: CommandState::Empty,
+            key: None,
+            in_flight: None,
+        });
+        entry.in_flight = Some((seq, key));
+        Some(seq)
+    }
+
+    pub fn finish(&mut self, id: &str, seq: u64, key: RefreshKey, state: CommandState) -> bool {
+        let Some(entry) = self.entries.get_mut(id) else {
+            return false;
+        };
+        if entry.in_flight.as_ref().map(|(s, _)| *s) != Some(seq) {
+            return false;
+        }
+        entry.in_flight = None;
+        entry.key = Some(key);
+        entry.state = state;
+        true
+    }
+
+    pub fn drop_stale(&mut self, id: &str, seq: u64) {
+        if let Some(entry) = self.entries.get_mut(id) {
+            if entry.in_flight.as_ref().map(|(s, _)| *s) == Some(seq) {
+                entry.in_flight = None;
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PickAction {
+    Insert,
+    Hold(String),
+}
+
+pub fn note_for_route(command: &ListedCommand, args: &str, tool_title: &str) -> Option<String> {
+    use notchling_locale::chat as words;
+    let shown = format!("/{}", command.command.name);
+    match effective_route(command, args) {
+        Route::Message => None,
+        Route::Compact if command.available => None,
+        Route::Compact => Some(words::slash_compact_unavailable().to_owned()),
+        Route::Terminal => Some(words::slash_terminal(&shown, tool_title)),
+        Route::Option(option) => Some(picker_note(&shown, &option)),
+        Route::App(action) => match action.as_str() {
+            "chrome" => None,
+            "model_picker" => Some(words::slash_model_picker(&shown)),
+            "new_session" => Some(words::slash_new_session(&shown)),
+            "delete_session" => Some(words::slash_delete(&shown)),
+            "nothing" => Some(words::slash_nothing(&shown)),
+            _ => None,
+        },
+    }
+}
+
+pub fn pick_action(command: &ListedCommand, send_by: SendBy, tool_title: &str) -> PickAction {
+    if send_by == SendBy::Terminal {
+        return PickAction::Insert;
+    }
+    match note_for_route(command, "", tool_title) {
+        Some(note) => PickAction::Hold(note),
+        None => PickAction::Insert,
+    }
+}
+
+pub fn listed_route_for(commands: &[ListedCommand], text: &str) -> Option<(ListedCommand, Route)> {
+    notchling_engine::control::slash::word_of(text)?;
+    let (name, rest) = split(text);
+    let command = find_command(commands, name)?;
+    let route = effective_route(command, rest);
+    Some((command.clone(), route))
+}
 
 pub fn query(text: &str) -> Option<&str> {
     let rest = text.strip_prefix('/')?;

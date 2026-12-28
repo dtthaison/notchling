@@ -70,7 +70,9 @@ pub fn support(c: Capability) -> Support {
         Capability::PromptPermission => {
             Support::not_applicable("Codex turns run in a sandbox and never ask")
         }
-        Capability::CommandSlash => Support::gap("phase 5: Codex's slash commands in Chat"),
+        Capability::CommandSlash => {
+            Support::native("session.commands lists Codex's built-ins and prompts in Chat")
+        }
         Capability::AccountSwitch => Support::native("Saved logins in auth.json"),
         Capability::AccountLanes => Support::gap("phase 5: CODEX_HOME per account"),
         Capability::UsageLimits => Support::native("Plan limits from the provider's usage source"),

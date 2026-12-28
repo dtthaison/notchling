@@ -78,7 +78,7 @@ pub fn support(c: Capability) -> Support {
             Support::not_applicable("ACP carries permission requests only")
         }
         Capability::PromptPermission => Support::native("ACP request_permission"),
-        Capability::CommandSlash => Support::gap("phase 5: available_commands_update in Chat"),
+        Capability::CommandSlash => Support::native("session.commands lists available_commands_update in Chat"),
         Capability::AccountSwitch => Support::native("The Keychain item and its mirror file"),
         Capability::AccountLanes => Support::not_applicable("One Antigravity login per Mac"),
         Capability::UsageLimits => Support::native("The local language server"),
