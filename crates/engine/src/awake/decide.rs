@@ -56,12 +56,14 @@ impl Kind {
 pub struct Work {
     pub codex_turns: usize,
     pub agy_sessions: usize,
+    pub bot_runs: usize,
 }
 
 pub fn busy(agents: &[Agent], work: &Work) -> bool {
     agents.iter().any(|a| a.group == AgentGroup::Working)
         || work.codex_turns > 0
         || work.agy_sessions > 0
+        || work.bot_runs > 0
 }
 
 pub fn want(setting: Setting, busy: impl FnOnce() -> bool) -> Option<Kind> {

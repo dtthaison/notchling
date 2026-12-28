@@ -223,6 +223,7 @@ pub fn eval_state(state: &str) -> &'static str {
         "asked" => t::settings::checks_evals_asked(),
         "running" => t::settings::checks_evals_running(),
         "declined" => t::settings::checks_evals_declined(),
+        "stopped" => t::settings::checks_evals_stopped(),
         _ => t::settings::checks_evals_failed(),
     }
 }

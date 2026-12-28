@@ -78,10 +78,8 @@ pub fn bind_brain(
         Arc<crate::limits_ops::LimitsOps>,
     ),
     broker: Arc<crate::bots_broker::Broker>,
-) {
-    let Some(exe) = brain_exe(std::env::var_os(BRAIN_ENV)) else {
-        return;
-    };
+) -> Option<Procs> {
+    let exe = brain_exe(std::env::var_os(BRAIN_ENV))?;
     let weak = Arc::downgrade(personal);
     broker.bind_tainted(Arc::new(move |organization: &str, bot: &str| {
         if let Some(p) = weak.upgrade() {
@@ -110,8 +108,9 @@ pub fn bind_brain(
     );
     crate::bots_reach::set_member_brain(Some(Arc::downgrade(&brain)));
     personal.bind_spawner(brain);
+    let kill = procs.clone();
     personal.bind_killer(Arc::new(move |home: &std::path::Path| {
-        procs.kill(&key_of(home))
+        kill.kill(&key_of(home))
     }));
     let judge_run = process_run(
         exe.clone(),
@@ -140,6 +139,7 @@ pub fn bind_brain(
         let choices = pool_from(&run, role, &claude, &window)?;
         Ok((choices, holds_wired.holds(now_ms as f64 / 1000.0)))
     }));
+    Some(procs)
 }
 
 fn bind_judge(

@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "Usage: notchling checks evals [<path>] [--json] [--socket <path>]\n       notchling checks eval list [<path>] [--json] [--socket <path>]\n       notchling checks eval [run] <id> [<path>] [--trials <5-20>] [--json] [--socket <path>]\n       notchling checks eval show <run> [--json] [--socket <path>]\n       eval runs the same task with and without the eval's subject; an agent's run waits for the user's Run It on an Inbox card, since it spends tokens";
+pub const USAGE: &str = "Usage: notchling checks evals [<path>] [--json] [--socket <path>]\n       notchling checks eval list [<path>] [--json] [--socket <path>]\n       notchling checks eval [run] <id> [<path>] [--trials <5-20>] [--json] [--socket <path>]\n       notchling checks eval show <run> [--json] [--socket <path>]\n       notchling checks eval stop <run> [--json] [--socket <path>]\n       eval runs the same task with and without the eval's subject; an agent's run waits for the user's Run It on an Inbox card, since it spends tokens";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
@@ -28,6 +28,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
                 Some("list") => Some(ops::CHECKS_EVALS_LIST),
                 Some("run") => Some(ops::CHECKS_EVALS_RUN),
                 Some("show") => Some(ops::CHECKS_EVALS_SHOW),
+                Some("stop") => Some(ops::CHECKS_EVALS_STOP),
                 _ => None,
             };
             if sub.is_some() {
@@ -55,7 +56,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Args, String> {
         }
     }
     let mut words = words.into_iter();
-    if op == ops::CHECKS_EVALS_SHOW {
+    if matches!(op, ops::CHECKS_EVALS_SHOW | ops::CHECKS_EVALS_STOP) {
         body["run"] = json!(words.next().ok_or_else(usage)?);
         if words.next().is_some() {
             return Err(usage());
@@ -143,6 +144,13 @@ pub fn text_for(reply: &Value) -> String {
         }
         if let Some(card) = run["card"].as_str().filter(|_| run["state"] == "asked") {
             lines.push(t::settings::checks_evals_card(card));
+        }
+        if reply["alreadyEnded"] == Value::Bool(true) {
+            lines.push(t::settings::checks_evals_already_ended(
+                run["state"].as_str().unwrap_or("?"),
+            ));
+        } else if reply["stopped"] == Value::Bool(true) {
+            lines.push(t::settings::checks_evals_stopped().to_string());
         }
         return lines.join("\n");
     }
@@ -241,6 +249,29 @@ mod tests {
         assert!(p(&["eval", "show"]).is_err());
         assert!(p(&["eval", "show", "a", "b"]).is_err());
         assert!(p(&["eval", "show", "a", "--trials", "5"]).is_err());
+        let a = p(&["eval", "stop", "ev_1", "--json"]).unwrap();
+        assert_eq!(a.op, ops::CHECKS_EVALS_STOP);
+        assert_eq!(a.body, json!({"run": "ev_1"}));
+        assert!(a.json);
+        assert!(p(&["eval", "stop"]).is_err());
+        assert!(p(&["eval", "stop", "a", "b"]).is_err());
+        assert!(p(&["eval", "stop", "a", "--trials", "5"]).is_err());
+    }
+
+    #[test]
+    fn a_stopped_or_already_ended_reply_says_so() {
+        let stopped = json!({
+            "run": {"eval": "x", "run": "ev_1", "state": "stopped", "results": {}},
+            "stopped": true,
+            "alreadyEnded": false
+        });
+        assert!(text_for(&stopped).contains(t::settings::checks_evals_stopped()));
+        let ended = json!({
+            "run": {"eval": "x", "run": "ev_1", "state": "done", "verdict": "keep", "results": {}},
+            "stopped": false,
+            "alreadyEnded": true
+        });
+        assert!(text_for(&ended).contains(&t::settings::checks_evals_already_ended("done")));
     }
 
     #[test]

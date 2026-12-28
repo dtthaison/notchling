@@ -53,6 +53,7 @@ pub struct Monitor {
     last_live: HashMap<String, Agent>,
     exited: HashMap<String, Agent>,
     lane_of_session: HashMap<String, String>,
+    own_working: usize,
     store: Option<ExitedStore>,
 }
 
@@ -63,12 +64,16 @@ impl Default for Monitor {
             last_live: HashMap::new(),
             exited: HashMap::new(),
             lane_of_session: HashMap::new(),
+            own_working: 0,
             store: None,
         }
     }
 }
 
 impl Monitor {
+    pub fn own_working(&self) -> usize {
+        self.own_working
+    }
     pub fn with_exited_store(mut self, store: ExitedStore) -> Monitor {
         for agent in store.load().into_iter().filter(|a| !is_own_run(&a.cwd)) {
             self.exited.insert(agent.id.clone(), agent);
@@ -102,6 +107,7 @@ impl Monitor {
         let mut claimed: HashSet<String> = HashSet::new();
         let mut job_ended: HashSet<String> = HashSet::new();
         let mut moved: Vec<(String, String)> = Vec::new();
+        let mut own_working = 0;
 
         for config in config_dirs(roots) {
             let lane_path = config.lane.as_ref().map(|l| l.path.clone());
@@ -172,11 +178,15 @@ impl Monitor {
                     }
                     continue;
                 }
-                let Some(mut agent) =
-                    agent_from_session(s, host_app).filter(|a| !is_own_run(&a.cwd))
-                else {
+                let Some(mut agent) = agent_from_session(s, host_app) else {
                     continue;
                 };
+                if is_own_run(&agent.cwd) {
+                    if agent.group == AgentGroup::Working {
+                        own_working += 1;
+                    }
+                    continue;
+                }
                 agent.config_dir = lane_path.clone();
                 self.exited.remove(&agent.id);
                 if let Some(path) = &lane_path {
@@ -220,6 +230,7 @@ impl Monitor {
             }
         }
         self.last_live = live.clone();
+        self.own_working = own_working;
 
         result.extend(live.into_values());
         result.extend(self.exited.values().cloned());

@@ -212,6 +212,7 @@ fn scan(lister: &mut Lister, options: &DaemonOptions, sessions: &Mutex<Value>, w
     let Some(next) = poll_or_keep(|| lister.poll()) else {
         return;
     };
+    wired.awake.set_own_sessions(lister.monitor.own_working());
     let differs = {
         let mut current = sessions.lock().unwrap_or_else(|e| e.into_inner());
         let differs = *current != next;

@@ -10,6 +10,7 @@ use notchling_engine::settings::Settings;
 use notchling_local_api::topics;
 use serde_json::Value;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -36,9 +37,12 @@ pub struct AwakeLoop {
     stop: Mutex<Option<Sender<()>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
     scheduled: std::sync::OnceLock<Scheduled>,
+    own_sessions: AtomicUsize,
+    own_runs: Mutex<Vec<OwnRuns>>,
 }
 
 pub type Scheduled = Box<dyn Fn() -> bool + Send + Sync>;
+pub type OwnRuns = Box<dyn Fn() -> usize + Send + Sync>;
 
 pub fn holds_for_real(layout: &Layout) -> bool {
     !layout.fixture
@@ -86,11 +90,26 @@ impl AwakeLoop {
             stop: Mutex::new(None),
             thread: Mutex::new(None),
             scheduled: std::sync::OnceLock::new(),
+            own_sessions: AtomicUsize::new(0),
+            own_runs: Mutex::new(Vec::new()),
         }
     }
 
     pub fn bind_scheduled(&self, scheduled: Scheduled) {
         let _ = self.scheduled.set(scheduled);
+    }
+
+    pub fn set_own_sessions(&self, count: usize) {
+        self.own_sessions.store(count, Ordering::SeqCst);
+    }
+
+    pub fn add_own_runs(&self, source: OwnRuns) {
+        lock(&self.own_runs).push(source);
+    }
+
+    fn own_runs_count(&self) -> usize {
+        let extra: usize = lock(&self.own_runs).iter().map(|f| f()).sum();
+        self.own_sessions.load(Ordering::SeqCst) + extra
     }
 
     pub fn for_daemon(
@@ -109,6 +128,7 @@ impl AwakeLoop {
                 work: Box::new(move || Work {
                     codex_turns: codex.runs().running().len(),
                     agy_sessions: agy.working_count(),
+                    bot_runs: 0,
                 }),
             },
             power,
@@ -148,7 +168,9 @@ impl AwakeLoop {
                 return Outcome::Unchanged;
             };
             lock(&self.state).apply(setting, || {
-                awake::busy(&(self.sources.agents)(), &(self.sources.work)())
+                let mut work = (self.sources.work)();
+                work.bot_runs = work.bot_runs.saturating_add(self.own_runs_count());
+                awake::busy(&(self.sources.agents)(), &work)
                     || self.scheduled.get().is_some_and(|f| f())
             })
         } else {

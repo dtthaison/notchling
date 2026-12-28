@@ -15,7 +15,9 @@ use notchling_work::checks::evals::{
 use notchling_work::checks::ledger::{guard_rule, tool_code, Example, Hit, Source};
 use notchling_work::checks::runner::RunResult;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread::JoinHandle;
 
@@ -69,7 +71,25 @@ pub struct Evals {
     pub(crate) data_dir: Option<PathBuf>,
     pub(crate) grader: OnceLock<Arc<dyn Grader>>,
     pub(crate) jobs: Mutex<Vec<JoinHandle<()>>>,
+    pub(crate) cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub(crate) trials_root: OnceLock<PathBuf>,
+}
+
+struct CancelGuard {
+    ops: Weak<ChecksOps>,
+    run: String,
+}
+
+impl Drop for CancelGuard {
+    fn drop(&mut self) {
+        if let Some(ops) = self.ops.upgrade() {
+            ops.evals
+                .cancels
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&self.run);
+        }
+    }
 }
 
 pub fn default_trials_root() -> PathBuf {
@@ -198,6 +218,7 @@ struct Job {
     worktrees: Arc<dyn crate::checks_mistakes_build::Worktrees>,
     grader: Arc<dyn Grader>,
     judge: Option<JudgeRun>,
+    cancel: Arc<AtomicBool>,
 }
 
 struct JudgeRun {
@@ -254,7 +275,7 @@ impl Job {
             &j.brief,
             &format!("{reason} judge"),
         );
-        let (code, out, _) = self.runner.run(&args);
+        let (code, out, _) = self.runner.run_stoppable(&args, self.cancel.clone());
         let Some(answer) = Answer::parse(&out) else {
             return;
         };
@@ -281,7 +302,10 @@ impl Job {
         prepare(folder, arm, &self.eval.subject, &self.body)?;
         let reason = format!("eval {} {} {n}", self.eval.id, arm.as_str());
         let args = trial_args(&self.model, &self.effort, folder, &self.prompt, &reason);
-        let (code, out, err) = self.runner.run(&args);
+        let (code, out, err) = self.runner.run_stoppable(&args, self.cancel.clone());
+        if self.cancel.load(Ordering::SeqCst) {
+            return Err("stopped".to_string());
+        }
         let mut trial = trial_of(arm, n, code, &out, &err);
         if trial.error.is_none() {
             if let Some(set) = &self.eval.grade_set {
@@ -295,7 +319,9 @@ impl Job {
                     Err(e) => trial.error = Some(e.chars().take(300).collect()),
                 }
             }
-            self.score(folder, &reason, &mut trial);
+            if !self.cancel.load(Ordering::SeqCst) {
+                self.score(folder, &reason, &mut trial);
+            }
         }
         Ok(trial)
     }
@@ -357,6 +383,43 @@ impl ChecksOps {
             .get(id)
             .ok_or_else(|| ApiError::bad_request(format!("no eval run {id}")))?;
         Ok(json!({"run": run}))
+    }
+
+    pub(crate) fn evals_stop(&self, args: &Value) -> Result<Value, ApiError> {
+        let id = args
+            .get("run")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ApiError::bad_request("checks.evals.stop takes run: the run's id"))?;
+        let store = self.evals_store()?;
+        let run = store
+            .get(id)
+            .ok_or_else(|| ApiError::bad_request(format!("no eval run {id}")))?;
+        match run.state {
+            RunState::Asked | RunState::Running => {
+                if let Some(flag) = self
+                    .evals
+                    .cancels
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(id)
+                    .cloned()
+                {
+                    flag.store(true, Ordering::SeqCst);
+                }
+                let updated = store
+                    .update(id, |r| {
+                        if matches!(r.state, RunState::Asked | RunState::Running) {
+                            r.finish_stopped();
+                        }
+                        Ok(())
+                    })
+                    .map_err(ApiError::internal)?;
+                Ok(json!({"run": updated, "stopped": true, "alreadyEnded": false}))
+            }
+            RunState::Done | RunState::Failed | RunState::Declined | RunState::Stopped => {
+                Ok(json!({"run": run, "stopped": false, "alreadyEnded": true}))
+            }
+        }
     }
 
     pub(crate) fn evals_run(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -564,6 +627,16 @@ impl ChecksOps {
                 brief,
             }
         });
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.evals
+            .cancels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(run_name.clone(), cancel.clone());
+        let cancel_guard = CancelGuard {
+            ops: self.me.clone(),
+            run: run_name.clone(),
+        };
         let job = Job {
             judge,
             eval,
@@ -576,24 +649,31 @@ impl ChecksOps {
             runner,
             worktrees,
             grader,
+            cancel: cancel.clone(),
         };
         let handle = std::thread::spawn(move || {
+            let _cancel_guard = cancel_guard;
             let mut rows: Vec<Trial> = Vec::new();
             let mut lost: Option<String> = None;
-            for n in 0..run.trials {
+            'trials: for n in 0..run.trials {
                 for arm in Arm::BOTH {
+                    if cancel.load(Ordering::SeqCst) {
+                        break 'trials;
+                    }
                     let slot = format!("{}-{}-{n}", run_name, arm.as_str());
                     let folder = trials_root.join(&slot);
                     let branch = format!("notchling-eval/{slot}");
-                    let trial = job
-                        .trial(arm, n, &folder, &branch)
-                        .unwrap_or_else(|e| Trial {
-                            arm: Some(arm),
-                            n,
-                            error: Some(e.chars().take(300).collect()),
-                            ..Trial::default()
-                        });
+                    let trial = job.trial(arm, n, &folder, &branch);
                     let _ = job.worktrees.remove(&job.clone, &branch, &folder);
+                    if cancel.load(Ordering::SeqCst) && matches!(&trial, Err(e) if e == "stopped") {
+                        break 'trials;
+                    }
+                    let trial = trial.unwrap_or_else(|e| Trial {
+                        arm: Some(arm),
+                        n,
+                        error: Some(e.chars().take(300).collect()),
+                        ..Trial::default()
+                    });
                     rows.push(trial.clone());
                     if let Err(e) = store.update(&run_name, |r| {
                         r.trial_rows.push(trial);
@@ -603,9 +683,14 @@ impl ChecksOps {
                     }
                 }
             }
+            let stopped = cancel.load(Ordering::SeqCst);
             let finished = store.update(&run_name, |r| {
                 r.trial_rows = rows;
-                r.finish();
+                if stopped || r.state == RunState::Stopped {
+                    r.finish_stopped();
+                } else {
+                    r.finish();
+                }
                 if let Some(e) = &lost {
                     r.state = RunState::Failed;
                     r.error = Some(e.clone());
@@ -663,6 +748,12 @@ impl ChecksOps {
         self.raise_rule(&row)
     }
 
+    pub fn evals_running(&self) -> usize {
+        let mut jobs = self.evals.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        jobs.retain(|h| !h.is_finished());
+        jobs.len()
+    }
+
     pub fn wait_evals(&self, within: std::time::Duration) -> bool {
         let until = std::time::Instant::now() + within;
         loop {
@@ -687,3 +778,7 @@ impl ChecksOps {
 #[cfg(test)]
 #[path = "evals_tests.rs"]
 mod checks_evals_tests;
+
+#[cfg(test)]
+#[path = "evals_stop_tests.rs"]
+mod checks_evals_stop_tests;

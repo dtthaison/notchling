@@ -74,6 +74,27 @@ impl Procs {
             .unwrap_or_else(|e| e.into_inner())
             .contains_key(key)
     }
+
+    pub fn busy_count(&self) -> usize {
+        self.slots.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+}
+
+struct SlotGuard<'a> {
+    procs: &'a Procs,
+    key: &'a str,
+    token: u64,
+    turns: Option<&'a TurnSink>,
+    home: &'a Path,
+}
+
+impl Drop for SlotGuard<'_> {
+    fn drop(&mut self) {
+        self.procs.release(self.key, self.token);
+        if let Some(sink) = self.turns {
+            sink(TurnEdge::End { home: self.home });
+        }
+    }
 }
 
 pub struct DelegateBrain {
@@ -222,6 +243,13 @@ impl Spawner for DelegateBrain {
                 resumed: req.resume.is_some(),
             });
         }
+        let _guard = SlotGuard {
+            procs: &self.procs,
+            key: &key,
+            token,
+            turns: self.turns.as_ref(),
+            home: req.home,
+        };
         match self.gateway.as_ref() {
             Some(exe) if pick.tool == gateway::GATEWAY_TOOL => {
                 let _ = gateway::write_mcp(req.home, &exe.to_string_lossy());
@@ -248,10 +276,7 @@ impl Spawner for DelegateBrain {
             Err(e) => Err(e.to_string()),
         };
         let _ = std::fs::remove_file(&prompt);
-        self.procs.release(&key, token);
-        if let Some(sink) = &self.turns {
-            sink(TurnEdge::End { home: req.home });
-        }
+        drop(_guard);
         let out = out?;
         let now = crate::acting_ops::now_ms();
         Ok(Box::new(Events(

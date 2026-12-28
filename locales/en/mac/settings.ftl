@@ -2073,6 +2073,10 @@ settings-checks-evals-asked = Waiting for Run It
 settings-checks-evals-running = Running
 settings-checks-evals-failed = Failed
 settings-checks-evals-declined = Not run
+settings-checks-evals-stopped = Stopped
+
+# Shown when stopping an eval run that already ended. $state is the run's state.
+settings-checks-evals-already-ended = Already ended ({ $state }).
 
 # An eval.json that can't be read. The command shows what's wrong.
 settings-checks-evals-bad = This eval.json has a mistake. Run notchling checks evals to see it.

@@ -315,3 +315,25 @@ fn a_bots_own_run_is_no_row_alive_or_ended() {
     assert_eq!(ids(poll(&mut monitor, &w.roots, &[])), ["mine"]);
     assert_eq!(ids(poll(&mut monitor, &w.roots, &[42])), ["mine"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_live_own_run_counts_for_awake_without_a_row() {
+    let w = world(None);
+    let session = |id: &str, pid: u32, status: &str, cwd: &str| {
+        w.tmp.write(
+            &format!("home/.claude/sessions/{pid}.json"),
+            &format!(
+                r#"{{"sessionId":"{id}","pid":{pid},"status":"{status}","cwd":"{cwd}","statusUpdatedAt":{}}}"#,
+                NOW - 1000
+            ),
+        );
+    };
+    session("helper", 42, "busy", OWN_RUN);
+    session("idle", 43, "idle", OWN_RUN);
+    let mut monitor = Monitor::default();
+    assert!(poll(&mut monitor, &w.roots, &[]).is_empty());
+    assert_eq!(monitor.own_working(), 1);
+    assert!(poll(&mut monitor, &w.roots, &[42]).is_empty());
+    assert_eq!(monitor.own_working(), 0);
+}

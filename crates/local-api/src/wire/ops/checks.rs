@@ -8,6 +8,7 @@ pub const CHECKS_CORRECTIONS_SET: &str = "checks.corrections.set";
 pub const CHECKS_EVALS_LIST: &str = "checks.evals.list";
 pub const CHECKS_EVALS_RUN: &str = "checks.evals.run";
 pub const CHECKS_EVALS_SHOW: &str = "checks.evals.show";
+pub const CHECKS_EVALS_STOP: &str = "checks.evals.stop";
 pub const CHECKS_FEATURES: &str = "checks.features";
 pub const CHECKS_FEATURES_DRAFT: &str = "checks.features.draft";
 pub const CHECKS_FEATURES_REQUEST_SET: &str = "checks.features.request_set";
