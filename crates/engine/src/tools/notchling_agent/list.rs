@@ -1,4 +1,5 @@
 use super::lease;
+use crate::sessions::own_runs::is_own_run;
 use crate::sessions::{Agent, AgentGroup, AgentTarget};
 use crate::tools::codex::list::{days_from_civil, numbered_dirs};
 use crate::transcript::agent::{self, State};
@@ -126,7 +127,7 @@ pub fn session(
 ) -> Option<Agent> {
     let text = path.to_string_lossy().into_owned();
     let meta = agent::meta(&text)?;
-    if meta.parent.is_some() {
+    if meta.parent.is_some() || is_own_run(&meta.cwd) {
         return None;
     }
     let tail = agent::tail(&text);

@@ -708,3 +708,22 @@ fn subagents_delegated_jobs_and_empty_sessions_of_other_tools_are_not_listed() {
     assert_eq!(History::new().find(&tools, "codex:child"), None);
     assert_eq!(History::new().find(&tools, "notchling:kid"), None);
 }
+
+#[test]
+fn a_bots_own_run_is_no_past_session() {
+    let dir = TempDir::new("hist-own-run");
+    let own = "/w/notchling-bots-verify/0123456789abcdef0123456789abcdef/empty";
+    put(&dir, "main", "-w-a", "mine", &[user("mine", "/w/a")], 200);
+    put(
+        &dir,
+        "main",
+        "-own",
+        "helper",
+        &[user("Classify", own)],
+        100,
+    );
+    let history = History::new();
+    assert_eq!(ids(&run(&history, &dir, &[], None, 30)), ["mine"]);
+    assert_eq!(history.find(&sources(&dir), "helper"), None);
+    assert!(history.find(&sources(&dir), "mine").is_some());
+}

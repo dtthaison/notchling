@@ -6,6 +6,8 @@ pub mod agy_elsewhere;
 pub mod agy_ops;
 #[path = "phone.rs"]
 pub mod agy_phone;
+#[path = "programs.rs"]
+pub mod agy_programs;
 #[path = "sidecar_ops.rs"]
 pub mod agy_sidecar_ops;
 #[path = "sink.rs"]

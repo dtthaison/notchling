@@ -1,4 +1,5 @@
 use super::*;
+use notchling_engine::sessions::own_runs::{is_own_run, REVIEW_ROOT, VERIFY_ROOT};
 use std::sync::atomic::AtomicU32;
 use std::time::Instant;
 
@@ -166,6 +167,20 @@ fn every_run_gets_its_own_fresh_private_folder_that_is_removed_after() {
     drop(first);
     assert!(!gone.exists());
     assert!(second.empty().exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_run_folder_is_known_as_a_bots_own_run() {
+    let root = temp_dir();
+    let made = folders(&root);
+    let make: MakeDeps = Arc::new(move |stop| bare(&made, stop));
+    for base in [VERIFY_ROOT, REVIEW_ROOT] {
+        let r = RealReviewer::with_deps(folders(&root), make.clone(), root.join(base));
+        let run = r.run_dir().expect("a folder");
+        let folder = run.empty().to_string_lossy().into_owned();
+        assert!(is_own_run(&folder), "{folder}");
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 

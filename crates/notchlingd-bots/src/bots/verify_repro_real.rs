@@ -1,5 +1,5 @@
 use crate::bots_recipe::CancelToken;
-use crate::bots_review_real::{confine, reply_text, MakeDeps, PICK_TTL};
+use crate::bots_review_real::{confine, reply_text, MakeDeps, RunDir, PICK_TTL};
 use crate::bots_tool_free::{self as tool_free, Kept, WRITER_ROLES};
 use crate::bots_verify::{ReproError, ReproRequest};
 use crate::bots_verify_repro::{ReproRun, ReproTrees, ReproWriter, TestRun};
@@ -8,6 +8,7 @@ use notchling_engine::delegate::command::{self, Context};
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::target::keeps_tools_off;
 use notchling_engine::machines::runner::{Call, Runner};
+use notchling_work::bots::review::fence_token;
 use notchling_work::checks::config::{ResolvedSet, Step};
 use notchling_work::checks::runner::{run_step_until, sandbox_available, RunPlan, Verdict};
 use std::collections::BTreeMap;
@@ -20,7 +21,6 @@ use std::time::Duration;
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
-const PROMPT_FILE: &str = "repro-prompt.txt";
 
 const SAFE_GIT: [&str; 14] = [
     "/usr/bin/env",
@@ -583,21 +583,28 @@ impl ReproRun for GitRun {
 pub struct DelegateWriter {
     folders: Folders,
     make: MakeDeps,
+    work_root: PathBuf,
     claude: Option<ClaudeCall>,
     picks: Kept,
 }
 
 impl DelegateWriter {
-    pub fn new(folders: Folders, claude: ClaudeCall) -> DelegateWriter {
+    pub fn new(folders: Folders, work_root: PathBuf, claude: ClaudeCall) -> DelegateWriter {
         let made = folders.clone();
         let make: MakeDeps = Arc::new(move |stop| real::deps(&made, stop));
-        DelegateWriter::with_deps(folders, make, Some(claude))
+        DelegateWriter::with_deps(folders, make, work_root, Some(claude))
     }
 
-    pub fn with_deps(folders: Folders, make: MakeDeps, claude: Option<ClaudeCall>) -> Self {
+    pub fn with_deps(
+        folders: Folders,
+        make: MakeDeps,
+        work_root: PathBuf,
+        claude: Option<ClaudeCall>,
+    ) -> Self {
         DelegateWriter {
             folders,
             make,
+            work_root,
             claude,
             picks: Kept::default(),
         }
@@ -785,10 +792,10 @@ impl ReproWriter for DelegateWriter {
         if picks.is_empty() {
             return Err(ReproError::Unavailable);
         }
-        let private = tempfile::tempdir().map_err(|_| ReproError::Failed)?;
-        let prompt = private.path().join(PROMPT_FILE);
-        let empty = private.path().join("empty");
-        std::fs::create_dir(&empty).map_err(|_| ReproError::Failed)?;
+        let run = fence_token()
+            .and_then(|token| RunDir::create(&self.work_root, &token))
+            .ok_or(ReproError::Failed)?;
+        let (prompt, empty) = (run.prompt(), run.empty());
         std::fs::File::create_new(&prompt)
             .and_then(|mut file| file.write_all(brief.as_bytes()))
             .map_err(|_| ReproError::Failed)?;

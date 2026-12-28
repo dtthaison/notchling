@@ -2,6 +2,7 @@ pub use crate::bots_merge::{Clock, Spawn};
 use crate::bots_recipe::CancelToken;
 use crate::bots_review_ports::{Delegate, Pick};
 use crate::bots_review_real::ROLE;
+use line::Line;
 use notchling_engine::delegate::target::may_answer_outside_text;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::{
@@ -183,7 +184,7 @@ pub struct Verifier {
     github: Arc<dyn GitHub>,
     judge: Arc<dyn Delegate>,
     reproducer: Arc<dyn Reproducer>,
-    spawn: Spawn,
+    line: Line,
     now: Clock,
     flying: Mutex<HashMap<Key, (String, CancelToken)>>,
     app_login: Mutex<Option<AppLogin>>,
@@ -207,7 +208,7 @@ impl Verifier {
             github,
             judge,
             reproducer,
-            spawn,
+            line: Line::new(spawn),
             now,
             flying: Mutex::new(HashMap::new()),
             app_login: Mutex::new(None),
@@ -817,6 +818,7 @@ impl Verifier {
             return Err(Refusal::Busy);
         }
         let hold = Hold::new(self.me.clone(), &target.repo, number);
+        let asked = pending.is_none();
         let charged = self.admit(
             target,
             &issue,
@@ -825,7 +827,8 @@ impl Verifier {
         )?;
         let me = self.me.clone();
         let target = target.clone();
-        (self.spawn)(Box::new(move || {
+        let project = target.project.clone();
+        let job = Box::new(move || {
             let _hold = hold;
             if let Some(verifier) = me.upgrade() {
                 let token = verifier.token(&target.repo, number);
@@ -851,7 +854,8 @@ impl Verifier {
                     verifier.judge_and_store(&target, &issue);
                 }
             }
-        }));
+        });
+        self.line.add(&project, asked, job);
         Ok(())
     }
 }
@@ -897,6 +901,9 @@ fn goals_of(root: &str) -> Option<String> {
 )]
 #[path = "verify_tests.rs"]
 pub mod tests;
+
+#[path = "verify_line.rs"]
+mod line;
 
 #[path = "verify_stranger.rs"]
 pub mod stranger;

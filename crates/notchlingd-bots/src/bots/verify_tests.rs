@@ -853,3 +853,32 @@ fn a_changed_issue_on_a_new_head_still_obeys_the_verdict_cap() {
     assert_eq!(r.verifier.verify_head(&r.target(), 9), HeadVerdict::Busy);
     assert!(r.judge.asked().is_empty());
 }
+
+#[test]
+fn a_person_goes_before_the_checks_that_wait() {
+    let r = rig_with("verify-person-first", "maintainer", true);
+    open_range(&r, &[9, 10, 11, 12, 13]);
+    let target = r.target();
+    let mut watch = RepoWatch::default();
+    for number in [10, 11, 12, 13] {
+        let event = notchling_work::github::watch::Event {
+            kind: notchling_work::github::watch::EventKind::IssueNew,
+            repo: REPO.into(),
+            number,
+            updated_at: "2026-12-01T10:00:00Z".into(),
+        };
+        watch.queue(&event, false);
+        r.ops.store.put_watch_state(REPO, &watch.to_json()).unwrap();
+        let polled = r.verifier.fetch(&target, number).unwrap();
+        let started = r
+            .verifier
+            .start_pending(&target, polled, &mut watch, NOW_MS);
+        assert_eq!(started, Ok(()), "{number}");
+    }
+    assert_eq!(r.verifier.start(&target, 9), Ok(()));
+    assert_eq!(lock(&r.jobs).len(), 2);
+    r.say(OTHER);
+    r.run_jobs();
+    let first = r.judge.asked().remove(0);
+    assert!(format!("{first:?}").contains("Body of 9"), "{first:?}");
+}

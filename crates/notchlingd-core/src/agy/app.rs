@@ -1,4 +1,5 @@
 use crate::agy_phone::LogReads;
+use crate::agy_programs::{without_ended, Held};
 use crate::agy_sink::{lock, now_secs, Shared};
 use crate::every_session::agy_agent;
 use notchling_engine::sessions::AgentGroup;
@@ -9,7 +10,7 @@ use notchling_engine::transcript::model::Conversation;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 pub const GAP: Duration = Duration::from_secs(2);
@@ -45,6 +46,7 @@ pub(crate) struct AppSessions {
     starts: Mutex<HashMap<String, (String, f64)>>,
     state: Mutex<Watching>,
     gap: Mutex<Duration>,
+    held: OnceLock<Held>,
 }
 
 pub(crate) struct Read {
@@ -67,7 +69,12 @@ impl AppSessions {
             starts: Mutex::new(HashMap::new()),
             state: Mutex::new(Watching::default()),
             gap: Mutex::new(GAP),
+            held: OnceLock::new(),
         }
+    }
+
+    pub(crate) fn set_held(&self, held: Held) {
+        let _ = self.held.set(held);
     }
 
     #[cfg(test)]
@@ -92,7 +99,15 @@ impl AppSessions {
                 });
             }
         }
-        rows
+        match self.held.get() {
+            Some(held) => without_ended(rows, held),
+            None => rows,
+        }
+    }
+
+    fn program_ended(&self, session: &str) -> bool {
+        let held = self.held.get().and_then(|held| held());
+        held.is_some_and(|held| !held.contains(session))
     }
 
     pub(crate) fn row(&self, session: &str) -> Option<Row> {
@@ -120,7 +135,8 @@ impl AppSessions {
         let fresh = elsewhere::log_stamp(&self.root, session)
             .and_then(|(_, at)| at.elapsed().ok())
             .is_some_and(|age| age.as_secs_f64() < STALE_TURN_SECS);
-        let working = running || (log.0.activity.is_some() && fresh);
+        let working =
+            (running || (log.0.activity.is_some() && fresh)) && !self.program_ended(session);
         let mut conversation = log.0.clone();
         if !working {
             conversation.activity = None;

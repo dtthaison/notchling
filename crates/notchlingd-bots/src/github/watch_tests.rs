@@ -1,5 +1,5 @@
 use super::*;
-use crate::bots_verify::tests::{rig, Rig, NOW_MS, PROJECT, REPO};
+use crate::bots_verify::tests::{rig, rig_with, Rig, NOW_MS, PROJECT, REPO};
 use notchling_work::github::watch::DAY_MS;
 use notchling_work::github::Error;
 use serde_json::{json, Value};
@@ -642,4 +642,74 @@ fn a_poll_now_reads_the_clock_again_for_each_repo() {
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert_eq!(tick.asked, 1);
     assert_eq!(tick.waiting.len(), 1);
+}
+
+#[test]
+fn checks_left_waiting_by_a_restart_run_two_at_a_time() {
+    let r = rig_with("watch-two", "maintainer", true);
+    let numbers: Vec<u64> = (1..=17).collect();
+    let list: Vec<Value> = numbers
+        .iter()
+        .map(|n| issue(*n, "2026-12-01T10:00:00Z", "MEMBER"))
+        .collect();
+    let list = Value::Array(list).to_string();
+    r.github.transport().ok(LIST, &list, None);
+    r.github.transport().ok(SINCE, "[]", None);
+    let mut state = RepoWatch::default();
+    state.fresh(REPO, &[], None, 0, 1);
+    for number in &numbers {
+        let event = notchling_work::github::watch::Event {
+            kind: EventKind::IssueNew,
+            repo: REPO.into(),
+            number: *number,
+            updated_at: "2026-12-01T10:00:00Z".into(),
+        };
+        state.queue(&event, false);
+        state.begin(*number, NOW_MS - 60_000);
+        r.put(*number, &format!("Issue {number} about something"));
+        r.say(OTHER);
+    }
+    state.next_ms = 0;
+    r.ops.store.put_watch_state(REPO, &state.to_json()).unwrap();
+    r.lists(&[], &[]);
+
+    let (w, _) = watch(&r);
+    assert_eq!(w.tick(NOW_MS).started.len(), 17);
+    assert_eq!(lock(&r.jobs).len(), 2);
+    r.run_jobs();
+    assert_eq!(r.numbers(), numbers);
+    assert_eq!(r.judge.asked().len(), 17);
+}
+
+#[test]
+fn a_restart_repeats_no_check_that_is_done_for_an_unchanged_issue() {
+    let r = rig("watch-restart-done");
+    let list = [5, 6].map(|n| issue(n, "2026-12-01T10:00:00Z", "MEMBER"));
+    let list = Value::Array(list.to_vec()).to_string();
+    let state = |r: &Rig| RepoWatch::from_json(&r.ops.store.watch_state(REPO).unwrap().unwrap());
+    r.github.transport().ok(LIST, &list, None);
+    r.github.transport().ok(SINCE, &list, None);
+    r.lists(&[], &[]);
+    r.say(OTHER);
+    r.say(OTHER);
+    let (before, _) = watch(&r);
+    assert_eq!(before.tick(NOW_MS).started.len(), 2);
+    assert_eq!(r.numbers(), [5, 6]);
+    assert_eq!(r.judge.asked().len(), 2);
+    assert!(state(&r).pending[&5].started_ms.is_some());
+    drop(before);
+
+    let verifier = r.with_reproducer(r.repro.clone());
+    let after = GithubWatch::new(
+        r.ops.store.clone(),
+        r.github.clone(),
+        verifier,
+        Arc::new(Told::default()),
+    );
+    for tick in 1..4 {
+        let tick = after.tick(NOW_MS + tick * 300_000);
+        assert!(tick.started.is_empty(), "{:?}", tick.started);
+    }
+    assert_eq!(r.judge.asked().len(), 2);
+    assert!(state(&r).pending.is_empty());
 }
