@@ -134,7 +134,9 @@ impl Fixture {
              last_modified_time TEXT, nesting_depth INTEGER);",
         )
         .unwrap();
-        let uris = json!([format!("file://{cwd}")]).to_string();
+        let path = cwd.replace('\\', "/");
+        let root = if path.starts_with('/') { "" } else { "/" };
+        let uris = json!([format!("file://{root}{path}")]).to_string();
         let when = summaries_date(now_ms() / 1000 - age_secs);
         db.execute(
             "INSERT INTO conversation_summaries VALUES (?1, ?2, '', ?3, ?4, ?5, 0)",

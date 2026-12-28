@@ -272,7 +272,18 @@ pub fn folder(uris: &str) -> String {
         .and_then(|u| u.strip_prefix("file://"))
         .map(percent_decode)
         .filter(|p| p.starts_with('/'))
+        .map(|p| match on_a_drive(&p) {
+            Some(path) => path.to_string(),
+            None => p,
+        })
         .unwrap_or_default()
+}
+
+fn on_a_drive(path: &str) -> Option<&str> {
+    let path = path.strip_prefix('/')?;
+    let (drive, rest) = path.split_once(':')?;
+    let letter = drive.len() == 1 && drive.bytes().all(|b| b.is_ascii_alphabetic());
+    (letter && rest.starts_with('/')).then_some(path)
 }
 
 fn percent_decode(text: &str) -> String {
