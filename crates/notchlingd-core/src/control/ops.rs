@@ -4,6 +4,7 @@ use crate::catalog_ops::CatalogService;
 use crate::outbox_ops::{SendArgs, NO_SESSION};
 use crate::outbox_respawn::{Respawned, Start};
 use notchling_engine::control::grant_value::GrantValue;
+use notchling_engine::control::run::is_untrusted;
 use notchling_engine::control::session::home_of;
 use notchling_engine::control::{
     claude_json_for, plan_move, plan_move_with, plan_new_session, plan_remove, plan_respawn,
@@ -231,16 +232,13 @@ impl ActingOps {
         match self.run_raw(&plan) {
             Ok(job) => Ok(json!({"jobId": job})),
             Err(e) => {
+                let login = elsewhere
+                    .as_ref()
+                    .map_or(agent.config_dir.as_deref(), Option::as_deref);
                 if matches!(e, ControlError::Untrusted(_)) {
-                    self.refuse_trust(&agent.cwd);
+                    self.claude_refused(&e.to_string(), &agent, login);
                 }
-                Err(auth_lost(
-                    &self.roots,
-                    elsewhere
-                        .as_ref()
-                        .map_or(agent.config_dir.as_deref(), Option::as_deref),
-                    e,
-                ))
+                Err(auth_lost(&self.roots, login, e))
             }
         }
     }
@@ -301,15 +299,15 @@ impl ActingOps {
     fn restart_refused(&self, agent: &Agent, e: ControlError) -> ApiError {
         let dir = agent.config_dir.as_deref();
         let lane = dir.and_then(|d| lane_at_path(&self.roots, d));
+        let why = e.to_string();
+        if is_untrusted(&why) && self.claude_refused(&why, agent, dir).is_some() {
+            return ApiError::new(ErrorCode::Failed, why);
+        }
         match e {
             ControlError::TimedOut(_) => ApiError::new(
                 ErrorCode::Failed,
                 notchling_locale::chat::session_resume_slow(),
             ),
-            ControlError::Untrusted(why) => {
-                self.refuse_trust(&agent.cwd);
-                ApiError::new(ErrorCode::Failed, why)
-            }
             ControlError::DaemonAuth(_) if lane.is_some() => auth_lost(&self.roots, dir, e),
             other => ApiError::new(
                 ErrorCode::Failed,
@@ -850,6 +848,8 @@ impl ActingOps {
 
 #[path = "command.rs"]
 mod command;
+#[path = "refused.rs"]
+mod refused;
 
 fn flags_arg(args: &Value, catalog: &CatalogService) -> Result<Vec<String>, ApiError> {
     let list = match args.get("flags") {

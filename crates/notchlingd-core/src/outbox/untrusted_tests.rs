@@ -180,6 +180,126 @@ fn a_dead_session_refused_for_trust_keeps_the_trust_button() {
     assert_eq!(r.row(&row.id), None, "the reply went in");
 }
 
+struct News {
+    _keep: Folder,
+    base: PathBuf,
+    repo: String,
+    tree: String,
+}
+
+impl News {
+    fn words(folder: &str) -> String {
+        format!("Workspace not trusted. Run `claude` in {folder} once and accept the trust prompt, then retry.")
+    }
+
+    fn trust_repo(&self, repo: bool) {
+        let parent = self.base.join("w").to_string_lossy().into_owned();
+        let mut projects = serde_json::Map::new();
+        projects.insert(parent, json!({ "hasTrustDialogAccepted": true }));
+        projects.insert(self.repo.clone(), json!({ "hasTrustDialogAccepted": repo }));
+        let file = json!({ "projects": projects });
+        std::fs::write(self.base.join(".claude.json"), file.to_string()).unwrap();
+    }
+}
+
+fn news(r: &Rig, tag: &str) -> News {
+    let base = std::env::temp_dir().join(format!("nl-untrusted-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let base = std::fs::canonicalize(&base).unwrap();
+    let repo = base.join("w").join("news");
+    let tree = repo.join(".claude").join("worktrees").join("server");
+    let meta = repo.join(".git").join("worktrees").join("server");
+    std::fs::create_dir_all(&tree).unwrap();
+    std::fs::create_dir_all(&meta).unwrap();
+    std::fs::write(tree.join(".git"), format!("gitdir: {}\n", meta.display())).unwrap();
+    let back = tree.join(".git");
+    std::fs::write(meta.join("gitdir"), format!("{}\n", back.display())).unwrap();
+    std::fs::write(meta.join("commondir"), "../..\n").unwrap();
+    let news = News {
+        _keep: Folder(base.clone()),
+        repo: repo.to_string_lossy().into_owned(),
+        tree: tree.to_string_lossy().into_owned(),
+        base,
+    };
+    let mut agent = r.files.row(IDLE).unwrap();
+    agent.cwd = news.repo.clone();
+    agent.worktree_path = Some(news.tree.clone());
+    agent.config_dir = Some(news.base.to_string_lossy().into_owned());
+    r.files.put(IDLE, agent);
+    news.trust_repo(false);
+    news
+}
+
+#[test]
+fn claude_codes_refusal_is_believed_under_a_trusted_parent() {
+    let r = rig_with(Options {
+        screen: REFUSED,
+        ..Options::default()
+    });
+    let news = news(&r, "parent");
+    let words = News::words(&news.repo);
+    r.launched.refuses.store(true, Ordering::SeqCst);
+    *r.launched.says.lock().unwrap() = words.clone();
+    r.files.set_state(IDLE, "done");
+    let row = r.send("job-idle", "hi");
+    let mut p = r.postmen.postman(IDLE);
+    p.pass(r.at(T0));
+    let wire = listed(&r, &row.id);
+    assert_eq!(wire["why"], "untrusted");
+    assert_eq!(wire["folder"], news.repo.as_str());
+    assert_eq!(wire["error"], words.as_str());
+    assert!(!trust_refusal(&r, &news.repo).contains(NOT_REFUSED));
+    let runs = || r.launched.runs.lock().unwrap().len();
+    let tried = runs();
+    for n in 1..=10 {
+        p.pass(r.at(T0 + n * 60_000));
+        assert_eq!(listed(&r, &row.id)["why"], "untrusted", "{n}");
+    }
+    assert_eq!(runs(), tried, "no retry while the folder is untrusted");
+    news.trust_repo(true);
+    r.launched.refuses.store(false, Ordering::SeqCst);
+    r.show(PROMPT);
+    p.pass(r.at(T0 + 700_000));
+    assert!(runs() > tried, "the wake runs again by itself");
+    assert!(r.typed().contains("hi"));
+    assert_eq!(r.row(&row.id), None, "the message went out");
+}
+
+#[test]
+fn the_named_folder_counts_only_when_it_is_the_sessions_own() {
+    let r = rig_with(Options::default());
+    let news = news(&r, "named");
+    let agent = r.files.row(IDLE).unwrap();
+    let login = agent.config_dir.as_deref();
+    let chosen = |words: &str| r.acting.claude_refused(words, &agent, login);
+    assert_eq!(chosen(&News::words(&news.tree)), Some(news.tree.clone()));
+    assert_eq!(chosen(&News::words(&news.repo)), Some(news.repo.clone()));
+    let parent = news.base.join("w").to_string_lossy().into_owned();
+    let elsewhere = news.base.to_string_lossy().into_owned();
+    for other in [parent.as_str(), elsewhere.as_str(), "/nowhere"] {
+        assert_eq!(chosen(&News::words(other)), Some(news.repo.clone()));
+        assert_eq!(r.acting.refused_at(other), None, "{other}");
+    }
+    assert_eq!(chosen("Workspace not trusted"), Some(news.repo.clone()));
+    news.trust_repo(true);
+    assert_eq!(chosen(&News::words(&news.repo)), None);
+}
+
+#[test]
+fn a_session_in_a_worktree_falls_back_to_its_repository() {
+    let r = rig_with(Options::default());
+    let news = news(&r, "tree");
+    let mut agent = r.files.row(IDLE).unwrap();
+    agent.cwd = news.tree.clone();
+    agent.worktree_path = None;
+    let login = agent.config_dir.as_deref();
+    let chosen = r
+        .acting
+        .claude_refused("Workspace not trusted", &agent, login);
+    assert_eq!(chosen, Some(news.repo.clone()));
+}
+
 #[test]
 fn another_wake_reason_is_still_retried_on_the_backoff() {
     let r = rig_with(Options {

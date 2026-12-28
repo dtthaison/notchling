@@ -91,6 +91,17 @@ fn a_folder_claude_code_does_not_trust_offers_trust_folder_and_says_what_to_do_o
 }
 
 #[test]
+fn the_trust_line_names_a_folder_under_home_in_short_form() {
+    let home = notchling_platform::paths::home().expect("a home folder");
+    let folder = home.join("code").join("news");
+    let held = bubble(&untrusted(folder.to_str()));
+    assert_eq!(
+        status_line(&held.status),
+        "Trust ~/code/news so Claude Code can wake the session"
+    );
+}
+
+#[test]
 fn an_untrusted_row_without_a_folder_falls_back_to_the_reason() {
     let held = bubble(&untrusted(None));
     assert_eq!(held.buttons, vec![Button::Edit, Button::Remove]);

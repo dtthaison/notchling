@@ -809,7 +809,7 @@ impl Courier for ClaudeCourier {
             .files
             .row(&row.session)
             .and_then(|agent| agent.config_dir);
-        if self.acting.needs_trust(&folder, config_dir.as_deref()) {
+        if self.acting.still_untrusted(&folder, config_dir.as_deref()) {
             return Some(folder);
         }
         lock(&self.memos)
