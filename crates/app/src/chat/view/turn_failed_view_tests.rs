@@ -163,6 +163,22 @@ fn a_failure_the_transcript_already_shows_is_not_said_twice(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_clipped_reason_the_chat_already_shows_is_not_said_twice(cx: &mut TestAppContext) {
+    let (chat, mut window) = open(cx);
+    show(&chat, &mut window, "codex:s1", Tool::Codex);
+    let clipped = "Bad key *** was refused: <html>\u{2026}";
+    codex(&chat, &mut window, "failed", Some(clipped));
+    let whole = "Bad key sk-1 was refused: <html><body>503</body></html>";
+    let told = asked_and_told(whole);
+    assert_eq!(note_over(&chat, &mut window, "codex:s1", told), None);
+    window.update(|_, cx| chat.update(cx, |view, _| view.tools.error = Some(whole.into())));
+    assert_eq!(note_over(&chat, &mut window, "codex:s1", asked()), None);
+    window.update(|_, cx| chat.update(cx, |view, _| view.tools.error = None));
+    let note = note_over(&chat, &mut window, "codex:s1", asked());
+    assert_eq!(note, said(clipped));
+}
+
+#[gpui::test]
 fn a_stopped_turn_and_a_refused_option_say_nothing(cx: &mut TestAppContext) {
     let (chat, mut window) = open(cx);
     show(&chat, &mut window, "agy:a1", Tool::Antigravity);
@@ -196,5 +212,27 @@ fn a_restarted_app_reads_the_failure_from_the_daemons_row(cx: &mut TestAppContex
     assert_eq!(note, said("Usage limit reached."));
     codex(&chat, &mut window, "started", None);
     codex(&chat, &mut window, "ended", None);
+    assert_eq!(note_over(&chat, &mut window, "codex:s1", asked()), None);
+}
+
+fn listed_since(chat: &Entity<ChatView>, window: &mut VisualTestContext, since_ms: i64) {
+    let row = notchling_engine::tools::codex::list::finished("s1", "n", "/w", None, since_ms);
+    assert_eq!(row.id, "codex:s1");
+    let rows = json!({"rows": [row]});
+    daemon_says(chat, window, topics::SESSIONS_OTHERS, rows);
+    show(chat, window, "codex:s1", Tool::Codex);
+}
+
+#[gpui::test]
+fn a_newer_row_without_the_failure_clears_what_chat_heard(cx: &mut TestAppContext) {
+    let (chat, mut window) = open(cx);
+    show(&chat, &mut window, "codex:s1", Tool::Codex);
+    codex(&chat, &mut window, "failed", Some("Usage limit reached."));
+    let since_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let now = since_epoch.map_or(0, |d| d.as_millis() as i64);
+    listed_since(&chat, &mut window, now - 60_000);
+    let note = note_over(&chat, &mut window, "codex:s1", asked());
+    assert_eq!(note, said("Usage limit reached."));
+    listed_since(&chat, &mut window, now + 60_000);
     assert_eq!(note_over(&chat, &mut window, "codex:s1", asked()), None);
 }

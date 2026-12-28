@@ -5,6 +5,7 @@ use notchling_local_api::{topics, Event};
 use serde_json::Value;
 
 use super::requests::{RowTool, AGY_PREFIX};
+use crate::session_source::now_ms;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ToolLive {
@@ -18,6 +19,7 @@ pub struct ToolLive {
     pub row_changes: BTreeMap<String, u64>,
     pub turns_ended: BTreeMap<String, u64>,
     pub errors: BTreeMap<String, String>,
+    pub failed_at: BTreeMap<String, i64>,
     pub turned_over: BTreeSet<String>,
     pub compact_failed: BTreeMap<String, String>,
     pub named: BTreeMap<String, String>,
@@ -87,7 +89,7 @@ impl ToolLive {
                         self.codex_ended.insert(id.to_owned());
                         self.turn_ended(id);
                         if let Some(error) = text(data, "error") {
-                            self.errors.insert(id.to_owned(), error.to_owned());
+                            self.turn_failed(id, error);
                         }
                     }
                     _ => {}
@@ -166,7 +168,7 @@ impl ToolLive {
                 self.agy_open.insert(id.to_owned());
                 self.agy_working.remove(id);
                 if let Some(error) = error {
-                    self.errors.insert(id.to_owned(), error.to_owned());
+                    self.turn_failed(id, error);
                 }
             }
             Some(_) => {
@@ -177,9 +179,28 @@ impl ToolLive {
         *self.agy_changes.entry(id.to_owned()).or_default() += 1;
     }
 
+    fn turn_failed(&mut self, id: &str, why: &str) {
+        self.errors.insert(id.to_owned(), why.to_owned());
+        self.failed_at.insert(id.to_owned(), now_ms());
+    }
+
     fn turn_began(&mut self, id: &str) {
         self.errors.remove(id);
         self.turned_over.insert(id.to_owned());
+    }
+
+    pub fn listed<'a>(
+        &mut self,
+        rows: impl Iterator<Item = &'a Agent>,
+        failed: &BTreeMap<String, String>,
+    ) {
+        for row in rows.filter(|row| !failed.contains_key(&row.id)) {
+            let heard = self.failed_at.get(&row.id);
+            if heard.is_some_and(|at| row.moved_on_after(*at)) {
+                self.errors.remove(&row.id);
+                self.failed_at.remove(&row.id);
+            }
+        }
     }
 
     pub fn turn_failure<'a>(

@@ -11,6 +11,7 @@ use crate::chat::rows::notice_icon;
 
 const WARNING: &str = "exclamationmark.triangle";
 const MASKED: &str = "***";
+const CUT: char = '\u{2026}';
 
 fn already_said(conversation: &Conversation, why: &str) -> bool {
     conversation
@@ -26,7 +27,9 @@ fn already_said(conversation: &Conversation, why: &str) -> bool {
 
 fn says(line: &str, why: &str) -> bool {
     let mut rest = line;
-    let mut parts = why.trim().split(MASKED).filter(|part| !part.is_empty());
+    let why = why.trim();
+    let why = why.strip_suffix(CUT).unwrap_or(why);
+    let mut parts = why.split(MASKED).filter(|part| !part.is_empty());
     parts.all(|part| {
         let Some(at) = rest.find(part) else {
             return false;
@@ -44,8 +47,8 @@ impl ChatView {
             || self
                 .selected_session()
                 .is_some_and(|s| s.agent.group == AgentGroup::Working);
-        let said =
-            self.tools.error.as_deref() == Some(why) || already_said(&self.conversation, why);
+        let shown = self.tools.error.as_deref();
+        let said = shown.is_some_and(|e| says(e, why)) || already_said(&self.conversation, why);
         (!working && !said).then(|| t::chat::turn_failed(why))
     }
 

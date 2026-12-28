@@ -42,3 +42,23 @@ fn a_failed_turns_reason_is_masked_and_kept_until_the_next_turn() {
     s.idle();
     assert_eq!(failures.of(&idle_row()), None);
 }
+
+#[test]
+fn a_long_reason_is_clipped_in_the_event_and_the_row() {
+    let s = setup("failed-long", true);
+    let failures = Arc::new(TurnFailures::default());
+    s.ops.attach_failures(failures.clone());
+    let page = format!("{WHY} {}", "<p>oops</p> ".repeat(400));
+    let line = json!({"type": "turn.failed", "error": {"message": page}}).to_string();
+    s.spawner.push(FakeRun::ok(&[&line]).exiting(1));
+    let id = format!("codex:{SESSION}");
+    s.call(ops::CODEX_SEND, json!({"id": id, "text": "hi"}))
+        .expect("sent");
+    let turns = s.wait_named("codex.turn", 2);
+    let told = turns[1]["error"].as_str().expect("why").to_owned();
+    assert!(told.chars().count() <= 301, "{}", told.chars().count());
+    assert!(told.starts_with("bad key "), "{told}");
+    assert!(told.ends_with('\u{2026}'), "{told}");
+    s.idle();
+    assert_eq!(failures.of(&idle_row()), Some(told));
+}

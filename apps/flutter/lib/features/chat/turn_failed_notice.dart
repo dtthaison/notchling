@@ -8,10 +8,15 @@ import '../sessions/sessions_notifier.dart';
 import 'chat_notifier.dart';
 
 const String _masked = '***';
+const String _cut = '…';
 
 bool _says(String line, String why) {
+  final String trimmed = why.trim();
+  final String told = trimmed.endsWith(_cut)
+      ? trimmed.substring(0, trimmed.length - _cut.length)
+      : trimmed;
   int from = 0;
-  for (final String part in why.trim().split(_masked)) {
+  for (final String part in told.split(_masked)) {
     final int at = line.indexOf(part, from);
     if (at < 0) return false;
     from = at + part.length;

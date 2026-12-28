@@ -943,3 +943,6 @@ fn a_message_queued_while_a_turn_is_starting_runs_in_its_folder() {
     idle(&runs);
     assert_eq!(spawner.specs()[1].cwd, "/work");
 }
+
+#[path = "runs_stop_tests.rs"]
+mod stop;

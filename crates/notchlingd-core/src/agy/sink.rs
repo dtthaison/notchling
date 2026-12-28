@@ -1,8 +1,7 @@
 use crate::acting_ops::{now_ms, Room};
 use crate::catalog_ops::CatalogService;
 use crate::network_turns::{Follow, Turn};
-use crate::search_redact::mask;
-use crate::turn_failures::TurnFailures;
+use crate::turn_failures::{told_reason, TurnFailures};
 use notchling_engine::bridge::foreign::PROMPT_PREFIX;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::tools::agy::{lost_network, Change, Permission, Runner, Sink};
@@ -71,7 +70,7 @@ impl Shared {
     }
 
     fn turn_failed(&self, session: &str, why: &str) -> String {
-        let why = mask(why);
+        let why = told_reason(why);
         if let Some(failures) = self.failures.get() {
             failures.failed(&row_id(session), &why, now_ms());
         }

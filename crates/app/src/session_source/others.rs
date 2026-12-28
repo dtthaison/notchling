@@ -179,6 +179,10 @@ impl Shared {
                     state.tools.listed_again(id);
                 }
             }
+            if let Some(now) = &others {
+                let rows = now.rows.iter().chain(now.delegated.iter());
+                state.tools.listed(rows, &now.failed);
+            }
             state.others = others;
             state.generation += 1;
         }

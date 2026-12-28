@@ -111,6 +111,7 @@ impl Inner {
         let removed = self.lock_live().remove(id);
         if let Some(live) = removed {
             self.cancel_waiting(&live, id);
+            live.lock().cancelled = true;
             live.conn.close();
             self.sink.changed(id, Change::Closed);
         }
@@ -329,7 +330,7 @@ impl Inner {
         }
         let now = (self.now)();
         let allowed = self.may_start.get().is_none_or(|may| may());
-        let failed = {
+        let (failed, quiet) = {
             let mut st = live.lock();
             let failed = match st.load_error.clone() {
                 Some(e) => Some(RunError::Start(e)),
@@ -344,10 +345,10 @@ impl Inner {
                     st.transcript.user_turn(text, now);
                 }
             }
-            failed
+            (failed, st.cancelled || !allowed)
         };
         if let Some(e) = failed {
-            self.emit(live, Change::TurnEnded(Some(e.to_string())));
+            self.emit(live, Change::TurnEnded((!quiet).then(|| e.to_string())));
             let _ = told.tx.send(Err(e));
             return;
         }

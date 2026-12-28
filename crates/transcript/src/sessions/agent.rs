@@ -1,6 +1,8 @@
 use super::blocker::Blocker;
 use serde::{Deserialize, Serialize};
 
+const TURN_SETTLES_MS: i64 = 5_000;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AgentGroup {
@@ -92,6 +94,10 @@ impl Agent {
 
     pub fn turn_running(&self) -> bool {
         self.group == AgentGroup::Working && !self.at_prompt
+    }
+
+    pub fn moved_on_after(&self, failed_ms: i64) -> bool {
+        self.since_ms > failed_ms.saturating_add(TURN_SETTLES_MS)
     }
 
     pub fn takes_held_text(&self) -> bool {

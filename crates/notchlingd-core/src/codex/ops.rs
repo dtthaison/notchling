@@ -7,8 +7,7 @@ use crate::layout::Layout;
 use crate::left_turns::{written_since, Left, LeftTurns};
 use crate::network_turns::{Follow, Turn};
 use crate::outbox_ops::OutboxOps;
-use crate::search_redact::mask;
-use crate::turn_failures::TurnFailures;
+use crate::turn_failures::{told_reason, TurnFailures};
 use notchling_engine::contract::commands::Ground;
 use notchling_engine::contract::Tool;
 use notchling_engine::control::{Command, Launcher, RealLauncher};
@@ -536,7 +535,7 @@ impl RoomSink {
     }
 
     fn turn_failed(&self, session: Option<&str>, why: &str) -> String {
-        let why = mask(why);
+        let why = told_reason(why);
         if let Some((failures, session)) = self.failures.get().zip(session) {
             failures.failed(&row_id(session), &why, now_ms());
         }

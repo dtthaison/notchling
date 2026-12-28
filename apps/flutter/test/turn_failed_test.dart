@@ -43,4 +43,14 @@ void main() {
       'Bad key *** was refused',
     );
   });
+
+  test('a_clipped_reason_the_chat_shows_whole_is_not_said_again', () {
+    final List<ChatMessage> told = <ChatMessage>[
+      _message(ChatRole.user, 'hi'),
+      _message(ChatRole.assistant, 'Bad key sk-1 was refused: <html><body>503</body></html>'),
+    ];
+    const String clipped = 'Bad key *** was refused: <html>…';
+    expect(turnFailureToSay(clipped, SessionState.done, told), isNull);
+    expect(turnFailureToSay('Out of quota…', SessionState.done, told), 'Out of quota…');
+  });
 }

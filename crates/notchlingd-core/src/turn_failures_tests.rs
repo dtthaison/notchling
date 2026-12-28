@@ -1,6 +1,6 @@
 use notchling_engine::sessions::{Agent, AgentGroup};
 
-use super::TurnFailures;
+use super::{told_reason, TurnFailures};
 
 fn agent(group: AgentGroup, since_ms: i64) -> Agent {
     let mut agent = notchling_engine::tools::codex::list::finished("s1", "n", "/w", None, since_ms);
@@ -30,4 +30,18 @@ fn a_working_session_or_one_written_to_since_says_nothing() {
         Some("rate limited")
     );
     assert_eq!(failures.of(&agent(AgentGroup::Completed, 160_000)), None);
+}
+
+#[test]
+fn a_reason_is_cut_only_after_masking_and_keeps_no_half_mask() {
+    assert_eq!(told_reason("rate limited"), "rate limited");
+    let secret = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345";
+    let told = told_reason(&format!("{}{secret}", "no ".repeat(95)));
+    assert!(!told.contains("api03"), "{told}");
+    let lead = "no ".repeat(99);
+    let why = format!("{lead}x *** end");
+    assert_eq!(told_reason(&why), format!("{lead}x\u{2026}"));
+    let tall = "line\n".repeat(40);
+    let kept = "line\n".repeat(7);
+    assert_eq!(told_reason(&tall), format!("{kept}line\u{2026}"));
 }

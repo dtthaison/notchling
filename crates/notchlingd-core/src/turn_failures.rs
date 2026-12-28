@@ -3,7 +3,21 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use notchling_engine::sessions::{Agent, AgentGroup};
 
-const MOVED_ON_MS: i64 = 5_000;
+use crate::search_redact::mask;
+
+const REASON_CHARS: usize = 300;
+const REASON_LINES: usize = 8;
+
+pub fn told_reason(why: &str) -> String {
+    let why = mask(why);
+    let long = why.char_indices().nth(REASON_CHARS);
+    let tall = why.match_indices('\n').nth(REASON_LINES - 1);
+    let cut = long.map(|(at, _)| at).into_iter();
+    match cut.chain(tall.map(|(at, _)| at)).min() {
+        Some(at) => format!("{}\u{2026}", why[..at].trim_end_matches('*').trim_end()),
+        None => why,
+    }
+}
 
 #[derive(Default)]
 pub struct TurnFailures {
@@ -35,7 +49,7 @@ impl TurnFailures {
         }
         let rows = self.rows();
         let failure = rows.get(&agent.id)?;
-        (agent.since_ms <= failure.at_ms.saturating_add(MOVED_ON_MS)).then(|| failure.why.clone())
+        (!agent.moved_on_after(failure.at_ms)).then(|| failure.why.clone())
     }
 }
 
