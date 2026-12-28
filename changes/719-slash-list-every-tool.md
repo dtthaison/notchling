@@ -1,10 +1,6 @@
-# Slash command list for every tool in Chat (#719)
+---
+kind: feature
+---
+Typing `/` in Chat now lists the slash commands for every tool: Claude Code, Codex, Antigravity and Notchling Agent. The `+` menu offers **Slash commands** for every tool as well.
 
-Chat's `/` menu now asks the daemon's `session.commands` op off the main thread for every tool (Claude Code, Codex, Antigravity and Notchling Agent) instead of allowing only Claude Code.
-
-- The `+` menu shows **Slash commands** for every tool, using the same popup layout, filtering, keyboard controls and click areas.
-- Lists are cached per session and re-fetched when the session, working directory, daemon connection or tool change counter updates; late answers for a session that is no longer open are dropped.
-- Picking a command follows its route: `message` commands send through `session.command` for tools that send by op, `compact` runs through `session.command` when available, and `terminal`, `option`, `app` (other than `chrome`) and unavailable `compact` routes show their notice before sending.
-- Antigravity shows `"Commands appear once this session is open."` until the session sends its list, and holds unknown words once loaded.
-- An older daemon without `session.commands` shows no list and no error.
-- Closed the `command.slash` contract gaps for Codex, Antigravity and Notchling Agent and marked `command.slash` wired for all four tools.
+Picking a command handles it the right way for that tool: message commands go to the session, compact runs when the session allows it, and commands that only work in a terminal or picker explain where to use them before anything is sent. Until an open Antigravity session sends its list, Chat says commands appear once the session is open, and once loaded it holds unknown words.
