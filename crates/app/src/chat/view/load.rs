@@ -588,7 +588,17 @@ impl ChatView {
         self.tools.notchling = None;
         self.tools.notchling_track.reset(id);
         self.show_draft(cx);
-        self.fetch_slash_commands(id, cx);
+        let eager = self
+            .sessions
+            .iter()
+            .find(|s| s.agent.id == id)
+            .is_some_and(|s| {
+                use notchling_engine::contract::ToolCommands;
+                s.tool.contract().reads_commands_locally()
+            });
+        if eager || self.tools.draft(id).starts_with('/') || self.composer.add_menu {
+            self.fetch_slash_commands(id, cx);
+        }
         self.start_load(cx);
         self.branches_switched(before, cx);
         self.git_ask(crate::chat::git::Why::Folder, cx);

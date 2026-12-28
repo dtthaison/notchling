@@ -345,13 +345,20 @@ pub fn suggestions() -> Vec<SlashCommand> {
     .collect()
 }
 
+pub fn slash_offered(session: &Session) -> bool {
+    use notchling_engine::contract::commands::{AppAction, SlashRoute};
+    use notchling_engine::contract::ToolCommands;
+    offered(session)
+        && session.tool.contract().slash_route(NAME_ON, "") == SlashRoute::App(AppAction::Chrome)
+}
+
 pub fn commands_for(session: &Session, commands: &[SlashCommand]) -> Vec<SlashCommand> {
     let mut all: Vec<SlashCommand> = commands
         .iter()
         .filter(|c| c.name != NAME_ON)
         .cloned()
         .collect();
-    if offered(session) {
+    if slash_offered(session) {
         all.extend(suggestions());
     }
     all

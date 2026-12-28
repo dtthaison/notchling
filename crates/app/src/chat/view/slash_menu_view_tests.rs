@@ -242,10 +242,15 @@ fn antigravity_lists_commands_from_the_daemon_and_sends_message_route_via_comman
         .lock()
         .unwrap()
         .iter()
-        .filter(|(op, _)| op == "session.command")
+        .filter(|(op, _)| op == "session.send")
         .map(|(_, args)| args.clone())
         .collect();
-    assert_eq!(ran, [json!({"id": "agy:s1", "command": "/goal"})]);
+    assert_eq!(ran, [json!({"id": "agy:s1", "text": "/goal"})]);
+    assert!(calls
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|(op, _)| op != "session.command"));
 }
 
 #[gpui::test]
@@ -529,6 +534,8 @@ fn a_late_answer_for_another_session_is_dropped(cx: &mut TestAppContext) {
                 });
             }
             view.select("codex:first", cx);
+            view.put_draft("codex:first", "/".to_owned(), cx);
+            view.slash_typed("/", cx);
             view.select("codex:second", cx);
             view.put_draft("codex:second", "/".to_owned(), cx);
             view.slash_typed("/", cx);

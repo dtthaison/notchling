@@ -160,22 +160,19 @@ impl CommandCache {
     pub fn needs_fetch(&self, id: &str, key: &RefreshKey) -> bool {
         match self.entries.get(id) {
             None => true,
-            Some(entry) => {
-                if entry
-                    .in_flight
-                    .as_ref()
-                    .is_some_and(|(_, asked)| asked == key)
-                {
-                    return false;
-                }
-                entry.key.as_ref() != Some(key)
-            }
+            Some(entry) => entry.in_flight.is_none() && entry.key.as_ref() != Some(key),
         }
     }
 
     pub fn start(&mut self, id: &str, key: RefreshKey) -> Option<u64> {
-        if !self.needs_fetch(id, &key) {
-            return None;
+        self.start_refresh(id, key, false)
+    }
+
+    pub fn start_refresh(&mut self, id: &str, key: RefreshKey, force: bool) -> Option<u64> {
+        if let Some(entry) = self.entries.get(id) {
+            if entry.in_flight.is_some() || (!force && entry.key.as_ref() == Some(&key)) {
+                return None;
+            }
         }
         self.next_seq = self.next_seq.wrapping_add(1);
         let seq = self.next_seq;
@@ -198,6 +195,18 @@ impl CommandCache {
         entry.in_flight = None;
         entry.key = Some(key);
         entry.state = state;
+        true
+    }
+
+    pub fn finish_failed(&mut self, id: &str, seq: u64) -> bool {
+        let Some(entry) = self.entries.get_mut(id) else {
+            return false;
+        };
+        if entry.in_flight.as_ref().map(|(s, _)| *s) != Some(seq) {
+            return false;
+        }
+        entry.in_flight = None;
+        entry.key = None;
         true
     }
 
@@ -298,14 +307,83 @@ pub fn checks_here(remote: bool, config_dir: Option<&str>) -> bool {
     !remote && config_dir.is_none()
 }
 
+fn route_from_contract(route: notchling_engine::contract::commands::SlashRoute) -> Route {
+    use notchling_engine::contract::commands::SlashRoute;
+    match route {
+        SlashRoute::Message => Route::Message,
+        SlashRoute::Terminal => Route::Terminal,
+        SlashRoute::Option(opt) => Route::Option(opt.to_owned()),
+        SlashRoute::App(action) => Route::App(action.word().to_owned()),
+        SlashRoute::Compact => Route::Compact,
+    }
+}
+
+pub fn local_commands(
+    tool: notchling_engine::contract::Tool,
+    home: &std::path::Path,
+    claude_dir: Option<&std::path::Path>,
+    codex_dir: &std::path::Path,
+    cwd: &str,
+) -> Option<Vec<ListedCommand>> {
+    use notchling_engine::contract::commands::Ground;
+    use notchling_engine::contract::ToolCommands;
+    if !tool.reads_commands_locally() {
+        return None;
+    }
+    let ground = Ground {
+        claude_dir,
+        codex_home: Some(codex_dir),
+        ..Ground::at(home, cwd)
+    };
+    let listed = tool.commands(&ground).ok()?;
+    Some(
+        listed
+            .into_iter()
+            .map(|c| {
+                let route = route_from_contract(tool.slash_route(&c.name, ""));
+                let route_with_value = tool
+                    .slash_route_with_value(&c.name)
+                    .map(route_from_contract);
+                ListedCommand {
+                    command: c.slash(),
+                    route,
+                    route_with_value,
+                    source: c.source.word().to_owned(),
+                    available: c.available,
+                }
+            })
+            .collect(),
+    )
+}
+
 pub fn unknown_for(
     tool: notchling_engine::contract::Tool,
     home: &std::path::Path,
     cwd: &str,
     text: &str,
 ) -> Option<String> {
+    unknown_for_at(tool, home, None, cwd, text)
+}
+
+pub fn unknown_for_at(
+    tool: notchling_engine::contract::Tool,
+    home: &std::path::Path,
+    claude_dir: Option<&std::path::Path>,
+    cwd: &str,
+    text: &str,
+) -> Option<String> {
+    use notchling_engine::contract::commands::Ground;
     use notchling_engine::contract::ToolCommands;
-    let commands = tool.slash_commands(home, cwd)?;
+    let ground = Ground {
+        claude_dir,
+        ..Ground::at(home, cwd)
+    };
+    let commands: Vec<SlashCommand> = tool
+        .commands(&ground)
+        .ok()?
+        .iter()
+        .map(Command::slash)
+        .collect();
     notchling_engine::control::slash::unknown_word(text, &commands)
 }
 
@@ -412,5 +490,20 @@ mod tests {
     #[test]
     fn a_picked_command_leaves_room_for_its_arguments() {
         assert_eq!(picked(&command("review")), "/review ");
+    }
+
+    #[test]
+    fn one_request_in_flight_per_session_and_failed_read_is_not_cached() {
+        let key = |agy_change: u64| RefreshKey {
+            agy_change,
+            row_change: 0,
+            connection: 1,
+            cwd: "/a".into(),
+        };
+        let mut cache = CommandCache::default();
+        let seq = cache.start("s1", key(0)).unwrap();
+        assert!(cache.start("s1", key(1)).is_none());
+        assert!(cache.finish_failed("s1", seq));
+        assert!(cache.start("s1", key(0)).is_some());
     }
 }

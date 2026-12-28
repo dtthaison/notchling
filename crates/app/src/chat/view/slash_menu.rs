@@ -30,7 +30,8 @@ impl ChatView {
             return Vec::new();
         }
         let text = self.tools.editor.read(cx).text().to_owned();
-        if chrome::offered(session) && self.slash.hidden_at.as_deref() != Some(text.as_str()) {
+        if chrome::slash_offered(session) && self.slash.hidden_at.as_deref() != Some(text.as_str())
+        {
             let spaced = chrome::spaced(&text);
             if !spaced.is_empty() {
                 return spaced;
@@ -76,18 +77,80 @@ impl ChatView {
     }
 
     pub(super) fn fetch_slash_commands(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.fetch_slash_commands_with(id, false, cx);
+    }
+
+    pub(super) fn fetch_slash_commands_with(
+        &mut self,
+        id: &str,
+        force: bool,
+        cx: &mut Context<Self>,
+    ) {
         if self.remote_refused(id, Action::Slash) {
             return;
         }
         let Some(session) = self.sessions.iter().find(|s| s.agent.id == id) else {
             return;
         };
+        let tool = session.tool.contract();
+        let local = tool.reads_commands_locally() && session.agent.node.is_none();
         let key = self.slash_refresh_key(session);
-        let Some(seq) = self.slash_cache.start(id, key.clone()) else {
+        let Some(seq) = self.slash_cache.start_refresh(id, key.clone(), force) else {
             return;
         };
-        let actions = self.acts(cx).actions;
         let asked = id.to_owned();
+        if local {
+            let home = self.root.home.clone();
+            let claude_dir = session
+                .agent
+                .config_dir
+                .as_deref()
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| self.root.claude_dir.clone());
+            let codex_dir = self.root.codex_dir.clone();
+            let cwd = session.agent.cwd.clone();
+            cx.spawn(async move |this, cx| {
+                let listed = cx
+                    .background_executor()
+                    .spawn(async move {
+                        crate::chat::slash_menu::local_commands(
+                            tool,
+                            &home,
+                            Some(&claude_dir),
+                            &codex_dir,
+                            &cwd,
+                        )
+                    })
+                    .await;
+                this.update(cx, |view, cx| {
+                    let same_cwd = view
+                        .sessions
+                        .iter()
+                        .find(|s| s.agent.id == asked)
+                        .is_some_and(|s| s.agent.cwd == key.cwd);
+                    if view.selected.as_deref() != Some(asked.as_str()) || !same_cwd {
+                        view.slash_cache.drop_stale(&asked, seq);
+                        return;
+                    }
+                    let changed = match listed {
+                        Some(commands) => view.slash_cache.finish(
+                            &asked,
+                            seq,
+                            key,
+                            CommandState::Loaded(commands),
+                        ),
+                        None => view.slash_cache.finish_failed(&asked, seq),
+                    };
+                    if changed {
+                        view.redraw_chrome(cx);
+                    }
+                })
+                .ok();
+            })
+            .detach();
+            return;
+        }
+        let actions = self.acts(cx).actions;
         let request = Request::commands(&asked);
         cx.spawn(async move |this, cx| {
             let reply = cx
@@ -95,21 +158,36 @@ impl ChatView {
                 .spawn(async move { actions.read_commands(&request) })
                 .await;
             this.update(cx, |view, cx| {
-                if view.selected.as_deref() != Some(asked.as_str()) {
+                let same_cwd = view
+                    .sessions
+                    .iter()
+                    .find(|s| s.agent.id == asked)
+                    .is_some_and(|s| s.agent.cwd == key.cwd);
+                if view.selected.as_deref() != Some(asked.as_str()) || !same_cwd {
                     view.slash_cache.drop_stale(&asked, seq);
                     return;
                 }
-                let state = match reply {
+                let changed = match reply {
                     Ok(value) => match parse_reply(&value) {
-                        Some(commands) => CommandState::Loaded(commands),
-                        None => CommandState::Empty,
+                        Some(commands) => view.slash_cache.finish(
+                            &asked,
+                            seq,
+                            key,
+                            CommandState::Loaded(commands),
+                        ),
+                        None => view.slash_cache.finish_failed(&asked, seq),
                     },
-                    Err(CommandsError::NotLoaded) => CommandState::NotLoaded,
-                    Err(CommandsError::Unsupported | CommandsError::Unavailable) => {
-                        CommandState::Empty
+                    Err(CommandsError::NotLoaded) => {
+                        view.slash_cache
+                            .finish(&asked, seq, key, CommandState::NotLoaded)
                     }
+                    Err(CommandsError::Unsupported) => {
+                        view.slash_cache
+                            .finish(&asked, seq, key, CommandState::Empty)
+                    }
+                    Err(CommandsError::Unavailable) => view.slash_cache.finish_failed(&asked, seq),
                 };
-                if view.slash_cache.finish(&asked, seq, key, state) {
+                if changed {
                     view.redraw_chrome(cx);
                 }
             })
@@ -119,7 +197,11 @@ impl ChatView {
     }
 
     pub(super) fn refresh_slash_commands(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.slash_cache.has_entry(id) || query(self.tools.editor.read(cx).text()).is_some() {
+        if self.selected.as_deref() != Some(id) {
+            return;
+        }
+        let wanted = query(self.tools.editor.read(cx).text()).is_some() || self.composer.add_menu;
+        if wanted {
             self.fetch_slash_commands(id, cx);
         }
     }
@@ -130,6 +212,15 @@ impl ChatView {
         text: &str,
         cx: &mut Context<Self>,
     ) -> bool {
+        if text.trim_start().starts_with('/')
+            && !session.tool.contract().reads_commands_locally()
+            && !matches!(
+                self.slash_cache.state_for(&session.agent.id),
+                CommandState::Loaded(_)
+            )
+        {
+            self.fetch_slash_commands(&session.agent.id, cx);
+        }
         if let Some(note) = self.command_note_for(session, text) {
             let word = slash::word_of(text).unwrap_or_default().to_owned();
             self.tools.unknown_slash = Some((session.agent.id.clone(), word, false));
@@ -178,10 +269,7 @@ impl ChatView {
         let Some((_, route)) = listed_route_for(commands, text) else {
             return false;
         };
-        let send_by = session.tool.contract().command_send_by();
-        let run = route == Route::Compact
-            || (route == Route::Message && matches!(send_by, SendBy::Op(_)));
-        if !run {
+        if route != Route::Compact {
             return false;
         }
         let cleared = from_box.then(|| (self.tools.draft(id).to_owned(), self.attached(id)));
@@ -239,12 +327,15 @@ impl ChatView {
         if !local {
             return None;
         }
-        if let CommandState::Loaded(commands) = self.slash_cache.state_for(&session.agent.id) {
-            return unknown_in_listed(commands, text);
+        if !session.tool.contract().reads_commands_locally() {
+            if let CommandState::Loaded(commands) = self.slash_cache.state_for(&session.agent.id) {
+                return unknown_in_listed(commands, text);
+            }
         }
-        crate::chat::slash_menu::unknown_for(
+        crate::chat::slash_menu::unknown_for_at(
             session.tool.contract(),
             &self.root.home,
+            Some(&self.root.claude_dir),
             &session.agent.cwd,
             text,
         )
@@ -268,7 +359,7 @@ impl ChatView {
 
     pub(super) fn slash_typed(&mut self, text: &str, cx: &mut Context<Self>) {
         self.slash.typed(text);
-        if query(text).is_none() {
+        if !text.starts_with('/') {
             return;
         }
         if self.selected_refused(Action::Slash) {
@@ -277,7 +368,13 @@ impl ChatView {
         let Some(id) = self.selected.clone() else {
             return;
         };
-        self.fetch_slash_commands(&id, cx);
+        let force = self.selected_session().is_some_and(|s| {
+            s.agent.id == id
+                && s.tool.contract().reads_commands_locally()
+                && s.agent.node.is_none()
+                && text == "/"
+        });
+        self.fetch_slash_commands_with(&id, force, cx);
     }
 
     fn pick_slash(&mut self, command: &SlashCommand, cx: &mut Context<Self>) {
@@ -406,3 +503,7 @@ mod unknown_view_tests;
 #[cfg(test)]
 #[path = "slash_menu_view_tests.rs"]
 mod menu_view_tests;
+
+#[cfg(test)]
+#[path = "slash_menu_review_tests.rs"]
+mod review_tests;

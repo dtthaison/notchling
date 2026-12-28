@@ -374,7 +374,7 @@ pub struct Preview {
 #[derive(Default)]
 pub struct State {
     preview: Preview,
-    add_menu: bool,
+    pub(super) add_menu: bool,
 }
 
 impl Preview {
@@ -454,6 +454,11 @@ impl ChatView {
 
     fn toggle_add_menu(&mut self, cx: &mut Context<Self>) {
         self.composer.add_menu = !self.composer.add_menu;
+        if self.composer.add_menu {
+            if let Some(id) = self.selected.clone() {
+                self.fetch_slash_commands(&id, cx);
+            }
+        }
         cx.notify();
     }
 }

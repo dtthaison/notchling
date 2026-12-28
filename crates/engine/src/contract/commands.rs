@@ -192,6 +192,9 @@ pub trait Commands: Send + Sync {
     fn lists_every_command(&self) -> bool {
         true
     }
+    fn reads_locally(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]

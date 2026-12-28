@@ -71,6 +71,7 @@ pub trait ToolCommands {
     fn slash_route(self, name: &str, args: &str) -> SlashRoute;
     fn slash_route_with_value(self, name: &str) -> Option<SlashRoute>;
     fn lists_every_command(self) -> bool;
+    fn reads_commands_locally(self) -> bool;
     fn command_state_op(self) -> Option<&'static str>;
     fn command_send_by(self) -> SendBy;
 }
@@ -101,6 +102,10 @@ impl ToolCommands for Tool {
             .of(self)
             .commands()
             .lists_every_command()
+    }
+
+    fn reads_commands_locally(self) -> bool {
+        Registry::standard().of(self).commands().reads_locally()
     }
 
     fn command_state_op(self) -> Option<&'static str> {

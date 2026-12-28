@@ -517,6 +517,10 @@ impl ChatView {
             self.mark_reply(&id, cx);
             return;
         }
+        let tool = super::tool::adapter(&session);
+        if tool.hand_off(self).is_some() && tool.intercept(self, &session, &text, cx) {
+            return;
+        }
         if anyway {
             self.tools.unknown_slash.take_if(|(row, _, _)| *row == id);
         }
@@ -527,7 +531,6 @@ impl ChatView {
         if self.run_listed_command(&session, &text, from_box, cx) {
             return;
         }
-        let tool = super::tool::adapter(&session);
         if tool.intercept(self, &session, &text, cx) {
             return;
         }
