@@ -353,6 +353,41 @@ fn a_cancel_before_the_try_starts_gives_the_card_back() {
 }
 
 #[test]
+fn an_approved_check_stopped_while_it_reads_from_github_keeps_its_yes() {
+    let r = crate::bots_verify::tests::rig_with("try-stop-read", "maintainer", true);
+    let stopping = crate::bots_verify::turn::tests::Stopping::new(&r);
+    let inbox = InboxOps::new(
+        r.root.join("inbox"),
+        Arc::new(crate::acting_ops_tests::FakeRoom::default()),
+    );
+    let (on, now) = (Arc::new(|| true), Arc::new(|| NOW_MS));
+    let ask = InboxStrangerAsk::new(inbox.clone(), on, &stopping.verifier, now);
+    let ask = Arc::new(ask);
+    stopping.verifier.set_stranger_ask(ask.clone());
+    r.put(14, "Paste crashes");
+    r.lists(&[], &[]);
+    let issue = r.verifier.fetch(&r.target(), 14).unwrap();
+    ask.ask(&r.target(), &issue, "mac", 1);
+    let id = open_cards(&inbox)[0].id.clone();
+    assert!(inbox.decide(&id, ActionId::Allow, "mac").unwrap().answered);
+    stopping.run_and_stop_at(&r, "repos/octo/hello/issues/14");
+    assert!(r.stored(14).is_none());
+    assert_eq!(r.ops.store.open_asks().unwrap().len(), 1);
+    let who = crate::github_watch::verdicts_key(PROJECT);
+    assert_eq!(r.ops.store.quota_used(&who, "verdicts", NOW_MS).unwrap(), 0);
+    let again = open_cards(&inbox);
+    assert_eq!(again.len(), 1);
+    r.say(BUG);
+    r.repro.reply(passes());
+    let id = again[0].id.clone();
+    assert!(inbox.decide(&id, ActionId::Allow, "mac").unwrap().answered);
+    r.run_jobs();
+    assert_eq!(r.repro.requests().len(), 1);
+    assert!(r.ops.store.open_asks().unwrap().is_empty());
+    inbox.close();
+}
+
+#[test]
 fn a_restart_asks_again_for_an_approved_check_that_never_started() {
     let r = crate::bots_verify::tests::rig_with("try-lost", "maintainer", true);
     let room = || Arc::new(crate::acting_ops_tests::FakeRoom::default());

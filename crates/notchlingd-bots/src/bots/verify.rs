@@ -666,12 +666,14 @@ impl Verifier {
         )
     }
 
-    fn judge_and_store(&self, target: &Target, issue: &Issue) -> VerdictRow {
-        self.judge_as(target, issue, false)
-    }
-
-    fn judge_as(&self, target: &Target, issue: &Issue, allowed: bool) -> VerdictRow {
-        let row = match self.others(target, issue.number) {
+    fn judge_as(
+        &self,
+        target: &Target,
+        issue: &Issue,
+        others: Option<Vec<Candidate>>,
+        allowed: bool,
+    ) -> VerdictRow {
+        let row = match others {
             Some(others) => self.verify_as(target, issue, &others, allowed),
             None => self.row(target, issue, Class::Other, Outcome::Failed, GITHUB_FAILED),
         };
@@ -698,7 +700,7 @@ impl Verifier {
 
     pub fn verify_one(&self, target: &Target, number: u64) -> Result<VerdictRow, Refusal> {
         let issue = self.fetch(target, number)?;
-        Ok(self.judge_and_store(target, &issue))
+        Ok(self.judge_as(target, &issue, self.others(target, number), false))
     }
 
     fn claim(&self, target: &Target, number: u64, asked: bool) -> bool {

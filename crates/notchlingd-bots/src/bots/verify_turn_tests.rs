@@ -3,7 +3,8 @@ use crate::bots_verify::head::HeadVerdict;
 use crate::bots_verify::tests::{open_range, rig_with, Rig, NOW_MS, OTHER, PROJECT, REPO};
 use crate::bots_verify::AfterVerdict;
 use notchling_work::bots::verdict_state::VerdictRow;
-use notchling_work::github::{Error, Repo};
+use notchling_work::github::{Api, Error, FakeGitHub, GraphQl, Repo};
+use notchling_work::github::{Request, Response, Transport};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -232,4 +233,104 @@ fn a_persons_check_spends_its_verdict_when_it_starts() {
     r.run_jobs();
     assert_eq!(r.judge.asked().len(), 1);
     assert_eq!(used(), 1);
+}
+
+type Act = Arc<Mutex<Option<(&'static str, Box<dyn FnOnce() + Send>)>>>;
+
+struct Interrupted {
+    github: Arc<FakeGitHub>,
+    act: Act,
+}
+
+impl Transport for Interrupted {
+    fn get(&self, request: &Request) -> Result<Response, Error> {
+        let act = lock(&self.act).take_if(|(route, _)| request.key().starts_with(*route));
+        if let Some((_, act)) = act {
+            act();
+        }
+        self.github.transport().get(request)
+    }
+
+    fn graphql(&self, request: &GraphQl) -> Result<Response, Error> {
+        self.github.transport().graphql(request)
+    }
+}
+
+pub struct Stopping {
+    pub verifier: Arc<Verifier>,
+    act: Act,
+}
+
+impl Stopping {
+    pub fn new(r: &Rig) -> Stopping {
+        let act = Act::default();
+        let github = Interrupted {
+            github: r.github.clone(),
+            act: act.clone(),
+        };
+        let jobs = r.jobs.clone();
+        let verifier = Verifier::new(
+            r.ops.store.clone(),
+            Arc::new(Api::new(github).with_clock(|| 1_700_000_000)),
+            r.judge.clone(),
+            r.repro.clone(),
+            Arc::new(move |job| lock(&jobs).push(job)),
+            Arc::new(|| NOW_MS),
+        );
+        Stopping { verifier, act }
+    }
+
+    pub fn run_and_stop_at(&self, r: &Rig, route: &'static str) {
+        let verifier = self.verifier.clone();
+        let stop = move || assert_eq!(verifier.stop(Some(PROJECT)), 1);
+        *lock(&self.act) = Some((route, Box::new(stop)));
+        r.run_jobs();
+        assert!(lock(&self.act).is_none(), "{route} was never read");
+    }
+}
+
+#[test]
+fn a_check_stopped_while_it_reads_from_github_spends_and_stores_nothing() {
+    let r = rig_with("turn-stop", "maintainer", true);
+    open_range(&r, &[12]);
+    let target = r.target();
+    let who = crate::github_watch::verdicts_key(PROJECT);
+    let used = || r.ops.store.quota_used(&who, "verdicts", NOW_MS).unwrap();
+    let stopping = Stopping::new(&r);
+    for route in [
+        "repos/octo/hello/issues/12",
+        "repos/octo/hello/issues?state=open",
+        "repos/octo/hello/issues?state=closed",
+    ] {
+        assert_eq!(stopping.verifier.start(&target, 12), Ok(Place::Now));
+        stopping.run_and_stop_at(&r, route);
+        assert!(r.stored(12).is_none(), "{route}");
+        assert_eq!(used(), 0, "{route}");
+        assert!(!stopping.verifier.flying(&target.repo, 12));
+    }
+    r.say(OTHER);
+    assert_eq!(stopping.verifier.start(&target, 12), Ok(Place::Now));
+    r.run_jobs();
+    assert_eq!(r.stored(12).unwrap().outcome, "other");
+    assert_eq!(used(), 1);
+}
+
+#[test]
+fn an_asked_check_the_limit_refuses_at_its_turn_says_so() {
+    let r = rig_with("turn-refused", "maintainer", true);
+    open_range(&r, &[12, 13]);
+    let target = r.target();
+    r.put_verdict(13, "reproduced", 5);
+    for number in [12, 13] {
+        assert_eq!(r.verifier.start(&target, number), Ok(Place::Now));
+    }
+    let mut settings = r.ops.store.verify_settings(PROJECT).unwrap();
+    settings.caps.insert("verdicts".into(), 0);
+    r.ops.store.put_verify_settings(PROJECT, &settings).unwrap();
+    r.run_jobs();
+    assert!(r.judge.asked().is_empty());
+    let row = r.stored(12).expect("a row that says why");
+    assert_eq!(row.outcome, "failed");
+    assert_eq!(row.detail, "limit_reached");
+    assert_eq!(r.stored(13).unwrap().outcome, "reproduced");
 }

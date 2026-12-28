@@ -5,6 +5,8 @@ use super::{GITHUB_FAILED, TRIES};
 use notchling_work::github::watch::RepoWatch;
 use notchling_work::github::Issue;
 
+const NO_ROOM: &str = "limit_reached";
+
 pub(super) enum Why {
     Asked,
     Approved(Box<Approval>),
@@ -51,14 +53,29 @@ impl Verifier {
             }
             found
         };
-        if self.token(&target.repo, queued.number).is_cancelled() {
+        let stopped = || self.token(&target.repo, queued.number).is_cancelled();
+        if stopped() {
             return unused(HeadVerdict::Busy);
         }
         let Some(target) = &self.still_wanted(target, queued.number) else {
             return unused(HeadVerdict::Busy);
         };
-        let issue = match self.fetch(target, queued.number) {
-            Ok(issue) => issue,
+        let read = self.fetch(target, queued.number).map(|issue| {
+            let others = self.others(target, issue.number);
+            match why {
+                Why::Watched { recheck: true } => (self.with_comments(target, issue), others),
+                _ => (issue, others),
+            }
+        });
+        if stopped() {
+            return unused(HeadVerdict::Busy);
+        }
+        let unseen = || {
+            let row = self.store.verdict(&target.repo.full(), queued.number);
+            self.asked(target, queued.number) && row.is_ok_and(|row| row.is_none())
+        };
+        let (issue, others) = match read {
+            Ok(found) => found,
             Err(Refusal::NotOpen) => {
                 if let Some((id, value)) = ticket {
                     let _ = self.store.dismiss_ask(id, value);
@@ -66,33 +83,30 @@ impl Verifier {
                 return HeadVerdict::Gone;
             }
             Err(_) => {
-                if matches!(why, Why::Asked) {
-                    let failed = Outcome::Failed;
-                    let row = self.row(target, queued, Class::Other, failed, GITHUB_FAILED);
-                    self.keep(target, row);
+                let watched = matches!(why, Why::Watched { .. });
+                if matches!(why, Why::Asked) || (watched && unseen()) {
+                    self.did_not_run(target, queued, GITHUB_FAILED);
                 }
                 return unused(HeadVerdict::Failed);
             }
         };
         let same = revision(&issue) == revision(queued);
-        if let Why::Watched { recheck } = why {
+        if matches!(why, Why::Watched { .. }) {
             if !same {
                 self.follow_edit(target, queued, &issue);
             }
-            let issue = if recheck {
-                self.with_comments(target, issue)
-            } else {
-                issue
-            };
-            return HeadVerdict::Row(Box::new(self.judge_as(target, &issue, false)));
+            return HeadVerdict::Row(Box::new(self.judge_as(target, &issue, others, false)));
         }
         if grant.is_some_and(|g| same && !g.valid(self, target, &issue)) {
             return unused(HeadVerdict::Busy);
         }
         if !(0..TRIES).any(|_| self.admit(target, &issue, None, ticket).is_ok()) {
+            if matches!(why, Why::Asked) && unseen() {
+                self.did_not_run(target, queued, NO_ROOM);
+            }
             return unused(HeadVerdict::Busy);
         }
-        let row = self.judge_as(target, &issue, grant.is_some() && same);
+        let row = self.judge_as(target, &issue, others, grant.is_some() && same);
         let unavailable = row.outcome == Outcome::Unverified.as_str() && self.reproducer.ready();
         let found = HeadVerdict::Row(Box::new(row));
         if same && unavailable {
@@ -102,11 +116,20 @@ impl Verifier {
         }
     }
 
-    fn still_wanted(&self, target: &Target, number: u64) -> Option<Target> {
-        let asked = lock(&self.flying)
+    fn did_not_run(&self, target: &Target, queued: &Issue, why: &str) {
+        let mut row = self.row(target, queued, Class::Other, Outcome::Failed, why);
+        row.issue_hash.clear();
+        self.keep(target, row);
+    }
+
+    fn asked(&self, target: &Target, number: u64) -> bool {
+        lock(&self.flying)
             .get(&key(&target.repo, number))
-            .is_some_and(|flight| flight.asked);
-        let now = if asked {
+            .is_some_and(|flight| flight.asked)
+    }
+
+    fn still_wanted(&self, target: &Target, number: u64) -> Option<Target> {
+        let now = if self.asked(target, number) {
             self.pick(Some(&target.project)).ok()
         } else {
             let mut all = self.targets().into_iter();

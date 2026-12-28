@@ -1,5 +1,7 @@
 use super::*;
-use crate::bots_verify::tests::{rig, rig_with, Rig, NOW_MS, PROJECT, REPO};
+use crate::bots_verify::tests::{open_range, rig, rig_with, Rig, NOW_MS, PROJECT, REPO};
+use crate::bots_verify::turn::tests::{while_two_run, Stopping};
+use crate::bots_verify::Place;
 use notchling_work::github::watch::DAY_MS;
 use notchling_work::github::Error;
 use serde_json::{json, Value};
@@ -757,6 +759,60 @@ fn a_waiting_check_that_github_does_not_answer_or_a_pause_stops_is_kept_for_late
     assert_eq!(r.numbers(), [5]);
     let who = crate::github_watch::verdicts_key(PROJECT);
     assert_eq!(r.ops.store.quota_used(&who, "verdicts", NOW_MS).unwrap(), 1);
+}
+
+#[test]
+fn a_watched_check_stopped_while_it_reads_from_github_runs_again_later() {
+    for (n, route) in ["repos/octo/hello/issues/5", LIST].into_iter().enumerate() {
+        let r = rig_with(&format!("watch-stop-{n}"), "maintainer", true);
+        let found = issue(5, "2026-12-01T10:00:00Z", "MEMBER");
+        r.github
+            .transport()
+            .ok(LIST, &json!([found]).to_string(), None)
+            .ok(SINCE, "[]", None);
+        serve(&r, &found);
+        r.lists(&[], &[]);
+        r.say(OTHER);
+        let stopping = Stopping::new(&r);
+        let w = GithubWatch::new(
+            r.ops.store.clone(),
+            r.github.clone(),
+            stopping.verifier.clone(),
+            Arc::new(Told::default()),
+        );
+        let five = [(REPO.to_string(), 5)];
+        assert_eq!(w.tick(NOW_MS).started, five);
+        stopping.run_and_stop_at(&r, route);
+        assert!(r.numbers().is_empty(), "{route}");
+        assert_eq!(w.tick(NOW_MS + 300_000).started, five, "{route}");
+        r.run_jobs();
+        assert_eq!(r.numbers(), [5]);
+        assert_eq!(r.judge.asked().len(), 1);
+        let who = crate::github_watch::verdicts_key(PROJECT);
+        assert_eq!(r.ops.store.quota_used(&who, "verdicts", NOW_MS).unwrap(), 1);
+    }
+}
+
+#[test]
+fn a_watched_check_a_person_moved_up_says_that_github_failed_and_runs_later() {
+    let r = rig_with("watch-asked-fail", "maintainer", true);
+    open_range(&r, &[10, 11, 12, 13]);
+    let (verifier, target, github) = (r.verifier.clone(), r.target(), r.github.clone());
+    while_two_run(&r, move || {
+        assert_eq!(verifier.start(&target, 13), Ok(Place::Queued));
+        let gone = Error::Unavailable("no network");
+        github.transport().fail("repos/octo/hello/issues/13", gone);
+        assert!(verifier.read(&target, 13).is_ok());
+    });
+    let row = r.stored(13).expect("a row that says why");
+    assert_eq!(row.outcome, "failed");
+    assert_eq!(row.detail, "github");
+    r.put(13, "Distinct issue 13");
+    assert!(r.verifier.read(&r.target(), 13).is_err());
+    let (w, _) = watch(&r);
+    assert_eq!(w.tick(NOW_MS).started, [(REPO.to_string(), 13)]);
+    r.run_jobs();
+    assert_eq!(r.stored(13).unwrap().outcome, "other");
 }
 
 #[test]
