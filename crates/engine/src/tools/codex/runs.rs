@@ -571,6 +571,8 @@ impl CodexRuns {
                     .filter(|_| reported)
                     .or_else(|| Some(GAVE_UP.to_string()));
             }
+            let shut = self.inner.closing.load(Ordering::SeqCst) || !self.may_start();
+            let stopped = shut || session.as_deref().is_some_and(|id| self.was_stopped(id));
             let next = self.finish(session.as_deref());
             if let Some(tx) = announce.take() {
                 let error = failure
@@ -580,7 +582,7 @@ impl CodexRuns {
             }
             self.inner.sink.event(TurnEvent::Ended {
                 session: session.clone(),
-                failure,
+                failure: failure.filter(|_| !stopped),
             });
             let (Some(waiting), Some(id)) = (next, session.clone()) else {
                 return;
@@ -617,6 +619,12 @@ impl CodexRuns {
                 }
             }
         }
+    }
+
+    fn was_stopped(&self, session: &str) -> bool {
+        let state = self.state();
+        let live = state.running.get(session);
+        live.is_some_and(|live| live.stopped.load(Ordering::SeqCst))
     }
 
     fn finish(&self, session: Option<&str>) -> Option<Waiting> {
@@ -677,7 +685,13 @@ impl CodexRuns {
         let processes: Vec<Arc<dyn ToolProcess>> = {
             let mut state = self.state();
             state.outbox.clear();
-            state.running.values().map(|l| l.process.clone()).collect()
+            let running = state.running.values();
+            running
+                .map(|live| {
+                    live.stopped.store(true, Ordering::SeqCst);
+                    live.process.clone()
+                })
+                .collect()
         };
         for process in processes {
             process.interrupt();

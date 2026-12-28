@@ -1083,6 +1083,12 @@ abstract class AppL10n {
   /// **'Expand'**
   String get chatToolsExpand;
 
+  /// Shown in the Chat screen above the message box when the session's last turn failed. $why is the reason, a sentence from the tool.
+  ///
+  /// In en, this message translates to:
+  /// **'This turn failed. {why}'**
+  String chatTurnFailedNotice(String why);
+
   /// Shown in the Chat screen.
   ///
   /// In en, this message translates to:

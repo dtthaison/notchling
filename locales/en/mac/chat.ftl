@@ -614,6 +614,10 @@ chat-outbox-copy-attach = Copy Attach Command
 chat-outbox-editing = Editing a queued message
 # The note when a queued message was taken before its edit went in.
 chat-outbox-already-sent = Already sent
+# The note when a queued message left the queue without being sent, for example removed on the phone, while it was being edited.
+chat-outbox-not-queued = It's no longer in the queue
+# The note when a queued message left while a save of the edit had no answer: the typed change may have gone out with it. A Copy button beside it gives the words back.
+chat-outbox-maybe-sent = Your change may have been sent. Check the conversation.
 # The note when a queued message got more text (another message joined it) while it was being edited. The box then shows its current text.
 chat-outbox-changed = It changed while you edited it. Check the text, then press Return again.
 # The same note when the box was reset to the message's current text, so the typed edit is gone.
@@ -653,6 +657,8 @@ chat-slash-compact-unavailable = Compact isn't available in this session.
 chat-slash-compact-busy = Can't compact during a turn. Try again when it ends.
 # Shown in a chat whose conversation couldn't be compacted (/compact). $why is the error, a sentence from the tool.
 chat-compact-failed = Conversation not compacted. { $why }
+# Shown in a chat whose last turn failed. $why is the reason, a sentence from the tool.
+chat-turn-failed = This turn failed. { $why }
 # Said when Notchling Agent was asked to compact, changed nothing and gave no reason.
 chat-slash-compact-nothing = There's nothing to compact.
 # $command is the slash command, such as /model.

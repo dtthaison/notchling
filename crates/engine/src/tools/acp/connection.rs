@@ -250,7 +250,8 @@ impl Inner {
             return;
         };
         if let Some(error) = message.get("error").filter(|e| e.is_object()) {
-            let text = error.get("message").and_then(Value::as_str).map_or_else(
+            let told = error.get("message").and_then(Value::as_str);
+            let text = told.filter(|text| !text.trim().is_empty()).map_or_else(
                 || format!("{} returned an error.", self.name),
                 str::to_string,
             );

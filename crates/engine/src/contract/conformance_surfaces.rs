@@ -31,6 +31,7 @@ pub fn phone_reply(registry: &Registry, tool: Tool) -> Checked {
             working: false,
             needs_input: false,
             transcript_path: None,
+            turn_failed: None,
         };
         let session = foreign::session(&row, false, None)
             .unwrap_or_else(|| panic!("{}: the bridge drops its rows", tool.name()));

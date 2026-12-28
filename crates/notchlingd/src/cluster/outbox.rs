@@ -3,6 +3,7 @@ use crate::cluster_node::ClusterNode;
 use crate::cluster_sessions::{peers_of, Gate, NodeSource, Peer};
 use crate::outbox_ops::RemoteRows;
 use notchling_cluster::{qualify, NodeId};
+use notchling_engine::outbox::UNFOLLOWED;
 use notchling_local_api::{topics, ApiError};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -102,16 +103,16 @@ impl RemoteOutbox {
             book.dirty.clear();
             std::mem::take(&mut book.nodes)
         };
-        self.say_removed(dropped.into_values().flat_map(|remote| remote.rows));
+        self.say_unfollowed(dropped.into_values().flat_map(|remote| remote.rows));
     }
 
-    fn say_removed(&self, rows: impl IntoIterator<Item = (String, Value)>) {
+    fn say_unfollowed(&self, rows: impl IntoIterator<Item = (String, Value)>) {
         for (id, row) in rows {
             let session = text(&row, "session").unwrap_or_default();
             self.room.publish(
                 topics::OUTBOX,
                 topics::OUTBOX_REMOVED,
-                &removal(&id, session, "removed"),
+                &removal(&id, session, UNFOLLOWED),
             );
         }
     }
@@ -204,7 +205,7 @@ impl RemoteOutbox {
             }
             (left, wanted)
         };
-        self.say_removed(left.into_iter().flatten());
+        self.say_unfollowed(left.into_iter().flatten());
         for (id, heard) in wanted {
             let answer = source
                 .list(&id)

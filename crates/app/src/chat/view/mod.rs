@@ -57,6 +57,7 @@ mod notchling_state;
 mod occlusion;
 mod opinions;
 mod outbox_edit;
+mod outbox_keep;
 mod outbox_rows;
 #[cfg(test)]
 mod outbox_wake_tests;
@@ -95,6 +96,10 @@ mod tasks;
 mod terminal;
 mod tool;
 mod tools;
+mod turn_failed;
+#[cfg(test)]
+mod turn_failed_view_tests;
+mod unsure_note;
 mod vault_cards;
 mod whats_new;
 mod worktrees_ask;

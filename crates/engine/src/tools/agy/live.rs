@@ -66,6 +66,7 @@ pub(super) struct St {
     pub(super) when_loaded: Vec<Job>,
     pub(super) unsent: Option<Told>,
     pub(super) prompted: Option<String>,
+    pub(super) cancelled: bool,
 }
 
 impl Live {
@@ -109,10 +110,29 @@ impl Inner {
     pub(super) fn close(&self, id: &str) {
         let removed = self.lock_live().remove(id);
         if let Some(live) = removed {
-            self.cancel_waiting(&live, id);
-            live.conn.close();
-            self.sink.changed(id, Change::Closed);
+            live.lock().cancelled = true;
+            self.let_go(&live, id);
         }
+    }
+
+    pub(super) fn close_idle(&self, id: &str) -> bool {
+        let idle = {
+            let mut open = self.lock_live();
+            if open.get(id).is_some_and(|live| live.lock().working) {
+                return false;
+            }
+            open.remove(id)
+        };
+        if let Some(live) = idle {
+            self.let_go(&live, id);
+        }
+        true
+    }
+
+    fn let_go(&self, live: &Live, id: &str) {
+        self.cancel_waiting(live, id);
+        live.conn.close();
+        self.sink.changed(id, Change::Closed);
     }
 
     pub(super) fn cancel_waiting(&self, live: &Live, id: &str) {
@@ -328,7 +348,7 @@ impl Inner {
         }
         let now = (self.now)();
         let allowed = self.may_start.get().is_none_or(|may| may());
-        let failed = {
+        let (failed, quiet) = {
             let mut st = live.lock();
             let failed = match st.load_error.clone() {
                 Some(e) => Some(RunError::Start(e)),
@@ -343,10 +363,10 @@ impl Inner {
                     st.transcript.user_turn(text, now);
                 }
             }
-            failed
+            (failed, st.cancelled || !allowed)
         };
         if let Some(e) = failed {
-            self.emit(live, Change::TurnEnded(Some(e.to_string())));
+            self.emit(live, Change::TurnEnded((!quiet).then(|| e.to_string())));
             let _ = told.tx.send(Err(e));
             return;
         }
@@ -377,6 +397,10 @@ impl Inner {
                 Ok(r) => {
                     let reason = r.get("stopReason").and_then(Value::as_str);
                     st.transcript.end_turn(reason, r.get("usage"), now);
+                    None
+                }
+                Err(_) if st.cancelled => {
+                    st.transcript.end_turn(Some("cancelled"), None, now);
                     None
                 }
                 Err(e) => {

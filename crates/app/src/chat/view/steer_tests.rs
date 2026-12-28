@@ -294,7 +294,7 @@ fn steer_while_a_queued_message_is_open_for_editing_is_refused_and_loses_nothing
                 before: "kept".into(),
                 was: "other".into(),
                 round: 1,
-                sending: false,
+                save: Default::default(),
             });
             view.put_draft(&row, "other edited".to_owned(), cx);
         })

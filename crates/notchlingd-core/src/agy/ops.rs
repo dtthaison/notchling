@@ -14,6 +14,7 @@ use crate::left_turns::{written_since, Left, LeftTurns};
 use crate::network_turns::{Follow, Turn};
 use crate::outbox_ops::{OutboxOps, SendArgs};
 use crate::pages_ops::Titles;
+use crate::turn_failures::TurnFailures;
 use notchling_engine::contract::channel::{self, Ability, Channel};
 use notchling_engine::contract::channels::SIDECAR;
 use notchling_engine::contract::Tool;
@@ -375,6 +376,10 @@ impl AgyOps {
         let working = self.runner.processes().into_iter();
         let bare = |id: &str| id.strip_prefix("agy:").unwrap_or(id).to_owned();
         working.map(|(id, pid)| (row_id(&bare(&id)), pid)).collect()
+    }
+
+    pub fn attach_failures(&self, failures: Arc<TurnFailures>) {
+        let _ = self.shared.failures.set(failures);
     }
 
     pub fn follow_turns(&self, follow: Follow) {

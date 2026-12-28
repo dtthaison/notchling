@@ -396,6 +396,55 @@ fn a_failed_load_ends_waiting_sends_and_is_retried_by_a_new_send() {
     assert_eq!(rig.spawner.spawned().len(), 2);
 }
 
+fn holding(loads: bool) -> crate::tools::acp::fake::Responder {
+    Arc::new(move |m, p| match m["method"].as_str() {
+        Some("initialize") => ok(p, m, json!({"protocolVersion": 1})),
+        Some("session/load") if loads => ok(p, m, json!({})),
+        _ => {}
+    })
+}
+
+#[test]
+fn a_turn_ended_by_closing_the_session_has_no_reason() {
+    for loads in [true, false] {
+        let spawner = FakeSpawner::with_responder(holding(loads));
+        let rig = rig_with(spawner, Some("/fake/agy"));
+        rig.runner.prompt("x", "hello", "/work").unwrap();
+        if loads {
+            rig.events
+                .wait("TurnStarted", |c| *c == Change::TurnStarted);
+        }
+        rig.runner.close_all();
+        rig.events
+            .wait("the end", |c| matches!(c, Change::TurnEnded(_)));
+        let said = |c: &Change| matches!(c, Change::TurnEnded(Some(_)));
+        assert_eq!(rig.events.count(said), 0, "loaded {loads}");
+    }
+}
+
+#[test]
+fn a_message_the_switch_turns_away_after_a_load_has_no_reason() {
+    let spawner = FakeSpawner::with_responder(holding(false));
+    let rig = rig_with(spawner, Some("/fake/agy"));
+    let on = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let flag = on.clone();
+    rig.runner
+        .set_may_start(Arc::new(move || flag.load(Ordering::SeqCst)));
+    rig.runner.prompt("x", "hello", "/work").unwrap();
+    let process = rig.spawner.spawned().remove(0);
+    let end = Instant::now() + Duration::from_secs(60);
+    while process.requests("session/load").is_empty() {
+        assert!(Instant::now() < end, "timed out waiting for the load");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    on.store(false, Ordering::SeqCst);
+    ok(&process, &process.requests("session/load")[0], json!({}));
+    let ended = rig
+        .events
+        .wait("the end", |c| matches!(c, Change::TurnEnded(_)));
+    assert_eq!(ended, Change::TurnEnded(None));
+}
+
 #[test]
 fn a_new_session_gets_its_id_from_session_new() {
     let responder: crate::tools::acp::fake::Responder = Arc::new(|m, p| {
@@ -615,3 +664,6 @@ mod dispatch;
 
 #[path = "runner_user_tests.rs"]
 mod user;
+
+#[path = "runner_idle_tests.rs"]
+mod idle;

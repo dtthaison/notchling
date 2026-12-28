@@ -43,6 +43,7 @@ fn the_bridge_gives_every_tool_row_a_job() {
         working: false,
         needs_input: false,
         transcript_path: None,
+        turn_failed: None,
     };
     for tool in [
         foreign::Tool::Codex,

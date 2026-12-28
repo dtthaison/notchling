@@ -127,3 +127,92 @@ fn a_delegation_that_takes_the_session_after_chat_opened_it_blocks_the_send_then
         "the stale copy is closed, so the next open loads it all"
     );
 }
+
+type Asked = Arc<Mutex<Option<Value>>>;
+
+fn shared_rig(gap: Duration) -> (Rig, Arc<AtomicBool>, Asked) {
+    let asked = Asked::default();
+    let prompt = asked.clone();
+    let spawner = FakeSpawner::with_responder(Arc::new(move |m: &Value, p: &FakeHandle| {
+        let reply = |result: Value| {
+            p.push(&json!({"jsonrpc": "2.0", "id": m["id"], "result": result}));
+        };
+        match m["method"].as_str() {
+            Some("initialize") => reply(json!({"protocolVersion": 1})),
+            Some("session/load") => reply(json!({})),
+            Some("session/prompt") => *prompt.lock().unwrap() = Some(m["id"].clone()),
+            _ => {}
+        }
+    }));
+    let rig = rig_with(true, spawner, Some("/fake/agy"));
+    let held = Arc::new(AtomicBool::new(false));
+    let flag = held.clone();
+    rig.ops.elsewhere().set_finder(
+        Arc::new(move |_: &str| flag.load(Ordering::SeqCst).then_some(DELEGATION)),
+        gap,
+    );
+    (rig, held, asked)
+}
+
+fn working_here(rig: &Rig) {
+    let state = rig.call(STATE, json!({"id": ROW})).unwrap();
+    assert_eq!(state["working"], true);
+    assert_eq!(state["elsewhere"], Value::Null);
+    let ended = rig.room.named(topics::SESSION_CHANGED);
+    let ended = ended.iter().find(|d| d["change"] == "turn_ended");
+    assert_eq!(ended, None);
+}
+
+fn answer(rig: &Rig, asked: &Asked) {
+    let id = asked.lock().unwrap().take().expect("a prompt");
+    let process = rig.spawner.spawned().pop().unwrap();
+    process.push(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+    rig.change("turn_ended");
+}
+
+#[test]
+fn a_turn_that_starts_as_a_terminal_lets_go_is_not_cut() {
+    let gap = Duration::from_millis(200);
+    let (rig, held, asked) = shared_rig(gap);
+    held.store(true, Ordering::SeqCst);
+    rig.call(OPEN, json!({"id": ROW})).unwrap();
+    held.store(false, Ordering::SeqCst);
+    rig.call(SEND, json!({"id": ROW, "text": "go on"})).unwrap();
+    rig.change("turn_started");
+    std::thread::sleep(gap * 3);
+    working_here(&rig);
+    answer(&rig, &asked);
+}
+
+#[test]
+fn a_terminal_that_opens_and_leaves_during_our_turn_does_not_cut_it() {
+    let gap = Duration::from_millis(20);
+    let (rig, held, asked) = shared_rig(gap);
+    rig.call(SEND, json!({"id": ROW, "text": "go on"})).unwrap();
+    rig.change("turn_started");
+    held.store(true, Ordering::SeqCst);
+    assert!(rig.ops.check_session(SESSION).is_err());
+    working_here(&rig);
+    held.store(false, Ordering::SeqCst);
+    std::thread::sleep(gap * 10);
+    working_here(&rig);
+    assert!(!rig.process().killed());
+    answer(&rig, &asked);
+    rig.change("released");
+    assert!(rig.process().killed(), "the next turn loads it all");
+}
+
+#[test]
+fn a_message_sent_as_a_terminal_lets_go_runs_on_a_fresh_copy() {
+    let (rig, held, asked) = shared_rig(Duration::from_secs(30));
+    let first = rig.loaded();
+    held.store(true, Ordering::SeqCst);
+    refused(rig.call(SEND, json!({"id": ROW, "text": "hi"})));
+    held.store(false, Ordering::SeqCst);
+    rig.call(SEND, json!({"id": ROW, "text": "hi"})).unwrap();
+    rig.change("turn_started");
+    assert!(first.requests("session/prompt").is_empty());
+    assert!(first.killed());
+    assert_eq!(rig.spawner.spawned().len(), 2);
+    answer(&rig, &asked);
+}
