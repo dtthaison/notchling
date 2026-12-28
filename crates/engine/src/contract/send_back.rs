@@ -7,7 +7,22 @@ pub enum WhenSending {
     LoadsFirst,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EarlierCopy {
+    Traced,
+    Unprovable,
+    HostKnows,
+}
+
 impl Tool {
+    pub fn earlier_copy(self) -> EarlierCopy {
+        match self {
+            Tool::Claude => EarlierCopy::Traced,
+            Tool::Codex | Tool::Antigravity => EarlierCopy::Unprovable,
+            Tool::Notchling => EarlierCopy::HostKnows,
+        }
+    }
+
     pub fn holds_until_start(self) -> bool {
         match self {
             Tool::Claude => false,

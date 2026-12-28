@@ -51,6 +51,9 @@ pub trait Verifier: Send + Sync {
     fn held_by(&self, _row: &Row) -> Option<ProcessId> {
         None
     }
+    fn earlier_is_gone(&self, _row: &Row) -> bool {
+        false
+    }
     fn forget(&self, _id: &str) {}
     fn close(&self) {}
 }
@@ -158,6 +161,8 @@ impl Postmen {
     ) -> Postmen {
         let forgetting = verifier.clone();
         ops.set_forget(Arc::new(move |id| forgetting.forget(id)));
+        let looking = verifier.clone();
+        ops.set_looks(Arc::new(move |row| looking.earlier_is_gone(row)));
         Postmen {
             inner: Arc::new(Inner {
                 ops,
@@ -379,7 +384,7 @@ pub struct Postman {
     idle_since: Option<Calm>,
 }
 
-fn baseline(row: &Row) -> Seen {
+pub(crate) fn baseline(row: &Row) -> Seen {
     let count = |n: Option<i64>| n.and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
     Seen {
         taken: count(row.seen_before),

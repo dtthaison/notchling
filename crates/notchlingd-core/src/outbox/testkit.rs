@@ -15,6 +15,7 @@ use notchling_engine::transcript::queue_state::{queue_state_since, QueueState};
 use notchling_engine::transcript::sent::Seen;
 use notchling_events::{MemorySink, Salt};
 use serde_json::{json, Value};
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
@@ -47,11 +48,25 @@ pub(crate) const SWITCH_MODEL: &[&str] = &[
 
 pub(crate) const NO_BOX: &[&str] = &["Resume a session", "  1. fix-hook"];
 
+thread_local! {
+    static CLOCK: RefCell<Option<Arc<AtomicI64>>> = const { RefCell::new(None) };
+}
+
+pub fn now_ms() -> i64 {
+    let set = CLOCK.with_borrow(|clock| clock.as_ref().map(|clock| clock.load(Ordering::SeqCst)));
+    set.unwrap_or_else(notchling_engine::reply::popall::now_ms)
+}
+
+pub(crate) fn set_clock_of_this_thread(clock: Option<Arc<AtomicI64>>) {
+    CLOCK.set(clock);
+}
+
 #[derive(Default)]
 pub struct FakeFiles {
     pub rows: Mutex<HashMap<String, Agent>>,
     pub states: Mutex<HashMap<String, String>>,
     pub written: AtomicI64,
+    pub stops: Mutex<HashMap<String, i64>>,
     pub statuses: Mutex<HashMap<String, String>>,
     pub restarted: AtomicBool,
     pub queue: Mutex<Option<QueueState>>,
@@ -62,6 +77,7 @@ pub struct FakeFiles {
     pub shared_name: AtomicBool,
     pub ended: Mutex<HashMap<String, Ended>>,
     pub slow: Mutex<Option<(Arc<AtomicI64>, i64)>>,
+    pub at_holder: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
     pub during: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
@@ -98,7 +114,8 @@ impl JobFiles for FakeFiles {
     fn stop_id(&self, job: &str) -> Option<StopId> {
         let states = self.states.lock().unwrap();
         let stopped = states.get(job).is_some_and(|state| state == "stopped");
-        stopped.then(|| StopId::At(self.written.load(Ordering::SeqCst)))
+        let own = self.stops.lock().unwrap().get(job).copied();
+        stopped.then(|| StopId::At(own.unwrap_or(self.written.load(Ordering::SeqCst))))
     }
     fn status(&self, job: &str) -> Option<String> {
         self.statuses.lock().unwrap().get(job).cloned()
@@ -111,6 +128,10 @@ impl JobFiles for FakeFiles {
         set.or_else(|| queue_state_since(transcript, since_ms))
     }
     fn holder(&self, job: &str) -> Holder {
+        let step = self.at_holder.lock().unwrap().pop();
+        if let Some(step) = step {
+            step();
+        }
         if self.unread.load(Ordering::SeqCst) {
             return Holder::Unread;
         }
@@ -307,12 +328,25 @@ pub struct Rig {
     pub sink: Arc<MemorySink>,
     pub dialog: crate::acting_ops_tests::DialogSlot,
     pub refuse: Arc<AtomicBool>,
+    pub(crate) attaching: Arc<Mutex<Option<crate::acting_ops_tests::CloseHook>>>,
+    pub(crate) keys: crate::acting_ops_tests::KeyHooks,
+}
+
+#[derive(Clone)]
+pub(crate) struct Outside {
+    pub list: Value,
+    pub roots: Roots,
+    pub files: Arc<FakeFiles>,
+    pub clock: Arc<AtomicI64>,
+    pub store: Arc<OutboxStore>,
+    pub launcher: Arc<dyn Launcher>,
 }
 
 pub(crate) struct Options {
     pub screen: &'static [&'static str],
     pub reply_screen: Option<PathBuf>,
     pub courier: Option<Arc<dyn Courier>>,
+    pub outside: Option<Outside>,
 }
 
 impl Default for Options {
@@ -321,6 +355,7 @@ impl Default for Options {
             screen: PROMPT,
             reply_screen: None,
             courier: None,
+            outside: None,
         }
     }
 }
@@ -339,7 +374,7 @@ pub fn rig() -> Rig {
     rig_with(Options::default())
 }
 
-pub(crate) fn rig_with(options: Options) -> Rig {
+fn idle_sessions(launcher: Arc<dyn Launcher>) -> Outside {
     let mut list = sessions();
     list.as_array_mut().unwrap().push(row(
         "job-idle2",
@@ -347,12 +382,43 @@ pub(crate) fn rig_with(options: Options) -> Rig {
         "completed",
         Some("/tmp/none/idle2.jsonl"),
     ));
-    let roots = Roots {
-        main_dir: PathBuf::from("/nonexistent/claude"),
-        lanes_file: PathBuf::from("/nonexistent/lanes.json"),
-    };
+    let files = Arc::new(FakeFiles::default());
+    let mut idle = agent(&list, "job-idle");
+    idle.transcript_path = Some("/tmp/none/idle.jsonl".into());
+    files.put(IDLE, idle);
+    files.put("idle0002", agent(&list, "job-idle2"));
+    files.put(BUSY, agent(&list, "job-a"));
+    for job in [IDLE, "idle0002", BUSY] {
+        files.run(job, RUNS);
+    }
+    files.set_status(IDLE, "idle");
+    files.set_status("idle0002", "idle");
+    files.set_status(BUSY, "busy");
+    Outside {
+        list,
+        roots: Roots {
+            main_dir: PathBuf::from("/nonexistent/claude"),
+            lanes_file: PathBuf::from("/nonexistent/lanes.json"),
+        },
+        files,
+        clock: Arc::new(AtomicI64::new(T0)),
+        store: Arc::new(OutboxStore::in_memory_for_tests()),
+        launcher,
+    }
+}
+
+pub(crate) fn rig_with(options: Options) -> Rig {
     let launched = Arc::new(Recorder::default());
-    let launcher: Arc<dyn Launcher> = launched.clone();
+    let Outside {
+        list,
+        roots,
+        files,
+        clock,
+        store,
+        launcher,
+    } = options
+        .outside
+        .unwrap_or_else(|| idle_sessions(launched.clone()));
     let Setup {
         ops,
         room,
@@ -364,6 +430,8 @@ pub(crate) fn rig_with(options: Options) -> Rig {
         human,
         dialog,
         refuse,
+        attaching,
+        keys,
         ..
     } = setup_in(
         true,
@@ -379,22 +447,8 @@ pub(crate) fn rig_with(options: Options) -> Rig {
     let sink = Arc::new(MemorySink::new());
     let events = Events::fixed(sink.clone(), Salt([1; 32]));
     let acting = Arc::new(ops.with_events(events.clone()));
-    let files = Arc::new(FakeFiles::default());
-    let mut idle = agent(&list, "job-idle");
-    idle.transcript_path = Some("/tmp/none/idle.jsonl".into());
-    files.put(IDLE, idle);
-    files.put("idle0002", agent(&list, "job-idle2"));
-    files.put(BUSY, agent(&list, "job-a"));
-    for job in [IDLE, "idle0002", BUSY] {
-        files.run(job, RUNS);
-    }
-    files.set_status(IDLE, "idle");
-    files.set_status("idle0002", "idle");
-    files.set_status(BUSY, "busy");
-    let clock = Arc::new(AtomicI64::new(T0));
     let ticks = clock.clone();
     let now: Clock = Arc::new(move || ticks.load(Ordering::SeqCst));
-    let store = Arc::new(OutboxStore::in_memory_for_tests());
     let switch = acting.acting_switch();
     let outbox = Arc::new(
         OutboxOps::new(
@@ -444,6 +498,8 @@ pub(crate) fn rig_with(options: Options) -> Rig {
         sink,
         dialog,
         refuse,
+        attaching,
+        keys,
     }
 }
 

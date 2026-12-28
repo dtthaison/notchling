@@ -320,6 +320,8 @@ fn an_edit_made_while_the_look_runs_is_kept_and_not_called_sent() {
     resend(&e, &id);
     let (ops, edited) = (e.r.ops.clone(), id.clone());
     *step.lock().unwrap() = Some(Box::new(move || {
+        let queued = ops.store().get(&edited).unwrap().unwrap();
+        assert!(ops.store().forget_earlier(&queued).unwrap());
         let args = json!({"id": edited, "text": "hello again"});
         assert!(ops.call(&app(), "outbox.edit", &args).is_ok());
     }));

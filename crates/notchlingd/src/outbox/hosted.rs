@@ -198,6 +198,10 @@ impl Verifier for Routed {
         self.of(row).held_by(row)
     }
 
+    fn earlier_is_gone(&self, row: &Row) -> bool {
+        self.of(row).earlier_is_gone(row)
+    }
+
     fn forget(&self, id: &str) {
         self.claude.forget(id);
         self.notchling.forget(id);
