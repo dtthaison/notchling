@@ -29,9 +29,22 @@ pub fn uncommented<'a>(line: &'a str, marker: &str) -> &'a str {
     line
 }
 
+fn assignment(rule: &str) -> Option<usize> {
+    let mut depth = 0u32;
+    for (at, c) in rule.char_indices() {
+        match c {
+            '(' | '{' => depth += 1,
+            ')' | '}' => depth = depth.saturating_sub(1),
+            '=' if depth == 0 => return Some(at),
+            _ => {}
+        }
+    }
+    None
+}
+
 fn target_variable(after_colon: &str) -> bool {
     let rule = after_colon.split(';').next().unwrap_or("");
-    let Some(at) = rule.find('=') else {
+    let Some(at) = assignment(rule) else {
         return false;
     };
     let name = rule[..at].trim_end_matches(['+', '?', ':', '!']).trim();

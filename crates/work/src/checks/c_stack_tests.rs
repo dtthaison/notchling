@@ -37,6 +37,15 @@ fn c_jobs(card: &Scorecard) -> Vec<&'static str> {
         .collect()
 }
 
+fn package_state(card: &Scorecard, path: &str, id: &str) -> Option<ItemState> {
+    card.packages
+        .iter()
+        .filter(|p| p.path == path && p.stack.id() == "c")
+        .flat_map(|p| p.items.iter())
+        .find(|i| i.item == id)
+        .map(|i| i.state)
+}
+
 fn kinds(card: &Scorecard) -> Vec<(&str, u32)> {
     card.seen
         .iter()
@@ -166,6 +175,7 @@ fn a_c_project_keeps_its_stack_beside_a_few_scripts() {
         ("src/Makefile", MAKE),
         ("src/a.c", MAIN_C),
         ("src/b.c", ""),
+        ("src/c.c", ""),
         ("src/a.h", ""),
         ("setup.py", ""),
         ("tools/gen.py", ""),
@@ -231,4 +241,129 @@ fn an_unknown_language_says_which_files_were_seen() {
     assert!(found.stacks.is_empty());
     assert_eq!(kinds(&found), [(".zig", 3), (".md", 1)]);
     assert!(card(&[]).seen.is_empty());
+}
+
+#[test]
+fn a_folder_where_c_is_not_the_main_code_stays_with_the_package_above() {
+    let found = card(&[
+        ("go.mod", "module a\n"),
+        ("main.go", ""),
+        ("internal/bpf/Makefile", MAKE),
+        ("internal/bpf/probe.c", MAIN_C),
+        ("internal/bpf/bpf.go", ""),
+        ("internal/bpf/bpf_test.go", ""),
+    ]);
+    assert_eq!(packages(&found), [(".", "go")]);
+    assert_eq!(state(&found, "unit"), Some(ItemState::Present));
+}
+
+#[test]
+fn one_c_file_among_code_of_a_stack_checks_do_not_know_is_not_a_c_project() {
+    let projects: [(&str, &[&str]); 4] = [
+        ("Makefile", &["mix.exs", "lib/a.ex", "c_src/nif.c"]),
+        ("Makefile", &["requirements.txt", "app.py", "ext.c"]),
+        ("CMakeLists.txt", &["a.zig", "b.zig", "shim.c"]),
+        ("meson.build", &["lib/a.rb", "ext/a/a.c"]),
+    ];
+    for (build, sources) in projects {
+        let mut files = vec![(build, MAKE)];
+        files.extend(sources.iter().map(|path| (*path, "")));
+        assert!(stacks(&card(&files)).is_empty(), "{sources:?}");
+    }
+}
+
+#[test]
+fn a_vendored_library_is_not_a_stack() {
+    for folder in [
+        "vendor",
+        "third_party",
+        "third-party",
+        "thirdparty",
+        "3rdparty",
+        "deps",
+        "external",
+        "extern",
+        "subprojects",
+    ] {
+        let make = format!("{folder}/zlib/Makefile");
+        let source = format!("{folder}/zlib/zlib.c");
+        let found = card(&[
+            ("go.mod", "module a\n"),
+            ("main.go", ""),
+            (&make, MAKE),
+            (&source, MAIN_C),
+        ]);
+        assert_eq!(stacks(&found), ["go"], "{folder}");
+    }
+}
+
+#[test]
+fn headers_alone_are_not_c_sources() {
+    let app = card(&[
+        ("Package.swift", ""),
+        ("Sources/a.swift", ""),
+        ("Makefile", MAKE),
+        ("Frameworks/X.framework/Headers/a.h", ""),
+        ("Frameworks/X.framework/Headers/b.h", ""),
+        ("Frameworks/X.framework/Headers/c.hpp", ""),
+    ]);
+    assert_eq!(stacks(&app), ["swift"]);
+    let headers = card(&[
+        ("Makefile", MAKE),
+        ("include/a.h", ""),
+        ("include/b.hh", ""),
+    ]);
+    assert!(stacks(&headers).is_empty());
+}
+
+#[test]
+fn a_vendored_build_file_does_not_count_for_the_project() {
+    let found = card(&[
+        ("Makefile", MAKE),
+        ("a.c", MAIN_C),
+        (
+            "deps/lua/Makefile",
+            "CFLAGS = -Wall -Wextra -fsanitize=address\ntest:\n",
+        ),
+        ("deps/lua/lua.c", MAIN_C),
+        ("deps/lua/tests/t.c", MAIN_C),
+    ]);
+    assert_eq!(state(&found, "unit"), Some(ItemState::Missing));
+    assert_eq!(state(&found, "lint"), Some(ItemState::Missing));
+    assert_eq!(state(&found, "sanitizers"), Some(ItemState::Missing));
+}
+
+#[test]
+fn a_parents_build_file_does_not_count_for_a_c_package_inside_another_stack() {
+    let found = card(&[
+        ("go.mod", "module a\n"),
+        (
+            "Makefile",
+            "CFLAGS = -Wall -Wextra\ntest:\n\tgo test ./...\n",
+        ),
+        ("rules.mk", "CFLAGS += -fsanitize=address\n"),
+        (".clang-format", "BasedOnStyle: LLVM\n"),
+        ("a.go", ""),
+        ("native/Makefile", MAKE),
+        ("native/a.c", MAIN_C),
+    ]);
+    assert_eq!(packages(&found), [(".", "go"), ("native", "c")]);
+    let native = |id: &str| package_state(&found, "native", id);
+    assert_eq!(native("unit"), Some(ItemState::Missing));
+    assert_eq!(native("lint"), Some(ItemState::Missing));
+    assert_eq!(native("sanitizers"), Some(ItemState::Missing));
+    assert_eq!(native("format"), Some(ItemState::Present));
+}
+
+#[test]
+fn many_build_folders_under_a_root_that_is_not_c_are_read_in_one_pass() {
+    let paths: Vec<String> = (0..40_000)
+        .flat_map(|i| ["Makefile", "a.c", "a.py"].map(|name| format!("p{i}/{name}")))
+        .collect();
+    let files = MemFiles::new(&[]);
+    let started = std::time::Instant::now();
+    let found = packages::find(&paths, &files);
+    let took = started.elapsed();
+    assert!(found.is_empty(), "{}", found.len());
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
 }

@@ -57,7 +57,7 @@ const DART: Option<Stack> = Some(Stack::Dart);
 const SWIFT: Option<Stack> = Some(Stack::Swift);
 const CC: Option<Stack> = Some(Stack::C);
 
-const C_BUILD: &str = "Makefile|makefile|GNUmakefile|*.mk|CMakeLists.txt|*.cmake|meson.build";
+pub const C_BUILD: &str = "Makefile|makefile|GNUmakefile|*.mk|CMakeLists.txt|*.cmake|meson.build";
 const C_CODE: &str = "*.c|*.cc|*.cpp|*.cxx";
 
 const fn path(stack: Option<Stack>, pattern: &'static str) -> Rule {

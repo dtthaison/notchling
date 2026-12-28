@@ -59,6 +59,27 @@ fn what_only_looks_like_a_target_is_not_one() {
 }
 
 #[test]
+fn a_substitution_reference_is_a_prerequisite_not_a_variable() {
+    for text in [
+        "test: $(TESTS:.c=.o)\n",
+        "test: ${TESTS:.c=.o}\n",
+        "test: main.o $(filter-out a=b,$(OBJS)) # all\n",
+        "test: $(TESTS:%.c=%.o) ; ./run A=1\n",
+    ] {
+        assert_eq!(names(text), ["test"], "{text:?}");
+    }
+    for text in [
+        "test: CFLAGS = -g\n",
+        "test: CFLAGS += -g\n",
+        "test: CFLAGS := $(SRC:.c=.o)\n",
+        "test: $(NAME)_FLAGS = -g\n",
+        "test: OBJS_$(SRC:.c=.o) = x\n",
+    ] {
+        assert!(names(text).is_empty(), "{text:?}");
+    }
+}
+
+#[test]
 fn a_makefile_offers_only_the_targets_it_has() {
     assert_eq!(
         commands_of("make-none", &[("Makefile", "all:\n\techo\n")]),

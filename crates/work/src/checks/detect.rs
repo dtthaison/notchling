@@ -1,6 +1,6 @@
 pub use super::build_files::uncommented;
 use super::build_files::{is_build_file, test_declaration};
-use super::catalogue::{ItemDef, Rule, Src};
+use super::catalogue::{ItemDef, Rule, Src, C_BUILD};
 use super::files::{Files, MAX_READ};
 use super::model::{Evidence, ItemState, Stack, EVIDENCE_TEXT_MAX};
 use super::packages::{base, Package};
@@ -301,11 +301,16 @@ pub fn package_scope<'a>(
     package: &'a Package,
     paths: &'a [String],
     dirs: &[&str],
+    c_dirs: &[&str],
     ci: &'a [String],
 ) -> Scope<'a> {
     let dir = package.dir.as_str();
+    let c = package.stack == Stack::C;
     let mut entries = Vec::new();
     for path in paths {
+        if c && super::packages::vendored(path) {
+            continue;
+        }
         let owned = super::packages::owner(path, dirs) == Some(dir);
         if owned {
             let rel = if dir.is_empty() {
@@ -321,6 +326,9 @@ pub fn package_scope<'a>(
             folder = super::packages::parent(folder);
         }
         let ancestor = folder.is_empty() || super::packages::under(dir, folder);
+        if c && matches(C_BUILD, path) && !c_dirs.contains(&folder) {
+            continue;
+        }
         if ancestor || path.starts_with(".github/") {
             entries.push((path.as_str(), path.clone()));
         }

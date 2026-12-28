@@ -206,7 +206,7 @@ fn gate_set_and_pause_send_the_fields_the_gate_takes() {
 #[test]
 fn a_folder_of_an_unknown_language_says_how_to_name_commands_by_hand() {
     let reply = json!({"scorecards": [{
-        "project": "/work/zig",
+        "project": "/work/my zig's",
         "stacks": [],
         "summary": {"good": 0, "of": 7, "partial": 0},
         "layers": [],
@@ -217,7 +217,7 @@ fn a_folder_of_an_unknown_language_says_how_to_name_commands_by_hand() {
     assert!(out.contains("Files seen: .zig 12, .md 1"), "{out}");
     assert!(out.contains(BY_HAND), "{out}");
     assert!(
-        out.contains("notchling checks request-approval /work/zig --set fast"),
+        out.contains(r"notchling checks request-approval '/work/my zig'\''s' --set fast"),
         "{out}"
     );
     let parsed = notchling_work::checks::config::parse(BY_HAND);

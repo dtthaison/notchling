@@ -253,7 +253,10 @@ fn by_hand_text(card: &Value, out: &mut String) {
          \x20 {BY_HAND}\n\
          then ask the user to approve it: notchling checks request-approval {} --set fast\n",
         kinds.join(", "),
-        card["project"].as_str().unwrap_or("<path>"),
+        card["project"]
+            .as_str()
+            .map(notchling_engine::lanes::quote)
+            .unwrap_or_else(|| "<path>".to_string()),
     ));
 }
 

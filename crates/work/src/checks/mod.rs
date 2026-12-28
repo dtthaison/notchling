@@ -86,9 +86,14 @@ pub fn scan_with(
     let ci: Vec<String> = paths.iter().filter(|p| is_ci(p)).cloned().collect();
     let found = packages::find(&paths, files);
     let dirs: Vec<&str> = found.iter().map(|p| p.dir.as_str()).collect();
+    let c_dirs: Vec<&str> = found
+        .iter()
+        .filter(|p| p.stack == Stack::C)
+        .map(|p| p.dir.as_str())
+        .collect();
     let mut per_package: PackageResults = Vec::new();
     for package in &found {
-        let scope = package_scope(package, &paths, &dirs, &ci);
+        let scope = package_scope(package, &paths, &dirs, &c_dirs, &ci);
         let results = CATALOGUE
             .iter()
             .filter(|d| !d.repo)
