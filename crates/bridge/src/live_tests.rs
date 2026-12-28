@@ -157,6 +157,10 @@ impl Sources for FakeSources {
             name: format!("for-{}", session.id),
             description: String::new(),
             argument_hint: None,
+            route: Some("message".into()),
+            route_with_value: None,
+            source: Some("built_in".into()),
+            available: Some(true),
         }]
     }
     fn now_ms(&self) -> f64 {
@@ -589,7 +593,10 @@ fn a_notchling_agent_session_is_listed_with_its_last_reply() {
         session.facts.as_ref().and_then(|f| f.model.as_deref()),
         Some("qwen3.5-9b")
     );
-    assert!(backend.commands("notchling:5a1b0001").is_empty());
+    assert_eq!(
+        backend.commands("notchling:5a1b0001")[0].name,
+        "for-notchling:5a1b0001"
+    );
 }
 
 #[test]
@@ -753,4 +760,51 @@ fn a_phone_message_a_picture_and_a_permission_reach_a_notchling_session() {
         path.starts_with('\'') && path.ends_with(".jpg'"),
         "quoted as Chat quotes it: {path}"
     );
+}
+
+#[test]
+fn command_list_answers_for_every_tool() {
+    let dir = TempDir::new("bridge-commands-every-tool");
+    let codex_path = dir.path("codex.jsonl");
+    std::fs::write(&codex_path, "").expect("codex file");
+    let agy_path = dir.path("agy.jsonl");
+    std::fs::write(&agy_path, "").expect("agy file");
+    let mut world = notchling_world(&dir, false);
+    world.claude = vec![Session::new(
+        "claude-1",
+        "c",
+        "/work",
+        Control::Job("job-1".into()),
+        SessionState::Done,
+    )];
+    world.rows.push(ForeignRow {
+        id: "codex:C1".into(),
+        name: "Codex".into(),
+        project: "demo".into(),
+        cwd: "/work/demo".into(),
+        since_ms: NOW_MS,
+        working: false,
+        needs_input: false,
+        transcript_path: Some(codex_path.to_string_lossy().into_owned()),
+    });
+    world.rows.push(ForeignRow {
+        id: "agy:A1".into(),
+        name: "Agy".into(),
+        project: "demo".into(),
+        cwd: "/work/demo".into(),
+        since_ms: NOW_MS,
+        working: false,
+        needs_input: false,
+        transcript_path: Some(agy_path.to_string_lossy().into_owned()),
+    });
+    let backend = LiveBackend::new(world, RecordingActing::default());
+    for id in ["claude-1", "codex:C1", "agy:A1", "notchling:5a1b0001"] {
+        let list = backend.command_list(id);
+        assert_eq!(list.commands.len(), 1, "{id}");
+        assert_eq!(list.commands[0].name, format!("for-{id}"));
+        assert_eq!(list.commands[0].route.as_deref(), Some("message"));
+        assert_eq!(list.commands[0].source.as_deref(), Some("built_in"));
+        assert_eq!(list.commands[0].available, Some(true));
+    }
+    assert!(backend.command_list("missing").commands.is_empty());
 }

@@ -37,11 +37,23 @@ impl SessionAsks {
             return Ok(json!({"id": target.id, "tool": target.tool,
                 "reason": "no_session", "commands": []}));
         }
+        let rows = self.command_rows(&target, tool)?;
+        Ok(json!({"id": target.id, "tool": target.tool, "commands": rows}))
+    }
+
+    pub fn commands_for_phone(&self, id: &str) -> Result<(Vec<Value>, bool), ApiError> {
+        let target = self.target_of(id, Some(Action::Run))?;
+        let tool = Self::tool_of_target(&target)?;
+        let rows = self.command_rows(&target, tool)?;
+        Ok((rows, tool.lists_every_command()))
+    }
+
+    fn command_rows(&self, target: &Target, tool: Tool) -> Result<Vec<Value>, ApiError> {
         let commands = self
-            .listed(&target)
+            .listed(target)
             .ok_or_else(command_routes::not_here)?
             .map_err(|why| command_routes::not_loaded(why, tool))?;
-        let rows: Vec<Value> = commands
+        Ok(commands
             .iter()
             .map(|c| {
                 let mut row = c.to_json(tool.slash_route(&c.name, ""));
@@ -50,8 +62,7 @@ impl SessionAsks {
                 }
                 row
             })
-            .collect();
-        Ok(json!({"id": target.id, "tool": target.tool, "commands": rows}))
+            .collect())
     }
 }
 

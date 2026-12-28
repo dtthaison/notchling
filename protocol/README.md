@@ -42,7 +42,7 @@ The answer's `data` depends on the op, so the schema names it `<Op>Response`. Th
 | `session.image.begin` | `sessionId`, `bytes`, `caption?` | `uploadId`, `chunkBytes` |
 | `session.image.chunk` | `uploadId`, `seq`, `data` | `received` |
 | `session.image.end` | `uploadId` | `sent` |
-| `commands.list` | `sessionId` | `commands` |
+| `commands.list` | `sessionId` | `commands`, `reason?`, `complete?` |
 | `prompt.answer` | `requestId`, `allow?`, `choice?`, `text?`, `key?` | `answered`, `relayed?`; or `held` |
 | `session.new` | `cwd`, `model?`, `modelId?`, `key?` | `started`, `relayed?`; or `held` |
 | `chat.image` | `sessionId`, `imageId`, `maxWidth?` | `binary`, `bytes`, `format`, `imageId`; and `sent` |

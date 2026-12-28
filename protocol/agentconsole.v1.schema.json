@@ -653,6 +653,22 @@
         },
         "argumentHint": {
           "type": "string"
+        },
+        "route": {
+          "type": "string",
+          "description": "Where the command goes: message, terminal, option, app or compact."
+        },
+        "routeWithValue": {
+          "type": "string",
+          "description": "Where the command goes when given a value, if different from route."
+        },
+        "source": {
+          "type": "string",
+          "description": "Where the command came from: built_in, custom, plugin or session."
+        },
+        "available": {
+          "type": "boolean",
+          "description": "Whether the command can run in this session right now."
         }
       },
       "required": [
@@ -2463,6 +2479,14 @@
               "items": {
                 "$ref": "#/$defs/Command"
               }
+            },
+            "reason": {
+              "type": "string",
+              "description": "Why the list is empty or not ready yet (for example not_loaded or not_here)."
+            },
+            "complete": {
+              "type": "boolean",
+              "description": "Whether this list names every command the tool accepts."
             }
           },
           "required": [

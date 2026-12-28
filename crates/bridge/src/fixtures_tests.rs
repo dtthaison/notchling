@@ -375,6 +375,27 @@ fn queries(run: &mut Run) {
         none(),
         Some("CommandsListResponse"),
     );
+    phone
+        .rig
+        .backend
+        .with(|s| s.command_list = Some(commands_routes()));
+    run.round_trip(
+        &phone,
+        "CommandsListRequest",
+        none(),
+        Some("CommandsListResponse.routes"),
+    );
+    phone
+        .rig
+        .backend
+        .with(|s| s.command_list = Some(commands_not_loaded()));
+    run.round_trip(
+        &phone,
+        "CommandsListRequest",
+        none(),
+        Some("CommandsListResponse.not-loaded"),
+    );
+    phone.rig.backend.with(|s| s.command_list = None);
     run.round_trip(
         &phone,
         "ProjectsRecentRequest",

@@ -25,14 +25,14 @@ pub(super) fn wire(ops: Ops, parts: &Parts) -> Ops {
         )))),
         folders.clone(),
     );
+    let asks = wired
+        .session_asks
+        .get_or_init(|| session_asks(wired, layout, sessions, reads.clone()))
+        .clone();
+    wired.bridge.set_session_asks(asks.clone());
     ops.with_group(Arc::new(git))
         .with_reads(reads.clone())
-        .with_session_asks(
-            wired
-                .session_asks
-                .get_or_init(|| session_asks(wired, layout, sessions, reads.clone()))
-                .clone(),
-        )
+        .with_session_asks(asks)
         .with_group(job_asks(wired, layout, sessions))
         .with_group(crate::session_asks::names::ops(layout))
         .with_cluster_asks(wired.cluster_asks_for(layout))

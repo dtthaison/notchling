@@ -92,6 +92,8 @@ pub struct FakeState {
     pub send_delay_ms: u64,
     pub phone_error: Option<BridgeFailure>,
     pub commands: Vec<Command>,
+    pub command_list: Option<wire::CommandsListResponseData>,
+    pub commands_delay_ms: u64,
     pub viz: Option<BridgeViz>,
     pub takeover: Option<Result<TakeoverOutcome, BridgeFailure>>,
     pub sent: Vec<(String, String)>,
@@ -145,6 +147,21 @@ impl BridgeBackend for FakeBackend {
     }
     fn commands(&self, _: &str) -> Vec<Command> {
         self.with(|s| s.commands.clone())
+    }
+    fn command_list(&self, _: &str) -> wire::CommandsListResponseData {
+        let delay = self.with(|s| s.commands_delay_ms);
+        if delay > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+        }
+        self.with(|s| {
+            s.command_list
+                .clone()
+                .unwrap_or_else(|| wire::CommandsListResponseData {
+                    commands: s.commands.clone(),
+                    reason: None,
+                    complete: None,
+                })
+        })
     }
     fn viz(&self, _: &str, include_entity: bool) -> Result<BridgeViz, BridgeFailure> {
         let canned = self.with(|s| s.viz.clone());

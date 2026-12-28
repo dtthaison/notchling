@@ -15,8 +15,8 @@ use notchling_bridge::relay::Relay;
 use notchling_cluster::Qualified;
 use notchling_engine::bridge::foreign::{self, ForeignRow};
 use notchling_engine::bridge::model::{
-    ClusterMachine, Control, ModelChoice, PendingPrompt, PromptKind, PromptQuestion,
-    PromptResponse, Session, TakeoverOutcome,
+    ClusterMachine, Command, CommandsListResponseData, Control, ModelChoice, PendingPrompt,
+    PromptKind, PromptQuestion, PromptResponse, Session, TakeoverOutcome,
 };
 use notchling_engine::bridge::BridgeFailure;
 use notchling_engine::catalog::{Tier as ModelTier, Tool};
@@ -27,7 +27,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, SyncSender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 const PHONE_ANSWERED_BY: &str = "phone";
@@ -96,6 +96,7 @@ pub struct DaemonSources {
     pub cluster: Arc<PhoneCluster>,
     pub projects_dir: PathBuf,
     pub gate: crate::checks_gate_run::GateBoard,
+    pub session_asks: Arc<OnceLock<Arc<crate::session_asks::SessionAsks>>>,
 }
 
 fn agents_of(list: &Value) -> Vec<Agent> {
@@ -158,6 +159,21 @@ impl Sources for DaemonSources {
             live.waiting = waiting_messages(&outbox_list(&self.acting));
         }
         live
+    }
+
+    fn commands(&self, session: &Session) -> Vec<Command> {
+        self.command_list(session).commands
+    }
+
+    fn command_list(&self, session: &Session) -> CommandsListResponseData {
+        let Some(asks) = self.session_asks.get() else {
+            return CommandsListResponseData {
+                commands: Vec::new(),
+                reason: Some("not_loaded".to_string()),
+                complete: None,
+            };
+        };
+        commands_from_asks(asks, &session.id)
     }
 
     fn projects_dir(&self) -> Option<PathBuf> {
@@ -464,6 +480,43 @@ pub(crate) fn answer_json(answers: &[String], items: &[PromptQuestion]) -> Value
             )
             .collect(),
     )
+}
+
+pub(crate) fn commands_from_asks(
+    asks: &crate::session_asks::SessionAsks,
+    id: &str,
+) -> CommandsListResponseData {
+    match asks.commands_for_phone(id) {
+        Ok((rows, complete)) => CommandsListResponseData {
+            commands: rows.iter().filter_map(command_of_json).collect(),
+            reason: None,
+            complete: Some(complete),
+        },
+        Err(err) => CommandsListResponseData {
+            commands: Vec::new(),
+            reason: err
+                .data
+                .as_ref()
+                .and_then(|d| d.get("reason"))
+                .and_then(Value::as_str)
+                .map(String::from)
+                .or_else(|| Some("not_loaded".to_string())),
+            complete: None,
+        },
+    }
+}
+
+fn command_of_json(row: &Value) -> Option<Command> {
+    let text = |key: &str| row.get(key).and_then(Value::as_str).map(String::from);
+    Some(Command {
+        name: text("name")?,
+        description: text("description").unwrap_or_default(),
+        argument_hint: text("argumentHint"),
+        route: text("route"),
+        route_with_value: text("routeWithValue"),
+        source: text("source"),
+        available: row.get("available").and_then(Value::as_bool),
+    })
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

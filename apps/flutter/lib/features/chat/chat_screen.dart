@@ -66,6 +66,8 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
   int _seenCount = 0;
   bool _away = false;
   int _unread = 0;
+  SlashHold? _slashHold;
+  String? _slashHoldText;
   StreamSubscription<String>? _transcripts;
   late final VoiceController _voice;
 
@@ -143,10 +145,27 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
 
   Future<void> _send() async {
     final String text = _controller.text;
+    final SlashCatalog catalog = ref.read(slashCatalogProvider(widget.sessionId));
+    final SlashHold? hold = slashHoldFor(text, catalog);
+    if (hold != null) {
+      setState(() {
+        _slashHold = hold;
+        _slashHoldText = text;
+      });
+      return;
+    }
     final ChatNotifier notifier = ref.read(
       chatProvider(widget.sessionId).notifier,
     );
-    if (await notifier.send(text)) _controller.clear();
+    if (await notifier.send(text)) {
+      _controller.clear();
+      if (mounted && _slashHold != null) {
+        setState(() {
+          _slashHold = null;
+          _slashHoldText = null;
+        });
+      }
+    }
   }
 
   @override
@@ -291,6 +310,7 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
                         }),
                       );
                       final bool hasSession = view.canMessage != null;
+                      final SlashCatalog slashCatalog = ref.watch(slashCatalogProvider(id));
                       return Composer(
                         controller: _controller,
                         send: send,
@@ -320,7 +340,17 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
                             unawaited(AppSettings.openAppSettings()),
                         onDismissVoice: () =>
                             ref.read(voiceProvider.notifier).dismissProblem(),
-                        commands: ref.watch(slashCommandsProvider(id)),
+                        commands: slashCatalog.commands,
+                        slashReason: slashCatalog.reason,
+                        slashHold: _slashHoldText == _controller.text ? _slashHold : null,
+                        onSlashHold: (SlashHold hold) => setState(() {
+                          _slashHold = hold;
+                          _slashHoldText = _controller.text;
+                        }),
+                        onDismissSlashHold: () => setState(() {
+                          _slashHold = null;
+                          _slashHoldText = null;
+                        }),
                         suggestion: view.canMessage == true
                             ? view.suggestedReply
                             : null,

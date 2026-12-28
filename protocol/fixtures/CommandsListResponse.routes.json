@@ -1,0 +1,33 @@
+{
+  "data": {
+    "commands": [
+      {
+        "argumentHint": "[focus]",
+        "available": false,
+        "description": "Summarize earlier messages",
+        "name": "compact",
+        "route": "compact",
+        "source": "built_in"
+      },
+      {
+        "argumentHint": "[name]",
+        "available": true,
+        "description": "Show or change the model",
+        "name": "model",
+        "route": "terminal",
+        "routeWithValue": "message",
+        "source": "built_in"
+      },
+      {
+        "available": true,
+        "description": "The plan the model is following",
+        "name": "todos",
+        "route": "terminal",
+        "source": "built_in"
+      }
+    ],
+    "complete": true
+  },
+  "id": 15,
+  "ok": true
+}

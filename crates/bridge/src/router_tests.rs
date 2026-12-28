@@ -703,3 +703,66 @@ fn unknown_op_says_no_such_op() {
     assert_eq!(error_code(&reply), Some("invalid"));
     assert_eq!(reply["error"]["message"], json!("No such op \"nope\"."));
 }
+
+#[test]
+fn commands_list_checks_session_visibility_and_returns_routes_and_reason() {
+    let rig = Rig::new();
+    rig.backend.with(|s| {
+        s.sessions = vec![session("s1", Control::ConsolePty, SessionState::Running)];
+        s.command_list = Some(super::fixtures_data::commands_routes());
+    });
+    let (connection, io, _) = rig.login("test-phone");
+    rig.send(
+        &connection,
+        r#"{"id":1,"op":"commands.list","sessionId":"missing"}"#,
+    );
+    assert_eq!(codes(&io).as_deref(), Some("not_found"));
+
+    rig.send(
+        &connection,
+        r#"{"id":2,"op":"commands.list","sessionId":"s1"}"#,
+    );
+    let reply = data(&io.last_json());
+    assert_eq!(reply["complete"], json!(true));
+    assert_eq!(reply["commands"][0]["route"], json!("compact"));
+    assert_eq!(reply["commands"][0]["source"], json!("built_in"));
+    assert_eq!(reply["commands"][0]["available"], json!(false));
+    assert_eq!(reply["commands"][1]["routeWithValue"], json!("message"));
+
+    rig.backend
+        .with(|s| s.command_list = Some(super::fixtures_data::commands_not_loaded()));
+    rig.send(
+        &connection,
+        r#"{"id":3,"op":"commands.list","sessionId":"s1"}"#,
+    );
+    let reply = data(&io.last_json());
+    assert_eq!(reply["commands"], json!([]));
+    assert_eq!(reply["reason"], json!("not_loaded"));
+}
+
+#[test]
+fn a_slow_commands_list_does_not_block_other_requests() {
+    let rig = Arc::new(Rig::new());
+    rig.backend.with(|s| {
+        s.sessions = vec![session("s1", Control::ConsolePty, SessionState::Running)];
+        s.commands_delay_ms = 300;
+    });
+    let (connection, io, _) = rig.login("test-phone");
+    let slow = {
+        let (rig, connection) = (Arc::clone(&rig), Arc::clone(&connection));
+        std::thread::spawn(move || {
+            rig.send(
+                &connection,
+                r#"{"id":1,"op":"commands.list","sessionId":"s1"}"#,
+            )
+        })
+    };
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let started = std::time::Instant::now();
+    rig.send(&connection, r#"{"id":2,"op":"ping"}"#);
+    assert!(started.elapsed() < std::time::Duration::from_millis(150));
+    let ping = io.last_json();
+    assert_eq!(ping["id"], json!(2));
+    assert!(is_ok(&ping));
+    slow.join().expect("slow commands.list");
+}

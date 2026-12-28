@@ -869,24 +869,48 @@ class Command {
     required this.name,
     required this.description,
     this.argumentHint,
+    this.route,
+    this.routeWithValue,
+    this.source,
+    this.available,
   });
 
   factory Command.fromJson(JsonMap json) => Command(
     name: _need(json, 'name', _asString),
     description: _need(json, 'description', _asString),
     argumentHint: _maybe(json, 'argumentHint', _asString),
+    route: _maybe(json, 'route', _asString),
+    routeWithValue: _maybe(json, 'routeWithValue', _asString),
+    source: _maybe(json, 'source', _asString),
+    available: _maybe(json, 'available', _asBool),
   );
 
   JsonMap toJson() => <String, Object?>{
     'name': name,
     'description': description,
     if (argumentHint != null) 'argumentHint': argumentHint,
+    if (route != null) 'route': route,
+    if (routeWithValue != null) 'routeWithValue': routeWithValue,
+    if (source != null) 'source': source,
+    if (available != null) 'available': available,
   };
 
   /// Without the leading slash.
   final String name;
   final String description;
   final String? argumentHint;
+
+  /// Where the command goes: message, terminal, option, app or compact.
+  final String? route;
+
+  /// Where the command goes when given a value, if different from route.
+  final String? routeWithValue;
+
+  /// Where the command came from: built_in, custom, plugin or session.
+  final String? source;
+
+  /// Whether the command can run in this session right now.
+  final bool? available;
 }
 
 /// An empty-state message.
@@ -3147,17 +3171,29 @@ class CommandsListResponse {
 class CommandsListResponseData {
   const CommandsListResponseData({
     required this.commands,
+    this.reason,
+    this.complete,
   });
 
   factory CommandsListResponseData.fromJson(JsonMap json) => CommandsListResponseData(
     commands: _need(json, 'commands', (Object? v) => _asList<Command>(v, (Object? e) => Command.fromJson(_asMap(e)))),
+    reason: _maybe(json, 'reason', _asString),
+    complete: _maybe(json, 'complete', _asBool),
   );
 
   JsonMap toJson() => <String, Object?>{
     'commands': <Object?>[for (final Command e in commands) e.toJson()],
+    if (reason != null) 'reason': reason,
+    if (complete != null) 'complete': complete,
   };
 
   final List<Command> commands;
+
+  /// Why the list is empty or not ready yet (for example not_loaded or not_here).
+  final String? reason;
+
+  /// Whether this list names every command the tool accepts.
+  final bool? complete;
 }
 
 /// The prompt was answered.

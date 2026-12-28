@@ -356,7 +356,7 @@ impl Router {
     pub(crate) fn commands_list(&self, body: &Body) -> Result<Value, BridgeFailure> {
         let session_id = require(body, "sessionId")?;
         self.session(session_id)?;
-        Ok(json!({"commands": wire::object(&self.backend.commands(session_id))}))
+        Ok(wire::object(&self.backend.command_list(session_id)))
     }
 
     pub(crate) fn prompt_answer(

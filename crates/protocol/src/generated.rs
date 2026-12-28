@@ -399,6 +399,18 @@ pub struct Command {
     pub description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub argument_hint: Option<String>,
+    /// Where the command goes: message, terminal, option, app or compact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    /// Where the command goes when given a value, if different from route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_with_value: Option<String>,
+    /// Where the command came from: built_in, custom, plugin or session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Whether the command can run in this session right now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub available: Option<bool>,
 }
 
 /// An empty-state message.
@@ -1297,6 +1309,12 @@ pub struct CommandsListResponse {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CommandsListResponseData {
     pub commands: Vec<Command>,
+    /// Why the list is empty or not ready yet (for example not_loaded or not_here).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Whether this list names every command the tool accepts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub complete: Option<bool>,
 }
 
 /// The prompt was answered.

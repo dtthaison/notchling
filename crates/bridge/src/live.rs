@@ -60,6 +60,13 @@ pub trait Sources: Send + Sync {
     fn commands(&self, _session: &Session) -> Vec<Command> {
         Vec::new()
     }
+    fn command_list(&self, session: &Session) -> wire::CommandsListResponseData {
+        wire::CommandsListResponseData {
+            commands: self.commands(session),
+            reason: None,
+            complete: None,
+        }
+    }
     fn models(&self) -> Vec<ModelChoice> {
         Vec::new()
     }
@@ -357,10 +364,19 @@ impl<S: Sources, A: Acting> BridgeBackend for LiveBackend<S, A> {
 
     fn commands(&self, session_id: &str) -> Vec<Command> {
         match self.find(session_id) {
-            Ok(session) if foreign::parse(session_id).is_none_or(|(tool, _)| tool == Tool::Agy) => {
-                self.sources.commands(&session)
-            }
-            _ => Vec::new(),
+            Ok(session) => self.sources.commands(&session),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    fn command_list(&self, session_id: &str) -> wire::CommandsListResponseData {
+        match self.find(session_id) {
+            Ok(session) => self.sources.command_list(&session),
+            Err(_) => wire::CommandsListResponseData {
+                commands: Vec::new(),
+                reason: None,
+                complete: None,
+            },
         }
     }
 

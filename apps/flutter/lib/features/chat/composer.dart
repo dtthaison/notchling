@@ -33,6 +33,10 @@ class Composer extends StatefulWidget {
     this.onDismissVoice,
     this.focusNode,
     this.commands = const <SlashCommand>[],
+    this.slashReason,
+    this.slashHold,
+    this.onSlashHold,
+    this.onDismissSlashHold,
     this.suggestion,
     this.folder,
     this.onAttach,
@@ -62,6 +66,10 @@ class Composer extends StatefulWidget {
   final VoidCallback onDismissError;
 
   final List<SlashCommand> commands;
+  final String? slashReason;
+  final SlashHold? slashHold;
+  final void Function(SlashHold)? onSlashHold;
+  final VoidCallback? onDismissSlashHold;
   final String? suggestion;
   final String? folder;
 
@@ -100,12 +108,18 @@ class _ComposerState extends State<Composer> {
   }
 
   void _pick(SlashCommand command) {
-    final String text = '/${command.name} ';
+    final SlashHold? hold = slashHoldForCommand(command);
+    final String text = hold == null ? '/${command.name} ' : '/${command.name}';
     widget.controller.value = TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
     _focus.requestFocus();
+    if (hold != null) {
+      widget.onSlashHold?.call(hold);
+    } else {
+      widget.onDismissSlashHold?.call();
+    }
   }
 
   @override
@@ -150,6 +164,27 @@ class _ComposerState extends State<Composer> {
                     ),
                     IconButton(
                       onPressed: widget.onDismissError,
+                      icon: const Icon(Icons.close, size: 18),
+                      tooltip: l10n.appClose,
+                    ),
+                  ],
+                ),
+              ),
+            if (widget.slashHold != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: Space.sm),
+                child: Row(
+                  children: <Widget>[
+                    Icon(Icons.info_outline, size: 16, color: kit.accentText),
+                    const SizedBox(width: Space.sm),
+                    Expanded(
+                      child: Text(
+                        slashHoldText(l10n, widget.slashHold!),
+                        style: kit.bodySm.copyWith(color: kit.accentText),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: widget.onDismissSlashHold,
                       icon: const Icon(Icons.close, size: 18),
                       tooltip: l10n.appClose,
                     ),
@@ -207,6 +242,8 @@ class _ComposerState extends State<Composer> {
     final List<SlashCommand> suggestions = slashTyped == null
         ? const <SlashCommand>[]
         : matchSlashCommands(slashTyped, widget.commands, limit: 5);
+    final String? reasonText =
+        slashTyped != null && suggestions.isEmpty ? slashReasonText(l10n, widget.slashReason) : null;
     final String? willRun =
         shell && ShellCommand.normalize(text) != text.trimLeft()
         ? ShellCommand.normalize(text).substring(1)
@@ -226,6 +263,7 @@ class _ComposerState extends State<Composer> {
             onPick: _pick,
           ),
         ),
+        if (reasonText != null) _SlashNotice(text: reasonText),
         TweenAnimationBuilder<Color?>(
           tween: ColorTween(end: shell ? kit.shellWash : kit.card),
           duration: motionDuration(context),
@@ -495,6 +533,10 @@ class SendDisc extends StatelessWidget {
 class _SlashList extends StatelessWidget {
   const _SlashList({required this.commands, required this.onPick});
   final List<SlashCommand> commands;
+  final String? slashReason;
+  final SlashHold? slashHold;
+  final void Function(SlashHold)? onSlashHold;
+  final VoidCallback? onDismissSlashHold;
   final void Function(SlashCommand) onPick;
 
   @override
@@ -526,36 +568,93 @@ class _SlashList extends StatelessWidget {
                 delay: Duration(milliseconds: 35 * index),
                 rise: 10,
                 scale: 0.98,
-                child: InkWell(
-                  onTap: () => onPick(command),
-                  child: Container(
-                    constraints: const BoxConstraints(
-                      minHeight: Metric.minTarget,
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: Space.md,
-                      vertical: Space.sm,
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        Text(
-                          '/${command.name}',
-                          style: kit.mono.copyWith(color: kit.accentText),
-                        ),
-                        const SizedBox(width: Space.md),
-                        Expanded(
-                          child: Text(
-                            command.description,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: kit.meta,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                child: _SlashRow(command: command, onTap: () => onPick(command)),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SlashRow extends StatelessWidget {
+  const _SlashRow({required this.command, required this.onTap});
+  final SlashCommand command;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final Kit kit = Kit.of(context);
+    final AppL10n l10n = AppL10n.of(context);
+    final bool unavailable = command.available == false;
+    final (IconData icon, String label)? badge = unavailable
+        ? (Icons.block, l10n.chatSlashBadgeUnavailable)
+        : switch (command.route) {
+            'terminal' => (Icons.terminal, l10n.chatSlashBadgeTerminal),
+            'app' || 'option' || 'compact' => (Icons.laptop_mac, l10n.chatSlashBadgeMac),
+            _ => null,
+          };
+    final Widget row = Container(
+      constraints: const BoxConstraints(minHeight: Metric.minTarget),
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.md,
+        vertical: Space.sm,
+      ),
+      child: Row(
+        children: <Widget>[
+          Text(
+            '/${command.name}',
+            style: kit.mono.copyWith(color: unavailable ? kit.textFaint : kit.accentText),
+          ),
+          const SizedBox(width: Space.md),
+          Expanded(
+            child: Text(
+              command.description,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: kit.meta,
+            ),
+          ),
+          if (badge != null) ...<Widget>[
+            const SizedBox(width: Space.sm),
+            Icon(badge.$1, size: 14, color: kit.textMuted),
+            const SizedBox(width: Space.xs),
+            Text(
+              badge.$2,
+              style: kit.meta.copyWith(color: kit.textMuted),
+            ),
+          ],
+        ],
+      ),
+    );
+    return InkWell(
+      onTap: onTap,
+      child: unavailable ? Opacity(opacity: 0.55, child: row) : row,
+    );
+  }
+}
+
+class _SlashNotice extends StatelessWidget {
+  const _SlashNotice({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final Kit kit = Kit.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.sm),
+      child: Surface(
+        level: 2,
+        radius: BorderRadius.circular(Radii.md),
+        padding: const EdgeInsets.symmetric(
+          horizontal: Space.md,
+          vertical: Space.sm,
+        ),
+        child: Row(
+          children: <Widget>[
+            Icon(Icons.info_outline, size: 16, color: kit.textMuted),
+            const SizedBox(width: Space.sm),
+            Expanded(child: Text(text, style: kit.meta)),
           ],
         ),
       ),
