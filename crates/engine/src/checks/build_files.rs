@@ -143,6 +143,50 @@ pub fn test_declaration(name: &str, text: &str) -> Option<u32> {
     None
 }
 
+pub fn taken_in(name: &str, text: &str) -> Vec<String> {
+    let call = match name {
+        CMAKE_LISTS => "add_subdirectory",
+        MESON_BUILD => "subdir",
+        _ => return Vec::new(),
+    };
+    let code: Vec<&str> = text.lines().map(|line| uncommented(line, "#")).collect();
+    let code = code.join("\n");
+    let lower = code.to_ascii_lowercase();
+    lower
+        .match_indices(call)
+        .filter_map(|(at, _)| {
+            let apart = !lower[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.');
+            let inside = code[at + call.len()..]
+                .trim_start()
+                .strip_prefix('(')?
+                .trim_start();
+            apart.then(|| folder_argument(inside))
+        })
+        .filter(|folder| !folder.is_empty())
+        .collect()
+}
+
+fn folder_argument(inside: &str) -> String {
+    let word = match inside.chars().next() {
+        Some(quote @ ('"' | '\'')) => inside[1..].split(quote).next(),
+        _ => inside
+            .split(|c: char| c.is_whitespace() || c == ')' || c == ',')
+            .next(),
+    };
+    let mut folder = word.unwrap_or("");
+    for here in [
+        "${CMAKE_CURRENT_SOURCE_DIR}/",
+        "${CMAKE_CURRENT_LIST_DIR}/",
+        "./",
+    ] {
+        folder = folder.strip_prefix(here).unwrap_or(folder);
+    }
+    folder.trim_end_matches('/').to_string()
+}
+
 fn read(folder: &Path, rel: &str) -> Option<String> {
     let buf = super::files::read_bytes_under(folder, rel, MAX_READ)?;
     Some(String::from_utf8_lossy(&buf).into_owned())

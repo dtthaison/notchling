@@ -40,7 +40,7 @@ fn c_jobs(card: &Scorecard) -> Vec<&'static str> {
 fn package_state(card: &Scorecard, path: &str, id: &str) -> Option<ItemState> {
     card.packages
         .iter()
-        .filter(|p| p.path == path && p.stack.id() == "c")
+        .filter(|p| p.path == path)
         .flat_map(|p| p.items.iter())
         .find(|i| i.item == id)
         .map(|i| i.state)
@@ -366,4 +366,95 @@ fn many_build_folders_under_a_root_that_is_not_c_are_read_in_one_pass() {
     let took = started.elapsed();
     assert!(found.is_empty(), "{}", found.len());
     assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+}
+
+fn beside_python(files: &[(&str, &str)]) -> Scorecard {
+    let scripts: Vec<String> = (0..12).map(|i| format!("scripts/{i}.py")).collect();
+    let sources: Vec<String> = (0..10).map(|i| format!("lib/core/{i}.cpp")).collect();
+    let mut all = files.to_vec();
+    all.extend(scripts.iter().map(|path| (path.as_str(), "")));
+    all.extend(sources.iter().map(|path| (path.as_str(), MAIN_C)));
+    card(&all)
+}
+
+#[test]
+fn a_cmake_or_meson_root_that_takes_in_a_c_folder_is_the_c_project() {
+    let projects = [
+        (
+            "CMakeLists.txt",
+            "set(CMAKE_CXX_FLAGS -Wextra)\nADD_SUBDIRECTORY(\"${CMAKE_CURRENT_SOURCE_DIR}/lib\")\nadd_test(NAME a COMMAND a)\n",
+            "lib/CMakeLists.txt",
+            "add_subdirectory(core EXCLUDE_FROM_ALL)\n",
+            "lib/core/CMakeLists.txt",
+        ),
+        (
+            "meson.build",
+            "project('a', 'cpp', default_options: ['warning_level=3'])\nsubdir('lib')\ntest('a', exe)\n",
+            "lib/meson.build",
+            "subdir(\n  'core')\n",
+            "lib/core/meson.build",
+        ),
+    ];
+    for (root, root_text, middle, middle_text, leaf) in projects {
+        let found = beside_python(&[(root, root_text), (middle, middle_text), (leaf, "")]);
+        assert_eq!(packages(&found), [(".", "c")], "{root}");
+        assert_eq!(state(&found, "lint"), Some(ItemState::Present), "{root}");
+        assert_eq!(state(&found, "unit"), Some(ItemState::Present), "{root}");
+    }
+}
+
+#[test]
+fn a_root_that_does_not_take_in_the_c_folder_is_not_the_c_project() {
+    for root_text in [
+        "add_test(NAME a COMMAND a)\n",
+        "# add_subdirectory(lib/core)\n",
+        "add_subdirectory(third_party/z)\n",
+        "my_add_subdirectory(lib/core)\n",
+    ] {
+        let found = beside_python(&[
+            ("CMakeLists.txt", root_text),
+            ("lib/core/CMakeLists.txt", ""),
+            ("third_party/z/CMakeLists.txt", ""),
+            ("third_party/z/z.c", MAIN_C),
+        ]);
+        assert_eq!(packages(&found), [("lib/core", "c")], "{root_text}");
+    }
+}
+
+#[test]
+fn another_stacks_files_in_a_c_package_still_count_for_the_package_above() {
+    let found = card(&[
+        ("go.mod", "module a\n"),
+        ("main.go", ""),
+        ("native/Makefile", MAKE),
+        ("native/a.c", MAIN_C),
+        ("native/b.c", ""),
+        ("native/c.c", ""),
+        ("native/native.go", ""),
+        ("native/native_test.go", ""),
+    ]);
+    assert_eq!(packages(&found), [(".", "go"), ("native", "c")]);
+    assert_eq!(package_state(&found, ".", "unit"), Some(ItemState::Present));
+    assert_eq!(
+        package_state(&found, "native", "unit"),
+        Some(ItemState::Missing)
+    );
+}
+
+#[test]
+fn many_packages_and_files_are_scoped_in_one_pass() {
+    let paths: Vec<String> = (0..600)
+        .flat_map(|p| {
+            (0..40)
+                .map(move |i| format!("p{p}/f{i}.go"))
+                .chain([format!("p{p}/go.mod")])
+        })
+        .collect();
+    let listed: Vec<(&str, &str)> = paths.iter().map(|path| (path.as_str(), "")).collect();
+    let files = MemFiles::new(&listed);
+    let started = std::time::Instant::now();
+    let found = scan("demo", &files, &NoSpawn);
+    let took = started.elapsed();
+    assert_eq!(found.packages.len(), 600);
+    assert!(took < std::time::Duration::from_secs(10), "{took:?}");
 }

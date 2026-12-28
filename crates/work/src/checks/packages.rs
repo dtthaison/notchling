@@ -1,10 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::build_files::{is_build_file, MAKEFILES};
-use super::files::Files;
+use super::build_files::{is_build_file, taken_in, MAKEFILES};
+use super::catalogue::C_BUILD;
+use super::detect::{matches, MAX_READS_PER_RULE};
+use super::files::{Files, MAX_READ};
 use super::model::Stack;
 
 const C_SOURCES: &[&str] = &["c", "cc", "cpp", "cxx"];
+const C_HEADERS: &[&str] = &["h", "hh", "hpp", "hxx"];
 const OTHER_CODE: &[&str] = &[
     "rs", "go", "ts", "tsx", "js", "jsx", "mjs", "cjs", "vue", "svelte", "py", "ipynb", "dart",
     "swift", "kt", "kts", "java", "scala", "groovy", "clj", "m", "mm", "rb", "php", "pl", "lua",
@@ -41,13 +44,6 @@ pub fn parent(path: &str) -> &str {
 
 pub fn base(path: &str) -> &str {
     path.rfind('/').map(|i| &path[i + 1..]).unwrap_or(path)
-}
-
-pub fn under(path: &str, dir: &str) -> bool {
-    dir.is_empty()
-        || path
-            .strip_prefix(dir)
-            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 fn join(dir: &str, name: &str) -> String {
@@ -140,13 +136,42 @@ struct Folder<'a> {
     other: usize,
 }
 
-fn folders_above(path: &str) -> impl Iterator<Item = &str> {
+pub fn folders_above(path: &str) -> impl Iterator<Item = &str> {
     std::iter::successors(Some(parent(path)), |dir| {
         (!dir.is_empty()).then(|| parent(dir))
     })
 }
 
-fn find_c(found: &mut Vec<Package>, paths: &[&str], has: &dyn Fn(&str) -> bool) {
+fn c_folders<'a>(folders: &BTreeMap<&'a str, Folder<'a>>, files: &dyn Files) -> BTreeSet<&'a str> {
+    let mut mainly_c: BTreeSet<&str> = BTreeSet::new();
+    let mut reads = 0;
+    for (&dir, folder) in folders.iter().rev() {
+        let takes_in_c = |marker: &&str| {
+            if reads >= MAX_READS_PER_RULE {
+                return false;
+            }
+            reads += 1;
+            files.read(marker, MAX_READ).is_some_and(|text| {
+                taken_in(base(marker), &text)
+                    .iter()
+                    .any(|sub| mainly_c.contains(join(dir, sub).as_str()))
+            })
+        };
+        if folder.c > folder.other
+            || (folder.c > 0
+                && folder
+                    .markers
+                    .iter()
+                    .filter(|p| !MAKEFILES.contains(&base(p)))
+                    .any(takes_in_c))
+        {
+            mainly_c.insert(dir);
+        }
+    }
+    mainly_c
+}
+
+fn find_c(found: &mut Vec<Package>, paths: &[&str], files: &dyn Files, has: &dyn Fn(&str) -> bool) {
     let own: Vec<&str> = paths
         .iter()
         .copied()
@@ -174,9 +199,10 @@ fn find_c(found: &mut Vec<Package>, paths: &[&str], has: &dyn Fn(&str) -> bool) 
             }
         }
     }
+    let mainly_c = c_folders(&folders, files);
     let mut roots: BTreeSet<&str> = BTreeSet::new();
     for (dir, folder) in folders {
-        if folder.c <= folder.other || folders_above(dir).any(|above| roots.contains(above)) {
+        if !mainly_c.contains(dir) || folders_above(dir).any(|above| roots.contains(above)) {
             continue;
         }
         let marker = folder
@@ -219,14 +245,12 @@ pub fn find(paths: &[String], files: &dyn Files) -> Vec<Package> {
             marker: path.clone(),
         });
     }
-    find_c(&mut found, &sorted, &has);
+    find_c(&mut found, &sorted, files, &has);
     found.sort();
     found
 }
 
-pub fn owner<'a>(path: &str, dirs: &[&'a str]) -> Option<&'a str> {
-    dirs.iter()
-        .filter(|d| under(path, d))
-        .max_by_key(|d| d.len())
-        .copied()
+pub fn c_own(path: &str) -> bool {
+    extension(path).is_some_and(|e| C_SOURCES.contains(&e) || C_HEADERS.contains(&e))
+        || matches(C_BUILD, path)
 }

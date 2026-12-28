@@ -37,7 +37,7 @@ use std::path::Path;
 use notchling_engine::tools::acp::process::{Spawned, Spawner};
 
 use catalogue::{ItemDef, CATALOGUE};
-use detect::{evaluate, is_ci, package_scope, repo_scope};
+use detect::{evaluate, is_ci, package_scopes, repo_scope};
 use files::{DiskFiles, Files};
 use model::{
     Evidence, FileKind, ItemCard, ItemState, Layer, LayerCard, LayerState, PackageCard,
@@ -85,15 +85,8 @@ pub fn scan_with(
     paths.dedup();
     let ci: Vec<String> = paths.iter().filter(|p| is_ci(p)).cloned().collect();
     let found = packages::find(&paths, files);
-    let dirs: Vec<&str> = found.iter().map(|p| p.dir.as_str()).collect();
-    let c_dirs: Vec<&str> = found
-        .iter()
-        .filter(|p| p.stack == Stack::C)
-        .map(|p| p.dir.as_str())
-        .collect();
     let mut per_package: PackageResults = Vec::new();
-    for package in &found {
-        let scope = package_scope(package, &paths, &dirs, &c_dirs, &ci);
+    for (package, scope) in found.iter().zip(package_scopes(&found, &paths, &ci)) {
         let results = CATALOGUE
             .iter()
             .filter(|d| !d.repo)
