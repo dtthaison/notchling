@@ -1,4 +1,4 @@
-use super::{bad, text_of, tool_word, word_ok, Action, SessionAsks, Target};
+use super::{bad, text_of, tool_word, Action, SessionAsks, Target};
 use crate::command_routes;
 use notchling_engine::contract::commands::{Command, NotLoaded, SlashRoute};
 use notchling_engine::contract::{Tool, ToolCommands};
