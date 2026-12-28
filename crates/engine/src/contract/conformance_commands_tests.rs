@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn every_tool_passes_command_slash_conformance() {
-    let unused = Path::new("/unused");
+    let unused = Path::new("unused");
     for tool in Tool::PROVIDERS {
         assert_eq!(check(tool, unused), Checked::Passed, "{}", tool.name());
     }
