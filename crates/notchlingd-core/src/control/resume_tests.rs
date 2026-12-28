@@ -351,3 +351,30 @@ fn a_claim_ends_with_the_restart_however_that_ends() {
         assert!(!turn.claimed("abcd1234"), "{tag}");
     }
 }
+
+#[test]
+fn a_resume_refused_under_a_trusted_parent_names_the_repository_and_lets_it_be_trusted() {
+    let (d, s, fake) = control("resume-untrusted", true);
+    job_file(&d.0.join("claude"), "done");
+    let base = std::fs::canonicalize(&d.0).unwrap();
+    let repo = base.join("w").join("news");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let folder = repo.to_string_lossy().into_owned();
+    let mut projects = serde_json::Map::new();
+    let parent = base.join("w").to_string_lossy().into_owned();
+    projects.insert(parent, json!({"hasTrustDialogAccepted": true}));
+    projects.insert(folder.clone(), json!({"hasTrustDialogAccepted": false}));
+    let login = json!({ "projects": projects });
+    std::fs::write(base.join(".claude.json"), login.to_string()).unwrap();
+    {
+        let mut list = s.ops.sessions.lock().unwrap();
+        list[0]["cwd"] = json!(folder);
+        list[0]["configDir"] = json!(base);
+    }
+    let words = format!(
+        "Workspace not trusted. Run `claude` in {folder} once and accept the trust prompt, then retry."
+    );
+    fake.push_output(Ok(LaunchOutput::failed(1, &words)));
+    assert_eq!(resume(&s), Err((ErrorCode::Failed, words)));
+    assert!(s.ops.refused_at(&folder).is_some());
+}

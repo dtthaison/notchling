@@ -278,14 +278,24 @@ pub struct Recorder {
     pub hangs: AtomicBool,
     pub says: Mutex<String>,
     pub during: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    pub claude: Mutex<Option<Arc<dyn Launcher>>>,
+}
+
+impl Recorder {
+    fn claude(&self) -> Option<Arc<dyn Launcher>> {
+        self.claude.lock().unwrap().clone()
+    }
 }
 
 impl Launcher for Recorder {
-    fn run(&self, command: &Command, _timeout: Duration) -> Result<LaunchOutput, LaunchError> {
+    fn run(&self, command: &Command, timeout: Duration) -> Result<LaunchOutput, LaunchError> {
         self.runs.lock().unwrap().push(command.argv.clone());
         let during = self.during.lock().unwrap().take();
         if let Some(during) = during {
             during();
+        }
+        if let Some(claude) = self.claude() {
+            return claude.run(command, timeout);
         }
         if self.hangs.load(Ordering::SeqCst) {
             return Err(LaunchError::Timeout(60));
@@ -303,8 +313,11 @@ impl Launcher for Recorder {
             },
         })
     }
-    fn run_pty(&self, _script: &PtyScript) -> Result<bool, LaunchError> {
-        Err(LaunchError::Unsupported)
+    fn run_pty(&self, script: &PtyScript) -> Result<bool, LaunchError> {
+        match self.claude() {
+            Some(claude) => claude.run_pty(script),
+            None => Err(LaunchError::Unsupported),
+        }
     }
 }
 
@@ -346,6 +359,7 @@ pub(crate) struct Options {
     pub screen: &'static [&'static str],
     pub reply_screen: Option<PathBuf>,
     pub courier: Option<Arc<dyn Courier>>,
+    pub roots: Option<Roots>,
     pub outside: Option<Outside>,
 }
 
@@ -355,6 +369,7 @@ impl Default for Options {
             screen: PROMPT,
             reply_screen: None,
             courier: None,
+            roots: None,
             outside: None,
         }
     }
@@ -419,6 +434,7 @@ pub(crate) fn rig_with(options: Options) -> Rig {
     } = options
         .outside
         .unwrap_or_else(|| idle_sessions(launched.clone()));
+    let roots = options.roots.unwrap_or(roots);
     let Setup {
         ops,
         room,
