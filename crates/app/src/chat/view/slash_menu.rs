@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use gpui::{div, prelude::*, px, relative, Context, Div, KeyDownEvent, SharedString, Window};
 use notchling_engine::contract::commands::{split, SendBy};
 use notchling_engine::contract::ToolCommands;
@@ -17,9 +19,11 @@ use crate::chat::remote_control::Action;
 use crate::chat::send_gate::Job;
 use crate::chat::slash_menu::{
     find_command, listed_route_for, note_for_route, parse_reply, pick_action, picked, query,
-    slash_list, unknown_in_listed, CommandState, PickAction, RefreshKey, Route,
+    slash_list, unknown_in_listed, CommandState, PendingEnter, PickAction, RefreshKey, Route,
 };
 use crate::tools::requests::is_draft;
+
+const FIRST_LIST_ENTER_WAIT: Duration = Duration::from_millis(400);
 
 impl ChatView {
     pub(super) fn slash_rows(&self, cx: &gpui::App) -> Vec<SlashCommand> {
@@ -144,6 +148,7 @@ impl ChatView {
                     if changed {
                         view.redraw_chrome(cx);
                     }
+                    view.finish_pending_enter_for(&asked, cx);
                 })
                 .ok();
             })
@@ -151,7 +156,11 @@ impl ChatView {
             return;
         }
         let actions = self.acts(cx).actions;
-        let request = Request::commands(&asked);
+        let request = if is_draft(&asked) {
+            Request::commands_for(tool.name(), &session.agent.cwd)
+        } else {
+            Request::commands(&asked)
+        };
         cx.spawn(async move |this, cx| {
             let reply = cx
                 .background_executor()
@@ -190,6 +199,7 @@ impl ChatView {
                 if changed {
                     view.redraw_chrome(cx);
                 }
+                view.finish_pending_enter_for(&asked, cx);
             })
             .ok();
         })
@@ -408,6 +418,48 @@ impl ChatView {
         self.redraw_chrome(cx);
     }
 
+    fn waiting_for_first_slash(&self, cx: &gpui::App) -> Option<(String, String)> {
+        let session = self.selected_session()?;
+        let id = &session.agent.id;
+        if self.remote_refused(id, Action::Slash) || !self.slash_cache.first_loading(id) {
+            return None;
+        }
+        let text = self.tools.editor.read(cx).text().to_owned();
+        if query(&text).is_none() || self.slash.hidden_at.as_deref() == Some(text.as_str()) {
+            return None;
+        }
+        Some((id.clone(), text))
+    }
+
+    fn apply_pending_enter(&mut self, pending: PendingEnter, cx: &mut Context<Self>) {
+        if self.selected.as_deref() != Some(pending.id.as_str()) {
+            return;
+        }
+        let text = self.tools.editor.read(cx).text().to_owned();
+        if text != pending.text || self.slash.hidden_at.as_deref() == Some(text.as_str()) {
+            return;
+        }
+        let rows = self.slash_rows(cx);
+        if !rows.is_empty() {
+            let at = self.slash.selected.min(rows.len() - 1);
+            self.pick_slash(&rows[at], cx);
+        } else {
+            self.send_text(cx);
+        }
+    }
+
+    fn finish_pending_enter_for(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(pending) = self.slash.take_pending_enter(id) {
+            self.apply_pending_enter(pending, cx);
+        }
+    }
+
+    fn finish_pending_enter(&mut self, generation: u64, cx: &mut Context<Self>) {
+        if let Some(pending) = self.slash.take_pending_enter_gen(generation) {
+            self.apply_pending_enter(pending, cx);
+        }
+    }
+
     pub(super) fn capture_slash_key(
         &mut self,
         event: &KeyDownEvent,
@@ -424,10 +476,31 @@ impl ChatView {
         }
         let rows = self.slash_rows(cx);
         if rows.is_empty() {
-            if keys.key.as_str() == "escape" && self.slash_not_loaded(cx) {
-                self.slash.hidden_at = Some(self.tools.editor.read(cx).text().to_owned());
-                cx.stop_propagation();
-                self.redraw_chrome(cx);
+            match keys.key.as_str() {
+                "escape" => {
+                    self.slash.clear_pending_enter();
+                    if self.slash_not_loaded(cx) {
+                        self.slash.hidden_at = Some(self.tools.editor.read(cx).text().to_owned());
+                        cx.stop_propagation();
+                        self.redraw_chrome(cx);
+                    }
+                }
+                "enter" if !m.shift => {
+                    if let Some((id, text)) = self.waiting_for_first_slash(cx) {
+                        if let Some(generation) = self.slash.wait_enter(id, text) {
+                            cx.spawn(async move |this, cx| {
+                                cx.background_executor().timer(FIRST_LIST_ENTER_WAIT).await;
+                                this.update(cx, |view, cx| {
+                                    view.finish_pending_enter(generation, cx);
+                                })
+                                .ok();
+                            })
+                            .detach();
+                        }
+                        cx.stop_propagation();
+                    }
+                }
+                _ => {}
             }
             return;
         }
@@ -439,6 +512,7 @@ impl ChatView {
                 self.pick_slash(&rows[at], cx);
             }
             "escape" => {
+                self.slash.clear_pending_enter();
                 self.slash.hidden_at = Some(self.tools.editor.read(cx).text().to_owned());
             }
             _ => return,

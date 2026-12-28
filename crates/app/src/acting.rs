@@ -538,6 +538,13 @@ impl Request {
     pub fn commands(id: &str) -> Request {
         Request::new(ops::SESSION_COMMANDS, json!({ "id": id }))
     }
+
+    pub fn commands_for(tool: &str, folder: &str) -> Request {
+        Request::new(
+            ops::SESSION_COMMANDS,
+            json!({ "tool": tool, "folder": folder }),
+        )
+    }
 }
 
 #[cfg(test)]

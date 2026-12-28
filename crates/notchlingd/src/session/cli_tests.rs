@@ -479,3 +479,41 @@ fn a_command_list_prints_one_line_a_command_with_where_it_goes() {
     );
     assert_eq!(command_lines(&json!({"commands": []})), "No commands.");
 }
+
+#[test]
+fn commands_args_accept_a_session_or_tool_and_folder() {
+    assert_eq!(
+        commands_args(&words(&["codex:abc", "--json"])).unwrap().0,
+        json!({"id": "codex:abc"})
+    );
+    assert_eq!(
+        commands_args(&words(&[
+            "--tool", "codex", "--folder", "/work/a", "--json"
+        ]))
+        .unwrap()
+        .0,
+        json!({"tool": "codex", "folder": "/work/a"})
+    );
+    assert_eq!(
+        commands_args(&words(&[
+            "--tool",
+            "claude",
+            "--folder",
+            "/work/a",
+            "--account",
+            "work"
+        ]))
+        .unwrap()
+        .0,
+        json!({"tool": "claude", "folder": "/work/a", "account": "work"})
+    );
+    for bad in [
+        &[][..],
+        &["--tool", "codex"][..],
+        &["--folder", "/work/a"][..],
+        &["codex:abc", "--tool", "codex", "--folder", "/work/a"][..],
+        &["--account", "work"][..],
+    ] {
+        assert!(commands_args(&words(bad)).is_err(), "{bad:?}");
+    }
+}

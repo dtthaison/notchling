@@ -102,6 +102,15 @@ pub fn find_command<'a>(commands: &'a [ListedCommand], name: &str) -> Option<&'a
     commands
         .iter()
         .find(|c| c.command.name.eq_ignore_ascii_case(name))
+        .or_else(|| {
+            commands.iter().find(|c| {
+                c.command
+                    .name
+                    .rsplit(':')
+                    .next()
+                    .is_some_and(|short| short.eq_ignore_ascii_case(name))
+            })
+        })
 }
 
 pub fn effective_route(command: &ListedCommand, args: &str) -> Route {
@@ -155,6 +164,16 @@ impl CommandCache {
 
     pub fn has_entry(&self, id: &str) -> bool {
         self.entries.contains_key(id)
+    }
+
+    pub fn first_loading(&self, id: &str) -> bool {
+        self.entries
+            .get(id)
+            .is_some_and(|entry| entry.state == CommandState::Empty && entry.in_flight.is_some())
+    }
+
+    pub fn remove(&mut self, id: &str) {
+        self.entries.remove(id);
     }
 
     pub fn needs_fetch(&self, id: &str, key: &RefreshKey) -> bool {
@@ -268,10 +287,19 @@ pub fn query(text: &str) -> Option<&str> {
     (!rest.contains(char::is_whitespace)).then_some(rest)
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingEnter {
+    pub id: String,
+    pub text: String,
+    pub generation: u64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SlashMenu {
     pub selected: usize,
     pub hidden_at: Option<String>,
+    pub pending_enter: Option<PendingEnter>,
+    next_enter: u64,
 }
 
 impl SlashMenu {
@@ -297,9 +325,42 @@ impl SlashMenu {
 
     pub fn typed(&mut self, text: &str) {
         self.selected = 0;
+        if self.pending_enter.as_ref().is_some_and(|p| p.text != text) {
+            self.pending_enter = None;
+        }
         if self.hidden_at.as_deref() != Some(text) {
             self.hidden_at = None;
         }
+    }
+
+    pub fn wait_enter(&mut self, id: String, text: String) -> Option<u64> {
+        if self
+            .pending_enter
+            .as_ref()
+            .is_some_and(|p| p.id == id && p.text == text)
+        {
+            return None;
+        }
+        self.next_enter = self.next_enter.wrapping_add(1);
+        let generation = self.next_enter;
+        self.pending_enter = Some(PendingEnter {
+            id,
+            text,
+            generation,
+        });
+        Some(generation)
+    }
+
+    pub fn take_pending_enter(&mut self, id: &str) -> Option<PendingEnter> {
+        self.pending_enter.take_if(|p| p.id == id)
+    }
+
+    pub fn take_pending_enter_gen(&mut self, generation: u64) -> Option<PendingEnter> {
+        self.pending_enter.take_if(|p| p.generation == generation)
+    }
+
+    pub fn clear_pending_enter(&mut self) {
+        self.pending_enter = None;
     }
 }
 
@@ -505,5 +566,47 @@ mod tests {
         assert!(cache.start("s1", key(1)).is_none());
         assert!(cache.finish_failed("s1", seq));
         assert!(cache.start("s1", key(0)).is_some());
+    }
+
+    #[test]
+    fn find_command_matches_short_name_and_prefers_exact_name() {
+        let prompt = ListedCommand {
+            command: command("prompts:foo"),
+            route: Route::Terminal,
+            route_with_value: None,
+            source: "custom".into(),
+            available: true,
+        };
+        let exact = ListedCommand {
+            command: command("review"),
+            route: Route::Terminal,
+            route_with_value: None,
+            source: "built_in".into(),
+            available: true,
+        };
+        let prompt_review = ListedCommand {
+            command: command("prompts:review"),
+            route: Route::Terminal,
+            route_with_value: None,
+            source: "custom".into(),
+            available: true,
+        };
+        let list = [prompt_review, exact, prompt];
+        assert_eq!(
+            find_command(&list, "foo").map(|c| c.command.name.as_str()),
+            Some("prompts:foo")
+        );
+        assert_eq!(
+            find_command(&list, "FOO").map(|c| c.command.name.as_str()),
+            Some("prompts:foo")
+        );
+        assert_eq!(
+            find_command(&list, "prompts:foo").map(|c| c.command.name.as_str()),
+            Some("prompts:foo")
+        );
+        assert_eq!(
+            find_command(&list, "review").map(|c| c.command.name.as_str()),
+            Some("review")
+        );
     }
 }

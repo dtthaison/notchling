@@ -553,3 +553,378 @@ fn a_late_answer_for_another_session_is_dropped(cx: &mut TestAppContext) {
         );
     });
 }
+
+#[gpui::test]
+fn draft_chat_asks_by_tool_and_folder_and_reasks_when_promoted(cx: &mut TestAppContext) {
+    let calls: Calls = Arc::default();
+    struct DraftScript {
+        calls: Calls,
+    }
+    impl Transport for DraftScript {
+        fn call(&self, op: &str, args: Value) -> Result<Value, ClientError> {
+            if op == "daemon.status" {
+                return Ok(json!({"acting": true}));
+            }
+            if op == "session.chrome" {
+                return Ok(json!({}));
+            }
+            self.calls
+                .lock()
+                .unwrap()
+                .push((op.to_owned(), args.clone()));
+            if op == "session.commands" {
+                if let Some(id) = args.get("id").and_then(Value::as_str) {
+                    if crate::tools::requests::is_draft(id) {
+                        return Err(ClientError::Api(
+                            ApiError::new(ErrorCode::BadRequest, "No such session.")
+                                .with_reason("no_session"),
+                        ));
+                    }
+                    return Ok(codex_reply(id));
+                }
+                return match args["tool"].as_str() {
+                    Some("codex") => Ok(codex_reply("")),
+                    Some("notchling") => Ok(notchling_reply("", false)),
+                    Some("antigravity") => Err(ClientError::Api(
+                        ApiError::new(ErrorCode::BadRequest, t::chat::slash_not_loaded())
+                            .with_reason("not_loaded"),
+                    )),
+                    _ => Err(ClientError::Api(ApiError::new(
+                        ErrorCode::BadRequest,
+                        "bad tool",
+                    ))),
+                };
+            }
+            Ok(json!({}))
+        }
+    }
+    let actions = Arc::new(Actions::over(Box::new(DraftScript {
+        calls: calls.clone(),
+    })));
+    actions.refresh();
+    cx.update(|cx| cx.set_global(AppActions(actions)));
+    let source = Arc::new(SessionSource::attached());
+    let window = cx.add_empty_window();
+    let chat = window.update(|window, cx| {
+        cx.new(|cx| {
+            let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/chat");
+            ChatView::with_source(DataRoot::fixture(&fixture), source, window, cx)
+        })
+    });
+    let mut window = window.clone();
+    settle(&mut window);
+    calls.lock().unwrap().clear();
+
+    let add_draft =
+        |chat: &Entity<ChatView>, window: &mut VisualTestContext, id: &str, tool: Tool| {
+            window.update(|_, cx| {
+                chat.update(cx, |view, cx| {
+                    let mut agent = view.selected_session().unwrap().agent.clone();
+                    agent.id = id.to_owned();
+                    agent.node = None;
+                    agent.config_dir = None;
+                    let session = Session {
+                        agent,
+                        tool,
+                        transcript: None,
+                    };
+                    view.new_drafts.push(session.clone());
+                    view.sessions.push(session);
+                    view.select(id, cx);
+                })
+            });
+        };
+
+    add_draft(&chat, &mut window, "codex-new:1", Tool::Codex);
+    type_slash(&chat, &mut window, "/");
+    let expected_folder =
+        window.update(|_, cx| chat.read(cx).selected_session().unwrap().agent.cwd.clone());
+    assert!(row_names(&chat, &mut window).contains(&"review".to_owned()));
+    {
+        let recorded = calls.lock().unwrap();
+        let cmd_calls: Vec<&Value> = recorded
+            .iter()
+            .filter(|(op, _)| op == "session.commands")
+            .map(|(_, args)| args)
+            .collect();
+        assert_eq!(
+            cmd_calls,
+            [&json!({"tool": "codex", "folder": expected_folder})]
+        );
+    }
+
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            let mut agent = view.selected_session().unwrap().agent.clone();
+            agent.id = "notchling-new:1".to_owned();
+            agent.node = None;
+            agent.config_dir = None;
+            let session = Session {
+                agent,
+                tool: Tool::Notchling,
+                transcript: None,
+            };
+            view.new_drafts.push(session.clone());
+            view.sessions.push(session);
+            view.selected = Some("notchling-new:1".to_owned());
+            view.put_draft("notchling-new:1", "/".to_owned(), cx);
+            view.slash_typed("/", cx);
+        })
+    });
+    window.run_until_parked();
+    assert!(row_names(&chat, &mut window).contains(&"mode".to_owned()));
+
+    add_draft(&chat, &mut window, "agy-new:1", Tool::Antigravity);
+    type_slash(&chat, &mut window, "/");
+    window.update(|_, cx| {
+        assert!(chat.read(cx).slash_not_loaded(cx));
+        assert!(chat.read(cx).slash_popup_open(cx));
+    });
+
+    calls.lock().unwrap().clear();
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            let mut agent = view.selected_session().unwrap().agent.clone();
+            agent.id = "codex:real".to_owned();
+            agent.node = None;
+            agent.config_dir = None;
+            view.sessions.push(Session {
+                agent,
+                tool: Tool::Codex,
+                transcript: None,
+            });
+            view.select("codex-new:1", cx);
+            view.put_draft("codex-new:1", "/".to_owned(), cx);
+            view.rekey_draft("codex-new:1", "codex:real", cx);
+            assert_eq!(
+                view.slash_cache.state_for("codex-new:1"),
+                &crate::chat::slash_menu::CommandState::Empty
+            );
+            view.follow("codex:real", cx);
+        })
+    });
+    settle(&mut window);
+    let promoted: Vec<Value> = calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(op, _)| op == "session.commands")
+        .map(|(_, args)| args.clone())
+        .collect();
+    assert_eq!(promoted, [json!({"id": "codex:real"})]);
+}
+
+#[gpui::test]
+fn enter_while_first_list_is_loading_waits_for_list_and_picks_first_row(cx: &mut TestAppContext) {
+    let (gate_tx, gate_rx) = std::sync::mpsc::channel::<()>();
+    let gate_rx = Arc::new(Mutex::new(gate_rx));
+    let calls: Calls = Arc::default();
+    struct SlowCommands {
+        rx: Arc<Mutex<std::sync::mpsc::Receiver<()>>>,
+        calls: Calls,
+    }
+    impl Transport for SlowCommands {
+        fn call(&self, op: &str, args: Value) -> Result<Value, ClientError> {
+            if op == "daemon.status" {
+                return Ok(json!({"acting": true}));
+            }
+            if op == "session.chrome" {
+                return Ok(json!({}));
+            }
+            self.calls
+                .lock()
+                .unwrap()
+                .push((op.to_owned(), args.clone()));
+            if op == "session.commands" {
+                let _ = self.rx.lock().unwrap().recv_timeout(Duration::from_secs(2));
+                return Ok(json!({
+                    "id": args["id"],
+                    "tool": "notchling",
+                    "commands": [
+                        {"name": "compact", "description": "Compact", "argumentHint": null, "source": "built_in", "available": true, "route": "compact"},
+                        {"name": "mode", "description": "Mode", "argumentHint": null, "source": "built_in", "available": true, "route": "option", "option": "mode"}
+                    ]
+                }));
+            }
+            Ok(json!({}))
+        }
+    }
+    let actions = Arc::new(Actions::over(Box::new(SlowCommands {
+        rx: gate_rx,
+        calls: calls.clone(),
+    })));
+    actions.refresh();
+    cx.update(|cx| cx.set_global(AppActions(actions)));
+    let source = Arc::new(SessionSource::attached());
+    let window = cx.add_empty_window();
+    let chat = window.update(|window, cx| {
+        cx.new(|cx| {
+            let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/chat");
+            ChatView::with_source(DataRoot::fixture(&fixture), source, window, cx)
+        })
+    });
+    let mut window = window.clone();
+    settle(&mut window);
+    add_and_select(&chat, &mut window, "notchling:slow", Tool::Notchling);
+    window.update(|window, cx| {
+        chat.update(cx, |view, cx| {
+            view.tools.focus.focus(window);
+            view.put_draft("notchling:slow", "/comp".to_owned(), cx);
+            view.slash_typed("/comp", cx);
+            let event = gpui::KeyDownEvent {
+                keystroke: gpui::Keystroke::parse("enter").unwrap(),
+                is_held: false,
+            };
+            view.capture_slash_key(&event, window, cx);
+            assert!(view.slash.pending_enter.is_some());
+            assert_eq!(view.tools.editor.read(cx).text(), "/comp");
+            assert!(view.tools.unknown_slash.is_none());
+        })
+    });
+    assert!(calls
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|(op, _)| op != "session.send" && op != "session.command"));
+    let _ = gate_tx.send(());
+    settle(&mut window);
+    window.update(|_, cx| {
+        assert_eq!(chat.read(cx).tools.editor.read(cx).text(), "/compact ");
+    });
+    assert!(calls
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|(op, _)| op != "session.send" && op != "session.command"));
+}
+
+#[gpui::test]
+fn codex_short_prompt_name_shows_terminal_note(cx: &mut TestAppContext) {
+    let prompt_reply = json!({
+        "id": "codex:s1",
+        "tool": "codex",
+        "commands": [
+            {"name": "prompts:foo", "description": "saved prompt", "argumentHint": null, "source": "custom", "available": true, "route": "terminal"}
+        ]
+    });
+    let (chat, mut window, calls) =
+        open(cx, vec![("codex:s1".into(), Reply::Ok(prompt_reply))], None);
+    add_and_select(&chat, &mut window, "codex:s1", Tool::Codex);
+    type_slash(&chat, &mut window, "/");
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.put_draft("codex:s1", "/foo".to_owned(), cx);
+            view.send_text(cx);
+        })
+    });
+    settle(&mut window);
+    window.update(|_, cx| {
+        let note = chat.read(cx).tools.command_note.as_deref().unwrap_or("");
+        assert!(note.contains("/prompts:foo"), "{note:?}");
+    });
+    assert!(calls
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|(op, _)| op != "session.send"));
+}
+
+#[gpui::test]
+fn draft_chat_on_old_daemon_shows_no_list_and_no_error(cx: &mut TestAppContext) {
+    fn old_daemon() -> ClientError {
+        ClientError::Api(ApiError::new(ErrorCode::UnknownOp, "unknown op"))
+    }
+    let (chat, mut window, _) = open(cx, Vec::new(), Some(old_daemon));
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            let mut agent = view.selected_session().unwrap().agent.clone();
+            agent.id = "codex-new:old".to_owned();
+            agent.node = None;
+            agent.config_dir = None;
+            let session = Session {
+                agent,
+                tool: Tool::Codex,
+                transcript: None,
+            };
+            view.new_drafts.push(session.clone());
+            view.sessions.push(session);
+            view.select("codex-new:old", cx);
+        })
+    });
+    settle(&mut window);
+    type_slash(&chat, &mut window, "/");
+    assert!(row_names(&chat, &mut window).is_empty());
+    window.update(|_, cx| assert_eq!(chat.read(cx).tools.error, None));
+}
+
+#[gpui::test]
+fn enter_while_first_list_is_loading_falls_back_after_limit(cx: &mut TestAppContext) {
+    let calls: Calls = Arc::default();
+    struct SlowCommands {
+        calls: Calls,
+    }
+    impl Transport for SlowCommands {
+        fn call(&self, op: &str, args: Value) -> Result<Value, ClientError> {
+            if op == "daemon.status" {
+                return Ok(json!({"acting": true}));
+            }
+            if op == "session.chrome" {
+                return Ok(json!({}));
+            }
+            self.calls
+                .lock()
+                .unwrap()
+                .push((op.to_owned(), args.clone()));
+            if op == "session.commands" {
+                return Ok(json!({
+                    "id": args["id"],
+                    "tool": "notchling",
+                    "commands": [
+                        {"name": "compact", "description": "Compact", "argumentHint": null, "source": "built_in", "available": true, "route": "compact"}
+                    ]
+                }));
+            }
+            Ok(json!({}))
+        }
+    }
+    let actions = Arc::new(Actions::over(Box::new(SlowCommands {
+        calls: calls.clone(),
+    })));
+    actions.refresh();
+    cx.update(|cx| cx.set_global(AppActions(actions)));
+    let source = Arc::new(SessionSource::attached());
+    let window = cx.add_empty_window();
+    let chat = window.update(|window, cx| {
+        cx.new(|cx| {
+            let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/chat");
+            ChatView::with_source(DataRoot::fixture(&fixture), source, window, cx)
+        })
+    });
+    let mut window = window.clone();
+    settle(&mut window);
+    add_and_select(&chat, &mut window, "notchling:hang", Tool::Notchling);
+    window.update(|window, cx| {
+        chat.update(cx, |view, cx| {
+            view.tools.focus.focus(window);
+            view.put_draft("notchling:hang", "/".to_owned(), cx);
+            view.slash_typed("/", cx);
+            let event = gpui::KeyDownEvent {
+                keystroke: gpui::Keystroke::parse("enter").unwrap(),
+                is_held: false,
+            };
+            view.capture_slash_key(&event, window, cx);
+            let generation = view.slash.pending_enter.as_ref().unwrap().generation;
+            view.finish_pending_enter(generation, cx);
+            assert!(view.slash.pending_enter.is_none());
+        })
+    });
+    settle(&mut window);
+    let sent: Vec<Value> = calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(op, _)| op == "session.send")
+        .map(|(_, args)| args.clone())
+        .collect();
+    assert_eq!(sent, [json!({"id": "notchling:hang", "text": "/"})]);
+}

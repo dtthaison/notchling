@@ -616,9 +616,10 @@ impl ChatView {
                     self.tools.adopted.remove(&held);
                     self.mark_used(&row);
                     if self.selected.as_deref() == Some(held.as_str()) {
-                        self.selected = Some(row);
+                        self.selected = Some(row.clone());
                         self.loading = true;
                         self.show_draft(cx);
+                        self.refresh_slash_commands(&row, cx);
                     }
                 }
                 self.reload_now(cx);

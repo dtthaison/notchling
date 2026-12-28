@@ -97,6 +97,7 @@ impl ChatView {
             }
         }
         self.tools.rekey(draft, real);
+        self.slash_cache.remove(draft);
     }
 
     pub(super) fn holds_text(&self, draft: &str) -> bool {

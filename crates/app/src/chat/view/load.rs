@@ -93,6 +93,7 @@ impl ChatView {
                 self.selected = Some(row.to_owned());
                 self.loading = true;
                 self.show_draft(cx);
+                self.refresh_slash_commands(row, cx);
             }
             return;
         };

@@ -30,7 +30,7 @@ impl Directory for Dir {
         true
     }
     fn real_folder(&self, folder: &str) -> Option<String> {
-        Some(folder.to_string())
+        (!folder.ends_with("missing")).then(|| folder.to_string())
     }
     fn endpoint(&self, _name: &str) -> Option<Listed> {
         None
@@ -48,6 +48,25 @@ impl Directory for Dir {
             ..Ground::at(std::path::Path::new("nonexistent-home-719"), "")
         };
         Some(Tool::parse(target.tool)?.commands(&ground))
+    }
+    fn commands_in(
+        &self,
+        tool: Tool,
+        folder: &str,
+        config_dir: Option<&str>,
+    ) -> Option<Result<Vec<Command>, NotLoaded>> {
+        let ground = Ground {
+            claude_dir: config_dir.map(std::path::Path::new),
+            ..Ground::at(std::path::Path::new("nonexistent-home-719"), folder)
+        };
+        Some(tool.commands(&ground))
+    }
+    fn account_dir(&self, account: &str) -> Option<Option<String>> {
+        match account {
+            "main" => Some(None),
+            "lane" => Some(Some("nonexistent-lane-719".to_string())),
+            _ => None,
+        }
     }
 }
 
@@ -400,4 +419,102 @@ fn say_passes_a_message_command_on_and_points_the_others_to_session_command() {
             .unwrap();
         assert_eq!(r.change(&reply)["message"], line, "{id}");
     }
+}
+
+#[test]
+fn commands_by_tool_and_folder_list_for_draft_chats() {
+    let r = rig("commands-draft", false);
+    let codex = r
+        .call(
+            ops::SESSION_COMMANDS,
+            json!({"tool": "codex", "folder": "/work/a"}),
+        )
+        .unwrap();
+    assert_eq!(codex["id"], Value::Null);
+    assert_eq!(codex["tool"], "codex");
+    let codex_rows = codex["commands"].as_array().unwrap();
+    assert_eq!(row(codex_rows, "review")["route"], "terminal");
+
+    let agent = r
+        .call(
+            ops::SESSION_COMMANDS,
+            json!({"tool": "agent", "folder": "/work/a"}),
+        )
+        .unwrap();
+    assert_eq!(agent["id"], Value::Null);
+    assert_eq!(agent["tool"], "notchling");
+    let agent_rows = agent["commands"].as_array().unwrap();
+    assert_eq!(row(agent_rows, "mode")["route"], "option");
+
+    let agy = r
+        .call(
+            ops::SESSION_COMMANDS,
+            json!({"tool": "agy", "folder": "/work/a"}),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&agy), "not_loaded");
+
+    let relative = r
+        .call(
+            ops::SESSION_COMMANDS,
+            json!({"tool": "codex", "folder": "relative/path"}),
+        )
+        .unwrap_err();
+    assert_eq!(relative.code, ErrorCode::BadRequest);
+
+    let unknown = r
+        .call(
+            ops::SESSION_COMMANDS,
+            json!({"tool": "bogus", "folder": "/work/a"}),
+        )
+        .unwrap_err();
+    assert_eq!(unknown.code, ErrorCode::BadRequest);
+
+    let mut other = me();
+    other.organization = Some("Workflow".to_string());
+    let r_other = rig_as("commands-draft-other-org", false, other);
+    let refused = r_other
+        .call(
+            ops::SESSION_COMMANDS,
+            json!({"tool": "codex", "folder": "/work/a"}),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&refused), "other_organization");
+
+    let mut stranger = me();
+    stranger.verified = false;
+    let r_stranger = rig_as("commands-draft-unverified", false, stranger);
+    let reply = r_stranger
+        .call(
+            ops::SESSION_COMMANDS,
+            json!({"tool": "codex", "folder": "/work/a"}),
+        )
+        .unwrap();
+    assert_eq!(reply["reason"], "no_session");
+    assert_eq!(reply["commands"], json!([]));
+
+    let missing = r
+        .call(
+            ops::SESSION_COMMANDS,
+            json!({"tool": "codex", "folder": "/work/missing"}),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&missing), "bad_value");
+
+    let claude = r
+        .call(
+            ops::SESSION_COMMANDS,
+            json!({"tool": "claude", "folder": "/work/a", "account": "lane"}),
+        )
+        .unwrap();
+    assert_eq!(claude["tool"], "claude");
+    assert!(!claude["commands"].as_array().unwrap().is_empty());
+
+    let bad_account = r
+        .call(
+            ops::SESSION_COMMANDS,
+            json!({"tool": "claude", "folder": "/work/a", "account": "nope"}),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&bad_account), "bad_value");
 }

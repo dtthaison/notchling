@@ -68,8 +68,17 @@ fn check_list_shape(tool: Tool, commands: &[Command], failures: &mut Vec<String>
         }
         let route = tool.slash_route(&command.name, "");
         let row = command.to_json(route);
+        let (want_route, want_option, want_action) = match route {
+            SlashRoute::Message => ("message", None, None),
+            SlashRoute::Terminal => ("terminal", None, None),
+            SlashRoute::Option(option) => ("option", Some(option), None),
+            SlashRoute::App(action) => ("app", None, Some(action.word())),
+            SlashRoute::Compact => ("compact", None, None),
+        };
         if row["name"].as_str() != Some(command.name.as_str())
-            || row["route"].as_str() != Some(route.kind())
+            || row["route"].as_str() != Some(want_route)
+            || row.get("option").and_then(Value::as_str) != want_option
+            || row.get("action").and_then(Value::as_str) != want_action
         {
             failures.push(format!(
                 "{} bad json shape for /{}",
@@ -101,6 +110,31 @@ fn check_routes(tool: Tool, expected: &[(&str, SlashRoute)], failures: &mut Vec<
         if got != *want {
             failures.push(format!(
                 "{} route for {line}: expected {want:?}, got {got:?}",
+                tool.name()
+            ));
+            continue;
+        }
+        let row = Command {
+            name: name.to_string(),
+            description: String::new(),
+            argument_hint: None,
+            source: Source::BuiltIn,
+            available: true,
+        }
+        .to_json(got);
+        let (want_route, want_option, want_action) = match *want {
+            SlashRoute::Message => ("message", None, None),
+            SlashRoute::Terminal => ("terminal", None, None),
+            SlashRoute::Option(option) => ("option", Some(option), None),
+            SlashRoute::App(action) => ("app", None, Some(action.word())),
+            SlashRoute::Compact => ("compact", None, None),
+        };
+        if row["route"].as_str() != Some(want_route)
+            || row.get("option").and_then(Value::as_str) != want_option
+            || row.get("action").and_then(Value::as_str) != want_action
+        {
+            failures.push(format!(
+                "{} json route for {line}: expected {want:?}, got {row}",
                 tool.name()
             ));
         }
