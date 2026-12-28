@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 const OLD_FILE: &str = "chat-drafts.json";
 const EDIT: &str = "\u{1f}edit";
+const UNSURE: &str = "\u{1f}unsure";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeptEdit {
@@ -17,11 +18,6 @@ pub struct KeptEdit {
 }
 
 impl KeptEdit {
-    pub fn changed(&self) -> bool {
-        let typed = self.text.trim();
-        !typed.is_empty() && typed != self.was.trim()
-    }
-
     pub fn saved(&self) -> String {
         json!({
             "id": self.outbox_id, "session": self.session, "was": self.was, "text": self.text,
@@ -45,6 +41,10 @@ impl KeptEdit {
 
 pub fn edit_key(row_id: &str) -> String {
     format!("{row_id}{EDIT}")
+}
+
+pub fn unsure_key(row_id: &str) -> String {
+    format!("{row_id}{UNSURE}")
 }
 
 pub fn split(
@@ -146,14 +146,6 @@ mod tests {
         let (drafts, edits) = split(&load(dir.path()));
         assert_eq!(drafts, HashMap::from([("job-1".into(), "earlier".into())]));
         assert_eq!(edits, HashMap::from([("job-1".into(), kept.clone())]));
-        assert!(kept.changed());
-        for text in ["", "  ", "queued", "queued\n"] {
-            let same = KeptEdit {
-                text: text.into(),
-                ..kept.clone()
-            };
-            assert!(!same.changed(), "{text:?}");
-        }
         put_all(dir.path(), &[(edit_key("job-1"), String::new())]).unwrap();
         assert!(split(&load(dir.path())).1.is_empty());
     }

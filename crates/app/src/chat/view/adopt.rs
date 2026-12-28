@@ -4,6 +4,7 @@ use gpui::Context;
 
 use super::tools::ChatTools;
 use super::ChatView;
+use crate::chat::drafts::unsure_key;
 
 impl ChatTools {
     pub fn resolved(&self, id: &str) -> String {
@@ -91,6 +92,7 @@ impl ChatView {
                 crate::chat::drops::attachments_key(draft),
                 crate::chat::drops::attachments_key(real),
             ),
+            (unsure_key(draft), unsure_key(real)),
         ];
         for (from, to) in keys {
             if let Some(text) = self.tools.drafts.remove(&from) {
@@ -108,7 +110,8 @@ impl ChatView {
     }
 
     pub(super) fn holds_text(&self, draft: &str) -> bool {
-        [draft.to_owned(), crate::chat::drops::attachments_key(draft)]
+        let files = crate::chat::drops::attachments_key(draft);
+        [draft.to_owned(), files, unsure_key(draft)]
             .iter()
             .filter_map(|key| self.tools.drafts.get(key))
             .any(|text| !text.trim().is_empty())
@@ -122,7 +125,8 @@ impl ChatView {
             if edited {
                 self.save_draft(&id, "", cx);
             }
-            for key in [id.clone(), crate::chat::drops::attachments_key(&id)] {
+            let files = crate::chat::drops::attachments_key(&id);
+            for key in [id.clone(), files, unsure_key(&id)] {
                 if self.tools.drafts.remove(&key).is_some() {
                     self.save_draft(&key, "", cx);
                 }

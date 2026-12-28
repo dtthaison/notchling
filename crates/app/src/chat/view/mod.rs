@@ -96,6 +96,7 @@ mod tasks;
 mod terminal;
 mod tool;
 mod tools;
+mod unsure_note;
 mod vault_cards;
 mod whats_new;
 mod worktrees_ask;

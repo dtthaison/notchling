@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use notchling_engine::contract::{channel, Tool as ContractTool};
-use notchling_engine::outbox::{holds_command, Kind, State, Tool, Via, Why};
+use notchling_engine::outbox::{holds_command, Kind, State, Tool, Via, Why, UNFOLLOWED};
 use notchling_engine::sessions::Agent;
 use notchling_engine::terminal::input_box;
 use notchling_engine::transcript::model::Conversation;
@@ -478,24 +478,12 @@ struct SentRow {
 pub struct OutboxFeed {
     rows: BTreeMap<String, Vec<OutboxRow>>,
     sent: BTreeMap<String, Vec<SentRow>>,
-    gone: VecDeque<String>,
-    delivered: VecDeque<String>,
+    gone: VecDeque<(String, String)>,
     known: bool,
 }
 
 fn queue_order(row: &OutboxRow) -> (i64, usize) {
     (row.queued_ms, row.position)
-}
-
-fn remember(list: &mut VecDeque<String>, id: &str) -> bool {
-    if list.iter().any(|known| known == id) {
-        return false;
-    }
-    list.push_back(id.to_owned());
-    if list.len() > GONE_KEPT {
-        list.pop_front();
-    }
-    true
 }
 
 fn place(list: &mut Vec<OutboxRow>, row: OutboxRow) {
@@ -527,7 +515,6 @@ impl OutboxFeed {
         self.known = fresh.known;
         self.rows = fresh.rows;
         self.gone.extend(fresh.gone);
-        self.delivered.extend(fresh.delivered);
         let listed: Vec<String> = self.rows.values().flatten().map(|r| r.id.clone()).collect();
         for id in listed {
             self.listed_again(&id);
@@ -548,28 +535,40 @@ impl OutboxFeed {
     }
 
     pub fn covers(&self, id: &str) -> bool {
-        self.shows(id) || self.gone.iter().any(|gone| gone == id)
+        self.shows(id) || self.dropped(id)
     }
 
     pub fn wait(&self, id: &str, text: &str) -> Wait {
         match self.rows.values().flatten().find(|row| row.id == id) {
             Some(row) if row.state == State::Gone || row.text != text => Wait::Dropped,
             Some(_) => Wait::Waiting,
-            None if self.gone.iter().any(|gone| gone == id) => Wait::Dropped,
+            None if self.dropped(id) => Wait::Dropped,
             None => Wait::Left,
         }
     }
 
-    pub fn removed(&self, id: &str) -> bool {
-        self.gone
-            .iter()
-            .chain(&self.delivered)
-            .any(|gone| gone == id)
+    pub fn removed(&self, id: &str) -> Option<&str> {
+        let found = self.gone.iter().find(|(gone, _)| gone == id);
+        found.map(|(_, why)| why.as_str())
+    }
+
+    fn dropped(&self, id: &str) -> bool {
+        self.removed(id).is_some_and(|why| why != "sent")
+    }
+
+    fn remember_gone(&mut self, id: &str, why: &str) -> bool {
+        if self.removed(id).is_some() {
+            return false;
+        }
+        self.gone.push_back((id.to_owned(), why.to_owned()));
+        if self.gone.len() > GONE_KEPT {
+            self.gone.pop_front();
+        }
+        true
     }
 
     fn listed_again(&mut self, id: &str) {
-        self.gone.retain(|gone| gone != id);
-        self.delivered.retain(|gone| gone != id);
+        self.gone.retain(|(gone, _)| gone != id);
     }
 
     fn prune_sent(&mut self) -> bool {
@@ -620,12 +619,17 @@ impl OutboxFeed {
                 let Some(id) = word(&event.data, "id") else {
                     return false;
                 };
-                if word(&event.data, "why") == Some("sent") {
-                    remember(&mut self.delivered, id);
-                    return self.sent(id, now_ms);
+                match word(&event.data, "why").unwrap_or("removed") {
+                    "sent" => {
+                        self.remember_gone(id, "sent");
+                        self.sent(id, now_ms)
+                    }
+                    UNFOLLOWED => self.take(id).is_some(),
+                    why => {
+                        let taken = self.take(id).is_some();
+                        self.remember_gone(id, why) || taken
+                    }
                 }
-                let taken = self.take(id).is_some();
-                remember(&mut self.gone, id) || taken
             }
             _ => false,
         }

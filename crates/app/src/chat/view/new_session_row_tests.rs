@@ -516,8 +516,7 @@ fn fill_draft_state(view: &mut ChatView, draft: &str) {
         before: EARLIER.into(),
         was: String::new(),
         round: 1,
-        sending: false,
-        unheard: None,
+        save: Default::default(),
     });
 }
 

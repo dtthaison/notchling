@@ -764,5 +764,8 @@ mod edit_table;
 #[path = "outbox_edit_restart_tests.rs"]
 mod edit_restart;
 
+#[path = "outbox_edit_unanswered_tests.rs"]
+mod edit_unanswered;
+
 #[path = "outbox_take_back_tests.rs"]
 mod take_back;

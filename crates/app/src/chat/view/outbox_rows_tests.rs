@@ -13,8 +13,7 @@ fn editing() -> Editing {
         before: "a half-typed line".into(),
         was: "the queued text".into(),
         round: 1,
-        sending: false,
-        unheard: None,
+        save: Save::Settled,
     }
 }
 
@@ -197,7 +196,7 @@ fn an_edit_whose_request_is_in_flight_is_not_lost() {
     let mut asked = editing();
     assert!(asked.lost("job-a", &[]));
     assert!(!asked.lost("job-b", &[]));
-    asked.sending = true;
+    asked.save = Save::Asked("new words".into());
     assert!(!asked.lost("job-a", &[]));
     assert!(asked.is_lost(&[]));
 }
@@ -392,7 +391,7 @@ fn an_open_edit_renews_its_hold_well_before_the_lease_runs_out() {
     assert!(hold_due(Some(&open), 1_000, 1_000 + HOLD_RENEW_MS));
     assert!(!hold_due(None, 0, i64::MAX));
     let saving = Editing {
-        sending: true,
+        save: Save::Asked("new words".into()),
         ..editing()
     };
     assert!(!hold_due(Some(&saving), 0, i64::MAX));
@@ -450,4 +449,67 @@ fn a_lost_answer_from_another_mac_may_mean_the_save_went_in() {
     for refused in [CHANGED, BEING_SENT, NO_MESSAGE] {
         assert!(!may_have_gone_in(&said(refused), remote), "{refused}");
     }
+}
+
+#[test]
+fn words_that_may_have_been_sent_never_count_as_unsent() {
+    let open = Editing {
+        save: Save::Unanswered("the queued text, mine ".into()),
+        ..editing()
+    };
+    for (typed, left, unsure) in [
+        ("the queued text, mine ", "", "the queued text, mine"),
+        ("the queued text, mine", "", "the queued text, mine"),
+        (
+            "the queued text, mine and more",
+            "and more",
+            "the queued text, mine",
+        ),
+        (
+            "before the queued text, mine ",
+            "before",
+            "the queued text, mine",
+        ),
+        ("the queued text, yours", "", "the queued text, yours"),
+        ("the queued text", "", "the queued text, mine"),
+        ("", "", "the queued text, mine"),
+    ] {
+        assert_eq!(
+            open.left(typed),
+            both(left, "a half-typed line"),
+            "{typed:?}"
+        );
+        assert_eq!(open.unsure(typed).as_deref(), Some(unsure), "{typed:?}");
+        for why in ["sent", "joined", "removed"] {
+            let end = open.removed(why, typed);
+            assert_eq!((end.leave, end.note), (true, None), "{typed:?}");
+        }
+    }
+    let same = Editing {
+        save: Save::Unanswered("the queued text\n".into()),
+        ..editing()
+    };
+    assert_eq!(same.unsure("new words"), None, "nothing was changed by it");
+    assert_eq!(same.left("new words"), KEPT);
+}
+
+#[test]
+fn only_an_answer_or_the_message_itself_ends_the_doubt() {
+    let mut open = Editing {
+        save: Save::Unanswered("mine ".into()),
+        ..editing()
+    };
+    for refusal in [CHANGED, BEING_SENT] {
+        let failure = SendFailure {
+            message: refusal.into(),
+            data: None,
+        };
+        assert_eq!(open.after("again", &failure), open.save, "{refusal}");
+    }
+    assert!(!open.went_in("the queued text"));
+    assert!(!open.went_in("theirs"));
+    assert_eq!(open.unanswered(), Some("mine "));
+    assert!(open.went_in("mine"));
+    assert_eq!((open.was.as_str(), open.unanswered()), ("mine", None));
+    assert!(!open.went_in("mine"));
 }

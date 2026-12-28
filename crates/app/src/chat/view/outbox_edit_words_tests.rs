@@ -270,7 +270,7 @@ fn a_message_that_leaves_the_list_keeps_every_word(cx: &mut TestAppContext) {
             let agent = view.selected_session().unwrap().agent.clone();
             let gone = json!({"id": "q0", "session": agent.outbox_key(), "why": "removed"});
             view.source.take_event("outbox.removed", gone);
-            view.leave_lost_edit(&agent, cx);
+            view.follow_edit(&agent, cx);
         });
         chat.window.run_until_parked();
         assert!(!editing(&mut chat), "{typed:?}");
@@ -440,7 +440,7 @@ fn a_chat_renamed_while_a_save_is_on_its_way_keeps_its_edit(cx: &mut TestAppCont
             view.tools
                 .editing
                 .as_ref()
-                .map(|edit| (edit.chat_row.clone(), edit.sending))
+                .map(|edit| (edit.chat_row.clone(), edit.is_saving()))
         });
         let stays = refusal.is_some() && !cancels;
         assert_eq!(

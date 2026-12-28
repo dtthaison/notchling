@@ -588,9 +588,9 @@ impl SessionSource {
         state.outbox.holding_until(agent)
     }
 
-    pub fn outbox_removed(&self, id: &str) -> bool {
+    pub fn outbox_removed(&self, id: &str) -> Option<String> {
         let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.outbox.removed(id)
+        state.outbox.removed(id).map(str::to_owned)
     }
 
     pub fn outbox_known(&self) -> bool {

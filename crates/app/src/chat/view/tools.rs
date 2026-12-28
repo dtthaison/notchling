@@ -544,7 +544,7 @@ impl ChatView {
         if tool.intercept(self, &session, &text, cx) {
             return;
         }
-        if editing.as_ref().is_some_and(|e| e.sending) {
+        if editing.as_ref().is_some_and(|e| e.is_saving()) {
             self.keep_in_box(&id, t::chat::session_action_busy(), cx);
             return;
         }
@@ -847,7 +847,7 @@ impl ChatView {
         self.source
             .settle_outbox_for(&session.agent, &self.conversation);
         self.resume_edit(&session.agent, cx);
-        self.leave_lost_edit(&session.agent, cx);
+        self.follow_edit(&session.agent, cx);
         let id = session.agent.id;
         let now = now_ms();
         if let Some(list) = self.tools.outgoing.get_mut(&id) {

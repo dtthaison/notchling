@@ -455,6 +455,23 @@ fn a_sent_message_for_a_row_never_shown_keeps_its_outgoing_until_the_transcript_
 }
 
 #[test]
+fn a_removal_is_remembered_with_its_reason_and_a_row_not_followed_is_no_removal() {
+    let mut feed = OutboxFeed::default();
+    for (id, why) in [("a", "sent"), ("b", "joined"), ("c", "removed")] {
+        feed.apply(&changed(wire(id, "s1", "queued", None, id)), 0);
+        assert_eq!(feed.removed(id), None);
+        assert!(feed.apply(&removed(id, "s1", why), 0));
+        assert_eq!(feed.removed(id), Some(why));
+    }
+    feed.apply(&changed(wire("d", "s1", "queued", None, "d")), 0);
+    assert!(feed.apply(&removed("d", "s1", UNFOLLOWED), 0));
+    assert!(feed.rows("s1").is_empty());
+    assert_eq!(feed.removed("d"), None);
+    feed.seed(&[wire("c", "s1", "queued", None, "c")]);
+    assert_eq!(feed.removed("c"), None, "listed again");
+}
+
+#[test]
 fn the_memory_of_removed_rows_is_bounded_and_forgets_the_oldest() {
     let mut feed = OutboxFeed::default();
     for n in 0..GONE_KEPT + 5 {

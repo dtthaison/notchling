@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 
 use gpui::Context;
-use notchling_engine::outbox::State;
 use notchling_engine::sessions::Agent;
 
-use super::outbox_rows::Editing;
+use super::outbox_rows::{Editing, Save};
 use super::tools::ChatTools;
 use super::ChatView;
 use crate::acting::Acting;
@@ -17,7 +16,7 @@ impl Editing {
             session: self.session.clone(),
             was: self.was.clone(),
             text: text.to_owned(),
-            unheard: self.unheard.clone(),
+            unheard: self.save.sent().map(str::to_owned),
         }
     }
 }
@@ -63,43 +62,45 @@ impl ChatView {
         {
             return;
         }
-        let Some(kept) = self.tools.kept.remove(&agent.id) else {
+        self.tools.edit_round += 1;
+        let before = self.tools.draft(&agent.id).to_owned();
+        let Some((mut editing, typed)) = self.kept_edit(&agent.id, before) else {
             return;
         };
-        self.tools.edit_round += 1;
-        let mut editing = Editing {
-            chat_row: agent.id.clone(),
-            outbox_id: kept.outbox_id,
-            session: kept.session,
-            before: self.tools.draft(&agent.id).to_owned(),
-            was: kept.was,
-            round: self.tools.edit_round,
-            sending: false,
-            unheard: kept.unheard,
-        };
+        self.tools.kept.remove(&agent.id);
         let queued = self
             .source
             .outbox_rows(agent)
             .into_iter()
             .find(|row| row.id == editing.outbox_id);
-        if let Some(row) = &queued {
-            match editing.unheard.as_deref() {
-                Some(sent) if row.text == sent => editing.was = row.text.clone(),
-                Some(_) if row.state != State::Sending => editing.unheard = None,
-                _ => {}
-            }
-        }
-        let saved = queued.is_some_and(|row| row.text.trim() == kept.text.trim());
-        if editing.own(&kept.text) && !saved {
+        let saved = queued.is_some_and(|row| {
+            editing.went_in(&row.text);
+            row.text.trim() == typed.trim()
+        });
+        if editing.is_open_with(&typed) && !saved {
             self.tools.editing = Some(editing.clone());
             self.tools.gate.unmark(&agent.id);
             self.hold_open(editing, cx);
-            self.put_draft(&agent.id, kept.text, cx);
+            self.put_draft(&agent.id, typed, cx);
         } else {
             self.hold_row(&editing.outbox_id, &editing.session, false, cx);
             self.put_draft(&agent.id, editing.before, cx);
         }
         cx.notify();
+    }
+
+    pub(super) fn kept_edit(&self, row: &str, before: String) -> Option<(Editing, String)> {
+        let kept = self.tools.kept.get(row)?.clone();
+        let editing = Editing {
+            chat_row: row.to_owned(),
+            outbox_id: kept.outbox_id,
+            session: kept.session,
+            before,
+            was: kept.was,
+            round: self.tools.edit_round,
+            save: kept.unheard.map_or(Save::Settled, Save::Unanswered),
+        };
+        Some((editing, kept.text))
     }
 
     pub(super) fn keep_edit(&mut self, cx: &mut Context<Self>) {

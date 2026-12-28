@@ -1,16 +1,13 @@
 use gpui::{ClipboardItem, Context};
-use notchling_engine::outbox::{CHANGED, NO_MESSAGE};
+use notchling_engine::outbox::CHANGED;
 use notchling_engine::sessions::Agent;
 use notchling_locale as t;
 use serde_json::Value;
 
-use super::outbox_rows::{
-    both, hold_due, holds_words, may_have_gone_in, settle_edit, EditEnd, Editing,
-};
+use super::outbox_rows::{both, hold_due, holds_words, settle_edit, EditEnd, Editing, Save};
 use super::ChatView;
 use crate::acting::{Acting, Request};
 use crate::actions::SendFailure;
-use crate::chat::drafts::KeptEdit;
 use crate::chat::outbox::Button;
 use crate::chat::send_gate::Job;
 
@@ -201,7 +198,7 @@ impl ChatView {
             return;
         };
         self.resume_edit(&session, cx);
-        if self.tools.editing.as_ref().is_some_and(|open| open.sending) {
+        if self.tools.editing.as_ref().is_some_and(Editing::is_saving) {
             self.keep_in_box(&session.id, t::chat::session_action_busy(), cx);
             return;
         }
@@ -230,36 +227,39 @@ impl ChatView {
         {
             return;
         }
-        let mut before = match &self.tools.editing {
-            Some(open) if open.chat_row == chat_row => open.left(self.tools.draft(&chat_row)),
-            _ => self.tools.draft(&chat_row).to_owned(),
-        };
+        let mut before = self.tools.draft(&chat_row).to_owned();
         let mut shown = row.text.clone();
-        let mut unheard = None;
-        if let Some(kept) = self.tools.kept.remove(&chat_row).filter(KeptEdit::changed) {
-            match kept.outbox_id == row.id {
-                true => (shown, unheard) = (kept.text, kept.unheard),
-                false => before = both(&kept.text, &before),
-            }
-        }
+        let mut save = Save::Settled;
         self.tools.edit_round += 1;
-        if let Some(open) = self.tools.editing.take() {
+        if let Some(open) = self.tools.editing.clone() {
+            let typed = self.tools.draft(&open.chat_row).to_owned();
+            self.keep_unsure(&open.chat_row, open.unsure(&typed), cx);
+            self.tools.editing = None;
             self.hold_row(&open.outbox_id, &open.session, false, cx);
-            if open.chat_row != chat_row {
-                let left = open.left(self.tools.draft(&open.chat_row));
-                self.put_draft(&open.chat_row, left, cx);
+            match open.chat_row == chat_row {
+                true => before = open.left(&typed),
+                false => self.put_draft(&open.chat_row, open.left(&typed), cx),
             }
         }
-        let editing = Editing {
+        if let Some((kept, typed)) = self.kept_edit(&chat_row, before.clone()) {
+            if kept.outbox_id != row.id {
+                self.keep_unsure(&chat_row, kept.unsure(&typed), cx);
+                before = kept.left(&typed);
+            } else if kept.is_open_with(&typed) {
+                (shown, save) = (typed, kept.save);
+            }
+            self.tools.kept.remove(&chat_row);
+        }
+        let mut editing = Editing {
             chat_row: chat_row.clone(),
             outbox_id: row.id,
             session: row.session,
             before,
             was: row.text.clone(),
             round: self.tools.edit_round,
-            sending: false,
-            unheard,
+            save,
         };
+        editing.went_in(&row.text);
         self.tools.editing = Some(editing.clone());
         self.tools.gate.unmark(&chat_row);
         self.hold_open(editing, cx);
@@ -279,7 +279,8 @@ impl ChatView {
             if let Err(failure) = result {
                 this.update(cx, |view, cx| {
                     let open = view.tools.editing.clone();
-                    let Some(open) = open.filter(|o| o.same_edit(&editing) && !o.sending) else {
+                    let Some(open) = open.filter(|o| o.same_edit(&editing) && !o.is_saving())
+                    else {
                         return;
                     };
                     let typed = view.tools.draft(&open.chat_row).to_owned();
@@ -350,8 +351,7 @@ impl ChatView {
     ) {
         let sent = self.tools.draft(&editing.chat_row).to_owned();
         if let Some(open) = self.tools.editing.as_mut() {
-            open.sending = true;
-            open.unheard = Some(sent.clone());
+            open.save = Save::Asked(sent.clone());
         }
         self.keep_edit(cx);
         self.spawn_send_full(
@@ -377,14 +377,9 @@ impl ChatView {
             }
             return;
         };
-        let refused = result
-            .as_ref()
-            .is_err_and(|failure| !may_have_gone_in(failure, &open.session));
-        if refused {
-            open.unheard = editing.unheard.clone();
-            if let Some(now) = self.tools.editing.as_mut() {
-                now.unheard = editing.unheard.clone();
-            }
+        if let Err(failure) = &result {
+            open.save = editing.after(sent, failure);
+            self.tools.editing = Some(open.clone());
             self.keep_edit(cx);
         }
         let mut typed = self.tools.draft(&open.chat_row).to_owned();
@@ -399,6 +394,10 @@ impl ChatView {
             }
         };
         self.end_edit(&open, end, cx);
+        let mut agents = self.sessions.iter().map(|s| &s.agent);
+        if let Some(agent) = agents.find(|a| a.id == open.chat_row).cloned() {
+            self.follow_edit(&agent, cx);
+        }
     }
 
     fn bring_refused_back(
@@ -412,11 +411,21 @@ impl ChatView {
             return;
         }
         let row = self.tools.resolved(&editing.chat_row);
-        self.put_text_back(&row, sent.to_owned(), cx);
-        let note = match failure.message.as_str() {
-            CHANGED => Some(failure.message.clone()),
-            _ => editing.refused(failure, sent).note,
+        let asked = Editing {
+            before: String::new(),
+            save: editing.after(sent, failure),
+            ..editing.clone()
         };
+        let (unsent, unsure) = (asked.left(sent), asked.unsure(sent));
+        let note = match failure.message.as_str() {
+            _ if unsure.is_some() => None,
+            CHANGED => Some(failure.message.clone()),
+            _ => asked.refused(failure, sent).note,
+        };
+        self.keep_unsure(&row, unsure, cx);
+        if !unsent.is_empty() {
+            self.put_text_back(&row, unsent, cx);
+        }
         self.edit_note(&row, note);
     }
 
@@ -435,11 +444,10 @@ impl ChatView {
         let Some(end) = settle_edit(self.tools.editing.as_ref(), editing, end) else {
             return;
         };
+        self.keep_unsure(&editing.chat_row, end.unsure, cx);
         if end.leave {
             self.tools.editing = None;
             self.tools.forget_outbox(&editing.outbox_id);
-        } else if let Some(open) = self.tools.editing.as_mut() {
-            open.sending = false;
         }
         let shown = end
             .refresh
@@ -464,6 +472,10 @@ impl ChatView {
         let rows = self.source.outbox_rows(agent);
         let current = editing.current_text(&rows)?.to_owned();
         if let Some(open) = self.tools.editing.as_mut() {
+            if open.went_in(&current) {
+                self.keep_edit(cx);
+                return Some(t::chat::outbox_changed());
+            }
             open.was = current.clone();
         }
         let typed = self.tools.draft(&editing.chat_row);
@@ -476,21 +488,33 @@ impl ChatView {
         Some(note)
     }
 
-    pub(super) fn leave_lost_edit(&mut self, agent: &Agent, cx: &mut Context<Self>) {
+    pub(super) fn follow_edit(&mut self, agent: &Agent, cx: &mut Context<Self>) {
         if self.acting(cx) != Acting::On {
             return;
         }
-        let rows = self.source.outbox_rows(agent);
-        let Some(editing) = self
-            .tools
-            .editing
-            .clone()
-            .filter(|e| e.lost(&agent.id, &rows) && self.source.outbox_removed(&e.outbox_id))
-        else {
+        let Some(mut editing) = self.tools.editing.clone().filter(|e| !e.is_saving()) else {
             return;
         };
+        let rows = self.source.outbox_rows(agent);
         let typed = self.tools.draft(&editing.chat_row).to_owned();
-        let end = editing.finished(Err(NO_MESSAGE), &typed);
-        self.end_edit(&editing, end, cx);
+        if editing.lost(&agent.id, &rows) {
+            if let Some(why) = self.source.outbox_removed(&editing.outbox_id) {
+                self.end_edit(&editing, editing.removed(&why, &typed), cx);
+            }
+            return;
+        }
+        let row = rows.iter().find(|row| row.id == editing.outbox_id);
+        if !row.is_some_and(|row| editing.went_in(&row.text)) {
+            return;
+        }
+        if editing.own(&typed) {
+            self.tools.editing = Some(editing.clone());
+            self.keep_edit(cx);
+            self.edit_note(&editing.chat_row, None);
+            self.hold_open(editing, cx);
+            return;
+        }
+        self.hold_row(&editing.outbox_id, &editing.session, false, cx);
+        self.end_edit(&editing, editing.finished(Ok(()), &typed), cx);
     }
 }
