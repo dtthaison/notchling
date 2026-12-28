@@ -60,7 +60,8 @@ fn world(tag: &str) -> World {
             dispatch_wait: Duration::from_secs(1),
             timing: Timing::default(),
         },
-    );
+    )
+    .keeping_removals_in(base.join("data"));
     World {
         base,
         ops: Arc::new(ops),
@@ -370,3 +371,6 @@ fn a_turn_the_app_left_open_when_it_quit_is_not_working() {
         assert_eq!(working(&w), app_is_open);
     }
 }
+
+#[path = "removal_app_tests.rs"]
+mod removing;

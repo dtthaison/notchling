@@ -265,6 +265,10 @@ impl SessionAsks {
         if action == Action::Remove && Self::removes_for_good(change["tool"].as_str()) {
             lines.push(json!({"line": "consent-session-remove-for-good", "args": {}}));
         }
+        if action == Action::Remove && Self::removal_keeps(change["tool"].as_str()) {
+            lines.push(json!({"line": "consent-session-remove-kept",
+                "args": {"tool": change["tool"]}}));
+        }
         Value::Array(lines)
     }
 
@@ -384,6 +388,12 @@ impl SessionAsks {
         self.open(caller, args, action, &target.id, change, false)
     }
 
+    fn removal_keeps(tool: Option<&str>) -> bool {
+        tool.and_then(Tool::parse).is_some_and(|tool| {
+            Registry::standard().of(tool).removal() == Removal::KeepsConversation
+        })
+    }
+
     fn removes_for_good(tool: Option<&str>) -> bool {
         tool.and_then(Tool::parse)
             .is_none_or(|tool| Registry::standard().of(tool).removal() == Removal::ForGood)
@@ -413,8 +423,8 @@ impl SessionAsks {
             None => (None, false),
         };
         if action == Action::Remove
-            && target.tool == "notchling"
-            && target.state == TargetState::Running
+            && ((target.tool == "notchling" && target.state == TargetState::Running)
+                || self.dir.runs(&target))
         {
             return Err(bad("That session is still running.").with_reason("usage"));
         }
@@ -513,9 +523,8 @@ impl SessionAsks {
                 (ops::AGY_CANCEL.into(), json!({"id": id}))
             }
             ("claude", Action::Interrupt) => (ops::SESSION_INTERRUPT.into(), json!({"id": id})),
-            ("claude", Action::Remove) => (ops::SESSION_REMOVE.into(), json!({"id": id})),
             ("codex", Action::Remove) => (ops::CODEX_DELETE.into(), json!({"id": id})),
-            ("notchling", Action::Remove) => (ops::SESSION_REMOVE.into(), json!({"id": id})),
+            (_, Action::Remove) => (ops::SESSION_REMOVE.into(), json!({"id": id})),
             ("notchling", Action::Stop) => (ops::SESSION_STOP.into(), json!({"id": id})),
             ("notchling", Action::Interrupt) => (ops::SESSION_INTERRUPT.into(), json!({"id": id})),
             ("notchling", Action::Resume) => (ops::SESSION_RESUME.into(), json!({"id": id})),

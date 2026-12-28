@@ -58,10 +58,14 @@ impl AgyOps {
     pub(crate) fn deliver(&self, job: &str, session: &str, text: &str) -> Result<(), Delivery> {
         let entry = self.preparing.enter(job);
         let sent = self.send_prepared(&entry, job, session, text);
-        match entry.asked_back() {
+        let outcome = match entry.asked_back() {
             true => Err(Delivery::Withdrawn),
             false => sent,
+        };
+        if matches!(outcome, Ok(()) | Err(Delivery::Cut)) {
+            self.sent_to(session);
         }
+        outcome
     }
 
     fn send_prepared(

@@ -17,7 +17,7 @@ fn the_session_list_shares_one_copy_of_the_database_for_a_few_seconds() {
     let db = Connection::open(rig.root.join(summaries::DB_NAME)).unwrap();
     db.execute(
         "INSERT INTO conversation_summaries SELECT 'later', title, preview, workspace_uris, status, \
-         last_modified_time, nesting_depth FROM conversation_summaries LIMIT 1",
+         last_modified_time, nesting_depth, step_count FROM conversation_summaries LIMIT 1",
         [],
     )
     .unwrap();

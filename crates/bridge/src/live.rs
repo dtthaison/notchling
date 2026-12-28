@@ -48,6 +48,9 @@ pub trait Sources: Send + Sync {
     fn foreign_rows(&self) -> Vec<ForeignRow> {
         Vec::new()
     }
+    fn removed_row(&self, _id: &str) -> Option<ForeignRow> {
+        None
+    }
     fn closed_rows(&self) -> HashMap<String, f64> {
         HashMap::new()
     }
@@ -291,6 +294,10 @@ impl<S: Sources, A: Acting> LiveBackend<S, A> {
 }
 
 impl<S: Sources, A: Acting> BridgeBackend for LiveBackend<S, A> {
+    fn removed_session(&self, id: &str) -> Option<Session> {
+        foreign::session(&self.sources.removed_row(id)?, false, None)
+    }
+
     fn sessions(&self) -> Vec<Session> {
         let now = self.sources.now_ms();
         let limits = self.sources.limits();

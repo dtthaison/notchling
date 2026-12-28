@@ -14,6 +14,10 @@ use std::sync::Arc;
 pub trait BridgeBackend: Send + Sync {
     fn sessions(&self) -> Vec<Session>;
 
+    fn removed_session(&self, _id: &str) -> Option<Session> {
+        None
+    }
+
     fn chat_messages(
         &self,
         session_id: &str,

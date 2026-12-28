@@ -29,7 +29,7 @@ pub fn antigravity_root(folder: &Path) -> PathBuf {
     let db = Connection::open(root.join(summaries::DB_NAME)).unwrap();
     db.execute_batch(
         "CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, \
-         workspace_uris TEXT, status TEXT, last_modified_time TEXT, nesting_depth INTEGER);",
+         workspace_uris TEXT, status TEXT, last_modified_time TEXT, nesting_depth INTEGER, step_count INTEGER);",
     )
     .unwrap();
     let uris = json!([format!("file://{}", folder.display())]).to_string();
@@ -45,7 +45,7 @@ pub fn antigravity_root(folder: &Path) -> PathBuf {
         )
     };
     db.execute(
-        "INSERT INTO conversation_summaries VALUES (?1, 'Edit hello', '', ?2, 'IDLE', ?3, 0)",
+        "INSERT INTO conversation_summaries VALUES (?1, 'Edit hello', '', ?2, 'IDLE', ?3, 0, 4)",
         rusqlite::params![SESSION, uris, when],
     )
     .unwrap();
@@ -90,6 +90,7 @@ pub struct Rig {
     pub room: Arc<FakeRoom>,
     pub spawner: Arc<FakeSpawner>,
     pub folder: PathBuf,
+    pub data: PathBuf,
     pub acting: Arc<Acting>,
 }
 
@@ -120,6 +121,7 @@ pub fn rig_waiting(
     let spawner = Arc::new(spawner);
     let root = sweep.keep(antigravity_root(&folder));
     let copies = sweep.keep(scratch("copy"));
+    let data = sweep.keep(scratch("data"));
     let ops = AgyOps::new(
         acting.clone(),
         room.clone(),
@@ -134,7 +136,8 @@ pub fn rig_waiting(
             dispatch_wait,
             timing: Timing::default(),
         },
-    );
+    )
+    .keeping_removals_in(data.clone());
     Rig {
         sweep,
         root,
@@ -143,6 +146,7 @@ pub fn rig_waiting(
         room,
         spawner,
         folder,
+        data,
         acting,
     }
 }

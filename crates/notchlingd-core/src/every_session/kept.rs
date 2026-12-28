@@ -1,4 +1,5 @@
 use crate::left_turns::LeftTurns;
+use notchling_engine::removed_sessions::{Removals, Removed};
 use notchling_engine::sessions::{Agent, AgentGroup};
 use notchling_platform::watch::Batch;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
@@ -156,6 +157,7 @@ struct State {
     hidden: Arc<HashSet<String>>,
     ours: HashSet<String>,
     left: BTreeSet<String>,
+    gone: Arc<Removed>,
     tools: Vec<ToolSlot>,
     sent: Lists,
     out: VecDeque<Lists>,
@@ -195,6 +197,7 @@ pub(crate) struct Kept {
     sources: Vec<(Source, Door)>,
     running: OnceLock<super::Running>,
     left: OnceLock<Arc<LeftTurns>>,
+    removals: OnceLock<Arc<Removals>>,
     state: Mutex<State>,
     mode: AtomicU8,
 }
@@ -219,11 +222,13 @@ impl Kept {
             sources: sources.into_iter().map(|s| (s, Door::default())).collect(),
             running: OnceLock::new(),
             left: OnceLock::new(),
+            removals: OnceLock::new(),
             state: Mutex::new(State {
                 jobs: Slot::new(),
                 hidden,
                 ours: HashSet::new(),
                 left: BTreeSet::new(),
+                gone: Arc::default(),
                 tools,
                 sent: Lists::default(),
                 out: VecDeque::new(),
@@ -238,6 +243,10 @@ impl Kept {
 
     pub fn attach_left(&self, left: Arc<LeftTurns>) {
         let _ = self.left.set(left);
+    }
+
+    pub fn attach_removals(&self, removals: Arc<Removals>) {
+        let _ = self.removals.set(removals);
     }
 
     pub fn elsewhere(&self, agents: &[Agent]) -> HashSet<String> {
@@ -308,6 +317,11 @@ impl Kept {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn held_state(&self) -> impl Sized + '_ {
+        lock(&self.state)
+    }
+
     pub fn refresh(&self, now: i64, rule: Rule, only: Option<&str>) {
         let mut read = self.refresh_jobs(now, rule);
         for (index, (source, _)) in self.sources.iter().enumerate() {
@@ -322,9 +336,11 @@ impl Kept {
         }
         let left = self.left.get().map(|left| left.held()).unwrap_or_default();
         let mut state = lock(&self.state);
-        let moved = state.ours != ours || state.left != left;
+        let gone = self.removals.get().map(|r| r.current()).unwrap_or_default();
+        let moved = state.ours != ours || state.left != left || state.gone != gone;
         state.ours = ours;
         state.left = left;
+        state.gone = gone;
         if read || moved {
             self.note(&mut state);
         }
@@ -441,6 +457,7 @@ impl Kept {
             .filter(|((source, _), _)| only.is_none_or(|tool| tool == source.tool))
             .flat_map(|(_, tool)| tool.rows.value.iter().flatten())
             .filter(|agent| !state.hidden.contains(&agent.id) && listed.insert(&agent.id))
+            .filter(|agent| !state.gone.hides(&agent.id))
             .map(|agent| state.shown(agent))
             .collect()
     }
@@ -456,6 +473,7 @@ impl Kept {
                 rows.map(move |agent| (source.tool, agent))
             })
             .filter(|(_, agent)| state.hidden.contains(&agent.id) && listed.insert(&agent.id))
+            .filter(|(_, agent)| !state.gone.hides(&agent.id))
             .collect();
         jobs.sort_by(|(_, a), (_, b)| b.since_ms.cmp(&a.since_ms).then(a.id.cmp(&b.id)));
         let mut taken: HashMap<&str, usize> = HashMap::new();
@@ -471,6 +489,19 @@ impl Kept {
 
     pub fn rows(&self, only: Option<&str>) -> Vec<Agent> {
         self.composed(&lock(&self.state), only)
+    }
+
+    pub fn removed(&self, id: &str) -> Option<Agent> {
+        let state = lock(&self.state);
+        if state.hidden.contains(id) || !state.gone.hides(id) {
+            return None;
+        }
+        let mut rows = state
+            .tools
+            .iter()
+            .flat_map(|t| t.rows.value.iter().flatten());
+        rows.find(|agent| agent.id == id)
+            .map(|agent| state.shown(agent))
     }
 
     pub fn delegated(&self) -> Vec<Agent> {

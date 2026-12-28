@@ -128,25 +128,6 @@ fn a_dry_run_on_a_card_path_still_opens_no_card() {
 }
 
 #[test]
-fn removing_an_antigravity_session_is_refused_before_any_card() {
-    let r = rig("dry-agy-remove");
-    r.dir
-        .sessions
-        .lock()
-        .unwrap()
-        .insert("agy-kid".to_string(), kind_of("antigravity", "agy-kid"));
-    for args in [
-        json!({"id": "agy-kid"}),
-        json!({"id": "agy-kid", "dryRun": true}),
-    ] {
-        let e = r.call(ops::SESSION_DISCARD, args.clone()).unwrap_err();
-        assert_eq!(e.code, ErrorCode::BadRequest, "{args}");
-        assert_eq!(reason(&e), "not_yet", "{args}");
-    }
-    quiet(&r);
-}
-
-#[test]
 fn a_remove_the_tool_supports_still_opens_its_card() {
     let r = rig("dry-codex-remove");
     r.dir

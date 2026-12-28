@@ -26,7 +26,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `session.status` | N: Job state, transcript and screen · unwired | N: Rollout tail (turn_open) and Notchling's own runs · unwired | N: Its agy acp, else the holder's log · unwired | N: The transcript tail, the lease and its host |
 | `session.new` | N: A claude job · unwired | N: First codex exec turn, shown as a draft row · unwired | N: ACP session/new, shown as a draft row · unwired | N: ACP session/new on a host the daemon starts, or a Terminal window |
 | `session.stop` | N: claude stop | N: Interrupt the daemon’s running Codex process | N: Closes its agy acp | N: Closes the host; the session stays on disk |
-| `session.remove` | N: claude rm | N: codex delete | N: agy conversations clean for saved CLI conversations | N: Closes an idle host, then moves the session to the Trash |
+| `session.remove` | N: claude rm | N: codex delete | N: Hidden until it is used again; Antigravity keeps the conversation | N: Closes an idle host, then moves the session to the Trash |
 | `session.resume` | N: claude --bg --resume | N: Open codex resume in Chat’s terminal | N: ACP session/load for saved CLI conversations | N: ACP session/load on a host the daemon opens |
 | `session.move` | N: Lanes: Move and Move All · unwired | GAP: phase 5: a lane needs its own CODEX_HOME | NA: One Antigravity login per Mac; a switch moves every session | NA: No accounts or lanes |
 | `session.copy_id` | N: Copy the provider ID in Chat | N: Copy the provider ID in Chat | N: Copy the provider ID in Chat | N: Copy the provider ID in Chat |

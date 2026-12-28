@@ -367,3 +367,40 @@ fn a_bots_own_runs_are_no_rows_and_leave_the_room_to_the_users() {
         .collect();
     assert_eq!(ids, ["mine"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_copy_without_its_wal_gives_no_step_count() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = scratch("torn-root");
+    let copies = scratch("torn-copy");
+    let db = antigravity_db(&root);
+    insert(
+        &db,
+        "one",
+        "Torn",
+        "",
+        "[]",
+        "IDLE",
+        "2026-11-07 10:00:00.000000+00:00",
+        0,
+    );
+    db.execute_batch(
+        "ALTER TABLE conversation_summaries ADD COLUMN step_count INTEGER; \
+         UPDATE conversation_summaries SET step_count = 34; \
+         PRAGMA wal_checkpoint(FULL); \
+         UPDATE conversation_summaries SET step_count = 40;",
+    )
+    .unwrap();
+    let wal = root.join(format!("{DB_NAME}-wal"));
+    let mode = |mode| std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(mode));
+    mode(0o000).unwrap();
+    let rows = rows_checked(&root, &copies, NOW, Duration::ZERO).unwrap();
+    mode(0o600).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].steps, None);
+    let whole = rows_checked(&root, &copies, NOW, Duration::ZERO).unwrap();
+    assert!(whole[0].steps.is_some());
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&copies);
+}

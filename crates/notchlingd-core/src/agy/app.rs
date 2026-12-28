@@ -96,6 +96,7 @@ impl AppSessions {
                     folder: String::new(),
                     modified: *at,
                     running: true,
+                    steps: None,
                 });
             }
         }
@@ -192,6 +193,7 @@ impl AppSessions {
             folder: String::new(),
             modified: now_secs(),
             running: working,
+            steps: None,
         });
         let mut agent = agy_agent(&row);
         if working {

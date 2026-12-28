@@ -182,6 +182,8 @@ consent-card-fact-session-terminal = Opens in your terminal, where the agent can
 consent-card-fact-session-child = The agent may send it messages and stop it until it ends.
 # Said on a request to remove a session when the tool deletes its conversation and nothing can bring it back.
 consent-card-fact-session-remove-for-good = This deletes the conversation for good.
+# Said on a request to remove a session when the tool keeps its conversation. { $tool } is the tool's name, such as Antigravity.
+consent-card-fact-session-remove-kept = { $tool } keeps the conversation.
 # Heading of the box that holds a message for a session, as the agent wrote it.
 consent-card-message-label = The message, as the agent wrote it
 # Heading of the box that holds the command an agent wants to run in a session, as the agent wrote it.

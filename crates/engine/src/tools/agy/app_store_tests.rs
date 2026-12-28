@@ -451,3 +451,31 @@ fn the_real_shaped_logs_show_messages_replies_and_tool_calls() {
     assert!(exists(&root, OURS) && exists(&root, TEST));
     assert!(!exists(&root, "bf68ea82-bc31-4c24-b8bf-8aa150aa05d4"));
 }
+
+#[cfg(unix)]
+#[test]
+fn an_app_copy_without_its_wal_gives_no_step_count() {
+    use std::os::unix::fs::PermissionsExt;
+    let (base, cli, root) = world("torn");
+    let db = Connection::open(root.join(DB_NAME)).unwrap();
+    db.pragma_update(None, "journal_mode", "WAL").unwrap();
+    db.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+    db.execute_batch(
+        "ALTER TABLE conversation_summaries ADD COLUMN step_count INTEGER; \
+         UPDATE conversation_summaries SET step_count = 34; \
+         PRAGMA wal_checkpoint(FULL); \
+         UPDATE conversation_summaries SET step_count = 40;",
+    )
+    .unwrap();
+    let wal = root.join(format!("{DB_NAME}-wal"));
+    let mode = |mode| std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(mode));
+    let copies = base.join("copy");
+    mode(0o000).unwrap();
+    let rows = rows_cached(&cli, &copies, NOW, Duration::ZERO);
+    mode(0o600).unwrap();
+    assert!(!rows.is_empty());
+    assert!(rows.iter().all(|row| row.steps.is_none()));
+    let whole = rows_cached(&cli, &copies, NOW, Duration::ZERO);
+    assert!(whole.iter().all(|row| row.steps.is_some()));
+    let _ = std::fs::remove_dir_all(&base);
+}

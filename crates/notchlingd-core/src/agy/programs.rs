@@ -30,13 +30,17 @@ impl Programs {
         if layout.fixture {
             return Programs::unknown();
         }
-        Programs::of_this_machine(&layout.antigravity_dir())
+        Programs::looking(&layout.antigravity_dir(), Some(std::process::id()))
     }
 
     pub fn of_this_machine(cli_root: &Path) -> Programs {
+        Programs::looking(cli_root, None)
+    }
+
+    fn looking(cli_root: &Path, own: Option<u32>) -> Programs {
         let root = cli_root.to_path_buf();
         Programs {
-            cli: Arc::new(move || held_by_cli(&root)),
+            cli: Arc::new(move || held_by_cli(&root, own)),
             app: Arc::new(held_by_app),
         }
     }
@@ -87,11 +91,12 @@ fn held_in(
     Some(held)
 }
 
-fn held_by_cli(root: &Path) -> Option<HashSet<String>> {
+fn held_by_cli(root: &Path, own: Option<u32>) -> Option<HashSet<String>> {
     let root = std::fs::canonicalize(root).ok()?;
     let programs = process_facts::own_pids(MAX_SCAN)?
         .into_iter()
         .filter(|pid| process_facts::command(*pid).is_some_and(|name| name == CLI))
+        .filter(|pid| own.is_none() || process_facts::parent(*pid) != own)
         .map(process_facts::open_files);
     held_in(&root, programs, FOLDERS_SHOW)
 }

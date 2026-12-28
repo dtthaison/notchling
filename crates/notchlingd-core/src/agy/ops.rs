@@ -92,6 +92,8 @@ pub struct AgyOps {
     held: Mutex<HashMap<String, (Instant, bool)>>,
     left: OnceLock<Arc<LeftTurns>>,
     preparing: delivery::Preparing,
+    removals: OnceLock<Arc<notchling_engine::removed_sessions::Removals>>,
+    cli_held: OnceLock<crate::agy_programs::Held>,
 }
 
 fn bad(message: impl Into<String>) -> ApiError {
@@ -155,6 +157,8 @@ impl AgyOps {
             held: Mutex::new(HashMap::new()),
             left: OnceLock::new(),
             preparing: delivery::Preparing::default(),
+            removals: OnceLock::new(),
+            cli_held: OnceLock::new(),
         }
     }
 
@@ -296,8 +300,11 @@ impl AgyOps {
     }
 
     fn titled_sessions(&self) -> Vec<TitledSession> {
-        self.rows()
-            .into_iter()
+        let asked = removal::copied_since();
+        let rows = self.rows();
+        let removed = self.removed_after(&rows, asked);
+        rows.into_iter()
+            .filter(|r| !removed.hides(&r.row_id()))
             .map(|r| TitledSession {
                 id: r.id,
                 title: r.title,
@@ -427,7 +434,10 @@ impl AgyOps {
         let working = self.runner.working();
         let mut out: Vec<Value> = Vec::new();
         let mut listed: Vec<String> = Vec::new();
-        for row in self.rows() {
+        let asked = removal::copied_since();
+        let (rows, app) = (self.rows(), self.app.rows());
+        let removed = self.removed_after(rows.iter().chain(&app), asked);
+        for row in rows {
             listed.push(row.id.clone());
             let name = self.runner.title(&row.id).unwrap_or(row.title.clone());
             out.push(session_json(
@@ -450,7 +460,7 @@ impl AgyOps {
                 ));
             }
         }
-        for row in self.app.rows() {
+        for row in app {
             if !listed.contains(&row.id) {
                 out.push(session_json(
                     &row.row_id(),
@@ -461,6 +471,7 @@ impl AgyOps {
                 ));
             }
         }
+        out.retain(|row| !removed.hides(row["id"].as_str().unwrap_or_default()));
         out.sort_by(|a, b| since(b).total_cmp(&since(a)));
         Value::Array(out)
     }
@@ -583,53 +594,6 @@ impl AgyOps {
         Ok(json!({"stopped": stopped}))
     }
 
-    pub(crate) fn remove_session(
-        &self,
-        args: &Value,
-        launcher: &dyn notchling_engine::control::Launcher,
-    ) -> Result<Value, ApiError> {
-        let session = self.session_arg(args)?;
-        if self.app.is_app(&session) {
-            return Err(bad(notchling_locale::chat::session_agy_desktop_remove()));
-        }
-        if !is_uuid(&session) || !self.rows().iter().any(|row| row.id == session) {
-            return Err(bad("No such session.").with_reason("no_session"));
-        }
-        if self.runner.is_working(&session) || self.elsewhere.check(&session).is_some() {
-            return Err(bad(notchling_locale::chat::session_remove_running()));
-        }
-        let command = self
-            .setup
-            .binary
-            .as_deref()
-            .and_then(|binary| {
-                agy::session_actions::remove_command(binary, &self.setup.home, &session)
-            })
-            .ok_or_else(|| failed(agy::runner::NO_BINARY))?;
-        self.shared.told(&session, Turn::Ended);
-        self.runner.close(&session);
-        let done = launcher
-            .run(&command, Duration::from_secs(3))
-            .map_err(|e| failed(e.to_string()))?;
-        if done.code != 0 {
-            let output = done.combined();
-            let reason = output.lines().rev().find(|line| !line.trim().is_empty());
-            return Err(failed(
-                reason.unwrap_or(notchling_locale::chat::session_remove_failed()),
-            ));
-        }
-        if let Some(outbox) = self.outbox.get() {
-            outbox.remove_session(&row_id(&session));
-        }
-        lock(&self.shared.started).remove(&session);
-        self.shared.room.publish(
-            topics::TOOLS,
-            topics::SESSION_CHANGED,
-            &json!({"id": row_id(&session), "session": session, "row": Value::Null, "deleted": true}),
-        );
-        Ok(json!({"removed": true}))
-    }
-
     fn open(&self, args: &Value) -> Result<Value, ApiError> {
         let session = self.session_arg(args)?;
         if self.app.is_app(&session) {
@@ -685,6 +649,7 @@ impl AgyOps {
             let sent = self.runner.prompt(&session, text, &folder);
             self.settle();
             sent.map_err(run_error)?;
+            self.sent_to(&session);
             return Ok(json!({"id": row_id(&session), "sent": true}));
         }
         self.start_new(args, text)
@@ -858,13 +823,17 @@ impl AgyOps {
                 timing: Timing::default(),
             },
         );
-        ops.app.set_held(Programs::for_layout(layout).app);
+        ops.set_programs(Programs::for_layout(layout));
         ops.with_settings(settings)
+            .keeping_removals_in(layout.data_dir.clone())
     }
 }
 
 #[path = "delivery.rs"]
 mod delivery;
+
+#[path = "removal.rs"]
+mod removal;
 
 #[path = "start.rs"]
 mod start;

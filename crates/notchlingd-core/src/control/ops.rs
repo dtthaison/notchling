@@ -485,7 +485,7 @@ impl ActingOps {
         match crate::every_session::tool_of(id) {
             None => Err(crate::every_session::unknown_tool()),
             Some("codex") => self.codex()?.remove_session(args),
-            Some("antigravity") => self.agy()?.remove_session(args, self.launcher.as_ref()),
+            Some("antigravity") => self.agy()?.remove_session(args),
             Some("notchling") => self.remove_agent_session(id),
             Some(_) => {
                 let agent = self.agent(args)?;

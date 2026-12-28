@@ -146,6 +146,7 @@ impl DataRoot {
             self.antigravity_dir.clone(),
             self.app_dir().join("antigravity"),
         )
+        .keeping_removals_in(self.data_dir.clone())
     }
 
     pub fn from_env() -> Option<DataRoot> {

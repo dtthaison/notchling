@@ -6,6 +6,7 @@ pub mod guard;
 pub mod logs;
 pub mod markdown;
 pub mod naming;
+pub mod removed_sessions;
 pub mod settings;
 pub mod sql_error;
 pub mod store;

@@ -53,7 +53,6 @@ impl ChatTool for Antigravity {
         use SessionAction::*;
         Err(match action {
             Stop if state.desktop => t::chat::session_agy_desktop_stop(),
-            Remove if state.desktop => t::chat::session_agy_desktop_remove(),
             Resume if state.desktop => t::chat::session_agy_desktop_resume(),
             Stop | Remove | Resume if state.elsewhere => t::chat::session_action_outside(),
             Stop if !state.open && !state.working => t::chat::session_already_stopped(),

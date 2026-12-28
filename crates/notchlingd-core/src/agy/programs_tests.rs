@@ -10,6 +10,7 @@ fn row(id: &str, running: bool) -> Row {
         folder: "/work/app".to_string(),
         modified: 0.0,
         running,
+        steps: None,
     }
 }
 
@@ -76,6 +77,41 @@ fn the_app_is_known_by_its_own_processes() {
     for name in ["agy", "node", "notchling"] {
         assert!(!is_app(name), "{name}");
     }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_agy_notchling_itself_holds_does_not_make_a_session_run() {
+    let home = tempfile::tempdir().unwrap();
+    let layout = Layout {
+        claude_dir: home.path().join(".claude"),
+        data_dir: home.path().join("data"),
+        socket: home.path().join("s"),
+        socket_given: false,
+        fixture: false,
+    };
+    let root = layout.antigravity_dir();
+    let brain = root.join("brain").join(QUIET);
+    std::fs::create_dir_all(&brain).unwrap();
+    let agy = home.path().join("agy");
+    std::fs::copy("/bin/sleep", &agy).unwrap();
+    let daemon = Programs::for_layout(&layout).cli;
+    let anyone = Programs::of_this_machine(&root).cli;
+    let holds = |held: &Held| held().is_some_and(|ids| ids.contains(QUIET));
+    let mut child = std::process::Command::new(&agy)
+        .arg("60")
+        .stdin(std::fs::File::open(&brain).unwrap())
+        .spawn()
+        .unwrap();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !holds(&anyone) && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let (seen, own) = (holds(&anyone), holds(&daemon));
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(seen);
+    assert!(!own);
 }
 
 #[cfg(target_os = "macos")]

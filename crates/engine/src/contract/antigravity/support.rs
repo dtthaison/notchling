@@ -9,7 +9,7 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionNew => Support::native("ACP session/new, shown as a draft row"),
         Capability::SessionStop => Support::native("Closes its agy acp"),
         Capability::SessionRemove => {
-            Support::native("agy conversations clean for saved CLI conversations")
+            Support::native("Hidden until it is used again; Antigravity keeps the conversation")
         }
         Capability::SessionResume => {
             Support::native("ACP session/load for saved CLI conversations")

@@ -109,7 +109,7 @@ fn every_tool_says_what_removing_a_session_leaves() {
     let left = |tool: Tool| registry.of(tool).removal();
     assert_eq!(left(Tool::Claude), Removal::KeepsConversation);
     assert_eq!(left(Tool::Codex), Removal::ForGood);
-    assert_eq!(left(Tool::Antigravity), Removal::ForGood);
+    assert_eq!(left(Tool::Antigravity), Removal::KeepsConversation);
     assert_eq!(left(Tool::Notchling), Removal::ToTrash);
 }
 

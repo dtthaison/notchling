@@ -176,6 +176,12 @@ impl ToolLive {
         *self.agy_changes.entry(id.to_owned()).or_default() += 1;
     }
 
+    pub fn listed_again(&mut self, id: &str) {
+        if self.deleted.remove(id) {
+            self.rows.remove(id);
+        }
+    }
+
     pub fn began(&mut self, id: &str) -> bool {
         RowTool::of(id) == Some(RowTool::Codex)
             && !self.codex_ended.contains(id)

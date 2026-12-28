@@ -26,6 +26,7 @@ struct FakeDir {
     orgs: Mutex<HashMap<String, String>>,
     trusted: Mutex<HashSet<String>>,
     gone: Mutex<HashSet<String>>,
+    busy: Mutex<HashSet<String>>,
     links: Mutex<HashMap<String, String>>,
     endpoint_now: Mutex<Option<Option<Listed>>>,
     live_models: Mutex<Offered>,
@@ -38,6 +39,9 @@ struct FakeDir {
 }
 
 impl Directory for FakeDir {
+    fn runs(&self, target: &Target) -> bool {
+        self.busy.lock().unwrap().contains(&target.id)
+    }
     fn keeps_stops(&self, target: &Target) -> bool {
         target.tool == "claude" && !self.no_stops.load(Ordering::SeqCst)
     }
@@ -854,3 +858,6 @@ mod grants;
 
 #[path = "asks_resume_tests.rs"]
 mod resuming;
+
+#[path = "remove_tests.rs"]
+mod removing;

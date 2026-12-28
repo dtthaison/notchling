@@ -152,6 +152,7 @@ impl LiveDirectory {
             return rows
                 .into_iter()
                 .find(|a| a.id == id)
+                .or_else(|| self.every.removed(id))
                 .or_else(|| self.past(id));
         }
         let found = {
@@ -324,9 +325,13 @@ impl Directory for LiveDirectory {
 
     fn find_removable(&self, id: &str) -> Option<Target> {
         if tool_of(id) != Some("notchling") {
-            return self.find(id);
+            return self.find(id).filter(|_| self.every.removed(id).is_none());
         }
         self.hosted_target(id, true)
+    }
+
+    fn runs(&self, target: &Target) -> bool {
+        self.every.runs(&target.id)
     }
 
     fn keeps_stops(&self, target: &Target) -> bool {

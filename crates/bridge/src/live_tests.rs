@@ -127,6 +127,7 @@ fn enrich_leaves_quiet_exited_and_other_tools_alone() {
 struct FakeSources {
     claude: Vec<Session>,
     rows: Vec<ForeignRow>,
+    removed: Vec<ForeignRow>,
     live: ForeignLive,
     clock: Mutex<f64>,
     catalog: Catalog,
@@ -144,6 +145,9 @@ impl Sources for FakeSources {
     }
     fn foreign_rows(&self) -> Vec<ForeignRow> {
         self.rows.clone()
+    }
+    fn removed_row(&self, id: &str) -> Option<ForeignRow> {
+        self.removed.iter().find(|row| row.id == id).cloned()
     }
     fn foreign_live(&self, _: &[ForeignRow]) -> ForeignLive {
         self.live.clone()
@@ -260,6 +264,7 @@ fn agy_world() -> FakeSources {
     FakeSources {
         claude: vec![held, viewer],
         rows: vec![row("agy:A1"), row("agy:B2")],
+        removed: Vec::new(),
         live: ForeignLive {
             agy_working: HashSet::from(["A1".to_string()]),
             permissions: HashMap::from([("agy:A1".to_string(), permission)]),
@@ -353,6 +358,50 @@ fn acting_goes_through_the_acting_trait() {
         backend.acting.answered.lock().expect("answered")[0].0,
         "agy-perm:agy:A1:7"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_message_to_a_removed_session_still_reaches_it() {
+    let mut world = agy_world();
+    let mut removed = world.rows[1].clone();
+    removed.id = "agy:C3".into();
+    world.removed = vec![removed];
+    let backend = Arc::new(LiveBackend::new(world, RecordingActing::default()));
+    let devices = Arc::new(MemoryDevices::default());
+    let dir = TempDir::new("bridge-removed");
+    let hub = Arc::new(super::hub::Hub::new());
+    let router = Router::new(RouterParts {
+        backend: backend.clone(),
+        devices: devices.clone(),
+        codes: Arc::new(MemoryCodes::default()),
+        limiter: Arc::new(MemoryLimiter::default()),
+        audit: Arc::new(MemoryAudit::default()),
+        hub: Arc::clone(&hub),
+        home: dir.root().to_path_buf(),
+        images_dir: dir.path("images"),
+        now_ms: Arc::new(|| NOW_MS),
+    });
+    let (_, token) =
+        super::backend::Devices::register(devices.as_ref(), "phone", "ios").expect("register");
+    let io = Arc::new(RecordingIo::default());
+    let connection = hub.connect("192.168.1.20", false, io.clone());
+    let ask = |request: serde_json::Value| {
+        router.handle(&connection, &request.to_string());
+        io.last_json()
+    };
+    ask(serde_json::json!({"id": 1, "op": "hello", "token": token}));
+    let reply = ask(serde_json::json!(
+        {"id": 2, "op": "session.message", "sessionId": "agy:C3", "text": "go on"}));
+    assert_eq!(error_code(&reply), None, "{reply}");
+    let reply = ask(serde_json::json!(
+        {"id": 3, "op": "session.message", "sessionId": "agy:ZZ", "text": "no"}));
+    assert_eq!(error_code(&reply), Some("not_found"), "{reply}");
+    assert_eq!(
+        *backend.acting.sent.lock().expect("sent"),
+        [("agy:C3".to_string(), "go on".to_string())]
+    );
+    assert!(backend.sessions().iter().all(|s| s.id != "agy:C3"));
 }
 
 #[cfg(unix)]

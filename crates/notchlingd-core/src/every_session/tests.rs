@@ -1,5 +1,6 @@
 use super::kept::{same, ReadRows};
 use super::*;
+use notchling_engine::removed_sessions::Removals;
 use notchling_engine::tools::agy::summaries::Row;
 use notchling_platform::watch::Batch;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,6 +17,7 @@ fn agent(id: &str, group: AgentGroup, since_ms: i64) -> Agent {
         folder: "/work/app".to_owned(),
         modified: 0.0,
         running: false,
+        steps: None,
     });
     agent.id = id.to_owned();
     agent.group = group;
@@ -492,4 +494,35 @@ fn a_turn_that_just_ended_is_read_again_and_never_called_elsewhere() {
     rig.mark("one/rollout.jsonl");
     let later = AT + 2 * CACHE_MS;
     assert_eq!(elsewhere_of(&rig, later), ["codex:here"], "a terminal's");
+}
+
+#[test]
+fn a_removed_session_is_left_off_the_delegated_list_too() {
+    let rig = Rig::new();
+    let removals = Arc::new(Removals::new(rig.dir.path().join("data")));
+    rig.every.kept.attach_removals(removals.clone());
+    lock(&rig.hidden).insert("agy:b".to_string());
+    let delegated = |now| {
+        let values = rig.every.delegated_values(now);
+        values.len()
+    };
+    assert_eq!(delegated(AT), 1);
+    removals.remember("agy:b", 1, []).unwrap();
+    assert_eq!(delegated(AT), 0);
+}
+
+#[test]
+fn a_removed_session_leaves_the_list_until_the_removal_ends() {
+    let rig = Rig::new();
+    let removals = Arc::new(Removals::new(rig.dir.path().join("data")));
+    rig.every.kept.attach_removals(removals.clone());
+    let ids = || {
+        let agents = rig.every.agents_now(ANTIGRAVITY, AT);
+        agents.into_iter().map(|a| a.id).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(), ["agy:b"]);
+    removals.remember("agy:b", 1, []).unwrap();
+    assert!(ids().is_empty());
+    removals.forget("agy:b").unwrap();
+    assert_eq!(ids(), ["agy:b"]);
 }
