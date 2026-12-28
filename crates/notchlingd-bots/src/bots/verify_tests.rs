@@ -722,7 +722,7 @@ fn one_issue_never_runs_twice_at_once() {
     open_range(&r, &[12]);
     r.say(OTHER);
     let target = r.target();
-    assert_eq!(r.verifier.start(&target, 12), Ok(()));
+    assert_eq!(r.verifier.start(&target, 12), Ok(Place::Now));
     assert_eq!(lock(&r.jobs).len(), 1);
     assert_eq!(r.verifier.start(&target, 12), Err(Refusal::Busy));
     assert_eq!(lock(&r.jobs).len(), 1);
@@ -733,23 +733,9 @@ fn one_issue_never_runs_twice_at_once() {
     assert_eq!(r.judge.asked().len(), 1);
 
     r.say(OTHER);
-    assert_eq!(r.verifier.start(&target, 12), Ok(()));
+    assert_eq!(r.verifier.start(&target, 12), Ok(Place::Now));
     r.run_jobs();
     assert_eq!(r.judge.asked().len(), 2);
-}
-
-#[test]
-fn a_check_stopped_before_it_starts_gives_its_verdict_quota_back() {
-    let r = rig_with("verify-cancel-quota", "maintainer", true);
-    open_range(&r, &[12]);
-    let target = r.target();
-    let who = crate::github_watch::verdicts_key(PROJECT);
-    assert_eq!(r.verifier.start(&target, 12), Ok(()));
-    assert_eq!(r.ops.store.quota_used(&who, "verdicts", NOW_MS).unwrap(), 1);
-    assert_eq!(r.verifier.stop(Some(PROJECT)), 1);
-    r.run_jobs();
-    assert!(r.judge.asked().is_empty());
-    assert_eq!(r.ops.store.quota_used(&who, "verdicts", NOW_MS).unwrap(), 0);
 }
 
 #[test]
@@ -766,8 +752,8 @@ fn nothing_is_ever_written_to_github() {
     }));
     let target = r.target();
     r.verifier.verify_one(&target, 12).expect("row");
-    assert_eq!(r.verifier.start(&target, 11), Ok(()));
-    assert_eq!(r.verifier.start(&target, 10), Ok(()));
+    assert_eq!(r.verifier.start(&target, 11), Ok(Place::Now));
+    assert_eq!(r.verifier.start(&target, 10), Ok(Place::Now));
     assert_eq!(r.numbers(), vec![10, 11, 12]);
     let transport = r.github.transport();
     let seen = transport.requests();
@@ -852,33 +838,4 @@ fn a_changed_issue_on_a_new_head_still_obeys_the_verdict_cap() {
     r.put_verdict(9, "reproduced", 5);
     assert_eq!(r.verifier.verify_head(&r.target(), 9), HeadVerdict::Busy);
     assert!(r.judge.asked().is_empty());
-}
-
-#[test]
-fn a_person_goes_before_the_checks_that_wait() {
-    let r = rig_with("verify-person-first", "maintainer", true);
-    open_range(&r, &[9, 10, 11, 12, 13]);
-    let target = r.target();
-    let mut watch = RepoWatch::default();
-    for number in [10, 11, 12, 13] {
-        let event = notchling_work::github::watch::Event {
-            kind: notchling_work::github::watch::EventKind::IssueNew,
-            repo: REPO.into(),
-            number,
-            updated_at: "2026-12-01T10:00:00Z".into(),
-        };
-        watch.queue(&event, false);
-        r.ops.store.put_watch_state(REPO, &watch.to_json()).unwrap();
-        let polled = r.verifier.fetch(&target, number).unwrap();
-        let started = r
-            .verifier
-            .start_pending(&target, polled, &mut watch, NOW_MS);
-        assert_eq!(started, Ok(()), "{number}");
-    }
-    assert_eq!(r.verifier.start(&target, 9), Ok(()));
-    assert_eq!(lock(&r.jobs).len(), 2);
-    r.say(OTHER);
-    r.run_jobs();
-    let first = r.judge.asked().remove(0);
-    assert!(format!("{first:?}").contains("Body of 9"), "{first:?}");
 }

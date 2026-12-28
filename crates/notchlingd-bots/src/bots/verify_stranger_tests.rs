@@ -341,7 +341,7 @@ fn a_cancel_before_the_try_starts_gives_the_card_back() {
             .unwrap()
             .answered
     );
-    assert!(r.ops.store.open_asks().unwrap().is_empty());
+    assert!(open_cards(&inbox).is_empty());
     r.verifier.stop(None);
     r.run_jobs();
     assert!(r.repro.requests().is_empty());
@@ -349,6 +349,80 @@ fn a_cancel_before_the_try_starts_gives_the_card_back() {
     let again = open_cards(&inbox);
     assert_eq!(again.len(), 1);
     assert_ne!(again[0].id, first);
+    inbox.close();
+}
+
+#[test]
+fn a_restart_asks_again_for_an_approved_check_that_never_started() {
+    let r = crate::bots_verify::tests::rig_with("try-lost", "maintainer", true);
+    let room = || Arc::new(crate::acting_ops_tests::FakeRoom::default());
+    let inbox = InboxOps::new(r.root.join("inbox"), room());
+    r.put(14, "Paste crashes");
+    let issue = r.verifier.fetch(&r.target(), 14).unwrap();
+    inbox_ask(&r, &inbox, NOW_MS).ask(&r.target(), &issue, "mac", 1);
+    let id = open_cards(&inbox)[0].id.clone();
+    assert!(inbox.decide(&id, ActionId::Allow, "mac").unwrap().answered);
+    let who = crate::github_watch::verdicts_key(PROJECT);
+    let used = || r.ops.store.quota_used(&who, "verdicts", NOW_MS).unwrap();
+    assert_eq!(used(), 0);
+    inbox.close();
+
+    let verifier = r.with_reproducer(r.repro.clone());
+    let inbox = InboxOps::new(r.root.join("inbox-after"), room());
+    let on = Arc::new(|| true);
+    InboxStrangerAsk::new(inbox.clone(), on, &verifier, Arc::new(|| NOW_MS)).restore();
+    let id = open_cards(&inbox)[0].id.clone();
+    r.lists(&[], &[]);
+    r.say(BUG);
+    r.repro.reply(passes());
+    assert!(inbox.decide(&id, ActionId::Allow, "mac").unwrap().answered);
+    assert_eq!(r.repro.requests().len(), 1);
+    assert!(r.ops.store.open_asks().unwrap().is_empty());
+    assert_eq!(used(), 1);
+    inbox.close();
+}
+
+#[test]
+fn an_approved_check_whose_issue_was_edited_while_it_waited_asks_again() {
+    let r = crate::bots_verify::tests::rig_with("try-edited", "maintainer", true);
+    let inbox = InboxOps::new(
+        r.root.join("inbox"),
+        Arc::new(crate::acting_ops_tests::FakeRoom::default()),
+    );
+    let ask = Arc::new(inbox_ask(&r, &inbox, NOW_MS));
+    r.verifier.set_stranger_ask(ask.clone());
+    let put = |number: u64, title: &str, state: &str| {
+        let updated = "2026-12-01T10:00:00Z";
+        let mut found = crate::bots_verify::tests::issue_json(number, title, state, updated, false);
+        found["author_association"] = "NONE".into();
+        r.github.transport().ok(
+            &format!("repos/octo/hello/issues/{number}"),
+            &found.to_string(),
+            None,
+        );
+    };
+    r.lists(&[], &[]);
+    for number in [14, 15] {
+        put(number, "Paste crashes", "open");
+        let issue = r.verifier.fetch(&r.target(), number).unwrap();
+        ask.ask(&r.target(), &issue, "mac", 3);
+        let id = open_cards(&inbox)[0].id.clone();
+        assert!(inbox.decide(&id, ActionId::Allow, "mac").unwrap().answered);
+    }
+    put(14, "Paste deletes the disk", "open");
+    put(15, "Paste crashes", "closed");
+    for number in [14, 15] {
+        assert!(r.verifier.read(&r.target(), number).is_ok());
+    }
+    r.run_jobs();
+    assert!(r.repro.requests().is_empty());
+    assert!(r.judge.asked().is_empty());
+    assert_eq!(r.stored(14).unwrap().outcome, "needs_maintainer");
+    assert!(r.stored(15).is_none());
+    let cards = open_cards(&inbox);
+    assert_eq!(cards.len(), 1);
+    assert!(cards[0].detail.contains("Paste deletes the disk"));
+    assert_eq!(r.ops.store.open_asks().unwrap().len(), 1);
     inbox.close();
 }
 

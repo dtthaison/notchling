@@ -175,6 +175,7 @@ fn one_new_issue_starts_one_verifier_run_even_when_two_ticks_see_it() {
     r.github.transport().ok(LIST, &list, None);
     r.github.transport().ok(SINCE, &list, None);
     r.lists(&[], &[]);
+    serve(&r, &issue(5, "2026-12-01T10:00:00Z", "MEMBER"));
     r.say(OTHER);
     let first = w.tick(NOW_MS);
     assert_eq!(first.events, ["issue.new:octo/hello#5"]);
@@ -194,6 +195,7 @@ fn a_fresh_watcher_after_a_restart_does_not_verify_an_issue_twice() {
     let list = Value::Array(vec![issue(5, "2026-12-01T10:00:00Z", "MEMBER")]).to_string();
     r.github.transport().ok(LIST, &list, None);
     r.lists(&[], &[]);
+    serve(&r, &issue(5, "2026-12-01T10:00:00Z", "MEMBER"));
     r.say(OTHER);
     let (w, _) = watch(&r);
     w.tick(NOW_MS);
@@ -264,6 +266,7 @@ fn the_daily_verdict_cap_holds_new_issues_with_one_notice() {
     .to_string();
     r.github.transport().ok(LIST, &list, None);
     r.lists(&[], &[]);
+    serve(&r, &issue(5, "2026-12-01T10:00:00Z", "MEMBER"));
     r.say(OTHER);
     let tick = w.tick(NOW_MS);
     assert_eq!(tick.started, [(REPO.to_string(), 5)]);
@@ -422,6 +425,7 @@ fn edit_before_settlement_is_a_change() {
     let first = issue(5, "2026-12-01T10:00:00Z", "MEMBER");
     let mut edited = issue(5, "2026-12-02T10:00:00Z", "MEMBER");
     edited["body"] = serde_json::json!("new steps");
+    serve(&r, &first);
     r.github
         .transport()
         .ok(LIST, &Value::Array(vec![first]).to_string(), None)
@@ -492,6 +496,7 @@ fn an_outsiders_new_issue_is_stored_without_a_model_call() {
     let list = Value::Array(vec![issue(5, "2026-12-01T10:00:00Z", "NONE")]).to_string();
     r.github.transport().ok(LIST, &list, None);
     r.lists(&[], &[]);
+    serve(&r, &issue(5, "2026-12-01T10:00:00Z", "NONE"));
     let first = w.tick(NOW_MS);
     assert_eq!(first.started, [(REPO.to_string(), 5)]);
     assert!(r.judge.asked().is_empty());
@@ -681,10 +686,123 @@ fn checks_left_waiting_by_a_restart_run_two_at_a_time() {
     assert_eq!(r.judge.asked().len(), 17);
 }
 
+fn serve(r: &Rig, found: &Value) {
+    let route = format!("repos/octo/hello/issues/{}", found["number"]);
+    r.github.transport().ok(&route, &found.to_string(), None);
+}
+
+fn kept(r: &Rig) -> RepoWatch {
+    RepoWatch::from_json(&r.ops.store.watch_state(REPO).unwrap().unwrap())
+}
+
+#[test]
+fn a_waiting_check_reads_its_issue_again_when_its_turn_comes() {
+    let r = rig_with("watch-fresh", "maintainer", true);
+    let first = "2026-12-01T10:00:00Z";
+    let list = [5, 6, 7].map(|n| issue(n, first, "MEMBER"));
+    let transport = r.github.transport();
+    transport.ok(LIST, &json!(list).to_string(), None);
+    let mut edited = issue(5, "2026-12-01T10:05:00Z", "MEMBER");
+    edited["body"] = "Rewritten while it waited".into();
+    let mut closed = issue(6, "2026-12-01T10:06:00Z", "MEMBER");
+    closed["state"] = "closed".into();
+    serve(&r, &edited);
+    serve(&r, &closed);
+    transport.status("repos/octo/hello/issues/7", 404, &[]);
+    transport.ok(SINCE, &json!([edited, closed]).to_string(), None);
+    r.lists(&[], &[]);
+    r.say(OTHER);
+    let (w, _) = watch(&r);
+    assert_eq!(w.tick(NOW_MS).started.len(), 3);
+    r.run_jobs();
+    let asked = r.judge.asked();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].1.contains("Rewritten while it waited"));
+    assert_eq!(r.numbers(), [5]);
+    for tick in 1..4 {
+        let tick = w.tick(NOW_MS + tick * 300_000);
+        assert!(tick.started.is_empty(), "{:?}", tick.started);
+        r.run_jobs();
+    }
+    assert_eq!(r.judge.asked().len(), 1);
+    assert!(kept(&r).pending.is_empty(), "{:?}", kept(&r).pending);
+}
+
+#[test]
+fn a_waiting_check_that_github_does_not_answer_or_a_pause_stops_is_kept_for_later() {
+    let r = rig_with("watch-later", "maintainer", true);
+    let found = issue(5, "2026-12-01T10:00:00Z", "MEMBER");
+    let transport = r.github.transport();
+    transport.ok(LIST, &json!([found]).to_string(), None);
+    transport.ok(SINCE, "[]", None);
+    let route = "repos/octo/hello/issues/5";
+    transport.fail(route, Error::Unavailable("no network"));
+    r.lists(&[], &[]);
+    r.say(OTHER);
+    let (w, _) = watch(&r);
+    let five = [(REPO.to_string(), 5)];
+    assert_eq!(w.tick(NOW_MS).started, five);
+    r.run_jobs();
+    assert!(r.numbers().is_empty());
+    serve(&r, &found);
+    assert!(r.verifier.read(&r.target(), 5).is_err());
+    assert_eq!(w.tick(NOW_MS + 300_000).started, five);
+    r.ops.store.set_paused(Some(PROJECT), true).unwrap();
+    r.run_jobs();
+    assert!(r.judge.asked().is_empty());
+    assert!(r.numbers().is_empty());
+    r.ops.store.set_paused(Some(PROJECT), false).unwrap();
+    assert_eq!(w.tick(NOW_MS + 600_000).started, five);
+    r.run_jobs();
+    assert_eq!(r.numbers(), [5]);
+    let who = crate::github_watch::verdicts_key(PROJECT);
+    assert_eq!(r.ops.store.quota_used(&who, "verdicts", NOW_MS).unwrap(), 1);
+}
+
+#[test]
+fn a_waiting_recheck_reads_the_comments_made_while_it_waited() {
+    let r = rig_with("watch-comments", "maintainer", true);
+    let found = issue(6, "2026-12-01T10:00:00Z", "MEMBER");
+    let later = issue(6, "2026-12-02T10:00:00Z", "MEMBER");
+    let transport = r.github.transport();
+    serve(&r, &found);
+    transport.ok(LIST, &json!([found]).to_string(), None);
+    transport.ok(SINCE, &json!([later]).to_string(), None);
+    r.lists(&[], &[]);
+    r.say(OTHER);
+    let (w, _) = watch(&r);
+    let fetched = r.verifier.fetch(&r.target(), 6).unwrap();
+    r.put_verdict(6, "needs_details", NOW_MS - 1);
+    let mut row = r.stored(6).unwrap();
+    row.issue_hash = issue_hash(&fetched.title_hash, &fetched.body_hash);
+    r.ops.store.put_verdict(&row).unwrap();
+    let comment = |id: u64, body: &str| {
+        json!({"id": id, "user": {"login": "someone"}, "author_association": "NONE",
+            "created_at": "2027-02-01T00:00:00Z", "body": body})
+    };
+    let route = "repos/octo/hello/issues/6/comments";
+    let one = comment(1, "Version 2.1.");
+    transport.ok(route, &json!([one]).to_string(), None);
+    assert!(w.tick(NOW_MS).started.is_empty());
+    assert_eq!(w.tick(NOW_MS + 300_000).started, [(REPO.to_string(), 6)]);
+    let two = comment(2, "It needs dark mode.");
+    transport.ok(route, &json!([one, two]).to_string(), None);
+    assert_eq!(
+        r.github.issue_comments(&r.target().repo, 6).unwrap().len(),
+        1
+    );
+    r.run_jobs();
+    let asked = r.judge.asked();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].1.contains("@someone: Version 2.1."));
+    assert!(asked[0].1.contains("@someone: It needs dark mode."));
+}
+
 #[test]
 fn a_restart_repeats_no_check_that_is_done_for_an_unchanged_issue() {
     let r = rig("watch-restart-done");
     let list = [5, 6].map(|n| issue(n, "2026-12-01T10:00:00Z", "MEMBER"));
+    list.iter().for_each(|found| serve(&r, found));
     let list = Value::Array(list.to_vec()).to_string();
     let state = |r: &Rig| RepoWatch::from_json(&r.ops.store.watch_state(REPO).unwrap().unwrap());
     r.github.transport().ok(LIST, &list, None);

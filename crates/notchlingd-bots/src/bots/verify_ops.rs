@@ -1,7 +1,7 @@
 use crate::bots_ops::{bad, refuse, store_error, text_of, BotsOps};
 use crate::bots_reviews::shown;
 use crate::bots_verify::post::Poster;
-use crate::bots_verify::{Refusal, Verifier};
+use crate::bots_verify::{Place, Refusal, Verifier};
 use crate::github_watch::GithubWatch;
 use crate::op_group::OpGroup;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
@@ -106,8 +106,11 @@ impl VerifyOps {
         }
         let target = self.verifier.pick(project).map_err(refusal)?;
         self.bots.visible(caller, &target.project)?;
-        self.verifier.start(&target, number).map_err(refusal)?;
-        Ok(json!({"project": target.project, "number": number, "state": "working"}))
+        let state = match self.verifier.start(&target, number).map_err(refusal)? {
+            Place::Now => "working",
+            Place::Queued => "queued",
+        };
+        Ok(json!({"project": target.project, "number": number, "state": state}))
     }
 
     fn settings(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
