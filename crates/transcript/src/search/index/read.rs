@@ -3,6 +3,7 @@ use crate::search::{
     claude_line, codex_line, notchling_line, IndexedSession, SessionMeta, SessionTextBuilder,
     SessionTool, TranscriptLine, MAX_LINE_BYTES,
 };
+use crate::sessions::own_runs::is_own_run;
 use crate::transcript::agent as agent_transcript;
 use crate::transcript::codex as codex_transcript;
 use crate::transcript::scan::{scan_lines, Line};
@@ -158,6 +159,9 @@ fn run(
     }
     if tool == SessionTool::Claude || (tool == SessionTool::Notchling && meta.folder.is_empty()) {
         meta.folder = builder.cwd().unwrap_or("").to_string();
+    }
+    if is_own_run(&meta.folder) {
+        return Read1::Empty;
     }
     meta.title = match codex_meta.and_then(|m| m.title) {
         Some(t) => t,

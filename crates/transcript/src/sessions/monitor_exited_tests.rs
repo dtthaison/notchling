@@ -476,3 +476,22 @@ fn keeps_a_three_day_old_ended_session_with_seven_days_and_drops_it_with_one_day
     let ten_days_later = poll_at(&mut monitor, &w.roots, &[], NOW + 10 * 24 * HOUR);
     assert_eq!(exited_ids(&ten_days_later), vec!["fresh"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_bots_own_run_saved_by_an_older_notchling_is_left_out() {
+    let w = World::new();
+    w.session("home/.claude/sessions/41.json", "mine", 41);
+    w.session("home/.claude/sessions/42.json", "helper", 42);
+    let mut older = w.monitor();
+    poll(&mut older, &w.roots, &[]);
+    poll(&mut older, &w.roots, &[41, 42]);
+    assert_eq!(w.stored(), ["helper", "mine"]);
+    let own = "/w/notchling-bots-review/0123456789abcdef0123456789abcdef/empty";
+    let saved = std::fs::read_to_string(&w.file).unwrap();
+    std::fs::write(&w.file, saved.replace("/w/helper", own)).unwrap();
+
+    let rows = poll(&mut w.monitor(), &w.roots, &[41, 42]);
+    let ids: Vec<&str> = rows.iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(ids, ["mine"]);
+}

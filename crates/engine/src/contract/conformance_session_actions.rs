@@ -198,12 +198,12 @@ fn antigravity_remove(root: &Path) -> bool {
     };
     let data = keep.0.join("data");
     let used = row.modified * 1000.0;
-    let Ok(removed) = removed_sessions::remember(&data, &row.row_id(), used + 1.0) else {
+    let Ok(removed) = removed_sessions::remember(&data, &row.row_id(), used + 1.0, None) else {
         return false;
     };
     let kept = agy_summaries::rows(&home, &keep.0.join("copy"), row.modified + 1.0);
-    removed.hides(&row.row_id(), used)
-        && !removed.hides(&row.row_id(), used + 2.0)
+    removed.hides(&row.row_id(), used, None)
+        && !removed.hides(&row.row_id(), used + 2.0, None)
         && kept.iter().any(|r| r.id == row.id)
 }
 

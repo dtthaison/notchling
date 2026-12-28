@@ -29,7 +29,7 @@ pub fn antigravity_root(folder: &Path) -> PathBuf {
     let db = Connection::open(root.join(summaries::DB_NAME)).unwrap();
     db.execute_batch(
         "CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, \
-         workspace_uris TEXT, status TEXT, last_modified_time TEXT, nesting_depth INTEGER);",
+         workspace_uris TEXT, status TEXT, last_modified_time TEXT, nesting_depth INTEGER, step_count INTEGER);",
     )
     .unwrap();
     let uris = json!([format!("file://{}", folder.display())]).to_string();
@@ -45,7 +45,7 @@ pub fn antigravity_root(folder: &Path) -> PathBuf {
         )
     };
     db.execute(
-        "INSERT INTO conversation_summaries VALUES (?1, 'Edit hello', '', ?2, 'IDLE', ?3, 0)",
+        "INSERT INTO conversation_summaries VALUES (?1, 'Edit hello', '', ?2, 'IDLE', ?3, 0, 4)",
         rusqlite::params![SESSION, uris, when],
     )
     .unwrap();

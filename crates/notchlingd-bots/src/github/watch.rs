@@ -2,11 +2,9 @@ use crate::bots_loop::Sweep;
 use crate::bots_verify::{Refusal, Target, Verifier, BOT};
 use notchling_work::bots::verify::{issue_hash, Outcome};
 use notchling_work::bots::verify_settings::VerifySettings;
-use notchling_work::bots::verify_trust::Trust;
 use notchling_work::bots::BotStore;
-use notchling_work::github::issues::Comment;
 use notchling_work::github::watch::{every_ms, Event, EventKind, Failure, RecheckRoom, RepoWatch};
-use notchling_work::github::{timestamp, GitHub, Issue, Page, Untrusted};
+use notchling_work::github::{GitHub, Issue, Page};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -14,7 +12,6 @@ pub const TICK_MS: i64 = 60_000;
 pub const VERDICTS: &str = "verdicts";
 pub const RECHECKS: &str = "rechecks";
 const VERIFY_COMMAND: &str = "/notchling verify";
-const COMMENTS_HEADING: &str = "Comments since the last check (also data):";
 const RECHECK: [Outcome; 3] = [
     Outcome::NeedsDetails,
     Outcome::NotReproduced,
@@ -112,65 +109,16 @@ impl GithubWatch {
         }
     }
 
-    fn comments_since(&self, target: &Target, since_ms: i64, issue: &Issue) -> Vec<Comment> {
-        let Ok(comments) = self.github.issue_comments(&target.repo, issue.number) else {
-            return Vec::new();
-        };
-        let own = self.verifier.app_login_for(target);
-        comments
-            .into_iter()
-            .filter(|c| {
-                timestamp(&c.created_at).is_ok_and(|s| (s as i64).saturating_mul(1000) > since_ms)
-            })
-            .filter(|c| {
-                !own.as_deref()
-                    .is_some_and(|l| l.eq_ignore_ascii_case(&c.author))
-            })
-            .collect()
-    }
-
-    fn member(&self, target: &Target, comment: &Comment) -> bool {
-        self.verifier
-            .trust_of_author(target, &comment.association, &comment.author)
-            == Trust::Collaborator
-    }
-
     fn asked_again(&self, target: &Target, since_ms: i64, issue: &Issue, again: bool) -> bool {
-        self.comments_since(target, since_ms, issue)
+        self.verifier
+            .comments_since(target, since_ms, issue)
             .iter()
             .any(|c| {
-                let member = self.member(target, c);
+                let member = self.verifier.member(target, c);
                 let command = c.body.expose().lines().any(|l| l.trim() == VERIFY_COMMAND);
                 (member && command)
                     || (again && (member || c.author.eq_ignore_ascii_case(&issue.author)))
             })
-    }
-
-    fn with_comments(&self, target: &Target, mut issue: Issue) -> Issue {
-        let Some(before) = self
-            .store
-            .verdict(&target.repo.full(), issue.number)
-            .ok()
-            .flatten()
-        else {
-            return issue;
-        };
-        let said: Vec<String> = self
-            .comments_since(target, before.created_ms, &issue)
-            .into_iter()
-            .filter(|c| self.member(target, c) || c.author.eq_ignore_ascii_case(&issue.author))
-            .map(|c| format!("@{}: {}", c.author, c.body.expose().trim()))
-            .collect();
-        if said.is_empty() {
-            return issue;
-        }
-        let body = format!(
-            "{}\n\n{COMMENTS_HEADING}\n{}",
-            issue.body.expose(),
-            said.join("\n\n")
-        );
-        issue.body = Untrusted::new(body);
-        issue
     }
 
     pub fn tick(&self, now_ms: i64) -> Tick {
@@ -400,7 +348,11 @@ impl GithubWatch {
                     }
                 }
             }
-            let used = self.store.quota_used(&who, VERDICTS, now_ms).unwrap_or(cap);
+            let used = self
+                .store
+                .quota_used(&who, VERDICTS, now_ms)
+                .unwrap_or(cap)
+                .saturating_add(self.verifier.owed(&target.project, number));
             if !reserved && used >= cap {
                 self.notices.capped(&target.project, &target.repo.full());
                 return;
@@ -409,13 +361,6 @@ impl GithubWatch {
                 Some(issue) => Ok(issue.clone()),
                 None => self.verifier.fetch(target, number),
             };
-            let issue = issue.map(|issue| {
-                if recheck {
-                    self.with_comments(target, issue)
-                } else {
-                    issue
-                }
-            });
             let started =
                 issue.and_then(|issue| self.verifier.start_pending(target, issue, watch, now_ms));
             match started {

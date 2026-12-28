@@ -166,7 +166,7 @@ fn bind_judge(
     personal.bind_judge(crate::bots_personal_judge::delegate_judge(
         judge_run,
         pool,
-        layout.data_dir.join("bots").join("judge"),
+        notchling_engine::sessions::own_runs::judge_root(&layout.data_dir),
     ));
 }
 

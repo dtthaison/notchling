@@ -3,6 +3,7 @@ use crate::acting_ops_tests::FakeRoom;
 use crate::outbox_runners::Delivery;
 use notchling_engine::tools::acp::fake::FakeSpawner;
 use notchling_engine::tools::agy_sidecar::jobs::Patience;
+use std::collections::HashSet;
 use std::sync::atomic::AtomicU32;
 
 const OURS: &str = "79ba6320-1b32-46fe-838d-9bb614eb992d";
@@ -339,6 +340,36 @@ fn a_conversation_the_sidecar_just_started_is_a_row_at_once_before_the_app_lists
     assert_eq!(read["open"], true);
     assert!(w.ops.app.is_app(FRESH));
     assert!(w.spawner.calls().is_empty());
+}
+
+#[test]
+fn a_turn_the_app_left_open_when_it_quit_is_not_working() {
+    let row = |w: &World| w.ops.app.row(OURS).expect("the row").running;
+    let working = |w: &World| {
+        let id = json!({"id": format!("agy:{OURS}")});
+        w.ops.call(CONVERSATION, &id).unwrap()["working"] == true
+    };
+    for app_is_open in [true, false] {
+        let w = world("app-quit");
+        let root = notchling_engine::tools::agy::app_store::root_beside(&w.ops.setup.root);
+        let store = root.join(notchling_engine::tools::agy::summaries::DB_NAME);
+        let db = rusqlite::Connection::open(store).unwrap();
+        let running = "UPDATE conversation_summaries SET status = 'CASCADE_RUN_STATUS_RUNNING', \
+             last_modified_time = ?2 WHERE conversation_id = ?1";
+        let at = "2099-11-18 15:30:00.000000+00:00";
+        assert_eq!(db.execute(running, [OURS, at]).unwrap(), 1);
+        let log = notchling_engine::tools::agy::app_store::log_path(&root, OURS);
+        let mut text = std::fs::read_to_string(&log).unwrap();
+        text.push_str(r#"{"step_index":4,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2099-11-18T15:30:00Z","content":"x <SYSTEM_MESSAGE>\n[Message] timestamp=2099-11-18T15:30:00Z sender=system priority=MESSAGE_PRIORITY_HIGH content=Now count to three.\n</SYSTEM_MESSAGE>"}"#);
+        std::fs::write(&log, text + "\n").unwrap();
+        w.ops
+            .app
+            .set_held(Arc::new(move || (!app_is_open).then(HashSet::new)));
+        assert_eq!(row(&w), app_is_open);
+        w.ops.app.started(FRESH, "Just started");
+        assert_eq!(w.ops.app.row(FRESH).unwrap().running, app_is_open);
+        assert_eq!(working(&w), app_is_open);
+    }
 }
 
 #[path = "removal_app_tests.rs"]

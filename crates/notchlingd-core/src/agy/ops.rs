@@ -3,6 +3,7 @@ use crate::acting_ops::{broad_folder, text_arg, Room};
 use crate::agy_app::{AppSessions, NOT_SIDECAR};
 use crate::agy_elsewhere::Elsewhere;
 use crate::agy_phone::{LogReads, PhoneRead};
+use crate::agy_programs::Programs;
 use crate::agy_sidecar_ops::SidecarLink;
 use crate::agy_sink::{lock, now_secs, row_id, DaemonSink, Shared, Started};
 use crate::catalog_ops::CatalogService;
@@ -92,6 +93,7 @@ pub struct AgyOps {
     left: OnceLock<Arc<LeftTurns>>,
     preparing: delivery::Preparing,
     removals: OnceLock<Arc<notchling_engine::removed_sessions::Removals>>,
+    cli_held: OnceLock<crate::agy_programs::Held>,
 }
 
 fn bad(message: impl Into<String>) -> ApiError {
@@ -156,6 +158,7 @@ impl AgyOps {
             left: OnceLock::new(),
             preparing: delivery::Preparing::default(),
             removals: OnceLock::new(),
+            cli_held: OnceLock::new(),
         }
     }
 
@@ -297,10 +300,10 @@ impl AgyOps {
     }
 
     fn titled_sessions(&self) -> Vec<TitledSession> {
-        let removed = self.removed();
+        let hidden = self.hidden();
         self.rows()
             .into_iter()
-            .filter(|r| !removed.hides(&r.row_id(), r.modified * 1000.0))
+            .filter(|r| !hidden.hides(&r.row_id(), r.modified * 1000.0))
             .map(|r| TitledSession {
                 id: r.id,
                 title: r.title,
@@ -464,8 +467,8 @@ impl AgyOps {
                 ));
             }
         }
-        let removed = self.removed();
-        out.retain(|row| !removed.hides(row["id"].as_str().unwrap_or_default(), since(row)));
+        let hidden = self.hidden();
+        out.retain(|row| !hidden.hides(row["id"].as_str().unwrap_or_default(), since(row)));
         out.sort_by(|a, b| since(b).total_cmp(&since(a)));
         Value::Array(out)
     }
@@ -797,7 +800,7 @@ impl AgyOps {
             agy::find_binary(&home)
         };
         let settings = layout.data_dir.join("settings.json");
-        AgyOps::new(
+        let ops = AgyOps::new(
             acting,
             room,
             Arc::new(AcpLaunches::new(
@@ -815,9 +818,10 @@ impl AgyOps {
                 dispatch_wait: DISPATCH_WAIT,
                 timing: Timing::default(),
             },
-        )
-        .with_settings(settings)
-        .keeping_removals_in(layout.data_dir.clone())
+        );
+        ops.set_programs(Programs::for_layout(layout));
+        ops.with_settings(settings)
+            .keeping_removals_in(layout.data_dir.clone())
     }
 }
 

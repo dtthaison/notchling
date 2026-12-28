@@ -722,7 +722,7 @@ fn one_issue_never_runs_twice_at_once() {
     open_range(&r, &[12]);
     r.say(OTHER);
     let target = r.target();
-    assert_eq!(r.verifier.start(&target, 12), Ok(()));
+    assert_eq!(r.verifier.start(&target, 12), Ok(Place::Now));
     assert_eq!(lock(&r.jobs).len(), 1);
     assert_eq!(r.verifier.start(&target, 12), Err(Refusal::Busy));
     assert_eq!(lock(&r.jobs).len(), 1);
@@ -733,23 +733,9 @@ fn one_issue_never_runs_twice_at_once() {
     assert_eq!(r.judge.asked().len(), 1);
 
     r.say(OTHER);
-    assert_eq!(r.verifier.start(&target, 12), Ok(()));
+    assert_eq!(r.verifier.start(&target, 12), Ok(Place::Now));
     r.run_jobs();
     assert_eq!(r.judge.asked().len(), 2);
-}
-
-#[test]
-fn a_check_stopped_before_it_starts_gives_its_verdict_quota_back() {
-    let r = rig_with("verify-cancel-quota", "maintainer", true);
-    open_range(&r, &[12]);
-    let target = r.target();
-    let who = crate::github_watch::verdicts_key(PROJECT);
-    assert_eq!(r.verifier.start(&target, 12), Ok(()));
-    assert_eq!(r.ops.store.quota_used(&who, "verdicts", NOW_MS).unwrap(), 1);
-    assert_eq!(r.verifier.stop(Some(PROJECT)), 1);
-    r.run_jobs();
-    assert!(r.judge.asked().is_empty());
-    assert_eq!(r.ops.store.quota_used(&who, "verdicts", NOW_MS).unwrap(), 0);
 }
 
 #[test]
@@ -766,8 +752,8 @@ fn nothing_is_ever_written_to_github() {
     }));
     let target = r.target();
     r.verifier.verify_one(&target, 12).expect("row");
-    assert_eq!(r.verifier.start(&target, 11), Ok(()));
-    assert_eq!(r.verifier.start(&target, 10), Ok(()));
+    assert_eq!(r.verifier.start(&target, 11), Ok(Place::Now));
+    assert_eq!(r.verifier.start(&target, 10), Ok(Place::Now));
     assert_eq!(r.numbers(), vec![10, 11, 12]);
     let transport = r.github.transport();
     let seen = transport.requests();

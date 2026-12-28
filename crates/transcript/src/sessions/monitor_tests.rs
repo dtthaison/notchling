@@ -292,3 +292,26 @@ mod default_probe {
         assert!(!alive(i32::MAX as u32 + 1));
     }
 }
+
+const OWN_RUN: &str = "/w/notchling-bots-verify/0123456789abcdef0123456789abcdef/empty";
+
+#[cfg(unix)]
+#[test]
+fn a_bots_own_run_is_no_row_alive_or_ended() {
+    let w = world(None);
+    let session = |id: &str, pid: u32, cwd: &str| {
+        w.tmp.write(
+            &format!("home/.claude/sessions/{pid}.json"),
+            &format!(
+                r#"{{"sessionId":"{id}","pid":{pid},"status":"busy","cwd":"{cwd}","statusUpdatedAt":{}}}"#,
+                NOW - 1000
+            ),
+        );
+    };
+    session("mine", 41, "/w/app");
+    session("helper", 42, OWN_RUN);
+    let mut monitor = Monitor::default();
+    let ids = |rows: Vec<Agent>| rows.into_iter().map(|a| a.id).collect::<Vec<_>>();
+    assert_eq!(ids(poll(&mut monitor, &w.roots, &[])), ["mine"]);
+    assert_eq!(ids(poll(&mut monitor, &w.roots, &[42])), ["mine"]);
+}

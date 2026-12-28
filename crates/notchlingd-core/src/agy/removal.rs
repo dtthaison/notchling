@@ -1,28 +1,51 @@
 use super::*;
-use notchling_engine::removed_sessions::{Removals, Removed};
+use crate::agy_programs::{without_ended, Programs};
+use notchling_engine::removed_sessions::{Hidden, Removals};
+use notchling_engine::tools::agy::marks;
 
 impl AgyOps {
     pub fn keeping_removals_in(self, data_dir: PathBuf) -> AgyOps {
-        let _ = self.removals.set(Arc::new(Removals::new(data_dir)));
+        let (root, copy_dir) = (self.setup.root.clone(), self.setup.copy_dir.clone());
+        let removals =
+            Removals::new(data_dir).measured_by(Arc::new(move || marks::lengths(&root, &copy_dir)));
+        let _ = self.removals.set(Arc::new(removals));
         self
+    }
+
+    pub(crate) fn set_programs(&self, programs: Programs) {
+        self.app.set_held(programs.app);
+        let _ = self.cli_held.set(programs.cli);
     }
 
     pub fn removals(&self) -> Option<Arc<Removals>> {
         self.removals.get().cloned()
     }
 
-    pub(crate) fn removed(&self) -> Arc<Removed> {
+    pub(crate) fn hidden(&self) -> Hidden {
         self.removals
             .get()
-            .map(|removals| removals.current())
+            .map(|removals| removals.hidden())
             .unwrap_or_default()
     }
 
     pub fn runs(&self, row: &str) -> bool {
         row.strip_prefix("agy:").is_some_and(|session| {
             self.busy_turn(row)
-                || (self.app.is_app(session) && self.app.read(session, CONVERSATION_BYTES).working)
+                || if self.app.is_app(session) {
+                    self.app.read(session, CONVERSATION_BYTES).working
+                } else {
+                    self.listed_running(session)
+                }
         })
+    }
+
+    fn listed_running(&self, session: &str) -> bool {
+        let rows = self.rows();
+        let rows = match self.cli_held.get() {
+            Some(held) => without_ended(rows, held),
+            None => rows,
+        };
+        rows.iter().any(|row| row.id == session && row.running)
     }
 
     fn last_used(&self, session: &str) -> Option<f64> {
@@ -39,7 +62,7 @@ impl AgyOps {
         let row = row_id(&session);
         let used = self
             .last_used(&session)
-            .filter(|used| !self.removed().hides(&row, used * 1000.0))
+            .filter(|used| !self.hidden().hides(&row, used * 1000.0))
             .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
         if self.runs(&row) {
             return Err(bad(notchling_locale::chat::session_remove_running()).with_reason("usage"));

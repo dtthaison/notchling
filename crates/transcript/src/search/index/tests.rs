@@ -670,3 +670,36 @@ fn a_stamp_survives_the_database_exactly() {
         assert_eq!(back, modified, "{text}");
     }
 }
+
+#[test]
+fn a_bots_own_run_is_not_found_even_when_an_older_notchling_indexed_it() {
+    let dir = TempDir::new("idx-own-run");
+    let own = "/w/notchling-bots-verify/0123456789abcdef0123456789abcdef/empty";
+    transcript(
+        &dir,
+        "claude/projects/-own/helper.jsonl",
+        &[user("classify the zebra issue", own)],
+        1200.0,
+    );
+    transcript(
+        &dir,
+        "claude/projects/-w-app/mine.jsonl",
+        &[user("feed the zebra", "/w/app")],
+        1200.0,
+    );
+    let roots = roots(&dir);
+    let index = SessionIndex::new(None);
+    let mut old = scan::claude(&roots.claude, now(), None)
+        .into_iter()
+        .map(|c| c.meta)
+        .find(|m| m.session_id == "helper")
+        .unwrap();
+    old.folder = own.to_string();
+    index.put(vec![IndexedSession::new(old, "classify the zebra".into())]);
+    assert_eq!(keys(&index, &["zebra"]).len(), 1);
+
+    index.refresh(&roots, now());
+    let found = keys(&index, &["zebra"]);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].ends_with("mine"), "{found:?}");
+}

@@ -315,21 +315,73 @@ pub fn stdout_path(pid: u32) -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn written_files(pid: u32) -> Vec<PathBuf> {
-    let Ok(pid) = libc::c_int::try_from(pid) else {
-        return Vec::new();
-    };
+fn open_vnodes(pid: u32) -> Option<Vec<(u32, u32, PathBuf)>> {
+    let pid = libc::c_int::try_from(pid).ok()?;
     let mut fds = vec![[0i32; 2]; FD_LIST_MAX];
     let size = std::mem::size_of_val(fds.as_slice()) as libc::c_int;
     // SAFETY: the buffer holds `size` writable bytes of (fd, type) pairs.
     let n = unsafe { libc::proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds.as_mut_ptr().cast(), size) };
-    let Some(n) = usize::try_from(n).ok().filter(|n| *n < size as usize) else {
-        return Vec::new();
-    };
-    fds.iter()
-        .take(n / std::mem::size_of::<[i32; 2]>())
-        .filter(|[_, kind]| *kind as u32 == PROX_FDTYPE_VNODE)
-        .filter_map(|[fd, _]| vnode_of(pid, *fd))
+    let n = usize::try_from(n)
+        .ok()
+        .filter(|n| *n > 0 && *n < size as usize)?;
+    Some(
+        fds.iter()
+            .take(n / std::mem::size_of::<[i32; 2]>())
+            .filter(|[_, kind]| *kind as u32 == PROX_FDTYPE_VNODE)
+            .filter_map(|[fd, _]| vnode_of(pid, *fd))
+            .collect(),
+    )
+}
+
+#[cfg(target_os = "macos")]
+pub fn open_files(pid: u32) -> Option<Vec<PathBuf>> {
+    let open = open_vnodes(pid)?;
+    Some(open.into_iter().map(|(_, _, path)| path).collect())
+}
+
+#[cfg(target_os = "linux")]
+pub fn open_files(pid: u32) -> Option<Vec<PathBuf>> {
+    let dir = std::fs::read_dir(format!("/proc/{pid}/fd")).ok()?;
+    Some(
+        dir.flatten()
+            .filter_map(|entry| std::fs::read_link(entry.path()).ok())
+            .filter(|path| path.is_absolute())
+            .collect(),
+    )
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn open_files(_pid: u32) -> Option<Vec<PathBuf>> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+pub fn command(pid: u32) -> Option<String> {
+    let name: Vec<u8> = bsdinfo(pid)?
+        .pbi_comm
+        .iter()
+        .map(|c| *c as u8)
+        .take_while(|b| *b != 0)
+        .collect();
+    (!name.is_empty()).then(|| String::from_utf8_lossy(&name).into_owned())
+}
+
+#[cfg(target_os = "linux")]
+pub fn command(pid: u32) -> Option<String> {
+    let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+    Some(name.trim_end().to_string())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn command(_pid: u32) -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+pub fn written_files(pid: u32) -> Vec<PathBuf> {
+    open_vnodes(pid)
+        .unwrap_or_default()
+        .into_iter()
         .filter(|(flags, status, _)| flags & FD_WRITE != 0 && status & FD_CLOSE_ON_EXEC != 0)
         .map(|(_, _, path)| path)
         .collect()

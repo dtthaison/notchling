@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[test]
 fn a_desktop_app_conversation_is_removed_and_its_files_stay() {
@@ -24,9 +25,15 @@ fn a_desktop_app_conversation_that_runs_is_not_removed() {
             [OURS],
         )
         .unwrap();
-    let e = w
-        .ops
-        .remove_session(&json!({"id": format!("agy:{OURS}")}))
-        .unwrap_err();
+    let open = Arc::new(AtomicBool::new(true));
+    let app_is_open = open.clone();
+    w.ops.app.set_held(Arc::new(move || {
+        (!app_is_open.load(Ordering::SeqCst)).then(HashSet::new)
+    }));
+    let id = format!("agy:{OURS}");
+    let e = w.ops.remove_session(&json!({"id": id})).unwrap_err();
     assert_eq!(e.message, "Stop this session before removing it.");
+    open.store(false, Ordering::SeqCst);
+    assert!(!w.ops.runs(&id));
+    w.ops.remove_session(&json!({"id": id})).unwrap();
 }

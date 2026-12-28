@@ -3,8 +3,8 @@ pub mod children;
 pub mod config;
 pub mod elsewhere;
 mod live;
+pub mod marks;
 pub mod runner;
-pub mod session_actions;
 pub mod summaries;
 
 pub use config::{AgyCommand, ConfigOption, ConfigValue, Permission};

@@ -1,5 +1,5 @@
 use crate::left_turns::LeftTurns;
-use notchling_engine::removed_sessions::{Removals, Removed};
+use notchling_engine::removed_sessions::{Hidden, Removals};
 use notchling_engine::sessions::{Agent, AgentGroup};
 use notchling_platform::watch::Batch;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
@@ -157,7 +157,7 @@ struct State {
     hidden: Arc<HashSet<String>>,
     ours: HashSet<String>,
     left: BTreeSet<String>,
-    removed: Arc<Removed>,
+    gone: Hidden,
     tools: Vec<ToolSlot>,
     sent: Lists,
     out: VecDeque<Lists>,
@@ -228,7 +228,7 @@ impl Kept {
                 hidden,
                 ours: HashSet::new(),
                 left: BTreeSet::new(),
-                removed: Arc::default(),
+                gone: Hidden::default(),
                 tools,
                 sent: Lists::default(),
                 out: VecDeque::new(),
@@ -330,12 +330,12 @@ impl Kept {
             ours = self.runs();
         }
         let left = self.left.get().map(|left| left.held()).unwrap_or_default();
-        let removed = self.removals.get().map(|r| r.current()).unwrap_or_default();
+        let gone = self.removals.get().map(|r| r.hidden()).unwrap_or_default();
         let mut state = lock(&self.state);
-        let moved = state.ours != ours || state.left != left || state.removed != removed;
+        let moved = state.ours != ours || state.left != left || state.gone != gone;
         state.ours = ours;
         state.left = left;
-        state.removed = removed;
+        state.gone = gone;
         if read || moved {
             self.note(&mut state);
         }
@@ -452,7 +452,7 @@ impl Kept {
             .filter(|((source, _), _)| only.is_none_or(|tool| tool == source.tool))
             .flat_map(|(_, tool)| tool.rows.value.iter().flatten())
             .filter(|agent| !state.hidden.contains(&agent.id) && listed.insert(&agent.id))
-            .filter(|agent| !state.removed.hides(&agent.id, agent.since_ms as f64))
+            .filter(|agent| !state.gone.hides(&agent.id, agent.since_ms as f64))
             .map(|agent| state.shown(agent))
             .collect()
     }

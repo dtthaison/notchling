@@ -65,6 +65,7 @@ use notchling_engine::control::launcher::claude_path;
 use notchling_engine::control::RealLauncher;
 use notchling_engine::machines::process::ProcessRunner;
 use notchling_engine::organizations::Organizations;
+use notchling_engine::sessions::own_runs;
 use notchling_platform::paths::Os;
 use notchling_work::bots::cost::LedgerSource;
 use notchling_work::bots::outputs::OutputStore;
@@ -151,6 +152,7 @@ fn build_verifier(
         std::env::var_os("CODEX_HOME").as_deref(),
     );
     let work = std::env::temp_dir().join("notchling-verify");
+    let own_root = std::env::temp_dir().join(own_runs::VERIFY_ROOT);
     let fence = crate::bots_verify_repro::real::fence_for(&real_home, &layout.data_dir);
     let reproducer = crate::bots_verify_repro::MacReproducer::new(
         Arc::new(crate::bots_verify_repro::real::GitTrees::new(
@@ -168,6 +170,7 @@ fn build_verifier(
             )),
             Arc::new(crate::bots_verify_repro::real::DelegateWriter::new(
                 folders.clone(),
+                own_root.clone(),
                 claude.clone(),
             )),
         ])),
@@ -183,11 +186,7 @@ fn build_verifier(
         store.clone(),
         Arc::new(crate::acting_ops::now_ms),
     );
-    let judge = Arc::new(RealReviewer::new(
-        folders,
-        std::env::temp_dir().join("notchling-bots-verify"),
-        claude,
-    ));
+    let judge = Arc::new(RealReviewer::new(folders, own_root, claude));
     Verifier::new(
         store.clone(),
         reads,

@@ -118,7 +118,8 @@ impl Source {
         let keep_everything = root.fixture.is_some();
         Source {
             locator: Locator::new(root.fixture.clone()),
-            agy_list: AgyList::shared(root.antigravity_dir.clone(), root.antigravity_copy_dir()),
+            agy_list: AgyList::shared(root.antigravity_dir.clone(), root.antigravity_copy_dir())
+                .keeping_removals_in(root.data_dir.clone()),
             root,
             monitor,
             keep_everything,

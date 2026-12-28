@@ -5,6 +5,7 @@ mod toggle;
 use super::corpus_pages;
 use super::PageEntry;
 use crate::pages::PageLibrary;
+use crate::sessions::own_runs::is_own_run;
 
 use super::fts::SearchDb;
 use super::range::IndexRange;
@@ -463,6 +464,7 @@ impl SessionIndex {
             let known: HashMap<String, (f64, i64)> = state
                 .sessions
                 .iter()
+                .filter(|m| !is_own_run(&m.folder))
                 .map(|m| (m.key.clone(), (m.modified, m.size)))
                 .collect();
             (known, state.empty.clone())
@@ -494,6 +496,7 @@ impl SessionIndex {
                     }
                 }
                 Read1::Empty => {
+                    live.remove(&key);
                     empty.insert(key, stamp);
                 }
                 Read1::Gone => {}

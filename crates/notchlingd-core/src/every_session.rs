@@ -1,5 +1,6 @@
 use crate::acting_ops::Room;
 use crate::agy_ops::AgyOps;
+use crate::agy_programs::{without_ended, Held, Programs};
 use crate::layout::Layout;
 use crate::left_turns::LeftTurns;
 use notchling_bridge::live::ForeignLive;
@@ -8,6 +9,7 @@ use notchling_engine::bridge::foreign::{self, ForeignRow, Tool};
 use notchling_engine::contract::flows::delegate_jobs;
 use notchling_engine::contract::Tool as RowTool;
 use notchling_engine::sessions::history;
+use notchling_engine::sessions::own_runs::is_own_run;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::tools::agy::app_store;
 use notchling_engine::tools::agy::summaries::{self, Row};
@@ -59,17 +61,23 @@ struct Roots {
     within_days: Option<i64>,
     agy_root: PathBuf,
     agy_copy_dir: PathBuf,
+    agy_programs: Programs,
     data_dir: PathBuf,
 }
 
 impl EverySession {
     pub fn new(layout: &Layout) -> EverySession {
+        EverySession::with_programs(layout, Programs::for_layout(layout))
+    }
+
+    pub fn with_programs(layout: &Layout, agy_programs: Programs) -> EverySession {
         EverySession::over(Roots {
             codex_sessions: layout.codex_dir().join("sessions"),
             agent_home: layout.agent_dir(),
             within_days: (!layout.fixture).then_some(CODEX_DAYS),
             agy_root: layout.antigravity_dir(),
             agy_copy_dir: layout.antigravity_copy_dir(),
+            agy_programs,
             data_dir: layout.data_dir.clone(),
         })
     }
@@ -81,6 +89,7 @@ impl EverySession {
             within_days: None,
             agy_root: PathBuf::new(),
             agy_copy_dir: PathBuf::new(),
+            agy_programs: Programs::unknown(),
             data_dir: PathBuf::new(),
         })
     }
@@ -296,7 +305,7 @@ fn codex_source(roots: &Roots) -> Source {
                 .flat_map(|paths| {
                     paths
                         .iter()
-                        .filter(|path| !is_child(path))
+                        .filter(|path| !is_inner(path))
                         .take(CODEX_ROWS)
                         .filter_map(|path| codex_list::session(path))
                 })
@@ -309,15 +318,17 @@ fn codex_source(roots: &Roots) -> Source {
 type ReadStore = fn(&Path, &Path, f64, Duration) -> Option<Vec<Row>>;
 
 fn antigravity_cli_source(roots: &Roots) -> Source {
-    antigravity_source(roots, roots.agy_root.clone(), summaries::rows_checked)
+    let held = roots.agy_programs.cli.clone();
+    antigravity_source(roots, roots.agy_root.clone(), summaries::rows_checked, held)
 }
 
 fn antigravity_app_source(roots: &Roots) -> Source {
     let folder = app_store::root_beside(&roots.agy_root);
-    antigravity_source(roots, folder, app_store::rows_checked)
+    let held = roots.agy_programs.app.clone();
+    antigravity_source(roots, folder, app_store::rows_checked, held)
 }
 
-fn antigravity_source(roots: &Roots, folder: PathBuf, read: ReadStore) -> Source {
+fn antigravity_source(roots: &Roots, folder: PathBuf, read: ReadStore, held: Held) -> Source {
     let root = roots.agy_root.clone();
     let copy_dir = roots.agy_copy_dir.clone();
     Source {
@@ -326,7 +337,7 @@ fn antigravity_source(roots: &Roots, folder: PathBuf, read: ReadStore) -> Source
         read: Box::new(move |_, now_ms| {
             let now_secs = now_ms as f64 / 1000.0;
             read(&root, &copy_dir, now_secs, Duration::ZERO)
-                .map(|rows| rows.iter().map(agy_agent).collect())
+                .map(|rows| without_ended(rows, &held).iter().map(agy_agent).collect())
         }),
     }
 }
@@ -433,7 +444,7 @@ pub fn agy_agent(row: &Row) -> Agent {
     }
 }
 
-fn is_child(path: &Path) -> bool {
+fn is_inner(path: &Path) -> bool {
     let Ok(file) = std::fs::File::open(path) else {
         return false;
     };
@@ -447,7 +458,9 @@ fn is_child(path: &Path) -> bool {
     };
     let payload = &first["payload"];
     let named = |key: &str| payload[key].as_str().is_some_and(|s| !s.is_empty());
-    named("parent_thread_id") || payload["thread_source"].as_str() == Some("subagent")
+    named("parent_thread_id")
+        || payload["thread_source"].as_str() == Some("subagent")
+        || payload["cwd"].as_str().is_some_and(is_own_run)
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
