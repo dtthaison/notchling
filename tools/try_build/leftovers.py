@@ -33,10 +33,11 @@ def own(folder):
     return private and stat.S_ISREG(mark.st_mode) and found.st_uid == mark.st_uid == os.getuid()
 
 
-def abandoned(base, rows):
+def abandoned(base, table):
     folders = [os.path.join(os.path.realpath(base), name) for name in sorted(os.listdir(base)) if name.startswith(PREFIX)]
-    for folder in filter(own, folders):
-        owner = read(os.path.join(folder, MARK))
+    owners = [(folder, read(os.path.join(folder, MARK))) for folder in filter(own, folders)]
+    rows = table() if owners else {}
+    for folder, owner in owners:
         now = rows.get(owner.get("pid"))
         if owner.get("started") and not (now and now.started == owner["started"]):
             yield folder
@@ -58,4 +59,4 @@ def sweep(folder, keeper=None):
 
 
 def clear(base):
-    return {folder: sweep(folder) for folder in abandoned(base, procs.table())}
+    return {folder: sweep(folder) for folder in abandoned(base, procs.table)}

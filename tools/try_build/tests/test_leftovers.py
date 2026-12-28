@@ -30,7 +30,7 @@ class Leftovers(unittest.TestCase):
             json.dump(value, out)
 
     def abandoned(self, rows):
-        return [os.path.basename(path) for path in leftovers.abandoned(self.base, rows)]
+        return [os.path.basename(path) for path in leftovers.abandoned(self.base, lambda: rows)]
 
     def test_only_a_marked_folder_without_its_owner_is_left_behind(self):
         self.folder("nltry-gone")
@@ -47,6 +47,15 @@ class Leftovers(unittest.TestCase):
     def test_a_folder_of_this_run_is_not_left_behind(self):
         leftovers.claim(self.folder("nltry-mine", None))
         self.assertEqual(self.abandoned(procs.table()), [])
+
+    def test_the_folders_are_read_before_the_programs(self):
+        gone = self.folder("nltry-gone")
+
+        def table():
+            self.folder("nltry-young", {"pid": 73, "started": LATE})
+            return {}
+
+        self.assertEqual(list(leftovers.abandoned(self.base, table)), [gone])
 
     def test_noted_programs_are_stopped_by_number_and_start(self):
         folder = self.folder("nltry-gone")

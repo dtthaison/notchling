@@ -36,6 +36,7 @@ def run(at):
     at.check(back.get("taken"), "Take Back took nothing back: %s" % back)
     at.call("outbox.resend", {"id": retried["id"]})
     jobs[0].once("LOST0", 40)
+    at.check(not at.outbox(), "a message still waits after Retry, Take Back, Remove")
     counts = [job.typed("LOST%d" % n) for n, job in enumerate(jobs)]
     at.check(counts == [1, 0, 0], "typed after Retry, Take Back, Remove: %s, not [1, 0, 0]" % counts)
 
