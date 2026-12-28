@@ -29,6 +29,7 @@ pub struct Elsewhere {
     finder: Mutex<Finder>,
     gap: Mutex<Duration>,
     state: Mutex<State>,
+    releasing: Mutex<()>,
     runner: Runner,
     shared: Arc<Shared>,
 }
@@ -50,6 +51,7 @@ impl Elsewhere {
             finder: Mutex::new(finder),
             gap: Mutex::new(GAP),
             state: Mutex::new(State::default()),
+            releasing: Mutex::new(()),
             runner,
             shared,
         }
@@ -67,7 +69,10 @@ impl Elsewhere {
     }
 
     pub fn check(self: &Arc<Self>, session: &str) -> Option<Holder> {
-        let holder = self.find(session)?;
+        let Some(holder) = self.find(session) else {
+            self.release(session);
+            return None;
+        };
         let start = {
             let mut state = lock(&self.state);
             let stamp = elsewhere::log_stamp(&self.root, session);
@@ -86,7 +91,17 @@ impl Elsewhere {
     }
 
     pub fn watched(&self, session: &str) -> Option<Holder> {
-        lock(&self.state).watched.get(session).map(|w| w.holder)
+        let held = lock(&self.state).watched.get(session).map(|w| w.holder);
+        held.filter(|_| !self.runner.is_working(session))
+    }
+
+    fn release(&self, session: &str) {
+        let _one = lock(&self.releasing);
+        let held = lock(&self.state).watched.contains_key(session);
+        if held && self.runner.close_idle(session) {
+            lock(&self.state).watched.remove(session);
+            self.shared.session_changed(session, "released", None);
+        }
     }
 
     pub fn conversation(
@@ -116,12 +131,11 @@ impl Elsewhere {
     }
 
     fn look(&self, session: &str) {
+        if self.runner.is_working(session) {
+            return;
+        }
         if self.find(session).is_none() {
-            lock(&self.state).watched.remove(session);
-            if self.runner.is_open(session) {
-                self.runner.close(session);
-            }
-            self.shared.session_changed(session, "released", None);
+            self.release(session);
             return;
         }
         let stamp = elsewhere::log_stamp(&self.root, session);

@@ -450,6 +450,10 @@ impl Runner {
         self.inner.close(id);
     }
 
+    pub fn close_idle(&self, id: &str) -> bool {
+        self.inner.close_idle(id)
+    }
+
     pub fn close_all(&self) {
         let ids: Vec<String> = self.inner.lock_live().keys().cloned().collect();
         for id in ids {
@@ -477,7 +481,7 @@ impl Runner {
             inner.fail_load(&l, &format!("{NAME} didn't answer in time."));
         }
         for id in idle {
-            inner.close(&id);
+            inner.close_idle(&id);
         }
     }
 

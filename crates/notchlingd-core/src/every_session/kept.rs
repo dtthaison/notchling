@@ -1,5 +1,5 @@
 use crate::left_turns::LeftTurns;
-use crate::turn_failures::TurnFailures;
+use crate::turn_failures::{LastTurn, TurnFailures};
 use notchling_engine::removed_sessions::{Removals, Removed};
 use notchling_engine::sessions::{Agent, AgentGroup};
 use notchling_platform::watch::Batch;
@@ -198,7 +198,7 @@ pub(crate) struct Kept {
     sources: Vec<(Source, Door)>,
     running: OnceLock<super::Running>,
     left: OnceLock<Arc<LeftTurns>>,
-    failures: OnceLock<Arc<TurnFailures>>,
+    failures: super::SharedFailures,
     removals: OnceLock<Arc<Removals>>,
     state: Mutex<State>,
     mode: AtomicU8,
@@ -209,7 +209,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Kept {
-    pub fn new(jobs: Jobs, sources: Vec<Source>) -> Kept {
+    pub fn new(jobs: Jobs, sources: Vec<Source>, failures: super::SharedFailures) -> Kept {
         let hidden: Arc<HashSet<String>> = Arc::default();
         let tools = sources
             .iter()
@@ -224,7 +224,7 @@ impl Kept {
             sources: sources.into_iter().map(|s| (s, Door::default())).collect(),
             running: OnceLock::new(),
             left: OnceLock::new(),
-            failures: OnceLock::new(),
+            failures,
             removals: OnceLock::new(),
             state: Mutex::new(State {
                 jobs: Slot::new(),
@@ -250,6 +250,16 @@ impl Kept {
 
     pub fn attach_failures(&self, failures: Arc<TurnFailures>) {
         let _ = self.failures.set(failures);
+    }
+
+    pub fn last_turn(&self, agent: &Agent) -> Option<LastTurn> {
+        self.failures.get()?.last_turn(agent)
+    }
+
+    pub fn unread_failures(&self, now_ms: i64) -> Vec<String> {
+        let settled = now_ms.saturating_sub(CACHE_MS);
+        let failures = self.failures.get();
+        failures.map_or_else(Vec::new, |failures| failures.unread(settled))
     }
 
     pub fn turn_failed(&self, agent: &Agent) -> Option<String> {

@@ -28,15 +28,20 @@ fn already_said(conversation: &Conversation, why: &str) -> bool {
 fn says(line: &str, why: &str) -> bool {
     let mut rest = line;
     let why = why.trim();
+    if line.trim() == why {
+        return true;
+    }
     let why = why.strip_suffix(CUT).unwrap_or(why);
-    let mut parts = why.split(MASKED).filter(|part| !part.is_empty());
-    parts.all(|part| {
+    let parts = why.split(MASKED).filter(|part| !part.trim().is_empty());
+    let mut compared = false;
+    for part in parts {
         let Some(at) = rest.find(part) else {
             return false;
         };
         rest = &rest[at + part.len()..];
-        true
-    })
+        compared = true;
+    }
+    compared
 }
 
 impl ChatView {

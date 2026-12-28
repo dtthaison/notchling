@@ -12,16 +12,20 @@ const String _cut = '…';
 
 bool _says(String line, String why) {
   final String trimmed = why.trim();
+  if (line.trim() == trimmed) return true;
   final String told = trimmed.endsWith(_cut)
       ? trimmed.substring(0, trimmed.length - _cut.length)
       : trimmed;
   int from = 0;
+  bool compared = false;
   for (final String part in told.split(_masked)) {
+    if (part.trim().isEmpty) continue;
     final int at = line.indexOf(part, from);
     if (at < 0) return false;
     from = at + part.length;
+    compared = true;
   }
-  return true;
+  return compared;
 }
 
 String? turnFailureToSay(String? why, SessionState? state, List<ChatMessage> messages) {

@@ -110,11 +110,29 @@ impl Inner {
     pub(super) fn close(&self, id: &str) {
         let removed = self.lock_live().remove(id);
         if let Some(live) = removed {
-            self.cancel_waiting(&live, id);
             live.lock().cancelled = true;
-            live.conn.close();
-            self.sink.changed(id, Change::Closed);
+            self.let_go(&live, id);
         }
+    }
+
+    pub(super) fn close_idle(&self, id: &str) -> bool {
+        let idle = {
+            let mut open = self.lock_live();
+            if open.get(id).is_some_and(|live| live.lock().working) {
+                return false;
+            }
+            open.remove(id)
+        };
+        if let Some(live) = idle {
+            self.let_go(&live, id);
+        }
+        true
+    }
+
+    fn let_go(&self, live: &Live, id: &str) {
+        self.cancel_waiting(live, id);
+        live.conn.close();
+        self.sink.changed(id, Change::Closed);
     }
 
     pub(super) fn cancel_waiting(&self, live: &Live, id: &str) {

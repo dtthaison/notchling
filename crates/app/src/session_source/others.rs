@@ -18,6 +18,7 @@ pub struct Others {
     pub delegated: Arc<Vec<Agent>>,
     pub elsewhere: Arc<BTreeSet<String>>,
     pub failed: Arc<BTreeMap<String, String>>,
+    pub went_on: Arc<BTreeSet<String>>,
 }
 
 impl Others {
@@ -27,6 +28,7 @@ impl Others {
             delegated: Arc::new(delegated),
             elsewhere: Arc::default(),
             failed: Arc::default(),
+            went_on: Arc::default(),
         }
     }
 
@@ -37,6 +39,7 @@ impl Others {
 
     fn marking<'a>(mut self, rows: impl Iterator<Item = &'a Value> + Clone) -> Others {
         self.elsewhere = Arc::new(flagged_ids(rows.clone(), "elsewhere"));
+        self.went_on = Arc::new(flagged_ids(rows.clone(), "wentOn"));
         self.failed = Arc::new(rows.filter_map(turn_failed).collect());
         self
     }
@@ -179,9 +182,8 @@ impl Shared {
                     state.tools.listed_again(id);
                 }
             }
-            if let Some(now) = &others {
-                let rows = now.rows.iter().chain(now.delegated.iter());
-                state.tools.listed(rows, &now.failed);
+            for id in others.iter().flat_map(|now| now.went_on.iter()) {
+                state.tools.went_on(id);
             }
             state.others = others;
             state.generation += 1;

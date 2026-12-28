@@ -33,6 +33,17 @@ fn a_working_session_or_one_written_to_since_says_nothing() {
 }
 
 #[test]
+fn each_failure_is_looked_up_once_when_its_own_steps_are_written() {
+    let failures = TurnFailures::default();
+    failures.failed("codex:s1", "rate limited", 100_000);
+    assert!(failures.unread(105_000).is_empty());
+    assert_eq!(failures.unread(105_001), ["codex:s1"]);
+    assert!(failures.unread(200_000).is_empty());
+    failures.failed("codex:s1", "rate limited", 200_000);
+    assert_eq!(failures.unread(205_001), ["codex:s1"]);
+}
+
+#[test]
 fn a_reason_is_cut_only_after_masking_and_keeps_no_half_mask() {
     assert_eq!(told_reason("rate limited"), "rate limited");
     let secret = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345";
@@ -42,6 +53,15 @@ fn a_reason_is_cut_only_after_masking_and_keeps_no_half_mask() {
     let why = format!("{lead}x *** end");
     assert_eq!(told_reason(&why), format!("{lead}x\u{2026}"));
     let tall = "line\n".repeat(40);
+    let kept = "line\n".repeat(7);
+    assert_eq!(told_reason(&tall), format!("{kept}line\u{2026}"));
+}
+
+#[test]
+fn a_reason_that_starts_with_blank_lines_still_says_something() {
+    let page = format!("{}<html>503</html>{}", "\r\n".repeat(9), "\n".repeat(9));
+    assert_eq!(told_reason(&page), "<html>503</html>");
+    let tall = format!("{}{}", "\n".repeat(9), "line\n".repeat(40));
     let kept = "line\n".repeat(7);
     assert_eq!(told_reason(&tall), format!("{kept}line\u{2026}"));
 }

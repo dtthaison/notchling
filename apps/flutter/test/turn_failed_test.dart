@@ -53,4 +53,16 @@ void main() {
     expect(turnFailureToSay(clipped, SessionState.done, told), isNull);
     expect(turnFailureToSay('Out of quota…', SessionState.done, told), 'Out of quota…');
   });
+
+  test('a_reason_with_nothing_to_compare_is_said_beside_another_message', () {
+    final List<ChatMessage> told = <ChatMessage>[
+      _message(ChatRole.user, 'hi'),
+      _message(ChatRole.assistant, 'Working on it'),
+    ];
+    for (final String why in <String>['***', '…', '*** ***…']) {
+      expect(turnFailureToSay(why, SessionState.done, told), why);
+      final List<ChatMessage> same = <ChatMessage>[...told, _message(ChatRole.assistant, why)];
+      expect(turnFailureToSay(why, SessionState.done, same), isNull);
+    }
+  });
 }

@@ -113,6 +113,7 @@ impl Rig {
                         read: second.reader(),
                     },
                 ],
+                SharedFailures::default(),
             ),
         );
         Rig {

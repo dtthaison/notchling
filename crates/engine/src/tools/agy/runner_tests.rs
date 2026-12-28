@@ -664,3 +664,6 @@ mod dispatch;
 
 #[path = "runner_user_tests.rs"]
 mod user;
+
+#[path = "runner_idle_tests.rs"]
+mod idle;

@@ -215,24 +215,53 @@ fn a_restarted_app_reads_the_failure_from_the_daemons_row(cx: &mut TestAppContex
     assert_eq!(note_over(&chat, &mut window, "codex:s1", asked()), None);
 }
 
-fn listed_since(chat: &Entity<ChatView>, window: &mut VisualTestContext, since_ms: i64) {
+fn listed(chat: &Entity<ChatView>, window: &mut VisualTestContext, since_ms: i64, marks: Value) {
     let row = notchling_engine::tools::codex::list::finished("s1", "n", "/w", None, since_ms);
-    assert_eq!(row.id, "codex:s1");
-    let rows = json!({"rows": [row]});
-    daemon_says(chat, window, topics::SESSIONS_OTHERS, rows);
+    let mut row = serde_json::to_value(row).unwrap();
+    for (key, value) in marks.as_object().unwrap() {
+        row[key.as_str()] = value.clone();
+    }
+    daemon_says(
+        chat,
+        window,
+        topics::SESSIONS_OTHERS,
+        json!({"rows": [row]}),
+    );
     show(chat, window, "codex:s1", Tool::Codex);
 }
 
 #[gpui::test]
-fn a_newer_row_without_the_failure_clears_what_chat_heard(cx: &mut TestAppContext) {
+fn what_chat_heard_goes_when_the_row_says_the_session_went_on(cx: &mut TestAppContext) {
     let (chat, mut window) = open(cx);
+    let why = "Usage limit reached.";
     show(&chat, &mut window, "codex:s1", Tool::Codex);
-    codex(&chat, &mut window, "failed", Some("Usage limit reached."));
+    codex(&chat, &mut window, "started", None);
+    codex(&chat, &mut window, "failed", Some(why));
     let since_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     let now = since_epoch.map_or(0, |d| d.as_millis() as i64);
-    listed_since(&chat, &mut window, now - 60_000);
-    let note = note_over(&chat, &mut window, "codex:s1", asked());
-    assert_eq!(note, said("Usage limit reached."));
-    listed_since(&chat, &mut window, now + 60_000);
-    assert_eq!(note_over(&chat, &mut window, "codex:s1", asked()), None);
+    for (later, marks, note) in [
+        (-60_000, json!({}), said(why)),
+        (60_000, json!({}), said(why)),
+        (61_000, json!({"turnFailed": why}), said(why)),
+        (120_000, json!({"wentOn": true}), None),
+        (121_000, json!({}), None),
+        (180_000, json!({"turnFailed": why}), said(why)),
+    ] {
+        listed(&chat, &mut window, now + later, marks);
+        let now = note_over(&chat, &mut window, "codex:s1", asked());
+        assert_eq!(now, note, "{later}");
+    }
+}
+
+#[gpui::test]
+fn a_reason_with_nothing_to_compare_is_said_beside_another_warning(cx: &mut TestAppContext) {
+    let (chat, mut window) = open(cx);
+    show(&chat, &mut window, "codex:s1", Tool::Codex);
+    for why in ["***", "\u{2026}"] {
+        codex(&chat, &mut window, "failed", Some(why));
+        let other = asked_and_told("Reconnecting...");
+        assert_eq!(note_over(&chat, &mut window, "codex:s1", other), said(why));
+        let same = asked_and_told(why);
+        assert_eq!(note_over(&chat, &mut window, "codex:s1", same), None);
+    }
 }

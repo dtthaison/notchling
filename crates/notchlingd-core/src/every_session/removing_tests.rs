@@ -2,7 +2,7 @@ use super::*;
 use crate::agy_ops::tests::{rig, Rig, ROW, SESSION};
 use rusqlite::Connection;
 
-fn kept_over(r: &Rig) -> EverySession {
+pub(super) fn kept_over(r: &Rig) -> EverySession {
     let every = EverySession::over(Roots {
         codex_sessions: PathBuf::new(),
         agent_home: PathBuf::new(),
@@ -16,7 +16,7 @@ fn kept_over(r: &Rig) -> EverySession {
     every
 }
 
-fn now_ms() -> i64 {
+pub(super) fn now_ms() -> i64 {
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     since.unwrap().as_millis() as i64
 }
@@ -26,7 +26,7 @@ fn listed(every: &EverySession, later: i64) -> bool {
     rows.iter().any(|a| a.id == ROW)
 }
 
-fn index(r: &Rig, set: &str) {
+pub(super) fn index(r: &Rig, set: &str) {
     let update = format!("UPDATE conversation_summaries SET {set} WHERE conversation_id = ?1");
     Connection::open(r.root.join("conversation_summaries.db"))
         .unwrap()
@@ -34,7 +34,7 @@ fn index(r: &Rig, set: &str) {
         .unwrap();
 }
 
-fn rewritten(r: &Rig, steps: &str) {
+pub(super) fn rewritten(r: &Rig, steps: &str) {
     let when = "strftime('%Y-%m-%d %H:%M:%S.000000+00:00', 'now', '+90 seconds')";
     index(
         r,
