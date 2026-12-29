@@ -909,6 +909,24 @@ abstract class AppL10n {
   /// **'Show output'**
   String get chatShowOutput;
 
+  /// Short label on a slash command row when that command runs in the app on the Mac instead of being sent from the phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Mac app'**
+  String get chatSlashBadgeMac;
+
+  /// Short label on a slash command row when that command only opens in the terminal on the Mac.
+  ///
+  /// In en, this message translates to:
+  /// **'Terminal'**
+  String get chatSlashBadgeTerminal;
+
+  /// Short label on a dimmed slash command row when the command cannot run in this session right now.
+  ///
+  /// In en, this message translates to:
+  /// **'Unavailable'**
+  String get chatSlashBadgeUnavailable;
+
   /// What the /clear command does, in the list of commands the Chat screen shows while the Mac has not sent its own. Don't translate the command or file names.
   ///
   /// In en, this message translates to:
@@ -945,6 +963,42 @@ abstract class AppL10n {
   /// **'Commands'**
   String get chatSlashHeader;
 
+  /// Shown in the Chat composer when the user tries to pick or send /compact for a session whose /compact can't run through phone messages yet. $command is the command name with a leading slash, such as /compact.
+  ///
+  /// In en, this message translates to:
+  /// **'{command} can\'t compact this session from the phone yet. Run it on your Mac.'**
+  String chatSlashHeldCompact(String command);
+
+  /// Shown in the Chat composer when the user tries to pick or send a slash command that the app on the Mac handles. $command is the command name with a leading slash, such as /model.
+  ///
+  /// In en, this message translates to:
+  /// **'{command} runs in the app on your Mac, so it wasn\'t sent.'**
+  String chatSlashHeldMac(String command);
+
+  /// Shown in the Chat composer when the user tries to pick or send an option slash command that can't be sent as a plain message. $command is the command name with a leading slash, such as /mode.
+  ///
+  /// In en, this message translates to:
+  /// **'{command} changes a setting on your Mac. Change it there instead.'**
+  String chatSlashHeldOption(String command);
+
+  /// Shown in the Chat composer when the user tries to pick or send a slash command that only opens in the terminal on the Mac. $command is the command name with a leading slash, such as /review.
+  ///
+  /// In en, this message translates to:
+  /// **'{command} opens in the terminal on your Mac, so it wasn\'t sent.'**
+  String chatSlashHeldTerminal(String command);
+
+  /// Shown in the Chat composer when the user tries to pick or send a slash command marked unavailable. $command is the command name with a leading slash, such as /compact.
+  ///
+  /// In en, this message translates to:
+  /// **'{command} isn\'t available in this session.'**
+  String chatSlashHeldUnavailable(String command);
+
+  /// Shown in the Chat composer when the user tries to send a slash word that isn't in a complete command list from the Mac. $command is the command name with a leading slash, such as /nope.
+  ///
+  /// In en, this message translates to:
+  /// **'{command} isn\'t a command of this session, so it wasn\'t sent.'**
+  String chatSlashHeldUnknown(String command);
+
   /// What the /help command does, in the list of commands the Chat screen shows while the Mac has not sent its own. Don't translate the command or file names.
   ///
   /// In en, this message translates to:
@@ -956,6 +1010,18 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Write a CLAUDE.md for this project'**
   String get chatSlashInit;
+
+  /// Shown in the Chat slash command popup when commands can't be listed from this Mac (for example a remote session or one open in another app).
+  ///
+  /// In en, this message translates to:
+  /// **'Commands of this session can\'t be listed from this Mac.'**
+  String get chatSlashListNotHere;
+
+  /// Shown in the Chat slash command popup when the Mac hasn't loaded the session's commands yet (for example before an Antigravity session is open).
+  ///
+  /// In en, this message translates to:
+  /// **'Commands appear once this session is open.'**
+  String get chatSlashListNotLoaded;
 
   /// What the /memory command does, in the list of commands the Chat screen shows while the Mac has not sent its own. Don't translate the command or file names.
   ///

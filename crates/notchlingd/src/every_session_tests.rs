@@ -228,6 +228,7 @@ pub(crate) fn sources(
         cluster: crate::bridge_cluster::PhoneCluster::none(),
         projects_dir: dir.join("projects"),
         gate: Default::default(),
+        session_asks: Default::default(),
     }
 }
 

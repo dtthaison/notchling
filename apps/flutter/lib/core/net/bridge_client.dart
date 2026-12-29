@@ -745,10 +745,37 @@ class BridgeClient {
   }
 
   Future<List<({String name, String description, String? argumentHint})>> commandsList(String sessionId) async {
-    final Json data = await request('commands.list', <String, Object?>{'sessionId': sessionId});
+    final full = await commandsListFull(sessionId);
     return <({String name, String description, String? argumentHint})>[
-      for (final Json row in data.objects('commands')) (name: row.str('name'), description: row.strOrNull('description') ?? '', argumentHint: row.strOrNull('argumentHint')),
+      for (final r in full.commands) (name: r.name, description: r.description, argumentHint: r.argumentHint),
     ];
+  }
+
+  Future<
+    ({
+      List<({String name, String description, String? argumentHint, String? route, String? routeWithValue, String? source, bool? available})> commands,
+      String? reason,
+      bool? complete,
+    })
+  >
+  commandsListFull(String sessionId) async {
+    final Json data = await request('commands.list', <String, Object?>{'sessionId': sessionId});
+    return (
+      commands: <({String name, String description, String? argumentHint, String? route, String? routeWithValue, String? source, bool? available})>[
+        for (final Json row in data.objects('commands'))
+          (
+            name: row.str('name'),
+            description: row.strOrNull('description') ?? '',
+            argumentHint: row.strOrNull('argumentHint'),
+            route: row.strOrNull('route'),
+            routeWithValue: row.strOrNull('routeWithValue'),
+            source: row.strOrNull('source'),
+            available: row['available'] is bool ? row['available']! as bool : null,
+          ),
+      ],
+      reason: data.strOrNull('reason'),
+      complete: data['complete'] is bool ? data['complete']! as bool : null,
+    );
   }
 
   Future<void> sessionImage(String sessionId, Uint8List bytes, {String caption = '', void Function(double fraction)? onProgress}) async {
@@ -796,6 +823,10 @@ class BridgeClient {
 
   Future<void> sessionSendNow(String sessionId, {String? key}) async {
     await request('session.sendNow', <String, Object?>{'sessionId': sessionId, 'key': key ?? newCommandKey()}, const Duration(seconds: 15));
+  }
+
+  Future<void> sessionCommand(String sessionId, String command, {String? key}) async {
+    await request('session.command', <String, Object?>{'sessionId': sessionId, 'command': command, 'key': key ?? newCommandKey()}, const Duration(seconds: 60));
   }
 
   Future<String?> promptAllow(String requestId, {required bool allow, String? key}) async {

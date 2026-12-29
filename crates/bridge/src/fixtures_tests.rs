@@ -382,6 +382,27 @@ fn queries(run: &mut Run) {
         none(),
         Some("CommandsListResponse"),
     );
+    phone
+        .rig
+        .backend
+        .with(|s| s.command_list = Some(commands_routes()));
+    run.round_trip(
+        &phone,
+        "CommandsListRequest",
+        none(),
+        Some("CommandsListResponse.routes"),
+    );
+    phone
+        .rig
+        .backend
+        .with(|s| s.command_list = Some(commands_not_loaded()));
+    run.round_trip(
+        &phone,
+        "CommandsListRequest",
+        none(),
+        Some("CommandsListResponse.not-loaded"),
+    );
+    phone.rig.backend.with(|s| s.command_list = None);
     run.round_trip(
         &phone,
         "ProjectsRecentRequest",
@@ -442,6 +463,21 @@ fn actions(run: &mut Run) {
         phone.rig.backend.with(|s| s.interrupted.clone()),
         [SESSION_A]
     );
+    phone
+        .rig
+        .backend
+        .with(|s| s.command_list = Some(commands_compact_available()));
+    run.round_trip(
+        &phone,
+        "SessionCommandRequest",
+        json!({ "sessionId": SESSION_A }),
+        Some("SessionCommandResponse"),
+    );
+    assert_eq!(
+        phone.rig.backend.with(|s| s.commands_run.clone()),
+        [(SESSION_A.into(), "/compact".into())]
+    );
+    phone.rig.backend.with(|s| s.command_list = None);
 
     run.round_trip(
         &phone,
@@ -489,6 +525,18 @@ fn actions(run: &mut Run) {
         run.round_trip(&phone, keyed, none(), None);
     }
     run.round_trip(&connect(), "SessionSendNowRequest.key", none(), None);
+    let compact_phone = connect();
+    compact_phone
+        .rig
+        .backend
+        .with(|s| s.command_list = Some(commands_compact_available()));
+    run.round_trip(
+        &compact_phone,
+        "SessionCommandRequest.key",
+        json!({ "sessionId": SESSION_A }),
+        None,
+    );
+    compact_phone.rig.backend.with(|s| s.command_list = None);
     run.round_trip(
         &phone,
         "SessionNewRequest.key",

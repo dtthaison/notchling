@@ -92,6 +92,8 @@ pub struct FakeState {
     pub send_delay_ms: u64,
     pub phone_error: Option<BridgeFailure>,
     pub commands: Vec<Command>,
+    pub command_list: Option<wire::CommandsListResponseData>,
+    pub commands_delay_ms: u64,
     pub viz: Option<BridgeViz>,
     pub takeover: Option<Result<TakeoverOutcome, BridgeFailure>>,
     pub sent: Vec<(String, String)>,
@@ -100,6 +102,8 @@ pub struct FakeState {
     pub models: Vec<ModelChoice>,
     pub phone_starts: Vec<PhoneOptions>,
     pub interrupted: Vec<String>,
+    pub commands_run: Vec<(String, String)>,
+    pub command_delay_ms: u64,
     pub takeovers: Vec<(String, bool)>,
     pub approval_calls: usize,
     pub session_calls: usize,
@@ -146,6 +150,21 @@ impl BridgeBackend for FakeBackend {
     fn commands(&self, _: &str) -> Vec<Command> {
         self.with(|s| s.commands.clone())
     }
+    fn command_list(&self, _: &str) -> wire::CommandsListResponseData {
+        let delay = self.with(|s| s.commands_delay_ms);
+        if delay > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+        }
+        self.with(|s| {
+            s.command_list
+                .clone()
+                .unwrap_or_else(|| wire::CommandsListResponseData {
+                    commands: s.commands.clone(),
+                    reason: None,
+                    complete: None,
+                })
+        })
+    }
     fn viz(&self, _: &str, include_entity: bool) -> Result<BridgeViz, BridgeFailure> {
         let canned = self.with(|s| s.viz.clone());
         Ok(canned.unwrap_or_else(|| super::fixtures_data::viz(include_entity)))
@@ -163,6 +182,17 @@ impl BridgeBackend for FakeBackend {
     }
     fn send_now(&self, session: &Session) -> Result<(), BridgeFailure> {
         self.with(|s| s.interrupted.push(session.id.clone()));
+        Ok(())
+    }
+    fn run_command(&self, command: &str, session: &Session) -> Result<(), BridgeFailure> {
+        let delay = self.with(|s| s.command_delay_ms);
+        if delay > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+        }
+        self.with(|s| {
+            s.commands_run
+                .push((session.id.clone(), command.to_string()))
+        });
         Ok(())
     }
     fn pending_prompt(&self, request_id: &str) -> Option<PendingPrompt> {

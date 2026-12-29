@@ -224,3 +224,30 @@ fn without_a_repository_the_walk_stops_below_the_home_folder() {
     let listed = all(&tmp.path("home"), &outside.to_string_lossy());
     assert!(!listed.iter().any(|c| c.name == "far"));
 }
+
+#[test]
+fn shared_command_word_cases() {
+    let raw = include_str!("../../tests/fixtures/slash-word-cases.json");
+    let table: serde_json::Value = serde_json::from_str(raw).expect("table json");
+    let commands: Vec<SlashCommand> = table["commands"]
+        .as_array()
+        .expect("commands")
+        .iter()
+        .map(|name| SlashCommand {
+            name: name.as_str().expect("name").to_string(),
+            description: String::new(),
+            argument_hint: None,
+        })
+        .collect();
+    for case in table["cases"].as_array().expect("cases") {
+        let text = case["text"].as_str().expect("text");
+        let want_word = case["word"].as_str();
+        let want_unknown = case["unknown"].as_str();
+        assert_eq!(word_of(text), want_word, "word_of({text:?})");
+        assert_eq!(
+            unknown_word(text, &commands).as_deref(),
+            want_unknown,
+            "unknown_word({text:?})"
+        );
+    }
+}

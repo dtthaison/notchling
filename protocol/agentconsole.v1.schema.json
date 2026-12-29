@@ -657,6 +657,22 @@
         },
         "argumentHint": {
           "type": "string"
+        },
+        "route": {
+          "type": "string",
+          "description": "Where the command goes: message, terminal, option, app or compact."
+        },
+        "routeWithValue": {
+          "type": "string",
+          "description": "Where the command goes when given a value, if different from route."
+        },
+        "source": {
+          "type": "string",
+          "description": "Where the command came from: built_in, custom, plugin or session."
+        },
+        "available": {
+          "type": "boolean",
+          "description": "Whether the command can run in this session right now."
         }
       },
       "required": [
@@ -1559,6 +1575,37 @@
       ],
       "additionalProperties": true
     },
+    "SessionCommandRequest": {
+      "type": "object",
+      "description": "Additive: runs an available compact slash command on a session. Refuses options, modes, and any other route. An older Mac refuses it as an unknown op.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "session.command"
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "The session's id."
+        },
+        "command": {
+          "type": "string",
+          "description": "The slash command line, such as /compact or /compact keep the tests."
+        },
+        "key": {
+          "type": "string",
+          "description": "One value the phone makes up for each command it sends and repeats unchanged on every retry so a retry runs once."
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "command"
+      ],
+      "additionalProperties": true
+    },
     "SessionImageBeginRequest": {
       "type": "object",
       "description": "Starts a photo upload.",
@@ -2375,6 +2422,10 @@
       "description": "Done.",
       "$ref": "#/$defs/SentResponse"
     },
+    "SessionCommandResponse": {
+      "description": "Done.",
+      "$ref": "#/$defs/SentResponse"
+    },
     "SessionImageEndResponse": {
       "description": "Done.",
       "$ref": "#/$defs/SentResponse"
@@ -2467,6 +2518,14 @@
               "items": {
                 "$ref": "#/$defs/Command"
               }
+            },
+            "reason": {
+              "type": "string",
+              "description": "Why the list is empty or not ready yet (for example not_loaded or not_here)."
+            },
+            "complete": {
+              "type": "boolean",
+              "description": "Whether this list names every command the tool accepts."
             }
           },
           "required": [
@@ -3368,6 +3427,9 @@
         },
         {
           "$ref": "#/$defs/SessionSendNowRequest"
+        },
+        {
+          "$ref": "#/$defs/SessionCommandRequest"
         },
         {
           "$ref": "#/$defs/SessionImageBeginRequest"

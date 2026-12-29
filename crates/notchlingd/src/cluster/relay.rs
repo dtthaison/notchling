@@ -170,7 +170,9 @@ fn bare(id: &str) -> String {
 
 fn done(act: &HeldAct) -> Value {
     match act {
-        HeldAct::Message { .. } | HeldAct::SendNow { .. } => json!({"sent": true, "relayed": true}),
+        HeldAct::Message { .. } | HeldAct::SendNow { .. } | HeldAct::Command { .. } => {
+            json!({"sent": true, "relayed": true})
+        }
         HeldAct::Answer { .. } => json!({"answered": true, "relayed": true}),
         HeldAct::NewSession { .. } => json!({"started": true, "relayed": true}),
     }
@@ -449,6 +451,13 @@ impl HeldRelay {
             HeldAct::SendNow { session_id } => {
                 ("session.interrupt", json!({"id": bare(session_id)}))
             }
+            HeldAct::Command {
+                session_id,
+                command,
+            } => (
+                "session.command",
+                json!({"id": bare(session_id), "command": command}),
+            ),
             HeldAct::Answer {
                 request_id,
                 allow,

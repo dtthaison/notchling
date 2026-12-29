@@ -387,3 +387,36 @@ chat-media-kind-file = File
 
 # Read aloud while a media file downloads. $percent is how much has arrived, like 40.
 chat-media-progress = Downloading, { $percent }%
+
+# Short label on a slash command row when that command only opens in the terminal on the Mac.
+chat-slash-badge-terminal = Terminal
+
+# Short label on a slash command row when that command runs in the app on the Mac instead of being sent from the phone.
+chat-slash-badge-mac = Mac app
+
+# Short label on a dimmed slash command row when the command cannot run in this session right now.
+chat-slash-badge-unavailable = Unavailable
+
+# Shown in the Chat composer when the user tries to pick or send a slash command that only opens in the terminal on the Mac. $command is the command name with a leading slash, such as /review.
+chat-slash-held-terminal = { $command } opens in the terminal on your Mac, so it wasn't sent.
+
+# Shown in the Chat composer when the user tries to pick or send a slash command that the app on the Mac handles. $command is the command name with a leading slash, such as /model.
+chat-slash-held-mac = { $command } runs in the app on your Mac, so it wasn't sent.
+
+# Shown in the Chat composer when the user tries to pick or send a slash command marked unavailable. $command is the command name with a leading slash, such as /compact.
+chat-slash-held-unavailable = { $command } isn't available in this session.
+
+# Shown in the Chat composer when the user tries to pick or send /compact for a session whose /compact can't run through phone messages yet. $command is the command name with a leading slash, such as /compact.
+chat-slash-held-compact = { $command } can't compact this session from the phone yet. Run it on your Mac.
+
+# Shown in the Chat composer when the user tries to pick or send an option slash command that can't be sent as a plain message. $command is the command name with a leading slash, such as /mode.
+chat-slash-held-option = { $command } changes a setting on your Mac. Change it there instead.
+
+# Shown in the Chat composer when the user tries to send a slash word that isn't in a complete command list from the Mac. $command is the command name with a leading slash, such as /nope.
+chat-slash-held-unknown = { $command } isn't a command of this session, so it wasn't sent.
+
+# Shown in the Chat slash command popup when the Mac hasn't loaded the session's commands yet (for example before an Antigravity session is open).
+chat-slash-list-not-loaded = Commands appear once this session is open.
+
+# Shown in the Chat slash command popup when commands can't be listed from this Mac (for example a remote session or one open in another app).
+chat-slash-list-not-here = Commands of this session can't be listed from this Mac.

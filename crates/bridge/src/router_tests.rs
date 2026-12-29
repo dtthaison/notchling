@@ -703,3 +703,242 @@ fn unknown_op_says_no_such_op() {
     assert_eq!(error_code(&reply), Some("invalid"));
     assert_eq!(reply["error"]["message"], json!("No such op \"nope\"."));
 }
+
+#[test]
+fn commands_list_checks_session_visibility_and_returns_routes_and_reason() {
+    let rig = Rig::new();
+    rig.backend.with(|s| {
+        s.sessions = vec![session("s1", Control::ConsolePty, SessionState::Running)];
+        s.command_list = Some(super::fixtures_data::commands_routes());
+    });
+    let (connection, io, _) = rig.login("test-phone");
+    rig.send(
+        &connection,
+        r#"{"id":1,"op":"commands.list","sessionId":"missing"}"#,
+    );
+    assert_eq!(codes(&io).as_deref(), Some("not_found"));
+
+    rig.send(
+        &connection,
+        r#"{"id":2,"op":"commands.list","sessionId":"s1"}"#,
+    );
+    let reply = data(&io.last_json());
+    assert_eq!(reply["complete"], json!(true));
+    assert_eq!(reply["commands"][0]["route"], json!("compact"));
+    assert_eq!(reply["commands"][0]["source"], json!("built_in"));
+    assert_eq!(reply["commands"][0]["available"], json!(false));
+    assert_eq!(reply["commands"][1]["routeWithValue"], json!("message"));
+
+    rig.backend
+        .with(|s| s.command_list = Some(super::fixtures_data::commands_not_loaded()));
+    rig.send(
+        &connection,
+        r#"{"id":3,"op":"commands.list","sessionId":"s1"}"#,
+    );
+    let reply = data(&io.last_json());
+    assert_eq!(reply["commands"], json!([]));
+    assert_eq!(reply["reason"], json!("not_loaded"));
+}
+
+#[test]
+fn a_slow_commands_list_does_not_block_other_requests() {
+    use crate::net::frame::{masked, TEXT};
+    use crate::net::server::tests::{limits, read_text, Rig as ServerRig, IPHONE_TOKEN};
+    use std::io::Write;
+    let backend = Arc::new(FakeBackend::default());
+    backend.with(|s| {
+        s.sessions = vec![session("s1", Control::ConsolePty, SessionState::Running)];
+        s.commands_delay_ms = 300;
+    });
+    let server = ServerRig::with(limits(), backend);
+    let mut phone = server.tunnel_client("203.0.113.9");
+    assert_eq!(server.hello(&mut phone, IPHONE_TOKEN)["ok"], true);
+    phone
+        .write_all(&masked(
+            TEXT,
+            br#"{"id":1,"op":"commands.list","sessionId":"s1"}"#,
+            true,
+        ))
+        .expect("send commands.list");
+    std::thread::sleep(std::time::Duration::from_millis(40));
+    phone
+        .write_all(&masked(TEXT, br#"{"id":2,"op":"ping"}"#, true))
+        .expect("send ping");
+    let first: Value = serde_json::from_str(&read_text(&mut phone)).expect("first json");
+    let second: Value = serde_json::from_str(&read_text(&mut phone)).expect("second json");
+    assert_eq!(first["id"], json!(2));
+    assert!(is_ok(&first));
+    assert_eq!(second["id"], json!(1));
+    assert!(is_ok(&second));
+}
+
+#[test]
+fn session_command_runs_only_available_compact_and_checks_visibility_view_only_and_acting() {
+    let rig = Rig::new();
+    rig.backend.with(|s| {
+        s.sessions = vec![
+            session("s1", Control::Job("notchling:a".into()), SessionState::Done),
+            session("v1", Control::ViewOnly, SessionState::Done),
+        ];
+        s.command_list = Some(super::fixtures_data::commands_compact_available());
+    });
+    let (connection, io, _) = rig.login("test-phone");
+
+    rig.send(
+        &connection,
+        r#"{"id":1,"op":"session.command","sessionId":"missing","command":"/compact"}"#,
+    );
+    assert_eq!(codes(&io).as_deref(), Some("not_found"));
+
+    rig.send(
+        &connection,
+        r#"{"id":2,"op":"session.command","sessionId":"v1","command":"/compact"}"#,
+    );
+    assert_eq!(codes(&io).as_deref(), Some("view_only"));
+
+    rig.backend.with(|s| s.acting_off = true);
+    rig.send(
+        &connection,
+        r#"{"id":3,"op":"session.command","sessionId":"s1","command":"/compact"}"#,
+    );
+    assert_eq!(codes(&io).as_deref(), Some("invalid"));
+    assert_eq!(
+        io.last_json()["error"]["message"],
+        json!(super::live::ACTING_OFF)
+    );
+    rig.backend.with(|s| s.acting_off = false);
+
+    rig.send(
+        &connection,
+        r#"{"id":4,"op":"session.command","sessionId":"s1","command":"/mode plan"}"#,
+    );
+    assert_eq!(codes(&io).as_deref(), Some("invalid"));
+
+    rig.send(
+        &connection,
+        r#"{"id":5,"op":"session.command","sessionId":"s1","command":"/Users/x/a.png"}"#,
+    );
+    assert_eq!(codes(&io).as_deref(), Some("invalid"));
+
+    rig.send(
+        &connection,
+        r#"{"id":6,"op":"session.command","sessionId":"s1","command":"/compact keep tests","key":"k1"}"#,
+    );
+    assert!(is_ok(&io.last_json()));
+    rig.send(
+        &connection,
+        r#"{"id":7,"op":"session.command","sessionId":"s1","command":"/compact keep tests","key":"k1"}"#,
+    );
+    assert!(is_ok(&io.last_json()));
+    assert_eq!(
+        rig.backend.with(|s| s.commands_run.clone()),
+        [("s1".into(), "/compact keep tests".into())]
+    );
+    let entries = rig.audit.recent();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].op, "command");
+    assert_eq!(entries[0].session.as_deref(), Some("s1"));
+
+    rig.send(
+        &connection,
+        r#"{"id":8,"op":"session.command","sessionId":"s1","command":"/compact other","key":"k1"}"#,
+    );
+    assert_eq!(codes(&io).as_deref(), Some("invalid"));
+
+    rig.backend
+        .with(|s| s.command_list = Some(super::fixtures_data::commands_routes()));
+    rig.send(
+        &connection,
+        r#"{"id":9,"op":"session.command","sessionId":"s1","command":"/compact"}"#,
+    );
+    assert_eq!(codes(&io).as_deref(), Some("invalid"));
+    rig.send(
+        &connection,
+        r#"{"id":10,"op":"session.command","sessionId":"s1","command":"/todos"}"#,
+    );
+    assert_eq!(codes(&io).as_deref(), Some("invalid"));
+
+    rig.backend.with(|s| {
+        s.command_list = Some(notchling_protocol::generated::CommandsListResponseData {
+            commands: vec![Command {
+                name: "compact".into(),
+                description: "Summarize".into(),
+                argument_hint: None,
+                route: Some("message".into()),
+                route_with_value: None,
+                source: Some("built_in".into()),
+                available: Some(true),
+            }],
+            reason: None,
+            complete: Some(false),
+        })
+    });
+    rig.send(
+        &connection,
+        r#"{"id":11,"op":"session.command","sessionId":"s1","command":"/compact"}"#,
+    );
+    assert_eq!(codes(&io).as_deref(), Some("invalid"));
+    rig.backend.with(|s| {
+        s.command_list = Some(notchling_protocol::generated::CommandsListResponseData {
+            commands: vec![Command {
+                name: "compact".into(),
+                description: "Summarize".into(),
+                argument_hint: None,
+                route: Some("compact".into()),
+                route_with_value: Some("option".into()),
+                source: Some("built_in".into()),
+                available: Some(true),
+            }],
+            reason: None,
+            complete: Some(true),
+        })
+    });
+    rig.send(
+        &connection,
+        r#"{"id":12,"op":"session.command","sessionId":"s1","command":"/compact bad"}"#,
+    );
+    assert_eq!(codes(&io).as_deref(), Some("invalid"));
+    assert_eq!(rig.backend.with(|s| s.commands_run.len()), 1);
+}
+
+#[test]
+fn session_command_refuses_concurrent_run_on_same_session() {
+    use crate::net::frame::{masked, TEXT};
+    use crate::net::server::tests::{limits, read_text, Rig as ServerRig, IPHONE_TOKEN};
+    use std::io::Write;
+    let backend = Arc::new(FakeBackend::default());
+    backend.with(|s| {
+        s.sessions = vec![session(
+            "s1",
+            Control::Job("notchling:a".into()),
+            SessionState::Done,
+        )];
+        s.command_list = Some(super::fixtures_data::commands_compact_available());
+        s.command_delay_ms = 250;
+    });
+    let server = ServerRig::with(limits(), backend.clone());
+    let mut phone = server.tunnel_client("203.0.113.10");
+    assert_eq!(server.hello(&mut phone, IPHONE_TOKEN)["ok"], true);
+    phone
+        .write_all(&masked(
+            TEXT,
+            br#"{"id":1,"op":"session.command","sessionId":"s1","command":"/compact","key":"c1"}"#,
+            true,
+        ))
+        .expect("first command");
+    std::thread::sleep(std::time::Duration::from_millis(40));
+    phone
+        .write_all(&masked(
+            TEXT,
+            br#"{"id":2,"op":"session.command","sessionId":"s1","command":"/compact","key":"c2"}"#,
+            true,
+        ))
+        .expect("second command");
+    let first: Value = serde_json::from_str(&read_text(&mut phone)).expect("first json");
+    let second: Value = serde_json::from_str(&read_text(&mut phone)).expect("second json");
+    assert_eq!(first["id"], json!(2));
+    assert_eq!(error_code(&first), Some("busy"));
+    assert_eq!(second["id"], json!(1));
+    assert!(is_ok(&second));
+    assert_eq!(backend.with(|s| s.commands_run.len()), 1);
+}

@@ -10,6 +10,7 @@ import '../connection/connection.dart';
 import '../macs/computers.dart';
 import '../sessions/sessions_notifier.dart';
 import 'chat_cache.dart';
+import 'send_now_markers.dart';
 
 sealed class SendState {
   const SendState();
@@ -138,6 +139,8 @@ class ChatState {
         checking: checking ?? this.checking,
       );
 }
+
+enum CompactResult { sent, unsupported, failed }
 
 final chatProvider =
     NotifierProvider.family<ChatNotifier, ChatState, String>(ChatNotifier.new);
@@ -296,6 +299,49 @@ class ChatNotifier extends Notifier<ChatState> {
     state = state.copyWith(send: const SendIdle(), pending: <PendingSend>[...state.pending, entry]);
     unawaited(_deliver(entry));
     return true;
+  }
+
+  static const Duration compactKeyLife = Duration(minutes: 2);
+  ({String text, String key, DateTime at})? _openCompact;
+
+  String _compactKey(String text) {
+    final DateTime now = DateTime.now();
+    final open = _openCompact;
+    final bool same = open != null && open.text == text && now.difference(open.at) < compactKeyLife;
+    final String key = same ? open.key : newCommandKey();
+    _openCompact = (text: text, key: key, at: now);
+    return key;
+  }
+
+  Future<CompactResult> runCompact(String text, {String? key}) async {
+    final String trimmed = text.trim();
+    if (trimmed.isEmpty) return CompactResult.failed;
+    final BridgeClient? client = clientForSession(ref, sessionId);
+    if (client == null) {
+      state = state.copyWith(send: SendFailed(text: trimmed));
+      return CompactResult.failed;
+    }
+    state = state.copyWith(send: const SendSending());
+    try {
+      await client.sessionCommand(sessionId, trimmed, key: key ?? _compactKey(trimmed));
+      _openCompact = null;
+      if (!ref.mounted) return CompactResult.sent;
+      state = state.copyWith(send: const SendIdle());
+      return CompactResult.sent;
+    } on BridgeException catch (error) {
+      if (error.isInvalid || error.isViewOnly) _openCompact = null;
+      if (!ref.mounted) return CompactResult.failed;
+      if (error.isViewOnly) {
+        state = state.copyWith(send: SendFailed(text: trimmed, viewOnly: true));
+        return CompactResult.failed;
+      }
+      if (isNoSuchOp(error)) {
+        state = state.copyWith(send: const SendIdle());
+        return CompactResult.unsupported;
+      }
+      state = state.copyWith(send: SendFailed(text: trimmed));
+      return CompactResult.failed;
+    }
   }
 
   Future<void> _deliver(PendingSend entry) async {

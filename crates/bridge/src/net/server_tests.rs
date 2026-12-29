@@ -35,7 +35,7 @@ pub(crate) fn swift_folder(dir: &TempDir) -> PathBuf {
 
 use std::path::PathBuf;
 
-struct Rig {
+pub(crate) struct Rig {
     _dir: TempDir,
     core: Arc<Core>,
     lan: Listener,
@@ -45,7 +45,7 @@ struct Rig {
     clock: TestClock,
 }
 
-fn limits() -> Limits {
+pub(crate) fn limits() -> Limits {
     Limits {
         head_timeout: Duration::from_millis(400),
         ..Limits::default()
@@ -57,7 +57,7 @@ impl Rig {
         Rig::with(limits(), Arc::new(FakeBackend::default()))
     }
 
-    fn with(limits: Limits, backend: Arc<FakeBackend>) -> Rig {
+    pub(crate) fn with(limits: Limits, backend: Arc<FakeBackend>) -> Rig {
         let dir = TempDir::new("bridge-server");
         let bridge = swift_folder(&dir);
         let key = TestKey::a("k1");
@@ -95,7 +95,7 @@ impl Rig {
         self.key.token(&good_claims(self.clock.now()))
     }
 
-    fn tunnel_client(&self, ip: &str) -> TcpStream {
+    pub(crate) fn tunnel_client(&self, ip: &str) -> TcpStream {
         let mut s = TcpStream::connect(("127.0.0.1", self.tunnel.port())).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         s.write_all(
@@ -111,7 +111,7 @@ impl Rig {
         s
     }
 
-    fn hello(&self, s: &mut TcpStream, token: &str) -> serde_json::Value {
+    pub(crate) fn hello(&self, s: &mut TcpStream, token: &str) -> serde_json::Value {
         s.write_all(&masked(
             frame::TEXT,
             format!(r#"{{"id":1,"op":"hello","token":"{token}"}}"#).as_bytes(),
@@ -168,7 +168,7 @@ fn read_frame(s: &mut impl Read) -> (u8, Vec<u8>) {
     (head[0] & 0x0F, payload)
 }
 
-fn read_text(s: &mut impl Read) -> String {
+pub(crate) fn read_text(s: &mut impl Read) -> String {
     loop {
         let (op, payload) = read_frame(s);
         if op == frame::TEXT {

@@ -402,6 +402,18 @@ pub struct Command {
     pub description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub argument_hint: Option<String>,
+    /// Where the command goes: message, terminal, option, app or compact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    /// Where the command goes when given a value, if different from route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_with_value: Option<String>,
+    /// Where the command came from: built_in, custom, plugin or session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Whether the command can run in this session right now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub available: Option<bool>,
 }
 
 /// An empty-state message.
@@ -830,6 +842,22 @@ pub struct SessionSendNowRequest {
     pub key: Option<String>,
 }
 
+/// Additive: runs an available compact slash command on a session. Refuses options, modes, and any other route. An older Mac refuses it as an unknown op.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionCommandRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    /// The session's id.
+    pub session_id: String,
+    /// The slash command line, such as /compact or /compact keep the tests.
+    pub command: String,
+    /// One value the phone makes up for each command it sends and repeats unchanged on every retry so a retry runs once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
 /// Starts a photo upload.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1248,6 +1276,9 @@ pub type SessionMessageResponse = SentResponse;
 pub type SessionSendNowResponse = SentResponse;
 
 /// Done.
+pub type SessionCommandResponse = SentResponse;
+
+/// Done.
 pub type SessionImageEndResponse = SentResponse;
 
 /// The upload id and the piece size to use.
@@ -1300,6 +1331,12 @@ pub struct CommandsListResponse {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CommandsListResponseData {
     pub commands: Vec<Command>,
+    /// Why the list is empty or not ready yet (for example not_loaded or not_here).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Whether this list names every command the tool accepts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub complete: Option<bool>,
 }
 
 /// The prompt was answered.
@@ -3231,6 +3268,7 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "WebSnapshotRequest" => round::<WebSnapshotRequest>(value),
         "SessionMessageRequest" => round::<SessionMessageRequest>(value),
         "SessionSendNowRequest" => round::<SessionSendNowRequest>(value),
+        "SessionCommandRequest" => round::<SessionCommandRequest>(value),
         "SessionImageBeginRequest" => round::<SessionImageBeginRequest>(value),
         "SessionImageChunkRequest" => round::<SessionImageChunkRequest>(value),
         "SessionImageEndRequest" => round::<SessionImageEndRequest>(value),
@@ -3255,6 +3293,7 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "SentResponse" => round::<SentResponse>(value),
         "SessionMessageResponse" => round::<SessionMessageResponse>(value),
         "SessionSendNowResponse" => round::<SessionSendNowResponse>(value),
+        "SessionCommandResponse" => round::<SessionCommandResponse>(value),
         "SessionImageEndResponse" => round::<SessionImageEndResponse>(value),
         "SessionImageBeginResponse" => round::<SessionImageBeginResponse>(value),
         "SessionImageChunkResponse" => round::<SessionImageChunkResponse>(value),

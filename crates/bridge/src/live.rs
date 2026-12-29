@@ -60,6 +60,13 @@ pub trait Sources: Send + Sync {
     fn commands(&self, _session: &Session) -> Vec<Command> {
         Vec::new()
     }
+    fn command_list(&self, session: &Session) -> wire::CommandsListResponseData {
+        wire::CommandsListResponseData {
+            commands: self.commands(session),
+            reason: None,
+            complete: None,
+        }
+    }
     fn models(&self) -> Vec<ModelChoice> {
         Vec::new()
     }
@@ -115,6 +122,11 @@ pub trait Acting: Send + Sync {
     }
     fn send_message(&self, text: &str, session: &Session) -> Result<(), BridgeFailure>;
     fn send_now(&self, session: &Session) -> Result<(), BridgeFailure>;
+    fn run_command(&self, _command: &str, _session: &Session) -> Result<(), BridgeFailure> {
+        Err(BridgeFailure::invalid(
+            "This backend can't run slash commands.",
+        ))
+    }
     fn respond(
         &self,
         prompt: &PendingPrompt,
@@ -150,6 +162,9 @@ impl Acting for ActingOff {
         off()
     }
     fn send_now(&self, _: &Session) -> Result<(), BridgeFailure> {
+        off()
+    }
+    fn run_command(&self, _: &str, _: &Session) -> Result<(), BridgeFailure> {
         off()
     }
     fn respond(&self, _: &PendingPrompt, _: &PromptResponse) -> Result<(), BridgeFailure> {
@@ -357,10 +372,19 @@ impl<S: Sources, A: Acting> BridgeBackend for LiveBackend<S, A> {
 
     fn commands(&self, session_id: &str) -> Vec<Command> {
         match self.find(session_id) {
-            Ok(session) if foreign::parse(session_id).is_none_or(|(tool, _)| tool == Tool::Agy) => {
-                self.sources.commands(&session)
-            }
-            _ => Vec::new(),
+            Ok(session) => self.sources.commands(&session),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    fn command_list(&self, session_id: &str) -> wire::CommandsListResponseData {
+        match self.find(session_id) {
+            Ok(session) => self.sources.command_list(&session),
+            Err(_) => wire::CommandsListResponseData {
+                commands: Vec::new(),
+                reason: None,
+                complete: None,
+            },
         }
     }
 
@@ -391,6 +415,10 @@ impl<S: Sources, A: Acting> BridgeBackend for LiveBackend<S, A> {
 
     fn send_now(&self, session: &Session) -> Result<(), BridgeFailure> {
         self.acting.send_now(session)
+    }
+
+    fn run_command(&self, command: &str, session: &Session) -> Result<(), BridgeFailure> {
+        self.acting.run_command(command, session)
     }
 
     fn pending_prompt(&self, request_id: &str) -> Option<PendingPrompt> {

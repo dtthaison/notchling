@@ -49,6 +49,14 @@ pub trait BridgeBackend: Send + Sync {
         Vec::new()
     }
 
+    fn command_list(&self, session_id: &str) -> wire::CommandsListResponseData {
+        wire::CommandsListResponseData {
+            commands: self.commands(session_id),
+            reason: None,
+            complete: None,
+        }
+    }
+
     fn viz(&self, session_id: &str, include_entity: bool) -> Result<BridgeViz, BridgeFailure>;
 
     fn web_snapshot(&self, url: &str, width: i64) -> Result<Vec<u8>, BridgeFailure>;
@@ -62,6 +70,12 @@ pub trait BridgeBackend: Send + Sync {
     fn send_now(&self, _session: &Session) -> Result<(), BridgeFailure> {
         Err(BridgeFailure::invalid(
             "This backend can't interrupt a running turn.",
+        ))
+    }
+
+    fn run_command(&self, _command: &str, _session: &Session) -> Result<(), BridgeFailure> {
+        Err(BridgeFailure::invalid(
+            "This backend can't run slash commands.",
         ))
     }
 

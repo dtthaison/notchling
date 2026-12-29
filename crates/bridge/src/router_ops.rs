@@ -1,5 +1,5 @@
 use super::backend::AuditEntry;
-use super::connection::Connection;
+use super::connection::{lock, Connection};
 use super::fit;
 use super::model::{
     Control, PendingPrompt, PhoneOptions, PromptKind, PromptQuestion, PromptResponse, Session,
@@ -12,6 +12,7 @@ use super::uploads::{ImageStore, UploadError, CHUNK_BYTES, MAX_BYTES};
 use super::wire::{self, BridgeFailure};
 use base64::Engine;
 use notchling_engine::contract::{channel, Tool as ContractTool};
+use notchling_engine::control::slash::{split as split_slash, word_of as slash_word};
 use notchling_engine::transcript::message::with_attachments;
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
@@ -251,6 +252,90 @@ impl Router {
         Ok(mark_relayed(json!({"sent": true}), relayed))
     }
 
+    pub(crate) fn session_command(
+        &self,
+        body: &Body,
+        connection: &Arc<Connection>,
+    ) -> Result<Value, BridgeFailure> {
+        const MAX_COMMAND_KEYS: usize = 256;
+        const MAX_KEY_LEN: usize = 64;
+        let session_id = require(body, "sessionId")?;
+        let command = require(body, "command")?.trim();
+        let length = command.chars().count();
+        if length > MAX_TEXT_CHARACTERS {
+            return Err(BridgeFailure::invalid("The command is too long."));
+        }
+        let Some(word) = slash_word(command) else {
+            return Err(BridgeFailure::invalid("That isn't a slash command."));
+        };
+        let (_, rest) = split_slash(command);
+        let target = self.session(session_id)?;
+        if target.control == Control::ViewOnly {
+            return Err(view_only());
+        }
+        if !self.backend.acting_on() {
+            return Err(BridgeFailure::invalid(super::live::ACTING_OFF));
+        }
+        let list = self.backend.command_list(session_id);
+        let low = word.to_lowercase();
+        let matched = list.commands.iter().find(|c| c.name.to_lowercase() == low);
+        let allowed = matched.is_some_and(|c| {
+            if c.available != Some(true) {
+                return false;
+            }
+            let effective = if !rest.is_empty() {
+                c.route_with_value.as_deref().or(c.route.as_deref())
+            } else {
+                c.route.as_deref()
+            };
+            effective == Some("compact")
+        });
+        if !allowed {
+            return Err(BridgeFailure::invalid(
+                "Only an available compact command can run from the phone.",
+            ));
+        }
+        let key = string(body, "key").filter(|k| !k.is_empty() && k.len() <= MAX_KEY_LEN);
+        let device = connection.device_id();
+        if let Some(k) = key {
+            let seen = lock(&self.command_keys);
+            if let Some((_, _, previous)) = seen.iter().find(|(d, sk, _)| d == &device && sk == k) {
+                if previous == command {
+                    return Ok(json!({"sent": true}));
+                }
+                return Err(BridgeFailure::invalid(
+                    "That command key was already used for another command.",
+                ));
+            }
+        }
+        let act = HeldAct::Command {
+            session_id: session_id.to_string(),
+            command: command.to_string(),
+        };
+        let audited = Audited {
+            op: "command",
+            session: Some(session_id),
+            length: Some(length),
+        };
+        let relayed = match self.gate(connection, body, &act, Some(&target), audited)? {
+            Gate::Answer(data) => return Ok(data),
+            Gate::Go { relayed } => relayed,
+        };
+        let busy = BridgeFailure::busy("An earlier command is still being sent to this session.");
+        self.exclusive(connection, session_id, busy, || {
+            self.backend.run_command(command, &target)
+        })?;
+        if let Some(k) = key {
+            let mut seen = lock(&self.command_keys);
+            if seen.len() >= MAX_COMMAND_KEYS {
+                seen.pop_front();
+            }
+            seen.push_back((device, k.to_string(), command.to_string()));
+        }
+        self.audit(connection, "command", Some(session_id), Some(length));
+        Ok(mark_relayed(json!({"sent": true}), relayed))
+    }
+
     pub(crate) fn image_begin(
         &self,
         body: &Body,
@@ -356,7 +441,7 @@ impl Router {
     pub(crate) fn commands_list(&self, body: &Body) -> Result<Value, BridgeFailure> {
         let session_id = require(body, "sessionId")?;
         self.session(session_id)?;
-        Ok(json!({"commands": wire::object(&self.backend.commands(session_id))}))
+        Ok(wire::object(&self.backend.command_list(session_id)))
     }
 
     pub(crate) fn prompt_answer(

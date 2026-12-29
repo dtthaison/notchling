@@ -637,6 +637,18 @@
   "@chatShowOutput": {
     "description": "Shown in the Chat screen."
   },
+  "chatSlashBadgeMac": "Mac app",
+  "@chatSlashBadgeMac": {
+    "description": "Short label on a slash command row when that command runs in the app on the Mac instead of being sent from the phone."
+  },
+  "chatSlashBadgeTerminal": "Terminal",
+  "@chatSlashBadgeTerminal": {
+    "description": "Short label on a slash command row when that command only opens in the terminal on the Mac."
+  },
+  "chatSlashBadgeUnavailable": "Unavailable",
+  "@chatSlashBadgeUnavailable": {
+    "description": "Short label on a dimmed slash command row when the command cannot run in this session right now."
+  },
   "chatSlashClear": "Clear the conversation and start fresh",
   "@chatSlashClear": {
     "description": "What the /clear command does, in the list of commands the Chat screen shows while the Mac has not sent its own. Don't translate the command or file names."
@@ -661,6 +673,60 @@
   "@chatSlashHeader": {
     "description": "Shown in the Chat screen."
   },
+  "chatSlashHeldCompact": "{command} can't compact this session from the phone yet. Run it on your Mac.",
+  "@chatSlashHeldCompact": {
+    "description": "Shown in the Chat composer when the user tries to pick or send /compact for a session whose /compact can't run through phone messages yet. $command is the command name with a leading slash, such as /compact.",
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "chatSlashHeldMac": "{command} runs in the app on your Mac, so it wasn't sent.",
+  "@chatSlashHeldMac": {
+    "description": "Shown in the Chat composer when the user tries to pick or send a slash command that the app on the Mac handles. $command is the command name with a leading slash, such as /model.",
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "chatSlashHeldOption": "{command} changes a setting on your Mac. Change it there instead.",
+  "@chatSlashHeldOption": {
+    "description": "Shown in the Chat composer when the user tries to pick or send an option slash command that can't be sent as a plain message. $command is the command name with a leading slash, such as /mode.",
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "chatSlashHeldTerminal": "{command} opens in the terminal on your Mac, so it wasn't sent.",
+  "@chatSlashHeldTerminal": {
+    "description": "Shown in the Chat composer when the user tries to pick or send a slash command that only opens in the terminal on the Mac. $command is the command name with a leading slash, such as /review.",
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "chatSlashHeldUnavailable": "{command} isn't available in this session.",
+  "@chatSlashHeldUnavailable": {
+    "description": "Shown in the Chat composer when the user tries to pick or send a slash command marked unavailable. $command is the command name with a leading slash, such as /compact.",
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "chatSlashHeldUnknown": "{command} isn't a command of this session, so it wasn't sent.",
+  "@chatSlashHeldUnknown": {
+    "description": "Shown in the Chat composer when the user tries to send a slash word that isn't in a complete command list from the Mac. $command is the command name with a leading slash, such as /nope.",
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
   "chatSlashHelp": "Show help",
   "@chatSlashHelp": {
     "description": "What the /help command does, in the list of commands the Chat screen shows while the Mac has not sent its own. Don't translate the command or file names."
@@ -668,6 +734,14 @@
   "chatSlashInit": "Write a CLAUDE.md for this project",
   "@chatSlashInit": {
     "description": "What the /init command does, in the list of commands the Chat screen shows while the Mac has not sent its own. Don't translate the command or file names."
+  },
+  "chatSlashListNotHere": "Commands of this session can't be listed from this Mac.",
+  "@chatSlashListNotHere": {
+    "description": "Shown in the Chat slash command popup when commands can't be listed from this Mac (for example a remote session or one open in another app)."
+  },
+  "chatSlashListNotLoaded": "Commands appear once this session is open.",
+  "@chatSlashListNotLoaded": {
+    "description": "Shown in the Chat slash command popup when the Mac hasn't loaded the session's commands yet (for example before an Antigravity session is open)."
   },
   "chatSlashMemory": "Edit memory files",
   "@chatSlashMemory": {

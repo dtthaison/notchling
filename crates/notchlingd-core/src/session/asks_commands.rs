@@ -73,6 +73,19 @@ impl SessionAsks {
         }))
     }
 
+    pub fn commands_for_phone(&self, id: &str) -> Result<(Vec<Value>, bool), ApiError> {
+        let target = self.target_of(id, Some(Action::Run))?;
+        let tool = Self::tool_of_target(&target)?;
+        let commands = self
+            .listed(&target)
+            .ok_or_else(command_routes::not_here)?
+            .map_err(|why| command_routes::not_loaded(why, tool))?;
+        Ok((
+            Self::command_rows(tool, &commands),
+            tool.lists_every_command(),
+        ))
+    }
+
     pub(super) fn session_commands(
         &self,
         caller: &Caller,

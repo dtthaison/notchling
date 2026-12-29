@@ -259,13 +259,92 @@ pub fn commands() -> Vec<Command> {
             name: "compact".into(),
             description: "Summarise the conversation to free context".into(),
             argument_hint: Some("[instructions]".into()),
+            route: None,
+            route_with_value: None,
+            source: None,
+            available: None,
         },
         Command {
             name: "clear".into(),
             description: "Start a new conversation".into(),
             argument_hint: None,
+            route: None,
+            route_with_value: None,
+            source: None,
+            available: None,
         },
     ]
+}
+
+pub fn commands_routes() -> wire::CommandsListResponseData {
+    wire::CommandsListResponseData {
+        commands: vec![
+            Command {
+                name: "compact".into(),
+                description: "Summarize earlier messages".into(),
+                argument_hint: Some("[focus]".into()),
+                route: Some("compact".into()),
+                route_with_value: None,
+                source: Some("built_in".into()),
+                available: Some(false),
+            },
+            Command {
+                name: "model".into(),
+                description: "Show or change the model".into(),
+                argument_hint: Some("[name]".into()),
+                route: Some("terminal".into()),
+                route_with_value: Some("message".into()),
+                source: Some("built_in".into()),
+                available: Some(true),
+            },
+            Command {
+                name: "todos".into(),
+                description: "The plan the model is following".into(),
+                argument_hint: None,
+                route: Some("terminal".into()),
+                route_with_value: None,
+                source: Some("built_in".into()),
+                available: Some(true),
+            },
+        ],
+        reason: None,
+        complete: Some(true),
+    }
+}
+
+pub fn commands_not_loaded() -> wire::CommandsListResponseData {
+    wire::CommandsListResponseData {
+        commands: Vec::new(),
+        reason: Some("not_loaded".into()),
+        complete: None,
+    }
+}
+
+pub fn commands_compact_available() -> wire::CommandsListResponseData {
+    wire::CommandsListResponseData {
+        commands: vec![
+            Command {
+                name: "compact".into(),
+                description: "Summarize earlier messages".into(),
+                argument_hint: Some("[focus]".into()),
+                route: Some("compact".into()),
+                route_with_value: None,
+                source: Some("built_in".into()),
+                available: Some(true),
+            },
+            Command {
+                name: "mode".into(),
+                description: "Change mode".into(),
+                argument_hint: Some("[name]".into()),
+                route: Some("option".into()),
+                route_with_value: None,
+                source: Some("built_in".into()),
+                available: Some(true),
+            },
+        ],
+        reason: None,
+        complete: Some(true),
+    }
 }
 
 pub fn viz(include_entity: bool) -> BridgeViz {
