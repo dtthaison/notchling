@@ -69,11 +69,12 @@ fn same(a: &[Arc<Conversation>], b: &[Arc<Conversation>]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| Arc::ptr_eq(x, y))
 }
 
+pub(super) fn is_message_item(kind: &ItemKind) -> bool {
+    matches!(kind, ItemKind::User { .. } | ItemKind::Assistant { .. })
+}
+
 fn has_messages(conversation: &Conversation) -> bool {
-    conversation
-        .items
-        .iter()
-        .any(|i| matches!(i.kind, ItemKind::User { .. } | ItemKind::Assistant { .. }))
+    conversation.items.iter().any(|i| is_message_item(&i.kind))
 }
 
 pub fn earlier_message_paths(path: &str) -> Vec<String> {

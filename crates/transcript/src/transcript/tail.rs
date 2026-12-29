@@ -260,13 +260,43 @@ const TAILS_PARSED_AGAIN: u64 = 8;
 const SPANS_REMEMBERED: usize = 2_000;
 
 #[cfg(unix)]
-fn inode_of(meta: &fs::Metadata) -> u64 {
+pub(crate) fn inode_of(meta: &fs::Metadata) -> u64 {
     std::os::unix::fs::MetadataExt::ino(meta)
 }
 
 #[cfg(not(unix))]
-fn inode_of(_meta: &fs::Metadata) -> u64 {
+pub(crate) fn inode_of(_meta: &fs::Metadata) -> u64 {
     0
+}
+
+pub(crate) fn tail_window(
+    path: &str,
+    size: u64,
+    budget: u64,
+    scan_limit: u64,
+    line_cap: usize,
+) -> (u64, bool, u64) {
+    if scan_limit > 0 {
+        if let Ok((start, looked)) = tail_scan(path, size, budget, scan_limit, line_cap) {
+            return (start, false, looked);
+        }
+    }
+    let start = size.saturating_sub(budget);
+    (start, start > 0, 0)
+}
+
+pub(crate) fn region_fits_budget(
+    path: &str,
+    offset: u64,
+    size: u64,
+    budget: u64,
+    scan_limit: u64,
+    line_cap: usize,
+) -> (bool, u64) {
+    if scan_limit == 0 || size.saturating_sub(offset) > scan_limit {
+        return (false, 0);
+    }
+    region_fits(path, offset, size, budget, line_cap).unwrap_or((false, 0))
 }
 
 impl<P: LineParser, O: Clone> Cursors<P, O> {
@@ -392,17 +422,11 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
     }
 
     fn fits_the_budget(&self, path: &str, size: u64, offset: u64, budget: u64) -> bool {
-        if self.long_line_scan == 0 || size - offset > self.long_line_scan {
-            return false;
-        }
         let cap = self.line_cap.unwrap_or(MAX_LINE_BYTES);
-        match region_fits(path, offset, size, budget, cap) {
-            Ok((fits, looked)) => {
-                self.count_read(looked);
-                fits
-            }
-            Err(_) => false,
-        }
+        let (fits, looked) =
+            region_fits_budget(path, offset, size, budget, self.long_line_scan, cap);
+        self.count_read(looked);
+        fits
     }
 
     fn feed(
@@ -447,23 +471,9 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
     }
 
     fn tail_of(&self, path: &str, size: u64, budget: u64, floor: u64) -> (u64, bool) {
-        let aligned = (self.long_line_scan > 0)
-            .then(|| {
-                let cap = self.line_cap.unwrap_or(MAX_LINE_BYTES);
-                let scanned = tail_scan(path, size, budget, self.long_line_scan, cap).ok();
-                scanned.map(|(start, looked)| {
-                    self.count_read(looked);
-                    start
-                })
-            })
-            .flatten();
-        let (start, cut) = match aligned {
-            Some(start) => (start, false),
-            None => {
-                let start = size.saturating_sub(budget);
-                (start, start > 0)
-            }
-        };
+        let cap = self.line_cap.unwrap_or(MAX_LINE_BYTES);
+        let (start, cut, looked) = tail_window(path, size, budget, self.long_line_scan, cap);
+        self.count_read(looked);
         if start < floor {
             (floor, false)
         } else {

@@ -17,5 +17,6 @@ pub(super) fn wire(ops: Ops, parts: &Parts) -> Ops {
         parts.layout,
         parts.identity.clone(),
         wired.shells_watch.progress(),
+        wired.shells_watch.open_shells_reader(),
     ))
 }
