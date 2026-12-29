@@ -26,6 +26,14 @@ fn launch_line(n: usize, command: &str, id: &str, at: &str) -> String {
     format!("{call}\n{result}\n")
 }
 
+fn launch_line_at(n: usize, command: &str, id: &str, at: &str, output: &str) -> String {
+    let output = json!(output).to_string();
+    launch_line(n, command, id, at).replace(
+        &format!("written to: /tmp/nl-fake/{id}.output"),
+        &format!("written to: {}", output.trim_matches('"')),
+    )
+}
+
 fn described_launch_line(n: usize, command: &str, description: &str, id: &str, at: &str) -> String {
     let call = json!({"type":"assistant","timestamp":at,"message":{"role":"assistant","content":[
         {"type":"tool_use","id":format!("toolu_{n}"),"name":"Bash","input":{"command":command,"description":description,"run_in_background":true}}]}});
@@ -468,4 +476,240 @@ fn a_shell_row_carries_the_description_of_its_bash_call() {
     assert_eq!(by("bwatch")["title"], "Watch the tests");
     assert_eq!(by("bwatch")["command"], "cargo watch -x test");
     assert_eq!(by("bplain")["description"], "");
+}
+
+#[test]
+fn agent_sees_and_stops_shell_launched_before_window_via_shared_reader() {
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    let at = "2026-11-21T07:00:00.000Z";
+    let (home_dir, roots) = home("old-shared", "");
+    let old_output = home_dir.0.join("b-old.output");
+    let done_output = home_dir.0.join("b-done-late.output");
+    let old_output_str = old_output.to_string_lossy().into_owned();
+    let done_output_str = done_output.to_string_lossy().into_owned();
+    let start = launch_line_at(1, LOOP, "b-old", at, &old_output_str)
+        + &launch_line_at(2, "sleep 600", "b-done-late", at, &done_output_str);
+    let path = home_dir
+        .0
+        .join(".claude/projects/-work")
+        .join(format!("{SESSION}.jsonl"));
+    std::fs::write(&path, start).unwrap();
+    let path_str = path.to_string_lossy().into_owned();
+    let shared = Arc::new(conversation::OpenShellsReader::new());
+    assert_eq!(shared.read(&path_str).unwrap().len(), 2);
+
+    let line = format!(
+        r#"{{"type":"user","message":{{"role":"user","content":"{}"}}}}"#,
+        "p".repeat(10_000)
+    ) + "\n";
+    let chunk: String = line.repeat(100);
+    for _ in 0..5 {
+        let mut f = OpenOptions::new().append(true).open(&path).unwrap();
+        f.write_all(chunk.as_bytes()).unwrap();
+        drop(f);
+        assert_eq!(shared.read(&path_str).unwrap().len(), 2);
+    }
+
+    let late_done = json!({
+        "type": "queue-operation",
+        "operation": "enqueue",
+        "content": "<task-notification>\n<task-id>b-done-late</task-id>\n<status>completed</status>\n</task-notification>"
+    });
+    let mut f = OpenOptions::new().append(true).open(&path).unwrap();
+    writeln!(f, "{late_done}").unwrap();
+    drop(f);
+    assert!(!conversation::is_current(&path_str));
+
+    let stopped: Arc<Mutex<Vec<String>>> = Arc::default();
+    let ops = ops_with(
+        roots.clone(),
+        &["b-old", "b-done-late"],
+        stopped.clone(),
+        false,
+        Some(SESSION),
+    )
+    .with_open_shells(shared.clone());
+
+    let mine = ops
+        .call(&agent_caller(), ops::SHELLS_MINE, &json!({}))
+        .unwrap();
+    let rows = mine["shells"].as_array().unwrap();
+    assert_eq!(
+        rows.len(),
+        2,
+        "finished old shell should still show as ended"
+    );
+    let by = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap();
+    assert_eq!(by("b-old")["state"], "running");
+    assert_eq!(by("b-old")["stuck"], true);
+    assert_eq!(by("b-done-late")["state"], "ended");
+
+    let stuck = ops
+        .call(&agent_caller(), ops::SHELLS_STUCK, &json!({}))
+        .unwrap();
+    assert_eq!(stuck["shells"].as_array().unwrap().len(), 1);
+    assert_eq!(stuck["shells"][0]["id"], "b-old");
+
+    let done_stop = ops
+        .call(
+            &agent_caller(),
+            ops::SHELLS_STOP,
+            &json!({"id": "b-done-late"}),
+        )
+        .unwrap();
+    assert_eq!(done_stop["id"], "b-done-late");
+    assert_eq!(done_stop["stopped"], false);
+    assert_eq!(done_stop["state"], "ended");
+    assert!(stopped.lock().unwrap().is_empty());
+
+    let other_ops = ops_with(
+        roots,
+        &["b-old"],
+        stopped.clone(),
+        false,
+        Some("another-session"),
+    )
+    .with_open_shells(shared);
+    let other_mine = other_ops
+        .call(&agent_caller(), ops::SHELLS_MINE, &json!({}))
+        .unwrap();
+    assert_eq!(other_mine["shells"], json!([]));
+    let other_err = other_ops
+        .call(&agent_caller(), ops::SHELLS_STOP, &json!({"id": "b-old"}))
+        .unwrap_err();
+    assert_eq!(other_err.code, ErrorCode::BadRequest);
+    assert!(stopped.lock().unwrap().is_empty());
+
+    let out = ops
+        .call(&agent_caller(), ops::SHELLS_STOP, &json!({"id": "b-old"}))
+        .unwrap();
+    assert_eq!(out["stopped"], true);
+    assert_eq!(out["state"], "ended");
+    assert_eq!(stopped.lock().unwrap().as_slice(), [old_output_str]);
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_lane_shares_cached_old_shells_and_unlinked_lane_does_not() {
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    let at = "2026-11-21T07:00:00.000Z";
+    let (home_dir, roots) = home("linked-lane", "");
+    let main_output = home_dir
+        .0
+        .join("b-old.output")
+        .to_string_lossy()
+        .into_owned();
+    let other_output = home_dir
+        .0
+        .join("b-other.output")
+        .to_string_lossy()
+        .into_owned();
+    let main_projects = home_dir.0.join(".claude/projects");
+    let main_file = main_projects.join("-work").join(format!("{SESSION}.jsonl"));
+    let pad_line = format!(
+        r#"{{"type":"user","message":{{"role":"user","content":"{}"}}}}"#,
+        "p".repeat(10_000)
+    ) + "\n";
+    std::fs::write(
+        &main_file,
+        launch_line_at(1, LOOP, "b-old", at, &main_output),
+    )
+    .unwrap();
+
+    let linked_dir = home_dir.0.join("lane-linked");
+    std::fs::create_dir_all(&linked_dir).unwrap();
+    std::os::unix::fs::symlink(&main_projects, linked_dir.join("projects")).unwrap();
+    let linked_file = linked_dir
+        .join("projects/-work")
+        .join(format!("{SESSION}.jsonl"));
+    let linked_str = linked_file.to_string_lossy().into_owned();
+
+    let separate_dir = home_dir.0.join("lane-separate");
+    let separate_folder = separate_dir.join("projects/-work");
+    std::fs::create_dir_all(&separate_folder).unwrap();
+    let separate_file = separate_folder.join(format!("{SESSION}.jsonl"));
+    std::fs::write(
+        &separate_file,
+        launch_line_at(2, LOOP, "b-other", at, &other_output),
+    )
+    .unwrap();
+    let separate_str = separate_file.to_string_lossy().into_owned();
+
+    std::fs::create_dir_all(roots.lanes_file.parent().unwrap()).unwrap();
+    let lanes = json!([
+        {
+            "name": "separate",
+            "path": separate_dir.to_string_lossy(),
+            "accountID": "acc-separate",
+            "email": "separate@example.com"
+        },
+        {
+            "name": "linked",
+            "path": linked_dir.to_string_lossy(),
+            "accountID": "acc-linked",
+            "email": "linked@example.com"
+        }
+    ]);
+    std::fs::write(&roots.lanes_file, lanes.to_string()).unwrap();
+
+    let chunk: String = pad_line.repeat(100);
+    let shared_separate = Arc::new(conversation::OpenShellsReader::new());
+    assert_eq!(shared_separate.read(&separate_str).unwrap().len(), 1);
+    for _ in 0..5 {
+        let mut sf = OpenOptions::new()
+            .append(true)
+            .open(&separate_file)
+            .unwrap();
+        sf.write_all(chunk.as_bytes()).unwrap();
+        drop(sf);
+        assert_eq!(shared_separate.read(&separate_str).unwrap().len(), 1);
+    }
+
+    let shared_linked = Arc::new(conversation::OpenShellsReader::new());
+    assert_eq!(shared_linked.read(&linked_str).unwrap().len(), 1);
+    for _ in 0..5 {
+        let mut f = OpenOptions::new().append(true).open(&linked_file).unwrap();
+        f.write_all(chunk.as_bytes()).unwrap();
+        drop(f);
+        assert_eq!(shared_linked.read(&linked_str).unwrap().len(), 1);
+    }
+    assert!(!conversation::is_current(&main_file.to_string_lossy()));
+
+    let stopped_separate: Arc<Mutex<Vec<String>>> = Arc::default();
+    let ops_separate = ops_with(
+        roots.clone(),
+        &["b-old", "b-other"],
+        stopped_separate.clone(),
+        false,
+        Some(SESSION),
+    )
+    .with_open_shells(shared_separate);
+    let mine_separate = ops_separate
+        .call(&agent_caller(), ops::SHELLS_MINE, &json!({}))
+        .unwrap();
+    assert_eq!(
+        mine_separate["shells"],
+        json!([]),
+        "unlinked lane cache must not match main session file"
+    );
+
+    let stopped: Arc<Mutex<Vec<String>>> = Arc::default();
+    let ops = ops_with(roots, &["b-old"], stopped.clone(), false, Some(SESSION))
+        .with_open_shells(shared_linked);
+    let mine = ops
+        .call(&agent_caller(), ops::SHELLS_MINE, &json!({}))
+        .unwrap();
+    let rows = mine["shells"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], "b-old");
+    assert_eq!(rows[0]["state"], "running");
+
+    let out = ops
+        .call(&agent_caller(), ops::SHELLS_STOP, &json!({"id": "b-old"}))
+        .unwrap();
+    assert_eq!(out["stopped"], true);
+    assert_eq!(out["state"], "ended");
+    assert_eq!(stopped.lock().unwrap().as_slice(), [main_output]);
 }

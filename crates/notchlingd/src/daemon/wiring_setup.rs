@@ -98,10 +98,12 @@ pub(crate) fn shells_ops(
     layout: &Layout,
     identity: Arc<Identifier>,
     progress: Progress,
+    open_shells: Arc<notchling_engine::transcript::conversation::OpenShellsReader>,
 ) -> Arc<ShellsOps> {
     Arc::new(
         ShellsOps::new(layout.roots())
             .with_progress(progress)
+            .with_open_shells(open_shells)
             .with_owner(Arc::new(move |caller, session| {
                 caller.pid.and_then(|pid| identity.owner_pid(pid, session))
             })),
