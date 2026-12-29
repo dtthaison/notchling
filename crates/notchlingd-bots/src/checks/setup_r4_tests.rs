@@ -240,6 +240,15 @@ fn nested_repo_keeps_parents_approved_gate() {
     assert_eq!(project_of(&nested.join("src")), Some(r.project.clone()));
     let reply = r.claude_gate(&nested);
     assert_ne!(reply["gate"]["why"], "no_config", "{reply}");
+    std::fs::write(
+        nested.join("Cargo.toml"),
+        "[package]\nname = \"dep\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    assert!(
+        r.asks.offer_tick(std::slice::from_ref(&nested)).is_empty(),
+        "the parent's checks cover this folder"
+    );
 }
 
 #[test]
@@ -343,6 +352,9 @@ fn file_card_marks_unshown_for_unknown_missing_oversized_and_pm_variants() {
         ("pnpm-r", json!(["pnpm", "-r", "fix"])),
         ("bun-fix", json!(["bun", "fix"])),
         ("conc", json!(["concurrently", "npm:fix"])),
+        ("exec-runs", json!(["pnpm", "exec", "run-s", "fix"])),
+        ("npx-runs", json!(["npx", "run-s", "fix"])),
+        ("node-run", json!(["node", "--run", "fix"])),
     ] {
         check_unshown(
             id,

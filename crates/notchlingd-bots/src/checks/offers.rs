@@ -306,7 +306,9 @@ impl ChecksAsks {
         match probe_under(&root, CONFIG_PATH, MAX_CONFIG_BYTES as usize) {
             Probe::File(bytes) => Some((root, config::sha256_hex(&bytes), false)),
             Probe::Missing => {
-                if is_excluded_folder(&root, home, &temp_roots) {
+                if is_excluded_folder(&root, home, &temp_roots)
+                    || crate::checks_gate::project_of(folder).is_some()
+                {
                     return None;
                 }
                 let hash = self.checks.offers.draft_hash(&root)?;

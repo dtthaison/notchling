@@ -19,7 +19,7 @@ type CheckTool = (
     &'static str,
 );
 
-const TS_DENIED: &str = "-w --watch -b --build --emitDeclarationOnly -d --declaration --declarationMap --sourceMap --outDir --outFile --tsBuildInfoFile --incremental --preserveWatchOutput --init";
+const TS_DENIED: &str = "false null -w --watch -b --build --emitDeclarationOnly -d --declaration --declarationMap --sourceMap --outDir --outFile --tsBuildInfoFile --incremental --preserveWatchOutput --init";
 const TS_ALLOWED: &str = "-p --project --pretty --noPretty --skipLibCheck --strict --noUnusedLocals --noUnusedParameters --extendedDiagnostics --listFilesOnly --noErrorTruncation --color --noColor";
 
 const CHECK_TOOLS: &[CheckTool] = &[
@@ -33,11 +33,11 @@ const CHECK_TOOLS: &[CheckTool] = &[
     ("next", "lint", "", "--fix -o --output-file", "--dir --file --strict --max-warnings --quiet --format"),
     ("biome", "check lint ci", "", "--write --apply --apply-unsafe --fix --unsafe", "--no-errors-on-unmatched --error-on-warnings --reporter --max-diagnostics --verbose --colors --config-path --diagnostic-level --files-ignore-unknown --log-level --log-kind --skip-errors --staged --changed --since"),
     ("prettier", "", "--check -c --list-different -l", "--write -w", "--config --ignore-path --no-editorconfig --no-color --color --log-level --ignore-unknown --no-error-on-unmatched-pattern --with-node-modules"),
-    ("vitest", "run?", "", "watch dev serve ui init --watch -w --ui --update -u --open --api", "--run --passWithNoTests --reporter --config -c --project --root --dir --environment --pool --maxWorkers --minWorkers --maxThreads --minThreads --bail --silent --no-color --color --typecheck --globals --testTimeout --hookTimeout --retry --exclude --shard --changed"),
+    ("vitest", "run?", "", "watch dev serve ui init html blob --reporter=html --reporter=blob --watch -w --ui --update -u --open --api", "--run --passWithNoTests --reporter --config -c --project --root --dir --environment --pool --maxWorkers --minWorkers --maxThreads --minThreads --bail --silent --no-color --color --typecheck --globals --testTimeout --hookTimeout --retry --exclude --shard --changed"),
     ("jest", "", "", "watch dev serve --watch -w --watchAll --update --updateSnapshot -u --init --clearCache --outputFile", "--ci --runInBand -i --passWithNoTests --config -c --projects --selectProjects --testPathPattern --testPathIgnorePatterns --testNamePattern -t --maxWorkers --bail -b --silent --verbose --colors --no-colors --no-cache --detectOpenHandles --forceExit --testTimeout --reporters --shard --onlyChanged -o --changedSince --rootDir"),
-    ("mocha", "", "", "--watch -w --watch-files --watch-ignore", "--spec --require -r --extension --file --ignore --exclude --grep -g --fgrep -f --invert -i --bail -b --exit --reporter -R --timeout -t --slow -s --parallel --jobs -j --recursive --color --no-color --forbid-only --forbid-pending --config --no-config --no-package --check-leaks --pass-with-no-tests --retries"),
+    ("mocha", "", "", "init --watch -w --watch-files --watch-ignore", "--spec --require -r --extension --file --ignore --exclude --grep -g --fgrep -f --invert -i --bail -b --exit --reporter -R --timeout -t --slow -s --parallel --jobs -j --recursive --color --no-color --forbid-only --forbid-pending --config --no-config --no-package --check-leaks --pass-with-no-tests --retries"),
     ("ava", "", "", "debug --watch -w --update-snapshots -u --reset-cache", "--verbose -v --tap -t --fail-fast --match -m --timeout -T --concurrency -c --serial -s --config --color --no-color --no-worker-threads --fail-without-assertions"),
-    ("node", "", "--test", "--watch --watch-path --watch-preserve-output --test-update-snapshots -e --eval -p --print -c --check -i --interactive", "--test-name-pattern --test-skip-pattern --test-only --test-concurrency --test-reporter --test-timeout --test-shard --experimental-strip-types --no-warnings --enable-source-maps"),
+    ("node", "--test", "", "--watch --watch-path --watch-preserve-output --test-update-snapshots -e --eval -p --print -c --check -i --interactive", "--test-name-pattern --test-skip-pattern --test-only --test-concurrency --test-reporter --test-timeout --test-shard --experimental-strip-types --no-warnings --enable-source-maps"),
     ("bun", "test", "", "--watch -w --update-snapshots -u", "--timeout --bail --concurrent --max-concurrency --only --test-name-pattern -t --rerun-each --todo --pass-with-no-tests --randomize --seed --dots --only-failures --reporter"),
 ];
 
@@ -437,12 +437,19 @@ fn is_exempt_pm_call(tokens: &[String]) -> bool {
         return false;
     };
     let sub = tokens.get(1).map(String::as_str);
-    matches!(sub, Some("exec" | "dlx")) || (pm == "bun" && sub == Some("test"))
+    if matches!(sub, Some("exec" | "dlx")) {
+        return is_known_command(&tokens[2..].join(" "));
+    }
+    pm == "bun" && sub == Some("test")
 }
 
 fn unfollowed_pm_call(tokens: &[String]) -> Option<&'static str> {
     if is_exempt_pm_call(tokens) {
         return None;
+    }
+    let has = |word: &str| tokens.iter().any(|tok| tok == word);
+    if ["run-s", "run-p", "npm-run-all"].iter().any(|w| has(w)) || (has("node") && has("--run")) {
+        return Some("npm");
     }
     for tok in tokens {
         if let Some(pm) = pm_name(tok) {
