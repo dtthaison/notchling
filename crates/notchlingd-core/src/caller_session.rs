@@ -69,10 +69,9 @@ pub fn trusted_in(
 
 pub struct CallerRoots<'a> {
     pub claude: &'a Roots,
-    pub codex_sessions: Option<&'a Path>,
+    pub codex_home: Option<&'a Path>,
     pub agy_root: Option<&'a Path>,
     pub agent_home: Option<&'a Path>,
-    pub own_exe: Option<&'a Path>,
 }
 
 pub(crate) struct DelegateProbe<'a> {
@@ -101,7 +100,7 @@ struct DelegateAdapter<'a> {
     procs: &'a dyn Processes,
     cache: &'a RefCell<HashMap<u32, CachedProc>>,
     agy_alive: &'a dyn Fn() -> bool,
-    agy_has_env: &'a dyn Fn(&str, &str) -> bool,
+    agy_with_env: &'a dyn Fn(&str, &str) -> usize,
 }
 
 impl DelegateAdapter<'_> {
@@ -158,7 +157,6 @@ impl ToolSource for DelegateAdapter<'_> {
             exe: exe.as_deref(),
             argv: argv.as_deref(),
             home: self.home,
-            own_exe: self.roots.own_exe,
             is_agent_argv: &is_agent_session_argv,
             resolve: &resolve,
         };
@@ -193,7 +191,7 @@ impl ToolSource for DelegateAdapter<'_> {
     fn is_known_session(&self, id: &str) -> bool {
         let roots = SessionRoots {
             claude_lanes: self.orphan_lanes,
-            codex_sessions: self.roots.codex_sessions,
+            codex_home: self.roots.codex_home,
             agy_root: self.roots.agy_root,
             agent_home: self.roots.agent_home,
         };
@@ -204,8 +202,8 @@ impl ToolSource for DelegateAdapter<'_> {
         caller::blocks_orphan_guess(self.tool, self.agy_alive)
     }
 
-    fn blocks_orphan_env(&self, var: &str, value: &str) -> bool {
-        caller::blocks_orphan_env(self.tool, var, value, self.agy_has_env)
+    fn programs_with_env(&self, var: &str, value: &str) -> usize {
+        caller::programs_with_env(self.tool, var, value, self.agy_with_env)
     }
 }
 
@@ -233,14 +231,16 @@ pub(crate) fn delegate_parent_in(
             .clone()
     };
     let agy_alive = || agy_pids().is_none_or(|pids| !pids.is_empty());
-    let agy_has_env = |var: &str, value: &str| {
-        agy_pids().is_some_and(|pids| {
-            pids.into_iter().any(|pid| {
-                probe
-                    .procs
-                    .env_var(pid, var)
-                    .is_some_and(|v| v.trim() == value)
-            })
+    let agy_with_env = |var: &str, value: &str| {
+        agy_pids().map_or(0, |pids| {
+            pids.into_iter()
+                .filter(|pid| {
+                    probe
+                        .procs
+                        .env_var(*pid, var)
+                        .is_some_and(|v| v.trim() == value)
+                })
+                .count()
         })
     };
     let adapters: Vec<DelegateAdapter<'_>> = Tool::PROVIDERS
@@ -254,7 +254,7 @@ pub(crate) fn delegate_parent_in(
             procs: probe.procs,
             cache: &cache,
             agy_alive: &agy_alive,
-            agy_has_env: &agy_has_env,
+            agy_with_env: &agy_with_env,
         })
         .collect();
     let sources: Vec<&dyn ToolSource> = adapters.iter().map(|a| a as &dyn ToolSource).collect();

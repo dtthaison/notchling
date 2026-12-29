@@ -109,7 +109,6 @@ struct Fixture {
     codex_sessions: PathBuf,
     agy_root: PathBuf,
     agent_home: PathBuf,
-    own_exe: PathBuf,
     work_dir: PathBuf,
 }
 
@@ -121,7 +120,6 @@ impl Fixture {
         let codex_sessions = root.join(".codex/sessions");
         let agy_root = root.join(".gemini/antigravity-cli");
         let agent_home = root.join("agent");
-        let own_exe = root.join("bin/notchling");
         let work_dir = root.join("work/repo");
         let lanes_file = root.join("lanes.json");
 
@@ -157,7 +155,6 @@ impl Fixture {
             codex_sessions,
             agy_root,
             agent_home,
-            own_exe,
             work_dir,
         }
     }
@@ -208,10 +205,9 @@ impl Fixture {
         };
         let roots = CallerRoots {
             claude: &claude,
-            codex_sessions: Some(&self.codex_sessions),
+            codex_home: self.codex_sessions.parent(),
             agy_root: Some(&self.agy_root),
             agent_home: Some(&self.agent_home),
-            own_exe: Some(&self.own_exe),
         };
         delegate_parent_in(
             &roots,
@@ -281,6 +277,20 @@ fn orphan_with_outer_variable_is_refused_when_live_agy_holds_the_same_pair() {
         )
         .as_deref(),
         Some(AGY_A)
+    );
+
+    own_agy
+        .envs
+        .insert((778, caller::NOTCHLING.into()), AGY_A.into());
+    assert_eq!(
+        f.run(
+            &own_agy,
+            &[(caller::NOTCHLING, AGY_A)],
+            Some(vec![777, 778]),
+            &[222]
+        ),
+        None,
+        "a second agy inherited the variable"
     );
 }
 
@@ -526,12 +536,12 @@ fn claude_without_its_name_and_matched_by_session_file_work() {
     assert_eq!(
         f.run(
             &versioned,
-            &[(caller::CLAUDE, CLAUDE_ID)],
+            &[(caller::CLAUDE, "no-file-of-its-own")],
             Some(vec![]),
             &[]
         )
         .as_deref(),
-        Some(CLAUDE_ID)
+        Some("no-file-of-its-own")
     );
 
     let mut node_in_install = FakeProcs::default();
@@ -544,12 +554,12 @@ fn claude_without_its_name_and_matched_by_session_file_work() {
     assert_eq!(
         f.run(
             &node_in_install,
-            &[(caller::CLAUDE, CLAUDE_ID)],
+            &[(caller::CLAUDE, "no-file-of-its-own")],
             Some(vec![]),
             &[],
         )
         .as_deref(),
-        Some(CLAUDE_ID)
+        Some("no-file-of-its-own")
     );
 
     f.write_claude_session(

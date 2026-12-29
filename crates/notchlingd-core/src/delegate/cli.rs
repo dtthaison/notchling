@@ -291,16 +291,13 @@ pub fn run(args: &[String]) -> i32 {
         );
     }
     let home: PathBuf = folders.home.clone();
-    let codex_sessions = folders.codex_home.join("sessions");
     let agent_home = layout.agent_dir();
-    let own_exe = std::env::current_exe().ok();
     let claude_roots = layout.roots();
     let parent = crate::caller_session::delegate_parent(&crate::caller_session::CallerRoots {
         claude: &claude_roots,
-        codex_sessions: Some(&codex_sessions),
+        codex_home: Some(&folders.codex_home),
         agy_root: Some(&folders.antigravity),
         agent_home: Some(&agent_home),
-        own_exe: own_exe.as_deref(),
     });
     let records = layout.data_dir.join(record::FOLDER);
     let parent_cwd = cwd.to_string_lossy();

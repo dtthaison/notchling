@@ -151,10 +151,9 @@ impl Fixture {
     fn caller_roots<'a>(&'a self, claude: &'a Roots) -> CallerRoots<'a> {
         CallerRoots {
             claude,
-            codex_sessions: Some(&self.codex_sessions),
+            codex_home: self.codex_sessions.parent(),
             agy_root: Some(&self.agy_root),
             agent_home: Some(&self.agent_home),
-            own_exe: Some(&self.own_exe),
         }
     }
 

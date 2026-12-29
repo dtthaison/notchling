@@ -524,17 +524,15 @@ pub fn run_machine(args: &[String]) -> Option<i32> {
         };
     client.set_timeout(DELEGATE_WAIT + Duration::from_secs(60));
     let mut call = |op: &str, args: Value| client.call(op, args);
-    let codex_sessions = layout.codex_dir().join("sessions");
+    let codex_home = layout.codex_dir();
     let agy_root = layout.antigravity_dir();
     let agent_home = layout.agent_dir();
-    let own_exe = std::env::current_exe().ok();
     let claude_roots = layout.roots();
     let recording = crate::caller_session::delegate_parent(&crate::caller_session::CallerRoots {
         claude: &claude_roots,
-        codex_sessions: Some(&codex_sessions),
+        codex_home: Some(&codex_home),
         agy_root: Some(&agy_root),
         agent_home: Some(&agent_home),
-        own_exe: own_exe.as_deref(),
     })
     .map(|parent| Recording {
         dir: layout.data_dir.join(record::FOLDER),

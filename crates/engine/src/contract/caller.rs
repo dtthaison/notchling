@@ -67,7 +67,6 @@ pub struct ProcessProbe<'a> {
     pub exe: Option<&'a Path>,
     pub argv: Option<&'a [String]>,
     pub home: &'a Path,
-    pub own_exe: Option<&'a Path>,
     pub is_agent_argv: &'a dyn Fn(&[String]) -> bool,
     pub resolve: &'a dyn Fn(&Path) -> Option<PathBuf>,
 }
@@ -83,7 +82,7 @@ pub struct FallbackProbe<'a> {
 
 pub struct SessionRoots<'a> {
     pub claude_lanes: &'a [PathBuf],
-    pub codex_sessions: Option<&'a Path>,
+    pub codex_home: Option<&'a Path>,
     pub agy_root: Option<&'a Path>,
     pub agent_home: Option<&'a Path>,
 }
@@ -148,7 +147,7 @@ pub fn session_exists(tool: Tool, roots: &SessionRoots<'_>, id: &str) -> bool {
     match tool {
         Tool::Claude => claude::caller::session_exists(roots.claude_lanes, id),
         Tool::Codex => roots
-            .codex_sessions
+            .codex_home
             .is_some_and(|dir| codex::caller::session_exists(dir, id)),
         Tool::Antigravity => roots
             .agy_root
@@ -166,15 +165,15 @@ pub fn blocks_orphan_guess(tool: Tool, agy_alive: &dyn Fn() -> bool) -> bool {
     }
 }
 
-pub fn blocks_orphan_env(
+pub fn programs_with_env(
     tool: Tool,
     var: &str,
     value: &str,
-    agy_has_env: &dyn Fn(&str, &str) -> bool,
-) -> bool {
+    agy_with_env: &dyn Fn(&str, &str) -> usize,
+) -> usize {
     match tool {
-        Tool::Antigravity => agy_has_env(var, value),
-        Tool::Claude | Tool::Codex | Tool::Notchling => false,
+        Tool::Antigravity => agy_with_env(var, value),
+        Tool::Claude | Tool::Codex | Tool::Notchling => 0,
     }
 }
 
@@ -196,8 +195,8 @@ pub trait ToolSource {
     fn blocks_orphan_guess(&self) -> bool {
         false
     }
-    fn blocks_orphan_env(&self, _var: &str, _value: &str) -> bool {
-        false
+    fn programs_with_env(&self, _var: &str, _value: &str) -> usize {
+        0
     }
 }
 
@@ -267,10 +266,9 @@ pub fn resolve(
     }
     if let Some(caller) = from_env(env) {
         if let Some(var) = variable(caller.tool) {
-            if tools
-                .iter()
-                .any(|t| t.tool() != caller.tool && t.blocks_orphan_env(var, &caller.session))
-            {
+            if tools.iter().any(|t| {
+                t.programs_with_env(var, &caller.session) > usize::from(t.tool() == caller.tool)
+            }) {
                 return None;
             }
         }

@@ -18,6 +18,7 @@ pub fn is_program(
     crate::tools::codex::caller::is_program(&exe, home, resolve)
 }
 
-pub fn session_exists(sessions_dir: &Path, id: &str) -> bool {
-    sessions_dir.is_dir() && crate::tools::codex::list::find_rollout(sessions_dir, id).is_some()
+pub fn session_exists(codex_home: &Path, id: &str) -> bool {
+    let sessions = codex_home.join("sessions");
+    sessions.is_dir() && crate::tools::codex::list::find_rollout(&sessions, id).is_some()
 }
