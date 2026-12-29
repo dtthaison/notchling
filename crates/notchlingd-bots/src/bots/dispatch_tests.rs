@@ -890,3 +890,6 @@ mod sweep;
 
 #[path = "dispatch_job_tests.rs"]
 mod job;
+
+#[path = "dispatch_stale_tests.rs"]
+mod stale;

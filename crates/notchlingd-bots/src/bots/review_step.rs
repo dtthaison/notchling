@@ -5,8 +5,7 @@ use crate::bots_ports::Clock;
 use crate::bots_recipe::CancelToken;
 use crate::bots_review::{QUOTA_KIND, REVIEW_DAILY_CAP};
 use crate::bots_review_ports::{Delegate, Pick, ReviewError};
-use crate::bots_review_real::without_writer;
-use notchling_engine::delegate::quota;
+use crate::bots_review_real::{reply_limit, without_writer};
 use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_work::bots::proof::{FindingCounts, ProofCheck, ReviewVerdict};
 use notchling_work::bots::review::{
@@ -103,7 +102,7 @@ impl StepReviewer {
             .map_err(Failed::Other)?;
         match parse_local(&reply) {
             Ok(found) => Ok(found),
-            Err(ParseError::NotJson) if quota::detect(&reply).is_some() => {
+            Err(ParseError::NotJson) if reply_limit(&reply).is_some() => {
                 Err(Failed::Other(ReviewError::ReplyLimit {
                     resets_at: self.clock.now_ms() + DEFAULT_WAIT_MS,
                 }))
