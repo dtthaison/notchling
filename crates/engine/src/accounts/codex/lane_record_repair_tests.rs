@@ -60,6 +60,7 @@ fn one_wrong_entry_leaves_the_others_readable_and_only_its_session_unavailable()
             json!({"session": "bad", "account": "a", "turns": "x"}),
         ),
         ("missing", json!({"session": "bad"})),
+        ("empty", json!({"session": "bad", "account": ""})),
         (
             "organization",
             json!({"session": "bad", "account": "a", "organization": 1}),
@@ -170,4 +171,15 @@ fn a_revision_is_never_lower_than_one_read_before_even_when_the_clock_went_back(
     put_doc(data, RECORD_DOC, "{broken").unwrap();
     let repaired = set_session_account(data, "one", "c").unwrap();
     assert!(repaired > moved, "{repaired} after {moved}");
+}
+
+#[test]
+fn a_newer_record_with_other_types_is_left_alone() {
+    let dir = setup("newer");
+    let data = &dir.0;
+    let text = json!({"version": 2, "revision": "v2", "sessions": {}}).to_string();
+    put_doc(data, RECORD_DOC, &text).unwrap();
+    assert!(set_session_account(data, "s1", "a").is_err());
+    assert_eq!(doc(data, RECORD_DOC).unwrap(), Some(text));
+    assert_eq!(doc(data, DAMAGED_DOC).unwrap(), None);
 }

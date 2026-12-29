@@ -10,9 +10,8 @@ use crate::outbox_over::JobsOver;
 use crate::prompts::{fit_list, Kind, Prompt, PromptStore};
 use crate::screen_keep::keep_screen;
 use crate::typing_locks::TypingLocks;
-use notchling_engine::control::JobMove;
 use notchling_engine::control::{
-    Command, LaunchError, LaunchOutput, Launcher, NoSupervisors, PtyScript, Supervisors,
+    Command, JobMove, LaunchError, LaunchOutput, Launcher, NoSupervisors, PtyScript, Supervisors,
 };
 use notchling_engine::reply::exec::{
     execute_suggesting, Clearing, Failure, Outcome, Pty, QueueLog, ScreenCheck, TranscriptLog,
@@ -31,11 +30,10 @@ use notchling_local_api::{
     bound_identity, ops, topics, ApiError, Caller, ClientKind, ErrorCode, OpSpec, Tier,
 };
 use serde_json::{json, Value};
-use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use std::{collections::HashMap, path::PathBuf};
 
 pub const HOOK_WAIT: Duration = Duration::from_secs(290);
 

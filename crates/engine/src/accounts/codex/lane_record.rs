@@ -128,12 +128,17 @@ enum ParseError {
 fn parse_doc(text: &str) -> Result<LaneRecord, ParseError> {
     let mut fields: Map<String, Value> =
         serde_json::from_str(text).map_err(|_| ParseError::Damaged)?;
+    let newer = |v: u64| v != 0 && v != u64::from(RECORD_VERSION);
+    if fields
+        .get("version")
+        .and_then(Value::as_u64)
+        .is_some_and(newer)
+    {
+        return Err(ParseError::NewerVersion);
+    }
     let listed = fields.remove("sessions");
     let mut record: LaneRecord =
         serde_json::from_value(Value::Object(fields)).map_err(|_| ParseError::Damaged)?;
-    if record.version != 0 && record.version != RECORD_VERSION {
-        return Err(ParseError::NewerVersion);
-    }
     let listed = match listed {
         None => Vec::new(),
         Some(Value::Array(listed)) => listed,
@@ -141,8 +146,10 @@ fn parse_doc(text: &str) -> Result<LaneRecord, ParseError> {
     };
     for raw in listed {
         match SessionLane::deserialize(&raw) {
-            Ok(lane) => record.sessions.push(lane),
-            Err(_) => record.broken.push(BrokenLane::of(raw)),
+            Ok(lane) if lane.session.is_empty() || !lane.account.is_empty() => {
+                record.sessions.push(lane);
+            }
+            _ => record.broken.push(BrokenLane::of(raw)),
         }
     }
     Ok(bound_record(record))
