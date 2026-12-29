@@ -40,6 +40,7 @@ pub struct ShellsOps {
     owner: Owner,
     session_owner: SessionOwner,
     progress: Progress,
+    open_shells: Arc<conversation::OpenShellsReader>,
 }
 
 fn clock() -> f64 {
@@ -90,11 +91,17 @@ impl ShellsOps {
                     .and_then(|table| shells_guard::session_owner(&by_table, session, &table))
             }),
             progress: Arc::new(Mutex::new(Tracker::default())),
+            open_shells: Arc::new(conversation::OpenShellsReader::new()),
         }
     }
 
     pub fn with_progress(mut self, progress: Progress) -> ShellsOps {
         self.progress = progress;
+        self
+    }
+
+    pub fn with_open_shells(mut self, reader: Arc<conversation::OpenShellsReader>) -> ShellsOps {
+        self.open_shells = reader;
         self
     }
 
@@ -145,17 +152,30 @@ impl ShellsOps {
     }
 
     fn conversation_of(&self, session: &str, folder: Option<&str>) -> Option<Conversation> {
-        config_dirs(&self.roots)
-            .iter()
-            .find_map(|lane| {
-                let projects = lane.dir.join("projects");
-                find_transcript(
-                    &projects.to_string_lossy(),
-                    session,
-                    folder.unwrap_or_default(),
-                )
-            })
-            .map(|path| conversation::read(&path))
+        let path = config_dirs(&self.roots).iter().find_map(|lane| {
+            let projects = lane.dir.join("projects");
+            find_transcript(
+                &projects.to_string_lossy(),
+                session,
+                folder.unwrap_or_default(),
+            )
+        })?;
+        let mut c = conversation::read(&path);
+        if let Some(open) = self.open_shells.cached(&path) {
+            let mut older = Vec::new();
+            for shell in open {
+                if !c.finished_agents.contains_key(&shell.id)
+                    && !c.shells.iter().any(|s| s.id == shell.id)
+                {
+                    older.push(shell);
+                }
+            }
+            if !older.is_empty() {
+                older.extend(c.shells);
+                c.shells = older;
+            }
+        }
+        Some(c)
     }
 
     fn row(

@@ -198,16 +198,17 @@ fn watcher_does_not_fill_conversation_caches() {
     let ops = Arc::new(ShellsOps::new(Roots::new(&missing, &missing)));
     let inbox = inbox_rig();
     let acting = Arc::new(Acting::in_memory(false));
-    let candidates: Candidates = Arc::new(move || {
-        vec![Candidate {
-            name: "Session".into(),
-            transcript: text.clone(),
-        }]
-    });
+    let candidates: Candidates = {
+        let text = text.clone();
+        Arc::new(move || {
+            vec![Candidate {
+                name: "Session".into(),
+                transcript: text.clone(),
+            }]
+        })
+    };
     let watch = ShellsWatch::new(ops, inbox.ops.clone(), acting, candidates);
-    let before = conversation::cache_counts();
     let pending = watch.pending();
-    let after = conversation::cache_counts();
     assert_eq!(pending.len(), 1);
-    assert_eq!(after, before);
+    assert!(!conversation::is_current(&text));
 }

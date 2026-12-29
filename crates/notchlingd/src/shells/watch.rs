@@ -17,7 +17,7 @@ use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 pub const TICK: Duration = Duration::from_secs(60);
 const NAME_MAX: usize = 64;
@@ -28,8 +28,6 @@ pub struct Candidate {
 }
 
 pub type Candidates = Arc<dyn Fn() -> Vec<Candidate> + Send + Sync>;
-pub type Reader = Arc<dyn Fn(&str) -> Arc<Conversation> + Send + Sync>;
-type Current = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 pub type Cpu = Arc<dyn Fn() -> Option<Vec<CpuProc>> + Send + Sync>;
 pub type Sizer = Arc<dyn Fn(&str) -> Option<u64> + Send + Sync>;
 
@@ -95,13 +93,6 @@ impl Responder for Handoff {
     }
 }
 
-type Stamp = (u64, SystemTime);
-
-fn stamp_of(path: &str) -> Option<Stamp> {
-    let meta = std::fs::metadata(path).ok()?;
-    Some((meta.len(), meta.modified().ok()?))
-}
-
 struct Pending {
     name: String,
     transcript: String,
@@ -117,14 +108,10 @@ pub struct ShellsWatch {
     inbox: Arc<InboxOps>,
     acting: Arc<Acting>,
     candidates: Candidates,
-    read: Reader,
-    current: Current,
     cpu: Cpu,
     size: Sizer,
     raised: Mutex<HashMap<String, Flag>>,
-    known: Mutex<HashMap<String, (Stamp, Vec<BackgroundShell>)>>,
-    shells_reader: conversation::OpenShellsReader,
-    narrow: bool,
+    shells_reader: Arc<conversation::OpenShellsReader>,
     tx: Sender<Msg>,
     rx: Mutex<Option<Receiver<Msg>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
@@ -172,24 +159,17 @@ impl ShellsWatch {
             inbox,
             acting,
             candidates,
-            read: Arc::new(conversation::read_shared),
-            current: Arc::new(conversation::is_current),
             cpu: Arc::new(cpu_table),
             size: Arc::new(|path| Some(std::fs::metadata(path).ok()?.len())),
             raised: Mutex::new(HashMap::new()),
-            known: Mutex::new(HashMap::new()),
-            shells_reader: conversation::OpenShellsReader::new(),
-            narrow: true,
+            shells_reader: Arc::new(conversation::OpenShellsReader::new()),
             tx,
             rx: Mutex::new(Some(rx)),
             thread: Mutex::new(None),
         }
     }
 
-    pub fn with_seams(mut self, read: Reader, cpu: Cpu, size: Sizer) -> ShellsWatch {
-        self.read = read;
-        self.current = Arc::new(|_| true);
-        self.narrow = false;
+    pub fn with_seams(mut self, cpu: Cpu, size: Sizer) -> ShellsWatch {
         self.cpu = cpu;
         self.size = size;
         self
@@ -199,32 +179,15 @@ impl ShellsWatch {
         self.ops.progress().clone()
     }
 
+    pub fn open_shells_reader(&self) -> Arc<conversation::OpenShellsReader> {
+        self.shells_reader.clone()
+    }
+
     fn open_shells(&self, transcript: &str) -> Vec<BackgroundShell> {
-        if self.narrow {
-            return match self.shells_reader.read(transcript) {
-                Ok(shells) => shells,
-                Err(_) => self.shells_reader.cached(transcript).unwrap_or_default(),
-            };
+        match self.shells_reader.read(transcript) {
+            Ok(shells) => shells,
+            Err(_) => self.shells_reader.cached(transcript).unwrap_or_default(),
         }
-        let stamp = stamp_of(transcript);
-        let known = lock(&self.known)
-            .get(transcript)
-            .filter(|(at, _)| Some(*at) == stamp)
-            .map(|(_, shells)| shells.clone());
-        if let Some(shells) = known {
-            return shells;
-        }
-        let read = (self.read)(transcript);
-        let current = (self.current)(transcript);
-        if !current && read.items.is_empty() && read.shells.is_empty() {
-            let last = lock(&self.known).get(transcript).cloned();
-            return last.map_or_else(Vec::new, |(_, shells)| shells);
-        }
-        let shells = conversation::open_shells_of(&read);
-        if let Some(stamp) = stamp.filter(|_| current) {
-            lock(&self.known).insert(transcript.to_owned(), (stamp, shells.clone()));
-        }
-        shells
     }
 
     fn pending(&self) -> Vec<Pending> {
@@ -232,7 +195,6 @@ impl ShellsWatch {
         let mut out = Vec::new();
         let candidates = (self.candidates)();
         let listed: HashSet<&str> = candidates.iter().map(|c| c.transcript.as_str()).collect();
-        lock(&self.known).retain(|path, _| listed.contains(path.as_str()));
         self.shells_reader.retain(&listed);
         for candidate in &candidates {
             let Some(session) = session_of(&candidate.transcript) else {
@@ -439,7 +401,10 @@ impl ShellsWatch {
                 }
             }
             ActionId::Stop => {
-                let conv = (self.read)(&flag.transcript);
+                let conv = Conversation {
+                    shells: self.open_shells(&flag.transcript),
+                    ..Conversation::default()
+                };
                 let ended = self
                     .ops
                     .stop_for_inbox(&conv, &flag.session, &flag.shell)
@@ -505,3 +470,7 @@ mod tests;
 #[cfg(test)]
 #[path = "watch_mem_tests.rs"]
 mod mem_tests;
+
+#[cfg(test)]
+#[path = "watch_old_shell_tests.rs"]
+mod old_shell_tests;

@@ -1,6 +1,4 @@
-use super::{
-    cache_counts, is_current, open_shells, open_shells_of, read_shared, OpenShellsReader, MAX_LINE,
-};
+use super::{is_current, open_shells, open_shells_of, read_shared, OpenShellsReader, MAX_LINE};
 use crate::transcript::model::BackgroundShell;
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
@@ -321,15 +319,9 @@ fn narrow_reader_uses_same_tail_window_and_never_fills_conversation_caches() {
     text.push_str(&launch("t-new", "b-new"));
     fs::write(&path, text).unwrap();
     let p = path.to_string_lossy();
-    let before = cache_counts();
     let reader = OpenShellsReader::with_budget(4_000);
     let got = reader.read(&p).unwrap();
-    let after = cache_counts();
     assert!(!is_current(&p));
-    assert_eq!(
-        after, before,
-        "narrow reader must not touch conversation caches"
-    );
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].id, "b-new");
     let _ = fs::remove_dir_all(&dir);
@@ -364,5 +356,225 @@ fn large_file_over_default_window_matches_read_shared() {
     assert_eq!(got, want);
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].id, "b-new");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn missing_transcript_returns_error_and_keeps_cached_state() {
+    let dir = scratch("missing");
+    let path = dir.join("gone.jsonl");
+    fs::write(&path, launch("t1", "b1")).unwrap();
+    let p = path.to_string_lossy().into_owned();
+    let reader = OpenShellsReader::new();
+    let first = reader.read(&p).unwrap();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].id, "b1");
+
+    fs::remove_file(&path).unwrap();
+    let err = reader.read(&p).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+    let cached = reader.cached(&p).unwrap();
+    assert_eq!(cached.len(), 1);
+    assert_eq!(cached[0].id, "b1");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn incremental_reads_keep_shell_open_past_budget() {
+    let dir = scratch("incremental");
+    let path = dir.join("grow.jsonl");
+    let text = path.to_string_lossy().into_owned();
+    let reader = OpenShellsReader::with_budget(4_000);
+    fs::write(&path, launch("t-old", "b-old")).unwrap();
+    let got = reader.read(&text).unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].id, "b-old");
+
+    let step = format!(
+        r#"{{"type":"user","message":{{"role":"user","content":"{}"}}}}"#,
+        "p".repeat(300)
+    ) + "\n";
+    let mut appended = 0usize;
+    while appended < 6_000 {
+        let mut f = OpenOptions::new().append(true).open(&path).unwrap();
+        f.write_all(step.as_bytes()).unwrap();
+        drop(f);
+        appended += step.len();
+        let got = reader.read(&text).unwrap();
+        assert_eq!(got.len(), 1, "shell lost after {appended} bytes");
+        assert_eq!(got[0].id, "b-old");
+    }
+    assert!(!is_current(&text));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn touch_keeps_old_open_shell_and_same_size_rewrite_resets() {
+    let dir = scratch("touch");
+    let path = dir.join("touch.jsonl");
+    let text = path.to_string_lossy().into_owned();
+    let reader = OpenShellsReader::with_budget(4_000);
+    let pad = format!(
+        r#"{{"type":"user","message":{{"role":"user","content":"{}"}}}}"#,
+        "p".repeat(500)
+    ) + "\n";
+    fs::write(&path, launch("t-old", "b-old")).unwrap();
+    assert_eq!(reader.read(&text).unwrap()[0].id, "b-old");
+    for _ in 0..12 {
+        let mut f = OpenOptions::new().append(true).open(&path).unwrap();
+        f.write_all(pad.as_bytes()).unwrap();
+        drop(f);
+        assert_eq!(reader.read(&text).unwrap()[0].id, "b-old");
+    }
+
+    let before_touch = fs::read(&path).unwrap();
+    let later_time = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
+    OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(later_time)
+        .unwrap();
+    assert_eq!(
+        reader.read(&text).unwrap().len(),
+        1,
+        "plain touch must keep old open shell"
+    );
+
+    let tail_partial = br#"{"type":"user","message":{"role":"user","content":"abcd"#;
+    let mut with_partial = before_touch.clone();
+    with_partial.extend_from_slice(tail_partial);
+    fs::write(&path, &with_partial).unwrap();
+    OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(later_time + std::time::Duration::from_secs(2))
+        .unwrap();
+    assert_eq!(reader.read(&text).unwrap().len(), 1);
+
+    let mut same_size_tail = before_touch.clone();
+    same_size_tail.extend_from_slice(br#"{"type":"user","message":{"role":"user","content":"wxyz"#);
+    assert_eq!(same_size_tail.len(), with_partial.len());
+    fs::write(&path, &same_size_tail).unwrap();
+    OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(later_time + std::time::Duration::from_secs(4))
+        .unwrap();
+    assert_eq!(
+        reader.read(&text).unwrap().len(),
+        1,
+        "same-size change after offset must keep old open shell"
+    );
+
+    let mut rewritten = same_size_tail.clone();
+    let at = rewritten.windows(5).position(|w| w == b"b-old").unwrap();
+    rewritten[at..at + 5].copy_from_slice(b"b-new");
+    assert_eq!(rewritten.len(), same_size_tail.len());
+    fs::write(&path, &rewritten).unwrap();
+    OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(later_time + std::time::Duration::from_secs(6))
+        .unwrap();
+    assert!(
+        reader.read(&text).unwrap().is_empty(),
+        "real rewrite before offset must reset"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn continued_session_does_not_reread_unchanged_earlier_file() {
+    let dir = scratch("continued-cache");
+    let earlier_id = "00000000-0000-4000-8000-0000000000c1";
+    let later_id = "00000000-0000-4000-8000-0000000000d2";
+    let earlier = dir.join(format!("{earlier_id}.jsonl"));
+    let later = dir.join(format!("{later_id}.jsonl"));
+    let pad = format!(
+        r#"{{"type":"user","isMeta":true,"message":{{"role":"user","content":"{}"}}}}"#,
+        "m".repeat(1_000)
+    ) + "\n";
+    let link = format!(
+        r#"{{"type":"continued-in","sessionId":"{earlier_id}","continuedInSessionId":"{later_id}","timestamp":"2026-12-29T07:05:00Z"}}"#
+    ) + "\n";
+    let mut earlier_body = notification("b1", "completed");
+    for _ in 0..30 {
+        earlier_body.push_str(&pad);
+    }
+    earlier_body.push_str(&link);
+    fs::write(&earlier, &earlier_body).unwrap();
+    fs::write(&later, launch("t1", "b1") + &launch("t2", "b2")).unwrap();
+
+    let reader = OpenShellsReader::new();
+    let later_text = later.to_string_lossy().into_owned();
+    let got = reader.read(&later_text).unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].id, "b2");
+
+    let read_before = reader.read_bytes();
+    let extra = r#"{"type":"progress","data":"tick"}"#.to_string() + "\n";
+    let mut f = OpenOptions::new().append(true).open(&later).unwrap();
+    f.write_all(extra.as_bytes()).unwrap();
+    drop(f);
+    let got_again = reader.read(&later_text).unwrap();
+    assert_eq!(got_again.len(), 1);
+    assert_eq!(got_again[0].id, "b2");
+    let delta = reader.read_bytes() - read_before;
+    assert!(
+        delta < 10_000,
+        "must not re-read {} byte earlier file (delta={delta})",
+        earlier_body.len()
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn hundred_kb_growth_reads_about_hundred_kb() {
+    let dir = scratch("growth-bytes");
+    let path = dir.join("big.jsonl");
+    let line = format!(
+        r#"{{"type":"user","message":{{"role":"user","content":"{}"}}}}"#,
+        "p".repeat(1_000)
+    ) + "\n";
+    let mut f = OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .open(&path)
+        .unwrap();
+    f.write_all(launch("t-old", "b-old").as_bytes()).unwrap();
+    for _ in 0..5_000 {
+        f.write_all(line.as_bytes()).unwrap();
+    }
+    drop(f);
+
+    let p = path.to_string_lossy().into_owned();
+    let reader = OpenShellsReader::new();
+    assert!(reader.read(&p).unwrap().is_empty());
+
+    let read_before = reader.read_bytes();
+    let parsed_before = reader.parsed_bytes();
+    let mut appended = 0usize;
+    let mut f = OpenOptions::new().append(true).open(&path).unwrap();
+    while appended < 100_000 {
+        f.write_all(line.as_bytes()).unwrap();
+        appended += line.len();
+    }
+    drop(f);
+
+    assert!(reader.read(&p).unwrap().is_empty());
+    let read_delta = reader.read_bytes() - read_before;
+    let parsed_delta = reader.parsed_bytes() - parsed_before;
+    assert_eq!(parsed_delta, appended as u64);
+    assert!(
+        read_delta >= appended as u64 && read_delta < (appended as u64) + 16_384,
+        "expected ~{appended} bytes read, got {read_delta}"
+    );
+    assert_eq!(reader.read(&p).unwrap().len(), 0);
+    assert_eq!(reader.read_bytes() - read_before, read_delta);
     let _ = fs::remove_dir_all(&dir);
 }

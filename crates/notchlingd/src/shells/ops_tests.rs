@@ -469,3 +469,94 @@ fn a_shell_row_carries_the_description_of_its_bash_call() {
     assert_eq!(by("bwatch")["command"], "cargo watch -x test");
     assert_eq!(by("bplain")["description"], "");
 }
+
+#[test]
+fn agent_sees_and_stops_shell_launched_before_window_via_shared_reader() {
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    let at = "2026-11-21T07:00:00.000Z";
+    let start = launch_line(1, LOOP, "b-old", at) + &launch_line(2, "sleep 600", "b-done-late", at);
+    let (home_dir, roots) = home("old-shared", &start);
+    let path = home_dir
+        .0
+        .join(".claude/projects/-work")
+        .join(format!("{SESSION}.jsonl"));
+    let path_str = path.to_string_lossy().into_owned();
+    let shared = Arc::new(conversation::OpenShellsReader::new());
+    assert_eq!(shared.read(&path_str).unwrap().len(), 2);
+
+    let line = format!(
+        r#"{{"type":"user","message":{{"role":"user","content":"{}"}}}}"#,
+        "p".repeat(10_000)
+    ) + "\n";
+    let chunk: String = line.repeat(100);
+    for _ in 0..5 {
+        let mut f = OpenOptions::new().append(true).open(&path).unwrap();
+        f.write_all(chunk.as_bytes()).unwrap();
+        drop(f);
+        assert_eq!(shared.read(&path_str).unwrap().len(), 2);
+    }
+
+    let late_done = json!({
+        "type": "queue-operation",
+        "operation": "enqueue",
+        "content": "<task-notification>\n<task-id>b-done-late</task-id>\n<status>completed</status>\n</task-notification>"
+    });
+    let mut f = OpenOptions::new().append(true).open(&path).unwrap();
+    writeln!(f, "{late_done}").unwrap();
+    drop(f);
+    assert!(!conversation::is_current(&path_str));
+
+    let stopped: Arc<Mutex<Vec<String>>> = Arc::default();
+    let ops = ops_with(
+        roots.clone(),
+        &["b-old", "b-done-late"],
+        stopped.clone(),
+        false,
+        Some(SESSION),
+    )
+    .with_open_shells(shared.clone());
+
+    let mine = ops
+        .call(&agent_caller(), ops::SHELLS_MINE, &json!({}))
+        .unwrap();
+    let rows = mine["shells"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "finished shell in tail must not be re-added");
+    assert_eq!(rows[0]["id"], "b-old");
+    assert_eq!(rows[0]["state"], "running");
+    assert_eq!(rows[0]["stuck"], true);
+
+    let stuck = ops
+        .call(&agent_caller(), ops::SHELLS_STUCK, &json!({}))
+        .unwrap();
+    assert_eq!(stuck["shells"].as_array().unwrap().len(), 1);
+    assert_eq!(stuck["shells"][0]["id"], "b-old");
+
+    let other_ops = ops_with(
+        roots,
+        &["b-old"],
+        stopped.clone(),
+        false,
+        Some("another-session"),
+    )
+    .with_open_shells(shared);
+    let other_mine = other_ops
+        .call(&agent_caller(), ops::SHELLS_MINE, &json!({}))
+        .unwrap();
+    assert_eq!(other_mine["shells"], json!([]));
+    let other_err = other_ops
+        .call(&agent_caller(), ops::SHELLS_STOP, &json!({"id": "b-old"}))
+        .unwrap_err();
+    assert_eq!(other_err.code, ErrorCode::BadRequest);
+    assert!(stopped.lock().unwrap().is_empty());
+
+    let out = ops
+        .call(&agent_caller(), ops::SHELLS_STOP, &json!({"id": "b-old"}))
+        .unwrap();
+    assert_eq!(out["stopped"], true);
+    assert_eq!(out["state"], "ended");
+    assert_eq!(
+        stopped.lock().unwrap().as_slice(),
+        ["/tmp/nl-fake/b-old.output"]
+    );
+}

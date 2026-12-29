@@ -5,6 +5,8 @@ pub(crate) mod held;
 mod join;
 mod open_shells;
 #[cfg(test)]
+mod open_shells_bench_tests;
+#[cfg(test)]
 mod open_shells_tests;
 mod parser;
 mod queue;
@@ -97,10 +99,6 @@ pub fn read_shared(path: &str) -> Arc<Conversation> {
 
 pub fn is_current(path: &str) -> bool {
     session_cursors().is_current(path)
-}
-
-pub fn cache_counts() -> (usize, usize) {
-    (session_cursors().held().0, join::cached_len())
 }
 
 pub fn read(path: &str) -> Conversation {

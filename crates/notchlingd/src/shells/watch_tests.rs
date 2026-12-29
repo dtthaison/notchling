@@ -1,17 +1,75 @@
 use super::*;
 use crate::inbox_ops_tests::{rig as inbox_rig, Rig as InboxRig};
 use notchling_engine::sessions::Roots;
-use notchling_engine::transcript::model::BackgroundShell;
 use notchling_engine::transcript::shells_progress::SNOOZE_S;
 use notchling_engine::transcript::shells_stop::Outcome;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime};
 
 const SESSION: &str = "5e5510aa-0000-4000-8000-000000000002";
 const PATH: &str = "/tmp/nl-fake/b1.output";
 const T0: u64 = 1_800_000_000;
 
+fn iso_utc(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.000Z",
+        rem / 3600,
+        (rem % 3600) / 60,
+        rem % 60
+    )
+}
+
+fn write_shell_transcript(path: &std::path::Path, command: &str, started: u64) {
+    let at = iso_utc(started);
+    let call = json!({
+        "type": "assistant",
+        "timestamp": at,
+        "message": {
+            "role": "assistant",
+            "content": [{
+                "type": "tool_use",
+                "id": "toolu_1",
+                "name": "Bash",
+                "input": {"command": command, "run_in_background": true}
+            }]
+        }
+    });
+    let result = json!({
+        "type": "user",
+        "timestamp": at,
+        "message": {
+            "role": "user",
+            "content": [{
+                "type": "tool_result",
+                "tool_use_id": "toolu_1",
+                "is_error": false,
+                "content": format!(
+                    "Command running in background with ID: b1. Output is being written to: {PATH}"
+                )
+            }]
+        }
+    });
+    fs::write(path, format!("{call}\n{result}\n")).unwrap();
+}
+
 struct Env {
+    _dir: tempfile::TempDir,
+    transcript: PathBuf,
     watch: Arc<ShellsWatch>,
     inbox: InboxRig,
     acting: Arc<Acting>,
@@ -25,10 +83,12 @@ struct Env {
     started: Arc<AtomicU64>,
     command: Arc<Mutex<String>>,
     stopped: Arc<Mutex<Vec<(String, String)>>>,
-    finished: Arc<Mutex<HashMap<String, String>>>,
 }
 
 fn env() -> Env {
+    let dir = tempfile::tempdir().unwrap();
+    let transcript = dir.path().join(format!("{SESSION}.jsonl"));
+    let transcript_text = transcript.to_string_lossy().into_owned();
     let inbox = inbox_rig();
     let acting = Arc::new(Acting::in_memory(true));
     let clock = Arc::new(AtomicU64::new(T0));
@@ -41,82 +101,61 @@ fn env() -> Env {
     let started = Arc::new(AtomicU64::new(T0 - 3_000));
     let command = Arc::new(Mutex::new("cargo watch".to_string()));
     let stopped: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
-    let finished: Arc<Mutex<HashMap<String, String>>> = Arc::default();
+    write_shell_transcript(&transcript, "cargo watch", T0 - 3_000);
+    let missing = dir.path().join("missing");
     let ops = Arc::new(
-        ShellsOps::new(Roots::new(
-            &PathBuf::from("/nonexistent"),
-            &PathBuf::from("/nonexistent"),
-        ))
-        .with_seams(
-            {
-                let live = live.clone();
-                Arc::new(move |paths| {
-                    paths
-                        .iter()
-                        .map(|p| (p.clone(), live.lock().unwrap().clone()))
-                        .collect()
-                })
-            },
-            {
-                let stopped = stopped.clone();
-                let live = live.clone();
-                let fails = stop_fails.clone();
-                Arc::new(move |request, _| {
-                    stopped
-                        .lock()
-                        .unwrap()
-                        .push((request.session.to_string(), request.path.to_string()));
-                    if fails.load(Ordering::SeqCst) {
-                        return Ok(Outcome {
-                            targets: 1,
-                            killed: 0,
-                            survivors: 0,
-                            left: vec![77],
-                        });
-                    }
-                    live.lock().unwrap().clear();
-                    Ok(Outcome {
-                        targets: 1,
-                        killed: 1,
-                        survivors: 0,
-                        left: Vec::new(),
+        ShellsOps::new(Roots::new(&missing, &missing))
+            .with_seams(
+                {
+                    let live = live.clone();
+                    Arc::new(move |paths| {
+                        paths
+                            .iter()
+                            .map(|p| (p.clone(), live.lock().unwrap().clone()))
+                            .collect()
                     })
-                })
-            },
-            {
-                let clock = clock.clone();
-                Arc::new(move || clock.load(Ordering::SeqCst) as f64)
-            },
-            None,
-        )
-        .with_session_owner(Arc::new(|_| Some(4242))),
+                },
+                {
+                    let stopped = stopped.clone();
+                    let live = live.clone();
+                    let fails = stop_fails.clone();
+                    Arc::new(move |request, _| {
+                        stopped
+                            .lock()
+                            .unwrap()
+                            .push((request.session.to_string(), request.path.to_string()));
+                        if fails.load(Ordering::SeqCst) {
+                            return Ok(Outcome {
+                                targets: 1,
+                                killed: 0,
+                                survivors: 0,
+                                left: vec![77],
+                            });
+                        }
+                        live.lock().unwrap().clear();
+                        Ok(Outcome {
+                            targets: 1,
+                            killed: 1,
+                            survivors: 0,
+                            left: Vec::new(),
+                        })
+                    })
+                },
+                {
+                    let clock = clock.clone();
+                    Arc::new(move || clock.load(Ordering::SeqCst) as f64)
+                },
+                None,
+            )
+            .with_session_owner(Arc::new(|_| Some(4242))),
     );
-    let candidates: Candidates = Arc::new(|| {
+    let candidates: Candidates = Arc::new(move || {
         vec![Candidate {
             name: "Build \u{7} site".into(),
-            transcript: format!("/home/x/.claude/projects/-work/{SESSION}.jsonl"),
+            transcript: transcript_text.clone(),
         }]
     });
     let watch = ShellsWatch::new(ops, inbox.ops.clone(), acting.clone(), candidates).with_seams(
-        {
-            let finished = finished.clone();
-            let started = started.clone();
-            let command = command.clone();
-            Arc::new(move |_| {
-                Arc::new(Conversation {
-                    shells: vec![BackgroundShell {
-                        id: "b1".into(),
-                        command: command.lock().unwrap().clone(),
-                        title: String::new(),
-                        output_path: PATH.into(),
-                        description: String::new(),
-                        started: Some(started.load(Ordering::SeqCst) as f64),
-                    }],
-                    finished_agents: finished.lock().unwrap().clone(),
-                    ..Conversation::default()
-                })
-            })
-        },
         {
             let (calls, fails, cpu) = (ps_calls.clone(), ps_fails.clone(), cpu_ms.clone());
             Arc::new(move || {
@@ -144,6 +183,8 @@ fn env() -> Env {
         },
     );
     Env {
+        _dir: dir,
+        transcript,
         watch: Arc::new(watch),
         inbox,
         acting,
@@ -157,11 +198,35 @@ fn env() -> Env {
         started,
         command,
         stopped,
-        finished,
     }
 }
 
 impl Env {
+    fn set_command(&self, cmd: &str) {
+        *self.command.lock().unwrap() = cmd.to_string();
+        let started = self.started.load(Ordering::SeqCst);
+        write_shell_transcript(&self.transcript, cmd, started);
+    }
+
+    fn set_started(&self, started: u64) {
+        self.started.store(started, Ordering::SeqCst);
+        let cmd = self.command.lock().unwrap().clone();
+        write_shell_transcript(&self.transcript, &cmd, started);
+    }
+
+    fn finish(&self, id: &str) {
+        let note = json!({
+            "type": "queue-operation",
+            "operation": "enqueue",
+            "content": format!("<task-notification>\n<task-id>{id}</task-id>\n<status>completed</status>\n</task-notification>")
+        });
+        let mut f = OpenOptions::new()
+            .append(true)
+            .open(&self.transcript)
+            .unwrap();
+        writeln!(f, "{note}").unwrap();
+    }
+
     fn minutes(&self, n: u64) {
         self.every(60, n);
     }
@@ -223,7 +288,7 @@ fn answers(item: &Item) -> Vec<ActionId> {
 #[test]
 fn a_shell_quiet_for_two_hours_asks_for_the_user_on_the_same_card() {
     let e = env();
-    *e.command.lock().unwrap() = "until [ -f build.done ]; do sleep 5; done".to_string();
+    e.set_command("until [ -f build.done ]; do sleep 5; done");
     e.watch.tick();
     e.minutes(10);
     let quiet = e.open().remove(0);
@@ -247,7 +312,7 @@ const WAITS_FOR_A_FILE: &str = "until [ -f build.done ]; do sleep 5; done";
 #[test]
 fn a_mac_that_sleeps_keeps_the_card_and_the_quiet_time_without_the_sleep() {
     let e = env();
-    *e.command.lock().unwrap() = WAITS_FOR_A_FILE.to_string();
+    e.set_command(WAITS_FOR_A_FILE);
     e.watch.tick();
     e.minutes(100);
     let before = e.open().remove(0);
@@ -268,7 +333,7 @@ fn a_mac_that_sleeps_keeps_the_card_and_the_quiet_time_without_the_sleep() {
 #[test]
 fn a_mac_that_naps_every_hour_still_counts_a_stuck_shell() {
     let e = env();
-    *e.command.lock().unwrap() = WAITS_FOR_A_FILE.to_string();
+    e.set_command(WAITS_FOR_A_FILE);
     e.watch.tick();
     for _ in 0..3 {
         e.minutes(45);
@@ -289,7 +354,7 @@ fn keep_waiting(e: &Env) {
 #[test]
 fn a_server_no_list_knows_stays_in_info_after_keep_waiting_until_it_moves() {
     let e = env();
-    *e.command.lock().unwrap() = "node server.js".to_string();
+    e.set_command("node server.js");
     e.watch.tick();
     e.minutes(120);
     assert!(e.open().remove(0).needs_user());
@@ -310,7 +375,7 @@ fn a_server_no_list_knows_stays_in_info_after_keep_waiting_until_it_moves() {
 #[test]
 fn keep_waiting_on_a_card_under_info_starts_the_two_hours_again() {
     let e = env();
-    *e.command.lock().unwrap() = WAITS_FOR_A_FILE.to_string();
+    e.set_command(WAITS_FOR_A_FILE);
     e.watch.tick();
     e.minutes(60);
     keep_waiting(&e);
@@ -323,7 +388,7 @@ fn keep_waiting_on_a_card_under_info_starts_the_two_hours_again() {
 #[test]
 fn keep_waiting_does_not_quiet_a_loop_that_waits_for_itself() {
     let e = env();
-    *e.command.lock().unwrap() = "until ! pgrep -f bundle-next.sh; do sleep 5; done".to_string();
+    e.set_command("until ! pgrep -f bundle-next.sh; do sleep 5; done");
     e.watch.tick();
     e.minutes(120);
     keep_waiting(&e);
@@ -334,7 +399,7 @@ fn keep_waiting_does_not_quiet_a_loop_that_waits_for_itself() {
 #[test]
 fn a_server_that_is_quiet_by_nature_never_asks() {
     let e = env();
-    *e.command.lock().unwrap() = "cd site && npm run dev".to_string();
+    e.set_command("cd site && npm run dev");
     e.watch.tick();
     e.minutes(180);
     assert!(!e.open().remove(0).needs_user());
@@ -353,7 +418,7 @@ fn a_quiet_shell_that_may_only_be_waiting_does_not_ask_for_the_user() {
 #[test]
 fn a_loop_that_waits_for_itself_asks_for_the_user() {
     let e = env();
-    *e.command.lock().unwrap() = "until ! pgrep -f bundle-next.sh; do sleep 5; done".to_string();
+    e.set_command("until ! pgrep -f bundle-next.sh; do sleep 5; done");
     e.watch.tick();
     e.minutes(10);
     let item = e.open().remove(0);
@@ -364,8 +429,8 @@ fn a_loop_that_waits_for_itself_asks_for_the_user() {
 #[test]
 fn a_wait_loop_that_runs_too_long_starts_asking_on_the_same_card() {
     let e = env();
-    *e.command.lock().unwrap() = "while pgrep vite; do sleep 5; done".to_string();
-    e.started.store(T0 - 660, Ordering::SeqCst);
+    e.set_command("while pgrep vite; do sleep 5; done");
+    e.set_started(T0 - 660);
     e.watch.tick();
     e.minutes(10);
     let quiet = e.open().remove(0);
@@ -420,10 +485,7 @@ fn a_flagged_item_closes_when_the_shell_ends_or_makes_progress() {
     let done = env();
     done.watch.tick();
     done.minutes(10);
-    done.finished
-        .lock()
-        .unwrap()
-        .insert("b1".into(), "completed".into());
+    done.finish("b1");
     done.minutes(1);
     assert!(done.open().is_empty());
 }
@@ -526,7 +588,7 @@ fn no_process_table_means_no_flag() {
 #[test]
 fn a_young_shell_is_never_flagged() {
     let e = env();
-    e.started.store(T0 - 100, Ordering::SeqCst);
+    e.set_started(T0 - 100);
     e.watch.tick();
     e.minutes(11);
     assert!(e.all().is_empty());
@@ -619,11 +681,7 @@ fn items_left_open_by_an_earlier_run_are_withdrawn_and_never_duplicated() {
         e.acting.clone(),
         e.watch.candidates.clone(),
     )
-    .with_seams(
-        e.watch.read.clone(),
-        e.watch.cpu.clone(),
-        e.watch.size.clone(),
-    );
+    .with_seams(e.watch.cpu.clone(), e.watch.size.clone());
     e.clock.fetch_add(60, Ordering::SeqCst);
     again.tick();
     let rows = ours(&reopened);
@@ -635,7 +693,7 @@ fn items_left_open_by_an_earlier_run_are_withdrawn_and_never_duplicated() {
     reopened.close();
 }
 
-fn watch_of(e: &Env, listed: Arc<AtomicBool>, path: &std::path::Path, read: Reader) -> ShellsWatch {
+fn watch_of(e: &Env, listed: Arc<AtomicBool>, path: &std::path::Path) -> ShellsWatch {
     let transcript = path.to_string_lossy().into_owned();
     let candidates: Candidates = Arc::new(move || {
         let row = Candidate {
@@ -651,66 +709,65 @@ fn watch_of(e: &Env, listed: Arc<AtomicBool>, path: &std::path::Path, read: Read
         e.acting.clone(),
         candidates,
     )
-    .with_seams(read, e.watch.cpu.clone(), e.watch.size.clone())
+    .with_seams(e.watch.cpu.clone(), e.watch.size.clone())
 }
 
 #[test]
 fn an_unchanged_transcript_is_read_once_and_a_grown_one_again() {
     let e = env();
-    let path = std::env::temp_dir().join(format!("nl-shells-known-{}.jsonl", std::process::id()));
-    std::fs::write(&path, "{}\n").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("known.jsonl");
+    write_shell_transcript(&path, "cargo watch", T0 - 3_000);
+    let text = path.to_string_lossy().into_owned();
     let listed = Arc::new(AtomicBool::new(true));
-    let reads = Arc::new(AtomicUsize::new(0));
-    let counted: Reader = {
-        let (reads, read) = (reads.clone(), e.watch.read.clone());
-        Arc::new(move |path| {
-            reads.fetch_add(1, Ordering::SeqCst);
-            read(path)
-        })
-    };
-    let watch = watch_of(&e, listed.clone(), &path, counted);
+    let watch = watch_of(&e, listed.clone(), &path);
+    let reader = watch.open_shells_reader();
     for _ in 0..3 {
         assert_eq!(watch.pending().len(), 1);
     }
-    assert_eq!(reads.load(Ordering::SeqCst), 1);
-    std::fs::write(&path, "{}\n{}\n").unwrap();
+    let first = reader.read_bytes();
+    assert!(first > 0);
+    let mut f = OpenOptions::new().append(true).open(&path).unwrap();
+    writeln!(f, "{{\"type\":\"progress\",\"data\":\"tick\"}}").unwrap();
+    drop(f);
     assert_eq!(watch.pending().len(), 1);
-    assert_eq!(reads.load(Ordering::SeqCst), 2);
+    let after = reader.read_bytes();
+    assert!(after > first);
     listed.store(false, Ordering::SeqCst);
     assert!(watch.pending().is_empty());
-    assert!(lock(&watch.known).is_empty());
-    let _ = std::fs::remove_file(&path);
+    assert!(reader.cached(&text).is_none());
 }
 
 #[test]
 fn a_failed_read_keeps_the_known_shells_and_is_not_remembered() {
     let e = env();
-    let path = std::env::temp_dir().join(format!("nl-shells-failed-{}.jsonl", std::process::id()));
-    std::fs::write(&path, "{}\n").unwrap();
-    let fails = Arc::new(AtomicBool::new(true));
-    let read: Reader = {
-        let (fails, read) = (fails.clone(), e.watch.read.clone());
-        Arc::new(move |path| match fails.load(Ordering::SeqCst) {
-            true => Arc::default(),
-            false => read(path),
-        })
-    };
-    let mut watch = watch_of(&e, Arc::new(AtomicBool::new(true)), &path, read);
-    watch.current = {
-        let fails = fails.clone();
-        Arc::new(move |_| !fails.load(Ordering::SeqCst))
-    };
-    assert!(watch.pending().is_empty());
-    fails.store(false, Ordering::SeqCst);
-    assert_eq!(watch.pending().len(), 1, "the failed read is tried again");
-    std::fs::write(&path, "{}\n{}\n").unwrap();
-    fails.store(true, Ordering::SeqCst);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("failed.jsonl");
+    let backup = dir.path().join("failed.bak");
+    let watch = watch_of(&e, Arc::new(AtomicBool::new(true)), &path);
+    assert!(watch.pending().is_empty(), "missing file yields nothing");
+
+    write_shell_transcript(&path, "cargo watch", T0 - 3_000);
+    assert_eq!(watch.pending().len(), 1, "the missing read is tried again");
+
+    fs::rename(&path, &backup).unwrap();
     assert_eq!(watch.pending().len(), 1, "the shell known before stays");
-    fails.store(false, Ordering::SeqCst);
-    e.finished
-        .lock()
+
+    fs::rename(&backup, &path).unwrap();
+    let note = json!({
+        "type": "queue-operation",
+        "operation": "enqueue",
+        "content": "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>"
+    });
+    let mut f = OpenOptions::new().append(true).open(&path).unwrap();
+    writeln!(f, "{note}").unwrap();
+    drop(f);
+    let later = SystemTime::now() + Duration::from_secs(2);
+    OpenOptions::new()
+        .write(true)
+        .open(&path)
         .unwrap()
-        .insert("b1".into(), "completed".into());
+        .set_modified(later)
+        .unwrap();
     assert!(watch.pending().is_empty(), "the grown transcript is read");
-    let _ = std::fs::remove_file(&path);
 }

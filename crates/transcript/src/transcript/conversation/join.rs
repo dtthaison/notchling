@@ -73,10 +73,6 @@ pub(super) fn is_message_item(kind: &ItemKind) -> bool {
     matches!(kind, ItemKind::User { .. } | ItemKind::Assistant { .. })
 }
 
-pub(super) fn cached_len() -> usize {
-    cache().joined.len()
-}
-
 fn has_messages(conversation: &Conversation) -> bool {
     conversation.items.iter().any(|i| is_message_item(&i.kind))
 }

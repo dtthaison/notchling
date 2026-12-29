@@ -9,15 +9,19 @@ use crate::transcript::scan::{scan_lines, Line};
 use crate::transcript::shells;
 use crate::transcript::subagents::{notification_statuses, result_end, resume_end};
 use crate::transcript::tail::{
-    chat_tail_bytes, inode_of, region_fits_budget, tail_window, LONG_LINE_SCAN,
+    chat_tail_bytes, inode_of, region_fits_budget, tail_window, LONG_LINE_SCAN, PARSED_BYTES,
 };
 use crate::transcript::util::{date_field, parse_object, str_of};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Read, Seek, SeekFrom};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::SystemTime;
+
+const HEAD_ANCHOR: usize = 256;
+const TAIL_ANCHOR: usize = 4096;
 
 pub(super) fn is_sidechain(obj: &Value) -> bool {
     obj.get("isSidechain").and_then(Value::as_bool) == Some(true)
@@ -25,10 +29,14 @@ pub(super) fn is_sidechain(obj: &Value) -> bool {
 
 pub(super) fn apply_notifications(line: &[u8], finished: &mut HashMap<String, String>) {
     if has(line, b"<task-notification>") {
-        if let Ok(text) = std::str::from_utf8(line) {
-            for (id, status) in notification_statuses(&text.replace("\\/", "/")) {
-                finished.insert(id, status);
-            }
+        apply_notifications_known(line, finished);
+    }
+}
+
+fn apply_notifications_known(line: &[u8], finished: &mut HashMap<String, String>) {
+    if let Ok(text) = std::str::from_utf8(line) {
+        for (id, status) in notification_statuses(&text.replace("\\/", "/")) {
+            finished.insert(id, status);
         }
     }
 }
@@ -126,22 +134,25 @@ struct ShellsState {
     has_messages: bool,
 }
 
+#[derive(Clone, Copy)]
+enum LineHint {
+    MaybeNote,
+    HasNote,
+}
+
 impl ShellsState {
-    fn might_matter(&self, line: &[u8]) -> Option<Option<bool>> {
+    fn might_matter(&self, line: &[u8]) -> Option<LineHint> {
         if !self.has_messages || has(line, b"tool_use") || has(line, b"tool_result") {
-            return Some(None);
+            return Some(LineHint::MaybeNote);
         }
-        if has(line, b"<task-notification>") {
-            return Some(Some(true));
-        }
-        has(line, b"\\u").then_some(None)
+        has(line, b"<task-notification>").then_some(LineHint::HasNote)
     }
 
     fn consume(&mut self, line: &[u8]) {
         if line.len() > MAX_LINE {
             return;
         }
-        let Some(known_note) = self.might_matter(line) else {
+        let Some(hint) = self.might_matter(line) else {
             return;
         };
         let Some(map) = parse_object(line) else {
@@ -154,8 +165,9 @@ impl ShellsState {
         if is_sidechain(&obj) {
             return;
         }
-        if known_note != Some(false) {
-            apply_notifications(line, &mut self.finished);
+        match hint {
+            LineHint::MaybeNote => apply_notifications(line, &mut self.finished),
+            LineHint::HasNote => apply_notifications_known(line, &mut self.finished),
         }
         let date = date_field(&obj);
         match kind {
@@ -312,48 +324,138 @@ impl ShellsState {
     }
 }
 
-fn scan_fresh(path: &str, size: u64, budget: u64) -> io::Result<(ShellsState, u64)> {
-    let (start, cut, _) = tail_window(path, size, budget, LONG_LINE_SCAN, MAX_LINE);
+#[derive(Clone, Default, PartialEq, Eq)]
+struct Anchor {
+    head: Vec<u8>,
+    tail: Vec<u8>,
+}
+
+fn read_anchor(path: &str, offset: u64) -> io::Result<(Anchor, u64)> {
+    if offset == 0 {
+        return Ok((Anchor::default(), 0));
+    }
+    let mut file = File::open(path)?;
+    if offset <= TAIL_ANCHOR as u64 {
+        let mut tail = vec![0u8; offset as usize];
+        file.read_exact(&mut tail)?;
+        return Ok((
+            Anchor {
+                head: Vec::new(),
+                tail,
+            },
+            offset,
+        ));
+    }
+    let mut head = vec![0u8; HEAD_ANCHOR];
+    file.read_exact(&mut head)?;
+    let tail_start = offset - TAIL_ANCHOR as u64;
+    file.seek(SeekFrom::Start(tail_start))?;
+    let mut tail = vec![0u8; TAIL_ANCHOR];
+    file.read_exact(&mut tail)?;
+    Ok((Anchor { head, tail }, (HEAD_ANCHOR + TAIL_ANCHOR) as u64))
+}
+
+#[derive(Clone)]
+struct EarlierCache {
+    inode: u64,
+    size: u64,
+    modified: SystemTime,
+    budget: u64,
+    has_messages: bool,
+    finished: HashMap<String, String>,
+}
+
+struct Counts {
+    read: u64,
+    parsed: u64,
+}
+
+fn scan_fresh(path: &str, size: u64, budget: u64) -> io::Result<(ShellsState, u64, Counts)> {
+    let (start, cut, looked) = tail_window(path, size, budget, LONG_LINE_SCAN, MAX_LINE);
     let mut state = ShellsState::default();
     let done = scan_lines(path, start, size, cut, MAX_LINE, |line| {
         if let Line::Whole(bytes) = line {
             state.consume(bytes);
         }
     })?;
-    Ok((state, start + done.span))
+    Ok((
+        state,
+        start + done.span,
+        Counts {
+            read: looked + done.span,
+            parsed: done.parsed,
+        },
+    ))
 }
 
-fn resolve_open(path: &str, state: &ShellsState, budget: u64) -> Vec<BackgroundShell> {
+fn resolve_open(
+    path: &str,
+    state: &ShellsState,
+    budget: u64,
+    prev_earlier: &HashMap<String, EarlierCache>,
+) -> (Vec<BackgroundShell>, HashMap<String, EarlierCache>, Counts) {
+    let mut counts = Counts { read: 0, parsed: 0 };
     if state.shells.is_empty() {
-        return Vec::new();
+        return (Vec::new(), HashMap::new(), counts);
     }
     if state.has_messages {
-        return open_in(&state.shells, &state.finished);
+        return (
+            open_in(&state.shells, &state.finished),
+            HashMap::new(),
+            counts,
+        );
     }
     let before = continued::earlier(path);
     if before.is_empty() {
-        return open_in(&state.shells, &state.finished);
+        return (
+            open_in(&state.shells, &state.finished),
+            HashMap::new(),
+            counts,
+        );
     }
-    let mut earlier_states = Vec::new();
+    let mut next_earlier = HashMap::new();
+    let mut earlier_maps = Vec::new();
     for earlier_path in before.iter().rev() {
         let Ok(meta) = fs::metadata(earlier_path) else {
             continue;
         };
-        let Ok((earlier, _)) = scan_fresh(earlier_path, meta.len(), budget) else {
+        let Ok(modified) = meta.modified() else {
             continue;
         };
-        let messages = earlier.has_messages;
-        earlier_states.push(earlier);
+        let inode = inode_of(&meta);
+        let size = meta.len();
+        let entry = if let Some(cached) = prev_earlier.get(earlier_path).filter(|c| {
+            c.inode == inode && c.size == size && c.modified == modified && c.budget == budget
+        }) {
+            cached.clone()
+        } else {
+            let Ok((earlier, _, scanned)) = scan_fresh(earlier_path, size, budget) else {
+                continue;
+            };
+            counts.read += scanned.read;
+            counts.parsed += scanned.parsed;
+            EarlierCache {
+                inode,
+                size,
+                modified,
+                budget,
+                has_messages: earlier.has_messages,
+                finished: earlier.finished,
+            }
+        };
+        let messages = entry.has_messages;
+        earlier_maps.push(entry.finished.clone());
+        next_earlier.insert(earlier_path.clone(), entry);
         if messages {
             break;
         }
     }
     let mut finished = HashMap::new();
-    for earlier in earlier_states.into_iter().rev() {
-        finished.extend(earlier.finished);
+    for map in earlier_maps.into_iter().rev() {
+        finished.extend(map);
     }
     finished.extend(state.finished.clone());
-    open_in(&state.shells, &finished)
+    (open_in(&state.shells, &finished), next_earlier, counts)
 }
 
 struct Entry {
@@ -362,13 +464,26 @@ struct Entry {
     size: u64,
     offset: u64,
     budget: u64,
+    anchor: Anchor,
     state: ShellsState,
+    earlier: HashMap<String, EarlierCache>,
+    open: Vec<BackgroundShell>,
+}
+
+struct Prev {
+    offset: u64,
+    size: u64,
+    anchor: Anchor,
+    state: ShellsState,
+    earlier: HashMap<String, EarlierCache>,
     open: Vec<BackgroundShell>,
 }
 
 #[derive(Default)]
 pub struct OpenShellsReader {
     entries: Mutex<HashMap<String, Entry>>,
+    read_bytes: AtomicU64,
+    parsed_bytes: AtomicU64,
     #[cfg(test)]
     budget: Option<u64>,
 }
@@ -382,7 +497,28 @@ impl OpenShellsReader {
     pub(super) fn with_budget(budget: u64) -> OpenShellsReader {
         OpenShellsReader {
             entries: Mutex::new(HashMap::new()),
+            read_bytes: AtomicU64::new(0),
+            parsed_bytes: AtomicU64::new(0),
             budget: Some(budget),
+        }
+    }
+
+    pub fn read_bytes(&self) -> u64 {
+        self.read_bytes.load(Ordering::Relaxed)
+    }
+
+    pub fn parsed_bytes(&self) -> u64 {
+        self.parsed_bytes.load(Ordering::Relaxed)
+    }
+
+    fn count(&self, counts: Counts) {
+        if counts.read > 0 {
+            self.read_bytes.fetch_add(counts.read, Ordering::Relaxed);
+        }
+        if counts.parsed > 0 {
+            self.parsed_bytes
+                .fetch_add(counts.parsed, Ordering::Relaxed);
+            PARSED_BYTES.fetch_add(counts.parsed, Ordering::Relaxed);
         }
     }
 
@@ -395,15 +531,7 @@ impl OpenShellsReader {
     }
 
     pub fn read(&self, path: &str) -> io::Result<Vec<BackgroundShell>> {
-        let meta = match fs::metadata(path) {
-            Ok(meta) => meta,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-                entries.remove(path);
-                return Ok(Vec::new());
-            }
-            Err(err) => return Err(err),
-        };
+        let meta = fs::metadata(path)?;
         let modified = meta.modified()?;
         let size = meta.len();
         let inode = inode_of(&meta);
@@ -420,39 +548,105 @@ impl OpenShellsReader {
                 {
                     return Ok(entry.open.clone());
                 }
-                let follows = entry.inode == inode
+                let candidate = entry.inode == inode
                     && entry.budget == budget
-                    && size > entry.size
-                    && entry.offset <= size
-                    && (size - entry.offset <= budget
-                        || region_fits_budget(
-                            path,
-                            entry.offset,
-                            size,
-                            budget,
-                            LONG_LINE_SCAN,
-                            MAX_LINE,
-                        )
-                        .0);
-                follows.then(|| (entry.offset, entry.state.clone()))
+                    && size >= entry.size
+                    && entry.offset <= size;
+                candidate.then(|| Prev {
+                    offset: entry.offset,
+                    size: entry.size,
+                    anchor: entry.anchor.clone(),
+                    state: entry.state.clone(),
+                    earlier: entry.earlier.clone(),
+                    open: entry.open.clone(),
+                })
             } else {
                 None
             }
         };
 
-        let (state, offset) = match prev {
-            Some((offset, mut state)) => {
-                let done = scan_lines(path, offset, size, false, MAX_LINE, |line| {
+        let mut total = Counts { read: 0, parsed: 0 };
+        let prev = match prev {
+            Some(prev) => {
+                let (current, checked) = read_anchor(path, prev.offset)?;
+                total.read += checked;
+                if current == prev.anchor {
+                    Some(prev)
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
+
+        if let Some(prev) = &prev {
+            if size == prev.size && prev.offset == size {
+                self.count(total);
+                let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(entry) = entries.get_mut(path) {
+                    if entry.inode == inode
+                        && entry.budget == budget
+                        && entry.size == size
+                        && entry.offset == size
+                    {
+                        entry.modified = modified;
+                    }
+                }
+                return Ok(prev.open.clone());
+            }
+        }
+
+        let follows = prev.as_ref().is_some_and(|p| {
+            if size - p.offset <= budget {
+                return true;
+            }
+            let (fits, looked) =
+                region_fits_budget(path, p.offset, size, budget, LONG_LINE_SCAN, MAX_LINE);
+            total.read += looked;
+            fits
+        });
+
+        let (state, offset, anchor, prev_earlier) = if follows {
+            if let Some(prev) = prev {
+                let mut state = prev.state;
+                let done = scan_lines(path, prev.offset, size, false, MAX_LINE, |line| {
                     if let Line::Whole(bytes) = line {
                         state.consume(bytes);
                     }
                 })?;
-                (state, offset + done.span)
+                total.read += done.span;
+                total.parsed += done.parsed;
+                let offset = prev.offset + done.span;
+                let anchor = if offset == prev.offset {
+                    prev.anchor
+                } else {
+                    let (a, read) = read_anchor(path, offset)?;
+                    total.read += read;
+                    a
+                };
+                (state, offset, anchor, prev.earlier)
+            } else {
+                let (state, offset, scanned) = scan_fresh(path, size, budget)?;
+                total.read += scanned.read;
+                total.parsed += scanned.parsed;
+                let (anchor, read) = read_anchor(path, offset)?;
+                total.read += read;
+                (state, offset, anchor, HashMap::new())
             }
-            None => scan_fresh(path, size, budget)?,
+        } else {
+            let (state, offset, scanned) = scan_fresh(path, size, budget)?;
+            total.read += scanned.read;
+            total.parsed += scanned.parsed;
+            let (anchor, read) = read_anchor(path, offset)?;
+            total.read += read;
+            (state, offset, anchor, HashMap::new())
         };
 
-        let open = resolve_open(path, &state, budget);
+        let (open, earlier, resolved) = resolve_open(path, &state, budget, &prev_earlier);
+        total.read += resolved.read;
+        total.parsed += resolved.parsed;
+        self.count(total);
+
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         entries.insert(
             path.to_string(),
@@ -462,7 +656,9 @@ impl OpenShellsReader {
                 size,
                 offset,
                 budget,
+                anchor,
                 state,
+                earlier,
                 open: open.clone(),
             },
         );
