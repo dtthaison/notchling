@@ -89,7 +89,7 @@ fn seen_revision(data_dir: &Path) -> u64 {
     seen_revisions().get(data_dir).copied().unwrap_or(0)
 }
 
-fn note_revision(data_dir: &Path, revision: u64) {
+pub(super) fn note_revision(data_dir: &Path, revision: u64) {
     let mut seen = seen_revisions();
     match seen.get_mut(data_dir) {
         Some(last) => *last = revision.max(*last),
@@ -120,7 +120,7 @@ pub fn bound_record(mut record: LaneRecord) -> LaneRecord {
     record
 }
 
-enum ParseError {
+pub(super) enum ParseError {
     Damaged,
     NewerVersion,
 }
@@ -255,7 +255,10 @@ fn collect_ids(sessions_dir: &Path, ids: &mut HashSet<String>) -> std::io::Resul
     Ok(())
 }
 
-fn existing_session_ids(shared_sessions: &Path, lane_homes: &[PathBuf]) -> Option<HashSet<String>> {
+pub(super) fn existing_session_ids(
+    shared_sessions: &Path,
+    lane_homes: &[PathBuf],
+) -> Option<HashSet<String>> {
     if !shared_sessions.is_dir() {
         return None;
     }
@@ -345,6 +348,40 @@ fn take_lane(record: &mut LaneRecord, session: &str, account: &str) -> SessionLa
     entry.session = session.to_owned();
     entry.account = account.to_owned();
     entry
+}
+
+pub(super) fn apply_session_account(
+    data_dir: &Path,
+    raw_doc: Option<&str>,
+    session: &str,
+    account: &str,
+    organization: Option<&str>,
+    existing: Option<&HashSet<String>>,
+) -> Result<(DocChange, DocChange, u64), LaneError> {
+    let (mut record, damaged) = match raw_doc {
+        None => (empty_record(), None),
+        Some(text) => match parse_doc(text) {
+            Ok(record) => (record, None),
+            Err(ParseError::Damaged) => (empty_record(), Some(text.to_owned())),
+            Err(ParseError::NewerVersion) => return Err(LaneError::Files),
+        },
+    };
+    let broken = record.broken.len();
+    ensure_capacity(&mut record, session, existing)?;
+    let mut entry = take_lane(&mut record, session, account);
+    if let Some(organization) = organization {
+        entry.organization = Some(organization.to_owned());
+    }
+    record.sessions.push(entry);
+    record.revision = next_revision(record.revision.max(seen_revision(data_dir)));
+    let revision = record.revision;
+    let repaired = record.broken.len() < broken;
+    let encoded = encode_doc(record).map_err(|_| LaneError::Files)?;
+    let backup = match damaged.or_else(|| raw_doc.map(str::to_owned).filter(|_| repaired)) {
+        Some(raw) => DocChange::Set(raw),
+        None => DocChange::Keep,
+    };
+    Ok((DocChange::Set(encoded), backup, revision))
 }
 
 pub fn set_session_account(

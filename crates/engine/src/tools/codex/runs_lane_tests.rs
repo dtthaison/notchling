@@ -252,6 +252,8 @@ fn req(session: &str, text: &str, folder: &Path) -> Request {
         folder: folder.to_string_lossy().into_owned(),
         pick: Pick::default(),
         chrome: None,
+        draft: None,
+        start_account: None,
     }
 }
 

@@ -208,6 +208,35 @@ impl StoreLanes {
         Value::Object(sessions)
     }
 
+    pub(super) fn check_folder_account(
+        &self,
+        home: &Path,
+        folder: &str,
+        target_org: Option<&str>,
+        following_active: bool,
+    ) -> Result<(), OwnerRefusal> {
+        let view = self.view(home);
+        if view.is_closed() {
+            return Err(OwnerRefusal::Unknown);
+        }
+        let Some(target) = target_org else {
+            return Err(OwnerRefusal::Unknown);
+        };
+        let assigned = folder_owner(&view, home, || Some(folder.to_string()))
+            .filter(|owner| owner.assigned)
+            .map(|owner| owner.organization);
+        match assigned.as_deref() {
+            Some(folder_org) => Owners {
+                session: Some(folder_org),
+                target: Some(target),
+                following_active,
+                account_gone: false,
+            }
+            .check(),
+            None => Ok(()),
+        }
+    }
+
     pub(super) fn accounts_in(&self, organization: &str, home: &Path) -> HashSet<String> {
         let state = self.store().state();
         state

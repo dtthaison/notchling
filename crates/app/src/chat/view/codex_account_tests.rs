@@ -447,7 +447,7 @@ fn live_account_overlay_sets_button_and_sidebar_before_reload(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn a_draft_has_no_menu_and_its_button_opens_the_sheet(cx: &mut TestAppContext) {
+fn a_draft_menu_opens_before_first_send_and_locks_after(cx: &mut TestAppContext) {
     let (chat, mut window, _) = open(cx, snapshot(true, 2), |_, _| Ok(json!({})));
     pick(
         &chat,
@@ -460,10 +460,15 @@ fn a_draft_has_no_menu_and_its_button_opens_the_sheet(cx: &mut TestAppContext) {
             assert_eq!(s.agent.id, "codex-new:7");
             let adapter = tool::adapter(s);
             assert_eq!(adapter.account(view, s).unwrap().text, "main@example.com");
+            assert!(view.menu().is_some());
+            adapter.account_click(view, cx);
+            assert!(view.account_menu);
+            view.account_menu = false;
+            view.first_message_sent("codex-new:7", "hi");
             assert!(view.menu().is_none());
             adapter.account_click(view, cx);
             assert!(!view.account_menu);
-            assert!(view.sheet.is_some());
+            assert!(view.sheet.is_none());
         });
     });
 }
@@ -509,3 +514,6 @@ fn the_sidebar_as_drawn_marks_a_session_on_another_account(cx: &mut TestAppConte
 
 #[path = "codex_account_review_tests.rs"]
 mod review;
+
+#[path = "codex_draft_account_tests.rs"]
+mod draft;

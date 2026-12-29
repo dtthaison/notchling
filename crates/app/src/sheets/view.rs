@@ -34,6 +34,7 @@ pub struct StartDraft {
     pub provider: String,
     pub folder: String,
     pub chrome: Option<bool>,
+    pub account: Option<String>,
 }
 
 pub struct StartedJob {
@@ -356,6 +357,7 @@ impl NewSessionView {
                 switch,
                 folder,
                 chrome,
+                lane,
             }) => {
                 if switch {
                     self.switch_then_draft(provider, account, confirm, folder, chrome, cx);
@@ -365,6 +367,7 @@ impl NewSessionView {
                         provider,
                         folder,
                         chrome,
+                        account: lane,
                     });
                     cx.emit(Dismiss);
                 }
@@ -438,6 +441,7 @@ impl NewSessionView {
                         provider,
                         folder,
                         chrome,
+                        account: None,
                     });
                     cx.emit(Dismiss);
                 }

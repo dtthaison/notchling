@@ -14,16 +14,18 @@ pub enum Part {
     Mode,
     Endpoint,
     Terminal,
+    Account,
 }
 
 impl Part {
-    pub const ALL: [Part; 6] = [
+    pub const ALL: [Part; 7] = [
         Part::Message,
         Part::Model,
         Part::Effort,
         Part::Mode,
         Part::Endpoint,
         Part::Terminal,
+        Part::Account,
     ];
 
     pub fn key(self) -> &'static str {
@@ -34,6 +36,7 @@ impl Part {
             Part::Mode => "mode",
             Part::Endpoint => "endpoint",
             Part::Terminal => "terminal",
+            Part::Account => "account",
         }
     }
 }
@@ -88,6 +91,7 @@ pub struct Start {
     pub mode: Option<String>,
     pub endpoint: Option<String>,
     pub terminal: bool,
+    pub account: Option<String>,
     pub trusts: bool,
 }
 
@@ -103,6 +107,7 @@ impl Start {
             mode: text("mode"),
             endpoint: text("endpoint"),
             terminal: on("terminal"),
+            account: text("account"),
             trusts: on("trusts"),
         }
     }
@@ -115,6 +120,7 @@ impl Start {
             Part::Mode => self.mode.is_some(),
             Part::Endpoint => self.endpoint.is_some(),
             Part::Terminal => self.terminal,
+            Part::Account => self.account.is_some(),
         }
     }
 }

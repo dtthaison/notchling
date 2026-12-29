@@ -11,7 +11,11 @@ pub struct CodexStart;
 
 fn args_of(start: &Start, how: &str) -> Value {
     let mut args = json!({"draft_folder": start.folder, "text": start.message});
-    for (key, value) in [("model", &start.model), ("effort", &start.effort)] {
+    for (key, value) in [
+        ("model", &start.model),
+        ("effort", &start.effort),
+        ("account", &start.account),
+    ] {
         if let Some(value) = value {
             args[key] = json!(value);
         }
@@ -26,7 +30,7 @@ impl Starter for CodexStart {
             Part::Message => {
                 Takes::Needs("A Codex session starts with its first message. Give one.")
             }
-            Part::Model | Part::Effort => Takes::May,
+            Part::Model | Part::Effort | Part::Account => Takes::May,
             Part::Mode => Takes::No("Codex sessions take a model and an effort, not a mode."),
             Part::Endpoint => {
                 Takes::No("Codex sessions take a model and an effort, not an endpoint.")

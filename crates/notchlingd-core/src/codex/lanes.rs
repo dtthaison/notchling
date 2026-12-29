@@ -4,8 +4,9 @@ use super::{row_id, ID_PREFIX};
 use crate::limits_ops::LimitsOps;
 use crate::reads_ops::mask_email;
 use notchling_engine::accounts::codex::store::lane::{
-    read_record, session_account, AccountIssue, LaneEnded, LaneError, LaneLease, LaneRecord,
-    LaneStart,
+    clear_pending_start, complete_pending_start, mark_pending_start_failed, now_stamp,
+    pending_blocks_session, read_record, record_pending_start, session_account, AccountIssue,
+    LaneEnded, LaneError, LaneLease, LaneRecord, LaneStart, PendingStart,
 };
 use notchling_engine::accounts::codex::CodexStore;
 use notchling_engine::accounts::ids::AccountIds;
@@ -15,13 +16,15 @@ use notchling_engine::delegate::quota_switch::Report;
 use notchling_engine::organizations::{Kind, Organizations};
 use notchling_engine::providers::{AccountProvider, LimitsNote, ProviderId, ProviderState};
 use notchling_engine::tools::codex::list::find_rollout;
-use notchling_engine::tools::codex::turn_lane::{LaneIssue, TurnAccount, TurnLanes, TurnLease};
+use notchling_engine::tools::codex::turn_lane::{
+    LaneIssue, StartAccount, TurnAccount, TurnLanes, TurnLease,
+};
 use notchling_engine::transcript::util::now_secs;
 use notchling_locale::chat;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
 pub type CodexAccountLookup = Arc<dyn Fn(&str) -> PinnedRows + Send + Sync>;
@@ -58,6 +61,9 @@ pub fn issue_message(issue: LaneIssue) -> String {
         LaneIssue::Unsupported => chat::codex_account_unsupported(),
         LaneIssue::Unavailable => chat::codex_account_unavailable(),
         LaneIssue::HistoryConflict => chat::codex_history_conflict(),
+        LaneIssue::RecordFull => chat::codex_move_record_full(),
+        LaneIssue::RecordFailed => chat::codex_start_record_failed(),
+        LaneIssue::Unrecorded => chat::codex_start_unrecorded(),
     }
     .to_string()
 }
@@ -77,6 +83,7 @@ pub struct StoreLanes {
     limits: Weak<LimitsOps>,
     clock: Clock,
     links_supported: bool,
+    accounts_changed: OnceLock<Arc<dyn Fn() + Send + Sync>>,
     pub(super) folders: KeptFolders,
 }
 
@@ -99,8 +106,13 @@ impl StoreLanes {
             limits: Arc::downgrade(limits),
             clock,
             links_supported: cfg!(unix),
+            accounts_changed: OnceLock::new(),
             folders: KeptFolders::default(),
         }
+    }
+
+    pub fn set_accounts_changed(&self, changed: Arc<dyn Fn() + Send + Sync>) {
+        let _ = self.accounts_changed.set(changed);
     }
 
     #[cfg(any(test, feature = "testkit"))]
@@ -390,21 +402,9 @@ impl TurnLease for StoreLease {
     }
 }
 
-impl TurnLanes for StoreLanes {
-    fn acquire(&self, session: &str) -> Result<TurnAccount, LaneIssue> {
-        let Some(account_id) =
-            session_account(&self.data_dir, session).map_err(|err| match err {
-                LaneError::StoreBusy => LaneIssue::StoreBusy,
-                _ => LaneIssue::Unavailable,
-            })?
-        else {
-            return Ok(TurnAccount::Default);
-        };
-        let slug = self
-            .ids
-            .id(ProviderId::CODEX, &account_id)
-            .ok_or(LaneIssue::Unavailable)?;
-        match self.store.begin_turn(&account_id, &slug) {
+impl StoreLanes {
+    fn begin_account_turn(&self, account_id: &str, slug: &str) -> Result<TurnAccount, LaneIssue> {
+        match self.store.begin_turn(account_id, slug) {
             Ok(LaneStart::Shared { .. }) => Ok(TurnAccount::Active),
             Ok(LaneStart::Fallback { .. }) => Err(LaneIssue::Unsupported),
             Ok(LaneStart::Private(lease)) => {
@@ -414,7 +414,7 @@ impl TurnLanes for StoreLanes {
                     store: self.store.clone(),
                     limits: self.limits.clone(),
                     clock: self.clock.clone(),
-                    account_id,
+                    account_id: account_id.to_owned(),
                     home,
                     shared_sessions,
                     lease: Some(lease),
@@ -423,7 +423,7 @@ impl TurnLanes for StoreLanes {
             Err(LaneError::Busy) => Err(LaneIssue::Busy),
             Err(LaneError::StoreBusy) => Err(LaneIssue::StoreBusy),
             Err(LaneError::Unsupported) => Err(LaneIssue::Unsupported),
-            Err(LaneError::Files) => Err(match self.store.classify_file_error(&account_id) {
+            Err(LaneError::Files) => Err(match self.store.classify_file_error(account_id) {
                 AccountIssue::Removed => LaneIssue::Removed,
                 AccountIssue::SignedOut => LaneIssue::SignedOut,
                 AccountIssue::Unavailable => LaneIssue::Unavailable,
@@ -435,6 +435,104 @@ impl TurnLanes for StoreLanes {
                 | LaneError::Unavailable
                 | LaneError::InvalidInput,
             ) => Err(LaneIssue::Unavailable),
+        }
+    }
+}
+
+impl TurnLanes for StoreLanes {
+    fn acquire(&self, session: &str) -> Result<TurnAccount, LaneIssue> {
+        let Some(account_id) =
+            session_account(&self.data_dir, session).map_err(|err| match err {
+                LaneError::StoreBusy => LaneIssue::StoreBusy,
+                _ => LaneIssue::Unavailable,
+            })?
+        else {
+            let blocked = pending_blocks_session(
+                &self.data_dir,
+                session,
+                &self.store.shared_sessions_dir(),
+                &self.store.lane_homes(),
+            )
+            .map_err(|err| match err {
+                LaneError::StoreBusy => LaneIssue::StoreBusy,
+                _ => LaneIssue::Unrecorded,
+            })?;
+            return if blocked {
+                Err(LaneIssue::Unrecorded)
+            } else {
+                Ok(TurnAccount::Default)
+            };
+        };
+        let slug = self
+            .ids
+            .id(ProviderId::CODEX, &account_id)
+            .ok_or(LaneIssue::Unavailable)?;
+        self.begin_account_turn(&account_id, &slug)
+    }
+
+    fn acquire_start(&self, account: &StartAccount) -> Result<TurnAccount, LaneIssue> {
+        if !self.supported() {
+            return Err(LaneIssue::Unsupported);
+        }
+        self.begin_account_turn(&account.account_id, &account.slug)
+    }
+
+    fn begin_pending_start(
+        &self,
+        account: &StartAccount,
+        lane_home: Option<&Path>,
+        shared_sessions: bool,
+    ) -> Result<(), LaneIssue> {
+        let (started_secs, started_nanos) = now_stamp();
+        let entry = PendingStart {
+            id: account.pending_id.clone(),
+            draft: account.draft.clone(),
+            account: account.account_id.clone(),
+            organization: account.organization.clone(),
+            folder: account.folder.clone(),
+            lane_home: lane_home
+                .filter(|_| !shared_sessions)
+                .map(|path| path.to_string_lossy().into_owned()),
+            started_secs,
+            started_nanos,
+            pid: std::process::id(),
+            session: None,
+        };
+        record_pending_start(&self.data_dir, entry).map_err(|err| match err {
+            LaneError::StoreBusy => LaneIssue::StoreBusy,
+            _ => LaneIssue::RecordFailed,
+        })
+    }
+
+    fn record_start(&self, session: &str, account: &StartAccount) -> Result<(), LaneIssue> {
+        complete_pending_start(
+            &self.data_dir,
+            &self.store.shared_sessions_dir(),
+            &self.store.lane_homes(),
+            &account.pending_id,
+            session,
+            &account.account_id,
+            account.organization.as_deref(),
+        )
+        .map(|_| ())
+        .map_err(|err| match err {
+            LaneError::Full => LaneIssue::RecordFull,
+            LaneError::StoreBusy => LaneIssue::StoreBusy,
+            _ => LaneIssue::RecordFailed,
+        })
+    }
+
+    fn mark_pending_failed(&self, account: &StartAccount, session: Option<&str>) {
+        let _ = mark_pending_start_failed(&self.data_dir, &account.pending_id, session);
+    }
+
+    fn clear_pending_start(&self, pending_id: &str) {
+        let _ = clear_pending_start(&self.data_dir, pending_id);
+    }
+
+    fn notify_started(&self) {
+        if let Some(changed) = self.accounts_changed.get() {
+            changed();
         }
     }
 

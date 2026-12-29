@@ -524,6 +524,20 @@ chat-codex-move-no-session = No { -brand-codex } session has that id.
 chat-codex-move-record-damaged = { -brand-notchling }'s list of which account each { -brand-codex } session uses is damaged.
 # Section header above the account choices in Chat's Codex account menu.
 chat-codex-menu-header = This Session's Account
+# Section header above the account choices in Chat's Codex account menu for a draft before its first message is sent.
+chat-codex-draft-menu-header = Start This Session On
+# Short note under the account rows in Chat's Codex account menu for a draft before its first message is sent.
+chat-codex-draft-menu-note = Picking one changes which account this session starts on.
+# Error when starting a new Codex session on a chosen account fails because Notchling could not record which account owns the session, so the turn was stopped.
+chat-codex-start-record-failed = Couldn't save which account this { -brand-codex } session uses, so the turn was stopped.
+# Error when a later turn is refused because a Codex session started on a chosen account without finishing recording that account.
+chat-codex-start-unrecorded = This { -brand-codex } session started without saving its account. Remove it and start a new session.
+# Error when a second start request arrives for a Codex draft whose first message is still starting.
+chat-codex-draft-starting = This { -brand-codex } draft is already starting.
+# Error when starting a new Codex session in a folder assigned to a different organization than the chosen account.
+chat-codex-start-other-organization = That { -brand-codex } account is in another organization than this folder.
+# Error when Notchling cannot determine the organization of the folder or account for a new Codex session.
+chat-codex-start-unknown-organization = { -brand-notchling } can't tell which organization this folder or account belongs to.
 # Menu row in Chat's Codex account menu: clears the session's pinned account so future turns use whichever Codex account is active.
 chat-codex-follow-active = Follow the Active Account
 # Detail line on a disabled Codex account row in Chat's account menu when that saved account is signed out.

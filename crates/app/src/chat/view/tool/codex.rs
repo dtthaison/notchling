@@ -4,19 +4,42 @@ use notchling_locale as t;
 use super::super::outbox_rows::send_request;
 use super::{AccountButton, ChatTool};
 use crate::accounts::codex_menu;
-use crate::accounts::menu::{AccountMenu, Target};
+use crate::accounts::menu::{AccountMenu, Place, Target};
 use crate::accounts::model::CODEX;
+use crate::accounts::store::Snapshot;
 use crate::acting::Request;
 use crate::chat::data::Session;
 use crate::chat::limit_ring as rules;
 use crate::chat::pickers::{self, Menu, MODEL, RESET};
+use crate::chat::send_gate::Job;
 use crate::chat::view::limit_ring::Shown;
 use crate::chat::view::ChatView;
-use crate::tools::live::parse_account_revision;
+use crate::tools::live::{parse_account_revision, SessionAccount};
 use crate::tools::requests::{codex_send_draft, codex_stop, is_draft};
 use notchling_engine::tools::codex::models;
 
 pub(super) struct Codex;
+
+fn draft_locked(view: &ChatView, id: &str) -> bool {
+    view.tools.first.contains_key(id)
+        || view.tools.starting.contains_key(id)
+        || view.tools.gate.flying(id, &[Job::Reply, Job::Retry])
+}
+
+fn draft_pinned(view: &ChatView, id: &str, s: &Snapshot) -> Option<SessionAccount> {
+    let opaque = view.tools.draft_accounts.get(id)?;
+    let label = s
+        .codex_accounts
+        .iter()
+        .find(|a| a.opaque_id.as_deref() == Some(opaque.as_str()))
+        .map(|a| a.label.clone())
+        .filter(|label| !label.is_empty())
+        .unwrap_or_else(|| opaque.clone());
+    Some(SessionAccount {
+        id: opaque.clone(),
+        label,
+    })
+}
 
 use super::{session_defaults, SessionAction, SessionState};
 impl ChatTool for Codex {
@@ -76,6 +99,9 @@ impl ChatTool for Codex {
             if let Some(on) = view.tools.chrome.get(id) {
                 request.args["chrome"] = serde_json::json!(on);
             }
+            if let Some(account) = view.tools.draft_accounts.get(id) {
+                request.args["account"] = serde_json::json!(account);
+            }
             request
         } else {
             send_request(id, text, Some(&pick))
@@ -121,7 +147,12 @@ impl ChatTool for Codex {
     fn account(&self, view: &ChatView, session: &Session) -> Option<AccountButton> {
         let id = &session.agent.id;
         let s = view.accounts.snapshot();
-        let text = codex_menu::account_label(&s, view.pinned_account(id, &s))?;
+        let pinned = if is_draft(id) {
+            draft_pinned(view, id, &s)
+        } else {
+            view.pinned_account(id, &s).cloned()
+        };
+        let text = codex_menu::account_label(&s, pinned.as_ref())?;
         let tip = if view.tools.moving_account.contains(id) {
             t::chat::codex_account_tip_moving()
         } else {
@@ -135,7 +166,9 @@ impl ChatTool for Codex {
 
     fn account_click(&self, view: &mut ChatView, cx: &mut Context<ChatView>) {
         let selected = view.selected.as_deref();
-        if selected.is_some_and(|id| view.tools.moving_account.contains(id)) {
+        if selected.is_some_and(|id| {
+            view.tools.moving_account.contains(id) || (is_draft(id) && draft_locked(view, id))
+        }) {
             return;
         }
         if view.menu().is_some() {
@@ -147,11 +180,14 @@ impl ChatTool for Codex {
 
     fn account_menu(&self, view: &ChatView, session: &Session) -> Option<AccountMenu> {
         let id = &session.agent.id;
+        let s = view.accounts.snapshot();
         if is_draft(id) {
-            return None;
+            if draft_locked(view, id) {
+                return None;
+            }
+            return codex_menu::draft_account_menu(&s, draft_pinned(view, id, &s).as_ref());
         }
         let running = view.turn_here(id) || self.working(session);
-        let s = view.accounts.snapshot();
         let recorded = s.codex_sessions.get(id);
         let recorded = recorded.and_then(|held| held.organization.as_deref());
         codex_menu::account_menu(&s, view.pinned_account(id, &s), recorded, running)
@@ -164,6 +200,23 @@ impl ChatTool for Codex {
         target: Target,
         cx: &mut Context<ChatView>,
     ) {
+        if is_draft(&id) {
+            if draft_locked(view, &id) {
+                return;
+            }
+            match target.place {
+                Place::Active => {
+                    view.tools.draft_accounts.remove(&id);
+                }
+                Place::Account(opaque) if !opaque.is_empty() => {
+                    view.tools.draft_accounts.insert(id, opaque);
+                }
+                _ => return,
+            }
+            view.redraw_all_but_conversation(cx);
+            cx.notify();
+            return;
+        }
         if view.tools.moving_account.contains(&id) {
             return;
         }
@@ -192,9 +245,14 @@ impl ChatTool for Codex {
     }
 
     fn limits(&self, view: &ChatView, session: &Session) -> Option<Shown> {
+        let id = &session.agent.id;
         let s = view.accounts.snapshot();
-        let pinned = view.pinned_account(&session.agent.id, &s);
-        let (report, plan) = codex_menu::limits_for_session(&s, pinned)?;
+        let pinned = if is_draft(id) {
+            draft_pinned(view, id, &s)
+        } else {
+            view.pinned_account(id, &s).cloned()
+        };
+        let (report, plan) = codex_menu::limits_for_session(&s, pinned.as_ref())?;
         Some(Shown {
             pools: vec![rules::Pool::unnamed(rules::codex_limits(&report))],
             fetched: Some(report.fetched),

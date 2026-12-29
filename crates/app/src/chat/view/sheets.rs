@@ -23,7 +23,7 @@ use crate::chat::sidebar::{is_claude_job, PendingTarget};
 use crate::mac::shell::{AppActions, AppVault};
 use crate::search::wire::SessionRef;
 use crate::sheets::layout;
-use crate::sheets::new_session::{accounts, claude_draft, draft_session, folders, NewSession};
+use crate::sheets::new_session::{accounts_with, claude_draft, draft_session, folders, NewSession};
 use crate::sheets::new_session_agent::{self, AgentDefaults};
 use crate::sheets::run_on::RunOn;
 use crate::sheets::second_opinion_view::SecondOpinionView;
@@ -268,7 +268,12 @@ impl ChatView {
             .collect();
         let home = self.root.home.to_string_lossy().into_owned();
         let snapshot = self.accounts.snapshot();
-        let choices = accounts(&targets(&snapshot), &agents, &snapshot.providers.providers);
+        let choices = accounts_with(
+            &targets(&snapshot),
+            &agents,
+            &snapshot.providers.providers,
+            &crate::accounts::codex_menu::tool_lanes(&snapshot),
+        );
         let settings = (self.root.fixture.is_none())
             .then(|| {
                 notchling_engine::settings::Settings::open(
@@ -324,7 +329,7 @@ impl ChatView {
         });
         let entity = cx.new(|cx| NewSessionView::new(model, acts, handle, cx));
         cx.subscribe(&entity, |this, _, e: &StartDraft, cx| {
-            this.open_draft(&e.provider, &e.folder, e.chrome, cx)
+            this.open_draft_with_account(&e.provider, &e.folder, e.chrome, e.account.clone(), cx)
         })
         .detach();
         cx.subscribe(&entity, |this, _, e: &StartedJob, cx| {
@@ -390,11 +395,23 @@ impl ChatView {
         self.wake_pending_drafts(wait, cx);
     }
 
+    #[cfg(test)]
     pub(super) fn open_draft(
         &mut self,
         provider: &str,
         folder: &str,
         chrome: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_draft_with_account(provider, folder, chrome, None, cx);
+    }
+
+    pub(super) fn open_draft_with_account(
+        &mut self,
+        provider: &str,
+        folder: &str,
+        chrome: Option<bool>,
+        account: Option<String>,
         cx: &mut Context<Self>,
     ) {
         let Some(draft) = draft_session(provider, folder, super::now_ms()) else {
@@ -403,6 +420,9 @@ impl ChatView {
         let id = draft.agent.id.clone();
         if let Some(on) = chrome {
             self.tools.chrome.insert(id.clone(), on);
+        }
+        if let Some(account) = account {
+            self.tools.draft_accounts.insert(id.clone(), account);
         }
         self.new_drafts.push(draft.clone());
         self.sessions.insert(0, draft);

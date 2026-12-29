@@ -26,6 +26,8 @@ use std::time::Duration;
 pub mod delegate;
 #[path = "lane.rs"]
 pub mod lane;
+#[path = "lane_pending.rs"]
+pub mod lane_pending;
 #[path = "lane_record.rs"]
 pub mod lane_record;
 

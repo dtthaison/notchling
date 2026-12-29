@@ -205,7 +205,8 @@ fn an_answer_without_an_id_is_not_a_session() {
 #[test]
 fn a_start_is_read_from_the_change_the_card_showed() {
     let change = json!({"folder": "/work/a", "message": "hi", "model": "m", "effort": "low",
-        "mode": "plan", "endpoint": "gpu", "terminal": true, "trusts": true});
+        "mode": "plan", "endpoint": "gpu", "terminal": true, "account": "acct-0123456789abcdef",
+        "trusts": true});
     let start = Start::of(&change);
     assert!(Part::ALL.into_iter().all(|part| start.has(part)));
     assert!(start.trusts);

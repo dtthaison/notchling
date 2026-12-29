@@ -11,6 +11,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, MutexGuard, TryLockError, Weak};
 use std::time::{Duration, Instant};
 
+pub use super::lane_pending::{
+    clear_pending_start, complete_pending_start, mark_pending_start_failed, now_stamp,
+    pending_blocks_session, record_pending_start, PendingStart, PENDING_DOC, PENDING_VERSION,
+};
 pub use super::lane_record::{
     bound_record, drop_session_account, forget_session, read_record, record_turn,
     record_turn_pruning, session_account, session_lane, session_record, set_session_account,

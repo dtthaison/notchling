@@ -58,7 +58,7 @@ fn matches_codex_move(args: &Value) -> Option<bool> {
     }
 }
 
-fn resolve_target_raw(lanes: &StoreLanes, account: &str) -> Result<String, ApiError> {
+pub(super) fn resolve_target_raw(lanes: &StoreLanes, account: &str) -> Result<String, ApiError> {
     if !is_hex_id(account, "acct-") {
         return Ok(account.to_string());
     }
@@ -71,14 +71,52 @@ fn resolve_target_raw(lanes: &StoreLanes, account: &str) -> Result<String, ApiEr
         .ok_or_else(|| bad_why(chat::codex_move_unknown_account(), "no_account"))
 }
 
+pub(super) fn resolve_checked_account(
+    lanes: &StoreLanes,
+    account: &str,
+) -> Result<(String, String, String), ApiError> {
+    let raw = resolve_target_raw(lanes, account)?;
+    match lanes.store().account_issue(&raw) {
+        Some(AccountIssue::Removed) => {
+            return Err(bad_why(chat::codex_move_unknown_account(), "no_account"));
+        }
+        Some(AccountIssue::SignedOut) => {
+            return Err(forbidden(chat::codex_account_signed_out(), "signed_out"));
+        }
+        Some(AccountIssue::Unavailable) => {
+            return Err(failed(chat::codex_account_unavailable(), "unavailable"));
+        }
+        None => {}
+    }
+    let opaque = lanes
+        .ids()
+        .id(ProviderId::CODEX, &raw)
+        .ok_or_else(|| failed(chat::codex_account_unavailable(), "unavailable"))?;
+    let state = lanes.store().state();
+    let email = state
+        .accounts
+        .iter()
+        .find(|a| a.id == raw)
+        .map(|a| a.email.as_str())
+        .unwrap_or("");
+    let label = masked_label(email, Some(&opaque));
+    Ok((raw, opaque, label))
+}
+
 impl CodexOps {
     pub fn attach_store_lanes(&self, lanes: Arc<StoreLanes>) {
+        if let Some(changed) = self.accounts_changed.get() {
+            lanes.set_accounts_changed(changed.clone());
+        }
         let _ = self.account_lookup.set(lanes.session_account_lookup());
         self.attach_lanes(lanes.clone());
         let _ = self.store_lanes.set(lanes);
     }
 
     pub fn attach_accounts_changed(&self, changed: Arc<dyn Fn() + Send + Sync>) {
+        if let Some(lanes) = self.store_lanes.get() {
+            lanes.set_accounts_changed(changed.clone());
+        }
         let _ = self.accounts_changed.set(changed);
     }
 
@@ -161,31 +199,7 @@ impl CodexOps {
         let (target_raw_id, target_account) = if following_active {
             (None, None)
         } else {
-            let raw = resolve_target_raw(lanes, account)?;
-            match lanes.store().account_issue(&raw) {
-                Some(AccountIssue::Removed) => {
-                    return Err(bad_why(chat::codex_move_unknown_account(), "no_account"));
-                }
-                Some(AccountIssue::SignedOut) => {
-                    return Err(forbidden(chat::codex_account_signed_out(), "signed_out"));
-                }
-                Some(AccountIssue::Unavailable) => {
-                    return Err(failed(chat::codex_account_unavailable(), "unavailable"));
-                }
-                None => {}
-            }
-            let opaque = lanes
-                .ids()
-                .id(ProviderId::CODEX, &raw)
-                .ok_or_else(|| failed(chat::codex_account_unavailable(), "unavailable"))?;
-            let state = lanes.store().state();
-            let email = state
-                .accounts
-                .iter()
-                .find(|a| a.id == raw)
-                .map(|a| a.email.as_str())
-                .unwrap_or("");
-            let label = masked_label(email, Some(&opaque));
+            let (raw, opaque, label) = resolve_checked_account(lanes, account)?;
             (Some(raw), Some((opaque, label)))
         };
 

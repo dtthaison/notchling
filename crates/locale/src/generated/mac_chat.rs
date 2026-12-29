@@ -1753,6 +1753,48 @@ pub mod words {
             CODEX_MENU_HEADER.get()
         }
 
+        pub const CODEX_DRAFT_MENU_HEADER: Text = Text(0x31a4496d);
+
+        pub fn codex_draft_menu_header() -> &'static str {
+            CODEX_DRAFT_MENU_HEADER.get()
+        }
+
+        pub const CODEX_DRAFT_MENU_NOTE: Text = Text(0xaf194364);
+
+        pub fn codex_draft_menu_note() -> &'static str {
+            CODEX_DRAFT_MENU_NOTE.get()
+        }
+
+        pub const CODEX_START_RECORD_FAILED: Text = Text(0x72fbd674);
+
+        pub fn codex_start_record_failed() -> &'static str {
+            CODEX_START_RECORD_FAILED.get()
+        }
+
+        pub const CODEX_START_UNRECORDED: Text = Text(0x905ad830);
+
+        pub fn codex_start_unrecorded() -> &'static str {
+            CODEX_START_UNRECORDED.get()
+        }
+
+        pub const CODEX_DRAFT_STARTING: Text = Text(0xe9fe9c76);
+
+        pub fn codex_draft_starting() -> &'static str {
+            CODEX_DRAFT_STARTING.get()
+        }
+
+        pub const CODEX_START_OTHER_ORGANIZATION: Text = Text(0xf3083141);
+
+        pub fn codex_start_other_organization() -> &'static str {
+            CODEX_START_OTHER_ORGANIZATION.get()
+        }
+
+        pub const CODEX_START_UNKNOWN_ORGANIZATION: Text = Text(0x6d631e25);
+
+        pub fn codex_start_unknown_organization() -> &'static str {
+            CODEX_START_UNKNOWN_ORGANIZATION.get()
+        }
+
         pub const CODEX_FOLLOW_ACTIVE: Text = Text(0x60761a42);
 
         pub fn codex_follow_active() -> &'static str {
@@ -5960,6 +6002,13 @@ pub(super) const MODULE: Module = Module {
         ("chat-codex-move-no-session", Body::Plain("No Codex session has that id.")),
         ("chat-codex-move-record-damaged", Body::Plain("Notchling's list of which account each Codex session uses is damaged.")),
         ("chat-codex-menu-header", Body::Plain("This Session's Account")),
+        ("chat-codex-draft-menu-header", Body::Plain("Start This Session On")),
+        ("chat-codex-draft-menu-note", Body::Plain("Picking one changes which account this session starts on.")),
+        ("chat-codex-start-record-failed", Body::Plain("Couldn't save which account this Codex session uses, so the turn was stopped.")),
+        ("chat-codex-start-unrecorded", Body::Plain("This Codex session started without saving its account. Remove it and start a new session.")),
+        ("chat-codex-draft-starting", Body::Plain("This Codex draft is already starting.")),
+        ("chat-codex-start-other-organization", Body::Plain("That Codex account is in another organization than this folder.")),
+        ("chat-codex-start-unknown-organization", Body::Plain("Notchling can't tell which organization this folder or account belongs to.")),
         ("chat-codex-follow-active", Body::Plain("Follow the Active Account")),
         ("chat-codex-menu-signed-out", Body::Plain("Signed out")),
         ("chat-codex-menu-unavailable", Body::Plain("Unavailable")),

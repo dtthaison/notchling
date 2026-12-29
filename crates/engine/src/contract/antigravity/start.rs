@@ -32,6 +32,7 @@ impl Starter for AntigravityStart {
                 Takes::No("Antigravity sessions take a model and an effort, not an endpoint.")
             }
             Part::Terminal => Takes::No("Only a Notchling Agent session takes terminal."),
+            Part::Account => Takes::No("Antigravity sessions don't take an account on start."),
         }
     }
 

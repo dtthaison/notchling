@@ -1,6 +1,7 @@
 use notchling_engine::limits::report::UsageReport;
 use notchling_locale as t;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 use super::menu::{AccountMenu, Entry, Place, Target};
 use super::model::CODEX;
@@ -9,7 +10,29 @@ use super::wire::{CodexLaneAccount, Provider, ProviderAccount};
 use crate::acting::Request;
 use crate::chat::limit_ring::codex_limits;
 use crate::chat::sidebar::RowAccount;
+use crate::sheets::new_session::ToolLanes;
 use crate::tools::live::{parse_session_account, SessionAccount};
+
+pub fn tool_lanes(s: &Snapshot) -> BTreeMap<String, ToolLanes> {
+    let mut map = BTreeMap::new();
+    let opaque = s
+        .codex_accounts
+        .iter()
+        .filter(|a| a.signed_in != Some(false))
+        .filter_map(|a| {
+            let id = a.opaque_id.as_deref().filter(|id| !id.is_empty())?;
+            Some((a.id.clone(), id.to_owned()))
+        })
+        .collect();
+    map.insert(
+        CODEX.to_owned(),
+        ToolLanes {
+            supported: s.codex_lanes_supported,
+            opaque,
+        },
+    );
+    map
+}
 
 fn provider(s: &Snapshot) -> Option<&Provider> {
     s.providers.providers.iter().find(|p| p.id == CODEX)
@@ -90,6 +113,21 @@ fn follow_refused(
     }
 }
 
+pub fn draft_account_menu(s: &Snapshot, pinned: Option<&SessionAccount>) -> Option<AccountMenu> {
+    if !menu_supported(s, pinned) {
+        return None;
+    }
+    build_menu(
+        s,
+        pinned,
+        None,
+        false,
+        true,
+        t::chat::codex_draft_menu_header(),
+        t::chat::codex_draft_menu_note(),
+    )
+}
+
 pub fn account_menu(
     s: &Snapshot,
     pinned: Option<&SessionAccount>,
@@ -101,8 +139,32 @@ pub fn account_menu(
     }
     let organization =
         organization_of(s, raw_id(s, pinned)).or(recorded.filter(|_| pinned.is_some()));
+    build_menu(
+        s,
+        pinned,
+        organization,
+        running,
+        false,
+        t::chat::codex_menu_header(),
+        t::chat::codex_move_note(),
+    )
+}
+
+fn build_menu(
+    s: &Snapshot,
+    pinned: Option<&SessionAccount>,
+    organization: Option<&str>,
+    running: bool,
+    all_orgs: bool,
+    header: &'static str,
+    note: &'static str,
+) -> Option<AccountMenu> {
     let wait = running.then(t::chat::codex_move_wait_turn);
-    let refused = pinned.and_then(|pinned| follow_refused(s, pinned, organization));
+    let refused = if all_orgs {
+        None
+    } else {
+        pinned.and_then(|pinned| follow_refused(s, pinned, organization))
+    };
     let mut targets = vec![Target {
         title: t::chat::codex_follow_active().to_owned(),
         place: Place::Active,
@@ -111,10 +173,9 @@ pub fn account_menu(
     let mut details = vec![None];
     let mut disabled = vec![wait.or(refused)];
     let mut current = pinned.is_none().then_some(0);
-    let listed = s
-        .codex_accounts
-        .iter()
-        .filter(|a| organization.is_some() && a.organization.as_deref() == organization);
+    let listed = s.codex_accounts.iter().filter(|a| {
+        all_orgs || (organization.is_some() && a.organization.as_deref() == organization)
+    });
     for account in listed {
         let opaque = account.opaque_id.clone().unwrap_or_default();
         if pinned.is_some_and(|p| p.id == opaque) {
@@ -141,12 +202,12 @@ pub fn account_menu(
         details.push(detail);
         disabled.push(wait.or(why));
     }
-    let mut entries = vec![Entry::Header(t::chat::codex_menu_header())];
+    let mut entries = vec![Entry::Header(header)];
     entries.extend((0..targets.len()).map(|index| Entry::Target {
         index,
         current: current == Some(index),
     }));
-    entries.push(Entry::Note(wait.unwrap_or_else(t::chat::codex_move_note)));
+    entries.push(Entry::Note(wait.unwrap_or(note)));
     entries.push(Entry::Separator);
     entries.push(Entry::AddAccount);
     Some(AccountMenu {

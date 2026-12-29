@@ -49,6 +49,8 @@ fn request(text: &str, session: Option<&str>) -> Request {
         folder: "/work".into(),
         pick: Pick::default(),
         chrome: None,
+        draft: None,
+        start_account: None,
     }
 }
 

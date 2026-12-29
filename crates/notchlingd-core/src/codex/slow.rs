@@ -24,6 +24,7 @@ pub(super) fn sent_json(sent: Sent) -> Value {
 pub(super) fn send_error(e: SendError) -> ApiError {
     match e {
         SendError::NotAllowed => forbidden(ACTING_OFF),
+        SendError::DraftStarting => ApiError::new(ErrorCode::Failed, chat::codex_draft_starting()),
         SendError::TurnNotStarted => {
             ApiError::new(ErrorCode::Failed, chat::codex_turn_not_started())
         }
@@ -146,6 +147,8 @@ impl CodexOps {
             folder,
             pick,
             chrome: None,
+            draft: None,
+            start_account: None,
         };
         let before = crate::control_stops::stop_before_in(
             self.outbox.get().map(Arc::as_ref),

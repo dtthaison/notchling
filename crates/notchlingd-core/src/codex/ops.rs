@@ -365,8 +365,14 @@ impl CodexOps {
         crate::command_routes::refuse_listed(Tool::Codex, text, &ground)?;
         let pick = self.pick(args)?;
         let draft = Self::draft_arg(args, args.get("draft_folder").is_some())?;
-        let (session, folder) = match (args.get("id"), args.get("draft_folder")) {
+        let (session, folder, draft_account) = match (args.get("id"), args.get("draft_folder")) {
             (Some(_), None) => {
+                if args.get("account").is_some() {
+                    return Err(
+                        bad("account goes with draft_folder, not an existing session")
+                            .with_reason("usage"),
+                    );
+                }
                 let session = Self::session_arg(args)?;
                 self.fenced(&session)?;
                 if let Some(outbox) = self.outbox.get() {
@@ -374,9 +380,13 @@ impl CodexOps {
                 }
                 let folder = self.folder_of(&session)?;
                 self.check_writer(&session)?;
-                (Some(session), folder)
+                (Some(session), folder, None)
             }
-            (None, Some(_)) => (None, self.draft_folder(text_arg(args, "draft_folder")?)?),
+            (None, Some(_)) => {
+                let folder = self.draft_folder(text_arg(args, "draft_folder")?)?;
+                let draft_account = self.check_draft_account(&folder, args, draft.clone())?;
+                (None, folder, draft_account)
+            }
             _ => {
                 return Err(bad(
                     "pass id (a session) or draft_folder (a new one), not both",
@@ -399,6 +409,8 @@ impl CodexOps {
             folder,
             pick,
             chrome: args.get("chrome").and_then(Value::as_bool),
+            draft: draft.clone(),
+            start_account: draft_account,
         };
         if request.session.is_none() {
             let named = Named {
@@ -712,6 +724,9 @@ pub use row_accounts::{keep_accounts, publish_rows, PinnedRows};
 #[path = "move_ops.rs"]
 mod move_ops;
 
+#[path = "start_account.rs"]
+mod start_account;
+
 #[path = "move_asks.rs"]
 pub(crate) mod move_asks;
 
@@ -746,3 +761,7 @@ mod lanes_tests;
 #[cfg(all(test, unix))]
 #[path = "move_tests.rs"]
 mod move_tests;
+
+#[cfg(all(test, unix))]
+#[path = "start_account_tests.rs"]
+mod start_account_tests;

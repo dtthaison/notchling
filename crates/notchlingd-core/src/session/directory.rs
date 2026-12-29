@@ -35,6 +35,12 @@ pub enum TargetState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartAccountInfo {
+    pub label: String,
+    pub organization: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub id: String,
     pub tool: &'static str,
@@ -105,6 +111,9 @@ pub trait Directory: Send + Sync {
         None
     }
     fn account_dir(&self, _account: &str) -> Option<Option<String>> {
+        None
+    }
+    fn start_account(&self, _tool: ToolId, _account: &str) -> Option<StartAccountInfo> {
         None
     }
     fn gist(&self, _id: &str) -> notchling_engine::sessions::continue_on::Gist {
