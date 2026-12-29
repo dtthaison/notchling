@@ -1,4 +1,7 @@
 use super::held;
+use super::open_shells::{
+    apply_notifications, apply_result_ends, is_sidechain, push_shell, queued_command_prompt,
+};
 use super::queue::Queue;
 use super::repl::{self, Repl};
 use super::tools::{apply_task_result, clip, diff_lines, make_call, result_text, written_lines};
@@ -8,7 +11,6 @@ use crate::transcript::login;
 use crate::transcript::scan::HEAD_BYTES;
 use crate::transcript::shells;
 use crate::transcript::snapshot::{self, PendingQuestion};
-use crate::transcript::subagents::{notification_statuses, result_end, resume_end};
 use crate::transcript::tail::{LineParser, Spot};
 use crate::transcript::util::{count_of, date_field, parse_object, str_of};
 use crate::transcript::{glance::has, model::*};
@@ -183,8 +185,7 @@ impl Parser {
         let Some(kind) = str_of(&obj, "type") else {
             return;
         };
-        if !self.include_sidechain && obj.get("isSidechain").and_then(Value::as_bool) == Some(true)
-        {
+        if !self.include_sidechain && is_sidechain(&obj) {
             return;
         }
         if !self.include_sidechain {
@@ -192,13 +193,7 @@ impl Parser {
                 self.c.login_needed = step == login::Step::Needed;
             }
         }
-        if has(line, b"<task-notification>") {
-            if let Ok(text) = std::str::from_utf8(line) {
-                for (id, status) in notification_statuses(&text.replace("\\/", "/")) {
-                    self.c.finished_agents.insert(id, status);
-                }
-            }
-        }
+        apply_notifications(line, &mut self.c.finished_agents);
         let date = date_field(&obj);
         if let Some(branch) = str_of(&obj, "gitBranch") {
             if !branch.is_empty() && branch != "HEAD" {
@@ -524,20 +519,13 @@ impl Parser {
             self.last_question_answered = true;
         }
         let is_error = block.get("is_error").and_then(Value::as_bool) == Some(true);
-        if let Some((ids, ended)) = result_end(tool_use_id, is_error, result) {
-            for id in ids {
-                self.c
-                    .finished_agents
-                    .insert(id.to_string(), ended.to_string());
-            }
-        }
-        if let Some((agent, word)) = resume_end(is_error, result) {
-            self.c
-                .finished_agents
-                .insert(agent.to_string(), word.to_string());
-        }
-        self.stops
-            .result(tool_use_id, is_error, &mut self.c.finished_agents);
+        apply_result_ends(
+            &mut self.stops,
+            tool_use_id,
+            is_error,
+            result,
+            &mut self.c.finished_agents,
+        );
         let Some(&(item, index)) = tool_use_id.and_then(|id| self.call_index.get(id)) else {
             return;
         };
@@ -585,18 +573,14 @@ impl Parser {
             }
         }
         if call.kind == ToolKind::Shell {
-            if let Some(launch) = shells::launch(&text) {
-                if !self.c.shells.iter().any(|s| s.id == launch.id) {
-                    self.c.shells.push(BackgroundShell {
-                        id: launch.id,
-                        command: call.input.clone(),
-                        title: call.title.clone(),
-                        output_path: launch.path,
-                        description: call.description.clone(),
-                        started: date,
-                    });
-                }
-            }
+            push_shell(
+                &mut self.c.shells,
+                &text,
+                &call.input,
+                &call.title,
+                &call.description,
+                date,
+            );
         }
         let name = call.name.clone();
         if let Some(ChatItem {
@@ -707,24 +691,9 @@ impl Parser {
             self.repl.polled(&evals);
             return;
         }
-        if str_of(a, "type") != Some("queued_command")
-            || str_of(a, "commandMode").unwrap_or("prompt") != "prompt"
-        {
+        let Some((text, images)) = queued_command_prompt(a) else {
             return;
-        }
-        let mut text = str_of(a, "prompt").unwrap_or("").to_string();
-        let mut images = 0;
-        if let Some(blocks) = a.get("prompt").and_then(Value::as_array) {
-            text = blocks
-                .iter()
-                .filter_map(|b| str_of(b, "text"))
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            images = blocks
-                .iter()
-                .filter(|b| str_of(b, "type") == Some("image"))
-                .count();
-        }
+        };
         if let Some(kind @ ItemKind::User { .. }) = user_item(&text, images) {
             let kind = self.merged_kind(kind, &text);
             self.append(kind, date);
