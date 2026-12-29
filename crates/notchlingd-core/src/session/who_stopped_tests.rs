@@ -353,3 +353,71 @@ fn a_crash_between_stop_and_child_note_asks_with_a_card() {
         }
     }
 }
+
+#[test]
+fn approved_compact_keeps_user_stop_and_approved_message_clears_it() {
+    let r = rig("compact-card");
+    r.dir.sessions.lock().unwrap().insert(
+        "notchling:kid".to_string(),
+        row("notchling", "notchling:kid", TargetState::Stopped),
+    );
+    r.dir.trusted.lock().unwrap().insert("work/a".to_string());
+    r.dir
+        .orgs
+        .lock()
+        .unwrap()
+        .insert("work/a".to_string(), "Personal".to_string());
+    let user_stop = r
+        .dir
+        .store
+        .record_stop(
+            "notchling:kid",
+            50,
+            StopBy::User {
+                via: Some("app".into()),
+            },
+        )
+        .unwrap();
+    let dir = r.dir.clone();
+    *r.during.lock().unwrap() = Some(Box::new(move |op| {
+        if matches!(op, ops::SESSION_COMMAND | ops::SESSION_SEND) {
+            let by = current_stopper(None);
+            if matches!(by, StopBy::User { .. }) {
+                let before = dir
+                    .store
+                    .stop_record("notchling:kid")
+                    .ok()
+                    .flatten()
+                    .map(|s| s.seq);
+                let _ = dir.store.clear_stop_if("notchling:kid", before, None);
+            }
+        }
+        None
+    }));
+    let compact = r
+        .call(
+            ops::SESSION_RUN,
+            json!({"id": "notchling:kid", "command": "/compact"}),
+        )
+        .unwrap();
+    let compact_card = r.card_of(&compact);
+    assert_eq!(r.allow(&compact_card, "mac").state.as_str(), "applied");
+    assert_eq!(
+        r.dir.store.stop_record("notchling:kid").unwrap(),
+        Some(user_stop),
+        "approved /compact must not clear user stop"
+    );
+    let say = r
+        .call(
+            ops::SESSION_SAY,
+            json!({"id": "notchling:kid", "text": TEXT}),
+        )
+        .unwrap();
+    let say_card = r.card_of(&say);
+    assert_eq!(r.allow(&say_card, "mac").state.as_str(), "applied");
+    assert_eq!(
+        r.dir.store.stop_record("notchling:kid").unwrap(),
+        None,
+        "approved message must clear user stop"
+    );
+}

@@ -376,3 +376,37 @@ fn a_removal_by_words_takes_only_a_row_that_says_them_and_is_not_on_its_way() {
     assert_eq!(remove("one"), Change::Done);
     assert_eq!(remove("one"), Change::Missing);
 }
+
+#[test]
+fn rows_with_different_via_are_never_joined() {
+    for (first_via, second_via) in [
+        (Via::Agent, Via::Chat),
+        (Via::Chat, Via::Agent),
+        (Via::Phone, Via::Chat),
+    ] {
+        let store = OutboxStore::in_memory_for_tests();
+        let head = store
+            .insert(
+                &New {
+                    via: first_via,
+                    ..new("s", "one")
+                },
+                10,
+            )
+            .unwrap();
+        store
+            .insert(
+                &New {
+                    via: second_via,
+                    ..new("s", "two")
+                },
+                11,
+            )
+            .unwrap();
+        store.take(&head.id, 100).unwrap().expect("taken");
+        assert!(
+            store.join_behind(&head.id, 100).unwrap().is_empty(),
+            "{first_via:?} vs {second_via:?}"
+        );
+    }
+}

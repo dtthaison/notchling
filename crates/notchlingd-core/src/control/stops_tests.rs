@@ -41,16 +41,25 @@ fn test_acting(outbox: Arc<OutboxOps>) -> ActingOps {
 }
 
 #[test]
-fn record_stop_with_keeps_same_stopper_and_blocks_agent_overwrite() {
+fn record_stop_with_gives_new_seq_on_repeat_stop_and_blocks_agent_overwrite() {
     let outbox = test_outbox();
     let user = StopBy::User {
         via: Some("app".into()),
     };
     record_stop_with(Some(&outbox), "codex:1", user.clone(), || Ok(())).unwrap();
     let first = outbox.store().stop_record("codex:1").unwrap().unwrap();
+    let before = stop_before_in(Some(&outbox), "codex:1");
     record_stop_with(Some(&outbox), "codex:1", user.clone(), || Ok(())).unwrap();
     let second = outbox.store().stop_record("codex:1").unwrap().unwrap();
-    assert_eq!(second, first);
+    assert_eq!(second.by, first.by);
+    assert!(second.seq > first.seq, "{first:?} vs {second:?}");
+    with_stopper(user.clone(), || {
+        clear_stop_after_in(Some(&outbox), "codex:1", before)
+    });
+    assert_eq!(
+        outbox.store().stop_record("codex:1").unwrap(),
+        Some(second.clone())
+    );
     record_stop_with(
         Some(&outbox),
         "codex:1",
@@ -61,7 +70,7 @@ fn record_stop_with_keeps_same_stopper_and_blocks_agent_overwrite() {
     )
     .unwrap();
     let third = outbox.store().stop_record("codex:1").unwrap().unwrap();
-    assert_eq!(third, first);
+    assert_eq!(third, second);
 }
 
 #[test]
@@ -190,4 +199,60 @@ fn save_stop_does_not_write_a_session_stop_row_for_claude_jobs() {
     assert_eq!(outbox.store().stop_noted("job-9").unwrap(), Some(at));
     outbox.store().forget_stop("job-9", at).unwrap();
     assert_eq!(outbox.store().stop_record("job-9").unwrap(), None);
+}
+
+#[test]
+fn failed_stop_is_retried_by_next_user_stop_and_cleared_by_user_message() {
+    let outbox = test_outbox();
+    let store = outbox.store();
+    let user = StopBy::User {
+        via: Some("app".into()),
+    };
+    store.run_sql_for_tests(
+        "CREATE TRIGGER block_stop BEFORE INSERT ON meta
+         WHEN NEW.key LIKE 'session.stop:%'
+         BEGIN SELECT RAISE(ABORT, 'blocked'); END;",
+    );
+    record_stop_with(Some(&outbox), "codex:retry", user.clone(), || Ok(())).unwrap();
+    assert!(store.stop_record("codex:retry").is_err());
+    store.run_sql_for_tests("DROP TRIGGER block_stop;");
+    record_stop_with(
+        Some(&outbox),
+        "codex:retry",
+        StopBy::Agent {
+            session: Some("parent".into()),
+        },
+        || Ok(()),
+    )
+    .unwrap();
+    assert!(
+        store.stop_record("codex:retry").is_err(),
+        "an agent stop must not retry over a failed user stop"
+    );
+    record_stop_with(Some(&outbox), "codex:retry", user.clone(), || Ok(())).unwrap();
+    let saved = store.stop_record("codex:retry").unwrap().unwrap();
+    assert_eq!(saved.by, user);
+
+    store
+        .record_stop(
+            "codex:msg",
+            50,
+            StopBy::Agent {
+                session: Some("parent".into()),
+            },
+        )
+        .unwrap();
+    store.run_sql_for_tests(
+        "CREATE TRIGGER block_stop BEFORE INSERT ON meta
+         WHEN NEW.key LIKE 'session.stop:%'
+         BEGIN SELECT RAISE(ABORT, 'blocked'); END;",
+    );
+    record_stop_with(Some(&outbox), "codex:msg", user.clone(), || Ok(())).unwrap();
+    assert!(store.stop_record("codex:msg").is_err());
+    store.run_sql_for_tests("DROP TRIGGER block_stop;");
+    let before = stop_before_in(Some(&outbox), "codex:msg");
+    with_stopper(user, || {
+        clear_stop_after_in(Some(&outbox), "codex:msg", before)
+    });
+    assert_eq!(store.stop_record("codex:msg").unwrap(), None);
 }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::acting_ops_tests::FakeRoom;
+use crate::log_bus::wall_ms;
 use crate::switches::{ACCOUNTS, VAULT};
 use notchling_local_api::{ops, ClientKind, ErrorCode};
 use serde_json::json;

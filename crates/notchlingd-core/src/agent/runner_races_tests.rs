@@ -461,3 +461,110 @@ fn a_session_whose_turn_just_ended_is_removed() {
     assert!(!b.hosts.is_open(A));
     assert!(host.input_closed());
 }
+
+fn test_outbox_for_runner() -> Arc<OutboxOps> {
+    let store = Arc::new(notchling_engine::outbox::OutboxStore::in_memory_for_tests());
+    let roots = notchling_engine::sessions::Roots {
+        main_dir: PathBuf::from("test-main"),
+        lanes_file: PathBuf::from("test-lanes"),
+    };
+    Arc::new(OutboxOps::new(
+        store,
+        Arc::new(Mutex::new(json!([]))),
+        roots,
+        Arc::new(Acting::in_memory(true)),
+        Arc::new(FakeRoom::default()),
+        None,
+    ))
+}
+
+#[test]
+fn prompt_reads_stop_before_taking_the_session_lock() {
+    let b = answering();
+    let outbox = test_outbox_for_runner();
+    b.hosts.attach_outbox(outbox.clone());
+    let row = format!("{ROW_PREFIX}{A}");
+    let first = outbox
+        .store()
+        .record_stop(
+            &row,
+            10,
+            crate::control_stops::StopBy::User {
+                via: Some("app".into()),
+            },
+        )
+        .unwrap();
+    let lock = b.hosts.session_lock(A);
+    let held = lock.lock().unwrap();
+    let hosts = b.hosts.clone();
+    let sending = std::thread::spawn(move || hosts.prompt(A, "hi", "o1", Delivery::Queue));
+    let deadline = Instant::now() + WAIT;
+    while Arc::strong_count(&lock) < 3 {
+        assert!(
+            Instant::now() < deadline,
+            "prompt never reached session lock"
+        );
+        std::thread::yield_now();
+    }
+    let second = outbox
+        .store()
+        .record_stop(
+            &row,
+            20,
+            crate::control_stops::StopBy::User {
+                via: Some("phone".into()),
+            },
+        )
+        .unwrap();
+    assert_ne!(second.seq, first.seq);
+    drop(held);
+    let _ = sending.join().unwrap();
+    assert_eq!(
+        outbox.store().stop_record(&row).unwrap(),
+        Some(second),
+        "stop recorded while waiting for session lock must not be cleared"
+    );
+}
+
+#[test]
+fn compact_never_clears_a_users_stop() {
+    let plain = responder();
+    let answer: Responder = Arc::new(move |message: &Value, host: &FakeHandle| {
+        let (Some(method), Some(id)) = (message["method"].as_str(), message.get("id")) else {
+            return;
+        };
+        match method {
+            "initialize" => host.push(&json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {"agentCapabilities": {"_meta": {"notchling": {"compact": true}}}}
+            })),
+            "session/compact" => host.push(&json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {"compacted": true}
+            })),
+            _ => plain(message, host),
+        }
+    });
+    let b = bench(FakeSpawner::with_responder(answer), quick());
+    let outbox = test_outbox_for_runner();
+    b.hosts.attach_outbox(outbox.clone());
+    let row = format!("{ROW_PREFIX}{A}");
+    let user_stop = outbox
+        .store()
+        .record_stop(
+            &row,
+            10,
+            crate::control_stops::StopBy::User {
+                via: Some("app".into()),
+            },
+        )
+        .unwrap();
+    b.hosts.compact(A, "").unwrap();
+    assert_eq!(
+        outbox.store().stop_record(&row).unwrap(),
+        Some(user_stop),
+        "compact on a closed session must not clear a user stop"
+    );
+}

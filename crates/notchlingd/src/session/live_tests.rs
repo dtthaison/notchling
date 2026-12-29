@@ -79,3 +79,5 @@ fn a_session_on_an_added_account_lists_the_commands_of_its_config_folder() {
 
 #[path = "who_stopped_live_tests.rs"]
 mod who_stopped_live;
+#[path = "who_stopped_review_tests.rs"]
+mod who_stopped_review;

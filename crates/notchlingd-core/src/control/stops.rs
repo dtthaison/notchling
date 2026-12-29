@@ -6,7 +6,7 @@ use notchling_engine::control::{
     Plan, PtyScript,
 };
 use notchling_engine::outbox::{Row, Via};
-pub use notchling_engine::outbox::{StopBy, StopRecord};
+pub use notchling_engine::outbox::{StopBefore, StopBy, StopRecord};
 use notchling_engine::sessions::fresh::{self, Ended};
 use notchling_engine::sessions::{Agent, AgentTarget};
 use notchling_events::envelope::ActorTier;
@@ -114,10 +114,10 @@ pub(crate) fn record_stop_with<T>(
     };
     let store = outbox.store();
     let previous = store.stop_record(id);
-    let keep_previous = match &previous {
-        Err(_) => matches!(by, StopBy::Agent { .. }),
-        Ok(Some(prev)) => prev.by == by || matches!(by, StopBy::Agent { .. }),
-        Ok(None) => false,
+    let keep_previous = match (&by, &previous) {
+        (StopBy::Agent { .. }, Err(_)) => true,
+        (StopBy::Agent { .. }, Ok(Some(prev))) => prev.by != by,
+        _ => false,
     };
     let written = if keep_previous {
         None
@@ -126,7 +126,6 @@ pub(crate) fn record_stop_with<T>(
             Ok(record) => Some(record),
             Err(why) => {
                 eprintln!("notchling: saving stop record for {id} failed ({why})");
-                store.note_failed_stop(id);
                 None
             }
         }
@@ -146,21 +145,16 @@ pub(crate) fn record_stop_with<T>(
     result
 }
 
-pub(crate) fn stop_before_in(outbox: Option<&OutboxOps>, id: &str) -> Option<Option<u64>> {
-    outbox?
-        .store()
-        .stop_record(id)
-        .ok()
-        .flatten()
-        .map(|r| r.seq)
+pub(crate) fn stop_before_in(outbox: Option<&OutboxOps>, id: &str) -> Option<StopBefore> {
+    outbox?.store().stop_before(id).ok()
 }
 
 pub(crate) fn clear_stop_after_in(
     outbox: Option<&OutboxOps>,
     id: &str,
-    before: Option<Option<u64>>,
+    before: Option<StopBefore>,
 ) {
-    let Some(outbox) = outbox else {
+    let (Some(outbox), Some(before)) = (outbox, before) else {
         return;
     };
     let by = current_stopper(None);
@@ -171,7 +165,7 @@ pub(crate) fn clear_stop_after_in(
         } => Some(session.as_str()),
         _ => return,
     };
-    let _ = outbox.store().clear_stop_if(id, before, agent);
+    let _ = outbox.store().clear_stop_before(id, before, agent);
 }
 
 type Ran = Result<LaunchOutput, LaunchError>;

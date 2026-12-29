@@ -633,7 +633,8 @@ impl SessionAsks {
             return self.run_continue(&target, &row.change);
         }
         if action.drives() {
-            return self.act(action, row, id);
+            let by = crate::control_stops::StopBy::Agent { session: None };
+            return crate::control_stops::with_stopper(by, || self.act(action, row, id));
         }
         if matches!(action, Action::Stop | Action::Interrupt | Action::Say) {
             let by = crate::control_stops::StopBy::User {

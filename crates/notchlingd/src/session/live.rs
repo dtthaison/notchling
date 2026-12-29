@@ -581,7 +581,12 @@ pub fn runner(
             agy.call(op, args)
         } else if op == ops::SESSION_SEND {
             let mut sent = args.clone();
-            if sent.get("via").is_none()
+            let hosted = sent
+                .get("id")
+                .and_then(Value::as_str)
+                .is_some_and(crate::outbox_ops::is_hosted_row);
+            if hosted
+                && sent.get("via").is_none()
                 && matches!(
                     crate::control_stops::current_stopper(None),
                     crate::control_stops::StopBy::Agent { .. }

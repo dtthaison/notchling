@@ -2,7 +2,6 @@ use super::{db_err, OutboxStore};
 use crate::store;
 use rusqlite::backup::Backup;
 use rusqlite::Connection;
-use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
 static EMPTY: OnceLock<Mutex<Connection>> = OnceLock::new();
@@ -24,7 +23,7 @@ impl OutboxStore {
         drop(copy);
         Ok(OutboxStore {
             db: Mutex::new(db),
-            failed_stops: Mutex::new(HashSet::new()),
+            failed_stops: Mutex::new(super::stops::FailedStops::default()),
         })
     }
 

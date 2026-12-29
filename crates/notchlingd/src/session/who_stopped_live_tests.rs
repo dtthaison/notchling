@@ -352,7 +352,7 @@ fn codex_stop_op_records_the_caller_for_app_cli_and_agent_scopes() {
 }
 
 #[test]
-fn second_stop_by_same_stopper_keeps_original_record() {
+fn second_stop_by_same_stopper_gets_new_seq() {
     let root = temp_root("same-stopper");
     let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
     let codex_bare = "00000000-0000-4000-8000-0000000000c3";
@@ -386,7 +386,8 @@ fn second_stop_by_same_stopper_keeps_original_record() {
         .stop_record(&codex_row)
         .unwrap()
         .unwrap();
-    assert_eq!(second, first);
+    assert_eq!(second.by, first.by);
+    assert!(second.seq > first.seq, "{first:?} vs {second:?}");
     wired.close();
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -130,7 +130,7 @@ pub(crate) fn is_notchling_row(id: &str) -> bool {
     RowTool::of_row(id) == Some(RowTool::Notchling)
 }
 
-pub(crate) fn is_hosted_row(id: &str) -> bool {
+pub fn is_hosted_row(id: &str) -> bool {
     id.starts_with(notchling_engine::tools::notchling_agent::list::ROW_PREFIX)
 }
 

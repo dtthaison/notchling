@@ -1,13 +1,59 @@
 use super::{db_err, OutboxStore};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 const KEY: &str = "outbox.stopped:";
 const STOP_KEY: &str = "session.stop:";
 const STOP_SEQ_KEY: &str = "session.stop.seq";
 const KEPT_MS: i64 = 90 * 86_400_000;
 const KEEP_STOPS: usize = 500;
+const KEEP_FAILED_STOPS: usize = 500;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopBefore {
+    Seq(Option<u64>),
+    Failed(u64),
+}
+
+#[derive(Default)]
+pub(super) struct FailedStops {
+    next: u64,
+    entries: VecDeque<(String, u64)>,
+}
+
+impl FailedStops {
+    fn note(&mut self, session: &str) -> u64 {
+        self.entries.retain(|(id, _)| id != session);
+        self.next = self.next.saturating_add(1);
+        let gen = self.next;
+        self.entries.push_back((session.to_string(), gen));
+        while self.entries.len() > KEEP_FAILED_STOPS {
+            self.entries.pop_front();
+        }
+        gen
+    }
+
+    fn get(&self, session: &str) -> Option<u64> {
+        self.entries
+            .iter()
+            .find(|(id, _)| id == session)
+            .map(|(_, gen)| *gen)
+    }
+
+    fn clear(&mut self, session: &str) {
+        self.entries.retain(|(id, _)| id != session);
+    }
+
+    fn clear_if(&mut self, session: &str, gen: u64) -> bool {
+        if self.get(session) == Some(gen) {
+            self.clear(session);
+            true
+        } else {
+            false
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -62,6 +108,57 @@ fn stop_session_of(key: &str) -> &str {
     key.strip_prefix(STOP_KEY).unwrap_or(key)
 }
 
+fn read_stops(db: &rusqlite::Connection) -> Result<Vec<(String, StopRecord)>, String> {
+    let mut stmt = db
+        .prepare("SELECT key, value FROM meta WHERE substr(key, 1, length(?1)) = ?1")
+        .map_err(db_err)?;
+    let rows: Vec<(String, String)> = stmt
+        .query_map([STOP_KEY], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(db_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(db_err)?;
+    Ok(rows
+        .into_iter()
+        .map(|(key, value)| (key, decode_stop(&value)))
+        .collect())
+}
+
+fn prune_stops(
+    db: &rusqlite::Connection,
+    cutoff: i64,
+    listed: &HashSet<String>,
+) -> Result<(), String> {
+    let parsed = read_stops(db)?;
+    let protected =
+        |key: &str, rec: &StopRecord| is_user_stop(rec) && listed.contains(stop_session_of(key));
+    let mut drop_keys: Vec<String> = Vec::new();
+    let mut kept: Vec<(String, StopRecord)> = Vec::new();
+    for (key, rec) in parsed {
+        if rec.at_ms < cutoff && !protected(&key, &rec) {
+            drop_keys.push(key);
+        } else {
+            kept.push((key, rec));
+        }
+    }
+    if kept.len() > KEEP_STOPS {
+        let excess = kept.len() - KEEP_STOPS;
+        let mut droppable: Vec<(String, bool, i64, u64)> = kept
+            .into_iter()
+            .filter(|(key, rec)| !protected(key, rec))
+            .map(|(key, rec)| (key, is_user_stop(&rec), rec.at_ms, rec.seq.unwrap_or(0)))
+            .collect();
+        droppable.sort_by_key(|(_, user, at_ms, seq)| (*user, *at_ms, *seq));
+        for (key, _, _, _) in droppable.into_iter().take(excess) {
+            drop_keys.push(key);
+        }
+    }
+    for key in drop_keys {
+        db.execute("DELETE FROM meta WHERE key = ?1", [key])
+            .map_err(db_err)?;
+    }
+    Ok(())
+}
+
 impl OutboxStore {
     pub fn note_stop(&self, session: &str, now_ms: i64) -> Result<(), String> {
         let db = self.lock();
@@ -101,11 +198,12 @@ impl OutboxStore {
             .map_err(db_err)
     }
 
+    fn failed_stops_lock(&self) -> std::sync::MutexGuard<'_, FailedStops> {
+        self.failed_stops.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn note_failed_stop(&self, session: &str) {
-        self.failed_stops
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(session.to_string());
+        self.failed_stops_lock().note(session);
     }
 
     pub fn record_stop(
@@ -124,100 +222,72 @@ impl OutboxStore {
         by: StopBy,
         listed: impl FnOnce() -> HashSet<String>,
     ) -> Result<StopRecord, String> {
-        let db = self.lock();
-        let next_seq: u64 = db
-            .query_row(
-                "SELECT value FROM meta WHERE key = ?1",
-                [STOP_SEQ_KEY],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(db_err)?
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(0)
-            .saturating_add(1);
-        let record = StopRecord {
-            at_ms: now_ms,
-            seq: Some(next_seq),
-            by,
-        };
-        let encoded = serde_json::to_string(&record).map_err(|e| e.to_string())?;
-        db.execute(
-            "INSERT INTO meta (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![STOP_SEQ_KEY, next_seq.to_string()],
-        )
-        .map_err(db_err)?;
-        db.execute(
-            "INSERT INTO meta (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![format!("{STOP_KEY}{session}"), encoded],
-        )
-        .map_err(db_err)?;
-        let mut stmt = db
-            .prepare("SELECT key, value FROM meta WHERE substr(key, 1, length(?1)) = ?1")
-            .map_err(db_err)?;
-        let rows: Vec<(String, String)> = stmt
-            .query_map([STOP_KEY], |row| Ok((row.get(0)?, row.get(1)?)))
-            .map_err(db_err)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(db_err)?;
-        drop(stmt);
         let cutoff = now_ms - KEPT_MS;
-        let parsed: Vec<(String, StopRecord)> = rows
-            .into_iter()
-            .map(|(key, value)| (key, decode_stop(&value)))
-            .collect();
-        let need_listed = parsed.len() > KEEP_STOPS
-            || parsed
-                .iter()
-                .any(|(_, rec)| rec.at_ms < cutoff && is_user_stop(rec));
-        let listed = if need_listed {
-            listed()
-        } else {
-            HashSet::new()
-        };
-        let protected = |key: &str, rec: &StopRecord| {
-            is_user_stop(rec) && listed.contains(stop_session_of(key))
-        };
-        let mut drop_keys: Vec<String> = Vec::new();
-        let mut kept: Vec<(String, StopRecord)> = Vec::new();
-        for (key, rec) in parsed {
-            if rec.at_ms < cutoff && !protected(&key, &rec) {
-                drop_keys.push(key);
-            } else {
-                kept.push((key, rec));
-            }
-        }
-        if kept.len() > KEEP_STOPS {
-            let excess = kept.len() - KEEP_STOPS;
-            let mut droppable: Vec<(String, bool, i64, u64)> = kept
-                .into_iter()
-                .filter(|(key, rec)| !protected(key, rec))
-                .map(|(key, rec)| (key, is_user_stop(&rec), rec.at_ms, rec.seq.unwrap_or(0)))
-                .collect();
-            droppable.sort_by_key(|(_, user, at_ms, seq)| (*user, *at_ms, *seq));
-            for (key, _, _, _) in droppable.into_iter().take(excess) {
-                drop_keys.push(key);
-            }
-        }
-        for key in drop_keys {
-            db.execute("DELETE FROM meta WHERE key = ?1", [key])
+        let (record, need_listed) = {
+            let db = self.lock();
+            let write = (|| -> Result<StopRecord, String> {
+                let next_seq: u64 = db
+                    .query_row(
+                        "SELECT value FROM meta WHERE key = ?1",
+                        [STOP_SEQ_KEY],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .optional()
+                    .map_err(db_err)?
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0)
+                    .saturating_add(1);
+                let record = StopRecord {
+                    at_ms: now_ms,
+                    seq: Some(next_seq),
+                    by,
+                };
+                let encoded = serde_json::to_string(&record).map_err(|e| e.to_string())?;
+                db.execute(
+                    "INSERT INTO meta (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    params![STOP_SEQ_KEY, next_seq.to_string()],
+                )
                 .map_err(db_err)?;
+                db.execute(
+                    "INSERT INTO meta (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    params![format!("{STOP_KEY}{session}"), encoded],
+                )
+                .map_err(db_err)?;
+                Ok(record)
+            })();
+            let record = match write {
+                Ok(record) => {
+                    self.failed_stops_lock().clear(session);
+                    record
+                }
+                Err(err) => {
+                    self.failed_stops_lock().note(session);
+                    return Err(err);
+                }
+            };
+            let need_listed = read_stops(&db).is_ok_and(|parsed| {
+                parsed.len() > KEEP_STOPS
+                    || parsed
+                        .iter()
+                        .any(|(_, rec)| rec.at_ms < cutoff && is_user_stop(rec))
+            });
+            (record, need_listed)
+        };
+        if need_listed {
+            let listed = listed();
+            let db = self.lock();
+            let _ = prune_stops(&db, cutoff, &listed);
         }
         Ok(record)
     }
 
     pub fn stop_record(&self, session: &str) -> Result<Option<StopRecord>, String> {
-        if self
-            .failed_stops
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .contains(session)
-        {
+        let db = self.lock();
+        if self.failed_stops_lock().get(session).is_some() {
             return Err("stop record write failed".to_string());
         }
-        let db = self.lock();
         let current: Option<String> = db
             .query_row(
                 "SELECT value FROM meta WHERE key = ?1",
@@ -244,14 +314,33 @@ impl OutboxStore {
         }))
     }
 
+    pub fn stop_before(&self, session: &str) -> Result<StopBefore, String> {
+        let db = self.lock();
+        if let Some(gen) = self.failed_stops_lock().get(session) {
+            return Ok(StopBefore::Failed(gen));
+        }
+        let current: Option<String> = db
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                [format!("{STOP_KEY}{session}")],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_err)?;
+        Ok(StopBefore::Seq(
+            current.and_then(|raw| decode_stop(&raw).seq),
+        ))
+    }
+
     pub fn clear_stop(&self, session: &str) -> Result<(), String> {
         let db = self.lock();
         db.execute(
             "DELETE FROM meta WHERE key = ?1",
             [format!("{STOP_KEY}{session}")],
         )
-        .map(|_| ())
-        .map_err(db_err)
+        .map_err(db_err)?;
+        self.failed_stops_lock().clear(session);
+        Ok(())
     }
 
     pub fn clear_stop_if(
@@ -263,8 +352,32 @@ impl OutboxStore {
         let Some(before_seq) = before else {
             return Ok(false);
         };
+        self.clear_stop_before(session, StopBefore::Seq(before_seq), agent_session)
+    }
+
+    pub fn clear_stop_before(
+        &self,
+        session: &str,
+        before: StopBefore,
+        agent_session: Option<&str>,
+    ) -> Result<bool, String> {
         let key = format!("{STOP_KEY}{session}");
         let db = self.lock();
+        if let StopBefore::Failed(gen) = before {
+            if agent_session.is_some() || self.failed_stops_lock().get(session) != Some(gen) {
+                return Ok(false);
+            }
+            db.execute("DELETE FROM meta WHERE key = ?1", [key])
+                .map_err(db_err)?;
+            self.failed_stops_lock().clear_if(session, gen);
+            return Ok(true);
+        }
+        let StopBefore::Seq(before_seq) = before else {
+            return Ok(false);
+        };
+        if self.failed_stops_lock().get(session).is_some() {
+            return Ok(false);
+        }
         let changed = match (before_seq, agent_session) {
             (Some(seq), Some(agent)) => db.execute(
                 "DELETE FROM meta
@@ -665,5 +778,87 @@ mod tests {
             .optional()
             .unwrap();
         assert_eq!(raw, None);
+    }
+
+    #[test]
+    fn failed_stop_clears_after_good_write_or_clear_and_stays_bounded() {
+        let store = OutboxStore::in_memory_for_tests();
+        store.note_failed_stop("s1");
+        assert!(store.stop_record("s1").is_err());
+        let saved = store
+            .record_stop(
+                "s1",
+                100,
+                StopBy::User {
+                    via: Some("app".into()),
+                },
+            )
+            .unwrap();
+        assert_eq!(store.stop_record("s1").unwrap(), Some(saved));
+
+        store.note_failed_stop("s2");
+        assert!(store.stop_record("s2").is_err());
+        store.clear_stop("s2").unwrap();
+        assert_eq!(store.stop_record("s2").unwrap(), None);
+
+        for i in 0..(KEEP_STOPS + 100) {
+            store.note_failed_stop(&format!("f-{i}"));
+        }
+        assert_eq!(store.stop_record("f-0").unwrap(), None);
+        assert!(store
+            .stop_record(&format!("f-{}", KEEP_STOPS + 99))
+            .is_err());
+
+        store.note_failed_stop("s3");
+        let first_fail = store.stop_before("s3").unwrap();
+        assert!(!store
+            .clear_stop_before("s3", first_fail, Some("parent"))
+            .unwrap());
+        assert!(store.stop_record("s3").is_err());
+        store.note_failed_stop("s3");
+        assert!(!store.clear_stop_before("s3", first_fail, None).unwrap());
+        assert!(store.stop_record("s3").is_err());
+        let latest_fail = store.stop_before("s3").unwrap();
+        assert!(store.clear_stop_before("s3", latest_fail, None).unwrap());
+        assert_eq!(store.stop_record("s3").unwrap(), None);
+    }
+
+    #[test]
+    fn record_stop_keeping_does_not_hold_db_lock_while_listing() {
+        use std::sync::{mpsc, Arc};
+        use std::time::Duration;
+        let store = Arc::new(OutboxStore::in_memory_for_tests());
+        store
+            .record_stop(
+                "old-user",
+                1_000,
+                StopBy::User {
+                    via: Some("app".into()),
+                },
+            )
+            .unwrap();
+        let (tx, rx) = mpsc::channel();
+        let reader = Arc::clone(&store);
+        let handle_slot = Arc::new(std::sync::Mutex::new(None));
+        let slot_copy = Arc::clone(&handle_slot);
+        let now = 2_000 + KEPT_MS;
+        store
+            .record_stop_keeping("fresh", now, StopBy::User { via: None }, || {
+                let handle = std::thread::spawn(move || {
+                    let _ = reader.stop_record("old-user");
+                    let _ = tx.send(());
+                });
+                *slot_copy.lock().unwrap() = Some(handle);
+                assert!(
+                    rx.recv_timeout(Duration::from_millis(500)).is_ok(),
+                    "outbox db lock was held while listing sessions"
+                );
+                HashSet::from(["old-user".to_string()])
+            })
+            .unwrap();
+        if let Some(handle) = handle_slot.lock().unwrap().take() {
+            handle.join().unwrap();
+        }
+        assert!(store.stop_record("old-user").unwrap().is_some());
     }
 }
