@@ -2,8 +2,11 @@ use crate::bridge::foreign::ForeignRow;
 use crate::removed_sessions::Count;
 use crate::sessions::iso::parse_iso_ms;
 use crate::sessions::own_runs::is_own_run;
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags};
-use std::collections::HashMap;
+#[cfg(test)]
+use std::cell::Cell;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
@@ -20,11 +23,111 @@ const STORE: &str = "cli";
 
 const COPY_LASTS: Duration = Duration::from_secs(300);
 
+const MAX_CHILDREN_CACHED: usize = 128;
+
+const MAX_STEPS_CACHED: usize = 256;
+
+const MAX_CHILD_ROWS_PER_PARENT: usize = 200;
+
 type Stamp = Option<(SystemTime, u64)>;
+
+#[cfg(test)]
+thread_local! {
+    static COPY_MAKES: Cell<usize> = const { Cell::new(0) };
+    static COPY_OPENS: Cell<usize> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn take_counts() -> (usize, usize) {
+    let makes = COPY_MAKES.with(|n| n.replace(0));
+    let opens = COPY_OPENS.with(|n| n.replace(0));
+    (makes, opens)
+}
+
+struct Bounded<V> {
+    max: usize,
+    map: HashMap<String, V>,
+    order: VecDeque<String>,
+}
+
+impl<V> Bounded<V> {
+    fn new(max: usize) -> Self {
+        Self {
+            max,
+            map: HashMap::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    fn get(&self, key: &str) -> Option<&V> {
+        self.map.get(key)
+    }
+
+    fn insert(&mut self, key: String, value: V) {
+        if let Some(existing) = self.map.get_mut(&key) {
+            *existing = value;
+            return;
+        }
+        if self.map.len() >= self.max {
+            if let Some(old) = self.order.pop_front() {
+                self.map.remove(&old);
+            }
+        }
+        self.order.push_back(key.clone());
+        self.map.insert(key, value);
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.map.len()
+    }
+}
+
+pub(super) struct Parsed {
+    copy_stamps: [Stamp; 2],
+    rows: Option<(&'static str, Option<Vec<Row>>)>,
+    children: Bounded<Vec<ChildRow>>,
+    steps: Bounded<Option<u64>>,
+}
+
+impl Parsed {
+    fn new(copy_stamps: [Stamp; 2]) -> Self {
+        Self {
+            copy_stamps,
+            rows: None,
+            children: Bounded::new(MAX_CHILDREN_CACHED),
+            steps: Bounded::new(MAX_STEPS_CACHED),
+        }
+    }
+
+    pub(super) fn rows_with(
+        &mut self,
+        store: &'static str,
+        now_secs: f64,
+        load: impl FnOnce() -> Result<Vec<Row>, rusqlite::Error>,
+    ) -> Option<Vec<Row>> {
+        if !matches!(&self.rows, Some((s, _)) if *s == store) {
+            self.rows = Some((store, load().ok()));
+        }
+        self.rows
+            .as_ref()
+            .and_then(|(_, rows)| rows.as_deref())
+            .map(|rows| recent_rows(rows, now_secs))
+    }
+}
+
+fn recent_rows(rows: &[Row], now_secs: f64) -> Vec<Row> {
+    rows.iter()
+        .filter(|row| now_secs - row.modified < RECENT_SECS)
+        .take(LIMIT)
+        .cloned()
+        .collect()
+}
 
 struct Made {
     at: Instant,
     from: Option<[Stamp; 2]>,
+    parsed: Option<Parsed>,
 }
 
 impl Made {
@@ -73,10 +176,7 @@ pub fn rows(root: &Path, copy_dir: &Path, now_secs: f64) -> Vec<Row> {
 }
 
 pub fn rows_cached(root: &Path, copy_dir: &Path, now_secs: f64, reuse: Duration) -> Vec<Row> {
-    with_copy(root, copy_dir, reuse, |copy, whole| {
-        read_copy(copy, now_secs, whole).unwrap_or_default()
-    })
-    .unwrap_or_default()
+    rows_checked(root, copy_dir, now_secs, reuse).unwrap_or_default()
 }
 
 pub fn rows_checked(
@@ -88,8 +188,8 @@ pub fn rows_checked(
     if !root.join(DB_NAME).is_file() {
         return Some(Vec::new());
     }
-    with_copy(root, copy_dir, reuse, |copy, whole| {
-        read_copy(copy, now_secs, whole).ok()
+    with_copy_cache(root, copy_dir, reuse, |copy, whole, parsed| {
+        parsed.rows_with(STORE, now_secs, || read_copy(copy, whole))
     })?
 }
 
@@ -99,15 +199,31 @@ pub fn children_cached(
     reuse: Duration,
     parent: &str,
 ) -> Vec<ChildRow> {
-    with_copy(root, copy_dir, reuse, |copy, _| children(copy, parent)).unwrap_or_default()
+    with_copy_cache(root, copy_dir, reuse, |copy, _, parsed| {
+        if let Some(found) = parsed.children.get(parent) {
+            return found.clone();
+        }
+        let found = children(copy, parent);
+        if found.len() <= MAX_CHILD_ROWS_PER_PARENT {
+            parsed.children.insert(parent.to_owned(), found.clone());
+        }
+        found
+    })
+    .unwrap_or_default()
 }
 
 pub fn steps(root: &Path, copy_dir: &Path, reuse: Duration, id: &str) -> Option<u64> {
     let query = "SELECT step_count FROM conversation_summaries WHERE conversation_id = ?1";
-    with_copy(root, copy_dir, reuse, |copy, _| {
-        let db = Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_WRITE).ok()?;
-        let steps = db.query_row(query, [id], |row| row.get::<_, i64>(0)).ok()?;
-        u64::try_from(steps).ok()
+    with_copy_cache(root, copy_dir, reuse, |copy, _, parsed| {
+        if let Some(found) = parsed.steps.get(id) {
+            return *found;
+        }
+        let found = open_copy(copy).ok().and_then(|db| {
+            let steps = db.query_row(query, [id], |row| row.get::<_, i64>(0)).ok()?;
+            u64::try_from(steps).ok()
+        });
+        parsed.steps.insert(id.to_owned(), found);
+        found
     })?
 }
 
@@ -115,27 +231,39 @@ pub fn copy_file(copy_dir: &Path) -> PathBuf {
     copy_dir.join(COPY_NAME)
 }
 
-pub(super) fn with_copy<T>(
+pub(super) fn open_copy(copy: &Path) -> Result<Connection, rusqlite::Error> {
+    #[cfg(test)]
+    COPY_OPENS.with(|n| n.set(n.get() + 1));
+    let db = Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    db.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+    db.execute_batch("PRAGMA locking_mode = EXCLUSIVE; PRAGMA query_only = ON;")?;
+    Ok(db)
+}
+
+pub(super) fn with_copy_cache<T>(
     root: &Path,
     copy_dir: &Path,
     reuse: Duration,
-    read: impl FnOnce(&Path, bool) -> T,
+    read: impl FnOnce(&Path, bool, &mut Parsed) -> T,
 ) -> Option<T> {
     let source = root.join(DB_NAME);
-    if !source.is_file() {
-        return None;
-    }
+    let copy = copy_file(copy_dir);
     let mut made = COPIES
         .get_or_init(Mutex::default)
         .lock()
         .unwrap_or_else(|e| e.into_inner());
+    if !source.is_file() {
+        made.remove(&copy);
+        return None;
+    }
     notchling_platform::files::ensure_private_dir(copy_dir).ok()?;
-    let copy = copy_file(copy_dir);
     let source_now = stamps(&source);
     let good = made
         .get(&copy)
         .is_some_and(|made| made.serves(made.at.elapsed(), reuse, source_now));
     if !good || !copy.is_file() {
+        #[cfg(test)]
+        COPY_MAKES.with(|n| n.set(n.get() + 1));
         let mut whole = true;
         for suffix in ["", "-wal", "-shm"] {
             let to = with_suffix(&copy, suffix);
@@ -147,10 +275,27 @@ pub(super) fn with_copy<T>(
         }
         let from = (whole && source_now == stamps(&source)).then_some(source_now);
         let at = Instant::now();
-        made.insert(copy.clone(), Made { at, from });
+        made.insert(
+            copy.clone(),
+            Made {
+                at,
+                from,
+                parsed: None,
+            },
+        );
     }
-    let whole = made.get(&copy).is_some_and(|made| made.from.is_some());
-    Some(read(&copy, whole))
+    let entry = made.get_mut(&copy)?;
+    let whole = entry.from.is_some();
+    let copy_stamps = stamps(&copy);
+    if entry
+        .parsed
+        .as_ref()
+        .is_none_or(|parsed| parsed.copy_stamps != copy_stamps)
+    {
+        entry.parsed = Some(Parsed::new(copy_stamps));
+    }
+    let parsed = entry.parsed.as_mut()?;
+    Some(read(&copy, whole, parsed))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -171,7 +316,7 @@ fn read_children(copy: &Path, parent: &str) -> Result<Vec<ChildRow>, rusqlite::E
     if !copy.is_file() {
         return Ok(Vec::new());
     }
-    let db = Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    let db = open_copy(copy)?;
     let mut statement = db.prepare(
         "SELECT conversation_id, agent_name, status, killed, nesting_depth, last_modified_time \
          FROM conversation_summaries WHERE parent_conversation_id = ?1 \
@@ -215,11 +360,11 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn read_copy(copy: &Path, now_secs: f64, whole: bool) -> Result<Vec<Row>, rusqlite::Error> {
-    let db = Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+fn read_copy(copy: &Path, whole: bool) -> Result<Vec<Row>, rusqlite::Error> {
+    let db = open_copy(copy)?;
     let mut statement = db.prepare(&format!(
-        "SELECT conversation_id, title, preview, workspace_uris, status, last_modified_time, \
-         {} FROM conversation_summaries WHERE nesting_depth = 0 \
+        "SELECT conversation_id, substr(title, 1, 80), substr(preview, 1, 80), workspace_uris, \
+         status, last_modified_time, {} FROM conversation_summaries WHERE nesting_depth = 0 \
          ORDER BY last_modified_time DESC",
         steps_column(&db)
     ))?;
@@ -250,7 +395,7 @@ fn read_copy(copy: &Path, now_secs: f64, whole: bool) -> Result<Vec<Row>, rusqli
             break;
         }
         let folder = folder(&uris);
-        if id.is_empty() || now_secs - modified >= RECENT_SECS || is_own_run(&folder) {
+        if id.is_empty() || is_own_run(&folder) {
             continue;
         }
         let title = [title, preview]
@@ -348,3 +493,7 @@ mod tests;
 #[cfg(test)]
 #[path = "summaries_children_tests.rs"]
 mod children_tests;
+
+#[cfg(test)]
+#[path = "summaries_writes_tests.rs"]
+mod writes_tests;

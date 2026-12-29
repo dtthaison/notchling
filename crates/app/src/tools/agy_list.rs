@@ -90,7 +90,7 @@ impl AgyList {
 
     pub fn rows(&self, now_ms: i64) -> Vec<Agent> {
         self.rows_with(now_ms, |root, copy_dir, now| {
-            app_store::all_rows_cached(root, copy_dir, now, std::time::Duration::ZERO)
+            app_store::all_rows_cached(root, copy_dir, now, std::time::Duration::from_secs(1))
         })
     }
 
