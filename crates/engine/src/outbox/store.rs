@@ -7,6 +7,7 @@ use crate::store;
 use crate::transcript::sent::Seen;
 use crate::transcript::stored::is_blank;
 use rusqlite::{params, Connection, TransactionBehavior};
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
@@ -53,6 +54,7 @@ const EDITABLE: &[State] = &[
 
 pub struct OutboxStore {
     db: Mutex<Connection>,
+    failed_stops: Mutex<HashSet<String>>,
 }
 
 fn db_err(e: rusqlite::Error) -> String {
@@ -173,6 +175,7 @@ impl OutboxStore {
     pub fn open(data_dir: &Path) -> Result<OutboxStore, String> {
         Ok(OutboxStore {
             db: Mutex::new(store::open(data_dir)?),
+            failed_stops: Mutex::new(HashSet::new()),
         })
     }
 

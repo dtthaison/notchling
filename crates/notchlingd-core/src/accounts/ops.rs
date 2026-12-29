@@ -297,7 +297,12 @@ impl Ctx {
         let mut told = Vec::new();
         for (job, name) in planned(&plan, &acting) {
             let running = acting.job_runs(&job.job_id);
-            match acting.respawn_guarded(&job.job_id, || acting.run_raw(&job.stop)) {
+            let by = crate::control_stops::StopBy::Notchling {
+                why: Some("move".into()),
+            };
+            match crate::control_stops::with_stopper(by, || {
+                acting.respawn_guarded(&job.job_id, || acting.run_raw(&job.stop))
+            }) {
                 Err(e) if acting.job_runs(&job.job_id) => {
                     if job.closing {
                         stuck.push(name);

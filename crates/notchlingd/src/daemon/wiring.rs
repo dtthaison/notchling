@@ -512,6 +512,32 @@ impl Wired {
         let outbox_notice = OutboxNotice::new(outbox.clone(), inbox.clone());
         let shells_watch = shells_watch(layout, &inbox, &acting, &sessions);
         let every = Arc::new(EverySession::new(layout));
+        {
+            let weak_every = Arc::downgrade(&every);
+            let weak_sessions = Arc::downgrade(&sessions);
+            outbox.set_listed(Arc::new(move || {
+                let mut ids = std::collections::HashSet::new();
+                if let Some(every) = weak_every.upgrade() {
+                    for row in every.rows(crate::acting_ops::now_ms()) {
+                        ids.insert(row.id);
+                    }
+                }
+                if let Some(sessions) = weak_sessions.upgrade() {
+                    if let Some(rows) = sessions
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .as_array()
+                    {
+                        for row in rows {
+                            if let Some(id) = row.get("id").and_then(Value::as_str) {
+                                ids.insert(id.to_string());
+                            }
+                        }
+                    }
+                }
+                ids
+            }));
+        }
         let bridge = Arc::new(
             BridgeOps::new(
                 bridge_setup(layout, bridge_ports.into()),

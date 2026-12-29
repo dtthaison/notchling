@@ -2,7 +2,6 @@ use super::*;
 use crate::late_reply;
 use crate::outbox_ops::SendArgs;
 use crate::outbox_runners::Delivery;
-use notchling_engine::outbox::Via;
 use notchling_engine::tools::codex::writer;
 use notchling_locale::chat;
 
@@ -97,7 +96,7 @@ impl CodexOps {
             text: text.to_string(),
             clear_box: false,
             options: options_of(pick),
-            via: Via::Chat,
+            via: crate::control_stops::via_of_current(),
         })?;
         Ok(json!({
             "id": row_id(session),
@@ -135,11 +134,16 @@ impl CodexOps {
             pick,
             chrome: None,
         };
+        let before = crate::control_stops::stop_before_in(
+            self.outbox.get().map(Arc::as_ref),
+            &row_id(session),
+        );
         match self.runs.send_if_idle(request) {
             Ok(_) => {
-                crate::control_stops::clear_stop_in(
+                crate::control_stops::clear_stop_after_in(
                     self.outbox.get().map(Arc::as_ref),
                     &row_id(session),
+                    before,
                 );
                 Ok(())
             }

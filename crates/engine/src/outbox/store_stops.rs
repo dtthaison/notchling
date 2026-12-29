@@ -1,6 +1,7 @@
 use super::{db_err, OutboxStore};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 const KEY: &str = "outbox.stopped:";
 const STOP_KEY: &str = "session.stop:";
@@ -41,17 +42,6 @@ pub struct StopRecord {
     pub by: StopBy,
 }
 
-impl StopRecord {
-    pub fn stop_id(&self) -> String {
-        let suffix = self.seq.map_or_else(String::new, |n| format!("#{n}"));
-        if self.by == StopBy::Unknown {
-            format!("unknown {}{suffix}", self.at_ms)
-        } else {
-            format!("at {}{suffix}", self.at_ms)
-        }
-    }
-}
-
 fn decode_stop(raw: &str) -> StopRecord {
     if let Ok(record) = serde_json::from_str::<StopRecord>(raw) {
         return record;
@@ -64,9 +54,12 @@ fn decode_stop(raw: &str) -> StopRecord {
     }
 }
 
-fn order_key(raw: &str) -> (i64, u64) {
-    let rec = decode_stop(raw);
-    (rec.at_ms, rec.seq.unwrap_or(0))
+fn is_user_stop(record: &StopRecord) -> bool {
+    matches!(record.by, StopBy::User { .. })
+}
+
+fn stop_session_of(key: &str) -> &str {
+    key.strip_prefix(STOP_KEY).unwrap_or(key)
 }
 
 impl OutboxStore {
@@ -108,11 +101,28 @@ impl OutboxStore {
             .map_err(db_err)
     }
 
+    pub fn note_failed_stop(&self, session: &str) {
+        self.failed_stops
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(session.to_string());
+    }
+
     pub fn record_stop(
         &self,
         session: &str,
         now_ms: i64,
         by: StopBy,
+    ) -> Result<StopRecord, String> {
+        self.record_stop_keeping(session, now_ms, by, HashSet::new)
+    }
+
+    pub fn record_stop_keeping(
+        &self,
+        session: &str,
+        now_ms: i64,
+        by: StopBy,
+        listed: impl FnOnce() -> HashSet<String>,
     ) -> Result<StopRecord, String> {
         let db = self.lock();
         let next_seq: u64 = db
@@ -147,26 +157,47 @@ impl OutboxStore {
         let mut stmt = db
             .prepare("SELECT key, value FROM meta WHERE substr(key, 1, length(?1)) = ?1")
             .map_err(db_err)?;
-        let mut rows: Vec<(String, String)> = stmt
+        let rows: Vec<(String, String)> = stmt
             .query_map([STOP_KEY], |row| Ok((row.get(0)?, row.get(1)?)))
             .map_err(db_err)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_err)?;
         drop(stmt);
         let cutoff = now_ms - KEPT_MS;
+        let parsed: Vec<(String, StopRecord)> = rows
+            .into_iter()
+            .map(|(key, value)| (key, decode_stop(&value)))
+            .collect();
+        let need_listed = parsed.len() > KEEP_STOPS
+            || parsed
+                .iter()
+                .any(|(_, rec)| rec.at_ms < cutoff && is_user_stop(rec));
+        let listed = if need_listed {
+            listed()
+        } else {
+            HashSet::new()
+        };
+        let protected = |key: &str, rec: &StopRecord| {
+            is_user_stop(rec) && listed.contains(stop_session_of(key))
+        };
         let mut drop_keys: Vec<String> = Vec::new();
-        rows.retain(|(key, value)| {
-            if order_key(value).0 < cutoff {
-                drop_keys.push(key.clone());
-                false
+        let mut kept: Vec<(String, StopRecord)> = Vec::new();
+        for (key, rec) in parsed {
+            if rec.at_ms < cutoff && !protected(&key, &rec) {
+                drop_keys.push(key);
             } else {
-                true
+                kept.push((key, rec));
             }
-        });
-        if rows.len() > KEEP_STOPS {
-            rows.sort_by_key(|(_, value)| order_key(value));
-            let excess = rows.len() - KEEP_STOPS;
-            for (key, _) in rows.into_iter().take(excess) {
+        }
+        if kept.len() > KEEP_STOPS {
+            let excess = kept.len() - KEEP_STOPS;
+            let mut droppable: Vec<(String, bool, i64, u64)> = kept
+                .into_iter()
+                .filter(|(key, rec)| !protected(key, rec))
+                .map(|(key, rec)| (key, is_user_stop(&rec), rec.at_ms, rec.seq.unwrap_or(0)))
+                .collect();
+            droppable.sort_by_key(|(_, user, at_ms, seq)| (*user, *at_ms, *seq));
+            for (key, _, _, _) in droppable.into_iter().take(excess) {
                 drop_keys.push(key);
             }
         }
@@ -178,6 +209,14 @@ impl OutboxStore {
     }
 
     pub fn stop_record(&self, session: &str) -> Result<Option<StopRecord>, String> {
+        if self
+            .failed_stops
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(session)
+        {
+            return Err("stop record write failed".to_string());
+        }
         let db = self.lock();
         let current: Option<String> = db
             .query_row(
@@ -208,32 +247,88 @@ impl OutboxStore {
     pub fn clear_stop(&self, session: &str) -> Result<(), String> {
         let db = self.lock();
         db.execute(
-            "DELETE FROM meta WHERE key = ?1 OR key = ?2",
-            params![format!("{STOP_KEY}{session}"), format!("{KEY}{session}")],
+            "DELETE FROM meta WHERE key = ?1",
+            [format!("{STOP_KEY}{session}")],
         )
         .map(|_| ())
         .map_err(db_err)
     }
 
-    pub fn restore_stop(&self, session: &str, previous: Option<&StopRecord>) -> Result<(), String> {
-        let db = self.lock();
+    pub fn clear_stop_if(
+        &self,
+        session: &str,
+        before: Option<Option<u64>>,
+        agent_session: Option<&str>,
+    ) -> Result<bool, String> {
+        let Some(before_seq) = before else {
+            return Ok(false);
+        };
         let key = format!("{STOP_KEY}{session}");
-        match previous {
+        let db = self.lock();
+        let changed = match (before_seq, agent_session) {
+            (Some(seq), Some(agent)) => db.execute(
+                "DELETE FROM meta
+                 WHERE key = ?1
+                   AND json_valid(value)
+                   AND json_type(value) = 'object'
+                   AND json_extract(value, '$.seq') = ?2
+                   AND json_extract(value, '$.by.kind') = 'agent'
+                   AND json_extract(value, '$.by.session') = ?3",
+                params![key, seq as i64, agent],
+            ),
+            (Some(seq), None) => db.execute(
+                "DELETE FROM meta
+                 WHERE key = ?1
+                   AND json_valid(value)
+                   AND json_type(value) = 'object'
+                   AND json_extract(value, '$.seq') = ?2",
+                params![key, seq as i64],
+            ),
+            (None, Some(_)) => return Ok(false),
+            (None, None) => db.execute(
+                "DELETE FROM meta
+                 WHERE key = ?1
+                   AND (NOT json_valid(value)
+                        OR json_type(value) != 'object'
+                        OR json_extract(value, '$.seq') IS NULL)",
+                [key],
+            ),
+        }
+        .map_err(db_err)?;
+        Ok(changed > 0)
+    }
+
+    pub fn undo_stop(
+        &self,
+        session: &str,
+        own_seq: u64,
+        previous: Option<&StopRecord>,
+    ) -> Result<bool, String> {
+        let key = format!("{STOP_KEY}{session}");
+        let db = self.lock();
+        let changed = match previous {
             Some(record) => {
                 let encoded = serde_json::to_string(record).map_err(|e| e.to_string())?;
                 db.execute(
-                    "INSERT INTO meta (key, value) VALUES (?1, ?2)
-                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    params![key, encoded],
+                    "UPDATE meta SET value = ?2
+                     WHERE key = ?1
+                       AND json_valid(value)
+                       AND json_type(value) = 'object'
+                       AND json_extract(value, '$.seq') = ?3",
+                    params![key, encoded, own_seq as i64],
                 )
-                .map(|_| ())
-                .map_err(db_err)
             }
-            None => db
-                .execute("DELETE FROM meta WHERE key = ?1", [key])
-                .map(|_| ())
-                .map_err(db_err),
+            None => db.execute(
+                "DELETE FROM meta
+                 WHERE key = ?1
+                   AND json_valid(value)
+                   AND json_type(value) = 'object'
+                   AND json_extract(value, '$.seq') = ?2",
+                params![key, own_seq as i64],
+            ),
         }
+        .map_err(db_err)?;
+        Ok(changed > 0)
     }
 }
 
@@ -331,7 +426,7 @@ mod tests {
             let got = again.stop_record(id).unwrap().expect(id);
             assert_eq!(got.at_ms, 10_000 + i as i64, "{id}");
             assert_eq!(got.by, *by, "{id}");
-            assert!(got.stop_id().starts_with("at "), "{id}: {}", got.stop_id());
+            assert!(got.seq.is_some(), "{id}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -343,7 +438,7 @@ mod tests {
         let legacy = store.stop_record("legacy-outbox").unwrap().unwrap();
         assert_eq!(legacy.by, StopBy::Unknown);
         assert_eq!(legacy.at_ms, 5_000);
-        assert!(!legacy.stop_id().starts_with("at "));
+        assert_eq!(legacy.seq, None);
         {
             let db = store.lock();
             db.execute(
@@ -368,12 +463,11 @@ mod tests {
         for id in ["legacy-int", "future-kind", "corrupt"] {
             let rec = store.stop_record(id).unwrap().expect(id);
             assert_eq!(rec.by, StopBy::Unknown, "{id}");
-            assert!(!rec.stop_id().starts_with("at "), "{id}: {}", rec.stop_id());
         }
     }
 
     #[test]
-    fn clear_and_restop_in_the_same_millisecond_changes_stop_id() {
+    fn clear_and_restop_in_the_same_millisecond_changes_seq_and_undo_checks_own_seq() {
         let store = OutboxStore::in_memory_for_tests();
         let first = store
             .record_stop(
@@ -395,11 +489,131 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_ne!(first.stop_id(), second.stop_id());
-        store.restore_stop("codex:1", Some(&first)).unwrap();
-        assert_eq!(store.stop_record("codex:1").unwrap(), Some(first));
-        store.restore_stop("codex:1", None).unwrap();
+        assert_ne!(first.seq, second.seq);
+        assert!(!store
+            .undo_stop("codex:1", first.seq.unwrap(), None)
+            .unwrap());
+        assert_eq!(store.stop_record("codex:1").unwrap(), Some(second.clone()));
+        assert!(store
+            .undo_stop("codex:1", second.seq.unwrap(), Some(&first))
+            .unwrap());
+        assert_eq!(store.stop_record("codex:1").unwrap(), Some(first.clone()));
+        assert!(store
+            .undo_stop("codex:1", first.seq.unwrap(), None)
+            .unwrap());
         assert_eq!(store.stop_record("codex:1").unwrap(), None);
+    }
+
+    #[test]
+    fn listed_user_stops_are_never_dropped_by_age_or_count() {
+        let store = OutboxStore::in_memory_for_tests();
+        let listed = || HashSet::from(["codex:keep".to_string()]);
+        store
+            .record_stop_keeping(
+                "codex:keep",
+                1_000,
+                StopBy::User {
+                    via: Some("app".into()),
+                },
+                listed,
+            )
+            .unwrap();
+        let now = 2_000 + KEPT_MS;
+        store
+            .record_stop_keeping(
+                "codex:old-unlisted",
+                1_000,
+                StopBy::User {
+                    via: Some("app".into()),
+                },
+                listed,
+            )
+            .unwrap();
+        for i in 0..(KEEP_STOPS + 25) {
+            store
+                .record_stop_keeping(
+                    &format!("codex:agent-{i}"),
+                    now + i as i64,
+                    StopBy::Agent {
+                        session: Some("p".into()),
+                    },
+                    listed,
+                )
+                .unwrap();
+        }
+        assert!(store.stop_record("codex:keep").unwrap().is_some());
+        assert_eq!(store.stop_record("codex:old-unlisted").unwrap(), None);
+        assert_eq!(store.stop_record("codex:agent-0").unwrap(), None);
+    }
+
+    #[test]
+    fn clear_stop_if_matches_seq_and_blocks_agent_clearing_user_stop() {
+        let store = OutboxStore::in_memory_for_tests();
+        let user = store
+            .record_stop(
+                "codex:1",
+                100,
+                StopBy::User {
+                    via: Some("app".into()),
+                },
+            )
+            .unwrap();
+        assert!(!store.clear_stop_if("codex:1", None, None).unwrap());
+        assert!(!store
+            .clear_stop_if("codex:1", Some(user.seq), Some("parent"))
+            .unwrap());
+        assert!(store.stop_record("codex:1").unwrap().is_some());
+        assert!(store
+            .clear_stop_if("codex:1", Some(user.seq), None)
+            .unwrap());
+        assert_eq!(store.stop_record("codex:1").unwrap(), None);
+        let parent = store
+            .record_stop(
+                "codex:2",
+                200,
+                StopBy::Agent {
+                    session: Some("parent".into()),
+                },
+            )
+            .unwrap();
+        let newer_user = store
+            .record_stop(
+                "codex:2",
+                300,
+                StopBy::User {
+                    via: Some("app".into()),
+                },
+            )
+            .unwrap();
+        assert!(!store
+            .clear_stop_if("codex:2", Some(parent.seq), None)
+            .unwrap());
+        assert_eq!(
+            store.stop_record("codex:2").unwrap(),
+            Some(newer_user.clone())
+        );
+        assert!(store
+            .clear_stop_if("codex:2", Some(newer_user.seq), None)
+            .unwrap());
+        assert_eq!(store.stop_record("codex:2").unwrap(), None);
+        let own = store
+            .record_stop(
+                "codex:3",
+                400,
+                StopBy::Agent {
+                    session: Some("parent".into()),
+                },
+            )
+            .unwrap();
+        assert!(!store
+            .clear_stop_if("codex:3", Some(own.seq), Some("other"))
+            .unwrap());
+        assert!(store
+            .clear_stop_if("codex:3", Some(own.seq), Some("parent"))
+            .unwrap());
+        assert_eq!(store.stop_record("codex:3").unwrap(), None);
+        store.note_failed_stop("codex:fail");
+        assert!(store.stop_record("codex:fail").is_err());
     }
 
     #[test]
@@ -430,5 +644,26 @@ mod tests {
             .stop_record(&format!("s-{}", KEEP_STOPS + 24))
             .unwrap()
             .is_some());
+    }
+
+    #[test]
+    fn clear_stop_only_deletes_session_stop_key_and_keeps_outbox_stopped() {
+        let store = OutboxStore::in_memory_for_tests();
+        store.note_stop("job-1", 5_000).unwrap();
+        store
+            .record_stop("job-1", 5_000, StopBy::User { via: None })
+            .unwrap();
+        store.clear_stop("job-1").unwrap();
+        assert_eq!(store.stop_noted("job-1").unwrap(), Some(5_000));
+        let db = store.lock();
+        let raw: Option<String> = db
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                ["session.stop:job-1"],
+                |row| row.get(0),
+            )
+            .optional()
+            .unwrap();
+        assert_eq!(raw, None);
     }
 }

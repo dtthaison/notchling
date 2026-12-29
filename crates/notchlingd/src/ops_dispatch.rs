@@ -20,14 +20,14 @@ impl Ops {
                     "job is set by the cluster, not by a caller",
                 ));
             }
-            if op == ops::CODEX_STOP {
+            if matches!(op, ops::CODEX_STOP | ops::CODEX_SEND) {
                 let by = crate::control_stops::current_stopper(Some(caller));
                 return crate::control_stops::with_stopper(by, || codex.call(op, args));
             }
             return codex.call(op, args);
         }
         if let Some(agy) = self.agy.as_ref().filter(|a| a.spec(op).is_some()) {
-            if op == ops::AGY_CANCEL {
+            if matches!(op, ops::AGY_CANCEL | ops::AGY_SEND) {
                 let by = crate::control_stops::current_stopper(Some(caller));
                 return crate::control_stops::with_stopper(by, || agy.call(op, args));
             }

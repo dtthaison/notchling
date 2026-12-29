@@ -363,7 +363,7 @@ impl SessionAsks {
         let stopped = action == Action::Stop
             && (target.state == TargetState::Stopped || self.dir.stop_of(target).is_some());
         let result = self.execute_with(target, action, text, args)?;
-        if action == Action::Stop && !stopped {
+        if action == Action::Stop && !stopped && self.dir.saved_stop(target).is_none() {
             let stop = self.dir.stop_made(target);
             for id in Self::names_of(target) {
                 self.children.stopped(id, (self.clock)(), stop.clone());
@@ -440,22 +440,22 @@ impl SessionAsks {
                 Err(bad("A session can't do that to itself.").with_reason("usage"))
             }
             (Action::Stop | Action::Interrupt, Relation::Own | Relation::Child) => {
-                if action == Action::Stop
+                let card = action == Action::Stop
                     && relation == Relation::Child
-                    && self.dir.card_to_restop(&target)
-                    && self.stopped_by_another(&target)
-                {
+                    && self.dir.saved_stop(&target).is_some_and(|saved| {
+                        Self::stopper_from(&target, saved, parent.as_deref())
+                            == Stopper::SomebodyElse
+                    });
+                if card {
                     self.card(caller, args, &target, action, None, organization)
-                } else if action == Action::Stop {
+                } else {
                     let by = crate::control_stops::StopBy::Agent { session: parent };
                     crate::control_stops::with_stopper(by, || {
                         self.free(args, &target, action, None, organization)
                     })
-                } else {
-                    self.free(args, &target, action, None, organization)
                 }
             }
-            (Action::Remove, Relation::Child) => match self.stopper(&target) {
+            (Action::Remove, Relation::Child) => match self.stopper(&target, parent.as_deref()) {
                 Stopper::Parent if !Self::removes_for_good(Some(target.tool)) => {
                     self.free(args, &target, action, None, organization)
                 }
@@ -507,9 +507,13 @@ impl SessionAsks {
         let who = self.consent.who(caller);
         let organization = self.check_org(&who, &target.folder)?;
         let relation = self.relation(&who, &target);
+        let parent = who.session.clone().filter(|_| who.verified);
         self.check_resumable(&target, relation == Relation::Own)?;
         match relation {
-            Relation::Child if target.tool != "notchling" && !self.stopped_by_another(&target) => {
+            Relation::Child
+                if target.tool != "notchling"
+                    && !self.stopped_by_another(&target, parent.as_deref()) =>
+            {
                 self.free(args, &target, Action::Resume, None, organization)
             }
             _ => self.card(caller, args, &target, Action::Resume, None, organization),
@@ -631,7 +635,7 @@ impl SessionAsks {
         if action.drives() {
             return self.act(action, row, id);
         }
-        if action == Action::Stop {
+        if matches!(action, Action::Stop | Action::Interrupt | Action::Say) {
             let by = crate::control_stops::StopBy::User {
                 via: row.by.clone(),
             };

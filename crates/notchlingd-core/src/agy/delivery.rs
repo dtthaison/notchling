@@ -5,7 +5,7 @@ use crate::outbox_runners::Delivery;
 use notchling_engine::contract::channel::Ability;
 use notchling_engine::tools::agy::RunError;
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 #[derive(Default)]
 pub(super) struct Preparing(Mutex<HashMap<String, bool>>);
@@ -56,6 +56,10 @@ impl Drop for Entry<'_> {
 
 impl AgyOps {
     pub(crate) fn deliver(&self, job: &str, session: &str, text: &str) -> Result<(), Delivery> {
+        let before = crate::control_stops::stop_before_in(
+            self.outbox.get().map(Arc::as_ref),
+            &super::row_id(session),
+        );
         let entry = self.preparing.enter(job);
         let sent = self.send_prepared(&entry, job, session, text);
         let outcome = match entry.asked_back() {
@@ -63,7 +67,7 @@ impl AgyOps {
             false => sent,
         };
         if matches!(outcome, Ok(()) | Err(Delivery::Cut)) {
-            self.sent_to(session);
+            self.sent_to(session, before);
         }
         outcome
     }

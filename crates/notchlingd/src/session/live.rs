@@ -144,19 +144,23 @@ impl LiveDirectory {
                 .is_some_and(|acting| acting.is_session_running(&target.id))
     }
 
-    fn saved_stop_record(&self, id: &str) -> Option<notchling_engine::outbox::StopRecord> {
-        self.acting
-            .as_ref()?
-            .outbox()?
-            .store()
-            .stop_record(id)
-            .ok()?
+    fn saved_stop_record(
+        &self,
+        id: &str,
+    ) -> Result<Option<notchling_engine::outbox::StopRecord>, String> {
+        let Some(acting) = self.acting.as_ref() else {
+            return Ok(None);
+        };
+        let Some(outbox) = acting.outbox() else {
+            return Ok(None);
+        };
+        outbox.store().stop_record(id)
     }
 
     fn with_saved_stop(&self, mut target: Target) -> Target {
         if self.job_of(&target).is_none()
             && !self.is_active(&target)
-            && self.saved_stop_record(&target.id).is_some()
+            && !matches!(self.saved_stop_record(&target.id), Ok(None))
         {
             target.state = TargetState::Stopped;
         }
@@ -366,14 +370,16 @@ impl Directory for LiveDirectory {
 
     fn keeps_stops(&self, target: &Target) -> bool {
         self.job_of(target).is_some()
-            || self
-                .acting
-                .as_ref()
-                .is_some_and(|acting| acting.outbox().is_some())
     }
 
-    fn card_to_restop(&self, target: &Target) -> bool {
-        self.job_of(target).is_none()
+    fn saved_stop(
+        &self,
+        target: &Target,
+    ) -> Option<Result<Option<notchling_engine::outbox::StopRecord>, String>> {
+        if self.job_of(target).is_some() {
+            return None;
+        }
+        Some(self.saved_stop_record(&target.id))
     }
 
     fn starting(&self, target: &Target) -> bool {
@@ -384,20 +390,11 @@ impl Directory for LiveDirectory {
     }
 
     fn stop_of(&self, target: &Target) -> Option<String> {
-        if let Some(job) = self.job_of(target) {
-            return self.stop_text(&job);
-        }
-        if self.is_active(target) {
-            return None;
-        }
-        self.saved_stop_record(&target.id)
-            .map(|record| record.stop_id())
+        self.stop_text(&self.job_of(target)?)
     }
 
     fn stop_made(&self, target: &Target) -> Option<String> {
-        let Some(job) = self.job_of(target) else {
-            return self.stop_of(target);
-        };
+        let job = self.job_of(target)?;
         let until = Instant::now() + STOP_WAIT;
         loop {
             let stop = self.stop_text(&job);
@@ -583,7 +580,18 @@ pub fn runner(
         } else if op.starts_with("agy.") {
             agy.call(op, args)
         } else if op == ops::SESSION_SEND {
-            outbox.call(&the_app(), op, args)
+            let mut sent = args.clone();
+            if sent.get("via").is_none()
+                && matches!(
+                    crate::control_stops::current_stopper(None),
+                    crate::control_stops::StopBy::Agent { .. }
+                )
+            {
+                if let Some(obj) = sent.as_object_mut() {
+                    obj.insert("via".to_string(), serde_json::json!("agent"));
+                }
+            }
+            outbox.call(&the_app(), op, &sent)
         } else if op == ops::SESSION_RESUME {
             acting.resume_session(args)
         } else {

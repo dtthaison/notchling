@@ -5,12 +5,13 @@ use notchling_engine::control::{
     execute, job_id_in_launch_output, Command, ControlError, LaunchError, LaunchOutput, Launcher,
     Plan, PtyScript,
 };
+use notchling_engine::outbox::{Row, Via};
 pub use notchling_engine::outbox::{StopBy, StopRecord};
 use notchling_engine::sessions::fresh::{self, Ended};
 use notchling_engine::sessions::{Agent, AgentTarget};
 use notchling_events::envelope::ActorTier;
 use notchling_events::scope;
-use notchling_local_api::{ApiError, Caller, ClientKind, Tier};
+use notchling_local_api::{ApiError, Caller, ClientKind, ErrorCode, Tier};
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Duration;
@@ -71,6 +72,37 @@ pub fn current_stopper(caller: Option<&Caller>) -> StopBy {
     }
 }
 
+pub(crate) fn stopper_of_row(row: &Row) -> StopBy {
+    match row.via {
+        Via::Agent => StopBy::Agent {
+            session: row
+                .options
+                .as_ref()
+                .and_then(|o| o.get("by"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string),
+        },
+        Via::Phone => StopBy::User {
+            via: Some("phone".into()),
+        },
+        Via::Notch => StopBy::User {
+            via: Some("notch".into()),
+        },
+        Via::Chat => StopBy::User {
+            via: Some("chat".into()),
+        },
+    }
+}
+
+pub(crate) fn via_of_current() -> Via {
+    match current_stopper(None) {
+        StopBy::Agent { .. } => Via::Agent,
+        StopBy::User { via } if via.as_deref() == Some("phone") => Via::Phone,
+        StopBy::User { via } if via.as_deref() == Some("notch") => Via::Notch,
+        _ => Via::Chat,
+    }
+}
+
 pub(crate) fn record_stop_with<T>(
     outbox: Option<&OutboxOps>,
     id: &str,
@@ -81,31 +113,65 @@ pub(crate) fn record_stop_with<T>(
         return run();
     };
     let store = outbox.store();
-    let previous = store.stop_record(id).ok().flatten();
-    let keep_previous =
-        matches!(by, StopBy::Agent { .. }) && previous.as_ref().is_some_and(|prev| prev.by != by);
-    if !keep_previous {
-        let _ = store.record_stop(id, now_ms(), by);
-    }
+    let previous = store.stop_record(id);
+    let keep_previous = match &previous {
+        Err(_) => matches!(by, StopBy::Agent { .. }),
+        Ok(Some(prev)) => prev.by == by || matches!(by, StopBy::Agent { .. }),
+        Ok(None) => false,
+    };
+    let written = if keep_previous {
+        None
+    } else {
+        match store.record_stop_keeping(id, now_ms(), by, || outbox.listed_ids()) {
+            Ok(record) => Some(record),
+            Err(why) => {
+                eprintln!("notchling: saving stop record for {id} failed ({why})");
+                store.note_failed_stop(id);
+                None
+            }
+        }
+    };
     let result = run();
     if let Err(err) = &result {
-        let timed_out = err
-            .data
-            .as_ref()
-            .and_then(|d| d.get("reason"))
-            .and_then(serde_json::Value::as_str)
-            == Some("timeout");
-        if !keep_previous && !timed_out {
-            let _ = store.restore_stop(id, previous.as_ref());
+        let definite_no_stop = matches!(
+            err.code,
+            ErrorCode::BadRequest | ErrorCode::Forbidden | ErrorCode::Unimplemented
+        );
+        if definite_no_stop {
+            if let (Some(own_seq), Ok(prev)) = (written.as_ref().and_then(|r| r.seq), &previous) {
+                let _ = store.undo_stop(id, own_seq, prev.as_ref());
+            }
         }
     }
     result
 }
 
-pub(crate) fn clear_stop_in(outbox: Option<&OutboxOps>, id: &str) {
-    if let Some(outbox) = outbox {
-        let _ = outbox.store().clear_stop(id);
-    }
+pub(crate) fn stop_before_in(outbox: Option<&OutboxOps>, id: &str) -> Option<Option<u64>> {
+    outbox?
+        .store()
+        .stop_record(id)
+        .ok()
+        .flatten()
+        .map(|r| r.seq)
+}
+
+pub(crate) fn clear_stop_after_in(
+    outbox: Option<&OutboxOps>,
+    id: &str,
+    before: Option<Option<u64>>,
+) {
+    let Some(outbox) = outbox else {
+        return;
+    };
+    let by = current_stopper(None);
+    let agent = match &by {
+        StopBy::User { .. } => None,
+        StopBy::Agent {
+            session: Some(session),
+        } => Some(session.as_str()),
+        _ => return,
+    };
+    let _ = outbox.store().clear_stop_if(id, before, agent);
 }
 
 type Ran = Result<LaunchOutput, LaunchError>;
@@ -264,7 +330,6 @@ impl ActingOps {
         let at = now_ms();
         if let Some(outbox) = self.outbox() {
             let _ = outbox.store().note_stop(job, at);
-            let _ = outbox.store().record_stop(job, at, current_stopper(None));
         }
         at
     }
@@ -276,9 +341,6 @@ impl ActingOps {
     pub(crate) fn forget_stop(&self, job: &str, until: Option<i64>) {
         if let (Some(outbox), Some(until)) = (self.outbox(), until) {
             let _ = outbox.store().forget_stop(job, until);
-            if matches!(outbox.store().stop_noted(job), Ok(None)) {
-                let _ = outbox.store().clear_stop(job);
-            }
         }
     }
 
@@ -313,3 +375,7 @@ impl ActingOps {
             .then_some(at)
     }
 }
+
+#[cfg(test)]
+#[path = "stops_tests.rs"]
+mod stops_tests;

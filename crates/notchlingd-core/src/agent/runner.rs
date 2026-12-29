@@ -261,9 +261,14 @@ impl AgentHosts {
             .is_some_and(|s| self.runner.is_working(s))
     }
 
-    fn clear_stop(&self, id: &str) {
+    fn stop_before(&self, id: &str) -> Option<Option<u64>> {
         let row = format!("{ROW_PREFIX}{}", bare(id));
-        crate::control_stops::clear_stop_in(self.outbox.get().map(Arc::as_ref), &row);
+        crate::control_stops::stop_before_in(self.outbox.get().map(Arc::as_ref), &row)
+    }
+
+    fn clear_stop_after(&self, id: &str, before: Option<Option<u64>>) {
+        let row = format!("{ROW_PREFIX}{}", bare(id));
+        crate::control_stops::clear_stop_after_in(self.outbox.get().map(Arc::as_ref), &row, before);
     }
 
     pub fn for_daemon(
@@ -343,9 +348,10 @@ impl AgentHosts {
         let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
         let (_, meta) = self.meta_of(id)?;
         let endpoint = Some(meta.endpoint.clone()).filter(|e| !e.is_empty());
+        let before = self.stop_before(id);
         let made = endpoint_scope(endpoint, || self.runner.open_at(epoch, id, &meta.cwd));
         self.settled(epoch, made)?;
-        self.clear_stop(id);
+        self.clear_stop_after(id, before);
         Ok(())
     }
 
@@ -366,12 +372,13 @@ impl AgentHosts {
         let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
         let (_, meta) = self.meta_of(id)?;
         let endpoint = Some(meta.endpoint.clone()).filter(|e| !e.is_empty());
+        let before = self.stop_before(id);
         let made = endpoint_scope(endpoint, || {
             self.runner
                 .prompt_at(epoch, id, &meta.cwd, text, outbox, delivery)
         });
         let done = self.settled(epoch, made)?;
-        self.clear_stop(id);
+        self.clear_stop_after(id, before);
         Ok(done)
     }
 
@@ -440,6 +447,7 @@ impl AgentHosts {
             self.open(id)?;
         }
         let lock = self.session_lock(id);
+        let before = self.stop_before(id);
         let asked = {
             let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
             match self.runner.compact_offered(id) {
@@ -454,7 +462,7 @@ impl AgentHosts {
         };
         let made = asked.and_then(Compacting::wait);
         self.settled(epoch, made)?;
-        self.clear_stop(id);
+        self.clear_stop_after(id, before);
         Ok(())
     }
 
