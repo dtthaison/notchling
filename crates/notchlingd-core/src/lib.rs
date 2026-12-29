@@ -153,6 +153,8 @@ mod activity_mine_tests;
 #[cfg(test)]
 mod activity_ops_tests;
 #[cfg(test)]
+mod caller_delegate_tests;
+#[cfg(test)]
 mod caller_session_tests;
 #[cfg(test)]
 mod caller_session_trailing_tests;

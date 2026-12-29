@@ -38,12 +38,61 @@ fn a_codex_shell_names_its_thread_as_the_caller() {
 }
 
 #[test]
-fn codex_inside_a_claude_session_is_the_inner_caller() {
-    let both = env(&[
+fn plain_single_tool_variables_match_main() {
+    let cases = [
+        ("CLAUDE_CODE_SESSION_ID", Tool::Claude, "claude-1"),
+        ("CODEX_THREAD_ID", Tool::Codex, THREAD),
+        ("NOTCHLING_SESSION", Tool::Antigravity, "agy-1"),
+        ("NOTCHLING_AGENT_SESSION", Tool::Notchling, "agent-1"),
+    ];
+    for (var, tool, id) in cases {
+        let padded = format!(" {id} ");
+        let alone = env(&[(var, &padded)]);
+        assert_eq!(
+            caller::from_env(&alone),
+            Some(Caller {
+                tool,
+                session: id.into(),
+            }),
+            "{var}"
+        );
+    }
+    assert_eq!(caller::from_env(&env(&[])), None);
+}
+
+#[test]
+fn several_variables_without_a_process_tree_give_no_caller() {
+    let pairs = [
+        (
+            "CLAUDE_CODE_SESSION_ID",
+            "claude-1",
+            "CODEX_THREAD_ID",
+            THREAD,
+        ),
+        (
+            "CLAUDE_CODE_SESSION_ID",
+            "claude-1",
+            "NOTCHLING_SESSION",
+            "agy-1",
+        ),
+        ("CODEX_THREAD_ID", THREAD, "NOTCHLING_SESSION", "agy-1"),
+        (
+            "NOTCHLING_SESSION",
+            "agy-1",
+            "NOTCHLING_AGENT_SESSION",
+            "agent-1",
+        ),
+    ];
+    for (k1, v1, k2, v2) in pairs {
+        let both = env(&[(k1, v1), (k2, v2)]);
+        assert_eq!(caller::from_env(&both), None, "{k1} + {k2}");
+    }
+    let all_three = env(&[
         ("CLAUDE_CODE_SESSION_ID", "claude-1"),
         ("CODEX_THREAD_ID", THREAD),
+        ("NOTCHLING_SESSION", "agy-1"),
     ]);
-    assert_eq!(caller::from_env(&both).map(|c| c.tool), Some(Tool::Codex));
+    assert_eq!(caller::from_env(&all_three), None);
 }
 
 #[test]
@@ -69,7 +118,8 @@ fn every_variable_belongs_to_a_tool() {
         vec![
             "CLAUDE_CODE_SESSION_ID",
             "CODEX_THREAD_ID",
-            "NOTCHLING_SESSION"
+            "NOTCHLING_SESSION",
+            "NOTCHLING_AGENT_SESSION",
         ]
     );
     for name in caller::variables() {
@@ -79,61 +129,85 @@ fn every_variable_belongs_to_a_tool() {
         caller::variable(Tool::Antigravity),
         Some("NOTCHLING_SESSION")
     );
-    for tool in caller::INNERMOST_FIRST {
+    assert_eq!(
+        caller::variable(Tool::Notchling),
+        Some("NOTCHLING_AGENT_SESSION")
+    );
+    for tool in Tool::PROVIDERS {
         assert!(caller::variable(tool).is_some(), "{}", tool.name());
     }
 }
 
 #[test]
-fn antigravity_shell_names_its_session_and_wins_over_outer_tools() {
-    let both = env(&[
-        ("CLAUDE_CODE_SESSION_ID", "claude-1"),
-        ("CODEX_THREAD_ID", THREAD),
-        ("NOTCHLING_SESSION", " agy-1 "),
-    ]);
+fn the_process_tree_answers_before_the_environment() {
+    struct Stub {
+        tool: Tool,
+        pid: u32,
+        fallback: Option<&'static str>,
+    }
+    impl caller::ToolSource for Stub {
+        fn tool(&self) -> Tool {
+            self.tool
+        }
+        fn matches_process(&self, pid: u32) -> bool {
+            pid == self.pid
+        }
+        fn fallback_session(&self, _pid: u32) -> Option<String> {
+            self.fallback.map(str::to_owned)
+        }
+    }
+    let agy = Stub {
+        tool: Tool::Antigravity,
+        pid: 200,
+        fallback: Some("agy-open"),
+    };
+    let sources: [&dyn caller::ToolSource; 1] = [&agy];
+    let parent = |p: u32| (p == 300).then_some(200);
     assert_eq!(
-        caller::from_env(&both),
+        caller::resolve(
+            &sources,
+            &env(&[("CLAUDE_CODE_SESSION_ID", "outer")]),
+            &parent,
+            300,
+            16,
+            &|| Some("orphan".into()),
+        ),
         Some(Caller {
             tool: Tool::Antigravity,
-            session: "agy-1".into(),
+            session: "agy-open".into(),
         })
     );
     assert_eq!(
-        caller::parent_session(&both, &|| Some("from-tree".into())).as_deref(),
-        Some("agy-1")
-    );
-}
-
-#[test]
-fn antigravity_blank_variable_falls_through_to_process_tree_or_none() {
-    let blank = env(&[("NOTCHLING_SESSION", "   ")]);
-    assert_eq!(caller::from_env(&blank), None);
-    assert_eq!(
-        caller::parent_session(&blank, &|| Some("from-tree".into())).as_deref(),
-        Some("from-tree")
-    );
-    assert_eq!(caller::parent_session(&blank, &|| None), None);
-}
-
-#[test]
-fn the_process_tree_answers_only_when_no_variable_does() {
-    let walked = || Some("from-tree".to_owned());
-    assert_eq!(
-        caller::parent_session(&env(&[("CODEX_THREAD_ID", THREAD)]), &walked).as_deref(),
-        Some(THREAD)
+        caller::resolve(
+            &sources,
+            &env(&[("NOTCHLING_SESSION", "  ")]),
+            &parent,
+            300,
+            16,
+            &|| None,
+        ),
+        Some(Caller {
+            tool: Tool::Antigravity,
+            session: "agy-open".into(),
+        })
     );
     assert_eq!(
-        caller::parent_session(&env(&[]), &walked).as_deref(),
-        Some("from-tree")
+        caller::resolve(&sources, &env(&[]), &|_| None, 300, 16, &|| Some(
+            "orphan".into()
+        )),
+        Some(Caller {
+            tool: Tool::Claude,
+            session: "orphan".into(),
+        })
     );
-    assert_eq!(caller::parent_session(&env(&[]), &|| None), None);
 }
 
 #[test]
 fn a_job_handed_over_from_a_codex_session_is_listed_under_it() {
     let rig = rig(AcpFake::new());
     rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
-    let parent = caller::parent_session(&env(&[("CODEX_THREAD_ID", THREAD)]), &|| None)
+    let parent = caller::from_env(&env(&[("CODEX_THREAD_ID", THREAD)]))
+        .map(|c| c.session)
         .expect("a parent from the Codex shell");
     let dir = rig.root.join("data/delegations");
     let ctx = Context {

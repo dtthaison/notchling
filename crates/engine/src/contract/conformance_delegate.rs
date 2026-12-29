@@ -99,10 +99,41 @@ pub fn caller(registry: &Registry, tool: Tool) -> Checked {
         "{}",
         tool.name()
     );
+    struct ConformanceTool(Tool);
+    impl caller::ToolSource for ConformanceTool {
+        fn tool(&self) -> Tool {
+            self.0
+        }
+        fn matches_process(&self, pid: u32) -> bool {
+            pid == 200
+        }
+        fn fallback_session(&self, _pid: u32) -> Option<String> {
+            Some("fallback-session".into())
+        }
+    }
+    let tool_source = ConformanceTool(tool);
+    let sources: [&dyn caller::ToolSource; 1] = [&tool_source];
     assert_eq!(
-        caller::parent_session(&alone, &|| Some("process-tree".into())).as_deref(),
-        Some(session),
-        "{}: the variable wins over the process tree",
+        caller::resolve(
+            &sources,
+            &alone,
+            &|p| (p == 300).then_some(200),
+            300,
+            16,
+            &|| Some("orphan-session".into()),
+        )
+        .map(|c| c.session),
+        Some(session.into()),
+        "{}: the variable supplies that tool's session id",
+        tool.name()
+    );
+    assert_eq!(
+        caller::resolve(&sources, &alone, &|_| None, 300, 16, &|| Some(
+            "orphan-session".into()
+        ))
+        .map(|c| c.session),
+        Some(session.into()),
+        "{}: a lone variable answers when no process tree can be read",
         tool.name()
     );
     let id = format!("{}:{session}", tool.name());
@@ -133,7 +164,7 @@ mod tests {
         assert_eq!(caller(&registry, Tool::Claude), Checked::Passed);
         assert_eq!(caller(&registry, Tool::Codex), Checked::Passed);
         assert_eq!(caller(&registry, Tool::Antigravity), Checked::Passed);
-        assert_eq!(caller(&registry, Tool::Notchling), Checked::NotWritten);
+        assert_eq!(caller(&registry, Tool::Notchling), Checked::Passed);
     }
 
     #[test]

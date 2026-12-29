@@ -2,6 +2,7 @@ use super::commands::Commands;
 use super::subagents::Subagents;
 use super::{Capability, Provider, Removal, Support, Tool};
 
+pub mod caller;
 pub mod chrome;
 pub mod commands;
 pub mod start;

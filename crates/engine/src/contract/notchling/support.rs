@@ -72,7 +72,9 @@ pub fn support(c: Capability) -> Support {
         Capability::DelegateTarget => Support::native(
             "notchling delegate agent runs notchling agent -p (delegate/agent_target.rs)",
         ),
-        Capability::DelegateCaller => Support::native("NOTCHLING_AGENT_SESSION"),
+        Capability::DelegateCaller => {
+            Support::native("notchling delegate: NOTCHLING_AGENT_SESSION")
+        }
         Capability::SetupRules => Support::not_applicable("Its rules are built in"),
         Capability::SetupSkills => Support::native("It reads the skill folders itself"),
         Capability::SetupHooks => Support::not_applicable("Notchling is its host"),

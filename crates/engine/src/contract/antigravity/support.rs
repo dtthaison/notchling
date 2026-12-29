@@ -85,9 +85,10 @@ pub fn support(c: Capability) -> Support {
         Capability::UsageCost => Support::native("Log token counts priced from the catalog"),
         Capability::CatalogModels => Support::gap("phase 5: context windows in catalog.json"),
         Capability::DelegateTarget => Support::native("agy acp"),
-        Capability::DelegateCaller => {
-            Support::fallback(Flow::ProcessTree, "NOTCHLING_SESSION, else the process tree")
-        }
+        Capability::DelegateCaller => Support::fallback(
+            Flow::ProcessTree,
+            "notchling delegate: NOTCHLING_SESSION, else the process tree",
+        ),
         Capability::SetupRules => Support::gap("design: 0019"),
         Capability::SetupSkills => Support::native("install::skills writes the notchling-* skills"),
         Capability::SetupHooks => Support::native(

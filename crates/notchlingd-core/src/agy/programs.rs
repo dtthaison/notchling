@@ -1,12 +1,12 @@
 use crate::layout::Layout;
 use crate::process_facts;
+use notchling_engine::contract::antigravity::caller as agy_caller;
 use notchling_engine::tools::agy::summaries::Row;
 use std::collections::HashSet;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const MAX_SCAN: usize = 16_384;
-const CLI: &str = "agy";
 const APP: [&str; 2] = ["antigravity", "language_server"];
 const FOLDERS_SHOW: bool = cfg!(target_os = "macos");
 
@@ -59,21 +59,19 @@ pub fn without_ended(mut rows: Vec<Row>, held: &Held) -> Vec<Row> {
 }
 
 pub(crate) fn is_cli(name: Option<&str>) -> bool {
-    name == Some(CLI)
+    agy_caller::is_cli_name(name)
 }
 
 pub(crate) fn session_in(root: &Path, file: &Path) -> Option<String> {
-    let mut parts = file.strip_prefix(root).ok()?.components();
-    let mut next = || match parts.next() {
-        Some(Component::Normal(part)) => part.to_str(),
-        _ => None,
+    agy_caller::session_in(root, file)
+}
+
+pub(crate) fn cli_alive() -> bool {
+    let Some(pids) = process_facts::own_pids(MAX_SCAN) else {
+        return true;
     };
-    let id = match next()? {
-        "brain" => next()?,
-        "conversations" => next()?.split('.').next()?,
-        _ => return None,
-    };
-    (!id.is_empty()).then(|| id.to_string())
+    pids.into_iter()
+        .any(|pid| is_cli(process_facts::command(pid).as_deref()))
 }
 
 fn held_in(
@@ -93,21 +91,6 @@ fn held_in(
         held.extend(sessions);
     }
     Some(held)
-}
-
-pub(crate) fn single_session_in(root: &Path, files: &[PathBuf]) -> Option<String> {
-    let mut only: Option<String> = None;
-    for file in files {
-        let Some(id) = session_in(root, file) else {
-            continue;
-        };
-        match &only {
-            None => only = Some(id),
-            Some(seen) if seen == &id => {}
-            Some(_) => return None,
-        }
-    }
-    only
 }
 
 fn held_by_cli(root: &Path, own: Option<u32>) -> Option<HashSet<String>> {

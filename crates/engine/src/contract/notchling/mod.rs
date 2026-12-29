@@ -4,6 +4,7 @@ use crate::sessions::history::Item;
 use crate::sessions::Agent;
 use crate::tools::notchling_agent::list;
 
+pub mod caller;
 pub mod chrome;
 pub mod commands;
 pub mod start;
@@ -43,6 +44,7 @@ impl NotchlingProvider {
         Capability::CatalogModels,
         Capability::SearchText,
         Capability::DelegateTarget,
+        Capability::DelegateCaller,
         Capability::PhoneReply,
         Capability::ConversationVisualize,
         Capability::CommandSlash,

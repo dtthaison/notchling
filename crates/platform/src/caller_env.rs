@@ -1,7 +1,7 @@
 use std::ffi::OsStr;
 use std::process::Command;
 
-pub const SESSION_VARIABLES: [&str; 17] = [
+pub const SESSION_VARIABLES: [&str; 18] = [
     "AI_AGENT",
     "CLAUDECODE",
     "CLAUDE_CODE_CHILD_NOTES_DIR",
@@ -18,6 +18,7 @@ pub const SESSION_VARIABLES: [&str; 17] = [
     "CLAUDE_JOB_DIR",
     "CLAUDE_PID",
     "CODEX_THREAD_ID",
+    "NOTCHLING_AGENT_SESSION",
     "NOTCHLING_SESSION",
 ];
 

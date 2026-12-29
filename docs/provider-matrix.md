@@ -7,7 +7,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Claude Code | 55 | 2 | 1 | 3 | 32 |
 | Codex | 44 | 1 | 8 | 8 | 22 |
 | Antigravity | 40 | 2 | 11 | 8 | 23 |
-| Notchling Agent | 39 | 0 | 21 | 1 | 6 |
+| Notchling Agent | 39 | 0 | 21 | 1 | 5 |
 
 Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
 
@@ -101,7 +101,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | Capability | Claude Code | Codex | Antigravity | Notchling Agent |
 | --- | --- | --- | --- | --- |
 | `delegate.target` | N: notchling delegate claude runs claude -p (delegate/claude_run.rs) · unwired | N: codex exec · unwired | N: agy acp · unwired | N: notchling delegate agent runs notchling agent -p (delegate/agent_target.rs) |
-| `delegate.caller` | N: CLAUDE_CODE_SESSION_ID | N: CODEX_THREAD_ID | F (process-tree): NOTCHLING_SESSION, else the process tree | N: NOTCHLING_AGENT_SESSION · unwired |
+| `delegate.caller` | N: notchling delegate: CLAUDE_CODE_SESSION_ID, else the process tree | N: notchling delegate: CODEX_THREAD_ID | F (process-tree): notchling delegate: NOTCHLING_SESSION, else the process tree | N: notchling delegate: NOTCHLING_AGENT_SESSION |
 
 ## Setup
 
