@@ -396,6 +396,10 @@ impl Reviewer for RealReviewer {
         first.map(|(tool, _, _)| tool)
     }
 
+    fn candidates(&self) -> Vec<Pick> {
+        self.picks_in_order(&Arc::new(AtomicBool::new(false)))
+    }
+
     fn ready(&self) -> bool {
         self.pick(&Arc::new(AtomicBool::new(false))).is_some()
     }

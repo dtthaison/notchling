@@ -92,6 +92,15 @@ pub trait ProviderSource: Send + Sync {
         self.sync_usage();
     }
     fn follow_up(&self) {}
+    fn can_refresh_inactive(&self) -> bool {
+        false
+    }
+    fn refresh_check(&self, _id: &str) -> Result<(), &'static str> {
+        Err("unsupported")
+    }
+    fn refresh_inactive(&self, _id: &str) -> Result<(), &'static str> {
+        Err("unsupported")
+    }
     fn accounts(&self) -> Vec<ProviderAccountInfo>;
     fn active_id(&self) -> Option<String>;
     fn usage_report(&self, id: &str) -> Option<UsageReport>;

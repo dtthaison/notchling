@@ -19,6 +19,13 @@ use std::sync::{Arc, Mutex};
 #[path = "../limits/recheck.rs"]
 mod recheck;
 
+#[path = "../limits/stale_refresh.rs"]
+mod stale_refresh;
+
+#[cfg(test)]
+#[path = "../limits/stale_refresh_tests.rs"]
+mod stale_refresh_tests;
+
 pub(crate) struct AccountReport {
     pub id: String,
     pub email: String,
@@ -36,6 +43,7 @@ pub(crate) struct QuotaOps {
     codex_scope: Option<String>,
     pub(crate) codex_store: std::sync::OnceLock<Arc<notchling_engine::accounts::codex::CodexStore>>,
     sources: Mutex<Vec<(Tool, Arc<ProviderQuota>)>>,
+    pub(crate) stale_refresh: Arc<stale_refresh::StaleRefresh>,
 }
 
 struct ProviderQuota {

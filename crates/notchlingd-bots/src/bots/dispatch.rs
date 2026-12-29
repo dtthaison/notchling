@@ -40,6 +40,7 @@ pub enum Why {
     FiveHour,
     Weekly,
     Unusable,
+    Stale,
     NoReading,
     NoAccount,
     Sessions,
@@ -61,7 +62,7 @@ impl Why {
             Why::NoGrant => BotWhy::NoGrant,
             Why::FiveHour => BotWhy::FiveHour,
             Why::Weekly => BotWhy::Weekly,
-            Why::Unusable => BotWhy::Unusable,
+            Why::Unusable | Why::Stale => BotWhy::Unusable,
             Why::NoReading => BotWhy::NoReading,
             Why::NoAccount => BotWhy::NoAccount,
             Why::Sessions => BotWhy::Sessions,
@@ -82,6 +83,7 @@ impl Why {
             Why::FiveHour => "The 5-hour usage limit reached 60%.",
             Why::Weekly => "The weekly usage limit reached 70%.",
             Why::Unusable => "Usage limits could not be trusted.",
+            Why::Stale => "Usage limits are out of date. Notchling tries to read them again.",
             Why::NoReading => "Usage limits could not be read.",
             Why::NoAccount => "No free account is available.",
             Why::Sessions => "Too many bot sessions are already running.",
@@ -540,27 +542,37 @@ impl Dispatcher {
         }
     }
 
-    fn check_limits(&self, tool: &str, delegated: bool, now: i64) -> Result<(), Why> {
-        let reading = if delegated {
-            self.parts
-                .limits
-                .job_reading(tool)
-                .map_err(|_| Why::NoAccount)?
-        } else {
-            self.parts.limits.reading(tool)
-        };
-        let Some(reading) = reading else {
+    fn check_limits_for(
+        &self,
+        tool: &str,
+        model: &str,
+        delegated: bool,
+        now: i64,
+    ) -> Result<(), Why> {
+        let got = self
+            .parts
+            .limits
+            .reading_for(tool, model, delegated)
+            .map_err(|_| Why::NoAccount)?;
+        let Some(got) = got else {
             self.notice_unreadable(tool, now);
             return Err(Why::NoReading);
         };
-        if !reading.usable {
+        if got.stale {
+            self.parts.limits.request_refresh(tool, now);
+            if !got.may_run_stale {
+                return Err(Why::Stale);
+            }
+            return Ok(());
+        }
+        if !got.reading.usable {
             self.notice_unreadable(tool, now);
             return Err(Why::Unusable);
         }
-        if reading.five_hour.is_some_and(|p| p >= FIVE_HOUR_UNDER) {
+        if got.reading.five_hour.is_some_and(|p| p >= FIVE_HOUR_UNDER) {
             return Err(Why::FiveHour);
         }
-        if reading.weekly.is_some_and(|p| p >= WEEKLY_UNDER) {
+        if got.reading.weekly.is_some_and(|p| p >= WEEKLY_UNDER) {
             return Err(Why::Weekly);
         }
         Ok(())
@@ -604,9 +616,27 @@ impl Dispatcher {
         } else {
             self.warn_budget(&instance.project, now);
         }
-        let tool = recipe.tool();
-        if tool != crate::bots_digest::TOOL {
-            self.check_limits(&tool, recipe.delegated(), now)?;
+        let candidates = recipe.candidates();
+        let mut first_err = None;
+        for (tool, model) in &candidates {
+            if tool == crate::bots_digest::TOOL {
+                first_err = None;
+                break;
+            }
+            match self.check_limits_for(tool, model, recipe.delegated(), now) {
+                Ok(()) => {
+                    first_err = None;
+                    break;
+                }
+                Err(why) => {
+                    if first_err.is_none() {
+                        first_err = Some(why);
+                    }
+                }
+            }
+        }
+        if let Some(why) = first_err {
+            return Err(why);
         }
         {
             let inner = self.lock();

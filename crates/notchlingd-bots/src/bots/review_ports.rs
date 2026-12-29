@@ -44,6 +44,12 @@ pub trait Reviewer: Send + Sync {
         None
     }
 
+    fn candidates(&self) -> Vec<Pick> {
+        self.tool()
+            .map(|tool| vec![(tool, String::new(), String::new())])
+            .unwrap_or_default()
+    }
+
     fn ready(&self) -> bool {
         true
     }

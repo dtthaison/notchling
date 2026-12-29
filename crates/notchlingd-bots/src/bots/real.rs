@@ -1,6 +1,6 @@
 use crate::acting_ops::now_ms;
 use crate::bots_job_limits::job_reading_of;
-use crate::bots_ports::{Cards, LimitsGate, NoAccount, Notices, Reading};
+use crate::bots_ports::{Cards, LimitsGate, NoAccount, Notices, Reading, ToolLimits};
 use crate::bots_review_ports::{Setup, SetupNotices};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops::LimitsOps;
@@ -77,6 +77,48 @@ pub fn reading_of(ready: &Ready) -> Reading {
     }
 }
 
+pub fn pool_has_hit(
+    tool: Tool,
+    model: &str,
+    hits: &[notchling_engine::limits::delegate_quota::Entry],
+    active_account: Option<&str>,
+    now: f64,
+) -> bool {
+    let wanted_pool = quota::pool_name(tool, model);
+    hits.iter()
+        .filter(|entry| entry.quota.expires_at > now)
+        .filter(|entry| active_account.is_none_or(|active| entry.account == active))
+        .any(|entry| match wanted_pool {
+            Some(pool) => quota::pool_matches(&entry.quota.out.pool, pool),
+            None => {
+                !model.is_empty()
+                    && entry
+                        .quota
+                        .model
+                        .as_deref()
+                        .is_some_and(|m| m.eq_ignore_ascii_case(model))
+            }
+        })
+}
+
+pub fn tool_limits_of(
+    tool: Tool,
+    model: &str,
+    ready: &Ready,
+    hits: &[notchling_engine::limits::delegate_quota::Entry],
+    active_account: Option<&str>,
+    now: f64,
+) -> ToolLimits {
+    let stale = ready.reason == Some("stale");
+    let may_run_stale =
+        stale && ready.usable && !pool_has_hit(tool, model, hits, active_account, now);
+    ToolLimits {
+        reading: reading_of(ready),
+        stale,
+        may_run_stale,
+    }
+}
+
 impl LimitsGate for RealLimits {
     fn reading(&self, tool: &str) -> Option<Reading> {
         let now = now_ms() as f64 / 1000.0;
@@ -107,11 +149,88 @@ impl LimitsGate for RealLimits {
         let now = now_ms() as f64 / 1000.0;
         job_reading_of(&self.limits.claude_job_pool(), now).map(Some)
     }
+
+    fn reading_for(
+        &self,
+        tool: &str,
+        model: &str,
+        delegated: bool,
+    ) -> Result<Option<ToolLimits>, NoAccount> {
+        if delegated && claims_account(tool) {
+            return Ok(self.job_reading(tool)?.map(|reading| ToolLimits {
+                reading,
+                stale: false,
+                may_run_stale: false,
+            }));
+        }
+        let now = now_ms() as f64 / 1000.0;
+        if claims_account(tool) {
+            let Some(seen) = self.limits.claude_observed() else {
+                return Ok(None);
+            };
+            let windows = seen
+                .windows
+                .iter()
+                .map(|(label, percent, resets_at)| Window {
+                    projected: false,
+                    label: label.clone(),
+                    percent: *percent,
+                    resets_at: *resets_at,
+                })
+                .collect();
+            let ready = quota::readiness_of_windows(seen.checked, true, windows, now);
+            return Ok(Some(ToolLimits {
+                reading: reading_of(&ready),
+                stale: ready.reason == Some("stale"),
+                may_run_stale: false,
+            }));
+        }
+        let Some(tool) = Tool::from_name(tool) else {
+            return Ok(None);
+        };
+        let hits = self.limits.delegate_hits(tool, now);
+        let active = self.limits.delegate_active(tool);
+        Ok(file_reading_for(
+            &self.quota_dir,
+            tool,
+            model,
+            &hits,
+            active.as_deref(),
+            now,
+        ))
+    }
+
+    fn request_refresh(&self, tool: &str, now_ms: i64) {
+        if let Some(tool) = Tool::from_name(tool) {
+            self.limits
+                .request_stale_refresh(tool, now_ms as f64 / 1000.0);
+        }
+    }
 }
 
 pub fn file_reading(dir: &Path, tool: Tool, now: f64) -> Option<Reading> {
     let saved = quota::load(dir, tool)?;
     Some(reading_of(&quota::readiness(Some(&saved), tool, now)))
+}
+
+pub fn file_reading_for(
+    dir: &Path,
+    tool: Tool,
+    model: &str,
+    hits: &[notchling_engine::limits::delegate_quota::Entry],
+    active_account: Option<&str>,
+    now: f64,
+) -> Option<ToolLimits> {
+    let saved = quota::load(dir, tool)?;
+    let ready = quota::readiness(Some(&saved), tool, now);
+    Some(tool_limits_of(
+        tool,
+        model,
+        &ready,
+        hits,
+        active_account,
+        now,
+    ))
 }
 
 pub struct InboxCards {
