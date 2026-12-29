@@ -624,8 +624,12 @@ impl Wired {
             limits.clone(),
         ));
         codex.attach_store_lanes(store_lanes.clone());
-        let accounts_changed = accounts.clone();
-        codex.attach_accounts_changed(Arc::new(move || accounts_changed.publish_changed()));
+        let accounts_changed = Arc::downgrade(&accounts);
+        codex.attach_accounts_changed(Arc::new(move || {
+            if let Some(accounts) = accounts_changed.upgrade() {
+                accounts.publish_changed();
+            }
+        }));
         accounts.attach_codex(store_lanes.clone(), layout.home());
         every.attach_codex_account(store_lanes.session_accounts_lookup());
         let (agy_switch, agy_idle) = (stores.antigravity.clone(), stores.antigravity.clone());
