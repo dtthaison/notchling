@@ -569,18 +569,18 @@ impl Cited for ChecksAsks {
 #[path = "asks_tests.rs"]
 pub mod checks_asks_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "setup_nothing_tests.rs"]
 mod setup_nothing_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "setup_r2_tests.rs"]
 mod setup_r2_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "setup_r3_tests.rs"]
 mod setup_r3_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "setup_r4_tests.rs"]
 mod setup_r4_tests;

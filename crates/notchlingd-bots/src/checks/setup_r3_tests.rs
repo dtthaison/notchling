@@ -275,8 +275,16 @@ fn submodule_without_checks_targets_itself_not_git_modules() {
         .request(&sub_file, json!({"file": FILE}))
         .expect("submodule file card");
     let file_id = with_file["request"]["id"].as_str().unwrap().to_string();
-    let done = r_file.cite(&file_id).expect("apply submodule file");
-    assert_eq!(done["steps"][0]["ok"], true, "{done}");
+    let steps = match r_file.cite(&file_id) {
+        Ok(done) => done["steps"].clone(),
+        Err(refused) => {
+            assert!(!cfg!(target_os = "macos"), "{refused:?}");
+            let data = refused.data.expect("data");
+            assert_eq!(data["reason"], "no_sandbox", "{data}");
+            data["steps"].clone()
+        }
+    };
+    assert_eq!(steps[0]["ok"], true, "{steps}");
     assert!(sub_file.join(CONFIG_PATH).is_file());
     assert!(!r_file
         .project

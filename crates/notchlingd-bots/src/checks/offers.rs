@@ -13,6 +13,7 @@ use notchling_locale as t;
 use notchling_work::checks::config::{self, CONFIG_PATH};
 use notchling_work::checks::draft::{draft_root_dir, root_stamp, RootStamp};
 use notchling_work::checks::files::{probe_under, Probe};
+use notchling_work::checks::write_under;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -306,7 +307,8 @@ impl ChecksAsks {
         match probe_under(&root, CONFIG_PATH, MAX_CONFIG_BYTES as usize) {
             Probe::File(bytes) => Some((root, config::sha256_hex(&bytes), false)),
             Probe::Missing => {
-                if is_excluded_folder(&root, home, &temp_roots)
+                if !write_under::SUPPORTED
+                    || is_excluded_folder(&root, home, &temp_roots)
                     || crate::checks_gate::project_of(folder).is_some()
                 {
                     return None;
