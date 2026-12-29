@@ -14,6 +14,7 @@ use crate::accounts::menu::{
     move_all_account, move_needs_accounts, AccountMenu, Entry, Place, Target, LANE_ACCOUNT_UNKNOWN,
 };
 use crate::accounts::model::CLAUDE_CODE;
+use crate::accounts::store::Snapshot;
 use crate::acting::{Control, Request};
 use crate::chat::remote_control::Action;
 use crate::mac::gate;
@@ -55,7 +56,7 @@ impl ChatView {
                         crate::chat::sidebar_accounts::session_row_account(
                             s.tool,
                             s.agent.config_dir.as_deref(),
-                            self.pinned_account(&s.agent.id),
+                            self.pinned_account(&s.agent.id, &snapshot),
                             &snapshot,
                         )
                     })
@@ -65,10 +66,15 @@ impl ChatView {
             .collect()
     }
 
-    pub(super) fn pinned_account(&self, id: &str) -> Option<&SessionAccount> {
+    pub(super) fn pinned_account<'a>(
+        &'a self,
+        id: &str,
+        accounts: &'a Snapshot,
+    ) -> Option<&'a SessionAccount> {
         match self.tools.live.accounts.get(id) {
             Some(told) => told.as_ref(),
-            None => self.tools.others_accounts.get(id),
+            None if self.tools.listed.contains(id) => self.tools.others_accounts.get(id),
+            None => accounts.codex_sessions.get(id).map(|held| &held.account),
         }
     }
 
@@ -149,13 +155,18 @@ impl ChatView {
     pub(super) fn finish_account_move(
         &mut self,
         id: &str,
-        result: Result<Option<SessionAccount>, String>,
+        result: Result<(Option<SessionAccount>, u64), String>,
         cx: &mut Context<Self>,
     ) {
         self.tools.moving_account.remove(id);
         match result {
-            Ok(account) => {
-                self.source.set_session_account(id, account);
+            Ok((account, revision)) => {
+                if self
+                    .source
+                    .set_session_account(id, account.clone(), revision)
+                {
+                    self.accounts.note_codex_move(id, account.as_ref());
+                }
                 self.take_live();
                 self.row_accounts = self.row_accounts();
             }

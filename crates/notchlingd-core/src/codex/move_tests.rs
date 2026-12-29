@@ -878,3 +878,6 @@ fn switching_active_account_keeps_records_and_routes_each_session() {
 
 #[path = "move_round2_tests.rs"]
 mod round2;
+
+#[path = "move_review_tests.rs"]
+mod review;

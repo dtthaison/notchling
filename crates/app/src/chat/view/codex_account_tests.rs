@@ -430,6 +430,7 @@ fn live_account_overlay_sets_button_and_sidebar_before_reload(cx: &mut TestAppCo
                     id: "acct-2222222222222222".into(),
                     label: "s***@e***.com".into(),
                 }),
+                0,
             );
             view.take_live();
             let s = view.selected_session().unwrap();
@@ -491,6 +492,7 @@ fn the_sidebar_as_drawn_marks_a_session_on_another_account(cx: &mut TestAppConte
                     id: "acct-2222222222222222".into(),
                     label: "s***@e***.com".into(),
                 }),
+                0,
             );
             view.take_live();
             let drawn = super::sidebar::model(view, cx).accounts;
@@ -504,3 +506,6 @@ fn the_sidebar_as_drawn_marks_a_session_on_another_account(cx: &mut TestAppConte
         });
     });
 }
+
+#[path = "codex_account_review_tests.rs"]
+mod review;

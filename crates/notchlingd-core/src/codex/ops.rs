@@ -86,6 +86,8 @@ pub struct CodexOps {
     sink: Arc<RoomSink>,
     #[cfg(test)]
     on_bring_home: OnceLock<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(test)]
+    on_resolved: OnceLock<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl CodexOps {
@@ -133,6 +135,8 @@ impl CodexOps {
             sink,
             #[cfg(test)]
             on_bring_home: OnceLock::new(),
+            #[cfg(test)]
+            on_resolved: OnceLock::new(),
         }
     }
 
@@ -636,14 +640,9 @@ impl RoomSink {
             (AgentGroup::Completed, "Idle".to_string())
         };
         let mut value = serde_json::to_value(agent).unwrap_or(Value::Null);
-        if let Some((id, label)) = self
-            .account_lookup
-            .get()
-            .and_then(|lookup| lookup(&row_id(session)))
-        {
-            if let Some(obj) = value.as_object_mut() {
-                obj.insert("account".to_string(), json!({"id": id, "label": label}));
-            }
+        if let Some(lookup) = self.account_lookup.get() {
+            let row = row_id(session);
+            lookup(&row).mark(&row, &mut value);
         }
         value
     }
@@ -699,7 +698,7 @@ impl TurnSink for RoomSink {
 
 #[path = "lanes.rs"]
 mod lanes;
-pub use lanes::{masked_label, StoreLanes};
+pub use lanes::{masked_label, CodexAccountsLookup, PinnedRows, StoreLanes};
 
 #[path = "move_ops.rs"]
 mod move_ops;

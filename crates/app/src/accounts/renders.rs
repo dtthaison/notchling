@@ -436,6 +436,7 @@ pub fn snapshot(shown: Shown) -> Snapshot {
         }],
         codex_lanes_supported: false,
         codex_accounts: Vec::new(),
+        codex_sessions: BTreeMap::new(),
         providers: ProviderList {
             accounts_on: on,
             providers: vec![desktop, codex, antigravity],

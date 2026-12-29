@@ -135,6 +135,7 @@ pub struct View {
     pub shells: Vec<Agent>,
     pub remote_codex: Vec<Agent>,
     pub others: Option<Others>,
+    pub kept: Option<Others>,
     pub job_marks: Arc<JobMarks>,
     pub prompts: Option<Vec<Value>>,
     pub tools: ToolLive,
@@ -180,6 +181,7 @@ struct State {
     shells: Vec<Agent>,
     remote_codex: Vec<Agent>,
     others: Option<Others>,
+    kept: Option<Others>,
     job_marks: Arc<JobMarks>,
     prompts: Option<Vec<Value>>,
     tools: ToolLive,
@@ -274,6 +276,7 @@ impl Shared {
         self.set_prompts(None);
         self.set_shells(Vec::new());
         self.set_remote_codex(Vec::new());
+        self.keep_accounts();
         self.set_others(None);
         self.clear_outbox_rows();
         self.reseed_asks(AskFeed::default());
@@ -381,10 +384,12 @@ impl SessionSource {
         &self,
         id: &str,
         account: Option<crate::tools::live::SessionAccount>,
-    ) {
+        revision: u64,
+    ) -> bool {
         let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.tools.set_account(id, account);
+        let newest = state.tools.set_account(id, account, revision);
         state.generation += 1;
+        newest
     }
 
     fn with_link(link: Link) -> SessionSource {
@@ -395,6 +400,7 @@ impl SessionSource {
                     shells: Vec::new(),
                     remote_codex: Vec::new(),
                     others: None,
+                    kept: None,
                     job_marks: Arc::default(),
                     prompts: None,
                     tools: ToolLive::default(),
@@ -462,6 +468,7 @@ impl SessionSource {
             shells: state.shells.clone(),
             remote_codex: state.remote_codex.clone(),
             others: state.others.clone(),
+            kept: state.kept.clone(),
             job_marks: state.job_marks.clone(),
             prompts: state.prompts.clone(),
             tools: state.tools.clone(),

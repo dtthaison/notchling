@@ -87,6 +87,7 @@ pub struct ChatTools {
     pub elsewhere: Arc<BTreeSet<String>>,
     pub failed_rows: Arc<BTreeMap<String, String>>,
     pub others_accounts: Arc<BTreeMap<String, crate::tools::live::SessionAccount>>,
+    pub listed: Arc<BTreeSet<String>>,
     pub moving_account: HashSet<String>,
     pub job_marks: Arc<crate::session_source::JobMarks>,
     pub held: BTreeSet<String>,
@@ -157,6 +158,7 @@ impl ChatTools {
             elsewhere: Arc::default(),
             failed_rows: Arc::default(),
             others_accounts: Arc::default(),
+            listed: Arc::default(),
             moving_account: HashSet::new(),
             job_marks: Arc::default(),
             held: BTreeSet::new(),
@@ -444,9 +446,11 @@ impl ChatView {
         self.forget_ended_stop(&view.tools);
         self.tools.live = view.tools;
         let others = view.others.unwrap_or_default();
-        self.tools.elsewhere = others.elsewhere;
-        self.tools.failed_rows = others.failed;
-        self.tools.others_accounts = others.accounts;
+        self.tools.elsewhere = others.elsewhere.clone();
+        self.tools.failed_rows = others.failed.clone();
+        let known = view.kept.unwrap_or(others);
+        self.tools.others_accounts = known.accounts;
+        self.tools.listed = known.listed;
         self.tools.job_marks = view.job_marks;
     }
 

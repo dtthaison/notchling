@@ -175,7 +175,7 @@ fn button_label_prefers_session_email_then_lane_label_then_row_label_then_active
 #[test]
 fn menu_for_unrecorded_session_checks_follow_active_and_filters_org() {
     let s = snap();
-    let menu = account_menu(&s, None, false).expect("menu");
+    let menu = account_menu(&s, None, None, false).expect("menu");
     let titles: Vec<&str> = menu.targets.iter().map(|x| x.title.as_str()).collect();
     assert_eq!(
         titles,
@@ -221,7 +221,7 @@ fn menu_for_unrecorded_session_checks_follow_active_and_filters_org() {
 fn menu_for_pinned_session_checks_its_own_account() {
     let s = snap();
     let own = acct("acct-2222222222222222", "s***@e***.com");
-    let menu = account_menu(&s, Some(&own), false).expect("menu");
+    let menu = account_menu(&s, Some(&own), None, false).expect("menu");
     assert!(menu.entries.contains(&Entry::Target {
         index: 0,
         current: false,
@@ -236,11 +236,11 @@ fn menu_for_pinned_session_checks_its_own_account() {
 fn menu_is_absent_when_unsupported_or_only_one_saved_account() {
     let mut unsupported = snap();
     unsupported.codex_lanes_supported = false;
-    assert_eq!(account_menu(&unsupported, None, false), None);
+    assert_eq!(account_menu(&unsupported, None, None, false), None);
 
     let mut single = snap();
     single.codex_accounts.truncate(1);
-    assert_eq!(account_menu(&single, None, false), None);
+    assert_eq!(account_menu(&single, None, None, false), None);
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn a_session_pinned_to_a_removed_account_can_go_back_with_one_account_left() {
     let mut single = snap();
     single.codex_accounts.truncate(1);
     let removed = acct("acct-9999999999999999", "g***@e***.com");
-    let menu = account_menu(&single, Some(&removed), false).expect("menu");
+    let menu = account_menu(&single, Some(&removed), None, false).expect("menu");
     assert_eq!(menu.targets[0].place, Place::Active);
     assert_eq!(menu.target_disabled(0), None);
 }
@@ -257,7 +257,7 @@ fn a_session_pinned_to_a_removed_account_can_go_back_with_one_account_left() {
 fn running_turn_disables_move_rows_with_wait_note_and_keeps_check() {
     let s = snap();
     let own = acct("acct-2222222222222222", "s***@e***.com");
-    let menu = account_menu(&s, Some(&own), true).expect("menu");
+    let menu = account_menu(&s, Some(&own), None, true).expect("menu");
     for i in 0..menu.targets.len() {
         assert_eq!(
             menu.target_disabled(i),
@@ -278,7 +278,7 @@ fn running_turn_disables_move_rows_with_wait_note_and_keeps_check() {
 fn removed_recorded_account_keeps_follow_active_without_other_org_accounts() {
     let s = snap();
     let removed = acct("acct-9999999999999999", "g***@e***.com");
-    let menu = account_menu(&s, Some(&removed), false).expect("menu");
+    let menu = account_menu(&s, Some(&removed), None, false).expect("menu");
     assert_eq!(menu.targets.len(), 1);
     assert_eq!(menu.targets[0].place, Place::Active);
     assert!(menu.entries.contains(&Entry::Target {
@@ -291,7 +291,7 @@ fn removed_recorded_account_keeps_follow_active_without_other_org_accounts() {
 fn unavailable_account_without_opaque_id_is_disabled() {
     let mut s = snap();
     s.codex_accounts[2].opaque_id = None;
-    let menu = account_menu(&s, None, false).expect("menu");
+    let menu = account_menu(&s, None, None, false).expect("menu");
     assert_eq!(
         menu.target_detail(3),
         Some(t::chat::codex_menu_unavailable())
@@ -353,6 +353,16 @@ fn limits_follow_the_sessions_account_and_prefer_newer_report() {
 
     let removed = acct("acct-9999999999999999", "g***@e***.com");
     assert!(limits_for_session(&s, Some(&removed)).is_none());
+}
+
+#[test]
+fn listed_limits_are_ignored_while_accounts_are_off() {
+    let mut s = snap();
+    s.providers.accounts_on = false;
+    s.usage.clear();
+    let spare = acct("acct-2222222222222222", "s***@e***.com");
+    assert!(limits_for_session(&s, None).is_none());
+    assert!(limits_for_session(&s, Some(&spare)).is_none());
 }
 
 #[test]

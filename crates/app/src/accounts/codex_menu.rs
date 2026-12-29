@@ -42,6 +42,12 @@ fn raw_id<'a>(s: &'a Snapshot, pinned: Option<&SessionAccount>) -> Option<&'a st
     }
 }
 
+fn organization_of<'a>(s: &'a Snapshot, raw: Option<&str>) -> Option<&'a str> {
+    let raw = raw?;
+    let account = s.codex_accounts.iter().find(|a| a.id == raw)?;
+    account.organization.as_deref()
+}
+
 pub fn account_label(s: &Snapshot, pinned: Option<&SessionAccount>) -> Option<String> {
     let Some(pinned) = pinned else {
         return saved(s, active_raw(s)?).map(|a| a.email.clone());
@@ -73,22 +79,26 @@ fn limit_detail(account: &CodexLaneAccount, s: &Snapshot) -> Option<String> {
 pub fn account_menu(
     s: &Snapshot,
     pinned: Option<&SessionAccount>,
+    recorded: Option<&str>,
     running: bool,
 ) -> Option<AccountMenu> {
     if !menu_supported(s, pinned) {
         return None;
     }
-    let organization = raw_id(s, pinned)
-        .and_then(|raw| s.codex_accounts.iter().find(|a| a.id == raw))
-        .and_then(|a| a.organization.as_deref());
+    let organization =
+        organization_of(s, raw_id(s, pinned)).or(recorded.filter(|_| pinned.is_some()));
     let wait = running.then(t::chat::codex_move_wait_turn);
+    let elsewhere = organization
+        .zip(organization_of(s, active_raw(s)))
+        .filter(|(session, active)| session != active)
+        .map(|_| t::chat::codex_move_other_organization());
     let mut targets = vec![Target {
         title: t::chat::codex_follow_active().to_owned(),
         place: Place::Active,
         account: None,
     }];
     let mut details = vec![None];
-    let mut disabled = vec![wait];
+    let mut disabled = vec![wait.or(elsewhere)];
     let mut current = pinned.is_none().then_some(0);
     let listed = s
         .codex_accounts
@@ -162,7 +172,8 @@ fn newest_report(s: &Snapshot, raw: &str) -> Option<UsageReport> {
         .codex_accounts
         .iter()
         .find(|a| a.id == raw)
-        .and_then(|a| a.limits.as_ref());
+        .and_then(|a| a.limits.as_ref())
+        .filter(|_| s.providers.accounts_on);
     let read = s.usage.get(CODEX).and_then(|reports| reports.get(raw));
     [read, listed]
         .into_iter()

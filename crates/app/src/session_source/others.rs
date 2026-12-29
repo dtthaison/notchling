@@ -8,7 +8,7 @@ use notchling_local_api::{ops, topics, Client, ClientError, ClientKind, ConnectO
 use serde_json::{json, Value};
 
 use super::{Shared, SourceConfig};
-use crate::tools::live::{parse_session_account, SessionAccount};
+use crate::tools::live::{parse_account_revision, parse_session_account, SessionAccount};
 
 const FIRST_LIST_WAIT: Duration = Duration::from_secs(1);
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -21,10 +21,14 @@ pub struct Others {
     pub failed: Arc<BTreeMap<String, String>>,
     pub went_on: Arc<BTreeSet<String>>,
     pub accounts: Arc<BTreeMap<String, SessionAccount>>,
+    pub listed: Arc<BTreeSet<String>>,
+    pub revisions: Arc<BTreeMap<String, u64>>,
 }
 
 impl Others {
     pub fn new(rows: Vec<Agent>, delegated: Vec<Agent>) -> Others {
+        let listed = rows.iter().chain(delegated.iter());
+        let listed = listed.map(|agent| agent.id.clone()).collect();
         Others {
             rows: Arc::new(rows),
             delegated: Arc::new(delegated),
@@ -32,7 +36,30 @@ impl Others {
             failed: Arc::default(),
             went_on: Arc::default(),
             accounts: Arc::default(),
+            listed: Arc::new(listed),
+            revisions: Arc::default(),
         }
+    }
+
+    fn revision(&self, id: &str) -> u64 {
+        self.revisions.get(id).copied().unwrap_or(0)
+    }
+
+    fn accounts_only(&self) -> Others {
+        Others {
+            accounts: self.accounts.clone(),
+            listed: self.listed.clone(),
+            ..Others::default()
+        }
+    }
+
+    fn note_account(&mut self, id: &str, account: Option<&SessionAccount>) {
+        Arc::make_mut(&mut self.listed).insert(id.to_owned());
+        let accounts = Arc::make_mut(&mut self.accounts);
+        match account {
+            Some(account) => accounts.insert(id.to_owned(), account.clone()),
+            None => accounts.remove(id),
+        };
     }
 
     fn ids(&self) -> impl Iterator<Item = &str> {
@@ -44,6 +71,7 @@ impl Others {
         self.elsewhere = Arc::new(flagged_ids(rows.clone(), "elsewhere"));
         self.went_on = Arc::new(flagged_ids(rows.clone(), "wentOn"));
         self.accounts = Arc::new(rows.clone().filter_map(row_account).collect());
+        self.revisions = Arc::new(rows.clone().filter_map(row_revision).collect());
         self.failed = Arc::new(rows.filter_map(turn_failed).collect());
         self
     }
@@ -69,6 +97,11 @@ impl Others {
 fn row_account(row: &Value) -> Option<(String, SessionAccount)> {
     let id = row.get("id")?.as_str()?;
     Some((id.to_owned(), parse_session_account(row)?))
+}
+
+fn row_revision(row: &Value) -> Option<(String, u64)> {
+    let id = row.get("id")?.as_str()?;
+    Some((id.to_owned(), parse_account_revision(row)))
 }
 
 fn turn_failed(row: &Value) -> Option<(String, String)> {
@@ -167,10 +200,34 @@ impl FirstList {
 impl Shared {
     pub(super) fn first_others(&self, list: Others) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = &mut *state;
         if state.others.is_none() {
+            for id in list.listed.iter() {
+                let revision = list.revision(id);
+                if revision > state.tools.account_revision(id) {
+                    state.tools.raise_account_revision(id, revision);
+                    state.tools.accounts.remove(id);
+                }
+            }
+            state.kept = None;
             state.others = Some(list);
             state.generation += 1;
         }
+    }
+
+    pub(super) fn keep_accounts(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = &mut *state;
+        let mut kept = state
+            .others
+            .as_ref()
+            .map(Others::accounts_only)
+            .or_else(|| state.kept.take())
+            .unwrap_or_default();
+        for (id, account) in &state.tools.accounts {
+            kept.note_account(id, account.as_ref());
+        }
+        state.kept = Some(kept);
     }
 
     pub(super) fn set_job_marks(&self, marks: JobMarks) {
@@ -191,8 +248,18 @@ impl Shared {
                     state.tools.listed_again(id);
                 }
             }
-            for id in others.iter().flat_map(Others::ids) {
-                state.tools.accounts.remove(id);
+            if let Some(now) = &others {
+                for id in now.ids() {
+                    if state.tools.raise_account_revision(id, now.revision(id)) {
+                        state.tools.accounts.remove(id);
+                    } else if let Some(was) = state.others.as_ref() {
+                        if was.listed.contains(id) {
+                            let held = was.accounts.get(id).cloned();
+                            state.tools.accounts.entry(id.to_owned()).or_insert(held);
+                        }
+                    }
+                }
+                state.kept = None;
             }
             for id in others.iter().flat_map(|now| now.went_on.iter()) {
                 state.tools.went_on(id);

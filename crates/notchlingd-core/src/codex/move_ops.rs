@@ -1,25 +1,22 @@
-use super::lanes::{masked_label, StoreLanes};
+use super::lanes::{masked_label, rollout_of, StoreLanes};
 use super::{row_id, CodexOps, ID_PREFIX};
 use crate::acting_events::Target;
 use crate::acting_ops::{bad, text_arg};
 use notchling_engine::accounts::codex::store::lane::{
-    drop_session_account, session_account, set_session_account_pruning, AccountIssue, LaneError,
+    drop_session_account, session_lane, set_session_account_pruning, AccountIssue, LaneError,
 };
 use notchling_engine::accounts::ids::is_hex_id;
-use notchling_engine::organizations::Organizations;
 use notchling_engine::providers::{AccountProvider, ProviderId};
 use notchling_engine::tools::codex::history::{self, StageError, SyncBack};
-use notchling_engine::tools::codex::list::find_rollout;
 use notchling_engine::tools::codex::plan::valid_session_id;
 use notchling_engine::tools::codex::turn_lane::TurnLanes;
 use notchling_engine::tools::codex::writer::{self, LockError};
-use notchling_engine::transcript::codex::meta;
 use notchling_events::kinds::agents::ControlAction;
 use notchling_events::Ref;
 use notchling_local_api::{ApiError, ErrorCode};
 use notchling_locale::chat;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 const MAX_ACCOUNT_BYTES: usize = 200;
@@ -34,23 +31,6 @@ fn forbidden(why: &str, reason: &str) -> ApiError {
 
 fn bad_why(why: &str, reason: &str) -> ApiError {
     bad(why).with_reason(reason)
-}
-
-fn find_in_any(shared_sessions: &Path, lane_homes: &[PathBuf], session: &str) -> Option<PathBuf> {
-    if let Some(path) = find_rollout(shared_sessions, session) {
-        return Some(path);
-    }
-    for lane_home in lane_homes {
-        let sessions = lane_home.join("sessions");
-        if std::fs::symlink_metadata(&sessions)
-            .is_ok_and(|meta| !meta.file_type().is_symlink() && meta.is_dir())
-        {
-            if let Some(path) = find_rollout(&sessions, session) {
-                return Some(path);
-            }
-        }
-    }
-    None
 }
 
 fn session_account_arg(args: &Value) -> Result<&str, ApiError> {
@@ -73,27 +53,6 @@ fn matches_codex_move(args: &Value) -> Option<bool> {
                 .is_some_and(|id| id.starts_with(ID_PREFIX)),
         ),
         Some(_) => None,
-    }
-}
-
-struct FolderOwner {
-    organization: String,
-    assigned: bool,
-}
-
-fn folder_owner(lanes: &StoreLanes, home: &Path, rollout: &Path) -> Option<FolderOwner> {
-    let orgs = Organizations::new(lanes.data_dir()).with_home(home);
-    let view = orgs.view();
-    if view.is_closed() {
-        None
-    } else {
-        meta(&rollout.to_string_lossy()).map(|m| {
-            let found = view.folder_here(Path::new(&m.cwd), home);
-            FolderOwner {
-                assigned: found.folder.is_some(),
-                organization: found.organization,
-            }
-        })
     }
 }
 
@@ -128,6 +87,11 @@ impl CodexOps {
     #[cfg(test)]
     pub(super) fn set_on_bring_home(&self, hook: Arc<dyn Fn() + Send + Sync>) {
         let _ = self.on_bring_home.set(hook);
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_on_resolved(&self, hook: Arc<dyn Fn() + Send + Sync>) {
+        let _ = self.on_resolved.set(hook);
     }
 
     pub fn move_busy(&self, session: &str) -> Option<&'static str> {
@@ -223,12 +187,16 @@ impl CodexOps {
             (Some(raw), Some((opaque, label)))
         };
 
+        #[cfg(test)]
+        if let Some(hook) = self.on_resolved.get() {
+            hook();
+        }
         let guard = self
             .runs
             .try_begin_move(&session)
             .map_err(|_| failed(chat::codex_move_running(), "turn_running"))?;
         let lane_homes = lanes.lane_homes();
-        let rollout = find_in_any(&self.sessions_dir(), &lane_homes, &session)
+        let rollout = rollout_of(&self.sessions_dir(), &lane_homes, &session)
             .ok_or_else(|| bad_why(chat::codex_move_no_session(), "no_session"))?;
         if self.left_running(&session) {
             return Err(failed(chat::codex_move_running(), "turn_running"));
@@ -246,39 +214,49 @@ impl CodexOps {
         if writer::locked_in_any(extra_homes.iter().map(PathBuf::as_path), &session) {
             return Err(failed(chat::codex_open_elsewhere(), "open_elsewhere"));
         }
-        let recorded = session_account(lanes.data_dir(), &session).map_err(|err| match err {
+        let recorded = session_lane(lanes.data_dir(), &session).map_err(|err| match err {
             LaneError::StoreBusy => failed(chat::codex_account_unavailable(), "store_busy"),
             _ => failed(chat::codex_move_record_damaged(), "record_damaged"),
         })?;
         let state = lanes.store().state();
         let is_saved = |raw: &str| state.accounts.iter().any(|a| a.id == raw);
-        let recorded_removed = recorded.as_deref().is_some_and(|raw| !is_saved(raw));
-        let present_raw = recorded.as_deref().or(state.active_id.as_deref());
+        if target_raw_id.as_deref().is_some_and(|raw| !is_saved(raw)) {
+            return Err(bad_why(chat::codex_move_unknown_account(), "no_account"));
+        }
+        let recorded_removed = recorded
+            .as_ref()
+            .is_some_and(|entry| !is_saved(&entry.account));
         let target_raw = if following_active {
             state.active_id.as_deref()
         } else {
             target_raw_id.as_deref()
         };
-        if let Some(target_raw) = target_raw {
-            let (present_org, assigned) = match present_raw.filter(|raw| is_saved(raw)) {
-                Some(raw) => (lanes.account_org(raw, &self.setup.home), true),
-                None => folder_owner(lanes, &self.setup.home, &rollout)
-                    .map_or((None, false), |f| (Some(f.organization), f.assigned)),
+        let home = &self.setup.home;
+        let target_org = target_raw.and_then(|raw| lanes.account_org(raw, home));
+        if target_raw.is_some() {
+            let session_org = match &recorded {
+                Some(entry) => lanes.session_organization(
+                    home,
+                    lanes.account_org(&entry.account, home),
+                    entry.organization.as_deref(),
+                    || Some(rollout.clone()),
+                ),
+                None => match state.active_id.as_deref().filter(|raw| is_saved(raw)) {
+                    Some(raw) => lanes.account_org(raw, home),
+                    None => lanes
+                        .folder_owner(home, || Some(rollout.clone()))
+                        .map(|owner| owner.organization),
+                },
             };
-            if !(following_active && recorded_removed && !assigned) {
-                let Some(present_org) = present_org else {
+            if !(following_active && recorded_removed && session_org.is_none()) {
+                let (Some(session_org), Some(target_org)) = (session_org, target_org.as_ref())
+                else {
                     return Err(forbidden(
                         chat::codex_move_unknown_organization(),
                         "unknown_owner",
                     ));
                 };
-                let Some(target_org) = lanes.account_org(target_raw, &self.setup.home) else {
-                    return Err(forbidden(
-                        chat::codex_move_unknown_organization(),
-                        "unknown_owner",
-                    ));
-                };
-                if present_org != target_org {
+                if session_org != *target_org {
                     return Err(forbidden(
                         chat::codex_move_other_organization(),
                         "other_organization",
@@ -316,15 +294,14 @@ impl CodexOps {
                 &lane_homes,
                 &session,
                 raw,
+                target_org.as_deref(),
             )
         };
-        if let Err(err) = written {
-            return Err(match err {
-                LaneError::Full => failed(chat::codex_move_record_full(), "full"),
-                LaneError::StoreBusy => failed(chat::codex_account_unavailable(), "store_busy"),
-                _ => failed(chat::codex_account_unavailable(), "unavailable"),
-            });
-        }
+        let revision = written.map_err(|err| match err {
+            LaneError::Full => failed(chat::codex_move_record_full(), "full"),
+            LaneError::StoreBusy => failed(chat::codex_account_unavailable(), "store_busy"),
+            _ => failed(chat::codex_account_unavailable(), "unavailable"),
+        })?;
         drop(shared_lock);
         drop(guard);
 
@@ -334,11 +311,15 @@ impl CodexOps {
         }
         let account_json =
             target_account.map(|(opaque, label)| json!({"id": opaque, "label": label}));
-        Ok(json!({
+        let mut reply = json!({
             "id": row_id(&session),
             "session": session,
             "account": account_json,
             "followingActive": following_active,
-        }))
+        });
+        if revision > 0 {
+            reply["accountRevision"] = json!(revision);
+        }
+        Ok(reply)
     }
 }

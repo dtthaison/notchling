@@ -24,10 +24,17 @@ pub fn parse_session_account(row: &Value) -> Option<SessionAccount> {
     })
 }
 
+pub fn parse_account_revision(row: &Value) -> u64 {
+    row.get("accountRevision")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ToolLive {
     pub rows: BTreeMap<String, Option<Agent>>,
     pub accounts: BTreeMap<String, Option<SessionAccount>>,
+    pub account_revisions: BTreeMap<String, u64>,
     pub codex_running: BTreeSet<String>,
     pub codex_ended: BTreeSet<String>,
     pub codex_waiting: BTreeMap<String, usize>,
@@ -130,7 +137,8 @@ impl ToolLive {
                     Some(row) => {
                         if let Ok(agent) = serde_json::from_value::<Agent>(row.clone()) {
                             self.rows.insert(id.to_owned(), Some(agent));
-                            self.set_account(id, parse_session_account(row));
+                            let account = parse_session_account(row);
+                            self.set_account(id, account, parse_account_revision(row));
                         }
                     }
                 }
@@ -261,8 +269,29 @@ impl ToolLive {
         self.codex_waiting.get(id).copied().unwrap_or(0)
     }
 
-    pub fn set_account(&mut self, id: &str, account: Option<SessionAccount>) {
-        self.accounts.insert(id.to_owned(), account);
+    pub fn set_account(
+        &mut self,
+        id: &str,
+        account: Option<SessionAccount>,
+        revision: u64,
+    ) -> bool {
+        let newest = self.raise_account_revision(id, revision);
+        if newest {
+            self.accounts.insert(id.to_owned(), account);
+        }
+        newest
+    }
+
+    pub fn account_revision(&self, id: &str) -> u64 {
+        self.account_revisions.get(id).copied().unwrap_or(0)
+    }
+
+    pub fn raise_account_revision(&mut self, id: &str, revision: u64) -> bool {
+        let newest = revision >= self.account_revision(id);
+        if newest {
+            self.account_revisions.insert(id.to_owned(), revision);
+        }
+        newest
     }
 
     pub fn overlay(&self, rows: &mut Vec<Agent>) {

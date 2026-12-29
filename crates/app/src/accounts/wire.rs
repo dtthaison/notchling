@@ -5,6 +5,8 @@ use notchling_engine::limits::report::UsageReport;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
+use crate::tools::live::{parse_session_account, SessionAccount};
+
 #[derive(Clone, PartialEq)]
 pub struct Call {
     pub op: &'static str,
@@ -248,11 +250,18 @@ pub struct CodexLaneAccount {
     pub sessions: usize,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CodexSession {
+    pub account: SessionAccount,
+    pub organization: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LanesReply {
     pub lanes: Vec<Lane>,
     pub codex_supported: bool,
     pub codex_accounts: Vec<CodexLaneAccount>,
+    pub codex_sessions: BTreeMap<String, CodexSession>,
 }
 
 pub fn parse_lanes(v: &Value) -> Vec<Lane> {
@@ -277,7 +286,22 @@ pub fn parse_lanes_reply(v: &Value) -> LanesReply {
             .iter()
             .filter_map(codex_lane_account)
             .collect(),
+        codex_sessions: v
+            .get("codexSessions")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .filter_map(codex_session)
+            .collect(),
     }
+}
+
+fn codex_session((id, v): (&String, &Value)) -> Option<(String, CodexSession)> {
+    let session = CodexSession {
+        account: parse_session_account(v)?,
+        organization: text(v, "organization"),
+    };
+    Some((id.clone(), session))
 }
 
 fn codex_lane_account(v: &Value) -> Option<CodexLaneAccount> {

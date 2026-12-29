@@ -12,6 +12,7 @@ use crate::chat::limit_ring as rules;
 use crate::chat::pickers::{self, Menu, MODEL, RESET};
 use crate::chat::view::limit_ring::Shown;
 use crate::chat::view::ChatView;
+use crate::tools::live::parse_account_revision;
 use crate::tools::requests::{codex_send_draft, codex_stop, is_draft};
 use notchling_engine::tools::codex::models;
 
@@ -119,7 +120,8 @@ impl ChatTool for Codex {
 
     fn account(&self, view: &ChatView, session: &Session) -> Option<AccountButton> {
         let id = &session.agent.id;
-        let text = codex_menu::account_label(&view.accounts.snapshot(), view.pinned_account(id))?;
+        let s = view.accounts.snapshot();
+        let text = codex_menu::account_label(&s, view.pinned_account(id, &s))?;
         let tip = if view.tools.moving_account.contains(id) {
             t::chat::codex_account_tip_moving()
         } else {
@@ -149,7 +151,10 @@ impl ChatTool for Codex {
             return None;
         }
         let running = view.turn_here(id) || self.working(session);
-        codex_menu::account_menu(&view.accounts.snapshot(), view.pinned_account(id), running)
+        let s = view.accounts.snapshot();
+        let recorded = s.codex_sessions.get(id);
+        let recorded = recorded.and_then(|held| held.organization.as_deref());
+        codex_menu::account_menu(&s, view.pinned_account(id, &s), recorded, running)
     }
 
     fn account_move(
@@ -172,7 +177,8 @@ impl ChatTool for Codex {
                 .background_executor()
                 .spawn(async move {
                     let reply = acts.actions.send(&request)?;
-                    codex_menu::parse_move_reply(&reply).map_err(str::to_owned)
+                    let account = codex_menu::parse_move_reply(&reply).map_err(str::to_owned)?;
+                    Ok((account, parse_account_revision(&reply)))
                 })
                 .await;
             this.update(cx, |view, cx| view.finish_account_move(&id, result, cx))
@@ -187,7 +193,7 @@ impl ChatTool for Codex {
 
     fn limits(&self, view: &ChatView, session: &Session) -> Option<Shown> {
         let s = view.accounts.snapshot();
-        let pinned = view.pinned_account(&session.agent.id);
+        let pinned = view.pinned_account(&session.agent.id, &s);
         let (report, plan) = codex_menu::limits_for_session(&s, pinned)?;
         Some(Shown {
             pools: vec![rules::Pool::unnamed(rules::codex_limits(&report))],

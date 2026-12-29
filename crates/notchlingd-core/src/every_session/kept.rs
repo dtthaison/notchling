@@ -190,7 +190,7 @@ pub(crate) struct Lists {
     pub elsewhere: HashSet<String>,
     pub rows: Vec<Agent>,
     pub delegated: Vec<Agent>,
-    pub accounts: HashMap<String, (String, String)>,
+    pub accounts: super::PinnedRows,
 }
 
 pub(crate) struct Kept {
@@ -251,7 +251,7 @@ impl Kept {
         let _ = self.codex_account.set(lookup);
     }
 
-    pub fn codex_accounts(&self) -> HashMap<String, (String, String)> {
+    pub fn codex_accounts(&self) -> super::PinnedRows {
         self.codex_account
             .get()
             .map(|lookup| lookup())

@@ -255,6 +255,7 @@ impl Ctx {
         if let Some((codex, home)) = self.codex_lanes.get() {
             reply["codexLanesSupported"] = json!(codex.supported());
             reply["codexAccounts"] = json!(codex.accounts_json(home));
+            reply["codexSessions"] = codex.sessions_json(home);
         }
         reply
     }

@@ -368,6 +368,10 @@ impl CodexStore {
         self.all_seat_dirs()
     }
 
+    pub fn shared_sessions_dir(&self) -> PathBuf {
+        self.paths.home.join("sessions")
+    }
+
     pub fn lane_homes(&self) -> Vec<PathBuf> {
         Self::list_dirs(&self.lane_root())
     }

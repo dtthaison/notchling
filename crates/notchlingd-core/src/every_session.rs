@@ -19,7 +19,7 @@ use notchling_engine::tools::codex::list as codex_list;
 use notchling_engine::tools::notchling_agent::list as notchling_list;
 use notchling_local_api::ApiError;
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -46,7 +46,7 @@ pub const ANTIGRAVITY: &str = "antigravity";
 pub const NOTCHLING: &str = "notchling";
 
 pub type Running = Box<dyn Fn() -> HashSet<String> + Send + Sync>;
-pub type CodexAccountsLookup = Arc<dyn Fn() -> HashMap<String, (String, String)> + Send + Sync>;
+pub use crate::codex_ops::{CodexAccountsLookup, PinnedRows};
 
 pub struct EverySession {
     agent_home: PathBuf,
@@ -354,16 +354,14 @@ fn as_values(
     agents: &[Agent],
     elsewhere: &HashSet<String>,
     kept: &Kept,
-    codex_accounts: &HashMap<String, (String, String)>,
+    pinned: &PinnedRows,
 ) -> Vec<Value> {
     agents
         .iter()
         .filter_map(|agent| {
             let mut value = serde_json::to_value(agent).ok()?;
             value["tool"] = json!(tool_of(&agent.id));
-            if let Some((id, label)) = codex_accounts.get(&agent.id) {
-                value["account"] = json!({"id": id, "label": label});
-            }
+            pinned.mark(&agent.id, &mut value);
             if elsewhere.contains(&agent.id) {
                 value["elsewhere"] = json!(true);
             }

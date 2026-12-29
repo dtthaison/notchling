@@ -113,6 +113,7 @@ fn session_changed_sets_and_clears_account_and_set_account_updates_live() {
             id: "acct-1111111111111111".into(),
             label: "m***@e***.com".into(),
         }),
+        0,
     );
     assert_eq!(
         live.accounts.get("codex:s1"),
@@ -132,6 +133,7 @@ fn a_newer_list_has_the_last_word_over_what_a_move_said() {
             id: "acct-1111111111111111".into(),
             label: "m***@e***.com".into(),
         }),
+        0,
     );
     source.seed_event(Event {
         event: topics::SESSIONS_OTHERS.into(),

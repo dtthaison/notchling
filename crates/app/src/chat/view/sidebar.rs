@@ -159,7 +159,7 @@ pub(super) fn model(view: &ChatView, _: &App) -> SidebarModel {
         &accounts,
         view.daemon_note,
     )
-    .with_session_accounts(|id| view.pinned_account(id), &accounts)
+    .with_session_accounts(|id| view.pinned_account(id, &accounts), &accounts)
     .with_nodes(&view.nodes())
     .with_folders(&view.folders_gone, &view.sessions)
     .with_asks(&view.source.asks(), &view.sessions)

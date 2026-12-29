@@ -4,6 +4,7 @@ use crate::acting_ops::Room;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_local_api::topics;
 use notchling_platform::watch::Batch;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use tempfile::TempDir;
@@ -104,10 +105,13 @@ fn codex_account_record_is_read_once_per_list_and_per_change_event() {
             "acct-0123456789abcdef".to_owned(),
             "a***@w***.com".to_owned(),
         );
-        HashMap::from([
-            ("codex:r1".to_owned(), pair.clone()),
-            ("codex:d1".to_owned(), pair),
-        ])
+        PinnedRows {
+            revision: 7,
+            accounts: HashMap::from([
+                ("codex:r1".to_owned(), pair.clone()),
+                ("codex:d1".to_owned(), pair),
+            ]),
+        }
     }));
 
     let values = every.values(AT);
@@ -135,6 +139,13 @@ fn codex_account_record_is_read_once_per_list_and_per_change_event() {
     every.close();
     assert_eq!(event["rows"].as_array().unwrap().len(), 5);
     assert_eq!(event["delegated"].as_array().unwrap().len(), 2);
+    let sent = event["rows"].as_array().unwrap().iter();
+    assert!(sent.clone().all(|row| row["accountRevision"] == 7));
+    assert_eq!(
+        sent.filter(|row| row.get("account").is_some()).count(),
+        1,
+        "{event}"
+    );
     assert_eq!(
         calls.load(Ordering::SeqCst),
         1,
