@@ -61,11 +61,8 @@ fn agent_sessions_list_others_returns_opaque_codex_account_id() {
         },
     ));
     let (_tmp, _flag, _, limits_raw) = limits_rig();
-    let store_lanes = Arc::new(StoreLanes::new(
-        store,
-        layout.data_dir.clone(),
-        Arc::new(limits_raw),
-    ));
+    let limits = Arc::new(limits_raw);
+    let store_lanes = Arc::new(StoreLanes::new(store, layout.data_dir.clone(), &limits));
     let every = Arc::new(EverySession::new(&layout));
     every.attach_codex_account(store_lanes.session_accounts_lookup());
     let ops = w

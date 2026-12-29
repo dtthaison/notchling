@@ -218,7 +218,7 @@ fn live_lanes_summary_filters_org_masks_ids_and_reads_no_keychain_or_procs() {
 
     let (_tmp, _flag, _, limits_raw) = limits_rig();
     let limits = Arc::new(limits_raw);
-    let lanes = Arc::new(StoreLanes::new(store.clone(), data.clone(), limits));
+    let lanes = Arc::new(StoreLanes::new(store.clone(), data.clone(), &limits));
     let codex = Arc::new(CodexOps::new(
         Arc::new(crate::acting::Acting::in_memory(true)),
         CodexSetup {

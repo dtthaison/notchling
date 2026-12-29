@@ -76,14 +76,24 @@ fn matches_codex_move(args: &Value) -> Option<bool> {
     }
 }
 
-fn folder_org(lanes: &StoreLanes, home: &Path, rollout: &Path) -> Option<String> {
+struct FolderOwner {
+    organization: String,
+    assigned: bool,
+}
+
+fn folder_owner(lanes: &StoreLanes, home: &Path, rollout: &Path) -> Option<FolderOwner> {
     let orgs = Organizations::new(lanes.data_dir()).with_home(home);
     let view = orgs.view();
     if view.is_closed() {
         None
     } else {
-        meta(&rollout.to_string_lossy())
-            .map(|m| view.folder_here(Path::new(&m.cwd), home).organization)
+        meta(&rollout.to_string_lossy()).map(|m| {
+            let found = view.folder_here(Path::new(&m.cwd), home);
+            FolderOwner {
+                assigned: found.folder.is_some(),
+                organization: found.organization,
+            }
+        })
     }
 }
 
@@ -182,29 +192,6 @@ impl CodexOps {
         if !following_active && !lanes.supported() {
             return Err(failed(chat::codex_move_unsupported(), "unsupported"));
         }
-        let guard = self
-            .runs
-            .try_begin_move(&session)
-            .map_err(|_| failed(chat::codex_move_running(), "turn_running"))?;
-        let lane_homes = lanes.lane_homes();
-        let rollout = find_in_any(&self.sessions_dir(), &lane_homes, &session)
-            .ok_or_else(|| bad_why(chat::codex_move_no_session(), "no_session"))?;
-        if self.left_running(&session) {
-            return Err(failed(chat::codex_move_running(), "turn_running"));
-        }
-        let shared_lock = match writer::lock(&self.setup.codex_home, &session) {
-            Ok(lock) => lock,
-            Err(LockError::Taken) => {
-                return Err(failed(chat::codex_open_elsewhere(), "open_elsewhere"));
-            }
-            Err(LockError::Io) => {
-                return Err(failed(chat::codex_account_unavailable(), "unavailable"));
-            }
-        };
-        let extra_homes = lanes.extra_homes();
-        if writer::locked_in_any(extra_homes.iter().map(PathBuf::as_path), &session) {
-            return Err(failed(chat::codex_open_elsewhere(), "open_elsewhere"));
-        }
         let (target_raw_id, target_account) = if following_active {
             (None, None)
         } else {
@@ -236,9 +223,32 @@ impl CodexOps {
             (Some(raw), Some((opaque, label)))
         };
 
+        let guard = self
+            .runs
+            .try_begin_move(&session)
+            .map_err(|_| failed(chat::codex_move_running(), "turn_running"))?;
+        let lane_homes = lanes.lane_homes();
+        let rollout = find_in_any(&self.sessions_dir(), &lane_homes, &session)
+            .ok_or_else(|| bad_why(chat::codex_move_no_session(), "no_session"))?;
+        if self.left_running(&session) {
+            return Err(failed(chat::codex_move_running(), "turn_running"));
+        }
+        let shared_lock = match writer::lock(&self.setup.codex_home, &session) {
+            Ok(lock) => lock,
+            Err(LockError::Taken) => {
+                return Err(failed(chat::codex_open_elsewhere(), "open_elsewhere"));
+            }
+            Err(LockError::Io) => {
+                return Err(failed(chat::codex_account_unavailable(), "unavailable"));
+            }
+        };
+        let extra_homes = lanes.extra_homes();
+        if writer::locked_in_any(extra_homes.iter().map(PathBuf::as_path), &session) {
+            return Err(failed(chat::codex_open_elsewhere(), "open_elsewhere"));
+        }
         let recorded = session_account(lanes.data_dir(), &session).map_err(|err| match err {
             LaneError::StoreBusy => failed(chat::codex_account_unavailable(), "store_busy"),
-            _ => failed(chat::codex_account_unavailable(), "unavailable"),
+            _ => failed(chat::codex_move_record_damaged(), "record_damaged"),
         })?;
         let state = lanes.store().state();
         let is_saved = |raw: &str| state.accounts.iter().any(|a| a.id == raw);
@@ -250,11 +260,12 @@ impl CodexOps {
             target_raw_id.as_deref()
         };
         if let Some(target_raw) = target_raw {
-            let present_org = match present_raw.filter(|raw| is_saved(raw)) {
-                Some(raw) => lanes.account_org(raw, &self.setup.home),
-                None => folder_org(lanes, &self.setup.home, &rollout),
+            let (present_org, assigned) = match present_raw.filter(|raw| is_saved(raw)) {
+                Some(raw) => (lanes.account_org(raw, &self.setup.home), true),
+                None => folder_owner(lanes, &self.setup.home, &rollout)
+                    .map_or((None, false), |f| (Some(f.organization), f.assigned)),
             };
-            if !(following_active && recorded_removed && present_org.is_none()) {
+            if !(following_active && recorded_removed && !assigned) {
                 let Some(present_org) = present_org else {
                     return Err(forbidden(
                         chat::codex_move_unknown_organization(),

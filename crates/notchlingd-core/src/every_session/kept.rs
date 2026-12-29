@@ -190,6 +190,7 @@ pub(crate) struct Lists {
     pub elsewhere: HashSet<String>,
     pub rows: Vec<Agent>,
     pub delegated: Vec<Agent>,
+    pub accounts: HashMap<String, (String, String)>,
 }
 
 pub(crate) struct Kept {
@@ -557,10 +558,12 @@ impl Kept {
             elsewhere,
             rows,
             delegated,
+            accounts: self.codex_accounts(),
         };
         if !same(&state.sent.rows, &lists.rows)
             || !same(&state.sent.delegated, &lists.delegated)
             || state.sent.elsewhere != lists.elsewhere
+            || state.sent.accounts != lists.accounts
         {
             state.sent = lists.clone();
             state.out.push_back(lists);

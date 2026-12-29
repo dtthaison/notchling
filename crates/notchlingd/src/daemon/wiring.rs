@@ -621,7 +621,7 @@ impl Wired {
         let store_lanes = Arc::new(crate::codex_ops::StoreLanes::new(
             stores.codex.clone(),
             layout.data_dir.clone(),
-            limits.clone(),
+            &limits,
         ));
         codex.attach_store_lanes(store_lanes.clone());
         let accounts_changed = Arc::downgrade(&accounts);

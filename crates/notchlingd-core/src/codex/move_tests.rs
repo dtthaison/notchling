@@ -442,13 +442,8 @@ impl Rig {
             .with_resolver(Box::new(move || Some((bin.clone(), "usr-bin".into())))),
         );
         let store_lanes = Arc::new(
-            StoreLanes::with_clock(
-                store.clone(),
-                data_dir.clone(),
-                limits.clone(),
-                Arc::new(|| NOW),
-            )
-            .with_links_supported(links_supported),
+            StoreLanes::with_clock(store.clone(), data_dir.clone(), &limits, Arc::new(|| NOW))
+                .with_links_supported(links_supported),
         );
         codex.attach_store_lanes(store_lanes.clone());
 

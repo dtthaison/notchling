@@ -518,6 +518,10 @@ chat-codex-move-unknown-organization = { -brand-notchling } can't tell which org
 chat-codex-move-record-full = Too many { -brand-codex } sessions already have saved accounts. Remove an old session and try again.
 # Shown when moving a Codex session id that has no rollout file.
 chat-codex-move-no-session = No { -brand-codex } session has that id.
+# Error when moving a Codex session, if Notchling's list of which account each session uses is damaged.
+chat-codex-move-record-damaged = { -brand-notchling }'s list of which account each { -brand-codex } session uses is damaged.
+# Error when deleting a Codex session that still runs a turn or is being moved to another account.
+chat-codex-delete-running = This { -brand-codex } session is still busy. Try deleting it again when it has finished.
 chat-codex-history-conflict = This session changed in both places, so both copies were kept.
 chat-codex-history-pending = This turn's reply couldn't be copied to the session history yet. It will be tried again before the next turn.
 chat-codex-history-unchanged = This turn finished, but no session history file grew, so its reply may be missing.

@@ -16,7 +16,7 @@ use notchling_locale::chat;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
 pub type CodexAccountLookup = Arc<dyn Fn(&str) -> Option<(String, String)> + Send + Sync>;
@@ -48,20 +48,20 @@ pub struct StoreLanes {
     store: Arc<CodexStore>,
     data_dir: PathBuf,
     ids: AccountIds,
-    limits: Arc<LimitsOps>,
+    limits: Weak<LimitsOps>,
     clock: Clock,
     links_supported: bool,
 }
 
 impl StoreLanes {
-    pub fn new(store: Arc<CodexStore>, data_dir: PathBuf, limits: Arc<LimitsOps>) -> Self {
+    pub fn new(store: Arc<CodexStore>, data_dir: PathBuf, limits: &Arc<LimitsOps>) -> Self {
         Self::with_clock(store, data_dir, limits, Arc::new(now_secs))
     }
 
     pub fn with_clock(
         store: Arc<CodexStore>,
         data_dir: PathBuf,
-        limits: Arc<LimitsOps>,
+        limits: &Arc<LimitsOps>,
         clock: Clock,
     ) -> Self {
         let ids = AccountIds::in_dir(&data_dir.join("daemon"));
@@ -69,7 +69,7 @@ impl StoreLanes {
             store,
             data_dir,
             ids,
-            limits,
+            limits: Arc::downgrade(limits),
             clock,
             links_supported: cfg!(unix),
         }
@@ -204,10 +204,17 @@ impl StoreLanes {
         report.and_then(|r| serde_json::to_value(r).ok())
     }
 
+    fn display_hits(&self) -> (f64, Vec<notchling_engine::limits::delegate_quota::Entry>) {
+        self.limits.upgrade().map_or_else(
+            || ((self.clock)(), Vec::new()),
+            |limits| limits.display_hits(Tool::Codex),
+        )
+    }
+
     pub fn accounts_json(&self, home: &Path) -> Vec<Value> {
         let state = self.store.state();
         let counts = self.session_counts();
-        let (now, hits) = self.limits.display_hits(Tool::Codex);
+        let (now, hits) = self.display_hits();
         state
             .accounts
             .iter()
@@ -239,7 +246,7 @@ impl StoreLanes {
         state: &ProviderState,
     ) -> Vec<Value> {
         let counts = self.session_counts();
-        let (now, hits) = self.limits.display_hits(Tool::Codex);
+        let (now, hits) = self.display_hits();
         state
             .accounts
             .iter()
@@ -265,7 +272,7 @@ impl StoreLanes {
 
 struct StoreLease {
     store: Arc<CodexStore>,
-    limits: Arc<LimitsOps>,
+    limits: Weak<LimitsOps>,
     clock: Clock,
     account_id: String,
     home: PathBuf,
@@ -311,7 +318,10 @@ impl TurnLease for StoreLease {
     }
 
     fn record_limit(&self, model: Option<&str>, hit: Detected) {
-        self.limits.record_hit(
+        let Some(limits) = self.limits.upgrade() else {
+            return;
+        };
+        limits.record_hit(
             Tool::Codex,
             Report {
                 account: self.account_id.clone(),

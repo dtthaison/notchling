@@ -1735,6 +1735,18 @@ pub mod words {
             CODEX_MOVE_NO_SESSION.get()
         }
 
+        pub const CODEX_MOVE_RECORD_DAMAGED: Text = Text(0xd06ea84f);
+
+        pub fn codex_move_record_damaged() -> &'static str {
+            CODEX_MOVE_RECORD_DAMAGED.get()
+        }
+
+        pub const CODEX_DELETE_RUNNING: Text = Text(0xdf272ff9);
+
+        pub fn codex_delete_running() -> &'static str {
+            CODEX_DELETE_RUNNING.get()
+        }
+
         pub const CODEX_HISTORY_CONFLICT: Text = Text(0x964868b5);
 
         pub fn codex_history_conflict() -> &'static str {
@@ -5887,6 +5899,8 @@ pub(super) const MODULE: Module = Module {
         ("chat-codex-move-unknown-organization", Body::Plain("Notchling can't tell which organization this session or account belongs to.")),
         ("chat-codex-move-record-full", Body::Plain("Too many Codex sessions already have saved accounts. Remove an old session and try again.")),
         ("chat-codex-move-no-session", Body::Plain("No Codex session has that id.")),
+        ("chat-codex-move-record-damaged", Body::Plain("Notchling's list of which account each Codex session uses is damaged.")),
+        ("chat-codex-delete-running", Body::Plain("This Codex session is still busy. Try deleting it again when it has finished.")),
         ("chat-codex-history-conflict", Body::Plain("This session changed in both places, so both copies were kept.")),
         ("chat-codex-history-pending", Body::Plain("This turn's reply couldn't be copied to the session history yet. It will be tried again before the next turn.")),
         ("chat-codex-history-unchanged", Body::Plain("This turn finished, but no session history file grew, so its reply may be missing.")),

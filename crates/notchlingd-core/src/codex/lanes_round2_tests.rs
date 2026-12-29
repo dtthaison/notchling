@@ -86,7 +86,7 @@ fn removed_account_refuses_then_resignin_works_and_delete_forgets_record() {
     ops.attach_lanes(Arc::new(StoreLanes::with_clock(
         store,
         r.data_dir.clone(),
-        r.limits.clone(),
+        &r.limits,
         Arc::new(|| NOW),
     )));
 
@@ -155,7 +155,7 @@ fn op_lock_timeout_returns_delivery_busy_instead_of_account_busy() {
     ops.attach_lanes(Arc::new(StoreLanes::with_clock(
         store.clone(),
         r.data_dir.clone(),
-        r.limits.clone(),
+        &r.limits,
         Arc::new(|| NOW),
     )));
 

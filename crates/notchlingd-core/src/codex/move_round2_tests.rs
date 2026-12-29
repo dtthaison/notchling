@@ -161,6 +161,16 @@ fn removed_account_moves_to_active_and_to_saved_account_using_folder_org() {
 }
 
 #[test]
+fn a_removed_account_in_a_folder_of_no_organization_has_a_way_back() {
+    let r = Rig::new("round2-removed-unassigned", true);
+    set_session_account(&r.data_dir, SESSION_A, SPARE_ID).unwrap();
+    r.store.remove(SPARE_ID).unwrap();
+    let back = r.move_codex(SESSION_A, "active").unwrap();
+    assert_eq!(back["followingActive"], true);
+    assert_eq!(session_account(&r.data_dir, SESSION_A).unwrap(), None);
+}
+
+#[test]
 fn lists_and_accounts_changed_never_read_keychain_or_spawn_procs() {
     let usage_body = json!({
         "plan_type": "plus",
@@ -245,7 +255,7 @@ fn delete_and_move_exclude_each_other() {
         .codex
         .remove_session(&json!({"id": format!("codex:{SESSION_B}")}))
         .unwrap_err();
-    assert_eq!(err.message, chat::codex_move_running());
+    assert_eq!(err.message, chat::codex_delete_running());
     assert_eq!(launcher.calls(), calls_before);
     assert_eq!(
         session_account(&r.data_dir, SESSION_B).unwrap().as_deref(),
