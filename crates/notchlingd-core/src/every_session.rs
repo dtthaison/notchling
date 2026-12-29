@@ -388,27 +388,14 @@ fn antigravity_source(
     held: Held,
     counting: Counting,
 ) -> Source {
-    const LIVE_COPY_GAP_MS: i64 = 1_000;
-    const HOLD_COPY: Duration = Duration::from_secs(300);
     let root = roots.agy_root.clone();
     let copy_dir = roots.agy_copy_dir.clone();
-    let last_copy = Mutex::new(None::<i64>);
     Source {
         tool: ANTIGRAVITY,
         folders: vec![folder],
         read: Box::new(move |_, now_ms| {
             let now_secs = now_ms as f64 / 1000.0;
-            let reuse = {
-                let mut last = lock(&last_copy);
-                let young = last.is_some_and(|at| now_ms >= at && now_ms - at < LIVE_COPY_GAP_MS);
-                if young {
-                    HOLD_COPY
-                } else {
-                    *last = Some(now_ms);
-                    Duration::ZERO
-                }
-            };
-            let rows = read(&root, &copy_dir, now_secs, reuse)?;
+            let rows = read(&root, &copy_dir, now_secs, Duration::ZERO)?;
             if let Some(failures) = counting.failures.get() {
                 failures.seen(rows.iter().map(|row| Seen {
                     row: row.row_id(),

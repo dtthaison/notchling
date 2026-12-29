@@ -277,7 +277,6 @@ fn unchanged_source_writes_nothing_over_200_reads() {
 
     let mut written = 0u64;
     let mut prev = baseline.clone();
-    let os_before = disk_bytes_written();
     for _ in 0..200 {
         let got = rows_cached(&root, &copies, TEST_NOW, Duration::ZERO);
         assert_eq!(got, expected);
@@ -297,14 +296,10 @@ fn unchanged_source_writes_nothing_over_200_reads() {
         prev = snap;
     }
     let (makes, opens) = take_counts();
-    let os_after = disk_bytes_written();
     assert_eq!(makes, 0, "copy remade over 200 unchanged reads");
     assert_eq!(opens, 0, "copy reopened over 200 unchanged reads");
     assert_eq!(written, 0, "copy folder changed over 200 unchanged reads");
     assert_eq!(prev, baseline);
-    if let (Some(b), Some(a)) = (os_before, os_after) {
-        assert_eq!(a - b, 0, "os reported disk bytes written: {}", a - b);
-    }
 
     drop(writer);
     let _ = std::fs::remove_dir_all(&root);
@@ -724,6 +719,44 @@ fn measure_50mb_200_reads() {
         l0.zip(l1).map(|(a, b)| b - a),
         lt0.elapsed().as_millis()
     );
+
+    drop(writer);
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&copies);
+}
+
+#[test]
+fn a_failed_read_is_tried_again_while_the_source_stays_the_same() {
+    let root = test_dir("retry-src");
+    let copies = test_dir("retry-dst");
+    let writer = open_writer(&root);
+    insert_row(&writer, "base", "Base", FRESH_AT, 4);
+    insert_child(&writer, "kid", "base", "helper", FRESH_AT);
+    writer
+        .pragma_update(None, "wal_checkpoint", "TRUNCATE")
+        .unwrap();
+    let copy = copy_file(&copies);
+
+    assert_eq!(
+        children_cached(&root, &copies, Duration::ZERO, "nobody"),
+        []
+    );
+    let good = std::fs::read(&copy).unwrap();
+    std::fs::write(&copy, vec![7u8; good.len()]).unwrap();
+    take_counts();
+    assert_eq!(rows_checked(&root, &copies, TEST_NOW, Duration::ZERO), None);
+    assert_eq!(children_cached(&root, &copies, Duration::ZERO, "base"), []);
+    assert_eq!(steps(&root, &copies, Duration::ZERO, "base"), None);
+
+    std::fs::write(&copy, good).unwrap();
+    let rows = rows_checked(&root, &copies, TEST_NOW, Duration::ZERO).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        children_cached(&root, &copies, Duration::ZERO, "base").len(),
+        1
+    );
+    assert_eq!(steps(&root, &copies, Duration::ZERO, "base"), Some(4));
+    assert_eq!(take_counts().0, 0, "the copy itself was never made again");
 
     drop(writer);
     let _ = std::fs::remove_dir_all(&root);

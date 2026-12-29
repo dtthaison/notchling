@@ -85,7 +85,7 @@ impl<V> Bounded<V> {
 
 pub(super) struct Parsed {
     copy_stamps: [Stamp; 2],
-    rows: Option<(&'static str, Option<Vec<Row>>)>,
+    rows: Option<(&'static str, Vec<Row>)>,
     children: Bounded<Vec<ChildRow>>,
     steps: Bounded<Option<u64>>,
 }
@@ -107,12 +107,11 @@ impl Parsed {
         load: impl FnOnce() -> Result<Vec<Row>, rusqlite::Error>,
     ) -> Option<Vec<Row>> {
         if !matches!(&self.rows, Some((s, _)) if *s == store) {
-            self.rows = Some((store, load().ok()));
+            self.rows = Some((store, load().ok()?));
         }
         self.rows
             .as_ref()
-            .and_then(|(_, rows)| rows.as_deref())
-            .map(|rows| recent_rows(rows, now_secs))
+            .map(|(_, rows)| recent_rows(rows, now_secs))
     }
 }
 
@@ -203,7 +202,9 @@ pub fn children_cached(
         if let Some(found) = parsed.children.get(parent) {
             return found.clone();
         }
-        let found = children(copy, parent);
+        let Ok(found) = read_children(copy, parent) else {
+            return Vec::new();
+        };
         if found.len() <= MAX_CHILD_ROWS_PER_PARENT {
             parsed.children.insert(parent.to_owned(), found.clone());
         }
@@ -218,10 +219,13 @@ pub fn steps(root: &Path, copy_dir: &Path, reuse: Duration, id: &str) -> Option<
         if let Some(found) = parsed.steps.get(id) {
             return *found;
         }
-        let found = open_copy(copy).ok().and_then(|db| {
-            let steps = db.query_row(query, [id], |row| row.get::<_, i64>(0)).ok()?;
-            u64::try_from(steps).ok()
-        });
+        let read = open_copy(copy)
+            .and_then(|db| db.query_row(query, [id], |row| row.get::<_, Option<i64>>(0)));
+        let found = match read {
+            Ok(steps) => steps.and_then(|n| u64::try_from(n).ok()),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(_) => return None,
+        };
         parsed.steps.insert(id.to_owned(), found);
         found
     })?
