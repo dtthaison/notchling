@@ -170,7 +170,7 @@ impl Loader {
             .filter_map(|agent| {
                 Some(Session {
                     transcript: match listed.iter().find(|s| s.agent.id == agent.id) {
-                        Some(known) => known.transcript.clone(),
+                        Some(known) => live.transcript_now(&agent.id, known.transcript.clone()),
                         None => agent
                             .transcript_path
                             .as_ref()
@@ -229,7 +229,15 @@ impl Loader {
         };
         let switched = self.last.as_ref().map(|(id, _)| id) != selected.as_ref();
         let partial = self.quick_switch && switched && session.is_some();
-        let conversation = session.map_or_else(Arc::default, |s| self.root.conversation_shared(s));
+        let conversation = session.map_or_else(Arc::default, |s| {
+            let shown = self.last.as_ref().filter(|(id, _)| *id == s.agent.id);
+            let file = s.transcript.as_deref();
+            let moving = file.is_some_and(|file| self.root.left_its_lane(file));
+            match shown.filter(|_| moving) {
+                Some((_, shown)) => Arc::clone(shown),
+                None => self.root.conversation_shared(s),
+            }
+        });
         let fan = match session {
             Some(session) if !partial => self.fan_of(session),
             _ => Arc::default(),

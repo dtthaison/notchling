@@ -85,6 +85,7 @@ impl Wired {
         self.awake.spawn_loop();
         self.wake.spawn_loop();
         self.codex_children.start();
+        self.codex.keep_histories();
         self.postmen.begin();
         self.outbox_notice.spawn_loop();
         self.shells_watch.spawn_loop();

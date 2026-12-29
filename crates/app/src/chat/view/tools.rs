@@ -25,6 +25,7 @@ use serde_json::Value;
 use super::first_turn::{FirstTurn, PutBack, Starting};
 use super::outbox_rows::{begin, Editing};
 use super::ChatView;
+use crate::accounts::codex_folder::FolderOwner;
 use crate::acting::{Acting, Request};
 use crate::actions::SendFailure;
 use crate::chat::claude_picker::Picks;
@@ -109,6 +110,7 @@ pub struct ChatTools {
     pub picks: HashMap<String, Pick>,
     pub chrome: HashMap<String, bool>,
     pub draft_accounts: HashMap<String, String>,
+    pub folder_owners: HashMap<String, FolderOwner>,
     pub agy: Option<AgyConversation>,
     pub agy_fetched: Option<(String, u64)>,
     pub fetches: FetchGate,
@@ -181,6 +183,7 @@ impl ChatTools {
             picks: HashMap::new(),
             chrome: HashMap::new(),
             draft_accounts: HashMap::new(),
+            folder_owners: HashMap::new(),
             agy: None,
             agy_fetched: None,
             fetches: FetchGate::default(),

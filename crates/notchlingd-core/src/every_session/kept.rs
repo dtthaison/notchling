@@ -202,6 +202,7 @@ pub(crate) struct Kept {
     failures: super::SharedFailures,
     removals: OnceLock<Arc<Removals>>,
     codex_account: OnceLock<super::CodexAccountsLookup>,
+    away: super::SharedAway,
     state: Mutex<State>,
     mode: AtomicU8,
 }
@@ -229,6 +230,7 @@ impl Kept {
             failures,
             removals: OnceLock::new(),
             codex_account: OnceLock::new(),
+            away: super::SharedAway::default(),
             state: Mutex::new(State {
                 jobs: Slot::new(),
                 hidden,
@@ -240,6 +242,30 @@ impl Kept {
                 out: VecDeque::new(),
             }),
             mode: AtomicU8::new(NOT_KEPT),
+        }
+    }
+
+    pub fn with_away(mut self, away: super::SharedAway) -> Kept {
+        self.away = away;
+        self
+    }
+
+    pub fn attach_away(&self, lanes: Arc<crate::codex_ops::StoreLanes>) {
+        let _ = self.away.set(lanes);
+        self.look_again(super::CODEX);
+    }
+
+    fn away_folders(&self) -> Vec<PathBuf> {
+        let away = self.away.get();
+        away.map(|lanes| lanes.away_folders()).unwrap_or_default()
+    }
+
+    pub fn look_again(&self, tool: &str) {
+        for (index, (source, door)) in self.sources.iter().enumerate() {
+            if source.tool == tool {
+                door.change();
+                lock(&self.state).tools[index].rows.read_at = 0;
+            }
         }
     }
 
@@ -300,6 +326,7 @@ impl Kept {
             .chain(self.sources.iter().flat_map(|(s, _)| &s.folders))
             .filter(|f| !f.as_os_str().is_empty())
             .cloned()
+            .chain(self.away_folders())
             .collect()
     }
 
@@ -338,8 +365,10 @@ impl Kept {
         if under(&self.jobs.folder) {
             self.jobs_door.change();
         }
+        let away = self.away_folders();
         for (source, door) in &self.sources {
-            if source.folders.iter().any(|f| under(f)) {
+            let lanes = away.iter().filter(|_| source.tool == super::CODEX);
+            if source.folders.iter().chain(lanes).any(|f| under(f)) {
                 door.change();
             }
         }

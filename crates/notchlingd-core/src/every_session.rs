@@ -6,6 +6,7 @@ use crate::left_turns::LeftTurns;
 use crate::turn_failures::{LastTurn, Seen, TurnFailures};
 use notchling_bridge::live::ForeignLive;
 use notchling_cluster::Qualified;
+use notchling_engine::accounts::codex::store::lane_away::AwayRollout;
 use notchling_engine::bridge::foreign::{self, ForeignRow, Tool};
 use notchling_engine::contract::flows::delegate_jobs;
 use notchling_engine::contract::Tool as RowTool;
@@ -46,6 +47,7 @@ pub const ANTIGRAVITY: &str = "antigravity";
 pub const NOTCHLING: &str = "notchling";
 
 pub type Running = Box<dyn Fn() -> HashSet<String> + Send + Sync>;
+use crate::codex_ops::StoreLanes;
 pub use crate::codex_ops::{CodexAccountsLookup, PinnedRows};
 
 pub struct EverySession {
@@ -60,6 +62,7 @@ pub struct EverySession {
 }
 
 type SharedRemovals = Arc<OnceLock<Arc<Removals>>>;
+pub(crate) type SharedAway = Arc<OnceLock<Arc<StoreLanes>>>;
 pub(crate) type SharedFailures = Arc<OnceLock<Arc<TurnFailures>>>;
 
 #[derive(Clone, Default)]
@@ -115,8 +118,9 @@ impl EverySession {
             read: Box::new(move || delegate_jobs::hidden_in(&data_dir)),
         };
         let counting = Counting::default();
+        let away = SharedAway::default();
         let sources = vec![
-            codex_source(&roots),
+            codex_source(&roots, away.clone()),
             antigravity_cli_source(&roots, counting.clone()),
             antigravity_app_source(&roots, counting.clone()),
             notchling_source(&roots),
@@ -130,7 +134,8 @@ impl EverySession {
                 &agent_home,
             )));
         }
-        let mut every = EverySession::of(agent_home, Kept::new(jobs, sources, counting.failures));
+        let kept = Kept::new(jobs, sources, counting.failures).with_away(away);
+        let mut every = EverySession::of(agent_home, kept);
         every.data_dir = roots.data_dir;
         every.past = past;
         every.removals = counting.removals;
@@ -222,6 +227,17 @@ impl EverySession {
 
     pub fn attach_running(&self, running: Running) {
         self.kept.attach_running(running);
+    }
+
+    pub fn attach_codex_lanes(&self, lanes: Arc<StoreLanes>) {
+        self.attach_codex_account(lanes.session_accounts_lookup());
+        let kept = Arc::downgrade(&self.kept);
+        lanes.on_away_changed(Arc::new(move || {
+            if let Some(kept) = kept.upgrade() {
+                kept.look_again(CODEX);
+            }
+        }));
+        self.kept.attach_away(lanes);
     }
 
     pub fn attach_codex_account(&self, lookup: CodexAccountsLookup) {
@@ -379,19 +395,25 @@ fn listable(dir: &Path) -> bool {
     !matches!(std::fs::read_dir(dir), Err(error) if error.kind() != ErrorKind::NotFound)
 }
 
-fn codex_source(roots: &Roots) -> Source {
+fn away_row(rollout: &AwayRollout) -> Option<Agent> {
+    let mut places = rollout.places().filter(|path| !is_inner(path));
+    places.find_map(codex_list::session)
+}
+
+fn codex_source(roots: &Roots, away: SharedAway) -> Source {
     let sessions = roots.codex_sessions.clone();
     let within_days = roots.within_days;
     Source {
         tool: CODEX,
         folders: vec![sessions.clone()],
         read: Box::new(move |hidden: &HashSet<String>, now_ms| {
+            let away = away.get().map(|lanes| lanes.away()).unwrap_or_default();
             if !listable(&sessions) {
                 return None;
             }
             let found =
                 codex_list::rollouts_skipping(&sessions, within_days, now_ms, CODEX_SCAN, hidden);
-            let rows = [found.shown, found.skipped]
+            let rows: Vec<Agent> = [found.shown, found.skipped]
                 .iter()
                 .flat_map(|paths| {
                     paths
@@ -401,7 +423,14 @@ fn codex_source(roots: &Roots) -> Source {
                         .filter_map(|path| codex_list::session(path))
                 })
                 .collect();
-            Some(rows)
+            let listed: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+            let mut all: Vec<Agent> = away
+                .iter()
+                .filter_map(away_row)
+                .filter(|row| !listed.contains(row.id.as_str()))
+                .collect();
+            all.extend(rows);
+            Some(all)
         }),
     }
 }

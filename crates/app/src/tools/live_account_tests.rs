@@ -160,3 +160,63 @@ fn a_newer_list_has_the_last_word_over_what_a_move_said() {
     assert_eq!(view.tools.accounts.get("codex:s1"), None);
     assert!(view.others.unwrap_or_default().accounts.is_empty());
 }
+
+fn told(live: &mut ToolLive, name: &str, data: Value) {
+    live.apply(&Event {
+        event: name.to_owned(),
+        data,
+    });
+}
+
+fn running_with_account() -> ToolLive {
+    let mut live = ToolLive::default();
+    told(
+        &mut live,
+        "codex.turn",
+        json!({"id": "codex:s1", "state": "started"}),
+    );
+    let agent = notchling_engine::tools::codex::list::starting("s1", "work/app", 5);
+    let mut row = serde_json::to_value(agent).unwrap();
+    row["account"] = json!({"id": "acct-1", "label": "a***@e***.com"});
+    told(
+        &mut live,
+        "session.changed",
+        json!({"id": "codex:s1", "row": row}),
+    );
+    live
+}
+
+#[test]
+fn a_running_session_keeps_its_row_when_the_daemon_has_none_for_a_moment() {
+    let mut live = running_with_account();
+    told(
+        &mut live,
+        "session.changed",
+        json!({"id": "codex:s1", "row": null}),
+    );
+    let mut rows = Vec::new();
+    live.overlay(&mut rows);
+    assert_eq!(rows.len(), 1);
+    assert!(live.accounts["codex:s1"].is_some());
+
+    told(
+        &mut live,
+        "codex.turn",
+        json!({"id": "codex:s1", "state": "ended"}),
+    );
+    told(
+        &mut live,
+        "session.changed",
+        json!({"id": "codex:s1", "row": null}),
+    );
+    rows.clear();
+    live.overlay(&mut rows);
+    assert!(rows.is_empty(), "the list decides again");
+    assert!(!live.accounts.contains_key("codex:s1"));
+
+    let mut live = running_with_account();
+    let gone = json!({"id": "codex:s1", "row": null, "deleted": true});
+    told(&mut live, "session.changed", gone);
+    live.overlay(&mut rows);
+    assert!(rows.is_empty());
+}

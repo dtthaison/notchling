@@ -631,7 +631,7 @@ impl Wired {
             }
         }));
         accounts.attach_codex(store_lanes.clone(), layout.home());
-        every.attach_codex_account(store_lanes.session_accounts_lookup());
+        every.attach_codex_lanes(store_lanes.clone());
         let (agy_switch, agy_idle) = (stores.antigravity.clone(), stores.antigravity.clone());
         let agy_on = on.clone();
         limits.set_antigravity(

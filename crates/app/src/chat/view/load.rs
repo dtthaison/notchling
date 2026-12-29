@@ -645,6 +645,12 @@ impl ChatView {
                 self.gate.changed();
             }
         }
+        let outside = self
+            .selected_session()
+            .and_then(|s| super::tool::adapter(s).unwatched_file(self, s));
+        if self.outside.changed(outside.as_deref()) {
+            self.gate.changed();
+        }
         let now = now_ms();
         let redraw = self.conversation_state(cx, |s| {
             let copy_over = s

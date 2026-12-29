@@ -535,3 +535,6 @@ mod round2;
 
 #[path = "runs_lane_round3_tests.rs"]
 mod round3;
+
+#[path = "runs_lane_starts_tests.rs"]
+mod starts;

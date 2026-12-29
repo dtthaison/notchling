@@ -28,6 +28,8 @@ use crate::mac::gate;
 use crate::session_source::{Link, SessionSource};
 use crate::switches::feed::SwitchFeed;
 
+const HELD: f32 = 0.5;
+
 pub struct Dismiss;
 
 pub struct StartDraft {
@@ -509,8 +511,16 @@ impl NewSessionView {
                 &account.detail,
                 self.model.account == Some(i),
                 a,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
+            );
+            if let Some(why) = self.model.account_refused(i) {
+                let held = Control {
+                    enabled: false,
+                    tooltip: Some(why),
+                };
+                rows.push(gate::tip(row.opacity(HELD), held, a).into_any_element());
+                continue;
+            }
+            let row = row.on_click(cx.listener(move |this, _, _, cx| {
                 this.model.pick_account(i);
                 this.show_typed_model(cx);
                 cx.notify();

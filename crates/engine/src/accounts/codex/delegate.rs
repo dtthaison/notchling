@@ -1,3 +1,4 @@
+use super::lane_away::{self, folders_in};
 use super::{auth_path, lock, login, CodexStore};
 use crate::accounts::chunked::{rotate_codex, Checked};
 use crate::accounts::proc_env::{could_be_codex, names_codex_path, runs_codex_package, Holder};
@@ -341,26 +342,12 @@ impl CodexStore {
     }
 
     fn lane_root(&self) -> PathBuf {
-        self.paths
-            .state_dir
-            .join(format!("{}-lanes", Tool::Codex.raw()))
-    }
-
-    fn list_dirs(root: &Path) -> Vec<PathBuf> {
-        fs::read_dir(root)
-            .map(|entries| {
-                entries
-                    .filter_map(Result::ok)
-                    .map(|entry| entry.path())
-                    .filter(|path| fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()))
-                    .collect()
-            })
-            .unwrap_or_default()
+        lane_away::lane_root(&self.paths.state_dir)
     }
 
     fn all_seat_dirs(&self) -> Vec<PathBuf> {
-        let mut dirs = Self::list_dirs(&self.seat_root());
-        dirs.extend(Self::list_dirs(&self.lane_root()));
+        let mut dirs = folders_in(&self.seat_root());
+        dirs.extend(folders_in(&self.lane_root()));
         dirs
     }
 
@@ -373,7 +360,7 @@ impl CodexStore {
     }
 
     pub fn lane_homes(&self) -> Vec<PathBuf> {
-        Self::list_dirs(&self.lane_root())
+        folders_in(&self.lane_root())
     }
 
     fn under_root(dir: &Path, root: &Path) -> Option<String> {

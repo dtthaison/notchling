@@ -84,3 +84,23 @@ fn draft_account_button_names_chosen_account_and_menu_changes_it_until_sent(
         "changing a draft's account must not call the daemon"
     );
 }
+
+#[gpui::test]
+fn the_button_of_a_starting_draft_opens_the_accounts(cx: &mut TestAppContext) {
+    let (chat, mut window, _) = open(cx, snapshot(true, 2), |_, _| Ok(json!({})));
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.open_draft_with_account(CODEX, "work/app", None, None, cx);
+            let id = view.selected.clone().unwrap();
+            view.first_message_sent(&id, "hi");
+            let s = view.selected_session().unwrap().clone();
+            let adapter = tool::adapter(&s);
+            let tip = adapter.account(view, &s).unwrap().tip;
+            assert_eq!(tip, t::chat::codex_draft_starting());
+            assert!(view.sheet.is_none());
+            adapter.account_click(view, cx);
+            assert!(!view.account_menu);
+            assert!(view.sheet.is_some());
+        });
+    });
+}

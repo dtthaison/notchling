@@ -726,7 +726,7 @@ fn crash_between_start_and_record_blocks_second_turn_on_active_account() {
     assert_eq!(reply["state"], "starting");
     r.wait_spawns(1);
 
-    write_rollout(&r.codex_home, &r.work, SESSION_1);
+    lane::write_rollout_at(&r.codex_home, &r.work, SESSION_1, lane::wall_ms());
     let restarted = r.fresh_lanes();
     assert!(
         restarted.acquire(SESSION_1).is_err(),
@@ -930,3 +930,6 @@ fn two_drafts_at_once_each_keep_their_own_account() {
         Some(ACTIVE_ID)
     );
 }
+
+#[path = "start_lane_tests.rs"]
+mod lane;

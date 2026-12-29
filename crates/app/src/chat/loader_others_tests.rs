@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use notchling_engine::accounts::codex::store::lane;
 use notchling_engine::delegate::options::{Options, Tool as DelegateTool};
 use notchling_engine::delegate::record::{self, Delegation};
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
@@ -9,6 +11,7 @@ use super::data::{DataRoot, Session, Tool};
 use super::loader::{Loaded, Loader};
 use crate::session_source::Others;
 use crate::testutil::Scratch;
+use crate::tools::live::ToolLive;
 
 const NOW: i64 = 1_794_160_000_000;
 
@@ -185,4 +188,73 @@ fn a_delegated_job_is_in_the_sidebar_only_once_the_user_used_it() {
         .filter(|id| !super::used::is_delegated_job(id, &loaded.delegated, &used))
         .collect();
     assert_eq!(sidebar, ["codex:mine", "codex:used"]);
+}
+
+const LANE: &str = "notchling/daemon/accounts/codex-lanes/acct-b";
+
+fn lane_rollout(s: &Scratch, home: &str) -> PathBuf {
+    let first = "{\"timestamp\":\"2026-11-12T10:00:00.000Z\",\"type\":\"session_meta\",\"payload\":{\"id\":\"moving\",\"cwd\":\"w\"}}";
+    let asked = "{\"timestamp\":\"2026-11-12T10:00:01.000Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"first words\"}]}}";
+    s.write(
+        &format!("{home}/sessions/2026/11/12/rollout-2026-11-12T09-00-00-moving.jsonl"),
+        &format!("{first}\n{asked}\n"),
+    )
+}
+
+#[test]
+fn the_messages_stay_while_a_session_moves_home() {
+    let s = Scratch::new("others-moving");
+    let lane = lane_rollout(&s, LANE);
+    let mut loader = Loader::new(DataRoot::fixture(s.path()));
+    let id = "codex:moving";
+    loader.others = Some(Others {
+        rows: Arc::new(vec![given(id, NOW, Some(&lane))]),
+        ..Others::default()
+    });
+    let mut live = ToolLive::default();
+    let shown = loader.load_live(Some(id), Some(Vec::new()), &live, NOW);
+    assert!(!shown.conversation.items.is_empty());
+
+    std::fs::remove_file(&lane).expect("moved away");
+    let between = loader.load_live(Some(id), Some(Vec::new()), &live, NOW);
+    assert_eq!(between.conversation.items, shown.conversation.items);
+
+    let home = lane_rollout(&s, "codex");
+    live.rows
+        .insert(id.into(), Some(given(id, NOW, Some(&home))));
+    let there = loader.load_live(Some(id), Some(Vec::new()), &live, NOW);
+    let session = there.sessions.iter().find(|s| s.agent.id == id);
+    assert_eq!(session.expect("listed").transcript.as_ref(), Some(&home));
+    assert_eq!(
+        there.conversation.items.len(),
+        shown.conversation.items.len()
+    );
+}
+
+#[test]
+fn without_the_daemon_a_session_on_its_own_account_stays_listed_once() {
+    let s = Scratch::new("others-lane-alone");
+    let root = DataRoot::fixture(s.path());
+    let data = root.data_dir.clone();
+    lane::set_session_account(&data, "moving", "acct-b").expect("recorded");
+    let home = LANE;
+    let away = lane_rollout(&s, home);
+    s.write(
+        &format!("{home}/sessions/2026/11/12/rollout-2026-11-12T09-00-01-job.jsonl"),
+        "{\"timestamp\":\"2026-11-12T10:00:00.000Z\",\"type\":\"session_meta\",\"payload\":{\"id\":\"job\",\"cwd\":\"w\"}}\n",
+    );
+    let mut loader = Loader::new(root);
+    let codex = |loaded: Loaded| {
+        let rows = loaded.sessions.into_iter();
+        let rows = rows.filter(|s| s.tool == Tool::Codex);
+        rows.map(|s| (s.agent.id, s.transcript.expect("a file")))
+            .collect::<Vec<_>>()
+    };
+    let id = "codex:moving".to_owned();
+    let alone = codex(loader.load_from(None, Some(Vec::new()), NOW));
+    assert_eq!(alone, vec![(id.clone(), away)]);
+
+    let shared = lane_rollout(&s, "codex");
+    let both = codex(loader.load_from(None, Some(Vec::new()), NOW));
+    assert_eq!(both, vec![(id, shared)]);
 }

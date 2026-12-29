@@ -39,7 +39,6 @@ impl std::fmt::Display for LaneIssue {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartAccount {
     pub pending_id: String,
-    pub draft: Option<String>,
     pub account_id: String,
     pub slug: String,
     pub organization: Option<String>,
@@ -84,6 +83,10 @@ pub trait TurnLanes: Send + Sync {
     fn mark_pending_failed(&self, _account: &StartAccount, _session: Option<&str>) {}
 
     fn clear_pending_start(&self, _pending_id: &str) {}
+
+    fn note_unpinned(&self, _session: &str) {}
+
+    fn history_put_off(&self, _session: &str) {}
 
     fn notify_started(&self) {}
 

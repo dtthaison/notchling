@@ -3,6 +3,7 @@ use notchling_locale as t;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+use super::codex_folder::FolderOwner;
 use super::menu::{AccountMenu, Entry, Place, Target};
 use super::model::CODEX;
 use super::store::Snapshot;
@@ -32,6 +33,34 @@ pub fn tool_lanes(s: &Snapshot) -> BTreeMap<String, ToolLanes> {
         },
     );
     map
+}
+
+pub fn lane_organizations(s: &Snapshot) -> BTreeMap<String, Option<String>> {
+    s.codex_accounts
+        .iter()
+        .filter_map(|a| Some((a.opaque_id.clone()?, a.organization.clone())))
+        .collect()
+}
+
+enum Offered<'a> {
+    Organization(Option<&'a str>),
+    All(Option<&'a FolderOwner>),
+}
+
+impl Offered<'_> {
+    fn lists(&self, account: &CodexLaneAccount) -> bool {
+        match self {
+            Offered::All(_) => true,
+            Offered::Organization(own) => own.is_some() && account.organization.as_deref() == *own,
+        }
+    }
+
+    fn refuses(&self, account: &CodexLaneAccount) -> Option<&'static str> {
+        match self {
+            Offered::All(owner) => owner.as_ref()?.refuses(account.organization.as_deref()),
+            Offered::Organization(_) => None,
+        }
+    }
 }
 
 fn provider(s: &Snapshot) -> Option<&Provider> {
@@ -113,16 +142,19 @@ fn follow_refused(
     }
 }
 
-pub fn draft_account_menu(s: &Snapshot, pinned: Option<&SessionAccount>) -> Option<AccountMenu> {
+pub fn draft_account_menu(
+    s: &Snapshot,
+    pinned: Option<&SessionAccount>,
+    owner: Option<&FolderOwner>,
+) -> Option<AccountMenu> {
     if !menu_supported(s, pinned) {
         return None;
     }
     build_menu(
         s,
         pinned,
-        None,
+        &Offered::All(owner),
         false,
-        true,
         t::chat::codex_draft_menu_header(),
         t::chat::codex_draft_menu_note(),
     )
@@ -142,9 +174,8 @@ pub fn account_menu(
     build_menu(
         s,
         pinned,
-        organization,
+        &Offered::Organization(organization),
         running,
-        false,
         t::chat::codex_menu_header(),
         t::chat::codex_move_note(),
     )
@@ -153,17 +184,15 @@ pub fn account_menu(
 fn build_menu(
     s: &Snapshot,
     pinned: Option<&SessionAccount>,
-    organization: Option<&str>,
+    offered: &Offered,
     running: bool,
-    all_orgs: bool,
     header: &'static str,
     note: &'static str,
 ) -> Option<AccountMenu> {
     let wait = running.then(t::chat::codex_move_wait_turn);
-    let refused = if all_orgs {
-        None
-    } else {
-        pinned.and_then(|pinned| follow_refused(s, pinned, organization))
+    let refused = match offered {
+        Offered::All(_) => None,
+        Offered::Organization(own) => pinned.and_then(|pinned| follow_refused(s, pinned, *own)),
     };
     let mut targets = vec![Target {
         title: t::chat::codex_follow_active().to_owned(),
@@ -173,9 +202,7 @@ fn build_menu(
     let mut details = vec![None];
     let mut disabled = vec![wait.or(refused)];
     let mut current = pinned.is_none().then_some(0);
-    let listed = s.codex_accounts.iter().filter(|a| {
-        all_orgs || (organization.is_some() && a.organization.as_deref() == organization)
-    });
+    let listed = s.codex_accounts.iter().filter(|a| offered.lists(a));
     for account in listed {
         let opaque = account.opaque_id.clone().unwrap_or_default();
         if pinned.is_some_and(|p| p.id == opaque) {
@@ -192,7 +219,7 @@ fn build_menu(
                 Some(t::chat::codex_account_unavailable()),
             )
         } else {
-            (limit_detail(account, s), None)
+            (limit_detail(account, s), offered.refuses(account))
         };
         targets.push(Target {
             title: email(s, &account.id).unwrap_or_else(|| account.label.clone()),

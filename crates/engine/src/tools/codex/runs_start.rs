@@ -1,11 +1,25 @@
 use super::super::history::{self, StageError, SyncBack};
 use super::super::turn_lane::{LaneGuard, LaneIssue, StartAccount, TurnAccount, TurnLanes};
 use super::super::writer::{self, LockError};
-use super::{Announce, CodexRuns, SendError, TurnEvent};
+use super::{Announce, CodexRuns, Handed, Inner, Request, SendError, TurnEvent, GAVE_UP};
 use crate::tools::codex::process::ToolProcess;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
+
+pub struct RunFolders(Weak<Inner>);
+
+impl RunFolders {
+    pub fn of(&self, session: &str) -> Option<String> {
+        let inner = self.0.upgrade()?;
+        let state = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.running.get(session).map(|live| live.folder.clone())
+    }
+}
 
 impl CodexRuns {
+    pub fn folders(&self) -> RunFolders {
+        RunFolders(Arc::downgrade(&self.inner))
+    }
+
     fn recover_lane_files(
         &self,
         lanes: &dyn TurnLanes,
@@ -123,6 +137,35 @@ impl CodexRuns {
     pub(super) fn clear_pending_start(&self, start: Option<&StartAccount>) {
         if let (Some(start), Some(lanes)) = (start, self.inner.lanes.get()) {
             lanes.clear_pending_start(&start.pending_id);
+        }
+    }
+
+    pub(super) fn never_followed(
+        &self,
+        request: &Request,
+        session: Option<&str>,
+        handed: Handed,
+    ) -> SendError {
+        let (process, mut lane, unnamed) = handed;
+        process.kill();
+        let _ = lane.finish();
+        self.clear_pending_start(request.start_account.as_ref());
+        drop(unnamed);
+        if let Some(session) = session {
+            self.state().running.remove(session);
+            self.inner.sink.event(TurnEvent::Ended {
+                session: Some(session.to_string()),
+                failure: Some(GAVE_UP.to_string()),
+            });
+        }
+        SendError::Spawn(GAVE_UP.to_string())
+    }
+
+    pub(super) fn note_put_off(&self, sync: SyncBack, session: Option<&str>) {
+        let put_off = matches!(sync, SyncBack::Deferred | SyncBack::Io);
+        if let (Some(session), Some(lanes)) = (session.filter(|_| put_off), self.inner.lanes.get())
+        {
+            lanes.history_put_off(session);
         }
     }
 

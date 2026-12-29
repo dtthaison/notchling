@@ -201,7 +201,10 @@ impl SessionAsks {
     }
 
     pub(super) fn asked_hash(tool: &Value, folder: &str, args: &Value) -> String {
-        let sent = Part::ALL.map(|part| args.get(part.key()).filter(|v| **v != json!(false)));
+        let given = |part: Part| args.get(part.key()).filter(|v| **v != json!(false));
+        let first_parts = Part::ALL.into_iter().filter(|part| *part != Part::Account);
+        let mut sent: Vec<Option<&Value>> = first_parts.map(given).collect();
+        sent.extend(given(Part::Account).filter(|v| !v.is_null()).map(Some));
         let asked = json!([tool, folder, sent]);
         format!("{:x}", Sha256::digest(asked.to_string().as_bytes()))
     }

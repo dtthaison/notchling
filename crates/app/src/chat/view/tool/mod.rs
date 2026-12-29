@@ -2,6 +2,7 @@ use gpui::{App, Context};
 use notchling_engine::contract::SessionAction;
 use notchling_engine::sessions::AgentGroup;
 use notchling_locale as t;
+use std::path::PathBuf;
 
 use super::limit_ring::Shown;
 use super::ChatView;
@@ -139,6 +140,12 @@ pub(super) trait ChatTool: Sync {
     fn account_click(&self, view: &mut ChatView, cx: &mut Context<ChatView>);
 
     fn account_menu(&self, _view: &ChatView, _session: &Session) -> Option<AccountMenu> {
+        None
+    }
+
+    fn account_menu_opening(&self, _view: &mut ChatView) {}
+
+    fn unwatched_file(&self, _view: &ChatView, _session: &Session) -> Option<PathBuf> {
         None
     }
 

@@ -16,7 +16,7 @@ use crate::tools::requests::{AGY_DRAFT_PREFIX, CLAUDE_DRAFT_PREFIX, CODEX_DRAFT_
 
 #[path = "new_session_lanes.rs"]
 mod new_session_lanes;
-pub use new_session_lanes::{accounts, accounts_with, ToolLanes};
+pub use new_session_lanes::{accounts, accounts_with, LaneOwners, ToolLanes};
 
 pub const MAX_FOLDERS: usize = 30;
 
@@ -125,6 +125,7 @@ pub struct NewSession {
     pub chrome_default: bool,
     pub chrome_defaults: Vec<(String, bool)>,
     pub agent: AgentOptions,
+    pub owners: LaneOwners,
 }
 
 pub fn folders(saved: &[String], agents: &[Agent]) -> Vec<String> {
@@ -241,6 +242,7 @@ impl NewSession {
             chrome_default: false,
             chrome_defaults: Vec::new(),
             agent: AgentOptions::default(),
+            owners: LaneOwners::default(),
         }
     }
 
@@ -317,7 +319,7 @@ impl NewSession {
         if self.busy() {
             return;
         }
-        if i < self.accounts.len() {
+        if i < self.accounts.len() && self.account_refused(i).is_none() {
             let before = self.chrome_tool();
             self.account = Some(i);
             if before != self.chrome_tool() {
@@ -348,6 +350,7 @@ impl NewSession {
         self.folders.retain(|f| f != path);
         self.folders.insert(0, path.to_owned());
         self.folders.truncate(MAX_FOLDERS);
+        self.owners.learn(path);
         self.folder = Some(0);
         self.reset();
     }
@@ -388,6 +391,13 @@ impl NewSession {
         let gate = acting.control();
         if !gate.enabled {
             return gate;
+        }
+        let refused = self.account.and_then(|i| self.account_refused(i));
+        if let Some(why) = refused.filter(|_| !self.on_worker()) {
+            return Control {
+                enabled: false,
+                tooltip: Some(why),
+            };
         }
         let ready = if self.on_worker() {
             self.remote_ready()

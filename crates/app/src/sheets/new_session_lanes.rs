@@ -1,9 +1,10 @@
 use notchling_engine::sessions::Agent;
 use notchling_locale as t;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use super::{AccountChoice, Pick, Section};
+use super::{AccountChoice, NewSession, Pick, Section};
+use crate::accounts::codex_folder::FolderOwner;
 use crate::accounts::menu::{Place, Target};
 use crate::accounts::model::{ANTIGRAVITY, CODEX};
 use crate::accounts::wire::{Provider, ProviderAccount};
@@ -12,6 +13,49 @@ use crate::accounts::wire::{Provider, ProviderAccount};
 pub struct ToolLanes {
     pub supported: bool,
     pub opaque: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LaneOwners {
+    pub place: Option<(PathBuf, PathBuf)>,
+    pub organizations: BTreeMap<String, Option<String>>,
+    pub folders: BTreeMap<String, FolderOwner>,
+}
+
+impl LaneOwners {
+    pub(super) fn learn(&mut self, folder: &str) {
+        let several = self.organizations.len() > 1;
+        let Some((data_dir, home)) = self.place.as_ref().filter(|_| several) else {
+            return;
+        };
+        let owner = FolderOwner::of(data_dir, home, folder);
+        self.folders.insert(folder.to_owned(), owner);
+    }
+
+    fn refuses(&self, lane: &str, folder: &str) -> Option<&'static str> {
+        let organization = self.organizations.get(lane)?;
+        self.folders.get(folder)?.refuses(organization.as_deref())
+    }
+}
+
+impl NewSession {
+    pub fn with_lane_owners(mut self, owners: LaneOwners) -> NewSession {
+        self.owners = owners;
+        for folder in &self.folders {
+            self.owners.learn(folder);
+        }
+        self
+    }
+
+    pub fn account_refused(&self, account: usize) -> Option<&'static str> {
+        let Pick::Tool {
+            lane: Some(lane), ..
+        } = &self.accounts.get(account)?.pick
+        else {
+            return None;
+        };
+        self.owners.refuses(lane, self.folders.get(self.folder?)?)
+    }
 }
 
 fn last_part(path: &str) -> &str {

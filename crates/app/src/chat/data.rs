@@ -3,6 +3,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use notchling_engine::accounts::codex::store::lane_away::{away_rollouts, lane_root};
 use notchling_engine::contract::subagents::{ClaudeProjects, Roots as SubagentRoots, SessionRef};
 use notchling_engine::contract::{Registry, Tool as ContractTool};
 use notchling_engine::delegate::record::Delegation;
@@ -347,6 +348,7 @@ impl DataRoot {
                 });
             }
         }
+        self.add_codex_away(&mut out);
         out.extend(agy.rows(now_ms).into_iter().map(|agent| Session {
             agent,
             tool: Tool::Antigravity,
@@ -362,6 +364,33 @@ impl DataRoot {
                 }),
         );
         out
+    }
+
+    fn accounts_dir(&self) -> PathBuf {
+        self.data_dir.join("daemon").join("accounts")
+    }
+
+    pub fn left_its_lane(&self, file: &Path) -> bool {
+        file.starts_with(lane_root(&self.accounts_dir())) && !file.is_file()
+    }
+
+    fn add_codex_away(&self, out: &mut Vec<Session>) {
+        let state = self.accounts_dir();
+        let shared = self.codex_dir.join("sessions");
+        for away in away_rollouts(&self.data_dir, &state, &shared) {
+            let mut places = away.places();
+            let row = places.find_map(|path| Some((codex_list::session(path)?, path)));
+            let Some((agent, path)) = row else {
+                continue;
+            };
+            if out.iter().all(|s| s.agent.id != agent.id) {
+                out.push(Session {
+                    agent,
+                    tool: Tool::Codex,
+                    transcript: Some(path.to_path_buf()),
+                });
+            }
+        }
     }
 
     pub fn conversation_shared(&self, session: &Session) -> Arc<Conversation> {

@@ -3,6 +3,7 @@ use notchling_locale as t;
 
 use super::super::outbox_rows::send_request;
 use super::{AccountButton, ChatTool};
+use crate::accounts::codex_folder::FolderOwner;
 use crate::accounts::codex_menu;
 use crate::accounts::menu::{AccountMenu, Place, Target};
 use crate::accounts::model::CODEX;
@@ -17,6 +18,7 @@ use crate::chat::view::ChatView;
 use crate::tools::live::{parse_account_revision, SessionAccount};
 use crate::tools::requests::{codex_send_draft, codex_stop, is_draft};
 use notchling_engine::tools::codex::models;
+use std::path::PathBuf;
 
 pub(super) struct Codex;
 
@@ -155,6 +157,8 @@ impl ChatTool for Codex {
         let text = codex_menu::account_label(&s, pinned.as_ref())?;
         let tip = if view.tools.moving_account.contains(id) {
             t::chat::codex_account_tip_moving()
+        } else if is_draft(id) && draft_locked(view, id) {
+            t::chat::codex_draft_starting()
         } else {
             t::chat::codex_account_tip()
         };
@@ -166,9 +170,7 @@ impl ChatTool for Codex {
 
     fn account_click(&self, view: &mut ChatView, cx: &mut Context<ChatView>) {
         let selected = view.selected.as_deref();
-        if selected.is_some_and(|id| {
-            view.tools.moving_account.contains(id) || (is_draft(id) && draft_locked(view, id))
-        }) {
+        if selected.is_some_and(|id| view.tools.moving_account.contains(id)) {
             return;
         }
         if view.menu().is_some() {
@@ -178,6 +180,24 @@ impl ChatTool for Codex {
         }
     }
 
+    fn account_menu_opening(&self, view: &mut ChatView) {
+        let session = view.selected_session().filter(|s| is_draft(&s.agent.id));
+        let Some(folder) = session.map(|s| s.agent.cwd.clone()) else {
+            return;
+        };
+        if view.root.fixture.is_none() {
+            let owner = FolderOwner::of(&view.root.data_dir, &view.root.home, &folder);
+            view.tools.folder_owners.insert(folder, owner);
+        }
+    }
+
+    fn unwatched_file(&self, view: &ChatView, session: &Session) -> Option<PathBuf> {
+        let file = session.transcript.as_ref()?;
+        let here = session.agent.node.is_none();
+        let watched = file.starts_with(view.root.codex_dir.join("sessions"));
+        (here && !watched).then(|| file.clone())
+    }
+
     fn account_menu(&self, view: &ChatView, session: &Session) -> Option<AccountMenu> {
         let id = &session.agent.id;
         let s = view.accounts.snapshot();
@@ -185,7 +205,8 @@ impl ChatTool for Codex {
             if draft_locked(view, id) {
                 return None;
             }
-            return codex_menu::draft_account_menu(&s, draft_pinned(view, id, &s).as_ref());
+            let owner = view.tools.folder_owners.get(&session.agent.cwd);
+            return codex_menu::draft_account_menu(&s, draft_pinned(view, id, &s).as_ref(), owner);
         }
         let running = view.turn_here(id) || self.working(session);
         let recorded = s.codex_sessions.get(id);

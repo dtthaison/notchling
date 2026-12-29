@@ -468,7 +468,7 @@ fn a_draft_menu_opens_before_first_send_and_locks_after(cx: &mut TestAppContext)
             assert!(view.menu().is_none());
             adapter.account_click(view, cx);
             assert!(!view.account_menu);
-            assert!(view.sheet.is_none());
+            assert!(view.sheet.is_some());
         });
     });
 }

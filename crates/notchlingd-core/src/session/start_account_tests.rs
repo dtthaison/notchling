@@ -95,3 +95,20 @@ fn non_codex_tools_refuse_account_on_start_and_key_hash_covers_account() {
     let err = r.call(ops::SESSION_START, different).unwrap_err();
     assert_eq!(reason(&err), "key_reused");
 }
+
+#[test]
+fn a_key_from_before_accounts_still_finds_its_card() {
+    use sha2::{Digest, Sha256};
+    let args = json!({"message": LINE, "model": "gpt-6.1", "account": null});
+    let before = r#"["codex","work",["fix the failing test","gpt-6.1",null,null,null,null]]"#;
+    let old = format!("{:x}", Sha256::digest(before.as_bytes()));
+    let asked = |args: &Value| SessionAsks::asked_hash(&json!("codex"), "work", args);
+    assert_eq!(asked(&args), old);
+    let other = |account: &str| {
+        let mut args = args.clone();
+        args["account"] = json!(account);
+        asked(&args)
+    };
+    assert_ne!(other(ACCT_ACME), old);
+    assert_ne!(other(ACCT_ACME), other(ACCT_GLOBEX));
+}

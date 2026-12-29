@@ -57,14 +57,14 @@ impl CodexOps {
         if self.runs.is_running(session) {
             return Ok(());
         }
-        if find_rollout(&self.sessions_dir(), session).is_none() {
+        if self.rollout(session).is_none() {
             return Err(bad("No such session."));
         }
         self.check_writer(session)
     }
 
     pub(crate) fn check_known(&self, session: &str) -> Result<(), ApiError> {
-        if self.runs.is_running(session) || find_rollout(&self.sessions_dir(), session).is_some() {
+        if self.runs.is_running(session) || self.rollout(session).is_some() {
             return Ok(());
         }
         Err(bad("No such session."))
@@ -250,6 +250,7 @@ impl CodexOps {
             room: self.room.clone(),
             codex_home: self.setup.codex_home.to_string_lossy().into_owned(),
             data_dir: self.setup.data_dir.clone(),
+            store_lanes: self.store_lanes.get().cloned(),
             lane_homes: self
                 .lanes
                 .get()
@@ -328,6 +329,7 @@ struct DeleteJob {
     room: Arc<dyn Room>,
     codex_home: String,
     data_dir: PathBuf,
+    store_lanes: Option<Arc<StoreLanes>>,
     lane_homes: Vec<PathBuf>,
     session: String,
     codex: PathBuf,
@@ -420,6 +422,9 @@ impl DeleteJob {
             outbox.remove_session(&row_id(&self.session));
         }
         let _ = forget_session(&self.data_dir, &self.session);
+        if let Some(lanes) = &self.store_lanes {
+            lanes.session_deleted(&self.session);
+        }
         Ok(())
     }
 }

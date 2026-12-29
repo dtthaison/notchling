@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use notchling_engine::sessions::{Agent, AgentGroup};
 use notchling_local_api::{topics, Event};
@@ -126,11 +127,12 @@ impl ToolLive {
                 };
                 match data.get("row") {
                     Some(Value::Null) | None => {
-                        self.accounts.remove(id);
                         if data.get("deleted").and_then(Value::as_bool) == Some(true) {
+                            self.accounts.remove(id);
                             self.deleted.insert(id.to_owned());
                             self.rows.insert(id.to_owned(), None);
-                        } else {
+                        } else if !self.codex_running.contains(id) {
+                            self.accounts.remove(id);
                             self.rows.remove(id);
                         }
                     }
@@ -292,6 +294,16 @@ impl ToolLive {
             self.account_revisions.insert(id.to_owned(), revision);
         }
         newest
+    }
+
+    pub fn transcript_now(&self, id: &str, listed: Option<PathBuf>) -> Option<PathBuf> {
+        let told = self.rows.get(id).and_then(Option::as_ref);
+        let told = told.and_then(|agent| agent.transcript_path.as_ref());
+        let moved = told.map(PathBuf::from).filter(|told| {
+            let gone = |listed: &PathBuf| listed != told && !listed.is_file();
+            listed.as_ref().is_some_and(gone) && told.is_file()
+        });
+        moved.or(listed)
     }
 
     pub fn overlay(&self, rows: &mut Vec<Agent>) {

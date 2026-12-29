@@ -479,3 +479,28 @@ fn claude_menu_stays_unchanged() {
     assert!(menu.entries.contains(&Entry::MoveAll));
     assert_eq!(menu.entries.last(), Some(&Entry::AddAccount));
 }
+
+#[test]
+fn a_draft_menu_holds_the_accounts_its_folder_refuses() {
+    let mut s = snap();
+    s.codex_lanes_supported = true;
+    s.codex_accounts[0].organization = Some("acme".into());
+    s.codex_accounts[1].organization = Some("globex".into());
+    let held = |s: &Snapshot, owner: Option<&FolderOwner>| {
+        let menu = draft_account_menu(s, None, owner).unwrap();
+        assert_eq!(menu.targets[0].place, Place::Active);
+        menu.disabled[..3].to_vec()
+    };
+    let other = Some(t::chat::codex_start_other_organization());
+    let unknown = Some(t::chat::codex_start_unknown_organization());
+    let acme = FolderOwner::Organization("acme".into());
+    assert_eq!(held(&s, None), vec![None, None, None]);
+    assert_eq!(held(&s, Some(&FolderOwner::Anyone)), vec![None, None, None]);
+    assert_eq!(held(&s, Some(&acme)), vec![None, None, other]);
+    s.codex_accounts[1].organization = None;
+    assert_eq!(held(&s, Some(&acme)), vec![None, None, unknown]);
+    assert_eq!(
+        held(&s, Some(&FolderOwner::Unknown)),
+        vec![None, unknown, unknown]
+    );
+}

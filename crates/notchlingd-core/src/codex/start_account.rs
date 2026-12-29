@@ -55,7 +55,6 @@ impl CodexOps {
         &self,
         folder: &str,
         args: &Value,
-        draft: Option<String>,
     ) -> Result<Option<StartAccount>, ApiError> {
         let Some(raw_value) = args.get("account") else {
             return Ok(None);
@@ -93,7 +92,6 @@ impl CodexOps {
             .map_err(owner_error)?;
         Ok(Some(StartAccount {
             pending_id: new_id(),
-            draft,
             account_id: raw,
             slug: opaque,
             organization: org,

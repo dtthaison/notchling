@@ -88,6 +88,10 @@ impl ChatView {
 
     pub(super) fn toggle_account_menu(&mut self, cx: &mut Context<Self>) {
         self.account_menu = !self.account_menu;
+        let tool = self.selected_session().map(super::tool::adapter);
+        if let Some(tool) = tool.filter(|_| self.account_menu) {
+            tool.account_menu_opening(self);
+        }
         cx.notify();
     }
 

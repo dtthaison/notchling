@@ -23,7 +23,9 @@ use crate::chat::sidebar::{is_claude_job, PendingTarget};
 use crate::mac::shell::{AppActions, AppVault};
 use crate::search::wire::SessionRef;
 use crate::sheets::layout;
-use crate::sheets::new_session::{accounts_with, claude_draft, draft_session, folders, NewSession};
+use crate::sheets::new_session::{
+    accounts_with, claude_draft, draft_session, folders, LaneOwners, NewSession,
+};
 use crate::sheets::new_session_agent::{self, AgentDefaults};
 use crate::sheets::run_on::RunOn;
 use crate::sheets::second_opinion_view::SecondOpinionView;
@@ -320,6 +322,15 @@ impl ChatView {
             .with_run_on(RunOn::from_cluster(&self.cluster.snapshot()))
             .with_chrome(chrome)
             .with_chrome_defaults(chrome_defaults)
+            .with_lane_owners(LaneOwners {
+                place: self
+                    .root
+                    .fixture
+                    .is_none()
+                    .then(|| (self.root.data_dir.clone(), self.root.home.clone())),
+                organizations: crate::accounts::codex_menu::lane_organizations(&snapshot),
+                folders: Default::default(),
+            })
             .with_agent(&snapshot.endpoints, &defaults, agent_home)
             .with_pick(pick.as_ref());
         let acts = self.acts(cx);

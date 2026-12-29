@@ -1,12 +1,13 @@
+use super::away::Away;
 use super::owner::KeptFolders;
 use super::row_accounts::{unavailable_account, PinnedRows};
 use super::{row_id, ID_PREFIX};
 use crate::limits_ops::LimitsOps;
 use crate::reads_ops::mask_email;
 use notchling_engine::accounts::codex::store::lane::{
-    clear_pending_start, complete_pending_start, mark_pending_start_failed, now_stamp,
-    pending_blocks_session, read_record, record_pending_start, session_account, AccountIssue,
-    LaneEnded, LaneError, LaneLease, LaneRecord, LaneStart, PendingStart,
+    complete_pending_start, mark_pending_start_failed, now_stamp, pending_blocks_session,
+    read_record, real_sessions, record_pending_start, session_account, AccountIssue, LaneEnded,
+    LaneError, LaneLease, LaneRecord, LaneStart, PendingStart, StartBlock,
 };
 use notchling_engine::accounts::codex::CodexStore;
 use notchling_engine::accounts::ids::AccountIds;
@@ -35,20 +36,22 @@ pub(super) fn rollout_of(
     lane_homes: &[PathBuf],
     session: &str,
 ) -> Option<PathBuf> {
-    if let Some(path) = find_rollout(shared_sessions, session) {
-        return Some(path);
+    find_rollout(shared_sessions, session)
+        .or_else(|| rollout_in(shared_sessions, lane_homes, session))
+}
+
+pub(super) fn rollout_in(
+    shared_sessions: &Path,
+    lane_homes: &[PathBuf],
+    session: &str,
+) -> Option<PathBuf> {
+    if lane_homes.is_empty() {
+        return None;
     }
-    for lane_home in lane_homes {
-        let sessions = lane_home.join("sessions");
-        if std::fs::symlink_metadata(&sessions)
-            .is_ok_and(|meta| !meta.file_type().is_symlink() && meta.is_dir())
-        {
-            if let Some(path) = find_rollout(&sessions, session) {
-                return Some(path);
-            }
-        }
-    }
-    None
+    let mut lanes = lane_homes.iter().filter_map(|home| real_sessions(home));
+    lanes
+        .find_map(|sessions| find_rollout(&sessions, session))
+        .or_else(|| find_rollout(shared_sessions, session))
 }
 
 pub fn issue_message(issue: LaneIssue) -> String {
@@ -85,6 +88,7 @@ pub struct StoreLanes {
     links_supported: bool,
     accounts_changed: OnceLock<Arc<dyn Fn() + Send + Sync>>,
     pub(super) folders: KeptFolders,
+    pub(super) away: Arc<Away>,
 }
 
 impl StoreLanes {
@@ -108,6 +112,7 @@ impl StoreLanes {
             links_supported: cfg!(unix),
             accounts_changed: OnceLock::new(),
             folders: KeptFolders::default(),
+            away: Arc::default(),
         }
     }
 
@@ -347,12 +352,22 @@ struct StoreLease {
     home: PathBuf,
     shared_sessions: bool,
     lease: Option<LaneLease>,
+    away: Arc<Away>,
+}
+
+impl StoreLease {
+    fn leave(&self) {
+        if !self.shared_sessions {
+            self.away.turn_ended(&self.home);
+        }
+    }
 }
 
 impl Drop for StoreLease {
     fn drop(&mut self) {
         if let Some(lease) = self.lease.take() {
             let _ = self.store.end_turn(lease);
+            self.leave();
         }
     }
 }
@@ -380,8 +395,10 @@ impl TurnLease for StoreLease {
         let Some(lease) = self.lease.take() else {
             return false;
         };
+        let ended = self.store.end_turn(lease);
+        self.leave();
         matches!(
-            self.store.end_turn(lease),
+            ended,
             Ok(LaneEnded::Cleaned { .. } | LaneEnded::StillInUse { .. })
         )
     }
@@ -410,6 +427,9 @@ impl StoreLanes {
             Ok(LaneStart::Private(lease)) => {
                 let home = lease.home().to_path_buf();
                 let shared_sessions = lease.shared_sessions();
+                if !shared_sessions {
+                    self.away.turn_began(&home);
+                }
                 Ok(TurnAccount::Private(Box::new(StoreLease {
                     store: self.store.clone(),
                     limits: self.limits.clone(),
@@ -418,6 +438,7 @@ impl StoreLanes {
                     home,
                     shared_sessions,
                     lease: Some(lease),
+                    away: self.away.clone(),
                 })))
             }
             Err(LaneError::Busy) => Err(LaneIssue::Busy),
@@ -447,20 +468,11 @@ impl TurnLanes for StoreLanes {
                 _ => LaneIssue::Unavailable,
             })?
         else {
-            let blocked = pending_blocks_session(
-                &self.data_dir,
-                session,
-                &self.store.shared_sessions_dir(),
-                &self.store.lane_homes(),
-            )
-            .map_err(|err| match err {
-                LaneError::StoreBusy => LaneIssue::StoreBusy,
-                _ => LaneIssue::Unrecorded,
-            })?;
-            return if blocked {
-                Err(LaneIssue::Unrecorded)
-            } else {
-                Ok(TurnAccount::Default)
+            let block = self.with_places(|places| pending_blocks_session(places, session));
+            return match block {
+                Ok(StartBlock::Free) => Ok(TurnAccount::Default),
+                Ok(StartBlock::Starting) | Err(LaneError::StoreBusy) => Err(LaneIssue::StoreBusy),
+                Ok(StartBlock::Unrecorded) | Err(_) => Err(LaneIssue::Unrecorded),
             };
         };
         let slug = self
@@ -486,7 +498,6 @@ impl TurnLanes for StoreLanes {
         let (started_secs, started_nanos) = now_stamp();
         let entry = PendingStart {
             id: account.pending_id.clone(),
-            draft: account.draft.clone(),
             account: account.account_id.clone(),
             organization: account.organization.clone(),
             folder: account.folder.clone(),
@@ -495,12 +506,15 @@ impl TurnLanes for StoreLanes {
                 .map(|path| path.to_string_lossy().into_owned()),
             started_secs,
             started_nanos,
-            pid: std::process::id(),
             session: None,
         };
-        record_pending_start(&self.data_dir, entry).map_err(|err| match err {
-            LaneError::StoreBusy => LaneIssue::StoreBusy,
-            _ => LaneIssue::RecordFailed,
+        self.away.starting(&account.pending_id);
+        record_pending_start(&self.data_dir, entry).map_err(|err| {
+            self.away.settled(&account.pending_id);
+            match err {
+                LaneError::StoreBusy => LaneIssue::StoreBusy,
+                _ => LaneIssue::RecordFailed,
+            }
         })
     }
 
@@ -514,7 +528,10 @@ impl TurnLanes for StoreLanes {
             &account.account_id,
             account.organization.as_deref(),
         )
-        .map(|_| ())
+        .map(|_| {
+            self.away.settled(&account.pending_id);
+            self.away_changed();
+        })
         .map_err(|err| match err {
             LaneError::Full => LaneIssue::RecordFull,
             LaneError::StoreBusy => LaneIssue::StoreBusy,
@@ -524,10 +541,20 @@ impl TurnLanes for StoreLanes {
 
     fn mark_pending_failed(&self, account: &StartAccount, session: Option<&str>) {
         let _ = mark_pending_start_failed(&self.data_dir, &account.pending_id, session);
+        self.away.settled(&account.pending_id);
     }
 
     fn clear_pending_start(&self, pending_id: &str) {
-        let _ = clear_pending_start(&self.data_dir, pending_id);
+        self.settle_starts(Some(pending_id));
+        self.away.settled(pending_id);
+    }
+
+    fn note_unpinned(&self, session: &str) {
+        self.away.unpinned(session);
+    }
+
+    fn history_put_off(&self, _session: &str) {
+        self.put_off();
     }
 
     fn notify_started(&self) {
