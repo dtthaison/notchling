@@ -112,6 +112,10 @@ impl ToolTarget for AgyCli {
         true
     }
 
+    fn allows_stale_limits(&self) -> bool {
+        true
+    }
+
     fn run(&self, options: &Options, deps: &Deps, err: &mut dyn Write) -> Outcome {
         super::command::trust_folder(&options.folder, deps, err);
         run_through(options, deps, err)

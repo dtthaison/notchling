@@ -41,6 +41,10 @@ pub trait HeadVerifier: Send + Sync {
     fn tool(&self) -> Option<String> {
         None
     }
+
+    fn pick(&self) -> Option<(String, String)> {
+        self.tool().map(|tool| (tool, String::new()))
+    }
 }
 
 impl HeadVerifier for Verifier {
@@ -50,6 +54,10 @@ impl HeadVerifier for Verifier {
 
     fn tool(&self) -> Option<String> {
         self.judge_pick().map(|(tool, _, _)| tool)
+    }
+
+    fn pick(&self) -> Option<(String, String)> {
+        self.judge_pick().map(|(tool, model, _)| (tool, model))
     }
 }
 
@@ -427,6 +435,13 @@ impl Recipe for VerifyHeads {
             .get()
             .and_then(|verifier| verifier.tool())
             .unwrap_or_else(|| crate::bots_digest::TOOL.to_string())
+    }
+
+    fn target(&self) -> (String, String) {
+        self.verifier
+            .get()
+            .and_then(|verifier| verifier.pick())
+            .unwrap_or_else(|| (crate::bots_digest::TOOL.to_string(), String::new()))
     }
 
     fn delegated(&self) -> bool {

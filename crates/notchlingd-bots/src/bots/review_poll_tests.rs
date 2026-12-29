@@ -275,3 +275,38 @@ fn one_head_maps_each_answer_to_a_run_outcome() {
     assert_eq!(outcome_of(OneReview::Capped), RecipeOutcome::Pass);
     assert_eq!(outcome_of(OneReview::Limit), RecipeOutcome::Failed);
 }
+
+struct PickedModelReviewer;
+
+impl crate::bots_review_ports::Reviewer for PickedModelReviewer {
+    fn review(
+        &self,
+        _: &crate::bots_review_ports::ReviewRequest,
+        _: &CancelToken,
+    ) -> Result<crate::bots_review_ports::Reviewed, crate::bots_review_ports::ReviewError> {
+        Err(crate::bots_review_ports::ReviewError::Failed)
+    }
+
+    fn tool(&self) -> Option<String> {
+        Some("agy".into())
+    }
+
+    fn pick(&self) -> Option<(String, String)> {
+        Some(("agy".into(), "gemini-2.5-pro".into()))
+    }
+}
+
+#[test]
+fn one_head_gives_the_gate_the_tool_and_model_of_its_pick() {
+    let r = rig();
+    let heads = ReviewHeads::new(
+        r.github.clone(),
+        Arc::new(PickedModelReviewer),
+        Arc::new(OutputStore::new(&r.dir)),
+    );
+    let one = OneHead::new(Arc::new(heads), 7);
+    assert_eq!(
+        one.target(),
+        ("agy".to_string(), "gemini-2.5-pro".to_string())
+    );
+}

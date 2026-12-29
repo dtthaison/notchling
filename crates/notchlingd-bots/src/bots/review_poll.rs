@@ -108,6 +108,10 @@ impl Recipe for OneHead {
         self.heads.tool()
     }
 
+    fn target(&self) -> (String, String) {
+        self.heads.target()
+    }
+
     fn delegated(&self) -> bool {
         self.heads.delegated()
     }
