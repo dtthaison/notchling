@@ -42,6 +42,13 @@ impl Probe for Fake {
     fn own_cpu_secs(&self) -> Option<f64> {
         Some(3.0)
     }
+
+    fn own_heap(&self) -> Option<notchling_platform::heap::Usage> {
+        Some(notchling_platform::heap::Usage {
+            used: 30_000_000,
+            allocated: 50_000_000,
+        })
+    }
 }
 
 fn proc_row(pid: u32, rss_kb: u64, elapsed_secs: u64, command: &str) -> Proc {
@@ -154,6 +161,8 @@ fn the_report_names_app_daemon_helpers_and_caches() {
     let daemon = &report["daemon"];
     assert_eq!(daemon["footprintBytes"], 60_000_000);
     assert_eq!(daemon["residentBytes"], 70_000_000);
+    assert_eq!(daemon["heapUsedBytes"], 30_000_000);
+    assert_eq!(daemon["heapAllocatedBytes"], 50_000_000);
     assert_eq!(daemon["cpuPercent"], 0.3);
     assert_eq!(daemon["binaryBytes"], 18_000_000);
     let names: Vec<&str> = report["helpers"]
@@ -201,10 +210,14 @@ fn the_daemon_falls_back_to_the_process_list_for_memory() {
         fn own_cpu_secs(&self) -> Option<f64> {
             None
         }
+        fn own_heap(&self) -> Option<notchling_platform::heap::Usage> {
+            None
+        }
     }
     let report = build(data_dir().path(), 0, OWN, &Bare);
     assert_eq!(report["daemon"]["residentBytes"], 10 * 1024);
     assert!(report["daemon"]["footprintBytes"].is_null());
+    assert!(report["daemon"]["heapUsedBytes"].is_null());
     assert!(report["daemon"]["cpuPercent"].is_null());
     assert!(lines(&report).iter().any(|l| l.starts_with("Daemon:")));
 }
