@@ -257,6 +257,10 @@ fn shrink_replace_and_same_size_rewrite_reread_cleanly() {
 
     let replacement = dir.join("s-new.jsonl");
     fs::write(&replacement, launch("t9", "b9")).unwrap();
+    let file = OpenOptions::new().write(true).open(&replacement).unwrap();
+    let replaced_at = std::time::SystemTime::now() + std::time::Duration::from_secs(1);
+    file.set_modified(replaced_at).unwrap();
+    drop(file);
     fs::rename(&replacement, &path).unwrap();
     let got = reader.read(&text).unwrap();
     assert_eq!(got, expected(&path));
@@ -576,5 +580,28 @@ fn hundred_kb_growth_reads_about_hundred_kb() {
     );
     assert_eq!(reader.read(&p).unwrap().len(), 0);
     assert_eq!(reader.read_bytes() - read_before, read_delta);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn one_file_written_two_ways_is_one_entry() {
+    let _guard = CACHE_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = scratch("spelling");
+    let folder = dir.join("projects");
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("s.jsonl");
+    fs::write(&path, launch("t1", "b1")).unwrap();
+    let text = path.to_string_lossy().into_owned();
+    let other = dir.join("projects/s.jsonl").to_string_lossy().into_owned();
+    let doubled = text.replace("s.jsonl", "./s.jsonl");
+    let reader = OpenShellsReader::new();
+    reader.read(&text).unwrap();
+    for spelled in [&other, &doubled] {
+        assert_eq!(reader.cached(spelled).map(|open| open.len()), Some(1));
+    }
+    reader.retain(&HashSet::from([doubled.as_str()]));
+    assert_eq!(reader.cached(&text).map(|open| open.len()), Some(1));
+    reader.retain(&HashSet::new());
+    assert_eq!(reader.cached(&text), None);
     let _ = fs::remove_dir_all(&dir);
 }

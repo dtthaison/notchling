@@ -16,6 +16,7 @@ use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -481,7 +482,7 @@ struct Prev {
 
 #[derive(Default)]
 pub struct OpenShellsReader {
-    entries: Mutex<HashMap<String, Entry>>,
+    entries: Mutex<HashMap<PathBuf, Entry>>,
     read_bytes: AtomicU64,
     parsed_bytes: AtomicU64,
     #[cfg(test)]
@@ -539,7 +540,7 @@ impl OpenShellsReader {
 
         let prev = {
             let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(entry) = entries.get(path) {
+            if let Some(entry) = entries.get(Path::new(path)) {
                 if entry.inode == inode
                     && entry.budget == budget
                     && entry.size == size
@@ -583,7 +584,7 @@ impl OpenShellsReader {
             if size == prev.size && prev.offset == size {
                 self.count(total);
                 let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(entry) = entries.get_mut(path) {
+                if let Some(entry) = entries.get_mut(Path::new(path)) {
                     if entry.inode == inode
                         && entry.budget == budget
                         && entry.size == size
@@ -649,7 +650,7 @@ impl OpenShellsReader {
 
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         entries.insert(
-            path.to_string(),
+            PathBuf::from(path),
             Entry {
                 inode,
                 modified,
@@ -667,12 +668,13 @@ impl OpenShellsReader {
 
     pub fn cached(&self, path: &str) -> Option<Vec<BackgroundShell>> {
         let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        entries.get(path).map(|e| e.open.clone())
+        entries.get(Path::new(path)).map(|e| e.open.clone())
     }
 
     pub fn retain(&self, keep: &HashSet<&str>) {
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        entries.retain(|path, _| keep.contains(path.as_str()));
+        let keep: HashSet<&Path> = keep.iter().map(Path::new).collect();
+        entries.retain(|path, _| keep.contains(path.as_path()));
     }
 }
 
