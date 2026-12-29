@@ -4,8 +4,9 @@ use super::history::SyncBack;
 use super::plan::{failure_of, turn_spec, Pick, Turn, TurnSpec};
 use super::process::{Next, Stream, ToolProcess, ToolSpawner};
 use super::turn_lane::{LaneGuard, LaneIssue, TurnAccount, TurnLanes};
+use super::writer::{self, LockError};
 use crate::delegate::quota::{self, Detected};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -88,6 +89,7 @@ struct Live {
     process: Arc<dyn ToolProcess>,
     folder: String,
     stopped: Arc<AtomicBool>,
+    private_lease: bool,
 }
 
 struct Waiting {
@@ -100,9 +102,16 @@ struct Waiting {
 struct State {
     running: HashMap<String, Live>,
     reserved: HashMap<String, String>,
+    reserved_private: HashSet<String>,
     outbox: HashMap<String, VecDeque<Waiting>>,
     chrome_choice: HashMap<String, bool>,
     active: usize,
+}
+
+impl State {
+    fn has_private(&self) -> bool {
+        !self.reserved_private.is_empty() || self.running.values().any(|live| live.private_lease)
+    }
 }
 
 struct Inner {
@@ -272,7 +281,7 @@ impl CodexRuns {
         let kill_at = Instant::now() + wait / 2;
         let mut killed = false;
         let mut state = self.state();
-        while state.active > 0 {
+        while state.has_private() {
             let now = Instant::now();
             let Some(left) = until.checked_duration_since(now) else {
                 break;
@@ -282,6 +291,7 @@ impl CodexRuns {
                 let processes: Vec<Arc<dyn ToolProcess>> = state
                     .running
                     .values()
+                    .filter(|live| live.private_lease)
                     .map(|live| live.process.clone())
                     .collect();
                 drop(state);
@@ -323,6 +333,13 @@ impl CodexRuns {
         )
     }
 
+    fn pending_text(&self) -> String {
+        self.inner.lanes.get().map_or_else(
+            || "history_pending".to_string(),
+            |lanes| lanes.pending_message(),
+        )
+    }
+
     fn acquire_lane(&self, session: Option<&str>) -> Result<LaneGuard, SendError> {
         let (Some(session), Some(lanes)) = (session, self.inner.lanes.get()) else {
             return Ok(LaneGuard::none());
@@ -331,6 +348,19 @@ impl CodexRuns {
             Ok(TurnAccount::Default | TurnAccount::Active) => Ok(LaneGuard::none()),
             Ok(TurnAccount::Private(lease)) => {
                 let mut guard = LaneGuard::private(lease);
+                guard.set_session(session.to_string());
+                if let Some(shared_home) = self.inner.home.get() {
+                    match writer::lock(shared_home, session) {
+                        Ok(Some(lock)) => guard.set_session_lock(lock),
+                        Ok(None) => {}
+                        Err(LockError::Taken) => {
+                            return Err(SendError::Account(LaneIssue::OpenElsewhere));
+                        }
+                        Err(LockError::Io) => {
+                            return Err(SendError::Account(LaneIssue::Unavailable));
+                        }
+                    }
+                }
                 if !guard.shared_sessions() {
                     let shared_home = self
                         .inner
@@ -340,6 +370,9 @@ impl CodexRuns {
                     let lane_home = guard
                         .home()
                         .ok_or(SendError::Account(LaneIssue::Unavailable))?;
+                    if writer::locked(lane_home, session) {
+                        return Err(SendError::Account(LaneIssue::OpenElsewhere));
+                    }
                     let staged = super::history::stage_session(shared_home, lane_home, session)
                         .map_err(|err| match err {
                             super::history::StageError::Conflict => {
@@ -451,9 +484,10 @@ impl CodexRuns {
                 let mut state = self.state();
                 if let Some(session) = session {
                     state.reserved.remove(session);
+                    state.reserved_private.remove(session);
                 }
                 state.active -= 1;
-                if state.active == 0 {
+                if state.active == 0 || !state.has_private() {
                     self.inner.idle_cv.notify_all();
                 }
                 return Err(e);
@@ -541,6 +575,12 @@ impl CodexRuns {
             return Err(SendError::NotAllowed);
         }
         let lane = self.acquire_lane(session)?;
+        let private_lease = lane.home().is_some();
+        if private_lease {
+            if let Some(session) = session {
+                self.state().reserved_private.insert(session.to_string());
+            }
+        }
         let spec = self.spec_for(request, session, lane.home());
         if let (Some(id), Some(on)) = (session, request.chrome) {
             self.set_session_chrome(id, on);
@@ -554,7 +594,8 @@ impl CodexRuns {
         let gave_up = Arc::new(AtomicBool::new(false));
         let given_up = gave_up.clone();
         spawn_follow(move || {
-            if let Ok((process, lane)) = take.recv() {
+            if let Ok(process) = take.recv() {
+                let (process, lane) = process;
                 runs.follow(
                     process, owner, folder, announce, chrome, model, lane, &given_up,
                 );
@@ -573,12 +614,14 @@ impl CodexRuns {
         if let Some(session) = session {
             let mut state = self.state();
             state.reserved.remove(session);
+            state.reserved_private.remove(session);
             state.running.insert(
                 session.to_string(),
                 Live {
                     process: process.clone(),
                     folder: request.folder.clone(),
                     stopped: stopped.clone(),
+                    private_lease,
                 },
             );
         }
@@ -641,6 +684,7 @@ impl CodexRuns {
                                         process: process.clone(),
                                         folder: folder.clone(),
                                         stopped: Arc::default(),
+                                        private_lease: false,
                                     },
                                 );
                                 self.inner.sink.event(TurnEvent::Started {
@@ -702,20 +746,24 @@ impl CodexRuns {
             if limit_hit.is_none() {
                 limit_hit = failure.as_deref().and_then(quota::detect);
             }
-            if let Some(hit) = limit_hit {
-                lane.record_limit(model.as_deref(), hit);
+            if !completed {
+                if let Some(hit) = limit_hit {
+                    lane.record_limit(model.as_deref(), hit);
+                }
             }
             let sync = lane.finish();
             let shut = self.inner.closing.load(Ordering::SeqCst) || !self.may_start();
             let stopped = shut || session.as_deref().is_some_and(|id| self.was_stopped(id));
-            let shown = if sync == SyncBack::Conflict {
-                let conflict = self.conflict_text();
-                match failure.clone().filter(|_| !stopped) {
-                    Some(why) => Some(format!("{why} {conflict}")),
-                    None => Some(conflict),
-                }
-            } else {
-                failure.clone().filter(|_| !stopped)
+            let extra = match sync {
+                SyncBack::Conflict => Some(self.conflict_text()),
+                SyncBack::Deferred | SyncBack::Io => Some(self.pending_text()),
+                SyncBack::Clean | SyncBack::Updated => None,
+            };
+            let shown = match (failure.clone().filter(|_| !stopped), extra) {
+                (Some(why), Some(note)) => Some(format!("{why} {note}")),
+                (Some(why), None) => Some(why),
+                (None, Some(note)) => Some(note),
+                (None, None) => None,
             };
             let next = self.finish(session.as_deref());
             if let Some(tx) = announce.take() {
@@ -767,7 +815,7 @@ impl CodexRuns {
             let mut state = self.state();
             state.running.remove(id);
             state.active -= 1;
-            if state.active == 0 {
+            if state.active == 0 || !state.has_private() {
                 self.inner.idle_cv.notify_all();
             }
             state.outbox.remove(id).map_or(0, |q| q.len())
@@ -808,7 +856,7 @@ impl CodexRuns {
                 state.running.remove(s);
             }
             state.active -= 1;
-            if state.active == 0 {
+            if state.active == 0 || !state.has_private() {
                 self.inner.idle_cv.notify_all();
             }
         }
@@ -829,6 +877,7 @@ impl CodexRuns {
                 process: process.clone(),
                 folder: request.folder.clone(),
                 stopped: Arc::default(),
+                private_lease: lane_home.is_some(),
             },
         );
         if !self.may_start() {

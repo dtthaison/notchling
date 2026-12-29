@@ -758,7 +758,6 @@ impl AccountProvider for CodexStore {
         self.save_book(&accounts);
         let _ = crate::organizations::Organizations::new(&self.paths.data_dir)
             .forget(crate::organizations::Kind::Codex, id);
-        let _ = lane_record::drop_account_sessions(&self.paths.data_dir, id);
         Ok(())
     }
 

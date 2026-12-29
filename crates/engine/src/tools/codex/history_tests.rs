@@ -114,3 +114,67 @@ fn symlinked_lane_sessions_is_refused() {
         StageError::Symlink
     );
 }
+
+#[test]
+fn stage_session_finishes_copy_back_when_shared_is_prefix_of_lane() {
+    let (_dir, shared, lane) = setup("stage-resume-lane");
+    let staged = stage_session(&shared, &lane, SESSION).unwrap();
+    fs::write(&staged.lane_file, b"line1\nline2\n").unwrap();
+    let next = stage_session(&shared, &lane, SESSION).unwrap();
+    assert_eq!(next.base_len, 12);
+    assert_eq!(fs::read(&next.shared_file).unwrap(), b"line1\nline2\n");
+    assert_eq!(fs::read(&next.lane_file).unwrap(), b"line1\nline2\n");
+    assert_eq!(sync_back(&next), SyncBack::Clean);
+    assert!(!next.lane_file.exists());
+}
+
+#[test]
+fn stage_session_updates_lane_when_lane_is_prefix_of_shared() {
+    let (_dir, shared, lane) = setup("stage-resume-shared");
+    let lane_file = lane.join("sessions").join(REL);
+    fs::create_dir_all(lane_file.parent().unwrap()).unwrap();
+    fs::write(&lane_file, b"line1\n").unwrap();
+    fs::write(shared.join("sessions").join(REL), b"line1\nline2\n").unwrap();
+    let staged = stage_session(&shared, &lane, SESSION).unwrap();
+    assert_eq!(staged.base_len, 12);
+    assert_eq!(fs::read(&staged.lane_file).unwrap(), b"line1\nline2\n");
+    assert_eq!(fs::read(&staged.shared_file).unwrap(), b"line1\nline2\n");
+}
+
+#[test]
+fn sync_back_keeps_longer_shared_when_lane_is_prefix() {
+    let (_dir, shared, lane) = setup("sync-shared-longer");
+    let staged = stage_session(&shared, &lane, SESSION).unwrap();
+    fs::write(&staged.lane_file, b"line1\npart\n").unwrap();
+    fs::write(&staged.shared_file, b"line1\npart\nmore\n").unwrap();
+    assert_eq!(sync_back(&staged), SyncBack::Clean);
+    assert_eq!(
+        fs::read(&staged.shared_file).unwrap(),
+        b"line1\npart\nmore\n"
+    );
+    assert!(!staged.lane_file.exists());
+}
+
+#[test]
+fn sync_back_copies_lane_when_shared_grew_as_prefix_of_lane() {
+    let (_dir, shared, lane) = setup("sync-lane-longer");
+    let staged = stage_session(&shared, &lane, SESSION).unwrap();
+    fs::write(&staged.shared_file, b"line1\npart\n").unwrap();
+    fs::write(&staged.lane_file, b"line1\npart\nmore\n").unwrap();
+    assert_eq!(sync_back(&staged), SyncBack::Updated);
+    assert_eq!(
+        fs::read(&staged.shared_file).unwrap(),
+        b"line1\npart\nmore\n"
+    );
+    assert!(!staged.lane_file.exists());
+}
+
+#[test]
+fn sync_back_refuses_lane_file_with_different_prefix_same_or_longer_len() {
+    let (_dir, shared, lane) = setup("sync-diff-prefix");
+    let staged = stage_session(&shared, &lane, SESSION).unwrap();
+    fs::write(&staged.lane_file, b"other\nline2\n").unwrap();
+    assert_eq!(sync_back(&staged), SyncBack::Conflict);
+    assert_eq!(fs::read(&staged.shared_file).unwrap(), b"line1\n");
+    assert_eq!(fs::read(&staged.lane_file).unwrap(), b"other\nline2\n");
+}

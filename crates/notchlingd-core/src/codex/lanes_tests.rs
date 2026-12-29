@@ -446,7 +446,6 @@ fn signed_out_removed_and_unsupported_refuse_without_fallback() {
     assert_eq!(err.message, chat::codex_account_signed_out());
 
     r.store.remove(THIRD_ID).unwrap();
-    set_session_account(&r.data_dir, SESSION_A, THIRD_ID).unwrap();
     let err = r.send(SESSION_A, "removed").unwrap_err();
     assert_eq!(err.message, chat::codex_account_removed());
 
@@ -495,3 +494,6 @@ fn writer_lock_in_lane_blocks_shared_turn_and_close_releases_lane() {
     assert_eq!(r.ops.runs().active(), 0);
     assert!(!spare_lane.join("auth.json").exists());
 }
+
+#[path = "lanes_round2_tests.rs"]
+mod round2;

@@ -19,6 +19,8 @@ pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
 pub fn issue_message(issue: LaneIssue) -> String {
     match issue {
         LaneIssue::Busy => chat::codex_account_busy(),
+        LaneIssue::StoreBusy => chat::codex_account_unavailable(),
+        LaneIssue::OpenElsewhere => chat::codex_open_elsewhere(),
         LaneIssue::SignedOut => chat::codex_account_signed_out(),
         LaneIssue::Removed => chat::codex_account_removed(),
         LaneIssue::Unsupported => chat::codex_account_unsupported(),
@@ -146,6 +148,7 @@ impl TurnLanes for StoreLanes {
                 })))
             }
             Err(LaneError::Busy) => Err(LaneIssue::Busy),
+            Err(LaneError::StoreBusy) => Err(LaneIssue::StoreBusy),
             Err(LaneError::Unsupported) => Err(LaneIssue::Unsupported),
             Err(LaneError::Files) => Err(match self.store.classify_file_error(&account_id) {
                 AccountIssue::Removed => LaneIssue::Removed,
@@ -171,5 +174,9 @@ impl TurnLanes for StoreLanes {
 
     fn conflict_message(&self) -> String {
         chat::codex_history_conflict().to_string()
+    }
+
+    fn pending_message(&self) -> String {
+        chat::codex_history_pending().to_string()
     }
 }

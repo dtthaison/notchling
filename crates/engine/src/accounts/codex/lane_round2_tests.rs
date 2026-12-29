@@ -317,7 +317,7 @@ fn begin_turn_times_out_with_busy_when_op_lock_is_held() {
         .store
         .begin_turn_with_wait("u-spare:ws-2", "acct-b", true, Duration::from_millis(50))
         .unwrap_err();
-    assert_eq!(err, LaneError::Busy);
+    assert_eq!(err, LaneError::StoreBusy);
     assert!(started.elapsed() < Duration::from_secs(10));
     drop(guard);
 }
@@ -475,12 +475,15 @@ fn lane_record_concurrent_writers_do_not_drop_entries() {
 }
 
 #[test]
-fn removing_account_drops_its_lane_record_entries() {
-    let (rig, _, _) = setup("r2-remove-drops-record");
+fn removing_account_keeps_its_lane_record_entries() {
+    let (rig, _, _) = setup("r2-remove-keeps-record");
     set_session_account(&rig.root, "s-b", "u-spare:ws-2").unwrap();
     set_session_account(&rig.root, "s-c", "u-third:ws-3").unwrap();
     rig.store.remove("u-spare:ws-2").unwrap();
-    assert_eq!(session_account(&rig.root, "s-b").unwrap(), None);
+    assert_eq!(
+        session_account(&rig.root, "s-b").unwrap().as_deref(),
+        Some("u-spare:ws-2")
+    );
     assert_eq!(
         session_account(&rig.root, "s-c").unwrap().as_deref(),
         Some("u-third:ws-3")

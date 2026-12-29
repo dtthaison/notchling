@@ -21,6 +21,7 @@ pub enum SyncBack {
     Clean,
     Updated,
     Conflict,
+    Deferred,
     Io,
 }
 
@@ -177,6 +178,46 @@ fn copy_atomic_no_follow(src: &Path, dst: &Path) -> Result<(), StageError> {
     Ok(())
 }
 
+fn prefix_matches(path: &Path, len: u64, hash: [u8; 32]) -> Result<bool, StageError> {
+    let mut file = open_read_no_follow(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    let mut remaining = len;
+    while remaining > 0 {
+        let want = usize::try_from(remaining.min(buf.len() as u64)).unwrap_or(buf.len());
+        let n = file.read(&mut buf[..want]).map_err(|_| StageError::Io)?;
+        if n == 0 {
+            return Ok(false);
+        }
+        hasher.update(&buf[..n]);
+        remaining -= n as u64;
+    }
+    let digest: [u8; 32] = hasher.finalize().into();
+    Ok(digest == hash)
+}
+
+fn copy_atomic_checked(
+    src: &Path,
+    dst: &Path,
+    expected: (u64, [u8; 32]),
+) -> Result<(), StageError> {
+    if let Ok(meta) = fs::symlink_metadata(dst) {
+        if meta.file_type().is_symlink() {
+            return Err(StageError::Symlink);
+        }
+    }
+    let temp = copy_to_temp(src, dst)?;
+    if file_stamp(dst).ok() != Some(expected) {
+        let _ = fs::remove_file(&temp);
+        return Err(StageError::Conflict);
+    }
+    if fs::rename(&temp, dst).is_err() {
+        let _ = fs::remove_file(&temp);
+        return Err(StageError::Io);
+    }
+    Ok(())
+}
+
 pub fn stage_session(
     shared_home: &Path,
     lane_home: &Path,
@@ -201,13 +242,21 @@ pub fn stage_session(
     }
     check_no_symlink_components(&lane_sessions, rel)?;
 
-    let (base_len, base_hash) = file_stamp(&shared_file)?;
+    let (mut base_len, mut base_hash) = file_stamp(&shared_file)?;
     let lane_file = lane_sessions.join(rel);
     match fs::symlink_metadata(&lane_file) {
         Ok(meta) if meta.file_type().is_symlink() => return Err(StageError::Symlink),
         Ok(meta) if meta.is_file() => {
-            if file_stamp(&lane_file)? != (base_len, base_hash) {
-                return Err(StageError::Conflict);
+            let lane = file_stamp(&lane_file)?;
+            if lane != (base_len, base_hash) {
+                if lane.0 > base_len && prefix_matches(&lane_file, base_len, base_hash)? {
+                    copy_atomic_checked(&lane_file, &shared_file, (base_len, base_hash))?;
+                    (base_len, base_hash) = lane;
+                } else if base_len > lane.0 && prefix_matches(&shared_file, lane.0, lane.1)? {
+                    copy_atomic_no_follow(&shared_file, &lane_file)?;
+                } else {
+                    return Err(StageError::Conflict);
+                }
             }
         }
         Ok(_) => return Err(StageError::Io),
@@ -245,22 +294,32 @@ pub fn sync_back(staged: &StagedSession) -> SyncBack {
         let _ = fs::remove_file(&staged.lane_file);
         return SyncBack::Clean;
     }
-    if shared != base || lane.0 < staged.base_len {
-        return SyncBack::Conflict;
+    if shared.0 > lane.0 {
+        return match prefix_matches(&staged.shared_file, lane.0, lane.1) {
+            Ok(true) => {
+                let _ = fs::remove_file(&staged.lane_file);
+                SyncBack::Clean
+            }
+            Ok(false) => SyncBack::Conflict,
+            Err(_) => SyncBack::Io,
+        };
     }
-    let Ok(temp) = copy_to_temp(&staged.lane_file, &staged.shared_file) else {
-        return SyncBack::Io;
-    };
-    if file_stamp(&staged.shared_file).ok() != Some(base) {
-        let _ = fs::remove_file(&temp);
-        return SyncBack::Conflict;
+    if lane.0 > shared.0 {
+        match prefix_matches(&staged.lane_file, shared.0, shared.1) {
+            Ok(true) => {}
+            Ok(false) => return SyncBack::Conflict,
+            Err(_) => return SyncBack::Io,
+        }
+        return match copy_atomic_checked(&staged.lane_file, &staged.shared_file, shared) {
+            Ok(()) => {
+                let _ = fs::remove_file(&staged.lane_file);
+                SyncBack::Updated
+            }
+            Err(StageError::Conflict) => SyncBack::Conflict,
+            Err(_) => SyncBack::Io,
+        };
     }
-    if fs::rename(&temp, &staged.shared_file).is_err() {
-        let _ = fs::remove_file(&temp);
-        return SyncBack::Io;
-    }
-    let _ = fs::remove_file(&staged.lane_file);
-    SyncBack::Updated
+    SyncBack::Conflict
 }
 
 #[cfg(test)]

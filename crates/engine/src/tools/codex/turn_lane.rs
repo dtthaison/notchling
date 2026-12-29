@@ -1,10 +1,13 @@
 use super::history::{self, StagedSession, SyncBack};
+use super::writer::{self, WriterLock};
 use crate::delegate::quota::Detected;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaneIssue {
     Busy,
+    StoreBusy,
+    OpenElsewhere,
     SignedOut,
     Removed,
     Unsupported,
@@ -16,6 +19,8 @@ impl std::fmt::Display for LaneIssue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             LaneIssue::Busy => f.write_str("account_busy"),
+            LaneIssue::StoreBusy => f.write_str("account_store_busy"),
+            LaneIssue::OpenElsewhere => f.write_str("open_elsewhere"),
             LaneIssue::SignedOut => f.write_str("account_signed_out"),
             LaneIssue::Removed => f.write_str("account_removed"),
             LaneIssue::Unsupported => f.write_str("account_unsupported"),
@@ -54,11 +59,17 @@ pub trait TurnLanes: Send + Sync {
     fn conflict_message(&self) -> String {
         LaneIssue::HistoryConflict.to_string()
     }
+
+    fn pending_message(&self) -> String {
+        "history_pending".to_string()
+    }
 }
 
 pub struct LaneGuard {
     lease: Option<Box<dyn TurnLease>>,
     staged: Option<StagedSession>,
+    session: Option<String>,
+    session_lock: Option<WriterLock>,
 }
 
 impl LaneGuard {
@@ -66,6 +77,8 @@ impl LaneGuard {
         Self {
             lease: None,
             staged: None,
+            session: None,
+            session_lock: None,
         }
     }
 
@@ -73,6 +86,8 @@ impl LaneGuard {
         Self {
             lease: Some(lease),
             staged: None,
+            session: None,
+            session_lock: None,
         }
     }
 
@@ -88,6 +103,14 @@ impl LaneGuard {
         self.staged = Some(staged);
     }
 
+    pub fn set_session(&mut self, session: String) {
+        self.session = Some(session);
+    }
+
+    pub fn set_session_lock(&mut self, lock: WriterLock) {
+        self.session_lock = Some(lock);
+    }
+
     pub fn note_child(&self, pid: u32) {
         if let Some(lease) = &self.lease {
             lease.note_child(pid);
@@ -101,13 +124,24 @@ impl LaneGuard {
     }
 
     pub fn finish(&mut self) -> SyncBack {
+        let _session_lock = self.session_lock.take();
         let Some(lease) = self.lease.take() else {
             return SyncBack::Clean;
         };
+        let lane_home = lease.home().to_path_buf();
         let safe_to_sync = lease.end();
         match self.staged.take() {
-            Some(staged) if safe_to_sync => history::sync_back(&staged),
-            _ => SyncBack::Clean,
+            None => SyncBack::Clean,
+            Some(_) if !safe_to_sync => SyncBack::Deferred,
+            Some(_)
+                if self
+                    .session
+                    .as_deref()
+                    .is_some_and(|session| writer::locked(&lane_home, session)) =>
+            {
+                SyncBack::Deferred
+            }
+            Some(staged) => history::sync_back(&staged),
         }
     }
 }

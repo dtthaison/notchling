@@ -497,3 +497,6 @@ fn queued_follow_up_releases_first_lease_and_reacquires_for_second() {
     );
     assert_eq!(lanes.wait_ended(2), vec!["acct-a", "acct-b"]);
 }
+
+#[path = "runs_lane_round2_tests.rs"]
+mod round2;

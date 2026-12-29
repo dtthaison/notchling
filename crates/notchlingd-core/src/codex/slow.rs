@@ -2,6 +2,8 @@ use super::*;
 use crate::late_reply;
 use crate::outbox_ops::SendArgs;
 use crate::outbox_runners::Delivery;
+use notchling_engine::accounts::codex::store::lane::drop_session_account;
+use notchling_engine::tools::codex::turn_lane::LaneIssue;
 use notchling_engine::tools::codex::writer;
 use notchling_locale::chat;
 
@@ -155,7 +157,9 @@ impl CodexOps {
                 );
                 Ok(())
             }
-            Err(SendError::Busy | SendError::NotAllowed) => Err(Delivery::Busy),
+            Err(
+                SendError::Busy | SendError::NotAllowed | SendError::Account(LaneIssue::StoreBusy),
+            ) => Err(Delivery::Busy),
             Err(SendError::Cut) => Err(Delivery::Cut),
             Err(other) => Err(failed_with(send_error(other))),
         }
@@ -239,6 +243,7 @@ impl CodexOps {
             launcher: self.launcher.clone(),
             room: self.room.clone(),
             codex_home: self.setup.codex_home.to_string_lossy().into_owned(),
+            data_dir: self.setup.data_dir.clone(),
             session: session.clone(),
             codex,
             path,
@@ -311,6 +316,7 @@ struct DeleteJob {
     launcher: Arc<dyn Launcher>,
     room: Arc<dyn Room>,
     codex_home: String,
+    data_dir: PathBuf,
     session: String,
     codex: PathBuf,
     path: String,
@@ -353,6 +359,7 @@ impl DeleteJob {
         if let Some(outbox) = &self.outbox {
             outbox.remove_session(&row_id(&self.session));
         }
+        let _ = drop_session_account(&self.data_dir, &self.session);
         Ok(())
     }
 }

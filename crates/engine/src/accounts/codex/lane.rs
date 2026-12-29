@@ -37,6 +37,7 @@ pub enum AccountIssue {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaneError {
     Busy,
+    StoreBusy,
     Lock,
     Unsupported,
     Unsaved,
@@ -61,6 +62,7 @@ impl fmt::Display for LaneError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             LaneError::Busy => f.write_str("account login is busy"),
+            LaneError::StoreBusy => f.write_str("account store is busy"),
             LaneError::Lock => f.write_str("account lock could not be checked"),
             LaneError::Unsupported => f.write_str("process environment cannot be read"),
             LaneError::Unsaved => f.write_str("renewed login could not be saved"),
@@ -506,7 +508,7 @@ impl CodexStore {
         if id.is_empty() || account.is_empty() {
             return Err(LaneError::InvalidInput);
         }
-        let _op = self.try_lock_op(wait).ok_or(LaneError::Busy)?;
+        let _op = self.try_lock_op(wait).ok_or(LaneError::StoreBusy)?;
         let active = self.live_active_id()?;
         if active.as_deref() == Some(id) {
             return Ok(LaneStart::Shared {

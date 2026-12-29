@@ -15,6 +15,43 @@ fn open(path: PathBuf) -> std::io::Result<File> {
     options.open(path)
 }
 
+pub struct WriterLock(#[allow(dead_code)] File);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LockError {
+    Taken,
+    Io,
+}
+
+pub fn lock(codex_home: &Path, session: &str) -> Result<Option<WriterLock>, LockError> {
+    if !valid_session_id(session) {
+        return Ok(None);
+    }
+    let dir = codex_home.join(LOCKS);
+    match std::fs::symlink_metadata(&dir) {
+        Ok(meta) if !meta.file_type().is_symlink() && meta.is_dir() => {}
+        Ok(_) => return Err(LockError::Io),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(LockError::Io),
+    }
+    let path = dir.join(format!("{session}.lock"));
+    let mut options = File::options();
+    options.read(true).write(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options
+            .mode(0o600)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+    }
+    let file = options.open(path).map_err(|_| LockError::Io)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(WriterLock(file))),
+        Err(TryLockError::WouldBlock) => Err(LockError::Taken),
+        Err(TryLockError::Error(_)) => Err(LockError::Io),
+    }
+}
+
 pub fn locked(codex_home: &Path, session: &str) -> bool {
     if !valid_session_id(session) {
         return false;
