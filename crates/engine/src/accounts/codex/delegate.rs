@@ -369,7 +369,7 @@ impl CodexStore {
     }
 
     pub fn shared_sessions_dir(&self) -> PathBuf {
-        self.paths.home.join("sessions")
+        super::lane::sessions_dir(&self.paths.home)
     }
 
     pub fn lane_homes(&self) -> Vec<PathBuf> {

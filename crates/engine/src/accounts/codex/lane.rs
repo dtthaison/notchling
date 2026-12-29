@@ -279,6 +279,10 @@ fn ensure_link(target: &Path, link: &Path, shared: &Path, name: &str) -> LinkOut
     }
 }
 
+pub(super) fn sessions_dir(home: &Path) -> PathBuf {
+    home.join("sessions")
+}
+
 fn link_sessions(shared: &Path, private: &Path, same_org: bool) -> LinkOutcome {
     let link = private.join("sessions");
     if !same_org {
@@ -288,7 +292,7 @@ fn link_sessions(shared: &Path, private: &Path, same_org: bool) -> LinkOutcome {
         }
         return outcome;
     }
-    let shared_sessions = shared.join("sessions");
+    let shared_sessions = sessions_dir(shared);
     if ensure_private_dir(&shared_sessions).is_err() {
         return LinkOutcome::Blocked("sessions".to_owned());
     }

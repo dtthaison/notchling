@@ -20,7 +20,7 @@ the check still reaches nothing.
 | `accounts.remove` | app | `{id}` | as `accounts.list` |
 | `accounts.move_all` | app | `{target: id \| null, dryRun?: bool}` | dry run `{plan: {jobs, closeLane, switchMain, signedOut}}`; else `{closedLane, switchedTo, moved, errors, notMoved?}`; `notMoved` is the reason when everything was put back, or when the lane closed but the main login couldn't be switched (`closedLane` is set then). Reason `moving` when another move is still running or one of the sessions is being started |
 | `accounts.result` | app | `{ticket}` | the op's own reply, after up to 4 s; `{state: "working", ticket}` while it still runs |
-| `lanes.list` | app | `{}` | `{lanes: [{name, path, accountID, email, folder, startCommand}]}` |
+| `lanes.list` | app | `{}` | `{lanes: [{name, path, accountID, email, folder, startCommand}], codexLanesSupported?, codexAccounts?, codexSessions?}`. `codexAccounts` is `[{id, opaqueId, label, organization, active, signedIn: true \| false \| null, limits, sessions}]` (`null`: not known). `codexSessions` holds every Codex session on an account of its own, by row id: `{account: {id, label}, organization?}` |
 | `lanes.create` | app | `{account}` | `{lane}` |
 | `lanes.remove` | app | `{name}` | `{removed: bool}`; `failed` while a session or a terminal runs in the lane, and when the lane is gone but its folder stays on disk |
 | `lanes.switch` | app | `{name, account}` | `{lane}` |
