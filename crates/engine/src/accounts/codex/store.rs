@@ -24,6 +24,10 @@ use std::time::Duration;
 
 #[path = "delegate.rs"]
 pub mod delegate;
+#[path = "lane.rs"]
+pub mod lane;
+#[path = "lane_record.rs"]
+pub mod lane_record;
 
 pub const SERVICE: &str = "Notchling Codex";
 pub const APP_BUNDLE_ID: &str = "com.openai.codex";
@@ -137,6 +141,7 @@ pub struct CodexStore {
     deps: CodexDeps,
     paths: CodexPaths,
     inner: Mutex<Inner>,
+    lanes: Mutex<HashMap<String, lane::ActiveLane>>,
     op: Mutex<()>,
     binary: Mutex<Option<Option<PathBuf>>>,
 }
@@ -181,6 +186,7 @@ impl CodexStore {
                 unknown_procs: moves.unknown_procs,
                 ..Inner::default()
             }),
+            lanes: Mutex::new(HashMap::new()),
             op: Mutex::new(()),
             binary: Mutex::new(None),
         }
@@ -205,11 +211,22 @@ impl CodexStore {
         login::running_work(&ps, self.deps.apps.is_running(APP_BUNDLE_ID))
     }
 
+    #[cfg(test)]
+    pub(super) fn lock_op(&self) -> MutexGuard<'_, ()> {
+        lock(&self.op)
+    }
+
     fn noted_procs(&self) -> Option<Vec<delegate::Old>> {
+        let lane_procs = self.lane_procs();
         self.procs_now().map(|procs| {
             procs
                 .iter()
-                .filter(|p| p.codex)
+                .filter(|p| {
+                    p.codex
+                        && !lane_procs
+                            .iter()
+                            .any(|(pid, start)| p.is_child(*pid, *start))
+                })
                 .map(delegate::Proc::noted)
                 .collect()
         })
@@ -741,6 +758,7 @@ impl AccountProvider for CodexStore {
         self.save_book(&accounts);
         let _ = crate::organizations::Organizations::new(&self.paths.data_dir)
             .forget(crate::organizations::Kind::Codex, id);
+        let _ = lane_record::drop_account_sessions(&self.paths.data_dir, id);
         Ok(())
     }
 
@@ -760,6 +778,7 @@ impl AccountProvider for CodexStore {
 
 impl CodexStore {
     fn switch_locked(&self, id: &str) -> Result<(), AccountError> {
+        self.sweep_abandoned_lanes();
         let _seats = self.hold_seats(id).map_err(|e| {
             match e {
                 delegate::SeatError::Busy => AccountError::busy("A delegated run is using this account's login, so the account wasn't changed. Try again when it ends."),

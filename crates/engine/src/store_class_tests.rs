@@ -54,6 +54,8 @@ fn every_doc_constant_has_a_class() {
         crate::limits::delegate_quota::AGY_DOC,
         CACHE_DOC,
         CODEX_DOC,
+        crate::accounts::codex::store::lane_record::RECORD_DOC,
+        crate::accounts::codex::store::lane_record::DAMAGED_DOC,
         ANTIGRAVITY_DOC,
         IDS_DOC,
         SECOND_OPINIONS_DOC,

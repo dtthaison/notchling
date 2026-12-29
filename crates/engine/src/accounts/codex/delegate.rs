@@ -66,7 +66,7 @@ impl Proc {
             }
     }
 
-    fn is_child(&self, pid: u32, start: u64) -> bool {
+    pub(super) fn is_child(&self, pid: u32, start: u64) -> bool {
         self.pid == pid && self.start == Some(start)
     }
 
@@ -208,6 +208,10 @@ fn read_kept(path: &Path) -> Result<Option<Vec<u8>>, SeatError> {
     }
 }
 
+fn auth_unchanged(dir: &Path, seen: Option<&[u8]>) -> bool {
+    matches!(read_kept(&auth_path(dir)), Ok(ref now) if now.as_deref() == seen)
+}
+
 enum Rotation {
     Unusable,
     Keychain,
@@ -260,6 +264,20 @@ pub(super) enum SeatError {
     Files,
 }
 
+pub(super) struct Gate(pub(super) fs::File);
+
+impl Drop for Gate {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+pub(super) struct SeatFinished {
+    pub(super) saved: Vec<u8>,
+    pub(super) renewed: bool,
+    pub(super) cleaned: bool,
+}
+
 fn remove_seat_files(dir: &Path) -> Option<()> {
     for name in SEAT_FILES {
         if let Err(e) = fs::remove_file(dir.join(name)) {
@@ -278,22 +296,29 @@ fn read_file(path: &Path) -> Option<Vec<u8>> {
         .then(|| fs::read(path).ok())?
 }
 
-fn copy_settings(shared: &Path, private: &Path) -> Option<()> {
-    for name in ["config.toml", "models_cache.json"] {
-        let to = private.join(name);
-        match fs::read(shared.join(name)) {
-            Ok(data) => write_private_no_follow(&to, &data).ok()?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                if let Err(e) = fs::remove_file(to) {
-                    if e.kind() != std::io::ErrorKind::NotFound {
-                        return None;
-                    }
+pub(super) fn copy_models_cache(shared: &Path, private: &Path) -> Option<()> {
+    copy_optional(shared, private, "models_cache.json")
+}
+
+fn copy_optional(shared: &Path, private: &Path, name: &str) -> Option<()> {
+    let to = private.join(name);
+    match fs::read(shared.join(name)) {
+        Ok(data) => write_private_no_follow(&to, &data).ok(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if let Err(e) = fs::remove_file(to) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    return None;
                 }
             }
-            Err(_) => return None,
+            Some(())
         }
+        Err(_) => None,
     }
-    Some(())
+}
+
+fn copy_settings(shared: &Path, private: &Path) -> Option<()> {
+    copy_optional(shared, private, "config.toml")?;
+    copy_models_cache(shared, private)
 }
 
 fn renewed(before: &[u8], after: &[u8]) -> Option<bool> {
@@ -398,8 +423,9 @@ impl CodexStore {
     }
 
     pub(super) fn sweep_seats(&self) {
+        self.sweep_abandoned_lanes();
         for dir in self.seat_dirs() {
-            if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
+            if let Ok(_gate) = try_gate(&dir, Tool::Codex, true).map(Gate) {
                 if has_login(&dir) && !self.seat_used(&dir) {
                     let _ = self.recover_seat(&dir);
                 }
@@ -411,13 +437,14 @@ impl CodexStore {
         for dir in self.seats_of(id) {
             if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
                 if has_login(&dir) && !self.seat_used(&dir) {
+                    let _ = super::lane::remove_shared_links(&dir, &self.paths.home);
                     let _ = remove_seat_files(&dir);
                 }
             }
         }
     }
 
-    fn seat_used(&self, dir: &Path) -> bool {
+    pub(super) fn seat_used(&self, dir: &Path) -> bool {
         let Some(seen) = self.deps.procs.env_seen("CODEX_HOME") else {
             return true;
         };
@@ -439,9 +466,13 @@ impl CodexStore {
     }
 
     fn owner<'a>(&self, unread: &Holder, seats: &'a [PathBuf]) -> Option<&'a PathBuf> {
-        let claimed = seats
-            .iter()
-            .any(|seat| seat_child(seat).is_some_and(|(pid, _)| pid == unread.pid));
+        let claimed = seats.iter().any(|seat| {
+            seat_child(seat).is_some_and(|(pid, _)| pid == unread.pid)
+                || self
+                    .lane_procs_in(seat)
+                    .iter()
+                    .any(|(pid, _)| *pid == unread.pid)
+        });
         let now = if claimed {
             Some(self.deps.procs.start_of(unread.pid)?)
         } else {
@@ -449,18 +480,27 @@ impl CodexStore {
         };
         let mut owners = seats.iter().filter(|seat| {
             seat_child(seat).is_some_and(|(pid, start)| pid == unread.pid && now == Some(start))
+                || self
+                    .lane_procs_in(seat)
+                    .iter()
+                    .any(|(pid, start)| *pid == unread.pid && now == Some(*start))
                 || named_in(&unread.command, seat)
         });
         let owner = owners.next()?;
         owners.next().is_none().then_some(owner)
     }
 
-    fn release_seat(&self, dir: &Path) {
-        if let Ok(_gate) = try_gate(dir, Tool::Codex, true) {
-            if !self.seat_used(dir) {
-                let _ = remove_seat_files(dir);
-            }
+    fn remove_seat_if_unchanged(&self, dir: &Path, seen: Option<&[u8]>) -> bool {
+        if !auth_unchanged(dir, seen) {
+            return false;
         }
+        if super::lane::remove_shared_links(dir, &self.paths.home).is_err() {
+            return false;
+        }
+        if !auth_unchanged(dir, seen) {
+            return false;
+        }
+        remove_seat_files(dir).is_some()
     }
 
     pub(super) fn procs_now(&self) -> Option<Vec<Proc>> {
@@ -478,6 +518,9 @@ impl CodexStore {
 
     fn recover_seat(&self, dir: &Path) -> Result<(), SeatError> {
         let Some(after) = read_kept(&auth_path(dir))? else {
+            if !auth_unchanged(dir, None) {
+                return Err(SeatError::Busy);
+            }
             return remove_seat_files(dir).ok_or(SeatError::Files);
         };
         let id = read_kept(&dir.join("login.id"))?
@@ -493,7 +536,13 @@ impl CodexStore {
                 }
             }
         }
-        remove_seat_files(dir).ok_or(SeatError::Files)
+        if !self.remove_seat_if_unchanged(dir, Some(&after)) {
+            return Err(match read_kept(&auth_path(dir)) {
+                Ok(now) if now.as_deref() != Some(after.as_slice()) => SeatError::Busy,
+                _ => SeatError::Files,
+            });
+        }
+        Ok(())
     }
 
     pub fn delegate_request(
@@ -544,12 +593,23 @@ impl CodexStore {
     }
 
     fn prepare_locked(&self, id: &str, dir: &Path, nonce: &str) -> Option<()> {
+        self.prepare_seat_locked(id, dir, nonce, false).ok()
+    }
+
+    pub(super) fn prepare_seat_locked(
+        &self,
+        id: &str,
+        dir: &Path,
+        nonce: &str,
+        for_lane: bool,
+    ) -> Result<(), SeatError> {
         let shared = &self.paths.home;
-        let current = login::identity(&fs::read(auth_path(shared)).ok()?)?.id;
+        let shared_auth = fs::read(auth_path(shared)).map_err(|_| SeatError::Files)?;
+        let current = login::identity(&shared_auth).ok_or(SeatError::Files)?.id;
         let checks = {
             let inner = lock(&self.inner);
             if inner.active.as_deref() == Some(id) || current == id {
-                return None;
+                return Err(SeatError::Busy);
             }
             let mut checks: Vec<super::Left> = Vec::new();
             if let Some(left) = inner.left_at.get(id) {
@@ -571,71 +631,128 @@ impl CodexStore {
             }
             checks
         };
-        if dir.canonicalize().ok()? == shared.canonicalize().ok()? {
-            return None;
+        if dir.canonicalize().map_err(|_| SeatError::Files)?
+            == shared.canonicalize().map_err(|_| SeatError::Files)?
+        {
+            return Err(SeatError::Files);
         }
-        if self.seat_used(dir) {
-            return None;
+        if !self.deps.procs.reads_env() {
+            return Err(SeatError::Unsupported);
+        }
+        if (!for_lane && self.lane_holds_dir(dir)) || self.seat_used(dir) {
+            return Err(SeatError::Busy);
         }
         if !checks.is_empty() {
-            let procs = self.procs_now()?;
-            let private: Vec<(u32, u64)> = self
+            let procs = self.procs_now().ok_or(SeatError::Lock)?;
+            let mut private: Vec<(u32, u64)> = self
                 .seat_dirs()
                 .iter()
                 .filter_map(|seat| seat_child(seat))
                 .collect();
+            private.extend(self.lane_procs());
             if procs.iter().any(|p| {
                 !private.iter().any(|(pid, start)| p.is_child(*pid, *start))
                     && checks.iter().any(|left| p.still_on(left))
             }) {
-                return None;
+                return Err(SeatError::Busy);
             }
         }
-        let mut saved = self.saved(id)?;
-        if login::identity(&saved)?.id != id {
-            return None;
+        let mut saved = self
+            .saved_checked(id)
+            .map_err(|_| SeatError::Unsaved)?
+            .ok_or(SeatError::Files)?;
+        if login::identity(&saved).is_none_or(|who| who.id != id) {
+            return Err(SeatError::Files);
         }
-        write_private_no_follow(&dir.join("delegate.run"), nonce.as_bytes()).ok()?;
-        write_private_no_follow(&dir.join("login.id"), id.as_bytes()).ok()?;
-        if expected(dir, &saved).ok()? {
-            if let Some(after) = read_kept(&auth_path(dir)).ok()? {
+        if !for_lane {
+            super::lane::remove_shared_links(dir, shared).map_err(|_| SeatError::Files)?;
+        }
+        write_private_no_follow(&dir.join("delegate.run"), nonce.as_bytes())
+            .map_err(|_| SeatError::Files)?;
+        write_private_no_follow(&dir.join("login.id"), id.as_bytes())
+            .map_err(|_| SeatError::Files)?;
+        if expected(dir, &saved)? {
+            if let Some(after) = read_kept(&auth_path(dir))? {
                 match self.save_rotation(id, dir, saved.clone(), &after) {
                     Ok(after) => saved = after,
                     Err(Rotation::Unusable) => {}
-                    Err(Rotation::Keychain | Rotation::Files) => return None,
+                    Err(Rotation::Keychain) => return Err(SeatError::Unsaved),
+                    Err(Rotation::Files) => return Err(SeatError::Files),
                 }
             }
         }
-        copy_settings(shared, dir)?;
-        write_private_no_follow(&auth_path(dir), &saved).ok()?;
-        write_private_no_follow(&dir.join("login.sha256"), &Sha256::digest(&saved)).ok()?;
+        if !for_lane {
+            copy_settings(shared, dir).ok_or(SeatError::Files)?;
+        }
+        write_private_no_follow(&auth_path(dir), &saved).map_err(|_| SeatError::Files)?;
+        write_private_no_follow(&dir.join("login.sha256"), &Sha256::digest(&saved))
+            .map_err(|_| SeatError::Files)?;
         let _ = fs::remove_file(dir.join(SEAT_NEXT));
-        Some(())
+        Ok(())
     }
 
     fn finish_locked(&self, id: &str, dir: &Path, nonce: &str) -> Option<Vec<u8>> {
-        if read_file(&dir.join("delegate.run"))? != nonce.as_bytes() {
-            return None;
+        self.finish_seat_locked(id, dir, nonce, false)
+            .ok()
+            .map(|finished| finished.saved)
+    }
+
+    pub(super) fn finish_seat_locked(
+        &self,
+        id: &str,
+        dir: &Path,
+        nonce: &str,
+        gate_held: bool,
+    ) -> Result<SeatFinished, SeatError> {
+        if read_file(&dir.join("delegate.run")).as_deref() != Some(nonce.as_bytes()) {
+            return Err(SeatError::Files);
         }
-        let saved = self.saved(id)?;
-        if !expected(dir, &saved).ok()? {
-            return None;
-        }
-        let Some(after) = read_kept(&auth_path(dir)).ok()? else {
-            self.release_seat(dir);
-            return None;
+        let held_gate = if gate_held {
+            None
+        } else {
+            try_gate(dir, Tool::Codex, true).ok()
         };
-        let saved = match self.save_rotation(id, dir, saved, &after) {
-            Ok(saved) => saved,
-            Err(Rotation::Keychain | Rotation::Files) => return None,
-            Err(Rotation::Unusable) => {
-                self.release_seat(dir);
-                return None;
+        let owns_gate = gate_held || held_gate.is_some();
+        if owns_gate && self.seat_used(dir) {
+            return Err(SeatError::Busy);
+        }
+        let saved = self
+            .saved_checked(id)
+            .map_err(|_| SeatError::Unsaved)?
+            .ok_or(SeatError::Files)?;
+        if !expected(dir, &saved)? {
+            return Err(SeatError::Files);
+        }
+        let cleanup = |seen: Option<&[u8]>| -> bool {
+            if owns_gate {
+                self.remove_seat_if_unchanged(dir, seen)
+            } else {
+                let _ = fs::remove_file(dir.join("delegate.run"));
+                false
             }
         };
-        let _ = fs::remove_file(dir.join("delegate.run"));
-        self.release_seat(dir);
-        Some(saved)
+        let Some(after) = read_kept(&auth_path(dir))? else {
+            let _ = cleanup(None);
+            return Err(SeatError::Files);
+        };
+        let updated = match self.save_rotation(id, dir, saved.clone(), &after) {
+            Ok(updated) => updated,
+            Err(Rotation::Keychain) => return Err(SeatError::Unsaved),
+            Err(Rotation::Files) => return Err(SeatError::Files),
+            Err(Rotation::Unusable) => {
+                if !cleanup(Some(&after)) && owns_gate {
+                    return Err(SeatError::Busy);
+                }
+                return Err(SeatError::Files);
+            }
+        };
+        let did_renew = updated != saved;
+        let cleaned = cleanup(Some(&after));
+        Ok(SeatFinished {
+            saved: updated,
+            renewed: did_renew,
+            cleaned,
+        })
     }
 
     fn save_rotation(
