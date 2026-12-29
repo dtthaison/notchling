@@ -56,3 +56,22 @@ fn a_name_that_is_no_session_is_never_locked() {
     let home = home("no-session");
     assert!(!locked(&home.0, "../x"));
 }
+
+#[cfg(unix)]
+#[test]
+fn the_end_of_a_turn_frees_the_lock_even_while_a_program_it_started_runs() {
+    let home = home("left-child");
+    std::fs::create_dir_all(home.0.join(LOCKS)).unwrap();
+    let taken = lock(&home.0, ID).unwrap().unwrap();
+    let inherited = taken.file.try_clone().unwrap();
+    drop(taken);
+    assert!(!locked(&home.0, ID), "a dev server keeps the session busy");
+
+    let taken = lock(&home.0, ID).unwrap().unwrap();
+    let codex = taken.file.try_clone().unwrap();
+    taken.leave_with_child();
+    assert!(locked(&home.0, ID), "Codex still writes the session");
+    drop(codex);
+    assert!(!locked(&home.0, ID));
+    drop(inherited);
+}

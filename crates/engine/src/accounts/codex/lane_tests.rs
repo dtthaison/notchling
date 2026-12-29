@@ -245,7 +245,7 @@ fn renewed_login_during_overlapping_turns_is_saved_by_the_last_turn() {
 fn crash_between_copy_and_cleanup_is_recovered_by_sweep() {
     use super::store::{CodexDeps, CodexPaths, CodexStore};
     let (rig, _, spare) = setup("lane-crash");
-    let home = delegate::home(&rig.root.join("state"), "acct-b").unwrap();
+    let home = super::store::lane::home(&rig.root.join("state"), "acct-b").unwrap();
     let renewed = fake_login("u-spare", "ws-2", "rt-b-crash", 4000);
     let make_store = || {
         CodexStore::new(
@@ -306,7 +306,7 @@ fn delegated_run_and_turn_exclude_each_other() {
     let LaneStart::Private(t1) = rig.store.begin_turn("u-spare:ws-2", "acct-b").unwrap() else {
         panic!("expected private lane");
     };
-    let home = t1.home().to_path_buf();
+    let home = delegate::home(&rig.root.join("state"), "acct-b").unwrap();
     assert!(matches!(
         try_gate(&home, Tool::Codex, true),
         Err(fs::TryLockError::WouldBlock)
@@ -379,7 +379,7 @@ fn different_organization_keeps_sessions_private() {
 #[test]
 fn real_folder_with_files_is_never_replaced_or_deleted() {
     let (rig, _, _) = setup("lane-real-folder");
-    let home = delegate::home(&rig.root.join("state"), "acct-b").unwrap();
+    let home = super::store::lane::home(&rig.root.join("state"), "acct-b").unwrap();
     let keep_dir = home.join("sessions");
     fs::create_dir_all(&keep_dir).unwrap();
     fs::write(keep_dir.join("rollout.jsonl"), b"keep me").unwrap();
@@ -412,7 +412,7 @@ fn real_folder_with_files_is_never_replaced_or_deleted() {
 #[test]
 fn planted_auth_links_are_refused() {
     let (rig, _, _) = setup("lane-auth-link");
-    let home = delegate::home(&rig.root.join("state"), "acct-b").unwrap();
+    let home = super::store::lane::home(&rig.root.join("state"), "acct-b").unwrap();
     let decoy = rig.root.join("decoy-lock");
     fs::write(&decoy, b"").unwrap();
     std::os::unix::fs::symlink(&decoy, home.join("auth.lock")).unwrap();
@@ -445,7 +445,7 @@ fn missing_shared_config_still_forces_file_store_and_drops_stale_cache() {
     let shared = rig.root.join("codex");
     fs::remove_file(shared.join("config.toml")).unwrap();
     fs::remove_file(shared.join("models_cache.json")).unwrap();
-    let home = delegate::home(&rig.root.join("state"), "acct-b").unwrap();
+    let home = super::store::lane::home(&rig.root.join("state"), "acct-b").unwrap();
     fs::write(home.join("models_cache.json"), b"stale").unwrap();
     let LaneStart::Private(t1) = rig.store.begin_turn("u-spare:ws-2", "acct-b").unwrap() else {
         panic!("expected private lane");
@@ -564,9 +564,9 @@ fn lane_record_handles_missing_damaged_and_bounded_updates() {
         version: 0,
         sessions,
     });
-    assert_eq!(bounded.sessions.len(), MAX_SESSIONS);
+    assert_eq!(bounded.sessions.len(), MAX_SESSIONS + 6);
     assert!(bounded.sessions.iter().all(|e| e.turns.len() <= MAX_TURNS));
-    assert_eq!(bounded.sessions[0].session, "s-5");
+    assert_eq!(bounded.sessions[0].session, "s-turns");
     assert_eq!(
         bounded.sessions.last().map(|e| e.session.as_str()),
         Some("s-516")

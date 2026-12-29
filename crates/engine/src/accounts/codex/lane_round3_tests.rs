@@ -1,7 +1,7 @@
 use super::store::delegate;
 use super::store::lane::{
-    drop_account_sessions, drop_session_account, record_turn, remove_shared_links, session_account,
-    set_session_account, LaneEnded, LaneError, LaneStart, DAMAGED_DOC, RECORD_DOC,
+    drop_session_account, record_turn, remove_shared_links, session_account, set_session_account,
+    LaneEnded, LaneError, LaneStart, DAMAGED_DOC, RECORD_DOC,
 };
 use super::store::{CodexDeps, CodexPaths, CodexStore, SERVICE};
 use super::store_tests::{FUTURE, NOW};
@@ -457,17 +457,6 @@ fn damaged_lane_record_moves_aside_and_newer_version_stays_refused() {
         serde_json::from_str(&crate::store::doc(&data, RECORD_DOC).unwrap().unwrap()).unwrap();
     assert_eq!(empty1["sessions"], json!([]));
 
-    crate::store::put_doc(&data, RECORD_DOC, "{broken-drop-account").unwrap();
-    drop_account_sessions(&data, "acct-b").unwrap();
-    assert_eq!(session_account(&data, "s1").unwrap(), None);
-    assert_eq!(
-        crate::store::doc(&data, DAMAGED_DOC).unwrap().as_deref(),
-        Some("{broken-drop-account")
-    );
-    let empty2: serde_json::Value =
-        serde_json::from_str(&crate::store::doc(&data, RECORD_DOC).unwrap().unwrap()).unwrap();
-    assert_eq!(empty2["sessions"], json!([]));
-
     let newer = r#"{"version":2,"sessions":[{"session":"s9","account":"acct-b","turns":[]}]}"#;
     crate::store::put_doc(&data, RECORD_DOC, newer).unwrap();
     assert_eq!(session_account(&data, "s9").unwrap_err(), LaneError::Files);
@@ -484,16 +473,12 @@ fn damaged_lane_record_moves_aside_and_newer_version_stays_refused() {
         LaneError::Files
     );
     assert_eq!(
-        drop_account_sessions(&data, "acct-b").unwrap_err(),
-        LaneError::Files
-    );
-    assert_eq!(
         crate::store::doc(&data, RECORD_DOC).unwrap().as_deref(),
         Some(newer)
     );
     assert_eq!(
         crate::store::doc(&data, DAMAGED_DOC).unwrap().as_deref(),
-        Some("{broken-drop-account")
+        Some("{broken-drop-session")
     );
 }
 

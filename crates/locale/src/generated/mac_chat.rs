@@ -1663,6 +1663,54 @@ pub mod words {
             CODEX_TURN_NOT_STARTED.get()
         }
 
+        pub const CODEX_ACCOUNT_BUSY: Text = Text(0x8e8ae7db);
+
+        pub fn codex_account_busy() -> &'static str {
+            CODEX_ACCOUNT_BUSY.get()
+        }
+
+        pub const CODEX_ACCOUNT_SIGNED_OUT: Text = Text(0x52264e7f);
+
+        pub fn codex_account_signed_out() -> &'static str {
+            CODEX_ACCOUNT_SIGNED_OUT.get()
+        }
+
+        pub const CODEX_ACCOUNT_REMOVED: Text = Text(0xbdf6af7a);
+
+        pub fn codex_account_removed() -> &'static str {
+            CODEX_ACCOUNT_REMOVED.get()
+        }
+
+        pub const CODEX_ACCOUNT_UNSUPPORTED: Text = Text(0xb64872d1);
+
+        pub fn codex_account_unsupported() -> &'static str {
+            CODEX_ACCOUNT_UNSUPPORTED.get()
+        }
+
+        pub const CODEX_ACCOUNT_UNAVAILABLE: Text = Text(0x647db220);
+
+        pub fn codex_account_unavailable() -> &'static str {
+            CODEX_ACCOUNT_UNAVAILABLE.get()
+        }
+
+        pub const CODEX_HISTORY_CONFLICT: Text = Text(0x964868b5);
+
+        pub fn codex_history_conflict() -> &'static str {
+            CODEX_HISTORY_CONFLICT.get()
+        }
+
+        pub const CODEX_HISTORY_PENDING: Text = Text(0x0d58aef6);
+
+        pub fn codex_history_pending() -> &'static str {
+            CODEX_HISTORY_PENDING.get()
+        }
+
+        pub const CODEX_HISTORY_UNCHANGED: Text = Text(0x1b41bc5c);
+
+        pub fn codex_history_unchanged() -> &'static str {
+            CODEX_HISTORY_UNCHANGED.get()
+        }
+
         pub const OUTBOX_RETRY: Text = Text(0x09b2c5e8);
 
         pub fn outbox_retry() -> &'static str {
@@ -5785,6 +5833,14 @@ pub(super) const MODULE: Module = Module {
         ("chat-shell-job-cut-off", Body::Plain("Cut off when Notchling stopped")),
         ("chat-shell-job-ended-unseen", Body::Plain("Ended while Notchling wasn't running, result unknown")),
         ("chat-codex-turn-not-started", Body::Plain("Codex didn't start the turn.")),
+        ("chat-codex-account-busy", Body::Plain("This Codex account is busy in another job. Try again when it finishes.")),
+        ("chat-codex-account-signed-out", Body::Plain("This Codex account is signed out. Sign in again in Logins and Lanes.")),
+        ("chat-codex-account-removed", Body::Plain("This Codex account was removed.")),
+        ("chat-codex-account-unsupported", Body::Plain("Running this Codex account separately isn't supported on this system.")),
+        ("chat-codex-account-unavailable", Body::Plain("This Codex account can't be used right now.")),
+        ("chat-codex-history-conflict", Body::Plain("This session changed in both places, so both copies were kept.")),
+        ("chat-codex-history-pending", Body::Plain("This turn's reply couldn't be copied to the session history yet. It will be tried again before the next turn.")),
+        ("chat-codex-history-unchanged", Body::Plain("This turn finished, but no session history file grew, so its reply may be missing.")),
         ("chat-outbox-retry", Body::Plain("Couldn't reach the session, trying again")),
         ("chat-outbox-wake-elsewhere", Body::Plain("Open somewhere else, so it can't wake. Close it there, trying again")),
         ("chat-outbox-wake", Body::Parts(&[Part::Lit("Couldn't wake the session: "), Part::Str(0), Part::Lit(". Trying again")])),

@@ -499,6 +499,14 @@ chat-shell-job-cut-off = Cut off when Notchling stopped
 # Detail of a shell job in the list and in the cluster's jobs: its command ended after Notchling's helper stopped and before the next one started, so nobody read its exit code. It may have worked or failed.
 chat-shell-job-ended-unseen = Ended while Notchling wasn't running, result unknown
 chat-codex-turn-not-started = { -brand-codex } didn't start the turn.
+chat-codex-account-busy = This { -brand-codex } account is busy in another job. Try again when it finishes.
+chat-codex-account-signed-out = This { -brand-codex } account is signed out. Sign in again in Logins and Lanes.
+chat-codex-account-removed = This { -brand-codex } account was removed.
+chat-codex-account-unsupported = Running this { -brand-codex } account separately isn't supported on this system.
+chat-codex-account-unavailable = This { -brand-codex } account can't be used right now.
+chat-codex-history-conflict = This session changed in both places, so both copies were kept.
+chat-codex-history-pending = This turn's reply couldn't be copied to the session history yet. It will be tried again before the next turn.
+chat-codex-history-unchanged = This turn finished, but no session history file grew, so its reply may be missing.
 chat-outbox-retry = Couldn't reach the session, trying again
 # The session said it can't wake, because its conversation is open in another terminal or in Claude Desktop. Claude Code only lets one place hold a conversation. The message stays here and goes in once it is closed there.
 chat-outbox-wake-elsewhere = Open somewhere else, so it can't wake. Close it there, trying again

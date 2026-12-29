@@ -12,9 +12,9 @@ use std::sync::{Arc, MutexGuard, TryLockError, Weak};
 use std::time::{Duration, Instant};
 
 pub use super::lane_record::{
-    bound_record, drop_account_sessions, drop_session_account, read_record, record_turn,
-    session_account, set_session_account, LaneRecord, SessionLane, DAMAGED_DOC, MAX_SESSIONS,
-    MAX_TURNS, RECORD_DOC, RECORD_VERSION,
+    bound_record, drop_session_account, read_record, record_turn, record_turn_pruning,
+    session_account, set_session_account, set_session_account_pruning, LaneRecord, SessionLane,
+    DAMAGED_DOC, MAX_SESSIONS, MAX_TURNS, RECORD_DOC, RECORD_VERSION,
 };
 
 pub const OP_WAIT: Duration = Duration::from_secs(2);
@@ -23,13 +23,26 @@ const SHARED_LINKS: [&str; 4] = ["sessions", "prompts", "skills", "AGENTS.md"];
 const SHARED_EXTRAS: [&str; 3] = ["prompts", "skills", "AGENTS.md"];
 static NONCE: AtomicU64 = AtomicU64::new(0);
 
+pub fn home(state: &Path, account: &str) -> Option<PathBuf> {
+    crate::delegate::quota_switch::lane_dir(state, Tool::Codex, account)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccountIssue {
+    Removed,
+    SignedOut,
+    Unavailable,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaneError {
     Busy,
+    StoreBusy,
     Lock,
     Unsupported,
     Unsaved,
     Files,
+    Full,
     Unavailable,
     InvalidInput,
 }
@@ -50,10 +63,12 @@ impl fmt::Display for LaneError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             LaneError::Busy => f.write_str("account login is busy"),
+            LaneError::StoreBusy => f.write_str("account store is busy"),
             LaneError::Lock => f.write_str("account lock could not be checked"),
             LaneError::Unsupported => f.write_str("process environment cannot be read"),
             LaneError::Unsaved => f.write_str("renewed login could not be saved"),
             LaneError::Files => f.write_str("private lane files failed"),
+            LaneError::Full => f.write_str("lane record is full"),
             LaneError::Unavailable => f.write_str("lane is unavailable"),
             LaneError::InvalidInput => f.write_str("invalid lane input"),
         }
@@ -353,6 +368,27 @@ impl CodexStore {
         true
     }
 
+    pub fn note_lane_child_auto(&self, lease: &LaneLease, pid: u32) -> bool {
+        let Some(start) = self.deps.procs.start_of(pid) else {
+            return false;
+        };
+        self.note_lane_child(lease, pid, start)
+    }
+
+    pub fn classify_file_error(&self, id: &str) -> AccountIssue {
+        let known = lock(&self.inner).accounts.iter().any(|a| a.id == id);
+        if !known {
+            return AccountIssue::Removed;
+        }
+        match self.saved_checked(id) {
+            Ok(None) | Err(crate::accounts::generic_password::KeychainError::Damaged) => {
+                AccountIssue::SignedOut
+            }
+            Ok(Some(bytes)) if login::identity(&bytes).is_none() => AccountIssue::SignedOut,
+            _ => AccountIssue::Unavailable,
+        }
+    }
+
     fn drop_abandoned_lane(&self, id: &str, dir: &Path, nonce: &str) {
         let mut lanes = lock(&self.lanes);
         let still_abandoned = lanes
@@ -474,7 +510,7 @@ impl CodexStore {
         if id.is_empty() || account.is_empty() {
             return Err(LaneError::InvalidInput);
         }
-        let _op = self.try_lock_op(wait).ok_or(LaneError::Busy)?;
+        let _op = self.try_lock_op(wait).ok_or(LaneError::StoreBusy)?;
         let active = self.live_active_id()?;
         if active.as_deref() == Some(id) {
             return Ok(LaneStart::Shared {
@@ -487,7 +523,9 @@ impl CodexStore {
                 reason: LaneFallback::LinksUnsupported,
             });
         }
-        let dir = delegate::home(&self.paths.state_dir, account).ok_or(LaneError::InvalidInput)?;
+        let dir = home(&self.paths.state_dir, account).ok_or(LaneError::InvalidInput)?;
+        let gate_dir =
+            delegate::home(&self.paths.state_dir, account).ok_or(LaneError::InvalidInput)?;
         let active_id = active.ok_or(LaneError::Unavailable)?;
         let same_org = self.all_accounts_same_organization(&active_id, id);
 
@@ -526,7 +564,7 @@ impl CodexStore {
         }
 
         check_auth_private(&dir)?;
-        let gate = try_gate(&dir, Tool::Codex, true)
+        let gate = try_gate(&gate_dir, Tool::Codex, true)
             .map(Gate)
             .map_err(|e| match e {
                 fs::TryLockError::WouldBlock => LaneError::Busy,

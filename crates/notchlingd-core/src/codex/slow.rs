@@ -2,6 +2,8 @@ use super::*;
 use crate::late_reply;
 use crate::outbox_ops::SendArgs;
 use crate::outbox_runners::Delivery;
+use notchling_engine::accounts::codex::store::lane::drop_session_account;
+use notchling_engine::tools::codex::turn_lane::LaneIssue;
 use notchling_engine::tools::codex::writer;
 use notchling_locale::chat;
 
@@ -25,6 +27,7 @@ pub(super) fn send_error(e: SendError) -> ApiError {
         SendError::TurnNotStarted => {
             ApiError::new(ErrorCode::Failed, chat::codex_turn_not_started())
         }
+        SendError::Account(issue) => ApiError::new(ErrorCode::Failed, lanes::issue_message(issue)),
         other => ApiError::new(ErrorCode::Failed, other.to_string()),
     }
 }
@@ -77,7 +80,14 @@ impl CodexOps {
     }
 
     fn writer_locked(&self, session: &str) -> bool {
-        writer::locked(&self.setup.codex_home, session)
+        if writer::locked(&self.setup.codex_home, session) {
+            return true;
+        }
+        let Some(lanes) = self.lanes.get() else {
+            return false;
+        };
+        let extra = lanes.extra_homes();
+        writer::locked_in_any(extra.iter().map(PathBuf::as_path), session)
     }
 
     pub(crate) fn is_busy(&self, session: &str) -> bool {
@@ -147,7 +157,9 @@ impl CodexOps {
                 );
                 Ok(())
             }
-            Err(SendError::Busy | SendError::NotAllowed) => Err(Delivery::Busy),
+            Err(
+                SendError::Busy | SendError::NotAllowed | SendError::Account(LaneIssue::StoreBusy),
+            ) => Err(Delivery::Busy),
             Err(SendError::Cut) => Err(Delivery::Cut),
             Err(other) => Err(failed_with(send_error(other))),
         }
@@ -231,6 +243,12 @@ impl CodexOps {
             launcher: self.launcher.clone(),
             room: self.room.clone(),
             codex_home: self.setup.codex_home.to_string_lossy().into_owned(),
+            data_dir: self.setup.data_dir.clone(),
+            lane_homes: self
+                .lanes
+                .get()
+                .map(|lanes| lanes.lane_homes())
+                .unwrap_or_default(),
             session: session.clone(),
             codex,
             path,
@@ -303,6 +321,8 @@ struct DeleteJob {
     launcher: Arc<dyn Launcher>,
     room: Arc<dyn Room>,
     codex_home: String,
+    data_dir: PathBuf,
+    lane_homes: Vec<PathBuf>,
     session: String,
     codex: PathBuf,
     path: String,
@@ -315,6 +335,26 @@ impl DeleteJob {
             while self.runs.is_running(&self.session) && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(50));
             }
+        }
+        match notchling_engine::tools::codex::history::bring_home(
+            Path::new(&self.codex_home),
+            &self.lane_homes,
+            &self.session,
+        ) {
+            Ok(notchling_engine::tools::codex::history::SyncBack::Deferred)
+            | Err(notchling_engine::tools::codex::history::StageError::Locked) => {
+                return Err(ApiError::new(
+                    ErrorCode::Failed,
+                    chat::codex_open_elsewhere(),
+                ));
+            }
+            Ok(notchling_engine::tools::codex::history::SyncBack::Io) | Err(_) => {
+                return Err(ApiError::new(
+                    ErrorCode::Failed,
+                    chat::codex_history_pending(),
+                ));
+            }
+            Ok(_) => {}
         }
         let command = Command::from_args(
             &self.codex.to_string_lossy(),
@@ -336,6 +376,7 @@ impl DeleteJob {
                 ),
             ));
         }
+        notchling_engine::tools::codex::history::forget_set_aside(&self.lane_homes, &self.session);
         self.room.publish(
             topics::TOOLS,
             topics::SESSION_CHANGED,
@@ -345,6 +386,7 @@ impl DeleteJob {
         if let Some(outbox) = &self.outbox {
             outbox.remove_session(&row_id(&self.session));
         }
+        let _ = drop_session_account(&self.data_dir, &self.session);
         Ok(())
     }
 }

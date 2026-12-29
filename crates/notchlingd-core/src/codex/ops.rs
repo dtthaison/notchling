@@ -24,6 +24,7 @@ use notchling_engine::tools::codex::process::{RealSpawner, ToolSpawner};
 use notchling_engine::tools::codex::runs::{
     CodexRuns, Request, SendError, Sent, TurnEvent, TurnSink,
 };
+use notchling_engine::tools::codex::turn_lane::TurnLanes;
 use notchling_engine::transcript::codex::{meta, turn_end, TurnEnd};
 use notchling_local_api::{ops, topics, ApiError, ErrorCode, OpSpec};
 use serde_json::{json, Value};
@@ -45,6 +46,7 @@ const REPLY_WAIT: Duration = Duration::from_millis(4_500);
 
 const DELETE_TIMEOUT: Duration = Duration::from_secs(60);
 const STOP_SETTLE: Duration = Duration::from_secs(3);
+const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug)]
 pub struct CodexSetup {
@@ -75,6 +77,7 @@ pub struct CodexOps {
     follow: Arc<OnceLock<Follow>>,
     failures: Arc<OnceLock<Arc<TurnFailures>>>,
     left: OnceLock<Arc<LeftTurns>>,
+    lanes: OnceLock<Arc<dyn TurnLanes>>,
 }
 
 impl CodexOps {
@@ -113,7 +116,13 @@ impl CodexOps {
             follow,
             failures,
             left: OnceLock::new(),
+            lanes: OnceLock::new(),
         }
+    }
+
+    pub fn attach_lanes(&self, lanes: Arc<dyn TurnLanes>) {
+        self.runs.set_lanes(lanes.clone());
+        let _ = self.lanes.set(lanes);
     }
 
     fn leave_alone(&self, session: &str) -> bool {
@@ -146,9 +155,33 @@ impl CodexOps {
         if alive {
             return Some(Left::Running);
         }
-        let end = find_rollout(&self.sessions_dir(), session)
-            .filter(|rollout| written_since(rollout, since_ms))
-            .and_then(|rollout| turn_end(&rollout.to_string_lossy()));
+        let mut candidates: Vec<(bool, PathBuf)> = Vec::new();
+        if let Some(rollout) = find_rollout(&self.sessions_dir(), session) {
+            candidates.push((false, rollout));
+        }
+        if let Some(lanes) = self.lanes.get() {
+            for home in lanes.lane_homes() {
+                let sessions = home.join("sessions");
+                if std::fs::symlink_metadata(&sessions)
+                    .is_ok_and(|meta| !meta.file_type().is_symlink() && meta.is_dir())
+                {
+                    if let Some(rollout) = find_rollout(&sessions, session) {
+                        candidates.push((true, rollout));
+                    }
+                }
+            }
+        }
+        let newest = candidates
+            .into_iter()
+            .filter(|(_, rollout)| written_since(rollout, since_ms))
+            .max_by_key(|(is_lane, rollout)| {
+                let modified = std::fs::metadata(rollout)
+                    .and_then(|meta| meta.modified())
+                    .ok();
+                (modified, *is_lane)
+            })
+            .map(|(_, rollout)| rollout);
+        let end = newest.and_then(|rollout| turn_end(&rollout.to_string_lossy()));
         Some(match end {
             Some(TurnEnd::Complete) => Left::Finished,
             Some(TurnEnd::Aborted) => Left::Ended,
@@ -254,7 +287,7 @@ impl CodexOps {
     }
 
     pub fn close(&self) {
-        self.runs.stop_all();
+        self.runs.close_and_wait(CLOSE_WAIT);
     }
 
     pub fn acting_off(&self) {
@@ -637,6 +670,10 @@ impl TurnSink for RoomSink {
     }
 }
 
+#[path = "lanes.rs"]
+mod lanes;
+pub use lanes::StoreLanes;
+
 #[path = "slow.rs"]
 mod slow;
 use slow::{send_error, sent_json, Named};
@@ -660,3 +697,7 @@ mod fence_tests;
 #[cfg(test)]
 #[path = "chrome_tests.rs"]
 mod chrome_tests;
+
+#[cfg(all(test, unix))]
+#[path = "lanes_tests.rs"]
+mod lanes_tests;
