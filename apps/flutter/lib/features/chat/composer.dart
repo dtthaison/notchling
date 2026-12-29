@@ -123,7 +123,8 @@ class _ComposerState extends State<Composer> {
     final bool editable = command.available != false &&
         (command.routeWithValue == 'message' || command.route == 'compact');
     final SlashHold? hold = editable ? null : slashHoldForCommand(command);
-    final String text = hold == null ? '/${command.name} ' : '/${command.name}';
+    final String typed = '/${command.name}';
+    final String text = hold == null ? typed.padRight(typed.length + 1) : typed;
     widget.controller.value = TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),

@@ -153,7 +153,7 @@ fn commands_from_asks_maps_every_tool_routes_and_reasons() {
     let target = |id: &str, tool: &'static str| crate::session_asks::Target {
         tool,
         id: id.into(),
-        folder: "/tmp/demo".into(),
+        folder: "demo-folder".into(),
         name: "demo".into(),
         remote: false,
         state: crate::session_asks::TargetState::Running,

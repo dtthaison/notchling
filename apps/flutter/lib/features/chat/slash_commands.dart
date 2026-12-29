@@ -94,6 +94,12 @@ class SlashCatalogNotifier extends Notifier<SlashCatalog> {
   Future<void>? _inFlight;
   DateTime? _lastAsked;
   BridgeClient? _loadedClient;
+  bool _answered = false;
+
+  static SlashCatalog _starting(String? tool) =>
+      SlashCatalog(commands: (tool ?? 'claude') == 'claude' ? builtInSlashCommands : const <SlashCommand>[]);
+
+  String? _tool(SessionsState sessions) => sessions.byId(sessionId)?.tool;
 
   @override
   SlashCatalog build() {
@@ -103,11 +109,15 @@ class SlashCatalogNotifier extends Notifier<SlashCatalog> {
     _inFlight = null;
     _lastAsked = null;
     _loadedClient = client;
+    _answered = false;
+    ref.listen<String?>(sessionsProvider.select(_tool), (String? _, String? tool) {
+      if (_answered) return;
+      state = SlashCatalog(commands: _starting(tool).commands, reason: state.reason, complete: state.complete);
+    });
     if (client != null && client.isConnected) {
       unawaited(_startRefresh(client, force: true));
     }
-    final String? tool = ref.watch(sessionsProvider.select((SessionsState s) => s.byId(sessionId)?.tool));
-    return SlashCatalog(commands: (tool ?? 'claude') == 'claude' ? builtInSlashCommands : const <SlashCommand>[]);
+    return _starting(_tool(ref.read(sessionsProvider)));
   }
 
   Future<void> refresh({bool force = false}) {
@@ -158,6 +168,7 @@ class SlashCatalogNotifier extends Notifier<SlashCatalog> {
         }
         return;
       }
+      _answered = true;
       state = SlashCatalog(
         commands: <SlashCommand>[
           for (final r in result.commands)

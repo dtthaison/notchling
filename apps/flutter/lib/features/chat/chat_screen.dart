@@ -163,17 +163,17 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
     }
   }
 
-  Future<void> _send() async {
+  Future<void> _send({String? again}) async {
     if (_sending) return;
     _sending = true;
     try {
-      final String text = _controller.text;
+      final String text = again ?? _controller.text;
       if (text.trim().isEmpty) return;
       SlashCatalog catalog = ref.read(slashCatalogProvider(widget.sessionId));
       SlashHold? hold = slashHoldFor(text, catalog);
       if (hold?.kind == SlashHoldKind.unknown) {
         await ref.read(slashCatalogProvider(widget.sessionId).notifier).refreshForHold();
-        if (!mounted || _controller.text != text) return;
+        if (!mounted || (again == null && _controller.text != text)) return;
         catalog = ref.read(slashCatalogProvider(widget.sessionId));
         hold = slashHoldFor(text, catalog);
       }
@@ -376,6 +376,11 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
                               .read(chatProvider(id))
                               .send;
                           if (failed is SendFailed) {
+                            final String typed = _controller.text;
+                            if (typed.trim().isNotEmpty && typed.trim() != failed.text.trim()) {
+                              unawaited(_send(again: failed.text));
+                              return;
+                            }
                             _controller.text = failed.text;
                             ref
                                 .read(chatProvider(id).notifier)

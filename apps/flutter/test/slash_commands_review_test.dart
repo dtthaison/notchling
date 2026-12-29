@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:agent_console/features/chat/chat_notifier.dart';
+import 'package:agent_console/features/chat/chat_screen.dart';
 import 'package:agent_console/features/chat/composer.dart';
 import 'package:agent_console/features/chat/slash_commands.dart';
 import 'package:agent_console/features/sessions/sessions_notifier.dart';
@@ -316,6 +317,108 @@ void main() {
 
       refuse = true;
       expect(await notifier.runCompact('/compact', key: 'k2'), CompactResult.unsupported);
+    });
+
+    testWidgets('Retry of a failed compact leaves the message typed meanwhile in the box', (WidgetTester tester) async {
+      String? code = 'busy';
+      final List<Object?> sent = <Object?>[];
+      final FakeWs socket = FakeWs(onSend: (FakeWs ws, Map<String, Object?> msg) {
+        final String op = msg['op']! as String;
+        if (op == 'hello') {
+          ws.reply(msg['id']!, data: <String, Object?>{'version': 1});
+        } else if (op == 'sessions.list') {
+          ws.reply(msg['id']!, data: <String, Object?>{'sessions': <Object?>[row('s', 'notchling')]});
+        } else if (op == 'subscribe') {
+          ws.reply(msg['id']!, data: <String, Object?>{'subscribed': true});
+        } else if (op == 'chat.get') {
+          ws.reply(msg['id']!, data: <String, Object?>{'messages': <Object?>[], 'hasMore': false});
+        } else if (op == 'commands.list') {
+          ws.reply(msg['id']!, data: <String, Object?>{
+            'complete': true,
+            'commands': <Object?>[
+              <String, Object?>{'name': 'compact', 'description': 'Compact', 'route': 'compact', 'available': true},
+            ],
+          });
+        } else if (op == 'session.command') {
+          sent.add(msg['command']);
+          if (code != null) {
+            ws.fail(msg['id']!, code, 'Not now.');
+          } else {
+            ws.reply(msg['id']!, data: <String, Object?>{'sent': true});
+          }
+        }
+      });
+      final ProviderContainer container = containerWith(socket);
+      await tester.runAsync(() async {
+        await connect(container);
+        await until(() => container.read(sessionsProvider).byId('s') != null);
+        container.listen<SlashCatalog>(slashCatalogProvider('s'), (SlashCatalog? a, SlashCatalog b) {});
+        await until(() => container.read(slashCatalogProvider('s')).complete == true);
+      });
+      container.read(selectedSessionIdProvider.notifier).select('s');
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: host(const Scaffold(body: ChatScreen()), screen: true),
+      ));
+      await tester.pump(const Duration(milliseconds: 100));
+      Composer box() => tester.widget<Composer>(find.byType(Composer));
+
+      box().controller.text = '/compact';
+      box().onSend();
+      await tester.runAsync(() => until(() => container.read(chatProvider('s')).send is SendFailed));
+      await tester.pump();
+
+      box().controller.text = 'my next message';
+      code = null;
+      box().onRetry();
+      await tester.runAsync(() => until(() => container.read(chatProvider('s')).send is SendIdle));
+      await tester.pump();
+      expect(sent, <Object?>['/compact', '/compact']);
+      expect(box().controller.text, 'my next message');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    test('a compact with no clear answer keeps its key, and the next one after a success gets its own', () async {
+      String? code = 'busy';
+      final List<Object?> keys = <Object?>[];
+      final FakeWs socket = FakeWs(onSend: (FakeWs ws, Map<String, Object?> msg) {
+        final String op = msg['op']! as String;
+        if (op == 'hello') {
+          ws.reply(msg['id']!, data: <String, Object?>{'version': 1});
+        } else if (op == 'sessions.list') {
+          ws.reply(msg['id']!, data: <String, Object?>{'sessions': <Object?>[row('s', 'notchling')]});
+        } else if (op == 'subscribe') {
+          ws.reply(msg['id']!, data: <String, Object?>{'subscribed': true});
+        } else if (op == 'chat.get') {
+          ws.reply(msg['id']!, data: <String, Object?>{'messages': <Object?>[], 'hasMore': false});
+        } else if (op == 'session.command') {
+          keys.add(msg['key']);
+          if (code != null) {
+            ws.fail(msg['id']!, code, 'Not now.');
+          } else {
+            ws.reply(msg['id']!, data: <String, Object?>{'sent': true});
+          }
+        }
+      });
+      final ProviderContainer container = containerWith(socket);
+      await connect(container);
+      await until(() => container.read(sessionsProvider).byId('s') != null);
+      final ChatNotifier notifier = container.read(chatProvider('s').notifier);
+
+      expect(await notifier.runCompact('/compact'), CompactResult.failed);
+      code = null;
+      expect(await notifier.runCompact('/compact'), CompactResult.sent);
+      expect(keys[0], isNotNull);
+      expect(keys[1], keys[0]);
+
+      expect(await notifier.runCompact('/compact'), CompactResult.sent);
+      expect(keys[2], isNot(keys[0]));
+
+      code = 'invalid';
+      expect(await notifier.runCompact('/compact'), CompactResult.failed);
+      expect(await notifier.runCompact('/compact'), CompactResult.failed);
+      expect(keys[4], isNot(keys[3]));
     });
   });
 }
