@@ -72,10 +72,13 @@ fn daemon_part(own: u32, probe: &dyn Probe, all: &[Proc]) -> Value {
         .own_cpu_secs()
         .zip(row.map(|p| p.elapsed_secs.max(1)))
         .map(|(cpu, up)| (cpu / up as f64 * 10_000.0).round() / 100.0);
+    let heap = probe.own_heap();
     json!({
         "pid": own,
         "footprintBytes": memory.map(|m| m.footprint),
         "residentBytes": resident,
+        "heapUsedBytes": heap.map(|h| h.used),
+        "heapAllocatedBytes": heap.map(|h| h.allocated),
         "cpuPercent": cpu,
         "uptimeSecs": row.map(|p| p.elapsed_secs),
         "binaryBytes": probe.exe_bytes(own),

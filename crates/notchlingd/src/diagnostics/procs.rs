@@ -14,6 +14,7 @@ pub trait Probe: Send + Sync {
     fn memory(&self, pid: u32) -> Option<Memory>;
     fn exe_bytes(&self, pid: u32) -> Option<u64>;
     fn own_cpu_secs(&self) -> Option<f64>;
+    fn own_heap(&self) -> Option<notchling_platform::heap::Usage>;
 }
 
 pub fn parse_etime(text: &str) -> Option<u64> {
@@ -108,6 +109,10 @@ impl Probe for System {
     #[cfg(not(unix))]
     fn own_cpu_secs(&self) -> Option<f64> {
         None
+    }
+
+    fn own_heap(&self) -> Option<notchling_platform::heap::Usage> {
+        notchling_platform::heap::usage()
     }
 }
 
