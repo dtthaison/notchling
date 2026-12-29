@@ -263,7 +263,9 @@ fn shrink_replace_and_same_size_rewrite_reread_cleanly() {
     drop(file);
     fs::rename(&replacement, &path).unwrap();
     let got = reader.read(&text).unwrap();
-    assert_eq!(got, expected(&path));
+    let copied = dir.join("s-copy.jsonl");
+    fs::copy(&path, &copied).unwrap();
+    assert_eq!(got, expected(&copied));
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].id, "b9");
 
