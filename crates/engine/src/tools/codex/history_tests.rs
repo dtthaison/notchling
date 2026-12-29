@@ -267,3 +267,54 @@ fn stage_session_deletes_old_temp_files_for_this_session_only() {
     assert!(!old_lane_tmp.exists());
     assert!(other_tmp.exists());
 }
+
+#[test]
+fn a_subagent_waits_in_the_lane_for_its_own_subagent() {
+    let (_dir, shared, lane) = setup("waits-for-child");
+    let id = |n: u32| format!("019a5c3e-hist-7bbb-8ccc-0000000000{n}");
+    let rel = |n: u32| format!("2026/11/08/rollout-2026-11-08T09-05-{n}-{}.jsonl", id(n));
+    let write = |n: u32, parent: &str| {
+        let path = lane.join("sessions").join(rel(n));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let body = serde_json::json!({"type": "session_meta",
+            "payload": {"id": id(n), "parent_thread_id": parent, "cwd": "tmp"}});
+        fs::write(&path, format!("{body}\n")).unwrap();
+        path
+    };
+    let sub = write(21, SESSION);
+    let below = write(22, &id(21));
+    fs::create_dir_all(lane.join("thread-writer-locks")).unwrap();
+    let held = writer::lock(&lane, &id(22)).unwrap().unwrap();
+
+    let homes = std::slice::from_ref(&lane);
+    assert_eq!(
+        bring_home(&shared, homes, SESSION).unwrap(),
+        SyncBack::Deferred
+    );
+    assert!(sub.exists(), "without it nothing finds the one below");
+    assert!(below.exists());
+
+    drop(held);
+    bring_home(&shared, homes, SESSION).unwrap();
+    for n in [21, 22] {
+        assert!(shared.join("sessions").join(rel(n)).exists(), "{n}");
+    }
+    assert!(!sub.exists() && !below.exists());
+}
+
+#[test]
+fn a_deleted_session_leaves_no_copy_that_was_set_aside() {
+    let (_dir, shared, lane) = setup("forget-aside");
+    let staged = stage_session(&shared, &lane, SESSION).unwrap();
+    fs::write(&staged.lane_file, b"line1\nlane\n").unwrap();
+    fs::write(&staged.shared_file, b"line1\nshared\n").unwrap();
+    assert_eq!(sync_back(&staged), SyncBack::Conflict);
+    assert_eq!(conflict_files(&lane).len(), 1);
+    let homes = std::slice::from_ref(&lane);
+    forget_set_aside(homes, "019a5c3e-hist-7bbb-8ccc-000000000002");
+    forget_set_aside(homes, "");
+    assert_eq!(conflict_files(&lane).len(), 1, "another session's copy");
+    forget_set_aside(homes, SESSION);
+    assert!(conflict_files(&lane).is_empty());
+    assert!(staged.shared_file.exists());
+}

@@ -15,13 +15,28 @@ fn open(path: PathBuf) -> std::io::Result<File> {
     options.open(path)
 }
 
-pub struct WriterLock(#[allow(dead_code)] File);
+pub struct WriterLock {
+    file: File,
+    left_with_child: bool,
+}
+
+impl Drop for WriterLock {
+    fn drop(&mut self) {
+        if !self.left_with_child {
+            let _ = self.file.unlock();
+        }
+    }
+}
 
 impl WriterLock {
     #[cfg(unix)]
     pub fn as_raw_fd(&self) -> i32 {
         use std::os::fd::AsRawFd;
-        self.0.as_raw_fd()
+        self.file.as_raw_fd()
+    }
+
+    pub fn leave_with_child(mut self) {
+        self.left_with_child = true;
     }
 }
 
@@ -54,7 +69,10 @@ pub fn lock(codex_home: &Path, session: &str) -> Result<Option<WriterLock>, Lock
     }
     let file = options.open(path).map_err(|_| LockError::Io)?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(WriterLock(file))),
+        Ok(()) => Ok(Some(WriterLock {
+            file,
+            left_with_child: false,
+        })),
         Err(TryLockError::WouldBlock) => Err(LockError::Taken),
         Err(TryLockError::Error(_)) => Err(LockError::Io),
     }

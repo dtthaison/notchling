@@ -1,5 +1,6 @@
 use super::children;
 use super::list::{find_rollout, rollout_session};
+use super::plan::valid_session_id;
 use super::writer;
 use notchling_platform::files::ensure_private_dir;
 use sha2::{Digest, Sha256};
@@ -512,7 +513,13 @@ fn remove_session_temps_in(lane_sessions: &Path, session: &str) {
     }
 }
 
-fn related_rollouts(lane_sessions: &Path, seed_ids: &[String]) -> Vec<(String, PathBuf)> {
+struct Related {
+    id: String,
+    parent: Option<String>,
+    path: PathBuf,
+}
+
+fn related_rollouts(lane_sessions: &Path, seed_ids: &[String]) -> Vec<Related> {
     if !is_real_dir(lane_sessions) {
         return Vec::new();
     }
@@ -544,7 +551,7 @@ fn related_rollouts(lane_sessions: &Path, seed_ids: &[String]) -> Vec<(String, P
                         .unwrap_or_default();
                     let parent = meta.and_then(|h| h.parent);
                     if !id.is_empty() {
-                        all.push((id, parent, path));
+                        all.push(Related { id, parent, path });
                     }
                 }
             }
@@ -552,27 +559,74 @@ fn related_rollouts(lane_sessions: &Path, seed_ids: &[String]) -> Vec<(String, P
     }
     let mut owned: HashSet<String> = seed_ids.iter().cloned().collect();
     let mut chosen = vec![false; all.len()];
+    let mut order = Vec::new();
     let mut changed = true;
     while changed {
         changed = false;
-        for (idx, (id, parent, _)) in all.iter().enumerate() {
+        for (idx, Related { id, parent, .. }) in all.iter().enumerate() {
             if chosen[idx] {
                 continue;
             }
             if owned.contains(id) || parent.as_deref().is_some_and(|p| owned.contains(p)) {
                 chosen[idx] = true;
+                order.push(idx);
                 owned.insert(id.clone());
                 changed = true;
             }
         }
     }
-    let mut out: Vec<(String, PathBuf)> = all
+    let mut all: Vec<Option<Related>> = all.into_iter().map(Some).collect();
+    order
         .into_iter()
-        .enumerate()
-        .filter_map(|(idx, (id, _, path))| chosen[idx].then_some((id, path)))
-        .collect();
-    out.sort_by(|a, b| a.1.cmp(&b.1));
-    out
+        .rev()
+        .filter_map(|idx| all[idx].take())
+        .collect()
+}
+
+fn bring_related(
+    summary: &mut RolloutSummary,
+    shared_sessions: &Path,
+    lane_home: &Path,
+    related: Vec<Related>,
+    session: &str,
+) {
+    let lane_sessions = lane_home.join("sessions");
+    let mut waits_for_child: HashSet<String> = HashSet::new();
+    for Related { id, parent, path } in related {
+        let locked = id != session && writer::locked(lane_home, &id);
+        if locked || waits_for_child.contains(&id) {
+            summary.deferred = true;
+            waits_for_child.extend(parent);
+            continue;
+        }
+        let brought = bring_extra_rollout(shared_sessions, &lane_sessions, lane_home, &path);
+        if matches!(brought, Reconcile::Io) {
+            waits_for_child.extend(parent);
+        }
+        summary.note(brought);
+    }
+}
+
+pub fn forget_set_aside(lane_homes: &[PathBuf], session: &str) {
+    if !valid_session_id(session) {
+        return;
+    }
+    let ending = format!("-{session}.jsonl");
+    let parents: HashSet<&Path> = lane_homes.iter().filter_map(|h| h.parent()).collect();
+    for parent in parents {
+        let Ok(entries) = fs::read_dir(parent) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let ours = name
+                .to_str()
+                .is_some_and(|n| n.contains("-conflict-") && n.ends_with(&ending));
+            if ours && entry.file_type().is_ok_and(|t| t.is_file()) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
 }
 
 fn reconcile_pair(
@@ -794,21 +848,15 @@ pub fn sync_back_with_threads(staged: &StagedSession, extra_threads: &[String]) 
             seeds.push(thread.clone());
         }
     }
-    for (tid, lane_path) in related_rollouts(&lane_sessions, &seeds) {
-        if lane_path == staged.lane_file {
-            continue;
-        }
-        if tid != staged.session && writer::locked(&staged.lane_home, &tid) {
-            summary.deferred = true;
-            continue;
-        }
-        summary.note(bring_extra_rollout(
-            &shared_sessions,
-            &lane_sessions,
-            &staged.lane_home,
-            &lane_path,
-        ));
-    }
+    let mut related = related_rollouts(&lane_sessions, &seeds);
+    related.retain(|r| r.path != staged.lane_file);
+    bring_related(
+        &mut summary,
+        &shared_sessions,
+        &staged.lane_home,
+        related,
+        &staged.session,
+    );
     summary.finish(primary_unchanged)
 }
 
@@ -828,18 +876,8 @@ pub fn bring_home(
             return Err(StageError::Locked);
         }
         let seeds = vec![session.to_string()];
-        for (tid, lane_path) in related_rollouts(&lane_sessions, &seeds) {
-            if tid != session && writer::locked(lane_home, &tid) {
-                summary.deferred = true;
-                continue;
-            }
-            summary.note(bring_extra_rollout(
-                &shared_sessions,
-                &lane_sessions,
-                lane_home,
-                &lane_path,
-            ));
-        }
+        let related = related_rollouts(&lane_sessions, &seeds);
+        bring_related(&mut summary, &shared_sessions, lane_home, related, session);
         remove_session_temps_in(&lane_sessions, session);
     }
     Ok(summary.finish(false))

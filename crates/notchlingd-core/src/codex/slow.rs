@@ -376,6 +376,7 @@ impl DeleteJob {
                 ),
             ));
         }
+        notchling_engine::tools::codex::history::forget_set_aside(&self.lane_homes, &self.session);
         self.room.publish(
             topics::TOOLS,
             topics::SESSION_CHANGED,

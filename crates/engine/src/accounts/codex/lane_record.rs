@@ -115,23 +115,26 @@ fn edit_record(
     }
 }
 
-fn collect_ids(sessions_dir: &Path, ids: &mut HashSet<String>) {
-    let Ok(years) = fs::read_dir(sessions_dir) else {
-        return;
-    };
-    for year in years.flatten() {
-        let Ok(months) = fs::read_dir(year.path()) else {
-            continue;
-        };
-        for month in months.flatten() {
-            let Ok(days) = fs::read_dir(month.path()) else {
-                continue;
-            };
-            for day in days.flatten() {
-                let Ok(entries) = fs::read_dir(day.path()) else {
-                    continue;
-                };
-                for entry in entries.flatten() {
+fn listed(dir: &Path) -> std::io::Result<Vec<fs::DirEntry>> {
+    match fs::read_dir(dir) {
+        Ok(entries) => entries.collect(),
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(Vec::new())
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn collect_ids(sessions_dir: &Path, ids: &mut HashSet<String>) -> std::io::Result<()> {
+    for year in listed(sessions_dir)? {
+        for month in listed(&year.path())? {
+            for day in listed(&month.path())? {
+                for entry in listed(&day.path())? {
                     if let Some(id) = entry.file_name().to_str().and_then(rollout_session) {
                         ids.insert(id.to_owned());
                     }
@@ -139,6 +142,7 @@ fn collect_ids(sessions_dir: &Path, ids: &mut HashSet<String>) {
             }
         }
     }
+    Ok(())
 }
 
 fn existing_session_ids(shared_sessions: &Path, lane_homes: &[PathBuf]) -> Option<HashSet<String>> {
@@ -146,13 +150,13 @@ fn existing_session_ids(shared_sessions: &Path, lane_homes: &[PathBuf]) -> Optio
         return None;
     }
     let mut ids = HashSet::new();
-    collect_ids(shared_sessions, &mut ids);
+    collect_ids(shared_sessions, &mut ids).ok()?;
     for lane_home in lane_homes {
         let lane_sessions = lane_home.join("sessions");
         if fs::symlink_metadata(&lane_sessions)
             .is_ok_and(|meta| !meta.file_type().is_symlink() && meta.is_dir())
         {
-            collect_ids(&lane_sessions, &mut ids);
+            collect_ids(&lane_sessions, &mut ids).ok()?;
         }
     }
     Some(ids)

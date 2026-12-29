@@ -172,7 +172,7 @@ impl LaneGuard {
         let prior_conflict = std::mem::take(&mut self.prior_conflict);
         let completed = std::mem::take(&mut self.completed);
         let extra_threads = std::mem::take(&mut self.extra_threads);
-        let session_lock = self.session_lock.take();
+        let mut session_lock = self.session_lock.take();
         let sync = match (self.lease.as_deref(), self.staged.take()) {
             (Some(lease), Some(staged)) => {
                 let lane_home = lease.home();
@@ -184,6 +184,9 @@ impl LaneGuard {
                         .iter()
                         .any(|thread| writer::locked(lane_home, thread));
                 if locked {
+                    if let Some(lock) = session_lock.take() {
+                        lock.leave_with_child();
+                    }
                     SyncBack::Deferred
                 } else {
                     history::sync_back_with_threads(&staged, &extra_threads)

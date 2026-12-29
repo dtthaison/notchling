@@ -129,3 +129,22 @@ fn set_session_account_pruning_forgets_missing_sessions_before_refusing() {
     );
     assert_eq!(read_record(&dir.0).sessions.len(), MAX_SESSIONS);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_read_forgets_no_session() {
+    use super::store::lane::set_session_account_pruning;
+    let dir = setup("prune-unreadable");
+    let shared_sessions = dir.0.join("sessions");
+    fs::create_dir_all(&shared_sessions).unwrap();
+    fs::write(shared_sessions.join("notes.txt"), b"x").unwrap();
+    let looping = shared_sessions.join("2026");
+    std::os::unix::fs::symlink(&looping, &looping).unwrap();
+    fill(&dir.0);
+    let set =
+        || set_session_account_pruning(&dir.0, &shared_sessions, &[], "s-new", "acct-b").is_ok();
+    assert!(!set());
+    assert_eq!(read_record(&dir.0).sessions.len(), MAX_SESSIONS);
+    fs::remove_file(&looping).unwrap();
+    assert!(set(), "a stray file is no reason to stop");
+}
