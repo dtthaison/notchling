@@ -479,51 +479,59 @@ fn test_outbox_for_runner() -> Arc<OutboxOps> {
 }
 
 #[test]
-fn prompt_reads_stop_before_taking_the_session_lock() {
-    let b = answering();
-    let outbox = test_outbox_for_runner();
-    b.hosts.attach_outbox(outbox.clone());
-    let row = format!("{ROW_PREFIX}{A}");
-    let first = outbox
-        .store()
-        .record_stop(
-            &row,
-            10,
-            crate::control_stops::StopBy::User {
-                via: Some("app".into()),
-            },
-        )
-        .unwrap();
-    let lock = b.hosts.session_lock(A);
-    let held = lock.lock().unwrap();
-    let hosts = b.hosts.clone();
-    let sending = std::thread::spawn(move || hosts.prompt(A, "hi", "o1", Delivery::Queue));
-    let deadline = Instant::now() + WAIT;
-    while Arc::strong_count(&lock) < 3 {
-        assert!(
-            Instant::now() < deadline,
-            "prompt never reached session lock"
+fn a_stop_made_while_a_prompt_or_an_open_waits_for_the_session_stays() {
+    for opens in [false, true] {
+        let b = answering();
+        let outbox = test_outbox_for_runner();
+        b.hosts.attach_outbox(outbox.clone());
+        let row = format!("{ROW_PREFIX}{A}");
+        let first = outbox
+            .store()
+            .record_stop(
+                &row,
+                10,
+                crate::control_stops::StopBy::User {
+                    via: Some("app".into()),
+                },
+            )
+            .unwrap();
+        let lock = b.hosts.session_lock(A);
+        let held = lock.lock().unwrap();
+        let hosts = b.hosts.clone();
+        let sending = std::thread::spawn(move || {
+            if opens {
+                hosts.open(A)
+            } else {
+                hosts.prompt(A, "hi", "o1", Delivery::Queue).map(|_| ())
+            }
+        });
+        let deadline = Instant::now() + WAIT;
+        while Arc::strong_count(&lock) < 3 {
+            assert!(
+                Instant::now() < deadline,
+                "opens {opens}: never reached the session lock"
+            );
+            std::thread::yield_now();
+        }
+        let second = outbox
+            .store()
+            .record_stop(
+                &row,
+                20,
+                crate::control_stops::StopBy::User {
+                    via: Some("phone".into()),
+                },
+            )
+            .unwrap();
+        assert_ne!(second.seq, first.seq);
+        drop(held);
+        let _ = sending.join().unwrap();
+        assert_eq!(
+            outbox.store().stop_record(&row).unwrap(),
+            Some(second),
+            "opens {opens}: the stop recorded while it waited is gone"
         );
-        std::thread::yield_now();
     }
-    let second = outbox
-        .store()
-        .record_stop(
-            &row,
-            20,
-            crate::control_stops::StopBy::User {
-                via: Some("phone".into()),
-            },
-        )
-        .unwrap();
-    assert_ne!(second.seq, first.seq);
-    drop(held);
-    let _ = sending.join().unwrap();
-    assert_eq!(
-        outbox.store().stop_record(&row).unwrap(),
-        Some(second),
-        "stop recorded while waiting for session lock must not be cleared"
-    );
 }
 
 #[test]

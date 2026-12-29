@@ -546,7 +546,7 @@ impl OutboxStore {
                 || row.awaited
                 || typed_as_command(row.tool, &row.text)
                 || row.options != head.options
-                || row.via != head.via
+                || (row.via == Via::Agent) != (head.via == Via::Agent)
                 || spoken_by(&row)
                 || row.handed
                 || row.next_ms.is_some()

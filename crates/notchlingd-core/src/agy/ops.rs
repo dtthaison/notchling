@@ -261,6 +261,7 @@ impl AgyOps {
             SEND => self.send(args),
             CANCEL => {
                 let session = self.session_arg(args)?;
+                self.shared.told(&session, Turn::Ended);
                 let by = crate::control_stops::current_stopper(None);
                 let outbox = self.outbox.get().map(Arc::as_ref);
                 let row = row_id(&session);
@@ -270,7 +271,6 @@ impl AgyOps {
                     }
                     let link = self.sidecar_link()?;
                     return crate::control_stops::record_stop_with(outbox, &row, by, || {
-                        self.shared.told(&session, Turn::Ended);
                         if self.stop_left(&session) {
                             return Ok(json!({"cancelled": true}));
                         }
@@ -279,7 +279,6 @@ impl AgyOps {
                     });
                 }
                 crate::control_stops::record_stop_with(outbox, &row, by, || {
-                    self.shared.told(&session, Turn::Ended);
                     if self.stop_left(&session) {
                         return Ok(json!({"cancelled": true}));
                     }
@@ -609,9 +608,9 @@ impl AgyOps {
         if let Some(holder) = self.elsewhere.check(&session) {
             return Err(failed(holder.note()));
         }
+        self.shared.told(&session, Turn::Ended);
         self.folder_for(&session)?;
         crate::control_stops::record_stop_with(outbox, &row, by, || {
-            self.shared.told(&session, Turn::Ended);
             let stopped = self.runner.is_open(&session);
             self.runner.close(&session);
             Ok(json!({"stopped": stopped}))

@@ -122,13 +122,9 @@ pub(crate) fn record_stop_with<T>(
     let written = if keep_previous {
         None
     } else {
-        match store.record_stop_keeping(id, now_ms(), by, || outbox.listed_ids()) {
-            Ok(record) => Some(record),
-            Err(why) => {
-                eprintln!("notchling: saving stop record for {id} failed ({why})");
-                None
-            }
-        }
+        store
+            .record_stop_keeping(id, now_ms(), by, || outbox.listed_ids())
+            .ok()
     };
     let result = run();
     if let Err(err) = &result {

@@ -344,11 +344,11 @@ impl AgentHosts {
     pub fn open(&self, id: &str) -> Result<(), ApiError> {
         let epoch = self.admit()?;
         let id = bare(id);
+        let before = self.stop_before(id);
         let lock = self.session_lock(id);
         let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
         let (_, meta) = self.meta_of(id)?;
         let endpoint = Some(meta.endpoint.clone()).filter(|e| !e.is_empty());
-        let before = self.stop_before(id);
         let made = endpoint_scope(endpoint, || self.runner.open_at(epoch, id, &meta.cwd));
         self.settled(epoch, made)?;
         self.clear_stop_after(id, before);
