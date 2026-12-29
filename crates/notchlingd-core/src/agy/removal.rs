@@ -39,8 +39,10 @@ impl AgyOps {
     }
 
     pub(super) fn sent_to(&self, session: &str) {
+        let row = row_id(session);
+        crate::control_stops::clear_stop_in(self.outbox.get().map(Arc::as_ref), &row);
         if let Some(removals) = self.removals.get() {
-            let _ = removals.forget(&row_id(session));
+            let _ = removals.forget(&row);
         }
     }
 

@@ -20,6 +20,7 @@ mod part;
 mod shown;
 #[path = "store_stops.rs"]
 mod stops;
+pub use stops::{StopBy, StopRecord};
 
 const COLUMNS: &str = "n, id, session, tool, kind, text, options, via, state, why, clear_box, \
     queued_ms, updated_ms, attempt_ms, seen_before, queued_before, tries, next_ms, noticed_ms, \

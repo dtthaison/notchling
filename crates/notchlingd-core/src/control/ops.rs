@@ -323,7 +323,7 @@ impl ActingOps {
         args: &Value,
     ) -> Result<Value, ApiError> {
         match op {
-            ops::SESSION_STOP => self.stop_session(args),
+            ops::SESSION_STOP => self.stop_session(caller, args),
             ops::SESSION_REMOVE => self.remove_session(args),
             ops::SESSION_NEW => self.new_session(caller, args),
             ops::FOLDER_TRUST => {
@@ -455,13 +455,19 @@ impl ActingOps {
         Ok(json!({"restarted": true, "lane": lane.name}))
     }
 
-    fn stop_session(&self, args: &Value) -> Result<Value, ApiError> {
+    fn stop_session(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let id = text_arg(args, "id")?;
-        match crate::every_session::tool_of(id) {
+        let by = crate::control_stops::current_stopper(Some(caller));
+        crate::control_stops::with_stopper(by.clone(), || match crate::every_session::tool_of(id) {
             None => Err(crate::every_session::unknown_tool()),
             Some("codex") => self.codex()?.stop_session(args),
             Some("antigravity") => self.agy()?.stop_session(args),
-            Some("notchling") => self.hosts()?.stop(id),
+            Some("notchling") => crate::control_stops::record_stop_with(
+                self.outbox().map(Arc::as_ref),
+                id,
+                by,
+                || self.hosts()?.stop(id),
+            ),
             Some(_) => {
                 let agent = self.agent(args)?;
                 let AgentTarget::Job(job) = &agent.target else {
@@ -477,7 +483,7 @@ impl ActingOps {
                 })?;
                 Ok(json!({"stopped": true}))
             }
-        }
+        })
     }
 
     fn remove_session(&self, args: &Value) -> Result<Value, ApiError> {

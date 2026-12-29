@@ -262,19 +262,29 @@ impl AgyOps {
             SEND => self.send(args),
             CANCEL => {
                 let session = self.session_arg(args)?;
-                self.shared.told(&session, Turn::Ended);
-                if self.stop_left(&session) {
-                    return Ok(json!({"cancelled": true}));
-                }
-                if self.sidecar_chosen() {
-                    if let Some(refused) = channel::refusal(self.channel(), Ability::SoftStop) {
-                        return Err(bad(refused).with_data(json!({"why": CHANNEL_WHY})));
-                    }
-                    self.sidecar_link()?.stop(&session)?;
-                    return Ok(json!({"cancelled": true, "soft": true}));
-                }
-                self.runner.cancel(&session);
-                Ok(json!({"cancelled": true}))
+                let by = crate::control_stops::current_stopper(None);
+                crate::control_stops::record_stop_with(
+                    self.outbox.get().map(Arc::as_ref),
+                    &row_id(&session),
+                    by,
+                    || {
+                        self.shared.told(&session, Turn::Ended);
+                        if self.stop_left(&session) {
+                            return Ok(json!({"cancelled": true}));
+                        }
+                        if self.sidecar_chosen() {
+                            if let Some(refused) =
+                                channel::refusal(self.channel(), Ability::SoftStop)
+                            {
+                                return Err(bad(refused).with_data(json!({"why": CHANNEL_WHY})));
+                            }
+                            self.sidecar_link()?.stop(&session)?;
+                            return Ok(json!({"cancelled": true, "soft": true}));
+                        }
+                        self.runner.cancel(&session);
+                        Ok(json!({"cancelled": true}))
+                    },
+                )
             }
             SET_OPTION => {
                 let session = self.session_arg(args)?;
@@ -582,21 +592,29 @@ impl AgyOps {
 
     pub(crate) fn stop_session(&self, args: &Value) -> Result<Value, ApiError> {
         let session = self.session_arg(args)?;
-        if self.app.is_app(&session) {
-            return Err(bad(notchling_locale::chat::session_agy_desktop_stop()));
-        }
-        if self.stop_left(&session) {
-            self.shared.told(&session, Turn::Ended);
-            return Ok(json!({"stopped": true}));
-        }
-        if let Some(holder) = self.elsewhere.check(&session) {
-            return Err(failed(holder.note()));
-        }
-        self.shared.told(&session, Turn::Ended);
-        self.folder_for(&session)?;
-        let stopped = self.runner.is_open(&session);
-        self.runner.close(&session);
-        Ok(json!({"stopped": stopped}))
+        let by = crate::control_stops::current_stopper(None);
+        crate::control_stops::record_stop_with(
+            self.outbox.get().map(Arc::as_ref),
+            &row_id(&session),
+            by,
+            || {
+                if self.app.is_app(&session) {
+                    return Err(bad(notchling_locale::chat::session_agy_desktop_stop()));
+                }
+                if self.stop_left(&session) {
+                    self.shared.told(&session, Turn::Ended);
+                    return Ok(json!({"stopped": true}));
+                }
+                if let Some(holder) = self.elsewhere.check(&session) {
+                    return Err(failed(holder.note()));
+                }
+                self.shared.told(&session, Turn::Ended);
+                self.folder_for(&session)?;
+                let stopped = self.runner.is_open(&session);
+                self.runner.close(&session);
+                Ok(json!({"stopped": stopped}))
+            },
+        )
     }
 
     fn open(&self, args: &Value) -> Result<Value, ApiError> {

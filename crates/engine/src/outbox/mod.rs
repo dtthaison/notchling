@@ -46,7 +46,7 @@ pub use outcome::{after, backoff_ms, forgiven, After, Tried, TryEnd};
 pub use refusal::{
     is_settled, BEING_SENT, BUSY, CHANGED, DELIVERED, IN_QUEUE, NO_MESSAGE, STARTED_REASON,
 };
-pub use store::OutboxStore;
+pub use store::{OutboxStore, StopBy, StopRecord};
 pub use verdict::{line_within, queued_verdict, verdict, Listed, QueuedVerdict, Verdict};
 
 #[cfg(test)]

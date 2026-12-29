@@ -1,15 +1,112 @@
 use crate::acting_ops::{now_ms, ActingOps};
+use crate::outbox_ops::OutboxOps;
 use notchling_engine::contract::claude::job_command::{self, JobCommand};
 use notchling_engine::control::{
     execute, job_id_in_launch_output, Command, ControlError, LaunchError, LaunchOutput, Launcher,
     Plan, PtyScript,
 };
+pub use notchling_engine::outbox::{StopBy, StopRecord};
 use notchling_engine::sessions::fresh::{self, Ended};
 use notchling_engine::sessions::{Agent, AgentTarget};
+use notchling_events::envelope::ActorTier;
+use notchling_events::scope;
+use notchling_local_api::{ApiError, Caller, ClientKind, Tier};
+use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Duration;
 
 const STOP_WRITTEN_MS: i64 = 10_000;
+
+thread_local! {
+    static STOPPER: RefCell<Option<StopBy>> = const { RefCell::new(None) };
+}
+
+struct StopperGuard(Option<StopBy>);
+
+impl Drop for StopperGuard {
+    fn drop(&mut self) {
+        STOPPER.with(|slot| *slot.borrow_mut() = self.0.take());
+    }
+}
+
+pub fn with_stopper<R>(by: StopBy, f: impl FnOnce() -> R) -> R {
+    let previous = STOPPER.with(|slot| slot.borrow_mut().replace(by));
+    let _guard = StopperGuard(previous);
+    f()
+}
+
+pub fn current_stopper(caller: Option<&Caller>) -> StopBy {
+    if let Some(by) = STOPPER.with(|slot| slot.borrow().clone()) {
+        return by;
+    }
+    if let Some(actor) = scope::current().actor {
+        return match actor.tier {
+            ActorTier::Phone => StopBy::User {
+                via: Some("phone".into()),
+            },
+            ActorTier::Agent => StopBy::Agent { session: None },
+            ActorTier::Daemon => StopBy::Notchling { why: None },
+            ActorTier::App => StopBy::User {
+                via: actor.via.map(|via| via.name().to_string()),
+            },
+        };
+    }
+    match caller {
+        Some(caller) if caller.tier == Tier::Agent => StopBy::Agent { session: None },
+        Some(caller) => match caller.client {
+            ClientKind::App => StopBy::User {
+                via: Some("app".into()),
+            },
+            ClientKind::Cli => StopBy::User {
+                via: Some("cli".into()),
+            },
+            ClientKind::Node => StopBy::Notchling {
+                why: Some("node".into()),
+            },
+            ClientKind::Hook => StopBy::Notchling {
+                why: Some("hook".into()),
+            },
+        },
+        None => StopBy::User { via: None },
+    }
+}
+
+pub(crate) fn record_stop_with<T>(
+    outbox: Option<&OutboxOps>,
+    id: &str,
+    by: StopBy,
+    run: impl FnOnce() -> Result<T, ApiError>,
+) -> Result<T, ApiError> {
+    let Some(outbox) = outbox else {
+        return run();
+    };
+    let store = outbox.store();
+    let previous = store.stop_record(id).ok().flatten();
+    let keep_previous =
+        matches!(by, StopBy::Agent { .. }) && previous.as_ref().is_some_and(|prev| prev.by != by);
+    if !keep_previous {
+        let _ = store.record_stop(id, now_ms(), by);
+    }
+    let result = run();
+    if let Err(err) = &result {
+        let timed_out = err
+            .data
+            .as_ref()
+            .and_then(|d| d.get("reason"))
+            .and_then(serde_json::Value::as_str)
+            == Some("timeout");
+        if !keep_previous && !timed_out {
+            let _ = store.restore_stop(id, previous.as_ref());
+        }
+    }
+    result
+}
+
+pub(crate) fn clear_stop_in(outbox: Option<&OutboxOps>, id: &str) {
+    if let Some(outbox) = outbox {
+        let _ = outbox.store().clear_stop(id);
+    }
+}
 
 type Ran = Result<LaunchOutput, LaunchError>;
 
@@ -167,6 +264,7 @@ impl ActingOps {
         let at = now_ms();
         if let Some(outbox) = self.outbox() {
             let _ = outbox.store().note_stop(job, at);
+            let _ = outbox.store().record_stop(job, at, current_stopper(None));
         }
         at
     }
@@ -178,6 +276,9 @@ impl ActingOps {
     pub(crate) fn forget_stop(&self, job: &str, until: Option<i64>) {
         if let (Some(outbox), Some(until)) = (self.outbox(), until) {
             let _ = outbox.store().forget_stop(job, until);
+            if matches!(outbox.store().stop_noted(job), Ok(None)) {
+                let _ = outbox.store().clear_stop(job);
+            }
         }
     }
 
@@ -193,6 +294,12 @@ impl ActingOps {
             Ended::Stopped | Ended::Done | Ended::Vanished => true,
             Ended::No | Ended::Unknown => false,
         }
+    }
+
+    pub fn is_session_running(&self, id: &str) -> bool {
+        self.codex.get().is_some_and(|c| c.is_row_running(id))
+            || self.agy.get().is_some_and(|a| a.runs(id))
+            || self.agents.get().is_some_and(|h| h.is_row_running(id))
     }
 
     pub(crate) fn stop_noted(&self, job: &str) -> Option<i64> {

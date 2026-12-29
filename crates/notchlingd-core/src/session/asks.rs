@@ -440,7 +440,20 @@ impl SessionAsks {
                 Err(bad("A session can't do that to itself.").with_reason("usage"))
             }
             (Action::Stop | Action::Interrupt, Relation::Own | Relation::Child) => {
-                self.free(args, &target, action, None, organization)
+                if action == Action::Stop
+                    && relation == Relation::Child
+                    && self.dir.card_to_restop(&target)
+                    && self.stopped_by_another(&target)
+                {
+                    self.card(caller, args, &target, action, None, organization)
+                } else if action == Action::Stop {
+                    let by = crate::control_stops::StopBy::Agent { session: parent };
+                    crate::control_stops::with_stopper(by, || {
+                        self.free(args, &target, action, None, organization)
+                    })
+                } else {
+                    self.free(args, &target, action, None, organization)
+                }
             }
             (Action::Remove, Relation::Child) => match self.stopper(&target) {
                 Stopper::Parent if !Self::removes_for_good(Some(target.tool)) => {
@@ -617,6 +630,14 @@ impl SessionAsks {
         }
         if action.drives() {
             return self.act(action, row, id);
+        }
+        if action == Action::Stop {
+            let by = crate::control_stops::StopBy::User {
+                via: row.by.clone(),
+            };
+            return crate::control_stops::with_stopper(by, || {
+                self.execute_with(&target, action, row.change["message"].as_str(), &row.change)
+            });
         }
         self.execute_with(&target, action, row.change["message"].as_str(), &row.change)
     }

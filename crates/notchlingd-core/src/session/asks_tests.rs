@@ -36,6 +36,7 @@ struct FakeDir {
     later: Mutex<Option<Later>>,
     no_stops: AtomicBool,
     starting: AtomicBool,
+    card_restop: AtomicBool,
 }
 
 impl Directory for FakeDir {
@@ -44,6 +45,9 @@ impl Directory for FakeDir {
     }
     fn keeps_stops(&self, target: &Target) -> bool {
         target.tool == "claude" && !self.no_stops.load(Ordering::SeqCst)
+    }
+    fn card_to_restop(&self, _target: &Target) -> bool {
+        self.card_restop.load(Ordering::SeqCst)
     }
     fn stop_of(&self, _target: &Target) -> Option<String> {
         self.stop.lock().unwrap().clone()
@@ -861,3 +865,6 @@ mod resuming;
 
 #[path = "remove_tests.rs"]
 mod removing;
+
+#[path = "who_stopped_tests.rs"]
+mod who_stopped;

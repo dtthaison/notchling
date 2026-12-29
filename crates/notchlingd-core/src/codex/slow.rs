@@ -136,7 +136,13 @@ impl CodexOps {
             chrome: None,
         };
         match self.runs.send_if_idle(request) {
-            Ok(_) => Ok(()),
+            Ok(_) => {
+                crate::control_stops::clear_stop_in(
+                    self.outbox.get().map(Arc::as_ref),
+                    &row_id(session),
+                );
+                Ok(())
+            }
             Err(SendError::Busy | SendError::NotAllowed) => Err(Delivery::Busy),
             Err(SendError::Cut) => Err(Delivery::Cut),
             Err(other) => Err(failed_with(send_error(other))),

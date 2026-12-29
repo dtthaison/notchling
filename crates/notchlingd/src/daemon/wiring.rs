@@ -645,6 +645,7 @@ impl Wired {
         );
         acting.attach_agents(hosts.clone());
         hosts.attach_catalog(catalog.clone());
+        hosts.attach_outbox(outbox.clone());
         hosted.set(hosts.clone());
         ask.attach_agents(&hosts);
         hosts.attach_asks(ask.clone());

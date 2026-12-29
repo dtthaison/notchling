@@ -55,6 +55,9 @@ pub trait Directory: Send + Sync {
     fn keeps_stops(&self, _target: &Target) -> bool {
         false
     }
+    fn card_to_restop(&self, _target: &Target) -> bool {
+        false
+    }
     fn starting(&self, _target: &Target) -> bool {
         false
     }

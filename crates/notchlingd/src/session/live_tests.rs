@@ -76,3 +76,6 @@ fn a_session_on_an_added_account_lists_the_commands_of_its_config_folder() {
     assert!(has("lane-only"));
     assert!(!has("main-only"));
 }
+
+#[path = "who_stopped_live_tests.rs"]
+mod who_stopped_live;
