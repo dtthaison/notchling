@@ -16,6 +16,16 @@ pub trait Processes: Send + Sync {
     fn exited(&self, _pid: u32) -> bool {
         false
     }
+    fn process_info(&self, pid: u32) -> notchling_engine::sessions::fresh::Process {
+        if self.exited(pid) {
+            notchling_engine::sessions::fresh::Process::Gone
+        } else {
+            notchling_engine::sessions::fresh::Process::Ours {
+                started_ms: None,
+                ticks: None,
+            }
+        }
+    }
     fn argv(&self, _pid: u32) -> Option<Vec<String>> {
         None
     }
@@ -27,6 +37,9 @@ pub trait Processes: Send + Sync {
     }
     fn written_files(&self, _pid: u32) -> Vec<PathBuf> {
         Vec::new()
+    }
+    fn open_files(&self, _pid: u32) -> Option<Vec<PathBuf>> {
+        None
     }
     fn env_var(&self, _pid: u32, _name: &str) -> Option<String> {
         None
@@ -60,6 +73,9 @@ impl Processes for SystemProcesses {
             notchling_engine::sessions::fresh::Process::Gone
         )
     }
+    fn process_info(&self, pid: u32) -> notchling_engine::sessions::fresh::Process {
+        crate::process_facts::process(pid)
+    }
     fn argv(&self, pid: u32) -> Option<Vec<String>> {
         crate::process_facts::argv(pid)
     }
@@ -74,6 +90,9 @@ impl Processes for SystemProcesses {
     }
     fn written_files(&self, pid: u32) -> Vec<PathBuf> {
         crate::process_facts::written_files(pid)
+    }
+    fn open_files(&self, pid: u32) -> Option<Vec<PathBuf>> {
+        crate::process_facts::open_files(pid)
     }
     fn env_var(&self, pid: u32, name: &str) -> Option<String> {
         crate::process_facts::env_of(pid)?.iter().find_map(|pair| {

@@ -37,7 +37,7 @@ pub(crate) fn from_session(args: Value) -> Value {
 }
 
 pub(crate) fn said_by(mut args: Value, get: &dyn Fn(&str) -> Option<String>) -> Value {
-    if caller::from_env(get).is_some() {
+    if caller::any_in_env(get) {
         args[AGENT] = json!(true);
     }
     args

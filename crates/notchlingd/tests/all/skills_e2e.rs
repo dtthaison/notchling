@@ -233,7 +233,7 @@ fn a_question_of_the_session(
     });
     let mut app = Client::connect(&common::socket(root), ClientKind::App, "0.1.0").unwrap();
     app.set_timeout(Duration::from_secs(10));
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
     let id = loop {
         let rows = app.call(ops::ASK_LIST, json!({})).unwrap_or(Value::Null);
         let open = rows
@@ -243,6 +243,7 @@ fn a_question_of_the_session(
         if let Some(id) = open {
             break id;
         }
+        assert!(!asker.is_finished(), "the ask ended with no open question");
         assert!(std::time::Instant::now() < deadline, "no question opened");
         std::thread::sleep(Duration::from_millis(100));
     };

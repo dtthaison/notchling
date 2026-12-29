@@ -167,7 +167,7 @@ fn dispatch_timeout_does_not_clear_a_replaced_session() {
         runner.dispatch("x", "first", "/work", Duration::from_millis(600))
     });
     wait_for_load(&load);
-    let replacement = rig.runner.inner.launch("/work").unwrap();
+    let replacement = rig.runner.inner.launch("/work", None).unwrap();
     replacement.lock().working = true;
     rig.runner
         .inner

@@ -1,7 +1,6 @@
 {
  "entries": [
   "antigravity catalog.models",
-  "antigravity delegate.caller",
   "antigravity search.text",
   "antigravity session.history",
   "antigravity setup.rules",
@@ -20,7 +19,6 @@
   "codex turn.suggested_reply",
   "codex version.detect",
   "codex version.update",
-  "notchling session.new.app",
   "notchling turn.suggested_reply"
  ]
 }

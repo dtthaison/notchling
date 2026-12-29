@@ -524,13 +524,22 @@ pub fn run_machine(args: &[String]) -> Option<i32> {
         };
     client.set_timeout(DELEGATE_WAIT + Duration::from_secs(60));
     let mut call = |op: &str, args: Value| client.call(op, args);
-    let recording =
-        crate::caller_session::delegate_parent(&layout.roots()).map(|parent| Recording {
-            dir: layout.data_dir.join(record::FOLDER),
-            parent,
-            parent_cwd: cwd.to_string_lossy().into_owned(),
-            pid: std::process::id(),
-        });
+    let codex_home = layout.codex_dir();
+    let agy_root = layout.antigravity_dir();
+    let agent_home = layout.agent_dir();
+    let claude_roots = layout.roots();
+    let recording = crate::caller_session::delegate_parent(&crate::caller_session::CallerRoots {
+        claude: &claude_roots,
+        codex_home: Some(&codex_home),
+        agy_root: Some(&agy_root),
+        agent_home: Some(&agent_home),
+    })
+    .map(|parent| Recording {
+        dir: layout.data_dir.join(record::FOLDER),
+        parent,
+        parent_cwd: cwd.to_string_lossy().into_owned(),
+        pid: std::process::id(),
+    });
     let code = run_recorded(
         &machine,
         &rest,

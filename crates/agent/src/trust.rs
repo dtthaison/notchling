@@ -6,8 +6,8 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub use notchling_engine::contract::caller::NOTCHLING_AGENT as SESSION_ENV;
 pub use shared::{canonical, FILE};
-pub const SESSION_ENV: &str = "NOTCHLING_AGENT_SESSION";
 
 #[derive(Serialize)]
 struct Doc {

@@ -127,7 +127,7 @@ impl Runner {
 
     pub fn start(&self, folder: &str, wait: Duration) -> Result<String, RunError> {
         let inner = &self.inner;
-        let live = inner.launch(folder)?;
+        let live = inner.launch(folder, None)?;
         let (tx, rx) = channel();
         let abandoned = Arc::new(AtomicBool::new(false));
         let (runner, l, gone) = (inner.clone(), live.clone(), abandoned.clone());

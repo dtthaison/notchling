@@ -54,10 +54,13 @@ impl Default for Bash {
 }
 
 pub fn scrubbed<I: IntoIterator<Item = (String, String)>>(vars: I) -> Vec<(String, String)> {
+    let session_vars = notchling_engine::contract::caller::variables();
     vars.into_iter()
         .filter(|(name, _)| {
             let upper = name.to_uppercase();
-            upper != "CDPATH" && !HIDDEN_SUFFIXES.iter().any(|s| upper.ends_with(s))
+            upper != "CDPATH"
+                && !HIDDEN_SUFFIXES.iter().any(|s| upper.ends_with(s))
+                && !session_vars.contains(&name.as_str())
         })
         .collect()
 }
@@ -219,7 +222,7 @@ impl Tool for Bash {
         #[cfg(unix)]
         cmd.process_group(0);
         if !ctx.session.is_empty() {
-            cmd.env("NOTCHLING_AGENT_SESSION", &ctx.session);
+            cmd.env(crate::trust::SESSION_ENV, &ctx.session);
         }
         let mut child = match cmd.spawn() {
             Ok(c) => c,
