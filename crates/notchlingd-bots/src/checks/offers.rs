@@ -1,8 +1,7 @@
+use super::setup::resolve_project;
 use super::ChecksAsks;
-use crate::checks_gate::project_of;
 use crate::checks_inherit::gone;
 use crate::checks_ops::ChecksOps;
-use crate::checks_project::repo_or_dir;
 use crate::inbox_ops::{InboxOps, Responder};
 use crate::setup_cards::shown;
 use notchling_engine::consent::{Consent, State as ConsentState, CHECKS_APPROVE};
@@ -12,7 +11,7 @@ use notchling_events::kinds::choices::AgentTool;
 use notchling_local_api::{bind_identity, AgentIdentity, ApiError, Caller, ClientKind, Tier};
 use notchling_locale as t;
 use notchling_work::checks::config::{self, CONFIG_PATH};
-use notchling_work::checks::draft::draft_dir;
+use notchling_work::checks::draft::{draft_root_dir, root_stamp, RootStamp};
 use notchling_work::checks::files::{probe_under, Probe};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -107,6 +106,7 @@ pub struct Offers {
     book: Mutex<Book>,
     bound: Mutex<HashSet<String>>,
     temp_roots: Mutex<Vec<PathBuf>>,
+    draft_cache: Mutex<HashMap<PathBuf, (RootStamp, Option<String>)>>,
 }
 
 impl Default for Offers {
@@ -116,6 +116,7 @@ impl Default for Offers {
             book: Mutex::default(),
             bound: Mutex::default(),
             temp_roots: Mutex::new(default_temp_roots()),
+            draft_cache: Mutex::default(),
         }
     }
 }
@@ -133,7 +134,27 @@ impl Offers {
             book: Mutex::new(book),
             bound: Mutex::default(),
             temp_roots: Mutex::new(default_temp_roots()),
+            draft_cache: Mutex::default(),
         }
+    }
+
+    pub fn draft_hash(&self, root: &Path) -> Option<String> {
+        let stamp = root_stamp(root);
+        {
+            let cache = lock(&self.draft_cache);
+            if let Some((old, hash)) = cache.get(root) {
+                if *old == stamp {
+                    return hash.clone();
+                }
+            }
+        }
+        let hash = draft_root_dir(root).ok().map(|d| d.sha256);
+        let mut cache = lock(&self.draft_cache);
+        if cache.len() >= MAX_OFFERS && !cache.contains_key(root) {
+            cache.clear();
+        }
+        cache.insert(root.to_path_buf(), (stamp, hash.clone()));
+        hash
     }
 
     #[cfg(test)]
@@ -155,13 +176,6 @@ impl Offers {
         if let Some(path) = &self.file {
             let _ = save(path, &book);
         }
-    }
-}
-
-pub fn file_hash(root: &Path) -> Option<String> {
-    match probe_under(root, CONFIG_PATH, MAX_CONFIG_BYTES as usize) {
-        Probe::File(bytes) => Some(config::sha256_hex(&bytes)),
-        _ => None,
     }
 }
 
@@ -228,7 +242,7 @@ impl Responder for OfferAnswer {
         };
         match action {
             ActionId::Choice1 => {
-                asks.offer_not_now(&self.root, &self.hash, &item.id);
+                asks.mark_offer_handled(&self.root, &self.hash, &item.id);
                 asks.offer_set_up(&self.root).is_ok()
             }
             ActionId::Choice2 => {
@@ -286,26 +300,20 @@ impl ChecksAsks {
     }
 
     fn offer_target(&self, folder: &Path) -> Option<(PathBuf, String, bool)> {
-        if let Some(root) = project_of(folder) {
-            let hash = file_hash(&root)?;
-            return Some((root, hash, false));
-        }
         let home = self.checks.sets.home.as_deref();
         let temp_roots = self.checks.offers.temp_roots();
-        let mut stop_at = temp_roots.clone();
-        if let Some(h) = home {
-            stop_at.push(std::fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf()));
-        }
-        let root = repo_or_dir(folder, &stop_at)?;
-        if is_excluded_folder(&root, home, &temp_roots) {
-            return None;
-        }
+        let root = resolve_project(folder, home, &temp_roots)?;
         match probe_under(&root, CONFIG_PATH, MAX_CONFIG_BYTES as usize) {
-            Probe::Missing => {}
-            _ => return None,
+            Probe::File(bytes) => Some((root, config::sha256_hex(&bytes), false)),
+            Probe::Missing => {
+                if is_excluded_folder(&root, home, &temp_roots) {
+                    return None;
+                }
+                let hash = self.checks.offers.draft_hash(&root)?;
+                Some((root, hash, true))
+            }
+            _ => None,
         }
-        let draft = draft_dir(&root).ok()?;
-        Some((root, draft.stack_hash, true))
     }
 
     pub(crate) fn offer_tick(&self, folders: &[PathBuf]) -> Vec<String> {
@@ -372,6 +380,9 @@ impl ChecksAsks {
             }
             return None;
         }
+        if self.checks.pending_setup(root).is_some() {
+            return None;
+        }
         if self.open_setup(&project).is_some() {
             return None;
         }
@@ -433,6 +444,14 @@ impl ChecksAsks {
             }
         }
         self.checks.forget_copies(gone);
+        if let Some(store) = &self.checks.gate.pending {
+            for project in store.keys() {
+                if gone(&project) {
+                    let _ = store.remove(&project);
+                }
+            }
+        }
+        lock(&self.checks.offers.draft_cache).retain(|root, _| !gone(&root.display().to_string()));
     }
 
     fn raise_offer(&self, inbox: &InboxOps, root: &Path, mark: &Mark) -> bool {
@@ -457,7 +476,7 @@ impl ChecksAsks {
         open
     }
 
-    pub(crate) fn offer_not_now(&self, root: &Path, hash: &str, item: &str) {
+    pub(crate) fn mark_offer_handled(&self, root: &Path, hash: &str, item: &str) {
         let project = root.display().to_string();
         let mark = Mark {
             hash: hash.to_string(),
@@ -468,6 +487,11 @@ impl ChecksAsks {
         self.checks
             .offers
             .change(|b| keep(&mut b.declined, &project, mark));
+    }
+
+    pub(crate) fn offer_not_now(&self, root: &Path, hash: &str, item: &str) {
+        self.checks.clear_pending_setup(root);
+        self.mark_offer_handled(root, hash, item);
     }
 
     pub(crate) fn offer_set_up(&self, root: &Path) -> Result<Value, ApiError> {

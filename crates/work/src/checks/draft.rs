@@ -1,12 +1,72 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::time::SystemTime;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::config::{self, sha256_hex, DEFAULT_BUDGET_SECONDS};
-use super::files::{DiskFiles, Files, Probe, MAX_READ};
+use super::files::{read_bytes_under, DiskFiles, Files, Listing, Probe, MAX_READ};
 use super::model::{Layer, Stack};
 use super::packages;
+
+pub const UNSAFE_SCRIPT_ARGS: &[&str] = &[
+    "--fix", "--write", "-w", "--watch", "watch", "dev", "serve", "--ui", "--update", "-u",
+];
+pub const MAX_SCRIPT_SHOWN: usize = 240;
+const MAX_SCRIPT_DEPTH: usize = 3;
+const NPM_TEST_PLACEHOLDER: &str = "Error: no test specified";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct StampEntry {
+    name: &'static str,
+    meta: Option<(u64, Option<SystemTime>)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootStamp(Vec<StampEntry>);
+
+struct RootFiles<'a> {
+    root: &'a Path,
+}
+
+impl Files for RootFiles<'_> {
+    fn list(&self) -> Listing {
+        let mut paths = Vec::new();
+        for name in STACK_FILES {
+            if let Ok(meta) = std::fs::symlink_metadata(self.root.join(name)) {
+                if !meta.file_type().is_symlink() && meta.is_file() {
+                    paths.push((*name).to_string());
+                }
+            }
+        }
+        paths.sort();
+        Listing { paths, cut: false }
+    }
+
+    fn read(&self, path: &str, max: usize) -> Option<String> {
+        let buf = read_bytes_under(self.root, path, max.min(MAX_READ))?;
+        Some(String::from_utf8_lossy(&buf).into_owned())
+    }
+}
+
+pub fn root_stamp(root: &Path) -> RootStamp {
+    let mut rows = Vec::with_capacity(STACK_FILES.len() + 1);
+    let dir_meta = std::fs::symlink_metadata(root)
+        .ok()
+        .map(|m| (m.len(), m.modified().ok()));
+    rows.push(StampEntry {
+        name: "",
+        meta: dir_meta,
+    });
+    for name in STACK_FILES {
+        let entry = std::fs::symlink_metadata(root.join(name))
+            .ok()
+            .filter(|m| !m.file_type().is_symlink() && m.is_file())
+            .map(|m| (m.len(), m.modified().ok()));
+        rows.push(StampEntry { name, meta: entry });
+    }
+    RootStamp(rows)
+}
 
 const STACK_FILES: &[&str] = &[
     "package.json",
@@ -58,6 +118,67 @@ struct DraftStep {
 
 pub fn draft_dir(root: &Path) -> Result<Draft, NoDraft> {
     draft(&DiskFiles::new(root))
+}
+
+pub fn draft_root_dir(root: &Path) -> Result<Draft, NoDraft> {
+    draft(&RootFiles { root })
+}
+
+pub fn package_script_text(root: &Path, argv: &[String]) -> Option<String> {
+    if argv.len() != 3 || argv[1] != "run" {
+        return None;
+    }
+    if !matches!(argv[0].as_str(), "npm" | "pnpm" | "yarn" | "bun") {
+        return None;
+    }
+    let bytes = read_bytes_under(root, "package.json", MAX_READ)?;
+    let value = serde_json::from_slice::<Value>(&bytes).ok()?;
+    value
+        .get("scripts")?
+        .get(argv[2].as_str())?
+        .as_str()
+        .map(str::to_string)
+}
+
+pub fn script_preview(raw: &str, max_chars: usize) -> (String, usize) {
+    let mut clean = String::new();
+    let mut pending_space = false;
+    for ch in raw.chars() {
+        let is_ws = ch.is_whitespace() || ch.is_control();
+        if is_ws {
+            if !clean.is_empty() {
+                pending_space = true;
+            }
+        } else {
+            if pending_space {
+                clean.push(' ');
+                pending_space = false;
+            }
+            clean.push(ch);
+        }
+    }
+    let total = clean.chars().count();
+    if total <= max_chars {
+        return (clean, 0);
+    }
+    let mut last_ws: Option<usize> = None;
+    let mut cut_at: Option<usize> = None;
+    for (count, (idx, ch)) in clean.char_indices().enumerate() {
+        if count == max_chars {
+            cut_at = Some(idx);
+            break;
+        }
+        if ch.is_whitespace() {
+            last_ws = Some(idx);
+        }
+    }
+    let end = match last_ws {
+        Some(idx) if idx > 0 => idx,
+        _ => cut_at.unwrap_or(clean.len()),
+    };
+    let head = clean[..end].trim_end().to_string();
+    let kept = head.chars().count();
+    (head, total.saturating_sub(kept))
 }
 
 pub fn stack_hash(files: &dyn Files) -> String {
@@ -144,6 +265,183 @@ fn package_manager(paths: &BTreeSet<&str>) -> &'static str {
     }
 }
 
+fn split_commands(body: &str) -> Vec<Vec<String>> {
+    let mut commands = Vec::new();
+    let mut current: Vec<String> = Vec::new();
+    let mut token = String::new();
+    let mut chars = body.chars().peekable();
+    let mut quote: Option<char> = None;
+    let flush_token = |token: &mut String, current: &mut Vec<String>| {
+        if !token.is_empty() {
+            current.push(std::mem::take(token));
+        }
+    };
+    let flush_cmd =
+        |token: &mut String, current: &mut Vec<String>, commands: &mut Vec<Vec<String>>| {
+            flush_token(token, current);
+            if !current.is_empty() {
+                commands.push(std::mem::take(current));
+            }
+        };
+    while let Some(ch) = chars.next() {
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            } else if q == '"' && ch == '\\' {
+                if let Some(next) = chars.next() {
+                    token.push(next);
+                }
+            } else {
+                token.push(ch);
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' => quote = Some(ch),
+            '\\' => {
+                if let Some(next) = chars.next() {
+                    token.push(next);
+                }
+            }
+            ';' | '\n' => flush_cmd(&mut token, &mut current, &mut commands),
+            '&' => {
+                if chars.peek() == Some(&'&') {
+                    chars.next();
+                    flush_cmd(&mut token, &mut current, &mut commands);
+                } else {
+                    flush_cmd(&mut token, &mut current, &mut commands);
+                }
+            }
+            '|' => {
+                if chars.peek() == Some(&'|') {
+                    chars.next();
+                }
+                flush_cmd(&mut token, &mut current, &mut commands);
+            }
+            c if c.is_whitespace() => flush_token(&mut token, &mut current),
+            other => token.push(other),
+        }
+    }
+    flush_cmd(&mut token, &mut current, &mut commands);
+    commands
+}
+
+fn is_unsafe_arg(tok: &str) -> bool {
+    UNSAFE_SCRIPT_ARGS.iter().any(|bad| {
+        tok == *bad
+            || (bad.starts_with("--")
+                && tok.starts_with(bad)
+                && tok.as_bytes().get(bad.len()) == Some(&b'='))
+    })
+}
+
+fn skip_env_assignments(tokens: &[String]) -> &[String] {
+    let mut at = 0;
+    while at < tokens.len() {
+        let t = &tokens[at];
+        let is_env = t.split_once('=').is_some_and(|(k, _)| {
+            !k.is_empty() && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        });
+        if is_env {
+            at += 1;
+        } else {
+            break;
+        }
+    }
+    &tokens[at..]
+}
+
+fn command_base(tok: &str) -> &str {
+    tok.rsplit('/').next().unwrap_or(tok)
+}
+
+fn is_vitest_watch(tokens: &[String]) -> bool {
+    let rest = skip_env_assignments(tokens);
+    let Some(first) = rest.first() else {
+        return false;
+    };
+    let (prog, args) = match command_base(first) {
+        "npx" | "bunx" => match rest.get(1) {
+            Some(p) => (command_base(p), &rest[2..]),
+            None => return false,
+        },
+        "pnpm" | "yarn" if rest.get(1).map(String::as_str) == Some("exec") => match rest.get(2) {
+            Some(p) => (command_base(p), &rest[3..]),
+            None => return false,
+        },
+        other => (other, &rest[1..]),
+    };
+    if prog != "vitest" {
+        return false;
+    }
+    !args.iter().any(|a| a == "run" || a == "--run")
+}
+
+fn called_script(tokens: &[String]) -> Option<Result<&str, ()>> {
+    let rest = skip_env_assignments(tokens);
+    let first = command_base(rest.first()?);
+    let target = match first {
+        "npm" | "pnpm" | "yarn" | "bun" if rest.get(1).map(String::as_str) == Some("run") => {
+            rest.get(2).map(String::as_str)?
+        }
+        "pnpm" | "yarn" => {
+            let sub = rest.get(1).map(String::as_str)?;
+            if sub.starts_with('-') || matches!(sub, "exec" | "dlx") {
+                return None;
+            }
+            sub
+        }
+        _ => return None,
+    };
+    if safe_script_name(target) {
+        Some(Ok(target))
+    } else {
+        Some(Err(()))
+    }
+}
+
+fn script_is_safe(
+    name: &str,
+    scripts: &Map<String, Value>,
+    depth: usize,
+    stack: &mut BTreeSet<String>,
+) -> bool {
+    let Some(body) = scripts.get(name).and_then(Value::as_str) else {
+        return false;
+    };
+    if body.trim().is_empty() || body.contains(NPM_TEST_PLACEHOLDER) {
+        return false;
+    }
+    for tokens in split_commands(body) {
+        if tokens.is_empty() {
+            continue;
+        }
+        if tokens.iter().any(|t| is_unsafe_arg(t)) {
+            return false;
+        }
+        if is_vitest_watch(&tokens) {
+            return false;
+        }
+        if let Some(target) = called_script(&tokens) {
+            let Ok(target_name) = target else {
+                return false;
+            };
+            if depth >= MAX_SCRIPT_DEPTH {
+                return false;
+            }
+            if !stack.insert(target_name.to_string()) {
+                return false;
+            }
+            let ok = script_is_safe(target_name, scripts, depth + 1, stack);
+            stack.remove(target_name);
+            if !ok {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 fn classify_script(name: &str, value: &str) -> Option<(u8, Layer)> {
     match name {
         "format:check" | "fmt:check" | "format-check" | "check-format" | "check:format" => {
@@ -184,7 +482,12 @@ fn draft_js(
             continue;
         }
         let body = val.as_str().unwrap_or_default();
-        if let Some((order, layer)) = classify_script(name, body) {
+        let Some((order, layer)) = classify_script(name, body) else {
+            continue;
+        };
+        let mut stack = BTreeSet::new();
+        stack.insert(name.clone());
+        if script_is_safe(name, scripts, 0, &mut stack) {
             picked.push((order, name.clone(), layer));
         }
     }
@@ -385,9 +688,13 @@ pub fn draft(files: &dyn Files) -> Result<Draft, NoDraft> {
     } else {
         false
     };
+    let before_rust = steps.len();
     draft_rust(&paths, files, &mut steps, &mut used);
+    let has_rust = steps.len() > before_rust;
     draft_dart(files, &mut steps, &mut used);
+    let before_go = steps.len();
     draft_go(&paths, &mut steps, &mut used);
+    let has_go = steps.len() > before_go;
     draft_python(&paths, files, &mut steps, &mut used);
     draft_swift(&paths, &mut steps, &mut used);
 
@@ -395,6 +702,14 @@ pub fn draft(files: &dyn Files) -> Result<Draft, NoDraft> {
         return Err(NoDraft {
             reason: no_draft_reason(&listing.paths, files, saw_package_json),
         });
+    }
+
+    let mut env_pass = vec!["PATH", "HOME"];
+    if has_rust {
+        env_pass.extend(["CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN"]);
+    }
+    if has_go {
+        env_pass.extend(["GOPATH", "GOMODCACHE"]);
     }
 
     let step_values: Vec<Value> = steps
@@ -417,7 +732,7 @@ pub fn draft(files: &dyn Files) -> Result<Draft, NoDraft> {
         },
         "network": false,
         "env": {
-            "pass": ["PATH"]
+            "pass": env_pass
         }
     });
     let mut text = serde_json::to_string_pretty(&doc).map_err(|e| NoDraft {

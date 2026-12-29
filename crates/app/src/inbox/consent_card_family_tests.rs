@@ -609,3 +609,18 @@ fn a_check_set_card_never_cuts_what_runs() {
     );
     assert!(line.contains("Settings > Checks"), "{line}");
 }
+
+#[test]
+fn a_setup_script_card_line_shows_command_and_body_with_more_count() {
+    let line = fact_line_of(
+        "consent-checks-setup-script",
+        &json!({"command": "npm run lint", "runs": "eslint ."}),
+    );
+    assert_eq!(line, "npm run lint\neslint .");
+
+    let cut = fact_line_of(
+        "consent-checks-setup-script",
+        &json!({"command": "npm run lint", "runs": "eslint src", "more": 12}),
+    );
+    assert_eq!(cut, "npm run lint\neslint src and 12 more characters");
+}

@@ -519,6 +519,19 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             &whole(args, "file", card::SET)?,
             &whole(args, "hash", card::HASH)?,
         ),
+        "consent-checks-setup-script" => {
+            let command = clean(args, "command", card::LIST)?;
+            let runs = clean(args, "runs", card::STEPS)?;
+            let body = match args.get("more").and_then(Value::as_u64).filter(|n| *n > 0) {
+                Some(more) => format!("{runs} {}", t::consent::checks_setup_script_more(more)),
+                None => runs,
+            };
+            format!(
+                "{}\n{}",
+                t::consent::checks_setup_script(&command),
+                t::consent::checks_setup_script_runs(&body)
+            )
+        }
         "consent-checks-setup-gate" => t::consent::checks_setup_gate(
             &whole(args, "project", card::PROJECT)?,
             &whole(args, "set", card::SET)?,

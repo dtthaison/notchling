@@ -227,6 +227,8 @@ impl ChecksAsks {
             None => project.clone(),
         };
         let vars = card_vars(&label, set, hash)?;
+        let mut facts = vec![fact("consent-checks-approve", vars)];
+        facts.extend(setup::script_facts(root, set));
         let opening = Opening {
             parts: None,
             kind: CHECKS_APPROVE,
@@ -247,7 +249,7 @@ impl ChecksAsks {
                 "ci": set.ci,
                 "apply": {"op": ops::CHECKS_CONFIG_APPROVE, "args": inner},
             }),
-            facts: json!([fact("consent-checks-approve", vars)]),
+            facts: Value::Array(facts),
             reason,
             expires_in_ms,
             key,
@@ -467,6 +469,24 @@ impl Handler for Apply {
             None => Err("stopping".to_string()),
         }
     }
+
+    fn ended(
+        &self,
+        row: &Consent,
+        then: notchling_events::kinds::choices::ConsentThen,
+        _device: Option<&str>,
+    ) {
+        if then == notchling_events::kinds::choices::ConsentThen::Denied
+            && row.change["action"] == "setup"
+        {
+            if let Some(asks) = self.0.upgrade() {
+                if let Some(project) = row.change["project"].as_str().filter(|p| !p.is_empty()) {
+                    asks.checks
+                        .clear_pending_setup(std::path::Path::new(project));
+                }
+            }
+        }
+    }
 }
 
 impl OpGroup for ChecksAsks {
@@ -548,3 +568,7 @@ pub mod checks_asks_tests;
 #[cfg(test)]
 #[path = "setup_nothing_tests.rs"]
 mod setup_nothing_tests;
+
+#[cfg(test)]
+#[path = "setup_r2_tests.rs"]
+mod setup_r2_tests;

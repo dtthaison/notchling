@@ -53,6 +53,18 @@ pub mod words {
             crate::format(Text(0x0a290fe3), &[Arg::Str(file), Arg::Str(project), Arg::Str(hash)])
         }
 
+        pub fn checks_setup_script(command: &str) -> String {
+            crate::format(Text(0x500ccdaf), &[Arg::Str(command)])
+        }
+
+        pub fn checks_setup_script_runs(runs: &str) -> String {
+            crate::format(Text(0x643af1c4), &[Arg::Str(runs)])
+        }
+
+        pub fn checks_setup_script_more(count: impl Into<Num>) -> String {
+            crate::format(Text(0xb9b094a7), &[Arg::Num(count.into())])
+        }
+
         pub fn checks_setup_gate(project: &str, set: &str, retries: &str) -> String {
             crate::format(Text(0x545c44b3), &[Arg::Str(project), Arg::Str(set), Arg::Str(retries)])
         }
@@ -182,6 +194,9 @@ pub(super) const MODULE: Module = Module {
         ("consent-checks-none", Body::Plain("none")),
         ("consent-checks-unshown", Body::Plain("This request is too long to show in full here. Deny it, and approve the set in Settings > Checks, where every step is listed.")),
         ("consent-checks-setup-write", Body::Parts(&[Part::Lit("Write "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(". SHA-256 "), Part::Str(2), Part::Lit(".")])),
+        ("consent-checks-setup-script", Body::Parts(&[Part::Str(0)])),
+        ("consent-checks-setup-script-runs", Body::Parts(&[Part::Str(0)])),
+        ("consent-checks-setup-script-more", Body::Plural(0, &[(Cat::One, &[Part::Lit("and one more character")]), (Cat::Other, &[Part::Lit("and "), Part::Int(0), Part::Lit(" more characters")])])),
         ("consent-checks-setup-gate", Body::Parts(&[Part::Lit("Turn on Gate on Stop for "), Part::Str(0), Part::Lit(": the "), Part::Str(1), Part::Lit(" set runs each time Claude Code stops, with "), Part::Str(2), Part::Lit(" retries.")])),
         ("consent-checks-setup-feedback", Body::Parts(&[Part::Lit("Turn on check-failure replies for "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(", so a turn ending with failing checks receives the failure.")])),
         ("consent-checks-setup-hook", Body::Plain("Install Claude Code's Stop hook, keeping your other hooks and a backup of settings.json.")),

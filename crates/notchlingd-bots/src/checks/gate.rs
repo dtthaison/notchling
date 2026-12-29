@@ -581,16 +581,64 @@ impl ChecksOps {
         Ok(reply)
     }
 
+    fn apply_gate_edit(&self, project: &str, args: &Value) -> Result<ProjectGate, ApiError> {
+        let settings = self.gate.settings()?;
+        let gate = edited(settings.get(project), args)?;
+        settings
+            .put(project, gate.clone())
+            .map_err(ApiError::internal)?;
+        Ok(gate)
+    }
+
+    pub fn pending_setup(
+        &self,
+        root: &Path,
+    ) -> Option<crate::checks_asks::setup_pending::PendingGate> {
+        let store = self.gate.pending.as_ref()?;
+        let project = root.display().to_string();
+        let pending = store.get(&project)?;
+        if self.gate_settings_of(&project).is_ok_and(|g| g.on) {
+            let _ = store.remove(&project);
+            return None;
+        }
+        let exists = matches!(
+            notchling_work::checks::files::probe_under(
+                root,
+                notchling_work::checks::config::CONFIG_PATH,
+                crate::checks_asks::offers::MAX_CONFIG_BYTES as usize,
+            ),
+            notchling_work::checks::files::Probe::File(_)
+        );
+        if !exists {
+            let _ = store.remove(&project);
+            return None;
+        }
+        let (loaded, _) = self.nightly.configuration(root);
+        for (name, want_hash) in &pending.sets {
+            match crate::checks_sets::find(&loaded, name) {
+                Ok((_, cur_hash)) if cur_hash == want_hash.as_str() => {}
+                _ => {
+                    let _ = store.remove(&project);
+                    return None;
+                }
+            }
+        }
+        Some(pending)
+    }
+
+    pub fn clear_pending_setup(&self, root: &Path) -> bool {
+        let Some(store) = &self.gate.pending else {
+            return false;
+        };
+        store.remove(&root.display().to_string()).unwrap_or(false)
+    }
+
     pub(crate) fn gate_set(&self, args: &Value) -> Result<Value, ApiError> {
         let root = project_path(args)?.ok_or_else(|| {
             ApiError::bad_request("checks.gate.set takes {\"path\": an absolute project folder, \"on\": true or false}")
         })?;
         let project = root.display().to_string();
-        let settings = self.gate.settings()?;
-        let gate = edited(settings.get(&project), args)?;
-        settings
-            .put(&project, gate.clone())
-            .map_err(ApiError::internal)?;
+        let gate = self.apply_gate_edit(&project, args)?;
         if args.get("on").is_some_and(Value::is_boolean) {
             if let Some(pending) = &self.gate.pending {
                 let _ = pending.remove(&project);
@@ -604,28 +652,14 @@ impl ChecksOps {
     }
 
     pub fn maybe_activate_pending_gate(&self, project: &str, set: &str, hash: &str) -> bool {
-        let Some(store) = &self.gate.pending else {
-            return false;
-        };
-        let Some(pending) = store.get(project) else {
+        let root = PathBuf::from(project);
+        let Some(pending) = self.pending_setup(&root) else {
             return false;
         };
         if pending.sets.get(set).map(String::as_str) != Some(hash) {
             return false;
         }
-        if self.gate_settings_of(project).is_ok_and(|g| g.on) {
-            let _ = store.remove(project);
-            return false;
-        }
-        let root = PathBuf::from(project);
-        let (loaded, _) = self.nightly.configuration(&root);
         for (name, want_hash) in &pending.sets {
-            let Ok((_, cur_hash)) = crate::checks_sets::find(&loaded, name) else {
-                return false;
-            };
-            if cur_hash != want_hash.as_str() {
-                return false;
-            }
             let Some(last) = self.sets.last_run(project, name) else {
                 return false;
             };
@@ -633,17 +667,32 @@ impl ChecksOps {
                 return false;
             }
         }
+        let before = self.gate_settings_of(project).ok();
         let mut body = pending.gate.clone();
         body["path"] = json!(project);
         body["on"] = json!(true);
-        if self.gate_set(&body).is_err() {
+        if self.apply_gate_edit(project, &body).is_err() {
             return false;
         }
-        let _ = store.remove(project);
+        let after = self.gate_settings_of(project).ok();
         if pending.hook && self.gate_slot() == Some(false) {
-            if let Some(install) = self.gate.install_hook.get() {
-                let _ = install();
+            let hooked = match self.gate.install_hook.get() {
+                Some(install) => install()
+                    .and_then(crate::checks_asks::setup::check_hook_reply)
+                    .is_ok(),
+                None => false,
+            };
+            if !hooked {
+                if let (Some(was), Some(now), Some(settings)) =
+                    (before, after, self.gate.settings.as_ref())
+                {
+                    let _ = settings.restore_if(project, &now, was);
+                }
+                return false;
             }
+        }
+        if let Some(store) = &self.gate.pending {
+            let _ = store.remove(project);
         }
         true
     }

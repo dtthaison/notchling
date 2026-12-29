@@ -276,6 +276,13 @@ fn runs_cargo(argv: &[String]) -> bool {
         .is_some_and(|program| program == "cargo")
 }
 
+fn runs_go(argv: &[String]) -> bool {
+    real_program(argv)
+        .ok()
+        .and_then(|at| argv.get(at))
+        .is_some_and(|program| program == "go")
+}
+
 fn job_target(
     set: &ResolvedSet,
     plan: &RunPlan,
@@ -552,6 +559,9 @@ pub fn command(
         );
         if runs_cargo(argv) && passed(set, env, "CARGO_INCREMENTAL").is_none() {
             cmd.env("CARGO_INCREMENTAL", "0");
+        }
+        if runs_go(argv) && plan.sandbox && passed(set, env, "GOCACHE").is_none() {
+            cmd.env("GOCACHE", temp.join("go-cache"));
         }
         if let Some(own) = own {
             cmd.env("CARGO_TARGET_DIR", own);

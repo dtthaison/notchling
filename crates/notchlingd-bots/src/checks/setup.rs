@@ -9,7 +9,9 @@ use crate::switches::INSTALL_OFF;
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, Tier};
 use notchling_work::checks::config::{self, CONFIG_PATH};
-use notchling_work::checks::draft::{draft_dir, stack_hash};
+use notchling_work::checks::draft::{
+    draft_dir, package_script_text, script_preview, stack_hash, MAX_SCRIPT_SHOWN,
+};
 use notchling_work::checks::files::{probe_under, DiskFiles, Probe, MAX_SCRIPT};
 use notchling_work::checks::gate::RETRIES_RANGE;
 use notchling_work::checks::turn_gate_judge;
@@ -139,11 +141,91 @@ pub fn require_applied(reply: Value) -> Result<Value, ApiError> {
     Err(switch_off(message))
 }
 
-fn check_hook_reply(reply: Value) -> Result<Value, ApiError> {
+pub(crate) fn check_hook_reply(reply: Value) -> Result<Value, ApiError> {
     if reply.get("applied").is_some() {
         return require_applied(reply);
     }
     Ok(reply)
+}
+
+pub(crate) fn resolve_project(
+    folder: &Path,
+    home: Option<&Path>,
+    temp_roots: &[PathBuf],
+) -> Option<PathBuf> {
+    let mut stop_at = temp_roots.to_vec();
+    if let Some(h) = home {
+        stop_at.push(std::fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf()));
+    }
+    let repo = crate::checks_project::repo_or_dir(folder, &stop_at)?;
+    let main_of = |dir: &Path| {
+        if dir.join(".git").is_file() {
+            crate::delegate_checks::main_project(dir)
+        } else {
+            None
+        }
+    };
+    if let Some(existing) = crate::checks_project::project_of(folder) {
+        if existing.starts_with(&repo) {
+            if let Some(main) = main_of(&repo) {
+                if main.join(CONFIG_PATH).is_file() {
+                    return Some(main);
+                }
+            }
+            return Some(existing);
+        }
+    }
+    if let Some(main) = main_of(&repo) {
+        return Some(main);
+    }
+    Some(repo)
+}
+
+pub(crate) fn script_facts(root: &Path, set: &config::ResolvedSet) -> Vec<Value> {
+    let mut out = Vec::new();
+    for s in &set.steps {
+        let Some(raw) = package_script_text(root, &s.run) else {
+            continue;
+        };
+        let (runs, more) = script_preview(&raw, MAX_SCRIPT_SHOWN);
+        let mut args = json!({
+            "command": s.run.join(" "),
+            "runs": runs,
+        });
+        if more > 0 {
+            args["more"] = json!(more);
+        }
+        out.push(fact("consent-checks-setup-script", args));
+    }
+    out
+}
+
+fn validate_write_file(loaded: &config::Loaded) -> Result<(), ApiError> {
+    if let Some(err) = &loaded.error {
+        return Err(bad(&format!(
+            "The check file passed with --file is invalid: {err}. Fix it and pass it again."
+        ))
+        .with_reason("invalid_file"));
+    }
+    for entry in &loaded.sets {
+        match entry {
+            Err((name, err)) => {
+                return Err(bad(&format!(
+                    "The '{name}' set cannot be read: {err}. Fix or remove it from the file passed with --file."
+                ))
+                .with_reason("invalid_set"));
+            }
+            Ok((set, _)) if set.name == NIGHTLY => {
+                return Err(bad(
+                    "A check file passed with --file cannot define a 'nightly' set. Remove 'nightly' from the file and pass it again, or configure nightly separately.",
+                )
+                .with_reason("nightly_not_allowed"));
+            }
+            Ok(_) => {}
+        }
+    }
+    find(loaded, GATE_SET)?;
+    Ok(())
 }
 
 fn step(name: &str, extra: Value, result: Result<Value, ApiError>) -> (Value, bool) {
@@ -348,7 +430,10 @@ impl ChecksAsks {
         }
         let who = self.consent.who(caller);
         session_of(&who)?;
-        let root = required_path(args, ops::CHECKS_SETUP_REQUEST)?;
+        let given_root = required_path(args, ops::CHECKS_SETUP_REQUEST)?;
+        let temp_roots = self.checks.offers.temp_roots();
+        let home = self.checks.sets.home.as_deref();
+        let root = resolve_project(&given_root, home, &temp_roots).unwrap_or(given_root);
         let given = file_arg(args)?;
         match probe_under(&root, CONFIG_PATH, MAX_FILE_BYTES) {
             Probe::Refused(why) => return Err(forbidden(&format!("{CONFIG_PATH} {why}"), "link")),
@@ -380,7 +465,7 @@ impl ChecksAsks {
         };
         let bytes = content.as_bytes().to_vec();
         let loaded = config::load_from(Some(bytes.clone()), &|p| probe_under(&root, p, MAX_SCRIPT));
-        find(&loaded, GATE_SET)?;
+        validate_write_file(&loaded)?;
         let stamp = dir_stamp(&root).map_err(write_error)?;
         let spec = WriteSpec {
             content,
@@ -413,7 +498,16 @@ impl ChecksAsks {
         let retries = retries_of(args)?;
         let warm = warm_of(args)?;
         let project = root.display().to_string();
-        let missing = self.missing(root, loaded, retries, warm)?;
+        let mut missing = self.missing(root, loaded, retries, warm)?;
+        if write.is_some() {
+            missing.sets = loaded
+                .sets
+                .iter()
+                .filter_map(|entry| entry.as_ref().ok())
+                .filter(|(set, _)| set.name != NIGHTLY)
+                .map(|(set, hash)| (set.name.clone(), hash.clone()))
+                .collect();
+        }
         if write.is_none() && missing.is_empty() {
             return Err(bad(SET_UP).with_reason("already_set_up"));
         }
@@ -431,6 +525,7 @@ impl ChecksAsks {
                 "consent-checks-approve",
                 card_vars(&project, set, hash)?,
             ));
+            facts.extend(script_facts(root, set));
             shown_sets.push(json!({"set": name, "hash": hash, "steps": set.steps}));
         }
         if let Some(gate) = &missing.gate {
@@ -509,7 +604,9 @@ impl ChecksAsks {
         session_of(&who)?;
         let root = required_path(args, ops::CHECKS_GATE_REQUEST_OFF)?;
         let project = root.display().to_string();
-        if !self.checks.gate_settings_of(&project)?.on {
+        let gate_on = self.checks.gate_settings_of(&project)?.on;
+        let has_pending = self.checks.pending_setup(&root).is_some();
+        if !gate_on && !has_pending {
             return Err(bad(OFF_ALREADY).with_reason("already_off"));
         }
         let inner = json!({"path": project, "on": false});

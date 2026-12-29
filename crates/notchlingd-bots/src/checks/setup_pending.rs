@@ -72,4 +72,9 @@ impl PendingGates {
         }
         Ok(removed)
     }
+
+    pub fn keys(&self) -> Vec<String> {
+        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.read().into_keys().collect()
+    }
 }

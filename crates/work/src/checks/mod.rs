@@ -304,3 +304,7 @@ mod reviewer_tests;
 #[cfg(test)]
 #[path = "draft_tests.rs"]
 mod draft_tests;
+
+#[cfg(test)]
+#[path = "draft_real_tests.rs"]
+mod draft_real_tests;

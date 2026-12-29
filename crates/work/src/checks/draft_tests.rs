@@ -316,3 +316,188 @@ fn draft_dir_ignores_symlinks_and_write_under_new_never_overwrites() {
     assert_eq!(refused, Err(WriteFail::Link));
     assert!(!outside.0.join("checks.json").exists());
 }
+
+#[test]
+fn skips_unsafe_package_scripts_placeholder_and_vitest_watch() {
+    let cases = [
+        ("lint", "eslint --fix ."),
+        ("lint", "eslint --fix=true ."),
+        ("check", "biome check --write ."),
+        ("test", "jest --watch"),
+        ("test", "jest -w"),
+        ("test", "jest watch"),
+        ("test", "vite dev"),
+        ("test", "vite serve"),
+        ("test", "vitest --ui"),
+        ("test", "jest --update"),
+        ("test", "jest -u"),
+        ("test", "vitest"),
+        ("test", "npx vitest"),
+        ("test", r#"echo "Error: no test specified" && exit 1"#),
+    ];
+    for (name, body) in cases {
+        let json = serde_json::json!({ "scripts": { name: body } }).to_string();
+        let files = MemFiles::new(&[("package.json", &json)]);
+        assert!(draft(&files).is_err(), "{name}: {body} should be skipped");
+    }
+
+    let safe = MemFiles::new(&[(
+        "package.json",
+        r#"{"scripts":{"lint":"eslint --fix-dry-run .","typecheck":"tsc --noEmit","check":"echo device-ok","test":"vitest run"}}"#,
+    )]);
+    let runs = step_runs(&draft(&safe).expect("safe scripts kept").text);
+    assert_eq!(runs.len(), 4, "{runs:?}");
+}
+
+#[test]
+fn follows_nested_scripts_up_to_three_levels_and_skips_bad_targets() {
+    let deep_ok = MemFiles::new(&[(
+        "package.json",
+        r#"{"scripts":{"check":"npm run a","a":"pnpm b","b":"yarn c","c":"eslint ."}}"#,
+    )]);
+    assert_eq!(
+        step_runs(&draft(&deep_ok).expect("3 levels ok").text),
+        vec![vec!["npm", "run", "check"]]
+    );
+
+    let too_deep = MemFiles::new(&[(
+        "package.json",
+        r#"{"scripts":{"check":"npm run a","a":"npm run b","b":"npm run c","c":"npm run d","d":"eslint ."}}"#,
+    )]);
+    assert!(draft(&too_deep).is_err(), "4 levels should be skipped");
+
+    let unsafe_nested = MemFiles::new(&[(
+        "package.json",
+        r#"{"scripts":{"check":"pnpm fix-it","fix-it":"eslint --fix ."}}"#,
+    )]);
+    assert!(draft(&unsafe_nested).is_err(), "unsafe target skipped");
+
+    let missing_target =
+        MemFiles::new(&[("package.json", r#"{"scripts":{"check":"npm run missing"}}"#)]);
+    assert!(draft(&missing_target).is_err(), "missing target skipped");
+
+    let missing_yarn =
+        MemFiles::new(&[("package.json", r#"{"scripts":{"check":"yarn missing"}}"#)]);
+    assert!(draft(&missing_yarn).is_err(), "missing yarn target skipped");
+
+    let cycle = MemFiles::new(&[(
+        "package.json",
+        r#"{"scripts":{"check":"npm run a","a":"npm run check"}}"#,
+    )]);
+    assert!(draft(&cycle).is_err(), "cycle should be skipped");
+
+    let dynamic = MemFiles::new(&[("package.json", r#"{"scripts":{"check":"npm run $TARGET"}}"#)]);
+    assert!(draft(&dynamic).is_err(), "dynamic target skipped");
+}
+
+#[test]
+fn draft_passes_env_vars_each_stack_needs() {
+    fn env_pass(text: &str) -> Vec<String> {
+        let loaded = config::load_from(Some(text.as_bytes().to_vec()), &|_| Probe::Missing);
+        loaded.file.unwrap().env_pass
+    }
+
+    let rust = MemFiles::new(&[("Cargo.toml", "[package]\nname = \"demo\"\n")]);
+    let pass = env_pass(&draft(&rust).unwrap().text);
+    for key in [
+        "PATH",
+        "HOME",
+        "CARGO_HOME",
+        "RUSTUP_HOME",
+        "RUSTUP_TOOLCHAIN",
+    ] {
+        assert!(
+            pass.iter().any(|k| k == key),
+            "rust missing {key}: {pass:?}"
+        );
+    }
+
+    let go = MemFiles::new(&[("go.mod", "module example.com/svc\n")]);
+    let pass = env_pass(&draft(&go).unwrap().text);
+    for key in ["PATH", "HOME", "GOPATH", "GOMODCACHE"] {
+        assert!(pass.iter().any(|k| k == key), "go missing {key}: {pass:?}");
+    }
+    assert!(
+        !pass.iter().any(|k| k == "GOCACHE"),
+        "go should not pass host GOCACHE: {pass:?}"
+    );
+
+    let js = MemFiles::new(&[("package.json", r#"{"scripts":{"lint":"eslint ."}}"#)]);
+    let pass = env_pass(&draft(&js).unwrap().text);
+    assert!(pass.iter().any(|k| k == "PATH"), "{pass:?}");
+    assert!(pass.iter().any(|k| k == "HOME"), "{pass:?}");
+}
+
+#[test]
+fn go_command_sets_writable_gocache_in_sandbox_temp() {
+    let dir = Scratch::new("go-cache");
+    let temp = dir.0.join("tmp");
+    std::fs::create_dir_all(&temp).unwrap();
+    let set = config::ResolvedSet {
+        name: "fast".to_string(),
+        budget_seconds: 30,
+        steps: vec![config::Step {
+            id: "vet".to_string(),
+            run: vec!["go".into(), "vet".into(), "./...".into()],
+            layer: None,
+            timeout_seconds: None,
+            machines: None,
+        }],
+        env_pass: vec!["PATH".into(), "HOME".into()],
+        network: false,
+        loopback: false,
+        writes: vec![],
+        scripts: BTreeMap::new(),
+        ci: BTreeMap::new(),
+    };
+    let plan = super::runner::RunPlan {
+        project: dir.0.clone(),
+        temp: temp.clone(),
+        home: None,
+        sandbox: true,
+        deny: vec![],
+        build: None,
+    };
+    let cmd = super::runner::command(&set, &set.steps[0].run, &plan, &[], &|k| {
+        (k == "PATH").then(|| "/usr/bin:/bin".to_string())
+    });
+    let gocache = cmd
+        .get_envs()
+        .find(|(k, _)| *k == "GOCACHE")
+        .and_then(|(_, v)| v)
+        .map(PathBuf::from);
+    let expected = std::fs::canonicalize(&temp)
+        .unwrap_or(temp)
+        .join("go-cache");
+    assert_eq!(gocache, Some(expected));
+}
+
+#[test]
+fn script_preview_cleans_controls_and_cuts_at_word_boundary() {
+    let (short, more) = super::draft::script_preview("eslint\n  --max-warnings 0\t.", 80);
+    assert_eq!(short, "eslint --max-warnings 0 .");
+    assert_eq!(more, 0);
+
+    let (cut, rest) = super::draft::script_preview("eslint alpha beta gamma delta", 16);
+    assert_eq!(cut, "eslint alpha");
+    assert_eq!(
+        rest,
+        "eslint alpha beta gamma delta".chars().count() - cut.chars().count()
+    );
+    assert!(rest > 0);
+}
+
+#[test]
+fn draft_root_dir_only_reads_root_files_and_root_stamp_tracks_changes() {
+    let proj = Scratch::new("root-only");
+    let sub = proj.0.join("nested");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(sub.join("go.mod"), "module nested\n").unwrap();
+    let s1 = super::draft::root_stamp(&proj.0);
+    assert!(super::draft::draft_root_dir(&proj.0).is_err());
+
+    std::fs::write(proj.0.join("go.mod"), "module root\n").unwrap();
+    let s2 = super::draft::root_stamp(&proj.0);
+    assert_ne!(s1, s2);
+    assert!(super::draft::draft_root_dir(&proj.0).is_ok());
+}
