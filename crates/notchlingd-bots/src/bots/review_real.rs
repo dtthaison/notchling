@@ -1,4 +1,5 @@
 use crate::acting_ops::now_ms;
+use crate::bots_ports::LimitsGate;
 use crate::bots_recipe::CancelToken;
 pub use crate::bots_review_ports::Pick;
 use crate::bots_review_ports::{Delegate, ReviewError, ReviewRequest, Reviewed, Reviewer};
@@ -7,6 +8,7 @@ use crate::delegate_claude_seat::ClaudeCall;
 use notchling_engine::catalog::roles::Roles;
 use notchling_engine::delegate::command::{self, Context};
 use notchling_engine::delegate::deps::Deps;
+use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::quota;
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::review_loop::same_model;
@@ -25,6 +27,7 @@ pub const MAX_WAIT_MS: i64 = 8 * 86_400_000;
 pub const PICK_TTL: Duration = Duration::from_secs(600);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 const MAX_NOTE: usize = 200;
+const MAX_REPLY_LIMIT_BYTES: usize = 300;
 const NO_PICK_NOTE: &str = "no model available to review with";
 const PROMPT_FAILED_NOTE: &str = "could not build the review prompt";
 const FOLDER_FAILED_NOTE: &str = "could not create the review folder";
@@ -34,12 +37,16 @@ const EMPTY_FOLDER: &str = "empty";
 const PROMPT_FILE: &str = "prompt.txt";
 
 pub type MakeDeps = Arc<dyn Fn(Arc<AtomicBool>) -> Deps + Send + Sync>;
+pub type RecordHit = Box<dyn FnOnce(Option<&str>, &quota::Detected, f64) -> bool + Send>;
+pub type HitRecorder = Arc<dyn Fn(Tool) -> RecordHit + Send + Sync>;
 
 pub struct RealReviewer {
     folders: Folders,
     make: MakeDeps,
     work_root: PathBuf,
     claude: Option<ClaudeCall>,
+    hits: Option<HitRecorder>,
+    limits: Option<Arc<dyn LimitsGate>>,
     picks: Kept,
     note: Mutex<Option<String>>,
 }
@@ -57,12 +64,24 @@ impl RealReviewer {
         self
     }
 
+    pub fn with_hits(mut self, hits: HitRecorder) -> RealReviewer {
+        self.hits = Some(hits);
+        self
+    }
+
+    pub fn with_limits(mut self, limits: Arc<dyn LimitsGate>) -> RealReviewer {
+        self.limits = Some(limits);
+        self
+    }
+
     pub fn with_deps(folders: Folders, make: MakeDeps, work_root: PathBuf) -> RealReviewer {
         RealReviewer {
             folders,
             make,
             work_root,
             claude: None,
+            hits: None,
+            limits: None,
             picks: Kept::default(),
             note: Mutex::new(None),
         }
@@ -216,6 +235,40 @@ impl RealReviewer {
 
     fn keep_note(&self, note: Option<String>) {
         *self.note.lock().unwrap_or_else(|e| e.into_inner()) = note;
+    }
+
+    fn allowed(&self, pick: &Pick) -> Result<(), String> {
+        let Some(limits) = &self.limits else {
+            return Ok(());
+        };
+        crate::bots_dispatch::check_reading(limits.reading_for(&pick.0, &pick.1, true))
+            .map_err(|why| why.plain().to_string())
+    }
+
+    fn begin_hit(&self, tool: &str) -> Option<RecordHit> {
+        let tool = Tool::from_name(tool)?;
+        self.hits.as_ref().map(|begin| begin(tool))
+    }
+
+    fn note_limit(&self, pick: &Pick, text: &str, record: Option<RecordHit>) {
+        let Some(hit) = hit_of(text) else {
+            return;
+        };
+        let Some(tool) = Tool::from_name(&pick.0) else {
+            return;
+        };
+        let model = (!pick.1.is_empty()).then_some(pick.1.as_str());
+        let now = now_ms() as f64 / 1000.0;
+        if record.is_some_and(|record| record(model, &hit, now)) {
+            return;
+        }
+        if let Some(dir) = &self.folders.quota_dir {
+            let source = quota::Source {
+                dir: dir.clone(),
+                clock: notchling_engine::transcript::util::now_secs,
+            };
+            quota::mark_out(&source, tool, model, &hit);
+        }
     }
 
     fn run_dir(&self) -> Option<RunDir> {
@@ -385,8 +438,16 @@ impl Delegate for RealReviewer {
     }
 
     fn ask(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<String, ReviewError> {
+        let record = self.begin_hit(&pick.0);
         let (text, _) = self.run_model(pick, prompt, cancel).map_err(|(e, _)| e)?;
-        reply_text(&text, now_ms())
+        let result = reply_text(&text, now_ms());
+        if matches!(
+            result,
+            Err(ReviewError::Limit { .. } | ReviewError::ReplyLimit { .. })
+        ) {
+            self.note_limit(pick, &text, record);
+        }
+        result
     }
 }
 
@@ -394,6 +455,11 @@ impl Reviewer for RealReviewer {
     fn tool(&self) -> Option<String> {
         let first = self.pick(&Arc::new(AtomicBool::new(false)));
         first.map(|(tool, _, _)| tool)
+    }
+
+    fn pick(&self) -> Option<(String, String)> {
+        self.pick(&Arc::new(AtomicBool::new(false)))
+            .map(|(tool, model, _)| (tool, model))
     }
 
     fn ready(&self) -> bool {
@@ -431,9 +497,22 @@ impl Reviewer for RealReviewer {
         let mut tried: Vec<String> = Vec::new();
         let mut failed: Vec<ReviewError> = Vec::new();
         for pick in &picks {
+            if let Err(why) = self.allowed(pick) {
+                tried.push(format!("{} {} skipped: {why}", pick.0, pick.1));
+                continue;
+            }
+            let record = self.begin_hit(&pick.0);
             let result = match self.run_model(pick, &text, cancel) {
-                Ok((out, err)) => interpret(&out, pick.1.clone(), now_ms())
-                    .map_err(|e| (e, failure_of_output(&out, &err))),
+                Ok((out, err)) => {
+                    let parsed = interpret(&out, pick.1.clone(), now_ms());
+                    if matches!(
+                        parsed,
+                        Err(ReviewError::Limit { .. } | ReviewError::ReplyLimit { .. })
+                    ) {
+                        self.note_limit(pick, &out, record);
+                    }
+                    parsed.map_err(|e| (e, failure_of_output(&out, &err)))
+                }
                 Err(failed) => Err(failed),
             };
             match result {
@@ -454,7 +533,58 @@ impl Reviewer for RealReviewer {
             }
         }
         self.keep_note(fallback_note(&tried, None));
+        if failed.is_empty() {
+            return Err(ReviewError::Limit {
+                resets_at: now_ms() + DEFAULT_WAIT_MS,
+            });
+        }
         Err(final_error(&failed))
+    }
+}
+
+fn resets_at_of_detected(hit: &quota::Detected, now: i64) -> i64 {
+    let wait = hit
+        .resets_in
+        .filter(|secs| secs.is_finite() && *secs > 0.0)
+        .map_or(DEFAULT_WAIT_MS, |secs| {
+            ((secs * 1000.0) as i64).clamp(1_000, MAX_WAIT_MS)
+        });
+    now + wait
+}
+
+pub fn reply_limit(reply: &str) -> Option<quota::Detected> {
+    let trimmed = reply.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > MAX_REPLY_LIMIT_BYTES
+        || trimmed.contains(['\n', '\r', '{'])
+    {
+        return None;
+    }
+    let mut hit = quota::detect(trimmed)?;
+    let max_secs = (DEFAULT_WAIT_MS / 1000) as f64;
+    hit.resets_in = Some(
+        hit.resets_in
+            .filter(|secs| secs.is_finite() && *secs > 0.0)
+            .map_or(max_secs, |secs| secs.min(max_secs)),
+    );
+    Some(hit)
+}
+
+fn error_limit(error: &str) -> Option<quota::Detected> {
+    let mut hit = quota::detect(error)?;
+    let max_secs = (MAX_WAIT_MS / 1000) as f64;
+    hit.resets_in = hit
+        .resets_in
+        .filter(|secs| secs.is_finite() && *secs > 0.0)
+        .map(|secs| secs.min(max_secs));
+    Some(hit)
+}
+
+fn hit_of(text: &str) -> Option<quota::Detected> {
+    let (reply, error) = reply_of(text)?;
+    match error {
+        Some(error) => error_limit(&error),
+        None => reply_limit(&reply),
     }
 }
 
@@ -465,7 +595,17 @@ pub fn reply_text(text: &str, now: i64) -> Result<String, ReviewError> {
     if let Some(error) = error {
         return Err(match resets_at_of(&error, now) {
             Some(resets_at) => ReviewError::Limit { resets_at },
-            None => ReviewError::Failed,
+            None => match error_limit(&error) {
+                Some(hit) => ReviewError::Limit {
+                    resets_at: resets_at_of_detected(&hit, now),
+                },
+                None => ReviewError::Failed,
+            },
+        });
+    }
+    if let Some(hit) = reply_limit(&reply) {
+        return Err(ReviewError::ReplyLimit {
+            resets_at: resets_at_of_detected(&hit, now),
         });
     }
     Ok(reply)
@@ -473,15 +613,9 @@ pub fn reply_text(text: &str, now: i64) -> Result<String, ReviewError> {
 
 pub fn interpret(text: &str, model: String, now: i64) -> Result<Reviewed, ReviewError> {
     let reply = reply_text(text, now)?;
-    match review::parse(&reply) {
-        Ok(findings) => Ok(Reviewed { findings, model }),
-        Err(review::ParseError::NotJson) if quota::detect(&reply).is_some() => {
-            Err(ReviewError::ReplyLimit {
-                resets_at: now + DEFAULT_WAIT_MS,
-            })
-        }
-        Err(_) => Err(ReviewError::Unparsable),
-    }
+    review::parse(&reply)
+        .map(|findings| Reviewed { findings, model })
+        .map_err(|_| ReviewError::Unparsable)
 }
 
 #[cfg(test)]

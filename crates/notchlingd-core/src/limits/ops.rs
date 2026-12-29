@@ -413,7 +413,7 @@ impl LimitsOps {
             .collect()
     }
 
-    pub(crate) fn delegate_active(&self, tool: Tool) -> Option<String> {
+    pub fn delegate_active(&self, tool: Tool) -> Option<String> {
         self.delegate_quota.active(tool)
     }
 

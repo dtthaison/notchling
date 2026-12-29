@@ -694,6 +694,12 @@ impl Recipe for ReviewHeads {
             .unwrap_or_else(|| crate::bots_digest::TOOL.to_string())
     }
 
+    fn target(&self) -> (String, String) {
+        self.reviewer
+            .pick()
+            .unwrap_or_else(|| (crate::bots_digest::TOOL.to_string(), String::new()))
+    }
+
     fn delegated(&self) -> bool {
         true
     }

@@ -44,6 +44,10 @@ pub trait Reviewer: Send + Sync {
         None
     }
 
+    fn pick(&self) -> Option<(String, String)> {
+        self.tool().map(|tool| (tool, String::new()))
+    }
+
     fn ready(&self) -> bool {
         true
     }

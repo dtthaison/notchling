@@ -125,6 +125,10 @@ pub trait ToolTarget: DelegateTarget {
 
     fn uses_seats(&self) -> bool;
 
+    fn allows_stale_limits(&self) -> bool {
+        false
+    }
+
     fn run(&self, options: &Options, deps: &Deps, err: &mut dyn Write) -> Outcome;
 }
 
