@@ -266,6 +266,7 @@ pub struct FakeProcs {
     env_unread: Mutex<bool>,
     env_extra: Mutex<EnvSeen>,
     env_unsupported: Mutex<bool>,
+    on_env_seen: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 #[derive(Default)]
@@ -311,6 +312,10 @@ impl FakeProcs {
 
     pub fn set_env_unread(&self, unread: bool) {
         *lock(&self.env_unread) = unread;
+    }
+
+    pub fn after_env_seen(&self, f: impl Fn() + Send + 'static) {
+        *lock(&self.on_env_seen) = Some(Box::new(f));
     }
 
     pub fn binary(self, name: &str, path: &Path) -> FakeProcs {
@@ -401,6 +406,10 @@ impl Procs for FakeProcs {
             command: "codex exec".into(),
             value,
         }));
+        let hook = lock(&self.on_env_seen).take();
+        if let Some(f) = hook {
+            f();
+        }
         Some(seen)
     }
 
