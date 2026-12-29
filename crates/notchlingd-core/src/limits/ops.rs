@@ -417,10 +417,6 @@ impl LimitsOps {
         self.delegate_quota.active(tool)
     }
 
-    pub fn request_stale_refresh(&self, tool: Tool, now: f64) -> usize {
-        self.delegate_quota.request_stale_refresh(tool, now)
-    }
-
     pub(crate) fn delegate_recheck(
         &self,
         tool: Tool,

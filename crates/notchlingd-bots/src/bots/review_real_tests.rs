@@ -328,6 +328,63 @@ fn review_a_reply_text_is_the_reply_or_a_limit_or_a_failure() {
             resets_at: 1_000 + 2 * 3_600_000
         })
     );
+    let raw_limit =
+        serde_json::json!({"reply": "", "error": "Individual quota reached. Resets in 2h"})
+            .to_string();
+    assert_eq!(
+        reply_text(&raw_limit, 1_000),
+        Err(ReviewError::Limit {
+            resets_at: 1_000 + 2 * 3_600_000
+        })
+    );
+}
+
+#[test]
+fn review_note_limit_records_hits_from_error_or_reply_and_falls_back_to_quota_file() {
+    type Recorded = (String, Option<String>, String);
+    let root = temp_dir();
+    let recorded: Arc<Mutex<Vec<Recorded>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = recorded.clone();
+    let r = RealReviewer::with_deps(
+        folders(&root),
+        Arc::new(|_| panic!("unused")),
+        root.join("work"),
+    )
+    .with_hits(Arc::new(move |tool, model, hit, _now| {
+        sink.lock().unwrap().push((
+            tool.raw().to_string(),
+            model.map(str::to_string),
+            hit.label.clone(),
+        ));
+        true
+    }));
+    let raw_err =
+        serde_json::json!({"reply": "", "error": "Individual quota reached. Resets in 2h"})
+            .to_string();
+    r.note_limit(&agy_pick(), &raw_err, false);
+    let wall = said("Individual quota reached. Resets in 134h");
+    r.note_limit(&agy_pick(), &wall, false);
+    r.note_limit(&agy_pick(), &wall, true);
+    let seen = recorded.lock().unwrap().clone();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert_eq!(seen[0].0, "agy");
+    assert_eq!(seen[0].1.as_deref(), Some("gemini-x"));
+    assert_eq!(seen[1].0, "agy");
+
+    let fallback_root = temp_dir();
+    let fallback = RealReviewer::with_deps(
+        folders(&fallback_root),
+        Arc::new(|_| panic!("unused")),
+        fallback_root.join("work"),
+    );
+    fallback.note_limit(&agy_pick(), &raw_err, false);
+    let saved = quota::load(&fallback_root.join("quota"), Tool::Agy).expect("saved quota");
+    assert!(saved
+        .pools
+        .iter()
+        .any(|p| p.windows.iter().any(|w| !w.projected && w.percent >= 100.0)));
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&fallback_root);
 }
 
 #[test]

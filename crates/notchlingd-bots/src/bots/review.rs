@@ -694,16 +694,10 @@ impl Recipe for ReviewHeads {
             .unwrap_or_else(|| crate::bots_digest::TOOL.to_string())
     }
 
-    fn candidates(&self) -> Vec<(String, String)> {
-        let picks = self.reviewer.candidates();
-        if picks.is_empty() {
-            vec![(crate::bots_digest::TOOL.to_string(), String::new())]
-        } else {
-            picks
-                .into_iter()
-                .map(|(tool, model, _)| (tool, model))
-                .collect()
-        }
+    fn target(&self) -> (String, String) {
+        self.reviewer
+            .pick()
+            .unwrap_or_else(|| (crate::bots_digest::TOOL.to_string(), String::new()))
     }
 
     fn delegated(&self) -> bool {

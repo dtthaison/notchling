@@ -67,6 +67,7 @@ pub struct ToolLimits {
     pub reading: Reading,
     pub stale: bool,
     pub may_run_stale: bool,
+    pub known_hit: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,10 +95,9 @@ pub trait LimitsGate: Send + Sync {
             reading,
             stale: false,
             may_run_stale: false,
+            known_hit: false,
         }))
     }
-
-    fn request_refresh(&self, _tool: &str, _now_ms: i64) {}
 }
 
 pub trait Cards: Send + Sync {

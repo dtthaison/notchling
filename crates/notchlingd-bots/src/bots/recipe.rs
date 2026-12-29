@@ -145,8 +145,8 @@ pub trait Recipe: Send + Sync {
         ""
     }
 
-    fn candidates(&self) -> Vec<(String, String)> {
-        vec![(self.tool(), self.model().to_string())]
+    fn target(&self) -> (String, String) {
+        (self.tool(), self.model().to_string())
     }
 
     fn delegated(&self) -> bool {

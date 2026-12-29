@@ -5,8 +5,8 @@ use crate::bots_review_ports::{Setup, SetupNotices};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops::LimitsOps;
 use notchling_engine::delegate::options::Tool;
-use notchling_engine::delegate::quota::{self, Ready, Window};
-use notchling_engine::delegate::target::claims_account;
+use notchling_engine::delegate::quota::{self, Quota, Ready, Window};
+use notchling_engine::delegate::target::{self, claims_account};
 use notchling_engine::forge::github::CLI as FORGE_CLI;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
@@ -77,6 +77,37 @@ pub fn reading_of(ready: &Ready) -> Reading {
     }
 }
 
+fn window_rule(label: &str) -> Option<(f64, f64)> {
+    if five_hour(label) {
+        Some((crate::bots_dispatch::FIVE_HOUR_UNDER, 5.0 * 3_600.0))
+    } else if weekly(label) {
+        Some((crate::bots_dispatch::WEEKLY_UNDER, 7.0 * 86_400.0))
+    } else {
+        None
+    }
+}
+
+fn saved_pool_over_limit(saved: &Quota, tool: Tool, model: &str, now: f64) -> bool {
+    let wanted_pool = (!model.is_empty())
+        .then(|| quota::pool_name(tool, model))
+        .flatten();
+    saved
+        .pools
+        .iter()
+        .filter(|pool| wanted_pool.is_none_or(|wanted| quota::pool_matches(&pool.name, wanted)))
+        .flat_map(|pool| pool.windows.iter())
+        .filter(|window| !window.projected)
+        .any(|window| {
+            let Some((limit, len_secs)) = window_rule(&window.label) else {
+                return false;
+            };
+            let valid = window
+                .resets_at
+                .map_or(saved.fetched + len_secs > now, |at| at > now);
+            valid && window.percent >= limit
+        })
+}
+
 pub fn pool_has_hit(
     tool: Tool,
     model: &str,
@@ -84,38 +115,34 @@ pub fn pool_has_hit(
     active_account: Option<&str>,
     now: f64,
 ) -> bool {
-    let wanted_pool = quota::pool_name(tool, model);
+    let unknown_pool = model.is_empty() || quota::pool_name(tool, model).is_none();
     hits.iter()
         .filter(|entry| entry.quota.expires_at > now)
         .filter(|entry| active_account.is_none_or(|active| entry.account == active))
-        .any(|entry| match wanted_pool {
-            Some(pool) => quota::pool_matches(&entry.quota.out.pool, pool),
-            None => {
-                !model.is_empty()
-                    && entry
-                        .quota
-                        .model
-                        .as_deref()
-                        .is_some_and(|m| m.eq_ignore_ascii_case(model))
-            }
-        })
+        .any(|entry| unknown_pool || entry.quota.applies(tool, model, now))
 }
 
 pub fn tool_limits_of(
     tool: Tool,
     model: &str,
+    saved: &Quota,
     ready: &Ready,
     hits: &[notchling_engine::limits::delegate_quota::Entry],
     active_account: Option<&str>,
     now: f64,
 ) -> ToolLimits {
     let stale = ready.reason == Some("stale");
-    let may_run_stale =
-        stale && ready.usable && !pool_has_hit(tool, model, hits, active_account, now);
+    let known_hit = stale && pool_has_hit(tool, model, hits, active_account, now);
+    let may_run_stale = stale
+        && target::of(tool).allows_stale_limits()
+        && ready.usable
+        && !known_hit
+        && !saved_pool_over_limit(saved, tool, model, now);
     ToolLimits {
         reading: reading_of(ready),
         stale,
         may_run_stale,
+        known_hit,
     }
 }
 
@@ -161,6 +188,7 @@ impl LimitsGate for RealLimits {
                 reading,
                 stale: false,
                 may_run_stale: false,
+                known_hit: false,
             }));
         }
         let now = now_ms() as f64 / 1000.0;
@@ -183,6 +211,7 @@ impl LimitsGate for RealLimits {
                 reading: reading_of(&ready),
                 stale: ready.reason == Some("stale"),
                 may_run_stale: false,
+                known_hit: false,
             }));
         }
         let Some(tool) = Tool::from_name(tool) else {
@@ -198,13 +227,6 @@ impl LimitsGate for RealLimits {
             active.as_deref(),
             now,
         ))
-    }
-
-    fn request_refresh(&self, tool: &str, now_ms: i64) {
-        if let Some(tool) = Tool::from_name(tool) {
-            self.limits
-                .request_stale_refresh(tool, now_ms as f64 / 1000.0);
-        }
     }
 }
 
@@ -226,6 +248,7 @@ pub fn file_reading_for(
     Some(tool_limits_of(
         tool,
         model,
+        &saved,
         &ready,
         hits,
         active_account,

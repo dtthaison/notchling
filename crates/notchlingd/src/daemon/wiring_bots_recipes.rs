@@ -36,7 +36,9 @@ pub fn recipes(
     );
     let work_dir = std::env::temp_dir().join(own_runs::REVIEW_ROOT);
     let claude = crate::delegate_claude_seat::call_of(wired.limits.clone());
-    let reviewer = Arc::new(RealReviewer::new(folders, work_dir, claude));
+    let reviewer = Arc::new(
+        RealReviewer::new(folders, work_dir, claude).with_hits(hit_recorder(wired.limits.clone())),
+    );
     let heads = ReviewHeads::new(
         reads.clone(),
         reviewer.clone(),
@@ -115,4 +117,24 @@ pub fn recipes(
     }));
     let parts = bots_build_wire::parts(build_edges);
     bots_build_wire::with_builders(recipes, &parts)
+}
+
+pub(super) fn hit_recorder(
+    limits: Arc<crate::limits_ops::LimitsOps>,
+) -> notchling_notchlingd_bots::bots_review_real::HitRecorder {
+    Arc::new(move |tool, model, hit, now| {
+        let Some(account) = limits.delegate_active(tool) else {
+            return false;
+        };
+        limits.record_hit(
+            tool,
+            notchling_engine::delegate::quota_switch::Report {
+                account,
+                model: model.map(str::to_owned),
+                hit: hit.clone(),
+            },
+            now,
+        );
+        true
+    })
 }

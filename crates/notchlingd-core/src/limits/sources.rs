@@ -597,29 +597,6 @@ impl ProviderSource for ProviderLimits {
         }
     }
 
-    fn can_refresh_inactive(&self) -> bool {
-        self.provider
-            .capabilities()
-            .contains(notchling_engine::providers::Capabilities::REFRESH_INACTIVE)
-    }
-
-    fn refresh_check(&self, id: &str) -> Result<(), &'static str> {
-        if !self.accounts.is_on() {
-            return Err("off");
-        }
-        self.provider.refresh_check(id)
-    }
-
-    fn refresh_inactive(&self, id: &str) -> Result<(), &'static str> {
-        if !self.accounts.is_on() {
-            return Err("off");
-        }
-        self.provider
-            .refresh_inactive(id)
-            .map(|_| ())
-            .map_err(|failure| failure.code)
-    }
-
     fn accounts(&self) -> Vec<ProviderAccountInfo> {
         self.provider
             .state()

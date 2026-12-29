@@ -83,7 +83,7 @@ impl Why {
             Why::FiveHour => "The 5-hour usage limit reached 60%.",
             Why::Weekly => "The weekly usage limit reached 70%.",
             Why::Unusable => "Usage limits could not be trusted.",
-            Why::Stale => "Usage limits are out of date. Notchling tries to read them again.",
+            Why::Stale => "Usage limits are out of date.",
             Why::NoReading => "Usage limits could not be read.",
             Why::NoAccount => "No free account is available.",
             Why::Sessions => "Too many bot sessions are already running.",
@@ -559,8 +559,10 @@ impl Dispatcher {
             return Err(Why::NoReading);
         };
         if got.stale {
-            self.parts.limits.request_refresh(tool, now);
             if !got.may_run_stale {
+                if !got.known_hit {
+                    self.notice_unreadable(tool, now);
+                }
                 return Err(Why::Stale);
             }
             return Ok(());
@@ -616,27 +618,9 @@ impl Dispatcher {
         } else {
             self.warn_budget(&instance.project, now);
         }
-        let candidates = recipe.candidates();
-        let mut first_err = None;
-        for (tool, model) in &candidates {
-            if tool == crate::bots_digest::TOOL {
-                first_err = None;
-                break;
-            }
-            match self.check_limits_for(tool, model, recipe.delegated(), now) {
-                Ok(()) => {
-                    first_err = None;
-                    break;
-                }
-                Err(why) => {
-                    if first_err.is_none() {
-                        first_err = Some(why);
-                    }
-                }
-            }
-        }
-        if let Some(why) = first_err {
-            return Err(why);
+        let (tool, model) = recipe.target();
+        if tool != crate::bots_digest::TOOL {
+            self.check_limits_for(&tool, &model, recipe.delegated(), now)?;
         }
         {
             let inner = self.lock();

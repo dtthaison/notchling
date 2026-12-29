@@ -9,14 +9,12 @@ use std::sync::atomic::AtomicUsize;
 
 struct StaleLimits {
     by_tool: Mutex<HashMap<String, Option<ToolLimits>>>,
-    refreshes: Arc<Mutex<Vec<(String, i64)>>>,
 }
 
 impl StaleLimits {
     fn new() -> Arc<StaleLimits> {
         Arc::new(StaleLimits {
             by_tool: Mutex::new(HashMap::new()),
-            refreshes: Arc::new(Mutex::new(Vec::new())),
         })
     }
 
@@ -25,15 +23,6 @@ impl StaleLimits {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(tool.to_string(), value);
-    }
-
-    fn refresh_count(&self, tool: &str) -> usize {
-        self.refreshes
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .filter(|(t, _)| t == tool)
-            .count()
     }
 }
 
@@ -62,13 +51,6 @@ impl LimitsGate for StaleLimits {
             .copied()
             .flatten())
     }
-
-    fn request_refresh(&self, tool: &str, now_ms: i64) {
-        self.refreshes
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push((tool.to_string(), now_ms));
-    }
 }
 
 struct MultiToolRecipe {
@@ -93,8 +75,8 @@ impl crate::bots_recipe::Recipe for MultiToolRecipe {
         self.picks.first().map(|(_, m)| m.as_str()).unwrap_or("")
     }
 
-    fn candidates(&self) -> Vec<(String, String)> {
-        self.picks.clone()
+    fn target(&self) -> (String, String) {
+        self.picks.first().cloned().unwrap_or_default()
     }
 
     fn delegated(&self) -> bool {
@@ -205,6 +187,313 @@ fn stale_agy_fixture(fetched: f64) -> tempfile::TempDir {
 }
 
 #[test]
+fn stale_reading_respects_saved_measured_windows_and_resets() {
+    let fetched = 1_000.0;
+    let dir = tempfile::tempdir().expect("tempdir");
+    quota::save(
+        dir.path(),
+        "antigravity",
+        &Quota {
+            fetched,
+            signed_in: true,
+            reached: None,
+            pools: vec![
+                Pool {
+                    name: "Gemini Models".into(),
+                    windows: vec![
+                        Window {
+                            label: "5h".into(),
+                            percent: 60.0,
+                            resets_at: Some(fetched + 15_000.0),
+                            projected: false,
+                        },
+                        Window {
+                            label: "Week".into(),
+                            percent: 70.0,
+                            resets_at: Some(fetched + 30_000.0),
+                            projected: false,
+                        },
+                    ],
+                },
+                Pool {
+                    name: "Claude and GPT models".into(),
+                    windows: vec![Window {
+                        label: "5h".into(),
+                        percent: 20.0,
+                        resets_at: Some(fetched + 15_000.0),
+                        projected: false,
+                    }],
+                },
+            ],
+        },
+    );
+    let during_5h = fetched + 12_000.0;
+    let blocked_5h = file_reading_for(
+        dir.path(),
+        Tool::Agy,
+        "gemini-2.5-pro",
+        &[],
+        Some("a1"),
+        during_5h,
+    )
+    .expect("reading");
+    assert!(blocked_5h.stale);
+    assert!(!blocked_5h.may_run_stale);
+
+    let other_pool = file_reading_for(
+        dir.path(),
+        Tool::Agy,
+        "claude-sonnet-4-6",
+        &[],
+        Some("a1"),
+        during_5h,
+    )
+    .expect("reading");
+    assert!(other_pool.may_run_stale);
+
+    let after_5h = fetched + 15_000.0;
+    let blocked_week = file_reading_for(
+        dir.path(),
+        Tool::Agy,
+        "gemini-2.5-pro",
+        &[],
+        Some("a1"),
+        after_5h,
+    )
+    .expect("reading");
+    assert!(!blocked_week.may_run_stale);
+
+    let after_week = fetched + 30_000.0;
+    let cleared = file_reading_for(
+        dir.path(),
+        Tool::Agy,
+        "gemini-2.5-pro",
+        &[],
+        Some("a1"),
+        after_week,
+    )
+    .expect("reading");
+    assert!(cleared.may_run_stale);
+
+    let no_reset = tempfile::tempdir().expect("tempdir");
+    quota::save(
+        no_reset.path(),
+        "antigravity",
+        &Quota {
+            fetched,
+            signed_in: true,
+            reached: None,
+            pools: vec![Pool {
+                name: "Gemini Models".into(),
+                windows: vec![
+                    Window {
+                        label: "5h".into(),
+                        percent: 60.0,
+                        resets_at: None,
+                        projected: false,
+                    },
+                    Window {
+                        label: "Week".into(),
+                        percent: 70.0,
+                        resets_at: None,
+                        projected: false,
+                    },
+                ],
+            }],
+        },
+    );
+    let held_no_reset_5h = file_reading_for(
+        no_reset.path(),
+        Tool::Agy,
+        "gemini-2.5-pro",
+        &[],
+        Some("a1"),
+        fetched + 4.0 * 3_600.0,
+    )
+    .expect("reading");
+    assert!(!held_no_reset_5h.may_run_stale);
+    let held_no_reset_week = file_reading_for(
+        no_reset.path(),
+        Tool::Agy,
+        "gemini-2.5-pro",
+        &[],
+        Some("a1"),
+        fetched + 6.0 * 86_400.0,
+    )
+    .expect("reading");
+    assert!(!held_no_reset_week.may_run_stale);
+    let expired_no_reset_week = file_reading_for(
+        no_reset.path(),
+        Tool::Agy,
+        "gemini-2.5-pro",
+        &[],
+        Some("a1"),
+        fetched + 7.0 * 86_400.0,
+    )
+    .expect("reading");
+    assert!(expired_no_reset_week.may_run_stale);
+}
+
+#[test]
+fn unknown_or_empty_model_and_whole_tool_hits_block_stale_runs() {
+    let fetched = 1_000.0;
+    let now = fetched + quota::MAX_AGE_SECS + 100.0;
+    let dir = stale_agy_fixture(fetched);
+
+    let other_hit = [stale_entry(
+        "a1",
+        "Claude and GPT models",
+        None,
+        now + 3_600.0,
+    )];
+    for model in ["", "mystery-model"] {
+        let got = file_reading_for(dir.path(), Tool::Agy, model, &other_hit, Some("a1"), now)
+            .expect("reading");
+        assert!(!got.may_run_stale, "{model}");
+    }
+
+    let whole_tool = [stale_entry("a1", Tool::Agy.title(), None, now + 3_600.0)];
+    assert!(pool_has_hit(
+        Tool::Agy,
+        "gemini-2.5-pro",
+        &whole_tool,
+        Some("a1"),
+        now
+    ));
+
+    let empty_model_hit = [stale_entry("a1", "Gemini Models", Some(""), now + 3_600.0)];
+    assert!(pool_has_hit(
+        Tool::Agy,
+        "claude-sonnet-4-6",
+        &empty_model_hit,
+        Some("a1"),
+        now
+    ));
+
+    let full_dir = tempfile::tempdir().expect("tempdir");
+    quota::save(
+        full_dir.path(),
+        "antigravity",
+        &Quota {
+            fetched,
+            signed_in: true,
+            reached: None,
+            pools: vec![Pool {
+                name: "Claude and GPT models".into(),
+                windows: vec![Window {
+                    label: "5h".into(),
+                    percent: 65.0,
+                    resets_at: Some(now + 3_600.0),
+                    projected: false,
+                }],
+            }],
+        },
+    );
+    for model in ["", "mystery-model"] {
+        let got = file_reading_for(full_dir.path(), Tool::Agy, model, &[], Some("a1"), now)
+            .expect("reading");
+        assert!(!got.may_run_stale, "{model}");
+    }
+}
+
+#[test]
+fn stale_codex_is_never_allowed_to_run_by_capability() {
+    let fetched = 1_000.0;
+    let now = fetched + quota::MAX_AGE_SECS + 100.0;
+    let dir = tempfile::tempdir().expect("tempdir");
+    quota::save(
+        dir.path(),
+        "codex",
+        &Quota {
+            fetched,
+            signed_in: true,
+            reached: None,
+            pools: vec![],
+        },
+    );
+    let got =
+        file_reading_for(dir.path(), Tool::Codex, "gpt-5", &[], Some("c1"), now).expect("reading");
+    assert!(got.stale);
+    assert!(!got.may_run_stale);
+    assert!(!notchling_engine::delegate::target::of(Tool::Codex).allows_stale_limits());
+    assert!(!notchling_engine::delegate::target::of(Tool::Claude).allows_stale_limits());
+    assert!(notchling_engine::delegate::target::of(Tool::Agy).allows_stale_limits());
+}
+
+#[test]
+fn stale_hold_without_known_hit_raises_unreadable_notice_and_words_are_honest() {
+    assert!(Why::Stale.plain().contains("out of date"));
+    assert!(!Why::Stale.plain().contains("tries to read them again"));
+    assert!(!Why::Stale.plain().contains("Accounts"));
+
+    let store = Arc::new(BotStore::in_memory_for_tests());
+    let clock = FakeClock::at(10 * HOUR);
+    let limits = StaleLimits::new();
+    let switches = Arc::new(Switches::off());
+    switches.bots.set(true);
+    let notices = Arc::new(Told::default());
+    let dispatcher = Dispatcher::new(Parts {
+        store: store.clone(),
+        clock: clock.clone(),
+        limits: limits.clone(),
+        recipes: Arc::new(Recipes::new().with(Arc::new(MultiToolRecipe {
+            name: "r",
+            picks: vec![("codex".into(), "gpt-5".into())],
+            runs: Arc::new(AtomicUsize::new(0)),
+        }))),
+        notices: notices.clone(),
+        cards: Arc::new(crate::bots_ports::NoCards),
+        plans: Arc::new(NoPlanCards),
+        jitter: Arc::new(FixedJitter(JITTER_LOW_MS)),
+        switches,
+        events: None,
+    });
+    store.upsert_instance(&instance("p")).expect("instance");
+    store.upsert_grant(&grant("p")).expect("grant");
+    store
+        .add_trigger(&hourly("t1", "r", 9 * HOUR))
+        .expect("trigger");
+    limits.set(
+        "codex",
+        Some(ToolLimits {
+            reading: Reading {
+                usable: false,
+                five_hour: None,
+                weekly: None,
+                weekly_resets_at: None,
+                five_hour_resets_at: None,
+            },
+            stale: true,
+            may_run_stale: false,
+            known_hit: false,
+        }),
+    );
+    let held = dispatcher.tick();
+    assert_eq!(held.skipped(Why::Stale), 1);
+    assert_eq!(notices.unreadable(), 1);
+
+    limits.set(
+        "codex",
+        Some(ToolLimits {
+            reading: Reading {
+                usable: false,
+                five_hour: None,
+                weekly: None,
+                weekly_resets_at: None,
+                five_hour_resets_at: None,
+            },
+            stale: true,
+            may_run_stale: false,
+            known_hit: true,
+        }),
+    );
+    clock.set(11 * HOUR);
+    let held_hit = dispatcher.tick();
+    assert_eq!(held_hit.skipped(Why::Stale), 1);
+    assert_eq!(notices.unreadable(), 1);
+}
+
+#[test]
 fn real_limits_stale_agy_without_hit_or_with_hit_in_other_pool_may_run() {
     let fetched = 1_000.0;
     let now = fetched + quota::MAX_AGE_SECS + 100.0;
@@ -265,7 +554,7 @@ fn real_limits_stale_agy_without_hit_or_with_hit_in_other_pool_may_run() {
 }
 
 #[test]
-fn stale_with_no_hit_runs_and_requests_refresh_and_clears_hold() {
+fn stale_with_no_hit_runs_and_clears_hold() {
     let runs = Arc::new(AtomicUsize::new(0));
     let recipe = Arc::new(MultiToolRecipe {
         name: "r",
@@ -289,12 +578,12 @@ fn stale_with_no_hit_runs_and_requests_refresh_and_clears_hold() {
             },
             stale: true,
             may_run_stale: false,
+            known_hit: true,
         }),
     );
     let held_tick = r.dispatcher.tick();
     assert_eq!(held_tick.fired, 0);
     assert_eq!(held_tick.skipped(Why::Stale), 1);
-    assert_eq!(r.limits.refresh_count("agy"), 1);
 
     use crate::op_group::OpGroup;
     let c = crate::setup_testkit::cards("stale-reason");
@@ -315,7 +604,7 @@ fn stale_with_no_hit_runs_and_requests_refresh_and_clears_hold() {
         .expect("show");
     let reason = shown["heldReason"].as_str().expect("heldReason");
     assert!(reason.contains("out of date"), "{reason}");
-    assert!(reason.contains("again"), "{reason}");
+    assert!(!reason.contains("again"), "{reason}");
 
     r.limits.set(
         "agy",
@@ -329,6 +618,7 @@ fn stale_with_no_hit_runs_and_requests_refresh_and_clears_hold() {
             },
             stale: true,
             may_run_stale: true,
+            known_hit: false,
         }),
     );
     r.clock.set(11 * HOUR);
@@ -336,7 +626,6 @@ fn stale_with_no_hit_runs_and_requests_refresh_and_clears_hold() {
     assert_eq!(run_tick.fired, 1);
     assert!(r.dispatcher.wait_idle(WAIT));
     assert_eq!(runs.load(Ordering::SeqCst), 1);
-    assert_eq!(r.limits.refresh_count("agy"), 2);
 
     let after = group
         .call(
@@ -373,6 +662,7 @@ fn fresh_numbers_over_limits_still_hold_and_missing_reading_holds() {
             },
             stale: false,
             may_run_stale: false,
+            known_hit: false,
         }),
     );
     assert_eq!(r.dispatcher.tick().skipped(Why::FiveHour), 1);
@@ -386,13 +676,14 @@ fn fresh_numbers_over_limits_still_hold_and_missing_reading_holds() {
             },
             stale: false,
             may_run_stale: false,
+            known_hit: false,
         }),
     );
     assert_eq!(r.dispatcher.tick().skipped(Why::Weekly), 1);
 }
 
 #[test]
-fn multi_tool_recipe_runs_when_second_tool_has_headroom() {
+fn multi_tool_recipe_checks_only_its_first_pick() {
     let runs = Arc::new(AtomicUsize::new(0));
     let recipe = Arc::new(MultiToolRecipe {
         name: "r",
@@ -419,6 +710,7 @@ fn multi_tool_recipe_runs_when_second_tool_has_headroom() {
             },
             stale: true,
             may_run_stale: false,
+            known_hit: true,
         }),
     );
     r.limits.set(
@@ -427,28 +719,11 @@ fn multi_tool_recipe_runs_when_second_tool_has_headroom() {
             reading: Reading::room(),
             stale: false,
             may_run_stale: false,
+            known_hit: false,
         }),
     );
     let report = r.dispatcher.tick();
-    assert_eq!(report.fired, 1);
-    assert!(r.dispatcher.wait_idle(WAIT));
-    assert_eq!(runs.load(Ordering::SeqCst), 1);
-
-    r.store
-        .add_trigger(&hourly("t2", "r", 9 * HOUR))
-        .expect("trigger");
-    r.limits.set(
-        "claude",
-        Some(ToolLimits {
-            reading: Reading {
-                five_hour: Some(65.0),
-                ..Reading::room()
-            },
-            stale: false,
-            may_run_stale: false,
-        }),
-    );
-    let blocked = r.dispatcher.tick();
-    assert_eq!(blocked.fired, 0);
-    assert_eq!(blocked.skipped(Why::Stale), 1);
+    assert_eq!(report.fired, 0);
+    assert_eq!(report.skipped(Why::Stale), 1);
+    assert_eq!(runs.load(Ordering::SeqCst), 0);
 }

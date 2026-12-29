@@ -302,7 +302,7 @@ pub fn readiness(quota: Option<&Quota>, tool: Tool, now: f64) -> Ready {
         };
     };
     let stale = now - quota.fetched > MAX_AGE_SECS;
-    if stale && matches!(tool, Tool::Agy) {
+    if stale && super::target::of(tool).allows_stale_limits() {
         return unknown_stale(quota, now);
     }
     let whole = if stale {

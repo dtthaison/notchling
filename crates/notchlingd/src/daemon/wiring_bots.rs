@@ -100,7 +100,7 @@ impl Sweep for FenceSweep {
 #[path = "wiring_bots_recipes.rs"]
 mod recipes_part;
 pub use recipes_part::recipes;
-use recipes_part::session_launcher;
+use recipes_part::{hit_recorder, session_launcher};
 
 fn repro_remote(
     store: &Arc<BotStore>,
@@ -143,6 +143,7 @@ fn build_verifier(
     reads: Arc<dyn GitHub>,
     checks: Option<&Arc<NodeChecks>>,
     claude: ClaudeCall,
+    hits: notchling_notchlingd_bots::bots_review_real::HitRecorder,
 ) -> Arc<Verifier> {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
@@ -186,7 +187,7 @@ fn build_verifier(
         store.clone(),
         Arc::new(crate::acting_ops::now_ms),
     );
-    let judge = Arc::new(RealReviewer::new(folders, own_root, claude));
+    let judge = Arc::new(RealReviewer::new(folders, own_root, claude).with_hits(hits));
     Verifier::new(
         store.clone(),
         reads,
@@ -769,7 +770,8 @@ pub fn wire(
         Arc::new(crate::acting_ops::now_ms),
     );
     let claude = crate::delegate_claude_seat::call_of(wired.limits.clone());
-    let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref(), claude);
+    let hits = hit_recorder(wired.limits.clone());
+    let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref(), claude, hits);
     let (poster, broker) = verify_poster(&store, &verifier, wired, layout, reads.clone());
     verify_heads.bind(verifier.clone(), Arc::new(PosterForge::new(&poster)));
     let review_leaks = broker.clone();
