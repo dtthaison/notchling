@@ -716,6 +716,7 @@ pub enum RunState {
     Done,
     Failed,
     Declined,
+    Stopped,
 }
 
 impl RunState {
@@ -726,6 +727,7 @@ impl RunState {
             RunState::Done => "done",
             RunState::Failed => "failed",
             RunState::Declined => "declined",
+            RunState::Stopped => "stopped",
         }
     }
 }
@@ -800,14 +802,11 @@ impl EvalRun {
         }
     }
 
-    pub fn finish(&mut self) {
+    fn tally_and_cost(&mut self) {
         for arm in Arm::BOTH {
             self.results
                 .insert(arm.as_str().to_string(), tally(&self.trial_rows, arm));
         }
-        let (verdict, print) = decide(&self.trial_rows, self.checked);
-        self.verdict = Some(verdict);
-        self.fingerprint = print;
         self.cost = Cost {
             tokens: self
                 .trial_rows
@@ -817,7 +816,21 @@ impl EvalRun {
             runner_secs: (self.trial_rows.iter().map(|t| t.secs).sum::<f64>() * 10.0).round()
                 / 10.0,
         };
+    }
+
+    pub fn finish(&mut self) {
+        self.tally_and_cost();
+        let (verdict, print) = decide(&self.trial_rows, self.checked);
+        self.verdict = Some(verdict);
+        self.fingerprint = print;
         self.state = RunState::Done;
+    }
+
+    pub fn finish_stopped(&mut self) {
+        self.tally_and_cost();
+        self.verdict = None;
+        self.fingerprint = None;
+        self.state = RunState::Stopped;
     }
 }
 

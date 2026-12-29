@@ -1,5 +1,6 @@
 use super::agent::{Agent, AgentGroup};
 use super::exited_store::{ExitedStore, Row};
+use super::fresh::{session_runs, Process};
 use super::jobs::{agent_from_job, agent_from_session, rank, read_jobs, read_sessions, Rank};
 use super::lanes::{config_dirs, Roots};
 use super::own_runs::is_own_run;
@@ -53,6 +54,7 @@ pub struct Monitor {
     last_live: HashMap<String, Agent>,
     exited: HashMap<String, Agent>,
     lane_of_session: HashMap<String, String>,
+    own_working: usize,
     store: Option<ExitedStore>,
 }
 
@@ -63,12 +65,16 @@ impl Default for Monitor {
             last_live: HashMap::new(),
             exited: HashMap::new(),
             lane_of_session: HashMap::new(),
+            own_working: 0,
             store: None,
         }
     }
 }
 
 impl Monitor {
+    pub fn own_working(&self) -> usize {
+        self.own_working
+    }
     pub fn with_exited_store(mut self, store: ExitedStore) -> Monitor {
         for agent in store.load().into_iter().filter(|a| !is_own_run(&a.cwd)) {
             self.exited.insert(agent.id.clone(), agent);
@@ -82,8 +88,28 @@ impl Monitor {
     }
 
     pub fn poll(&mut self, roots: &Roots, probes: &Probes, now_ms: i64) -> Vec<Agent> {
+        let process = |pid: u32| {
+            if (probes.is_alive)(pid) {
+                Process::Ours {
+                    started_ms: None,
+                    ticks: None,
+                }
+            } else {
+                Process::Gone
+            }
+        };
+        self.poll_with_process(roots, probes, &process, now_ms)
+    }
+
+    pub fn poll_with_process(
+        &mut self,
+        roots: &Roots,
+        probes: &Probes,
+        process: &dyn Fn(u32) -> Process,
+        now_ms: i64,
+    ) -> Vec<Agent> {
         let alive = |dir: &Path| read_sessions(dir, probes.is_alive);
-        self.poll_sessions(roots, &alive, probes.host_app, now_ms)
+        self.poll_sessions_with(roots, &alive, probes.host_app, process, now_ms)
     }
 
     pub(crate) fn poll_sessions(
@@ -91,6 +117,21 @@ impl Monitor {
         roots: &Roots,
         sessions_in: &dyn Fn(&Path) -> Vec<Value>,
         host_app: &dyn Fn(u32) -> Option<String>,
+        now_ms: i64,
+    ) -> Vec<Agent> {
+        let process = |_: u32| Process::Ours {
+            started_ms: None,
+            ticks: None,
+        };
+        self.poll_sessions_with(roots, sessions_in, host_app, &process, now_ms)
+    }
+
+    pub(crate) fn poll_sessions_with(
+        &mut self,
+        roots: &Roots,
+        sessions_in: &dyn Fn(&Path) -> Vec<Value>,
+        host_app: &dyn Fn(u32) -> Option<String>,
+        process: &dyn Fn(u32) -> Process,
         now_ms: i64,
     ) -> Vec<Agent> {
         let mut result: Vec<Agent> = Vec::new();
@@ -102,6 +143,7 @@ impl Monitor {
         let mut claimed: HashSet<String> = HashSet::new();
         let mut job_ended: HashSet<String> = HashSet::new();
         let mut moved: Vec<(String, String)> = Vec::new();
+        let mut own_working = 0;
 
         for config in config_dirs(roots) {
             let lane_path = config.lane.as_ref().map(|l| l.path.clone());
@@ -172,11 +214,15 @@ impl Monitor {
                     }
                     continue;
                 }
-                let Some(mut agent) =
-                    agent_from_session(s, host_app).filter(|a| !is_own_run(&a.cwd))
-                else {
+                let Some(mut agent) = agent_from_session(s, host_app) else {
                     continue;
                 };
+                if is_own_run(&agent.cwd) {
+                    if agent.group == AgentGroup::Working && session_runs(s, process) {
+                        own_working += 1;
+                    }
+                    continue;
+                }
                 agent.config_dir = lane_path.clone();
                 self.exited.remove(&agent.id);
                 if let Some(path) = &lane_path {
@@ -220,6 +266,7 @@ impl Monitor {
             }
         }
         self.last_live = live.clone();
+        self.own_working = own_working;
 
         result.extend(live.into_values());
         result.extend(self.exited.values().cloned());

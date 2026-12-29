@@ -847,3 +847,41 @@ fn a_masked_claude_account_is_all_the_record_and_the_output_hold() {
     assert_eq!(records[0].account.as_deref(), Some("acct-1"));
     assert_eq!(records[0].account_label.as_deref(), Some("b***@e***.com"));
 }
+
+#[test]
+fn running_counts_a_delegate_command_and_releases_on_return_and_panic() {
+    let mut ok_rig = rig(AcpFake::new());
+    ok_rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
+    let seen = Arc::new(AtomicUsize::new(0));
+    let during = seen.clone();
+    ok_rig.deps.outcome_seen = Some(Arc::new(move |_| {
+        during.store(running(), Ordering::SeqCst);
+    }));
+    let before = running();
+    let ran = delegate(&ok_rig, &["codex", "--", "review"], None);
+    assert_eq!(ran.code, 0);
+    assert!(
+        seen.load(Ordering::SeqCst) > before,
+        "running() did not increase"
+    );
+    assert_eq!(running(), before);
+
+    let mut panic_rig = rig(AcpFake::new());
+    panic_rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
+    let seen_panic = Arc::new(AtomicUsize::new(0));
+    let during_panic = seen_panic.clone();
+    panic_rig.deps.outcome_seen = Some(Arc::new(move |_| {
+        during_panic.store(running(), Ordering::SeqCst);
+        panic!("boom");
+    }));
+    let before = running();
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = delegate(&panic_rig, &["codex", "--", "review"], None);
+    }));
+    assert!(caught.is_err());
+    assert!(
+        seen_panic.load(Ordering::SeqCst) > before,
+        "running() did not increase before panic"
+    );
+    assert_eq!(running(), before);
+}

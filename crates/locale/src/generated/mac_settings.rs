@@ -4053,6 +4053,16 @@ pub mod words {
             CHECKS_EVALS_DECLINED.get()
         }
 
+        pub const CHECKS_EVALS_STOPPED: Text = Text(0xc9bb3c74);
+
+        pub fn checks_evals_stopped() -> &'static str {
+            CHECKS_EVALS_STOPPED.get()
+        }
+
+        pub fn checks_evals_already_ended(state: &str) -> String {
+            crate::format(Text(0x728ba880), &[Arg::Str(state)])
+        }
+
         pub const CHECKS_EVALS_BAD: Text = Text(0x667a0faa);
 
         pub fn checks_evals_bad() -> &'static str {
@@ -5636,6 +5646,8 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-evals-running", Body::Plain("Running")),
         ("settings-checks-evals-failed", Body::Plain("Failed")),
         ("settings-checks-evals-declined", Body::Plain("Not run")),
+        ("settings-checks-evals-stopped", Body::Plain("Stopped")),
+        ("settings-checks-evals-already-ended", Body::Parts(&[Part::Lit("Already ended ("), Part::Str(0), Part::Lit(").")])),
         ("settings-checks-evals-bad", Body::Plain("This eval.json has a mistake. Run notchling checks evals to see it.")),
         ("settings-checks-evals-not-started", Body::Parts(&[Part::Lit("The eval didn't start. Run notchling checks eval "), Part::Str(0), Part::Lit(" to see why.")])),
         ("settings-checks-upgrades-title", Body::Plain("Upgrades")),

@@ -74,6 +74,10 @@ impl ReproRun for Run {
 
     fn run(&self, _dir: &Path, test: &str, deadline: Duration, cancel: &CancelToken) -> TestRun {
         self.ran.lock().unwrap().push((test.to_string(), deadline));
+        assert!(
+            notchling_engine::delegate::command::running() > 0,
+            "a verification counts as running work"
+        );
         if self.cancel_during {
             cancel.cancel();
             return TestRun::TimedOut;

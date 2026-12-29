@@ -366,6 +366,42 @@ fn the_store_keeps_updates_and_stops_running_runs() {
 }
 
 #[test]
+fn finishing_as_stopped_keeps_measured_trials_without_a_verdict() {
+    let eval = parse("no-comments", GOOD).unwrap();
+    let mut run = EvalRun::new("/p", &eval, "ev_1", 5, 10);
+    run.state = RunState::Running;
+    run.trial_rows = vec![
+        Trial {
+            arm: Some(Arm::With),
+            n: 0,
+            pass: true,
+            tokens: Some(1200),
+            secs: 4.2,
+            ..Trial::default()
+        },
+        Trial {
+            arm: Some(Arm::Without),
+            n: 0,
+            pass: false,
+            tokens: Some(900),
+            secs: 3.1,
+            judge_tokens: Some(150),
+            ..Trial::default()
+        },
+    ];
+    run.finish_stopped();
+    assert_eq!(run.state, RunState::Stopped);
+    assert_eq!(run.state.as_str(), "stopped");
+    assert_eq!(run.verdict, None);
+    assert_eq!(run.fingerprint, None);
+    assert_eq!(run.results["with"].trials, 1);
+    assert_eq!(run.results["with"].pass, 1);
+    assert_eq!(run.results["without"].trials, 1);
+    assert_eq!(run.cost.tokens, 2250);
+    assert_eq!(run.cost.runner_secs, 7.3);
+}
+
+#[test]
 fn errored_trials_make_the_verdict_unclear() {
     let mut all_errored = arms(0, 0, 5, &[]);
     for t in all_errored.iter_mut() {

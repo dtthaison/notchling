@@ -251,10 +251,12 @@ fn one_turn_at_a_time_per_conversation_and_stop_frees_it() {
     assert!(procs.kill(&key_of(&home)));
     assert!(!procs.busy(&key_of(&home)));
     let token = procs.reserve(&key_of(&home)).expect("free after stop");
+    assert_eq!(procs.busy_count(), 1);
     go_tx.send(()).expect("go");
     assert!(first.join().expect("first"));
     assert!(procs.busy(&key_of(&home)));
     procs.release(&key_of(&home), token);
+    assert_eq!(procs.busy_count(), 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
