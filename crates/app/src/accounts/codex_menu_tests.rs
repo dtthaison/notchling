@@ -244,6 +244,16 @@ fn menu_is_absent_when_unsupported_or_only_one_saved_account() {
 }
 
 #[test]
+fn a_session_pinned_to_a_removed_account_can_go_back_with_one_account_left() {
+    let mut single = snap();
+    single.codex_accounts.truncate(1);
+    let removed = acct("acct-9999999999999999", "g***@e***.com");
+    let menu = account_menu(&single, Some(&removed), false).expect("menu");
+    assert_eq!(menu.targets[0].place, Place::Active);
+    assert_eq!(menu.target_disabled(0), None);
+}
+
+#[test]
 fn running_turn_disables_move_rows_with_wait_note_and_keeps_check() {
     let s = snap();
     let own = acct("acct-2222222222222222", "s***@e***.com");

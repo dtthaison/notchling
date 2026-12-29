@@ -54,8 +54,8 @@ pub fn account_label(s: &Snapshot, pinned: Option<&SessionAccount>) -> Option<St
     Some(own.or(masked).unwrap_or_else(|| pinned.label.clone()))
 }
 
-pub fn menu_supported(s: &Snapshot) -> bool {
-    s.codex_lanes_supported && s.codex_accounts.len() > 1
+fn menu_supported(s: &Snapshot, pinned: Option<&SessionAccount>) -> bool {
+    s.codex_lanes_supported && (pinned.is_some() || s.codex_accounts.len() > 1)
 }
 
 fn limit_detail(account: &CodexLaneAccount, s: &Snapshot) -> Option<String> {
@@ -75,7 +75,7 @@ pub fn account_menu(
     pinned: Option<&SessionAccount>,
     running: bool,
 ) -> Option<AccountMenu> {
-    if !menu_supported(s) {
+    if !menu_supported(s, pinned) {
         return None;
     }
     let organization = raw_id(s, pinned)
