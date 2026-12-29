@@ -87,19 +87,71 @@ class SlashCatalogNotifier extends Notifier<SlashCatalog> {
   SlashCatalogNotifier(this.sessionId);
   final String sessionId;
 
+  static const Duration minRefreshInterval = Duration(seconds: 5);
+  static const Duration holdRefreshTimeout = Duration(seconds: 3);
+
+  int _requestSeq = 0;
+  Future<void>? _inFlight;
+  DateTime? _lastAsked;
+  BridgeClient? _loadedClient;
+
   @override
   SlashCatalog build() {
     final BridgeClient? client = ref.watch(bridgeClientProvider);
     ref.watch(connectedCountProvider);
-    if (client != null && client.isConnected) unawaited(_load(client));
+    _requestSeq++;
+    _inFlight = null;
+    _lastAsked = null;
+    _loadedClient = client;
+    if (client != null && client.isConnected) {
+      unawaited(_startRefresh(client, force: true));
+    }
     final String? tool = ref.watch(sessionsProvider.select((SessionsState s) => s.byId(sessionId)?.tool));
     return SlashCatalog(commands: (tool ?? 'claude') == 'claude' ? builtInSlashCommands : const <SlashCommand>[]);
   }
 
-  Future<void> _load(BridgeClient client) async {
+  Future<void> refresh({bool force = false}) {
+    final BridgeClient? client = ref.read(bridgeClientProvider);
+    if (client == null || !client.isConnected) return Future<void>.value();
+    return _startRefresh(client, force: force);
+  }
+
+  Future<void> refreshForHold({Duration timeout = holdRefreshTimeout}) async {
     try {
-      final result = await client.commandsListFull(sessionId);
-      if (!ref.mounted) return;
+      await refresh(force: true).timeout(timeout);
+    } on TimeoutException {
+      return;
+    }
+  }
+
+  Future<void> _startRefresh(BridgeClient client, {required bool force}) async {
+    if (_inFlight != null) {
+      if (force) await _inFlight;
+      return;
+    }
+    final DateTime now = DateTime.now();
+    if (!force && _lastAsked != null && now.difference(_lastAsked!) < minRefreshInterval) {
+      return;
+    }
+    final int seq = ++_requestSeq;
+    final String targetSession = sessionId;
+    _lastAsked = now;
+    _loadedClient = client;
+    final Future<void> run = _load(client, targetSession, seq);
+    _inFlight = run;
+    try {
+      await run;
+    } finally {
+      if (_requestSeq == seq) _inFlight = null;
+    }
+  }
+
+  Future<void> _load(BridgeClient client, String targetSession, int seq) async {
+    try {
+      final result = await client.commandsListFull(targetSession);
+      if (!ref.mounted || targetSession != sessionId || seq != _requestSeq || !identical(client, _loadedClient)) {
+        return;
+      }
       if (result.commands.isEmpty) {
         if (result.reason != null) {
           state = SlashCatalog(commands: state.commands, reason: result.reason, complete: result.complete);
@@ -123,10 +175,12 @@ class SlashCatalogNotifier extends Notifier<SlashCatalog> {
         complete: result.complete,
       );
     } on BridgeException catch (error) {
-      debugPrint('SlashCatalogNotifier($sessionId): ${error.code} ${error.message}');
+      debugPrint('SlashCatalogNotifier($targetSession): ${error.code} ${error.message}');
     }
   }
 }
+
+final RegExp _commandWordPattern = RegExp(r'^[A-Za-z0-9_:.-]+$');
 
 (String name, String rest)? parseSlashCommand(String text) {
   final String trimmed = text.trimLeft();
@@ -136,6 +190,33 @@ class SlashCatalogNotifier extends Notifier<SlashCatalog> {
   final int gap = after.indexOf(RegExp(r'\s'));
   if (gap < 0) return (after, '');
   return (after.substring(0, gap), after.substring(gap).trim());
+}
+
+String? slashCommandWord(String text) {
+  final (String name, String _)? parsed = parseSlashCommand(text);
+  if (parsed == null) return null;
+  return _commandWordPattern.hasMatch(parsed.$1) ? parsed.$1 : null;
+}
+
+SlashCommand? _findCommand(List<SlashCommand> commands, String lower) {
+  for (final SlashCommand c in commands) {
+    if (c.name.toLowerCase() == lower) return c;
+  }
+  for (final SlashCommand c in commands) {
+    if (c.name.toLowerCase().split(':').last == lower) return c;
+  }
+  return null;
+}
+
+bool canSendCompact(String text, SlashCatalog catalog) {
+  final (String name, String rest)? parsed = parseSlashCommand(text);
+  if (parsed == null) return false;
+  final String? word = slashCommandWord(text);
+  if (word == null) return false;
+  final SlashCommand? matched = _findCommand(catalog.commands, word.toLowerCase());
+  if (matched == null || matched.available != true) return false;
+  final String? effective = parsed.$2.isNotEmpty && matched.routeWithValue != null ? matched.routeWithValue : matched.route;
+  return effective == 'compact';
 }
 
 SlashHold? slashHoldForCommand(SlashCommand command) {
@@ -148,17 +229,14 @@ SlashHold? slashHoldForCommand(SlashCommand command) {
 SlashHold? slashHoldFor(String text, SlashCatalog catalog) {
   final (String name, String rest)? parsed = parseSlashCommand(text);
   if (parsed == null) return null;
+  final String? word = slashCommandWord(text);
+  if (word == null) return null;
   if (catalog.commands.isEmpty || !catalog.hasRoutes) return null;
-  final String lower = parsed.$1.toLowerCase();
-  SlashCommand? matched;
-  for (final SlashCommand c in catalog.commands) {
-    if (c.name.toLowerCase() == lower) {
-      matched = c;
-      break;
-    }
-  }
+  final String lower = word.toLowerCase();
+  final SlashCommand? matched = _findCommand(catalog.commands, lower);
   if (matched == null) {
-    return catalog.complete == true ? SlashHold(SlashHoldKind.unknown, '/${parsed.$1}') : null;
+    if (lower.startsWith('mcp__')) return null;
+    return catalog.complete == true ? SlashHold(SlashHoldKind.unknown, '/$word') : null;
   }
   if (matched.available == false) {
     return SlashHold(SlashHoldKind.unavailable, '/${matched.name}');

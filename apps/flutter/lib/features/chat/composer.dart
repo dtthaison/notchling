@@ -86,6 +86,7 @@ class Composer extends StatefulWidget {
 
 class _ComposerState extends State<Composer> {
   FocusNode? _own;
+  String? _heldText;
 
   List<SlashCommand> _lastSuggestions = const <SlashCommand>[];
   FocusNode get _focus => widget.focusNode ?? (_own ??= FocusNode());
@@ -93,7 +94,18 @@ class _ComposerState extends State<Composer> {
   @override
   void initState() {
     super.initState();
+    if (widget.slashHold != null) _heldText = widget.controller.text;
     _focus.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(covariant Composer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.slashHold == null) {
+      _heldText = null;
+    } else if (oldWidget.slashHold == null || !identical(widget.slashHold, oldWidget.slashHold)) {
+      _heldText = widget.controller.text;
+    }
   }
 
   @override
@@ -108,7 +120,9 @@ class _ComposerState extends State<Composer> {
   }
 
   void _pick(SlashCommand command) {
-    final SlashHold? hold = slashHoldForCommand(command);
+    final bool editable = command.available != false &&
+        (command.routeWithValue == 'message' || command.route == 'compact');
+    final SlashHold? hold = editable ? null : slashHoldForCommand(command);
     final String text = hold == null ? '/${command.name} ' : '/${command.name}';
     widget.controller.value = TextEditingValue(
       text: text,
@@ -171,24 +185,36 @@ class _ComposerState extends State<Composer> {
                 ),
               ),
             if (widget.slashHold != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: Space.sm),
-                child: Row(
-                  children: <Widget>[
-                    Icon(Icons.info_outline, size: 16, color: kit.accentText),
-                    const SizedBox(width: Space.sm),
-                    Expanded(
-                      child: Text(
-                        slashHoldText(l10n, widget.slashHold!),
-                        style: kit.bodySm.copyWith(color: kit.accentText),
-                      ),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: widget.controller,
+                builder: (BuildContext context, TextEditingValue value, Widget? child) {
+                  if (_heldText != null && value.text != _heldText) {
+                    return const SizedBox.shrink();
+                  }
+                  return child!;
+                },
+                child: Semantics(
+                  liveRegion: true,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: Space.sm),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(Icons.info_outline, size: 16, color: kit.accentText),
+                        const SizedBox(width: Space.sm),
+                        Expanded(
+                          child: Text(
+                            slashHoldText(l10n, widget.slashHold!),
+                            style: kit.bodySm.copyWith(color: kit.accentText),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: widget.onDismissSlashHold,
+                          icon: const Icon(Icons.close, size: 18),
+                          tooltip: l10n.appClose,
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      onPressed: widget.onDismissSlashHold,
-                      icon: const Icon(Icons.close, size: 18),
-                      tooltip: l10n.appClose,
-                    ),
-                  ],
+                  ),
                 ),
               ),
             if (!locked)
@@ -596,28 +622,46 @@ class _SlashRow extends StatelessWidget {
         horizontal: Space.md,
         vertical: Space.sm,
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(
-            '/${command.name}',
-            style: kit.mono.copyWith(color: unavailable ? kit.textFaint : kit.accentText),
+          Wrap(
+            spacing: Space.sm,
+            runSpacing: Space.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              Text(
+                '/${command.name}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: kit.mono.copyWith(color: unavailable ? kit.textFaint : kit.accentText),
+              ),
+              if (badge != null)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(badge.$1, size: 14, color: kit.textMuted),
+                    const SizedBox(width: Space.xs),
+                    Flexible(
+                      child: Text(
+                        badge.$2,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: kit.meta.copyWith(color: kit.textMuted),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
           ),
-          const SizedBox(width: Space.md),
-          Expanded(
-            child: Text(
+          if (command.description.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 2),
+            Text(
               command.description,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: kit.meta,
-            ),
-          ),
-          if (badge != null) ...<Widget>[
-            const SizedBox(width: Space.sm),
-            Icon(badge.$1, size: 14, color: kit.textMuted),
-            const SizedBox(width: Space.xs),
-            Text(
-              badge.$2,
-              style: kit.meta.copyWith(color: kit.textMuted),
             ),
           ],
         ],

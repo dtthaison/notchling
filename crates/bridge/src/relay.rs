@@ -18,6 +18,12 @@ pub enum HeldAct {
         #[serde(rename = "sessionId")]
         session_id: String,
     },
+    #[serde(rename = "session.command")]
+    Command {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        command: String,
+    },
     #[serde(rename = "prompt.answer")]
     Answer {
         #[serde(rename = "requestId")]
@@ -56,6 +62,7 @@ impl HeldAct {
         match self {
             HeldAct::Message { .. } => "session.message",
             HeldAct::SendNow { .. } => "session.sendNow",
+            HeldAct::Command { .. } => "session.command",
             HeldAct::Answer { .. } => "prompt.answer",
             HeldAct::NewSession { .. } => "session.new",
         }
@@ -79,6 +86,7 @@ impl HeldAct {
         match self {
             HeldAct::Message { session_id, .. }
             | HeldAct::SendNow { session_id }
+            | HeldAct::Command { session_id, .. }
             | HeldAct::Answer { session_id, .. } => Some(session_id),
             HeldAct::NewSession { .. } => None,
         }
@@ -88,6 +96,7 @@ impl HeldAct {
         match self {
             HeldAct::Message { text, .. } => shorten(text),
             HeldAct::SendNow { .. } => "Interrupt".to_string(),
+            HeldAct::Command { command, .. } => shorten(command),
             HeldAct::Answer { allow, answers, .. } => match (allow, answers) {
                 (Some(true), _) => "Allow".to_string(),
                 (Some(false), _) => "Deny".to_string(),

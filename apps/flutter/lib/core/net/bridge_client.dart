@@ -825,6 +825,10 @@ class BridgeClient {
     await request('session.sendNow', <String, Object?>{'sessionId': sessionId, 'key': key ?? newCommandKey()}, const Duration(seconds: 15));
   }
 
+  Future<void> sessionCommand(String sessionId, String command, {String? key}) async {
+    await request('session.command', <String, Object?>{'sessionId': sessionId, 'command': command, 'key': key ?? newCommandKey()}, const Duration(seconds: 60));
+  }
+
   Future<String?> promptAllow(String requestId, {required bool allow, String? key}) async {
     final Json data = await request('prompt.answer', <String, Object?>{'requestId': requestId, 'allow': allow, 'key': key ?? newCommandKey()});
     return _heldIdOf(data);

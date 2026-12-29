@@ -73,6 +73,12 @@ pub trait BridgeBackend: Send + Sync {
         ))
     }
 
+    fn run_command(&self, _command: &str, _session: &Session) -> Result<(), BridgeFailure> {
+        Err(BridgeFailure::invalid(
+            "This backend can't run slash commands.",
+        ))
+    }
+
     fn pending_prompt(&self, request_id: &str) -> Option<PendingPrompt>;
 
     fn respond(

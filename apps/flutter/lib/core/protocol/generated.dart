@@ -2015,6 +2015,45 @@ class SessionSendNowRequest {
   final String? key;
 }
 
+/// Additive: runs an available compact slash command on a session. Refuses options, modes, and any other route. An older Mac refuses it as an unknown op.
+class SessionCommandRequest {
+  const SessionCommandRequest({
+    this.id,
+    this.op = 'session.command',
+    required this.sessionId,
+    required this.command,
+    this.key,
+  });
+
+  factory SessionCommandRequest.fromJson(JsonMap json) => SessionCommandRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    sessionId: _need(json, 'sessionId', _asString),
+    command: _need(json, 'command', _asString),
+    key: _maybe(json, 'key', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'sessionId': sessionId,
+    'command': command,
+    if (key != null) 'key': key,
+  };
+
+  final Object? id;
+  final String op;
+
+  /// The session's id.
+  final String sessionId;
+
+  /// The slash command line, such as /compact or /compact keep the tests.
+  final String command;
+
+  /// One value the phone makes up for each command it sends and repeats unchanged on every retry so a retry runs once.
+  final String? key;
+}
+
 /// Starts a photo upload.
 class SessionImageBeginRequest {
   const SessionImageBeginRequest({
@@ -3047,6 +3086,9 @@ typedef SessionMessageResponse = SentResponse;
 
 /// Done.
 typedef SessionSendNowResponse = SentResponse;
+
+/// Done.
+typedef SessionCommandResponse = SentResponse;
 
 /// Done.
 typedef SessionImageEndResponse = SentResponse;
@@ -7811,6 +7853,7 @@ final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Funct
   'WebSnapshotRequest': (JsonMap json) => WebSnapshotRequest.fromJson(json).toJson(),
   'SessionMessageRequest': (JsonMap json) => SessionMessageRequest.fromJson(json).toJson(),
   'SessionSendNowRequest': (JsonMap json) => SessionSendNowRequest.fromJson(json).toJson(),
+  'SessionCommandRequest': (JsonMap json) => SessionCommandRequest.fromJson(json).toJson(),
   'SessionImageBeginRequest': (JsonMap json) => SessionImageBeginRequest.fromJson(json).toJson(),
   'SessionImageChunkRequest': (JsonMap json) => SessionImageChunkRequest.fromJson(json).toJson(),
   'SessionImageEndRequest': (JsonMap json) => SessionImageEndRequest.fromJson(json).toJson(),
@@ -7835,6 +7878,7 @@ final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Funct
   'SentResponse': (JsonMap json) => SentResponse.fromJson(json).toJson(),
   'SessionMessageResponse': (JsonMap json) => SessionMessageResponse.fromJson(json).toJson(),
   'SessionSendNowResponse': (JsonMap json) => SessionSendNowResponse.fromJson(json).toJson(),
+  'SessionCommandResponse': (JsonMap json) => SessionCommandResponse.fromJson(json).toJson(),
   'SessionImageEndResponse': (JsonMap json) => SessionImageEndResponse.fromJson(json).toJson(),
   'SessionImageBeginResponse': (JsonMap json) => SessionImageBeginResponse.fromJson(json).toJson(),
   'SessionImageChunkResponse': (JsonMap json) => SessionImageChunkResponse.fromJson(json).toJson(),

@@ -122,6 +122,11 @@ pub trait Acting: Send + Sync {
     }
     fn send_message(&self, text: &str, session: &Session) -> Result<(), BridgeFailure>;
     fn send_now(&self, session: &Session) -> Result<(), BridgeFailure>;
+    fn run_command(&self, _command: &str, _session: &Session) -> Result<(), BridgeFailure> {
+        Err(BridgeFailure::invalid(
+            "This backend can't run slash commands.",
+        ))
+    }
     fn respond(
         &self,
         prompt: &PendingPrompt,
@@ -157,6 +162,9 @@ impl Acting for ActingOff {
         off()
     }
     fn send_now(&self, _: &Session) -> Result<(), BridgeFailure> {
+        off()
+    }
+    fn run_command(&self, _: &str, _: &Session) -> Result<(), BridgeFailure> {
         off()
     }
     fn respond(&self, _: &PendingPrompt, _: &PromptResponse) -> Result<(), BridgeFailure> {
@@ -407,6 +415,10 @@ impl<S: Sources, A: Acting> BridgeBackend for LiveBackend<S, A> {
 
     fn send_now(&self, session: &Session) -> Result<(), BridgeFailure> {
         self.acting.send_now(session)
+    }
+
+    fn run_command(&self, command: &str, session: &Session) -> Result<(), BridgeFailure> {
+        self.acting.run_command(command, session)
     }
 
     fn pending_prompt(&self, request_id: &str) -> Option<PendingPrompt> {

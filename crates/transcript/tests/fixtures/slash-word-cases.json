@@ -1,0 +1,39 @@
+{
+  "commands": [
+    "compact",
+    "model",
+    "review",
+    "sd:approve",
+    "my-cmd_1.0"
+  ],
+  "cases": [
+    { "text": "/Users/x/a.png what is this", "word": null, "unknown": null },
+    { "text": "/Users/x/a.png", "word": null, "unknown": null },
+    { "text": "  /Users/x/a.png what is this", "word": null, "unknown": null },
+    { "text": "/tmp/foo/bar.txt", "word": null, "unknown": null },
+    { "text": "//double", "word": null, "unknown": null },
+    { "text": "/", "word": null, "unknown": null },
+    { "text": "/   ", "word": null, "unknown": null },
+    { "text": "", "word": null, "unknown": null },
+    { "text": "hello", "word": null, "unknown": null },
+    { "text": "see /Users/x/a.png", "word": null, "unknown": null },
+    { "text": "please run /nope", "word": null, "unknown": null },
+    { "text": "/café", "word": null, "unknown": null },
+    { "text": "/100%", "word": null, "unknown": null },
+    { "text": "/a!b", "word": null, "unknown": null },
+    { "text": "/a,b", "word": null, "unknown": null },
+    { "text": "/compact", "word": "compact", "unknown": null },
+    { "text": "/compact keep tests", "word": "compact", "unknown": null },
+    { "text": "  /review now", "word": "review", "unknown": null },
+    { "text": "/ model", "word": "model", "unknown": null },
+    { "text": "/review\nnow", "word": "review", "unknown": null },
+    { "text": "/COMPACT", "word": "COMPACT", "unknown": null },
+    { "text": "/sd:approve", "word": "sd:approve", "unknown": null },
+    { "text": "/approve", "word": "approve", "unknown": null },
+    { "text": "/my-cmd_1.0", "word": "my-cmd_1.0", "unknown": null },
+    { "text": "/mcp__server__tool arg", "word": "mcp__server__tool", "unknown": null },
+    { "text": "/nope", "word": "nope", "unknown": "nope" },
+    { "text": "/unknown arg", "word": "unknown", "unknown": "unknown" },
+    { "text": "  /Missing_Cmd-2.0 now", "word": "Missing_Cmd-2.0", "unknown": "Missing_Cmd-2.0" }
+  ]
+}

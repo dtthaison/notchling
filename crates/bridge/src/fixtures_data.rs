@@ -320,6 +320,33 @@ pub fn commands_not_loaded() -> wire::CommandsListResponseData {
     }
 }
 
+pub fn commands_compact_available() -> wire::CommandsListResponseData {
+    wire::CommandsListResponseData {
+        commands: vec![
+            Command {
+                name: "compact".into(),
+                description: "Summarize earlier messages".into(),
+                argument_hint: Some("[focus]".into()),
+                route: Some("compact".into()),
+                route_with_value: None,
+                source: Some("built_in".into()),
+                available: Some(true),
+            },
+            Command {
+                name: "mode".into(),
+                description: "Change mode".into(),
+                argument_hint: Some("[name]".into()),
+                route: Some("option".into()),
+                route_with_value: None,
+                source: Some("built_in".into()),
+                available: Some(true),
+            },
+        ],
+        reason: None,
+        complete: Some(true),
+    }
+}
+
 pub fn viz(include_entity: bool) -> BridgeViz {
     let spec = |kind| VizSpec {
         kind,

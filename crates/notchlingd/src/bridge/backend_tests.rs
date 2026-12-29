@@ -234,3 +234,28 @@ fn commands_from_asks_maps_every_tool_routes_and_reasons() {
     assert_eq!(agent.commands[0].route.as_deref(), Some("compact"));
     assert_eq!(agent.commands[0].available, Some(false));
 }
+
+#[test]
+fn phone_run_command_to_view_only_is_refused() {
+    let r = rig();
+    let err = phone(&r)
+        .run_command("/compact", &session(Control::ViewOnly))
+        .unwrap_err();
+    assert_eq!(err.message, "This session is view only.");
+}
+
+#[test]
+fn phone_run_command_when_acting_off_is_refused() {
+    let r = rig();
+    r.acting
+        .call(
+            &bridge_caller(),
+            ops::SETTINGS_SET_ACTING,
+            &json!({"on": false}),
+        )
+        .unwrap();
+    let err = phone(&r)
+        .run_command("/compact", &session(Control::Job(IDLE.into())))
+        .unwrap_err();
+    assert_eq!(err.message, ACTING_OFF);
+}

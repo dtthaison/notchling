@@ -1575,6 +1575,37 @@
       ],
       "additionalProperties": true
     },
+    "SessionCommandRequest": {
+      "type": "object",
+      "description": "Additive: runs an available compact slash command on a session. Refuses options, modes, and any other route. An older Mac refuses it as an unknown op.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "session.command"
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "The session's id."
+        },
+        "command": {
+          "type": "string",
+          "description": "The slash command line, such as /compact or /compact keep the tests."
+        },
+        "key": {
+          "type": "string",
+          "description": "One value the phone makes up for each command it sends and repeats unchanged on every retry so a retry runs once."
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "command"
+      ],
+      "additionalProperties": true
+    },
     "SessionImageBeginRequest": {
       "type": "object",
       "description": "Starts a photo upload.",
@@ -2388,6 +2419,10 @@
       "$ref": "#/$defs/SentResponse"
     },
     "SessionSendNowResponse": {
+      "description": "Done.",
+      "$ref": "#/$defs/SentResponse"
+    },
+    "SessionCommandResponse": {
       "description": "Done.",
       "$ref": "#/$defs/SentResponse"
     },
@@ -3392,6 +3427,9 @@
         },
         {
           "$ref": "#/$defs/SessionSendNowRequest"
+        },
+        {
+          "$ref": "#/$defs/SessionCommandRequest"
         },
         {
           "$ref": "#/$defs/SessionImageBeginRequest"

@@ -788,6 +788,7 @@ fn command_list_answers_for_every_tool() {
         working: false,
         needs_input: false,
         transcript_path: Some(codex_path.to_string_lossy().into_owned()),
+        turn_failed: None,
     });
     world.rows.push(ForeignRow {
         id: "agy:A1".into(),
@@ -798,6 +799,7 @@ fn command_list_answers_for_every_tool() {
         working: false,
         needs_input: false,
         transcript_path: Some(agy_path.to_string_lossy().into_owned()),
+        turn_failed: None,
     });
     let backend = LiveBackend::new(world, RecordingActing::default());
     for id in ["claude-1", "codex:C1", "agy:A1", "notchling:5a1b0001"] {

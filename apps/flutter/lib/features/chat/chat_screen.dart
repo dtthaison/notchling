@@ -69,12 +69,15 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
   int _unread = 0;
   SlashHold? _slashHold;
   String? _slashHoldText;
+  String _lastText = '';
+  bool _sending = false;
   StreamSubscription<String>? _transcripts;
   late final VoiceController _voice;
 
   @override
   void initState() {
     super.initState();
+    _controller.addListener(_onTextChanged);
     _voice = ref.read(voiceProvider.notifier);
     _transcripts = _voice.transcripts.listen(
       (String text) => insertAtCursor(_controller, text),
@@ -100,6 +103,7 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
 
   @override
   void dispose() {
+    _controller.removeListener(_onTextChanged);
     unawaited(_transcripts?.cancel());
     unawaited(_voice.cancel());
     _controller.dispose();
@@ -144,28 +148,75 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
     }
   }
 
-  Future<void> _send() async {
+  void _onTextChanged() {
     final String text = _controller.text;
-    final SlashCatalog catalog = ref.read(slashCatalogProvider(widget.sessionId));
-    final SlashHold? hold = slashHoldFor(text, catalog);
-    if (hold != null) {
+    if (text == _lastText) return;
+    _lastText = text;
+    if (_slashHold != null && text != _slashHoldText) {
       setState(() {
-        _slashHold = hold;
-        _slashHoldText = text;
+        _slashHold = null;
+        _slashHoldText = null;
       });
-      return;
     }
-    final ChatNotifier notifier = ref.read(
-      chatProvider(widget.sessionId).notifier,
-    );
-    if (await notifier.send(text)) {
-      _controller.clear();
-      if (mounted && _slashHold != null) {
-        setState(() {
-          _slashHold = null;
-          _slashHoldText = null;
-        });
+    if (text.trimLeft().startsWith('/')) {
+      unawaited(ref.read(slashCatalogProvider(widget.sessionId).notifier).refresh());
+    }
+  }
+
+  Future<void> _send() async {
+    if (_sending) return;
+    _sending = true;
+    try {
+      final String text = _controller.text;
+      if (text.trim().isEmpty) return;
+      SlashCatalog catalog = ref.read(slashCatalogProvider(widget.sessionId));
+      SlashHold? hold = slashHoldFor(text, catalog);
+      if (hold?.kind == SlashHoldKind.unknown) {
+        await ref.read(slashCatalogProvider(widget.sessionId).notifier).refreshForHold();
+        if (!mounted || _controller.text != text) return;
+        catalog = ref.read(slashCatalogProvider(widget.sessionId));
+        hold = slashHoldFor(text, catalog);
       }
+      if (hold?.kind == SlashHoldKind.compactUnsupported && canSendCompact(text, catalog)) {
+        final CompactResult result = await ref.read(chatProvider(widget.sessionId).notifier).runCompact(text);
+        if (!mounted) return;
+        if (result == CompactResult.sent) {
+          if (_controller.text == text) _controller.clear();
+          if (_slashHold != null) {
+            setState(() {
+              _slashHold = null;
+              _slashHoldText = null;
+            });
+          }
+        } else if (result == CompactResult.unsupported) {
+          setState(() {
+            _slashHold = hold;
+            _slashHoldText = text;
+          });
+        }
+        return;
+      }
+      if (hold != null) {
+        setState(() {
+          _slashHold = hold;
+          _slashHoldText = text;
+        });
+        return;
+      }
+      final ChatNotifier notifier = ref.read(
+        chatProvider(widget.sessionId).notifier,
+      );
+      if (await notifier.send(text)) {
+        if (mounted && _controller.text == text) _controller.clear();
+        if (mounted && _slashHold != null) {
+          setState(() {
+            _slashHold = null;
+            _slashHoldText = null;
+          });
+        }
+      }
+    } finally {
+      _sending = false;
     }
   }
 

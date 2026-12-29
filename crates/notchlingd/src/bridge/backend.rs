@@ -413,6 +413,19 @@ impl Acting for DaemonActing {
             .map(|_| ())
     }
 
+    fn run_command(&self, command: &str, session: &Session) -> Result<(), BridgeFailure> {
+        if let Some((node, id)) = self.remote_row(session)? {
+            return self.forward(
+                &node,
+                ops::SESSION_COMMAND,
+                json!({"id": id, "command": command}),
+            );
+        }
+        let id = self.row_of(session)?;
+        self.call(ops::SESSION_COMMAND, json!({"id": id, "command": command}))
+            .map(|_| ())
+    }
+
     fn respond(
         &self,
         prompt: &PendingPrompt,

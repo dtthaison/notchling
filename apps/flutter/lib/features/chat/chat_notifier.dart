@@ -139,6 +139,8 @@ class ChatState {
       );
 }
 
+enum CompactResult { sent, unsupported, failed }
+
 final chatProvider =
     NotifierProvider.family<ChatNotifier, ChatState, String>(ChatNotifier.new);
 
@@ -296,6 +298,35 @@ class ChatNotifier extends Notifier<ChatState> {
     state = state.copyWith(send: const SendIdle(), pending: <PendingSend>[...state.pending, entry]);
     unawaited(_deliver(entry));
     return true;
+  }
+
+  Future<CompactResult> runCompact(String text, {String? key}) async {
+    final String trimmed = text.trim();
+    if (trimmed.isEmpty) return CompactResult.failed;
+    final BridgeClient? client = clientForSession(ref, sessionId);
+    if (client == null) {
+      state = state.copyWith(send: SendFailed(text: trimmed));
+      return CompactResult.failed;
+    }
+    state = state.copyWith(send: const SendSending());
+    try {
+      await client.sessionCommand(sessionId, trimmed, key: key ?? newCommandKey());
+      if (!ref.mounted) return CompactResult.sent;
+      state = state.copyWith(send: const SendIdle());
+      return CompactResult.sent;
+    } on BridgeException catch (error) {
+      if (!ref.mounted) return CompactResult.failed;
+      if (error.isViewOnly) {
+        state = state.copyWith(send: SendFailed(text: trimmed, viewOnly: true));
+        return CompactResult.failed;
+      }
+      if (error.code == 'invalid' && error.message.toLowerCase().contains('no such op')) {
+        state = state.copyWith(send: const SendIdle());
+        return CompactResult.unsupported;
+      }
+      state = state.copyWith(send: SendFailed(text: trimmed));
+      return CompactResult.failed;
+    }
   }
 
   Future<void> _deliver(PendingSend entry) async {

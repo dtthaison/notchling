@@ -4,7 +4,7 @@ use super::hub::Hub;
 use super::uploads::{ImageStore, Uploads};
 use super::wire::{self, BridgeFailure};
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -35,6 +35,7 @@ pub struct Router {
     pub(crate) images: ImageStore,
     pub(crate) uploads: Uploads,
     send_now_gate: Mutex<HashMap<String, f64>>,
+    pub(crate) command_keys: Mutex<VecDeque<(String, String, String)>>,
     now: Arc<dyn Fn() -> f64 + Send + Sync>,
 }
 
@@ -53,6 +54,7 @@ impl Router {
             images: ImageStore::new(parts.images_dir),
             uploads: Uploads::default(),
             send_now_gate: Mutex::new(HashMap::new()),
+            command_keys: Mutex::new(VecDeque::new()),
             now: parts.now_ms,
         }
     }
@@ -272,6 +274,7 @@ impl Router {
             "web.snapshot" => self.web_snapshot(body, id, connection),
             "session.message" => self.session_message(body, connection),
             "session.sendNow" => self.session_send_now(body, connection),
+            "session.command" => self.session_command(body, connection),
             "session.image.begin" => self.image_begin(body, connection),
             "session.image.chunk" => self.image_chunk(body, connection),
             "session.image.end" => self.image_end(body, connection),

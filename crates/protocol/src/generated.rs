@@ -842,6 +842,22 @@ pub struct SessionSendNowRequest {
     pub key: Option<String>,
 }
 
+/// Additive: runs an available compact slash command on a session. Refuses options, modes, and any other route. An older Mac refuses it as an unknown op.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionCommandRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    /// The session's id.
+    pub session_id: String,
+    /// The slash command line, such as /compact or /compact keep the tests.
+    pub command: String,
+    /// One value the phone makes up for each command it sends and repeats unchanged on every retry so a retry runs once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
 /// Starts a photo upload.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1258,6 +1274,9 @@ pub type SessionMessageResponse = SentResponse;
 
 /// Done.
 pub type SessionSendNowResponse = SentResponse;
+
+/// Done.
+pub type SessionCommandResponse = SentResponse;
 
 /// Done.
 pub type SessionImageEndResponse = SentResponse;
@@ -3249,6 +3268,7 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "WebSnapshotRequest" => round::<WebSnapshotRequest>(value),
         "SessionMessageRequest" => round::<SessionMessageRequest>(value),
         "SessionSendNowRequest" => round::<SessionSendNowRequest>(value),
+        "SessionCommandRequest" => round::<SessionCommandRequest>(value),
         "SessionImageBeginRequest" => round::<SessionImageBeginRequest>(value),
         "SessionImageChunkRequest" => round::<SessionImageChunkRequest>(value),
         "SessionImageEndRequest" => round::<SessionImageEndRequest>(value),
@@ -3273,6 +3293,7 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "SentResponse" => round::<SentResponse>(value),
         "SessionMessageResponse" => round::<SessionMessageResponse>(value),
         "SessionSendNowResponse" => round::<SessionSendNowResponse>(value),
+        "SessionCommandResponse" => round::<SessionCommandResponse>(value),
         "SessionImageEndResponse" => round::<SessionImageEndResponse>(value),
         "SessionImageBeginResponse" => round::<SessionImageBeginResponse>(value),
         "SessionImageChunkResponse" => round::<SessionImageChunkResponse>(value),

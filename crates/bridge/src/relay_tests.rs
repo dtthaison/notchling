@@ -14,6 +14,10 @@ fn every_act_survives_being_stored_and_read_back() {
         HeldAct::SendNow {
             session_id: "m5/job-7".into(),
         },
+        HeldAct::Command {
+            session_id: "m5/job-7".into(),
+            command: "/compact keep tests".into(),
+        },
         HeldAct::Answer {
             request_id: "req-1".into(),
             session_id: "m5/job-7".into(),
