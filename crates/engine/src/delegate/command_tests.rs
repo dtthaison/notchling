@@ -855,26 +855,26 @@ fn running_counts_a_delegate_command_and_releases_on_return_and_panic() {
     let seen = Arc::new(AtomicUsize::new(0));
     let during = seen.clone();
     ok_rig.deps.outcome_seen = Some(Arc::new(move |_| {
-        during.store(running(), Ordering::SeqCst);
+        during.store(running_here().min(running()), Ordering::SeqCst);
     }));
-    let before = running();
+    let before = running_here();
     let ran = delegate(&ok_rig, &["codex", "--", "review"], None);
     assert_eq!(ran.code, 0);
     assert!(
         seen.load(Ordering::SeqCst) > before,
         "running() did not increase"
     );
-    assert_eq!(running(), before);
+    assert_eq!(running_here(), before);
 
     let mut panic_rig = rig(AcpFake::new());
     panic_rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
     let seen_panic = Arc::new(AtomicUsize::new(0));
     let during_panic = seen_panic.clone();
     panic_rig.deps.outcome_seen = Some(Arc::new(move |_| {
-        during_panic.store(running(), Ordering::SeqCst);
+        during_panic.store(running_here(), Ordering::SeqCst);
         panic!("boom");
     }));
-    let before = running();
+    let before = running_here();
     let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let _ = delegate(&panic_rig, &["codex", "--", "review"], None);
     }));
@@ -883,5 +883,5 @@ fn running_counts_a_delegate_command_and_releases_on_return_and_panic() {
         seen_panic.load(Ordering::SeqCst) > before,
         "running() did not increase before panic"
     );
-    assert_eq!(running(), before);
+    assert_eq!(running_here(), before);
 }
