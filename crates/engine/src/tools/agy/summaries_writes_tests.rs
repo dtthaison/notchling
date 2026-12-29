@@ -748,7 +748,11 @@ fn a_failed_read_is_tried_again_while_the_source_stays_the_same() {
     assert_eq!(children_cached(&root, &copies, Duration::ZERO, "base"), []);
     assert_eq!(steps(&root, &copies, Duration::ZERO, "base"), None);
 
+    let broken_at = std::fs::metadata(&copy).unwrap().modified().unwrap();
     std::fs::write(&copy, good).unwrap();
+    let file = std::fs::File::options().write(true).open(&copy).unwrap();
+    file.set_modified(broken_at).unwrap();
+    drop(file);
     let rows = rows_checked(&root, &copies, TEST_NOW, Duration::ZERO).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(
