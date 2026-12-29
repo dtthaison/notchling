@@ -1,4 +1,0 @@
----
-kind: fix
----
-Check setup now skips package scripts that edit files, watch, start servers, open a UI, or use npm's placeholder test script, and shows each command with the script text it runs on the approval card. Pending gates stop re-offering, clear on Not Now, Deny, request-off, or deleted/changed check files, and roll back if the Stop hook cannot be installed. Rewriting a deleted check file shows, approves, and runs every set, while `--file` refuses nightly or unreadable sets. Setup requests and offers resolve subfolders and worktrees to the repository's main checkout (keeping nested repositories separate), offers key on drafted commands using root-only file timestamps instead of walking the project tree, drafted files pass the environment variables each stack needs with a sandbox cache for Go, and the Allow action waits long enough for the first check run to finish.

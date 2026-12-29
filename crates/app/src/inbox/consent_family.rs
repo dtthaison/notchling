@@ -523,7 +523,7 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             let command = clean(args, "command", card::LIST)?;
             let runs = clean(args, "runs", card::STEPS)?;
             let body = match args.get("more").and_then(Value::as_u64).filter(|n| *n > 0) {
-                Some(more) => format!("{runs} {}", t::consent::checks_setup_script_more(more)),
+                Some(more) => [runs, t::consent::checks_setup_script_more(more)].join(" "),
                 None => runs,
             };
             format!(
