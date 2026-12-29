@@ -1741,6 +1741,58 @@ pub mod words {
             CODEX_MOVE_RECORD_DAMAGED.get()
         }
 
+        pub const CODEX_MENU_HEADER: Text = Text(0x1f012797);
+
+        pub fn codex_menu_header() -> &'static str {
+            CODEX_MENU_HEADER.get()
+        }
+
+        pub const CODEX_FOLLOW_ACTIVE: Text = Text(0x60761a42);
+
+        pub fn codex_follow_active() -> &'static str {
+            CODEX_FOLLOW_ACTIVE.get()
+        }
+
+        pub const CODEX_MENU_SIGNED_OUT: Text = Text(0xf5f22517);
+
+        pub fn codex_menu_signed_out() -> &'static str {
+            CODEX_MENU_SIGNED_OUT.get()
+        }
+
+        pub const CODEX_MENU_UNAVAILABLE: Text = Text(0x5508c808);
+
+        pub fn codex_menu_unavailable() -> &'static str {
+            CODEX_MENU_UNAVAILABLE.get()
+        }
+
+        pub const CODEX_MOVE_NOTE: Text = Text(0xc8468e74);
+
+        pub fn codex_move_note() -> &'static str {
+            CODEX_MOVE_NOTE.get()
+        }
+
+        pub const CODEX_MOVE_WAIT_TURN: Text = Text(0x174fbad3);
+
+        pub fn codex_move_wait_turn() -> &'static str {
+            CODEX_MOVE_WAIT_TURN.get()
+        }
+
+        pub fn codex_limit_summary(label: &str, left: &str) -> String {
+            crate::format(Text(0xfcdb6b7e), &[Arg::Str(label), Arg::Str(left)])
+        }
+
+        pub const CODEX_ACCOUNT_TIP_MOVING: Text = Text(0x3b8716e4);
+
+        pub fn codex_account_tip_moving() -> &'static str {
+            CODEX_ACCOUNT_TIP_MOVING.get()
+        }
+
+        pub const CODEX_MOVE_BAD_REPLY: Text = Text(0x30747efe);
+
+        pub fn codex_move_bad_reply() -> &'static str {
+            CODEX_MOVE_BAD_REPLY.get()
+        }
+
         pub const CODEX_DELETE_RUNNING: Text = Text(0xdf272ff9);
 
         pub fn codex_delete_running() -> &'static str {
@@ -5900,6 +5952,15 @@ pub(super) const MODULE: Module = Module {
         ("chat-codex-move-record-full", Body::Plain("Too many Codex sessions already have saved accounts. Remove an old session and try again.")),
         ("chat-codex-move-no-session", Body::Plain("No Codex session has that id.")),
         ("chat-codex-move-record-damaged", Body::Plain("Notchling's list of which account each Codex session uses is damaged.")),
+        ("chat-codex-menu-header", Body::Plain("This Session's Account")),
+        ("chat-codex-follow-active", Body::Plain("Follow the Active Account")),
+        ("chat-codex-menu-signed-out", Body::Plain("Signed out")),
+        ("chat-codex-menu-unavailable", Body::Plain("Unavailable")),
+        ("chat-codex-move-note", Body::Plain("Picking one moves this session for its next turn.")),
+        ("chat-codex-move-wait-turn", Body::Plain("Wait for this turn to finish before moving.")),
+        ("chat-codex-limit-summary", Body::Parts(&[Part::Str(0), Part::Lit(" "), Part::Str(1), Part::Lit("% left")])),
+        ("chat-codex-account-tip-moving", Body::Plain("Moving this session to another account…")),
+        ("chat-codex-move-bad-reply", Body::Plain("The daemon didn't say which account the session uses now.")),
         ("chat-codex-delete-running", Body::Plain("This Codex session is still busy. Try deleting it again when it has finished.")),
         ("chat-codex-history-conflict", Body::Plain("This session changed in both places, so both copies were kept.")),
         ("chat-codex-history-pending", Body::Plain("This turn's reply couldn't be copied to the session history yet. It will be tried again before the next turn.")),

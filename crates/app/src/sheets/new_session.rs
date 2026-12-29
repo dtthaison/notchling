@@ -135,18 +135,21 @@ pub fn accounts(
     };
     let mut list: Vec<AccountChoice> = targets
         .iter()
-        .map(|t| match &t.place {
-            Place::Main => claude(&t.title, t::chat::sheet_main_login(), Pick::Claude(None)),
-            Place::Lane(path) => claude(
-                &t.title,
-                t::chat::sheet_lane(),
-                Pick::Claude(Some(path.clone())),
-            ),
-            Place::Saved(account) => claude(
-                &t.title,
-                t::chat::sheet_opens_lane(),
-                Pick::ClaudeSaved(account.clone()),
-            ),
+        .filter_map(|t| {
+            Some(match &t.place {
+                Place::Main => claude(&t.title, t::chat::sheet_main_login(), Pick::Claude(None)),
+                Place::Lane(path) => claude(
+                    &t.title,
+                    t::chat::sheet_lane(),
+                    Pick::Claude(Some(path.clone())),
+                ),
+                Place::Saved(account) => claude(
+                    &t.title,
+                    t::chat::sheet_opens_lane(),
+                    Pick::ClaudeSaved(account.clone()),
+                ),
+                Place::Active | Place::Account(_) => return None,
+            })
         })
         .collect();
     if list.is_empty() {

@@ -209,3 +209,68 @@ fn the_settings_limit_rows_reach_the_daemon_as_set_mode() {
     assert!(Call::limits_setting("hideNotch", &json!(true)).is_none());
     assert!(Call::limits_setting("limitMode", &json!(3)).is_none());
 }
+
+#[test]
+fn lanes_reply_reads_codex_support_and_accounts_tolerantly() {
+    let reply = parse_lanes_reply(&json!({
+        "lanes": [{"name": "night", "path": "lanes/night", "accountID": "a2", "email": "ops@example.com"}],
+        "codexLanesSupported": true,
+        "codexAccounts": [
+            {
+                "id": "raw-1",
+                "opaqueId": "acct-1111111111111111",
+                "label": "a***@e***.com",
+                "organization": "personal",
+                "active": true,
+                "signedIn": true,
+                "limits": {"fetched": 10.0, "groups": [{"name": "Codex", "bars": [
+                    {"label": "5h", "kind": "session", "percent": 25.0, "resets_at": 99.0}
+                ]}]},
+                "sessions": 2
+            },
+            {
+                "id": "raw-2",
+                "opaqueId": "acct-2222222222222222",
+                "label": "b***@e***.com",
+                "organization": "personal",
+                "active": false,
+                "signedIn": false,
+                "limits": null,
+                "sessions": 1
+            },
+            {
+                "id": "raw-3",
+                "opaqueId": "acct-3333333333333333",
+                "label": "c***@e***.com",
+                "organization": "work",
+                "active": false,
+                "signedIn": null,
+                "sessions": 0
+            },
+            {"label": "missing id"}
+        ]
+    }));
+    assert_eq!(reply.lanes.len(), 1);
+    assert!(reply.codex_supported);
+    assert_eq!(reply.codex_accounts.len(), 3);
+    assert_eq!(
+        reply.codex_accounts[0].opaque_id.as_deref(),
+        Some("acct-1111111111111111")
+    );
+    assert_eq!(
+        reply.codex_accounts[0].organization.as_deref(),
+        Some("personal")
+    );
+    assert!(reply.codex_accounts[0].active);
+    assert_eq!(reply.codex_accounts[0].signed_in, Some(true));
+    assert_eq!(reply.codex_accounts[0].sessions, 2);
+    assert!(reply.codex_accounts[0].limits.is_some());
+    assert_eq!(reply.codex_accounts[1].signed_in, Some(false));
+    assert!(reply.codex_accounts[1].limits.is_none());
+    assert_eq!(reply.codex_accounts[2].signed_in, None);
+    assert_eq!(
+        reply.codex_accounts[2].organization.as_deref(),
+        Some("work")
+    );
+    assert_eq!(parse_lanes_reply(&Value::Null), LanesReply::default());
+}

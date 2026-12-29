@@ -14,6 +14,8 @@ mod claude_picks;
 #[cfg(test)]
 mod claude_picks_tests;
 mod cluster;
+#[cfg(test)]
+mod codex_account_tests;
 mod completed;
 mod composer;
 mod composer_suggestion;

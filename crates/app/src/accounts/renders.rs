@@ -434,6 +434,8 @@ pub fn snapshot(shown: Shown) -> Snapshot {
             account_id: Some("a2".into()),
             email: Some("ops@example.com".into()),
         }],
+        codex_lanes_supported: false,
+        codex_accounts: Vec::new(),
         providers: ProviderList {
             accounts_on: on,
             providers: vec![desktop, codex, antigravity],

@@ -377,6 +377,16 @@ impl SessionSource {
         state.generation += 1;
     }
 
+    pub fn set_session_account(
+        &self,
+        id: &str,
+        account: Option<crate::tools::live::SessionAccount>,
+    ) {
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.tools.set_account(id, account);
+        state.generation += 1;
+    }
+
     fn with_link(link: Link) -> SessionSource {
         SessionSource {
             shared: Arc::new(Shared {

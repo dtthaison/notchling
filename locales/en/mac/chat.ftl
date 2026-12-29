@@ -520,6 +520,24 @@ chat-codex-move-record-full = Too many { -brand-codex } sessions already have sa
 chat-codex-move-no-session = No { -brand-codex } session has that id.
 # Error when moving a Codex session, if Notchling's list of which account each session uses is damaged.
 chat-codex-move-record-damaged = { -brand-notchling }'s list of which account each { -brand-codex } session uses is damaged.
+# Section header above the account choices in Chat's Codex account menu.
+chat-codex-menu-header = This Session's Account
+# Menu row in Chat's Codex account menu: clears the session's pinned account so future turns use whichever Codex account is active.
+chat-codex-follow-active = Follow the Active Account
+# Detail line on a disabled Codex account row in Chat's account menu when that saved account is signed out.
+chat-codex-menu-signed-out = Signed out
+# Detail line on a disabled Codex account row in Chat's account menu when that saved account has no id that can be moved to.
+chat-codex-menu-unavailable = Unavailable
+# Short note under the account rows in Chat's Codex account menu.
+chat-codex-move-note = Picking one moves this session for its next turn.
+# Short note under the disabled account rows in Chat's Codex account menu while a turn is running.
+chat-codex-move-wait-turn = Wait for this turn to finish before moving.
+# One usage bar in a Codex account row's detail line in Chat's account menu. $label is a short window label such as 5h or Week; $left is the rounded whole-number percentage remaining.
+chat-codex-limit-summary = { $label } { $left }% left
+# Tooltip on Chat's Codex account button while a session move is in flight.
+chat-codex-account-tip-moving = Moving this session to another account…
+# Error when the daemon answered a Codex session move without saying which account the session now uses.
+chat-codex-move-bad-reply = The daemon didn't say which account the session uses now.
 # Error when deleting a Codex session that still runs a turn or is being moved to another account.
 chat-codex-delete-running = This { -brand-codex } session is still busy. Try deleting it again when it has finished.
 chat-codex-history-conflict = This session changed in both places, so both copies were kept.

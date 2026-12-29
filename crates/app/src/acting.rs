@@ -470,6 +470,13 @@ impl Request {
         )
     }
 
+    pub fn move_codex_session(id: &str, account: &str) -> Request {
+        Request::new(
+            ops::SESSION_MOVE,
+            json!({ "id": id, "tool": "codex", "account": account }),
+        )
+    }
+
     pub fn machines_remote(folder: &str) -> Request {
         Request::new(ops::MACHINES_REMOTE, json!({ "folder": folder }))
     }

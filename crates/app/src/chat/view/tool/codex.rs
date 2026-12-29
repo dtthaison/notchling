@@ -2,7 +2,9 @@ use gpui::{App, Context};
 use notchling_locale as t;
 
 use super::super::outbox_rows::send_request;
-use super::{active_email, AccountButton, ChatTool};
+use super::{AccountButton, ChatTool};
+use crate::accounts::codex_menu;
+use crate::accounts::menu::{AccountMenu, Target};
 use crate::accounts::model::CODEX;
 use crate::acting::Request;
 use crate::chat::data::Session;
@@ -115,30 +117,82 @@ impl ChatTool for Codex {
         cx.notify();
     }
 
-    fn account(&self, view: &ChatView) -> Option<AccountButton> {
+    fn account(&self, view: &ChatView, session: &Session) -> Option<AccountButton> {
+        let id = &session.agent.id;
+        let text = codex_menu::account_label(&view.accounts.snapshot(), view.pinned_account(id))?;
+        let tip = if view.tools.moving_account.contains(id) {
+            t::chat::codex_account_tip_moving()
+        } else {
+            t::chat::codex_account_tip()
+        };
         Some(AccountButton {
-            text: active_email(view, CODEX)?,
-            tip: t::chat::codex_account_tip().to_owned(),
+            text,
+            tip: tip.to_owned(),
         })
     }
 
     fn account_click(&self, view: &mut ChatView, cx: &mut Context<ChatView>) {
-        view.open_accounts_sheet(Some(CODEX), cx);
+        let selected = view.selected.as_deref();
+        if selected.is_some_and(|id| view.tools.moving_account.contains(id)) {
+            return;
+        }
+        if view.menu().is_some() {
+            view.toggle_account_menu(cx);
+        } else {
+            view.open_accounts_sheet(Some(CODEX), cx);
+        }
     }
 
-    fn limits(&self, view: &ChatView, _session: &Session) -> Option<Shown> {
+    fn account_menu(&self, view: &ChatView, session: &Session) -> Option<AccountMenu> {
+        let id = &session.agent.id;
+        if is_draft(id) {
+            return None;
+        }
+        let running = view.turn_here(id) || self.working(session);
+        codex_menu::account_menu(&view.accounts.snapshot(), view.pinned_account(id), running)
+    }
+
+    fn account_move(
+        &self,
+        view: &mut ChatView,
+        id: String,
+        target: Target,
+        cx: &mut Context<ChatView>,
+    ) {
+        if view.tools.moving_account.contains(&id) {
+            return;
+        }
+        let Some(request) = codex_menu::move_request(&id, &target.place) else {
+            return;
+        };
+        view.tools.moving_account.insert(id.clone());
+        let acts = view.acts(cx);
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let reply = acts.actions.send(&request)?;
+                    codex_menu::parse_move_reply(&reply).map_err(str::to_owned)
+                })
+                .await;
+            this.update(cx, |view, cx| view.finish_account_move(&id, result, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn account_provider(&self) -> Option<&'static str> {
+        Some(CODEX)
+    }
+
+    fn limits(&self, view: &ChatView, session: &Session) -> Option<Shown> {
         let s = view.accounts.snapshot();
-        let codex = s.providers.providers.iter().find(|p| p.id == CODEX)?;
-        let active = codex.active_id.as_ref()?;
-        let report = s.usage.get(CODEX)?.get(active)?;
+        let pinned = view.pinned_account(&session.agent.id);
+        let (report, plan) = codex_menu::limits_for_session(&s, pinned)?;
         Some(Shown {
-            pools: vec![rules::Pool::unnamed(rules::codex_limits(report))],
+            pools: vec![rules::Pool::unnamed(rules::codex_limits(&report))],
             fetched: Some(report.fetched),
-            plan: codex
-                .accounts
-                .iter()
-                .find(|a| &a.id == active)
-                .and_then(|a| a.plan.clone()),
+            plan,
             provider: CODEX,
         })
     }

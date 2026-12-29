@@ -86,6 +86,8 @@ pub struct ChatTools {
     pub live: ToolLive,
     pub elsewhere: Arc<BTreeSet<String>>,
     pub failed_rows: Arc<BTreeMap<String, String>>,
+    pub others_accounts: Arc<BTreeMap<String, crate::tools::live::SessionAccount>>,
+    pub moving_account: HashSet<String>,
     pub job_marks: Arc<crate::session_source::JobMarks>,
     pub held: BTreeSet<String>,
     pub drafts: HashMap<String, String>,
@@ -154,6 +156,8 @@ impl ChatTools {
             live: ToolLive::default(),
             elsewhere: Arc::default(),
             failed_rows: Arc::default(),
+            others_accounts: Arc::default(),
+            moving_account: HashSet::new(),
             job_marks: Arc::default(),
             held: BTreeSet::new(),
             drafts,
@@ -442,10 +446,11 @@ impl ChatView {
         let others = view.others.unwrap_or_default();
         self.tools.elsewhere = others.elsewhere;
         self.tools.failed_rows = others.failed;
+        self.tools.others_accounts = others.accounts;
         self.tools.job_marks = view.job_marks;
     }
 
-    fn turn_here(&self, row: &str) -> bool {
+    pub(super) fn turn_here(&self, row: &str) -> bool {
         self.tools.live.is_working(row) || self.tools.held.contains(row)
     }
 

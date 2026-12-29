@@ -127,7 +127,7 @@ impl ChatTool for Notchling {
         view.set_notchling_option(menu, value, cx);
     }
 
-    fn account(&self, _view: &ChatView) -> Option<AccountButton> {
+    fn account(&self, _view: &ChatView, _session: &Session) -> Option<AccountButton> {
         None
     }
 

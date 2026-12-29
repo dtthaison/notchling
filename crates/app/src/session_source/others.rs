@@ -8,6 +8,7 @@ use notchling_local_api::{ops, topics, Client, ClientError, ClientKind, ConnectO
 use serde_json::{json, Value};
 
 use super::{Shared, SourceConfig};
+use crate::tools::live::{parse_session_account, SessionAccount};
 
 const FIRST_LIST_WAIT: Duration = Duration::from_secs(1);
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -19,6 +20,7 @@ pub struct Others {
     pub elsewhere: Arc<BTreeSet<String>>,
     pub failed: Arc<BTreeMap<String, String>>,
     pub went_on: Arc<BTreeSet<String>>,
+    pub accounts: Arc<BTreeMap<String, SessionAccount>>,
 }
 
 impl Others {
@@ -29,6 +31,7 @@ impl Others {
             elsewhere: Arc::default(),
             failed: Arc::default(),
             went_on: Arc::default(),
+            accounts: Arc::default(),
         }
     }
 
@@ -40,6 +43,7 @@ impl Others {
     fn marking<'a>(mut self, rows: impl Iterator<Item = &'a Value> + Clone) -> Others {
         self.elsewhere = Arc::new(flagged_ids(rows.clone(), "elsewhere"));
         self.went_on = Arc::new(flagged_ids(rows.clone(), "wentOn"));
+        self.accounts = Arc::new(rows.clone().filter_map(row_account).collect());
         self.failed = Arc::new(rows.filter_map(turn_failed).collect());
         self
     }
@@ -60,6 +64,11 @@ impl Others {
         )
         .marking(list.iter())
     }
+}
+
+fn row_account(row: &Value) -> Option<(String, SessionAccount)> {
+    let id = row.get("id")?.as_str()?;
+    Some((id.to_owned(), parse_session_account(row)?))
 }
 
 fn turn_failed(row: &Value) -> Option<(String, String)> {
@@ -181,6 +190,9 @@ impl Shared {
                 for id in now.ids().filter(|id| !had.contains(id)) {
                     state.tools.listed_again(id);
                 }
+            }
+            for id in others.iter().flat_map(Others::ids) {
+                state.tools.accounts.remove(id);
             }
             for id in others.iter().flat_map(|now| now.went_on.iter()) {
                 state.tools.went_on(id);

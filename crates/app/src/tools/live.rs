@@ -6,9 +6,28 @@ use serde_json::Value;
 
 use super::requests::{RowTool, AGY_PREFIX};
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionAccount {
+    pub id: String,
+    pub label: String,
+}
+
+pub fn parse_session_account(row: &Value) -> Option<SessionAccount> {
+    let account = row.get("account")?;
+    let id = text(account, "id").filter(|id| !id.is_empty())?;
+    let label = text(account, "label")
+        .filter(|label| !label.is_empty())
+        .unwrap_or(id);
+    Some(SessionAccount {
+        id: id.to_owned(),
+        label: label.to_owned(),
+    })
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ToolLive {
     pub rows: BTreeMap<String, Option<Agent>>,
+    pub accounts: BTreeMap<String, Option<SessionAccount>>,
     pub codex_running: BTreeSet<String>,
     pub codex_ended: BTreeSet<String>,
     pub codex_waiting: BTreeMap<String, usize>,
@@ -100,6 +119,7 @@ impl ToolLive {
                 };
                 match data.get("row") {
                     Some(Value::Null) | None => {
+                        self.accounts.remove(id);
                         if data.get("deleted").and_then(Value::as_bool) == Some(true) {
                             self.deleted.insert(id.to_owned());
                             self.rows.insert(id.to_owned(), None);
@@ -110,6 +130,7 @@ impl ToolLive {
                     Some(row) => {
                         if let Ok(agent) = serde_json::from_value::<Agent>(row.clone()) {
                             self.rows.insert(id.to_owned(), Some(agent));
+                            self.set_account(id, parse_session_account(row));
                         }
                     }
                 }
@@ -240,6 +261,10 @@ impl ToolLive {
         self.codex_waiting.get(id).copied().unwrap_or(0)
     }
 
+    pub fn set_account(&mut self, id: &str, account: Option<SessionAccount>) {
+        self.accounts.insert(id.to_owned(), account);
+    }
+
     pub fn overlay(&self, rows: &mut Vec<Agent>) {
         rows.retain(|a| {
             RowTool::of(&a.id).is_none_or(|tool| tool == RowTool::Claude)
@@ -274,6 +299,10 @@ impl ToolLive {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "live_account_tests.rs"]
+mod account_tests;
 
 #[cfg(test)]
 mod tests {
