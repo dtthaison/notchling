@@ -169,7 +169,11 @@ pub fn main_project(root: &Path) -> Option<PathBuf> {
         return None;
     }
     let inside = root.strip_prefix(&top).ok()?;
-    Some(main.join(inside))
+    if inside.as_os_str().is_empty() {
+        Some(main)
+    } else {
+        Some(main.join(inside))
+    }
 }
 
 pub fn full_args(root: &Path) -> Value {

@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub enum WriteFail {
     Link,
     NotAFile,
+    Exists,
     Io(String),
     Unsupported,
 }
@@ -16,6 +17,7 @@ impl WriteFail {
         match self {
             WriteFail::Link => "link",
             WriteFail::NotAFile => "not_a_file",
+            WriteFail::Exists => "file_exists",
             WriteFail::Io(_) => "write_failed",
             WriteFail::Unsupported => "unsupported",
         }
@@ -176,6 +178,60 @@ mod unix {
         let _ = std::fs::File::from(at).sync_all();
         Ok(())
     }
+
+    pub fn write_new_in(at: OwnedFd, name: &str, bytes: &[u8]) -> Result<(), WriteFail> {
+        use std::io::Write;
+        let file_name = c_str(name.as_bytes())?;
+        if let Some(st) = stat_of(&at, &file_name)? {
+            return match kind(st.st_mode, libc::S_IFREG) {
+                Ok(()) => Err(WriteFail::Exists),
+                Err(fail) => Err(fail),
+            };
+        }
+        let tmp = c_str(super::temp_name(name).as_bytes())?;
+        let flags =
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        let mode: libc::c_uint = 0o644;
+        let raw = unsafe { libc::openat(at.as_raw_fd(), tmp.as_ptr(), flags, mode) };
+        if raw < 0 {
+            return Err(last());
+        }
+        let mut file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(raw) });
+        let written = file.write_all(bytes).and_then(|()| file.sync_all());
+        drop(file);
+        let linked = written
+            .map_err(|e| WriteFail::Io(e.to_string()))
+            .and_then(|()| {
+                let r = unsafe {
+                    libc::linkat(
+                        at.as_raw_fd(),
+                        tmp.as_ptr(),
+                        at.as_raw_fd(),
+                        file_name.as_ptr(),
+                        0,
+                    )
+                };
+                if r < 0 {
+                    let err = std::io::Error::last_os_error();
+                    if err.raw_os_error() == Some(libc::EEXIST) {
+                        return match stat_of(&at, &file_name)? {
+                            Some(st) => match kind(st.st_mode, libc::S_IFREG) {
+                                Ok(()) => Err(WriteFail::Exists),
+                                Err(fail) => Err(fail),
+                            },
+                            None => Err(WriteFail::Exists),
+                        };
+                    }
+                    Err(WriteFail::Io(err.to_string()))
+                } else {
+                    Ok(())
+                }
+            });
+        unsafe { libc::unlinkat(at.as_raw_fd(), tmp.as_ptr(), 0) };
+        linked?;
+        let _ = std::fs::File::from(at).sync_all();
+        Ok(())
+    }
 }
 
 #[cfg(unix)]
@@ -192,7 +248,31 @@ pub fn write_under(root: &Path, dirs: &[&str], name: &str, bytes: &[u8]) -> Resu
     unix::write_in(at, name, bytes)
 }
 
+#[cfg(unix)]
+pub fn write_under_new(
+    root: &Path,
+    dirs: &[&str],
+    name: &str,
+    bytes: &[u8],
+) -> Result<(), WriteFail> {
+    if !dirs.iter().all(|d| ok_part(d)) || !ok_part(name) {
+        return Err(WriteFail::Io(
+            "the path is not a plain relative path".to_string(),
+        ));
+    }
+    let mut at = unix::open_root(root)?;
+    for dir in dirs {
+        at = unix::open_dir(&at, dir)?;
+    }
+    unix::write_new_in(at, name, bytes)
+}
+
 #[cfg(not(unix))]
 pub fn write_under(_: &Path, _: &[&str], _: &str, _: &[u8]) -> Result<(), WriteFail> {
+    Err(WriteFail::Unsupported)
+}
+
+#[cfg(not(unix))]
+pub fn write_under_new(_: &Path, _: &[&str], _: &str, _: &[u8]) -> Result<(), WriteFail> {
     Err(WriteFail::Unsupported)
 }

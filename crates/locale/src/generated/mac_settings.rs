@@ -4289,6 +4289,22 @@ pub mod words {
             CHECKS_SETS_NONE.get()
         }
 
+        pub const CHECKS_SET_UP: Text = Text(0x387fa0e3);
+
+        pub fn checks_set_up() -> &'static str {
+            CHECKS_SET_UP.get()
+        }
+
+        pub const CHECKS_SETUP_OPENED: Text = Text(0xff29a158);
+
+        pub fn checks_setup_opened() -> &'static str {
+            CHECKS_SETUP_OPENED.get()
+        }
+
+        pub fn checks_setup_failed(why: &str) -> String {
+            crate::format(Text(0xfe95702c), &[Arg::Str(why)])
+        }
+
         pub fn checks_sets_failed(why: &str) -> String {
             crate::format(Text(0xd58e644e), &[Arg::Str(why)])
         }
@@ -5689,6 +5705,9 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-open-pull", Body::Plain("Open Pull Request")),
         ("settings-checks-upgrades-card", Body::Parts(&[Part::Lit("Card: "), Part::Str(0)])),
         ("settings-checks-sets-none", Body::Plain("This project has no .notchling/checks.json yet.")),
+        ("settings-checks-set-up", Body::Plain("Set Up")),
+        ("settings-checks-setup-opened", Body::Plain("Opened a setup card in the Inbox.")),
+        ("settings-checks-setup-failed", Body::Parts(&[Part::Lit("Couldn't open the setup card: "), Part::Str(0)])),
         ("settings-checks-sets-failed", Body::Parts(&[Part::Lit("Couldn't read the check sets: "), Part::Str(0)])),
         ("settings-checks-set-approved", Body::Plain("Approved")),
         ("settings-checks-set-changed", Body::Plain("Changed Since Approval")),

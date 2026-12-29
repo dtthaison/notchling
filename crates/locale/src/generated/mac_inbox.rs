@@ -469,6 +469,12 @@ pub mod words {
             CHECKS_OFFER_DETAIL.get()
         }
 
+        pub const CHECKS_OFFER_DETAIL_DRAFT: Text = Text(0xa041d2c4);
+
+        pub fn checks_offer_detail_draft() -> &'static str {
+            CHECKS_OFFER_DETAIL_DRAFT.get()
+        }
+
         pub const CHECKS_OFFER_SET_UP: Text = Text(0x4ffde6e9);
 
         pub fn checks_offer_set_up() -> &'static str {
@@ -1227,6 +1233,7 @@ pub(super) const MODULE: Module = Module {
         ("inbox-checks-gate-slow-detail", Body::Parts(&[Part::Lit("The fast set ran past "), Part::Str(0), Part::Lit(" s three times in a row, so agents ended their turns before it finished. Move the slowest step to the full set.")])),
         ("inbox-checks-offer-title", Body::Parts(&[Part::Lit("Set up checks for "), Part::Str(0), Part::Lit("?")])),
         ("inbox-checks-offer-detail", Body::Plain("An agent is working here. Set Up shows one card to approve its check sets, turn on Gate on Stop and add the Stop hook, as needed.")),
+        ("inbox-checks-offer-detail-draft", Body::Plain("An agent is working here. Set Up shows one card to write .notchling/checks.json, approve and run its checks, and turn on Gate on Stop.")),
         ("inbox-checks-offer-set-up", Body::Plain("Set Up")),
         ("inbox-checks-offer-not-now", Body::Plain("Not Now")),
         ("inbox-checks-approved-from", Body::Parts(&[Part::Lit("approved in "), Part::Str(0)])),

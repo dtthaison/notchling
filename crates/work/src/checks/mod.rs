@@ -6,6 +6,7 @@ pub use notchling_engine::checks::ci;
 pub use notchling_engine::checks::config;
 pub mod corrections;
 pub mod detect;
+pub mod draft;
 pub mod evals;
 pub mod features;
 pub mod features_draft;
@@ -299,3 +300,11 @@ mod features_draft_tests;
 #[cfg(test)]
 #[path = "reviewer_tests.rs"]
 mod reviewer_tests;
+
+#[cfg(test)]
+#[path = "draft_tests.rs"]
+mod draft_tests;
+
+#[cfg(test)]
+#[path = "draft_real_tests.rs"]
+mod draft_real_tests;

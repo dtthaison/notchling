@@ -171,6 +171,8 @@ inbox-checks-gate-slow-detail = The fast set ran past { $seconds } s three times
 inbox-checks-offer-title = Set up checks for { $project }?
 # Detail of that card: what Set Up does.
 inbox-checks-offer-detail = An agent is working here. Set Up shows one card to approve its check sets, turn on Gate on Stop and add the Stop hook, as needed.
+# Detail of that card when the project has no .notchling/checks.json yet and Notchling drafted one.
+inbox-checks-offer-detail-draft = An agent is working here. Set Up shows one card to write .notchling/checks.json, approve and run its checks, and turn on Gate on Stop.
 # Button on that card: show the setup card.
 inbox-checks-offer-set-up = Set Up
 # Button on that card: don't offer again until the project's checks file changes.
