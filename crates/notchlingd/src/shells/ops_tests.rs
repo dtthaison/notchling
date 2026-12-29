@@ -18,16 +18,20 @@ impl Drop for Home {
 }
 
 fn launch_line(n: usize, command: &str, id: &str, at: &str) -> String {
-    launch_line_at(n, command, id, at, &format!("/tmp/nl-fake/{id}.output"))
-}
-
-fn launch_line_at(n: usize, command: &str, id: &str, at: &str, output: &str) -> String {
     let call = json!({"type":"assistant","timestamp":at,"message":{"role":"assistant","content":[
         {"type":"tool_use","id":format!("toolu_{n}"),"name":"Bash","input":{"command":command,"run_in_background":true}}]}});
     let result = json!({"type":"user","timestamp":at,"message":{"role":"user","content":[
         {"type":"tool_result","tool_use_id":format!("toolu_{n}"),"is_error":false,
-         "content":format!("Command running in background with ID: {id}. Output is being written to: {output}")}]}});
+         "content":format!("Command running in background with ID: {id}. Output is being written to: /tmp/nl-fake/{id}.output")}]}});
     format!("{call}\n{result}\n")
+}
+
+fn launch_line_at(n: usize, command: &str, id: &str, at: &str, output: &str) -> String {
+    let output = json!(output).to_string();
+    launch_line(n, command, id, at).replace(
+        &format!("written to: /tmp/nl-fake/{id}.output"),
+        &format!("written to: {}", output.trim_matches('"')),
+    )
 }
 
 fn described_launch_line(n: usize, command: &str, description: &str, id: &str, at: &str) -> String {
