@@ -340,8 +340,14 @@ impl CodexStore {
             .join(format!("{}-delegates", Tool::Codex.raw()))
     }
 
-    fn seat_dirs(&self) -> Vec<PathBuf> {
-        fs::read_dir(self.seat_root())
+    fn lane_root(&self) -> PathBuf {
+        self.paths
+            .state_dir
+            .join(format!("{}-lanes", Tool::Codex.raw()))
+    }
+
+    fn list_dirs(root: &Path) -> Vec<PathBuf> {
+        fs::read_dir(root)
             .map(|entries| {
                 entries
                     .filter_map(Result::ok)
@@ -352,8 +358,45 @@ impl CodexStore {
             .unwrap_or_default()
     }
 
+    fn all_seat_dirs(&self) -> Vec<PathBuf> {
+        let mut dirs = Self::list_dirs(&self.seat_root());
+        dirs.extend(Self::list_dirs(&self.lane_root()));
+        dirs
+    }
+
+    pub fn seat_homes(&self) -> Vec<PathBuf> {
+        self.all_seat_dirs()
+    }
+
+    fn under_root(dir: &Path, root: &Path) -> Option<String> {
+        let parent = dir.parent()?;
+        let same = parent == root
+            || parent
+                .canonicalize()
+                .ok()
+                .is_some_and(|real| root.canonicalize().ok() == Some(real));
+        if !same {
+            return None;
+        }
+        let name = dir.file_name()?.to_str()?;
+        crate::delegate::quota_switch::valid_seat_account(name).then(|| name.to_owned())
+    }
+
+    fn gate_dir_for(&self, dir: &Path) -> Option<PathBuf> {
+        let account = Self::under_root(dir, &self.lane_root())
+            .or_else(|| Self::under_root(dir, &self.seat_root()))?;
+        home(&self.paths.state_dir, &account)
+    }
+
+    fn sibling_dir(&self, dir: &Path) -> Option<PathBuf> {
+        if let Some(account) = Self::under_root(dir, &self.lane_root()) {
+            return Some(self.seat_root().join(account));
+        }
+        Self::under_root(dir, &self.seat_root()).map(|account| self.lane_root().join(account))
+    }
+
     pub(super) fn seats_of(&self, id: &str) -> Vec<PathBuf> {
-        self.seat_dirs()
+        self.all_seat_dirs()
             .into_iter()
             .filter(|dir| {
                 read_file(&dir.join("login.id")).as_deref() == Some(id.as_bytes())
@@ -366,11 +409,17 @@ impl CodexStore {
 
     pub(super) fn hold_seats(&self, id: &str) -> Result<Vec<fs::File>, SeatError> {
         let mut held = Vec::new();
+        let mut locked = Vec::new();
         for dir in self.seats_of(id) {
-            let gate = try_gate(&dir, Tool::Codex, true).map_err(|e| match e {
-                fs::TryLockError::WouldBlock => SeatError::Busy,
-                fs::TryLockError::Error(_) => SeatError::Lock,
-            })?;
+            let lock_dir = self.gate_dir_for(&dir).ok_or(SeatError::Lock)?;
+            if !locked.contains(&lock_dir) {
+                let gate = try_gate(&lock_dir, Tool::Codex, true).map_err(|e| match e {
+                    fs::TryLockError::WouldBlock => SeatError::Busy,
+                    fs::TryLockError::Error(_) => SeatError::Lock,
+                })?;
+                locked.push(lock_dir);
+                held.push(gate);
+            }
             if has_login(&dir) && !self.deps.procs.reads_env() {
                 return Err(SeatError::Unsupported);
             }
@@ -378,7 +427,6 @@ impl CodexStore {
                 return Err(SeatError::Busy);
             }
             self.recover_seat(&dir)?;
-            held.push(gate);
         }
         Ok(held)
     }
@@ -424,8 +472,11 @@ impl CodexStore {
 
     pub(super) fn sweep_seats(&self) {
         self.sweep_abandoned_lanes();
-        for dir in self.seat_dirs() {
-            if let Ok(_gate) = try_gate(&dir, Tool::Codex, true).map(Gate) {
+        for dir in self.all_seat_dirs() {
+            let Some(lock_dir) = self.gate_dir_for(&dir) else {
+                continue;
+            };
+            if let Ok(_gate) = try_gate(&lock_dir, Tool::Codex, true).map(Gate) {
                 if has_login(&dir) && !self.seat_used(&dir) {
                     let _ = self.recover_seat(&dir);
                 }
@@ -435,7 +486,10 @@ impl CodexStore {
 
     pub(super) fn forget_seats(&self, id: &str) {
         for dir in self.seats_of(id) {
-            if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
+            let Some(lock_dir) = self.gate_dir_for(&dir) else {
+                continue;
+            };
+            if let Ok(_gate) = try_gate(&lock_dir, Tool::Codex, true) {
                 if has_login(&dir) && !self.seat_used(&dir) {
                     let _ = super::lane::remove_shared_links(&dir, &self.paths.home);
                     let _ = remove_seat_files(&dir);
@@ -458,7 +512,7 @@ impl CodexStore {
         if seen.unread.is_empty() {
             return false;
         }
-        let seats = self.seat_dirs();
+        let seats = self.all_seat_dirs();
         seen.unread.iter().any(|unread| {
             self.owner(unread, &seats)
                 .is_none_or(|seat| same_dir(dir, seat))
@@ -593,6 +647,7 @@ impl CodexStore {
     }
 
     fn prepare_locked(&self, id: &str, dir: &Path, nonce: &str) -> Option<()> {
+        self.sweep_abandoned_lanes();
         self.prepare_seat_locked(id, dir, nonce, false).ok()
     }
 
@@ -639,13 +694,18 @@ impl CodexStore {
         if !self.deps.procs.reads_env() {
             return Err(SeatError::Unsupported);
         }
-        if (!for_lane && self.lane_holds_dir(dir)) || self.seat_used(dir) {
+        let sibling = self.sibling_dir(dir);
+        let lane_busy = !for_lane
+            && (self.lane_holds_dir(dir)
+                || sibling.as_deref().is_some_and(|s| self.lane_holds_dir(s)));
+        if lane_busy || self.seat_used(dir) || sibling.as_deref().is_some_and(|s| self.seat_used(s))
+        {
             return Err(SeatError::Busy);
         }
         if !checks.is_empty() {
             let procs = self.procs_now().ok_or(SeatError::Lock)?;
             let mut private: Vec<(u32, u64)> = self
-                .seat_dirs()
+                .all_seat_dirs()
                 .iter()
                 .filter_map(|seat| seat_child(seat))
                 .collect();
@@ -656,6 +716,9 @@ impl CodexStore {
             }) {
                 return Err(SeatError::Busy);
             }
+        }
+        if let Some(sib) = sibling.as_deref().filter(|s| has_login(s)) {
+            self.recover_seat(sib)?;
         }
         let mut saved = self
             .saved_checked(id)
@@ -710,7 +773,8 @@ impl CodexStore {
         let held_gate = if gate_held {
             None
         } else {
-            try_gate(dir, Tool::Codex, true).ok()
+            self.gate_dir_for(dir)
+                .and_then(|lock_dir| try_gate(&lock_dir, Tool::Codex, true).ok())
         };
         let owns_gate = gate_held || held_gate.is_some();
         if owns_gate && self.seat_used(dir) {

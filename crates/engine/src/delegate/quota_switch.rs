@@ -6,15 +6,18 @@ use std::fs::{File, TryLockError};
 use std::path::Path;
 use std::time::Instant;
 
-pub(crate) fn seat_dir(state: &Path, tool: Tool, account: &str) -> Option<std::path::PathBuf> {
-    if account.is_empty()
-        || !account
+pub(crate) fn valid_seat_account(account: &str) -> bool {
+    !account.is_empty()
+        && account
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    {
+}
+
+fn named_seat_dir(state: &Path, folder: &str, account: &str) -> Option<std::path::PathBuf> {
+    if !valid_seat_account(account) {
         return None;
     }
-    let root = state.join(format!("{}-delegates", tool.raw()));
+    let root = state.join(folder);
     let dir = root.join(account);
     for path in [state, &root, &dir] {
         notchling_platform::files::ensure_private_dir(path).ok()?;
@@ -23,6 +26,14 @@ pub(crate) fn seat_dir(state: &Path, tool: Tool, account: &str) -> Option<std::p
         }
     }
     Some(dir)
+}
+
+pub(crate) fn seat_dir(state: &Path, tool: Tool, account: &str) -> Option<std::path::PathBuf> {
+    named_seat_dir(state, &format!("{}-delegates", tool.raw()), account)
+}
+
+pub(crate) fn lane_dir(state: &Path, tool: Tool, account: &str) -> Option<std::path::PathBuf> {
+    named_seat_dir(state, &format!("{}-lanes", tool.raw()), account)
 }
 
 pub fn try_gate(dir: &Path, tool: Tool, exclusive: bool) -> Result<File, TryLockError> {

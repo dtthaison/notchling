@@ -1,12 +1,15 @@
 use super::chrome_store::ChromeStore;
 use super::events::{parse_line, Event};
+use super::history::SyncBack;
 use super::plan::{failure_of, turn_spec, Pick, Turn, TurnSpec};
 use super::process::{Next, Stream, ToolProcess, ToolSpawner};
+use super::turn_lane::{LaneGuard, LaneIssue, TurnAccount, TurnLanes};
+use crate::delegate::quota::{self, Detected};
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub const MAX_RUNNING: usize = 8;
@@ -61,6 +64,7 @@ pub enum SendError {
     NotAllowed,
     Busy,
     Cut,
+    Account(LaneIssue),
 }
 
 impl std::fmt::Display for SendError {
@@ -73,6 +77,7 @@ impl std::fmt::Display for SendError {
             SendError::NotAllowed => f.write_str("Codex turns may not start right now"),
             SendError::Busy => f.write_str("a Codex turn is running"),
             SendError::Cut => f.write_str("the Codex turn was stopped as it started"),
+            SendError::Account(issue) => std::fmt::Display::fmt(issue, f),
         }
     }
 }
@@ -113,7 +118,9 @@ struct Inner {
     settle_ms: AtomicU64,
     closing: AtomicBool,
     may_start: OnceLock<MayStart>,
+    lanes: OnceLock<Arc<dyn TurnLanes>>,
     state: Mutex<State>,
+    idle_cv: Condvar,
 }
 
 #[derive(Clone)]
@@ -181,7 +188,9 @@ impl CodexRuns {
                 settle_ms: AtomicU64::new(millis(SETTLE_WAIT)),
                 closing: AtomicBool::new(false),
                 may_start: OnceLock::new(),
+                lanes: OnceLock::new(),
                 state: Mutex::new(State::default()),
+                idle_cv: Condvar::new(),
             }),
         }
     }
@@ -250,6 +259,100 @@ impl CodexRuns {
 
     pub fn set_may_start(&self, may_start: MayStart) {
         let _ = self.inner.may_start.set(may_start);
+    }
+
+    pub fn set_lanes(&self, lanes: Arc<dyn TurnLanes>) {
+        let _ = self.inner.lanes.set(lanes);
+    }
+
+    pub fn close_and_wait(&self, wait: Duration) {
+        self.stop_waiting();
+        self.stop_all();
+        let until = Instant::now() + wait;
+        let kill_at = Instant::now() + wait / 2;
+        let mut killed = false;
+        let mut state = self.state();
+        while state.active > 0 {
+            let now = Instant::now();
+            let Some(left) = until.checked_duration_since(now) else {
+                break;
+            };
+            if !killed && now >= kill_at {
+                killed = true;
+                let processes: Vec<Arc<dyn ToolProcess>> = state
+                    .running
+                    .values()
+                    .map(|live| live.process.clone())
+                    .collect();
+                drop(state);
+                for process in processes {
+                    process.kill();
+                }
+                state = self.state();
+                continue;
+            }
+            let step = if killed {
+                left
+            } else {
+                kill_at.saturating_duration_since(now).min(left)
+            };
+            let (next, _) = self
+                .inner
+                .idle_cv
+                .wait_timeout(state, step)
+                .unwrap_or_else(|e| e.into_inner());
+            state = next;
+        }
+    }
+
+    fn send_error_text(&self, error: &SendError) -> String {
+        match error {
+            SendError::Account(issue) => self
+                .inner
+                .lanes
+                .get()
+                .map_or_else(|| issue.to_string(), |lanes| lanes.issue_message(*issue)),
+            other => other.to_string(),
+        }
+    }
+
+    fn conflict_text(&self) -> String {
+        self.inner.lanes.get().map_or_else(
+            || LaneIssue::HistoryConflict.to_string(),
+            |lanes| lanes.conflict_message(),
+        )
+    }
+
+    fn acquire_lane(&self, session: Option<&str>) -> Result<LaneGuard, SendError> {
+        let (Some(session), Some(lanes)) = (session, self.inner.lanes.get()) else {
+            return Ok(LaneGuard::none());
+        };
+        match lanes.acquire(session) {
+            Ok(TurnAccount::Default | TurnAccount::Active) => Ok(LaneGuard::none()),
+            Ok(TurnAccount::Private(lease)) => {
+                let mut guard = LaneGuard::private(lease);
+                if !guard.shared_sessions() {
+                    let shared_home = self
+                        .inner
+                        .home
+                        .get()
+                        .ok_or(SendError::Account(LaneIssue::Unavailable))?;
+                    let lane_home = guard
+                        .home()
+                        .ok_or(SendError::Account(LaneIssue::Unavailable))?;
+                    let staged = super::history::stage_session(shared_home, lane_home, session)
+                        .map_err(|err| match err {
+                            super::history::StageError::Conflict => {
+                                SendError::Account(LaneIssue::HistoryConflict)
+                            }
+                            _ => SendError::Account(LaneIssue::Unavailable),
+                        })?;
+                    guard.set_staged(staged);
+                }
+                Ok(guard)
+            }
+            Err(issue) => Err(SendError::Account(issue)),
+        }
     }
 
     fn may_start(&self) -> bool {
@@ -350,6 +453,9 @@ impl CodexRuns {
                     state.reserved.remove(session);
                 }
                 state.active -= 1;
+                if state.active == 0 {
+                    self.inner.idle_cv.notify_all();
+                }
                 return Err(e);
             }
         };
@@ -399,7 +505,12 @@ impl CodexRuns {
         rx.try_recv().ok()
     }
 
-    fn spec_for(&self, request: &Request, session: Option<&str>) -> TurnSpec {
+    fn spec_for(
+        &self,
+        request: &Request,
+        session: Option<&str>,
+        lane_home: Option<&Path>,
+    ) -> TurnSpec {
         let codex = self.inner.codex.lock().unwrap_or_else(|e| e.into_inner());
         let path = self.inner.path.lock().unwrap_or_else(|e| e.into_inner());
         let chrome = request.chrome.unwrap_or_else(|| {
@@ -414,7 +525,7 @@ impl CodexRuns {
                 pick: &request.pick,
                 network: self.inner.network.load(Ordering::SeqCst),
                 chrome,
-                codex_home: self.inner.home.get().map(PathBuf::as_path),
+                codex_home: lane_home.or_else(|| self.inner.home.get().map(PathBuf::as_path)),
             },
             path.as_deref(),
         )
@@ -429,20 +540,24 @@ impl CodexRuns {
         if !self.may_start() {
             return Err(SendError::NotAllowed);
         }
-        let spec = self.spec_for(request, session);
+        let lane = self.acquire_lane(session)?;
+        let spec = self.spec_for(request, session, lane.home());
         if let (Some(id), Some(on)) = (session, request.chrome) {
             self.set_session_chrome(id, on);
         }
         let chrome = request.chrome;
-        let (hand, take) = channel::<Arc<dyn ToolProcess>>();
+        let model = request.pick.model.clone();
+        let (hand, take) = channel::<(Arc<dyn ToolProcess>, LaneGuard)>();
         let runs = self.clone();
         let owner = session.map(String::from);
         let folder = request.folder.clone();
         let gave_up = Arc::new(AtomicBool::new(false));
         let given_up = gave_up.clone();
         spawn_follow(move || {
-            if let Ok(process) = take.recv() {
-                runs.follow(process, owner, folder, announce, chrome, &given_up);
+            if let Ok((process, lane)) = take.recv() {
+                runs.follow(
+                    process, owner, folder, announce, chrome, model, lane, &given_up,
+                );
             }
         })
         .map_err(|e| SendError::Spawn(e.to_string()))?;
@@ -451,6 +566,9 @@ impl CodexRuns {
             .spawner
             .spawn(&spec)
             .map_err(|e| SendError::Spawn(e.to_string()))?;
+        if let Some(pid) = process.pid() {
+            lane.note_child(pid);
+        }
         let stopped = Arc::new(AtomicBool::new(false));
         if let Some(session) = session {
             let mut state = self.state();
@@ -473,7 +591,7 @@ impl CodexRuns {
                 session: session.to_string(),
             });
         }
-        let _ = hand.send(process.clone());
+        let _ = hand.send((process.clone(), lane));
         Ok(Begun {
             process,
             cut,
@@ -482,6 +600,7 @@ impl CodexRuns {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn follow(
         &self,
         mut process: Arc<dyn ToolProcess>,
@@ -489,6 +608,8 @@ impl CodexRuns {
         folder: String,
         mut announce: Option<Announce>,
         chrome: Option<bool>,
+        mut model: Option<String>,
+        mut lane: LaneGuard,
         gave_up: &AtomicBool,
     ) {
         loop {
@@ -496,11 +617,15 @@ impl CodexRuns {
             let mut reported = false;
             let mut refused = None;
             let mut completed = false;
+            let mut limit_hit: Option<Detected> = None;
             let exit = loop {
                 match process.next() {
                     Next::Exited(info) => break info,
                     Next::Line(line) => match line.stream {
                         Stream::Err => {
+                            if limit_hit.is_none() {
+                                limit_hit = quota::detect(&line.text);
+                            }
                             if !reported && line.text.contains("rror") {
                                 last_error = line.text;
                             }
@@ -544,6 +669,9 @@ impl CodexRuns {
                             Event::Failed {
                                 message: Some(message),
                             } => {
+                                if limit_hit.is_none() {
+                                    limit_hit = quota::detect(&message);
+                                }
                                 if announce.is_some() && refused.is_none() {
                                     refused = Some(message.clone());
                                     process.interrupt();
@@ -571,18 +699,32 @@ impl CodexRuns {
                     .filter(|_| reported)
                     .or_else(|| Some(GAVE_UP.to_string()));
             }
+            if limit_hit.is_none() {
+                limit_hit = failure.as_deref().and_then(quota::detect);
+            }
+            if let Some(hit) = limit_hit {
+                lane.record_limit(model.as_deref(), hit);
+            }
+            let sync = lane.finish();
             let shut = self.inner.closing.load(Ordering::SeqCst) || !self.may_start();
             let stopped = shut || session.as_deref().is_some_and(|id| self.was_stopped(id));
+            let shown = if sync == SyncBack::Conflict {
+                let conflict = self.conflict_text();
+                match failure.clone().filter(|_| !stopped) {
+                    Some(why) => Some(format!("{why} {conflict}")),
+                    None => Some(conflict),
+                }
+            } else {
+                failure.clone().filter(|_| !stopped)
+            };
             let next = self.finish(session.as_deref());
             if let Some(tx) = announce.take() {
-                let error = failure
-                    .clone()
-                    .map_or(SendError::TurnNotStarted, SendError::NotStarted);
+                let error = failure.map_or(SendError::TurnNotStarted, SendError::NotStarted);
                 let _ = tx.send(Err(error));
             }
             self.inner.sink.event(TurnEvent::Ended {
                 session: session.clone(),
-                failure: failure.filter(|_| !stopped),
+                failure: shown,
             });
             let (Some(waiting), Some(id)) = (next, session.clone()) else {
                 return;
@@ -594,31 +736,51 @@ impl CodexRuns {
                 pick: waiting.pick,
                 chrome: None,
             };
-            match self.restart(&request, &id) {
+            let next_lane = match self.acquire_lane(Some(&id)) {
+                Ok(next_lane) => next_lane,
+                Err(why) => {
+                    self.abort_restart(&id, &self.send_error_text(&why));
+                    return;
+                }
+            };
+            lane = next_lane;
+            match self.restart(&request, &id, lane.home()) {
                 Ok(next) => {
+                    if let Some(pid) = next.pid() {
+                        lane.note_child(pid);
+                    }
+                    model = request.pick.model;
                     process = next;
                     self.inner.sink.event(TurnEvent::Started { session: id });
                 }
                 Err(why) => {
-                    let dropped = {
-                        let mut state = self.state();
-                        state.running.remove(&id);
-                        state.active -= 1;
-                        state.outbox.remove(&id).map_or(0, |q| q.len())
-                    };
-                    let more = if dropped > 0 {
-                        format!(" ({dropped} more waiting messages were dropped)")
-                    } else {
-                        String::new()
-                    };
-                    self.inner.sink.event(TurnEvent::Ended {
-                        session: Some(id),
-                        failure: Some(format!("couldn't start the next message: {why}{more}")),
-                    });
+                    let _ = lane.finish();
+                    self.abort_restart(&id, &why);
                     return;
                 }
             }
         }
+    }
+
+    fn abort_restart(&self, id: &str, why: &str) {
+        let dropped = {
+            let mut state = self.state();
+            state.running.remove(id);
+            state.active -= 1;
+            if state.active == 0 {
+                self.inner.idle_cv.notify_all();
+            }
+            state.outbox.remove(id).map_or(0, |q| q.len())
+        };
+        let more = if dropped > 0 {
+            format!(" ({dropped} more waiting messages were dropped)")
+        } else {
+            String::new()
+        };
+        self.inner.sink.event(TurnEvent::Ended {
+            session: Some(id.to_string()),
+            failure: Some(format!("couldn't start the next message: {why}{more}")),
+        });
     }
 
     fn was_stopped(&self, session: &str) -> bool {
@@ -646,12 +808,20 @@ impl CodexRuns {
                 state.running.remove(s);
             }
             state.active -= 1;
+            if state.active == 0 {
+                self.inner.idle_cv.notify_all();
+            }
         }
         next
     }
 
-    fn restart(&self, request: &Request, session: &str) -> Result<Arc<dyn ToolProcess>, String> {
-        let spec = self.spec_for(request, Some(session));
+    fn restart(
+        &self,
+        request: &Request,
+        session: &str,
+        lane_home: Option<&Path>,
+    ) -> Result<Arc<dyn ToolProcess>, String> {
+        let spec = self.spec_for(request, Some(session), lane_home);
         let process = self.inner.spawner.spawn(&spec).map_err(|e| e.to_string())?;
         self.state().running.insert(
             session.to_string(),
@@ -707,3 +877,7 @@ impl CodexRuns {
 #[cfg(test)]
 #[path = "runs_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "runs_lane_tests.rs"]
+mod lane_tests;

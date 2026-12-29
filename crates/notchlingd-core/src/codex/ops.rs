@@ -24,6 +24,7 @@ use notchling_engine::tools::codex::process::{RealSpawner, ToolSpawner};
 use notchling_engine::tools::codex::runs::{
     CodexRuns, Request, SendError, Sent, TurnEvent, TurnSink,
 };
+use notchling_engine::tools::codex::turn_lane::TurnLanes;
 use notchling_engine::transcript::codex::{meta, turn_end, TurnEnd};
 use notchling_local_api::{ops, topics, ApiError, ErrorCode, OpSpec};
 use serde_json::{json, Value};
@@ -45,6 +46,7 @@ const REPLY_WAIT: Duration = Duration::from_millis(4_500);
 
 const DELETE_TIMEOUT: Duration = Duration::from_secs(60);
 const STOP_SETTLE: Duration = Duration::from_secs(3);
+const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug)]
 pub struct CodexSetup {
@@ -75,6 +77,7 @@ pub struct CodexOps {
     follow: Arc<OnceLock<Follow>>,
     failures: Arc<OnceLock<Arc<TurnFailures>>>,
     left: OnceLock<Arc<LeftTurns>>,
+    lanes: OnceLock<Arc<dyn TurnLanes>>,
 }
 
 impl CodexOps {
@@ -113,7 +116,13 @@ impl CodexOps {
             follow,
             failures,
             left: OnceLock::new(),
+            lanes: OnceLock::new(),
         }
+    }
+
+    pub fn attach_lanes(&self, lanes: Arc<dyn TurnLanes>) {
+        self.runs.set_lanes(lanes.clone());
+        let _ = self.lanes.set(lanes);
     }
 
     fn leave_alone(&self, session: &str) -> bool {
@@ -254,7 +263,7 @@ impl CodexOps {
     }
 
     pub fn close(&self) {
-        self.runs.stop_all();
+        self.runs.close_and_wait(CLOSE_WAIT);
     }
 
     pub fn acting_off(&self) {
@@ -637,6 +646,10 @@ impl TurnSink for RoomSink {
     }
 }
 
+#[path = "lanes.rs"]
+mod lanes;
+pub use lanes::StoreLanes;
+
 #[path = "slow.rs"]
 mod slow;
 use slow::{send_error, sent_json, Named};
@@ -660,3 +673,7 @@ mod fence_tests;
 #[cfg(test)]
 #[path = "chrome_tests.rs"]
 mod chrome_tests;
+
+#[cfg(test)]
+#[path = "lanes_tests.rs"]
+mod lanes_tests;

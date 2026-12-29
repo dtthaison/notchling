@@ -618,6 +618,11 @@ impl Wired {
             ),
             Box::new(move || idle_on.is_on() && idle_for_auto_switch(&codex_store.running_work())),
         );
+        codex.attach_lanes(Arc::new(crate::codex_ops::StoreLanes::new(
+            stores.codex.clone(),
+            layout.data_dir.clone(),
+            limits.clone(),
+        )));
         let (agy_switch, agy_idle) = (stores.antigravity.clone(), stores.antigravity.clone());
         let agy_on = on.clone();
         limits.set_antigravity(

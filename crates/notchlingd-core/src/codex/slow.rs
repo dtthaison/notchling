@@ -25,6 +25,7 @@ pub(super) fn send_error(e: SendError) -> ApiError {
         SendError::TurnNotStarted => {
             ApiError::new(ErrorCode::Failed, chat::codex_turn_not_started())
         }
+        SendError::Account(issue) => ApiError::new(ErrorCode::Failed, lanes::issue_message(issue)),
         other => ApiError::new(ErrorCode::Failed, other.to_string()),
     }
 }
@@ -77,7 +78,14 @@ impl CodexOps {
     }
 
     fn writer_locked(&self, session: &str) -> bool {
-        writer::locked(&self.setup.codex_home, session)
+        if writer::locked(&self.setup.codex_home, session) {
+            return true;
+        }
+        let Some(lanes) = self.lanes.get() else {
+            return false;
+        };
+        let extra = lanes.extra_homes();
+        writer::locked_in_any(extra.iter().map(PathBuf::as_path), session)
     }
 
     pub(crate) fn is_busy(&self, session: &str) -> bool {

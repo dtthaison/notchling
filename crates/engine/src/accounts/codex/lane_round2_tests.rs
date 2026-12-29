@@ -290,9 +290,10 @@ fn unlink_failure_for_other_org_returns_files() {
     }
     let (rig, _, _) = setup("r2-unlink-fail");
     set_org_shadow(&rig.root, "u-active:ws-1", "u-spare:ws-2", false);
-    let home = delegate::home(&rig.root.join("state"), "acct-b").unwrap();
+    let gate_home = delegate::home(&rig.root.join("state"), "acct-b").unwrap();
+    fs::write(gate_home.join("delegate-codex.lock"), b"").unwrap();
+    let home = super::store::lane::home(&rig.root.join("state"), "acct-b").unwrap();
     fs::create_dir_all(&home).unwrap();
-    fs::write(home.join("delegate-codex.lock"), b"").unwrap();
     let link = home.join("sessions");
     std::os::unix::fs::symlink(rig.root.join("codex/sessions"), &link).unwrap();
     fs::set_permissions(&home, fs::Permissions::from_mode(0o500)).unwrap();
