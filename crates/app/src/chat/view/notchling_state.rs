@@ -97,7 +97,7 @@ impl ChatView {
         true
     }
 
-    fn put_back_command(
+    pub(super) fn put_back_command(
         &mut self,
         id: &str,
         cleared: Option<(String, Vec<PathBuf>)>,

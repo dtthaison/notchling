@@ -16,6 +16,7 @@ fn each_wired_cell_passes_over_the_fixture() {
         Capability::UsageCost,
         Capability::CatalogModels,
         Capability::SearchText,
+        Capability::CommandSlash,
     ] {
         assert_eq!(
             check(Tool::Notchling, c, &root()),

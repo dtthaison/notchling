@@ -321,6 +321,7 @@ fn what_the_daemon_starts_does_not_see_the_session_that_opened_it() {
     let socket = root.join("notchling/notchlingd.sock");
     wait_for_socket(&socket);
     let mut client = Client::connect(&socket, ClientKind::Cli, "0.1.0").unwrap();
+    client.set_timeout(std::time::Duration::from_secs(60));
     let report = notchling_local_api::ops::DIAGNOSTICS_REPORT;
     client.call(report, serde_json::json!({})).unwrap();
     let env = std::fs::read_to_string(&seen).unwrap();

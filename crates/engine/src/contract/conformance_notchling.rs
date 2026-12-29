@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::conformance::Checked;
-use super::{Capability, Tool};
+use super::{conformance_commands, Capability, Tool};
 use crate::catalog::{Catalog, LiveModel};
 use crate::cost::other::notchling;
 use crate::search::{notchling_line, SessionRole, TranscriptLine};
@@ -166,6 +166,7 @@ pub fn check(tool: Tool, c: Capability, root: &Path) -> Checked {
         Capability::UsageCost => cost(root),
         Capability::CatalogModels => catalog(root),
         Capability::SearchText => search(root),
+        Capability::CommandSlash => return conformance_commands::check(tool, root),
         _ => return Checked::NotWritten,
     };
     assert!(passed, "notchling {} failed its conformance check", c.id());

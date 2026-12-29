@@ -143,7 +143,7 @@ impl ChatView {
             return;
         };
         self.tools.unknown_slash = None;
-        self.slash_typed(&text);
+        self.slash_typed(&text, cx);
         self.put_draft(&id, text, cx);
         self.redraw_chrome(cx);
     }

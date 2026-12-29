@@ -38,8 +38,8 @@ pub struct AddItem {
     pub shortcut: Option<&'static str>,
 }
 
-pub fn add_menu(tool: Tool) -> Vec<AddItem> {
-    let mut items = vec![
+pub fn add_menu(_tool: Tool) -> Vec<AddItem> {
+    vec![
         AddItem {
             add: Add::Files,
             title: t::chat::add_files(),
@@ -52,16 +52,13 @@ pub fn add_menu(tool: Tool) -> Vec<AddItem> {
             icon: Icon::Folder,
             shortcut: None,
         },
-    ];
-    if tool != Tool::Codex {
-        items.push(AddItem {
+        AddItem {
             add: Add::Slash,
             title: t::chat::slash_commands(),
             icon: Icon::SlashBox,
             shortcut: None,
-        });
-    }
-    items
+        },
+    ]
 }
 
 pub fn add_allowed(add: Add, editing: bool) -> bool {
@@ -139,26 +136,32 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_has_files_folder_and_slash_but_codex_has_no_slash() {
-        let claude: Vec<_> = add_menu(Tool::Claude).iter().map(|i| i.add).collect();
-        assert_eq!(claude, [Add::Files, Add::Folder, Add::Slash]);
-        let agy: Vec<_> = add_menu(Tool::Antigravity).iter().map(|i| i.add).collect();
-        assert_eq!(agy, claude);
-        let codex: Vec<_> = add_menu(Tool::Codex).iter().map(|i| i.add).collect();
-        assert_eq!(codex, [Add::Files, Add::Folder]);
+    fn the_menu_has_files_folder_and_slash_for_every_tool() {
+        let expected = [Add::Files, Add::Folder, Add::Slash];
+        for tool in [
+            Tool::Claude,
+            Tool::Codex,
+            Tool::Antigravity,
+            Tool::Notchling,
+        ] {
+            let items: Vec<_> = add_menu(tool).iter().map(|i| i.add).collect();
+            assert_eq!(items, expected, "{tool:?}");
+        }
         assert_eq!(add_menu(Tool::Claude)[0].shortcut, Some("⌘U"));
     }
 
     #[test]
     fn editing_an_outbox_row_offers_no_files_or_folders() {
-        let claude: Vec<_> = add_menu_for(Tool::Claude, true)
-            .iter()
-            .map(|i| i.add)
-            .collect();
-        assert_eq!(claude, [Add::Slash]);
-        assert!(add_menu_for(Tool::Codex, true).is_empty());
-        assert_eq!(add_menu_for(Tool::Codex, false), add_menu(Tool::Codex));
-        assert_eq!(add_menu_for(Tool::Claude, false), add_menu(Tool::Claude));
+        for tool in [
+            Tool::Claude,
+            Tool::Codex,
+            Tool::Antigravity,
+            Tool::Notchling,
+        ] {
+            let items: Vec<_> = add_menu_for(tool, true).iter().map(|i| i.add).collect();
+            assert_eq!(items, [Add::Slash], "{tool:?}");
+            assert_eq!(add_menu_for(tool, false), add_menu(tool), "{tool:?}");
+        }
         assert!(!add_allowed(Add::Files, true));
         assert!(!add_allowed(Add::Folder, true));
         assert!(add_allowed(Add::Slash, true));

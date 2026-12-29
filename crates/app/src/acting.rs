@@ -27,6 +27,7 @@ pub mod ops {
     pub const SESSION_MOVE: &str = "session.move";
     pub const LANES_RESTART_SERVICE: &str = "lanes.restart_service";
     pub const SESSION_COMMAND: &str = "session.command";
+    pub const SESSION_COMMANDS: &str = "session.commands";
     pub const SESSION_QUESTION: &str = "session.question";
     pub const SESSION_DIALOG: &str = "session.dialog";
     pub const SESSION_DIALOG_PICK: &str = "session.dialog_pick";
@@ -531,6 +532,17 @@ impl Request {
         Request::new(
             ops::SESSION_COMMAND,
             json!({ "id": id, "command": command }),
+        )
+    }
+
+    pub fn commands(id: &str) -> Request {
+        Request::new(ops::SESSION_COMMANDS, json!({ "id": id }))
+    }
+
+    pub fn commands_for(tool: &str, folder: &str) -> Request {
+        Request::new(
+            ops::SESSION_COMMANDS,
+            json!({ "tool": tool, "folder": folder }),
         )
     }
 }

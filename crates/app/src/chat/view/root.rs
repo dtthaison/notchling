@@ -40,7 +40,7 @@ impl Render for ChatView {
                 self.tools
                     .editor
                     .update(cx, |editor, cx| editor.set_text(&text, cx));
-                self.slash_typed(&text);
+                self.slash_typed(&text, cx);
                 self.redraw_chrome(cx);
             }
         }
@@ -79,7 +79,7 @@ impl Render for ChatView {
                     || self.phone.is_some(),
                 composer_menu: self.tools.picker.is_some()
                     || self.composer.is_open()
-                    || !self.slash_rows(cx).is_empty(),
+                    || self.slash_popup_open(cx),
                 limit_card: self.limit_ring.card_open(),
                 drop_hint: self.drop_preview,
                 part_names: parts_on(cx),

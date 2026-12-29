@@ -132,6 +132,13 @@ impl Transport for Socket {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandsError {
+    Unsupported,
+    NotLoaded,
+    Unavailable,
+}
+
 const UNANSWERED: &str = "unanswered";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -344,6 +351,35 @@ impl Actions {
                     self.set(Acting::Detached);
                 }
                 acting::failure_message(e)
+            })
+    }
+
+    pub fn read_commands(&self, request: &Request) -> Result<Value, CommandsError> {
+        let Some(transport) = &self.transport else {
+            return Err(CommandsError::Unavailable);
+        };
+        transport
+            .call(request.op, request.args.clone())
+            .map_err(|error| match error {
+                ClientError::Api(api) if api.code == notchling_local_api::ErrorCode::UnknownOp => {
+                    CommandsError::Unsupported
+                }
+                ClientError::Api(api)
+                    if api
+                        .data
+                        .as_ref()
+                        .and_then(|d| d.get("reason"))
+                        .and_then(Value::as_str)
+                        == Some("not_loaded") =>
+                {
+                    CommandsError::NotLoaded
+                }
+                other => {
+                    if let Some(Acting::Detached) = acting::after_error(&other) {
+                        self.set(Acting::Detached);
+                    }
+                    CommandsError::Unavailable
+                }
             })
     }
 }

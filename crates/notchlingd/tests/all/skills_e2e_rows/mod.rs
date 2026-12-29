@@ -169,7 +169,7 @@ pub(crate) fn sessions_rows() -> Vec<Example> {
         ex(SESSIONS, r#"session commands <id> --json"#)
             .sub("<id>", "{other}")
             .fill(),
-        ex(SESSIONS, r#"session commands <id> [--json] [--socket <path>]"#)
+        ex(SESSIONS, r#"session commands [<id>] [--tool <tool>] [--folder <dir>] [--json] [--socket <path>]"#)
             .fill()
             .run(r#"session commands {other} --json"#),
         ex(SESSIONS, r#"session dialog <id> --pick <1-9> --dry-run --json"#)

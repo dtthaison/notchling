@@ -12,6 +12,7 @@ pub mod claude;
 pub mod codex;
 pub mod commands;
 pub mod conformance;
+mod conformance_commands;
 mod conformance_delegate;
 mod conformance_held;
 mod conformance_notchling;

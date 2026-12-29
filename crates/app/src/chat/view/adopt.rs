@@ -101,6 +101,7 @@ impl ChatView {
             }
         }
         self.tools.rekey(draft, real);
+        self.slash_cache.remove(draft);
         if self.tools.holds_edit(real) {
             self.save_draft(draft, "", cx);
             let text = self.tools.draft(real).to_owned();

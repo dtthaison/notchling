@@ -364,7 +364,7 @@ impl ChatView {
         self.tools.agy_note.take_if(|(row, _)| *row == id);
         self.tools.unknown_slash = None;
         self.tools.gate.unmark(&id);
-        self.slash_typed(&text);
+        self.slash_typed(&text, cx);
         self.save_draft(&id, &text, cx);
         if text.is_empty() {
             self.tools.drafts.remove(&id);
@@ -537,6 +537,10 @@ impl ChatView {
             self.mark_reply(&id, cx);
             return;
         }
+        let tool = super::tool::adapter(&session);
+        if tool.hand_off(self).is_some() && tool.intercept(self, &session, &text, cx) {
+            return;
+        }
         if anyway {
             self.tools.unknown_slash.take_if(|(row, _, _)| *row == id);
         }
@@ -544,7 +548,9 @@ impl ChatView {
         if from_box && checked && self.hold_unknown_slash(&session, &text, cx) {
             return;
         }
-        let tool = super::tool::adapter(&session);
+        if self.run_listed_command(&session, &text, from_box, cx) {
+            return;
+        }
         if tool.intercept(self, &session, &text, cx) {
             return;
         }
@@ -630,9 +636,10 @@ impl ChatView {
                     self.tools.adopted.remove(&held);
                     self.mark_used(&row);
                     if self.selected.as_deref() == Some(held.as_str()) {
-                        self.selected = Some(row);
+                        self.selected = Some(row.clone());
                         self.loading = true;
                         self.show_draft(cx);
+                        self.refresh_slash_commands(&row, cx);
                     }
                 }
                 self.reload_now(cx);
@@ -864,6 +871,7 @@ impl ChatView {
         for (row, queued) in self.tools.queued.iter_mut() {
             queued.truncate(self.tools.live.waiting(row));
         }
+        self.refresh_slash_commands(&id, cx);
         if session.tool == Tool::Notchling {
             self.fetch_notchling(&id, session.agent.since_ms, cx);
             return;

@@ -59,4 +59,8 @@ impl Commands for ClaudeCommands {
     fn lists_every_command(&self) -> bool {
         false
     }
+
+    fn reads_locally(&self) -> bool {
+        true
+    }
 }
