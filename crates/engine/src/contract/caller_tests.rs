@@ -66,15 +66,53 @@ fn a_claude_session_alone_is_still_the_caller_and_blanks_are_skipped() {
 fn every_variable_belongs_to_a_tool() {
     assert_eq!(
         caller::variables(),
-        vec!["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"]
+        vec![
+            "CLAUDE_CODE_SESSION_ID",
+            "CODEX_THREAD_ID",
+            "NOTCHLING_SESSION"
+        ]
     );
     for name in caller::variables() {
         assert!(notchling_platform::caller_env::is_session(name), "{name}");
     }
-    assert_eq!(caller::variable(Tool::Antigravity), None);
+    assert_eq!(
+        caller::variable(Tool::Antigravity),
+        Some("NOTCHLING_SESSION")
+    );
     for tool in caller::INNERMOST_FIRST {
         assert!(caller::variable(tool).is_some(), "{}", tool.name());
     }
+}
+
+#[test]
+fn antigravity_shell_names_its_session_and_wins_over_outer_tools() {
+    let both = env(&[
+        ("CLAUDE_CODE_SESSION_ID", "claude-1"),
+        ("CODEX_THREAD_ID", THREAD),
+        ("NOTCHLING_SESSION", " agy-1 "),
+    ]);
+    assert_eq!(
+        caller::from_env(&both),
+        Some(Caller {
+            tool: Tool::Antigravity,
+            session: "agy-1".into(),
+        })
+    );
+    assert_eq!(
+        caller::parent_session(&both, &|| Some("from-tree".into())).as_deref(),
+        Some("agy-1")
+    );
+}
+
+#[test]
+fn antigravity_blank_variable_falls_through_to_process_tree_or_none() {
+    let blank = env(&[("NOTCHLING_SESSION", "   ")]);
+    assert_eq!(caller::from_env(&blank), None);
+    assert_eq!(
+        caller::parent_session(&blank, &|| Some("from-tree".into())).as_deref(),
+        Some("from-tree")
+    );
+    assert_eq!(caller::parent_session(&blank, &|| None), None);
 }
 
 #[test]

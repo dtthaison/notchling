@@ -65,21 +65,70 @@ pub fn trusted_in(
     })
 }
 
+pub fn agy_session_in(root: &Path, files: &[PathBuf]) -> Option<String> {
+    crate::agy_programs::single_session_in(root, files)
+}
+
+pub(crate) fn find_delegate_parent(
+    roots: &Roots,
+    agy_root: Option<&Path>,
+    procs: &dyn Processes,
+    pid: u32,
+) -> Option<String> {
+    let lanes = config_dirs(roots);
+    let mut next = procs.parent(pid);
+    for _ in 0..LINEAGE_DEPTH {
+        let p = next.filter(|p| *p > 1)?;
+        if let Some(session_id) = lanes.iter().find_map(|lane| {
+            let file = lane.dir.join("sessions").join(format!("{p}.json"));
+            session_id_in(&file)
+        }) {
+            return Some(session_id);
+        }
+        if crate::agy_programs::is_cli(procs.name(p).as_deref()) {
+            let root = procs.resolve(agy_root?)?;
+            let files = procs.open_files(p)?;
+            return agy_session_in(&root, &files);
+        }
+        next = procs.parent(p);
+    }
+    None
+}
+
 pub fn delegate_parent(roots: &Roots) -> Option<String> {
+    delegate_parent_with_agy(roots, None)
+}
+
+pub fn delegate_parent_with_agy(roots: &Roots, agy_root: Option<&Path>) -> Option<String> {
     notchling_engine::contract::caller::parent_session(&|name| std::env::var(name).ok(), &|| {
         let me = std::process::id();
-        find_session(roots, &crate::hook::parent_pid, me)
-            .map(|hit| hit.session_id)
-            .or_else(|| {
-                let cwd = std::env::current_dir().ok()?;
-                let home = PathBuf::from(notchling_engine::control::session::home_of(roots));
-                let procs = crate::vault_caller::SystemProcesses;
-                orphan_parent(roots, crate::hook::parent_pid(me), &cwd, &|pid| {
-                    notchling_engine::delegate::record::pid_alive(pid)
-                        && is_claude_binary(&procs, pid, &home)
-                })
+        let procs = crate::vault_caller::SystemProcesses;
+        find_delegate_parent(roots, agy_root, &procs, me).or_else(|| {
+            if has_agy_ancestor(&procs, me) {
+                return None;
+            }
+            let cwd = std::env::current_dir().ok()?;
+            let home = PathBuf::from(notchling_engine::control::session::home_of(roots));
+            orphan_parent(roots, crate::hook::parent_pid(me), &cwd, &|pid| {
+                notchling_engine::delegate::record::pid_alive(pid)
+                    && is_claude_binary(&procs, pid, &home)
             })
+        })
     })
+}
+
+fn has_agy_ancestor(procs: &dyn Processes, pid: u32) -> bool {
+    let mut next = procs.parent(pid);
+    for _ in 0..LINEAGE_DEPTH {
+        let Some(p) = next.filter(|p| *p > 1) else {
+            return false;
+        };
+        if crate::agy_programs::is_cli(procs.name(p).as_deref()) {
+            return true;
+        }
+        next = procs.parent(p);
+    }
+    false
 }
 
 pub(crate) fn orphan_parent(

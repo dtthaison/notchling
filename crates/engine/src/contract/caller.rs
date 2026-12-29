@@ -2,8 +2,9 @@ use super::Tool;
 
 pub const CLAUDE: &str = "CLAUDE_CODE_SESSION_ID";
 pub const CODEX: &str = "CODEX_THREAD_ID";
+pub const NOTCHLING: &str = "NOTCHLING_SESSION";
 
-pub const INNERMOST_FIRST: [Tool; 2] = [Tool::Codex, Tool::Claude];
+pub const INNERMOST_FIRST: [Tool; 3] = [Tool::Antigravity, Tool::Codex, Tool::Claude];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Caller {
@@ -15,7 +16,8 @@ pub fn variable(tool: Tool) -> Option<&'static str> {
     match tool {
         Tool::Claude => Some(CLAUDE),
         Tool::Codex => Some(CODEX),
-        Tool::Antigravity | Tool::Notchling => None,
+        Tool::Antigravity => Some(NOTCHLING),
+        Tool::Notchling => None,
     }
 }
 

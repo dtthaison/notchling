@@ -58,7 +58,11 @@ pub fn without_ended(mut rows: Vec<Row>, held: &Held) -> Vec<Row> {
     rows
 }
 
-fn session_in(root: &Path, file: &Path) -> Option<String> {
+pub(crate) fn is_cli(name: Option<&str>) -> bool {
+    name == Some(CLI)
+}
+
+pub(crate) fn session_in(root: &Path, file: &Path) -> Option<String> {
     let mut parts = file.strip_prefix(root).ok()?.components();
     let mut next = || match parts.next() {
         Some(Component::Normal(part)) => part.to_str(),
@@ -91,11 +95,26 @@ fn held_in(
     Some(held)
 }
 
+pub(crate) fn single_session_in(root: &Path, files: &[PathBuf]) -> Option<String> {
+    let mut only: Option<String> = None;
+    for file in files {
+        let Some(id) = session_in(root, file) else {
+            continue;
+        };
+        match &only {
+            None => only = Some(id),
+            Some(seen) if seen == &id => {}
+            Some(_) => return None,
+        }
+    }
+    only
+}
+
 fn held_by_cli(root: &Path, own: Option<u32>) -> Option<HashSet<String>> {
     let root = std::fs::canonicalize(root).ok()?;
     let programs = process_facts::own_pids(MAX_SCAN)?
         .into_iter()
-        .filter(|pid| process_facts::command(*pid).is_some_and(|name| name == CLI))
+        .filter(|pid| is_cli(process_facts::command(*pid).as_deref()))
         .filter(|pid| own.is_none() || process_facts::parent(*pid) != own)
         .map(process_facts::open_files);
     held_in(&root, programs, FOLDERS_SHOW)

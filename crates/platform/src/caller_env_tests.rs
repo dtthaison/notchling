@@ -28,6 +28,7 @@ fn a_session_is_known_by_its_own_variables_and_not_by_the_users_settings() {
         "CLAUDE_CODE_MESSAGING_SOCKET",
         "CLAUDE_CODE_MESSAGING_TOKEN",
         "CODEX_THREAD_ID",
+        "NOTCHLING_SESSION",
     ] {
         assert!(is_session(name), "{name}");
         assert!(is_session_or_claude_code(name), "{name}");

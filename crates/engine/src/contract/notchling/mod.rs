@@ -14,6 +14,7 @@ pub struct NotchlingProvider;
 impl NotchlingProvider {
     pub const WIRED: &'static [Capability] = &[
         Capability::SessionNewAgent,
+        Capability::SessionNewApp,
         Capability::SessionResume,
         Capability::SessionCopyId,
         Capability::SessionClose,

@@ -291,7 +291,10 @@ pub fn run(args: &[String]) -> i32 {
         );
     }
     let home: PathBuf = folders.home.clone();
-    let parent = crate::caller_session::delegate_parent(&layout.roots());
+    let parent = crate::caller_session::delegate_parent_with_agy(
+        &layout.roots(),
+        Some(&folders.antigravity),
+    );
     let records = layout.data_dir.join(record::FOLDER);
     let parent_cwd = cwd.to_string_lossy();
     let ctx = Context {

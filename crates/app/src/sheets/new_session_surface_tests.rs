@@ -1,18 +1,51 @@
 use notchling_engine::contract::{Capability, Kind, Registry, Tool};
 
 use super::new_session::{accounts, Pick, Section};
+use super::new_session_agent::endpoint_choices;
+use crate::accounts::agent::Endpoint;
 use crate::accounts::renders::{snapshot, Shown};
+
+fn agent_endpoint() -> Endpoint {
+    Endpoint {
+        name: "local".to_owned(),
+        preset: "custom".to_owned(),
+        url: "http://local.test/v1".to_owned(),
+        host: "local.test".to_owned(),
+        keyless: true,
+        entry: None,
+        owned: false,
+        models: vec!["qwen".to_owned()],
+        probe: None,
+        updated: 1,
+    }
+}
 
 #[test]
 fn the_new_session_sheet_has_a_section_for_each_tool_the_contract_says_it_can_start() {
     let snap = snapshot(Shown::Claude);
-    let choices = accounts(&[], &[], &snap.providers.providers);
+    let mut choices = accounts(&[], &[], &snap.providers.providers);
+    choices.extend(endpoint_choices(&[agent_endpoint()], None));
     let registry = Registry::standard();
     for tool in Tool::PROVIDERS {
         let native = registry.support(tool, Capability::SessionNewApp).kind() == Kind::Native;
         let shown = choices.iter().any(|c| c.section.contract() == tool);
         assert_eq!(native, shown, "{}", tool.name());
     }
+}
+
+#[test]
+fn notchling_agent_choice_starts_the_selected_endpoint() {
+    let choices = endpoint_choices(&[agent_endpoint()], Some("local"));
+    assert_eq!(choices.len(), 1);
+    assert_eq!(choices[0].section, Section::Notchling);
+    assert_eq!(
+        choices[0].pick,
+        Pick::Agent {
+            endpoint: "local".to_owned(),
+            models: vec!["qwen".to_owned()],
+            preferred: None,
+        }
+    );
 }
 
 #[test]

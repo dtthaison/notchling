@@ -31,6 +31,7 @@ impl AntigravityProvider {
         Capability::SubagentGlance,
         Capability::SubagentOpen,
         Capability::PhoneReply,
+        Capability::DelegateCaller,
         Capability::ConversationVisualize,
         Capability::CommandSlash,
     ];

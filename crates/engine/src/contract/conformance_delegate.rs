@@ -132,7 +132,8 @@ mod tests {
         let registry = Registry::standard();
         assert_eq!(caller(&registry, Tool::Claude), Checked::Passed);
         assert_eq!(caller(&registry, Tool::Codex), Checked::Passed);
-        assert_eq!(caller(&registry, Tool::Antigravity), Checked::NotWritten);
+        assert_eq!(caller(&registry, Tool::Antigravity), Checked::Passed);
+        assert_eq!(caller(&registry, Tool::Notchling), Checked::NotWritten);
     }
 
     #[test]
