@@ -1,5 +1,6 @@
 use super::map::{clip_head, clip_tail, closed};
 use super::map_hits::read_regular;
+use crate::checks::build_files;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -48,9 +49,7 @@ pub fn commands(folder: &Path) -> Vec<String> {
     if has("pyproject.toml") || has("setup.py") {
         list.push("python -m pytest".to_string());
     }
-    if has("Makefile") {
-        list.push("make".to_string());
-    }
+    list.extend(build_files::commands(folder));
     if has("pubspec.yaml") {
         list.push("flutter test".to_string());
     }

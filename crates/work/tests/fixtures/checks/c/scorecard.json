@@ -1,0 +1,410 @@
+{
+  "project": "c",
+  "detectorVersion": 2,
+  "stacks": [
+    "c"
+  ],
+  "packages": [
+    {
+      "path": ".",
+      "stack": "c",
+      "items": [
+        {
+          "item": "format",
+          "state": "missing"
+        },
+        {
+          "item": "lint",
+          "state": "present"
+        },
+        {
+          "item": "types",
+          "state": "present"
+        },
+        {
+          "item": "strict-concurrency",
+          "state": "n.a."
+        },
+        {
+          "item": "import-boundaries",
+          "state": "n.a."
+        },
+        {
+          "item": "dead-code",
+          "state": "n.a."
+        },
+        {
+          "item": "dependency-policy",
+          "state": "missing"
+        },
+        {
+          "item": "unit",
+          "state": "present"
+        },
+        {
+          "item": "integration",
+          "state": "n.a."
+        },
+        {
+          "item": "golden",
+          "state": "missing"
+        },
+        {
+          "item": "property",
+          "state": "n.a."
+        },
+        {
+          "item": "fuzz",
+          "state": "missing"
+        },
+        {
+          "item": "mutation",
+          "state": "n.a."
+        },
+        {
+          "item": "race",
+          "state": "n.a."
+        },
+        {
+          "item": "sanitizers",
+          "state": "missing"
+        },
+        {
+          "item": "assertions",
+          "state": "present"
+        },
+        {
+          "item": "tracing",
+          "state": "n.a."
+        },
+        {
+          "item": "lockfile",
+          "state": "n.a."
+        },
+        {
+          "item": "hermetic",
+          "state": "missing"
+        },
+        {
+          "item": "toolchain-pin",
+          "state": "missing"
+        }
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "id": "L1-shape",
+      "state": "partial",
+      "items": [
+        {
+          "item": "build-entry",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "Makefile"
+            }
+          ]
+        },
+        {
+          "item": "agent-index",
+          "core": true,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "feature-map",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "file-size-limit",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L2-static",
+      "state": "partial",
+      "items": [
+        {
+          "item": "format",
+          "core": true,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "lint",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "Makefile",
+              "line": 2,
+              "text": "CFLAGS += -std=c11 -Wall -Wextra -Iinclude"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "types",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "Makefile"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "strict-concurrency",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "import-boundaries",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "dead-code",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "dependency-policy",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        }
+      ]
+    },
+    {
+      "id": "L3-tests",
+      "state": "good",
+      "items": [
+        {
+          "item": "unit",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "Makefile",
+              "line": 9,
+              "text": "test: tests/test_list"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "integration",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "golden",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "property",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "fuzz",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "mutation",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "race",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "sanitizers",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "contract",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "walkthroughs",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L4-formal",
+      "state": "optional",
+      "items": [
+        {
+          "item": "formal",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L5-runtime",
+      "state": "good",
+      "items": [
+        {
+          "item": "assertions",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "src/list.c",
+              "line": 6,
+              "text": "assert(count >= 0);"
+            }
+          ],
+          "packagesWith": 1,
+          "packagesOf": 1
+        },
+        {
+          "item": "tracing",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "record-replay",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "feature-flags",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L6-loop",
+      "state": "good",
+      "items": [
+        {
+          "item": "ci-gate",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": ".github/workflows/ci.yml",
+              "line": 3,
+              "text": "pull_request:"
+            }
+          ]
+        },
+        {
+          "item": "lockfile",
+          "core": true,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "hermetic",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "toolchain-pin",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 1
+        },
+        {
+          "item": "fast-loop",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L7-judgment",
+      "state": "none",
+      "items": [
+        {
+          "item": "rules",
+          "core": true,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "skills",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "review",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "rules-evaluated",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "good": 3,
+    "partial": 2,
+    "of": 7
+  },
+  "gateReady": false,
+  "filesCut": false
+}

@@ -3569,6 +3569,10 @@ pub mod words {
             CHECKS_NO_STACK.get()
         }
 
+        pub fn checks_no_stack_seen(kinds: &str) -> String {
+            crate::format(Text(0xf37817f1), &[Arg::Str(kinds)])
+        }
+
         pub fn checks_packages(with: &str, of: &str) -> String {
             crate::format(Text(0xebbc4d34), &[Arg::Str(with), Arg::Str(of)])
         }
@@ -4547,6 +4551,12 @@ pub mod words {
 
         pub fn checks_item_race() -> &'static str {
             CHECKS_ITEM_RACE.get()
+        }
+
+        pub const CHECKS_ITEM_SANITIZERS: Text = Text(0x48895249);
+
+        pub fn checks_item_sanitizers() -> &'static str {
+            CHECKS_ITEM_SANITIZERS.get()
         }
 
         pub const CHECKS_ITEM_STRICT_CONCURRENCY: Text = Text(0xd5d09a2a);
@@ -5537,6 +5547,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-summary", Body::Parts(&[Part::Str(0), Part::Lit(" of "), Part::Str(1), Part::Lit(" layers good, "), Part::Str(2), Part::Lit(" partial")])),
         ("settings-checks-stacks", Body::Parts(&[Part::Lit("Found: "), Part::Str(0)])),
         ("settings-checks-no-stack", Body::Plain("No known stack found")),
+        ("settings-checks-no-stack-seen", Body::Parts(&[Part::Lit("No known stack found. Files seen: "), Part::Str(0), Part::Lit(". You can name the build and test commands in .notchling/checks.json.")])),
         ("settings-checks-packages", Body::Parts(&[Part::Str(0), Part::Lit(" of "), Part::Str(1), Part::Lit(" packages")])),
         ("settings-checks-could-add", Body::Plain("Could add")),
         ("settings-checks-review-bot", Body::Plain("Notchling Reviewer")),
@@ -5714,6 +5725,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-item-contract", Body::Plain("Contract Tests")),
         ("settings-checks-item-walkthroughs", Body::Plain("Walkthroughs")),
         ("settings-checks-item-race", Body::Plain("Race Detector")),
+        ("settings-checks-item-sanitizers", Body::Plain("Sanitizers")),
         ("settings-checks-item-strict-concurrency", Body::Plain("Strict Concurrency")),
         ("settings-checks-item-formal", Body::Plain("Formal Methods")),
         ("settings-checks-item-assertions", Body::Plain("Assertions")),

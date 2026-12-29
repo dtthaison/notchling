@@ -437,7 +437,15 @@ pub fn summary(card: &Scorecard) -> String {
 
 pub fn stacks(card: &Scorecard) -> String {
     if card.stacks.is_empty() {
-        return t::settings::checks_no_stack().to_owned();
+        if card.seen.is_empty() {
+            return t::settings::checks_no_stack().to_owned();
+        }
+        let kinds: Vec<String> = card
+            .seen
+            .iter()
+            .map(|k| format!("{} {}", k.kind, k.files))
+            .collect();
+        return t::settings::checks_no_stack_seen(&kinds.join(", "));
     }
     let ids: Vec<&str> = card.stacks.iter().map(|s| s.id()).collect();
     t::settings::checks_stacks(&ids.join(", "))
