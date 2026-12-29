@@ -161,7 +161,7 @@ impl Fixture {
         let cwd = self.work_dir.to_string_lossy();
         std::fs::write(
             self.claude_dir.join("sessions").join(format!("{pid}.json")),
-            format!("{{\"sessionId\":\"{id}\",\"cwd\":\"{cwd}\"}}"),
+            serde_json::json!({"sessionId": id, "cwd": cwd}).to_string(),
         )
         .unwrap();
     }
