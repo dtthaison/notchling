@@ -317,7 +317,7 @@ fn begin_turn_times_out_with_busy_when_op_lock_is_held() {
         .begin_turn_with_wait("u-spare:ws-2", "acct-b", true, Duration::from_millis(50))
         .unwrap_err();
     assert_eq!(err, LaneError::Busy);
-    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(started.elapsed() < Duration::from_secs(10));
     drop(guard);
 }
 

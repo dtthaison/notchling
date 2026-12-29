@@ -264,6 +264,14 @@ pub(super) enum SeatError {
     Files,
 }
 
+pub(super) struct Gate(pub(super) fs::File);
+
+impl Drop for Gate {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 pub(super) struct SeatFinished {
     pub(super) saved: Vec<u8>,
     pub(super) renewed: bool,
@@ -417,7 +425,7 @@ impl CodexStore {
     pub(super) fn sweep_seats(&self) {
         self.sweep_abandoned_lanes();
         for dir in self.seat_dirs() {
-            if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
+            if let Ok(_gate) = try_gate(&dir, Tool::Codex, true).map(Gate) {
                 if has_login(&dir) && !self.seat_used(&dir) {
                     let _ = self.recover_seat(&dir);
                 }
@@ -529,7 +537,10 @@ impl CodexStore {
             }
         }
         if !self.remove_seat_if_unchanged(dir, Some(&after)) {
-            return Err(SeatError::Busy);
+            return Err(match read_kept(&auth_path(dir)) {
+                Ok(now) if now.as_deref() != Some(after.as_slice()) => SeatError::Busy,
+                _ => SeatError::Files,
+            });
         }
         Ok(())
     }

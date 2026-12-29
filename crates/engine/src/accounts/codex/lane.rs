@@ -1,11 +1,11 @@
-use super::delegate::{self, SeatError};
+use super::delegate::{self, Gate, SeatError};
 use super::{auth_path, lock, login, CodexStore};
 use crate::delegate::options::Tool;
 use crate::delegate::quota_switch::try_gate;
 use crate::organizations::{Kind, Organizations};
 use notchling_platform::files::{ensure_private_dir, write_private_no_follow};
 use std::fmt;
-use std::fs::{self, File};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, MutexGuard, TryLockError, Weak};
@@ -104,12 +104,11 @@ pub enum LaneStart {
 pub enum LaneEnded {
     StillInUse { remaining: usize },
     Cleaned { renewed: bool },
-    LeftForSweep { renewed: bool },
     Deferred,
 }
 
 pub(super) struct ActiveLane {
-    pub(super) _gate: File,
+    pub(super) _gate: Gate,
     pub(super) dir: PathBuf,
     pub(super) nonce: String,
     pub(super) tokens: Vec<Weak<()>>,
@@ -354,6 +353,16 @@ impl CodexStore {
         true
     }
 
+    fn drop_abandoned_lane(&self, id: &str, dir: &Path, nonce: &str) {
+        let mut lanes = lock(&self.lanes);
+        let still_abandoned = lanes
+            .get(id)
+            .is_some_and(|lane| lane.dir == dir && lane.nonce == nonce && !lane.has_live_token());
+        if still_abandoned {
+            let _ = lanes.remove(id);
+        }
+    }
+
     pub(super) fn sweep_abandoned_lanes(&self) {
         let candidates: Vec<(String, PathBuf, String)> = lock(&self.lanes)
             .iter()
@@ -361,19 +370,18 @@ impl CodexStore {
             .map(|(id, lane)| (id.clone(), lane.dir.clone(), lane.nonce.clone()))
             .collect();
         for (id, dir, nonce) in candidates {
-            let Ok(finished) = self.finish_seat_locked(&id, &dir, &nonce, true) else {
-                continue;
+            let finished = match self.finish_seat_locked(&id, &dir, &nonce, true) {
+                Ok(finished) => finished,
+                Err(SeatError::Files) => {
+                    self.drop_abandoned_lane(&id, &dir, &nonce);
+                    continue;
+                }
+                Err(_) => continue,
             };
             if !finished.cleaned {
                 continue;
             }
-            let mut lanes = lock(&self.lanes);
-            let still_abandoned = lanes.get(&id).is_some_and(|lane| {
-                lane.dir == dir && lane.nonce == nonce && !lane.has_live_token()
-            });
-            if still_abandoned {
-                let _ = lanes.remove(&id);
-            }
+            self.drop_abandoned_lane(&id, &dir, &nonce);
         }
     }
 
@@ -518,10 +526,12 @@ impl CodexStore {
         }
 
         check_auth_private(&dir)?;
-        let gate = try_gate(&dir, Tool::Codex, true).map_err(|e| match e {
-            fs::TryLockError::WouldBlock => LaneError::Busy,
-            fs::TryLockError::Error(_) => LaneError::Lock,
-        })?;
+        let gate = try_gate(&dir, Tool::Codex, true)
+            .map(Gate)
+            .map_err(|e| match e {
+                fs::TryLockError::WouldBlock => LaneError::Busy,
+                fs::TryLockError::Error(_) => LaneError::Lock,
+            })?;
         if !self.deps.procs.reads_env() {
             return Err(LaneError::Unsupported);
         }
@@ -616,18 +626,16 @@ impl CodexStore {
         let finished = match self.finish_seat_locked(&lease.id, &lease.dir, &nonce, true) {
             Ok(finished) => finished,
             Err(SeatError::Busy) => return Ok(LaneEnded::Deferred),
+            Err(SeatError::Files) => {
+                self.drop_abandoned_lane(&lease.id, &lease.dir, &nonce);
+                return Err(LaneError::Files);
+            }
             Err(err) => return Err(err.into()),
         };
         if !finished.cleaned {
             return Ok(LaneEnded::Deferred);
         }
-        let mut lanes = lock(&self.lanes);
-        let still_ended = lanes.get(&lease.id).is_some_and(|lane| {
-            lane.dir == lease.dir && lane.nonce == nonce && !lane.has_live_token()
-        });
-        if still_ended {
-            let _ = lanes.remove(&lease.id);
-        }
+        self.drop_abandoned_lane(&lease.id, &lease.dir, &nonce);
         Ok(LaneEnded::Cleaned {
             renewed: finished.renewed,
         })

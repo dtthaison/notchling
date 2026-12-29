@@ -8,9 +8,9 @@ use super::store_tests::{FUTURE, NOW};
 use crate::accounts::chunked::{self, Plain};
 use crate::accounts::generic_password::{FakeKeychain, Keychain, KeychainError};
 use crate::accounts::jwt;
-use crate::accounts::procs::{FakeApps, FakeProcs};
+use crate::accounts::procs::{FakeApps, FakeProcs, ProcCall};
 use crate::organizations::{Kind, Organizations};
-use crate::providers::{AccountProvider, FakeHttp};
+use crate::providers::{AccountProvider, AddProgress, FakeHttp};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::json;
@@ -76,6 +76,13 @@ struct Rig {
 
 impl Rig {
     fn new(tag: &str) -> Self {
+        Self::with_procs(
+            tag,
+            FakeProcs::new().answer(super::store_long_tests::PS, ""),
+        )
+    }
+
+    fn with_procs(tag: &str, procs: FakeProcs) -> Self {
         let root = std::env::temp_dir().join(format!("nl-codex-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let shared = root.join("codex");
@@ -91,7 +98,7 @@ impl Rig {
         fs::write(shared.join("models_cache.json"), b"{\"models\":[]}").unwrap();
         let raw_keychain = Arc::new(FakeKeychain::new());
         let keychain = Arc::new(HookKeychain::new(raw_keychain.clone()));
-        let procs = Arc::new(FakeProcs::new().answer(super::store_long_tests::PS, ""));
+        let procs = Arc::new(procs);
         let store = CodexStore::new(
             CodexDeps {
                 keychain: keychain.clone(),
@@ -619,4 +626,173 @@ fn lane_process_is_excluded_during_prepare_before_child_was_noted_at_switch() {
     };
     rig.store.end_turn(ta).unwrap();
     rig.store.end_turn(tb).unwrap();
+}
+
+fn rig_with_codex(tag: &str) -> Rig {
+    let root = std::env::temp_dir().join(format!("nl-codex-{tag}-{}", std::process::id()));
+    let procs = FakeProcs::new()
+        .answer(super::store_long_tests::PS, "")
+        .binary("codex", &root.join("bin/codex"));
+    Rig::with_procs(tag, procs)
+}
+
+fn sign_in_again(rig: &Rig, login: &[u8]) {
+    rig.store.begin_add().unwrap();
+    let spawn = rig
+        .procs
+        .calls()
+        .into_iter()
+        .find_map(|c| match c {
+            ProcCall::SpawnLogin(s) => Some(s),
+            _ => None,
+        })
+        .unwrap();
+    let scratch = PathBuf::from(&spawn.env[0].1);
+    fs::write(scratch.join("auth.json"), login).unwrap();
+    rig.procs.login_state().lock().unwrap().exit = Some(0);
+    assert_eq!(rig.store.poll_add(), AddProgress::Done);
+}
+
+#[test]
+fn re_sign_in_during_turn_allows_switch_after_end_turn() {
+    let rig = rig_with_codex("r3-resignin-end");
+    let LaneStart::Private(t1) = rig.store.begin_turn("u-spare:ws-2", "acct-b").unwrap() else {
+        panic!("expected private lane");
+    };
+    let home = t1.home().to_path_buf();
+    let fresh = fake_login("u-spare", "ws-2", "rt-b-new", 4000);
+    sign_in_again(&rig, &fresh);
+
+    assert_eq!(rig.store.end_turn(t1).unwrap_err(), LaneError::Files);
+    rig.store.switch_to("u-spare:ws-2").unwrap();
+    assert_eq!(fs::read(rig.auth()).unwrap(), fresh);
+    assert_eq!(rig.saved("u-spare:ws-2").as_deref(), Some(fresh.as_slice()));
+    assert!(!home.join("auth.json").exists());
+}
+
+#[test]
+fn re_sign_in_during_deferred_turn_allows_switch_after_sweep() {
+    let rig = rig_with_codex("r3-resignin-sweep");
+    let LaneStart::Private(t1) = rig.store.begin_turn("u-spare:ws-2", "acct-b").unwrap() else {
+        panic!("expected private lane");
+    };
+    let home = t1.home().to_path_buf();
+    let guard = rig.store.lock_op();
+    assert_eq!(
+        rig.store
+            .end_turn_with_wait(t1, Duration::from_millis(20))
+            .unwrap(),
+        LaneEnded::Deferred
+    );
+    drop(guard);
+
+    let fresh = fake_login("u-spare", "ws-2", "rt-b-sweep-new", 4000);
+    sign_in_again(&rig, &fresh);
+
+    rig.store.switch_to("u-spare:ws-2").unwrap();
+    assert_eq!(fs::read(rig.auth()).unwrap(), fresh);
+    assert_eq!(rig.saved("u-spare:ws-2").as_deref(), Some(fresh.as_slice()));
+    assert!(!home.join("auth.json").exists());
+}
+
+#[test]
+fn remove_during_turn_cleans_login_file_on_next_sweep() {
+    let rig = Rig::new("r3-remove-during-turn");
+    let LaneStart::Private(t1) = rig.store.begin_turn("u-spare:ws-2", "acct-b").unwrap() else {
+        panic!("expected private lane");
+    };
+    let home = t1.home().to_path_buf();
+    rig.store.remove("u-spare:ws-2").unwrap();
+
+    assert_eq!(rig.store.end_turn(t1).unwrap_err(), LaneError::Files);
+    rig.store.sync(true);
+    assert!(!home.join("auth.json").exists());
+    assert!(rig.saved("u-spare:ws-2").is_none());
+}
+
+#[test]
+fn missing_auth_at_end_turn_gives_next_turn_fresh_private_home() {
+    let rig = Rig::new("r3-missing-auth-end");
+    let spare = rig.saved("u-spare:ws-2").unwrap();
+    let LaneStart::Private(t1) = rig.store.begin_turn("u-spare:ws-2", "acct-b").unwrap() else {
+        panic!("expected private lane");
+    };
+    fs::remove_file(t1.home().join("auth.json")).unwrap();
+
+    assert_eq!(rig.store.end_turn(t1).unwrap_err(), LaneError::Files);
+    let LaneStart::Private(t2) = rig.store.begin_turn("u-spare:ws-2", "acct-b").unwrap() else {
+        panic!("expected fresh private lane");
+    };
+    assert_eq!(fs::read(t2.home().join("auth.json")).unwrap(), spare);
+    rig.store.end_turn(t2).unwrap();
+}
+
+#[test]
+fn renewed_login_that_fails_to_save_files_is_kept_across_sweep() {
+    let rig = Rig::new("r3-renewed-files-kept");
+    let original = rig.saved("u-spare:ws-2").unwrap();
+    let LaneStart::Private(t1) = rig.store.begin_turn("u-spare:ws-2", "acct-b").unwrap() else {
+        panic!("expected private lane");
+    };
+    let home = t1.home().to_path_buf();
+    let renewed = fake_login("u-spare", "ws-2", "rt-b-files-kept", 4000);
+    fs::write(home.join("auth.json"), &renewed).unwrap();
+    let blocker = home.join("login.next");
+    fs::create_dir(&blocker).unwrap();
+
+    assert_eq!(rig.store.end_turn(t1).unwrap_err(), LaneError::Files);
+    assert_eq!(fs::read(home.join("auth.json")).unwrap(), renewed);
+    assert_eq!(
+        rig.saved("u-spare:ws-2").as_deref(),
+        Some(original.as_slice())
+    );
+
+    rig.store.sync(true);
+    assert_eq!(fs::read(home.join("auth.json")).unwrap(), renewed);
+    assert_eq!(
+        rig.saved("u-spare:ws-2").as_deref(),
+        Some(original.as_slice())
+    );
+
+    fs::remove_dir(&blocker).unwrap();
+    rig.store.sync(true);
+    assert_eq!(
+        rig.saved("u-spare:ws-2").as_deref(),
+        Some(renewed.as_slice())
+    );
+    assert!(!home.join("auth.json").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn switch_reports_files_error_when_leftover_seat_is_not_writable() {
+    use std::os::unix::fs::PermissionsExt;
+    struct RestoreMode<'a>(&'a Path);
+    impl Drop for RestoreMode<'_> {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(self.0, fs::Permissions::from_mode(0o700));
+        }
+    }
+
+    if is_root() {
+        return;
+    }
+    let rig = Rig::new("r3-recover-readonly");
+    let original = rig.saved("u-spare:ws-2").unwrap();
+    rig.store
+        .prepare_delegate("u-spare:ws-2", "acct-b")
+        .unwrap();
+    let home = delegate::home(&rig.root.join("state"), "acct-b").unwrap();
+    fs::write(home.join("delegate-codex.lock"), b"").unwrap();
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o500)).unwrap();
+    let _restore = RestoreMode(&home);
+
+    let err = rig.store.switch_to("u-spare:ws-2").unwrap_err();
+    assert!(!err.is_busy(), "unexpected busy error: {}", err.message());
+    assert!(
+        err.message().contains("couldn't be read or removed"),
+        "got: {}",
+        err.message()
+    );
+    assert_eq!(fs::read(home.join("auth.json")).unwrap(), original);
 }
