@@ -128,6 +128,7 @@ fn active_account_uses_shared_home_without_copying() {
     assert!(!rig.root.join("state/codex-delegates/acct-a").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn two_turns_on_one_account_share_home_and_last_turn_cleans_up() {
     let (rig, _, spare) = setup("lane-two-turns");
@@ -180,6 +181,7 @@ fn two_turns_on_one_account_share_home_and_last_turn_cleans_up() {
     assert!(gate.is_ok());
 }
 
+#[cfg(unix)]
 #[test]
 fn two_accounts_can_work_at_the_same_time() {
     let (rig, _, spare_b) = setup("lane-two-accounts");
@@ -209,6 +211,7 @@ fn two_accounts_can_work_at_the_same_time() {
     assert!(!home_c.join("auth.json").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn renewed_login_during_overlapping_turns_is_saved_by_the_last_turn() {
     let (rig, _, _) = setup("lane-renewed");
@@ -237,6 +240,7 @@ fn renewed_login_during_overlapping_turns_is_saved_by_the_last_turn() {
     assert!(!home.join("auth.json").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn crash_between_copy_and_cleanup_is_recovered_by_sweep() {
     use super::store::{CodexDeps, CodexPaths, CodexStore};
@@ -283,6 +287,7 @@ fn crash_between_copy_and_cleanup_is_recovered_by_sweep() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn switch_during_turn_is_refused_as_busy() {
     let (rig, _, _) = setup("lane-switch-busy");
@@ -294,6 +299,7 @@ fn switch_during_turn_is_refused_as_busy() {
     let _ = rig.store.end_turn(t1).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn delegated_run_and_turn_exclude_each_other() {
     let (rig, _, _) = setup("lane-delegate-busy");
@@ -323,6 +329,7 @@ fn delegated_run_and_turn_exclude_each_other() {
     rig.store.end_turn(t2).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn different_organization_keeps_sessions_private() {
     let (rig, _, _) = setup("lane-other-org");
@@ -368,6 +375,7 @@ fn different_organization_keeps_sessions_private() {
     rig.store.end_turn(t3).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn real_folder_with_files_is_never_replaced_or_deleted() {
     let (rig, _, _) = setup("lane-real-folder");
@@ -414,6 +422,7 @@ fn planted_auth_links_are_refused() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn unreadable_organizations_keeps_sessions_private() {
     let (rig, _, _) = setup("lane-bad-orgs");
@@ -429,6 +438,7 @@ fn unreadable_organizations_keeps_sessions_private() {
     rig.store.end_turn(t1).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn missing_shared_config_still_forces_file_store_and_drops_stale_cache() {
     let (rig, _, _) = setup("lane-missing-cfg");
@@ -461,6 +471,20 @@ fn config_forces_file_auth_store_even_when_missing() {
     assert!(!replaced.contains("keyring"));
     assert!(replaced.contains("model = \"m\""));
     assert!(force_file_auth_store(Some("not = [valid")).is_none());
+}
+
+#[cfg(not(unix))]
+#[test]
+fn another_account_has_no_turns_here_yet() {
+    let (rig, _, _) = setup("lane-other-system");
+    let start = rig.store.begin_turn("u-spare:ws-2", "acct-b").unwrap();
+    assert!(matches!(
+        start,
+        LaneStart::Fallback {
+            reason: LaneFallback::LinksUnsupported,
+            ..
+        }
+    ));
 }
 
 #[test]
