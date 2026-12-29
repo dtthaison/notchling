@@ -20,6 +20,7 @@ mod part;
 mod shown;
 #[path = "store_stops.rs"]
 mod stops;
+pub use stops::{StopBefore, StopBy, StopRecord};
 
 const COLUMNS: &str = "n, id, session, tool, kind, text, options, via, state, why, clear_box, \
     queued_ms, updated_ms, attempt_ms, seen_before, queued_before, tries, next_ms, noticed_ms, \
@@ -52,6 +53,7 @@ const EDITABLE: &[State] = &[
 
 pub struct OutboxStore {
     db: Mutex<Connection>,
+    failed_stops: Mutex<stops::FailedStops>,
 }
 
 fn db_err(e: rusqlite::Error) -> String {
@@ -172,6 +174,7 @@ impl OutboxStore {
     pub fn open(data_dir: &Path) -> Result<OutboxStore, String> {
         Ok(OutboxStore {
             db: Mutex::new(store::open(data_dir)?),
+            failed_stops: Mutex::new(stops::FailedStops::default()),
         })
     }
 
@@ -543,6 +546,7 @@ impl OutboxStore {
                 || row.awaited
                 || typed_as_command(row.tool, &row.text)
                 || row.options != head.options
+                || (row.via == Via::Agent) != (head.via == Via::Agent)
                 || spoken_by(&row)
                 || row.handed
                 || row.next_ms.is_some()

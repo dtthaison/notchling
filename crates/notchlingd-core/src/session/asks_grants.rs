@@ -43,10 +43,22 @@ impl SessionAsks {
         };
         match self.allowed(&say, target, &organization)? {
             May::Ask => self.card(caller, args, target, Action::Say, text, organization),
-            May::Free => self.free(args, target, Action::Say, text, organization),
+            May::Free => {
+                let by = crate::control_stops::StopBy::Agent {
+                    session: who.session.clone().filter(|_| who.verified),
+                };
+                crate::control_stops::with_stopper(by, || {
+                    self.free(args, target, Action::Say, text, organization)
+                })
+            }
             May::Under(grant) => {
                 let _tag = sending_under(&grant.id);
-                let mut out = self.free(args, target, Action::Say, text, organization)?;
+                let by = crate::control_stops::StopBy::Agent {
+                    session: who.session.clone().filter(|_| who.verified),
+                };
+                let mut out = crate::control_stops::with_stopper(by, || {
+                    self.free(args, target, Action::Say, text, organization)
+                })?;
                 out["grant"] = json!({"id": grant.id, "untilMs": grant.expires_ms});
                 Ok(out)
             }

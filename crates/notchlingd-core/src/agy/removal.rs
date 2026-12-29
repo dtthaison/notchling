@@ -38,9 +38,11 @@ impl AgyOps {
             .unwrap_or_default()
     }
 
-    pub(super) fn sent_to(&self, session: &str) {
+    pub(super) fn sent_to(&self, session: &str, before: Option<crate::control_stops::StopBefore>) {
+        let row = row_id(session);
+        crate::control_stops::clear_stop_after_in(self.outbox.get().map(Arc::as_ref), &row, before);
         if let Some(removals) = self.removals.get() {
-            let _ = removals.forget(&row_id(session));
+            let _ = removals.forget(&row);
         }
     }
 

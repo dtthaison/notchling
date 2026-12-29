@@ -85,6 +85,29 @@ fn the_session_id_is_passed_on() {
 }
 
 #[test]
+fn outer_tools_session_variables_are_dropped() {
+    let (_d, mut c) = ctx();
+    c.session = "agent-1".into();
+    let b = Bash::with_env(vec![
+        ("PATH".into(), std::env::var("PATH").unwrap_or_default()),
+        ("CLAUDE_CODE_SESSION_ID".into(), "claude-1".into()),
+        ("CODEX_THREAD_ID".into(), "codex-1".into()),
+        ("NOTCHLING_SESSION".into(), "agy-1".into()),
+        ("NOTCHLING_AGENT_SESSION".into(), "old-agent".into()),
+    ]);
+    let out = run(
+        &b,
+        &c,
+        "echo \"[$CLAUDE_CODE_SESSION_ID][$CODEX_THREAD_ID][$NOTCHLING_SESSION][$NOTCHLING_AGENT_SESSION]\"",
+        None,
+    );
+    assert_eq!(out.content, "[][][][agent-1]\n");
+    c.session.clear();
+    let out_empty = run(&b, &c, "echo \"[$NOTCHLING_AGENT_SESSION]\"", None);
+    assert_eq!(out_empty.content, "[]\n");
+}
+
+#[test]
 fn a_timeout_kills_the_command_and_its_children() {
     let (_d, c) = ctx();
     let started = Instant::now();

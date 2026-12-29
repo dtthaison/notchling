@@ -637,6 +637,18 @@ fn a_second_permission_cancels_the_first_instead_of_leaving_it_hanging() {
     assert_eq!(third["result"]["outcome"]["optionId"], "deny");
 }
 
+#[test]
+fn loaded_session_passes_notchling_session_env() {
+    let rig = rig();
+    let _process = loaded(&rig);
+    let envs = rig.spawner.envs();
+    assert_eq!(envs.len(), 1);
+    assert!(
+        envs[0].contains(&("NOTCHLING_SESSION".to_string(), SESSION.to_string())),
+        "{envs:?}"
+    );
+}
+
 fn ask(process: &FakeHandle, id: &str) {
     process.push(
         &json!({"jsonrpc":"2.0","method":"session/request_permission","id":id,

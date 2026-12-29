@@ -1,12 +1,12 @@
 use crate::layout::Layout;
 use crate::process_facts;
+use notchling_engine::contract::antigravity::caller as agy_caller;
 use notchling_engine::tools::agy::summaries::Row;
 use std::collections::HashSet;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const MAX_SCAN: usize = 16_384;
-const CLI: &str = "agy";
 const APP: [&str; 2] = ["antigravity", "language_server"];
 const FOLDERS_SHOW: bool = cfg!(target_os = "macos");
 
@@ -58,18 +58,21 @@ pub fn without_ended(mut rows: Vec<Row>, held: &Held) -> Vec<Row> {
     rows
 }
 
-fn session_in(root: &Path, file: &Path) -> Option<String> {
-    let mut parts = file.strip_prefix(root).ok()?.components();
-    let mut next = || match parts.next() {
-        Some(Component::Normal(part)) => part.to_str(),
-        _ => None,
-    };
-    let id = match next()? {
-        "brain" => next()?,
-        "conversations" => next()?.split('.').next()?,
-        _ => return None,
-    };
-    (!id.is_empty()).then(|| id.to_string())
+pub(crate) fn is_cli(name: Option<&str>) -> bool {
+    agy_caller::is_cli_name(name)
+}
+
+pub(crate) fn session_in(root: &Path, file: &Path) -> Option<String> {
+    agy_caller::session_in(root, file)
+}
+
+pub(crate) fn cli_pids() -> Option<Vec<u32>> {
+    let pids = process_facts::own_pids(MAX_SCAN)?;
+    Some(
+        pids.into_iter()
+            .filter(|pid| is_cli(process_facts::command(*pid).as_deref()))
+            .collect(),
+    )
 }
 
 fn held_in(
@@ -95,7 +98,7 @@ fn held_by_cli(root: &Path, own: Option<u32>) -> Option<HashSet<String>> {
     let root = std::fs::canonicalize(root).ok()?;
     let programs = process_facts::own_pids(MAX_SCAN)?
         .into_iter()
-        .filter(|pid| process_facts::command(*pid).is_some_and(|name| name == CLI))
+        .filter(|pid| is_cli(process_facts::command(*pid).as_deref()))
         .filter(|pid| own.is_none() || process_facts::parent(*pid) != own)
         .map(process_facts::open_files);
     held_in(&root, programs, FOLDERS_SHOW)

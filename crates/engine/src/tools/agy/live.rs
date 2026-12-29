@@ -192,7 +192,7 @@ impl Inner {
         if let Some(old) = stale {
             old.conn.close();
         }
-        let live = self.launch(folder)?;
+        let live = self.launch(folder, Some(id))?;
         live.lock().session_id = Some(id.to_string());
         {
             let mut map = self.lock_live();
@@ -235,16 +235,30 @@ impl Inner {
         Ok(live)
     }
 
-    pub(super) fn launch(self: &Arc<Self>, folder: &str) -> Result<Arc<Live>, RunError> {
+    pub(super) fn launch(
+        self: &Arc<Self>,
+        folder: &str,
+        session: Option<&str>,
+    ) -> Result<Arc<Live>, RunError> {
         let binary = self.binary.clone().ok_or(RunError::NoBinary)?;
         if self.may_start.get().is_some_and(|may| !may()) {
             return Err(RunError::NotAllowed);
         }
         self.make_room(&self.lock_live())?;
-        let spawned = self
-            .spawner
-            .spawn(&binary, &["acp".to_string()], folder)
-            .map_err(|e| RunError::Start(format!("Couldn't start {NAME}: {e}")))?;
+        let args = ["acp".to_string()];
+        let spawned = match session.filter(|id| !id.is_empty()) {
+            Some(id) => self.spawner.spawn_with_env(
+                &binary,
+                &args,
+                folder,
+                &[(
+                    crate::contract::caller::NOTCHLING.to_string(),
+                    id.to_string(),
+                )],
+            ),
+            None => self.spawner.spawn(&binary, &args, folder),
+        }
+        .map_err(|e| RunError::Start(format!("Couldn't start {NAME}: {e}")))?;
         let conn = Connection::new(spawned, NAME);
         let now = (self.now)();
         let live = Arc::new(Live {

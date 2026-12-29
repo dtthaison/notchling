@@ -34,7 +34,12 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 3] = [Section::Claude, Section::Codex, Section::Antigravity];
+    pub const ALL: [Section; 4] = [
+        Section::Claude,
+        Section::Codex,
+        Section::Antigravity,
+        Section::Notchling,
+    ];
 
     pub fn contract(self) -> notchling_engine::contract::Tool {
         match self {

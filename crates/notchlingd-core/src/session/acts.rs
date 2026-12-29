@@ -562,7 +562,10 @@ impl SessionAsks {
         std::iter::once(&target.id).chain(&target.also)
     }
 
-    pub(super) fn stopper(&self, target: &Target) -> Stopper {
+    pub(super) fn stopper(&self, target: &Target, parent: Option<&str>) -> Stopper {
+        if let Some(saved) = self.dir.saved_stop(target) {
+            return Self::stopper_from(target, saved, parent);
+        }
         let told: Vec<Child> = Self::names_of(target)
             .filter_map(|id| self.children.get(id))
             .filter(|child| child.stopped_ms.is_some())
@@ -579,8 +582,28 @@ impl SessionAsks {
         }
     }
 
-    pub(super) fn stopped_by_another(&self, target: &Target) -> bool {
-        self.stopper(target) == Stopper::SomebodyElse
+    pub(super) fn stopper_from(
+        target: &Target,
+        saved: Result<Option<notchling_engine::outbox::StopRecord>, String>,
+        parent: Option<&str>,
+    ) -> Stopper {
+        match saved {
+            Ok(Some(record)) => match (&record.by, parent) {
+                (notchling_engine::outbox::StopBy::Agent { session: Some(by) }, Some(parent))
+                    if by == parent =>
+                {
+                    Stopper::Parent
+                }
+                _ => Stopper::SomebodyElse,
+            },
+            Ok(None) if target.state == TargetState::Stopped => Stopper::SomebodyElse,
+            Ok(None) => Stopper::Nobody,
+            Err(_) => Stopper::SomebodyElse,
+        }
+    }
+
+    pub(super) fn stopped_by_another(&self, target: &Target, parent: Option<&str>) -> bool {
+        self.stopper(target, parent) == Stopper::SomebodyElse
     }
 
     pub(super) fn went_on(&self, target: &Target) -> ApiError {

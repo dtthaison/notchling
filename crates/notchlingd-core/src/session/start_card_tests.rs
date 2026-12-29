@@ -242,6 +242,18 @@ fn removing_a_child_goes_by_who_stopped_it_and_whether_the_tool_keeps_it() {
             if stopper == "parent" {
                 let stop = json!({"id": row, "how": "stop"});
                 r.call(ops::SESSION_HALT, stop).unwrap();
+                if tool != ToolId::Claude {
+                    r.dir
+                        .store
+                        .record_stop(
+                            row,
+                            10,
+                            crate::control_stops::StopBy::Agent {
+                                session: Some("parent".into()),
+                            },
+                        )
+                        .unwrap();
+                }
             }
             if stopper != "nobody" || tool == ToolId::Notchling {
                 let mut sessions = r.dir.sessions.lock().unwrap();

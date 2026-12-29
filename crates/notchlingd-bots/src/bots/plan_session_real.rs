@@ -200,7 +200,9 @@ impl ClaudePlanSession {
 
     fn stop_job(&self, job: &str) {
         let command = Command::new(&["claude", "stop", job]).for_config_dir(None);
-        let _ = self.launcher.run(&command, STOP_TIMEOUT);
+        let by = crate::control_stops::StopBy::Bot { name: None };
+        let _ =
+            crate::control_stops::with_stopper(by, || self.launcher.run(&command, STOP_TIMEOUT));
     }
 }
 

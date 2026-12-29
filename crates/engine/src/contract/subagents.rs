@@ -18,7 +18,7 @@ pub struct SessionRef {
 
 fn strip(id: &str) -> &str {
     match id.split_once(':') {
-        Some(("claude" | "codex" | "antigravity" | "agy" | "job", rest)) => rest,
+        Some(("claude" | "codex" | "antigravity" | "agy" | "notchling" | "job", rest)) => rest,
         _ => id,
     }
 }

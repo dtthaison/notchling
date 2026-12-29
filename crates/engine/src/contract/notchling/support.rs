@@ -13,19 +13,25 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionRemove => {
             Support::native("Closes an idle host, then moves the session to the Trash")
         }
-        Capability::SessionResume => {
-            Support::native("ACP session/load on a host the daemon opens")
-        }
+        Capability::SessionResume => Support::native("ACP session/load on a host the daemon opens"),
         Capability::SessionMove => Support::not_applicable("No accounts or lanes"),
         Capability::SessionCopyId => Support::native("Copy the provider ID in Chat"),
         Capability::SessionClose => Support::native("Hide the row in Chat until it is used again"),
         Capability::SessionCloseAll => Support::native("Hide this tool’s rows in Chat"),
         Capability::SessionOpenFolder => Support::native("Open the local workspace in Finder"),
         Capability::SessionReveal => Support::native("Select the local workspace in Finder"),
-        Capability::SessionReload => Support::not_applicable("The hosted session opens a fresh host on resume"),
-        Capability::SessionChrome => Support::not_applicable("The hosted agent has no Claude Code Chrome flag"),
-        Capability::SessionRename => Support::not_applicable("The hosted agent exposes no rename operation"),
-        Capability::SessionFork => Support::not_applicable("The hosted agent exposes no fork operation"),
+        Capability::SessionReload => {
+            Support::not_applicable("The hosted session opens a fresh host on resume")
+        }
+        Capability::SessionChrome => {
+            Support::not_applicable("The hosted agent has no Claude Code Chrome flag")
+        }
+        Capability::SessionRename => {
+            Support::not_applicable("The hosted agent exposes no rename operation")
+        }
+        Capability::SessionFork => {
+            Support::not_applicable("The hosted agent exposes no fork operation")
+        }
         Capability::SessionContinue => {
             Support::not_applicable("The hosted agent has no handoff to continue from")
         }
@@ -55,16 +61,20 @@ pub fn support(c: Capability) -> Support {
         Capability::PromptPermission => {
             Support::native("ACP request_permission, as a permission card")
         }
-        Capability::CommandSlash => Support::native("session.commands lists built-ins in Chat; session.command runs them"),
+        Capability::CommandSlash => {
+            Support::native("session.commands lists built-ins in Chat; session.command runs them")
+        }
         Capability::AccountSwitch => Support::not_applicable("Endpoints, not accounts"),
         Capability::AccountLanes => Support::not_applicable("Endpoints, not accounts"),
         Capability::UsageLimits => Support::not_applicable("No plan to limit; a 429 is an error"),
         Capability::UsageCost => Support::native("Usage lines priced from the catalog"),
         Capability::CatalogModels => Support::native("Each endpoint's model list over the catalog"),
-        Capability::DelegateTarget => {
-            Support::native("notchling delegate agent runs notchling agent -p (delegate/agent_target.rs)")
+        Capability::DelegateTarget => Support::native(
+            "notchling delegate agent runs notchling agent -p (delegate/agent_target.rs)",
+        ),
+        Capability::DelegateCaller => {
+            Support::native("notchling delegate: NOTCHLING_AGENT_SESSION")
         }
-        Capability::DelegateCaller => Support::native("NOTCHLING_AGENT_SESSION"),
         Capability::SetupRules => Support::not_applicable("Its rules are built in"),
         Capability::SetupSkills => Support::native("It reads the skill folders itself"),
         Capability::SetupHooks => Support::not_applicable("Notchling is its host"),
@@ -77,11 +87,7 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionRowAccount => Support::native(
             "Mac Sidebar row: its endpoint and model; the phone row has no endpoint field",
         ),
-        Capability::SessionNewApp => {
-            Support::gap(
-                "phase 5: the New Session sheet has a Notchling section; its conformance check is not written yet",
-            )
-        }
+        Capability::SessionNewApp => Support::native("New Session sheet, Notchling Agent section"),
         Capability::SessionNewAgent => Support::native("session.start with tool agent"),
         Capability::PhoneReply => Support::native("The hosted channel takes phone replies"),
         Capability::TurnGate => Support::native(
@@ -90,14 +96,14 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionHistory => {
             Support::native("Show Completed pages finished Notchling Agent transcripts")
         }
-        Capability::ConversationVisualize => {
-            Support::native("viz reads the session file's conversation for the phone's Visualize tab")
-        }
+        Capability::ConversationVisualize => Support::native(
+            "viz reads the session file's conversation for the phone's Visualize tab",
+        ),
         Capability::TurnSuggestedReply => {
             Support::gap("phase 6: #476, suggested replies come from Claude Code job files only")
         }
-        Capability::ClusterLogin => Support::not_applicable(
-            "Not sent; the endpoint and its key stay in the worker's vault",
-        ),
+        Capability::ClusterLogin => {
+            Support::not_applicable("Not sent; the endpoint and its key stay in the worker's vault")
+        }
     }
 }

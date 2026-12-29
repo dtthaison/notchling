@@ -214,11 +214,8 @@ pub struct Look<'a> {
     pub settled: &'a dyn Fn(&Mark) -> bool,
 }
 
-pub(crate) fn session_runs(session: &Value, process: &dyn Fn(u32) -> Process) -> bool {
-    let Some(pid) = pid_of(session) else {
-        return false;
-    };
-    let Process::Ours { started_ms, ticks } = process(pid) else {
+pub fn session_matches_process(session: &Value, process: Process) -> bool {
+    let Process::Ours { started_ms, ticks } = process else {
         return false;
     };
     let token = session
@@ -241,6 +238,13 @@ pub(crate) fn session_runs(session: &Value, process: &dyn Fn(u32) -> Process) ->
     .flatten()
     .collect();
     same.is_empty() || same.contains(&true)
+}
+
+pub(crate) fn session_runs(session: &Value, process: &dyn Fn(u32) -> Process) -> bool {
+    let Some(pid) = pid_of(session) else {
+        return false;
+    };
+    session_matches_process(session, process(pid))
 }
 
 pub fn running_sessions(base: &Path, process: &dyn Fn(u32) -> Process) -> Vec<Value> {

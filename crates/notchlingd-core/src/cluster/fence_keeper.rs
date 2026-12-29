@@ -248,12 +248,17 @@ impl Keeper {
                 continue;
             }
             *lock(&self.memory).stops.entry(key.clone()).or_default() += 1;
-            let stopped = if fence == ToolFence::Interrupt {
-                self.p.acts.stop_codex(&claim.session);
-                Ok(())
-            } else {
-                self.p.acts.stop_claude(&claim.session)
+            let by = crate::control_stops::StopBy::Notchling {
+                why: Some("fence".into()),
             };
+            let stopped = crate::control_stops::with_stopper(by, || {
+                if fence == ToolFence::Interrupt {
+                    self.p.acts.stop_codex(&claim.session);
+                    Ok(())
+                } else {
+                    self.p.acts.stop_claude(&claim.session)
+                }
+            });
             match stopped {
                 Ok(()) => {
                     lock(&self.memory).stops.insert(key, STOP_TRIES);
