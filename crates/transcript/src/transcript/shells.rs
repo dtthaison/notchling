@@ -52,6 +52,14 @@ impl Stops {
     pub fn waits_in(&self, line: &[u8]) -> bool {
         self.0.keys().any(|id| has(line, id.as_bytes()))
     }
+
+    pub(crate) fn take(&mut self, tool_use_id: &str) -> Option<String> {
+        self.0.remove(tool_use_id)
+    }
+
+    pub(crate) fn restore(&mut self, tool_use_id: String, target: String) {
+        self.0.insert(tool_use_id, target);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

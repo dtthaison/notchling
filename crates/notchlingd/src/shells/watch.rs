@@ -123,6 +123,8 @@ pub struct ShellsWatch {
     size: Sizer,
     raised: Mutex<HashMap<String, Flag>>,
     known: Mutex<HashMap<String, (Stamp, Vec<BackgroundShell>)>>,
+    shells_reader: conversation::OpenShellsReader,
+    narrow: bool,
     tx: Sender<Msg>,
     rx: Mutex<Option<Receiver<Msg>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
@@ -176,6 +178,8 @@ impl ShellsWatch {
             size: Arc::new(|path| Some(std::fs::metadata(path).ok()?.len())),
             raised: Mutex::new(HashMap::new()),
             known: Mutex::new(HashMap::new()),
+            shells_reader: conversation::OpenShellsReader::new(),
+            narrow: true,
             tx,
             rx: Mutex::new(Some(rx)),
             thread: Mutex::new(None),
@@ -185,6 +189,7 @@ impl ShellsWatch {
     pub fn with_seams(mut self, read: Reader, cpu: Cpu, size: Sizer) -> ShellsWatch {
         self.read = read;
         self.current = Arc::new(|_| true);
+        self.narrow = false;
         self.cpu = cpu;
         self.size = size;
         self
@@ -195,6 +200,12 @@ impl ShellsWatch {
     }
 
     fn open_shells(&self, transcript: &str) -> Vec<BackgroundShell> {
+        if self.narrow {
+            return match self.shells_reader.read(transcript) {
+                Ok(shells) => shells,
+                Err(_) => self.shells_reader.cached(transcript).unwrap_or_default(),
+            };
+        }
         let stamp = stamp_of(transcript);
         let known = lock(&self.known)
             .get(transcript)
@@ -209,12 +220,7 @@ impl ShellsWatch {
             let last = lock(&self.known).get(transcript).cloned();
             return last.map_or_else(Vec::new, |(_, shells)| shells);
         }
-        let shells: Vec<BackgroundShell> = read
-            .shells
-            .iter()
-            .filter(|s| !s.output_path.is_empty() && !read.finished_agents.contains_key(&s.id))
-            .cloned()
-            .collect();
+        let shells = conversation::open_shells_of(&read);
         if let Some(stamp) = stamp.filter(|_| current) {
             lock(&self.known).insert(transcript.to_owned(), (stamp, shells.clone()));
         }
@@ -227,6 +233,7 @@ impl ShellsWatch {
         let candidates = (self.candidates)();
         let listed: HashSet<&str> = candidates.iter().map(|c| c.transcript.as_str()).collect();
         lock(&self.known).retain(|path, _| listed.contains(path.as_str()));
+        self.shells_reader.retain(&listed);
         for candidate in &candidates {
             let Some(session) = session_of(&candidate.transcript) else {
                 continue;
@@ -494,3 +501,7 @@ impl ShellsWatch {
 #[cfg(test)]
 #[path = "watch_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "watch_mem_tests.rs"]
+mod mem_tests;

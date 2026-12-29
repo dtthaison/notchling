@@ -3,6 +3,9 @@ mod effort_tests;
 mod glance;
 pub(crate) mod held;
 mod join;
+mod open_shells;
+#[cfg(test)]
+mod open_shells_tests;
 mod parser;
 mod queue;
 #[cfg(test)]
@@ -18,6 +21,7 @@ pub use glance::{
     context_tokens as subagent_context_tokens, peek as peek_subagent, recent as recent_subagent,
 };
 pub use join::earlier_message_paths;
+pub use open_shells::{open_shells, open_shells_of, OpenShellsReader};
 pub use parser::Parser;
 pub(crate) use parser::MAX_LINE;
 pub use sources::stable_user_ids;
@@ -93,6 +97,10 @@ pub fn read_shared(path: &str) -> Arc<Conversation> {
 
 pub fn is_current(path: &str) -> bool {
     session_cursors().is_current(path)
+}
+
+pub fn cache_counts() -> (usize, usize) {
+    (session_cursors().held().0, join::cached_len())
 }
 
 pub fn read(path: &str) -> Conversation {
