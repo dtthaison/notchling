@@ -277,8 +277,8 @@ fn submodule_without_checks_targets_itself_not_git_modules() {
     let file_id = with_file["request"]["id"].as_str().unwrap().to_string();
     let steps = match r_file.cite(&file_id) {
         Ok(done) => done["steps"].clone(),
+        Err(refused) if cfg!(target_os = "macos") => panic!("{refused:?}"),
         Err(refused) => {
-            assert!(!cfg!(target_os = "macos"), "{refused:?}");
             let data = refused.data.expect("data");
             assert_eq!(data["reason"], "no_sandbox", "{data}");
             data["steps"].clone()
