@@ -4,6 +4,8 @@ pub mod standing;
 pub mod store;
 
 #[cfg(test)]
+mod lane_tests;
+#[cfg(test)]
 mod standing_tests;
 #[cfg(test)]
 mod store_long_tests;

@@ -24,6 +24,8 @@ use std::time::Duration;
 
 #[path = "delegate.rs"]
 pub mod delegate;
+#[path = "lane.rs"]
+pub mod lane;
 
 pub const SERVICE: &str = "Notchling Codex";
 pub const APP_BUNDLE_ID: &str = "com.openai.codex";
@@ -137,6 +139,7 @@ pub struct CodexStore {
     deps: CodexDeps,
     paths: CodexPaths,
     inner: Mutex<Inner>,
+    lanes: Mutex<HashMap<String, lane::ActiveLane>>,
     op: Mutex<()>,
     binary: Mutex<Option<Option<PathBuf>>>,
 }
@@ -181,6 +184,7 @@ impl CodexStore {
                 unknown_procs: moves.unknown_procs,
                 ..Inner::default()
             }),
+            lanes: Mutex::new(HashMap::new()),
             op: Mutex::new(()),
             binary: Mutex::new(None),
         }
