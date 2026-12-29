@@ -618,11 +618,16 @@ impl Wired {
             ),
             Box::new(move || idle_on.is_on() && idle_for_auto_switch(&codex_store.running_work())),
         );
-        codex.attach_lanes(Arc::new(crate::codex_ops::StoreLanes::new(
+        let store_lanes = Arc::new(crate::codex_ops::StoreLanes::new(
             stores.codex.clone(),
             layout.data_dir.clone(),
             limits.clone(),
-        )));
+        ));
+        codex.attach_store_lanes(store_lanes.clone());
+        let accounts_changed = accounts.clone();
+        codex.attach_accounts_changed(Arc::new(move || accounts_changed.publish_changed()));
+        accounts.attach_codex(store_lanes.clone(), layout.home());
+        every.attach_codex_account(store_lanes.session_account_lookup());
         let (agy_switch, agy_idle) = (stores.antigravity.clone(), stores.antigravity.clone());
         let agy_on = on.clone();
         limits.set_antigravity(

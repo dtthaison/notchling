@@ -103,6 +103,7 @@ struct State {
     running: HashMap<String, Live>,
     reserved: HashMap<String, String>,
     reserved_private: HashSet<String>,
+    moving: HashSet<String>,
     outbox: HashMap<String, VecDeque<Waiting>>,
     chrome_choice: HashMap<String, bool>,
     active: usize,
@@ -475,6 +476,9 @@ impl CodexRuns {
             let mut state = self.state();
             if !self.may_start() {
                 return Err(SendError::NotAllowed);
+            }
+            if session.is_some_and(|id| state.moving.contains(id)) {
+                return Err(SendError::Busy);
             }
             if let Some(session) = session
                 .filter(|&id| state.running.contains_key(id) || state.reserved.contains_key(id))
@@ -967,6 +971,10 @@ impl CodexRuns {
         self.stop(session)
     }
 }
+
+#[path = "runs_move.rs"]
+mod runs_move;
+pub use runs_move::MoveGuard;
 
 #[cfg(test)]
 #[path = "runs_tests.rs"]

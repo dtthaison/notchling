@@ -79,7 +79,7 @@ impl CodexOps {
         Ok(())
     }
 
-    fn writer_locked(&self, session: &str) -> bool {
+    pub(super) fn writer_locked(&self, session: &str) -> bool {
         if writer::locked(&self.setup.codex_home, session) {
             return true;
         }
@@ -91,7 +91,10 @@ impl CodexOps {
     }
 
     pub(crate) fn is_busy(&self, session: &str) -> bool {
-        self.runs.is_running(session) || self.writer_locked(session) || self.left_running(session)
+        self.runs.is_running(session)
+            || self.runs.is_moving(session)
+            || self.writer_locked(session)
+            || self.left_running(session)
     }
 
     pub(super) fn enqueue(

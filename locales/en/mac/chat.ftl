@@ -504,6 +504,20 @@ chat-codex-account-signed-out = This { -brand-codex } account is signed out. Sig
 chat-codex-account-removed = This { -brand-codex } account was removed.
 chat-codex-account-unsupported = Running this { -brand-codex } account separately isn't supported on this system.
 chat-codex-account-unavailable = This { -brand-codex } account can't be used right now.
+# Shown when moving a Codex session to another account is refused because a turn of that session is currently running.
+chat-codex-move-running = This { -brand-codex } session is running a turn. Wait until it finishes before moving it.
+# Shown when moving a Codex session to another account is refused on a system that cannot run separate Codex account lanes (such as Windows).
+chat-codex-move-unsupported = Moving a { -brand-codex } session to another account isn't possible here.
+# Shown when moving a Codex session to an account id that is not saved or was removed.
+chat-codex-move-unknown-account = No saved { -brand-codex } account has that id.
+# Shown when moving a Codex session to an account that belongs to a different organization than the session's current one.
+chat-codex-move-other-organization = That { -brand-codex } account is in another organization than this session.
+# Shown when Notchling cannot determine which organization the Codex session or target account belongs to.
+chat-codex-move-unknown-organization = { -brand-notchling } can't tell which organization this session or account belongs to.
+# Shown when the Codex session-account record has reached its maximum number of saved entries.
+chat-codex-move-record-full = Too many { -brand-codex } sessions already have saved accounts. Remove an old session and try again.
+# Shown when moving a Codex session id that has no rollout file.
+chat-codex-move-no-session = No { -brand-codex } session has that id.
 chat-codex-history-conflict = This session changed in both places, so both copies were kept.
 chat-codex-history-pending = This turn's reply couldn't be copied to the session history yet. It will be tried again before the next turn.
 chat-codex-history-unchanged = This turn finished, but no session history file grew, so its reply may be missing.

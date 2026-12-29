@@ -1,20 +1,25 @@
 use crate::limits_ops::LimitsOps;
+use crate::reads_ops::mask_email;
 use notchling_engine::accounts::codex::store::lane::{
-    session_account, AccountIssue, LaneEnded, LaneError, LaneLease, LaneStart,
+    read_record, session_account, AccountIssue, LaneEnded, LaneError, LaneLease, LaneStart,
 };
 use notchling_engine::accounts::codex::CodexStore;
 use notchling_engine::accounts::ids::AccountIds;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::quota::Detected;
 use notchling_engine::delegate::quota_switch::Report;
-use notchling_engine::providers::ProviderId;
+use notchling_engine::organizations::{Kind, Organizations};
+use notchling_engine::providers::{AccountProvider, ProviderId, ProviderState};
 use notchling_engine::tools::codex::turn_lane::{LaneIssue, TurnAccount, TurnLanes, TurnLease};
 use notchling_engine::transcript::util::now_secs;
 use notchling_locale::chat;
+use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
+pub type CodexAccountLookup = Arc<dyn Fn(&str) -> Option<(String, String)> + Send + Sync>;
 
 pub fn issue_message(issue: LaneIssue) -> String {
     match issue {
@@ -30,12 +35,21 @@ pub fn issue_message(issue: LaneIssue) -> String {
     .to_string()
 }
 
+pub fn masked_label(email: &str, opaque: Option<&str>) -> String {
+    let masked = mask_email(email);
+    if !masked.is_empty() {
+        return masked;
+    }
+    opaque.unwrap_or("account").to_string()
+}
+
 pub struct StoreLanes {
     store: Arc<CodexStore>,
     data_dir: PathBuf,
     ids: AccountIds,
     limits: Arc<LimitsOps>,
     clock: Clock,
+    links_supported: bool,
 }
 
 impl StoreLanes {
@@ -56,7 +70,159 @@ impl StoreLanes {
             ids,
             limits,
             clock,
+            links_supported: cfg!(unix),
         }
+    }
+
+    #[cfg(any(test, feature = "testkit"))]
+    pub fn with_links_supported(mut self, supported: bool) -> Self {
+        self.links_supported = supported;
+        self
+    }
+
+    pub fn supported(&self) -> bool {
+        self.links_supported && self.store.procs_read_env()
+    }
+
+    pub fn store(&self) -> &Arc<CodexStore> {
+        &self.store
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    pub fn ids(&self) -> &AccountIds {
+        &self.ids
+    }
+
+    pub fn account_label(&self, raw_id: &str) -> String {
+        let opaque = self.ids.id(ProviderId::CODEX, raw_id);
+        let state = self.store.state();
+        let email = state
+            .accounts
+            .iter()
+            .find(|a| a.id == raw_id)
+            .map(|a| a.email.as_str())
+            .unwrap_or("");
+        masked_label(email, opaque.as_deref())
+    }
+
+    pub fn account_org(&self, raw_id: &str, home: &Path) -> Option<String> {
+        let orgs = Organizations::new(&self.data_dir).with_home(home);
+        let view = orgs.view();
+        if view.is_closed() {
+            return None;
+        }
+        let wanted = Kind::Codex.normal(raw_id);
+        let field = orgs
+            .listing(Kind::Codex)
+            .and_then(|list| list.into_iter().find(|(k, _)| *k == wanted).map(|(_, f)| f))
+            .or_else(|| self.store.saved_organization(raw_id))?;
+        let resolved = view.resolve(Kind::Codex, raw_id, field.as_deref());
+        resolved.known.then_some(resolved.id)
+    }
+
+    pub fn session_account_entry(&self, row: &str) -> Option<(String, String)> {
+        let session = row.strip_prefix("codex:")?;
+        let raw_id = session_account(&self.data_dir, session).ok().flatten()?;
+        let label = self.account_label(&raw_id);
+        Some((raw_id, label))
+    }
+
+    pub fn session_account_lookup(self: &Arc<Self>) -> CodexAccountLookup {
+        let lanes = self.clone();
+        Arc::new(move |session| lanes.session_account_entry(session))
+    }
+
+    fn session_counts(&self) -> HashMap<String, usize> {
+        let mut counts = HashMap::new();
+        for entry in read_record(&self.data_dir).sessions {
+            *counts.entry(entry.account).or_insert(0) += 1;
+        }
+        counts
+    }
+
+    fn limit_report(
+        &self,
+        raw_id: &str,
+        now: f64,
+        hits: &[notchling_engine::limits::delegate_quota::Entry],
+    ) -> Option<Value> {
+        let mut report = self
+            .store
+            .usage_report(raw_id)
+            .as_ref()
+            .map(crate::limits_sources::report_of);
+        notchling_engine::limits::delegate_quota::show_hits(
+            &mut report,
+            hits,
+            raw_id,
+            Tool::Codex,
+            now,
+        );
+        report.and_then(|r| serde_json::to_value(r).ok())
+    }
+
+    pub fn accounts_json(&self, home: &Path, check_keychain: bool) -> Vec<Value> {
+        let state = self.store.state();
+        let counts = self.session_counts();
+        let (now, hits) = self.limits.display_hits(Tool::Codex);
+        state
+            .accounts
+            .iter()
+            .map(|account| {
+                let opaque = self.ids.id(ProviderId::CODEX, &account.id);
+                let label = masked_label(&account.email, opaque.as_deref());
+                let organization = self.account_org(&account.id, home);
+                let signed_in =
+                    check_keychain.then(|| self.store.account_issue(&account.id).is_none());
+                let limits = self.limit_report(&account.id, now, &hits);
+                json!({
+                    "id": account.id,
+                    "opaqueId": opaque,
+                    "label": label,
+                    "organization": organization,
+                    "active": state.active_id.as_deref() == Some(account.id.as_str()),
+                    "signedIn": signed_in,
+                    "limits": limits,
+                    "sessions": counts.get(&account.id).copied().unwrap_or(0),
+                })
+            })
+            .collect()
+    }
+
+    pub fn agent_accounts_json(
+        &self,
+        org: &str,
+        home: &Path,
+        ids: &AccountIds,
+        state: &ProviderState,
+        check_keychain: bool,
+    ) -> Vec<Value> {
+        let counts = self.session_counts();
+        let (now, hits) = self.limits.display_hits(Tool::Codex);
+        state
+            .accounts
+            .iter()
+            .filter(|account| self.account_org(&account.id, home).as_deref() == Some(org))
+            .filter_map(|account| {
+                let opaque = ids.id(ProviderId::CODEX, &account.id)?;
+                let label = masked_label(&account.email, Some(&opaque));
+                let signed_in =
+                    check_keychain.then(|| self.store.account_issue(&account.id).is_none());
+                let limits = self.limit_report(&account.id, now, &hits);
+                Some(json!({
+                    "id": opaque,
+                    "label": label,
+                    "organization": org,
+                    "active": state.active_id.as_deref() == Some(account.id.as_str()),
+                    "signedIn": signed_in,
+                    "limits": limits,
+                    "sessions": counts.get(&account.id).copied().unwrap_or(0),
+                }))
+            })
+            .collect()
     }
 }
 

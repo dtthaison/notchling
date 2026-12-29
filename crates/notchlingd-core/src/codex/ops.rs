@@ -33,6 +33,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use lanes::CodexAccountLookup;
+
 pub const CODEX_OPS: [&str; 4] = [
     ops::CODEX_SEND,
     ops::CODEX_STOP,
@@ -78,6 +80,10 @@ pub struct CodexOps {
     failures: Arc<OnceLock<Arc<TurnFailures>>>,
     left: OnceLock<Arc<LeftTurns>>,
     lanes: OnceLock<Arc<dyn TurnLanes>>,
+    store_lanes: OnceLock<Arc<StoreLanes>>,
+    accounts_changed: OnceLock<Arc<dyn Fn() + Send + Sync>>,
+    account_lookup: Arc<OnceLock<CodexAccountLookup>>,
+    sink: Arc<RoomSink>,
 }
 
 impl CodexOps {
@@ -90,14 +96,16 @@ impl CodexOps {
     ) -> CodexOps {
         let follow = Arc::new(OnceLock::new());
         let failures = Arc::new(OnceLock::new());
+        let account_lookup = Arc::new(OnceLock::new());
         let sink = Arc::new(RoomSink {
             room: room.clone(),
             sessions_dir: setup.codex_home.join("sessions"),
             follow: follow.clone(),
             failures: failures.clone(),
+            account_lookup: account_lookup.clone(),
         });
         let found = setup.clone();
-        let runs = CodexRuns::new(spawner, PathBuf::new(), None, sink);
+        let runs = CodexRuns::new(spawner, PathBuf::new(), None, sink.clone());
         let switch = acting.clone();
         runs.set_may_start(Arc::new(move || switch.is_on()));
         runs.set_codex_home(setup.codex_home.clone());
@@ -117,6 +125,10 @@ impl CodexOps {
             failures,
             left: OnceLock::new(),
             lanes: OnceLock::new(),
+            store_lanes: OnceLock::new(),
+            accounts_changed: OnceLock::new(),
+            account_lookup,
+            sink,
         }
     }
 
@@ -585,6 +597,7 @@ struct RoomSink {
     sessions_dir: PathBuf,
     follow: Arc<OnceLock<Follow>>,
     failures: Arc<OnceLock<Arc<TurnFailures>>>,
+    account_lookup: Arc<OnceLock<CodexAccountLookup>>,
 }
 
 impl RoomSink {
@@ -618,7 +631,17 @@ impl RoomSink {
         } else {
             (AgentGroup::Completed, "Idle".to_string())
         };
-        serde_json::to_value(agent).unwrap_or(Value::Null)
+        let mut value = serde_json::to_value(agent).unwrap_or(Value::Null);
+        if let Some((id, label)) = self
+            .account_lookup
+            .get()
+            .and_then(|lookup| lookup(&row_id(session)))
+        {
+            if let Some(obj) = value.as_object_mut() {
+                obj.insert("account".to_string(), json!({"id": id, "label": label}));
+            }
+        }
+        value
     }
 
     fn changed(&self, session: &str, working: bool) {
@@ -672,7 +695,13 @@ impl TurnSink for RoomSink {
 
 #[path = "lanes.rs"]
 mod lanes;
-pub use lanes::StoreLanes;
+pub use lanes::{masked_label, StoreLanes};
+
+#[path = "move_ops.rs"]
+mod move_ops;
+
+#[path = "move_asks.rs"]
+pub(crate) mod move_asks;
 
 #[path = "slow.rs"]
 mod slow;
@@ -701,3 +730,7 @@ mod chrome_tests;
 #[cfg(all(test, unix))]
 #[path = "lanes_tests.rs"]
 mod lanes_tests;
+
+#[cfg(all(test, unix))]
+#[path = "move_tests.rs"]
+mod move_tests;

@@ -616,6 +616,7 @@ class Session {
     this.gate,
     this.turnFailed,
     this.suggestedReply,
+    this.account,
   });
 
   factory Session.fromJson(JsonMap json) => Session(
@@ -643,6 +644,7 @@ class Session {
     gate: _maybe(json, 'gate', (Object? v) => SessionGate.fromJson(_asMap(v))),
     turnFailed: _maybe(json, 'turnFailed', _asString),
     suggestedReply: _maybe(json, 'suggestedReply', _asString),
+    account: _maybe(json, 'account', (Object? v) => SessionAccount.fromJson(_asMap(v))),
   );
 
   JsonMap toJson() => <String, Object?>{
@@ -670,6 +672,7 @@ class Session {
     if (gate != null) 'gate': gate!.toJson(),
     if (turnFailed != null) 'turnFailed': turnFailed,
     if (suggestedReply != null) 'suggestedReply': suggestedReply,
+    if (account != null) 'account': account!.toJson(),
   };
 
   final String id;
@@ -718,6 +721,30 @@ class Session {
 
   /// The next prompt Claude Code suggests for an idle background job, as it shows in the job's input box. Sent only while the job is idle and has one. The phone shows it as grey text in an empty reply box and takes it on a tap; it is never sent by itself. Additive: an older Mac sends none, an older phone ignores it.
   final String? suggestedReply;
+
+  /// The saved account pinned to this session, when it has one instead of following the active account. Additive: an older Mac sends none, an older phone ignores it.
+  final SessionAccount? account;
+}
+
+/// A saved account pinned to a session, with its id and masked label (never a raw email).
+class SessionAccount {
+  const SessionAccount({
+    required this.id,
+    required this.label,
+  });
+
+  factory SessionAccount.fromJson(JsonMap json) => SessionAccount(
+    id: _need(json, 'id', _asString),
+    label: _need(json, 'label', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'id': id,
+    'label': label,
+  };
+
+  final String id;
+  final String label;
 }
 
 /// A picture a chat message refers to. Only this description travels in the chat; the bytes come from chat.image.
@@ -7820,6 +7847,7 @@ final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Funct
   'Limit': (JsonMap json) => Limit.fromJson(json).toJson(),
   'Facts': (JsonMap json) => Facts.fromJson(json).toJson(),
   'Session': (JsonMap json) => Session.fromJson(json).toJson(),
+  'SessionAccount': (JsonMap json) => SessionAccount.fromJson(json).toJson(),
   'Image': (JsonMap json) => Image.fromJson(json).toJson(),
   'ToolStep': (JsonMap json) => ToolStep.fromJson(json).toJson(),
   'ChatMessage': (JsonMap json) => ChatMessage.fromJson(json).toJson(),

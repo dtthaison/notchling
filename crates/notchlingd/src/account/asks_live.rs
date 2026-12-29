@@ -3,12 +3,16 @@ use crate::account_ids::AccountIds;
 use crate::accounts_ops::AccountsOps;
 use crate::accounts_signin::SignIns;
 use crate::acting_ops::ActingOps;
+use crate::codex_ops::CodexOps;
+use crate::every_session::EverySession;
 use crate::providers_ops::ProvidersOps;
 use crate::switches::SwitchFlag;
 use notchling_engine::accounts::claude::{ClaudeAccounts, Snapshot};
+use notchling_engine::accounts::codex::store::lane::{session_account, AccountIssue};
 use notchling_engine::organizations::{Kind, Organizations, Resolved};
 use notchling_engine::providers::{ProviderId, ProviderState};
 use notchling_engine::sessions::{Agent, Lane};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -21,6 +25,7 @@ pub struct LiveBook {
     pub ids: AccountIds,
     pub accounts: Arc<SwitchFlag>,
     pub home: PathBuf,
+    pub codex: Option<(Arc<CodexOps>, Arc<EverySession>)>,
 }
 
 impl LiveBook {
@@ -42,7 +47,13 @@ impl LiveBook {
             ids: AccountIds::in_dir(daemon_dir),
             accounts,
             home: home.to_path_buf(),
+            codex: None,
         }
+    }
+
+    pub fn with_codex(mut self, codex: Arc<CodexOps>, every: Arc<EverySession>) -> LiveBook {
+        self.codex = Some((codex, every));
+        self
     }
 }
 
@@ -130,6 +141,53 @@ impl Book for LiveBook {
         self.providers
             .refresh_check(provider, id)
             .map_err(str::to_string)
+    }
+
+    fn codex_sessions(&self) -> Vec<Agent> {
+        let Some((_, every)) = &self.codex else {
+            return Vec::new();
+        };
+        every.agents_now("codex", crate::acting_ops::now_ms())
+    }
+
+    fn codex_session_account(&self, session: &str) -> Result<Option<String>, String> {
+        let Some((codex, _)) = &self.codex else {
+            return Ok(None);
+        };
+        let Some(lanes) = codex.store_lanes() else {
+            return Ok(None);
+        };
+        session_account(lanes.data_dir(), session).map_err(|err| err.to_string())
+    }
+
+    fn codex_account_issue(&self, raw: &str) -> Option<String> {
+        let (codex, _) = self.codex.as_ref()?;
+        let lanes = codex.store_lanes()?;
+        lanes.store().account_issue(raw).map(|issue| match issue {
+            AccountIssue::Removed => "removed".to_string(),
+            AccountIssue::SignedOut => "signed_out".to_string(),
+            AccountIssue::Unavailable => "unavailable".to_string(),
+        })
+    }
+
+    fn codex_move_supported(&self) -> bool {
+        self.codex
+            .as_ref()
+            .and_then(|(codex, _)| codex.store_lanes())
+            .is_some_and(|lanes| lanes.supported())
+    }
+
+    fn codex_session_busy(&self, session: &str) -> Option<String> {
+        self.codex
+            .as_ref()
+            .and_then(|(codex, _)| codex.move_busy(session))
+            .map(str::to_string)
+    }
+
+    fn codex_accounts_summary(&self, org: &str, state: &ProviderState) -> Option<Vec<Value>> {
+        let (codex, _) = self.codex.as_ref()?;
+        let lanes = codex.store_lanes()?;
+        Some(lanes.agent_accounts_json(org, &self.home, &self.ids, state, self.accounts.is_on()))
     }
 }
 

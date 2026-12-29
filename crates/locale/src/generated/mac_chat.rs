@@ -1693,6 +1693,48 @@ pub mod words {
             CODEX_ACCOUNT_UNAVAILABLE.get()
         }
 
+        pub const CODEX_MOVE_RUNNING: Text = Text(0x7a28ddc7);
+
+        pub fn codex_move_running() -> &'static str {
+            CODEX_MOVE_RUNNING.get()
+        }
+
+        pub const CODEX_MOVE_UNSUPPORTED: Text = Text(0x02a56a47);
+
+        pub fn codex_move_unsupported() -> &'static str {
+            CODEX_MOVE_UNSUPPORTED.get()
+        }
+
+        pub const CODEX_MOVE_UNKNOWN_ACCOUNT: Text = Text(0x572b9f94);
+
+        pub fn codex_move_unknown_account() -> &'static str {
+            CODEX_MOVE_UNKNOWN_ACCOUNT.get()
+        }
+
+        pub const CODEX_MOVE_OTHER_ORGANIZATION: Text = Text(0xad96253a);
+
+        pub fn codex_move_other_organization() -> &'static str {
+            CODEX_MOVE_OTHER_ORGANIZATION.get()
+        }
+
+        pub const CODEX_MOVE_UNKNOWN_ORGANIZATION: Text = Text(0x23736702);
+
+        pub fn codex_move_unknown_organization() -> &'static str {
+            CODEX_MOVE_UNKNOWN_ORGANIZATION.get()
+        }
+
+        pub const CODEX_MOVE_RECORD_FULL: Text = Text(0x48fd0945);
+
+        pub fn codex_move_record_full() -> &'static str {
+            CODEX_MOVE_RECORD_FULL.get()
+        }
+
+        pub const CODEX_MOVE_NO_SESSION: Text = Text(0xaf6ba622);
+
+        pub fn codex_move_no_session() -> &'static str {
+            CODEX_MOVE_NO_SESSION.get()
+        }
+
         pub const CODEX_HISTORY_CONFLICT: Text = Text(0x964868b5);
 
         pub fn codex_history_conflict() -> &'static str {
@@ -5838,6 +5880,13 @@ pub(super) const MODULE: Module = Module {
         ("chat-codex-account-removed", Body::Plain("This Codex account was removed.")),
         ("chat-codex-account-unsupported", Body::Plain("Running this Codex account separately isn't supported on this system.")),
         ("chat-codex-account-unavailable", Body::Plain("This Codex account can't be used right now.")),
+        ("chat-codex-move-running", Body::Plain("This Codex session is running a turn. Wait until it finishes before moving it.")),
+        ("chat-codex-move-unsupported", Body::Plain("Moving a Codex session to another account isn't possible here.")),
+        ("chat-codex-move-unknown-account", Body::Plain("No saved Codex account has that id.")),
+        ("chat-codex-move-other-organization", Body::Plain("That Codex account is in another organization than this session.")),
+        ("chat-codex-move-unknown-organization", Body::Plain("Notchling can't tell which organization this session or account belongs to.")),
+        ("chat-codex-move-record-full", Body::Plain("Too many Codex sessions already have saved accounts. Remove an old session and try again.")),
+        ("chat-codex-move-no-session", Body::Plain("No Codex session has that id.")),
         ("chat-codex-history-conflict", Body::Plain("This session changed in both places, so both copies were kept.")),
         ("chat-codex-history-pending", Body::Plain("This turn's reply couldn't be copied to the session history yet. It will be tried again before the next turn.")),
         ("chat-codex-history-unchanged", Body::Plain("This turn finished, but no session history file grew, so its reply may be missing.")),

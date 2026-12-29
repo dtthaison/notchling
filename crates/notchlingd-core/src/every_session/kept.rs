@@ -200,6 +200,7 @@ pub(crate) struct Kept {
     left: OnceLock<Arc<LeftTurns>>,
     failures: super::SharedFailures,
     removals: OnceLock<Arc<Removals>>,
+    codex_account: OnceLock<super::CodexAccountLookup>,
     state: Mutex<State>,
     mode: AtomicU8,
 }
@@ -226,6 +227,7 @@ impl Kept {
             left: OnceLock::new(),
             failures,
             removals: OnceLock::new(),
+            codex_account: OnceLock::new(),
             state: Mutex::new(State {
                 jobs: Slot::new(),
                 hidden,
@@ -242,6 +244,14 @@ impl Kept {
 
     pub fn attach_running(&self, running: super::Running) {
         let _ = self.running.set(running);
+    }
+
+    pub fn attach_codex_account(&self, lookup: super::CodexAccountLookup) {
+        let _ = self.codex_account.set(lookup);
+    }
+
+    pub fn codex_account(&self) -> Option<&super::CodexAccountLookup> {
+        self.codex_account.get()
     }
 
     pub fn attach_left(&self, left: Arc<LeftTurns>) {

@@ -81,6 +81,7 @@ struct Ctx {
     store: Arc<ClaudeAccounts>,
     room: Arc<dyn Room>,
     acting: Arc<OnceLock<Arc<ActingOps>>>,
+    codex_lanes: Arc<OnceLock<(Arc<crate::codex_ops::StoreLanes>, std::path::PathBuf)>>,
 }
 
 pub struct AccountsOps {
@@ -112,6 +113,7 @@ impl AccountsOps {
                 store,
                 room,
                 acting: Arc::new(OnceLock::new()),
+                codex_lanes: Arc::new(OnceLock::new()),
             },
             signins,
             random,
@@ -174,6 +176,14 @@ impl AccountsOps {
 
     pub fn attach_acting(&self, acting: Arc<ActingOps>) {
         let _ = self.ctx.acting.set(acting);
+    }
+
+    pub fn attach_codex(&self, lanes: Arc<crate::codex_ops::StoreLanes>, home: std::path::PathBuf) {
+        let _ = self.ctx.codex_lanes.set((lanes, home));
+    }
+
+    pub fn publish_changed(&self) {
+        self.ctx.changed();
     }
 
     pub fn store(&self) -> Arc<ClaudeAccounts> {
@@ -241,12 +251,24 @@ impl Ctx {
 
     fn lanes_json(&self) -> Value {
         let lanes: Vec<Value> = self.store.env().lanes.all().iter().map(lane_json).collect();
-        json!({"lanes": lanes})
+        let mut reply = json!({"lanes": lanes});
+        if let Some((codex, home)) = self.codex_lanes.get() {
+            reply["codexLanesSupported"] = json!(codex.supported());
+            reply["codexAccounts"] = json!(codex.accounts_json(home, self.flag.is_on()));
+        }
+        reply
     }
 
     fn changed(&self) {
         let mut data = self.snapshot_json(&self.store.snapshot());
-        data["lanes"] = self.lanes_json()["lanes"].clone();
+        let lanes = self.lanes_json();
+        data["lanes"] = lanes["lanes"].clone();
+        if let Some(codex) = lanes.get("codexAccounts") {
+            data["codexAccounts"] = codex.clone();
+        }
+        if let Some(supported) = lanes.get("codexLanesSupported") {
+            data["codexLanesSupported"] = supported.clone();
+        }
         self.room
             .publish(topics::ACCOUNTS, topics::ACCOUNTS_CHANGED, &data);
     }

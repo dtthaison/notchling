@@ -389,6 +389,38 @@ impl CodexStore {
         }
     }
 
+    pub fn account_issue(&self, id: &str) -> Option<AccountIssue> {
+        let known = lock(&self.inner).accounts.iter().any(|a| a.id == id);
+        if !known {
+            return Some(AccountIssue::Removed);
+        }
+        match self.saved_checked(id) {
+            Ok(Some(bytes)) if login::identity(&bytes).is_some() => None,
+            Ok(None)
+            | Ok(Some(_))
+            | Err(crate::accounts::generic_password::KeychainError::Damaged) => {
+                Some(AccountIssue::SignedOut)
+            }
+            Err(_) => Some(AccountIssue::Unavailable),
+        }
+    }
+
+    pub fn saved_organization(&self, id: &str) -> Option<Option<String>> {
+        lock(&self.inner)
+            .accounts
+            .iter()
+            .find(|a| a.id == id)
+            .map(|a| a.organization.clone())
+    }
+
+    pub fn procs_read_env(&self) -> bool {
+        self.deps.procs.reads_env()
+    }
+
+    pub fn lanes_supported(&self) -> bool {
+        cfg!(unix) && self.deps.procs.reads_env()
+    }
+
     fn drop_abandoned_lane(&self, id: &str, dir: &Path, nonce: &str) {
         let mut lanes = lock(&self.lanes);
         let still_abandoned = lanes

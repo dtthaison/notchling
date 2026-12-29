@@ -305,6 +305,8 @@ consent-card-fact-account-move-all = Sessions moved from lanes to the main login
 consent-card-fact-account-signed-out = Sessions in that lane outside Notchling that are signed out: { $count }
 # What the request does: move one session to another login. $name is the session's name, $folder its folder, $account the account it moves to (a masked email).
 consent-card-fact-account-move-session = Move { $name } ({ $folder }) to the login of { $account }. It stops and resumes there
+# What the request does: move one Codex session to another saved Codex account for its next turn. $name is the session's name, $folder its folder, $before its current account (a masked email or "active"), and $account the account it moves to (a masked email or "active").
+consent-card-fact-account-move-codex = Move { $name } ({ $folder }) from { $before } to { $account } for its next turn
 # What the request does: open a lane. $account is the lane's account (a masked email).
 consent-card-fact-lane-create = Open a lane for { $account }, so sessions can run on it beside the main login
 # What the request does: close a lane. $account is the lane's account (a masked email).

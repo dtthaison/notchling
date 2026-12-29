@@ -1,0 +1,255 @@
+use super::rig::*;
+use super::*;
+use crate::consent_testkit::{agent_caller, app_caller};
+use notchling_engine::providers::ProviderAccount;
+use notchling_engine::sessions::AgentTarget;
+
+const CODEX_SESSION: &str = "codex:019a5c3e-e2e0-7bbb-8ccc-000000000201";
+const CODEX_RAW: &str = "019a5c3e-e2e0-7bbb-8ccc-000000000201";
+
+fn codex_agent(id: &str, name: &str, cwd: &str) -> Agent {
+    Agent {
+        id: id.to_string(),
+        name: name.to_string(),
+        project: "notchling".to_string(),
+        cwd: cwd.to_string(),
+        group: notchling_engine::sessions::AgentGroup::Completed,
+        label: "Idle".to_string(),
+        detail: None,
+        since_ms: 0,
+        target: AgentTarget::Resume {
+            session_id: CODEX_RAW.to_string(),
+            cwd: cwd.to_string(),
+        },
+        suggested_reply: None,
+        transcript_path: None,
+        host: "Codex".to_string(),
+        headless: false,
+        config_dir: None,
+        command: None,
+        resume_session_id: None,
+        at_prompt: false,
+        node: None,
+        worktree_path: None,
+        blocker: None,
+    }
+}
+
+fn setup(tag: &str) -> Rig {
+    let r = rig(tag);
+    r.book.with(|w| {
+        w.codex_sessions = vec![codex_agent(CODEX_SESSION, "Fix auth bug", HERE)];
+        w.codex_supported = true;
+    });
+    r
+}
+
+fn reason(err: &ApiError) -> &str {
+    err.data
+        .as_ref()
+        .and_then(|d| d.get("reason"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
+#[test]
+fn codex_move_opens_card_with_masked_fields_and_yes_runs_translated_op() {
+    let r = setup("codex-move-yes");
+    let to = r.codex(C2);
+    let opened = r
+        .asks
+        .call(
+            &agent_caller(),
+            ops::ACCOUNTS_REQUEST,
+            &json!({
+                "action": "move",
+                "args": {"session": CODEX_SESSION, "to": to},
+                "consent": {"reason": "need more headroom"}
+            }),
+        )
+        .unwrap();
+    assert_eq!(opened["state"], "waiting");
+    let text = opened.to_string();
+    for raw in ["dan@work.com", "eve@work.com", C1, C2] {
+        assert!(!text.contains(raw), "{raw} leaked in {text}");
+    }
+    let facts = opened["request"]["facts"].as_array().unwrap();
+    let line = facts
+        .iter()
+        .find(|f| f["line"] == "consent-account-move-codex")
+        .expect("codex move fact");
+    assert_eq!(line["args"]["name"], "Fix auth bug");
+    assert_eq!(opened["request"]["reason"], "need more headroom");
+
+    let id = opened["request"]["id"].as_str().unwrap().to_string();
+    let ran = std::cell::RefCell::new(Vec::new());
+    r.asks
+        .apply(
+            &app_caller(),
+            ops::SESSION_MOVE,
+            &json!({"consentId": id, "id": CODEX_SESSION, "tool": "codex", "account": to}),
+            &|raw| {
+                ran.borrow_mut().push(raw.clone());
+                Ok(json!({"id": CODEX_SESSION, "followingActive": false}))
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        *ran.borrow(),
+        vec![json!({"id": CODEX_SESSION, "tool": "codex", "account": C2})]
+    );
+}
+
+#[test]
+fn codex_move_back_to_active_translates_active_and_refuses_no_op() {
+    let r = setup("codex-move-active");
+    let err = r
+        .ask("move", json!({"session": CODEX_SESSION, "to": "active"}))
+        .unwrap_err();
+    assert_eq!(reason(&err), "already_set");
+
+    r.book
+        .with(|w| w.codex_records.insert(CODEX_RAW.into(), C2.into()));
+    let id = r.card("move", json!({"session": CODEX_SESSION, "to": "active"}));
+    let ran = std::cell::RefCell::new(Vec::new());
+    r.asks
+        .apply(
+            &app_caller(),
+            ops::SESSION_MOVE,
+            &json!({"consentId": id, "id": CODEX_SESSION, "tool": "codex", "account": "active"}),
+            &|raw| {
+                ran.borrow_mut().push(raw.clone());
+                Ok(json!({"id": CODEX_SESSION, "followingActive": true}))
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        *ran.borrow(),
+        vec![json!({"id": CODEX_SESSION, "tool": "codex", "account": "active"})]
+    );
+}
+
+#[test]
+fn codex_move_denial_runs_nothing_and_changes_since_refuse_as_stale() {
+    let r = setup("codex-move-deny-stale");
+    let to = r.codex(C2);
+    let id = r.card("move", json!({"session": CODEX_SESSION, "to": to}));
+    r.consent
+        .answer(&app_caller(), &json!({"consentId": id, "decision": "deny"}))
+        .unwrap();
+    let err = r
+        .asks
+        .apply(
+            &app_caller(),
+            ops::SESSION_MOVE,
+            &json!({"consentId": id, "id": CODEX_SESSION, "tool": "codex", "account": to}),
+            &|_| panic!("must not run"),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Forbidden);
+
+    let r1 = setup("codex-move-stale-record");
+    let to1 = r1.codex(C2);
+    let id = r1.card("move", json!({"session": CODEX_SESSION, "to": to1}));
+    r1.book
+        .with(|w| w.codex_records.insert(CODEX_RAW.into(), C1.into()));
+    let err = r1
+        .asks
+        .apply(
+            &app_caller(),
+            ops::SESSION_MOVE,
+            &json!({"consentId": id, "id": CODEX_SESSION, "tool": "codex", "account": to1}),
+            &|_| panic!("stale must not run"),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&err), "stale");
+
+    let r2 = setup("codex-move-stale-acct");
+    let id2 = r2.card(
+        "move",
+        json!({"session": CODEX_SESSION, "to": r2.codex(C2)}),
+    );
+    r2.book
+        .with(|w| w.codex_issues.insert(C2.into(), "signed_out".into()));
+    let err = r2
+        .asks
+        .apply(
+            &app_caller(),
+            ops::SESSION_MOVE,
+            &json!({"consentId": id2, "id": CODEX_SESSION, "tool": "codex", "account": r2.codex(C2)}),
+            &|_| panic!("stale must not run"),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&err), "stale");
+
+    let r3 = setup("codex-move-stale-session");
+    let id3 = r3.card(
+        "move",
+        json!({"session": CODEX_SESSION, "to": r3.codex(C2)}),
+    );
+    r3.book.with(|w| w.codex_sessions.clear());
+    let err = r3
+        .asks
+        .apply(
+            &app_caller(),
+            ops::SESSION_MOVE,
+            &json!({"consentId": id3, "id": CODEX_SESSION, "tool": "codex", "account": r3.codex(C2)}),
+            &|_| panic!("stale must not run"),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&err), "stale");
+}
+
+#[test]
+fn codex_move_refuses_other_org_signed_out_busy_and_unsupported() {
+    let r = setup("codex-move-refusals");
+    r.book.with(|w| {
+        w.providers[0]
+            .1
+            .accounts
+            .push(ProviderAccount::new("c3c3-0003", "fay@else.com", None));
+        w.listing[1]
+            .1
+            .push(("c3c3-0003".into(), Some(OTHER.into())));
+    });
+    let err = r
+        .ask(
+            "move",
+            json!({"session": CODEX_SESSION, "to": r.codex("c3c3-0003")}),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&err), "never");
+
+    r.book.with(|w| {
+        w.codex_issues.insert(C2.into(), "signed_out".into());
+    });
+    let err = r
+        .ask("move", json!({"session": CODEX_SESSION, "to": r.codex(C2)}))
+        .unwrap_err();
+    assert_eq!(reason(&err), "signed_out");
+
+    r.book.with(|w| {
+        w.codex_issues.clear();
+        w.codex_busy.insert(CODEX_RAW.into(), "turn_running".into());
+    });
+    let err = r
+        .ask("move", json!({"session": CODEX_SESSION, "to": r.codex(C2)}))
+        .unwrap_err();
+    assert_eq!(reason(&err), "turn_running");
+
+    r.book.with(|w| {
+        w.codex_busy.clear();
+        w.codex_supported = false;
+    });
+    let err = r
+        .ask("move", json!({"session": CODEX_SESSION, "to": r.codex(C2)}))
+        .unwrap_err();
+    assert_eq!(reason(&err), "unsupported");
+
+    let lanes = r.asks.lanes_summary(&agent_caller());
+    assert!(lanes["codexAccounts"].is_array());
+    let text = lanes.to_string();
+    assert!(!text.contains("dan@work.com"), "{text}");
+    assert!(!text.contains("eve@work.com"), "{text}");
+    assert!(!text.contains(C1), "{text}");
+}

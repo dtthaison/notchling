@@ -46,6 +46,7 @@ pub const ANTIGRAVITY: &str = "antigravity";
 pub const NOTCHLING: &str = "notchling";
 
 pub type Running = Box<dyn Fn() -> HashSet<String> + Send + Sync>;
+pub type CodexAccountLookup = Arc<dyn Fn(&str) -> Option<(String, String)> + Send + Sync>;
 
 pub struct EverySession {
     agent_home: PathBuf,
@@ -223,6 +224,10 @@ impl EverySession {
         self.kept.attach_running(running);
     }
 
+    pub fn attach_codex_account(&self, lookup: CodexAccountLookup) {
+        self.kept.attach_codex_account(lookup);
+    }
+
     fn marked(&self, rows: Vec<Agent>) -> Vec<Agent> {
         match self.left.get() {
             Some(left) => left.mark(rows),
@@ -296,14 +301,24 @@ impl EverySession {
 
     pub fn values(&self, now_ms: i64) -> Vec<Value> {
         let agents = self.agents(now_ms);
-        as_values(&agents, &self.kept.elsewhere(&agents), &self.kept)
+        as_values(
+            &agents,
+            &self.kept.elsewhere(&agents),
+            &self.kept,
+            self.kept.codex_account(),
+        )
     }
 
     pub fn delegated_values(&self, now_ms: i64) -> Vec<Value> {
         self.kept.refresh(now_ms, self.kept.caller_rule(), None);
         let delegated = self.kept.delegated();
         let elsewhere = self.kept.elsewhere(&delegated);
-        let mut values = as_values(&delegated, &elsewhere, &self.kept);
+        let mut values = as_values(
+            &delegated,
+            &elsewhere,
+            &self.kept,
+            self.kept.codex_account(),
+        );
         for value in &mut values {
             value["delegated"] = json!(true);
         }
@@ -317,12 +332,20 @@ impl Drop for EverySession {
     }
 }
 
-fn as_values(agents: &[Agent], elsewhere: &HashSet<String>, kept: &Kept) -> Vec<Value> {
+fn as_values(
+    agents: &[Agent],
+    elsewhere: &HashSet<String>,
+    kept: &Kept,
+    codex_account: Option<&CodexAccountLookup>,
+) -> Vec<Value> {
     agents
         .iter()
         .filter_map(|agent| {
             let mut value = serde_json::to_value(agent).ok()?;
             value["tool"] = json!(tool_of(&agent.id));
+            if let Some((id, label)) = codex_account.and_then(|lookup| lookup(&agent.id)) {
+                value["account"] = json!({"id": id, "label": label});
+            }
             if elsewhere.contains(&agent.id) {
                 value["elsewhere"] = json!(true);
             }

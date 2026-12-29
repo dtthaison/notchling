@@ -249,7 +249,8 @@ pub(crate) fn account_asks(
         &layout.data_dir.join("daemon"),
         wired.switches.accounts.clone(),
         &layout.home(),
-    );
+    )
+    .with_codex(wired.codex.clone(), wired.every.clone());
     crate::account_asks::AccountAsks::new(
         wired.consent.clone(),
         Arc::new(book),

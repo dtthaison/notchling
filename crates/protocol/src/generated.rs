@@ -324,10 +324,20 @@ pub struct Session {
     /// The next prompt Claude Code suggests for an idle background job, as it shows in the job's input box. Sent only while the job is idle and has one. The phone shows it as grey text in an empty reply box and takes it on a tap; it is never sent by itself. Additive: an older Mac sends none, an older phone ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggested_reply: Option<String>,
+    /// The saved account pinned to this session, when it has one instead of following the active account. Additive: an older Mac sends none, an older phone ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<SessionAccount>,
 }
 
 fn default_session_tool() -> String {
     "claude".to_string()
+}
+
+/// A saved account pinned to a session, with its id and masked label (never a raw email).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionAccount {
+    pub id: String,
+    pub label: String,
 }
 
 /// A picture a chat message refers to. Only this description travels in the chat; the bytes come from chat.image.
@@ -3235,6 +3245,7 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "Limit" => round::<Limit>(value),
         "Facts" => round::<Facts>(value),
         "Session" => round::<Session>(value),
+        "SessionAccount" => round::<SessionAccount>(value),
         "Image" => round::<Image>(value),
         "ToolStep" => round::<ToolStep>(value),
         "ChatMessage" => round::<ChatMessage>(value),

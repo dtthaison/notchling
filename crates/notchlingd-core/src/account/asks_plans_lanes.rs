@@ -174,6 +174,21 @@ impl AccountAsks {
         base: impl Fn(&str) -> Value,
         mine: &str,
     ) -> Result<Plan, ApiError> {
+        if crate::codex_ops::move_asks::handles(session, to) {
+            let raw_args = json!({"session": session, "to": to});
+            let state = seen.state(ProviderId::CODEX);
+            return crate::codex_ops::move_asks::plan(crate::codex_ops::move_asks::MoveArgs {
+                book: self.book.as_ref(),
+                state,
+                home: &seen.home,
+                session,
+                to,
+                raw_args: &raw_args,
+                mine,
+                check_gate: &|| self.gate(true),
+                refuse_other_org: &never,
+            });
+        }
         let agent = seen
             .agents
             .iter()

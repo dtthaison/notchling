@@ -541,6 +541,13 @@ pub(crate) fn accounts_rows() -> Vec<Example> {
             .run(r#"accounts move {self} main --dry-run --json"#)
             .setup(Setup::SwitchOn("accounts"))
             .parse_only("it needs a signed-in account or lane; the fixture has none"),
+        ex(
+            ACCOUNTS,
+            r#"accounts move codex:<session> <account>|active --dry-run --json"#,
+        )
+        .run(r#"accounts move codex:019a5c3e-e2e0-7bbb-8ccc-000000000001 active --dry-run --json"#)
+        .setup(Setup::SwitchOn("accounts"))
+        .parse_only("it needs a Codex session and account; the fixture has none"),
         ex(ACCOUNTS, r#"accounts login <account>"#)
             .run(r#"accounts login acct-1111111111111111 --dry-run --json"#)
             .setup(Setup::SwitchOn("accounts"))
