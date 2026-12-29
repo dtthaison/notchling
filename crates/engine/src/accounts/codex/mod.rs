@@ -6,6 +6,8 @@ pub mod store;
 #[cfg(test)]
 mod lane_round2_tests;
 #[cfg(test)]
+mod lane_round3_tests;
+#[cfg(test)]
 mod lane_tests;
 #[cfg(test)]
 mod standing_tests;

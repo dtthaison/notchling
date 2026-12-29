@@ -484,10 +484,13 @@ fn lane_record_handles_missing_damaged_and_bounded_updates() {
     let rig = Rig::new("lane-record", FakeProcs::new(), FakeApps::new());
     let data = rig.root.join("data");
     assert!(read_record(&data).sessions.is_empty());
-    assert_eq!(session_account(&data, "s1"), None);
+    assert_eq!(session_account(&data, "s1").unwrap(), None);
 
     set_session_account(&data, "s1", "acct-b").unwrap();
-    assert_eq!(session_account(&data, "s1").as_deref(), Some("acct-b"));
+    assert_eq!(
+        session_account(&data, "s1").unwrap().as_deref(),
+        Some("acct-b")
+    );
     record_turn(&data, "s1", "acct-a").unwrap();
     record_turn(&data, "s1", "acct-b").unwrap();
     let rec = read_record(&data);
@@ -495,16 +498,20 @@ fn lane_record_handles_missing_damaged_and_bounded_updates() {
     assert_eq!(rec.sessions[0].turns, vec!["acct-a", "acct-b"]);
 
     drop_session_account(&data, "s1").unwrap();
-    assert_eq!(session_account(&data, "s1"), None);
+    assert_eq!(session_account(&data, "s1").unwrap(), None);
 
     crate::store::put_doc(&data, RECORD_DOC, "{not valid json").unwrap();
     assert!(read_record(&data).sessions.is_empty());
+    assert_eq!(session_account(&data, "s2").unwrap_err(), LaneError::Files);
+    set_session_account(&data, "s2", "acct-b").unwrap();
     assert_eq!(
-        set_session_account(&data, "s2", "acct-b").unwrap_err(),
-        LaneError::Files
+        session_account(&data, "s2").unwrap().as_deref(),
+        Some("acct-b")
     );
     assert_eq!(
-        crate::store::doc(&data, RECORD_DOC).unwrap().as_deref(),
+        crate::store::doc(&data, super::store::lane::DAMAGED_DOC)
+            .unwrap()
+            .as_deref(),
         Some("{not valid json")
     );
 

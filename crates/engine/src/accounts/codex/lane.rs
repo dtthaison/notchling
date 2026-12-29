@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 pub use super::lane_record::{
     bound_record, drop_account_sessions, drop_session_account, read_record, record_turn,
-    session_account, set_session_account, LaneRecord, SessionLane, MAX_SESSIONS, MAX_TURNS,
-    RECORD_DOC, RECORD_VERSION,
+    session_account, set_session_account, LaneRecord, SessionLane, DAMAGED_DOC, MAX_SESSIONS,
+    MAX_TURNS, RECORD_DOC, RECORD_VERSION,
 };
 
 pub const OP_WAIT: Duration = Duration::from_secs(2);
@@ -134,6 +134,7 @@ impl ActiveLane {
 enum LinkOutcome {
     Linked,
     Removed,
+    Kept,
     Blocked(String),
 }
 
@@ -171,37 +172,78 @@ fn make_link(_target: &Path, _link: &Path) -> std::io::Result<()> {
     ))
 }
 
-fn unlink_if_symlink(link: &Path) -> LinkOutcome {
+fn points_into_shared(link: &Path, shared: &Path) -> bool {
+    let Ok(dest) = fs::read_link(link) else {
+        return false;
+    };
+    let abs = if dest.is_absolute() {
+        dest
+    } else {
+        link.parent()
+            .map_or(dest.clone(), |parent| parent.join(&dest))
+    };
+    let has_parent_dir = abs
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir));
+    if !has_parent_dir && abs.starts_with(shared) {
+        return true;
+    }
+    let Ok(real_shared) = shared.canonicalize() else {
+        return false;
+    };
+    if !has_parent_dir && abs.starts_with(&real_shared) {
+        return true;
+    }
+    if let Ok(real_dest) = abs.canonicalize() {
+        return real_dest.starts_with(&real_shared);
+    }
+    abs.parent()
+        .and_then(|parent| parent.canonicalize().ok())
+        .is_some_and(|parent| parent.starts_with(&real_shared))
+}
+
+fn unlink_if_symlink(link: &Path, shared: &Path) -> LinkOutcome {
     let name = || {
         link.file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default()
     };
     match fs::symlink_metadata(link) {
-        Ok(meta) if meta.file_type().is_symlink() => match fs::remove_file(link) {
-            Ok(()) => LinkOutcome::Removed,
-            Err(_) => LinkOutcome::Blocked(name()),
-        },
+        Ok(meta) if meta.file_type().is_symlink() => {
+            if !points_into_shared(link, shared) {
+                return LinkOutcome::Kept;
+            }
+            match fs::remove_file(link) {
+                Ok(()) => LinkOutcome::Removed,
+                Err(_) => LinkOutcome::Blocked(name()),
+            }
+        }
         Ok(_) => LinkOutcome::Removed,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => LinkOutcome::Removed,
         Err(_) => LinkOutcome::Blocked(name()),
     }
 }
 
-pub(super) fn remove_shared_links(dir: &Path) -> Result<(), LaneError> {
+pub(in crate::accounts::codex) fn remove_shared_links(
+    dir: &Path,
+    shared: &Path,
+) -> Result<(), LaneError> {
     for name in SHARED_LINKS {
-        if let LinkOutcome::Blocked(_) = unlink_if_symlink(&dir.join(name)) {
+        if let LinkOutcome::Blocked(_) = unlink_if_symlink(&dir.join(name), shared) {
             return Err(LaneError::Files);
         }
     }
     Ok(())
 }
 
-fn ensure_link(target: &Path, link: &Path, name: &str) -> LinkOutcome {
+fn ensure_link(target: &Path, link: &Path, shared: &Path, name: &str) -> LinkOutcome {
     match fs::symlink_metadata(link) {
         Ok(meta) if meta.file_type().is_symlink() => {
             if fs::read_link(link).is_ok_and(|dest| dest == target) {
                 return LinkOutcome::Linked;
+            }
+            if !points_into_shared(link, shared) {
+                return LinkOutcome::Blocked(name.to_owned());
             }
             if fs::remove_file(link).is_err() {
                 return LinkOutcome::Blocked(name.to_owned());
@@ -226,7 +268,7 @@ fn ensure_link(target: &Path, link: &Path, name: &str) -> LinkOutcome {
 fn link_sessions(shared: &Path, private: &Path, same_org: bool) -> LinkOutcome {
     let link = private.join("sessions");
     if !same_org {
-        let outcome = unlink_if_symlink(&link);
+        let outcome = unlink_if_symlink(&link, shared);
         if fs::symlink_metadata(&link).is_err() {
             let _ = ensure_private_dir(&link);
         }
@@ -236,7 +278,7 @@ fn link_sessions(shared: &Path, private: &Path, same_org: bool) -> LinkOutcome {
     if ensure_private_dir(&shared_sessions).is_err() {
         return LinkOutcome::Blocked("sessions".to_owned());
     }
-    ensure_link(&shared_sessions, &link, "sessions")
+    ensure_link(&shared_sessions, &link, shared, "sessions")
 }
 
 fn sync_shared_links(shared: &Path, private: &Path, same_org: bool) -> Vec<String> {
@@ -247,9 +289,9 @@ fn sync_shared_links(shared: &Path, private: &Path, same_org: bool) -> Vec<Strin
     for name in SHARED_EXTRAS {
         let link = private.join(name);
         let outcome = if same_org {
-            ensure_link(&shared.join(name), &link, name)
+            ensure_link(&shared.join(name), &link, shared, name)
         } else {
-            unlink_if_symlink(&link)
+            unlink_if_symlink(&link, shared)
         };
         if let LinkOutcome::Blocked(item) = outcome {
             blocked.push(item);
@@ -319,21 +361,18 @@ impl CodexStore {
             .map(|(id, lane)| (id.clone(), lane.dir.clone(), lane.nonce.clone()))
             .collect();
         for (id, dir, nonce) in candidates {
-            if self.seat_used(&dir) {
+            let Ok(finished) = self.finish_seat_locked(&id, &dir, &nonce, true) else {
+                continue;
+            };
+            if !finished.cleaned {
                 continue;
             }
-            let active = {
-                let mut lanes = lock(&self.lanes);
-                let still_abandoned = lanes.get(&id).is_some_and(|lane| {
-                    lane.dir == dir && lane.nonce == nonce && !lane.has_live_token()
-                });
-                if !still_abandoned {
-                    continue;
-                }
-                lanes.remove(&id)
-            };
-            if let Some(active) = active {
-                let _ = self.finish_seat_locked(&id, &dir, &active.nonce, true);
+            let mut lanes = lock(&self.lanes);
+            let still_abandoned = lanes.get(&id).is_some_and(|lane| {
+                lane.dir == dir && lane.nonce == nonce && !lane.has_live_token()
+            });
+            if still_abandoned {
+                let _ = lanes.remove(&id);
             }
         }
     }
@@ -367,14 +406,40 @@ impl CodexStore {
         }
     }
 
-    fn same_organization(&self, first_id: &str, second_id: &str) -> bool {
+    fn all_accounts_same_organization(&self, active_id: &str, id: &str) -> bool {
         let orgs = Organizations::new(&self.paths.data_dir);
-        if orgs.view().is_closed() {
+        let view = orgs.view();
+        if view.is_closed() {
             return false;
         }
-        let first = orgs.resolve(Kind::Codex, first_id);
-        let second = orgs.resolve(Kind::Codex, second_id);
-        first.known && second.known && first.id == second.id
+        let mut fields: std::collections::BTreeMap<String, Option<String>> =
+            std::collections::BTreeMap::new();
+        for account in &lock(&self.inner).accounts {
+            fields.insert(
+                Kind::Codex.normal(&account.id),
+                account.organization.clone(),
+            );
+        }
+        if let Some(listing) = orgs.listing(Kind::Codex) {
+            for (key, field) in listing {
+                fields.insert(key, field);
+            }
+        }
+        fields.entry(Kind::Codex.normal(active_id)).or_insert(None);
+        fields.entry(Kind::Codex.normal(id)).or_insert(None);
+        let target_key = Kind::Codex.normal(id);
+        let target = view.resolve(
+            Kind::Codex,
+            &target_key,
+            fields.get(&target_key).and_then(Option::as_deref),
+        );
+        if !target.known {
+            return false;
+        }
+        fields.iter().all(|(key, field)| {
+            let resolved = view.resolve(Kind::Codex, key, field.as_deref());
+            resolved.known && resolved.id == target.id
+        })
     }
 
     pub fn begin_turn(&self, id: &str, account: &str) -> Result<LaneStart, LaneError> {
@@ -416,7 +481,7 @@ impl CodexStore {
         }
         let dir = delegate::home(&self.paths.state_dir, account).ok_or(LaneError::InvalidInput)?;
         let active_id = active.ok_or(LaneError::Unavailable)?;
-        let same_org = self.same_organization(&active_id, id);
+        let same_org = self.all_accounts_same_organization(&active_id, id);
 
         let existing = lock(&self.lanes).get(id).map(|lane| lane.dir.clone());
         if let Some(active_dir) = existing {
@@ -425,7 +490,7 @@ impl CodexStore {
             }
             check_auth_private(&dir)?;
             if !same_org {
-                remove_shared_links(&dir)?;
+                remove_shared_links(&dir, &self.paths.home)?;
             }
             copy_lane_settings(&self.paths.home, &dir)?;
             let blocked = sync_shared_links(&self.paths.home, &dir, same_org);
@@ -461,7 +526,7 @@ impl CodexStore {
             return Err(LaneError::Unsupported);
         }
         if !same_org {
-            remove_shared_links(&dir)?;
+            remove_shared_links(&dir, &self.paths.home)?;
         }
         copy_lane_settings(&self.paths.home, &dir)?;
         let run_nonce = next_nonce();
@@ -534,7 +599,7 @@ impl CodexStore {
             }
             return Ok(LaneEnded::Deferred);
         };
-        let active = {
+        let nonce = {
             let mut lanes = lock(&self.lanes);
             let Some(lane) = lanes.get_mut(&lease.id) else {
                 return Err(LaneError::Unavailable);
@@ -546,20 +611,25 @@ impl CodexStore {
             if remaining > 0 {
                 return Ok(LaneEnded::StillInUse { remaining });
             }
-            match lanes.remove(&lease.id) {
-                Some(lane) => lane,
-                None => return Err(LaneError::Unavailable),
-            }
+            lane.nonce.clone()
         };
-        let finished = self.finish_seat_locked(&lease.id, &lease.dir, &active.nonce, true)?;
-        if finished.cleaned {
-            Ok(LaneEnded::Cleaned {
-                renewed: finished.renewed,
-            })
-        } else {
-            Ok(LaneEnded::LeftForSweep {
-                renewed: finished.renewed,
-            })
+        let finished = match self.finish_seat_locked(&lease.id, &lease.dir, &nonce, true) {
+            Ok(finished) => finished,
+            Err(SeatError::Busy) => return Ok(LaneEnded::Deferred),
+            Err(err) => return Err(err.into()),
+        };
+        if !finished.cleaned {
+            return Ok(LaneEnded::Deferred);
         }
+        let mut lanes = lock(&self.lanes);
+        let still_ended = lanes.get(&lease.id).is_some_and(|lane| {
+            lane.dir == lease.dir && lane.nonce == nonce && !lane.has_live_token()
+        });
+        if still_ended {
+            let _ = lanes.remove(&lease.id);
+        }
+        Ok(LaneEnded::Cleaned {
+            renewed: finished.renewed,
+        })
     }
 }

@@ -1,9 +1,10 @@
 use super::lane::LaneError;
-use crate::store;
+use crate::store::{self, DocChange};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub const RECORD_DOC: &str = "accounts/codex-lanes";
+pub const DAMAGED_DOC: &str = "accounts/codex-lanes-damaged";
 pub const RECORD_VERSION: u32 = 1;
 pub const MAX_TURNS: usize = 32;
 pub const MAX_SESSIONS: usize = 512;
@@ -50,11 +51,15 @@ pub fn bound_record(mut record: LaneRecord) -> LaneRecord {
     record
 }
 
-fn parse_doc(text: &str) -> Result<LaneRecord, String> {
-    let record: LaneRecord =
-        serde_json::from_str(text).map_err(|_| "damaged lane record".to_owned())?;
+enum ParseError {
+    Damaged,
+    NewerVersion,
+}
+
+fn parse_doc(text: &str) -> Result<LaneRecord, ParseError> {
+    let record: LaneRecord = serde_json::from_str(text).map_err(|_| ParseError::Damaged)?;
     if record.version != 0 && record.version != RECORD_VERSION {
-        return Err("unsupported lane record version".to_owned());
+        return Err(ParseError::NewerVersion);
     }
     Ok(bound_record(record))
 }
@@ -70,32 +75,46 @@ fn edit_record(
     data_dir: &Path,
     change: impl FnOnce(&mut LaneRecord) -> bool,
 ) -> Result<(), LaneError> {
-    store::update_doc(data_dir, RECORD_DOC, |old| {
-        let mut record = match old.as_deref() {
-            None => empty_record(),
-            Some(text) => parse_doc(text)?,
+    store::update_docs(data_dir, &[RECORD_DOC, DAMAGED_DOC], |docs| {
+        let (mut record, damaged) = match docs[0].as_deref() {
+            None => (empty_record(), None),
+            Some(text) => match parse_doc(text) {
+                Ok(record) => (record, None),
+                Err(ParseError::Damaged) => (empty_record(), Some(text.to_owned())),
+                Err(ParseError::NewerVersion) => {
+                    return Err("unsupported lane record version".to_owned());
+                }
+            },
         };
-        if !change(&mut record) {
-            return Ok(old);
+        let changed = change(&mut record);
+        if !changed && damaged.is_none() {
+            return Ok(vec![DocChange::Keep, DocChange::Keep]);
         }
         let bounded = bound_record(record);
-        serde_json::to_string(&bounded)
-            .map(Some)
-            .map_err(|_| "lane record encode failed".to_owned())
+        let encoded =
+            serde_json::to_string(&bounded).map_err(|_| "lane record encode failed".to_owned())?;
+        let backup = match damaged {
+            Some(raw) => DocChange::Set(raw),
+            None => DocChange::Keep,
+        };
+        Ok(vec![DocChange::Set(encoded), backup])
     })
-    .map(|_| ())
     .map_err(|_| LaneError::Files)
 }
 
-pub fn session_account(data_dir: &Path, session: &str) -> Option<String> {
+pub fn session_account(data_dir: &Path, session: &str) -> Result<Option<String>, LaneError> {
     if session.is_empty() {
-        return None;
+        return Ok(None);
     }
-    read_record(data_dir)
+    let Some(text) = store::doc(data_dir, RECORD_DOC).map_err(|_| LaneError::Files)? else {
+        return Ok(None);
+    };
+    let record = parse_doc(&text).map_err(|_| LaneError::Files)?;
+    Ok(record
         .sessions
         .into_iter()
         .find(|entry| entry.session == session)
-        .map(|entry| entry.account)
+        .map(|entry| entry.account))
 }
 
 pub fn set_session_account(data_dir: &Path, session: &str, account: &str) -> Result<(), LaneError> {

@@ -62,6 +62,7 @@ pub fn doc_class(name: &str) -> Option<Class> {
         | "daemon/cost-cache"
         | "accounts/codex"
         | "accounts/codex-lanes"
+        | "accounts/codex-lanes-damaged"
         | "accounts/antigravity"
         | "accounts/ids"
         | "app/second-opinions"

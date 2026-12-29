@@ -778,6 +778,7 @@ impl AccountProvider for CodexStore {
 
 impl CodexStore {
     fn switch_locked(&self, id: &str) -> Result<(), AccountError> {
+        self.sweep_abandoned_lanes();
         let _seats = self.hold_seats(id).map_err(|e| {
             match e {
                 delegate::SeatError::Busy => AccountError::busy("A delegated run is using this account's login, so the account wasn't changed. Try again when it ends."),

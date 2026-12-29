@@ -284,6 +284,10 @@ fn unlink_failure_for_other_org_returns_files() {
         }
     }
 
+    // SAFETY: geteuid has no preconditions.
+    if unsafe { libc::geteuid() == 0 } {
+        return;
+    }
     let (rig, _, _) = setup("r2-unlink-fail");
     set_org_shadow(&rig.root, "u-active:ws-1", "u-spare:ws-2", false);
     let home = delegate::home(&rig.root.join("state"), "acct-b").unwrap();
@@ -364,28 +368,30 @@ fn end_turn_with_another_live_lease_does_not_wait_for_op_lock() {
 }
 
 #[test]
-fn end_turn_returns_left_for_sweep_when_seat_is_still_used() {
+fn end_turn_returns_deferred_when_seat_is_still_used() {
     let (rig, _, _) = setup("r2-left-for-sweep");
     let LaneStart::Private(t1) = rig.store.begin_turn("u-spare:ws-2", "acct-b").unwrap() else {
         panic!("expected private lane");
     };
     let home = t1.home().to_path_buf();
+    let original = read_saved(&rig, "u-spare:ws-2").unwrap();
     let renewed = fake_login("u-spare", "ws-2", "rt-b-mcp", 4000);
     fs::write(home.join("auth.json"), &renewed).unwrap();
     rig.procs.set_env_values(&[home.to_str().unwrap()]);
 
-    assert_eq!(
-        rig.store.end_turn(t1).unwrap(),
-        LaneEnded::LeftForSweep { renewed: true }
-    );
+    assert_eq!(rig.store.end_turn(t1).unwrap(), LaneEnded::Deferred);
     assert_eq!(
         read_saved(&rig, "u-spare:ws-2").as_deref(),
-        Some(renewed.as_slice())
+        Some(original.as_slice())
     );
     assert!(home.join("auth.json").exists());
 
     rig.procs.set_env_values(&[]);
     rig.store.sync(true);
+    assert_eq!(
+        read_saved(&rig, "u-spare:ws-2").as_deref(),
+        Some(renewed.as_slice())
+    );
     assert!(!home.join("auth.json").exists());
 }
 
@@ -457,7 +463,9 @@ fn lane_record_concurrent_writers_do_not_drop_entries() {
     });
     for i in 0..count {
         assert_eq!(
-            session_account(&data, &format!("s-{i}")).as_deref(),
+            session_account(&data, &format!("s-{i}"))
+                .unwrap()
+                .as_deref(),
             Some("acct-b"),
             "missing s-{i}"
         );
@@ -471,9 +479,9 @@ fn removing_account_drops_its_lane_record_entries() {
     set_session_account(&rig.root, "s-b", "u-spare:ws-2").unwrap();
     set_session_account(&rig.root, "s-c", "u-third:ws-3").unwrap();
     rig.store.remove("u-spare:ws-2").unwrap();
-    assert_eq!(session_account(&rig.root, "s-b"), None);
+    assert_eq!(session_account(&rig.root, "s-b").unwrap(), None);
     assert_eq!(
-        session_account(&rig.root, "s-c").as_deref(),
+        session_account(&rig.root, "s-c").unwrap().as_deref(),
         Some("u-third:ws-3")
     );
 }

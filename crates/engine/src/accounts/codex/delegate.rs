@@ -208,6 +208,10 @@ fn read_kept(path: &Path) -> Result<Option<Vec<u8>>, SeatError> {
     }
 }
 
+fn auth_unchanged(dir: &Path, seen: Option<&[u8]>) -> bool {
+    matches!(read_kept(&auth_path(dir)), Ok(ref now) if now.as_deref() == seen)
+}
+
 enum Rotation {
     Unusable,
     Keychain,
@@ -425,7 +429,7 @@ impl CodexStore {
         for dir in self.seats_of(id) {
             if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
                 if has_login(&dir) && !self.seat_used(&dir) {
-                    let _ = super::lane::remove_shared_links(&dir);
+                    let _ = super::lane::remove_shared_links(&dir, &self.paths.home);
                     let _ = remove_seat_files(&dir);
                 }
             }
@@ -478,14 +482,17 @@ impl CodexStore {
         owners.next().is_none().then_some(owner)
     }
 
-    fn release_seat(&self, dir: &Path) -> bool {
-        if let Ok(_gate) = try_gate(dir, Tool::Codex, true) {
-            if !self.seat_used(dir) {
-                return super::lane::remove_shared_links(dir).is_ok()
-                    && remove_seat_files(dir).is_some();
-            }
+    fn remove_seat_if_unchanged(&self, dir: &Path, seen: Option<&[u8]>) -> bool {
+        if !auth_unchanged(dir, seen) {
+            return false;
         }
-        false
+        if super::lane::remove_shared_links(dir, &self.paths.home).is_err() {
+            return false;
+        }
+        if !auth_unchanged(dir, seen) {
+            return false;
+        }
+        remove_seat_files(dir).is_some()
     }
 
     pub(super) fn procs_now(&self) -> Option<Vec<Proc>> {
@@ -503,6 +510,9 @@ impl CodexStore {
 
     fn recover_seat(&self, dir: &Path) -> Result<(), SeatError> {
         let Some(after) = read_kept(&auth_path(dir))? else {
+            if !auth_unchanged(dir, None) {
+                return Err(SeatError::Busy);
+            }
             return remove_seat_files(dir).ok_or(SeatError::Files);
         };
         let id = read_kept(&dir.join("login.id"))?
@@ -518,8 +528,10 @@ impl CodexStore {
                 }
             }
         }
-        super::lane::remove_shared_links(dir).map_err(|_| SeatError::Files)?;
-        remove_seat_files(dir).ok_or(SeatError::Files)
+        if !self.remove_seat_if_unchanged(dir, Some(&after)) {
+            return Err(SeatError::Busy);
+        }
+        Ok(())
     }
 
     pub fn delegate_request(
@@ -642,7 +654,7 @@ impl CodexStore {
             return Err(SeatError::Files);
         }
         if !for_lane {
-            super::lane::remove_shared_links(dir).map_err(|_| SeatError::Files)?;
+            super::lane::remove_shared_links(dir, shared).map_err(|_| SeatError::Files)?;
         }
         write_private_no_follow(&dir.join("delegate.run"), nonce.as_bytes())
             .map_err(|_| SeatError::Files)?;
@@ -684,6 +696,15 @@ impl CodexStore {
         if read_file(&dir.join("delegate.run")).as_deref() != Some(nonce.as_bytes()) {
             return Err(SeatError::Files);
         }
+        let held_gate = if gate_held {
+            None
+        } else {
+            try_gate(dir, Tool::Codex, true).ok()
+        };
+        let owns_gate = gate_held || held_gate.is_some();
+        if owns_gate && self.seat_used(dir) {
+            return Err(SeatError::Busy);
+        }
         let saved = self
             .saved_checked(id)
             .map_err(|_| SeatError::Unsaved)?
@@ -691,18 +712,16 @@ impl CodexStore {
         if !expected(dir, &saved)? {
             return Err(SeatError::Files);
         }
-        let cleanup = || -> bool {
-            if gate_held {
-                if self.seat_used(dir) {
-                    return false;
-                }
-                super::lane::remove_shared_links(dir).is_ok() && remove_seat_files(dir).is_some()
+        let cleanup = |seen: Option<&[u8]>| -> bool {
+            if owns_gate {
+                self.remove_seat_if_unchanged(dir, seen)
             } else {
-                self.release_seat(dir)
+                let _ = fs::remove_file(dir.join("delegate.run"));
+                false
             }
         };
         let Some(after) = read_kept(&auth_path(dir))? else {
-            let _ = cleanup();
+            let _ = cleanup(None);
             return Err(SeatError::Files);
         };
         let updated = match self.save_rotation(id, dir, saved.clone(), &after) {
@@ -710,13 +729,14 @@ impl CodexStore {
             Err(Rotation::Keychain) => return Err(SeatError::Unsaved),
             Err(Rotation::Files) => return Err(SeatError::Files),
             Err(Rotation::Unusable) => {
-                let _ = cleanup();
+                if !cleanup(Some(&after)) && owns_gate {
+                    return Err(SeatError::Busy);
+                }
                 return Err(SeatError::Files);
             }
         };
         let did_renew = updated != saved;
-        let _ = fs::remove_file(dir.join("delegate.run"));
-        let cleaned = cleanup();
+        let cleaned = cleanup(Some(&after));
         Ok(SeatFinished {
             saved: updated,
             renewed: did_renew,
