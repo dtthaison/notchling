@@ -3,6 +3,7 @@ use notchling_agent::defaults::Defaults;
 use notchling_engine::contract::commands::{Command, NotLoaded};
 use notchling_engine::contract::session_start::{self, Models};
 use notchling_engine::contract::Tool as ToolId;
+use notchling_engine::outbox::StopRecord;
 use notchling_engine::sessions::fresh::Later;
 use notchling_local_api::ApiError;
 use serde_json::json;
@@ -54,6 +55,9 @@ pub trait Directory: Send + Sync {
     }
     fn keeps_stops(&self, _target: &Target) -> bool {
         false
+    }
+    fn saved_stop(&self, _target: &Target) -> Option<Result<Option<StopRecord>, String>> {
+        None
     }
     fn starting(&self, _target: &Target) -> bool {
         false

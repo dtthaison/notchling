@@ -361,7 +361,22 @@ impl CodexOps {
             }
             return self.send_new(request, named, job);
         }
-        self.runs.send(request).map(sent_json).map_err(send_error)
+        let target_session = request.session.clone();
+        let before = target_session.as_deref().and_then(|session| {
+            crate::control_stops::stop_before_in(
+                self.outbox.get().map(Arc::as_ref),
+                &row_id(session),
+            )
+        });
+        let sent = self.runs.send(request).map(sent_json).map_err(send_error)?;
+        if let Some(session) = target_session {
+            crate::control_stops::clear_stop_after_in(
+                self.outbox.get().map(Arc::as_ref),
+                &row_id(&session),
+                before,
+            );
+        }
+        Ok(sent)
     }
 
     pub(crate) fn chrome_report(&self, args: &Value) -> Option<Value> {
@@ -391,8 +406,20 @@ impl CodexOps {
 
     fn stop(&self, args: &Value) -> Result<Value, ApiError> {
         let session = Self::session_arg(args)?;
-        let left = self.leave_alone(&session);
-        Ok(json!({"stopped": self.runs.stop(&session) || left}))
+        let by = crate::control_stops::current_stopper(None);
+        crate::control_stops::record_stop_with(
+            self.outbox.get().map(Arc::as_ref),
+            &row_id(&session),
+            by,
+            || {
+                let left = self.leave_alone(&session);
+                Ok(json!({"stopped": self.runs.stop(&session) || left}))
+            },
+        )
+    }
+
+    pub fn is_row_running(&self, id: &str) -> bool {
+        id.strip_prefix(ID_PREFIX).is_some_and(|s| self.is_busy(s))
     }
 
     pub(crate) fn stop_session(&self, args: &Value) -> Result<Value, ApiError> {

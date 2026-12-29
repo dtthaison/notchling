@@ -136,6 +136,37 @@ impl LiveDirectory {
         fresh::job_stop(&self.roots, job)?.text()
     }
 
+    fn is_active(&self, target: &Target) -> bool {
+        self.every.runs(&target.id)
+            || self
+                .acting
+                .as_ref()
+                .is_some_and(|acting| acting.is_session_running(&target.id))
+    }
+
+    fn saved_stop_record(
+        &self,
+        id: &str,
+    ) -> Result<Option<notchling_engine::outbox::StopRecord>, String> {
+        let Some(acting) = self.acting.as_ref() else {
+            return Ok(None);
+        };
+        let Some(outbox) = acting.outbox() else {
+            return Ok(None);
+        };
+        outbox.store().stop_record(id)
+    }
+
+    fn with_saved_stop(&self, mut target: Target) -> Target {
+        if self.job_of(&target).is_none()
+            && !self.is_active(&target)
+            && !matches!(self.saved_stop_record(&target.id), Ok(None))
+        {
+            target.state = TargetState::Stopped;
+        }
+        target
+    }
+
     fn past(&self, id: &str) -> Option<Agent> {
         if self.every.delegated_ids().contains(id) {
             return None;
@@ -308,7 +339,9 @@ fn resolved(folder: &str) -> Option<String> {
 impl Directory for LiveDirectory {
     fn find(&self, id: &str) -> Option<Target> {
         if tool_of(id) == Some("notchling") {
-            return self.hosted_target(id, false);
+            return self
+                .hosted_target(id, false)
+                .map(|target| self.with_saved_stop(target));
         }
         let agent = self.agent(id)?;
         let over = self.over.of(&agent);
@@ -320,7 +353,7 @@ impl Directory for LiveDirectory {
             Some(Over::Continued(_)) => TargetState::Continued,
             Some(Over::Runs) | None => target.state,
         };
-        Some(target)
+        Some(self.with_saved_stop(target))
     }
 
     fn find_removable(&self, id: &str) -> Option<Target> {
@@ -328,6 +361,7 @@ impl Directory for LiveDirectory {
             return self.find(id).filter(|_| self.every.removed(id).is_none());
         }
         self.hosted_target(id, true)
+            .map(|target| self.with_saved_stop(target))
     }
 
     fn runs(&self, target: &Target) -> bool {
@@ -336,6 +370,16 @@ impl Directory for LiveDirectory {
 
     fn keeps_stops(&self, target: &Target) -> bool {
         self.job_of(target).is_some()
+    }
+
+    fn saved_stop(
+        &self,
+        target: &Target,
+    ) -> Option<Result<Option<notchling_engine::outbox::StopRecord>, String>> {
+        if self.job_of(target).is_some() {
+            return None;
+        }
+        Some(self.saved_stop_record(&target.id))
     }
 
     fn starting(&self, target: &Target) -> bool {
@@ -536,7 +580,23 @@ pub fn runner(
         } else if op.starts_with("agy.") {
             agy.call(op, args)
         } else if op == ops::SESSION_SEND {
-            outbox.call(&the_app(), op, args)
+            let mut sent = args.clone();
+            let hosted = sent
+                .get("id")
+                .and_then(Value::as_str)
+                .is_some_and(crate::outbox_ops::is_hosted_row);
+            if hosted
+                && sent.get("via").is_none()
+                && matches!(
+                    crate::control_stops::current_stopper(None),
+                    crate::control_stops::StopBy::Agent { .. }
+                )
+            {
+                if let Some(obj) = sent.as_object_mut() {
+                    obj.insert("via".to_string(), serde_json::json!("agent"));
+                }
+            }
+            outbox.call(&the_app(), op, &sent)
         } else if op == ops::SESSION_RESUME {
             acting.resume_session(args)
         } else {

@@ -21,9 +21,8 @@ use crate::codex_children::CodexChildren;
 use crate::codex_ops::CodexOps;
 use crate::consent_ops::ConsentOps;
 use crate::daemon::{FirstScan, FIRST_LIST_WAIT};
-use crate::daemon_wiring_setup::{bridge_setup, outbox_ops, shells_watch};
+use crate::daemon_wiring_setup::{bridge_setup, outbox_ops, set_outbox_listed, shells_watch};
 use crate::every_session::{EverySession, CLAUDE};
-use crate::git_ops::{listed_folders, live_folders};
 use crate::identity::{Identifier, Launches};
 use crate::inbox_ops::InboxOps;
 use crate::install_ops::InstallOps;
@@ -31,7 +30,6 @@ use crate::late_emit::{Events, LateEmit, LateSalt};
 use crate::layout::Layout;
 use crate::limits_ops::LimitsOps;
 use crate::limits_sources::{ClaudeLimits, ProviderLimits, SessionJobs};
-use crate::log_bus::wall_ms;
 use crate::log_ops::LogOps;
 use crate::models_ops::ModelsOps;
 use crate::network_turns::NetworkTurns;
@@ -66,7 +64,6 @@ use notchling_engine::limits::renew::ClaudeRenewer;
 use notchling_engine::versions::mac::Roots as VersionRoots;
 use notchling_engine::versions::Version;
 use notchling_events::kinds::choices::AgentTool;
-use notchling_events::{Emit, Salt};
 use notchling_local_api::{
     ops, topics, AgentCall, AgentIdentity, ApiError, Caller, ClientKind, Handler, OpHome, OpSpec,
     Tier,
@@ -512,6 +509,7 @@ impl Wired {
         let outbox_notice = OutboxNotice::new(outbox.clone(), inbox.clone());
         let shells_watch = shells_watch(layout, &inbox, &acting, &sessions);
         let every = Arc::new(EverySession::new(layout));
+        set_outbox_listed(&outbox, &every, &sessions);
         let bridge = Arc::new(
             BridgeOps::new(
                 bridge_setup(layout, bridge_ports.into()),
@@ -645,6 +643,7 @@ impl Wired {
         );
         acting.attach_agents(hosts.clone());
         hosts.attach_catalog(catalog.clone());
+        hosts.attach_outbox(outbox.clone());
         hosted.set(hosts.clone());
         ask.attach_agents(&hosts);
         hosts.attach_asks(ask.clone());
@@ -839,123 +838,6 @@ impl Wired {
             released: std::sync::atomic::AtomicBool::new(false),
         }
     }
-
-    pub fn set_events(&self, bus: Arc<dyn Emit>, salt: Salt) {
-        self.events.set(bus);
-        let _ = self.salt.set(salt);
-    }
-
-    pub fn set_log(&self, db: Arc<Mutex<EventsDb>>, ops: Arc<LogOps>) {
-        self.history.set(db.clone());
-        let _ = self.log.set((db, ops));
-    }
-
-    pub fn ops(
-        &self,
-        layout: &Layout,
-        sessions: Arc<Mutex<Value>>,
-        first_scan: Arc<FirstScan>,
-        first_wait: Duration,
-    ) -> Ops {
-        #[cfg(test)]
-        let _turn = crate::slots_turn_tests::slots_turn();
-        let folders = listed_folders(
-            live_folders(
-                sessions.clone(),
-                self.agy.titles(),
-                layout.codex_dir().join("sessions"),
-                layout.fixture,
-            ),
-            self.every.clone(),
-        );
-        let pages = crate::daemon_wiring_search::pages(self, layout);
-        let listed = sessions.clone();
-        self.versions.checks().set_self_test(Arc::new(move || {
-            listed
-                .lock()
-                .map(|v| v.is_array() || v.is_object() || v.is_null())
-                .unwrap_or(false)
-        }));
-        let (identity, names) = crate::identity::for_daemon(
-            layout,
-            &sessions,
-            &self.salt,
-            &self.launches,
-            &self.names,
-            &self.events,
-        );
-        let reads = crate::daemon_wiring_setup::reads(self, layout, &sessions);
-        let ops = Ops::with_acting(sessions.clone(), self.acting.clone())
-            .with_identity(identity.clone(), names)
-            .with_bridge(self.bridge.clone())
-            .with_codex(self.codex.clone())
-            .with_agy(self.agy.clone())
-            .with_every(self.every.clone())
-            .with_pages(pages)
-            .with_switch_asks(self.switch_asks.clone())
-            .with_first_scan(first_scan, first_wait);
-        groups::wire(
-            ops,
-            &groups::Parts {
-                wired: self,
-                layout,
-                sessions: &sessions,
-                identity: &identity,
-                reads: &reads,
-                folders: &folders,
-            },
-        )
-    }
-
-    pub fn start(&self) {
-        self.limits.spawn_loop();
-        self.inbox.spawn_loop();
-        self.versions.start();
-        self.awake.spawn_loop();
-        self.wake.spawn_loop();
-        self.codex_children.start();
-        self.postmen.begin();
-        self.outbox_notice.spawn_loop();
-        self.shells_watch.spawn_loop();
-        self.ask.spawn_loop();
-        self.consent.start();
-        self.embed.get().inspect(|embed| embed.start());
-        self.bots.get().inspect(|bots| bots.spawn_loop());
-        self.every.keep(
-            self.acting.room.clone(),
-            Arc::new(crate::acting_ops::now_ms),
-        );
-    }
-
-    pub fn close(&self) {
-        self.turns.stopping(wall_ms());
-        self.every.close();
-        if let Some(names) = self.names.get() {
-            names.close();
-        }
-        self.bots.get().inspect(|bots| bots.close());
-        self.ask.close();
-        self.consent.close();
-        self.outbox_notice.close();
-        self.shells_watch.close();
-        self.postmen.stop();
-        self.wake.close();
-        self.codex_children.close();
-        self.awake.close();
-        self.acting.close();
-        self.codex.close();
-        self.agy.close();
-        self.hosts.close();
-        self.providers.close();
-        self.vault.close();
-        self.bridge.close();
-        self.limits.close();
-        self.settings.close();
-        self.cluster.close();
-        self.inbox.close();
-        self.versions.close();
-        self.embed.get().inspect(|embed| embed.close());
-    }
 }
 
 #[path = "../ops_dispatch.rs"]
@@ -973,6 +855,9 @@ mod tests;
 
 #[path = "wiring_accounts.rs"]
 mod accounts;
+
+#[path = "wiring_life.rs"]
+mod life;
 
 #[path = "wiring_with.rs"]
 mod with;

@@ -25,11 +25,23 @@ pub fn running() -> usize {
     RUNNING.load(Ordering::SeqCst)
 }
 
+#[cfg(test)]
+thread_local! {
+    static RUNNING_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn running_here() -> usize {
+    RUNNING_HERE.with(std::cell::Cell::get)
+}
+
 pub struct RunningGuard;
 
 impl RunningGuard {
     pub fn enter() -> RunningGuard {
         RUNNING.fetch_add(1, Ordering::SeqCst);
+        #[cfg(test)]
+        RUNNING_HERE.with(|here| here.set(here.get() + 1));
         RunningGuard
     }
 }
@@ -37,6 +49,8 @@ impl RunningGuard {
 impl Drop for RunningGuard {
     fn drop(&mut self) {
         RUNNING.fetch_sub(1, Ordering::SeqCst);
+        #[cfg(test)]
+        RUNNING_HERE.with(|here| here.set(here.get() - 1));
     }
 }
 

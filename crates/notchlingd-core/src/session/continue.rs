@@ -75,7 +75,9 @@ impl SessionAsks {
         if matches!(mode, Mode::Resume) && target.state == TargetState::Continued {
             return Err(self.went_on(&target));
         }
-        let free = relation == Relation::Child && !self.stopped_by_another(&target);
+        let parent = who.session.clone().filter(|_| who.verified);
+        let free =
+            relation == Relation::Child && !self.stopped_by_another(&target, parent.as_deref());
         let mut change = Self::change_of(&target, Action::Continue, None, organization);
         if let Some(map) = change.as_object_mut() {
             map.insert(

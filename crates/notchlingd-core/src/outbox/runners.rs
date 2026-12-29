@@ -67,10 +67,13 @@ impl Courier for CodexCourier {
     }
 
     fn deliver(&self, row: &Row, _guarded: bool) -> (TryEnd, Tried, Option<String>) {
-        ended(
-            self.ops
-                .start_turn(bare(row, "codex:"), &row.text, row.options.as_ref()),
-        )
+        let by = crate::control_stops::stopper_of_row(row);
+        crate::control_stops::with_stopper(by, || {
+            ended(
+                self.ops
+                    .start_turn(bare(row, "codex:"), &row.text, row.options.as_ref()),
+            )
+        })
     }
 
     fn close(&self, _session: &str) {}
@@ -100,10 +103,13 @@ impl Courier for AgyCourier {
     }
 
     fn deliver(&self, row: &Row, _guarded: bool) -> (TryEnd, Tried, Option<String>) {
-        ended(
-            self.ops
-                .deliver(&attempt_of(row), bare(row, "agy:"), &row.text),
-        )
+        let by = crate::control_stops::stopper_of_row(row);
+        crate::control_stops::with_stopper(by, || {
+            ended(
+                self.ops
+                    .deliver(&attempt_of(row), bare(row, "agy:"), &row.text),
+            )
+        })
     }
 
     fn close(&self, _session: &str) {}
@@ -344,9 +350,11 @@ impl Courier for NotchlingCourier {
 
     fn deliver(&self, row: &Row, _guarded: bool) -> (TryEnd, Tried, Option<String>) {
         let delivery = delivery_of(row.options.as_ref());
-        let sent = self
-            .host
-            .prompt(bare(row, "notchling:"), &row.text, &row.id, delivery);
+        let by = crate::control_stops::stopper_of_row(row);
+        let sent = crate::control_stops::with_stopper(by, || {
+            self.host
+                .prompt(bare(row, "notchling:"), &row.text, &row.id, delivery)
+        });
         match sent {
             Ok(_) => (TryEnd::Ok, STARTED, None),
             Err(e) => (TryEnd::AttachFailed, NOTHING, Some(e.message)),

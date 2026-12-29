@@ -11,6 +11,7 @@ use ::notchling_agent::defaults::Defaults;
 use notchling_engine::consent::ConsentStore;
 use notchling_engine::contract::Tool as ToolId;
 use notchling_engine::inbox::{ActionId, Item};
+use notchling_engine::outbox::OutboxStore;
 use notchling_engine::sessions::fresh::Later;
 use notchling_events::{MemorySink, Salt};
 use std::collections::{HashMap, HashSet};
@@ -20,7 +21,6 @@ use std::time::Duration;
 
 const TEXT: &str = "please run the billing tests, then push";
 
-#[derive(Default)]
 struct FakeDir {
     sessions: Mutex<HashMap<String, Target>>,
     orgs: Mutex<HashMap<String, String>>,
@@ -33,9 +33,34 @@ struct FakeDir {
     defaults: Mutex<Defaults>,
     catalog: Mutex<Option<Arc<CatalogService>>>,
     stop: Mutex<Option<String>>,
+    store: Arc<OutboxStore>,
+    stop_read_err: AtomicBool,
     later: Mutex<Option<Later>>,
     no_stops: AtomicBool,
     starting: AtomicBool,
+}
+
+impl Default for FakeDir {
+    fn default() -> Self {
+        FakeDir {
+            sessions: Mutex::default(),
+            orgs: Mutex::default(),
+            trusted: Mutex::default(),
+            gone: Mutex::default(),
+            busy: Mutex::default(),
+            links: Mutex::default(),
+            endpoint_now: Mutex::default(),
+            live_models: Mutex::default(),
+            defaults: Mutex::default(),
+            catalog: Mutex::default(),
+            stop: Mutex::default(),
+            store: Arc::new(OutboxStore::in_memory_for_tests()),
+            stop_read_err: AtomicBool::new(false),
+            later: Mutex::default(),
+            no_stops: AtomicBool::new(false),
+            starting: AtomicBool::new(false),
+        }
+    }
 }
 
 impl Directory for FakeDir {
@@ -44,6 +69,18 @@ impl Directory for FakeDir {
     }
     fn keeps_stops(&self, target: &Target) -> bool {
         target.tool == "claude" && !self.no_stops.load(Ordering::SeqCst)
+    }
+    fn saved_stop(
+        &self,
+        target: &Target,
+    ) -> Option<Result<Option<notchling_engine::outbox::StopRecord>, String>> {
+        if target.tool == "claude" {
+            return None;
+        }
+        if self.stop_read_err.load(Ordering::SeqCst) {
+            return Some(Err("read failed".to_string()));
+        }
+        Some(self.store.stop_record(&target.id))
     }
     fn stop_of(&self, _target: &Target) -> Option<String> {
         self.stop.lock().unwrap().clone()
@@ -861,3 +898,6 @@ mod resuming;
 
 #[path = "remove_tests.rs"]
 mod removing;
+
+#[path = "who_stopped_tests.rs"]
+mod who_stopped;

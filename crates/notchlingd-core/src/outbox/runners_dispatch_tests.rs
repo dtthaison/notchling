@@ -254,3 +254,105 @@ fn held_agy_session_is_not_taken_each_second() {
     assert_eq!(finds.load(Ordering::SeqCst), 1, "the held state is cached");
     assert!(a.rig.spawner.calls().is_empty());
 }
+
+#[test]
+fn agy_slow_delivery_keeps_stop_made_during_load() {
+    let (a, load) = agy_holding(None, Duration::from_secs(10));
+    let old =
+        a.b.outbox
+            .store()
+            .record_stop(
+                ROW,
+                100,
+                crate::control_stops::StopBy::User {
+                    via: Some("chat".into()),
+                },
+            )
+            .unwrap();
+    let row = a.b.send(ROW, "hi");
+    let mut p = a.b.postmen.postman(&row.session);
+    let at = a.b.at(T0);
+    let passing = std::thread::spawn(move || p.pass(at));
+    let request = wait_for_load(&load);
+    let newer =
+        a.b.outbox
+            .store()
+            .record_stop(
+                ROW,
+                200,
+                crate::control_stops::StopBy::User {
+                    via: Some("app".into()),
+                },
+            )
+            .unwrap();
+    assert_ne!(newer.seq, old.seq);
+    a.rig
+        .process()
+        .push(&json!({"jsonrpc": "2.0", "id": request["id"], "result": {}}));
+    passing.join().unwrap();
+    assert_eq!(
+        a.b.outbox.store().stop_record(ROW).unwrap(),
+        Some(newer),
+        "a stop made during slow delivery must not be cleared"
+    );
+}
+
+#[test]
+fn agent_queued_delivery_keeps_user_stop_and_user_delivery_clears_it() {
+    let a = agy();
+    let user_stop =
+        a.b.outbox
+            .store()
+            .record_stop(
+                ROW,
+                100,
+                crate::control_stops::StopBy::User {
+                    via: Some("app".into()),
+                },
+            )
+            .unwrap();
+    let agent_row =
+        a.b.outbox
+            .send(&crate::outbox_ops::SendArgs {
+                id: ROW.to_string(),
+                text: "from agent".to_string(),
+                clear_box: false,
+                options: Some(json!({"by": "parent"})),
+                via: notchling_engine::outbox::Via::Agent,
+            })
+            .unwrap();
+    let taken = a.b.outbox.store().take(&agent_row.id, T0).unwrap().unwrap();
+    assert_eq!(a.courier.deliver(&taken, false).0, TryEnd::Ok);
+    assert_eq!(
+        a.b.outbox.store().stop_record(ROW).unwrap(),
+        Some(user_stop),
+        "agent delivery must never clear user's stop"
+    );
+    let a2 = agy();
+    let user_stop2 =
+        a2.b.outbox
+            .store()
+            .record_stop(
+                ROW,
+                100,
+                crate::control_stops::StopBy::User {
+                    via: Some("app".into()),
+                },
+            )
+            .unwrap();
+    let user_row = a2.b.send(ROW, "from user");
+    let taken =
+        a2.b.outbox
+            .store()
+            .take(&user_row.id, T0 + 1)
+            .unwrap()
+            .unwrap();
+    assert_eq!(a2.courier.deliver(&taken, false).0, TryEnd::Ok);
+    assert_eq!(
+        user_stop2.by,
+        crate::control_stops::StopBy::User {
+            via: Some("app".into())
+        }
+    );
+    assert_eq!(a2.b.outbox.store().stop_record(ROW).unwrap(), None);
+}

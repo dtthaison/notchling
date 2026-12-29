@@ -20,9 +20,17 @@ impl Ops {
                     "job is set by the cluster, not by a caller",
                 ));
             }
+            if matches!(op, ops::CODEX_STOP | ops::CODEX_SEND) {
+                let by = crate::control_stops::current_stopper(Some(caller));
+                return crate::control_stops::with_stopper(by, || codex.call(op, args));
+            }
             return codex.call(op, args);
         }
         if let Some(agy) = self.agy.as_ref().filter(|a| a.spec(op).is_some()) {
+            if matches!(op, ops::AGY_CANCEL | ops::AGY_SEND) {
+                let by = crate::control_stops::current_stopper(Some(caller));
+                return crate::control_stops::with_stopper(by, || agy.call(op, args));
+            }
             return agy.call(op, args);
         }
         if let Some(pages) = self.pages.as_ref().filter(|p| p.spec(op).is_some()) {

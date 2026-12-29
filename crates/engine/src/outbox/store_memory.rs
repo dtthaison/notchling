@@ -21,7 +21,10 @@ impl OutboxStore {
         let copy = Backup::new(&empty, &mut db).map_err(db_err)?;
         copy.step(-1).map_err(db_err)?;
         drop(copy);
-        Ok(OutboxStore { db: Mutex::new(db) })
+        Ok(OutboxStore {
+            db: Mutex::new(db),
+            failed_stops: Mutex::new(super::stops::FailedStops::default()),
+        })
     }
 
     #[cfg(any(test, feature = "testkit"))]

@@ -90,6 +90,7 @@ pub struct OutboxOps {
     user_message: OnceLock<Wake>,
     notchling: OnceLock<Arc<dyn Hosted>>,
     consent: OnceLock<std::sync::Weak<crate::consent_ops::ConsentOps>>,
+    listed: OnceLock<Arc<dyn Fn() -> HashSet<String> + Send + Sync>>,
     claims: Mutex<Claims>,
     untyped: Mutex<Untyped>,
     claim_freed: Condvar,
@@ -129,7 +130,7 @@ pub(crate) fn is_notchling_row(id: &str) -> bool {
     RowTool::of_row(id) == Some(RowTool::Notchling)
 }
 
-pub(crate) fn is_hosted_row(id: &str) -> bool {
+pub fn is_hosted_row(id: &str) -> bool {
     id.starts_with(notchling_engine::tools::notchling_agent::list::ROW_PREFIX)
 }
 
@@ -218,6 +219,7 @@ impl OutboxOps {
             user_message: OnceLock::new(),
             notchling: OnceLock::new(),
             consent: OnceLock::new(),
+            listed: OnceLock::new(),
             claims: Mutex::new(Claims::default()),
             untyped: Mutex::default(),
             claim_freed: Condvar::new(),
@@ -243,6 +245,14 @@ impl OutboxOps {
     pub fn without_store(mut self) -> OutboxOps {
         self.saving = false;
         self
+    }
+
+    pub fn set_listed(&self, listed: Arc<dyn Fn() -> HashSet<String> + Send + Sync>) {
+        let _ = self.listed.set(listed);
+    }
+
+    pub(crate) fn listed_ids(&self) -> HashSet<String> {
+        self.listed.get().map_or_else(HashSet::new, |f| f())
     }
 
     pub fn store(&self) -> &Arc<OutboxStore> {

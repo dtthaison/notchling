@@ -4,6 +4,7 @@ use crate::agent_launch::Pick;
 use crate::agent_sink::AgentSink;
 use crate::command_routes;
 use crate::layout::Layout;
+use crate::outbox_ops::OutboxOps;
 use crate::outbox_runners::Back;
 use crate::session_directory::Offered;
 use crate::vault_ops::VaultOps;
@@ -23,7 +24,7 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
@@ -175,6 +176,7 @@ pub struct AgentHosts {
     pub(crate) sink: Arc<AgentSink>,
     gate: RwLock<()>,
     sessions: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    outbox: OnceLock<Arc<OutboxOps>>,
 }
 
 fn run_error(e: RunError) -> ApiError {
@@ -246,7 +248,27 @@ impl AgentHosts {
             sink,
             gate: RwLock::new(()),
             sessions: Mutex::new(HashMap::new()),
+            outbox: OnceLock::new(),
         })
+    }
+
+    pub fn attach_outbox(&self, outbox: Arc<OutboxOps>) {
+        let _ = self.outbox.set(outbox);
+    }
+
+    pub fn is_row_running(&self, id: &str) -> bool {
+        id.strip_prefix(ROW_PREFIX)
+            .is_some_and(|s| self.runner.is_working(s))
+    }
+
+    fn stop_before(&self, id: &str) -> Option<crate::control_stops::StopBefore> {
+        let row = format!("{ROW_PREFIX}{}", bare(id));
+        crate::control_stops::stop_before_in(self.outbox.get().map(Arc::as_ref), &row)
+    }
+
+    fn clear_stop_after(&self, id: &str, before: Option<crate::control_stops::StopBefore>) {
+        let row = format!("{ROW_PREFIX}{}", bare(id));
+        crate::control_stops::clear_stop_after_in(self.outbox.get().map(Arc::as_ref), &row, before);
     }
 
     pub fn for_daemon(
@@ -322,12 +344,15 @@ impl AgentHosts {
     pub fn open(&self, id: &str) -> Result<(), ApiError> {
         let epoch = self.admit()?;
         let id = bare(id);
+        let before = self.stop_before(id);
         let lock = self.session_lock(id);
         let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
         let (_, meta) = self.meta_of(id)?;
         let endpoint = Some(meta.endpoint.clone()).filter(|e| !e.is_empty());
         let made = endpoint_scope(endpoint, || self.runner.open_at(epoch, id, &meta.cwd));
-        self.settled(epoch, made)
+        self.settled(epoch, made)?;
+        self.clear_stop_after(id, before);
+        Ok(())
     }
 
     pub fn known(&self, id: &str) -> bool {
@@ -343,6 +368,7 @@ impl AgentHosts {
     ) -> Result<Route, ApiError> {
         let epoch = self.admit()?;
         let id = bare(id);
+        let before = self.stop_before(id);
         let lock = self.session_lock(id);
         let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
         let (_, meta) = self.meta_of(id)?;
@@ -351,7 +377,9 @@ impl AgentHosts {
             self.runner
                 .prompt_at(epoch, id, &meta.cwd, text, outbox, delivery)
         });
-        self.settled(epoch, made)
+        let done = self.settled(epoch, made)?;
+        self.clear_stop_after(id, before);
+        Ok(done)
     }
 
     pub fn take_back(&self, id: &str, outbox: &str) -> Result<Back, ApiError> {
@@ -416,7 +444,10 @@ impl AgentHosts {
         let epoch = self.admit()?;
         let id = bare(id);
         if !self.runner.is_open(id) && self.known(id) {
-            self.open(id)?;
+            crate::control_stops::with_stopper(
+                crate::control_stops::StopBy::Agent { session: None },
+                || self.open(id),
+            )?;
         }
         let lock = self.session_lock(id);
         let asked = {
@@ -432,7 +463,8 @@ impl AgentHosts {
             self.runner.ask_compact(id, focus)
         };
         let made = asked.and_then(Compacting::wait);
-        self.settled(epoch, made)
+        self.settled(epoch, made)?;
+        Ok(())
     }
 
     pub fn stop(&self, id: &str) -> Result<Value, ApiError> {
