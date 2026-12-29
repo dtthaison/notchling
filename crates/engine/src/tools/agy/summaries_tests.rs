@@ -251,6 +251,7 @@ fn an_unchanged_copy_is_kept_for_five_minutes_at_most() {
     let made = |from| Made {
         at: Instant::now(),
         from,
+        parsed: None,
     };
     let (second, five) = (Duration::from_secs(1), Duration::from_secs(300));
     let kept = made(Some(stamp(1)));

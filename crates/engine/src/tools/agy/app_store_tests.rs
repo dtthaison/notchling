@@ -1,6 +1,7 @@
 use super::*;
 use crate::tools::agy::elsewhere::{self, Source};
 use crate::transcript::model::ItemKind;
+use rusqlite::Connection;
 
 const NOW: f64 = 1_794_182_400.0;
 const OURS: &str = "79ba6320-1b32-46fe-838d-9bb614eb992d";
