@@ -1,4 +1,4 @@
 ---
 kind: fix
 ---
-The daemon's background shell watcher now remembers each session's open shells and reads only newly appended transcript lines instead of keeping full parsed conversations in the shared cache, cutting its idle memory use on busy sessions.
+Notchling's background process no longer keeps the whole conversation of every running session in memory to follow its background commands. It remembers open commands and reads only new lines as they arrive, using much less memory when sessions are busy.

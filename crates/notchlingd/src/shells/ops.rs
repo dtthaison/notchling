@@ -1,5 +1,5 @@
 use crate::op_group::OpGroup;
-use notchling_engine::sessions::{config_dirs, Roots};
+use notchling_engine::sessions::{config_dirs, ConfigDir, Roots};
 use notchling_engine::transcript::conversation;
 use notchling_engine::transcript::locate::find_transcript;
 use notchling_engine::transcript::model::{BackgroundShell, Conversation};
@@ -13,6 +13,7 @@ use notchling_local_api::{
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -151,8 +152,26 @@ impl ShellsOps {
         }
     }
 
+    fn cached_open_shells(&self, path: &str, lanes: &[ConfigDir]) -> Option<Vec<BackgroundShell>> {
+        if let Some(open) = self.open_shells.cached(path) {
+            return Some(open);
+        }
+        let real = std::fs::canonicalize(path).ok()?;
+        let file_path = Path::new(path);
+        let file = file_path.file_name()?;
+        let folder = file_path.parent()?.file_name()?;
+        lanes.iter().find_map(|lane| {
+            let candidate = lane.dir.join("projects").join(folder).join(file);
+            if std::fs::canonicalize(&candidate).ok().as_ref() != Some(&real) {
+                return None;
+            }
+            self.open_shells.cached(&candidate.to_string_lossy())
+        })
+    }
+
     fn conversation_of(&self, session: &str, folder: Option<&str>) -> Option<Conversation> {
-        let path = config_dirs(&self.roots).iter().find_map(|lane| {
+        let lanes = config_dirs(&self.roots);
+        let path = lanes.iter().find_map(|lane| {
             let projects = lane.dir.join("projects");
             find_transcript(
                 &projects.to_string_lossy(),
@@ -161,12 +180,10 @@ impl ShellsOps {
             )
         })?;
         let mut c = conversation::read(&path);
-        if let Some(open) = self.open_shells.cached(&path) {
+        if let Some(open) = self.cached_open_shells(&path, &lanes) {
             let mut older = Vec::new();
             for shell in open {
-                if !c.finished_agents.contains_key(&shell.id)
-                    && !c.shells.iter().any(|s| s.id == shell.id)
-                {
+                if !c.shells.iter().any(|s| s.id == shell.id) {
                     older.push(shell);
                 }
             }

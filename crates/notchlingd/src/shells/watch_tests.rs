@@ -735,6 +735,42 @@ fn an_unchanged_transcript_is_read_once_and_a_grown_one_again() {
     assert!(after > first);
     listed.store(false, Ordering::SeqCst);
     assert!(watch.pending().is_empty());
+    assert!(reader.cached(&text).is_some());
+    assert!(watch.pending().is_empty());
+    assert!(reader.cached(&text).is_some());
+    assert!(watch.pending().is_empty());
+    assert!(reader.cached(&text).is_none());
+}
+
+#[test]
+fn entry_stays_for_two_unlisted_passes_and_resets_when_listed_again() {
+    let e = env();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("blip.jsonl");
+    write_shell_transcript(&path, "cargo watch", T0 - 3_000);
+    let text = path.to_string_lossy().into_owned();
+    let listed = Arc::new(AtomicBool::new(true));
+    let watch = watch_of(&e, listed.clone(), &path);
+    let reader = watch.open_shells_reader();
+    assert_eq!(watch.pending().len(), 1);
+    assert!(reader.cached(&text).is_some());
+
+    listed.store(false, Ordering::SeqCst);
+    assert!(watch.pending().is_empty());
+    assert!(reader.cached(&text).is_some());
+    assert!(watch.pending().is_empty());
+    assert!(reader.cached(&text).is_some());
+
+    listed.store(true, Ordering::SeqCst);
+    assert_eq!(watch.pending().len(), 1);
+    assert!(reader.cached(&text).is_some());
+
+    listed.store(false, Ordering::SeqCst);
+    assert!(watch.pending().is_empty());
+    assert!(reader.cached(&text).is_some());
+    assert!(watch.pending().is_empty());
+    assert!(reader.cached(&text).is_some());
+    assert!(watch.pending().is_empty());
     assert!(reader.cached(&text).is_none());
 }
 

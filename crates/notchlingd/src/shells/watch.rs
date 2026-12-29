@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 pub const TICK: Duration = Duration::from_secs(60);
 const NAME_MAX: usize = 64;
+const UNLISTED_DROP: u8 = 3;
 
 pub struct Candidate {
     pub name: String,
@@ -112,6 +113,7 @@ pub struct ShellsWatch {
     size: Sizer,
     raised: Mutex<HashMap<String, Flag>>,
     shells_reader: Arc<conversation::OpenShellsReader>,
+    unlisted: Mutex<HashMap<String, u8>>,
     tx: Sender<Msg>,
     rx: Mutex<Option<Receiver<Msg>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
@@ -163,6 +165,7 @@ impl ShellsWatch {
             size: Arc::new(|path| Some(std::fs::metadata(path).ok()?.len())),
             raised: Mutex::new(HashMap::new()),
             shells_reader: Arc::new(conversation::OpenShellsReader::new()),
+            unlisted: Mutex::new(HashMap::new()),
             tx,
             rx: Mutex::new(Some(rx)),
             thread: Mutex::new(None),
@@ -190,12 +193,32 @@ impl ShellsWatch {
         }
     }
 
+    fn retain_candidates(&self, candidates: &[Candidate]) {
+        let listed: HashSet<&str> = candidates.iter().map(|c| c.transcript.as_str()).collect();
+        let keep: Vec<String> = {
+            let mut missed = lock(&self.unlisted);
+            for path in &listed {
+                missed.insert((*path).to_string(), 0);
+            }
+            missed.retain(|path, count| {
+                if listed.contains(path.as_str()) {
+                    true
+                } else {
+                    *count = count.saturating_add(1);
+                    *count < UNLISTED_DROP
+                }
+            });
+            missed.keys().cloned().collect()
+        };
+        let refs: HashSet<&str> = keep.iter().map(String::as_str).collect();
+        self.shells_reader.retain(&refs);
+    }
+
     fn pending(&self) -> Vec<Pending> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
         let candidates = (self.candidates)();
-        let listed: HashSet<&str> = candidates.iter().map(|c| c.transcript.as_str()).collect();
-        self.shells_reader.retain(&listed);
+        self.retain_candidates(&candidates);
         for candidate in &candidates {
             let Some(session) = session_of(&candidate.transcript) else {
                 continue;
