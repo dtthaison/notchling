@@ -541,7 +541,35 @@ impl Dispatcher {
             self.log(BotStep::Noticed, Some(Why::NoReading), 1, None);
         }
     }
+}
 
+pub fn check_reading(
+    got: Result<Option<crate::bots_ports::ToolLimits>, crate::bots_ports::NoAccount>,
+) -> Result<(), Why> {
+    let got = got.map_err(|_| Why::NoAccount)?;
+    let Some(got) = got else {
+        return Err(Why::NoReading);
+    };
+    if got.stale {
+        return if got.may_run_stale {
+            Ok(())
+        } else {
+            Err(Why::Stale)
+        };
+    }
+    if !got.reading.usable {
+        return Err(Why::Unusable);
+    }
+    if got.reading.five_hour.is_some_and(|p| p >= FIVE_HOUR_UNDER) {
+        return Err(Why::FiveHour);
+    }
+    if got.reading.weekly.is_some_and(|p| p >= WEEKLY_UNDER) {
+        return Err(Why::Weekly);
+    }
+    Ok(())
+}
+
+impl Dispatcher {
     fn check_limits_for(
         &self,
         tool: &str,
@@ -549,35 +577,16 @@ impl Dispatcher {
         delegated: bool,
         now: i64,
     ) -> Result<(), Why> {
-        let got = self
-            .parts
-            .limits
-            .reading_for(tool, model, delegated)
-            .map_err(|_| Why::NoAccount)?;
-        let Some(got) = got else {
-            self.notice_unreadable(tool, now);
-            return Err(Why::NoReading);
+        let got = self.parts.limits.reading_for(tool, model, delegated);
+        let known_hit = matches!(&got, Ok(Some(limits)) if limits.known_hit);
+        let err = match check_reading(got) {
+            Ok(()) => return Ok(()),
+            Err(why) => why,
         };
-        if got.stale {
-            if !got.may_run_stale {
-                if !got.known_hit {
-                    self.notice_unreadable(tool, now);
-                }
-                return Err(Why::Stale);
-            }
-            return Ok(());
-        }
-        if !got.reading.usable {
+        if matches!(err, Why::NoReading | Why::Unusable) || (err == Why::Stale && !known_hit) {
             self.notice_unreadable(tool, now);
-            return Err(Why::Unusable);
         }
-        if got.reading.five_hour.is_some_and(|p| p >= FIVE_HOUR_UNDER) {
-            return Err(Why::FiveHour);
-        }
-        if got.reading.weekly.is_some_and(|p| p >= WEEKLY_UNDER) {
-            return Err(Why::Weekly);
-        }
-        Ok(())
+        Err(err)
     }
 
     fn admit(

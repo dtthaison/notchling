@@ -35,9 +35,11 @@ pub fn recipes(
         std::env::var_os("CODEX_HOME").as_deref(),
     );
     let work_dir = std::env::temp_dir().join(own_runs::REVIEW_ROOT);
-    let claude = crate::delegate_claude_seat::call_of(wired.limits.clone());
-    let reviewer = Arc::new(
-        RealReviewer::new(folders, work_dir, claude).with_hits(hit_recorder(wired.limits.clone())),
+    let (reviewer, limits) = reviewer_of(
+        folders,
+        work_dir,
+        &wired.limits,
+        layout.data_dir.join("daemon").join("accounts"),
     );
     let heads = ReviewHeads::new(
         reads.clone(),
@@ -90,10 +92,7 @@ pub fn recipes(
         session,
         fences,
         delegate: reviewer,
-        limits: Arc::new(RealLimits::new(
-            wired.limits.clone(),
-            layout.data_dir.join("daemon").join("accounts"),
-        )),
+        limits,
         usage: bot_usage(&usage_store, wired),
         notices: Arc::new(InboxBuildNotices::new(wired.inbox.clone())),
         clock: Arc::new(SystemClock),
@@ -119,22 +118,46 @@ pub fn recipes(
     bots_build_wire::with_builders(recipes, &parts)
 }
 
+pub(super) fn reviewer_of(
+    folders: notchling_engine::delegate::real::Folders,
+    work_dir: PathBuf,
+    limits_ops: &Arc<crate::limits_ops::LimitsOps>,
+    quota_dir: PathBuf,
+) -> (Arc<RealReviewer>, Arc<dyn crate::bots_ports::LimitsGate>) {
+    let claude = crate::delegate_claude_seat::call_of(limits_ops.clone());
+    let limits: Arc<dyn crate::bots_ports::LimitsGate> =
+        Arc::new(RealLimits::new(limits_ops.clone(), quota_dir));
+    let reviewer = Arc::new(
+        RealReviewer::new(folders, work_dir, claude)
+            .with_hits(hit_recorder(limits_ops.clone()))
+            .with_limits(limits.clone()),
+    );
+    (reviewer, limits)
+}
+
 pub(super) fn hit_recorder(
     limits: Arc<crate::limits_ops::LimitsOps>,
 ) -> notchling_notchlingd_bots::bots_review_real::HitRecorder {
-    Arc::new(move |tool, model, hit, now| {
-        let Some(account) = limits.delegate_active(tool) else {
-            return false;
-        };
-        limits.record_hit(
-            tool,
-            notchling_engine::delegate::quota_switch::Report {
-                account,
-                model: model.map(str::to_owned),
-                hit: hit.clone(),
-            },
-            now,
-        );
-        true
+    Arc::new(move |tool| {
+        let before = limits.delegate_active(tool);
+        let limits = limits.clone();
+        Box::new(move |model, hit, now| {
+            if before != limits.delegate_active(tool) {
+                return true;
+            }
+            let Some(account) = before else {
+                return false;
+            };
+            limits.record_hit(
+                tool,
+                notchling_engine::delegate::quota_switch::Report {
+                    account,
+                    model: model.map(str::to_owned),
+                    hit: hit.clone(),
+                },
+                now,
+            );
+            true
+        })
     })
 }

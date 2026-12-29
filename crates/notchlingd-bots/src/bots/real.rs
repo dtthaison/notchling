@@ -97,14 +97,14 @@ fn saved_pool_over_limit(saved: &Quota, tool: Tool, model: &str, now: f64) -> bo
         .filter(|pool| wanted_pool.is_none_or(|wanted| quota::pool_matches(&pool.name, wanted)))
         .flat_map(|pool| pool.windows.iter())
         .filter(|window| !window.projected)
-        .any(|window| {
-            let Some((limit, len_secs)) = window_rule(&window.label) else {
-                return false;
-            };
-            let valid = window
-                .resets_at
-                .map_or(saved.fetched + len_secs > now, |at| at > now);
-            valid && window.percent >= limit
+        .any(|window| match window_rule(&window.label) {
+            Some((limit, len_secs)) => {
+                let valid = window
+                    .resets_at
+                    .map_or(saved.fetched + len_secs > now, |at| at > now);
+                valid && window.percent >= limit
+            }
+            None => window.percent >= quota::FULL_AT && window.resets_at.is_some_and(|at| at > now),
         })
 }
 

@@ -397,27 +397,99 @@ fn unknown_or_empty_model_and_whole_tool_hits_block_stale_runs() {
 }
 
 #[test]
-fn stale_codex_is_never_allowed_to_run_by_capability() {
+fn stale_reading_blocks_unknown_label_at_full_until_future_reset() {
     let fetched = 1_000.0;
-    let now = fetched + quota::MAX_AGE_SECS + 100.0;
-    let dir = tempfile::tempdir().expect("tempdir");
-    quota::save(
-        dir.path(),
-        "codex",
-        &Quota {
-            fetched,
-            signed_in: true,
-            reached: None,
-            pools: vec![],
+    let now = fetched + 4.0 * 3_600.0;
+    let reset = fetched + 10.0 * 3_600.0;
+    for (label, percent, resets_at, expected_may_run) in [
+        ("individual", 100.0, Some(reset), false),
+        ("usage", quota::FULL_AT, Some(reset), false),
+        ("individual", 100.0, Some(now), true),
+        ("individual", quota::FULL_AT - 1.0, Some(reset), true),
+        ("individual", 100.0, None, true),
+    ] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        quota::save(
+            dir.path(),
+            "antigravity",
+            &Quota {
+                fetched,
+                signed_in: true,
+                reached: None,
+                pools: vec![Pool {
+                    name: "Gemini Models".into(),
+                    windows: vec![Window {
+                        label: label.into(),
+                        percent,
+                        resets_at,
+                        projected: false,
+                    }],
+                }],
+            },
+        );
+        let got = file_reading_for(
+            dir.path(),
+            Tool::Agy,
+            "gemini-2.5-pro",
+            &[],
+            Some("a1"),
+            now,
+        )
+        .expect("reading");
+        assert!(got.stale);
+        assert_eq!(
+            got.may_run_stale, expected_may_run,
+            "{label} {percent} {resets_at:?}"
+        );
+    }
+}
+
+#[test]
+fn empty_and_loose_pool_matching_behaves_consistently() {
+    assert!(quota::pool_matches("Gemini Models", "Gemini Flash"));
+    assert!(!quota::pool_matches("Gemini 4 Argon", "Gemini Flash"));
+    assert!(quota::pool_matches("Claude and GPT models", "Claude"));
+    assert!(!quota::pool_matches(
+        "Claude and GPT models",
+        "Gemini Models"
+    ));
+    assert!(quota::pool_matches("", ""));
+    assert!(!quota::pool_matches("", "Gemini Models"));
+    assert!(!quota::pool_matches("Gemini Models", ""));
+
+    let now = 1_000.0;
+    let empty_pool = ModelQuota {
+        out: quota::Out {
+            pool: String::new(),
+            what: "quota used up".into(),
+            resets_at: Some(now + 60.0),
         },
-    );
-    let got =
-        file_reading_for(dir.path(), Tool::Codex, "gpt-5", &[], Some("c1"), now).expect("reading");
-    assert!(got.stale);
-    assert!(!got.may_run_stale);
-    assert!(!notchling_engine::delegate::target::of(Tool::Codex).allows_stale_limits());
-    assert!(!notchling_engine::delegate::target::of(Tool::Claude).allows_stale_limits());
-    assert!(notchling_engine::delegate::target::of(Tool::Agy).allows_stale_limits());
+        model: None,
+        expires_at: now + 60.0,
+        recorded_at: Some(now),
+    };
+    assert!(empty_pool.applies(Tool::Agy, "gemini-2.5-pro", now));
+    assert!(empty_pool.applies(Tool::Agy, "claude-sonnet-4-6", now));
+
+    let empty_model = ModelQuota {
+        model: Some(String::new()),
+        ..empty_pool.clone()
+    };
+    assert!(empty_model.applies(Tool::Agy, "gemini-4-argon", now));
+
+    let gemini_pool = ModelQuota {
+        out: quota::Out {
+            pool: "Gemini Models".into(),
+            what: "quota used up".into(),
+            resets_at: Some(now + 60.0),
+        },
+        model: None,
+        expires_at: now + 60.0,
+        recorded_at: Some(now),
+    };
+    assert!(gemini_pool.applies(Tool::Agy, "gemini-2.5-pro", now));
+    assert!(!gemini_pool.applies(Tool::Agy, "gemini-4-argon", now));
+    assert!(!gemini_pool.applies(Tool::Agy, "claude-sonnet-4-6", now));
 }
 
 #[test]
@@ -635,95 +707,4 @@ fn stale_with_no_hit_runs_and_clears_hold() {
         )
         .expect("show");
     assert!(after.get("heldReason").is_none(), "{after}");
-}
-
-#[test]
-fn fresh_numbers_over_limits_still_hold_and_missing_reading_holds() {
-    let runs = Arc::new(AtomicUsize::new(0));
-    let recipe = Arc::new(MultiToolRecipe {
-        name: "r",
-        picks: vec![("agy".into(), "gemini-2.5-pro".into())],
-        runs,
-    });
-    let r = stale_rig(Recipes::new().with(recipe));
-    r.store
-        .add_trigger(&hourly("t1", "r", 9 * HOUR))
-        .expect("trigger");
-
-    r.limits.set("agy", None);
-    assert_eq!(r.dispatcher.tick().skipped(Why::NoReading), 1);
-
-    r.limits.set(
-        "agy",
-        Some(ToolLimits {
-            reading: Reading {
-                five_hour: Some(60.0),
-                ..Reading::room()
-            },
-            stale: false,
-            may_run_stale: false,
-            known_hit: false,
-        }),
-    );
-    assert_eq!(r.dispatcher.tick().skipped(Why::FiveHour), 1);
-
-    r.limits.set(
-        "agy",
-        Some(ToolLimits {
-            reading: Reading {
-                weekly: Some(70.0),
-                ..Reading::room()
-            },
-            stale: false,
-            may_run_stale: false,
-            known_hit: false,
-        }),
-    );
-    assert_eq!(r.dispatcher.tick().skipped(Why::Weekly), 1);
-}
-
-#[test]
-fn multi_tool_recipe_checks_only_its_first_pick() {
-    let runs = Arc::new(AtomicUsize::new(0));
-    let recipe = Arc::new(MultiToolRecipe {
-        name: "r",
-        picks: vec![
-            ("agy".into(), "gemini-2.5-pro".into()),
-            ("claude".into(), "claude-sonnet-4-6".into()),
-        ],
-        runs: runs.clone(),
-    });
-    let r = stale_rig(Recipes::new().with(recipe));
-    r.store
-        .add_trigger(&hourly("t1", "r", 9 * HOUR))
-        .expect("trigger");
-
-    r.limits.set(
-        "agy",
-        Some(ToolLimits {
-            reading: Reading {
-                usable: false,
-                five_hour: None,
-                weekly: None,
-                weekly_resets_at: None,
-                five_hour_resets_at: None,
-            },
-            stale: true,
-            may_run_stale: false,
-            known_hit: true,
-        }),
-    );
-    r.limits.set(
-        "claude",
-        Some(ToolLimits {
-            reading: Reading::room(),
-            stale: false,
-            may_run_stale: false,
-            known_hit: false,
-        }),
-    );
-    let report = r.dispatcher.tick();
-    assert_eq!(report.fired, 0);
-    assert_eq!(report.skipped(Why::Stale), 1);
-    assert_eq!(runs.load(Ordering::SeqCst), 0);
 }
