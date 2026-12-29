@@ -425,13 +425,24 @@ fn card_shows_pre_post_called_scripts_and_file_shorthand() {
     for want in [
         ("npm run prelint", "eslint --fix ."),
         ("npm run lint", "npm run sub"),
-        ("npm run sub", "eslint ."),
         ("npm run postlint", "echo done"),
         ("npm test", "node --test"),
         ("npm run lint -- --fix", "npm run sub"),
     ] {
         assert!(scripts.contains(&want), "missing {want:?} in {scripts:?}");
     }
+    assert!(
+        !scripts.iter().any(|(cmd, _)| *cmd == "npm run sub"),
+        "should not walk called scripts: {scripts:?}"
+    );
+    let unshown = row
+        .facts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["line"] == "consent-checks-setup-script-unshown")
+        .count();
+    assert_eq!(unshown, 1, "expected one unshown line: {}", row.facts);
 }
 
 #[test]

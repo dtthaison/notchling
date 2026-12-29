@@ -228,7 +228,11 @@ impl ChecksAsks {
         };
         let vars = card_vars(&label, set, hash)?;
         let mut facts = vec![fact("consent-checks-approve", vars)];
-        facts.extend(setup::script_facts(root, set));
+        let (script_lines, unshown) = setup::script_facts(root, set);
+        facts.extend(script_lines);
+        if unshown {
+            facts.push(fact("consent-checks-setup-script-unshown", json!({})));
+        }
         let opening = Opening {
             parts: None,
             kind: CHECKS_APPROVE,
@@ -576,3 +580,7 @@ mod setup_r2_tests;
 #[cfg(test)]
 #[path = "setup_r3_tests.rs"]
 mod setup_r3_tests;
+
+#[cfg(test)]
+#[path = "setup_r4_tests.rs"]
+mod setup_r4_tests;

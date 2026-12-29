@@ -1,4 +1,5 @@
 use notchling_work::checks::config::CONFIG_PATH;
+use notchling_work::checks::repo;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -13,8 +14,11 @@ pub fn project_of(cwd: &Path) -> Option<PathBuf> {
         if at.join(CONFIG_PATH).is_file() {
             return Some(at);
         }
-        if std::fs::symlink_metadata(at.join(".git")).is_ok() {
-            return None;
+        if std::fs::symlink_metadata(at.join(".git")).is_ok_and(|m| m.is_file()) {
+            let main = repo::main_root(&at).map(|m| std::fs::canonicalize(&m).unwrap_or(m));
+            if main.is_some_and(|m| m != at) {
+                return None;
+            }
         }
         if !at.pop() {
             return None;

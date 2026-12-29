@@ -28,6 +28,8 @@ consent-checks-setup-script-more = { $count ->
     [one] and one more character
    *[other] and { $count } more characters
 }
+# One line of the Set up checks card, shown when a package script is missing, too large to read, or runs commands outside the known read-only check tools.
+consent-checks-setup-script-unshown = A package script may run more than is shown.
 # One line of the Set up checks card: turn on Gate on Stop. $project is the project folder; $set is the set the gate runs, like fast; $retries is how many times Claude Code is sent back before the gate gives up.
 consent-checks-setup-gate = Turn on Gate on Stop for { $project }: the { $set } set runs each time Claude Code stops, with { $retries } retries.
 # One line of the Set up checks card: turn on check-failure feedback for tools that have no Stop hook. $project is the project folder; $tools lists the tools, like codex, antigravity.

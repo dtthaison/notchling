@@ -180,18 +180,26 @@ fn pass_run(hash: &str) -> LastRun {
     )
 }
 
-fn git_ok(dir: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .env("GIT_AUTHOR_NAME", "Test")
-        .env("GIT_AUTHOR_EMAIL", "test@example.com")
-        .env("GIT_COMMITTER_NAME", "Test")
-        .env("GIT_COMMITTER_EMAIL", "test@example.com")
-        .output()
-        .expect("git");
-    assert!(out.status.success(), "git {args:?}: {:?}", out);
+impl Rig {
+    fn git_ok(&self, dir: &Path, args: &[&str]) {
+        let cfg = self.tmp.path("empty.gitconfig");
+        if !cfg.exists() {
+            std::fs::write(&cfg, "").unwrap();
+        }
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", &cfg)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com")
+            .output()
+            .expect("git");
+        assert!(out.status.success(), "git {args:?}: {:?}", out);
+    }
 }
 
 #[test]
@@ -420,9 +428,9 @@ fn rewriting_deleted_file_shows_approves_and_runs_all_sets_and_refuses_bad_file(
 fn setup_and_offers_resolve_subfolder_and_worktree_to_main_checkout() {
     let r = rig("repo", &[("go.mod", "module example.com/repo\n")]);
     r.checks.offers.set_temp_roots(Vec::new());
-    git_ok(&r.project, &["init", "-b", "main"]);
-    git_ok(&r.project, &["add", "."]);
-    git_ok(&r.project, &["commit", "-m", "init"]);
+    r.git_ok(&r.project, &["init", "-b", "main"]);
+    r.git_ok(&r.project, &["add", "."]);
+    r.git_ok(&r.project, &["commit", "-m", "init"]);
 
     let sub = r.project.join("apps/web");
     std::fs::create_dir_all(&sub).unwrap();
@@ -434,7 +442,7 @@ fn setup_and_offers_resolve_subfolder_and_worktree_to_main_checkout() {
     r.consent.deny_by_app(&id);
 
     let wt = r.tmp.path("wt");
-    git_ok(
+    r.git_ok(
         &r.project,
         &["worktree", "add", "-b", "wt", wt.to_str().unwrap()],
     );
@@ -454,11 +462,11 @@ fn setup_and_offers_resolve_subfolder_and_worktree_to_main_checkout() {
     );
     let r_wt = rig("repo-wt", &[("go.mod", "module example.com/repo-wt\n")]);
     r_wt.checks.offers.set_temp_roots(Vec::new());
-    git_ok(&r_wt.project, &["init", "-b", "main"]);
-    git_ok(&r_wt.project, &["add", "."]);
-    git_ok(&r_wt.project, &["commit", "-m", "init"]);
+    r_wt.git_ok(&r_wt.project, &["init", "-b", "main"]);
+    r_wt.git_ok(&r_wt.project, &["add", "."]);
+    r_wt.git_ok(&r_wt.project, &["commit", "-m", "init"]);
     let wt2 = r_wt.tmp.path("wt2");
-    git_ok(
+    r_wt.git_ok(
         &r_wt.project,
         &["worktree", "add", "-b", "wt2", wt2.to_str().unwrap()],
     );
@@ -477,7 +485,7 @@ fn setup_and_offers_resolve_subfolder_and_worktree_to_main_checkout() {
     let subrepo = r.project.join("packages/own");
     std::fs::create_dir_all(&subrepo).unwrap();
     std::fs::write(subrepo.join("go.mod"), "module example.com/own\n").unwrap();
-    git_ok(&subrepo, &["init", "-b", "main"]);
+    r.git_ok(&subrepo, &["init", "-b", "main"]);
     let subrepo = std::fs::canonicalize(&subrepo).unwrap_or(subrepo);
     let sub_opened = r.request(&subrepo, json!({})).expect("own subrepo card");
     let sub_id = sub_opened["request"]["id"].as_str().unwrap().to_string();

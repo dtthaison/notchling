@@ -26,6 +26,8 @@ pub type SetupRunner = Arc<dyn Fn(&str, &str) -> Result<Value, ApiError> + Send 
 
 const SET_UP: &str =
     "Checks are set up for this project already: every set is approved, Gate on Stop is on and the Stop hook is installed.";
+const WORKTREE_NO_FILE: &str =
+    "Checks are set up in the main checkout, but this worktree has no .notchling/checks.json. Commit .notchling/checks.json in the main checkout so Gate on Stop runs here.";
 const OFF_ALREADY: &str = "Gate on Stop is off for this project already.";
 const NIGHTLY: &str = "nightly";
 const MAX_FILE_BYTES: usize = 256 * 1024;
@@ -174,12 +176,14 @@ pub(crate) fn resolve_project(
     Some(repo)
 }
 
-pub(crate) fn script_facts(root: &Path, set: &config::ResolvedSet) -> Vec<Value> {
+pub(crate) fn script_facts(root: &Path, set: &config::ResolvedSet) -> (Vec<Value>, bool) {
     let mut out = Vec::new();
+    let mut not_all_shown = false;
     for s in &set.steps {
         let Some(found) = package_scripts(root, &s.run) else {
             continue;
         };
+        not_all_shown |= found.not_all_shown;
         for (name, raw) in found.entries {
             let command = if name == found.root {
                 s.run.join(" ")
@@ -197,7 +201,7 @@ pub(crate) fn script_facts(root: &Path, set: &config::ResolvedSet) -> Vec<Value>
             out.push(fact("consent-checks-setup-script", args));
         }
     }
-    out
+    (out, not_all_shown)
 }
 
 fn validate_write_file(loaded: &config::Loaded) -> Result<(), ApiError> {
@@ -433,7 +437,8 @@ impl ChecksAsks {
         let given_root = required_path(args, ops::CHECKS_SETUP_REQUEST)?;
         let temp_roots = self.checks.offers.temp_roots();
         let home = self.checks.sets.home.as_deref();
-        let root = resolve_project(&given_root, home, &temp_roots).unwrap_or(given_root);
+        let root =
+            resolve_project(&given_root, home, &temp_roots).unwrap_or_else(|| given_root.clone());
         let given = file_arg(args)?;
         match probe_under(&root, CONFIG_PATH, MAX_FILE_BYTES) {
             Probe::Refused(why) => return Err(forbidden(&format!("{CONFIG_PATH} {why}"), "link")),
@@ -449,7 +454,8 @@ impl ChecksAsks {
                 }
                 self.checks.inherit(&root);
                 let (loaded, _) = self.checks.nightly.configuration(&root);
-                return self.setup_for(caller, args, &root, &loaded);
+                let worktree_missing = crate::checks_project::project_of(&given_root).is_none();
+                return self.setup_open(caller, args, &root, &loaded, None, worktree_missing);
             }
             Probe::Missing => {}
         }
@@ -474,7 +480,7 @@ impl ChecksAsks {
             stack_hash,
             dir_stamp: stamp,
         };
-        self.setup_open(caller, args, &root, &loaded, Some(spec))
+        self.setup_open(caller, args, &root, &loaded, Some(spec), false)
     }
 
     pub(crate) fn setup_for(
@@ -484,7 +490,7 @@ impl ChecksAsks {
         root: &Path,
         loaded: &config::Loaded,
     ) -> Result<Value, ApiError> {
-        self.setup_open(caller, args, root, loaded, None)
+        self.setup_open(caller, args, root, loaded, None, false)
     }
 
     fn setup_open(
@@ -494,6 +500,7 @@ impl ChecksAsks {
         root: &Path,
         loaded: &config::Loaded,
         write: Option<WriteSpec>,
+        worktree_missing: bool,
     ) -> Result<Value, ApiError> {
         let retries = retries_of(args)?;
         let warm = warm_of(args)?;
@@ -509,6 +516,9 @@ impl ChecksAsks {
                 .collect();
         }
         if write.is_none() && missing.is_empty() {
+            if worktree_missing {
+                return Err(bad(WORKTREE_NO_FILE).with_reason("worktree_missing_file"));
+            }
             return Err(bad(SET_UP).with_reason("already_set_up"));
         }
         let mut facts = Vec::new();
@@ -520,14 +530,20 @@ impl ChecksAsks {
             facts.push(fact("consent-checks-setup-worktrees", json!({})));
         }
         let mut shown_sets = Vec::new();
+        let mut scripts_unshown = false;
         for (name, hash) in &missing.sets {
             let (set, _) = find(loaded, name)?;
             facts.push(fact(
                 "consent-checks-approve",
                 card_vars(&project, set, hash)?,
             ));
-            facts.extend(script_facts(root, set));
+            let (script_lines, unshown) = script_facts(root, set);
+            facts.extend(script_lines);
+            scripts_unshown |= unshown;
             shown_sets.push(json!({"set": name, "hash": hash, "steps": set.steps}));
+        }
+        if scripts_unshown {
+            facts.push(fact("consent-checks-setup-script-unshown", json!({})));
         }
         if let Some(gate) = &missing.gate {
             facts.push(fact(

@@ -9,27 +9,37 @@ use super::files::{read_bytes_under, DiskFiles, Files, Listing, Probe, MAX_READ}
 use super::model::{Layer, Stack};
 use super::packages;
 
-pub const UNSAFE_SCRIPT_ARGS: &[&str] = &[
-    "--fix",
-    "--write",
-    "-w",
-    "--watch",
-    "--watchAll",
-    "watch",
-    "dev",
-    "serve",
-    "--ui",
-    "--update",
-    "--updateSnapshot",
-    "-u",
-    "--apply",
-    "--apply-unsafe",
-];
 pub const MAX_SCRIPT_SHOWN: usize = 240;
-const MAX_SCRIPT_DEPTH: usize = 3;
-const MAX_CARD_DEPTH: usize = 8;
-const MAX_SCRIPT_ENTRIES: usize = 32;
-const NPM_TEST_PLACEHOLDER: &str = "Error: no test specified";
+
+type CheckTool = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
+
+const TS_DENIED: &str = "-w --watch -b --build --emitDeclarationOnly -d --declaration --declarationMap --sourceMap --outDir --outFile --tsBuildInfoFile --incremental --preserveWatchOutput --init";
+const TS_ALLOWED: &str = "-p --project --pretty --noPretty --skipLibCheck --strict --noUnusedLocals --noUnusedParameters --extendedDiagnostics --listFilesOnly --noErrorTruncation --color --noColor";
+
+const CHECK_TOOLS: &[CheckTool] = &[
+    ("eslint", "", "", "--fix --fix-type -o --output-file", "--max-warnings --ext --quiet --format -f --config -c --ignore-path --ignore-pattern --no-ignore --no-eslintrc --no-inline-config --no-error-on-unmatched-pattern --fix-dry-run --report-unused-disable-directives --report-unused-disable-directives-severity --color --no-color"),
+    ("oxlint", "", "", "--fix --fix-suggestions --fix-dangerously --watch -w", "--quiet --deny-warnings --max-warnings --format -f --config -c --ignore-path --ignore-pattern --no-ignore --tsconfig --deny -D --warn -W --allow -A --threads --silent"),
+    ("stylelint", "", "", "--fix -o --output-file", "--quiet -q --formatter -f --config --ignore-path --ignore-pattern --disable-default-ignores --allow-empty-input --max-warnings --color --no-color --report-needless-disables --report-invalid-scope-disables --report-descriptionless-disables"),
+    ("tsc", "", "--noEmit", TS_DENIED, TS_ALLOWED),
+    ("vue-tsc", "", "--noEmit", TS_DENIED, TS_ALLOWED),
+    ("svelte-check", "", "", "--watch -w --preserveWatchOutput", "--tsconfig --workspace --threshold --fail-on-warnings --output --compiler-warnings --diagnostic-sources --ignore --no-tsconfig"),
+    ("astro", "check", "", "--watch -w", "--root --tsconfig --minimumFailingSeverity --minimumSeverity --verbose --silent"),
+    ("next", "lint", "", "--fix -o --output-file", "--dir --file --strict --max-warnings --quiet --format"),
+    ("biome", "check lint ci", "", "--write --apply --apply-unsafe --fix --unsafe", "--no-errors-on-unmatched --error-on-warnings --reporter --max-diagnostics --verbose --colors --config-path --diagnostic-level --files-ignore-unknown --log-level --log-kind --skip-errors --staged --changed --since"),
+    ("prettier", "", "--check -c --list-different -l", "--write -w", "--config --ignore-path --no-editorconfig --no-color --color --log-level --ignore-unknown --no-error-on-unmatched-pattern --with-node-modules"),
+    ("vitest", "run?", "", "watch dev serve ui init --watch -w --ui --update -u --open --api", "--run --passWithNoTests --reporter --config -c --project --root --dir --environment --pool --maxWorkers --minWorkers --maxThreads --minThreads --bail --silent --no-color --color --typecheck --globals --testTimeout --hookTimeout --retry --exclude --shard --changed"),
+    ("jest", "", "", "watch dev serve --watch -w --watchAll --update --updateSnapshot -u --init --clearCache --outputFile", "--ci --runInBand -i --passWithNoTests --config -c --projects --selectProjects --testPathPattern --testPathIgnorePatterns --testNamePattern -t --maxWorkers --bail -b --silent --verbose --colors --no-colors --no-cache --detectOpenHandles --forceExit --testTimeout --reporters --shard --onlyChanged -o --changedSince --rootDir"),
+    ("mocha", "", "", "--watch -w --watch-files --watch-ignore", "--spec --require -r --extension --file --ignore --exclude --grep -g --fgrep -f --invert -i --bail -b --exit --reporter -R --timeout -t --slow -s --parallel --jobs -j --recursive --color --no-color --forbid-only --forbid-pending --config --no-config --no-package --check-leaks --pass-with-no-tests --retries"),
+    ("ava", "", "", "debug --watch -w --update-snapshots -u --reset-cache", "--verbose -v --tap -t --fail-fast --match -m --timeout -T --concurrency -c --serial -s --config --color --no-color --no-worker-threads --fail-without-assertions"),
+    ("node", "", "--test", "--watch --watch-path --watch-preserve-output --test-update-snapshots -e --eval -p --print -c --check -i --interactive", "--test-name-pattern --test-skip-pattern --test-only --test-concurrency --test-reporter --test-timeout --test-shard --experimental-strip-types --no-warnings --enable-source-maps"),
+    ("bun", "test", "", "--watch -w --update-snapshots -u", "--timeout --bail --concurrent --max-concurrency --only --test-name-pattern -t --rerun-each --todo --pass-with-no-tests --randomize --seed --dots --only-failures --reporter"),
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct StampEntry {
@@ -139,26 +149,70 @@ pub struct PackageScripts {
     pub pm: String,
     pub root: String,
     pub entries: Vec<(String, String)>,
-}
-
-struct ScriptWalk {
-    entries: Vec<(String, String)>,
-    draft_ok: bool,
+    pub not_all_shown: bool,
 }
 
 pub fn package_scripts(root: &Path, argv: &[String]) -> Option<PackageScripts> {
-    let (pm, name) = script_name_of(argv)?;
-    let bytes = read_bytes_under(root, "package.json", MAX_READ)?;
-    let value = serde_json::from_slice::<Value>(&bytes).ok()?;
-    let scripts = value.get("scripts")?.as_object()?;
-    let walk = walk_scripts(name, scripts);
-    if walk.entries.is_empty() {
-        return None;
+    let Some((pm, name, has_extra_args)) = script_name_of(argv) else {
+        let pm = unfollowed_pm_call(argv)?;
+        return Some(PackageScripts {
+            pm: pm.to_string(),
+            root: String::new(),
+            entries: Vec::new(),
+            not_all_shown: true,
+        });
+    };
+    let unshown = || {
+        Some(PackageScripts {
+            pm: pm.to_string(),
+            root: name.to_string(),
+            entries: Vec::new(),
+            not_all_shown: true,
+        })
+    };
+    let Some(bytes) = read_bytes_under(root, "package.json", MAX_READ) else {
+        return unshown();
+    };
+    let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+        return unshown();
+    };
+    let Some(scripts) = value.get("scripts").and_then(Value::as_object) else {
+        return unshown();
+    };
+    let Some(body) = scripts.get(name).and_then(Value::as_str) else {
+        return unshown();
+    };
+    let mut entries = Vec::new();
+    let mut not_all_shown = has_extra_args || !safe_script_name(name);
+    for (hook, is_root) in [
+        (format!("pre{name}"), false),
+        (name.to_string(), true),
+        (format!("post{name}"), false),
+    ] {
+        let raw = if is_root {
+            body
+        } else {
+            match scripts.get(&hook) {
+                None => continue,
+                Some(v) => match v.as_str() {
+                    Some(s) => s,
+                    None => {
+                        not_all_shown = true;
+                        continue;
+                    }
+                },
+            }
+        };
+        if !is_known_script_body(raw) {
+            not_all_shown = true;
+        }
+        entries.push((hook, raw.to_string()));
     }
     Some(PackageScripts {
         pm: pm.to_string(),
         root: name.to_string(),
-        entries: walk.entries,
+        entries,
+        not_all_shown,
     })
 }
 
@@ -287,280 +341,139 @@ fn package_manager(paths: &BTreeSet<&str>) -> &'static str {
     }
 }
 
-fn split_commands(body: &str) -> Vec<Vec<String>> {
-    let mut commands = Vec::new();
-    let mut current: Vec<String> = Vec::new();
-    let mut token = String::new();
-    let mut chars = body.chars().peekable();
-    let mut quote: Option<char> = None;
-    let flush_token = |token: &mut String, current: &mut Vec<String>| {
-        if !token.is_empty() {
-            current.push(std::mem::take(token));
-        }
-    };
-    let flush_cmd =
-        |token: &mut String, current: &mut Vec<String>, commands: &mut Vec<Vec<String>>| {
-            flush_token(token, current);
-            if !current.is_empty() {
-                commands.push(std::mem::take(current));
-            }
-        };
-    while let Some(ch) = chars.next() {
-        if let Some(q) = quote {
-            if ch == q {
-                quote = None;
-            } else if q == '"' && ch == '\\' {
-                if let Some(next) = chars.next() {
-                    token.push(next);
-                }
-            } else {
-                token.push(ch);
-            }
-            continue;
-        }
-        match ch {
-            '\'' | '"' => quote = Some(ch),
-            '\\' => {
-                if let Some(next) = chars.next() {
-                    token.push(next);
-                }
-            }
-            ';' | '\n' => flush_cmd(&mut token, &mut current, &mut commands),
-            '&' => {
-                if chars.peek() == Some(&'&') {
-                    chars.next();
-                    flush_cmd(&mut token, &mut current, &mut commands);
-                } else {
-                    flush_cmd(&mut token, &mut current, &mut commands);
-                }
-            }
-            '|' => {
-                if chars.peek() == Some(&'|') {
-                    chars.next();
-                }
-                flush_cmd(&mut token, &mut current, &mut commands);
-            }
-            c if c.is_whitespace() => flush_token(&mut token, &mut current),
-            other => token.push(other),
-        }
-    }
-    flush_cmd(&mut token, &mut current, &mut commands);
-    commands
+fn has_word(list: &str, word: &str) -> bool {
+    list.split_whitespace().any(|w| w == word)
 }
 
-fn is_unsafe_arg(tok: &str) -> bool {
-    UNSAFE_SCRIPT_ARGS.iter().any(|bad| {
-        tok == *bad
-            || (bad.starts_with("--")
-                && tok.starts_with(bad)
-                && tok.as_bytes().get(bad.len()) == Some(&b'='))
+fn matches_flag(arg: &str, list: &str) -> bool {
+    list.split_whitespace().any(|flag| {
+        arg == flag
+            || (flag.starts_with("--")
+                && arg.starts_with(flag)
+                && arg.as_bytes().get(flag.len()) == Some(&b'='))
     })
 }
 
-fn skip_env_assignments(tokens: &[String]) -> &[String] {
-    let mut at = 0;
-    while at < tokens.len() {
-        let t = &tokens[at];
-        let is_env = t.split_once('=').is_some_and(|(k, _)| {
-            !k.is_empty() && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        });
-        if is_env {
-            at += 1;
-        } else {
-            break;
-        }
-    }
-    &tokens[at..]
-}
-
-fn command_base(tok: &str) -> &str {
-    tok.rsplit('/').next().unwrap_or(tok)
-}
-
-fn program_and_args(tokens: &[String]) -> Option<(&str, &[String])> {
-    let rest = skip_env_assignments(tokens);
-    let first = rest.first()?;
-    match command_base(first) {
-        "npx" | "bunx" => {
-            let p = rest.get(1)?;
-            Some((command_base(p), &rest[2..]))
-        }
-        "pnpm" | "yarn" if rest.get(1).map(String::as_str) == Some("exec") => {
-            let p = rest.get(2)?;
-            Some((command_base(p), &rest[3..]))
-        }
-        other => Some((other, &rest[1..])),
-    }
-}
-
-fn is_unsafe_program(tokens: &[String]) -> bool {
-    let Some((prog, args)) = program_and_args(tokens) else {
+fn is_known_command(part: &str) -> bool {
+    let tokens: Vec<&str> = part.split([' ', '\t']).filter(|t| !t.is_empty()).collect();
+    let Some((&program, mut args)) = tokens.split_first() else {
         return false;
     };
-    matches!(prog, "run-s" | "run-p" | "npm-run-all")
-        || (prog == "react-scripts" && args.first().map(String::as_str) == Some("test"))
+    if program.contains('=') {
+        return false;
+    }
+    let Some(&(_, subcommands, required_any, denied, allowed)) =
+        CHECK_TOOLS.iter().find(|t| t.0 == program)
+    else {
+        return false;
+    };
+    if !subcommands.is_empty() {
+        let optional = subcommands.ends_with('?');
+        let list = subcommands.trim_end_matches('?');
+        match args.first().copied() {
+            Some(sub) if has_word(list, sub) => args = &args[1..],
+            _ if optional => {}
+            _ => return false,
+        }
+    }
+    if args.iter().any(|arg| matches_flag(arg, denied)) {
+        return false;
+    }
+    if !required_any.is_empty() && !args.iter().any(|arg| has_word(required_any, arg)) {
+        return false;
+    }
+    args.iter()
+        .filter(|arg| arg.starts_with('-'))
+        .all(|arg| has_word(required_any, arg) || matches_flag(arg, allowed))
 }
 
-fn script_name_of(tokens: &[String]) -> Option<(&'static str, &str)> {
-    let first = command_base(tokens.first()?);
-    let pm = match first {
-        "npm" => "npm",
-        "pnpm" => "pnpm",
-        "yarn" => "yarn",
-        "bun" => "bun",
-        _ => return None,
+fn is_known_script_body(body: &str) -> bool {
+    if body.trim().is_empty() {
+        return false;
+    }
+    if body.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\'' | '"' | '|' | '>' | '<' | ';' | '$' | '`' | '(' | ')' | '\\' | '#'
+            )
+    }) {
+        return false;
+    }
+    body.split("&&")
+        .all(|part| !part.contains('&') && is_known_command(part))
+}
+
+fn is_known_script(name: &str, scripts: &Map<String, Value>) -> bool {
+    let Some(body) = scripts.get(name).and_then(Value::as_str) else {
+        return false;
     };
-    let sub = tokens.get(1).map(String::as_str)?;
-    if matches!(sub, "run" | "run-script") {
-        let name = tokens.get(2).map(String::as_str)?;
-        return Some((pm, name));
+    if !is_known_script_body(body) {
+        return false;
     }
-    if pm != "bun" && matches!(sub, "test" | "start" | "stop" | "restart") {
-        return Some((pm, sub));
+    for prefix in ["pre", "post"] {
+        let hook = format!("{prefix}{name}");
+        if let Some(val) = scripts.get(&hook) {
+            if !val.as_str().is_some_and(is_known_script_body) {
+                return false;
+            }
+        }
     }
-    if pm == "npm" && matches!(sub, "t" | "tst") {
-        return Some((pm, "test"));
+    true
+}
+
+fn pm_name(tok: &str) -> Option<&'static str> {
+    match tok.rsplit('/').next().unwrap_or(tok) {
+        "npm" => Some("npm"),
+        "pnpm" => Some("pnpm"),
+        "yarn" => Some("yarn"),
+        "bun" => Some("bun"),
+        _ => None,
     }
-    if matches!(pm, "pnpm" | "yarn") && !sub.starts_with('-') && !matches!(sub, "exec" | "dlx") {
-        return Some((pm, sub));
+}
+
+fn is_exempt_pm_call(tokens: &[String]) -> bool {
+    let Some(pm) = tokens.first().and_then(|t| pm_name(t)) else {
+        return false;
+    };
+    let sub = tokens.get(1).map(String::as_str);
+    matches!(sub, Some("exec" | "dlx")) || (pm == "bun" && sub == Some("test"))
+}
+
+fn unfollowed_pm_call(tokens: &[String]) -> Option<&'static str> {
+    if is_exempt_pm_call(tokens) {
+        return None;
+    }
+    for tok in tokens {
+        if let Some(pm) = pm_name(tok) {
+            return Some(pm);
+        }
+        for prefix in ["npm:", "pnpm:", "yarn:", "bun:"] {
+            if tok.starts_with(prefix) {
+                return Some(prefix.trim_end_matches(':'));
+            }
+        }
     }
     None
 }
 
-fn called_script(tokens: &[String]) -> Option<Result<&str, ()>> {
-    let rest = skip_env_assignments(tokens);
-    let (_, target) = script_name_of(rest)?;
-    if safe_script_name(target) {
-        Some(Ok(target))
-    } else {
-        Some(Err(()))
+fn script_name_of(tokens: &[String]) -> Option<(&'static str, &str, bool)> {
+    let pm = pm_name(tokens.first()?)?;
+    let sub = tokens.get(1).map(String::as_str)?;
+    if matches!(sub, "run" | "run-script") {
+        let name = tokens.get(2).map(String::as_str)?;
+        return Some((pm, name, tokens.len() > 3));
     }
-}
-
-fn inspect_tokens(
-    tokens: &[String],
-    scripts: &Map<String, Value>,
-    depth: usize,
-    sub_depth: usize,
-    stack: &mut BTreeSet<String>,
-    entries: &mut Vec<(String, String)>,
-    draft_ok: &mut bool,
-) {
-    if tokens.is_empty() {
-        return;
+    if pm != "bun" && matches!(sub, "test" | "start" | "stop" | "restart") {
+        return Some((pm, sub, tokens.len() > 2));
     }
-    if tokens.iter().any(|t| is_unsafe_arg(t)) || is_unsafe_program(tokens) {
-        *draft_ok = false;
+    if pm == "npm" && matches!(sub, "t" | "tst") {
+        return Some((pm, "test", tokens.len() > 2));
     }
-    if sub_depth < MAX_SCRIPT_DEPTH {
-        for tok in tokens {
-            if tok
-                .chars()
-                .any(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '\'' | '"'))
-            {
-                let nested = split_commands(tok);
-                let unchanged = nested.len() == 1 && nested[0].len() == 1 && nested[0][0] == *tok;
-                if !unchanged {
-                    for part in nested {
-                        inspect_tokens(
-                            &part,
-                            scripts,
-                            depth,
-                            sub_depth + 1,
-                            stack,
-                            entries,
-                            draft_ok,
-                        );
-                    }
-                }
-            }
-        }
+    if matches!(pm, "pnpm" | "yarn") && !sub.starts_with('-') && !matches!(sub, "exec" | "dlx") {
+        return Some((pm, sub, tokens.len() > 2));
     }
-    if let Some(target) = called_script(tokens) {
-        match target {
-            Ok(target_name) => {
-                walk_one(
-                    target_name,
-                    scripts,
-                    depth + 1,
-                    false,
-                    stack,
-                    entries,
-                    draft_ok,
-                );
-            }
-            Err(()) => *draft_ok = false,
-        }
-    }
-}
-
-fn walk_one(
-    name: &str,
-    scripts: &Map<String, Value>,
-    depth: usize,
-    is_lifecycle: bool,
-    stack: &mut BTreeSet<String>,
-    entries: &mut Vec<(String, String)>,
-    draft_ok: &mut bool,
-) {
-    let Some(body) = scripts.get(name).and_then(Value::as_str) else {
-        *draft_ok = false;
-        return;
-    };
-    if !stack.insert(name.to_string()) {
-        *draft_ok = false;
-        return;
-    }
-    if entries.len() >= MAX_SCRIPT_ENTRIES {
-        *draft_ok = false;
-        stack.remove(name);
-        return;
-    }
-    if depth > MAX_SCRIPT_DEPTH {
-        *draft_ok = false;
-        if depth > MAX_CARD_DEPTH {
-            stack.remove(name);
-            return;
-        }
-    }
-    if !is_lifecycle {
-        let pre = format!("pre{name}");
-        if scripts.contains_key(&pre) {
-            walk_one(&pre, scripts, depth, true, stack, entries, draft_ok);
-        }
-    }
-    if !entries.iter().any(|(n, _)| n == name) {
-        entries.push((name.to_string(), body.to_string()));
-    }
-    if body.trim().is_empty() || body.contains(NPM_TEST_PLACEHOLDER) {
-        *draft_ok = false;
-    }
-    for tokens in split_commands(body) {
-        inspect_tokens(&tokens, scripts, depth, 0, stack, entries, draft_ok);
-    }
-    if !is_lifecycle {
-        let post = format!("post{name}");
-        if scripts.contains_key(&post) {
-            walk_one(&post, scripts, depth, true, stack, entries, draft_ok);
-        }
-    }
-    stack.remove(name);
-}
-
-fn walk_scripts(name: &str, scripts: &Map<String, Value>) -> ScriptWalk {
-    let mut stack = BTreeSet::new();
-    let mut entries = Vec::new();
-    let mut draft_ok = true;
-    walk_one(
-        name,
-        scripts,
-        0,
-        false,
-        &mut stack,
-        &mut entries,
-        &mut draft_ok,
-    );
-    ScriptWalk { entries, draft_ok }
+    None
 }
 
 fn classify_script(name: &str, value: &str) -> Option<(u8, Layer)> {
@@ -606,7 +519,7 @@ fn draft_js(
         let Some((order, layer)) = classify_script(name, body) else {
             continue;
         };
-        if walk_scripts(name, scripts).draft_ok {
+        if is_known_script(name, scripts) {
             picked.push((order, name.clone(), layer));
         }
     }

@@ -532,6 +532,9 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
                 t::consent::checks_setup_script_runs(&body)
             )
         }
+        "consent-checks-setup-script-unshown" => {
+            t::consent::checks_setup_script_unshown().to_owned()
+        }
         "consent-checks-setup-gate" => t::consent::checks_setup_gate(
             &whole(args, "project", card::PROJECT)?,
             &whole(args, "set", card::SET)?,

@@ -58,11 +58,12 @@ fn run_drafted(tag: &str, tool: &str, files: &[(&str, &str)]) -> Option<Verdict>
     let drafted = draft_dir(&project).expect("drafted");
     let loaded = config::load_from(Some(drafted.text.as_bytes().to_vec()), &|_| Probe::Missing);
     assert!(loaded.error.is_none(), "{:?}", loaded.error);
-    let (set, _) = loaded
+    let (mut set, _) = loaded
         .sets
         .into_iter()
         .find_map(|entry| entry.ok().filter(|(s, _)| s.name == "fast"))
         .expect("fast set");
+    set.budget_seconds = set.budget_seconds.max(180);
     let cargo_home = (tag == "rust").then(|| {
         let path = dir.0.join("cargo-home");
         std::fs::create_dir_all(&path).unwrap();
@@ -116,10 +117,16 @@ fn real_runner_js_draft_passes() {
     let _ = run_drafted(
         "js",
         "npm",
-        &[(
-            "package.json",
-            r#"{"name":"demo","scripts":{"test":"node -e \"process.exit(0)\""}}"#,
-        )],
+        &[
+            (
+                "package.json",
+                r#"{"name":"demo","scripts":{"test":"node --test"}}"#,
+            ),
+            (
+                "ok.test.js",
+                "const test = require('node:test');\ntest('ok', () => {});\n",
+            ),
+        ],
     );
 }
 

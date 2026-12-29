@@ -65,6 +65,12 @@ pub mod words {
             crate::format(Text(0xb9b094a7), &[Arg::Num(count.into())])
         }
 
+        pub const CHECKS_SETUP_SCRIPT_UNSHOWN: Text = Text(0xab589a16);
+
+        pub fn checks_setup_script_unshown() -> &'static str {
+            CHECKS_SETUP_SCRIPT_UNSHOWN.get()
+        }
+
         pub fn checks_setup_gate(project: &str, set: &str, retries: &str) -> String {
             crate::format(Text(0x545c44b3), &[Arg::Str(project), Arg::Str(set), Arg::Str(retries)])
         }
@@ -203,6 +209,7 @@ pub(super) const MODULE: Module = Module {
         ("consent-checks-setup-script", Body::Parts(&[Part::Str(0)])),
         ("consent-checks-setup-script-runs", Body::Parts(&[Part::Str(0)])),
         ("consent-checks-setup-script-more", Body::Plural(0, &[(Cat::One, &[Part::Lit("and one more character")]), (Cat::Other, &[Part::Lit("and "), Part::Int(0), Part::Lit(" more characters")])])),
+        ("consent-checks-setup-script-unshown", Body::Plain("A package script may run more than is shown.")),
         ("consent-checks-setup-gate", Body::Parts(&[Part::Lit("Turn on Gate on Stop for "), Part::Str(0), Part::Lit(": the "), Part::Str(1), Part::Lit(" set runs each time Claude Code stops, with "), Part::Str(2), Part::Lit(" retries.")])),
         ("consent-checks-setup-feedback", Body::Parts(&[Part::Lit("Turn on check-failure replies for "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(", so a turn ending with failing checks receives the failure.")])),
         ("consent-checks-setup-hook", Body::Plain("Install Claude Code's Stop hook, keeping your other hooks and a backup of settings.json.")),
