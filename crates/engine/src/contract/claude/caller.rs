@@ -1,9 +1,11 @@
 use crate::contract::caller::is_safe_id;
+use crate::sessions::fresh::{session_matches_process, Process};
 use crate::sessions::jobs::parse_object;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 pub const VARIABLE: &str = crate::contract::caller::CLAUDE;
+pub const CONFIG_DIR_VAR: &str = "CLAUDE_CONFIG_DIR";
 const NAME: &str = "claude";
 
 pub fn install_folders(home: &Path) -> Vec<PathBuf> {
@@ -45,10 +47,22 @@ pub fn session_id_in(path: &Path) -> Option<String> {
         .filter(|id| !id.is_empty())
 }
 
-pub fn session_in_lanes(lanes: &[PathBuf], pid: u32) -> Option<String> {
-    lanes
-        .iter()
-        .find_map(|lane| session_id_in(&lane.join("sessions").join(format!("{pid}.json"))))
+fn session_in_file(path: &Path, process: Process) -> Option<String> {
+    let data = std::fs::read(path).ok()?;
+    let obj = parse_object(&data)?;
+    if !session_matches_process(&obj, process) {
+        return None;
+    }
+    obj.get("sessionId")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+}
+
+pub fn session_in_lanes(lanes: &[PathBuf], pid: u32, process: Process) -> Option<String> {
+    lanes.iter().find_map(|lane| {
+        session_in_file(&lane.join("sessions").join(format!("{pid}.json")), process)
+    })
 }
 
 pub fn session_exists(lanes: &[PathBuf], id: &str) -> bool {

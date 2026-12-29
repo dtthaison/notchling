@@ -66,12 +66,13 @@ pub(crate) fn session_in(root: &Path, file: &Path) -> Option<String> {
     agy_caller::session_in(root, file)
 }
 
-pub(crate) fn cli_alive() -> bool {
-    let Some(pids) = process_facts::own_pids(MAX_SCAN) else {
-        return true;
-    };
-    pids.into_iter()
-        .any(|pid| is_cli(process_facts::command(pid).as_deref()))
+pub(crate) fn cli_pids() -> Option<Vec<u32>> {
+    let pids = process_facts::own_pids(MAX_SCAN)?;
+    Some(
+        pids.into_iter()
+            .filter(|pid| is_cli(process_facts::command(*pid).as_deref()))
+            .collect(),
+    )
 }
 
 fn held_in(

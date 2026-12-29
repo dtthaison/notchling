@@ -3,9 +3,12 @@ use notchling_engine::contract::caller::{
     self, FallbackProbe, ProcessProbe, SessionRoots, ToolSource,
 };
 use notchling_engine::contract::Tool;
+use notchling_engine::sessions::fresh::Process;
 use notchling_engine::sessions::jobs::parse_object;
 use notchling_engine::sessions::{config_dirs, Roots};
 use serde_json::Value;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -77,17 +80,38 @@ pub(crate) struct DelegateProbe<'a> {
     pub procs: &'a dyn Processes,
     pub env: &'a dyn Fn(&str) -> Option<String>,
     pub cwd: Option<&'a Path>,
-    pub agy_alive: &'a dyn Fn() -> bool,
+    pub agy_pids: &'a dyn Fn() -> Option<Vec<u32>>,
     pub live_claude: &'a dyn Fn(u32) -> bool,
+}
+
+#[derive(Default)]
+struct CachedProc {
+    name: Option<Option<String>>,
+    exe: Option<Option<PathBuf>>,
+    argv: Option<Option<Vec<String>>>,
+    process: Option<Process>,
 }
 
 struct DelegateAdapter<'a> {
     tool: Tool,
     roots: &'a CallerRoots<'a>,
     lanes: &'a [PathBuf],
+    orphan_lanes: &'a [PathBuf],
     home: &'a Path,
     procs: &'a dyn Processes,
+    cache: &'a RefCell<HashMap<u32, CachedProc>>,
     agy_alive: &'a dyn Fn() -> bool,
+    agy_has_env: &'a dyn Fn(&str, &str) -> bool,
+}
+
+impl DelegateAdapter<'_> {
+    fn proc_process(&self, pid: u32) -> Process {
+        let mut cache = self.cache.borrow_mut();
+        let entry = cache.entry(pid).or_default();
+        *entry
+            .process
+            .get_or_insert_with(|| self.procs.process_info(pid))
+    }
 }
 
 fn is_agent_session_argv(argv: &[String]) -> bool {
@@ -114,9 +138,20 @@ impl ToolSource for DelegateAdapter<'_> {
     }
 
     fn matches_process(&self, pid: u32) -> bool {
-        let name = self.procs.name(pid);
-        let exe = self.procs.exe(pid);
-        let argv = self.procs.argv(pid);
+        let (name, exe, argv) = {
+            let mut cache = self.cache.borrow_mut();
+            let entry = cache.entry(pid).or_default();
+            let name = entry
+                .name
+                .get_or_insert_with(|| self.procs.name(pid))
+                .clone();
+            let exe = entry.exe.get_or_insert_with(|| self.procs.exe(pid)).clone();
+            let argv = entry
+                .argv
+                .get_or_insert_with(|| self.procs.argv(pid))
+                .clone();
+            (name, exe, argv)
+        };
         let resolve = |p: &Path| self.procs.resolve(p);
         let probe = ProcessProbe {
             name: name.as_deref(),
@@ -131,17 +166,25 @@ impl ToolSource for DelegateAdapter<'_> {
     }
 
     fn matches_session_file(&self, pid: u32) -> bool {
-        caller::has_session_file(self.tool, self.lanes, pid)
+        caller::has_session_file(self.tool, self.lanes, pid, &|| self.proc_process(pid))
+    }
+
+    fn prefers_fallback_over_env(&self) -> bool {
+        caller::prefers_fallback_over_env(self.tool)
     }
 
     fn fallback_session(&self, pid: u32) -> Option<String> {
-        let open_files = self.procs.open_files(pid);
+        let open_files = caller::needs_open_files(self.tool)
+            .then(|| self.procs.open_files(pid))
+            .flatten();
         let resolve = |p: &Path| self.procs.resolve(p);
+        let process = || self.proc_process(pid);
         let probe = FallbackProbe {
             pid,
             claude_lanes: self.lanes,
             agy_root: self.roots.agy_root,
             open_files: open_files.as_deref(),
+            process: &process,
             resolve: &resolve,
         };
         caller::fallback_session(self.tool, &probe)
@@ -149,7 +192,7 @@ impl ToolSource for DelegateAdapter<'_> {
 
     fn is_known_session(&self, id: &str) -> bool {
         let roots = SessionRoots {
-            claude_lanes: self.lanes,
+            claude_lanes: self.orphan_lanes,
             codex_sessions: self.roots.codex_sessions,
             agy_root: self.roots.agy_root,
             agent_home: self.roots.agent_home,
@@ -159,6 +202,10 @@ impl ToolSource for DelegateAdapter<'_> {
 
     fn blocks_orphan_guess(&self) -> bool {
         caller::blocks_orphan_guess(self.tool, self.agy_alive)
+    }
+
+    fn blocks_orphan_env(&self, var: &str, value: &str) -> bool {
+        caller::blocks_orphan_env(self.tool, var, value, self.agy_has_env)
     }
 }
 
@@ -170,16 +217,44 @@ pub(crate) fn delegate_parent_in(
         .into_iter()
         .map(|l| l.dir)
         .collect();
+    let mut orphan_lanes = lanes.clone();
+    if let Some(extra) = caller::extra_claude_config_dir(probe.env) {
+        if !orphan_lanes.contains(&extra) {
+            orphan_lanes.push(extra);
+        }
+    }
     let home = PathBuf::from(notchling_engine::control::session::home_of(roots.claude));
+    let cache = RefCell::new(HashMap::new());
+    let agy_pids_cache: RefCell<Option<Option<Vec<u32>>>> = RefCell::new(None);
+    let agy_pids = || {
+        agy_pids_cache
+            .borrow_mut()
+            .get_or_insert_with(|| (probe.agy_pids)())
+            .clone()
+    };
+    let agy_alive = || agy_pids().is_none_or(|pids| !pids.is_empty());
+    let agy_has_env = |var: &str, value: &str| {
+        agy_pids().is_some_and(|pids| {
+            pids.into_iter().any(|pid| {
+                probe
+                    .procs
+                    .env_var(pid, var)
+                    .is_some_and(|v| v.trim() == value)
+            })
+        })
+    };
     let adapters: Vec<DelegateAdapter<'_>> = Tool::PROVIDERS
         .into_iter()
         .map(|tool| DelegateAdapter {
             tool,
             roots,
             lanes: &lanes,
+            orphan_lanes: &orphan_lanes,
             home: &home,
             procs: probe.procs,
-            agy_alive: probe.agy_alive,
+            cache: &cache,
+            agy_alive: &agy_alive,
+            agy_has_env: &agy_has_env,
         })
         .collect();
     let sources: Vec<&dyn ToolSource> = adapters.iter().map(|a| a as &dyn ToolSource).collect();
@@ -213,7 +288,7 @@ pub fn delegate_parent(roots: &CallerRoots<'_>) -> Option<String> {
             procs: &procs,
             env: &|name| std::env::var(name).ok(),
             cwd: cwd.as_deref(),
-            agy_alive: &crate::agy_programs::cli_alive,
+            agy_pids: &crate::agy_programs::cli_pids,
             live_claude: &live_claude,
         },
     )

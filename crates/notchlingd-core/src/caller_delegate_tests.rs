@@ -213,6 +213,7 @@ impl Fixture {
         let env = |name: &str| map.get(name).cloned();
         let claude = self.claude_roots();
         let roots = self.caller_roots(&claude);
+        let agy_pids = || Some(if agy_alive { vec![777] } else { Vec::new() });
         delegate_parent_in(
             &roots,
             &DelegateProbe {
@@ -220,7 +221,7 @@ impl Fixture {
                 procs,
                 env: &env,
                 cwd: Some(&self.work_dir),
-                agy_alive: &|| agy_alive,
+                agy_pids: &agy_pids,
                 live_claude: &|pid| live_claude.contains(&pid),
             },
         )
@@ -536,10 +537,25 @@ fn stale_or_unknown_ids_give_no_caller() {
             let _ = std::fs::remove_file(f.claude_dir.join("sessions/300.json"));
         }
         f.place_tool(&mut procs, 300, tool, open);
+        let expected = if tool == Tool::Antigravity {
+            Some(AGY_ID)
+        } else {
+            Some("no-such-session")
+        };
         assert_eq!(
-            f.run(&procs, &[(var_of(tool), "no-such-session")], false, &[222]),
-            None,
-            "tree stale {tool:?}"
+            f.run(&procs, &[(var_of(tool), "no-such-session")], false, &[222])
+                .as_deref(),
+            expected,
+            "tree well-formed {tool:?}"
+        );
+        assert_eq!(
+            f.run(&procs, &[(var_of(tool), "../escape")], false, &[222]),
+            if tool == Tool::Antigravity {
+                Some(AGY_ID.to_owned())
+            } else {
+                None
+            },
+            "tree malformed {tool:?}"
         );
 
         let mut orphan = FakeProcs::default();

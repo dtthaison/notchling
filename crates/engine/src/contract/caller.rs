@@ -1,4 +1,5 @@
 use super::{antigravity, claude, codex, notchling, Tool};
+use crate::sessions::fresh::Process;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -76,6 +77,7 @@ pub struct FallbackProbe<'a> {
     pub claude_lanes: &'a [PathBuf],
     pub agy_root: Option<&'a Path>,
     pub open_files: Option<&'a [PathBuf]>,
+    pub process: &'a dyn Fn() -> Process,
     pub resolve: &'a dyn Fn(&Path) -> Option<PathBuf>,
 }
 
@@ -93,26 +95,47 @@ pub fn is_program(tool: Tool, probe: &ProcessProbe<'_>) -> bool {
         }
         Tool::Codex => codex::caller::is_program(probe.name, probe.exe, probe.home, probe.resolve),
         Tool::Antigravity => antigravity::caller::is_cli_name(probe.name),
-        Tool::Notchling => notchling::caller::is_program(
-            probe.exe,
-            probe.own_exe,
-            probe.argv,
-            probe.is_agent_argv,
-            probe.resolve,
-        ),
+        Tool::Notchling => notchling::caller::is_program(probe.argv, probe.is_agent_argv),
     }
 }
 
-pub fn has_session_file(tool: Tool, claude_lanes: &[PathBuf], pid: u32) -> bool {
+pub fn has_session_file(
+    tool: Tool,
+    claude_lanes: &[PathBuf],
+    pid: u32,
+    process: &dyn Fn() -> Process,
+) -> bool {
     match tool {
-        Tool::Claude => claude::caller::session_in_lanes(claude_lanes, pid).is_some(),
+        Tool::Claude => claude::caller::session_in_lanes(claude_lanes, pid, process()).is_some(),
         Tool::Codex | Tool::Antigravity | Tool::Notchling => false,
     }
 }
 
+pub fn needs_open_files(tool: Tool) -> bool {
+    match tool {
+        Tool::Antigravity => true,
+        Tool::Claude | Tool::Codex | Tool::Notchling => false,
+    }
+}
+
+pub fn prefers_fallback_over_env(tool: Tool) -> bool {
+    match tool {
+        Tool::Antigravity => true,
+        Tool::Claude | Tool::Codex | Tool::Notchling => false,
+    }
+}
+
+pub fn extra_claude_config_dir(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let dir = env(claude::caller::CONFIG_DIR_VAR)?;
+    let path = PathBuf::from(dir);
+    (!path.as_os_str().is_empty() && path.is_absolute()).then_some(path)
+}
+
 pub fn fallback_session(tool: Tool, probe: &FallbackProbe<'_>) -> Option<String> {
     match tool {
-        Tool::Claude => claude::caller::session_in_lanes(probe.claude_lanes, probe.pid),
+        Tool::Claude => {
+            claude::caller::session_in_lanes(probe.claude_lanes, probe.pid, (probe.process)())
+        }
         Tool::Antigravity => {
             let root = (probe.resolve)(probe.agy_root?)?;
             antigravity::caller::single_session_in(&root, probe.open_files?)
@@ -143,10 +166,25 @@ pub fn blocks_orphan_guess(tool: Tool, agy_alive: &dyn Fn() -> bool) -> bool {
     }
 }
 
+pub fn blocks_orphan_env(
+    tool: Tool,
+    var: &str,
+    value: &str,
+    agy_has_env: &dyn Fn(&str, &str) -> bool,
+) -> bool {
+    match tool {
+        Tool::Antigravity => agy_has_env(var, value),
+        Tool::Claude | Tool::Codex | Tool::Notchling => false,
+    }
+}
+
 pub trait ToolSource {
     fn tool(&self) -> Tool;
     fn matches_process(&self, pid: u32) -> bool;
     fn matches_session_file(&self, _pid: u32) -> bool {
+        false
+    }
+    fn prefers_fallback_over_env(&self) -> bool {
         false
     }
     fn fallback_session(&self, _pid: u32) -> Option<String> {
@@ -156,6 +194,9 @@ pub trait ToolSource {
         true
     }
     fn blocks_orphan_guess(&self) -> bool {
+        false
+    }
+    fn blocks_orphan_env(&self, _var: &str, _value: &str) -> bool {
         false
     }
 }
@@ -170,7 +211,7 @@ pub fn resolve(
 ) -> Option<Caller> {
     let mut seen = HashSet::from([pid]);
     let mut next = parent_of(pid);
-    for _ in 0..max_depth {
+    for step in 0..max_depth {
         let Some(p) = next.filter(|p| *p > 1 && seen.insert(*p)) else {
             break;
         };
@@ -179,10 +220,44 @@ pub fn resolve(
             .find(|t| t.matches_process(p))
             .or_else(|| tools.iter().find(|t| t.matches_session_file(p)))
         {
-            let id = variable_of(adapter.tool(), env).or_else(|| adapter.fallback_session(p));
-            return id
+            if adapter.prefers_fallback_over_env() {
+                if let Some(session) = adapter
+                    .fallback_session(p)
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty())
+                {
+                    return Some(Caller {
+                        tool: adapter.tool(),
+                        session,
+                    });
+                }
+                let mut ancestor = parent_of(p);
+                for _ in (step + 1)..max_depth {
+                    let Some(q) = ancestor.filter(|q| *q > 1 && seen.insert(*q)) else {
+                        break;
+                    };
+                    if adapter.matches_process(q) || adapter.matches_session_file(q) {
+                        return None;
+                    }
+                    ancestor = parent_of(q);
+                }
+                return variable_of(adapter.tool(), env)
+                    .filter(|s| is_safe_id(s))
+                    .map(|session| Caller {
+                        tool: adapter.tool(),
+                        session,
+                    });
+            }
+            if let Some(session) = variable_of(adapter.tool(), env) {
+                return is_safe_id(&session).then(|| Caller {
+                    tool: adapter.tool(),
+                    session,
+                });
+            }
+            return adapter
+                .fallback_session(p)
                 .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty() && adapter.is_known_session(s))
+                .filter(|s| !s.is_empty())
                 .map(|session| Caller {
                     tool: adapter.tool(),
                     session,
@@ -191,6 +266,14 @@ pub fn resolve(
         next = parent_of(p);
     }
     if let Some(caller) = from_env(env) {
+        if let Some(var) = variable(caller.tool) {
+            if tools
+                .iter()
+                .any(|t| t.tool() != caller.tool && t.blocks_orphan_env(var, &caller.session))
+            {
+                return None;
+            }
+        }
         return tools
             .iter()
             .find(|t| t.tool() == caller.tool)

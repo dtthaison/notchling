@@ -16,6 +16,16 @@ pub trait Processes: Send + Sync {
     fn exited(&self, _pid: u32) -> bool {
         false
     }
+    fn process_info(&self, pid: u32) -> notchling_engine::sessions::fresh::Process {
+        if self.exited(pid) {
+            notchling_engine::sessions::fresh::Process::Gone
+        } else {
+            notchling_engine::sessions::fresh::Process::Ours {
+                started_ms: None,
+                ticks: None,
+            }
+        }
+    }
     fn argv(&self, _pid: u32) -> Option<Vec<String>> {
         None
     }
@@ -62,6 +72,9 @@ impl Processes for SystemProcesses {
             crate::process_facts::process(pid),
             notchling_engine::sessions::fresh::Process::Gone
         )
+    }
+    fn process_info(&self, pid: u32) -> notchling_engine::sessions::fresh::Process {
+        crate::process_facts::process(pid)
     }
     fn argv(&self, pid: u32) -> Option<Vec<String>> {
         crate::process_facts::argv(pid)
