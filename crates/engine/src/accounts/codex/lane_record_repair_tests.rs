@@ -175,7 +175,7 @@ fn a_revision_is_never_lower_than_one_read_before_even_when_the_clock_went_back(
 
 #[test]
 fn a_newer_record_with_other_types_is_left_alone() {
-    let dir = setup("newer");
+    let dir = setup("newer-types");
     let data = &dir.0;
     let text = json!({"version": 2, "revision": "v2", "sessions": {}}).to_string();
     put_doc(data, RECORD_DOC, &text).unwrap();
