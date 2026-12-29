@@ -2,7 +2,7 @@ use super::*;
 use crate::tools::codex::writer;
 
 #[test]
-fn deferred_end_turn_reports_pending_and_next_turn_finishes_copy() {
+fn deferred_end_turn_still_copies_history_back() {
     let (dir, runs, spawner, sink, lanes) = setup("deferred-copy");
     let lane_a = dir.0.join("lane-a");
     lanes.map_private(SESSION_A, "acct-a", lane_a.clone(), false);
@@ -16,39 +16,14 @@ fn deferred_end_turn_reports_pending_and_next_turn_finishes_copy() {
     spawner.processes()[0].release();
     let events = sink.wait_for(2);
     wait_idle(&runs);
-    assert!(
-        matches!(
-            &events[1],
-            TurnEvent::Ended {
-                failure: Some(_),
-                ..
-            }
-        ),
-        "expected pending notice, got {:?}",
-        events[1]
-    );
-    assert_eq!(fs::read(&shared_file).unwrap(), b"base\n");
-    assert_eq!(fs::read(&lane_file).unwrap(), b"base\nlane-grown\n");
-
-    lanes.safe_to_sync.store(true, Ordering::SeqCst);
-    spawner.push(FakeRun::held(&[TURN_STARTED]));
-    runs.send(req(SESSION_A, "second", &dir.0)).unwrap();
-    assert_eq!(fs::read(&shared_file).unwrap(), b"base\nlane-grown\n");
-    fs::write(&lane_file, b"base\nlane-grown\nturn2\n").unwrap();
-    spawner.processes()[1].release();
-    let events = sink.wait_for(4);
-    wait_idle(&runs);
     assert_eq!(
-        events[3],
+        events[1],
         TurnEvent::Ended {
             session: Some(SESSION_A.into()),
             failure: None,
         }
     );
-    assert_eq!(
-        fs::read(&shared_file).unwrap(),
-        b"base\nlane-grown\nturn2\n"
-    );
+    assert_eq!(fs::read(&shared_file).unwrap(), b"base\nlane-grown\n");
     assert!(!lane_file.exists());
 }
 

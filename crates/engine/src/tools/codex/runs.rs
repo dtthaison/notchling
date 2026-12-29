@@ -340,12 +340,49 @@ impl CodexRuns {
         )
     }
 
+    fn unchanged_text(&self) -> String {
+        self.inner.lanes.get().map_or_else(
+            || "history_unchanged".to_string(),
+            |lanes| lanes.unchanged_message(),
+        )
+    }
+
+    fn recover_lane_files(
+        &self,
+        lanes: &dyn TurnLanes,
+        session: &str,
+        guard: &mut LaneGuard,
+    ) -> Result<(), SendError> {
+        let Some(shared_home) = self.inner.home.get() else {
+            return Ok(());
+        };
+        let homes = lanes.lane_homes();
+        if homes.is_empty() {
+            return Ok(());
+        }
+        match super::history::bring_home(shared_home, &homes, session) {
+            Ok(SyncBack::Conflict) => {
+                guard.set_prior_conflict(true);
+                Ok(())
+            }
+            Ok(SyncBack::Deferred) | Err(super::history::StageError::Locked) => {
+                Err(SendError::Account(LaneIssue::OpenElsewhere))
+            }
+            Ok(SyncBack::Io) | Err(_) => Err(SendError::Account(LaneIssue::Unavailable)),
+            Ok(_) => Ok(()),
+        }
+    }
+
     fn acquire_lane(&self, session: Option<&str>) -> Result<LaneGuard, SendError> {
         let (Some(session), Some(lanes)) = (session, self.inner.lanes.get()) else {
             return Ok(LaneGuard::none());
         };
         match lanes.acquire(session) {
-            Ok(TurnAccount::Default | TurnAccount::Active) => Ok(LaneGuard::none()),
+            Ok(TurnAccount::Default | TurnAccount::Active) => {
+                let mut guard = LaneGuard::none();
+                self.recover_lane_files(lanes.as_ref(), session, &mut guard)?;
+                Ok(guard)
+            }
             Ok(TurnAccount::Private(lease)) => {
                 let mut guard = LaneGuard::private(lease);
                 guard.set_session(session.to_string());
@@ -361,6 +398,7 @@ impl CodexRuns {
                         }
                     }
                 }
+                self.recover_lane_files(lanes.as_ref(), session, &mut guard)?;
                 if !guard.shared_sessions() {
                     let shared_home = self
                         .inner
@@ -544,13 +582,14 @@ impl CodexRuns {
         request: &Request,
         session: Option<&str>,
         lane_home: Option<&Path>,
+        keep_fd: Option<i32>,
     ) -> TurnSpec {
         let codex = self.inner.codex.lock().unwrap_or_else(|e| e.into_inner());
         let path = self.inner.path.lock().unwrap_or_else(|e| e.into_inner());
         let chrome = request.chrome.unwrap_or_else(|| {
             session.map_or_else(|| self.chrome_default(), |id| self.chrome_on(id))
         });
-        turn_spec(
+        let mut spec = turn_spec(
             &codex,
             &Turn {
                 prompt: &request.text,
@@ -562,7 +601,9 @@ impl CodexRuns {
                 codex_home: lane_home.or_else(|| self.inner.home.get().map(PathBuf::as_path)),
             },
             path.as_deref(),
-        )
+        );
+        spec.keep_fd = keep_fd;
+        spec
     }
 
     fn begin(
@@ -581,7 +622,7 @@ impl CodexRuns {
                 self.state().reserved_private.insert(session.to_string());
             }
         }
-        let spec = self.spec_for(request, session, lane.home());
+        let spec = self.spec_for(request, session, lane.home(), lane.keep_fd());
         if let (Some(id), Some(on)) = (session, request.chrome) {
             self.set_session_chrome(id, on);
         }
@@ -701,6 +742,7 @@ impl CodexRuns {
                                 if let Some(old) = &session {
                                     self.carry_chrome(old, &thread_id);
                                 }
+                                lane.note_thread(thread_id);
                             }
                             Event::TurnStarted => {
                                 reported = false;
@@ -751,13 +793,15 @@ impl CodexRuns {
                     lane.record_limit(model.as_deref(), hit);
                 }
             }
+            lane.set_completed(completed);
             let sync = lane.finish();
             let shut = self.inner.closing.load(Ordering::SeqCst) || !self.may_start();
             let stopped = shut || session.as_deref().is_some_and(|id| self.was_stopped(id));
             let extra = match sync {
                 SyncBack::Conflict => Some(self.conflict_text()),
                 SyncBack::Deferred | SyncBack::Io => Some(self.pending_text()),
-                SyncBack::Clean | SyncBack::Updated => None,
+                SyncBack::Unchanged if !stopped => Some(self.unchanged_text()),
+                SyncBack::Clean | SyncBack::Updated | SyncBack::Unchanged => None,
             };
             let shown = match (failure.clone().filter(|_| !stopped), extra) {
                 (Some(why), Some(note)) => Some(format!("{why} {note}")),
@@ -792,7 +836,7 @@ impl CodexRuns {
                 }
             };
             lane = next_lane;
-            match self.restart(&request, &id, lane.home()) {
+            match self.restart(&request, &id, lane.home(), lane.keep_fd()) {
                 Ok(next) => {
                     if let Some(pid) = next.pid() {
                         lane.note_child(pid);
@@ -868,8 +912,9 @@ impl CodexRuns {
         request: &Request,
         session: &str,
         lane_home: Option<&Path>,
+        keep_fd: Option<i32>,
     ) -> Result<Arc<dyn ToolProcess>, String> {
-        let spec = self.spec_for(request, Some(session), lane_home);
+        let spec = self.spec_for(request, Some(session), lane_home, keep_fd);
         let process = self.inner.spawner.spawn(&spec).map_err(|e| e.to_string())?;
         self.state().running.insert(
             session.to_string(),

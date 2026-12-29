@@ -52,6 +52,10 @@ pub trait TurnLanes: Send + Sync {
         Vec::new()
     }
 
+    fn lane_homes(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
     fn issue_message(&self, issue: LaneIssue) -> String {
         issue.to_string()
     }
@@ -63,6 +67,10 @@ pub trait TurnLanes: Send + Sync {
     fn pending_message(&self) -> String {
         "history_pending".to_string()
     }
+
+    fn unchanged_message(&self) -> String {
+        "history_unchanged".to_string()
+    }
 }
 
 pub struct LaneGuard {
@@ -70,6 +78,9 @@ pub struct LaneGuard {
     staged: Option<StagedSession>,
     session: Option<String>,
     session_lock: Option<WriterLock>,
+    extra_threads: Vec<String>,
+    prior_conflict: bool,
+    completed: bool,
 }
 
 impl LaneGuard {
@@ -79,6 +90,9 @@ impl LaneGuard {
             staged: None,
             session: None,
             session_lock: None,
+            extra_threads: Vec::new(),
+            prior_conflict: false,
+            completed: false,
         }
     }
 
@@ -88,6 +102,9 @@ impl LaneGuard {
             staged: None,
             session: None,
             session_lock: None,
+            extra_threads: Vec::new(),
+            prior_conflict: false,
+            completed: false,
         }
     }
 
@@ -111,6 +128,34 @@ impl LaneGuard {
         self.session_lock = Some(lock);
     }
 
+    pub fn set_prior_conflict(&mut self, conflict: bool) {
+        self.prior_conflict = conflict;
+    }
+
+    pub fn set_completed(&mut self, completed: bool) {
+        self.completed = completed;
+    }
+
+    pub fn note_thread(&mut self, thread_id: String) {
+        if thread_id.is_empty() || self.session.as_deref() == Some(thread_id.as_str()) {
+            return;
+        }
+        if !self.extra_threads.contains(&thread_id) {
+            self.extra_threads.push(thread_id);
+        }
+    }
+
+    pub fn keep_fd(&self) -> Option<i32> {
+        #[cfg(unix)]
+        {
+            self.session_lock.as_ref().map(WriterLock::as_raw_fd)
+        }
+        #[cfg(not(unix))]
+        {
+            None
+        }
+    }
+
     pub fn note_child(&self, pid: u32) {
         if let Some(lease) = &self.lease {
             lease.note_child(pid);
@@ -124,24 +169,46 @@ impl LaneGuard {
     }
 
     pub fn finish(&mut self) -> SyncBack {
-        let _session_lock = self.session_lock.take();
-        let Some(lease) = self.lease.take() else {
-            return SyncBack::Clean;
-        };
-        let lane_home = lease.home().to_path_buf();
-        let safe_to_sync = lease.end();
-        match self.staged.take() {
-            None => SyncBack::Clean,
-            Some(_) if !safe_to_sync => SyncBack::Deferred,
-            Some(_)
-                if self
+        let prior_conflict = std::mem::take(&mut self.prior_conflict);
+        let completed = std::mem::take(&mut self.completed);
+        let extra_threads = std::mem::take(&mut self.extra_threads);
+        let session_lock = self.session_lock.take();
+        let sync = match (self.lease.as_deref(), self.staged.take()) {
+            (Some(lease), Some(staged)) => {
+                let lane_home = lease.home();
+                let locked = self
                     .session
                     .as_deref()
-                    .is_some_and(|session| writer::locked(&lane_home, session)) =>
-            {
-                SyncBack::Deferred
+                    .is_some_and(|session| writer::locked(lane_home, session))
+                    || extra_threads
+                        .iter()
+                        .any(|thread| writer::locked(lane_home, thread));
+                if locked {
+                    SyncBack::Deferred
+                } else {
+                    history::sync_back_with_threads(&staged, &extra_threads)
+                }
             }
-            Some(staged) => history::sync_back(&staged),
+            _ => SyncBack::Clean,
+        };
+        drop(session_lock);
+        if let Some(lease) = self.lease.take() {
+            let _ = lease.end();
+        }
+        let sync = if sync == SyncBack::Unchanged && !completed {
+            SyncBack::Clean
+        } else {
+            sync
+        };
+        if prior_conflict
+            && matches!(
+                sync,
+                SyncBack::Clean | SyncBack::Updated | SyncBack::Unchanged
+            )
+        {
+            SyncBack::Conflict
+        } else {
+            sync
         }
     }
 }

@@ -155,9 +155,33 @@ impl CodexOps {
         if alive {
             return Some(Left::Running);
         }
-        let end = find_rollout(&self.sessions_dir(), session)
-            .filter(|rollout| written_since(rollout, since_ms))
-            .and_then(|rollout| turn_end(&rollout.to_string_lossy()));
+        let mut candidates: Vec<(bool, PathBuf)> = Vec::new();
+        if let Some(rollout) = find_rollout(&self.sessions_dir(), session) {
+            candidates.push((false, rollout));
+        }
+        if let Some(lanes) = self.lanes.get() {
+            for home in lanes.lane_homes() {
+                let sessions = home.join("sessions");
+                if std::fs::symlink_metadata(&sessions)
+                    .is_ok_and(|meta| !meta.file_type().is_symlink() && meta.is_dir())
+                {
+                    if let Some(rollout) = find_rollout(&sessions, session) {
+                        candidates.push((true, rollout));
+                    }
+                }
+            }
+        }
+        let newest = candidates
+            .into_iter()
+            .filter(|(_, rollout)| written_since(rollout, since_ms))
+            .max_by_key(|(is_lane, rollout)| {
+                let modified = std::fs::metadata(rollout)
+                    .and_then(|meta| meta.modified())
+                    .ok();
+                (modified, *is_lane)
+            })
+            .map(|(_, rollout)| rollout);
+        let end = newest.and_then(|rollout| turn_end(&rollout.to_string_lossy()));
         Some(match end {
             Some(TurnEnd::Complete) => Left::Finished,
             Some(TurnEnd::Aborted) => Left::Ended,

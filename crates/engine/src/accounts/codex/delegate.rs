@@ -368,6 +368,10 @@ impl CodexStore {
         self.all_seat_dirs()
     }
 
+    pub fn lane_homes(&self) -> Vec<PathBuf> {
+        Self::list_dirs(&self.lane_root())
+    }
+
     fn under_root(dir: &Path, root: &Path) -> Option<String> {
         let parent = dir.parent()?;
         let same = parent == root

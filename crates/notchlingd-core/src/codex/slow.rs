@@ -244,6 +244,11 @@ impl CodexOps {
             room: self.room.clone(),
             codex_home: self.setup.codex_home.to_string_lossy().into_owned(),
             data_dir: self.setup.data_dir.clone(),
+            lane_homes: self
+                .lanes
+                .get()
+                .map(|lanes| lanes.lane_homes())
+                .unwrap_or_default(),
             session: session.clone(),
             codex,
             path,
@@ -317,6 +322,7 @@ struct DeleteJob {
     room: Arc<dyn Room>,
     codex_home: String,
     data_dir: PathBuf,
+    lane_homes: Vec<PathBuf>,
     session: String,
     codex: PathBuf,
     path: String,
@@ -329,6 +335,26 @@ impl DeleteJob {
             while self.runs.is_running(&self.session) && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(50));
             }
+        }
+        match notchling_engine::tools::codex::history::bring_home(
+            Path::new(&self.codex_home),
+            &self.lane_homes,
+            &self.session,
+        ) {
+            Ok(notchling_engine::tools::codex::history::SyncBack::Deferred)
+            | Err(notchling_engine::tools::codex::history::StageError::Locked) => {
+                return Err(ApiError::new(
+                    ErrorCode::Failed,
+                    chat::codex_open_elsewhere(),
+                ));
+            }
+            Ok(notchling_engine::tools::codex::history::SyncBack::Io) | Err(_) => {
+                return Err(ApiError::new(
+                    ErrorCode::Failed,
+                    chat::codex_history_pending(),
+                ));
+            }
+            Ok(_) => {}
         }
         let command = Command::from_args(
             &self.codex.to_string_lossy(),

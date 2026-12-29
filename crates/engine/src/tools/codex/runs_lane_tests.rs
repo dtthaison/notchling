@@ -64,6 +64,7 @@ type LanePlan = Result<(String, PathBuf, bool), LaneIssue>;
 
 struct FakeLanes {
     plans: Mutex<HashMap<String, LanePlan>>,
+    extra_homes: Mutex<Vec<PathBuf>>,
     active_sessions: Mutex<Vec<String>>,
     log: Mutex<LaneLog>,
     ended_cv: Condvar,
@@ -74,6 +75,7 @@ impl FakeLanes {
     fn new() -> Arc<Self> {
         Arc::new(Self {
             plans: Mutex::new(HashMap::new()),
+            extra_homes: Mutex::new(Vec::new()),
             active_sessions: Mutex::new(Vec::new()),
             log: Mutex::new(LaneLog::default()),
             ended_cv: Condvar::new(),
@@ -81,7 +83,15 @@ impl FakeLanes {
         })
     }
 
+    fn add_lane_home(&self, home: PathBuf) {
+        let mut homes = self.extra_homes.lock().unwrap();
+        if !homes.contains(&home) {
+            homes.push(home);
+        }
+    }
+
     fn map_private(&self, session: &str, account: &str, home: PathBuf, shared_sessions: bool) {
+        self.add_lane_home(home.clone());
         self.plans.lock().unwrap().insert(
             session.to_string(),
             Ok((account.to_string(), home, shared_sessions)),
@@ -194,6 +204,10 @@ impl TurnLanes for LanesRef {
             home,
             shared_sessions,
         })))
+    }
+
+    fn lane_homes(&self) -> Vec<PathBuf> {
+        self.0.extra_homes.lock().unwrap().clone()
     }
 
     fn conflict_message(&self) -> String {
@@ -453,8 +467,24 @@ fn private_history_syncs_back_and_reports_conflict_without_overwrite() {
         fs::read(&shared_file).unwrap(),
         b"base\nlane-grown\nshared-new\n"
     );
+    assert!(!lane_file.exists());
+    let prefix = format!(
+        "{}-conflict-",
+        lane_a.file_name().unwrap().to_string_lossy()
+    );
+    let moved: Vec<PathBuf> = fs::read_dir(lane_a.parent().unwrap())
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(&prefix))
+        })
+        .collect();
+    assert_eq!(moved.len(), 1, "{moved:?}");
     assert_eq!(
-        fs::read(&lane_file).unwrap(),
+        fs::read(&moved[0]).unwrap(),
         b"base\nlane-grown\nlane-new\n"
     );
     assert_eq!(
@@ -500,3 +530,6 @@ fn queued_follow_up_releases_first_lease_and_reacquires_for_second() {
 
 #[path = "runs_lane_round2_tests.rs"]
 mod round2;
+
+#[path = "runs_lane_round3_tests.rs"]
+mod round3;

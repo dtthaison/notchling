@@ -1705,6 +1705,12 @@ pub mod words {
             CODEX_HISTORY_PENDING.get()
         }
 
+        pub const CODEX_HISTORY_UNCHANGED: Text = Text(0x1b41bc5c);
+
+        pub fn codex_history_unchanged() -> &'static str {
+            CODEX_HISTORY_UNCHANGED.get()
+        }
+
         pub const OUTBOX_RETRY: Text = Text(0x09b2c5e8);
 
         pub fn outbox_retry() -> &'static str {
@@ -5834,6 +5840,7 @@ pub(super) const MODULE: Module = Module {
         ("chat-codex-account-unavailable", Body::Plain("This Codex account can't be used right now.")),
         ("chat-codex-history-conflict", Body::Plain("This session changed in both places, so both copies were kept.")),
         ("chat-codex-history-pending", Body::Plain("This turn's reply couldn't be copied to the session history yet. It will be tried again before the next turn.")),
+        ("chat-codex-history-unchanged", Body::Plain("This turn finished, but no session history file grew, so its reply may be missing.")),
         ("chat-outbox-retry", Body::Plain("Couldn't reach the session, trying again")),
         ("chat-outbox-wake-elsewhere", Body::Plain("Open somewhere else, so it can't wake. Close it there, trying again")),
         ("chat-outbox-wake", Body::Parts(&[Part::Lit("Couldn't wake the session: "), Part::Str(0), Part::Lit(". Trying again")])),

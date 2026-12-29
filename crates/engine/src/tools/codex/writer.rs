@@ -17,6 +17,14 @@ fn open(path: PathBuf) -> std::io::Result<File> {
 
 pub struct WriterLock(#[allow(dead_code)] File);
 
+impl WriterLock {
+    #[cfg(unix)]
+    pub fn as_raw_fd(&self) -> i32 {
+        use std::os::fd::AsRawFd;
+        self.0.as_raw_fd()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LockError {
     Taken,

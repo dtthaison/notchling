@@ -12,9 +12,9 @@ use std::sync::{Arc, MutexGuard, TryLockError, Weak};
 use std::time::{Duration, Instant};
 
 pub use super::lane_record::{
-    bound_record, drop_account_sessions, drop_session_account, read_record, record_turn,
-    session_account, set_session_account, LaneRecord, SessionLane, DAMAGED_DOC, MAX_SESSIONS,
-    MAX_TURNS, RECORD_DOC, RECORD_VERSION,
+    bound_record, drop_session_account, read_record, record_turn, record_turn_pruning,
+    session_account, set_session_account, set_session_account_pruning, LaneRecord, SessionLane,
+    DAMAGED_DOC, MAX_SESSIONS, MAX_TURNS, RECORD_DOC, RECORD_VERSION,
 };
 
 pub const OP_WAIT: Duration = Duration::from_secs(2);
@@ -42,6 +42,7 @@ pub enum LaneError {
     Unsupported,
     Unsaved,
     Files,
+    Full,
     Unavailable,
     InvalidInput,
 }
@@ -67,6 +68,7 @@ impl fmt::Display for LaneError {
             LaneError::Unsupported => f.write_str("process environment cannot be read"),
             LaneError::Unsaved => f.write_str("renewed login could not be saved"),
             LaneError::Files => f.write_str("private lane files failed"),
+            LaneError::Full => f.write_str("lane record is full"),
             LaneError::Unavailable => f.write_str("lane is unavailable"),
             LaneError::InvalidInput => f.write_str("invalid lane input"),
         }

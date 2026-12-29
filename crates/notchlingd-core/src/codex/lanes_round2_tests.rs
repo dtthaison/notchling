@@ -166,3 +166,73 @@ fn op_lock_timeout_returns_delivery_busy_instead_of_account_busy() {
     handle.join().unwrap();
     assert_eq!(got, Err(Delivery::Busy));
 }
+
+#[test]
+fn unreadable_lane_record_db_returns_delivery_busy_even_without_record() {
+    let r = Rig::new("unreadable-db");
+    fs::create_dir_all(&r.data_dir).unwrap();
+    fs::write(r.data_dir.join("notchling.db"), b"not a sqlite database").unwrap();
+    let got = r.ops.start_turn(SESSION_C, "hi", None);
+    assert_eq!(got, Err(Delivery::Busy));
+}
+
+#[test]
+fn damaged_lane_record_still_returns_unavailable() {
+    let r = Rig::new("damaged-record-unavailable");
+    notchling_engine::store::put_doc(
+        &r.data_dir,
+        notchling_engine::accounts::codex::store::lane::RECORD_DOC,
+        "{broken",
+    )
+    .unwrap();
+    let got = r.ops.start_turn(SESSION_C, "hi", None);
+    assert_eq!(
+        got,
+        Err(Delivery::Failed(chat::codex_account_unavailable().into()))
+    );
+}
+
+#[test]
+fn delete_session_removes_pending_lane_copy() {
+    let r = Rig::new("delete-lane-copy");
+    let spare_lane = lane_home(&r.state_dir, &r.slug(SPARE_ID)).unwrap();
+    let rel = format!("2026/11/08/rollout-2026-11-08T09-00-00-{SESSION_A}.jsonl");
+    let lane_file = spare_lane.join("sessions").join(&rel);
+    fs::create_dir_all(lane_file.parent().unwrap()).unwrap();
+    fs::write(&lane_file, b"pending\n").unwrap();
+
+    let removed = r
+        .ops
+        .remove_session(&json!({"id": format!("codex:{SESSION_A}")}))
+        .unwrap();
+    assert_eq!(removed["removed"], true);
+    assert!(!lane_file.exists());
+}
+
+#[test]
+fn left_turn_checks_lane_rollout_after_crash() {
+    use crate::left_turns::Left;
+    let r = Rig::new("left-turn-lane");
+    let spare_lane = lane_home(&r.state_dir, &r.slug(SPARE_ID)).unwrap();
+    let rel = format!("2026/11/08/rollout-2026-11-08T09-00-00-{SESSION_A}.jsonl");
+    let shared_file = r.ops.codex_home().join("sessions").join(&rel);
+    let lane_file = spare_lane.join("sessions").join(&rel);
+    fs::create_dir_all(lane_file.parent().unwrap()).unwrap();
+    let started = json!({"type": "event_msg", "payload": {"type": "task_started"}});
+    let complete = json!({"type": "event_msg", "payload": {"type": "task_complete"}});
+    fs::write(&shared_file, format!("{started}\n")).unwrap();
+    let since_ms = fs::metadata(&shared_file)
+        .unwrap()
+        .modified()
+        .unwrap()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    fs::write(&lane_file, format!("{started}\n{complete}\n")).unwrap();
+
+    assert_eq!(
+        r.ops
+            .left_turn(&format!("codex:{SESSION_A}"), since_ms, false),
+        Some(Left::Finished)
+    );
+}

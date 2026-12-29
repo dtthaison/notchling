@@ -564,9 +564,9 @@ fn lane_record_handles_missing_damaged_and_bounded_updates() {
         version: 0,
         sessions,
     });
-    assert_eq!(bounded.sessions.len(), MAX_SESSIONS);
+    assert_eq!(bounded.sessions.len(), MAX_SESSIONS + 6);
     assert!(bounded.sessions.iter().all(|e| e.turns.len() <= MAX_TURNS));
-    assert_eq!(bounded.sessions[0].session, "s-5");
+    assert_eq!(bounded.sessions[0].session, "s-turns");
     assert_eq!(
         bounded.sessions.last().map(|e| e.session.as_str()),
         Some("s-516")

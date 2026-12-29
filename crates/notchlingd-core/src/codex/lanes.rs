@@ -123,7 +123,10 @@ impl TurnLease for StoreLease {
 impl TurnLanes for StoreLanes {
     fn acquire(&self, session: &str) -> Result<TurnAccount, LaneIssue> {
         let Some(account_id) =
-            session_account(&self.data_dir, session).map_err(|_| LaneIssue::Unavailable)?
+            session_account(&self.data_dir, session).map_err(|err| match err {
+                LaneError::StoreBusy => LaneIssue::StoreBusy,
+                _ => LaneIssue::Unavailable,
+            })?
         else {
             return Ok(TurnAccount::Default);
         };
@@ -158,6 +161,7 @@ impl TurnLanes for StoreLanes {
             Err(
                 LaneError::Lock
                 | LaneError::Unsaved
+                | LaneError::Full
                 | LaneError::Unavailable
                 | LaneError::InvalidInput,
             ) => Err(LaneIssue::Unavailable),
@@ -166,6 +170,10 @@ impl TurnLanes for StoreLanes {
 
     fn extra_homes(&self) -> Vec<PathBuf> {
         self.store.seat_homes()
+    }
+
+    fn lane_homes(&self) -> Vec<PathBuf> {
+        self.store.lane_homes()
     }
 
     fn issue_message(&self, issue: LaneIssue) -> String {
@@ -178,5 +186,9 @@ impl TurnLanes for StoreLanes {
 
     fn pending_message(&self) -> String {
         chat::codex_history_pending().to_string()
+    }
+
+    fn unchanged_message(&self) -> String {
+        chat::codex_history_unchanged().to_string()
     }
 }

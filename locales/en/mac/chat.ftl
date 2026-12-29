@@ -506,6 +506,7 @@ chat-codex-account-unsupported = Running this { -brand-codex } account separatel
 chat-codex-account-unavailable = This { -brand-codex } account can't be used right now.
 chat-codex-history-conflict = This session changed in both places, so both copies were kept.
 chat-codex-history-pending = This turn's reply couldn't be copied to the session history yet. It will be tried again before the next turn.
+chat-codex-history-unchanged = This turn finished, but no session history file grew, so its reply may be missing.
 chat-outbox-retry = Couldn't reach the session, trying again
 # The session said it can't wake, because its conversation is open in another terminal or in Claude Desktop. Claude Code only lets one place hold a conversation. The message stays here and goes in once it is closed there.
 chat-outbox-wake-elsewhere = Open somewhere else, so it can't wake. Close it there, trying again
