@@ -286,7 +286,7 @@ impl Rig {
         ops.attach_lanes(Arc::new(StoreLanes::with_clock(
             store.clone(),
             data_dir.clone(),
-            limits.clone(),
+            &limits,
             Arc::new(|| NOW),
         )));
         let ids = AccountIds::in_dir(&data_dir.join("daemon"));

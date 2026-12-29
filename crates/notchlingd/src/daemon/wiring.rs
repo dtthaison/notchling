@@ -621,7 +621,7 @@ impl Wired {
         codex.attach_lanes(Arc::new(crate::codex_ops::StoreLanes::new(
             stores.codex.clone(),
             layout.data_dir.clone(),
-            limits.clone(),
+            &limits,
         )));
         let (agy_switch, agy_idle) = (stores.antigravity.clone(), stores.antigravity.clone());
         let agy_on = on.clone();

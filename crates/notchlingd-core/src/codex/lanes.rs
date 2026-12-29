@@ -12,7 +12,7 @@ use notchling_engine::tools::codex::turn_lane::{LaneIssue, TurnAccount, TurnLane
 use notchling_engine::transcript::util::now_secs;
 use notchling_locale::chat;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
 
@@ -34,19 +34,19 @@ pub struct StoreLanes {
     store: Arc<CodexStore>,
     data_dir: PathBuf,
     ids: AccountIds,
-    limits: Arc<LimitsOps>,
+    limits: Weak<LimitsOps>,
     clock: Clock,
 }
 
 impl StoreLanes {
-    pub fn new(store: Arc<CodexStore>, data_dir: PathBuf, limits: Arc<LimitsOps>) -> Self {
+    pub fn new(store: Arc<CodexStore>, data_dir: PathBuf, limits: &Arc<LimitsOps>) -> Self {
         Self::with_clock(store, data_dir, limits, Arc::new(now_secs))
     }
 
     pub fn with_clock(
         store: Arc<CodexStore>,
         data_dir: PathBuf,
-        limits: Arc<LimitsOps>,
+        limits: &Arc<LimitsOps>,
         clock: Clock,
     ) -> Self {
         let ids = AccountIds::in_dir(&data_dir.join("daemon"));
@@ -54,7 +54,7 @@ impl StoreLanes {
             store,
             data_dir,
             ids,
-            limits,
+            limits: Arc::downgrade(limits),
             clock,
         }
     }
@@ -62,7 +62,7 @@ impl StoreLanes {
 
 struct StoreLease {
     store: Arc<CodexStore>,
-    limits: Arc<LimitsOps>,
+    limits: Weak<LimitsOps>,
     clock: Clock,
     account_id: String,
     home: PathBuf,
@@ -108,7 +108,10 @@ impl TurnLease for StoreLease {
     }
 
     fn record_limit(&self, model: Option<&str>, hit: Detected) {
-        self.limits.record_hit(
+        let Some(limits) = self.limits.upgrade() else {
+            return;
+        };
+        limits.record_hit(
             Tool::Codex,
             Report {
                 account: self.account_id.clone(),
