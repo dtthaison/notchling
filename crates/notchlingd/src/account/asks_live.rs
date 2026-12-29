@@ -187,10 +187,14 @@ impl Book for LiveBook {
     fn codex_accounts_summary(&self, org: &str, state: &ProviderState) -> Option<Vec<Value>> {
         let (codex, _) = self.codex.as_ref()?;
         let lanes = codex.store_lanes()?;
-        Some(lanes.agent_accounts_json(org, &self.home, &self.ids, state, self.accounts.is_on()))
+        Some(lanes.agent_accounts_json(org, &self.home, &self.ids, state))
     }
 }
 
 #[cfg(test)]
 #[path = "asks_live_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "asks_live_codex_tests.rs"]
+mod codex_tests;

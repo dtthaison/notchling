@@ -158,7 +158,10 @@ impl ActingOps {
                 text("folder"),
                 self.account_of(text("config_dir").as_deref()),
             ),
-            ops::SESSION_MOVE if args.get("tool").is_some() || args.get("account").is_some() => {
+            ops::SESSION_MOVE
+                if args.get("tool").is_some_and(|v| !v.is_null())
+                    || args.get("account").is_some_and(|v| !v.is_null()) =>
+            {
                 return self.codex.get().and_then(|c| c.move_target(args));
             }
             ops::SESSION_MOVE => (

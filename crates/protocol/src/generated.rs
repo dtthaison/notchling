@@ -333,7 +333,7 @@ fn default_session_tool() -> String {
     "claude".to_string()
 }
 
-/// A saved account pinned to a session, with its id and masked label (never a raw email).
+/// A saved account pinned to a session, with its opaque id and masked label (never a raw account id or email).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionAccount {
     pub id: String,

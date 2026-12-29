@@ -114,8 +114,9 @@ pub(crate) fn plan(input: MoveArgs<'_>) -> Result<Plan, ApiError> {
     if book.closed() {
         return Err(unknown_owner());
     }
+    let is_saved = |raw: &str| state.accounts.iter().any(|a| a.id == raw);
     let mut orgs = vec![book.folder_org(&agent.cwd)];
-    if let Some(raw) = from_raw {
+    if let Some(raw) = from_raw.filter(|raw| is_saved(raw)) {
         orgs.push(owner_of(book, raw).ok_or_else(unknown_owner)?);
     }
     if let Some(raw) = dest_raw {
@@ -224,34 +225,11 @@ pub(crate) fn summary(book: &dyn Book, org: &str, state: Option<&ProviderState>)
     let Some(state) = state else {
         return Vec::new();
     };
-    book.codex_accounts_summary(org, state)
-        .unwrap_or_else(|| fallback_summary(book, org, state))
+    book.codex_accounts_summary(org, state).unwrap_or_default()
 }
 
 pub(crate) fn keep_raw_arg(op: &str, key: &str, out: &Value) -> bool {
     op == ops::SESSION_MOVE
         && ((key == "id")
             || (key == "account" && out.get(key).and_then(Value::as_str) == Some(ACTIVE)))
-}
-
-fn fallback_summary(book: &dyn Book, org: &str, state: &ProviderState) -> Vec<Value> {
-    state
-        .accounts
-        .iter()
-        .filter(|account| owner_of(book, &account.id).as_deref() == Some(org))
-        .filter_map(|account| {
-            let opaque = book.id(ProviderId::CODEX, &account.id)?;
-            let label = masked_label(&account.email, Some(&opaque));
-            let signed_in = book.codex_account_issue(&account.id).is_none();
-            Some(json!({
-                "id": opaque,
-                "label": label,
-                "organization": org,
-                "active": state.active_id.as_deref() == Some(account.id.as_str()),
-                "signedIn": signed_in,
-                "limits": Value::Null,
-                "sessions": 0,
-            }))
-        })
-        .collect()
 }

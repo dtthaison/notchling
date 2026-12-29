@@ -60,12 +60,7 @@ impl Ops {
         let Some(other) = &self.every else {
             return Vec::new();
         };
-        let now = crate::acting_ops::now_ms();
-        let mut rows = other.values(now);
-        if delegated {
-            rows.extend(other.delegated_values(now));
-        }
-        rows
+        other.values_with_delegated(crate::acting_ops::now_ms(), delegated)
     }
 
     pub(super) fn sessions_list(

@@ -353,7 +353,9 @@ impl ActingOps {
                     )
                     .with_reason("app_only"));
                 }
-                if args.get("tool").is_some() || args.get("account").is_some() {
+                if args.get("tool").is_some_and(|v| !v.is_null())
+                    || args.get("account").is_some_and(|v| !v.is_null())
+                {
                     return self.move_by_account(args);
                 }
                 let turn = self.moves_turn()?;

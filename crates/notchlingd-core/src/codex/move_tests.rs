@@ -17,7 +17,7 @@ use notchling_engine::accounts::codex::store::lane::{
 };
 use notchling_engine::accounts::codex::store::{CodexDeps, CodexPaths, CodexStore, SERVICE};
 use notchling_engine::accounts::fake::{PanicHttp as ClaudePanicHttp, PanicKeychain};
-use notchling_engine::accounts::generic_password::FakeKeychain;
+use notchling_engine::accounts::generic_password::{FakeKeychain, Keychain, KeychainError};
 use notchling_engine::accounts::ids::AccountIds;
 use notchling_engine::accounts::keychain::Keys;
 use notchling_engine::accounts::procs::{FakeApps, FakeProcs};
@@ -122,6 +122,50 @@ impl Room for NotifyingRoom {
     }
 }
 
+struct CountingKeychain {
+    inner: FakeKeychain,
+    calls: AtomicUsize,
+}
+
+impl CountingKeychain {
+    fn new() -> Self {
+        Self {
+            inner: FakeKeychain::new(),
+            calls: AtomicUsize::new(0),
+        }
+    }
+
+    fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+
+    fn reset(&self) {
+        self.calls.store(0, Ordering::SeqCst);
+    }
+}
+
+impl Keychain for CountingKeychain {
+    fn read(&self, service: &str, account: &str) -> Option<String> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.read(service, account)
+    }
+
+    fn read_checked(&self, service: &str, account: &str) -> Result<Option<String>, KeychainError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.read_checked(service, account)
+    }
+
+    fn write(&self, service: &str, account: &str, value: &str) -> Result<(), KeychainError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.write(service, account, value)
+    }
+
+    fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.delete(service, account)
+    }
+}
+
 struct Rig {
     _dir: Dir,
     home: PathBuf,
@@ -129,7 +173,7 @@ struct Rig {
     work: PathBuf,
     state_dir: PathBuf,
     data_dir: PathBuf,
-    keychain: Arc<FakeKeychain>,
+    keychain: Arc<CountingKeychain>,
     http: Arc<CountingHttp>,
     procs: Arc<FakeProcs>,
     store: Arc<CodexStore>,
@@ -141,7 +185,10 @@ struct Rig {
     acting: Arc<ActingOps>,
     accounts: Arc<AccountsOps>,
     codex: Arc<CodexOps>,
+    store_lanes: Arc<StoreLanes>,
     every: Arc<EverySession>,
+    acme: String,
+    globex: String,
     _limits_tmp: TempDir,
 }
 
@@ -186,7 +233,7 @@ fn fake_login(user: &str, workspace: &str, refresh: &str) -> Vec<u8> {
     .unwrap()
 }
 
-fn save_login(keychain: &FakeKeychain, id: &str, bytes: &[u8]) {
+fn save_login(keychain: &dyn Keychain, id: &str, bytes: &[u8]) {
     chunked::write(&Plain(keychain), SERVICE, id, &base64(bytes)).unwrap();
 }
 
@@ -226,6 +273,15 @@ fn codex_home_of(spec: &notchling_engine::tools::codex::plan::TurnSpec) -> Optio
 
 impl Rig {
     fn new(tag: &str, links_supported: bool) -> Self {
+        Self::new_with(tag, links_supported, None, None)
+    }
+
+    fn new_with(
+        tag: &str,
+        links_supported: bool,
+        launcher: Option<Arc<dyn notchling_engine::control::Launcher>>,
+        http_override: Option<Arc<dyn HttpClient>>,
+    ) -> Self {
         let root = std::env::temp_dir().join(format!("nl-codex-move-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let home = root.join("home");
@@ -262,10 +318,10 @@ impl Rig {
         let other = fake_login("u-other", "ws-3", "rt-c1");
         fs::write(codex_home.join("auth.json"), &active).unwrap();
 
-        let keychain = Arc::new(FakeKeychain::new());
-        save_login(&keychain, ACTIVE_ID, &active);
-        save_login(&keychain, SPARE_ID, &spare);
-        save_login(&keychain, OTHER_ID, &other);
+        let keychain = Arc::new(CountingKeychain::new());
+        save_login(keychain.as_ref(), ACTIVE_ID, &active);
+        save_login(keychain.as_ref(), SPARE_ID, &spare);
+        save_login(keychain.as_ref(), OTHER_ID, &other);
         let book = DocFile::new(&data_dir, book::CODEX_DOC, state_dir.join("codex.json"));
         book::write_accounts(
             &book,
@@ -338,11 +394,12 @@ impl Rig {
         let http = Arc::new(CountingHttp {
             calls: AtomicUsize::new(0),
         });
+        let http_client: Arc<dyn HttpClient> = http_override.unwrap_or_else(|| http.clone());
         let procs = Arc::new(FakeProcs::new().answer(PS, ""));
         let store = Arc::new(CodexStore::new(
             CodexDeps {
                 keychain: keychain.clone(),
-                http: http.clone(),
+                http: http_client,
                 procs: procs.clone(),
                 apps: Arc::new(FakeApps::new()),
                 clock: Arc::new(|| NOW),
@@ -379,7 +436,7 @@ impl Rig {
                     fixture: false,
                 },
                 spawner.clone(),
-                Arc::new(FakeLauncher::new()),
+                launcher.unwrap_or_else(|| Arc::new(FakeLauncher::new())),
                 room.clone(),
             )
             .with_resolver(Box::new(move || Some((bin.clone(), "usr-bin".into())))),
@@ -455,7 +512,7 @@ impl Rig {
             fixture: true,
         };
         let every = EverySession::new(&layout);
-        every.attach_codex_account(store_lanes.session_account_lookup());
+        every.attach_codex_account(store_lanes.session_accounts_lookup());
         let every = Arc::new(every);
 
         let ids = AccountIds::in_dir(&data_dir.join("daemon"));
@@ -478,7 +535,10 @@ impl Rig {
             acting,
             accounts,
             codex,
+            store_lanes,
             every,
+            acme,
+            globex,
             _limits_tmp: limits_tmp,
         }
     }
@@ -521,7 +581,7 @@ fn move_to_spare_runs_next_turn_there_emits_events_and_moves_back_to_active() {
     let reply = r.move_codex(SESSION_A, SPARE_ID).unwrap();
     assert_eq!(reply["id"], format!("codex:{SESSION_A}"));
     assert_eq!(reply["followingActive"], false);
-    assert_eq!(reply["account"]["id"], SPARE_ID);
+    assert_eq!(reply["account"]["id"], r.slug(SPARE_ID));
     r.assert_no_raw_emails(&reply.to_string(), "move reply");
     assert_eq!(
         session_account(&r.data_dir, SESSION_A).unwrap().as_deref(),
@@ -531,7 +591,7 @@ fn move_to_spare_runs_next_turn_there_emits_events_and_moves_back_to_active() {
     let session_events = r.room.inner.named(topics::SESSION_CHANGED);
     assert_eq!(session_events.len(), 1);
     assert_eq!(session_events[0]["id"], format!("codex:{SESSION_A}"));
-    assert_eq!(session_events[0]["row"]["account"]["id"], SPARE_ID);
+    assert_eq!(session_events[0]["row"]["account"]["id"], r.slug(SPARE_ID));
     r.assert_no_raw_emails(&session_events[0].to_string(), "session.changed");
 
     let account_events = r.room.inner.named(topics::ACCOUNTS_CHANGED);
@@ -553,7 +613,7 @@ fn move_to_spare_runs_next_turn_there_emits_events_and_moves_back_to_active() {
         .iter()
         .find(|v| v["id"] == format!("codex:{SESSION_A}"))
         .expect("row A");
-    assert_eq!(row_a["account"]["id"], SPARE_ID);
+    assert_eq!(row_a["account"]["id"], r.slug(SPARE_ID));
     assert!(row_a["account"]["label"].as_str().unwrap().contains('*'));
     r.assert_no_raw_emails(&row_a.to_string(), "sessions.list row A");
     let row_b = rows
@@ -725,22 +785,26 @@ fn lanes_list_reports_codex_accounts_counts_limits_and_no_emails() {
     r.move_codex(SESSION_A, SPARE_ID).unwrap();
     r.move_codex(SESSION_B, SPARE_ID).unwrap();
     chunked::delete(&Plain(r.keychain.as_ref()), SERVICE, OTHER_ID).unwrap();
+    r.store.sync(false);
+    r.keychain.reset();
+    r.http.calls.store(0, Ordering::SeqCst);
 
     let reply = r
         .accounts
         .call(&app(), ops::LANES_LIST, &json!({}))
         .unwrap();
+    assert_eq!(r.keychain.calls(), 0);
     assert_eq!(reply["codexLanesSupported"], true);
     let list = reply["codexAccounts"].as_array().unwrap();
     assert_eq!(list.len(), 3);
     let active = list.iter().find(|a| a["id"] == ACTIVE_ID).unwrap();
     assert_eq!(active["active"], true);
-    assert_eq!(active["signedIn"], true);
+    assert!(active["signedIn"].is_null());
     assert!(active["organization"].is_string());
     assert_eq!(active["sessions"], 0);
     let spare = list.iter().find(|a| a["id"] == SPARE_ID).unwrap();
     assert_eq!(spare["active"], false);
-    assert_eq!(spare["signedIn"], true);
+    assert!(spare["signedIn"].is_null());
     assert_eq!(spare["organization"], active["organization"]);
     assert_eq!(spare["sessions"], 2);
     assert!(spare["label"].as_str().unwrap().contains('*'));
@@ -816,3 +880,6 @@ fn switching_active_account_keeps_records_and_routes_each_session() {
     let _ = r.home.clone();
     let _ = r.limits.clone();
 }
+
+#[path = "move_round2_tests.rs"]
+mod round2;

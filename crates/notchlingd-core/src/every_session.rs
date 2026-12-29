@@ -19,7 +19,7 @@ use notchling_engine::tools::codex::list as codex_list;
 use notchling_engine::tools::notchling_agent::list as notchling_list;
 use notchling_local_api::ApiError;
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -46,7 +46,7 @@ pub const ANTIGRAVITY: &str = "antigravity";
 pub const NOTCHLING: &str = "notchling";
 
 pub type Running = Box<dyn Fn() -> HashSet<String> + Send + Sync>;
-pub type CodexAccountLookup = Arc<dyn Fn(&str) -> Option<(String, String)> + Send + Sync>;
+pub type CodexAccountsLookup = Arc<dyn Fn() -> HashMap<String, (String, String)> + Send + Sync>;
 
 pub struct EverySession {
     agent_home: PathBuf,
@@ -224,7 +224,7 @@ impl EverySession {
         self.kept.attach_running(running);
     }
 
-    pub fn attach_codex_account(&self, lookup: CodexAccountLookup) {
+    pub fn attach_codex_account(&self, lookup: CodexAccountsLookup) {
         self.kept.attach_codex_account(lookup);
     }
 
@@ -301,11 +301,12 @@ impl EverySession {
 
     pub fn values(&self, now_ms: i64) -> Vec<Value> {
         let agents = self.agents(now_ms);
+        let accounts = self.kept.codex_accounts();
         as_values(
             &agents,
             &self.kept.elsewhere(&agents),
             &self.kept,
-            self.kept.codex_account(),
+            &accounts,
         )
     }
 
@@ -313,14 +314,31 @@ impl EverySession {
         self.kept.refresh(now_ms, self.kept.caller_rule(), None);
         let delegated = self.kept.delegated();
         let elsewhere = self.kept.elsewhere(&delegated);
-        let mut values = as_values(
-            &delegated,
-            &elsewhere,
-            &self.kept,
-            self.kept.codex_account(),
-        );
+        let accounts = self.kept.codex_accounts();
+        let mut values = as_values(&delegated, &elsewhere, &self.kept, &accounts);
         for value in &mut values {
             value["delegated"] = json!(true);
+        }
+        values
+    }
+
+    pub fn values_with_delegated(&self, now_ms: i64, delegated: bool) -> Vec<Value> {
+        let agents = self.agents(now_ms);
+        let accounts = self.kept.codex_accounts();
+        let mut values = as_values(
+            &agents,
+            &self.kept.elsewhere(&agents),
+            &self.kept,
+            &accounts,
+        );
+        if delegated {
+            let extra = self.kept.delegated();
+            let elsewhere = self.kept.elsewhere(&extra);
+            let mut extra_values = as_values(&extra, &elsewhere, &self.kept, &accounts);
+            for value in &mut extra_values {
+                value["delegated"] = json!(true);
+            }
+            values.extend(extra_values);
         }
         values
     }
@@ -336,14 +354,14 @@ fn as_values(
     agents: &[Agent],
     elsewhere: &HashSet<String>,
     kept: &Kept,
-    codex_account: Option<&CodexAccountLookup>,
+    codex_accounts: &HashMap<String, (String, String)>,
 ) -> Vec<Value> {
     agents
         .iter()
         .filter_map(|agent| {
             let mut value = serde_json::to_value(agent).ok()?;
             value["tool"] = json!(tool_of(&agent.id));
-            if let Some((id, label)) = codex_account.and_then(|lookup| lookup(&agent.id)) {
+            if let Some((id, label)) = codex_accounts.get(&agent.id) {
                 value["account"] = json!({"id": id, "label": label});
             }
             if elsewhere.contains(&agent.id) {
@@ -573,3 +591,6 @@ mod failing_tests;
 
 #[cfg(test)]
 mod removing_tests;
+
+#[cfg(test)]
+mod codex_account_tests;

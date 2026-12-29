@@ -254,7 +254,7 @@ impl Ctx {
         let mut reply = json!({"lanes": lanes});
         if let Some((codex, home)) = self.codex_lanes.get() {
             reply["codexLanesSupported"] = json!(codex.supported());
-            reply["codexAccounts"] = json!(codex.accounts_json(home, self.flag.is_on()));
+            reply["codexAccounts"] = json!(codex.accounts_json(home));
         }
         reply
     }

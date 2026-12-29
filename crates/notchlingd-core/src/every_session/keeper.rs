@@ -161,9 +161,10 @@ fn keep(kept: &Kept, room: &dyn Room, clock: &Clock, watch: &Watch, stop: &Atomi
             kept.refresh(now, kept.keeper_rule(), None);
         }
         for lists in kept.take_out().into_iter().filter(|_| followed) {
+            let accounts = kept.codex_accounts();
             let data = json!({
-                "rows": super::as_values(&lists.rows, &lists.elsewhere, kept, kept.codex_account()),
-                "delegated": super::as_values(&lists.delegated, &lists.elsewhere, kept, kept.codex_account()),
+                "rows": super::as_values(&lists.rows, &lists.elsewhere, kept, &accounts),
+                "delegated": super::as_values(&lists.delegated, &lists.elsewhere, kept, &accounts),
             });
             room.publish(topics::SESSIONS_OTHERS, topics::SESSIONS_OTHERS, &data);
         }

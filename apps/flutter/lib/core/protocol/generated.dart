@@ -726,7 +726,7 @@ class Session {
   final SessionAccount? account;
 }
 
-/// A saved account pinned to a session, with its id and masked label (never a raw email).
+/// A saved account pinned to a session, with its opaque id and masked label (never a raw account id or email).
 class SessionAccount {
   const SessionAccount({
     required this.id,

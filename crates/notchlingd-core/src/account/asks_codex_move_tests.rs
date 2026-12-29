@@ -253,3 +253,114 @@ fn codex_move_refuses_other_org_signed_out_busy_and_unsupported() {
     assert!(!text.contains("eve@work.com"), "{text}");
     assert!(!text.contains(C1), "{text}");
 }
+
+#[test]
+fn codex_move_from_removed_account_uses_folder_org_and_refuses_when_closed() {
+    let r = setup("codex-move-removed-org");
+    let gone = "c9c9-gone";
+    r.book
+        .with(|w| w.codex_records.insert(CODEX_RAW.into(), gone.into()));
+    let opened = r
+        .asks
+        .call(
+            &agent_caller(),
+            ops::ACCOUNTS_REQUEST,
+            &json!({
+                "action": "move",
+                "args": {"session": CODEX_SESSION, "to": "active"},
+            }),
+        )
+        .unwrap();
+    assert_eq!(opened["state"], "waiting");
+    assert!(!opened.to_string().contains(gone), "{opened}");
+
+    let to_c2 = r.codex(C2);
+    let opened_c2 = r
+        .asks
+        .call(
+            &agent_caller(),
+            ops::ACCOUNTS_REQUEST,
+            &json!({
+                "action": "move",
+                "args": {"session": CODEX_SESSION, "to": to_c2},
+            }),
+        )
+        .unwrap();
+    assert_eq!(opened_c2["state"], "waiting");
+
+    let r_other = setup("codex-move-removed-other-folder");
+    r_other.book.with(|w| {
+        w.codex_sessions = vec![codex_agent(CODEX_SESSION, "Other", THERE)];
+        w.codex_records.insert(CODEX_RAW.into(), gone.into());
+    });
+    let err = r_other
+        .ask("move", json!({"session": CODEX_SESSION, "to": "active"}))
+        .unwrap_err();
+    assert_eq!(reason(&err), "never");
+
+    r.book.with(|w| w.closed = true);
+    let err = r
+        .ask("move", json!({"session": CODEX_SESSION, "to": "active"}))
+        .unwrap_err();
+    assert_eq!(reason(&err), "unknown_owner");
+}
+
+#[test]
+fn codex_move_refuses_when_active_account_or_organization_changes_after_card_opens() {
+    let r_active = setup("codex-move-stale-active");
+    let to_c2 = r_active.codex(C2);
+    let id = r_active.card("move", json!({"session": CODEX_SESSION, "to": to_c2}));
+    r_active
+        .book
+        .with(|w| w.providers[0].1.active_id = Some(C2.into()));
+    let err = r_active
+        .asks
+        .apply(
+            &app_caller(),
+            ops::SESSION_MOVE,
+            &json!({"consentId": id, "id": CODEX_SESSION, "tool": "codex", "account": to_c2}),
+            &|_| panic!("stale must not run"),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&err), "stale");
+
+    let r_acct_org = setup("codex-move-stale-acct-org");
+    let to_c2 = r_acct_org.codex(C2);
+    let id = r_acct_org.card("move", json!({"session": CODEX_SESSION, "to": to_c2}));
+    r_acct_org.book.with(|w| {
+        let codex = w
+            .listing
+            .iter_mut()
+            .find(|(k, _)| *k == Kind::Codex)
+            .unwrap();
+        codex.1.retain(|(k, _)| k != C2);
+        codex.1.push((C2.into(), Some(OTHER.into())));
+    });
+    let err = r_acct_org
+        .asks
+        .apply(
+            &app_caller(),
+            ops::SESSION_MOVE,
+            &json!({"consentId": id, "id": CODEX_SESSION, "tool": "codex", "account": to_c2}),
+            &|_| panic!("stale must not run"),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&err), "stale");
+
+    let r_folder_org = setup("codex-move-stale-folder-org");
+    let to_c2 = r_folder_org.codex(C2);
+    let id = r_folder_org.card("move", json!({"session": CODEX_SESSION, "to": to_c2}));
+    r_folder_org.book.with(|w| {
+        w.codex_sessions = vec![codex_agent(CODEX_SESSION, "Fix auth bug", THERE)];
+    });
+    let err = r_folder_org
+        .asks
+        .apply(
+            &app_caller(),
+            ops::SESSION_MOVE,
+            &json!({"consentId": id, "id": CODEX_SESSION, "tool": "codex", "account": to_c2}),
+            &|_| panic!("stale must not run"),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&err), "stale");
+}

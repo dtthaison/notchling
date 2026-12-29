@@ -333,12 +333,30 @@ struct DeleteJob {
 
 impl DeleteJob {
     fn run(self) -> Result<(), ApiError> {
-        if self.runs.forget(&self.session) {
-            let until = Instant::now() + STOP_SETTLE;
+        if self.runs.is_moving(&self.session) {
+            return Err(ApiError::new(ErrorCode::Failed, chat::codex_move_running()));
+        }
+        let had_run = self.runs.forget(&self.session);
+        let until = Instant::now() + STOP_SETTLE;
+        if had_run {
             while self.runs.is_running(&self.session) && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
+        let _guard = loop {
+            match self.runs.try_begin_move(&self.session) {
+                Ok(guard) => break guard,
+                Err(_) if self.runs.is_moving(&self.session) => {
+                    return Err(ApiError::new(ErrorCode::Failed, chat::codex_move_running()));
+                }
+                Err(_) if had_run && Instant::now() < until => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(_) => {
+                    return Err(ApiError::new(ErrorCode::Failed, chat::codex_move_running()));
+                }
+            }
+        };
         match notchling_engine::tools::codex::history::bring_home(
             Path::new(&self.codex_home),
             &self.lane_homes,

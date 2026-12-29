@@ -84,6 +84,8 @@ pub struct CodexOps {
     accounts_changed: OnceLock<Arc<dyn Fn() + Send + Sync>>,
     account_lookup: Arc<OnceLock<CodexAccountLookup>>,
     sink: Arc<RoomSink>,
+    #[cfg(test)]
+    on_bring_home: OnceLock<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl CodexOps {
@@ -129,6 +131,8 @@ impl CodexOps {
             accounts_changed: OnceLock::new(),
             account_lookup,
             sink,
+            #[cfg(test)]
+            on_bring_home: OnceLock::new(),
         }
     }
 

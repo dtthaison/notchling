@@ -937,12 +937,7 @@ fn lanes_summary_lists_only_the_callers_lanes_without_names() {
             "organization": ORG,
             "lanes": [{"id": r.lane("cat"), "account": r.acct(A3),
                 "name": "c***@w***.com", "sessions": 1, "needsLogin": false}],
-            "codexAccounts": [
-                {"id": r.codex(C1), "label": "d***@w***.com", "organization": ORG,
-                    "active": true, "signedIn": true, "limits": null, "sessions": 0},
-                {"id": r.codex(C2), "label": "e***@w***.com", "organization": ORG,
-                    "active": false, "signedIn": true, "limits": null, "sessions": 0},
-            ],
+            "codexAccounts": [],
         })
     );
     *r.who.lock().unwrap() = shell("Terminal");

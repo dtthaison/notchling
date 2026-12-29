@@ -7,6 +7,9 @@ pub mod daemon_wiring;
 pub mod daemon_wiring_bots;
 #[path = "wiring_checks.rs"]
 pub(crate) mod daemon_wiring_checks;
+#[cfg(test)]
+#[path = "wiring_codex_tests.rs"]
+pub(crate) mod daemon_wiring_codex_tests;
 #[path = "wiring_embed.rs"]
 pub(crate) mod daemon_wiring_embed;
 #[cfg(test)]
