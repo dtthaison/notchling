@@ -620,6 +620,22 @@ fn review_skips_refused_fallback_and_returns_limit_when_all_refused() {
 }
 
 #[test]
+fn a_failed_run_beside_a_refused_tool_counts_as_a_failure() {
+    let root = temp_dir();
+    let claude = Arc::new(FakeClaudeSpawner::new());
+    let gate = GateByTool::new([
+        ("agy", Ok(Some(room_limits()))),
+        ("claude", Ok(Some(over_limits()))),
+    ]);
+    let r =
+        two_pick_reviewer(&root, agy_error("the server closed"), claude.clone()).with_limits(gate);
+    let result = r.review(&request(), &CancelToken::new());
+    assert!(matches!(result, Err(ReviewError::Failed)), "{result:?}");
+    assert!(claude.specs().is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn ask_records_only_a_bare_limit_reply_capped_at_default_wait() {
     let max_reply_secs = (DEFAULT_WAIT_MS / 1000) as f64;
     for wall in [
@@ -678,11 +694,10 @@ fn ask_records_only_a_bare_limit_reply_capped_at_default_wait() {
     let r =
         two_pick_reviewer(&root, agy.clone(), Arc::new(FakeClaudeSpawner::new())).with_limits(gate);
     let pick = r.picks(ROLE).into_iter().next().expect("agy pick");
-    assert!(matches!(
-        r.ask(&pick, "classify", &CancelToken::new()),
-        Err(ReviewError::Limit { .. })
-    ));
-    assert!(agy.calls().is_empty());
+    assert!(
+        r.ask(&pick, "classify", &CancelToken::new()).is_ok(),
+        "the caller has checked the limits"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

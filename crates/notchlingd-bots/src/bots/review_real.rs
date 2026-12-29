@@ -438,11 +438,6 @@ impl Delegate for RealReviewer {
     }
 
     fn ask(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<String, ReviewError> {
-        if self.allowed(pick).is_err() {
-            return Err(ReviewError::Limit {
-                resets_at: now_ms() + DEFAULT_WAIT_MS,
-            });
-        }
         let record = self.begin_hit(&pick.0);
         let (text, _) = self.run_model(pick, prompt, cancel).map_err(|(e, _)| e)?;
         let result = reply_text(&text, now_ms());
@@ -504,9 +499,6 @@ impl Reviewer for RealReviewer {
         for pick in &picks {
             if let Err(why) = self.allowed(pick) {
                 tried.push(format!("{} {} skipped: {why}", pick.0, pick.1));
-                failed.push(ReviewError::Limit {
-                    resets_at: now_ms() + DEFAULT_WAIT_MS,
-                });
                 continue;
             }
             let record = self.begin_hit(&pick.0);
@@ -541,6 +533,11 @@ impl Reviewer for RealReviewer {
             }
         }
         self.keep_note(fallback_note(&tried, None));
+        if failed.is_empty() {
+            return Err(ReviewError::Limit {
+                resets_at: now_ms() + DEFAULT_WAIT_MS,
+            });
+        }
         Err(final_error(&failed))
     }
 }
