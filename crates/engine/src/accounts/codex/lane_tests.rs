@@ -1,8 +1,9 @@
 use super::store::delegate;
+use super::store::lane::LaneEnded;
 use super::store::lane::{
-    drop_session_account, force_file_auth_store, read_record, record_path, record_turn,
-    session_account, set_session_account, LaneEnded, LaneError, LaneFallback, LaneStart,
-    MAX_SESSIONS, MAX_TURNS,
+    bound_record, drop_session_account, force_file_auth_store, read_record, record_turn,
+    session_account, set_session_account, LaneError, LaneFallback, LaneRecord, LaneStart,
+    SessionLane, MAX_SESSIONS, MAX_TURNS, RECORD_DOC,
 };
 use super::store::SERVICE;
 use super::store_tests::{Rig, FUTURE};
@@ -17,7 +18,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::json;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 fn fake_login(user: &str, workspace: &str, refresh: &str, size: usize) -> Vec<u8> {
     let filler: String = "FAKE-pad-".chars().cycle().take(size).collect();
@@ -382,6 +383,7 @@ fn real_folder_with_files_is_never_replaced_or_deleted() {
     };
     assert!(t1.blocked_links().contains(&"sessions".to_string()));
     assert!(t1.blocked_links().contains(&"AGENTS.md".to_string()));
+    assert!(!t1.shared_sessions());
     assert!(!fs::symlink_metadata(&keep_dir)
         .unwrap()
         .file_type()
@@ -484,48 +486,72 @@ fn lane_record_handles_missing_damaged_and_bounded_updates() {
     assert!(read_record(&data).sessions.is_empty());
     assert_eq!(session_account(&data, "s1"), None);
 
-    fs::create_dir_all(&data).unwrap();
-    fs::write(record_path(&data), b"{not valid json").unwrap();
-    assert!(read_record(&data).sessions.is_empty());
-    assert_eq!(session_account(&data, "s1"), None);
-
     set_session_account(&data, "s1", "acct-b").unwrap();
     assert_eq!(session_account(&data, "s1").as_deref(), Some("acct-b"));
-    for i in 0..(MAX_TURNS + 5) {
-        let acct = if i % 2 == 0 { "acct-a" } else { "acct-b" };
-        record_turn(&data, "s1", acct).unwrap();
-    }
+    record_turn(&data, "s1", "acct-a").unwrap();
+    record_turn(&data, "s1", "acct-b").unwrap();
     let rec = read_record(&data);
     assert_eq!(rec.sessions.len(), 1);
-    assert_eq!(rec.sessions[0].turns.len(), MAX_TURNS);
-    let last_expected = if (MAX_TURNS + 4).is_multiple_of(2) {
-        "acct-a"
-    } else {
-        "acct-b"
-    };
-    assert_eq!(
-        rec.sessions[0].turns.last().map(String::as_str),
-        Some(last_expected)
-    );
+    assert_eq!(rec.sessions[0].turns, vec!["acct-a", "acct-b"]);
 
     drop_session_account(&data, "s1").unwrap();
     assert_eq!(session_account(&data, "s1"), None);
 
-    for i in 0..(MAX_SESSIONS + 5) {
-        set_session_account(&data, &format!("s-{i}"), "acct-b").unwrap();
-    }
-    let bounded = read_record(&data);
-    assert_eq!(bounded.sessions.len(), MAX_SESSIONS);
-    assert_eq!(session_account(&data, "s-0"), None);
+    crate::store::put_doc(&data, RECORD_DOC, "{not valid json").unwrap();
+    assert!(read_record(&data).sessions.is_empty());
     assert_eq!(
-        session_account(&data, &format!("s-{}", MAX_SESSIONS + 4)).as_deref(),
-        Some("acct-b")
+        set_session_account(&data, "s2", "acct-b").unwrap_err(),
+        LaneError::Files
     );
-    let leftover: Vec<PathBuf> = fs::read_dir(&data)
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "tmp"))
+    assert_eq!(
+        crate::store::doc(&data, RECORD_DOC).unwrap().as_deref(),
+        Some("{not valid json")
+    );
+
+    let many_turns: Vec<String> = (0..(MAX_TURNS + 5))
+        .map(|i| {
+            if i % 2 == 0 {
+                "acct-a".to_owned()
+            } else {
+                "acct-b".to_owned()
+            }
+        })
         .collect();
-    assert!(leftover.is_empty());
+    let mut sessions = vec![SessionLane {
+        session: "s-turns".to_owned(),
+        account: "acct-b".to_owned(),
+        turns: many_turns,
+    }];
+    for i in 0..(MAX_SESSIONS + 5) {
+        sessions.push(SessionLane {
+            session: format!("s-{i}"),
+            account: "acct-b".to_owned(),
+            turns: Vec::new(),
+        });
+    }
+    let bounded = bound_record(LaneRecord {
+        version: 0,
+        sessions,
+    });
+    assert_eq!(bounded.sessions.len(), MAX_SESSIONS);
+    assert!(bounded.sessions.iter().all(|e| e.turns.len() <= MAX_TURNS));
+    assert_eq!(bounded.sessions[0].session, "s-5");
+    assert_eq!(
+        bounded.sessions.last().map(|e| e.session.as_str()),
+        Some("s-516")
+    );
+
+    let turns_bounded = bound_record(LaneRecord {
+        version: 1,
+        sessions: vec![SessionLane {
+            session: "s-t".to_owned(),
+            account: "acct-b".to_owned(),
+            turns: (0..(MAX_TURNS + 5)).map(|i| format!("a-{i}")).collect(),
+        }],
+    });
+    assert_eq!(turns_bounded.sessions[0].turns.len(), MAX_TURNS);
+    assert_eq!(
+        turns_bounded.sessions[0].turns.last().map(String::as_str),
+        Some("a-36")
+    );
 }

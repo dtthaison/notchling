@@ -4,17 +4,22 @@ use crate::delegate::options::Tool;
 use crate::delegate::quota_switch::try_gate;
 use crate::organizations::{Kind, Organizations};
 use notchling_platform::files::{ensure_private_dir, write_private_no_follow};
-use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, MutexGuard, TryLockError, Weak};
+use std::time::{Duration, Instant};
 
-pub const RECORD_FILE: &str = "codex-lanes.json";
-pub const RECORD_VERSION: u32 = 1;
-pub const MAX_TURNS: usize = 32;
-pub const MAX_SESSIONS: usize = 512;
+pub use super::lane_record::{
+    bound_record, drop_account_sessions, drop_session_account, read_record, record_turn,
+    session_account, set_session_account, LaneRecord, SessionLane, MAX_SESSIONS, MAX_TURNS,
+    RECORD_DOC, RECORD_VERSION,
+};
 
+pub const OP_WAIT: Duration = Duration::from_secs(2);
+
+const SHARED_LINKS: [&str; 4] = ["sessions", "prompts", "skills", "AGENTS.md"];
 const SHARED_EXTRAS: [&str; 3] = ["prompts", "skills", "AGENTS.md"];
 static NONCE: AtomicU64 = AtomicU64::new(0);
 
@@ -65,6 +70,7 @@ pub struct LaneLease {
     pub(super) id: String,
     pub(super) account: String,
     pub(super) dir: PathBuf,
+    pub(super) token: Arc<()>,
     pub(super) blocked: Vec<String>,
     pub(super) shared_sessions: bool,
 }
@@ -98,151 +104,37 @@ pub enum LaneStart {
 pub enum LaneEnded {
     StillInUse { remaining: usize },
     Cleaned { renewed: bool },
+    LeftForSweep { renewed: bool },
+    Deferred,
 }
 
 pub(super) struct ActiveLane {
     pub(super) _gate: File,
     pub(super) dir: PathBuf,
     pub(super) nonce: String,
-    pub(super) count: usize,
+    pub(super) tokens: Vec<Weak<()>>,
+    pub(super) procs: Vec<(u32, u64)>,
     pub(super) blocked: Vec<String>,
     pub(super) shared_sessions: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionLane {
-    pub session: String,
-    pub account: String,
-    #[serde(default)]
-    pub turns: Vec<String>,
-}
+impl ActiveLane {
+    fn has_live_token(&self) -> bool {
+        self.tokens.iter().any(|token| token.strong_count() > 0)
+    }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LaneRecord {
-    #[serde(default)]
-    pub version: u32,
-    #[serde(default)]
-    pub sessions: Vec<SessionLane>,
+    fn release_token(&mut self, token: &Arc<()>) -> usize {
+        let ptr = Arc::as_ptr(token);
+        self.tokens
+            .retain(|entry| entry.strong_count() > 0 && !std::ptr::eq(entry.as_ptr(), ptr));
+        self.tokens.len()
+    }
 }
 
 enum LinkOutcome {
     Linked,
     Removed,
     Blocked(String),
-}
-
-pub fn record_path(data_dir: &Path) -> PathBuf {
-    data_dir.join(RECORD_FILE)
-}
-
-fn bound_record(mut record: LaneRecord) -> LaneRecord {
-    record.version = RECORD_VERSION;
-    record
-        .sessions
-        .retain(|entry| !entry.session.is_empty() && !entry.account.is_empty());
-    for entry in &mut record.sessions {
-        if entry.turns.len() > MAX_TURNS {
-            let cut = entry.turns.len() - MAX_TURNS;
-            entry.turns.drain(..cut);
-        }
-    }
-    if record.sessions.len() > MAX_SESSIONS {
-        let cut = record.sessions.len() - MAX_SESSIONS;
-        record.sessions.drain(..cut);
-    }
-    record
-}
-
-pub fn read_record(data_dir: &Path) -> LaneRecord {
-    let path = record_path(data_dir);
-    let Ok(bytes) = fs::read(path) else {
-        return LaneRecord {
-            version: RECORD_VERSION,
-            sessions: Vec::new(),
-        };
-    };
-    let Ok(record) = serde_json::from_slice::<LaneRecord>(&bytes) else {
-        return LaneRecord {
-            version: RECORD_VERSION,
-            sessions: Vec::new(),
-        };
-    };
-    bound_record(record)
-}
-
-pub fn write_record(data_dir: &Path, record: &LaneRecord) -> Result<(), LaneError> {
-    let bounded = bound_record(record.clone());
-    let data = serde_json::to_vec(&bounded).map_err(|_| LaneError::Files)?;
-    ensure_private_dir(data_dir).map_err(|_| LaneError::Files)?;
-    write_private_no_follow(&record_path(data_dir), &data).map_err(|_| LaneError::Files)
-}
-
-pub fn session_account(data_dir: &Path, session: &str) -> Option<String> {
-    if session.is_empty() {
-        return None;
-    }
-    read_record(data_dir)
-        .sessions
-        .into_iter()
-        .find(|entry| entry.session == session)
-        .map(|entry| entry.account)
-}
-
-pub fn set_session_account(data_dir: &Path, session: &str, account: &str) -> Result<(), LaneError> {
-    if session.is_empty() || account.is_empty() {
-        return Err(LaneError::InvalidInput);
-    }
-    let mut record = read_record(data_dir);
-    let turns = record
-        .sessions
-        .iter()
-        .position(|entry| entry.session == session)
-        .map(|idx| record.sessions.remove(idx).turns)
-        .unwrap_or_default();
-    record.sessions.push(SessionLane {
-        session: session.to_owned(),
-        account: account.to_owned(),
-        turns,
-    });
-    write_record(data_dir, &record)
-}
-
-pub fn record_turn(data_dir: &Path, session: &str, account: &str) -> Result<(), LaneError> {
-    if session.is_empty() || account.is_empty() {
-        return Err(LaneError::InvalidInput);
-    }
-    let mut record = read_record(data_dir);
-    let mut turns = record
-        .sessions
-        .iter()
-        .position(|entry| entry.session == session)
-        .map(|idx| record.sessions.remove(idx).turns)
-        .unwrap_or_default();
-    turns.push(account.to_owned());
-    if turns.len() > MAX_TURNS {
-        let cut = turns.len() - MAX_TURNS;
-        turns.drain(..cut);
-    }
-    record.sessions.push(SessionLane {
-        session: session.to_owned(),
-        account: account.to_owned(),
-        turns,
-    });
-    write_record(data_dir, &record)
-}
-
-pub fn drop_session_account(data_dir: &Path, session: &str) -> Result<(), LaneError> {
-    if session.is_empty() {
-        return Err(LaneError::InvalidInput);
-    }
-    let mut record = read_record(data_dir);
-    let before = record.sessions.len();
-    record.sessions.retain(|entry| entry.session != session);
-    if record.sessions.len() == before {
-        return Ok(());
-    }
-    write_record(data_dir, &record)
 }
 
 pub fn force_file_auth_store(raw: Option<&str>) -> Option<Vec<u8>> {
@@ -280,17 +172,29 @@ fn make_link(_target: &Path, _link: &Path) -> std::io::Result<()> {
 }
 
 fn unlink_if_symlink(link: &Path) -> LinkOutcome {
+    let name = || {
+        link.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
     match fs::symlink_metadata(link) {
         Ok(meta) if meta.file_type().is_symlink() => match fs::remove_file(link) {
             Ok(()) => LinkOutcome::Removed,
-            Err(_) => LinkOutcome::Blocked(
-                link.file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-            ),
+            Err(_) => LinkOutcome::Blocked(name()),
         },
-        _ => LinkOutcome::Removed,
+        Ok(_) => LinkOutcome::Removed,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => LinkOutcome::Removed,
+        Err(_) => LinkOutcome::Blocked(name()),
     }
+}
+
+pub(super) fn remove_shared_links(dir: &Path) -> Result<(), LaneError> {
+    for name in SHARED_LINKS {
+        if let LinkOutcome::Blocked(_) = unlink_if_symlink(&dir.join(name)) {
+            return Err(LaneError::Files);
+        }
+    }
+    Ok(())
 }
 
 fn ensure_link(target: &Path, link: &Path, name: &str) -> LinkOutcome {
@@ -328,7 +232,11 @@ fn link_sessions(shared: &Path, private: &Path, same_org: bool) -> LinkOutcome {
         }
         return outcome;
     }
-    ensure_link(&shared.join("sessions"), &link, "sessions")
+    let shared_sessions = shared.join("sessions");
+    if ensure_private_dir(&shared_sessions).is_err() {
+        return LinkOutcome::Blocked("sessions".to_owned());
+    }
+    ensure_link(&shared_sessions, &link, "sessions")
 }
 
 fn sync_shared_links(shared: &Path, private: &Path, same_org: bool) -> Vec<String> {
@@ -375,12 +283,88 @@ impl CodexStore {
         lock(&self.lanes).values().any(|lane| lane.dir == dir)
     }
 
-    fn active_id(&self) -> Option<String> {
-        if let Some(id) = lock(&self.inner).active.clone() {
-            return Some(id);
+    pub(super) fn lane_procs(&self) -> Vec<(u32, u64)> {
+        lock(&self.lanes)
+            .values()
+            .flat_map(|lane| lane.procs.iter().copied())
+            .collect()
+    }
+
+    pub(super) fn lane_procs_in(&self, dir: &Path) -> Vec<(u32, u64)> {
+        lock(&self.lanes)
+            .values()
+            .filter(|lane| lane.dir == dir)
+            .flat_map(|lane| lane.procs.iter().copied())
+            .collect()
+    }
+
+    pub fn note_lane_child(&self, lease: &LaneLease, pid: u32, start: u64) -> bool {
+        let mut lanes = lock(&self.lanes);
+        let Some(lane) = lanes.get_mut(&lease.id) else {
+            return false;
+        };
+        if lane.dir != lease.dir {
+            return false;
         }
-        let bytes = fs::read(auth_path(&self.paths.home)).ok()?;
-        login::identity(&bytes).map(|who| who.id)
+        if !lane.procs.contains(&(pid, start)) {
+            lane.procs.push((pid, start));
+        }
+        true
+    }
+
+    pub(super) fn sweep_abandoned_lanes(&self) {
+        let candidates: Vec<(String, PathBuf, String)> = lock(&self.lanes)
+            .iter()
+            .filter(|(_, lane)| !lane.has_live_token())
+            .map(|(id, lane)| (id.clone(), lane.dir.clone(), lane.nonce.clone()))
+            .collect();
+        for (id, dir, nonce) in candidates {
+            if self.seat_used(&dir) {
+                continue;
+            }
+            let active = {
+                let mut lanes = lock(&self.lanes);
+                let still_abandoned = lanes.get(&id).is_some_and(|lane| {
+                    lane.dir == dir && lane.nonce == nonce && !lane.has_live_token()
+                });
+                if !still_abandoned {
+                    continue;
+                }
+                lanes.remove(&id)
+            };
+            if let Some(active) = active {
+                let _ = self.finish_seat_locked(&id, &dir, &active.nonce, true);
+            }
+        }
+    }
+
+    fn try_lock_op(&self, wait: Duration) -> Option<MutexGuard<'_, ()>> {
+        let deadline = Instant::now() + wait;
+        loop {
+            match self.op.try_lock() {
+                Ok(guard) => return Some(guard),
+                Err(TryLockError::Poisoned(err)) => return Some(err.into_inner()),
+                Err(TryLockError::WouldBlock) => {
+                    if Instant::now() >= deadline {
+                        return None;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        }
+    }
+
+    fn live_active_id(&self) -> Result<Option<String>, LaneError> {
+        let cached = lock(&self.inner).active.clone();
+        let live = fs::read(auth_path(&self.paths.home))
+            .ok()
+            .and_then(|bytes| login::identity(&bytes))
+            .map(|who| who.id);
+        match (cached, live) {
+            (Some(c), Some(l)) if c == l => Ok(Some(l)),
+            (Some(_), _) => Err(LaneError::Busy),
+            (None, l) => Ok(l),
+        }
     }
 
     fn same_organization(&self, first_id: &str, second_id: &str) -> bool {
@@ -394,20 +378,31 @@ impl CodexStore {
     }
 
     pub fn begin_turn(&self, id: &str, account: &str) -> Result<LaneStart, LaneError> {
-        self.begin_turn_mode(id, account, cfg!(unix))
+        self.begin_turn_with_wait(id, account, cfg!(unix), OP_WAIT)
     }
 
+    #[cfg(test)]
     pub(in crate::accounts::codex) fn begin_turn_mode(
         &self,
         id: &str,
         account: &str,
         links_supported: bool,
     ) -> Result<LaneStart, LaneError> {
+        self.begin_turn_with_wait(id, account, links_supported, OP_WAIT)
+    }
+
+    pub(in crate::accounts::codex) fn begin_turn_with_wait(
+        &self,
+        id: &str,
+        account: &str,
+        links_supported: bool,
+        wait: Duration,
+    ) -> Result<LaneStart, LaneError> {
         if id.is_empty() || account.is_empty() {
             return Err(LaneError::InvalidInput);
         }
-        let _op = lock(&self.op);
-        let active = self.active_id();
+        let _op = self.try_lock_op(wait).ok_or(LaneError::Busy)?;
+        let active = self.live_active_id()?;
         if active.as_deref() == Some(id) {
             return Ok(LaneStart::Shared {
                 home: self.paths.home.clone(),
@@ -429,21 +424,31 @@ impl CodexStore {
                 return Err(LaneError::Busy);
             }
             check_auth_private(&dir)?;
+            if !same_org {
+                remove_shared_links(&dir)?;
+            }
             copy_lane_settings(&self.paths.home, &dir)?;
             let blocked = sync_shared_links(&self.paths.home, &dir, same_org);
+            if !same_org && !blocked.is_empty() {
+                return Err(LaneError::Files);
+            }
+            let shared_sessions = same_org && !blocked.iter().any(|name| name == "sessions");
+            let token = Arc::new(());
             let mut lanes = lock(&self.lanes);
             let Some(lane) = lanes.get_mut(id) else {
                 return Err(LaneError::Unavailable);
             };
-            lane.count += 1;
+            lane.tokens.retain(|entry| entry.strong_count() > 0);
+            lane.tokens.push(Arc::downgrade(&token));
             lane.blocked.clone_from(&blocked);
-            lane.shared_sessions = same_org;
+            lane.shared_sessions = shared_sessions;
             return Ok(LaneStart::Private(LaneLease {
                 id: id.to_owned(),
                 account: account.to_owned(),
                 dir,
+                token,
                 blocked,
-                shared_sessions: same_org,
+                shared_sessions,
             }));
         }
 
@@ -455,48 +460,90 @@ impl CodexStore {
         if !self.deps.procs.reads_env() {
             return Err(LaneError::Unsupported);
         }
+        if !same_org {
+            remove_shared_links(&dir)?;
+        }
         copy_lane_settings(&self.paths.home, &dir)?;
         let run_nonce = next_nonce();
         self.prepare_seat_locked(id, &dir, &run_nonce, true)?;
         let blocked = sync_shared_links(&self.paths.home, &dir, same_org);
+        if !same_org && !blocked.is_empty() {
+            let _ = self.finish_seat_locked(id, &dir, &run_nonce, true);
+            return Err(LaneError::Files);
+        }
+        let shared_sessions = same_org && !blocked.iter().any(|name| name == "sessions");
+        let token = Arc::new(());
         lock(&self.lanes).insert(
             id.to_owned(),
             ActiveLane {
                 _gate: gate,
                 dir: dir.clone(),
                 nonce: run_nonce,
-                count: 1,
+                tokens: vec![Arc::downgrade(&token)],
+                procs: Vec::new(),
                 blocked: blocked.clone(),
-                shared_sessions: same_org,
+                shared_sessions,
             },
         );
         Ok(LaneStart::Private(LaneLease {
             id: id.to_owned(),
             account: account.to_owned(),
             dir,
+            token,
             blocked,
-            shared_sessions: same_org,
+            shared_sessions,
         }))
     }
 
     pub fn end_turn(&self, lease: LaneLease) -> Result<LaneEnded, LaneError> {
-        let _op = lock(&self.op);
-        let active = {
+        self.end_turn_with_wait(lease, OP_WAIT)
+    }
+
+    pub(in crate::accounts::codex) fn end_turn_with_wait(
+        &self,
+        lease: LaneLease,
+        wait: Duration,
+    ) -> Result<LaneEnded, LaneError> {
+        {
             let mut lanes = lock(&self.lanes);
-            let matches_dir = lanes
-                .get(&lease.id)
-                .is_some_and(|lane| lane.dir == lease.dir);
-            if !matches_dir {
+            let Some(lane) = lanes.get_mut(&lease.id) else {
+                return Err(LaneError::Unavailable);
+            };
+            if lane.dir != lease.dir {
                 return Err(LaneError::Unavailable);
             }
-            let remaining = match lanes.get_mut(&lease.id) {
-                Some(lane) if lane.count > 1 => {
-                    lane.count -= 1;
-                    Some(lane.count)
-                }
-                _ => None,
+            let other_live = lane.tokens.iter().any(|entry| {
+                entry.strong_count() > 0 && !std::ptr::eq(entry.as_ptr(), Arc::as_ptr(&lease.token))
+            });
+            if other_live {
+                let remaining = lane.release_token(&lease.token);
+                return Ok(LaneEnded::StillInUse { remaining });
+            }
+        }
+        let Some(_op) = self.try_lock_op(wait) else {
+            let mut lanes = lock(&self.lanes);
+            let Some(lane) = lanes.get_mut(&lease.id) else {
+                return Err(LaneError::Unavailable);
             };
-            if let Some(remaining) = remaining {
+            if lane.dir != lease.dir {
+                return Err(LaneError::Unavailable);
+            }
+            let remaining = lane.release_token(&lease.token);
+            if remaining > 0 {
+                return Ok(LaneEnded::StillInUse { remaining });
+            }
+            return Ok(LaneEnded::Deferred);
+        };
+        let active = {
+            let mut lanes = lock(&self.lanes);
+            let Some(lane) = lanes.get_mut(&lease.id) else {
+                return Err(LaneError::Unavailable);
+            };
+            if lane.dir != lease.dir {
+                return Err(LaneError::Unavailable);
+            }
+            let remaining = lane.release_token(&lease.token);
+            if remaining > 0 {
                 return Ok(LaneEnded::StillInUse { remaining });
             }
             match lanes.remove(&lease.id) {
@@ -504,8 +551,15 @@ impl CodexStore {
                 None => return Err(LaneError::Unavailable),
             }
         };
-        let (_saved, renewed) =
-            self.finish_seat_locked(&lease.id, &lease.dir, &active.nonce, true)?;
-        Ok(LaneEnded::Cleaned { renewed })
+        let finished = self.finish_seat_locked(&lease.id, &lease.dir, &active.nonce, true)?;
+        if finished.cleaned {
+            Ok(LaneEnded::Cleaned {
+                renewed: finished.renewed,
+            })
+        } else {
+            Ok(LaneEnded::LeftForSweep {
+                renewed: finished.renewed,
+            })
+        }
     }
 }

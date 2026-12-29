@@ -26,6 +26,8 @@ use std::time::Duration;
 pub mod delegate;
 #[path = "lane.rs"]
 pub mod lane;
+#[path = "lane_record.rs"]
+pub mod lane_record;
 
 pub const SERVICE: &str = "Notchling Codex";
 pub const APP_BUNDLE_ID: &str = "com.openai.codex";
@@ -209,11 +211,22 @@ impl CodexStore {
         login::running_work(&ps, self.deps.apps.is_running(APP_BUNDLE_ID))
     }
 
+    #[cfg(test)]
+    pub(super) fn lock_op(&self) -> MutexGuard<'_, ()> {
+        lock(&self.op)
+    }
+
     fn noted_procs(&self) -> Option<Vec<delegate::Old>> {
+        let lane_procs = self.lane_procs();
         self.procs_now().map(|procs| {
             procs
                 .iter()
-                .filter(|p| p.codex)
+                .filter(|p| {
+                    p.codex
+                        && !lane_procs
+                            .iter()
+                            .any(|(pid, start)| p.is_child(*pid, *start))
+                })
                 .map(delegate::Proc::noted)
                 .collect()
         })
@@ -745,6 +758,7 @@ impl AccountProvider for CodexStore {
         self.save_book(&accounts);
         let _ = crate::organizations::Organizations::new(&self.paths.data_dir)
             .forget(crate::organizations::Kind::Codex, id);
+        let _ = lane_record::drop_account_sessions(&self.paths.data_dir, id);
         Ok(())
     }
 

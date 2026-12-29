@@ -61,6 +61,7 @@ pub fn doc_class(name: &str) -> Option<Class> {
         | crate::docfile::DELEGATE_QUOTA_AGY
         | "daemon/cost-cache"
         | "accounts/codex"
+        | "accounts/codex-lanes"
         | "accounts/antigravity"
         | "accounts/ids"
         | "app/second-opinions"

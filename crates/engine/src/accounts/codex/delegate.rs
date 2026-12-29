@@ -66,7 +66,7 @@ impl Proc {
             }
     }
 
-    fn is_child(&self, pid: u32, start: u64) -> bool {
+    pub(super) fn is_child(&self, pid: u32, start: u64) -> bool {
         self.pid == pid && self.start == Some(start)
     }
 
@@ -260,6 +260,12 @@ pub(super) enum SeatError {
     Files,
 }
 
+pub(super) struct SeatFinished {
+    pub(super) saved: Vec<u8>,
+    pub(super) renewed: bool,
+    pub(super) cleaned: bool,
+}
+
 fn remove_seat_files(dir: &Path) -> Option<()> {
     for name in SEAT_FILES {
         if let Err(e) = fs::remove_file(dir.join(name)) {
@@ -405,6 +411,7 @@ impl CodexStore {
     }
 
     pub(super) fn sweep_seats(&self) {
+        self.sweep_abandoned_lanes();
         for dir in self.seat_dirs() {
             if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
                 if has_login(&dir) && !self.seat_used(&dir) {
@@ -418,6 +425,7 @@ impl CodexStore {
         for dir in self.seats_of(id) {
             if let Ok(_gate) = try_gate(&dir, Tool::Codex, true) {
                 if has_login(&dir) && !self.seat_used(&dir) {
+                    let _ = super::lane::remove_shared_links(&dir);
                     let _ = remove_seat_files(&dir);
                 }
             }
@@ -446,9 +454,13 @@ impl CodexStore {
     }
 
     fn owner<'a>(&self, unread: &Holder, seats: &'a [PathBuf]) -> Option<&'a PathBuf> {
-        let claimed = seats
-            .iter()
-            .any(|seat| seat_child(seat).is_some_and(|(pid, _)| pid == unread.pid));
+        let claimed = seats.iter().any(|seat| {
+            seat_child(seat).is_some_and(|(pid, _)| pid == unread.pid)
+                || self
+                    .lane_procs_in(seat)
+                    .iter()
+                    .any(|(pid, _)| *pid == unread.pid)
+        });
         let now = if claimed {
             Some(self.deps.procs.start_of(unread.pid)?)
         } else {
@@ -456,18 +468,24 @@ impl CodexStore {
         };
         let mut owners = seats.iter().filter(|seat| {
             seat_child(seat).is_some_and(|(pid, start)| pid == unread.pid && now == Some(start))
+                || self
+                    .lane_procs_in(seat)
+                    .iter()
+                    .any(|(pid, start)| *pid == unread.pid && now == Some(*start))
                 || named_in(&unread.command, seat)
         });
         let owner = owners.next()?;
         owners.next().is_none().then_some(owner)
     }
 
-    fn release_seat(&self, dir: &Path) {
+    fn release_seat(&self, dir: &Path) -> bool {
         if let Ok(_gate) = try_gate(dir, Tool::Codex, true) {
             if !self.seat_used(dir) {
-                let _ = remove_seat_files(dir);
+                return super::lane::remove_shared_links(dir).is_ok()
+                    && remove_seat_files(dir).is_some();
             }
         }
+        false
     }
 
     pub(super) fn procs_now(&self) -> Option<Vec<Proc>> {
@@ -500,6 +518,7 @@ impl CodexStore {
                 }
             }
         }
+        super::lane::remove_shared_links(dir).map_err(|_| SeatError::Files)?;
         remove_seat_files(dir).ok_or(SeatError::Files)
     }
 
@@ -602,11 +621,12 @@ impl CodexStore {
         }
         if !checks.is_empty() {
             let procs = self.procs_now().ok_or(SeatError::Lock)?;
-            let private: Vec<(u32, u64)> = self
+            let mut private: Vec<(u32, u64)> = self
                 .seat_dirs()
                 .iter()
                 .filter_map(|seat| seat_child(seat))
                 .collect();
+            private.extend(self.lane_procs());
             if procs.iter().any(|p| {
                 !private.iter().any(|(pid, start)| p.is_child(*pid, *start))
                     && checks.iter().any(|left| p.still_on(left))
@@ -620,6 +640,9 @@ impl CodexStore {
             .ok_or(SeatError::Files)?;
         if login::identity(&saved).is_none_or(|who| who.id != id) {
             return Err(SeatError::Files);
+        }
+        if !for_lane {
+            super::lane::remove_shared_links(dir).map_err(|_| SeatError::Files)?;
         }
         write_private_no_follow(&dir.join("delegate.run"), nonce.as_bytes())
             .map_err(|_| SeatError::Files)?;
@@ -648,7 +671,7 @@ impl CodexStore {
     fn finish_locked(&self, id: &str, dir: &Path, nonce: &str) -> Option<Vec<u8>> {
         self.finish_seat_locked(id, dir, nonce, false)
             .ok()
-            .map(|(saved, _)| saved)
+            .map(|finished| finished.saved)
     }
 
     pub(super) fn finish_seat_locked(
@@ -657,7 +680,7 @@ impl CodexStore {
         dir: &Path,
         nonce: &str,
         gate_held: bool,
-    ) -> Result<(Vec<u8>, bool), SeatError> {
+    ) -> Result<SeatFinished, SeatError> {
         if read_file(&dir.join("delegate.run")).as_deref() != Some(nonce.as_bytes()) {
             return Err(SeatError::Files);
         }
@@ -668,17 +691,18 @@ impl CodexStore {
         if !expected(dir, &saved)? {
             return Err(SeatError::Files);
         }
-        let cleanup = || {
+        let cleanup = || -> bool {
             if gate_held {
-                if !self.seat_used(dir) {
-                    let _ = remove_seat_files(dir);
+                if self.seat_used(dir) {
+                    return false;
                 }
+                super::lane::remove_shared_links(dir).is_ok() && remove_seat_files(dir).is_some()
             } else {
-                self.release_seat(dir);
+                self.release_seat(dir)
             }
         };
         let Some(after) = read_kept(&auth_path(dir))? else {
-            cleanup();
+            let _ = cleanup();
             return Err(SeatError::Files);
         };
         let updated = match self.save_rotation(id, dir, saved.clone(), &after) {
@@ -686,14 +710,18 @@ impl CodexStore {
             Err(Rotation::Keychain) => return Err(SeatError::Unsaved),
             Err(Rotation::Files) => return Err(SeatError::Files),
             Err(Rotation::Unusable) => {
-                cleanup();
+                let _ = cleanup();
                 return Err(SeatError::Files);
             }
         };
         let did_renew = updated != saved;
         let _ = fs::remove_file(dir.join("delegate.run"));
-        cleanup();
-        Ok((updated, did_renew))
+        let cleaned = cleanup();
+        Ok(SeatFinished {
+            saved: updated,
+            renewed: did_renew,
+            cleaned,
+        })
     }
 
     fn save_rotation(
