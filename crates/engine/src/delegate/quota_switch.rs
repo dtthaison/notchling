@@ -88,10 +88,12 @@ impl ModelQuota {
     pub fn applies(&self, tool: Tool, model: &str, now: f64) -> bool {
         self.expires_at > now
             && match &self.model {
-                Some(only) => only.eq_ignore_ascii_case(model),
+                Some(only) => only.is_empty() || only.eq_ignore_ascii_case(model),
                 None => {
-                    self.out.pool == tool.title()
-                        || quota::pool_name(tool, model) == Some(self.out.pool.as_str())
+                    self.out.pool.is_empty()
+                        || self.out.pool.eq_ignore_ascii_case(tool.title())
+                        || quota::pool_name(tool, model)
+                            .is_some_and(|pool| quota::pool_matches(&self.out.pool, pool))
                 }
             }
     }

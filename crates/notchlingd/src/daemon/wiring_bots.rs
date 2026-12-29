@@ -40,7 +40,6 @@ use crate::bots_verify_ops::VerifyOps;
 use crate::bots_work_status::WorkStatus;
 use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
 use crate::daemon_wiring::{Ops, Wired};
-use crate::delegate_claude_seat::ClaudeCall;
 use crate::delegate_cli;
 use crate::delivery_gate::{Board as GateBoard, DeliveryGateOps, GateSweep};
 use crate::delivery_ops::{DeliveryOps, Projects};
@@ -99,8 +98,10 @@ impl Sweep for FenceSweep {
 
 #[path = "wiring_bots_recipes.rs"]
 mod recipes_part;
+#[cfg(test)]
+use recipes_part::hit_recorder;
 pub use recipes_part::recipes;
-use recipes_part::session_launcher;
+use recipes_part::{reviewer_of, session_launcher};
 
 fn repro_remote(
     store: &Arc<BotStore>,
@@ -142,8 +143,9 @@ fn build_verifier(
     layout: &Layout,
     reads: Arc<dyn GitHub>,
     checks: Option<&Arc<NodeChecks>>,
-    claude: ClaudeCall,
+    limits_ops: &Arc<crate::limits_ops::LimitsOps>,
 ) -> Arc<Verifier> {
+    let claude = crate::delegate_claude_seat::call_of(limits_ops.clone());
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
         layout,
@@ -186,7 +188,8 @@ fn build_verifier(
         store.clone(),
         Arc::new(crate::acting_ops::now_ms),
     );
-    let judge = Arc::new(RealReviewer::new(folders, own_root, claude));
+    let quota_dir = layout.data_dir.join("daemon").join("accounts");
+    let (judge, _) = reviewer_of(folders, own_root, limits_ops, quota_dir);
     Verifier::new(
         store.clone(),
         reads,
@@ -768,8 +771,13 @@ pub fn wire(
         merge_spawn(),
         Arc::new(crate::acting_ops::now_ms),
     );
-    let claude = crate::delegate_claude_seat::call_of(wired.limits.clone());
-    let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref(), claude);
+    let verifier = build_verifier(
+        &store,
+        layout,
+        reads.clone(),
+        checks.as_ref(),
+        &wired.limits,
+    );
     let (poster, broker) = verify_poster(&store, &verifier, wired, layout, reads.clone());
     verify_heads.bind(verifier.clone(), Arc::new(PosterForge::new(&poster)));
     let review_leaks = broker.clone();

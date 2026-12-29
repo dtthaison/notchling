@@ -62,6 +62,14 @@ impl Reading {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ToolLimits {
+    pub reading: Reading,
+    pub stale: bool,
+    pub may_run_stale: bool,
+    pub known_hit: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoAccount;
 
@@ -70,6 +78,25 @@ pub trait LimitsGate: Send + Sync {
 
     fn job_reading(&self, tool: &str) -> Result<Option<Reading>, NoAccount> {
         Ok(self.reading(tool))
+    }
+
+    fn reading_for(
+        &self,
+        tool: &str,
+        _model: &str,
+        delegated: bool,
+    ) -> Result<Option<ToolLimits>, NoAccount> {
+        let reading = if delegated {
+            self.job_reading(tool)?
+        } else {
+            self.reading(tool)
+        };
+        Ok(reading.map(|reading| ToolLimits {
+            reading,
+            stale: false,
+            may_run_stale: false,
+            known_hit: false,
+        }))
     }
 }
 

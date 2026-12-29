@@ -1,12 +1,12 @@
 use crate::acting_ops::now_ms;
 use crate::bots_job_limits::job_reading_of;
-use crate::bots_ports::{Cards, LimitsGate, NoAccount, Notices, Reading};
+use crate::bots_ports::{Cards, LimitsGate, NoAccount, Notices, Reading, ToolLimits};
 use crate::bots_review_ports::{Setup, SetupNotices};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops::LimitsOps;
 use notchling_engine::delegate::options::Tool;
-use notchling_engine::delegate::quota::{self, Ready, Window};
-use notchling_engine::delegate::target::claims_account;
+use notchling_engine::delegate::quota::{self, Quota, Ready, Window};
+use notchling_engine::delegate::target::{self, claims_account};
 use notchling_engine::forge::github::CLI as FORGE_CLI;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
@@ -77,6 +77,75 @@ pub fn reading_of(ready: &Ready) -> Reading {
     }
 }
 
+fn window_rule(label: &str) -> Option<(f64, f64)> {
+    if five_hour(label) {
+        Some((crate::bots_dispatch::FIVE_HOUR_UNDER, 5.0 * 3_600.0))
+    } else if weekly(label) {
+        Some((crate::bots_dispatch::WEEKLY_UNDER, 7.0 * 86_400.0))
+    } else {
+        None
+    }
+}
+
+fn saved_pool_over_limit(saved: &Quota, tool: Tool, model: &str, now: f64) -> bool {
+    let wanted_pool = (!model.is_empty())
+        .then(|| quota::pool_name(tool, model))
+        .flatten();
+    saved
+        .pools
+        .iter()
+        .filter(|pool| wanted_pool.is_none_or(|wanted| quota::pool_matches(&pool.name, wanted)))
+        .flat_map(|pool| pool.windows.iter())
+        .filter(|window| !window.projected)
+        .any(|window| match window_rule(&window.label) {
+            Some((limit, len_secs)) => {
+                let valid = window
+                    .resets_at
+                    .map_or(saved.fetched + len_secs > now, |at| at > now);
+                valid && window.percent >= limit
+            }
+            None => window.percent >= quota::FULL_AT && window.resets_at.is_some_and(|at| at > now),
+        })
+}
+
+pub fn pool_has_hit(
+    tool: Tool,
+    model: &str,
+    hits: &[notchling_engine::limits::delegate_quota::Entry],
+    active_account: Option<&str>,
+    now: f64,
+) -> bool {
+    let unknown_pool = model.is_empty() || quota::pool_name(tool, model).is_none();
+    hits.iter()
+        .filter(|entry| entry.quota.expires_at > now)
+        .filter(|entry| active_account.is_none_or(|active| entry.account == active))
+        .any(|entry| unknown_pool || entry.quota.applies(tool, model, now))
+}
+
+pub fn tool_limits_of(
+    tool: Tool,
+    model: &str,
+    saved: &Quota,
+    ready: &Ready,
+    hits: &[notchling_engine::limits::delegate_quota::Entry],
+    active_account: Option<&str>,
+    now: f64,
+) -> ToolLimits {
+    let stale = ready.reason == Some("stale");
+    let known_hit = stale && pool_has_hit(tool, model, hits, active_account, now);
+    let may_run_stale = stale
+        && target::of(tool).allows_stale_limits()
+        && ready.usable
+        && !known_hit
+        && !saved_pool_over_limit(saved, tool, model, now);
+    ToolLimits {
+        reading: reading_of(ready),
+        stale,
+        may_run_stale,
+        known_hit,
+    }
+}
+
 impl LimitsGate for RealLimits {
     fn reading(&self, tool: &str) -> Option<Reading> {
         let now = now_ms() as f64 / 1000.0;
@@ -107,11 +176,84 @@ impl LimitsGate for RealLimits {
         let now = now_ms() as f64 / 1000.0;
         job_reading_of(&self.limits.claude_job_pool(), now).map(Some)
     }
+
+    fn reading_for(
+        &self,
+        tool: &str,
+        model: &str,
+        delegated: bool,
+    ) -> Result<Option<ToolLimits>, NoAccount> {
+        if delegated && claims_account(tool) {
+            return Ok(self.job_reading(tool)?.map(|reading| ToolLimits {
+                reading,
+                stale: false,
+                may_run_stale: false,
+                known_hit: false,
+            }));
+        }
+        let now = now_ms() as f64 / 1000.0;
+        if claims_account(tool) {
+            let Some(seen) = self.limits.claude_observed() else {
+                return Ok(None);
+            };
+            let windows = seen
+                .windows
+                .iter()
+                .map(|(label, percent, resets_at)| Window {
+                    projected: false,
+                    label: label.clone(),
+                    percent: *percent,
+                    resets_at: *resets_at,
+                })
+                .collect();
+            let ready = quota::readiness_of_windows(seen.checked, true, windows, now);
+            return Ok(Some(ToolLimits {
+                reading: reading_of(&ready),
+                stale: ready.reason == Some("stale"),
+                may_run_stale: false,
+                known_hit: false,
+            }));
+        }
+        let Some(tool) = Tool::from_name(tool) else {
+            return Ok(None);
+        };
+        let hits = self.limits.delegate_hits(tool, now);
+        let active = self.limits.delegate_active(tool);
+        Ok(file_reading_for(
+            &self.quota_dir,
+            tool,
+            model,
+            &hits,
+            active.as_deref(),
+            now,
+        ))
+    }
 }
 
 pub fn file_reading(dir: &Path, tool: Tool, now: f64) -> Option<Reading> {
     let saved = quota::load(dir, tool)?;
     Some(reading_of(&quota::readiness(Some(&saved), tool, now)))
+}
+
+pub fn file_reading_for(
+    dir: &Path,
+    tool: Tool,
+    model: &str,
+    hits: &[notchling_engine::limits::delegate_quota::Entry],
+    active_account: Option<&str>,
+    now: f64,
+) -> Option<ToolLimits> {
+    let saved = quota::load(dir, tool)?;
+    let ready = quota::readiness(Some(&saved), tool, now);
+    Some(tool_limits_of(
+        tool,
+        model,
+        &saved,
+        &ready,
+        hits,
+        active_account,
+        now,
+    ))
 }
 
 pub struct InboxCards {

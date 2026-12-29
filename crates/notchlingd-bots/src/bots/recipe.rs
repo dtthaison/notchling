@@ -145,6 +145,10 @@ pub trait Recipe: Send + Sync {
         ""
     }
 
+    fn target(&self) -> (String, String) {
+        (self.tool(), self.model().to_string())
+    }
+
     fn delegated(&self) -> bool {
         false
     }

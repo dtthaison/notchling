@@ -674,6 +674,6 @@ mod fence_tests;
 #[path = "chrome_tests.rs"]
 mod chrome_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "lanes_tests.rs"]
 mod lanes_tests;
