@@ -1,7 +1,6 @@
-use super::summaries::{self, Row, DB_NAME, RECENT_SECS};
+use super::summaries::{self, Row, DB_NAME};
 use crate::sessions::own_runs::is_own_run;
 use crate::tools::agy_sidecar::ids::is_uuid;
-use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -88,11 +87,7 @@ pub fn sidecar_of(raw_summary: &[u8]) -> Option<String> {
 }
 
 pub fn rows_cached(cli_root: &Path, copy_dir: &Path, now_secs: f64, reuse: Duration) -> Vec<Row> {
-    let root = root_beside(cli_root);
-    summaries::with_copy(&root, &copy_dir_in(copy_dir), reuse, |copy, whole| {
-        read_copy(copy, now_secs, whole).unwrap_or_default()
-    })
-    .unwrap_or_default()
+    rows_checked(cli_root, copy_dir, now_secs, reuse).unwrap_or_default()
 }
 
 pub fn rows_checked(
@@ -105,9 +100,12 @@ pub fn rows_checked(
     if !root.join(DB_NAME).is_file() {
         return Some(Vec::new());
     }
-    summaries::with_copy(&root, &copy_dir_in(copy_dir), reuse, |copy, whole| {
-        read_copy(copy, now_secs, whole).ok()
-    })?
+    summaries::with_copy_cache(
+        &root,
+        &copy_dir_in(copy_dir),
+        reuse,
+        |copy, whole, parsed| parsed.rows_with(STORE, now_secs, || read_copy(copy, whole)),
+    )?
 }
 
 pub fn all_rows_cached(
@@ -132,11 +130,11 @@ pub fn watched_files(cli_root: &Path) -> [PathBuf; 2] {
     [db, PathBuf::from(wal)]
 }
 
-fn read_copy(copy: &Path, now_secs: f64, whole: bool) -> Result<Vec<Row>, rusqlite::Error> {
-    let db = Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+fn read_copy(copy: &Path, whole: bool) -> Result<Vec<Row>, rusqlite::Error> {
+    let db = summaries::open_copy(copy)?;
     let mut statement = db.prepare(&format!(
-        "SELECT conversation_id, title, preview, workspace_uris, status, last_modified_time, \
-         raw_summary, {} FROM conversation_summaries \
+        "SELECT conversation_id, substr(title, 1, 80), substr(preview, 1, 80), workspace_uris, \
+         status, last_modified_time, raw_summary, {} FROM conversation_summaries \
          WHERE nesting_depth = 0 AND source NOT LIKE '%CLI%' \
          ORDER BY last_modified_time DESC LIMIT ?1",
         summaries::steps_column(&db)
@@ -165,7 +163,7 @@ fn read_copy(copy: &Path, now_secs: f64, whole: bool) -> Result<Vec<Row>, rusqli
         let Some(modified) = summaries::date(&modified) else {
             continue;
         };
-        if !is_uuid(&id) || now_secs - modified >= RECENT_SECS {
+        if !is_uuid(&id) {
             continue;
         }
         let folder = summaries::folder(&uris);
