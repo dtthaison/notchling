@@ -268,6 +268,35 @@ impl ChecksOps {
             "sandbox": self.sets.sandbox.load(Ordering::Relaxed),
             "sets": sets,
         });
+        if loaded.file.is_none() && loaded.error.is_none() {
+            let draft_info = match notchling_work::checks::files::probe_under(
+                &root,
+                config::CONFIG_PATH,
+                256 * 1024,
+            ) {
+                notchling_work::checks::files::Probe::Missing => {
+                    match notchling_work::checks::draft::draft_dir(&root) {
+                        Ok(d) => json!({
+                            "canSetup": true,
+                            "file": config::CONFIG_PATH,
+                            "stackHash": d.stack_hash,
+                            "steps": d.steps,
+                        }),
+                        Err(e) => json!({"canSetup": false, "reason": e.reason}),
+                    }
+                }
+                notchling_work::checks::files::Probe::Refused(why) => {
+                    json!({"canSetup": false, "reason": format!("{} {why}", config::CONFIG_PATH)})
+                }
+                notchling_work::checks::files::Probe::Folder => {
+                    json!({"canSetup": false, "reason": format!("{} is a folder", config::CONFIG_PATH)})
+                }
+                notchling_work::checks::files::Probe::File(_) => {
+                    json!({"canSetup": false, "reason": "file exists"})
+                }
+            };
+            reply["draft"] = draft_info;
+        }
         if let Some(error) = loaded.error {
             reply["error"] = json!(error);
         }
@@ -435,6 +464,11 @@ impl ChecksOps {
             .keep_run(&project, &name, LastRun::of(&at, hash, &result))
         {
             reply["saveError"] = json!(error);
+        }
+        if result.verdict == notchling_work::checks::runner::Verdict::Pass
+            && self.maybe_activate_pending_gate(&project, &name, hash)
+        {
+            reply["gateActivated"] = json!(true);
         }
         Ok(reply)
     }

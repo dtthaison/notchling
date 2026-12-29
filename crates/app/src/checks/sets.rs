@@ -60,6 +60,9 @@ pub struct SetsModel {
     pub project: Option<String>,
     pub sets: Vec<SetRow>,
     pub found: bool,
+    pub can_draft: bool,
+    pub setup_busy: bool,
+    pub setup_note: Option<String>,
     pub load: Load,
     pub busy: Option<(String, Doing)>,
     pub note: Option<String>,
@@ -173,6 +176,9 @@ impl SetsModel {
             self.sets.clear();
             self.note = None;
             self.found = false;
+            self.can_draft = false;
+            self.setup_busy = false;
+            self.setup_note = None;
         }
         self.project = Some(project.to_owned());
         self.load = Load::Loading;
@@ -185,11 +191,30 @@ impl SetsModel {
         match reply {
             Ok(reply) => {
                 self.found = reply["found"].as_bool().unwrap_or(false);
+                self.can_draft = reply["draft"]["canSetup"].as_bool().unwrap_or(false);
                 self.sets = parse(&reply);
                 self.load = Load::Ready;
             }
             Err(why) => self.load = Load::Failed(why),
         }
+    }
+
+    pub fn begin_setup(&mut self) -> Option<String> {
+        if self.setup_busy || self.found || !self.can_draft {
+            return None;
+        }
+        let project = self.project.clone()?;
+        self.setup_busy = true;
+        self.setup_note = None;
+        Some(project)
+    }
+
+    pub fn setup_finished(&mut self, reply: Result<Value, String>) {
+        self.setup_busy = false;
+        self.setup_note = Some(match reply {
+            Ok(_) => t::settings::checks_setup_opened().to_owned(),
+            Err(why) => t::settings::checks_setup_failed(&why),
+        });
     }
 
     pub fn set(&self, name: &str) -> Option<&SetRow> {

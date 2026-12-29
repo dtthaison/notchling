@@ -2,6 +2,7 @@ use super::ChecksAsks;
 use crate::checks_gate::project_of;
 use crate::checks_inherit::gone;
 use crate::checks_ops::ChecksOps;
+use crate::checks_project::repo_or_dir;
 use crate::inbox_ops::{InboxOps, Responder};
 use crate::setup_cards::shown;
 use notchling_engine::consent::{Consent, State as ConsentState, CHECKS_APPROVE};
@@ -11,6 +12,7 @@ use notchling_events::kinds::choices::AgentTool;
 use notchling_local_api::{bind_identity, AgentIdentity, ApiError, Caller, ClientKind, Tier};
 use notchling_locale as t;
 use notchling_work::checks::config::{self, CONFIG_PATH};
+use notchling_work::checks::draft::draft_dir;
 use notchling_work::checks::files::{probe_under, Probe};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -31,6 +33,8 @@ pub struct Mark {
     pub hash: String,
     pub item: String,
     pub at: i64,
+    #[serde(default)]
+    pub draft: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -66,11 +70,54 @@ fn save(path: &Path, book: &Book) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
-#[derive(Default)]
+pub fn default_temp_roots() -> Vec<PathBuf> {
+    let mut roots = vec![std::env::temp_dir()];
+    #[cfg(unix)]
+    for raw in ["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"] {
+        let p = PathBuf::from(raw);
+        if !roots.contains(&p) {
+            roots.push(p);
+        }
+    }
+    roots
+}
+
+pub fn is_excluded_folder(root: &Path, home: Option<&Path>, temp_roots: &[PathBuf]) -> bool {
+    if root.parent().is_none() {
+        return true;
+    }
+    let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    if let Some(home) = home {
+        let real_home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+        if root == home || real_root == real_home {
+            return true;
+        }
+    }
+    temp_roots.iter().any(|temp| {
+        let real_temp = std::fs::canonicalize(temp).unwrap_or_else(|_| temp.to_path_buf());
+        root == temp
+            || root.starts_with(temp)
+            || real_root == real_temp
+            || real_root.starts_with(&real_temp)
+    })
+}
+
 pub struct Offers {
     file: Option<PathBuf>,
     book: Mutex<Book>,
     bound: Mutex<HashSet<String>>,
+    temp_roots: Mutex<Vec<PathBuf>>,
+}
+
+impl Default for Offers {
+    fn default() -> Self {
+        Offers {
+            file: None,
+            book: Mutex::default(),
+            bound: Mutex::default(),
+            temp_roots: Mutex::new(default_temp_roots()),
+        }
+    }
 }
 
 impl Offers {
@@ -85,7 +132,17 @@ impl Offers {
             file,
             book: Mutex::new(book),
             bound: Mutex::default(),
+            temp_roots: Mutex::new(default_temp_roots()),
         }
+    }
+
+    #[cfg(test)]
+    pub fn set_temp_roots(&self, roots: Vec<PathBuf>) {
+        *lock(&self.temp_roots) = roots;
+    }
+
+    pub fn temp_roots(&self) -> Vec<PathBuf> {
+        lock(&self.temp_roots).clone()
     }
 
     pub fn book(&self) -> Book {
@@ -129,11 +186,16 @@ pub fn working_folders(agents: &[Agent]) -> Vec<PathBuf> {
 }
 
 pub fn offer_item(project_name: &str, mark: &Mark) -> Item {
+    let detail = if mark.draft {
+        t::inbox::checks_offer_detail_draft()
+    } else {
+        t::inbox::checks_offer_detail()
+    };
     Item {
         id: mark.item.clone(),
         kind: Kind::Notice,
         title: t::inbox::checks_offer_title(project_name),
-        detail: t::inbox::checks_offer_detail().to_string(),
+        detail: detail.to_string(),
         created_ms: mark.at,
         expires_ms: None,
         actions: vec![
@@ -223,14 +285,39 @@ impl ChecksAsks {
             .map(|m| m.is_empty())
     }
 
+    fn offer_target(&self, folder: &Path) -> Option<(PathBuf, String, bool)> {
+        if let Some(root) = project_of(folder) {
+            let hash = file_hash(&root)?;
+            return Some((root, hash, false));
+        }
+        let home = self.checks.sets.home.as_deref();
+        let temp_roots = self.checks.offers.temp_roots();
+        let mut stop_at = temp_roots.clone();
+        if let Some(h) = home {
+            stop_at.push(std::fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf()));
+        }
+        let root = repo_or_dir(folder, &stop_at)?;
+        if is_excluded_folder(&root, home, &temp_roots) {
+            return None;
+        }
+        match probe_under(&root, CONFIG_PATH, MAX_CONFIG_BYTES as usize) {
+            Probe::Missing => {}
+            _ => return None,
+        }
+        let draft = draft_dir(&root).ok()?;
+        Some((root, draft.stack_hash, true))
+    }
+
     pub(crate) fn offer_tick(&self, folders: &[PathBuf]) -> Vec<String> {
         let Some(inbox) = self.checks.gate.inbox.get() else {
             return Vec::new();
         };
-        let roots: BTreeSet<PathBuf> = folders
-            .iter()
-            .filter_map(|f| project_of(f.as_path()))
-            .collect();
+        let mut targets: BTreeMap<PathBuf, (String, bool)> = BTreeMap::new();
+        for f in folders {
+            if let Some((root, hash, is_draft)) = self.offer_target(f.as_path()) {
+                targets.entry(root).or_insert((hash, is_draft));
+            }
+        }
         let states: HashMap<String, State> = inbox
             .items()
             .into_iter()
@@ -238,9 +325,11 @@ impl ChecksAsks {
             .map(|i| (i.id, i.state))
             .collect();
         self.withdraw_gone(inbox, &states);
-        roots
+        targets
             .into_iter()
-            .filter_map(|root| self.offer_one(inbox, &states, &root))
+            .filter_map(|(root, (hash, is_draft))| {
+                self.offer_one(inbox, &states, &root, hash, is_draft)
+            })
             .collect()
     }
 
@@ -249,10 +338,13 @@ impl ChecksAsks {
         inbox: &InboxOps,
         states: &HashMap<String, State>,
         root: &Path,
+        hash: String,
+        is_draft: bool,
     ) -> Option<String> {
         let project = root.display().to_string();
-        let hash = file_hash(root)?;
-        self.checks.inherit(root);
+        if !is_draft {
+            self.checks.inherit(root);
+        }
         let book = self.checks.offers.book();
         if book.declined.get(&project).is_some_and(|m| m.hash == hash) {
             return None;
@@ -262,7 +354,7 @@ impl ChecksAsks {
         if let Some(mark) = earlier.filter(|m| m.hash == hash) {
             match state(mark) {
                 Some(State::Open) => {
-                    if self.set_up_already(root)? {
+                    if !is_draft && self.set_up_already(root)? {
                         inbox.withdraw(&mark.item);
                         self.offer_not_now(root, &hash, &mark.item);
                     } else if !lock(&self.checks.offers.bound).contains(&mark.item) {
@@ -274,7 +366,7 @@ impl ChecksAsks {
                 _ => {}
             }
         }
-        if self.set_up_already(root)? {
+        if !is_draft && self.set_up_already(root)? {
             if let Some(mark) = earlier.filter(|m| m.hash == hash) {
                 self.offer_not_now(root, &hash, &mark.item);
             }
@@ -291,6 +383,7 @@ impl ChecksAsks {
             item: item_id(&project, &hash, raised),
             hash,
             at: (self.checks.clock)(),
+            draft: is_draft,
         };
         let open = self.raise_offer(inbox, root, &mark);
         self.checks.offers.change(|b| {
@@ -370,6 +463,7 @@ impl ChecksAsks {
             hash: hash.to_string(),
             item: item.to_string(),
             at: (self.checks.clock)(),
+            draft: false,
         };
         self.checks
             .offers
@@ -386,7 +480,6 @@ impl ChecksAsks {
             "notchling-checks:{}",
             &config::sha256_hex(target.as_bytes())[..16]
         );
-        let (loaded, _) = self.checks.nightly.configuration(root);
         let _own = bind_identity(Some(AgentIdentity {
             tool: AgentTool::Notchling,
             session: Some(session),
@@ -403,7 +496,7 @@ impl ChecksAsks {
             peer: None,
             pid: Some(std::process::id()),
         };
-        match self.setup_for(&caller, &json!({}), root, &loaded) {
+        match self.setup_request(&caller, &json!({"path": root.display().to_string()})) {
             Err(e)
                 if e.data
                     .as_ref()
@@ -435,15 +528,25 @@ impl ChecksAsks {
             .map(|(project, m)| {
                 let root = PathBuf::from(&project);
                 let (loaded, _) = self.checks.nightly.configuration(&root);
-                let missing = self.missing(&root, &loaded, None, None).ok().map(|need| {
-                    let sets: Vec<&str> = need.sets.iter().map(|(n, _)| n.as_str()).collect();
-                    json!({"sets": sets, "gate": need.gate.is_some(), "hook": need.hook})
-                });
+                let missing = if m.draft {
+                    Some(json!({
+                        "writeFile": true,
+                        "sets": ["fast"],
+                        "gate": true,
+                        "hook": self.checks.gate_hook_used() && self.checks.gate_slot() == Some(false),
+                    }))
+                } else {
+                    self.missing(&root, &loaded, None, None).ok().map(|need| {
+                        let sets: Vec<&str> = need.sets.iter().map(|(n, _)| n.as_str()).collect();
+                        json!({"sets": sets, "gate": need.gate.is_some(), "hook": need.hook})
+                    })
+                };
                 json!({
                     "project": project,
                     "hash": m.hash,
                     "item": m.item,
                     "offeredMs": m.at,
+                    "draft": m.draft,
                     "missing": missing,
                 })
             })

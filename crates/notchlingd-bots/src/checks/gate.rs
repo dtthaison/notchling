@@ -69,6 +69,8 @@ pub struct Gate {
     pub(crate) warm: Option<WarmStore>,
     pub(crate) warm_trees: Mutex<std::collections::HashMap<String, String>>,
     pub(crate) install_hook: OnceLock<crate::checks_asks::setup::Installer>,
+    pub(crate) setup_runner: OnceLock<crate::checks_asks::setup::SetupRunner>,
+    pub(crate) pending: Option<crate::checks_asks::setup_pending::PendingGates>,
     pub(crate) busy: OnceLock<Flag>,
     pub(crate) lane: cargo_queue::Lane,
     pub(crate) limit: OnceLock<cargo_lane::Limit>,
@@ -81,6 +83,7 @@ impl Gate {
             settings: data_dir.map(GateSettings::new),
             saved: data_dir.map(SavedStore::new),
             warm: data_dir.map(WarmStore::new),
+            pending: data_dir.map(crate::checks_asks::setup_pending::PendingGates::new),
             ..Gate::default()
         }
     }
@@ -221,8 +224,19 @@ impl ChecksOps {
         let _ = self.gate.install_hook.set(install);
     }
 
+    pub fn link_setup_runner(&self, runner: crate::checks_asks::setup::SetupRunner) {
+        let _ = self.gate.setup_runner.set(runner);
+    }
+
     pub(crate) fn gate_slot(&self) -> Option<bool> {
         self.slot()
+    }
+
+    pub(crate) fn gate_hook_used(&self) -> bool {
+        self.gate
+            .claude_settings
+            .get()
+            .is_some_and(|path| path.parent().is_some_and(Path::is_dir))
     }
 
     pub(crate) fn gate_settings_of(&self, project: &str) -> Result<ProjectGate, ApiError> {
@@ -577,11 +591,61 @@ impl ChecksOps {
         settings
             .put(&project, gate.clone())
             .map_err(ApiError::internal)?;
+        if args.get("on").is_some_and(Value::is_boolean) {
+            if let Some(pending) = &self.gate.pending {
+                let _ = pending.remove(&project);
+            }
+        }
         let mut reply = json!({"project": self.with_stats(gate_row(&project, &gate))});
         if let Some(slot) = self.slot() {
             reply["slot"] = json!(slot);
         }
         Ok(reply)
+    }
+
+    pub fn maybe_activate_pending_gate(&self, project: &str, set: &str, hash: &str) -> bool {
+        let Some(store) = &self.gate.pending else {
+            return false;
+        };
+        let Some(pending) = store.get(project) else {
+            return false;
+        };
+        if pending.sets.get(set).map(String::as_str) != Some(hash) {
+            return false;
+        }
+        if self.gate_settings_of(project).is_ok_and(|g| g.on) {
+            let _ = store.remove(project);
+            return false;
+        }
+        let root = PathBuf::from(project);
+        let (loaded, _) = self.nightly.configuration(&root);
+        for (name, want_hash) in &pending.sets {
+            let Ok((_, cur_hash)) = crate::checks_sets::find(&loaded, name) else {
+                return false;
+            };
+            if cur_hash != want_hash.as_str() {
+                return false;
+            }
+            let Some(last) = self.sets.last_run(project, name) else {
+                return false;
+            };
+            if last.hash != *want_hash || last.verdict != "pass" {
+                return false;
+            }
+        }
+        let mut body = pending.gate.clone();
+        body["path"] = json!(project);
+        body["on"] = json!(true);
+        if self.gate_set(&body).is_err() {
+            return false;
+        }
+        let _ = store.remove(project);
+        if pending.hook && self.gate_slot() == Some(false) {
+            if let Some(install) = self.gate.install_hook.get() {
+                let _ = install();
+            }
+        }
+        true
     }
 
     pub(crate) fn gate_set_if(

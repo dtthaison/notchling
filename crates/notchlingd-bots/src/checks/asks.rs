@@ -30,6 +30,9 @@ pub struct ChecksAsks {
 #[path = "setup.rs"]
 pub mod setup;
 
+#[path = "setup_pending.rs"]
+pub mod setup_pending;
+
 #[path = "offers.rs"]
 pub(crate) mod offers;
 
@@ -393,6 +396,10 @@ impl ChecksAsks {
                         "action": "setup",
                         "project": row.change["project"],
                         "done": result["done"],
+                        "gateOn": result.get("gateOn"),
+                        "pendingGate": result.get("pendingGate"),
+                        "failedStep": result.get("failedStep"),
+                        "firstLines": result.get("firstLines"),
                         "steps": result["steps"],
                     }),
                     Some("features_set") => json!({
@@ -537,3 +544,7 @@ impl Cited for ChecksAsks {
 )]
 #[path = "asks_tests.rs"]
 pub mod checks_asks_tests;
+
+#[cfg(test)]
+#[path = "setup_nothing_tests.rs"]
+mod setup_nothing_tests;

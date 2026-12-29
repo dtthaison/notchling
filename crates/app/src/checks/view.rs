@@ -20,6 +20,8 @@ use crate::sheets::view::Acts;
 
 #[path = "rules_view.rs"]
 mod rules_view;
+#[path = "view_setup.rs"]
+mod view_setup;
 const UPGRADES_EVERY_SECS: u64 = 10;
 
 pub struct ChecksView {
@@ -819,12 +821,7 @@ impl ChecksView {
             ));
         }
         if self.sets.sets.is_empty() && self.sets.load == Load::Ready && !self.sets.found {
-            return section.child(label(
-                t::settings::checks_sets_none(),
-                TypeRole::Label,
-                Ink::TextMuted,
-                a,
-            ));
+            return self.empty_sets(section, a, cx);
         }
         for (i, set) in self.sets.sets.iter().enumerate() {
             section = section.child(self.set_card(i, set, a, cx));

@@ -19,6 +19,22 @@ pub fn project_of(cwd: &Path) -> Option<PathBuf> {
     }
 }
 
+pub fn repo_or_dir(cwd: &Path, stop_at: &[PathBuf]) -> Option<PathBuf> {
+    let start = std::fs::canonicalize(cwd).ok()?;
+    let mut at = start.clone();
+    loop {
+        if stop_at.iter().any(|s| s == &at) || at.parent().is_none() {
+            return Some(start);
+        }
+        if at.join(".git").exists() {
+            return Some(at);
+        }
+        if !at.pop() {
+            return Some(start);
+        }
+    }
+}
+
 pub fn git(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
     let mut child = Command::new("git")
         .arg("-C")
