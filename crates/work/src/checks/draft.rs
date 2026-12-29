@@ -10,10 +10,25 @@ use super::model::{Layer, Stack};
 use super::packages;
 
 pub const UNSAFE_SCRIPT_ARGS: &[&str] = &[
-    "--fix", "--write", "-w", "--watch", "watch", "dev", "serve", "--ui", "--update", "-u",
+    "--fix",
+    "--write",
+    "-w",
+    "--watch",
+    "--watchAll",
+    "watch",
+    "dev",
+    "serve",
+    "--ui",
+    "--update",
+    "--updateSnapshot",
+    "-u",
+    "--apply",
+    "--apply-unsafe",
 ];
 pub const MAX_SCRIPT_SHOWN: usize = 240;
 const MAX_SCRIPT_DEPTH: usize = 3;
+const MAX_CARD_DEPTH: usize = 8;
+const MAX_SCRIPT_ENTRIES: usize = 32;
 const NPM_TEST_PLACEHOLDER: &str = "Error: no test specified";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,8 +94,6 @@ const STACK_FILES: &[&str] = &[
     "Cargo.toml",
     "rustfmt.toml",
     ".rustfmt.toml",
-    "pubspec.yaml",
-    "analysis_options.yaml",
     "go.mod",
     "go.sum",
     "pyproject.toml",
@@ -92,8 +105,6 @@ const STACK_FILES: &[&str] = &[
     ".mypy.ini",
     "pytest.ini",
     "conftest.py",
-    "Package.swift",
-    ".swiftlint.yml",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,20 +135,31 @@ pub fn draft_root_dir(root: &Path) -> Result<Draft, NoDraft> {
     draft(&RootFiles { root })
 }
 
-pub fn package_script_text(root: &Path, argv: &[String]) -> Option<String> {
-    if argv.len() != 3 || argv[1] != "run" {
-        return None;
-    }
-    if !matches!(argv[0].as_str(), "npm" | "pnpm" | "yarn" | "bun") {
-        return None;
-    }
+pub struct PackageScripts {
+    pub pm: String,
+    pub root: String,
+    pub entries: Vec<(String, String)>,
+}
+
+struct ScriptWalk {
+    entries: Vec<(String, String)>,
+    draft_ok: bool,
+}
+
+pub fn package_scripts(root: &Path, argv: &[String]) -> Option<PackageScripts> {
+    let (pm, name) = script_name_of(argv)?;
     let bytes = read_bytes_under(root, "package.json", MAX_READ)?;
     let value = serde_json::from_slice::<Value>(&bytes).ok()?;
-    value
-        .get("scripts")?
-        .get(argv[2].as_str())?
-        .as_str()
-        .map(str::to_string)
+    let scripts = value.get("scripts")?.as_object()?;
+    let walk = walk_scripts(name, scripts);
+    if walk.entries.is_empty() {
+        return None;
+    }
+    Some(PackageScripts {
+        pm: pm.to_string(),
+        root: name.to_string(),
+        entries: walk.entries,
+    })
 }
 
 pub fn script_preview(raw: &str, max_chars: usize) -> (String, usize) {
@@ -355,44 +377,59 @@ fn command_base(tok: &str) -> &str {
     tok.rsplit('/').next().unwrap_or(tok)
 }
 
-fn is_vitest_watch(tokens: &[String]) -> bool {
+fn program_and_args(tokens: &[String]) -> Option<(&str, &[String])> {
     let rest = skip_env_assignments(tokens);
-    let Some(first) = rest.first() else {
-        return false;
-    };
-    let (prog, args) = match command_base(first) {
-        "npx" | "bunx" => match rest.get(1) {
-            Some(p) => (command_base(p), &rest[2..]),
-            None => return false,
-        },
-        "pnpm" | "yarn" if rest.get(1).map(String::as_str) == Some("exec") => match rest.get(2) {
-            Some(p) => (command_base(p), &rest[3..]),
-            None => return false,
-        },
-        other => (other, &rest[1..]),
-    };
-    if prog != "vitest" {
-        return false;
+    let first = rest.first()?;
+    match command_base(first) {
+        "npx" | "bunx" => {
+            let p = rest.get(1)?;
+            Some((command_base(p), &rest[2..]))
+        }
+        "pnpm" | "yarn" if rest.get(1).map(String::as_str) == Some("exec") => {
+            let p = rest.get(2)?;
+            Some((command_base(p), &rest[3..]))
+        }
+        other => Some((other, &rest[1..])),
     }
-    !args.iter().any(|a| a == "run" || a == "--run")
+}
+
+fn is_unsafe_program(tokens: &[String]) -> bool {
+    let Some((prog, args)) = program_and_args(tokens) else {
+        return false;
+    };
+    matches!(prog, "run-s" | "run-p" | "npm-run-all")
+        || (prog == "react-scripts" && args.first().map(String::as_str) == Some("test"))
+}
+
+fn script_name_of(tokens: &[String]) -> Option<(&'static str, &str)> {
+    let first = command_base(tokens.first()?);
+    let pm = match first {
+        "npm" => "npm",
+        "pnpm" => "pnpm",
+        "yarn" => "yarn",
+        "bun" => "bun",
+        _ => return None,
+    };
+    let sub = tokens.get(1).map(String::as_str)?;
+    if matches!(sub, "run" | "run-script") {
+        let name = tokens.get(2).map(String::as_str)?;
+        return Some((pm, name));
+    }
+    if pm != "bun" && matches!(sub, "test" | "start" | "stop" | "restart") {
+        return Some((pm, sub));
+    }
+    if pm == "npm" && matches!(sub, "t" | "tst") {
+        return Some((pm, "test"));
+    }
+    if matches!(pm, "pnpm" | "yarn") && !sub.starts_with('-') && !matches!(sub, "exec" | "dlx") {
+        return Some((pm, sub));
+    }
+    None
 }
 
 fn called_script(tokens: &[String]) -> Option<Result<&str, ()>> {
     let rest = skip_env_assignments(tokens);
-    let first = command_base(rest.first()?);
-    let target = match first {
-        "npm" | "pnpm" | "yarn" | "bun" if rest.get(1).map(String::as_str) == Some("run") => {
-            rest.get(2).map(String::as_str)?
-        }
-        "pnpm" | "yarn" => {
-            let sub = rest.get(1).map(String::as_str)?;
-            if sub.starts_with('-') || matches!(sub, "exec" | "dlx") {
-                return None;
-            }
-            sub
-        }
-        _ => return None,
-    };
+    let (_, target) = script_name_of(rest)?;
     if safe_script_name(target) {
         Some(Ok(target))
     } else {
@@ -400,46 +437,130 @@ fn called_script(tokens: &[String]) -> Option<Result<&str, ()>> {
     }
 }
 
-fn script_is_safe(
+fn inspect_tokens(
+    tokens: &[String],
+    scripts: &Map<String, Value>,
+    depth: usize,
+    sub_depth: usize,
+    stack: &mut BTreeSet<String>,
+    entries: &mut Vec<(String, String)>,
+    draft_ok: &mut bool,
+) {
+    if tokens.is_empty() {
+        return;
+    }
+    if tokens.iter().any(|t| is_unsafe_arg(t)) || is_unsafe_program(tokens) {
+        *draft_ok = false;
+    }
+    if sub_depth < MAX_SCRIPT_DEPTH {
+        for tok in tokens {
+            if tok
+                .chars()
+                .any(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '\'' | '"'))
+            {
+                let nested = split_commands(tok);
+                let unchanged = nested.len() == 1 && nested[0].len() == 1 && nested[0][0] == *tok;
+                if !unchanged {
+                    for part in nested {
+                        inspect_tokens(
+                            &part,
+                            scripts,
+                            depth,
+                            sub_depth + 1,
+                            stack,
+                            entries,
+                            draft_ok,
+                        );
+                    }
+                }
+            }
+        }
+    }
+    if let Some(target) = called_script(tokens) {
+        match target {
+            Ok(target_name) => {
+                walk_one(
+                    target_name,
+                    scripts,
+                    depth + 1,
+                    false,
+                    stack,
+                    entries,
+                    draft_ok,
+                );
+            }
+            Err(()) => *draft_ok = false,
+        }
+    }
+}
+
+fn walk_one(
     name: &str,
     scripts: &Map<String, Value>,
     depth: usize,
+    is_lifecycle: bool,
     stack: &mut BTreeSet<String>,
-) -> bool {
+    entries: &mut Vec<(String, String)>,
+    draft_ok: &mut bool,
+) {
     let Some(body) = scripts.get(name).and_then(Value::as_str) else {
-        return false;
+        *draft_ok = false;
+        return;
     };
+    if !stack.insert(name.to_string()) {
+        *draft_ok = false;
+        return;
+    }
+    if entries.len() >= MAX_SCRIPT_ENTRIES {
+        *draft_ok = false;
+        stack.remove(name);
+        return;
+    }
+    if depth > MAX_SCRIPT_DEPTH {
+        *draft_ok = false;
+        if depth > MAX_CARD_DEPTH {
+            stack.remove(name);
+            return;
+        }
+    }
+    if !is_lifecycle {
+        let pre = format!("pre{name}");
+        if scripts.contains_key(&pre) {
+            walk_one(&pre, scripts, depth, true, stack, entries, draft_ok);
+        }
+    }
+    if !entries.iter().any(|(n, _)| n == name) {
+        entries.push((name.to_string(), body.to_string()));
+    }
     if body.trim().is_empty() || body.contains(NPM_TEST_PLACEHOLDER) {
-        return false;
+        *draft_ok = false;
     }
     for tokens in split_commands(body) {
-        if tokens.is_empty() {
-            continue;
-        }
-        if tokens.iter().any(|t| is_unsafe_arg(t)) {
-            return false;
-        }
-        if is_vitest_watch(&tokens) {
-            return false;
-        }
-        if let Some(target) = called_script(&tokens) {
-            let Ok(target_name) = target else {
-                return false;
-            };
-            if depth >= MAX_SCRIPT_DEPTH {
-                return false;
-            }
-            if !stack.insert(target_name.to_string()) {
-                return false;
-            }
-            let ok = script_is_safe(target_name, scripts, depth + 1, stack);
-            stack.remove(target_name);
-            if !ok {
-                return false;
-            }
+        inspect_tokens(&tokens, scripts, depth, 0, stack, entries, draft_ok);
+    }
+    if !is_lifecycle {
+        let post = format!("post{name}");
+        if scripts.contains_key(&post) {
+            walk_one(&post, scripts, depth, true, stack, entries, draft_ok);
         }
     }
-    true
+    stack.remove(name);
+}
+
+fn walk_scripts(name: &str, scripts: &Map<String, Value>) -> ScriptWalk {
+    let mut stack = BTreeSet::new();
+    let mut entries = Vec::new();
+    let mut draft_ok = true;
+    walk_one(
+        name,
+        scripts,
+        0,
+        false,
+        &mut stack,
+        &mut entries,
+        &mut draft_ok,
+    );
+    ScriptWalk { entries, draft_ok }
 }
 
 fn classify_script(name: &str, value: &str) -> Option<(u8, Layer)> {
@@ -485,9 +606,7 @@ fn draft_js(
         let Some((order, layer)) = classify_script(name, body) else {
             continue;
         };
-        let mut stack = BTreeSet::new();
-        stack.insert(name.clone());
-        if script_is_safe(name, scripts, 0, &mut stack) {
+        if walk_scripts(name, scripts).draft_ok {
             picked.push((order, name.clone(), layer));
         }
     }
@@ -538,31 +657,6 @@ fn draft_rust(
         test.push("--workspace".into());
     }
     push_step(out, used, "test", test, Layer::Tests);
-}
-
-fn draft_dart(files: &dyn Files, out: &mut Vec<DraftStep>, used: &mut BTreeSet<String>) {
-    let Some(pubspec) = files.read("pubspec.yaml", MAX_READ) else {
-        return;
-    };
-    let is_flutter = pubspec.lines().any(|line| {
-        let trimmed = line.trim();
-        trimmed == "flutter:" || trimmed == "sdk: flutter"
-    });
-    let tool = if is_flutter { "flutter" } else { "dart" };
-    push_step(
-        out,
-        used,
-        "analyze",
-        vec![tool.into(), "analyze".into()],
-        Layer::Static,
-    );
-    push_step(
-        out,
-        used,
-        "test",
-        vec![tool.into(), "test".into()],
-        Layer::Tests,
-    );
 }
 
 fn draft_go(paths: &BTreeSet<&str>, out: &mut Vec<DraftStep>, used: &mut BTreeSet<String>) {
@@ -642,30 +736,15 @@ fn draft_python(
     }
 }
 
-fn draft_swift(paths: &BTreeSet<&str>, out: &mut Vec<DraftStep>, used: &mut BTreeSet<String>) {
-    if !paths.contains("Package.swift") {
-        return;
-    }
-    if paths.contains(".swiftlint.yml") {
-        push_step(
-            out,
-            used,
-            "swiftlint",
-            vec!["swiftlint".into()],
-            Layer::Static,
-        );
-    }
-    push_step(
-        out,
-        used,
-        "test",
-        vec!["swift".into(), "test".into()],
-        Layer::Tests,
-    );
-}
-
 fn no_draft_reason(listing: &[String], files: &dyn Files, saw_package_json: bool) -> String {
     let found = packages::find(listing, files);
+    if found
+        .iter()
+        .any(|p| matches!(p.stack, Stack::Dart | Stack::Swift))
+    {
+        return "No check file was drafted for this Dart, Flutter or Swift project because their tools need to write outside the project. Pass one with --file <path>."
+            .to_string();
+    }
     if found.iter().any(|p| p.stack == Stack::C) {
         return "No check file was drafted for this C project. Pass one with --file <path>."
             .to_string();
@@ -691,12 +770,10 @@ pub fn draft(files: &dyn Files) -> Result<Draft, NoDraft> {
     let before_rust = steps.len();
     draft_rust(&paths, files, &mut steps, &mut used);
     let has_rust = steps.len() > before_rust;
-    draft_dart(files, &mut steps, &mut used);
     let before_go = steps.len();
     draft_go(&paths, &mut steps, &mut used);
     let has_go = steps.len() > before_go;
     draft_python(&paths, files, &mut steps, &mut used);
-    draft_swift(&paths, &mut steps, &mut used);
 
     if steps.is_empty() {
         return Err(NoDraft {

@@ -623,4 +623,7 @@ fn a_setup_script_card_line_shows_command_and_body_with_more_count() {
         &json!({"command": "npm run lint", "runs": "eslint src", "more": 12}),
     );
     assert_eq!(cut, "npm run lint\neslint src and 12 more characters");
+
+    let wt = fact_line_of("consent-checks-setup-worktrees", &json!({}));
+    assert!(wt.contains("Commit .notchling/checks.json"), "{wt}");
 }

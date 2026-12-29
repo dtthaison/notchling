@@ -63,6 +63,11 @@ fn run_drafted(tag: &str, tool: &str, files: &[(&str, &str)]) -> Option<Verdict>
         .into_iter()
         .find_map(|entry| entry.ok().filter(|(s, _)| s.name == "fast"))
         .expect("fast set");
+    let cargo_home = (tag == "rust").then(|| {
+        let path = dir.0.join("cargo-home");
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::canonicalize(&path).unwrap_or(path)
+    });
     let plan = RunPlan {
         project: std::fs::canonicalize(&project).unwrap_or(project),
         temp: std::fs::canonicalize(&temp).unwrap_or(temp),
@@ -71,7 +76,19 @@ fn run_drafted(tag: &str, tool: &str, files: &[(&str, &str)]) -> Option<Verdict>
         deny: Vec::new(),
         build: None,
     };
-    let result = run_set(&set, &plan, &|k| std::env::var(k).ok(), &|| Ok(()));
+    let result = run_set(
+        &set,
+        &plan,
+        &|k| {
+            if k == "CARGO_HOME" {
+                if let Some(ch) = &cargo_home {
+                    return Some(ch.display().to_string());
+                }
+            }
+            std::env::var(k).ok()
+        },
+        &|| Ok(()),
+    );
     assert_eq!(result.verdict, Verdict::Pass, "{tag}: {result:#?}");
     Some(result.verdict)
 }
@@ -124,50 +141,12 @@ fn real_runner_go_draft_passes() {
 
 #[test]
 fn real_runner_python_draft_passes() {
-    if !has_tool("pytest") {
-        eprintln!("skipped python: pytest is missing");
-        return;
-    }
     let _ = run_drafted(
         "python",
         "pytest",
         &[
             ("pyproject.toml", "[tool.pytest.ini_options]\n"),
             ("test_ok.py", "def test_ok():\n    assert 1 == 1\n"),
-        ],
-    );
-}
-
-#[test]
-fn real_runner_swift_draft_passes() {
-    let _ = run_drafted(
-        "swift",
-        "swift",
-        &[
-            (
-                "Package.swift",
-                "// swift-tools-version: 5.9\nimport PackageDescription\nlet package = Package(name: \"Demo\", targets: [.target(name: \"Demo\"), .testTarget(name: \"DemoTests\", dependencies: [\"Demo\"])])\n",
-            ),
-            ("Sources/Demo/Demo.swift", "public func ok() -> Int { 1 }\n"),
-            (
-                "Tests/DemoTests/DemoTests.swift",
-                "import XCTest\n@testable import Demo\nfinal class DemoTests: XCTestCase { func testOk() { XCTAssertEqual(ok(), 1) } }\n",
-            ),
-        ],
-    );
-}
-
-#[test]
-fn real_runner_dart_draft_passes() {
-    let _ = run_drafted(
-        "dart",
-        "dart",
-        &[
-            (
-                "pubspec.yaml",
-                "name: demo\nenvironment:\n  sdk: '>=3.0.0 <4.0.0'\n",
-            ),
-            ("lib/demo.dart", "int ok() => 1;\n"),
         ],
     );
 }

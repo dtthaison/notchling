@@ -190,19 +190,8 @@ fn each_stack_goes_from_no_file_to_gate_on_with_one_yes() {
         ),
         ("go", &[("go.mod", "module example.com/svc\n")]),
         (
-            "flutter",
-            &[(
-                "pubspec.yaml",
-                "name: app\ndependencies:\n  flutter:\n    sdk: flutter\n",
-            )],
-        ),
-        (
             "python",
             &[("pyproject.toml", "[tool.ruff]\n[tool.mypy]\n")],
-        ),
-        (
-            "swift",
-            &[("Package.swift", "// swift-tools-version: 5.9\n")],
         ),
     ];
 

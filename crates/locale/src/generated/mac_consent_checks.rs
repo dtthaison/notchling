@@ -79,6 +79,12 @@ pub mod words {
             CHECKS_SETUP_HOOK.get()
         }
 
+        pub const CHECKS_SETUP_WORKTREES: Text = Text(0x47b31f7e);
+
+        pub fn checks_setup_worktrees() -> &'static str {
+            CHECKS_SETUP_WORKTREES.get()
+        }
+
         pub fn checks_gate_off(project: &str) -> String {
             crate::format(Text(0x908b22e7), &[Arg::Str(project)])
         }
@@ -200,6 +206,7 @@ pub(super) const MODULE: Module = Module {
         ("consent-checks-setup-gate", Body::Parts(&[Part::Lit("Turn on Gate on Stop for "), Part::Str(0), Part::Lit(": the "), Part::Str(1), Part::Lit(" set runs each time Claude Code stops, with "), Part::Str(2), Part::Lit(" retries.")])),
         ("consent-checks-setup-feedback", Body::Parts(&[Part::Lit("Turn on check-failure replies for "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(", so a turn ending with failing checks receives the failure.")])),
         ("consent-checks-setup-hook", Body::Plain("Install Claude Code's Stop hook, keeping your other hooks and a backup of settings.json.")),
+        ("consent-checks-setup-worktrees", Body::Plain("Commit .notchling/checks.json before using git worktrees; until then, checks do not run in worktrees.")),
         ("consent-checks-gate-off", Body::Parts(&[Part::Lit("Turn Gate on Stop off for "), Part::Str(0), Part::Lit(". Claude Code then stops without the checks passing.")])),
         ("consent-checks-gate-set-retries", Body::Parts(&[Part::Lit("Gate on Stop for "), Part::Str(0), Part::Lit(": send the agent back up to "), Part::Str(1), Part::Lit(" times instead of "), Part::Str(2), Part::Lit(" before giving up.")])),
         ("consent-checks-gate-set-timeout-pass", Body::Parts(&[Part::Lit("Gate on Stop for "), Part::Str(0), Part::Lit(": when the checks run out of time, let the agent stop instead of sending it back.")])),

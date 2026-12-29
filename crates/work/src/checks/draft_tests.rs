@@ -206,22 +206,7 @@ fn drafts_cargo_workspace_and_rustfmt_when_configured() {
 }
 
 #[test]
-fn drafts_flutter_dart_go_python_and_swift() {
-    let flutter = MemFiles::new(&[(
-        "pubspec.yaml",
-        "name: app\ndependencies:\n  flutter:\n    sdk: flutter\n",
-    )]);
-    assert_eq!(
-        step_runs(&draft(&flutter).unwrap().text),
-        vec![vec!["flutter", "analyze"], vec!["flutter", "test"]]
-    );
-
-    let dart = MemFiles::new(&[("pubspec.yaml", "name: lib\n")]);
-    assert_eq!(
-        step_runs(&draft(&dart).unwrap().text),
-        vec![vec!["dart", "analyze"], vec!["dart", "test"]]
-    );
-
+fn drafts_go_and_python() {
     let go = MemFiles::new(&[("go.mod", "module example.com/svc\n")]);
     assert_eq!(
         step_runs(&draft(&go).unwrap().text),
@@ -250,20 +235,36 @@ fn drafts_flutter_dart_go_python_and_swift() {
         py_runs.contains(&vec!["mypy".into(), ".".into()]),
         "{py_runs:?}"
     );
+}
 
-    let swift = MemFiles::new(&[
-        ("Package.swift", "// swift-tools-version: 5.9\n"),
-        (".swiftlint.yml", "disabled_rules: []\n"),
-    ]);
-    let swift_runs = step_runs(&draft(&swift).unwrap().text);
-    assert!(
-        swift_runs.contains(&vec!["swiftlint".into()]),
-        "{swift_runs:?}"
-    );
-    assert!(
-        swift_runs.contains(&vec!["swift".into(), "test".into()]),
-        "{swift_runs:?}"
-    );
+#[test]
+fn dart_flutter_and_swift_return_no_draft_explaining_writes_outside() {
+    let cases = [
+        (
+            "flutter",
+            &[(
+                "pubspec.yaml",
+                "name: app\ndependencies:\n  flutter:\n    sdk: flutter\n",
+            )][..],
+        ),
+        ("dart", &[("pubspec.yaml", "name: lib\n")][..]),
+        (
+            "swift",
+            &[
+                ("Package.swift", "// swift-tools-version: 5.9\n"),
+                (".swiftlint.yml", "disabled_rules: []\n"),
+            ][..],
+        ),
+    ];
+    for (name, pairs) in cases {
+        let err = draft(&MemFiles::new(pairs)).expect_err(&format!("{name} must not draft"));
+        assert!(err.reason.contains("--file"), "{name}: {}", err.reason);
+        assert!(
+            err.reason.contains("outside the project"),
+            "{name}: {}",
+            err.reason
+        );
+    }
 }
 
 #[test]
@@ -331,8 +332,17 @@ fn skips_unsafe_package_scripts_placeholder_and_vitest_watch() {
         ("test", "vitest --ui"),
         ("test", "jest --update"),
         ("test", "jest -u"),
-        ("test", "vitest"),
-        ("test", "npx vitest"),
+        ("test", "jest --watchAll"),
+        ("test", "react-scripts test"),
+        ("check", r#"concurrently "tsc -w""#),
+        ("lint", r#"sh -c "eslint --fix .""#),
+        ("check", "biome check --apply ."),
+        ("check", "biome check --apply-unsafe ."),
+        ("test", "jest --updateSnapshot"),
+        ("check", "run-s format lint"),
+        ("check", "run-p lint test"),
+        ("check", "npm-run-all lint test"),
+        ("check", "npx run-s lint test"),
         ("test", r#"echo "Error: no test specified" && exit 1"#),
     ];
     for (name, body) in cases {
@@ -343,10 +353,31 @@ fn skips_unsafe_package_scripts_placeholder_and_vitest_watch() {
 
     let safe = MemFiles::new(&[(
         "package.json",
-        r#"{"scripts":{"lint":"eslint --fix-dry-run .","typecheck":"tsc --noEmit","check":"echo device-ok","test":"vitest run"}}"#,
+        r#"{"scripts":{"lint":"eslint --fix-dry-run .","typecheck":"tsc --noEmit","check":"echo device-ok","test":"vitest"}}"#,
     )]);
     let runs = step_runs(&draft(&safe).expect("safe scripts kept").text);
     assert_eq!(runs.len(), 4, "{runs:?}");
+
+    let npx_vitest = MemFiles::new(&[("package.json", r#"{"scripts":{"test":"npx vitest"}}"#)]);
+    assert_eq!(
+        step_runs(&draft(&npx_vitest).expect("npx vitest allowed").text),
+        vec![vec!["npm", "run", "test"]]
+    );
+}
+
+#[test]
+fn skips_scripts_whose_pre_or_post_hook_is_unsafe() {
+    let pre = MemFiles::new(&[(
+        "package.json",
+        r#"{"scripts":{"prelint":"eslint --fix .","lint":"eslint ."}}"#,
+    )]);
+    assert!(draft(&pre).is_err(), "unsafe prelint must skip lint");
+
+    let post = MemFiles::new(&[(
+        "package.json",
+        r#"{"scripts":{"lint":"eslint .","postlint":"prettier --write ."}}"#,
+    )]);
+    assert!(draft(&post).is_err(), "unsafe postlint must skip lint");
 }
 
 #[test]

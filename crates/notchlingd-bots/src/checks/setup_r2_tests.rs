@@ -286,6 +286,14 @@ fn pending_gate_blocks_offers_and_clears_on_not_now_deny_off_delete_and_change()
         .expect("setup card");
     let card_id = card["request"]["id"].as_str().unwrap().to_string();
     assert!(r_deny.consent.deny_by_app(&card_id));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while r_deny.checks.pending_setup(&r_deny.project).is_some() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "pending setup was not cleared after deny"
+        );
+        std::thread::yield_now();
+    }
     r_deny
         .checks
         .sets

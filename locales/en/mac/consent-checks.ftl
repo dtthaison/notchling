@@ -34,6 +34,8 @@ consent-checks-setup-gate = Turn on Gate on Stop for { $project }: the { $set } 
 consent-checks-setup-feedback = Turn on check-failure replies for { $tools } in { $project }, so a turn ending with failing checks receives the failure.
 # One line of the Set up checks card, shown when Claude Code's Stop hook is missing from its settings.
 consent-checks-setup-hook = Install Claude Code's Stop hook, keeping your other hooks and a backup of settings.json.
+# One line of the Set up checks card, shown when writing a new .notchling/checks.json: git worktrees only run the gate once that file is committed.
+consent-checks-setup-worktrees = Commit .notchling/checks.json before using git worktrees; until then, checks do not run in worktrees.
 # The card that asks you to turn Gate on Stop off. $project is the project folder.
 consent-checks-gate-off = Turn Gate on Stop off for { $project }. Claude Code then stops without the checks passing.
 # One line of the card that asks you to change Gate on Stop's settings: the retries. $project is the project folder; $to and $from are how many times the agent is sent back before the gate gives up, after and before the change.

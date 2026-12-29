@@ -10,7 +10,7 @@ use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, Tier};
 use notchling_work::checks::config::{self, CONFIG_PATH};
 use notchling_work::checks::draft::{
-    draft_dir, package_script_text, script_preview, stack_hash, MAX_SCRIPT_SHOWN,
+    draft_dir, package_scripts, script_preview, stack_hash, MAX_SCRIPT_SHOWN,
 };
 use notchling_work::checks::files::{probe_under, DiskFiles, Probe, MAX_SCRIPT};
 use notchling_work::checks::gate::RETRIES_RANGE;
@@ -158,25 +158,18 @@ pub(crate) fn resolve_project(
         stop_at.push(std::fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf()));
     }
     let repo = crate::checks_project::repo_or_dir(folder, &stop_at)?;
-    let main_of = |dir: &Path| {
-        if dir.join(".git").is_file() {
-            crate::delegate_checks::main_project(dir)
-        } else {
-            None
-        }
-    };
     if let Some(existing) = crate::checks_project::project_of(folder) {
         if existing.starts_with(&repo) {
-            if let Some(main) = main_of(&repo) {
-                if main.join(CONFIG_PATH).is_file() {
-                    return Some(main);
-                }
-            }
             return Some(existing);
         }
     }
-    if let Some(main) = main_of(&repo) {
-        return Some(main);
+    if repo.join(".git").is_file() {
+        if let Some(main) = notchling_work::checks::repo::main_root(&repo)
+            .map(|m| std::fs::canonicalize(&m).unwrap_or(m))
+            .filter(|m| m.is_dir())
+        {
+            return Some(main);
+        }
     }
     Some(repo)
 }
@@ -184,18 +177,25 @@ pub(crate) fn resolve_project(
 pub(crate) fn script_facts(root: &Path, set: &config::ResolvedSet) -> Vec<Value> {
     let mut out = Vec::new();
     for s in &set.steps {
-        let Some(raw) = package_script_text(root, &s.run) else {
+        let Some(found) = package_scripts(root, &s.run) else {
             continue;
         };
-        let (runs, more) = script_preview(&raw, MAX_SCRIPT_SHOWN);
-        let mut args = json!({
-            "command": s.run.join(" "),
-            "runs": runs,
-        });
-        if more > 0 {
-            args["more"] = json!(more);
+        for (name, raw) in found.entries {
+            let command = if name == found.root {
+                s.run.join(" ")
+            } else {
+                format!("{} run {name}", found.pm)
+            };
+            let (runs, more) = script_preview(&raw, MAX_SCRIPT_SHOWN);
+            let mut args = json!({
+                "command": command,
+                "runs": runs,
+            });
+            if more > 0 {
+                args["more"] = json!(more);
+            }
+            out.push(fact("consent-checks-setup-script", args));
         }
-        out.push(fact("consent-checks-setup-script", args));
     }
     out
 }
@@ -517,6 +517,7 @@ impl ChecksAsks {
                 "consent-checks-setup-write",
                 json!({"project": project, "file": CONFIG_PATH, "hash": spec.sha256}),
             ));
+            facts.push(fact("consent-checks-setup-worktrees", json!({})));
         }
         let mut shown_sets = Vec::new();
         for (name, hash) in &missing.sets {
@@ -602,7 +603,10 @@ impl ChecksAsks {
     pub(super) fn off_request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let who = self.consent.who(caller);
         session_of(&who)?;
-        let root = required_path(args, ops::CHECKS_GATE_REQUEST_OFF)?;
+        let given_root = required_path(args, ops::CHECKS_GATE_REQUEST_OFF)?;
+        let temp_roots = self.checks.offers.temp_roots();
+        let home = self.checks.sets.home.as_deref();
+        let root = resolve_project(&given_root, home, &temp_roots).unwrap_or(given_root);
         let project = root.display().to_string();
         let gate_on = self.checks.gate_settings_of(&project)?.on;
         let has_pending = self.checks.pending_setup(&root).is_some();

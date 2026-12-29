@@ -572,3 +572,7 @@ mod setup_nothing_tests;
 #[cfg(test)]
 #[path = "setup_r2_tests.rs"]
 mod setup_r2_tests;
+
+#[cfg(test)]
+#[path = "setup_r3_tests.rs"]
+mod setup_r3_tests;

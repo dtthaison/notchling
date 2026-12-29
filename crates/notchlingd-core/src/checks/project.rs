@@ -13,6 +13,9 @@ pub fn project_of(cwd: &Path) -> Option<PathBuf> {
         if at.join(CONFIG_PATH).is_file() {
             return Some(at);
         }
+        if std::fs::symlink_metadata(at.join(".git")).is_ok() {
+            return None;
+        }
         if !at.pop() {
             return None;
         }
