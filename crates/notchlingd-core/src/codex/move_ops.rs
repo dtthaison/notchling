@@ -1,9 +1,11 @@
 use super::lanes::{masked_label, rollout_of, StoreLanes};
+use super::owner::{OwnerRefusal, Owners};
 use super::{row_id, CodexOps, ID_PREFIX};
 use crate::acting_events::Target;
 use crate::acting_ops::{bad, text_arg};
 use notchling_engine::accounts::codex::store::lane::{
-    drop_session_account, session_lane, set_session_account_pruning, AccountIssue, LaneError,
+    drop_session_account, session_record, set_session_account_pruning, AccountIssue, LaneError,
+    Recorded,
 };
 use notchling_engine::accounts::ids::is_hex_id;
 use notchling_engine::providers::{AccountProvider, ProviderId};
@@ -214,10 +216,15 @@ impl CodexOps {
         if writer::locked_in_any(extra_homes.iter().map(PathBuf::as_path), &session) {
             return Err(failed(chat::codex_open_elsewhere(), "open_elsewhere"));
         }
-        let recorded = session_lane(lanes.data_dir(), &session).map_err(|err| match err {
+        let recorded = session_record(lanes.data_dir(), &session).map_err(|err| match err {
             LaneError::StoreBusy => failed(chat::codex_account_unavailable(), "store_busy"),
             _ => failed(chat::codex_move_record_damaged(), "record_damaged"),
         })?;
+        let (recorded, damaged) = match recorded {
+            Recorded::Lane(entry) | Recorded::Broken(entry) => (Some(entry), false),
+            Recorded::Nothing => (None, false),
+            Recorded::Damaged => (None, true),
+        };
         let state = lanes.store().state();
         let is_saved = |raw: &str| state.accounts.iter().any(|a| a.id == raw);
         if target_raw_id.as_deref().is_some_and(|raw| !is_saved(raw)) {
@@ -234,35 +241,22 @@ impl CodexOps {
         let home = &self.setup.home;
         let target_org = target_raw.and_then(|raw| lanes.account_org(raw, home));
         if target_raw.is_some() {
-            let session_org = match &recorded {
-                Some(entry) => lanes.session_organization(
-                    home,
-                    lanes.account_org(&entry.account, home),
-                    entry.organization.as_deref(),
-                    || Some(rollout.clone()),
-                ),
-                None => match state.active_id.as_deref().filter(|raw| is_saved(raw)) {
-                    Some(raw) => lanes.account_org(raw, home),
-                    None => lanes
-                        .folder_owner(home, || Some(rollout.clone()))
-                        .map(|owner| owner.organization),
-                },
+            let session_org =
+                lanes.owner_of_session(home, &state, recorded.as_ref(), || Some(rollout.clone()));
+            let owners = Owners {
+                session: session_org.as_deref(),
+                target: target_org.as_deref(),
+                following_active,
+                account_gone: recorded_removed || damaged,
             };
-            if !(following_active && recorded_removed && session_org.is_none()) {
-                let (Some(session_org), Some(target_org)) = (session_org, target_org.as_ref())
-                else {
-                    return Err(forbidden(
-                        chat::codex_move_unknown_organization(),
-                        "unknown_owner",
-                    ));
-                };
-                if session_org != *target_org {
-                    return Err(forbidden(
-                        chat::codex_move_other_organization(),
-                        "other_organization",
-                    ));
+            owners.check().map_err(|refusal| match refusal {
+                OwnerRefusal::Unknown => {
+                    forbidden(chat::codex_move_unknown_organization(), "unknown_owner")
                 }
-            }
+                OwnerRefusal::Other => {
+                    forbidden(chat::codex_move_other_organization(), "other_organization")
+                }
+            })?;
         }
 
         #[cfg(test)]

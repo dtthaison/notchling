@@ -40,12 +40,16 @@ fn codex_agent(id: &str) -> Agent {
     }
 }
 
-struct CaptureRoom(Mutex<mpsc::Sender<Value>>);
+struct CaptureRoom(Mutex<mpsc::Sender<[Value; 2]>>);
 
 impl Room for CaptureRoom {
-    fn publish(&self, _topic: &str, event: &str, data: &Value) {
+    fn publish(&self, topic: &str, event: &str, data: &Value) {
+        self.publish_by_tier(topic, event, data, data);
+    }
+
+    fn publish_by_tier(&self, _topic: &str, event: &str, app: &Value, agents: &Value) {
         if event == topics::SESSIONS_OTHERS {
-            let _ = lock(&self.0).send(data.clone());
+            let _ = lock(&self.0).send([app.clone(), agents.clone()]);
         }
     }
 
@@ -135,8 +139,17 @@ fn codex_account_record_is_read_once_per_list_and_per_change_event() {
         Arc::new(move || now.load(Ordering::SeqCst)),
         watch,
     );
-    let event = rx.recv_timeout(WAIT).expect("sessions.others event");
+    let [event, agents] = rx.recv_timeout(WAIT).expect("sessions.others event");
     every.close();
+    let text = agents.to_string();
+    for hidden in ["acct-0123456789abcdef", "a***@w***.com", "\"account\""] {
+        assert!(!text.contains(hidden), "{hidden} leaked in {text}");
+    }
+    for list in ["rows", "delegated"] {
+        let told = agents[list].as_array().unwrap();
+        assert_eq!(told.len(), event[list].as_array().unwrap().len());
+        assert!(told.iter().all(|row| row["accountRevision"] == 7));
+    }
     assert_eq!(event["rows"].as_array().unwrap().len(), 5);
     assert_eq!(event["delegated"].as_array().unwrap().len(), 2);
     let sent = event["rows"].as_array().unwrap().iter();

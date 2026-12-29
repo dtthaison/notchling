@@ -502,6 +502,8 @@ chat-codex-turn-not-started = { -brand-codex } didn't start the turn.
 chat-codex-account-busy = This { -brand-codex } account is busy in another job. Try again when it finishes.
 chat-codex-account-signed-out = This { -brand-codex } account is signed out. Sign in again in Logins and Lanes.
 chat-codex-account-removed = This { -brand-codex } account was removed.
+# Stands where an account's name goes on the card that asks to move a Codex session: the account the session uses now was removed from Notchling. The card's line reads like "… from a removed account to a***@b***.com".
+chat-codex-removed-account = a removed account
 chat-codex-account-unsupported = Running this { -brand-codex } account separately isn't supported on this system.
 chat-codex-account-unavailable = This { -brand-codex } account can't be used right now.
 # Shown when moving a Codex session to another account is refused because a turn of that session is currently running.

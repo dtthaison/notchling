@@ -1,9 +1,11 @@
+use super::owner::KeptFolders;
+use super::row_accounts::{unavailable_account, PinnedRows};
 use super::{row_id, ID_PREFIX};
 use crate::limits_ops::LimitsOps;
 use crate::reads_ops::mask_email;
 use notchling_engine::accounts::codex::store::lane::{
-    read_record, session_account, AccountIssue, LaneEnded, LaneError, LaneLease, LaneStart,
-    SessionLane,
+    read_record, session_account, AccountIssue, LaneEnded, LaneError, LaneLease, LaneRecord,
+    LaneStart,
 };
 use notchling_engine::accounts::codex::CodexStore;
 use notchling_engine::accounts::ids::AccountIds;
@@ -14,10 +16,9 @@ use notchling_engine::organizations::{Kind, Organizations};
 use notchling_engine::providers::{AccountProvider, LimitsNote, ProviderId, ProviderState};
 use notchling_engine::tools::codex::list::find_rollout;
 use notchling_engine::tools::codex::turn_lane::{LaneIssue, TurnAccount, TurnLanes, TurnLease};
-use notchling_engine::transcript::codex::meta;
 use notchling_engine::transcript::util::now_secs;
 use notchling_locale::chat;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
@@ -25,31 +26,6 @@ use std::sync::{Arc, Weak};
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
 pub type CodexAccountLookup = Arc<dyn Fn(&str) -> PinnedRows + Send + Sync>;
 pub type CodexAccountsLookup = Arc<dyn Fn() -> PinnedRows + Send + Sync>;
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PinnedRows {
-    pub revision: u64,
-    pub accounts: HashMap<String, (String, String)>,
-}
-
-impl PinnedRows {
-    pub fn mark(&self, row: &str, value: &mut Value) {
-        let Some(fields) = value.as_object_mut() else {
-            return;
-        };
-        if let Some((id, label)) = self.accounts.get(row) {
-            fields.insert("account".to_string(), json!({"id": id, "label": label}));
-        }
-        if self.revision > 0 && row.starts_with(ID_PREFIX) {
-            fields.insert("accountRevision".to_string(), json!(self.revision));
-        }
-    }
-}
-
-pub(super) struct FolderOwner {
-    pub organization: String,
-    pub assigned: bool,
-}
 
 pub(super) fn rollout_of(
     shared_sessions: &Path,
@@ -101,6 +77,7 @@ pub struct StoreLanes {
     limits: Weak<LimitsOps>,
     clock: Clock,
     links_supported: bool,
+    pub(super) folders: KeptFolders,
 }
 
 impl StoreLanes {
@@ -122,6 +99,7 @@ impl StoreLanes {
             limits: Arc::downgrade(limits),
             clock,
             links_supported: cfg!(unix),
+            folders: KeptFolders::default(),
         }
     }
 
@@ -174,7 +152,15 @@ impl StoreLanes {
         resolved.known.then_some(resolved.id)
     }
 
-    fn account_entry(&self, state: &ProviderState, raw_id: &str) -> Option<(String, String)> {
+    pub(super) fn now(&self) -> f64 {
+        (self.clock)()
+    }
+
+    pub(super) fn account_entry(
+        &self,
+        state: &ProviderState,
+        raw_id: &str,
+    ) -> Option<(String, String)> {
         let opaque = self.ids.id(ProviderId::CODEX, raw_id)?;
         let email = state
             .accounts
@@ -193,22 +179,26 @@ impl StoreLanes {
         }
     }
 
-    fn pinned_rows(&self, revision: u64, entries: &[SessionLane]) -> PinnedRows {
+    fn pinned_rows(&self, record: &LaneRecord) -> PinnedRows {
         let mut rows = PinnedRows {
-            revision,
+            revision: record.revision,
             accounts: HashMap::new(),
         };
-        if entries.is_empty() {
-            return rows;
+        if !record.sessions.is_empty() {
+            let state = self.store.state();
+            rows.accounts = record
+                .sessions
+                .iter()
+                .filter_map(|entry| {
+                    let pair = self.account_entry(&state, &entry.account)?;
+                    Some((row_id(&entry.session), pair))
+                })
+                .collect();
         }
-        let state = self.store.state();
-        rows.accounts = entries
-            .iter()
-            .filter_map(|entry| {
-                let pair = self.account_entry(&state, &entry.account)?;
-                Some((row_id(&entry.session), pair))
-            })
-            .collect();
+        for broken in &record.broken {
+            let row = row_id(&broken.readable.session);
+            rows.accounts.insert(row, unavailable_account());
+        }
         rows
     }
 
@@ -218,7 +208,10 @@ impl StoreLanes {
         };
         let mut record = read_record(&self.data_dir);
         record.sessions.retain(|entry| entry.session == session);
-        self.pinned_rows(record.revision, &record.sessions)
+        record
+            .broken
+            .retain(|broken| broken.readable.session == session);
+        self.pinned_rows(&record)
     }
 
     pub fn session_account_entry(&self, row: &str) -> Option<(String, String)> {
@@ -231,70 +224,7 @@ impl StoreLanes {
     }
 
     pub fn session_accounts_map(&self) -> PinnedRows {
-        let record = read_record(&self.data_dir);
-        self.pinned_rows(record.revision, &record.sessions)
-    }
-
-    pub(super) fn folder_owner(
-        &self,
-        home: &Path,
-        rollout: impl FnOnce() -> Option<PathBuf>,
-    ) -> Option<FolderOwner> {
-        let view = Organizations::new(&self.data_dir).with_home(home).view();
-        if view.is_closed() {
-            return None;
-        }
-        let told = meta(&rollout()?.to_string_lossy())?;
-        let found = view.folder_here(Path::new(&told.cwd), home);
-        Some(FolderOwner {
-            assigned: found.folder.is_some(),
-            organization: found.organization,
-        })
-    }
-
-    pub(super) fn session_organization(
-        &self,
-        home: &Path,
-        present: Option<String>,
-        recorded: Option<&str>,
-        rollout: impl FnOnce() -> Option<PathBuf>,
-    ) -> Option<String> {
-        present.or_else(|| recorded.map(str::to_owned)).or_else(|| {
-            self.folder_owner(home, rollout)
-                .filter(|owner| owner.assigned)
-                .map(|owner| owner.organization)
-        })
-    }
-
-    pub fn sessions_json(&self, home: &Path) -> Value {
-        let entries = read_record(&self.data_dir).sessions;
-        let mut sessions = Map::new();
-        if entries.is_empty() {
-            return Value::Object(sessions);
-        }
-        let state = self.store.state();
-        let shared = self.store.shared_sessions_dir();
-        let lane_homes = self.store.lane_homes();
-        let mut present: HashMap<&str, Option<String>> = HashMap::new();
-        for entry in &entries {
-            let Some((id, label)) = self.account_entry(&state, &entry.account) else {
-                continue;
-            };
-            let own = present
-                .entry(entry.account.as_str())
-                .or_insert_with(|| self.account_org(&entry.account, home))
-                .clone();
-            let organization =
-                self.session_organization(home, own, entry.organization.as_deref(), || {
-                    rollout_of(&shared, &lane_homes, &entry.session)
-                });
-            let mut told = json!({"account": {"id": id, "label": label}});
-            if let Some(organization) = organization {
-                told["organization"] = json!(organization);
-            }
-            sessions.insert(row_id(&entry.session), told);
-        }
-        Value::Object(sessions)
+        self.pinned_rows(&read_record(&self.data_dir))
     }
 
     pub fn session_accounts_lookup(self: &Arc<Self>) -> CodexAccountsLookup {

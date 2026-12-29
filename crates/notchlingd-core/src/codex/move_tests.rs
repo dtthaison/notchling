@@ -113,6 +113,12 @@ impl Room for NotifyingRoom {
         self.cv.notify_all();
     }
 
+    fn publish_by_tier(&self, topic: &str, event: &str, app: &Value, agents: &Value) {
+        let _guard = self.gate.lock().unwrap();
+        self.inner.publish_by_tier(topic, event, app, agents);
+        self.cv.notify_all();
+    }
+
     fn can_answer(&self) -> bool {
         self.inner.can_answer()
     }
@@ -881,3 +887,6 @@ mod round2;
 
 #[path = "move_review_tests.rs"]
 mod review;
+
+#[path = "move_repair_tests.rs"]
+mod repair;

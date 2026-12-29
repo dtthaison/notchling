@@ -366,6 +366,11 @@ impl Room for AccountTap {
         self.inner.publish_to(owner, topic, event, data);
     }
 
+    fn publish_by_tier(&self, topic: &str, event: &str, app: &Value, agents: &Value) {
+        self.inner.publish_by_tier(topic, event, app, agents);
+        self.follow.saw(topic, event, app);
+    }
+
     fn can_answer(&self) -> bool {
         self.inner.can_answer()
     }

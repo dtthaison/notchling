@@ -82,6 +82,9 @@ pub const TOPICS: [&str; 2] = [topics::PROMPTS, topics::SETTINGS];
 pub trait Room: Send + Sync {
     fn publish(&self, topic: &str, event: &str, data: &Value);
     fn publish_to(&self, _owner: &str, _topic: &str, _event: &str, _data: &Value) {}
+    fn publish_by_tier(&self, topic: &str, event: &str, _app: &Value, agents: &Value) {
+        self.publish(topic, event, agents);
+    }
     fn turned_off(&self) -> Vec<String> {
         Vec::new()
     }

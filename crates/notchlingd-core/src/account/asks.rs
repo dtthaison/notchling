@@ -79,6 +79,9 @@ pub trait Book: Send + Sync {
     fn codex_session_account(&self, _session: &str) -> Result<Option<String>, String> {
         Ok(None)
     }
+    fn codex_session_org(&self, _session: &str) -> Option<String> {
+        None
+    }
     fn codex_account_issue(&self, _raw: &str) -> Option<String> {
         None
     }

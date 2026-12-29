@@ -21,8 +21,8 @@ events below. `start` (up to 80 bytes) is the app's own id for this one start, s
 earlier start of the same draft is never taken for a later one's: the `starting` reply and the
 late events (`named`, `not_started`) carry it back, and the reply then has `pid`, the daemon that
 runs the start. Without `start` the reply and the events are as before. Events, on topic `tools`: `codex.turn {id, session, state: started | queued |
-ended | failed, waiting?, error?}` and `session.changed {id, session, row}` ([`topics`]); the
-ends of the jobs that outlast a reply are in `codex_slow.rs`.
+ended | failed, waiting?, error?}` and `session.changed {id, session, row}` ([`topics`]; only the
+app's copy of `row` has `account`, see `sessions.others` in `daemon_wiring.md`); the ends of the jobs that outlast a reply are in `codex_slow.rs`.
 
 What a caller may name is narrow, since whoever holds the app tier for a moment shouldn't be
 able to point a sandboxed-but-writable agent anywhere or pass Codex options:

@@ -2,7 +2,7 @@ use super::*;
 use crate::late_reply;
 use crate::outbox_ops::SendArgs;
 use crate::outbox_runners::Delivery;
-use notchling_engine::accounts::codex::store::lane::drop_session_account;
+use notchling_engine::accounts::codex::store::lane::forget_session;
 use notchling_engine::tools::codex::turn_lane::LaneIssue;
 use notchling_engine::tools::codex::writer;
 use notchling_locale::chat;
@@ -416,7 +416,7 @@ impl DeleteJob {
         if let Some(outbox) = &self.outbox {
             outbox.remove_session(&row_id(&self.session));
         }
-        let _ = drop_session_account(&self.data_dir, &self.session);
+        let _ = forget_session(&self.data_dir, &self.session);
         Ok(())
     }
 }

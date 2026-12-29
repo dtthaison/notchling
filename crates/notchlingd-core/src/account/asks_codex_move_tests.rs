@@ -3,6 +3,7 @@ use super::*;
 use crate::consent_testkit::{agent_caller, app_caller};
 use notchling_engine::providers::ProviderAccount;
 use notchling_engine::sessions::AgentTarget;
+use notchling_locale::chat;
 
 const CODEX_SESSION: &str = "codex:019a5c3e-e2e0-7bbb-8ccc-000000000201";
 const CODEX_RAW: &str = "019a5c3e-e2e0-7bbb-8ccc-000000000201";
@@ -363,4 +364,79 @@ fn codex_move_refuses_when_active_account_or_organization_changes_after_card_ope
         )
         .unwrap_err();
     assert_eq!(reason(&err), "stale");
+}
+
+const GONE: &str = "c9c9-gone";
+
+fn on_a_removed_account(tag: &str, organization: Option<&str>) -> Rig {
+    let r = setup(tag);
+    r.book.with(|w| {
+        w.codex_records.insert(CODEX_RAW.into(), GONE.into());
+        let owner = organization.map(str::to_owned);
+        w.codex_orgs.insert(CODEX_RAW.into(), owner);
+    });
+    r
+}
+
+#[test]
+fn a_removed_account_of_another_organization_opens_no_card() {
+    let r = on_a_removed_account("codex-move-gone-other", Some(OTHER));
+    for to in ["active".to_string(), r.codex(C2)] {
+        let err = r
+            .ask("move", json!({"session": CODEX_SESSION, "to": to}))
+            .unwrap_err();
+        assert_eq!(reason(&err), "never", "{to}");
+        let told = json!({"message": err.message, "data": err.data}).to_string();
+        for hidden in [GONE, OTHER, r.codex(GONE).as_str()] {
+            assert!(!told.contains(hidden), "{hidden} leaked in {told}");
+        }
+    }
+    assert!(r.inbox.items().is_empty());
+}
+
+#[test]
+fn a_removed_account_of_no_known_organization_only_goes_back_to_the_active_one() {
+    let r = on_a_removed_account("codex-move-gone-unknown", None);
+    let err = r
+        .ask("move", json!({"session": CODEX_SESSION, "to": r.codex(C2)}))
+        .unwrap_err();
+    assert_eq!(reason(&err), "unknown_owner");
+    assert!(r.inbox.items().is_empty());
+    r.card("move", json!({"session": CODEX_SESSION, "to": "active"}));
+}
+
+#[test]
+fn a_card_for_a_removed_account_never_names_it() {
+    let r = on_a_removed_account("codex-move-gone-words", Some(ORG));
+    let to = r.codex(C2);
+    let opened = r
+        .ask("move", json!({"session": CODEX_SESSION, "to": to}))
+        .unwrap();
+    assert_eq!(opened["state"], "waiting");
+    let id = opened["request"]["id"].as_str().unwrap();
+    let row = r.row(id);
+    let card = json!({"change": row.change, "facts": row.facts}).to_string();
+    for told in [opened.to_string(), card] {
+        for hidden in [GONE, r.codex(GONE).as_str()] {
+            assert!(!told.contains(hidden), "{hidden} leaked in {told}");
+        }
+    }
+    let facts = opened["request"]["facts"].as_array().unwrap();
+    let line = facts
+        .iter()
+        .find(|f| f["line"] == "consent-account-move-codex")
+        .unwrap();
+    assert_eq!(line["args"]["before"], chat::codex_removed_account());
+}
+
+#[test]
+fn an_agent_never_moves_a_session_while_the_record_is_damaged() {
+    let r = setup("codex-move-damaged");
+    r.book.with(|w| w.codex_damaged = true);
+    for to in ["active".to_string(), r.codex(C2)] {
+        let err = r
+            .ask("move", json!({"session": CODEX_SESSION, "to": to}))
+            .unwrap_err();
+        assert_eq!(reason(&err), "unavailable", "{to}");
+    }
 }

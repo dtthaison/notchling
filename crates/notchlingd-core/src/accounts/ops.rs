@@ -249,12 +249,23 @@ impl Ctx {
         json!({"on": self.flag.is_on(), "active": snap.active, "accounts": accounts})
     }
 
-    fn lanes_json(&self) -> Value {
-        let lanes: Vec<Value> = self.store.env().lanes.all().iter().map(lane_json).collect();
-        let mut reply = json!({"lanes": lanes});
+    fn own_lanes(&self) -> Value {
+        let lanes = self.store.env().lanes.all();
+        json!(lanes.iter().map(lane_json).collect::<Vec<_>>())
+    }
+
+    fn tell_lanes(&self, data: &mut Value) {
+        data["lanes"] = self.own_lanes();
         if let Some((codex, home)) = self.codex_lanes.get() {
-            reply["codexLanesSupported"] = json!(codex.supported());
-            reply["codexAccounts"] = json!(codex.accounts_json(home));
+            data["codexLanesSupported"] = json!(codex.supported());
+            data["codexAccounts"] = json!(codex.accounts_json(home));
+        }
+    }
+
+    fn lanes_json(&self) -> Value {
+        let mut reply = json!({});
+        self.tell_lanes(&mut reply);
+        if let Some((codex, home)) = self.codex_lanes.get() {
             reply["codexSessions"] = codex.sessions_json(home);
         }
         reply
@@ -262,14 +273,7 @@ impl Ctx {
 
     fn changed(&self) {
         let mut data = self.snapshot_json(&self.store.snapshot());
-        let lanes = self.lanes_json();
-        data["lanes"] = lanes["lanes"].clone();
-        if let Some(codex) = lanes.get("codexAccounts") {
-            data["codexAccounts"] = codex.clone();
-        }
-        if let Some(supported) = lanes.get("codexLanesSupported") {
-            data["codexLanesSupported"] = supported.clone();
-        }
+        self.tell_lanes(&mut data);
         self.room
             .publish(topics::ACCOUNTS, topics::ACCOUNTS_CHANGED, &data);
     }
@@ -599,7 +603,7 @@ impl OpGroup for AccountsOps {
                     if let Some(moved) = done.lane_move {
                         reply["laneMoved"] = json!({"lane": moved.lane,
                             "from": moved.from, "to": moved.to});
-                        reply["lanes"] = ctx.lanes_json()["lanes"].clone();
+                        reply["lanes"] = ctx.own_lanes();
                     }
                     ctx.done(reply)
                 })

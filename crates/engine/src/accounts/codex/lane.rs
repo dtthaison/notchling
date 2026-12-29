@@ -12,9 +12,10 @@ use std::sync::{Arc, MutexGuard, TryLockError, Weak};
 use std::time::{Duration, Instant};
 
 pub use super::lane_record::{
-    bound_record, drop_session_account, read_record, record_turn, record_turn_pruning,
-    session_account, session_lane, set_session_account, set_session_account_pruning, LaneRecord,
-    SessionLane, DAMAGED_DOC, MAX_SESSIONS, MAX_TURNS, RECORD_DOC, RECORD_VERSION,
+    bound_record, drop_session_account, forget_session, read_record, record_turn,
+    record_turn_pruning, session_account, session_lane, session_record, set_session_account,
+    set_session_account_pruning, BrokenLane, LaneRecord, Recorded, SessionLane, DAMAGED_DOC,
+    MAX_SESSIONS, MAX_TURNS, RECORD_DOC, RECORD_VERSION,
 };
 
 pub const OP_WAIT: Duration = Duration::from_secs(2);

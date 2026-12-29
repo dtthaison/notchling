@@ -287,6 +287,48 @@ fn removed_recorded_account_keeps_follow_active_without_other_org_accounts() {
     }));
 }
 
+fn follow_row(
+    s: &Snapshot,
+    pinned: Option<&SessionAccount>,
+    recorded: Option<&str>,
+) -> Option<&'static str> {
+    let menu = account_menu(s, pinned, recorded, false).expect("menu");
+    assert_eq!(menu.targets[0].place, Place::Active);
+    menu.target_disabled(0)
+}
+
+#[test]
+fn follow_is_off_when_no_one_knows_the_organization_of_the_active_login() {
+    let unknown = Some(t::chat::codex_move_unknown_organization());
+    let mut s = snap();
+    s.codex_accounts[0].organization = None;
+    let own = acct("acct-2222222222222222", "s***@e***.com");
+    let removed = acct("acct-9999999999999999", "g***@e***.com");
+    assert_eq!(follow_row(&s, Some(&own), None), unknown);
+    assert_eq!(follow_row(&s, Some(&removed), Some("personal")), unknown);
+    assert_eq!(follow_row(&s, Some(&removed), None), None);
+    assert_eq!(follow_row(&s, None, None), None);
+    let waiting = account_menu(&s, Some(&own), None, true).expect("menu");
+    assert_eq!(
+        waiting.target_disabled(0),
+        Some(t::chat::codex_move_wait_turn())
+    );
+
+    s.providers.providers[0].active_id = None;
+    assert_eq!(follow_row(&s, Some(&own), None), None);
+}
+
+#[test]
+fn follow_is_off_for_a_saved_account_of_no_known_organization() {
+    let unknown = Some(t::chat::codex_move_unknown_organization());
+    let own = acct("acct-2222222222222222", "s***@e***.com");
+    let mut s = snap();
+    s.codex_accounts[1].organization = None;
+    assert_eq!(follow_row(&s, Some(&own), None), unknown);
+    s.codex_accounts[0].organization = None;
+    assert_eq!(follow_row(&s, Some(&own), None), unknown);
+}
+
 #[test]
 fn unavailable_account_without_opaque_id_is_disabled() {
     let mut s = snap();

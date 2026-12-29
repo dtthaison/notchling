@@ -1681,6 +1681,12 @@ pub mod words {
             CODEX_ACCOUNT_REMOVED.get()
         }
 
+        pub const CODEX_REMOVED_ACCOUNT: Text = Text(0xdbdaacf6);
+
+        pub fn codex_removed_account() -> &'static str {
+            CODEX_REMOVED_ACCOUNT.get()
+        }
+
         pub const CODEX_ACCOUNT_UNSUPPORTED: Text = Text(0xb64872d1);
 
         pub fn codex_account_unsupported() -> &'static str {
@@ -5942,6 +5948,7 @@ pub(super) const MODULE: Module = Module {
         ("chat-codex-account-busy", Body::Plain("This Codex account is busy in another job. Try again when it finishes.")),
         ("chat-codex-account-signed-out", Body::Plain("This Codex account is signed out. Sign in again in Logins and Lanes.")),
         ("chat-codex-account-removed", Body::Plain("This Codex account was removed.")),
+        ("chat-codex-removed-account", Body::Plain("a removed account")),
         ("chat-codex-account-unsupported", Body::Plain("Running this Codex account separately isn't supported on this system.")),
         ("chat-codex-account-unavailable", Body::Plain("This Codex account can't be used right now.")),
         ("chat-codex-move-running", Body::Plain("This Codex session is running a turn. Wait until it finishes before moving it.")),

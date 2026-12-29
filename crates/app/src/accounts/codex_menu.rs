@@ -76,6 +76,20 @@ fn limit_detail(account: &CodexLaneAccount, s: &Snapshot) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
 }
 
+fn follow_refused(
+    s: &Snapshot,
+    pinned: &SessionAccount,
+    session: Option<&str>,
+) -> Option<&'static str> {
+    let active = active_raw(s)?;
+    match (session, organization_of(s, Some(active))) {
+        (Some(session), Some(active)) if session == active => None,
+        (Some(_), Some(_)) => Some(t::chat::codex_move_other_organization()),
+        (None, _) if pinned_lane(s, pinned).is_none() => None,
+        _ => Some(t::chat::codex_move_unknown_organization()),
+    }
+}
+
 pub fn account_menu(
     s: &Snapshot,
     pinned: Option<&SessionAccount>,
@@ -88,17 +102,14 @@ pub fn account_menu(
     let organization =
         organization_of(s, raw_id(s, pinned)).or(recorded.filter(|_| pinned.is_some()));
     let wait = running.then(t::chat::codex_move_wait_turn);
-    let elsewhere = organization
-        .zip(organization_of(s, active_raw(s)))
-        .filter(|(session, active)| session != active)
-        .map(|_| t::chat::codex_move_other_organization());
+    let refused = pinned.and_then(|pinned| follow_refused(s, pinned, organization));
     let mut targets = vec![Target {
         title: t::chat::codex_follow_active().to_owned(),
         place: Place::Active,
         account: None,
     }];
     let mut details = vec![None];
-    let mut disabled = vec![wait.or(elsewhere)];
+    let mut disabled = vec![wait.or(refused)];
     let mut current = pinned.is_none().then_some(0);
     let listed = s
         .codex_accounts

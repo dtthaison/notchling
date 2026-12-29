@@ -160,6 +160,11 @@ impl Book for LiveBook {
         session_account(lanes.data_dir(), session).map_err(|err| err.to_string())
     }
 
+    fn codex_session_org(&self, session: &str) -> Option<String> {
+        let (codex, _) = self.codex.as_ref()?;
+        codex.session_owner(session)
+    }
+
     fn codex_account_issue(&self, raw: &str) -> Option<String> {
         let (codex, _) = self.codex.as_ref()?;
         let lanes = codex.store_lanes()?;

@@ -4,9 +4,10 @@ use crate::tools::codex::list::rollout_session;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const RECORD_DOC: &str = "accounts/codex-lanes";
@@ -14,6 +15,8 @@ pub const DAMAGED_DOC: &str = "accounts/codex-lanes-damaged";
 pub const RECORD_VERSION: u32 = 1;
 pub const MAX_TURNS: usize = 32;
 pub const MAX_SESSIONS: usize = 512;
+
+static SEEN: LazyLock<Mutex<HashMap<PathBuf, u64>>> = LazyLock::new(Mutex::default);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +31,35 @@ pub struct SessionLane {
     pub unknown: Map<String, Value>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrokenLane {
+    pub readable: SessionLane,
+    raw: Value,
+}
+
+impl BrokenLane {
+    fn of(raw: Value) -> BrokenLane {
+        let text = |key: &str| raw.get(key).and_then(Value::as_str).map(str::to_owned);
+        BrokenLane {
+            readable: SessionLane {
+                session: text("session").unwrap_or_default(),
+                account: text("account").unwrap_or_default(),
+                organization: text("organization"),
+                ..SessionLane::default()
+            },
+            raw,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Recorded {
+    Nothing,
+    Lane(SessionLane),
+    Broken(SessionLane),
+    Damaged,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaneRecord {
     #[serde(default)]
@@ -36,6 +68,8 @@ pub struct LaneRecord {
     pub revision: u64,
     #[serde(default)]
     pub sessions: Vec<SessionLane>,
+    #[serde(skip)]
+    pub broken: Vec<BrokenLane>,
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
 }
@@ -44,6 +78,24 @@ fn empty_record() -> LaneRecord {
     LaneRecord {
         version: RECORD_VERSION,
         ..LaneRecord::default()
+    }
+}
+
+fn seen_revisions() -> MutexGuard<'static, HashMap<PathBuf, u64>> {
+    SEEN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn seen_revision(data_dir: &Path) -> u64 {
+    seen_revisions().get(data_dir).copied().unwrap_or(0)
+}
+
+fn note_revision(data_dir: &Path, revision: u64) {
+    let mut seen = seen_revisions();
+    match seen.get_mut(data_dir) {
+        Some(last) => *last = revision.max(*last),
+        None => {
+            seen.insert(data_dir.to_path_buf(), revision);
+        }
     }
 }
 
@@ -74,18 +126,44 @@ enum ParseError {
 }
 
 fn parse_doc(text: &str) -> Result<LaneRecord, ParseError> {
-    let record: LaneRecord = serde_json::from_str(text).map_err(|_| ParseError::Damaged)?;
+    let mut fields: Map<String, Value> =
+        serde_json::from_str(text).map_err(|_| ParseError::Damaged)?;
+    let listed = fields.remove("sessions");
+    let mut record: LaneRecord =
+        serde_json::from_value(Value::Object(fields)).map_err(|_| ParseError::Damaged)?;
     if record.version != 0 && record.version != RECORD_VERSION {
         return Err(ParseError::NewerVersion);
     }
+    let listed = match listed {
+        None => Vec::new(),
+        Some(Value::Array(listed)) => listed,
+        Some(_) => return Err(ParseError::Damaged),
+    };
+    for raw in listed {
+        match SessionLane::deserialize(&raw) {
+            Ok(lane) => record.sessions.push(lane),
+            Err(_) => record.broken.push(BrokenLane::of(raw)),
+        }
+    }
     Ok(bound_record(record))
+}
+
+fn encode_doc(record: LaneRecord) -> serde_json::Result<String> {
+    let bounded = bound_record(record);
+    let mut fields = serde_json::to_value(&bounded)?;
+    if let Some(listed) = fields.get_mut("sessions").and_then(Value::as_array_mut) {
+        listed.extend(bounded.broken.into_iter().map(|broken| broken.raw));
+    }
+    serde_json::to_string(&fields)
 }
 
 pub fn read_record(data_dir: &Path) -> LaneRecord {
     let Ok(Some(text)) = store::doc(data_dir, RECORD_DOC) else {
         return empty_record();
     };
-    parse_doc(&text).unwrap_or_else(|_| empty_record())
+    let record = parse_doc(&text).unwrap_or_else(|_| empty_record());
+    note_revision(data_dir, record.revision);
+    record
 }
 
 fn edit_record(
@@ -106,6 +184,7 @@ fn edit_record(
                 }
             },
         };
+        let broken = record.broken.len();
         let changed = match change(&mut record) {
             Ok(changed) => changed,
             Err(err) => {
@@ -117,21 +196,24 @@ fn edit_record(
             revision.set(record.revision);
             return Ok(vec![DocChange::Keep, DocChange::Keep]);
         }
-        record.revision = next_revision(record.revision);
+        record.revision = next_revision(record.revision.max(seen_revision(data_dir)));
         revision.set(record.revision);
-        let bounded = bound_record(record);
-        let encoded = serde_json::to_string(&bounded).map_err(|_| {
+        let repaired = record.broken.len() < broken;
+        let encoded = encode_doc(record).map_err(|_| {
             cause.set(Some(LaneError::Files));
             "lane record encode failed".to_owned()
         })?;
-        let backup = match damaged {
+        let backup = match damaged.or_else(|| docs[0].clone().filter(|_| repaired)) {
             Some(raw) => DocChange::Set(raw),
             None => DocChange::Keep,
         };
         Ok(vec![DocChange::Set(encoded), backup])
     });
     match result {
-        Ok(()) => Ok(revision.get()),
+        Ok(()) => {
+            note_revision(data_dir, revision.get());
+            Ok(revision.get())
+        }
         Err(_) => Err(cause.get().unwrap_or(LaneError::StoreBusy)),
     }
 }
@@ -188,16 +270,20 @@ fn ensure_capacity(
     session: &str,
     existing: Option<&HashSet<String>>,
 ) -> Result<(), LaneError> {
-    if record.sessions.iter().any(|entry| entry.session == session) {
+    let named = |entry: &SessionLane| entry.session == session;
+    if record.sessions.iter().any(named) || record.broken.iter().any(|b| named(&b.readable)) {
         return Ok(());
     }
-    if record.sessions.len() < MAX_SESSIONS {
+    if record.sessions.len() + record.broken.len() < MAX_SESSIONS {
         return Ok(());
     }
     if let Some(ids) = existing {
         record.sessions.retain(|entry| ids.contains(&entry.session));
+        record
+            .broken
+            .retain(|broken| ids.contains(&broken.readable.session));
     }
-    if record.sessions.len() >= MAX_SESSIONS {
+    if record.sessions.len() + record.broken.len() >= MAX_SESSIONS {
         return Err(LaneError::Full);
     }
     Ok(())
@@ -208,20 +294,38 @@ pub fn session_account(data_dir: &Path, session: &str) -> Result<Option<String>,
 }
 
 pub fn session_lane(data_dir: &Path, session: &str) -> Result<Option<SessionLane>, LaneError> {
+    match session_record(data_dir, session)? {
+        Recorded::Nothing => Ok(None),
+        Recorded::Lane(lane) => Ok(Some(lane)),
+        Recorded::Broken(_) | Recorded::Damaged => Err(LaneError::Files),
+    }
+}
+
+pub fn session_record(data_dir: &Path, session: &str) -> Result<Recorded, LaneError> {
     if session.is_empty() {
-        return Ok(None);
+        return Ok(Recorded::Nothing);
     }
     let Some(text) = store::doc(data_dir, RECORD_DOC).map_err(|_| LaneError::StoreBusy)? else {
-        return Ok(None);
+        return Ok(Recorded::Nothing);
     };
-    let record = parse_doc(&text).map_err(|_| LaneError::Files)?;
-    Ok(record
-        .sessions
-        .into_iter()
-        .find(|entry| entry.session == session))
+    let record = match parse_doc(&text) {
+        Ok(record) => record,
+        Err(ParseError::Damaged) => return Ok(Recorded::Damaged),
+        Err(ParseError::NewerVersion) => return Err(LaneError::Files),
+    };
+    let named = |entry: &SessionLane| entry.session == session;
+    let mut broken = record.broken.into_iter().map(|broken| broken.readable);
+    if let Some(entry) = broken.find(named) {
+        return Ok(Recorded::Broken(entry));
+    }
+    let lane = record.sessions.into_iter().find(named);
+    Ok(lane.map_or(Recorded::Nothing, Recorded::Lane))
 }
 
 fn take_lane(record: &mut LaneRecord, session: &str, account: &str) -> SessionLane {
+    record
+        .broken
+        .retain(|broken| broken.readable.session != session);
     let mut entry = record
         .sessions
         .iter()
@@ -315,16 +419,31 @@ fn record_turn_inner(
     .map(drop)
 }
 
+fn drop_lane(record: &mut LaneRecord, session: &str) -> bool {
+    let before = record.sessions.len() + record.broken.len();
+    record.sessions.retain(|entry| entry.session != session);
+    record
+        .broken
+        .retain(|broken| broken.readable.session != session);
+    record.sessions.len() + record.broken.len() != before
+}
+
 pub fn drop_session_account(data_dir: &Path, session: &str) -> Result<u64, LaneError> {
     if session.is_empty() {
         return Err(LaneError::InvalidInput);
     }
-    if matches!(store::doc(data_dir, RECORD_DOC), Ok(None)) {
-        return Ok(0);
-    }
     edit_record(data_dir, |record| {
-        let before = record.sessions.len();
-        record.sessions.retain(|entry| entry.session != session);
-        Ok(record.sessions.len() != before)
+        let behind = record.revision < seen_revision(data_dir).max(1);
+        Ok(drop_lane(record, session) || behind)
     })
+}
+
+pub fn forget_session(data_dir: &Path, session: &str) -> Result<(), LaneError> {
+    if session.is_empty() {
+        return Err(LaneError::InvalidInput);
+    }
+    if matches!(store::doc(data_dir, RECORD_DOC), Ok(None)) {
+        return Ok(());
+    }
+    edit_record(data_dir, |record| Ok(drop_lane(record, session))).map(drop)
 }

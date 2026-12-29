@@ -1,4 +1,5 @@
 use super::lanes::masked_label;
+use super::{OwnerRefusal, Owners};
 use crate::account_asks::{bad_why, forbidden, unknown_owner, Book, Plan, ACCOUNT_MOVING_BUSY};
 use notchling_engine::organizations::Kind;
 use notchling_engine::providers::{ProviderId, ProviderState};
@@ -9,6 +10,7 @@ use serde_json::{json, Value};
 
 const SESSION_PREFIX: &str = "codex:";
 const ACTIVE: &str = "active";
+const REMOVED: &str = "removed";
 
 pub(crate) fn handles(session: &str, to: &str) -> bool {
     session.starts_with(SESSION_PREFIX)
@@ -116,12 +118,29 @@ pub(crate) fn plan(input: MoveArgs<'_>) -> Result<Plan, ApiError> {
     }
     let is_saved = |raw: &str| state.accounts.iter().any(|a| a.id == raw);
     let mut orgs = vec![book.folder_org(&agent.cwd)];
-    if let Some(raw) = from_raw.filter(|raw| is_saved(raw)) {
-        orgs.push(owner_of(book, raw).ok_or_else(unknown_owner)?);
+    let from_removed = recorded.as_deref().is_some_and(|raw| !is_saved(raw));
+    let from_org = match from_raw.filter(|raw| is_saved(raw)) {
+        Some(raw) => Some(owner_of(book, raw).ok_or_else(unknown_owner)?),
+        None => book.codex_session_org(raw_session),
+    };
+    let dest_org = match dest_raw {
+        Some(raw) => Some(owner_of(book, raw).ok_or_else(unknown_owner)?),
+        None => None,
+    };
+    if dest_raw.is_some() {
+        let owners = Owners {
+            session: from_org.as_deref(),
+            target: dest_org.as_deref(),
+            following_active: to == ACTIVE,
+            account_gone: from_removed,
+        };
+        owners.check().map_err(|refusal| match refusal {
+            OwnerRefusal::Unknown => unknown_owner(),
+            OwnerRefusal::Other => refuse_other_org(),
+        })?;
     }
-    if let Some(raw) = dest_raw {
-        orgs.push(owner_of(book, raw).ok_or_else(unknown_owner)?);
-    }
+    orgs.extend(from_org);
+    orgs.extend(dest_org);
     if !orgs.iter().all(|org| org == mine) {
         return Err(refuse_other_org());
     }
@@ -161,13 +180,20 @@ pub(crate) fn plan(input: MoveArgs<'_>) -> Result<Plan, ApiError> {
         }
     }
 
-    let (from_id, from_shown) = match from_raw.and_then(|raw| account_view(book, state, raw)) {
-        Some((id, label)) => (id, label),
-        None => (ACTIVE.to_string(), ACTIVE.to_string()),
+    let gone = || {
+        let shown = chat::codex_removed_account();
+        (REMOVED.to_string(), shown.to_string())
     };
-    let from_record_id = recorded
-        .as_deref()
-        .and_then(|raw| book.id(ProviderId::CODEX, raw));
+    let (from_id, from_shown) = match from_raw.filter(|raw| is_saved(raw)) {
+        Some(raw) => account_view(book, state, raw),
+        None => from_removed.then(gone),
+    }
+    .unwrap_or_else(|| (ACTIVE.to_string(), ACTIVE.to_string()));
+    let from_record_id = match recorded.as_deref() {
+        Some(_) if from_removed => Some(REMOVED.to_string()),
+        Some(raw) => book.id(ProviderId::CODEX, raw),
+        None => None,
+    };
     let (to_id, to_shown) = if to == ACTIVE {
         let shown = dest_raw
             .and_then(|raw| account_view(book, state, raw))

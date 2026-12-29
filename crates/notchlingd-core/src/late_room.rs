@@ -45,6 +45,14 @@ impl Room for LateRoom {
         }
     }
 
+    fn publish_by_tier(&self, topic: &str, event: &str, app: &Value, agents: &Value) {
+        self.2.note(event, app);
+        if let Some(handle) = self.handle() {
+            handle.publish_by_tier(topic, event, app, agents);
+        }
+        self.1.relay(now_ms(), topic, event, agents);
+    }
+
     fn turned_off(&self) -> Vec<String> {
         self.2.names()
     }

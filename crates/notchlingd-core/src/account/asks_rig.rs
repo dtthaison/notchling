@@ -51,6 +51,8 @@ pub(super) struct World {
     pub refresh: Result<(), String>,
     pub codex_sessions: Vec<Agent>,
     pub codex_records: std::collections::HashMap<String, String>,
+    pub codex_damaged: bool,
+    pub codex_orgs: std::collections::HashMap<String, Option<String>>,
     pub codex_issues: std::collections::HashMap<String, String>,
     pub codex_busy: std::collections::HashMap<String, String>,
     pub codex_supported: bool,
@@ -187,6 +189,8 @@ pub(super) fn world() -> World {
         refresh: Ok(()),
         codex_sessions: Vec::new(),
         codex_records: std::collections::HashMap::new(),
+        codex_damaged: false,
+        codex_orgs: std::collections::HashMap::new(),
         codex_issues: std::collections::HashMap::new(),
         codex_busy: std::collections::HashMap::new(),
         codex_supported: true,
@@ -334,7 +338,20 @@ impl Book for FakeBook {
     }
     fn codex_session_account(&self, session: &str) -> Result<Option<String>, String> {
         self.tick();
-        Ok(self.with(|w| w.codex_records.get(session).cloned()))
+        self.with(|w| match w.codex_damaged {
+            true => Err("damaged".to_string()),
+            false => Ok(w.codex_records.get(session).cloned()),
+        })
+    }
+    fn codex_session_org(&self, session: &str) -> Option<String> {
+        self.tick();
+        if let Some(told) = self.with(|w| w.codex_orgs.get(session).cloned()) {
+            return told;
+        }
+        let row = format!("codex:{session}");
+        let sessions = self.with(|w| w.codex_sessions.clone());
+        let agent = sessions.into_iter().find(|a| a.id == row)?;
+        Some(self.folder_org(&agent.cwd))
     }
     fn codex_account_issue(&self, raw: &str) -> Option<String> {
         self.tick();

@@ -648,7 +648,8 @@ impl RoomSink {
     }
 
     fn changed(&self, session: &str, working: bool) {
-        self.room.publish(
+        row_accounts::publish_rows(
+            self.room.as_ref(),
             topics::TOOLS,
             topics::SESSION_CHANGED,
             &json!({"id": row_id(session), "session": session, "row": self.row(session, working)}),
@@ -698,7 +699,15 @@ impl TurnSink for RoomSink {
 
 #[path = "lanes.rs"]
 mod lanes;
-pub use lanes::{masked_label, CodexAccountsLookup, PinnedRows, StoreLanes};
+pub use lanes::{masked_label, CodexAccountsLookup, StoreLanes};
+
+#[path = "owner.rs"]
+mod owner;
+pub(crate) use owner::{OwnerRefusal, Owners};
+
+#[path = "row_accounts.rs"]
+mod row_accounts;
+pub use row_accounts::{keep_accounts, publish_rows, PinnedRows};
 
 #[path = "move_ops.rs"]
 mod move_ops;
