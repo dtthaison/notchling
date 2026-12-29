@@ -2,12 +2,13 @@ use super::model::{ActionId, Item, Kind, OutcomeState, State, DISK_LOW_ID_PREFIX
 
 pub const NEVER_ENDS_KEY: &str = "never_ends";
 
-const NOTICES_THAT_INFORM: [&str; 24] = [
+const NOTICES_THAT_INFORM: [&str; 25] = [
     "bot-budget-unknown:",
     "bot-budget:",
     "bot-build:parked-",
     "bot-digest:",
     "bot-limit:",
+    "bot-review-failed:",
     "bot-secret-ending:",
     "bot-secret-own:",
     "bot-unreadable:",

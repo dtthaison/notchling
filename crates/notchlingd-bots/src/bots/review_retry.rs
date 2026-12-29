@@ -233,7 +233,19 @@ impl ReviewHeads {
         };
         match self.repost(ctx, repo, root, pull, &row) {
             Repost::Done(out) if out.posted() => OneReview::Reviewed,
-            _ => OneReview::Skipped,
+            Repost::Done(out) => {
+                let why = out.reason.as_deref().unwrap_or("unknown");
+                ctx.keep_reason(&format!("Could not repost the saved review: {why}."));
+                OneReview::Skipped
+            }
+            Repost::Busy => {
+                ctx.keep_reason("This pull request is already being reviewed.");
+                OneReview::Skipped
+            }
+            Repost::Unavailable => {
+                ctx.keep_reason("Could not repost the saved review.");
+                OneReview::Skipped
+            }
         }
     }
 }

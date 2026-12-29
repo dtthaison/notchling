@@ -265,6 +265,20 @@ impl BotStore {
         Ok(found.is_some())
     }
 
+    pub fn last_reviewed_ms(&self, project: &str) -> Result<Option<i64>, StoreError> {
+        let db = self.lock();
+        let found: Option<i64> = db
+            .query_row(
+                "SELECT created_ms FROM bot_reviews
+                 WHERE project = ?1 AND too_large = 0 AND verdict NOT IN ('failed', 'too_large')
+                 ORDER BY created_ms DESC, n DESC LIMIT 1",
+                [project],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(found)
+    }
+
     pub fn add_pipeline_review(&self, r: &ReviewRow) -> Result<bool, StoreError> {
         let db = self.lock();
         let added = db.execute(

@@ -93,8 +93,8 @@ impl OneHead {
 
 pub fn outcome_of(one: OneReview) -> RecipeOutcome {
     match one {
-        OneReview::Reviewed | OneReview::AlreadyDone => RecipeOutcome::Pass,
-        OneReview::NotWanted | OneReview::Capped => RecipeOutcome::Blocked,
+        OneReview::Reviewed | OneReview::AlreadyDone | OneReview::Capped => RecipeOutcome::Pass,
+        OneReview::NotWanted => RecipeOutcome::Blocked,
         OneReview::Skipped | OneReview::Limit | OneReview::Stopped => RecipeOutcome::Failed,
     }
 }

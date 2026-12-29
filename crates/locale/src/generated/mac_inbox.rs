@@ -965,6 +965,14 @@ pub mod words {
             BOTS_NO_PICK_DETAIL.get()
         }
 
+        pub fn bots_review_failed_title(project: &str) -> String {
+            crate::format(Text(0xc3119160), &[Arg::Str(project)])
+        }
+
+        pub fn bots_review_failed_detail(count: &str, reason: &str) -> String {
+            crate::format(Text(0x04bd2cd7), &[Arg::Str(count), Arg::Str(reason)])
+        }
+
         pub fn bots_plan_failed_title(project: &str) -> String {
             crate::format(Text(0x0f906cb9), &[Arg::Str(project)])
         }
@@ -1315,6 +1323,8 @@ pub(super) const MODULE: Module = Module {
         ("inbox-bots-grant-detail", Body::Parts(&[Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(" stops working when it ends. Install the bot again to renew it.")])),
         ("inbox-bots-no-pick-title", Body::Plain("Maintainer bots have no model to review with")),
         ("inbox-bots-no-pick-detail", Body::Plain("Turn on Claude Code or Antigravity in Settings > Delegation, and check the models in Models & Costs.")),
+        ("inbox-bots-review-failed-title", Body::Parts(&[Part::Lit("The Reviewer keeps failing in "), Part::Str(0)])),
+        ("inbox-bots-review-failed-detail", Body::Parts(&[Part::Lit("It failed "), Part::Str(0), Part::Lit(" times in a row. Last reason: "), Part::Str(1)])),
         ("inbox-bots-plan-failed-title", Body::Parts(&[Part::Lit("The Planner could not plan an issue in "), Part::Str(0)])),
         ("inbox-bots-plan-failed-detail", Body::Plain("It tried twice and stopped. Open the item in Bots, add a note and retry it.")),
         ("inbox-bots-plan-settings-unreadable", Body::Parts(&[Part::Lit("The Planner could not verify the Claude settings in "), Part::Str(0), Part::Lit(".")])),

@@ -55,8 +55,10 @@ impl Dispatcher {
         }
         let item = recipe.item(&trigger);
         let items: Vec<String> = item.iter().cloned().collect();
-        self.admit_from(false, &instance, recipe.as_ref(), &items, now)
-            .map_err(NowRefusal::Skipped)?;
+        if let Err(why) = self.admit_from(false, &instance, recipe.as_ref(), &items, now) {
+            self.record_hold(&trigger.id, now, why);
+            return Err(NowRefusal::Skipped(why));
+        }
         if !self.permitted(&instance, generation) {
             return Err(NowRefusal::Off);
         }
@@ -68,8 +70,10 @@ impl Dispatcher {
             RunStart::Started(run) => {
                 let id = run.id.clone();
                 if self.launch(&instance, &trigger, recipe, run, items, (now, generation)) {
+                    self.clear_hold(&trigger.id);
                     Ok(id)
                 } else {
+                    self.record_hold(&trigger.id, now, Why::Lease);
                     Err(NowRefusal::Skipped(Why::Lease))
                 }
             }

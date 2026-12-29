@@ -343,6 +343,10 @@ inbox-bots-grant-detail = { $bot } in { $project } stops working when it ends. I
 inbox-bots-no-pick-title = Maintainer bots have no model to review with
 # The line under that title: what to do.
 inbox-bots-no-pick-detail = Turn on Claude Code or Antigravity in Settings > Delegation, and check the models in Models & Costs.
+# Title of an Inbox notice: the Reviewer failed several times in a row in a project. $project is the project's name.
+inbox-bots-review-failed-title = The Reviewer keeps failing in { $project }
+# The line under that title: how many times it failed and the last plain reason. $count is a number and $reason is short text.
+inbox-bots-review-failed-detail = It failed { $count } times in a row. Last reason: { $reason }
 # Title of an Inbox notice: the Planner of the maintainer bots failed twice to plan an issue, so the item is blocked. $project is the project's name.
 inbox-bots-plan-failed-title = The Planner could not plan an issue in { $project }
 # The line under that title: what to do.
