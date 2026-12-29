@@ -365,6 +365,26 @@ impl BotStore {
             .optional()?)
     }
 
+    pub fn last_failed_run(
+        &self,
+        bot: &str,
+        project: &str,
+    ) -> Result<Option<(i64, Option<String>)>, StoreError> {
+        Ok(self
+            .lock()
+            .query_row(
+                "SELECT COALESCE(r.ended_ms, r.started_ms), r.note
+                 FROM bot_runs r
+                 JOIN bot_triggers t ON t.id = r.trigger_id
+                 WHERE t.bot = ?1 AND t.project = ?2 AND r.outcome IN ('failed', 'blocked')
+                 ORDER BY COALESCE(r.ended_ms, r.started_ms) DESC, r.rowid DESC
+                 LIMIT 1",
+                params![bot, project],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
     pub fn recent_runs(
         &self,
         bot: Option<&str>,

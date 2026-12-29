@@ -16,7 +16,7 @@ use notchling_local_api::{ops, ApiError, Client, ClientError, ClientKind};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -25,6 +25,10 @@ const NESTED_DEPTH: &str = "1";
 
 pub trait DelegateRunner: Send + Sync {
     fn run(&self, args: &[String]) -> (i32, String, String);
+
+    fn run_stoppable(&self, args: &[String], _stop: Arc<AtomicBool>) -> (i32, String, String) {
+        self.run(args)
+    }
 
     fn records(&self) -> Vec<Delegation> {
         Vec::new()
@@ -82,7 +86,37 @@ impl DelegateRunner for RealDelegate {
     }
 
     fn run(&self, args: &[String]) -> (i32, String, String) {
-        let mut deps = real::deps(&self.folders, self.stop.clone());
+        self.run_with_stop(args, self.stop.clone())
+    }
+
+    fn run_stoppable(&self, args: &[String], stop: Arc<AtomicBool>) -> (i32, String, String) {
+        let combined = Arc::new(AtomicBool::new(
+            self.stop.load(Ordering::SeqCst) || stop.load(Ordering::SeqCst),
+        ));
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let daemon_stop = self.stop.clone();
+        let merged = combined.clone();
+        std::thread::spawn(move || loop {
+            if daemon_stop.load(Ordering::SeqCst) || stop.load(Ordering::SeqCst) {
+                merged.store(true, Ordering::SeqCst);
+                return;
+            }
+            if !matches!(
+                done_rx.recv_timeout(Duration::from_millis(50)),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            ) {
+                return;
+            }
+        });
+        let result = self.run_with_stop(args, combined);
+        drop(done_tx);
+        result
+    }
+}
+
+impl RealDelegate {
+    fn run_with_stop(&self, args: &[String], stop: Arc<AtomicBool>) -> (i32, String, String) {
+        let mut deps = real::deps(&self.folders, stop);
         deps.quota_switch = Some(self.quota.clone());
         deps.pool = Some(self.quota.clone());
         let ctx = Context {

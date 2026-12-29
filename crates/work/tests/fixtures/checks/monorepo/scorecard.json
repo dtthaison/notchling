@@ -1,6 +1,6 @@
 {
   "project": "monorepo",
-  "detectorVersion": 1,
+  "detectorVersion": 2,
   "stacks": [
     "rust",
     "typescript",
@@ -65,6 +65,10 @@
         },
         {
           "item": "race",
+          "state": "n.a."
+        },
+        {
+          "item": "sanitizers",
           "state": "n.a."
         },
         {
@@ -150,6 +154,10 @@
           "state": "n.a."
         },
         {
+          "item": "sanitizers",
+          "state": "n.a."
+        },
+        {
           "item": "assertions",
           "state": "missing"
         },
@@ -232,6 +240,10 @@
           "state": "n.a."
         },
         {
+          "item": "sanitizers",
+          "state": "n.a."
+        },
+        {
           "item": "assertions",
           "state": "missing"
         },
@@ -311,6 +323,10 @@
         },
         {
           "item": "race",
+          "state": "n.a."
+        },
+        {
+          "item": "sanitizers",
           "state": "n.a."
         },
         {
@@ -534,6 +550,12 @@
         },
         {
           "item": "race",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "sanitizers",
           "core": false,
           "state": "n.a.",
           "evidence": []

@@ -315,3 +315,82 @@ fn a_bots_own_run_is_no_row_alive_or_ended() {
     assert_eq!(ids(poll(&mut monitor, &w.roots, &[])), ["mine"]);
     assert_eq!(ids(poll(&mut monitor, &w.roots, &[42])), ["mine"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_live_own_run_counts_for_awake_without_a_row() {
+    let w = world(None);
+    let session = |id: &str, pid: u32, status: &str, cwd: &str| {
+        w.tmp.write(
+            &format!("home/.claude/sessions/{pid}.json"),
+            &format!(
+                r#"{{"sessionId":"{id}","pid":{pid},"status":"{status}","cwd":"{cwd}","statusUpdatedAt":{}}}"#,
+                NOW - 1000
+            ),
+        );
+    };
+    session("helper", 42, "busy", OWN_RUN);
+    session("idle", 43, "idle", OWN_RUN);
+    let mut monitor = Monitor::default();
+    assert!(poll(&mut monitor, &w.roots, &[]).is_empty());
+    assert_eq!(monitor.own_working(), 1);
+    assert!(poll(&mut monitor, &w.roots, &[42]).is_empty());
+    assert_eq!(monitor.own_working(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_reused_pid_with_a_different_proc_start_does_not_count_for_awake() {
+    use super::fresh::Process;
+    let w = world(None);
+    w.tmp.write(
+        "home/.claude/sessions/42.json",
+        &format!(
+            r#"{{"sessionId":"helper","pid":42,"status":"busy","cwd":"{OWN_RUN}","procStart":"Tue Nov 03 08:00:00 2026","startedAt":1793692800000,"statusUpdatedAt":{}}}"#,
+            NOW - 1000
+        ),
+    );
+    let mut monitor = Monitor::default();
+    let probes = Probes {
+        is_alive: &alive,
+        host_app: &no_host,
+    };
+    let reused = |pid: u32| {
+        if pid == 42 {
+            Process::Ours {
+                started_ms: Some(1_793_692_800_000 + 3_600_000),
+                ticks: None,
+            }
+        } else {
+            Process::Gone
+        }
+    };
+    assert!(monitor
+        .poll_with_process(&w.roots, &probes, &reused, NOW)
+        .is_empty());
+    assert_eq!(monitor.own_working(), 0);
+    let same = |pid: u32| {
+        if pid == 42 {
+            Process::Ours {
+                started_ms: Some(1_793_692_800_000),
+                ticks: None,
+            }
+        } else {
+            Process::Gone
+        }
+    };
+    assert!(monitor
+        .poll_with_process(&w.roots, &probes, &same, NOW)
+        .is_empty());
+    assert_eq!(monitor.own_working(), 1);
+    let zombie = |_pid: u32| Process::Gone;
+    assert!(monitor
+        .poll_with_process(&w.roots, &probes, &zombie, NOW)
+        .is_empty());
+    assert_eq!(monitor.own_working(), 0);
+    let other_user = |_pid: u32| Process::Other;
+    assert!(monitor
+        .poll_with_process(&w.roots, &probes, &other_user, NOW)
+        .is_empty());
+    assert_eq!(monitor.own_working(), 0);
+}

@@ -56,6 +56,7 @@ fn rig() -> Rig {
                 work: Box::new(move || Work {
                     codex_turns: c.load(Ordering::SeqCst),
                     agy_sessions: 0,
+                    bot_runs: 0,
                 }),
             },
             Box::new(power.clone()),
@@ -97,6 +98,27 @@ fn a_codex_turn_notchling_runs_holds_it_too() {
     r.codex.store(1, Ordering::SeqCst);
     assert_eq!(r.awake.tick_once(), Outcome::Held(Kind::System));
     r.codex.store(0, Ordering::SeqCst);
+    assert_eq!(r.awake.tick_once(), Outcome::Released);
+}
+
+#[test]
+fn a_bots_own_run_holds_the_mac_awake_while_running_and_respects_off() {
+    let r = rig();
+    let bot = Arc::new(AtomicUsize::new(0));
+    let seen = bot.clone();
+    r.awake
+        .add_own_runs(Box::new(move || seen.load(Ordering::SeqCst)));
+    r.set(Mode::Off, false);
+    r.awake.set_own_sessions(1);
+    assert_eq!(r.awake.tick_once(), Outcome::Unchanged);
+    assert_eq!(r.awake.holding(), None);
+    r.set(Mode::WhileWorking, false);
+    assert_eq!(r.awake.tick_once(), Outcome::Held(Kind::System));
+    r.awake.set_own_sessions(0);
+    assert_eq!(r.awake.tick_once(), Outcome::Released);
+    bot.store(1, Ordering::SeqCst);
+    assert_eq!(r.awake.tick_once(), Outcome::Held(Kind::System));
+    bot.store(0, Ordering::SeqCst);
     assert_eq!(r.awake.tick_once(), Outcome::Released);
 }
 

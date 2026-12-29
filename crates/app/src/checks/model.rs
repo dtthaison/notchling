@@ -223,6 +223,7 @@ pub fn eval_state(state: &str) -> &'static str {
         "asked" => t::settings::checks_evals_asked(),
         "running" => t::settings::checks_evals_running(),
         "declined" => t::settings::checks_evals_declined(),
+        "stopped" => t::settings::checks_evals_stopped(),
         _ => t::settings::checks_evals_failed(),
     }
 }
@@ -437,7 +438,15 @@ pub fn summary(card: &Scorecard) -> String {
 
 pub fn stacks(card: &Scorecard) -> String {
     if card.stacks.is_empty() {
-        return t::settings::checks_no_stack().to_owned();
+        if card.seen.is_empty() {
+            return t::settings::checks_no_stack().to_owned();
+        }
+        let kinds: Vec<String> = card
+            .seen
+            .iter()
+            .map(|k| format!("{} {}", k.kind, k.files))
+            .collect();
+        return t::settings::checks_no_stack_seen(&kinds.join(", "));
     }
     let ids: Vec<&str> = card.stacks.iter().map(|s| s.id()).collect();
     t::settings::checks_stacks(&ids.join(", "))

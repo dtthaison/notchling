@@ -1,6 +1,6 @@
 {
   "project": "go",
-  "detectorVersion": 1,
+  "detectorVersion": 2,
   "stacks": [
     "go"
   ],
@@ -64,6 +64,10 @@
         {
           "item": "race",
           "state": "missing"
+        },
+        {
+          "item": "sanitizers",
+          "state": "n.a."
         },
         {
           "item": "assertions",
@@ -290,6 +294,12 @@
           "evidence": [],
           "packagesWith": 0,
           "packagesOf": 1
+        },
+        {
+          "item": "sanitizers",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
         },
         {
           "item": "contract",

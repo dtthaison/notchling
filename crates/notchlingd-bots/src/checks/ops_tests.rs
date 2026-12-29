@@ -162,3 +162,27 @@ fn a_project_with_only_an_approved_set_is_scanned_on_its_own() {
     assert_eq!(all["scorecards"][0]["project"], json!(path));
     assert_eq!(all["scorecards"][0]["stacks"], json!(["go"]));
 }
+
+#[test]
+fn an_old_card_that_found_no_stack_is_scanned_again() {
+    let checks = ops_at(0);
+    let path = fixture("c");
+    checks
+        .call(&agent(), ops::CHECKS_SCAN, &json!({"path": path}))
+        .unwrap_or_default();
+    for args in [json!({"path": path}), json!({})] {
+        for card in checks
+            .kept
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values_mut()
+        {
+            card.detector_version = 1;
+            card.stacks.clear();
+        }
+        let reply = checks
+            .call(&agent(), ops::CHECKS_SCORECARD, &args)
+            .unwrap_or_default();
+        assert_eq!(reply["scorecards"][0]["stacks"], json!(["c"]), "{args}");
+    }
+}

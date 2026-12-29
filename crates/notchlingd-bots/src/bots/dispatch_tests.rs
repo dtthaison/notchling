@@ -832,6 +832,47 @@ fn a_running_run_keeps_its_lease_alive() {
     r.dispatcher.close();
 }
 
+struct PanicRecipe;
+
+impl crate::bots_recipe::Recipe for PanicRecipe {
+    fn name(&self) -> &str {
+        "panic"
+    }
+
+    fn tool(&self) -> String {
+        "claude".to_string()
+    }
+
+    fn run(
+        &self,
+        _ctx: crate::bots_recipe::RunCtx,
+        _cancel: crate::bots_recipe::CancelToken,
+    ) -> RecipeOutcome {
+        panic!("secret-panic-payload")
+    }
+}
+
+#[test]
+fn a_panicking_run_saves_a_plain_reason_without_panic_text() {
+    let r = rig(Recipes::new().with(Arc::new(PanicRecipe)));
+    set_up(&r, &[one_off("t1", "p", "panic", HOUR)]);
+    assert_eq!(r.dispatcher.tick().fired, 1);
+    assert!(r.dispatcher.wait_idle(WAIT));
+    let runs = r.store.runs_of_trigger("t1", 1).expect("runs");
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].outcome, Some(Outcome::Failed));
+    let note = r
+        .store
+        .run_note(&runs[0].id)
+        .expect("run note")
+        .expect("saved note");
+    assert!(!note.is_empty());
+    assert!(!note.contains("secret-panic-payload"), "{note}");
+}
+
+#[path = "dispatch_held_tests.rs"]
+mod held;
+
 #[path = "dispatch_order_tests.rs"]
 mod order;
 

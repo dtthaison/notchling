@@ -272,6 +272,6 @@ fn one_head_maps_each_answer_to_a_run_outcome() {
     assert_eq!(outcome_of(OneReview::Reviewed), RecipeOutcome::Pass);
     assert_eq!(outcome_of(OneReview::AlreadyDone), RecipeOutcome::Pass);
     assert_eq!(outcome_of(OneReview::NotWanted), RecipeOutcome::Blocked);
-    assert_eq!(outcome_of(OneReview::Capped), RecipeOutcome::Blocked);
+    assert_eq!(outcome_of(OneReview::Capped), RecipeOutcome::Pass);
     assert_eq!(outcome_of(OneReview::Limit), RecipeOutcome::Failed);
 }

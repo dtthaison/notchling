@@ -49,6 +49,8 @@ pub enum Why {
     Held,
     Overlap,
     Capped,
+    Building,
+    PrsWaiting,
     Budget,
     Store,
 }
@@ -68,9 +70,31 @@ impl Why {
             Why::Lease => BotWhy::Lease,
             Why::Held => BotWhy::Held,
             Why::Overlap => BotWhy::Overlap,
-            Why::Capped => BotWhy::Capped,
+            Why::Capped | Why::Building | Why::PrsWaiting => BotWhy::Capped,
             Why::Budget => BotWhy::Budget,
             Why::Store => BotWhy::Store,
+        }
+    }
+
+    pub(crate) fn plain(self) -> &'static str {
+        match self {
+            Why::NoGrant => "No active grant allows this bot to run.",
+            Why::FiveHour => "The 5-hour usage limit reached 60%.",
+            Why::Weekly => "The weekly usage limit reached 70%.",
+            Why::Unusable => "Usage limits could not be trusted.",
+            Why::NoReading => "Usage limits could not be read.",
+            Why::NoAccount => "No free account is available.",
+            Why::Sessions => "Too many bot sessions are already running.",
+            Why::SessionsInProject => "Too many bot sessions are already running in this project.",
+            Why::Cards => "Too many bot cards are waiting in the Inbox.",
+            Why::Lease => "The work item is already held by another run.",
+            Why::Held => "This trigger is waiting for a previous hold to clear.",
+            Why::Overlap => "A previous run of this trigger is still running.",
+            Why::Capped => "The daily limit is reached.",
+            Why::Building => "As many builds as allowed are already running.",
+            Why::PrsWaiting => "As many pull requests as allowed wait for you to merge them.",
+            Why::Budget => "The project budget is reached.",
+            Why::Store => "Could not read or write bot state.",
         }
     }
 }
@@ -110,6 +134,8 @@ struct Hold {
     trigger: Trigger,
     items: Vec<String>,
     release_at: i64,
+    since: i64,
+    reason: &'static str,
     origin: String,
     cycle: u32,
 }
@@ -128,6 +154,7 @@ struct Inner {
     served: HashMap<String, i64>,
     last_skips: Vec<(Why, u32)>,
     trigger_skips: HashMap<String, (i64, Why)>,
+    trigger_holds: HashMap<String, (i64, Why)>,
     busy: usize,
 }
 
@@ -384,11 +411,36 @@ impl Dispatcher {
         (at >= trigger.since).then(|| (at, why.event()))
     }
 
-    pub(crate) fn forget_skip(&self, trigger: &str) {
-        self.lock().trigger_skips.remove(trigger);
+    pub(crate) fn hold_of(&self, trigger: &Trigger) -> Option<(i64, &'static str)> {
+        let inner = self.lock();
+        let found = inner
+            .trigger_holds
+            .get(&trigger.id)
+            .map(|(at, why)| (*at, why.plain()))
+            .or_else(|| inner.holds.get(&trigger.id).map(|h| (h.since, h.reason)))?;
+        (found.0 >= trigger.since).then_some(found)
     }
 
-    fn skip_fire(&self, trigger: &Trigger, now: i64, why: Why, report: &mut TickReport) {
+    pub(crate) fn record_hold(&self, trigger: &str, now: i64, why: Why) {
+        let mut inner = self.lock();
+        let entry = inner
+            .trigger_holds
+            .entry(trigger.to_string())
+            .or_insert((now, why));
+        entry.1 = why;
+    }
+
+    pub(crate) fn clear_hold(&self, trigger: &str) {
+        self.lock().trigger_holds.remove(trigger);
+    }
+
+    pub(crate) fn forget_skip(&self, trigger: &str) {
+        let mut inner = self.lock();
+        inner.trigger_skips.remove(trigger);
+        inner.trigger_holds.remove(trigger);
+    }
+
+    pub(super) fn note_skip(&self, trigger: &Trigger, now: i64, why: Why, report: &mut TickReport) {
         let mut inner = self.lock();
         let last = inner
             .trigger_skips
@@ -398,6 +450,11 @@ impl Dispatcher {
             *last = (now, why);
         }
         report.skip(why);
+    }
+
+    pub(super) fn skip_fire(&self, trigger: &Trigger, now: i64, why: Why, report: &mut TickReport) {
+        self.note_skip(trigger, now, why, report);
+        self.record_hold(&trigger.id, now, why);
     }
 
     fn visit(
@@ -442,7 +499,7 @@ impl Dispatcher {
                 Decision::Idle => {}
                 Decision::Skipped { fire_at } => {
                     let _ = self.parts.store.mark_fired(&trigger.id, fire_at);
-                    self.skip_fire(&trigger, now, Why::Overlap, report);
+                    self.note_skip(&trigger, now, Why::Overlap, report);
                 }
                 Decision::Fire(fire) => ready.push(Ready {
                     instance: instance.clone(),
@@ -594,7 +651,7 @@ impl Dispatcher {
             return;
         };
         if self.lock().holds.contains_key(&trigger.id) {
-            self.skip_fire(trigger, now, Why::Held, report);
+            self.note_skip(trigger, now, Why::Held, report);
             return;
         }
         let item = recipe.item(trigger);
@@ -604,7 +661,7 @@ impl Dispatcher {
             return;
         }
         if !self.permitted(instance, generation) {
-            self.skip_fire(trigger, now, Why::Held, report);
+            self.note_skip(trigger, now, Why::Held, report);
             return;
         }
         let run = self.new_run(id, key, trigger, item);
@@ -616,6 +673,7 @@ impl Dispatcher {
                 let _ = self.parts.store.mark_fired(&trigger.id, fire.fire_at);
                 report.merged += fire.merged_missed;
                 if self.launch(instance, trigger, recipe, run, items, (now, generation)) {
+                    self.clear_hold(&trigger.id);
                     report.fired += 1;
                 } else {
                     self.skip_fire(trigger, now, Why::Lease, report);
@@ -697,13 +755,19 @@ impl Dispatcher {
         inner.busy += 1;
         inner.workers.retain(|w| !w.is_finished());
         let me = self.clone();
+        let store = self.parts.store.clone();
         let id = run.id.clone();
         let spawned = std::thread::Builder::new()
             .name("notchling-bots-run".into())
             .spawn(move || {
                 let outcome =
-                    std::panic::catch_unwind(AssertUnwindSafe(|| recipe.run(ctx, cancel)))
-                        .unwrap_or(RecipeOutcome::Failed);
+                    match std::panic::catch_unwind(AssertUnwindSafe(|| recipe.run(ctx, cancel))) {
+                        Ok(outcome) => outcome,
+                        Err(_) => {
+                            let _ = store.set_run_note(&id, "The run stopped unexpectedly.");
+                            RecipeOutcome::Failed
+                        }
+                    };
                 me.finished(&id, outcome);
                 let mut inner = me.lock();
                 inner.busy = inner.busy.saturating_sub(1);

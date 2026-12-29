@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub const DETECTOR_VERSION: u32 = 1;
+pub const DETECTOR_VERSION: u32 = 2;
 pub const EVIDENCE_TEXT_MAX: usize = 120;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -12,16 +12,18 @@ pub enum Stack {
     Go,
     Dart,
     Swift,
+    C,
 }
 
 impl Stack {
-    pub const ALL: [Stack; 6] = [
+    pub const ALL: [Stack; 7] = [
         Stack::Rust,
         Stack::TypeScript,
         Stack::Python,
         Stack::Go,
         Stack::Dart,
         Stack::Swift,
+        Stack::C,
     ];
 
     pub fn id(self) -> &'static str {
@@ -32,6 +34,7 @@ impl Stack {
             Stack::Go => "go",
             Stack::Dart => "dart",
             Stack::Swift => "swift",
+            Stack::C => "c",
         }
     }
 }
@@ -150,6 +153,12 @@ pub struct Summary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileKind {
+    pub kind: String,
+    pub files: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Scorecard {
     pub project: String,
@@ -163,4 +172,6 @@ pub struct Scorecard {
     pub gate_ready: bool,
     #[serde(default)]
     pub files_cut: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seen: Vec<FileKind>,
 }

@@ -118,6 +118,12 @@ fn no_usable_pick_names_no_tool_and_the_empty_list_is_kept() {
     claude_off(&root);
     let r = reviewer(&root);
     assert_eq!(r.tool(), None);
+    assert_eq!(
+        r.review(&request(), &CancelToken::new()),
+        Err(ReviewError::NoPick)
+    );
+    let note = r.take_note().expect("no pick note");
+    assert!(!note.is_empty());
     assert!(r.picks.0.lock().unwrap().is_some());
     assert!(!r.ready());
     let _ = std::fs::remove_dir_all(&root);
@@ -322,4 +328,11 @@ fn review_a_reply_text_is_the_reply_or_a_limit_or_a_failure() {
             resets_at: 1_000 + 2 * 3_600_000
         })
     );
+}
+
+#[test]
+fn failure_of_output_uses_stderr_without_paths_when_stdout_is_empty() {
+    let why = failure_of_output("", "No folder at /Users/carol/tmp/empty.");
+    assert!(why.contains("No folder at"), "{why}");
+    assert!(!why.contains("/Users/carol"), "{why}");
 }

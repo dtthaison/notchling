@@ -40,8 +40,13 @@ fn a_running_codex_turn_or_agy_session_is_busy_with_no_claude_session() {
         agy_sessions: 2,
         ..Work::default()
     };
+    let bot = Work {
+        bot_runs: 1,
+        ..Work::default()
+    };
     assert!(busy(&[], &codex));
     assert!(busy(&[agent(AgentGroup::Completed)], &agy));
+    assert!(busy(&[], &bot));
 }
 
 #[test]

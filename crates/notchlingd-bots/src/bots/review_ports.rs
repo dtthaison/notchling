@@ -63,6 +63,10 @@ pub enum Setup {
 
 pub trait SetupNotices: Send + Sync {
     fn missing(&self, what: Setup, day: i64);
+
+    fn repeated_failure(&self, _project: &str, _reason: &str, _count: u32) {}
+
+    fn clear_failures(&self, _project: &str) {}
 }
 
 pub struct NoSetupNotices;
@@ -74,17 +78,35 @@ impl SetupNotices for NoSetupNotices {
 #[derive(Default)]
 pub struct FakeSetupNotices {
     seen: Mutex<Vec<(Setup, i64)>>,
+    repeated: Mutex<Vec<(String, String, u32)>>,
+    cleared: Mutex<Vec<String>>,
 }
 
 impl FakeSetupNotices {
     pub fn seen(&self) -> Vec<(Setup, i64)> {
         lock(&self.seen).clone()
     }
+
+    pub fn repeated(&self) -> Vec<(String, String, u32)> {
+        lock(&self.repeated).clone()
+    }
+
+    pub fn cleared(&self) -> Vec<String> {
+        lock(&self.cleared).clone()
+    }
 }
 
 impl SetupNotices for FakeSetupNotices {
     fn missing(&self, what: Setup, day: i64) {
         lock(&self.seen).push((what, day));
+    }
+
+    fn repeated_failure(&self, project: &str, reason: &str, count: u32) {
+        lock(&self.repeated).push((project.to_string(), reason.to_string(), count));
+    }
+
+    fn clear_failures(&self, project: &str) {
+        lock(&self.cleared).push(project.to_string());
     }
 }
 

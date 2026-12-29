@@ -21,6 +21,11 @@ fn golden(name: &str) {
 }
 
 #[test]
+fn c_scorecard() {
+    golden("c");
+}
+
+#[test]
 fn rust_scorecard() {
     golden("rust");
 }

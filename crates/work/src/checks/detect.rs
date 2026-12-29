@@ -1,7 +1,12 @@
-use super::catalogue::{ItemDef, Rule, Src};
+use std::collections::BTreeMap;
+use std::ops::Bound;
+
+pub use super::build_files::uncommented;
+use super::build_files::{is_build_file, test_declaration};
+use super::catalogue::{ItemDef, Rule, Src, C_BUILD};
 use super::files::{Files, MAX_READ};
 use super::model::{Evidence, ItemState, Stack, EVIDENCE_TEXT_MAX};
-use super::packages::{base, Package};
+use super::packages::{base, c_own, folders_above, parent, vendored, Package};
 
 pub const MAX_READS_PER_RULE: usize = 4000;
 const FEATURES_PATTERN: &str = "/.notchling/features.json";
@@ -77,18 +82,6 @@ fn find_text<'p>(
     find_line(candidates, files, |line| {
         needles.iter().any(|n| line.contains(n))
     })
-}
-
-pub fn uncommented<'a>(line: &'a str, marker: &str) -> &'a str {
-    let mut from = 0;
-    while let Some(at) = line[from..].find(marker) {
-        let at = from + at;
-        if marker != "#" || at == 0 || line[..at].ends_with(char::is_whitespace) {
-            return &line[..at];
-        }
-        from = at + marker.len();
-    }
-    line
 }
 
 pub fn commands(text: &str) -> Vec<(usize, String)> {
@@ -231,6 +224,31 @@ fn hit(rule: &Rule, scope: &Scope, files: &dyn Files) -> Option<Evidence> {
                     text: None,
                 })
             }),
+        Src::TestTarget => scope
+            .entries
+            .iter()
+            .filter(wanted)
+            .filter(|(_, rel)| is_build_file(base(rel)) || rel.ends_with(".cmake"))
+            .take(MAX_READS_PER_RULE)
+            .find_map(|(path, rel)| {
+                let text = files.read(path, MAX_READ)?;
+                let line = test_declaration(base(rel), &text)?;
+                Some(Evidence {
+                    file: path.to_string(),
+                    line: Some(line),
+                    text: text.lines().nth(line as usize - 1).map(clip),
+                })
+            }),
+        Src::Locked(_, locks) => scope
+            .entries
+            .iter()
+            .filter(wanted)
+            .find(|(_, rel)| matches(locks, rel))
+            .map(|(path, _)| Evidence {
+                file: path.to_string(),
+                line: None,
+                text: None,
+            }),
         Src::Language => scope.marker.map(|m| Evidence {
             file: m.to_string(),
             line: None,
@@ -247,8 +265,17 @@ pub fn applies(def: &ItemDef, stack: Option<Stack>) -> bool {
     })
 }
 
+fn nothing_to_lock(def: &ItemDef, scope: &Scope) -> bool {
+    def.rules.iter().any(|rule| match rule.src {
+        Src::Locked(manifests, _) if rule.stack == scope.stack => {
+            !scope.entries.iter().any(|(_, rel)| matches(manifests, rel))
+        }
+        _ => false,
+    })
+}
+
 pub fn evaluate(def: &ItemDef, scope: &Scope, files: &dyn Files) -> (ItemState, Vec<Evidence>) {
-    if !applies(def, scope.stack) {
+    if !applies(def, scope.stack) || nothing_to_lock(def, scope) {
         return (ItemState::NotApplicable, Vec::new());
     }
     let mut partial: Option<Evidence> = None;
@@ -273,40 +300,81 @@ pub fn evaluate(def: &ItemDef, scope: &Scope, files: &dyn Files) -> (ItemState, 
     }
 }
 
-pub fn package_scope<'a>(
-    package: &'a Package,
+fn config_folder(path: &str) -> &str {
+    let mut folder = parent(path);
+    while base(folder).starts_with('.') {
+        folder = parent(folder);
+    }
+    folder
+}
+
+pub fn package_scopes<'a>(
+    packages: &'a [Package],
     paths: &'a [String],
-    dirs: &[&str],
     ci: &'a [String],
-) -> Scope<'a> {
-    let dir = package.dir.as_str();
-    let mut entries = Vec::new();
+) -> Vec<Scope<'a>> {
+    let mut at: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (i, package) in packages.iter().enumerate() {
+        at.entry(package.dir.as_str()).or_default().push(i);
+    }
+    let is_c = |i: usize| packages[i].stack == Stack::C;
+    let mut entries: Vec<Vec<(&str, String)>> = vec![Vec::new(); packages.len()];
     for path in paths {
-        let owned = super::packages::owner(path, dirs) == Some(dir);
-        if owned {
+        let in_vendor = vendored(path);
+        let nearest = folders_above(path).find_map(|dir| at.get_key_value(dir));
+        let nearest_not_c = folders_above(path)
+            .filter_map(|dir| at.get_key_value(dir))
+            .find(|(_, held)| held.iter().any(|&i| !is_c(i)));
+        let mut owners: Vec<(usize, &str)> = Vec::new();
+        if let Some((&dir, held)) = nearest {
+            owners.extend(
+                held.iter()
+                    .filter(|&&i| is_c(i) && !in_vendor)
+                    .map(|&i| (i, dir)),
+            );
+        }
+        if let Some((&dir, held)) = nearest_not_c {
+            if nearest.is_some_and(|(&near, _)| near == dir) || !c_own(path) {
+                owners.extend(held.iter().filter(|&&i| !is_c(i)).map(|&i| (i, dir)));
+            }
+        }
+        for &(i, dir) in &owners {
             let rel = if dir.is_empty() {
                 path.clone()
             } else {
                 path[dir.len() + 1..].to_string()
             };
-            entries.push((path.as_str(), rel));
-            continue;
+            entries[i].push((path.as_str(), rel));
         }
-        let mut folder = super::packages::parent(path);
-        while super::packages::base(folder).starts_with('.') {
-            folder = super::packages::parent(folder);
-        }
-        let ancestor = folder.is_empty() || super::packages::under(dir, folder);
-        if ancestor || path.starts_with(".github/") {
-            entries.push((path.as_str(), path.clone()));
+        let folder = config_folder(path);
+        let below = if folder.is_empty() || path.starts_with(".github/") {
+            String::new()
+        } else {
+            format!("{folder}/")
+        };
+        let not_for_c = in_vendor || matches(C_BUILD, path);
+        for (_, held) in at
+            .range::<str, _>((Bound::Included(below.as_str()), Bound::Unbounded))
+            .take_while(|(dir, _)| dir.starts_with(&below))
+        {
+            for &i in held {
+                if (is_c(i) && not_for_c) || owners.iter().any(|&(owner, _)| owner == i) {
+                    continue;
+                }
+                entries[i].push((path.as_str(), path.clone()));
+            }
         }
     }
-    Scope {
-        entries,
-        ci,
-        stack: Some(package.stack),
-        marker: Some(package.marker.as_str()),
-    }
+    packages
+        .iter()
+        .zip(entries)
+        .map(|(package, entries)| Scope {
+            entries,
+            ci,
+            stack: Some(package.stack),
+            marker: Some(package.marker.as_str()),
+        })
+        .collect()
 }
 
 pub fn repo_scope<'a>(paths: &'a [String], ci: &'a [String]) -> Scope<'a> {

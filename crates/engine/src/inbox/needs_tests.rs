@@ -138,6 +138,7 @@ fn a_notice_is_judged_by_what_it_is() {
         "bot-build:parked-limit:i:1",
         "bot-digest:o/b:1",
         "bot-limit:claude:1",
+        "bot-review-failed:p1",
         "bot-secret-ending:r",
         "bot-secret-own:r",
         "bot-unreadable:claude:1",

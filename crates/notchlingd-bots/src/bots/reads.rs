@@ -2,7 +2,7 @@ use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
 use crate::bots_recipe::told;
 use notchling_local_api::{ApiError, Caller};
 use notchling_work::bots::templates::TEMPLATES;
-use notchling_work::bots::{next_fire, Instance, Run, State, Trigger, TriggerKind};
+use notchling_work::bots::{next_fire, Instance, Level, Run, State, Trigger, TriggerKind};
 use serde_json::{json, Value};
 
 const GET_USAGE: &str = "bots.get takes {\"bot\": text, \"project\": text}";
@@ -120,11 +120,38 @@ impl BotsOps {
         let triggers = self
             .store
             .list_triggers(&found.bot, &found.project)
-            .map_err(store_error)?
-            .len();
+            .map_err(store_error)?;
         let mut out = crate::bots_ops::instance_json(&found, paused);
         out["grants"] = json!(grants);
-        out["triggers"] = json!(triggers);
+        out["triggers"] = json!(triggers.len());
+        if self.switch.is_on() && found.level != Level::Off && !paused {
+            if let Some((at, reason)) = self.dispatcher().and_then(|d| {
+                triggers
+                    .iter()
+                    .filter(|t| t.on)
+                    .filter_map(|t| d.hold_of(t))
+                    .min_by_key(|(at, _)| *at)
+            }) {
+                out["heldSinceMs"] = json!(at);
+                out["heldReason"] = json!(reason);
+            }
+        }
+        let failed = self
+            .store
+            .last_failed_run(&found.bot, &found.project)
+            .map_err(store_error)?;
+        out["lastFailedMs"] = json!(failed.as_ref().map(|(at, _)| *at));
+        out["lastFailedReason"] = json!(failed
+            .as_ref()
+            .and_then(|(_, note)| note.as_deref())
+            .and_then(told));
+        if found.bot == crate::bots_review::BOT {
+            let reviewed = self
+                .store
+                .last_reviewed_ms(&found.project)
+                .map_err(store_error)?;
+            out["lastReviewedMs"] = json!(reviewed);
+        }
         Ok(out)
     }
 

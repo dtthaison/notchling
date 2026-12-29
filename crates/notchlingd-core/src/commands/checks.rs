@@ -185,6 +185,16 @@ pub const ROWS: &[Row] = &[
         "notchling",
     ),
     row(
+        "checks eval stop",
+        "notchling checks eval stop <run> [--json] [--socket <path>]",
+        "stop a running eval, end its trial processes and keep what was measured; exiting 0 if it already ended",
+        &[acts("checks.evals.stop")],
+        "none",
+        true,
+        ACT_EXITS,
+        "notchling",
+    ),
+    row(
         "checks upgrade",
         "notchling checks upgrade <job> [<path>] [--json] [--socket <path>]",
         "ask to start an upgrade job on a Start upgrade? card; a builder starts only after the user's Start",

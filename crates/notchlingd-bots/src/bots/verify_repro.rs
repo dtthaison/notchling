@@ -316,6 +316,7 @@ impl Reproducer for MacReproducer {
         if !self.writer.enforced() {
             return Err(ReproError::Unavailable);
         }
+        let _running = notchling_engine::delegate::command::RunningGuard::enter();
         let machine = request.on.as_str();
         if machine.is_empty() || machine == MAC {
             return self.here(request, cancel, None);

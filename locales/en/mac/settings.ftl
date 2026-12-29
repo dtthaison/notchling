@@ -1859,6 +1859,8 @@ settings-checks-stacks = Found: { $stacks }
 
 # Shown when no known stack (Rust, TypeScript, Python, Go, Dart, Swift) was found.
 settings-checks-no-stack = No known stack found
+# Shown when no programming language was recognised. { $kinds } lists file endings with a count of each, such as ".zig 12, .md 2".
+settings-checks-no-stack-seen = No known stack found. Files seen: { $kinds }. You can name the build and test commands in .notchling/checks.json.
 
 # Note on an item: in how many of the project's packages it was found.
 settings-checks-packages = { $with } of { $of } packages
@@ -2073,6 +2075,10 @@ settings-checks-evals-asked = Waiting for Run It
 settings-checks-evals-running = Running
 settings-checks-evals-failed = Failed
 settings-checks-evals-declined = Not run
+settings-checks-evals-stopped = Stopped
+
+# Shown when stopping an eval run that already ended. $state is the run's state.
+settings-checks-evals-already-ended = Already ended ({ $state }).
 
 # An eval.json that can't be read. The command shows what's wrong.
 settings-checks-evals-bad = This eval.json has a mistake. Run notchling checks evals to see it.
@@ -2280,6 +2286,9 @@ settings-checks-item-walkthroughs = Walkthroughs
 
 # Name of a check item: Go tests run with the race detector in CI.
 settings-checks-item-race = Race Detector
+
+# Name of a check item: C and C++ tests also run with AddressSanitizer or a similar compiler sanitizer.
+settings-checks-item-sanitizers = Sanitizers
 
 # Name of a check item: Swift's full data-race checks at compile time.
 settings-checks-item-strict-concurrency = Strict Concurrency

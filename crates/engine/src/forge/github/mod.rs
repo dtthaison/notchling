@@ -17,6 +17,8 @@ use std::sync::Arc;
 
 pub const HOST: &str = "github.com";
 pub const CLI: &str = "gh";
+pub const CLI_NOT_INSTALLED: &str = "gh is not installed.";
+pub const CLI_SIGNED_OUT: &str = "gh is not signed in.";
 pub const AUTH_EXIT: i32 = 4;
 pub const HOST_ENV: &str = "GH_HOST";
 const SSH_HOST: &str = "ssh.github.com";

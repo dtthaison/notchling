@@ -8,6 +8,8 @@ pub enum Src {
     CiLine(&'static [&'static str]),
     Header(&'static str, &'static [&'static str]),
     Code(&'static str, &'static str, &'static [&'static str]),
+    TestTarget,
+    Locked(&'static str, &'static str),
     Language,
     Features,
     Later,
@@ -53,6 +55,10 @@ const PY: Option<Stack> = Some(Stack::Python);
 const GO: Option<Stack> = Some(Stack::Go);
 const DART: Option<Stack> = Some(Stack::Dart);
 const SWIFT: Option<Stack> = Some(Stack::Swift);
+const CC: Option<Stack> = Some(Stack::C);
+
+pub const C_BUILD: &str = "Makefile|makefile|GNUmakefile|*.mk|CMakeLists.txt|*.cmake|meson.build";
+const C_CODE: &str = "*.c|*.cc|*.cpp|*.cxx";
 
 const fn path(stack: Option<Stack>, pattern: &'static str) -> Rule {
     Rule {
@@ -121,6 +127,24 @@ const fn code(
     }
 }
 
+const fn test_target(stack: Option<Stack>) -> Rule {
+    Rule {
+        stack,
+        src: Src::TestTarget,
+        full: true,
+        skip_tests: false,
+    }
+}
+
+const fn locked(stack: Option<Stack>, manifests: &'static str, locks: &'static str) -> Rule {
+    Rule {
+        stack,
+        src: Src::Locked(manifests, locks),
+        full: true,
+        skip_tests: false,
+    }
+}
+
 const fn language(stack: Option<Stack>) -> Rule {
     Rule {
         stack,
@@ -173,7 +197,7 @@ pub const CATALOGUE: &[ItemDef] = &[
         true,
         &[path(
             ANY,
-            "/Cargo.toml|/package.json|/pyproject.toml|/go.mod|/go.work|/pubspec.yaml|/Package.swift|/Makefile|/justfile|/Justfile|/Taskfile.yml|/BUILD.bazel|/MODULE.bazel|/WORKSPACE|/flake.nix|/melos.yaml|/pnpm-workspace.yaml|/turbo.json|/nx.json",
+            "/Cargo.toml|/package.json|/pyproject.toml|/go.mod|/go.work|/pubspec.yaml|/Package.swift|/Makefile|/makefile|/GNUmakefile|/CMakeLists.txt|/meson.build|/justfile|/Justfile|/Taskfile.yml|/BUILD.bazel|/MODULE.bazel|/WORKSPACE|/flake.nix|/melos.yaml|/pnpm-workspace.yaml|/turbo.json|/nx.json",
         )],
     ),
     repo(
@@ -221,6 +245,9 @@ pub const CATALOGUE: &[ItemDef] = &[
             path(DART, "analysis_options.yaml").half(),
             path(SWIFT, ".swift-format|.swiftformat"),
             ci(SWIFT, &["swift-format", "swiftformat"]),
+            path(CC, ".clang-format|_clang-format|uncrustify.cfg|.uncrustify.cfg|.astylerc"),
+            ci(CC, &["clang-format", "uncrustify"]),
+            code(CC, C_BUILD, "#", &["clang-format"]),
         ],
     ),
     item(
@@ -240,6 +267,15 @@ pub const CATALOGUE: &[ItemDef] = &[
             text(DART, "pubspec.yaml|analysis_options.yaml", &["flutter_lints", "lints:", "very_good_analysis", "package:lints/"]),
             path(SWIFT, ".swiftlint.yml|.swiftlint.yaml"),
             ci(SWIFT, &["swiftlint"]),
+            code(
+                CC,
+                C_BUILD,
+                "#",
+                &["-Wextra", "/W4", "warning_level=2", "warning_level=3", "warning_level=everything"],
+            ),
+            ci(CC, &["-Wextra", "clang-tidy", "cppcheck"]),
+            path(CC, ".clang-tidy"),
+            code(CC, C_BUILD, "#", &["-Wall", "/W3"]).half(),
         ],
     ),
     item(
@@ -251,6 +287,7 @@ pub const CATALOGUE: &[ItemDef] = &[
             language(GO),
             language(DART),
             language(SWIFT),
+            language(CC),
             text(TS, "tsconfig*.json", &["\"strict\": true", "\"strict\":true"]),
             path(TS, "tsconfig*.json").half(),
             path(PY, "mypy.ini|.mypy.ini|pyrightconfig.json"),
@@ -337,6 +374,11 @@ pub const CATALOGUE: &[ItemDef] = &[
             path(GO, "*_test.go"),
             path(DART, "*_test.dart"),
             path(SWIFT, "*Tests.swift|*Test.swift|/Tests/*.swift"),
+            test_target(CC),
+            path(
+                CC,
+                "test_*.c|*_test.c|*_tests.c|test_*.cc|*_test.cc|*_tests.cc|*_unittest.cc|test_*.cpp|*_test.cpp|*_tests.cpp|/tests/*.c|/tests/*.cc|/tests/*.cpp|/tests/*.cxx|/test/*.c|/test/*.cc|/test/*.cpp|/test/*.cxx",
+            ),
         ],
     ),
     item(
@@ -390,6 +432,7 @@ pub const CATALOGUE: &[ItemDef] = &[
             text(PY, MANIFESTS, &["atheris"]),
             text(TS, "package.json", &["jazzer"]),
             text(SWIFT, "Package.swift", &["-sanitize=fuzzer", "libFuzzer"]),
+            text(CC, C_CODE, &["LLVMFuzzerTestOneInput"]),
         ],
     ),
     item(
@@ -413,6 +456,38 @@ pub const CATALOGUE: &[ItemDef] = &[
         Layer::Tests,
         false,
         &[ci_line(GO, &["go test", " -race"])],
+    ),
+    item(
+        "sanitizers",
+        Layer::Tests,
+        false,
+        &[
+            code(
+                CC,
+                C_BUILD,
+                "#",
+                &[
+                    "-fsanitize=address",
+                    "-fsanitize=undefined",
+                    "-fsanitize=thread",
+                    "-fsanitize=memory",
+                    "b_sanitize=address",
+                    "b_sanitize=undefined",
+                    "b_sanitize=thread",
+                ],
+            ),
+            ci(
+                CC,
+                &[
+                    "-fsanitize=address",
+                    "-fsanitize=undefined",
+                    "-fsanitize=thread",
+                    "b_sanitize=address",
+                    "b_sanitize=undefined",
+                    "b_sanitize=thread",
+                ],
+            ),
+        ],
     ),
     repo(
         "contract",
@@ -450,6 +525,7 @@ pub const CATALOGUE: &[ItemDef] = &[
             text(GO, "*.go", &["panic(\"invariant", "assert."]).no_tests(),
             text(DART, "*.dart", &["assert("]).no_tests(),
             text(SWIFT, "*.swift", &["precondition(", "assert("]).no_tests(),
+            text(CC, "*.c|*.cc|*.cpp|*.cxx|*.h|*.hpp", &["assert("]).no_tests(),
         ],
     ),
     item(
@@ -506,6 +582,8 @@ pub const CATALOGUE: &[ItemDef] = &[
             path(GO, "go.sum"),
             path(DART, "pubspec.lock"),
             path(SWIFT, "Package.resolved"),
+            locked(CC, "conanfile.txt|conanfile.py|vcpkg.json", "conan.lock"),
+            text(CC, "vcpkg.json|vcpkg-configuration.json", &["builtin-baseline", "\"baseline\""]),
         ],
     ),
     item(

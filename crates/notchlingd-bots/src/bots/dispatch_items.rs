@@ -1,6 +1,6 @@
 use super::{opaque, Dispatcher, TickReport, Why, DAY_MS};
 use crate::work_ops::same_org;
-use notchling_work::bots::build_caps::admit_new;
+use notchling_work::bots::build_caps::{admit_new, Capped};
 use notchling_work::bots::build_state::build_run_key;
 use notchling_work::bots::plan_runs::run_key;
 use notchling_work::bots::templates::ITEM_STATE_PREFIX;
@@ -10,6 +10,14 @@ use std::sync::Arc;
 
 pub const PLAN_DAILY_CAP: u32 = 5;
 pub const BUILD_PREFIX: &str = "build_";
+
+fn why_capped(capped: Capped) -> Why {
+    match capped {
+        Capped::NewToday => Why::Capped,
+        Capped::Building => Why::Building,
+        Capped::PrsWaiting => Why::PrsWaiting,
+    }
+}
 
 fn state_of(trigger: &Trigger) -> Option<State> {
     let TriggerKind::Event { name } = &trigger.kind else {
@@ -133,7 +141,7 @@ impl Dispatcher {
             .store
             .build_load(project, now, DAY_MS)
             .map_err(|_| Why::Store)?;
-        admit_new(&load).map_err(|_| Why::Capped)
+        admit_new(&load).map_err(why_capped)
     }
 
     fn fire_item(
@@ -182,11 +190,11 @@ impl Dispatcher {
             return;
         }
         if self.lock().holds.contains_key(&trigger.id) {
-            report.skip(Why::Held);
+            self.note_skip(trigger, now, Why::Held, report);
             return;
         }
         if building && !self.build_powers(instance, now) {
-            report.skip(Why::NoGrant);
+            self.skip_fire(trigger, now, Why::NoGrant, report);
             return;
         }
         let capped = if building {
@@ -195,16 +203,16 @@ impl Dispatcher {
             self.check_plan_cap(&instance.project, now)
         };
         if let Err(why) = capped {
-            report.skip(why);
+            self.skip_fire(trigger, now, why, report);
             return;
         }
         let items = vec![item.id.clone()];
         if let Err(why) = self.admit(instance, recipe.as_ref(), &items, now) {
-            report.skip(why);
+            self.skip_fire(trigger, now, why, report);
             return;
         }
         if !self.permitted(instance, generation) {
-            report.skip(Why::Held);
+            self.note_skip(trigger, now, Why::Held, report);
             return;
         }
         let key = if building {
@@ -217,13 +225,14 @@ impl Dispatcher {
             Ok(RunStart::Existing(_)) => {}
             Ok(RunStart::Started(run)) => {
                 if self.launch(instance, trigger, recipe, run, items, (now, generation)) {
+                    self.clear_hold(&trigger.id);
                     report.fired += 1;
                     self.lock().served.insert(instance.project.clone(), now);
                 } else {
-                    report.skip(Why::Lease);
+                    self.skip_fire(trigger, now, Why::Lease, report);
                 }
             }
-            Err(_) => report.skip(Why::Store),
+            Err(_) => self.skip_fire(trigger, now, Why::Store, report),
         }
     }
 }

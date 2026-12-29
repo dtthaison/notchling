@@ -603,3 +603,24 @@ fn a_one_pull_run_on_a_closed_pull_starts_no_review() {
     assert!(reviewer.calls().is_empty());
     assert_eq!(rig.posts(), 0);
 }
+
+#[test]
+fn a_failed_repost_keeps_a_plain_reason() {
+    let rig = Rig::new(true);
+    failed_first_post(&rig);
+    let github = Arc::new(FakeGitHub::fake());
+    ready_pull(&github, &one_pull_json());
+    let reviewer = Arc::new(FakeReviewer::new(vec![]));
+    let heads: Arc<dyn GitHub> = github.clone();
+    let heads = ReviewHeads::new(heads, reviewer, Arc::new(OutputStore::new(&rig.dir)));
+    let ctx = rig.ctx("repost-fail");
+    rig.store.start_run(&ctx.run).unwrap();
+    let out = heads.review_one(&ctx, &CancelToken::new(), 7);
+    assert_eq!(out, OneReview::Skipped);
+    let note = rig
+        .store
+        .run_note("repost-fail")
+        .unwrap()
+        .expect("repost failure note");
+    assert!(!note.is_empty());
+}

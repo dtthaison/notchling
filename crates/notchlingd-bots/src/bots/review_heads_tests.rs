@@ -22,6 +22,8 @@ fn a_review_that_keeps_failing_is_retried_once_then_marked_failed() {
     let recipe = rig.recipe(reviewer.clone());
     assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Failed);
     assert!(rig.store.undigested_reviews("p1").unwrap().is_empty());
+    rig.clock
+        .set(1_000 + crate::bots_review::HEAD_BACKOFF_BASE_MS);
     assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Pass);
     let row = row_of(&rig, 7, SHA_A);
     assert_eq!(row.verdict, "failed");
@@ -113,6 +115,8 @@ fn a_failing_diff_fetch_is_capped_too() {
     let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
     let recipe = rig.recipe(reviewer.clone());
     assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Failed);
+    rig.clock
+        .set(1_000 + crate::bots_review::HEAD_BACKOFF_BASE_MS);
     assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Pass);
     assert_eq!(row_of(&rig, 7, SHA_A).verdict, "failed");
     assert!(reviewer.calls().is_empty());

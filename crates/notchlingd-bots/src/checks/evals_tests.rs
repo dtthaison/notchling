@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 const T0: i64 = 1_800_000_000_000;
-const SUBJECT: &str = ".claude/rules/no-borrow.md";
+pub(super) const SUBJECT: &str = ".claude/rules/no-borrow.md";
 
-fn caller(tier: Tier) -> Caller {
+pub(super) fn caller(tier: Tier) -> Caller {
     Caller {
         tier,
         client: ClientKind::Cli,
@@ -33,17 +33,23 @@ fn temp(name: &str) -> PathBuf {
 }
 
 type OnCall = Box<dyn Fn(usize) + Send + Sync>;
+type OnStop = Box<dyn Fn(Arc<AtomicBool>) + Send + Sync>;
 
 #[derive(Default)]
-struct FakeBrain {
-    seen: Mutex<Vec<Vec<String>>>,
+pub(super) struct FakeBrain {
+    pub(super) seen: Mutex<Vec<Vec<String>>>,
     judge_saw_subject: Mutex<Vec<bool>>,
     judge_model: Mutex<Option<String>>,
     on_call: Mutex<Option<OnCall>>,
+    pub(super) on_stop: Mutex<Option<OnStop>>,
 }
 
 impl crate::cluster_dispatch_delegate::DelegateRunner for FakeBrain {
     fn run(&self, args: &[String]) -> (i32, String, String) {
+        self.run_stoppable(args, Arc::new(AtomicBool::new(false)))
+    }
+
+    fn run_stoppable(&self, args: &[String], stop: Arc<AtomicBool>) -> (i32, String, String) {
         let n = {
             let mut seen = self.seen.lock().unwrap();
             seen.push(args.to_vec());
@@ -51,6 +57,9 @@ impl crate::cluster_dispatch_delegate::DelegateRunner for FakeBrain {
         };
         if let Some(hook) = self.on_call.lock().unwrap().as_ref() {
             hook(n);
+        }
+        if let Some(hook) = self.on_stop.lock().unwrap().as_ref() {
+            hook(stop);
         }
         let out = if args.first().is_some_and(|a| a == "claude") {
             r#"{"tool":"claude","ok":true,"seconds":12,"tokens":1000}"#.to_string()
@@ -180,22 +189,22 @@ impl Grader for FakeGrader {
     }
 }
 
-struct Rig {
+pub(super) struct Rig {
     pub dir: PathBuf,
     now: Arc<AtomicI64>,
-    checks: Arc<ChecksOps>,
-    inbox: Arc<InboxOps>,
-    brain: Arc<FakeBrain>,
+    pub(super) checks: Arc<ChecksOps>,
+    pub(super) inbox: Arc<InboxOps>,
+    pub(super) brain: Arc<FakeBrain>,
     trees: Arc<FakeTrees>,
     grader: Arc<FakeGrader>,
 }
 
 impl Rig {
-    fn project(&self) -> String {
+    pub(super) fn project(&self) -> String {
         self.dir.join("project").display().to_string()
     }
 
-    fn call(
+    pub(super) fn call(
         &self,
         tier: Tier,
         op: &str,
@@ -204,16 +213,26 @@ impl Rig {
         self.checks.call(&caller(tier), op, &args)
     }
 
-    fn wait(&self) {
+    pub(super) fn wait(&self) {
         assert!(self.checks.wait_evals(std::time::Duration::from_secs(20)));
     }
 }
 
-fn rig(name: &str, approved: bool) -> Rig {
+pub(super) fn rig(name: &str, approved: bool) -> Rig {
     rig_in(name, approved, "trials")
 }
 
 fn rig_in(name: &str, approved: bool, trials: &str) -> Rig {
+    rig_with(name, approved, trials, Arc::new(Pool), None)
+}
+
+pub(super) fn rig_with(
+    name: &str,
+    approved: bool,
+    trials: &str,
+    picker: Arc<dyn crate::checks_mistakes_build::Picker>,
+    custom_grader: Option<Arc<dyn Grader>>,
+) -> Rig {
     let dir = temp(name);
     let now = Arc::new(AtomicI64::new(T0));
     let n = now.clone();
@@ -224,14 +243,14 @@ fn rig_in(name: &str, approved: bool, trials: &str) -> Rig {
     let brain = Arc::new(FakeBrain::default());
     let trees = Arc::new(FakeTrees::default());
     *trees.user_home.lock().unwrap() = Some(dir.join("home"));
-    checks.link_builder(brain.clone(), trees.clone(), Arc::new(Pool));
+    checks.link_builder(brain.clone(), trees.clone(), picker);
     let grader = Arc::new(FakeGrader {
         approved: AtomicBool::new(approved),
         fail: AtomicBool::new(false),
         graded: Mutex::new(Vec::new()),
         faked: Mutex::new(Vec::new()),
     });
-    checks.link_evals(grader.clone());
+    checks.link_evals(custom_grader.unwrap_or_else(|| grader.clone()));
     let _ = checks.evals.trials_root.set(dir.join(trials));
     let project = dir.join("project");
     std::fs::create_dir_all(project.join(".claude/rules")).unwrap();
