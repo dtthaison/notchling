@@ -21,10 +21,11 @@ const QUIET: [&str; 7] = [
     "gc.auto=0",
     "maintenance.auto=false",
 ];
-const DIFF: [&str; 10] = [
+const DIFF: [&str; 11] = [
     "diff",
     "--cached",
     "-U0",
+    "--text",
     "--no-renames",
     "--no-ext-diff",
     "--no-textconv",

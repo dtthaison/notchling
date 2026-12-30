@@ -145,6 +145,17 @@ fn a_file_that_looks_like_a_secret_stops_the_commit() {
 }
 
 #[test]
+fn a_file_git_shows_no_text_of_is_checked_too() {
+    let p = place("hidden");
+    p.write(".gitattributes", "*.toml -diff\n");
+    p.write("app.toml", SECRET);
+    p.refused("app.toml");
+    let p = place("binary");
+    p.write("app.dat", &format!("\0\n{SECRET}"));
+    p.refused("app.dat");
+}
+
+#[test]
 fn a_link_out_of_the_folder_is_committed_as_a_link() {
     let p = place("link");
     let outside = p.repo.project.with_file_name("outside");
