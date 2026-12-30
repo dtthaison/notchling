@@ -7,14 +7,14 @@ use crate::consent_testkit::agent_caller;
 use crate::op_group::OpGroup;
 use notchling_engine::consent::State as ConsentState;
 use notchling_local_api::ops;
-use notchling_work::checks::files::{DiskFiles, Files};
+use notchling_work::checks::files::{DiskFiles, Files, Listing};
 use notchling_work::checks::ledger::Builder;
 use notchling_work::checks::runner::Verdict;
 use notchling_work::checks::upgrades::{branch_for, job, JobState, Jobs, Row, VERSION};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 const FMT: &str = "rust.rustfmt";
@@ -386,4 +386,152 @@ fn a_yes_over_seven_days_old_says_so() {
         assert!(builder.jobs().is_empty());
         assert_eq!(row(&r, FMT).error.as_deref(), Some(want));
     }
+}
+
+#[test]
+fn a_resume_that_panicked_does_not_stop_later_ones() {
+    let builder = FakeBuilder::new(0, Gate::open());
+    let mut r = rig_of("panic-resume", &builder, false);
+    allow(&r, &[FMT]);
+    let link = Arc::new(AtomicUsize::new(0));
+    let state = link.clone();
+    r.checks = r.linked(
+        builder.clone(),
+        Arc::new(move || match state.load(Ordering::SeqCst) {
+            0 => false,
+            1 => panic!("the link broke"),
+            _ => true,
+        }),
+        r.trees.clone(),
+    );
+    link.store(1, Ordering::SeqCst);
+    let first = std::panic::AssertUnwindSafe(|| r.checks.resume_setup_queues());
+    assert!(std::panic::catch_unwind(first).is_err());
+    link.store(2, Ordering::SeqCst);
+    r.checks.resume_setup_queues();
+    r.wait_builder();
+    assert_eq!(builder.jobs().len(), 1);
+}
+
+#[test]
+fn a_row_whose_write_failed_stays_claimed() {
+    let tmp = crate::limits_ops_tests::TempDir::new("claim-kept");
+    let dir = tmp.path("data");
+    let queue = SetupQueue::new(&dir);
+    let item = (FMT.to_string(), VERSION, "a".repeat(64));
+    queue.enqueue("p", "c1", vec![item], 1).unwrap();
+    assert!(queue.claim_next("p").unwrap().is_some());
+    let blocker = dir
+        .join(super::setup_queue::FILE)
+        .with_extension("json.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    assert!(queue.reset_to_pending("p", FMT).is_err());
+    assert!(queue.started_rows().unwrap().is_empty(), "after a reset");
+    assert!(queue.remove("p", FMT).is_err());
+    assert!(queue.started_rows().unwrap().is_empty(), "after a removal");
+    std::fs::remove_dir(&blocker).unwrap();
+    queue.reset_to_pending("p", FMT).unwrap();
+    assert_eq!(queue.claim_next("p").unwrap().unwrap().job, FMT);
+    queue.remove("p", FMT).unwrap();
+    assert!(queue.waiting(None).unwrap().is_empty());
+}
+
+struct UnreadableFiles;
+
+impl Files for UnreadableFiles {
+    fn list(&self) -> Listing {
+        Listing::default()
+    }
+
+    fn read(&self, _path: &str, _max: usize) -> Option<String> {
+        None
+    }
+
+    fn failed(&self) -> Option<String> {
+        Some("unexpected end of file".to_string())
+    }
+}
+
+#[derive(Default)]
+struct UnreadableBase {
+    mended: AtomicBool,
+}
+
+impl Worktrees for UnreadableBase {
+    fn add(&self, _: &Path, _: &str, _: &Path, _: &str) -> Result<(), String> {
+        Err("no worktree in this test".to_string())
+    }
+
+    fn head(&self, _folder: &Path) -> Option<String> {
+        None
+    }
+
+    fn tree(&self, repo: &Path, _rev: &str) -> Option<Box<dyn Files>> {
+        Some(match self.mended.load(Ordering::SeqCst) {
+            true => Box::new(DiskFiles::new(repo)),
+            false => Box::new(UnreadableFiles),
+        })
+    }
+}
+
+#[test]
+fn a_base_that_cannot_be_read_drops_no_waiting_job() {
+    let builder = FakeBuilder::new(0, Gate::open());
+    let mut r = rig_of("unread-wait", &builder, false);
+    allow(&r, &[FMT]);
+    let flag = r.acting.clone();
+    r.checks = r.linked(
+        builder.clone(),
+        Arc::new(move || flag.load(Ordering::SeqCst)),
+        Arc::new(UnreadableBase::default()),
+    );
+    resume(&r);
+    assert!(builder.jobs().is_empty());
+    let queue = SetupQueue::new(&r.data);
+    let waiting = queue.waiting(None).unwrap();
+    assert_eq!(waiting.len(), 1, "the yes was dropped");
+    assert_eq!(waiting[0].state, super::setup_queue::QueueState::Pending);
+    let args = json!({"path": r.path()});
+    let err = r
+        .checks
+        .call(&agent_caller(), ops::CHECKS_UPGRADES_LIST, &args)
+        .expect_err("a failed scan");
+    assert!(
+        err.message.contains("unexpected end of file"),
+        "{}",
+        err.message
+    );
+}
+
+#[test]
+fn a_setup_card_says_when_the_base_cannot_be_read() {
+    let builder = FakeBuilder::new(0, Gate::open());
+    let mut r = rig_of("unread-card", &builder, true);
+    let trees = Arc::new(UnreadableBase::default());
+    trees.mended.store(true, Ordering::SeqCst);
+    r.checks = r.linked(builder.clone(), Arc::new(|| true), trees.clone());
+    r.asks = ChecksAsks::new(r.consent.clone(), r.checks.clone());
+    let reply = r
+        .request(json!({"parts": [part(FMT)]}))
+        .expect("a card while git reads");
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    trees.mended.store(false, Ordering::SeqCst);
+    let failed = r
+        .allow_parts(&id, json!([part(FMT)]))
+        .expect_err("nothing was applied");
+    let data = failed.data.expect("parts");
+    let got = part_of(&data["parts"], &part(FMT));
+    assert_eq!(got["state"], "failed", "{got}");
+    assert!(got["error"]
+        .as_str()
+        .unwrap()
+        .contains("unexpected end of file"));
+    let err = r
+        .request(json!({"parts": [part(DENY)]}))
+        .expect_err("no card from a failed scan");
+    assert!(
+        err.message.contains("unexpected end of file"),
+        "{}",
+        err.message
+    );
 }

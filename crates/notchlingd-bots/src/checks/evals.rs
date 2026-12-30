@@ -330,8 +330,11 @@ impl Job {
         }
         self.worktrees
             .add(&self.clone, branch, folder, &self.eval.start)?;
-        lay_fakes(&self.root, folder, &self.eval.fakes)?;
-        prepare(folder, arm, &self.eval.subject, &self.body)?;
+        lay_fakes(&self.root, folder, &self.eval.fakes)
+            .and_then(|()| prepare(folder, arm, &self.eval.subject, &self.body))
+            .inspect_err(|_| {
+                let _ = self.worktrees.discard(&self.clone, branch, folder);
+            })?;
         let reason = format!("eval {} {} {n}", self.eval.id, arm.as_str());
         let args = trial_args(&self.model, &self.effort, folder, &self.prompt, &reason);
         let (code, out, err) = self.runner.run_stoppable(&args, self.cancel.clone());

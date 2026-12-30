@@ -43,6 +43,16 @@ pub struct SetupQueue {
     resumes: AtomicUsize,
 }
 
+struct ReleaseOnPanic<'a>(&'a AtomicUsize);
+
+impl Drop for ReleaseOnPanic<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.store(0, Ordering::SeqCst);
+        }
+    }
+}
+
 impl SetupQueue {
     pub fn new(data_dir: &Path) -> SetupQueue {
         SetupQueue {
@@ -166,28 +176,28 @@ impl SetupQueue {
 
     pub fn reset_to_pending(&self, project: &str, job_id: &str) -> Result<(), String> {
         let mut claimed = self.hold();
-        claimed.remove(&(project.to_string(), job_id.to_string()));
         let mut rows = self.read()?;
-        let Some(row) = rows
+        if let Some(row) = rows
             .iter_mut()
             .find(|r| r.project == project && r.job == job_id && r.state == QueueState::Started)
-        else {
-            return Ok(());
-        };
-        row.state = QueueState::Pending;
-        row.branch = None;
-        self.write(&rows)
+        {
+            row.state = QueueState::Pending;
+            row.branch = None;
+            self.write(&rows)?;
+        }
+        claimed.remove(&(project.to_string(), job_id.to_string()));
+        Ok(())
     }
 
     pub fn remove(&self, project: &str, job_id: &str) -> Result<(), String> {
         let mut claimed = self.hold();
-        claimed.remove(&(project.to_string(), job_id.to_string()));
         let mut rows = self.read()?;
         let before = rows.len();
         rows.retain(|r| !(r.project == project && r.job == job_id));
         if rows.len() != before {
             self.write(&rows)?;
         }
+        claimed.remove(&(project.to_string(), job_id.to_string()));
         Ok(())
     }
 
@@ -400,7 +410,10 @@ impl ChecksOps {
                 continue;
             }
             let root = Path::new(project);
-            let card = self.base_card(root);
+            let Ok(card) = self.base_card(root) else {
+                let _ = queue.reset_to_pending(project, &next.job);
+                break;
+            };
             if !fits(spec, &card) {
                 let err = "that job no longer fits the project".to_string();
                 refuse_waiting(&store, project, Some(spec), &err, now);
@@ -493,6 +506,7 @@ impl ChecksOps {
         if queue.resumes.fetch_add(1, Ordering::SeqCst) > 0 {
             return;
         }
+        let _release = ReleaseOnPanic(&queue.resumes);
         loop {
             let asked = queue.resumes.load(Ordering::SeqCst);
             self.resume_once(queue);

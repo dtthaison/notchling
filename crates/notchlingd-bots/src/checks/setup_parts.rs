@@ -283,7 +283,7 @@ impl ChecksAsks {
                 Some(q) => q.queued_jobs(&project).map_err(ApiError::internal)?,
                 None => BTreeSet::new(),
             };
-            let card = self.checks.base_card(root);
+            let card = self.checks.base_card(root).map_err(ApiError::internal)?;
             let map = crate::checks_mistakes::map_of(&project);
             let mut ticked_small = 0usize;
             for spec in fitting(&card) {
@@ -555,7 +555,19 @@ impl ChecksAsks {
                 }));
                 continue;
             }
-            if !notchling_work::checks::upgrades::fits(spec, &card) {
+            let card = match &card {
+                Ok(card) => card,
+                Err(why) => {
+                    results.push(json!({
+                        "id": id,
+                        "job": job_id,
+                        "state": "failed",
+                        "error": why,
+                    }));
+                    continue;
+                }
+            };
+            if !notchling_work::checks::upgrades::fits(spec, card) {
                 results.push(json!({
                     "id": id,
                     "job": job_id,
@@ -597,7 +609,7 @@ impl ChecksAsks {
                 }));
                 continue;
             }
-            let packages = packages_for(spec, &card);
+            let packages = packages_for(spec, card);
             let text = brief(spec, &project, &packages, map.as_deref());
             let fresh_hash = config::sha256_hex(text.as_bytes());
             if fresh_hash != expected_hash {

@@ -35,6 +35,9 @@ const KEPT_HIDDEN_DIRS: &[&str] = &[
 pub trait Files {
     fn list(&self) -> Listing;
     fn read(&self, path: &str, max: usize) -> Option<String>;
+    fn failed(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -203,11 +203,15 @@ pub fn committed(
     let Some(tree) = worktrees.tree(folder, &sha) else {
         return refused(head, t::settings::checks_upgrades_no_commit());
     };
+    let after = scan(project, tree.as_ref(), &NoSpawn);
+    if let Some(why) = tree.failed() {
+        return refused(head, &t::settings::checks_read_failed(&why));
+    }
     Outcome {
         code,
         head,
         error: None,
-        after: Some(scan(project, tree.as_ref(), &NoSpawn)),
+        after: Some(after),
     }
 }
 
@@ -235,7 +239,7 @@ impl ChecksOps {
             .ok_or_else(|| ApiError::internal(t::settings::checks_upgrades_no_data()))
     }
 
-    pub(crate) fn base_card(&self, root: &Path) -> Scorecard {
+    pub(crate) fn base_card(&self, root: &Path) -> Result<Scorecard, String> {
         let trees = self
             .mistakes
             .launcher
@@ -243,11 +247,17 @@ impl ChecksOps {
             .and_then(|l| l.worktrees.get().cloned());
         let project = root.display().to_string();
         let inputs = self.scan_inputs(root);
-        trees
+        let Some(files) = trees
             .zip(local_clone(root))
             .and_then(|(trees, clone)| trees.tree(&clone, BASE))
-            .map(|files| scan_with(&project, files.as_ref(), &NoSpawn, &inputs))
-            .unwrap_or_else(|| overlay(&scan_dir(root), &inputs))
+        else {
+            return Ok(overlay(&scan_dir(root), &inputs));
+        };
+        let card = scan_with(&project, files.as_ref(), &NoSpawn, &inputs);
+        match files.failed() {
+            Some(why) => Err(t::settings::checks_read_failed(&why)),
+            None => Ok(card),
+        }
     }
 
     fn waiting_rows(&self, store: &Jobs, project: Option<&str>) -> Result<Vec<Value>, ApiError> {
@@ -290,7 +300,7 @@ impl ChecksOps {
         };
         let project = root.display().to_string();
         let _ = store.expire_asked((self.clock)());
-        let card = self.base_card(&root);
+        let card = self.base_card(&root).map_err(ApiError::internal)?;
         let fit: Vec<Value> = fitting(&card)
             .into_iter()
             .map(|job| {
@@ -309,7 +319,9 @@ impl ChecksOps {
         let op = "checks.upgrades.start";
         let root = root_arg(args, op)?;
         let job = job_arg(args, op)?;
-        let card = self.base_card(Path::new(&root));
+        let card = self
+            .base_card(Path::new(&root))
+            .map_err(ApiError::internal)?;
         let before = item_state(job, &card);
         if !fits(job, &card) {
             return Err(ApiError::bad_request(t::settings::checks_upgrades_no_fit(
@@ -458,7 +470,7 @@ impl ChecksOps {
         let card = overlay(&scan_dir(&folder), &self.scan_inputs(Path::new(root)));
         let before = item_state(job, &card);
         if !fits(job, &card) {
-            let _ = worktrees.remove(&clone, &branch, &folder);
+            let _ = worktrees.discard(&clone, &branch, &folder);
             return Err(refuse(t::settings::checks_upgrades_on_base(
                 item_title(&job.item).unwrap_or(&job.item),
             )));
@@ -467,7 +479,7 @@ impl ChecksOps {
         let text = brief(job, root, &packages_for(job, &card), map.as_deref());
         if let Some(expected) = expected_hash {
             if sha256_hex(text.as_bytes()) != expected {
-                let _ = worktrees.remove(&clone, &branch, &folder);
+                let _ = worktrees.discard(&clone, &branch, &folder);
                 return Err(refuse(
                     "the job brief changed since the card was shown".to_string(),
                 ));
@@ -487,7 +499,7 @@ impl ChecksOps {
                 pull: None,
             })
             .map_err(|e| {
-                let _ = worktrees.remove(&clone, &branch, &folder);
+                let _ = worktrees.discard(&clone, &branch, &folder);
                 ApiError::bad_request(e)
             })?;
         let Some(builder) = row.builder.clone() else {
