@@ -172,6 +172,7 @@ fn done_only_when_the_item_flips_with_a_fake_builder() {
             error: None,
             pull_url: None,
             changed_sets: Vec::new(),
+            unread: None,
             updated_ms: T0,
         };
         settle(
@@ -182,6 +183,7 @@ fn done_only_when_the_item_flips_with_a_fake_builder() {
                 head: Some("a".repeat(40)),
                 error: (code != 0).then(|| "exit 1".to_string()),
                 after: Some(card_of(&files)),
+                unread: None,
             },
             T0 + 1,
         );
@@ -216,6 +218,7 @@ fn done_only_when_the_item_flips_with_a_fake_builder() {
             head: None,
             error: None,
             after: None,
+            unread: None,
         },
         T0 + 2,
     );
@@ -253,7 +256,8 @@ fn the_store_runs_one_builder_per_job_and_marks_landed_heads() {
                 code: 0,
                 head: None,
                 error: None,
-                after: None
+                after: None,
+                unread: None,
             },
             T0
         )
@@ -271,6 +275,7 @@ fn the_store_runs_one_builder_per_job_and_marks_landed_heads() {
                 head: Some(head.clone()),
                 error: None,
                 after: Some(card_of(&files)),
+                unread: None,
             },
             T0 + 5,
         )
@@ -297,6 +302,71 @@ fn the_store_runs_one_builder_per_job_and_marks_landed_heads() {
 }
 
 #[test]
+fn a_commit_that_was_not_read_waits_for_its_judgement() {
+    let dir = temp("unread");
+    let store = Jobs::new(&dir);
+    let deny = job("rust.cargo-deny").unwrap_or_else(|| panic!("job"));
+    let start = |store: &Jobs, branch: &str| {
+        store
+            .start_with("/p", deny, ItemState::Missing, T0, |_| builder(branch))
+            .unwrap_or_else(|e| panic!("{e}"))
+    };
+    let unread = || Outcome {
+        code: 0,
+        head: Some("c".repeat(40)),
+        error: Some("not read".to_string()),
+        after: None,
+        unread: Some(Unread { base: None }),
+    };
+    let filled = || {
+        let mut files = rust_repo();
+        files.push(("deny.toml", "[bans]\n"));
+        Outcome {
+            error: None,
+            after: Some(card_of(&files)),
+            unread: None,
+            ..unread()
+        }
+    };
+    start(&store, "b");
+    assert!(store.judged("/p", deny, "b", filled(), T0 + 1).is_err());
+    let row = store
+        .finish("/p", deny, "b", unread(), T0 + 1)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(row.state, JobState::Failed);
+    assert_eq!(row.error.as_deref(), Some("not read"));
+    assert_eq!(
+        store.ask("/p", deny, ItemState::Missing, T0 + 2),
+        Err("not read".to_string())
+    );
+    assert_eq!(store.stop_running("restarted"), Ok(0));
+    assert!(store.judged("/p", deny, "other", filled(), T0 + 2).is_err());
+    let row = store
+        .judged("/p", deny, "b", filled(), T0 + 2)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((row.state, row.error), (JobState::Filled, None));
+
+    let dir = temp("unread-again");
+    let store = Jobs::new(&dir);
+    start(&store, "b");
+    store
+        .finish("/p", deny, "b", unread(), T0 + 1)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(start(&store, "b2").unread, None);
+    assert_eq!(store.stop_running("restarted"), Ok(1));
+    assert!(store.judged("/p", deny, "b2", filled(), T0 + 2).is_err());
+    start(&store, "b3");
+    store
+        .finish("/p", deny, "b3", unread(), T0 + 3)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let row = store
+        .decline("/p", deny, T0 + 4)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((row.state, row.unread), (JobState::Declined, None));
+    assert!(store.judged("/p", deny, "b3", filled(), T0 + 5).is_err());
+}
+
+#[test]
 fn a_filled_job_is_not_started_again_or_put_off() {
     let dir = temp("filled");
     let store = Jobs::new(&dir);
@@ -311,6 +381,7 @@ fn a_filled_job_is_not_started_again_or_put_off() {
         head: Some("c".repeat(40)),
         error: None,
         after: Some(card_of(&files)),
+        unread: None,
     };
     let row = store
         .finish("/p", deny, "b", outcome, T0 + 1)

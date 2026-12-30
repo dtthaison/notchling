@@ -106,6 +106,8 @@ consent-checks-rule-off = Turn the rule { $rule } off for { $project }. Agents t
 consent-checks-rule-adds-bot = The bot { $bot } will be added to { $project } for this rule.
 # Footer line on the setup card with parts explaining how ticked upgrade jobs run.
 consent-checks-setup-jobs-note = Jobs run one at a time on their own branch. You are asked before a pull request opens. Nothing is merged.
+# Line on the setup card with parts when git could not read the project, so the card leaves the upgrade jobs out.
+consent-checks-setup-jobs-unread = The project's files couldn't be read, so this card offers no jobs. Run setup again to see them.
 # Title of the checks part on the setup card with parts.
 consent-checks-setup-part-checks = Check before done
 # Short summary of the checks part on the setup card with parts when Gate on Stop will be turned on. $set is the gate set name, like fast; $network is consent-checks-network-on, consent-checks-network-off or consent-checks-network-loopback.

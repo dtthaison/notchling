@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const BRANCH: &str = "notchling-checks/one";
-const IGNORES: &str = ".env\n*.log\ntarget/\nnode_modules/\n";
+const IGNORES: &str = ".env\n*.log\n.DS_Store\n.venv/\n.secrets/\n.scratch/\ntarget/\n\
+    node_modules/\n.next/\n__pycache__/\ndist/\nbuild/\nvendor/\n";
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -208,7 +209,17 @@ fn a_folder_just_made_is_discarded_with_its_files() {
 
 #[test]
 fn an_ignored_file_is_work() {
-    for path in [".env", "conf/.env", "server.log", "web/node_modules/a.js"] {
+    for path in [
+        ".env",
+        "conf/.env",
+        "server.log",
+        ".secrets/key.pem",
+        ".scratch/notes.md",
+        ".venv/notes.md",
+        "dist/notes.md",
+        "web/build/notes.md",
+        "vendor/patched.rs",
+    ] {
         let repo = Repo::with_worktree("ignored");
         repo.write(path, "secret\n");
         assert!(repo.holds_work(), "{path}");
@@ -224,10 +235,42 @@ fn ignored_build_output_is_no_work() {
     let repo = Repo::with_worktree("output");
     repo.write("target/debug/app", "built\n");
     repo.write("node_modules/a/index.js", "installed\n");
+    repo.write("web/node_modules/a/index.js", "installed\n");
+    repo.write("web/site/.next/cache/one", "built\n");
+    repo.write("py/pkg/__pycache__/a.pyc", "built\n");
+    repo.write(".DS_Store", "finder\n");
+    repo.write("web/.DS_Store", "finder\n");
     assert!(!repo.holds_work());
     repo.remove().expect("removed");
     assert!(!repo.folder.exists());
     assert!(!repo.branch());
+}
+
+#[test]
+fn a_git_that_failed_counts_as_work() {
+    let repo = Repo::with_worktree("no-answer");
+    std::fs::remove_dir_all(&repo.folder).unwrap();
+    assert!(!repo.holds_work());
+    let mended = break_git(&repo.project);
+    assert!(repo.holds_work());
+    mended();
+    assert!(!repo.holds_work());
+}
+
+fn break_git(project: &Path) -> impl Fn() {
+    let (head, away) = (project.join(".git/HEAD"), project.join(".git/HEAD.away"));
+    std::fs::rename(&head, &away).unwrap();
+    move || std::fs::rename(&away, &head).unwrap()
+}
+
+fn lose_objects(project: &Path) -> impl Fn() {
+    let (objects, away) = (project.join(".git/objects"), project.join(".git/away"));
+    std::fs::rename(&objects, &away).unwrap();
+    std::fs::create_dir(&objects).unwrap();
+    move || {
+        std::fs::remove_dir_all(&objects).unwrap();
+        std::fs::rename(&away, &objects).unwrap();
+    }
 }
 
 fn blob(bytes: &[u8]) -> std::io::Result<Option<Vec<u8>>> {
@@ -278,6 +321,60 @@ fn a_read_that_failed_is_told_apart_from_a_missing_file() {
     assert!(tree.failed().is_some());
 }
 
+#[test]
+fn a_listing_that_failed_is_told_apart_from_a_clone_without_a_base() {
+    let repo = Repo::new("listing");
+    let listed = || {
+        let tree = GitWorktrees.tree(&repo.project, BASE).expect("a tree");
+        (tree.list().paths.len(), tree.failed().is_some())
+    };
+    assert_eq!(listed(), (2, false));
+    let mended = lose_objects(&repo.project);
+    assert_eq!(listed(), (0, true), "the objects are gone");
+    mended();
+    let mended = break_git(&repo.project);
+    assert_eq!(listed(), (0, true), "git does not open the clone");
+    mended();
+    git(
+        &repo.project,
+        &["update-ref", "-d", "refs/remotes/origin/main"],
+    );
+    assert_eq!(listed(), (0, false), "origin/HEAD points at nothing");
+    git(
+        &repo.project,
+        &["symbolic-ref", "-d", "refs/remotes/origin/HEAD"],
+    );
+    assert_eq!(listed(), (0, false), "no origin/HEAD");
+    let empty = repo.project.with_file_name("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    git(&empty, &["init", "-q", "-b", "main", "--template="]);
+    let tree = GitWorktrees.tree(&empty, BASE).expect("a tree");
+    assert_eq!(tree.list(), Listing::default());
+    assert_eq!(tree.read("Cargo.toml", 100), None);
+    assert_eq!(tree.failed(), None, "an empty repository");
+}
+
+#[test]
+fn a_tree_that_failed_once_asks_git_no_more() {
+    let repo = Repo::new("once");
+    let mended = break_git(&repo.project);
+    let read_first = GitWorktrees.tree(&repo.project, BASE).expect("a tree");
+    assert_eq!(read_first.read("Cargo.toml", 100), None);
+    let listed_first = GitWorktrees.tree(&repo.project, BASE).expect("a tree");
+    assert_eq!(listed_first.list(), Listing::default());
+    mended();
+    for tree in [read_first, listed_first] {
+        assert_eq!(tree.read("Cargo.toml", 100), None);
+        assert_eq!(tree.list(), Listing::default());
+        assert!(tree.failed().is_some());
+    }
+    let fresh = GitWorktrees.tree(&repo.project, BASE).expect("a tree");
+    assert_eq!(
+        fresh.read("Cargo.toml", 100).as_deref(),
+        Some("[package]\n")
+    );
+}
+
 struct Unreadable;
 
 impl Files for Unreadable {
@@ -294,7 +391,9 @@ impl Files for Unreadable {
     }
 }
 
-struct Built;
+struct Built {
+    head: Option<String>,
+}
 
 impl Worktrees for Built {
     fn add(&self, _: &Path, _: &str, _: &Path, _: &str) -> Result<(), String> {
@@ -302,7 +401,7 @@ impl Worktrees for Built {
     }
 
     fn head(&self, _folder: &Path) -> Option<String> {
-        Some("b".repeat(40))
+        self.head.clone()
     }
 
     fn clean(&self, _folder: &Path) -> bool {
@@ -315,16 +414,26 @@ impl Worktrees for Built {
 }
 
 #[test]
-fn a_built_commit_that_cannot_be_read_is_refused() {
-    let outcome = crate::checks_upgrades::committed(
-        &Built,
-        "project",
-        Path::new("folder"),
-        Some("a".repeat(40)),
-        0,
-        "",
-    );
-    assert!(outcome.after.is_none());
-    let error = outcome.error.expect("an error");
-    assert!(error.contains("unexpected end of file"), "{error}");
+fn a_built_commit_that_cannot_be_read_is_not_judged() {
+    let tmp = TempDir::new("not-judged");
+    let base = Some("a".repeat(40));
+    for (head, why) in [
+        (Some("b".repeat(40)), "unexpected end of file"),
+        (None, "git rev-parse HEAD failed"),
+    ] {
+        let built = Built { head: head.clone() };
+        let outcome = crate::checks_upgrades::committed(
+            &built,
+            "project",
+            &tmp.path(""),
+            base.clone(),
+            0,
+            "",
+        );
+        assert!(outcome.after.is_none());
+        assert_eq!(outcome.head, head);
+        assert_eq!(outcome.unread.expect("not judged").base, base);
+        let error = outcome.error.expect("an error");
+        assert!(error.contains(why), "{error}");
+    }
 }

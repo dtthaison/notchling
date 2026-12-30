@@ -293,7 +293,21 @@ pub struct Row {
     pub pull_url: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed_sets: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<Unread>,
     pub updated_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unread {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+}
+
+impl Row {
+    pub fn to_judge(&self) -> bool {
+        self.state == JobState::Failed && self.unread.is_some()
+    }
 }
 
 pub fn pullable(row: &Row) -> Result<String, String> {
@@ -318,6 +332,7 @@ pub struct Outcome {
     pub head: Option<String>,
     pub error: Option<String>,
     pub after: Option<Scorecard>,
+    pub unread: Option<Unread>,
 }
 
 pub fn settle(row: &mut Row, job: &Job, outcome: Outcome, now_ms: i64) {
@@ -327,7 +342,12 @@ pub fn settle(row: &mut Row, job: &Job, outcome: Outcome, now_ms: i64) {
         .after
         .as_ref()
         .is_some_and(|card| flipped(row.before, job, card));
-    row.state = if outcome.code != 0 {
+    row.unread = outcome.unread;
+    row.error = match row.unread {
+        Some(_) => outcome.error.clone(),
+        None => None,
+    };
+    row.state = if outcome.code != 0 || row.unread.is_some() {
         JobState::Failed
     } else if filled {
         JobState::Filled
@@ -400,13 +420,17 @@ impl Jobs {
         std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
     }
 
-    pub fn rows(&self, project: Option<&str>) -> Vec<Row> {
+    pub fn read(&self, project: Option<&str>) -> Result<Vec<Row>, String> {
         let _held = self.guard();
-        self.load()
-            .unwrap_or_default()
+        Ok(self
+            .load()?
             .into_values()
             .filter(|r| project.is_none_or(|p| r.project == p))
-            .collect()
+            .collect())
+    }
+
+    pub fn rows(&self, project: Option<&str>) -> Vec<Row> {
+        self.read(project).unwrap_or_default()
     }
 
     pub fn get(&self, project: &str, job: &str) -> Option<Row> {
@@ -443,6 +467,7 @@ impl Jobs {
             error: None,
             pull_url: None,
             changed_sets: Vec::new(),
+            unread: None,
             updated_ms: 0,
         });
         change(row)?;
@@ -460,6 +485,9 @@ impl Jobs {
     ) -> Result<Row, String> {
         self.put(project, job, |row| {
             startable(row)?;
+            if row.to_judge() {
+                return Err(row.error.clone().unwrap_or_default());
+            }
             if row.state == JobState::Asked && row.card.is_some() && !asked_out(row, now_ms) {
                 return Err(t::settings::checks_upgrades_open().to_string());
             }
@@ -486,6 +514,7 @@ impl Jobs {
         self.put(project, job, |row| {
             startable(row)?;
             row.error = None;
+            row.unread = None;
             let builder = plan(row);
             row.state = if builder.state == BuildState::Running {
                 JobState::Running
@@ -517,6 +546,7 @@ impl Jobs {
                 }
             }
             row.state = JobState::Declined;
+            row.unread = None;
             row.updated_ms = now_ms;
             Ok(())
         })
@@ -557,6 +587,23 @@ impl Jobs {
     ) -> Result<Row, String> {
         self.put(project, job, |row| {
             if row.builder.as_ref().is_none_or(|b| b.branch != branch) {
+                return Err(t::settings::checks_upgrades_taken().to_string());
+            }
+            settle(row, job, outcome, now_ms);
+            Ok(())
+        })
+    }
+
+    pub fn judged(
+        &self,
+        project: &str,
+        job: &Job,
+        branch: &str,
+        outcome: Outcome,
+        now_ms: i64,
+    ) -> Result<Row, String> {
+        self.put(project, job, |row| {
+            if !row.to_judge() || row.builder.as_ref().is_none_or(|b| b.branch != branch) {
                 return Err(t::settings::checks_upgrades_taken().to_string());
             }
             settle(row, job, outcome, now_ms);

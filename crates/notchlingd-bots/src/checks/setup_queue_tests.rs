@@ -22,11 +22,11 @@ const DENY: &str = "rust.clippy-deny";
 const DAY_MS: i64 = 86_400_000;
 const SESSIONS_OFF: &str = "Sessions are off. Turn Sessions on in Settings > Permissions.";
 
-fn part(job: &str) -> String {
+pub(super) fn part(job: &str) -> String {
     format!("job:{job}")
 }
 
-fn rig_of(tag: &str, builder: &Arc<FakeBuilder>, acting: bool) -> Rig {
+pub(super) fn rig_of(tag: &str, builder: &Arc<FakeBuilder>, acting: bool) -> Rig {
     rig_with(
         tag,
         &rust_files(),
@@ -37,7 +37,7 @@ fn rig_of(tag: &str, builder: &Arc<FakeBuilder>, acting: bool) -> Rig {
     )
 }
 
-fn allow(r: &Rig, jobs: &[&str]) -> (String, Value) {
+pub(super) fn allow(r: &Rig, jobs: &[&str]) -> (String, Value) {
     let parts: Vec<String> = jobs.iter().map(|j| part(j)).collect();
     let reply = r.request(json!({ "parts": parts })).expect("request");
     let id = reply["request"]["id"].as_str().unwrap().to_string();
@@ -51,18 +51,18 @@ fn resume(r: &Rig) {
     r.wait_builder();
 }
 
-fn row(r: &Rig, id: &str) -> Row {
+pub(super) fn row(r: &Rig, id: &str) -> Row {
     Jobs::new(&r.data).get(&r.path(), id).expect("a job row")
 }
 
-fn mark_started(r: &Rig) {
+pub(super) fn mark_started(r: &Rig) {
     let file = r.data.join(super::setup_queue::FILE);
     let mut rows: Vec<Value> = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     rows[0]["state"] = json!("started");
     std::fs::write(&file, serde_json::to_vec(&rows).unwrap()).unwrap();
 }
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -100,7 +100,7 @@ fn commit_base(dir: &Path) {
     );
 }
 
-fn real_rig(
+pub(super) fn real_rig(
     tag: &str,
     more: &[(&'static str, &'static str)],
     builder: &Arc<FakeBuilder>,
@@ -414,26 +414,30 @@ fn a_resume_that_panicked_does_not_stop_later_ones() {
 }
 
 #[test]
-fn a_row_whose_write_failed_stays_claimed() {
-    let tmp = crate::limits_ops_tests::TempDir::new("claim-kept");
-    let dir = tmp.path("data");
-    let queue = SetupQueue::new(&dir);
-    let item = (FMT.to_string(), VERSION, "a".repeat(64));
-    queue.enqueue("p", "c1", vec![item], 1).unwrap();
-    assert!(queue.claim_next("p").unwrap().is_some());
-    let blocker = dir
-        .join(super::setup_queue::FILE)
-        .with_extension("json.tmp");
-    std::fs::create_dir(&blocker).unwrap();
-    assert!(queue.reset_to_pending("p", FMT).is_err());
-    assert!(queue.started_rows().unwrap().is_empty(), "after a reset");
-    assert!(queue.remove("p", FMT).is_err());
-    assert!(queue.started_rows().unwrap().is_empty(), "after a removal");
-    std::fs::remove_dir(&blocker).unwrap();
-    queue.reset_to_pending("p", FMT).unwrap();
-    assert_eq!(queue.claim_next("p").unwrap().unwrap().job, FMT);
-    queue.remove("p", FMT).unwrap();
-    assert!(queue.waiting(None).unwrap().is_empty());
+fn a_row_whose_write_failed_gives_up_its_claim() {
+    for ended in [false, true] {
+        let tmp = crate::limits_ops_tests::TempDir::new("claim-gone");
+        let dir = tmp.path("data");
+        let queue = SetupQueue::new(&dir);
+        let item = (FMT.to_string(), VERSION, "a".repeat(64));
+        queue.enqueue("p", "c1", vec![item], 1).unwrap();
+        assert!(queue.claim_next("p").unwrap().is_some());
+        let blocker = dir
+            .join(super::setup_queue::FILE)
+            .with_extension("json.tmp");
+        std::fs::create_dir(&blocker).unwrap();
+        let wrote = match ended {
+            true => queue.remove("p", FMT),
+            false => queue.reset_to_pending("p", FMT),
+        };
+        assert!(wrote.is_err());
+        assert_eq!(queue.started_rows().unwrap().len(), 1, "ended: {ended}");
+        std::fs::remove_dir(&blocker).unwrap();
+        queue.reset_to_pending("p", FMT).unwrap();
+        assert_eq!(queue.claim_next("p").unwrap().unwrap().job, FMT);
+        queue.remove("p", FMT).unwrap();
+        assert!(queue.waiting(None).unwrap().is_empty());
+    }
 }
 
 struct UnreadableFiles;

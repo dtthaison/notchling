@@ -1,6 +1,8 @@
 use crate::checks_ops::ChecksOps;
 use crate::checks_upgrades::job_taken;
-use notchling_engine::consent::{AnswerOn, State as ConsentState, CHECKS_SETUP, KEEP_CLOSED_MS};
+use notchling_engine::consent::{
+    AnswerOn, Consent, State as ConsentState, CHECKS_SETUP, KEEP_CLOSED_MS,
+};
 use notchling_locale as t;
 use notchling_work::checks::config::sha256_hex;
 use notchling_work::checks::upgrades::{fits, job, Job, JobState, Jobs, VERSION};
@@ -43,12 +45,12 @@ pub struct SetupQueue {
     resumes: AtomicUsize,
 }
 
-struct ReleaseOnPanic<'a>(&'a AtomicUsize);
+struct OnPanic<F: Fn()>(F);
 
-impl Drop for ReleaseOnPanic<'_> {
+impl<F: Fn()> Drop for OnPanic<F> {
     fn drop(&mut self) {
         if std::thread::panicking() {
-            self.0.store(0, Ordering::SeqCst);
+            (self.0)();
         }
     }
 }
@@ -174,8 +176,14 @@ impl SetupQueue {
         self.write(&rows)
     }
 
+    fn give_up_claim(&self, project: &str, job_id: &str) {
+        self.hold()
+            .remove(&(project.to_string(), job_id.to_string()));
+    }
+
     pub fn reset_to_pending(&self, project: &str, job_id: &str) -> Result<(), String> {
         let mut claimed = self.hold();
+        claimed.remove(&(project.to_string(), job_id.to_string()));
         let mut rows = self.read()?;
         if let Some(row) = rows
             .iter_mut()
@@ -185,19 +193,18 @@ impl SetupQueue {
             row.branch = None;
             self.write(&rows)?;
         }
-        claimed.remove(&(project.to_string(), job_id.to_string()));
         Ok(())
     }
 
     pub fn remove(&self, project: &str, job_id: &str) -> Result<(), String> {
         let mut claimed = self.hold();
+        claimed.remove(&(project.to_string(), job_id.to_string()));
         let mut rows = self.read()?;
         let before = rows.len();
         rows.retain(|r| !(r.project == project && r.job == job_id));
         if rows.len() != before {
             self.write(&rows)?;
         }
-        claimed.remove(&(project.to_string(), job_id.to_string()));
         Ok(())
     }
 
@@ -255,26 +262,31 @@ impl ChecksOps {
         self.gate.link.get().is_some_and(|link| (link.acting)())
     }
 
-    fn verify_queued_consent(&self, row: &QueuedJob) -> Result<(), String> {
-        if row.consent_id.trim().is_empty() {
-            return Err("that waiting job has no consent id".to_string());
-        }
-        let consent_ops = self
-            .upgrades
+    fn queued_consent(&self, row: &QueuedJob) -> Result<Option<Consent>, String> {
+        self.upgrades
             .consent
             .get()
             .and_then(Weak::upgrade)
-            .ok_or_else(|| "no consent store on this daemon".to_string())?;
-        let consent = consent_ops
+            .ok_or_else(|| "no consent store on this daemon".to_string())?
             .find_row(&row.consent_id)
-            .map_err(|e| e.message)?
-            .ok_or_else(|| {
-                if (self.clock)() - row.queued_ms > KEEP_CLOSED_MS {
-                    t::settings::checks_upgrades_yes_old().to_string()
-                } else {
-                    "that waiting job's consent card was not found".to_string()
-                }
-            })?;
+            .map_err(|e| e.message)
+    }
+
+    fn verify_queued_consent(
+        &self,
+        row: &QueuedJob,
+        consent: Option<Consent>,
+    ) -> Result<(), String> {
+        if row.consent_id.trim().is_empty() {
+            return Err("that waiting job has no consent id".to_string());
+        }
+        let consent = consent.ok_or_else(|| {
+            if (self.clock)() - row.queued_ms > KEEP_CLOSED_MS {
+                t::settings::checks_upgrades_yes_old().to_string()
+            } else {
+                "that waiting job's consent card was not found".to_string()
+            }
+        })?;
         if consent.kind != CHECKS_SETUP || consent.change["action"] != "setup_parts" {
             return Err("that waiting job's consent card is for something else".to_string());
         }
@@ -327,8 +339,12 @@ impl ChecksOps {
         let Some(store) = &self.upgrades.jobs else {
             return;
         };
-        let launched = store
-            .get(&row.project, &row.job)
+        let Ok(rows) = store.read(Some(&row.project)) else {
+            return;
+        };
+        let launched = rows
+            .into_iter()
+            .find(|existing| existing.job == row.job)
             .and_then(|existing| existing.builder)
             .is_some_and(|b| {
                 b.started_ms > row.queued_ms
@@ -363,20 +379,25 @@ impl ChecksOps {
             if !self.acting_on() {
                 break;
             }
-            if store
-                .rows(Some(project))
-                .iter()
-                .any(|r| r.state == JobState::Running)
-            {
+            let idle = store
+                .read(Some(project))
+                .is_ok_and(|rows| rows.iter().all(|r| r.state != JobState::Running));
+            if !idle {
                 break;
             }
             let next = match queue.claim_next(project) {
                 Ok(Some(next)) => next,
                 _ => break,
             };
+            let claimed = next.job.clone();
+            let _claim = OnPanic(|| queue.give_up_claim(project, &claimed));
             let now = (self.clock)();
             let spec = job(&next.job);
-            if let Err(err) = self.verify_queued_consent(&next) {
+            let Ok(consent) = self.queued_consent(&next) else {
+                let _ = queue.reset_to_pending(project, &next.job);
+                break;
+            };
+            if let Err(err) = self.verify_queued_consent(&next, consent) {
                 refuse_waiting(&store, project, spec, &err, now);
                 let _ = queue.remove(project, &next.job);
                 outcomes.push(QueueOutcome {
@@ -506,7 +527,7 @@ impl ChecksOps {
         if queue.resumes.fetch_add(1, Ordering::SeqCst) > 0 {
             return;
         }
-        let _release = ReleaseOnPanic(&queue.resumes);
+        let _release = OnPanic(|| queue.resumes.store(0, Ordering::SeqCst));
         loop {
             let asked = queue.resumes.load(Ordering::SeqCst);
             self.resume_once(queue);

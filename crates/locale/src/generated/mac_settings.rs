@@ -4195,6 +4195,18 @@ pub mod words {
             CHECKS_UPGRADES_DIRTY.get()
         }
 
+        pub const CHECKS_UPGRADES_STOPPED: Text = Text(0xbeca01fc);
+
+        pub fn checks_upgrades_stopped() -> &'static str {
+            CHECKS_UPGRADES_STOPPED.get()
+        }
+
+        pub const CHECKS_UPGRADES_PUT_OFF: Text = Text(0x54a5f2c8);
+
+        pub fn checks_upgrades_put_off() -> &'static str {
+            CHECKS_UPGRADES_PUT_OFF.get()
+        }
+
         pub const CHECKS_UPGRADES_NOT_ON_CARD: Text = Text(0x58a589d7);
 
         pub fn checks_upgrades_not_on_card() -> &'static str {
@@ -4281,6 +4293,10 @@ pub mod words {
 
         pub fn checks_upgrades_no_changes() -> &'static str {
             CHECKS_UPGRADES_NO_CHANGES.get()
+        }
+
+        pub fn checks_upgrades_unread(why: &str) -> String {
+            crate::format(Text(0x361a3d64), &[Arg::Str(why)])
         }
 
         pub fn checks_upgrades_pull_asked(card: &str) -> String {
@@ -5705,6 +5721,8 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-unflipped", Body::Parts(&[Part::Str(0), Part::Lit(" is still not present.")])),
         ("settings-checks-upgrades-no-commit", Body::Plain("The builder committed nothing.")),
         ("settings-checks-upgrades-dirty", Body::Plain("The builder left changes it did not commit.")),
+        ("settings-checks-upgrades-stopped", Body::Plain("The builder stopped unexpectedly.")),
+        ("settings-checks-upgrades-put-off", Body::Plain("You chose Not Now for this job.")),
         ("settings-checks-upgrades-not-on-card", Body::Plain("This job is not on the setup card you allowed.")),
         ("settings-checks-upgrades-yes-old", Body::Plain("Your yes is over 7 days old; run setup again.")),
         ("settings-checks-upgrades-on-base", Body::Parts(&[Part::Str(0), Part::Lit(" is already present on the main branch.")])),
@@ -5721,6 +5739,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-no-remote", Body::Plain("The project has no GitHub remote, so there is nowhere to open a pull request.")),
         ("settings-checks-upgrades-no-pulls", Body::Plain("Opening pull requests is not set up on this daemon.")),
         ("settings-checks-upgrades-no-changes", Body::Plain("The upgrade's branch changes nothing against the main branch.")),
+        ("settings-checks-upgrades-unread", Body::Parts(&[Part::Lit("The builder's commit couldn't be read yet and is checked again every 10 minutes: "), Part::Str(0)])),
         ("settings-checks-upgrades-pull-asked", Body::Parts(&[Part::Lit("Asked on an Inbox card to open the pull request: "), Part::Str(0)])),
         ("settings-checks-upgrades-pull", Body::Parts(&[Part::Lit("Pull request #"), Part::Str(0)])),
         ("settings-checks-upgrades-open-pull", Body::Plain("Open Pull Request")),

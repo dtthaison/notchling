@@ -51,6 +51,10 @@ mod setup_parts_review_tests;
 #[path = "setup_queue_tests.rs"]
 mod setup_queue_tests;
 
+#[cfg(all(test, unix))]
+#[path = "setup_unread_tests.rs"]
+mod setup_unread_tests;
+
 #[path = "offers.rs"]
 pub(crate) mod offers;
 

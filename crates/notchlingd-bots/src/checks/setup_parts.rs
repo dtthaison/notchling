@@ -264,29 +264,32 @@ impl ChecksAsks {
         }
 
         let mut job_meta = Vec::new();
-        if !no_jobs {
-            let now = (self.checks.clock)();
-            let existing: BTreeMap<String, _> = self
-                .checks
-                .upgrades
-                .jobs
+        let mut unread = None;
+        let wants_jobs = !no_jobs
+            && filter
                 .as_ref()
-                .map(|store| {
-                    store
-                        .rows(Some(&project))
-                        .into_iter()
-                        .map(|row| (row.job.clone(), row))
-                        .collect()
-                })
-                .unwrap_or_default();
+                .is_none_or(|wanted| wanted.iter().any(|id| id != CHECKS_PART));
+        if wants_jobs {
+            let now = (self.checks.clock)();
+            let existing: BTreeMap<String, _> = match &self.checks.upgrades.jobs {
+                Some(store) => store.read(Some(&project)).map_err(ApiError::internal)?,
+                None => Vec::new(),
+            }
+            .into_iter()
+            .map(|row| (row.job.clone(), row))
+            .collect();
             let queued = match self.checks.upgrades.setup_queue.as_ref() {
                 Some(q) => q.queued_jobs(&project).map_err(ApiError::internal)?,
                 None => BTreeSet::new(),
             };
-            let card = self.checks.base_card(root).map_err(ApiError::internal)?;
+            let card = self.checks.base_card(root);
+            unread = card.as_ref().err().cloned();
             let map = crate::checks_mistakes::map_of(&project);
             let mut ticked_small = 0usize;
-            for spec in fitting(&card) {
+            let offers = card
+                .iter()
+                .flat_map(|card| fitting(card).into_iter().map(move |spec| (card, spec)));
+            for (card, spec) in offers {
                 let id = job_part_id(&spec.id);
                 if filter.as_ref().is_some_and(|wanted| !wanted.contains(&id)) {
                     continue;
@@ -303,7 +306,7 @@ impl ChecksAsks {
                 if job_meta.len() >= MAX_JOBS {
                     break;
                 }
-                let packages = packages_for(spec, &card);
+                let packages = packages_for(spec, card);
                 let text = brief(spec, &project, &packages, map.as_deref());
                 let hash = config::sha256_hex(text.as_bytes());
                 let ticked = if spec.size == "S" && ticked_small < MAX_TICKED_SMALL {
@@ -324,7 +327,7 @@ impl ChecksAsks {
                     "rev": VERSION,
                     "hash": hash,
                     "packages": packages,
-                    "itemState": item_state(spec, &card),
+                    "itemState": item_state(spec, card),
                 }));
                 job_meta.push(json!({
                     "id": id,
@@ -341,7 +344,13 @@ impl ChecksAsks {
             if worktree_missing {
                 return Err(bad(WORKTREE_NO_FILE).with_reason("worktree_missing_file"));
             }
+            if let Some(why) = unread {
+                return Err(ApiError::internal(why));
+            }
             return Err(bad(SET_UP).with_reason("already_set_up"));
+        }
+        if unread.is_some() {
+            facts.push(fact("consent-checks-setup-jobs-unread", json!({})));
         }
         if !job_meta.is_empty() {
             facts.push(fact("consent-checks-setup-jobs-note", json!({})));

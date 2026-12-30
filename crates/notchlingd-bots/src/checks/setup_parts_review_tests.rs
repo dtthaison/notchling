@@ -387,7 +387,7 @@ impl Rig {
 
     pub(super) fn linked(
         &self,
-        builder: Arc<FakeBuilder>,
+        builder: Arc<dyn crate::cluster_dispatch_delegate::DelegateRunner>,
         acting: Arc<dyn Fn() -> bool + Send + Sync>,
         trees: Arc<dyn crate::checks_mistakes_build::Worktrees>,
     ) -> Arc<ChecksOps> {

@@ -563,6 +563,7 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-checks-setup-hook" => t::consent::checks_setup_hook().to_owned(),
         "consent-checks-setup-worktrees" => t::consent::checks_setup_worktrees().to_owned(),
         "consent-checks-setup-jobs-note" => t::consent::checks_setup_jobs_note().to_owned(),
+        "consent-checks-setup-jobs-unread" => t::consent::checks_setup_jobs_unread().to_owned(),
         "consent-checks-gate-off" => {
             t::consent::checks_gate_off(&whole(args, "project", card::PROJECT)?)
         }

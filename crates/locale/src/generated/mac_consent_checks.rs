@@ -199,6 +199,12 @@ pub mod words {
             CHECKS_SETUP_JOBS_NOTE.get()
         }
 
+        pub const CHECKS_SETUP_JOBS_UNREAD: Text = Text(0x2df2c1c8);
+
+        pub fn checks_setup_jobs_unread() -> &'static str {
+            CHECKS_SETUP_JOBS_UNREAD.get()
+        }
+
         pub const CHECKS_SETUP_PART_CHECKS: Text = Text(0x78e0483d);
 
         pub fn checks_setup_part_checks() -> &'static str {
@@ -531,6 +537,7 @@ pub(super) const MODULE: Module = Module {
         ("consent-checks-rule-off", Body::Parts(&[Part::Lit("Turn the rule "), Part::Str(0), Part::Lit(" off for "), Part::Str(1), Part::Lit(". Agents then work without it.")])),
         ("consent-checks-rule-adds-bot", Body::Parts(&[Part::Lit("The bot "), Part::Str(0), Part::Lit(" will be added to "), Part::Str(1), Part::Lit(" for this rule.")])),
         ("consent-checks-setup-jobs-note", Body::Plain("Jobs run one at a time on their own branch. You are asked before a pull request opens. Nothing is merged.")),
+        ("consent-checks-setup-jobs-unread", Body::Plain("The project's files couldn't be read, so this card offers no jobs. Run setup again to see them.")),
         ("consent-checks-setup-part-checks", Body::Plain("Check before done")),
         ("consent-checks-setup-part-checks-why", Body::Parts(&[Part::Lit("Each time an agent finishes, run "), Part::Str(0), Part::Lit(". Network: "), Part::Str(1), Part::Lit(".")])),
         ("consent-checks-setup-part-checks-also", Body::Parts(&[Part::Lit("Also approves: "), Part::Str(0), Part::Lit(".")])),

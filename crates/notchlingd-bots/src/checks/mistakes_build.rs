@@ -1,5 +1,5 @@
 use crate::cluster_dispatch_delegate::DelegateRunner;
-use notchling_work::checks::files::{kept_dir, kept_path, Files, Listing, MAX_READ};
+use notchling_work::checks::files::{kept_path, rebuilt, Files, Listing, MAX_READ};
 use notchling_work::checks::ledger::{branch_for, BuildState, Builder, Ledger, Row};
 use std::cell::RefCell;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -64,6 +64,9 @@ pub trait Worktrees: Send + Sync {
     fn clean(&self, _folder: &Path) -> bool {
         false
     }
+    fn changed(&self, folder: &Path) -> Result<bool, String> {
+        Ok(!self.clean(folder))
+    }
     fn tree(&self, _repo: &Path, _rev: &str) -> Option<Box<dyn Files>> {
         None
     }
@@ -90,13 +93,7 @@ pub struct GitTree {
 
 impl Files for GitTree {
     fn list(&self) -> Listing {
-        let args: [&std::ffi::OsStr; 4] = [
-            "ls-tree".as_ref(),
-            "-r".as_ref(),
-            "-z".as_ref(),
-            self.rev.as_ref(),
-        ];
-        let out = git_bytes(&self.repo, &args, GIT_SECS).unwrap_or_default();
+        let out = self.ask(GitTree::rows).unwrap_or_default();
         Listing {
             paths: out
                 .split(|b| *b == 0)
@@ -112,16 +109,9 @@ impl Files for GitTree {
         if path.contains('\n') {
             return None;
         }
-        match self.blob(path) {
-            Ok(bytes) => bytes.map(|mut bytes| {
-                bytes.truncate(max);
-                String::from_utf8_lossy(&bytes).into_owned()
-            }),
-            Err(why) => {
-                self.failed.replace(Some(why));
-                None
-            }
-        }
+        let mut bytes = self.ask(|tree| tree.blob(path)).flatten()?;
+        bytes.truncate(max);
+        Some(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     fn failed(&self) -> Option<String> {
@@ -130,6 +120,32 @@ impl Files for GitTree {
 }
 
 impl GitTree {
+    fn ask<T>(&self, git: impl FnOnce(&GitTree) -> Result<T, String>) -> Option<T> {
+        if self.failed.borrow().is_some() {
+            return None;
+        }
+        match git(self) {
+            Ok(got) => Some(got),
+            Err(why) => {
+                self.failed.replace(Some(why));
+                None
+            }
+        }
+    }
+
+    fn rows(&self) -> Result<Vec<u8>, String> {
+        if no_rev(&self.repo, &self.rev)? {
+            return Ok(Vec::new());
+        }
+        let args: [&std::ffi::OsStr; 4] = [
+            "ls-tree".as_ref(),
+            "-r".as_ref(),
+            "-z".as_ref(),
+            self.rev.as_ref(),
+        ];
+        git_bytes(&self.repo, &args, GIT_SECS)
+    }
+
     fn blob(&self, path: &str) -> Result<Option<Vec<u8>>, String> {
         let mut held = self.blobs.borrow_mut();
         let mut blobs = held
@@ -262,6 +278,10 @@ fn git_words(dir: &Path, args: &[&str]) -> Result<String, String> {
     git_within(dir, &args, GIT_SECS)
 }
 
+fn no_rev(dir: &Path, rev: &str) -> Result<bool, String> {
+    git_words(dir, &["rev-parse", "--revs-only", rev]).map(|out| out.trim().is_empty())
+}
+
 fn worktree_list(project: &Path) -> Result<String, String> {
     git_words(project, &["worktree", "list", "--porcelain"])
 }
@@ -307,11 +327,6 @@ fn delete_branch(project: &Path, branch: &str, judged: &str) -> Result<(), Strin
     Ok(())
 }
 
-fn build_output(path: &str) -> bool {
-    path.split_once('/')
-        .is_some_and(|(top, _)| !kept_dir(top, top))
-}
-
 fn untouched(folder: &Path) -> bool {
     let args = [
         "status",
@@ -323,7 +338,7 @@ fn untouched(folder: &Path) -> bool {
     git_words(folder, &args).is_ok_and(|out| {
         out.split('\0')
             .filter(|entry| !entry.is_empty())
-            .all(|entry| entry.strip_prefix("!! ").is_some_and(build_output))
+            .all(|entry| entry.strip_prefix("!! ").is_some_and(rebuilt))
     })
 }
 
@@ -350,12 +365,12 @@ impl Worktrees for GitWorktrees {
     }
 
     fn clean(&self, folder: &Path) -> bool {
-        let args: [&std::ffi::OsStr; 3] = [
-            "status".as_ref(),
-            "--porcelain".as_ref(),
-            "--untracked-files=all".as_ref(),
-        ];
-        git_within(folder, &args, GIT_SECS).is_ok_and(|out| out.trim().is_empty())
+        self.changed(folder) == Ok(false)
+    }
+
+    fn changed(&self, folder: &Path) -> Result<bool, String> {
+        git_words(folder, &["status", "--porcelain", "--untracked-files=all"])
+            .map(|out| !out.trim().is_empty())
     }
 
     fn tree(&self, repo: &Path, rev: &str) -> Option<Box<dyn Files>> {
@@ -401,13 +416,13 @@ impl Worktrees for GitWorktrees {
         if there && !untouched(folder) {
             return true;
         }
-        if !there && !self.branch_exists(project, branch) {
-            return false;
-        }
         let (own, others) = (
             format!("refs/heads/{branch}"),
             format!("--exclude={branch}"),
         );
+        if !there && no_rev(project, &own) == Ok(true) {
+            return false;
+        }
         let mut args = vec!["rev-list", "--count", own.as_str()];
         if there {
             args.push("HEAD");

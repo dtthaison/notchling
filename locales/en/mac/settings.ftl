@@ -2120,6 +2120,8 @@ settings-checks-upgrades-not-declinable = An upgrade cannot be put off while run
 settings-checks-upgrades-unflipped = { $item } is still not present.
 settings-checks-upgrades-no-commit = The builder committed nothing.
 settings-checks-upgrades-dirty = The builder left changes it did not commit.
+settings-checks-upgrades-stopped = The builder stopped unexpectedly.
+settings-checks-upgrades-put-off = You chose Not Now for this job.
 settings-checks-upgrades-not-on-card = This job is not on the setup card you allowed.
 settings-checks-upgrades-yes-old = Your yes is over 7 days old; run setup again.
 settings-checks-upgrades-on-base = { $item } is already present on the main branch.
@@ -2136,6 +2138,8 @@ settings-checks-upgrades-pull-open = This upgrade already has a pull request.
 settings-checks-upgrades-no-remote = The project has no GitHub remote, so there is nowhere to open a pull request.
 settings-checks-upgrades-no-pulls = Opening pull requests is not set up on this daemon.
 settings-checks-upgrades-no-changes = The upgrade's branch changes nothing against the main branch.
+# Shown for an upgrade whose builder ended while git could not read its commit. $why is git's reason, like: git took longer than 120 s.
+settings-checks-upgrades-unread = The builder's commit couldn't be read yet and is checked again every 10 minutes: { $why }
 # The reply to notchling checks upgrade pr: a card asks the user. $card is the Inbox card's id.
 settings-checks-upgrades-pull-asked = Asked on an Inbox card to open the pull request: { $card }
 # A filled upgrade's line once its pull request is open. $number is the pull request number.

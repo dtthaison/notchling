@@ -14,7 +14,7 @@ use notchling_work::checks::repo::repo_of;
 use notchling_work::checks::reviewer::overlay;
 use notchling_work::checks::upgrades::{
     branch_for, brief, fits, fitting, item_state, job, job_json, packages_for, startable, Job,
-    JobState, Jobs, Outcome, Row, ASK_MS,
+    JobState, Jobs, Outcome, Row, Unread, ASK_MS,
 };
 use notchling_work::checks::{scan, scan_dir, scan_with, NoSpawn};
 use serde_json::{json, Value};
@@ -23,6 +23,9 @@ use std::sync::{Arc, Weak};
 
 #[path = "upgrades_pull.rs"]
 pub mod pull;
+
+#[path = "upgrades_judge.rs"]
+pub(crate) mod judge;
 
 pub const CARD_PREFIX: &str = "checks-upgrade:";
 pub const BRIEFS: &str = "checks/upgrade-briefs";
@@ -35,6 +38,7 @@ pub struct Upgrades {
     pub(crate) asks: std::sync::OnceLock<Weak<crate::checks_asks::ChecksAsks>>,
     pub(crate) consent: std::sync::OnceLock<Weak<crate::consent_ops::ConsentOps>>,
     pub(crate) pulls: std::sync::OnceLock<Arc<dyn pull::Pulls>>,
+    pub(crate) unsaved: std::sync::Mutex<Vec<judge::Ended>>,
 }
 
 impl Upgrades {
@@ -47,6 +51,7 @@ impl Upgrades {
             asks: std::sync::OnceLock::new(),
             consent: std::sync::OnceLock::new(),
             pulls: std::sync::OnceLock::new(),
+            unsaved: std::sync::Mutex::default(),
         }
     }
 }
@@ -56,6 +61,7 @@ pub(crate) fn job_taken(row: &Row, now_ms: i64) -> bool {
         row.state,
         JobState::Running | JobState::Filled | JobState::Landed
     ) || (row.state == JobState::Asked && now_ms - row.updated_ms < ASK_MS)
+        || row.to_judge()
 }
 
 pub fn card_id(project: &str, job: &str) -> String {
@@ -184,6 +190,11 @@ pub fn committed(
         head,
         error: Some(error.to_string()),
         after: None,
+        unread: None,
+    };
+    let unread = |head: Option<String>, why: &str| Outcome {
+        unread: Some(Unread { base: base.clone() }),
+        ..refused(head, &t::settings::checks_upgrades_unread(why))
     };
     if code != 0 {
         let last = err.lines().last().map(|l| l.chars().take(300).collect());
@@ -192,26 +203,33 @@ pub fn committed(
             head,
             error: last,
             after: None,
+            unread: None,
         };
+    }
+    if head.is_none() && folder.is_dir() {
+        return unread(head, "git rev-parse HEAD failed");
     }
     let Some(sha) = head.clone().filter(|h| base.as_ref() != Some(h)) else {
         return refused(head, t::settings::checks_upgrades_no_commit());
     };
-    if !worktrees.clean(folder) {
-        return refused(head, t::settings::checks_upgrades_dirty());
+    match worktrees.changed(folder) {
+        Err(why) => return unread(head, &why),
+        Ok(true) => return refused(head, t::settings::checks_upgrades_dirty()),
+        Ok(false) => {}
     }
     let Some(tree) = worktrees.tree(folder, &sha) else {
         return refused(head, t::settings::checks_upgrades_no_commit());
     };
     let after = scan(project, tree.as_ref(), &NoSpawn);
     if let Some(why) = tree.failed() {
-        return refused(head, &t::settings::checks_read_failed(&why));
+        return unread(head, &why);
     }
     Outcome {
         code,
         head,
         error: None,
         after: Some(after),
+        unread: None,
     }
 }
 
@@ -378,6 +396,9 @@ impl ChecksOps {
             .upgrade_jobs()?
             .decline(root, job, (self.clock)())
             .map_err(ApiError::bad_request)?;
+        if let Some(queue) = &self.upgrades.setup_queue {
+            queue.remove(root, &job.id).map_err(ApiError::internal)?;
+        }
         let trees = self
             .mistakes
             .launcher
@@ -392,6 +413,14 @@ impl ChecksOps {
             clear_attempt(trees.as_ref(), &clone, builder);
         }
         Ok(row)
+    }
+
+    fn left_queue(&self, root: &str, job: &str) -> bool {
+        self.upgrades
+            .setup_queue
+            .as_ref()
+            .and_then(|queue| queue.queued_jobs(root).ok())
+            .is_some_and(|waiting| !waiting.contains(job))
     }
 
     pub(crate) fn start_job(
@@ -485,6 +514,10 @@ impl ChecksOps {
                 ));
             }
         }
+        if from_queue && self.left_queue(root, &job.id) {
+            let _ = worktrees.discard(&clone, &branch, &folder);
+            return Err(ApiError::bad_request(t::settings::checks_upgrades_put_off()));
+        }
         let row = store
             .start_with(root, job, before, now, |_| Builder {
                 tool: pick.0.clone(),
@@ -505,34 +538,36 @@ impl ChecksOps {
         let Some(builder) = row.builder.clone() else {
             return Ok(row);
         };
-        let fail = |error: String| {
-            store.finish(
-                root,
-                job,
-                &builder.branch,
-                Outcome {
-                    code: -1,
-                    head: None,
-                    error: Some(error),
-                    after: None,
-                },
-                (self.clock)(),
-            )
+        let ended = |code: i32, err: String| judge::Ended {
+            project: root.to_string(),
+            job,
+            branch: builder.branch.clone(),
+            folder: folder.clone(),
+            base: base.clone(),
+            code,
+            err,
         };
         let saved = match save_brief(&data_dir, root, job, &text) {
             Ok(saved) => saved,
-            Err(error) => return fail(error).map_err(ApiError::internal),
+            Err(error) => {
+                return self
+                    .save_end(&store, worktrees.as_ref(), ended(-1, error))
+                    .map_err(ApiError::internal)
+            }
         };
         let args = delegate_args_for(&pick, &folder, &saved, format!("upgrade {}", job.id));
         let clock = self.clock.clone();
         let weak_ops = self.me.clone();
-        let (project, branch) = (root.to_string(), builder.branch.clone());
+        let mut ended = ended(-1, t::settings::checks_upgrades_stopped().to_string());
         let handle = std::thread::spawn(move || {
-            let (code, _, err) = runner.run(&args);
-            let outcome = committed(worktrees.as_ref(), &project, &folder, base, code, &err);
-            let _ = store.finish(&project, job, &branch, outcome, clock());
-            if let Some(ops) = weak_ops.upgrade() {
-                ops.after_job_ended(&project, &job.id);
+            if let Some((code, _, err)) = judge::caught(|| runner.run(&args)) {
+                (ended.code, ended.err) = (code, err);
+            }
+            match weak_ops.upgrade() {
+                Some(ops) => ops.job_ended(&store, worktrees.as_ref(), ended),
+                None => {
+                    let _ = ended.save(&store, worktrees.as_ref(), &*clock);
+                }
             }
         });
         launcher
