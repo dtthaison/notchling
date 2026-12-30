@@ -30,6 +30,9 @@ pub struct ChecksAsks {
 #[path = "setup.rs"]
 pub mod setup;
 
+#[path = "setup_pending.rs"]
+pub mod setup_pending;
+
 #[path = "offers.rs"]
 pub(crate) mod offers;
 
@@ -224,6 +227,12 @@ impl ChecksAsks {
             None => project.clone(),
         };
         let vars = card_vars(&label, set, hash)?;
+        let mut facts = vec![fact("consent-checks-approve", vars)];
+        let (script_lines, unshown) = setup::script_facts(root, set);
+        facts.extend(script_lines);
+        if unshown {
+            facts.push(fact("consent-checks-setup-script-unshown", json!({})));
+        }
         let opening = Opening {
             parts: None,
             kind: CHECKS_APPROVE,
@@ -244,7 +253,7 @@ impl ChecksAsks {
                 "ci": set.ci,
                 "apply": {"op": ops::CHECKS_CONFIG_APPROVE, "args": inner},
             }),
-            facts: json!([fact("consent-checks-approve", vars)]),
+            facts: Value::Array(facts),
             reason,
             expires_in_ms,
             key,
@@ -393,6 +402,10 @@ impl ChecksAsks {
                         "action": "setup",
                         "project": row.change["project"],
                         "done": result["done"],
+                        "gateOn": result.get("gateOn"),
+                        "pendingGate": result.get("pendingGate"),
+                        "failedStep": result.get("failedStep"),
+                        "firstLines": result.get("firstLines"),
                         "steps": result["steps"],
                     }),
                     Some("features_set") => json!({
@@ -458,6 +471,24 @@ impl Handler for Apply {
         match self.0.upgrade() {
             Some(asks) => asks.still_fits(row),
             None => Err("stopping".to_string()),
+        }
+    }
+
+    fn ended(
+        &self,
+        row: &Consent,
+        then: notchling_events::kinds::choices::ConsentThen,
+        _device: Option<&str>,
+    ) {
+        if then == notchling_events::kinds::choices::ConsentThen::Denied
+            && row.change["action"] == "setup"
+        {
+            if let Some(asks) = self.0.upgrade() {
+                if let Some(project) = row.change["project"].as_str().filter(|p| !p.is_empty()) {
+                    asks.checks
+                        .clear_pending_setup(std::path::Path::new(project));
+                }
+            }
         }
     }
 }
@@ -537,3 +568,19 @@ impl Cited for ChecksAsks {
 )]
 #[path = "asks_tests.rs"]
 pub mod checks_asks_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_nothing_tests.rs"]
+mod setup_nothing_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_r2_tests.rs"]
+mod setup_r2_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_r3_tests.rs"]
+mod setup_r3_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_r4_tests.rs"]
+mod setup_r4_tests;

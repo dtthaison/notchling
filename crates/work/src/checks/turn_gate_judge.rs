@@ -1,5 +1,6 @@
 use super::gate::{GateBook, Outcome, ProjectGate};
 use super::runner::RunResult;
+use super::turn_end::TurnTool;
 use super::turn_gate::{GateMode, GateTool, TurnEnd, TurnVerdict};
 use serde_json::{Map, Value};
 
@@ -8,6 +9,21 @@ pub fn mode_in(tool: GateTool, gate: &ProjectGate) -> GateMode {
         Some(turn) if !gate.feedback.contains(&turn) => GateMode::None,
         _ => tool.mode(),
     }
+}
+
+pub fn feedback_tools() -> Vec<TurnTool> {
+    GateTool::ALL
+        .into_iter()
+        .filter(|tool| tool.mode() == GateMode::AfterTurn)
+        .filter_map(GateTool::turn_tool)
+        .collect()
+}
+
+pub fn missing_feedback(gate: &ProjectGate) -> Vec<TurnTool> {
+    feedback_tools()
+        .into_iter()
+        .filter(|tool| !gate.feedback.contains(tool))
+        .collect()
 }
 
 pub fn modes(gate: Option<&ProjectGate>) -> Value {

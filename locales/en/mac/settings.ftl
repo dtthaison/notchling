@@ -2144,6 +2144,12 @@ settings-checks-upgrades-card = Card: { $card }
 
 # Under Check Sets when the project has no check file. .notchling/checks.json is a file name, kept as written.
 settings-checks-sets-none = This project has no .notchling/checks.json yet.
+# Button under Check Sets when a project has no check file yet but Notchling can draft one.
+settings-checks-set-up = Set Up
+# Shown under Check Sets after clicking Set Up opens the setup card in the Inbox.
+settings-checks-setup-opened = Opened a setup card in the Inbox.
+# Shown under Check Sets when opening the setup card failed; $why is the reason.
+settings-checks-setup-failed = Couldn't open the setup card: { $why }
 
 # Under Check Sets when the sets couldn't be read; $why is the reason.
 settings-checks-sets-failed = Couldn't read the check sets: { $why }

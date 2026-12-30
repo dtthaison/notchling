@@ -432,6 +432,7 @@ fn the_setup_card_lists_every_missing_step() {
         [
             "consent-checks-approve",
             "consent-checks-setup-gate",
+            "consent-checks-setup-feedback",
             "consent-checks-setup-hook"
         ]
     );
@@ -448,8 +449,17 @@ fn the_setup_card_lists_only_what_is_missing() {
     let row = r.consent.get_row(&id).unwrap();
     assert_eq!(row.change["sets"], json!([]));
     assert_eq!(row.change["hook"], false);
-    assert_eq!(row.facts.as_array().map(Vec::len), Some(1));
-    assert_eq!(row.facts[0]["line"], "consent-checks-setup-gate");
+    let lines: Vec<&str> = row
+        .facts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f["line"].as_str())
+        .collect();
+    assert_eq!(
+        lines,
+        ["consent-checks-setup-gate", "consent-checks-setup-feedback"]
+    );
     r.cite(&id, ops::CHECKS_SETUP_APPLY).expect("apply");
     let again = r
         .asks
