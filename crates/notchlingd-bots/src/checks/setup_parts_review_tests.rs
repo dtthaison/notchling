@@ -15,6 +15,7 @@ use notchling_work::checks::files::{DiskFiles, Files};
 use notchling_work::checks::runner::{RunResult, StepResult, Verdict};
 use notchling_work::checks::upgrades::{branch_for, job, JobState, Jobs, VERSION};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -22,27 +23,31 @@ use std::time::Duration;
 
 const BASE_SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 
-struct Gate {
+pub(super) struct Gate {
     state: Mutex<(bool, usize)>,
     changed: Condvar,
 }
 
 impl Gate {
-    fn open() -> Self {
+    pub(super) fn open() -> Self {
         Gate {
             state: Mutex::new((true, 0)),
             changed: Condvar::new(),
         }
     }
 
-    fn closed() -> Self {
+    pub(super) fn closed() -> Self {
         Gate {
             state: Mutex::new((false, 0)),
             changed: Condvar::new(),
         }
     }
 
-    fn release(&self) {
+    pub(super) fn hold(&self) {
+        self.state.lock().unwrap().0 = false;
+    }
+
+    pub(super) fn release(&self) {
         let mut s = self.state.lock().unwrap();
         s.0 = true;
         self.changed.notify_all();
@@ -59,7 +64,7 @@ impl Gate {
         assert!(s.0, "gate timed out");
     }
 
-    fn wait_entered(&self, count: usize) {
+    pub(super) fn wait_entered(&self, count: usize) {
         let (s, _) = self
             .changed
             .wait_timeout_while(self.state.lock().unwrap(), Duration::from_secs(15), |st| {
@@ -69,20 +74,26 @@ impl Gate {
         assert!(s.1 >= count, "builder never reached {count} starts");
     }
 
-    fn entered(&self) -> usize {
+    pub(super) fn entered(&self) -> usize {
         self.state.lock().unwrap().1
     }
 }
 
-struct FakeBuilder {
+impl Default for Gate {
+    fn default() -> Self {
+        Gate::open()
+    }
+}
+
+pub(super) struct FakeBuilder {
     code: i32,
     seen: Mutex<Vec<String>>,
     briefs: Mutex<Vec<String>>,
-    gate: Gate,
+    pub(super) gate: Gate,
 }
 
 impl FakeBuilder {
-    fn new(code: i32, gate: Gate) -> Arc<Self> {
+    pub(super) fn new(code: i32, gate: Gate) -> Arc<Self> {
         Arc::new(FakeBuilder {
             code,
             seen: Mutex::new(Vec::new()),
@@ -91,11 +102,11 @@ impl FakeBuilder {
         })
     }
 
-    fn jobs(&self) -> Vec<String> {
+    pub(super) fn jobs(&self) -> Vec<String> {
         self.seen.lock().unwrap().clone()
     }
 
-    fn briefs(&self) -> Vec<String> {
+    pub(super) fn briefs(&self) -> Vec<String> {
         self.briefs.lock().unwrap().clone()
     }
 }
@@ -124,12 +135,12 @@ impl crate::cluster_dispatch_delegate::DelegateRunner for FakeBuilder {
 }
 
 #[derive(Default)]
-struct FakeTrees {
-    removed: Mutex<Vec<String>>,
+pub(super) struct FakeTrees {
+    pub(super) added: Mutex<Vec<String>>,
+    pub(super) adding: Gate,
+    pub(super) branches: Mutex<BTreeSet<String>>,
+    pub(super) removed: Mutex<Vec<String>>,
     add_extra_rust_pkg: AtomicBool,
-    branch_present: AtomicBool,
-    commits_ahead: AtomicI64,
-    branch_busy: AtomicBool,
 }
 
 fn copy_tree(from: &Path, to: &Path) {
@@ -149,7 +160,12 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 impl crate::checks_mistakes_build::Worktrees for FakeTrees {
-    fn add(&self, project: &Path, _branch: &str, folder: &Path, _base: &str) -> Result<(), String> {
+    fn add(&self, project: &Path, branch: &str, folder: &Path, _base: &str) -> Result<(), String> {
+        self.added.lock().unwrap().push(branch.to_string());
+        self.adding.enter();
+        if folder.exists() || !self.branches.lock().unwrap().insert(branch.to_string()) {
+            return Err(format!("{branch} already exists"));
+        }
         copy_tree(project, folder);
         if self.add_extra_rust_pkg.load(Ordering::SeqCst) {
             std::fs::create_dir_all(folder.join("moved/src")).unwrap();
@@ -177,20 +193,13 @@ impl crate::checks_mistakes_build::Worktrees for FakeTrees {
 
     fn remove(&self, _project: &Path, branch: &str, folder: &Path) -> Result<(), String> {
         self.removed.lock().unwrap().push(branch.to_string());
+        self.branches.lock().unwrap().remove(branch);
         let _ = std::fs::remove_dir_all(folder);
         Ok(())
     }
 
-    fn branch_exists(&self, _project: &Path, _branch: &str) -> bool {
-        self.branch_present.load(Ordering::SeqCst)
-    }
-
-    fn commits_beyond(&self, _project: &Path, _branch: &str, _base: &str) -> Result<usize, String> {
-        Ok(self.commits_ahead.load(Ordering::SeqCst).max(0) as usize)
-    }
-
-    fn busy(&self, _project: &Path, _branch: &str, _folder: &Path) -> bool {
-        self.branch_busy.load(Ordering::SeqCst)
+    fn branch_exists(&self, _project: &Path, branch: &str) -> bool {
+        self.branches.lock().unwrap().contains(branch)
     }
 }
 
@@ -207,19 +216,19 @@ impl crate::checks_mistakes_build::Picker for Pool {
     }
 }
 
-struct Rig {
+pub(super) struct Rig {
     _tmp: TempDir,
-    project: PathBuf,
-    home: PathBuf,
-    data: PathBuf,
-    inbox_dir: PathBuf,
-    clock: Arc<AtomicI64>,
-    acting: Arc<AtomicBool>,
-    room: Arc<FakeRoom>,
-    consent: Arc<ConsentOps>,
-    checks: Arc<ChecksOps>,
-    asks: Arc<ChecksAsks>,
-    trees: Arc<FakeTrees>,
+    pub(super) project: PathBuf,
+    pub(super) home: PathBuf,
+    pub(super) data: PathBuf,
+    pub(super) inbox_dir: PathBuf,
+    pub(super) clock: Arc<AtomicI64>,
+    pub(super) acting: Arc<AtomicBool>,
+    pub(super) room: Arc<FakeRoom>,
+    pub(super) consent: Arc<ConsentOps>,
+    pub(super) checks: Arc<ChecksOps>,
+    pub(super) asks: Arc<ChecksAsks>,
+    pub(super) trees: Arc<FakeTrees>,
 }
 
 impl Drop for Rig {
@@ -228,7 +237,7 @@ impl Drop for Rig {
     }
 }
 
-fn rust_files() -> Vec<(&'static str, &'static str)> {
+pub(super) fn rust_files() -> Vec<(&'static str, &'static str)> {
     vec![
         (".git/HEAD", "ref: refs/heads/main\n"),
         (
@@ -240,7 +249,7 @@ fn rust_files() -> Vec<(&'static str, &'static str)> {
     ]
 }
 
-fn rig_with(
+pub(super) fn rig_with(
     tag: &str,
     files: &[(&str, &str)],
     builder: Arc<FakeBuilder>,
@@ -345,11 +354,11 @@ fn rig_with(
 }
 
 impl Rig {
-    fn path(&self) -> String {
+    pub(super) fn path(&self) -> String {
         self.project.display().to_string()
     }
 
-    fn request(&self, mut args: Value) -> Result<Value, ApiError> {
+    pub(super) fn request(&self, mut args: Value) -> Result<Value, ApiError> {
         args["path"] = json!(self.path());
         if args.get("consent").is_none() {
             args["consent"] = json!({"reason": "set up"});
@@ -358,7 +367,7 @@ impl Rig {
             .call(&agent_caller(), ops::CHECKS_SETUP_REQUEST, &args)
     }
 
-    fn allow_parts(&self, id: &str, parts: Value) -> Result<Value, ApiError> {
+    pub(super) fn allow_parts(&self, id: &str, parts: Value) -> Result<Value, ApiError> {
         let row = self.consent.get_row(id).unwrap();
         let mut args = row.change["apply"]["args"].clone();
         args["consentId"] = json!(id);
@@ -367,12 +376,21 @@ impl Rig {
             .call(&app_caller(), ops::CHECKS_SETUP_APPLY, &args)
     }
 
-    fn wait_builder(&self) {
+    pub(super) fn wait_builder(&self) {
         let launcher = self.checks.mistakes.launcher.as_ref().unwrap();
         assert!(launcher.wait(Duration::from_secs(15)), "builder timed out");
     }
 
-    fn restarted(&self, builder: Arc<FakeBuilder>, acting_on: bool) -> Arc<ChecksOps> {
+    pub(super) fn restarted(&self, builder: Arc<FakeBuilder>, acting_on: bool) -> Arc<ChecksOps> {
+        self.linked(builder, Arc::new(move || acting_on), self.trees.clone())
+    }
+
+    pub(super) fn linked(
+        &self,
+        builder: Arc<FakeBuilder>,
+        acting: Arc<dyn Fn() -> bool + Send + Sync>,
+        trees: Arc<dyn crate::checks_mistakes_build::Worktrees>,
+    ) -> Arc<ChecksOps> {
         let clk = self.clock.clone();
         let inbox = InboxOps::new(self.inbox_dir.clone(), self.room.clone());
         let checks = ChecksOps::build(
@@ -382,17 +400,17 @@ impl Rig {
             Some(&self.home),
         );
         checks.link_gate(GateLink {
-            acting: Arc::new(move || acting_on),
+            acting,
             peer: Arc::new(|_, _| false),
         });
         checks.link_inbox(inbox);
-        checks.link_builder(builder, self.trees.clone(), Arc::new(Pool));
+        checks.link_builder(builder, trees, Arc::new(Pool));
         let _asks = ChecksAsks::new(self.consent.clone(), checks.clone());
         checks
     }
 }
 
-fn part_of<'a>(parts: &'a Value, id: &str) -> &'a Value {
+pub(super) fn part_of<'a>(parts: &'a Value, id: &str) -> &'a Value {
     parts
         .as_array()
         .expect("parts array")
@@ -590,7 +608,7 @@ fn restart_with_started_row_and_no_job_row_recovers_with_and_without_branch() {
             .join("checks/worktrees")
             .join(format!("{key}-{branch}").replace('/', "-"));
         if with_branch {
-            r.trees.branch_present.store(true, Ordering::SeqCst);
+            r.trees.branches.lock().unwrap().insert(branch.clone());
             std::fs::create_dir_all(&folder).unwrap();
         }
         r.acting.store(true, Ordering::SeqCst);
@@ -598,12 +616,14 @@ fn restart_with_started_row_and_no_job_row_recovers_with_and_without_branch() {
         r.wait_builder();
         assert_eq!(builder.jobs().len(), 1, "with_branch={with_branch}");
         assert!(builder.jobs()[0].contains("rust.rustfmt"));
-        if with_branch {
-            assert!(
-                r.trees.removed.lock().unwrap().contains(&branch),
-                "leftover branch not removed"
-            );
-        }
+        assert!(r.trees.removed.lock().unwrap().is_empty());
+        assert!(folder.exists());
+        let used = r.trees.added.lock().unwrap().clone();
+        let free = match with_branch {
+            true => format!("{branch}-1000000"),
+            false => branch,
+        };
+        assert_eq!(used, vec![free]);
     }
 }
 
@@ -682,7 +702,10 @@ fn checks_why_handles_approved_sets_with_gate_off_and_fast_plus_full() {
     let why_both = part_of(&both["parts"], "checks")["why"].as_str().unwrap();
     assert!(why_both.contains("fast"), "{why_both}");
     assert!(why_both.contains("blocked"), "{why_both}");
-    assert!(why_both.contains("Also approves: full."), "{why_both}");
+    assert!(
+        why_both.contains("Also approves: full (network: allowed)."),
+        "{why_both}"
+    );
     assert!(why_both.contains("full"), "{why_both}");
     assert!(!why_both.contains("run fast, full"), "{why_both}");
 
@@ -806,61 +829,6 @@ fn moved_base_between_check_and_brief_refuses_to_run_builder() {
 }
 
 #[test]
-fn restart_refuses_to_remove_leftover_with_own_commits_or_busy_builder() {
-    for busy in [false, true] {
-        let builder = FakeBuilder::new(0, Gate::open());
-        let tag = if busy { "keep-busy" } else { "keep-commit" };
-        let r = rig_with(
-            tag,
-            &rust_files(),
-            builder.clone(),
-            false,
-            Verdict::Pass,
-            true,
-        );
-        let reply = r
-            .request(json!({"parts": ["job:rust.rustfmt"]}))
-            .expect("request");
-        let id = reply["request"]["id"].as_str().unwrap();
-        r.allow_parts(id, json!(["job:rust.rustfmt"]))
-            .expect("apply");
-
-        let queue_file = r.data.join("checks/setup_queue.json");
-        let mut rows: Vec<Value> =
-            serde_json::from_slice(&std::fs::read(&queue_file).unwrap()).unwrap();
-        rows[0]["state"] = json!("started");
-        std::fs::write(&queue_file, serde_json::to_vec_pretty(&rows).unwrap()).unwrap();
-
-        let branch = branch_for("rust.rustfmt");
-        let key = sha256_hex(r.path().as_bytes())[..8].to_string();
-        let folder = r
-            .data
-            .join("checks/worktrees")
-            .join(format!("{key}-{branch}").replace('/', "-"));
-        std::fs::create_dir_all(&folder).unwrap();
-        r.trees.branch_present.store(true, Ordering::SeqCst);
-        if busy {
-            r.trees.branch_busy.store(true, Ordering::SeqCst);
-        } else {
-            r.trees.commits_ahead.store(1, Ordering::SeqCst);
-        }
-        r.acting.store(true, Ordering::SeqCst);
-        r.checks.resume_setup_queues();
-        assert_eq!(builder.gate.entered(), 0, "busy={busy}");
-        assert!(
-            r.trees.removed.lock().unwrap().is_empty(),
-            "deleted leftover"
-        );
-        assert!(folder.exists(), "deleted leftover folder");
-        let row = Jobs::new(&r.data)
-            .get(&r.path(), "rust.rustfmt")
-            .expect("refusal written to Jobs");
-        assert_eq!(row.state, JobState::Failed);
-        assert!(row.error.is_some());
-    }
-}
-
-#[test]
 fn forged_queue_row_with_real_card_but_wrong_hash_is_refused() {
     let builder = FakeBuilder::new(0, Gate::open());
     let r = rig_with(
@@ -889,6 +857,10 @@ fn forged_queue_row_with_real_card_but_wrong_hash_is_refused() {
         .get(&r.path(), "rust.rustfmt")
         .expect("refusal written to Jobs");
     assert_eq!(row.state, JobState::Failed);
+    assert_eq!(
+        row.error.as_deref(),
+        Some("This job is not on the setup card you allowed.")
+    );
 }
 
 #[test]

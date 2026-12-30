@@ -4143,6 +4143,12 @@ pub mod words {
             CHECKS_UPGRADES_DECLINED.get()
         }
 
+        pub const CHECKS_UPGRADES_WAITING: Text = Text(0x1541ceea);
+
+        pub fn checks_upgrades_waiting() -> &'static str {
+            CHECKS_UPGRADES_WAITING.get()
+        }
+
         pub const CHECKS_UPGRADES_BUSY: Text = Text(0x4fe13312);
 
         pub fn checks_upgrades_busy() -> &'static str {
@@ -4187,6 +4193,18 @@ pub mod words {
 
         pub fn checks_upgrades_dirty() -> &'static str {
             CHECKS_UPGRADES_DIRTY.get()
+        }
+
+        pub const CHECKS_UPGRADES_NOT_ON_CARD: Text = Text(0x58a589d7);
+
+        pub fn checks_upgrades_not_on_card() -> &'static str {
+            CHECKS_UPGRADES_NOT_ON_CARD.get()
+        }
+
+        pub const CHECKS_UPGRADES_YES_OLD: Text = Text(0x12123e6e);
+
+        pub fn checks_upgrades_yes_old() -> &'static str {
+            CHECKS_UPGRADES_YES_OLD.get()
         }
 
         pub fn checks_upgrades_on_base(item: &str) -> String {
@@ -5678,6 +5696,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-filled", Body::Plain("Ready for Delivery")),
         ("settings-checks-upgrades-landed", Body::Plain("Landed")),
         ("settings-checks-upgrades-declined", Body::Plain("Not now")),
+        ("settings-checks-upgrades-waiting", Body::Plain("Waiting")),
         ("settings-checks-upgrades-busy", Body::Plain("A builder is already on this upgrade.")),
         ("settings-checks-upgrades-taken", Body::Plain("Another builder took this upgrade.")),
         ("settings-checks-upgrades-done", Body::Plain("This upgrade is already done or waiting to land.")),
@@ -5686,6 +5705,8 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-unflipped", Body::Parts(&[Part::Str(0), Part::Lit(" is still not present.")])),
         ("settings-checks-upgrades-no-commit", Body::Plain("The builder committed nothing.")),
         ("settings-checks-upgrades-dirty", Body::Plain("The builder left changes it did not commit.")),
+        ("settings-checks-upgrades-not-on-card", Body::Plain("This job is not on the setup card you allowed.")),
+        ("settings-checks-upgrades-yes-old", Body::Plain("Your yes is over 7 days old; run setup again.")),
         ("settings-checks-upgrades-on-base", Body::Parts(&[Part::Str(0), Part::Lit(" is already present on the main branch.")])),
         ("settings-checks-upgrades-no-fit", Body::Parts(&[Part::Str(0), Part::Lit(" does not fit this project.")])),
         ("settings-checks-upgrades-no-data", Body::Plain("Checks has no data folder.")),

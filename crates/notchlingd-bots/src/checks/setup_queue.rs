@@ -1,15 +1,15 @@
-use crate::checks_mistakes_build::{folder_for, local_clone, BASE};
 use crate::checks_ops::ChecksOps;
-use crate::checks_upgrades::{job_taken, project_key};
-use notchling_engine::consent::{AnswerOn, State as ConsentState, CHECKS_SETUP};
+use crate::checks_upgrades::job_taken;
+use notchling_engine::consent::{AnswerOn, State as ConsentState, CHECKS_SETUP, KEEP_CLOSED_MS};
+use notchling_locale as t;
 use notchling_work::checks::config::sha256_hex;
-use notchling_work::checks::ledger::BuildState;
-use notchling_work::checks::upgrades::{branch_for, fits, job, Job, JobState, Jobs, VERSION};
+use notchling_work::checks::upgrades::{fits, job, Job, JobState, Jobs, VERSION};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 pub const FILE: &str = "checks/setup_queue.json";
 
@@ -35,21 +35,25 @@ pub struct QueuedJob {
     pub state: QueueState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub folder: Option<String>,
 }
 
 pub struct SetupQueue {
     path: PathBuf,
-    lock: Mutex<()>,
+    claimed: Mutex<BTreeSet<(String, String)>>,
+    resumes: AtomicUsize,
 }
 
 impl SetupQueue {
     pub fn new(data_dir: &Path) -> SetupQueue {
         SetupQueue {
             path: data_dir.join(FILE),
-            lock: Mutex::new(()),
+            claimed: Mutex::default(),
+            resumes: AtomicUsize::new(0),
         }
+    }
+
+    fn hold(&self) -> MutexGuard<'_, BTreeSet<(String, String)>> {
+        self.claimed.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn read(&self) -> Result<Vec<QueuedJob>, String> {
@@ -75,7 +79,7 @@ impl SetupQueue {
     }
 
     pub fn queued_jobs(&self, project: &str) -> Result<BTreeSet<String>, String> {
-        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _held = self.hold();
         Ok(self
             .read()?
             .into_iter()
@@ -85,7 +89,7 @@ impl SetupQueue {
     }
 
     pub fn waiting(&self, project: Option<&str>) -> Result<Vec<QueuedJob>, String> {
-        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _held = self.hold();
         Ok(self
             .read()?
             .into_iter()
@@ -100,7 +104,7 @@ impl SetupQueue {
         items: Vec<(String, u32, String)>,
         now_ms: i64,
     ) -> Result<Vec<String>, String> {
-        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _held = self.hold();
         let mut rows = self.read()?;
         let mut added = Vec::new();
         for (job_id, rev, brief_hash) in items {
@@ -116,7 +120,6 @@ impl SetupQueue {
                 queued_ms: now_ms,
                 state: QueueState::Pending,
                 branch: None,
-                folder: None,
             });
             added.push(job_id);
         }
@@ -127,7 +130,7 @@ impl SetupQueue {
     }
 
     pub fn claim_next(&self, project: &str) -> Result<Option<QueuedJob>, String> {
-        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut claimed = self.hold();
         let mut rows = self.read()?;
         if rows
             .iter()
@@ -144,17 +147,12 @@ impl SetupQueue {
         rows[pos].state = QueueState::Started;
         let next = rows[pos].clone();
         self.write(&rows)?;
+        claimed.insert((next.project.clone(), next.job.clone()));
         Ok(Some(next))
     }
 
-    pub fn set_worktree(
-        &self,
-        project: &str,
-        job_id: &str,
-        branch: &str,
-        folder: &Path,
-    ) -> Result<(), String> {
-        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+    pub fn set_branch(&self, project: &str, job_id: &str, branch: &str) -> Result<(), String> {
+        let _held = self.hold();
         let mut rows = self.read()?;
         let Some(row) = rows
             .iter_mut()
@@ -163,12 +161,12 @@ impl SetupQueue {
             return Ok(());
         };
         row.branch = Some(branch.to_string());
-        row.folder = Some(folder.display().to_string());
         self.write(&rows)
     }
 
     pub fn reset_to_pending(&self, project: &str, job_id: &str) -> Result<(), String> {
-        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut claimed = self.hold();
+        claimed.remove(&(project.to_string(), job_id.to_string()));
         let mut rows = self.read()?;
         let Some(row) = rows
             .iter_mut()
@@ -178,12 +176,12 @@ impl SetupQueue {
         };
         row.state = QueueState::Pending;
         row.branch = None;
-        row.folder = None;
         self.write(&rows)
     }
 
     pub fn remove(&self, project: &str, job_id: &str) -> Result<(), String> {
-        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut claimed = self.hold();
+        claimed.remove(&(project.to_string(), job_id.to_string()));
         let mut rows = self.read()?;
         let before = rows.len();
         rows.retain(|r| !(r.project == project && r.job == job_id));
@@ -194,16 +192,17 @@ impl SetupQueue {
     }
 
     pub fn started_rows(&self) -> Result<Vec<QueuedJob>, String> {
-        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let claimed = self.hold();
         Ok(self
             .read()?
             .into_iter()
             .filter(|r| r.state == QueueState::Started)
+            .filter(|r| !claimed.contains(&(r.project.clone(), r.job.clone())))
             .collect())
     }
 
     pub fn pending_projects(&self) -> Result<Vec<String>, String> {
-        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _held = self.hold();
         let mut projects = BTreeSet::new();
         for row in self.read()? {
             if row.state == QueueState::Pending {
@@ -219,17 +218,6 @@ pub(crate) struct QueueOutcome {
     pub state: &'static str,
     pub reason: Option<&'static str>,
     pub error: Option<String>,
-}
-
-fn is_job_branch(job_id: &str, branch: &str) -> bool {
-    let base = branch_for(job_id);
-    if branch == base {
-        return true;
-    }
-    branch
-        .strip_prefix(&base)
-        .and_then(|rest| rest.strip_prefix('-'))
-        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn refuse_waiting(store: &Jobs, project: &str, spec: Option<&'static Job>, error: &str, now: i64) {
@@ -253,7 +241,7 @@ fn part_matches_row(part: &Value, row: &QueuedJob) -> bool {
 }
 
 impl ChecksOps {
-    fn acting_on(&self) -> bool {
+    pub(crate) fn acting_on(&self) -> bool {
         self.gate.link.get().is_some_and(|link| (link.acting)())
     }
 
@@ -270,14 +258,22 @@ impl ChecksOps {
         let consent = consent_ops
             .find_row(&row.consent_id)
             .map_err(|e| e.message)?
-            .ok_or_else(|| "that waiting job's consent card was not found".to_string())?;
+            .ok_or_else(|| {
+                if (self.clock)() - row.queued_ms > KEEP_CLOSED_MS {
+                    t::settings::checks_upgrades_yes_old().to_string()
+                } else {
+                    "that waiting job's consent card was not found".to_string()
+                }
+            })?;
         if consent.kind != CHECKS_SETUP || consent.change["action"] != "setup_parts" {
             return Err("that waiting job's consent card is for something else".to_string());
         }
-        if !matches!(
-            consent.state,
-            ConsentState::Applying | ConsentState::Applied
-        ) {
+        let used = match consent.state {
+            ConsentState::Applying | ConsentState::Applied => true,
+            ConsentState::Withdrawn => consent.used_op_id.is_some(),
+            _ => false,
+        };
+        if !used {
             return Err("that waiting job's consent card was not allowed".to_string());
         }
         if consent.by.as_deref() != Some("mac") || consent.answer_on != AnswerOn::Mac {
@@ -294,9 +290,7 @@ impl ChecksOps {
             .and_then(Value::as_array)
             .and_then(|parts| parts.iter().find(|p| part_matches_row(p, row)))
             .and_then(|p| p["id"].as_str())
-            .ok_or_else(|| {
-                "that waiting job, revision or brief hash is not on the consent card".to_string()
-            })?;
+            .ok_or_else(|| t::settings::checks_upgrades_not_on_card().to_string())?;
         let allowed = consent
             .parts_allowed
             .as_ref()
@@ -319,125 +313,23 @@ impl ChecksOps {
         Ok(())
     }
 
-    fn builder_running_in(&self, branch: &str, folder: &Path) -> bool {
-        if let Some(store) = &self.upgrades.jobs {
-            let hit = store.rows(None).into_iter().any(|row| {
-                row.state == JobState::Running
-                    && row
-                        .builder
-                        .as_ref()
-                        .is_some_and(|b| b.branch == branch || Path::new(&b.folder) == folder)
-            });
-            if hit {
-                return true;
-            }
-        }
-        if let Some(ledger) = &self.mistakes.ledger {
-            let hit = ledger.rows(None).into_iter().any(|row| {
-                row.builder.as_ref().is_some_and(|b| {
-                    b.state == BuildState::Running
-                        && (b.branch == branch || Path::new(&b.folder) == folder)
-                })
-            });
-            if hit {
-                return true;
-            }
-        }
-        false
-    }
-
     fn recover_started_row(&self, queue: &SetupQueue, row: &QueuedJob) {
-        let Some(store) = self.upgrades.jobs.clone() else {
+        let Some(store) = &self.upgrades.jobs else {
             return;
         };
-        let now = (self.clock)();
-        let spec = job(&row.job);
-        if let Some(existing) = store.get(&row.project, &row.job) {
-            let already_launched = existing.builder.as_ref().is_some_and(|b| {
+        let launched = store
+            .get(&row.project, &row.job)
+            .and_then(|existing| existing.builder)
+            .is_some_and(|b| {
                 b.started_ms > row.queued_ms
                     || (b.started_ms == row.queued_ms
                         && row.branch.as_deref() == Some(b.branch.as_str()))
             });
-            if already_launched {
-                let _ = queue.remove(&row.project, &row.job);
-                return;
-            }
-        }
-        let Some(data_dir) = self.upgrades.data_dir.clone() else {
-            return;
+        let _ = if launched {
+            queue.remove(&row.project, &row.job)
+        } else {
+            queue.reset_to_pending(&row.project, &row.job)
         };
-        let branch = row.branch.clone().unwrap_or_else(|| branch_for(&row.job));
-        if !is_job_branch(&row.job, &branch) {
-            let err = format!("refused to remove unexpected leftover branch {branch}");
-            refuse_waiting(&store, &row.project, spec, &err, now);
-            let _ = queue.remove(&row.project, &row.job);
-            return;
-        }
-        let folder = folder_for(
-            &data_dir,
-            &format!("{}-{branch}", project_key(&row.project)),
-        );
-        if let Some(saved_folder) = &row.folder {
-            if Path::new(saved_folder) != folder.as_path() {
-                let err = format!("refused to remove unexpected leftover folder {saved_folder}");
-                refuse_waiting(&store, &row.project, spec, &err, now);
-                let _ = queue.remove(&row.project, &row.job);
-                return;
-            }
-        }
-        if self.builder_running_in(&branch, &folder) {
-            let err = format!("a builder is running in {branch}, so nothing was removed");
-            refuse_waiting(&store, &row.project, spec, &err, now);
-            let _ = queue.remove(&row.project, &row.job);
-            return;
-        }
-        let worktrees = self
-            .mistakes
-            .launcher
-            .as_ref()
-            .and_then(|l| l.worktrees.get().cloned());
-        let project_path = Path::new(&row.project);
-        let clone = local_clone(project_path);
-        if let Some(trees) = worktrees {
-            let clone_ref = clone.as_deref().unwrap_or(project_path);
-            if trees.busy(clone_ref, &branch, &folder) {
-                let err = format!("a builder is using {branch} in another worktree");
-                refuse_waiting(&store, &row.project, spec, &err, now);
-                let _ = queue.remove(&row.project, &row.job);
-                return;
-            }
-            let branch_exists = clone
-                .as_deref()
-                .is_some_and(|c| trees.branch_exists(c, &branch));
-            if branch_exists {
-                match trees.commits_beyond(clone_ref, &branch, BASE) {
-                    Ok(0) => {}
-                    Ok(count) => {
-                        let err = format!(
-                            "leftover branch {branch} holds {count} commit(s) beyond {BASE}"
-                        );
-                        refuse_waiting(&store, &row.project, spec, &err, now);
-                        let _ = queue.remove(&row.project, &row.job);
-                        return;
-                    }
-                    Err(e) => {
-                        let err = format!("could not check leftover branch {branch}: {e}");
-                        refuse_waiting(&store, &row.project, spec, &err, now);
-                        let _ = queue.remove(&row.project, &row.job);
-                        return;
-                    }
-                }
-            }
-            if branch_exists || folder.exists() {
-                if let Err(e) = trees.remove(clone_ref, &branch, &folder) {
-                    let err = format!("could not remove leftover branch or folder {branch}: {e}");
-                    refuse_waiting(&store, &row.project, spec, &err, now);
-                    let _ = queue.remove(&row.project, &row.job);
-                    return;
-                }
-            }
-        }
-        let _ = queue.reset_to_pending(&row.project, &row.job);
     }
 
     pub(crate) fn pump_setup_queue(&self, project: &str) -> Vec<QueueOutcome> {
@@ -595,17 +487,33 @@ impl ChecksOps {
     }
 
     pub(crate) fn resume_setup_queues(&self) {
+        let Some(queue) = &self.upgrades.setup_queue else {
+            return;
+        };
+        if queue.resumes.fetch_add(1, Ordering::SeqCst) > 0 {
+            return;
+        }
+        loop {
+            let asked = queue.resumes.load(Ordering::SeqCst);
+            self.resume_once(queue);
+            let done = queue
+                .resumes
+                .compare_exchange(asked, 0, Ordering::SeqCst, Ordering::SeqCst);
+            if done.is_ok() {
+                return;
+            }
+        }
+    }
+
+    fn resume_once(&self, queue: &SetupQueue) {
         if !self.acting_on() {
             return;
         }
-        let Some(queue) = self.upgrades.setup_queue.clone() else {
-            return;
-        };
         let Ok(started) = queue.started_rows() else {
             return;
         };
         for row in started {
-            self.recover_started_row(&queue, &row);
+            self.recover_started_row(queue, &row);
         }
         let Ok(projects) = queue.pending_projects() else {
             return;

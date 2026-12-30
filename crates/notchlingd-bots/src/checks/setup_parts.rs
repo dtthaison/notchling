@@ -126,7 +126,12 @@ fn checks_why(loaded: &config::Loaded, missing: &Missing, write: Option<&WriteSp
             .iter()
             .map(|(name, _)| name.as_str())
             .filter(|name| *name != GATE_SET)
-            .map(clean_set_name)
+            .map(|name| {
+                t::consent::checks_setup_part_checks_also_set(
+                    &clean_set_name(name),
+                    checks_network_word(loaded, &[name]),
+                )
+            })
             .collect();
         if !others.is_empty() {
             line.push(' ');
@@ -642,11 +647,15 @@ impl ChecksAsks {
                                 .get(&job_id)
                                 .cloned()
                                 .unwrap_or_else(|| job_part_id(&job_id));
-                            results.push(json!({
+                            let mut entry = json!({
                                 "id": part_id,
                                 "job": job_id,
                                 "state": "queued",
-                            }));
+                            });
+                            if !self.checks.acting_on() {
+                                entry["waitsFor"] = json!("sessions");
+                            }
+                            results.push(entry);
                         }
                     }
                     Err(err) => {

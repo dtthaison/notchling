@@ -494,37 +494,23 @@ pub(super) fn setup_done_text(reply: &Value, off: bool) -> String {
             .map(|p| {
                 let id = p["id"].as_str().unwrap_or("?");
                 let state = p["state"].as_str().unwrap_or("?");
-                let reason = p["reason"].as_str().filter(|s| !s.is_empty());
                 let error = p["error"].as_str().filter(|s| !s.is_empty());
-                match (reason, error) {
-                    (Some(reason), Some(error)) => format!("{id}: {state} ({reason}): {error}"),
-                    (Some(reason), None) => format!("{id}: {state} ({reason})"),
-                    (None, Some(error)) => format!("{id}: {state}: {error}"),
-                    (None, None) => format!("{id}: {state}"),
+                match error.or_else(|| crate::checks_upgrades_cli::waits_text(p)) {
+                    Some(why) => format!("{id}: {state}: {why}"),
+                    None => format!("{id}: {state}"),
                 }
             })
             .collect::<Vec<_>>()
             .join("; ");
-        if reply.pointer("/result/pendingGate") == Some(&json!(true)) {
-            let failed = reply
-                .pointer("/result/failedStep")
-                .and_then(Value::as_str)
-                .unwrap_or("check");
-            let lines = reply
-                .pointer("/result/firstLines")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(Value::as_str)
-                        .map(|l| format!("\n  {l}"))
-                        .collect::<String>()
-                })
-                .unwrap_or_default();
-            return format!(
-                "{head} {line}. {failed} failed; the gate stays off until those sets pass.{lines}"
-            );
-        }
-        return format!("{head} {line}");
+        let lines: String = reply
+            .pointer("/result/firstLines")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|l| format!("\n  {l}"))
+            .collect();
+        return format!("{head} {line}{lines}");
     }
     let steps = reply
         .pointer("/result/steps")

@@ -47,6 +47,10 @@ mod setup_parts_tests;
 #[path = "setup_parts_review_tests.rs"]
 mod setup_parts_review_tests;
 
+#[cfg(all(test, unix))]
+#[path = "setup_queue_tests.rs"]
+mod setup_queue_tests;
+
 #[path = "offers.rs"]
 pub(crate) mod offers;
 

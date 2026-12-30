@@ -110,8 +110,10 @@ consent-checks-setup-jobs-note = Jobs run one at a time on their own branch. You
 consent-checks-setup-part-checks = Check before done
 # Short summary of the checks part on the setup card with parts when Gate on Stop will be turned on. $set is the gate set name, like fast; $network is consent-checks-network-on, consent-checks-network-off or consent-checks-network-loopback.
 consent-checks-setup-part-checks-why = Each time an agent finishes, run { $set }. Network: { $network }.
-# Added to the checks part summary when additional check sets are approved alongside the gate set. $sets lists the extra set names.
+# Added to the checks part summary when additional check sets are approved alongside the gate set. $sets lists them, each written as consent-checks-setup-part-checks-also-set.
 consent-checks-setup-part-checks-also = Also approves: { $sets }.
+# One extra set in consent-checks-setup-part-checks-also. $set is its name, like full; $network is consent-checks-network-on, consent-checks-network-off or consent-checks-network-loopback.
+consent-checks-setup-part-checks-also-set = { $set } (network: { $network })
 # Short summary of the checks part when Gate on Stop is already on and only check sets need approval. $sets lists the set names; $network is consent-checks-network-on, consent-checks-network-off or consent-checks-network-loopback.
 consent-checks-setup-part-checks-approve = Approves { $sets }. Network: { $network }.
 # Short summary of the checks part when only Claude Code's Stop hook needs to be installed.

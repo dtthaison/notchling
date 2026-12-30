@@ -211,6 +211,13 @@ pub fn committed(
     }
 }
 
+fn clear_attempt(trees: &dyn Worktrees, clone: &Path, old: &Builder) {
+    let folder = Path::new(&old.folder);
+    if !trees.holds_work(clone, &old.branch, folder) {
+        let _ = trees.remove(clone, &old.branch, folder);
+    }
+}
+
 fn save_brief(data_dir: &Path, project: &str, job: &Job, text: &str) -> Result<PathBuf, String> {
     let dir = data_dir.join(BRIEFS);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -256,15 +263,20 @@ impl ChecksOps {
                     .is_some_and(|job| job.state == JobState::Running)
             })
             .map(|r| {
-                json!({
+                let mut out = json!({
                     "project": r.project,
                     "job": r.job,
+                    "item": job(&r.job).map(|j| j.item.as_str()),
                     "rev": r.rev,
                     "briefHash": r.brief_hash,
                     "consentId": r.consent_id,
                     "queuedMs": r.queued_ms,
                     "state": "waiting",
-                })
+                });
+                if !self.acting_on() {
+                    out["waitsFor"] = json!("sessions");
+                }
+                out
             })
             .collect())
     }
@@ -365,7 +377,7 @@ impl ChecksOps {
             .zip(trees)
             .zip(local_clone(Path::new(root)));
         if let Some(((builder, trees), clone)) = made {
-            let _ = trees.remove(&clone, &builder.branch, Path::new(&builder.folder));
+            clear_attempt(trees.as_ref(), &clone, builder);
         }
         Ok(row)
     }
@@ -418,18 +430,21 @@ impl ChecksOps {
         };
         let clone = local_clone(Path::new(root)).ok_or_else(|| refuse(no_clone(root)))?;
         let pick = launcher.pick(tool).map_err(refuse)?;
-        if let Some(old) = previous.as_ref().and_then(|r| r.builder.as_ref()) {
-            let _ = worktrees.remove(&clone, &old.branch, Path::new(&old.folder));
+        let old = previous.as_ref().and_then(|r| r.builder.as_ref());
+        if let Some(old) = old {
+            clear_attempt(worktrees.as_ref(), &clone, old);
         }
-        let branch = match previous.as_ref().and_then(|r| r.builder.as_ref()) {
-            Some(_) => format!("{}-{now}", branch_for(&job.id)),
-            None => branch_for(&job.id),
-        };
-        let folder = folder_for(&data_dir, &format!("{}-{branch}", project_key(root)));
+        let place =
+            |branch: &str| folder_for(&data_dir, &format!("{}-{branch}", project_key(root)));
+        let mut branch = branch_for(&job.id);
+        if old.is_some() || place(&branch).exists() || worktrees.branch_exists(&clone, &branch) {
+            branch = format!("{branch}-{now}");
+        }
+        let folder = place(&branch);
         if from_queue {
             if let Some(queue) = &self.upgrades.setup_queue {
                 queue
-                    .set_worktree(root, &job.id, &branch, &folder)
+                    .set_branch(root, &job.id, &branch)
                     .map_err(ApiError::internal)?;
             }
         }

@@ -2108,6 +2108,8 @@ settings-checks-upgrades-unfilled = Item still missing
 settings-checks-upgrades-filled = Ready for Delivery
 settings-checks-upgrades-landed = Landed
 settings-checks-upgrades-declined = Not now
+# The same, for a job the user allowed on the setup card that has not started yet.
+settings-checks-upgrades-waiting = Waiting
 
 # Why an upgrade job can't start or didn't finish; shown on its row and returned to agents. $item is a check item's name, $job an upgrade job id, $op an op name, kept as written.
 settings-checks-upgrades-busy = A builder is already on this upgrade.
@@ -2118,6 +2120,8 @@ settings-checks-upgrades-not-declinable = An upgrade cannot be put off while run
 settings-checks-upgrades-unflipped = { $item } is still not present.
 settings-checks-upgrades-no-commit = The builder committed nothing.
 settings-checks-upgrades-dirty = The builder left changes it did not commit.
+settings-checks-upgrades-not-on-card = This job is not on the setup card you allowed.
+settings-checks-upgrades-yes-old = Your yes is over 7 days old; run setup again.
 settings-checks-upgrades-on-base = { $item } is already present on the main branch.
 settings-checks-upgrades-no-fit = { $job } does not fit this project.
 settings-checks-upgrades-no-data = Checks has no data folder.

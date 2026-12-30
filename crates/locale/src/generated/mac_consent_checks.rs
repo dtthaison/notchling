@@ -213,6 +213,10 @@ pub mod words {
             crate::format(Text(0xe974ffbf), &[Arg::Str(sets)])
         }
 
+        pub fn checks_setup_part_checks_also_set(set: &str, network: &str) -> String {
+            crate::format(Text(0xfcdcc3ae), &[Arg::Str(set), Arg::Str(network)])
+        }
+
         pub fn checks_setup_part_checks_approve(sets: &str, network: &str) -> String {
             crate::format(Text(0x1e68b0f1), &[Arg::Str(sets), Arg::Str(network)])
         }
@@ -530,6 +534,7 @@ pub(super) const MODULE: Module = Module {
         ("consent-checks-setup-part-checks", Body::Plain("Check before done")),
         ("consent-checks-setup-part-checks-why", Body::Parts(&[Part::Lit("Each time an agent finishes, run "), Part::Str(0), Part::Lit(". Network: "), Part::Str(1), Part::Lit(".")])),
         ("consent-checks-setup-part-checks-also", Body::Parts(&[Part::Lit("Also approves: "), Part::Str(0), Part::Lit(".")])),
+        ("consent-checks-setup-part-checks-also-set", Body::Parts(&[Part::Str(0), Part::Lit(" (network: "), Part::Str(1), Part::Lit(")")])),
         ("consent-checks-setup-part-checks-approve", Body::Parts(&[Part::Lit("Approves "), Part::Str(0), Part::Lit(". Network: "), Part::Str(1), Part::Lit(".")])),
         ("consent-checks-setup-part-checks-hook", Body::Plain("Installs Claude Code's Stop hook.")),
         ("consent-checks-setup-part-checks-write", Body::Parts(&[Part::Lit("Writes "), Part::Str(0), Part::Lit(".")])),

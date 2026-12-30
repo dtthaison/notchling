@@ -65,6 +65,13 @@ pub fn kept_dir(rel: &str, name: &str) -> bool {
     !name.starts_with('.') || KEPT_HIDDEN_DIRS.contains(&name)
 }
 
+pub fn kept_path(path: &str) -> bool {
+    path.match_indices('/').all(|(at, _)| {
+        let dir = &path[..at];
+        kept_dir(dir, dir.rsplit('/').next().unwrap_or(dir))
+    })
+}
+
 impl Files for DiskFiles {
     fn list(&self) -> Listing {
         let mut listing = Listing::default();

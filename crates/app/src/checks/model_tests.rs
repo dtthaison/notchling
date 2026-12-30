@@ -307,6 +307,36 @@ fn eval_start_failures_show_words_from_the_locale() {
 }
 
 #[test]
+fn a_waiting_upgrade_shows_as_waiting_and_cannot_be_started_again() {
+    let rows = upgrade_rows(&json!({
+        "jobs": [
+            {"id": "rust.rustfmt", "item": "format", "size": "S"},
+            {"id": "rust.cargo-deny", "item": "dependency-policy", "size": "S"}
+        ],
+        "runs": [{"job": "rust.rustfmt", "item": "format", "state": "failed", "error": "old"}],
+        "waiting": [
+            {"job": "rust.rustfmt", "item": "format", "state": "waiting", "waitsFor": "sessions"},
+            {"job": "rust.insta-golden", "item": "golden", "state": "waiting"}
+        ]
+    }));
+    let seen: Vec<_> = rows
+        .iter()
+        .map(|r| (r.job.as_str(), r.state, r.startable, r.waiting))
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            ("rust.rustfmt", Some("Waiting"), false, true),
+            ("rust.cargo-deny", None, true, false),
+            ("rust.insta-golden", Some("Waiting"), false, true),
+        ]
+    );
+    assert_eq!(rows[0].error.as_deref(), Some(t::chat::acting_off()));
+    assert_eq!(rows[2].error, None);
+    assert_eq!(rows[2].line, t::settings::checks_item_golden());
+}
+
+#[test]
 fn upgrade_rows_merge_fitting_jobs_with_their_runs() {
     let reply = json!({
         "jobs": [

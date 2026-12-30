@@ -257,7 +257,12 @@ fn setup_done_text_names_pending_gate_and_part_errors() {
     let text = setup_done_text(&pending, false);
     assert!(text.starts_with("Partly done:"), "{text}");
     assert!(text.contains("checks: pending"), "{text}");
-    assert!(text.contains("lint failed; the gate stays off"), "{text}");
+    assert_eq!(
+        text.matches("lint failed; the gate stays off").count(),
+        1,
+        "{text}"
+    );
+    assert!(!text.contains("pending_gate"), "{text}");
     assert!(text.contains("boom 1"), "{text}");
     assert!(text.contains("job:rust.rustfmt: started"), "{text}");
 
@@ -266,12 +271,22 @@ fn setup_done_text_names_pending_gate_and_part_errors() {
             "partlyDone": true,
             "parts": [
                 {"id": "checks", "state": "failed", "error": "hook broken"},
-                {"id": "job:rust.rustfmt", "state": "skipped", "reason": "already_taken"}
+                {"id": "job:rust.rustfmt", "state": "skipped", "reason": "already_taken", "error": "that job is already done"},
+                {"id": "job:rust.clippy-deny", "state": "queued", "waitsFor": "sessions"}
             ]
         }
     });
     let text2 = setup_done_text(&failed, false);
     assert!(text2.starts_with("Partly done:"), "{text2}");
     assert!(text2.contains("hook broken"), "{text2}");
-    assert!(text2.contains("already_taken"), "{text2}");
+    assert!(
+        text2.contains("job:rust.rustfmt: skipped: that job is already done"),
+        "{text2}"
+    );
+    assert!(
+        text2.ends_with(
+            "job:rust.clippy-deny: queued: Sessions are off. Turn Sessions on in Settings > Permissions."
+        ),
+        "{text2}"
+    );
 }
