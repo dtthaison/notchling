@@ -1,11 +1,10 @@
 use std::collections::HashSet;
-use std::sync::Arc;
 
 use serde_json::{json, Value};
 
 use super::consent_card::ConsentCard;
 use super::consent_family::{applied_note, kept_ids, toggled};
-use super::family_fixtures::{env, family, NOW};
+use super::family_fixtures::{env, family};
 
 fn setup_parts_view() -> Value {
     let long_title =
@@ -107,11 +106,14 @@ fn setup_card_reports_skipped_and_failed_parts_by_title() {
 #[cfg(target_os = "macos")]
 #[gpui::test]
 fn setup_card_with_long_title_fits_narrowest_inbox_width(cx: &mut gpui::TestAppContext) {
+    use super::family_fixtures::NOW;
     use super::feed::InboxFeed;
     use super::model::InboxModel;
     use super::triage::Section;
     use super::view::InboxPanelView;
     use super::WIDTH;
+    use std::sync::Arc;
+
     use gpui::{div, prelude::*, px, size, AnyView, Context, Render, Window};
 
     struct Host(AnyView);
