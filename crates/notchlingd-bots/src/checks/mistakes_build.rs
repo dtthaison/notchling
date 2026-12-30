@@ -27,6 +27,9 @@ pub trait Picker: Send + Sync {
     fn turned_off(&self) -> bool {
         false
     }
+    fn off(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }
 
 pub struct PoolPicker {
@@ -69,6 +72,23 @@ impl Picker for PoolPicker {
         let deps = (self.make)(Arc::new(std::sync::atomic::AtomicBool::new(false)));
         notchling_engine::delegate::switches::all_off(&deps)
     }
+
+    fn off(&self) -> Vec<(String, String)> {
+        use notchling_engine::delegate::switches::{off_tools, refusal};
+        let deps = (self.make)(Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        let tools = off_tools(&deps).into_iter();
+        tools
+            .map(|tool| (tool.raw().to_string(), refusal(tool)))
+            .collect()
+    }
+}
+
+fn with_off(picker: &dyn Picker, tool: Option<&str>, why: String) -> String {
+    let off = picker.off().into_iter();
+    let named = off.filter(|(name, _)| tool.is_none_or(|want| want == name));
+    let mut reasons = vec![why];
+    reasons.extend(named.map(|(_, refusal)| refusal));
+    reasons.join("; ")
 }
 
 pub fn pick_of(picks: &[Pick], tool: Option<&str>) -> Result<Pick, String> {
@@ -604,11 +624,15 @@ impl Launcher {
     }
 
     pub fn pick(&self, tool: Option<&str>) -> Result<Pick, String> {
-        pick_of(&self.pool()?.picks(ROLE), tool)
+        let pool = self.pool()?;
+        pick_of(&pool.picks(ROLE), tool).map_err(|why| with_off(pool.as_ref(), tool, why))
     }
 
     pub fn pick_with_room(&self, tool: Option<&str>) -> Result<Pick, String> {
-        pick_of(&self.pool()?.with_room(ROLE)?, tool)
+        let pool = self.pool()?;
+        pool.with_room(ROLE)
+            .and_then(|picks| pick_of(&picks, tool))
+            .map_err(|why| with_off(pool.as_ref(), tool, why))
     }
 
     pub fn turned_off(&self) -> bool {

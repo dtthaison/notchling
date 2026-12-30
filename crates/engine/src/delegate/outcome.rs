@@ -203,6 +203,7 @@ impl Outcome {
     pub fn never_started(&self) -> bool {
         let refused = [NO_ROOM, LOGIN_NOT_PREPARED, NO_ACCOUNT];
         self.attempt_accounts.is_empty()
+            && self.quiet_secs.is_none()
             && self.code.as_deref().is_some_and(|c| refused.contains(&c))
     }
 
@@ -469,8 +470,12 @@ mod tests {
             assert!(from_json(&to_json(&o)).unwrap().never_started(), "{code}");
             o.attempt_accounts.push("a".into());
             assert!(!from_json(&to_json(&o)).unwrap().never_started(), "{code}");
+            o.attempt_accounts.clear();
+            o.quiet_secs = Some(1260);
+            let stalled = from_json(&to_json(&o)).unwrap();
+            assert!(!stalled.never_started(), "{code} after a stalled run");
+            o.quiet_secs = None;
         }
-        o.attempt_accounts.clear();
         o.code = Some("checks_failed".into());
         assert!(!o.never_started());
     }

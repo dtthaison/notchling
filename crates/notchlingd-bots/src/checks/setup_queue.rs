@@ -369,11 +369,7 @@ impl ChecksOps {
             .into_iter()
             .find(|existing| existing.job == row.job)
             .and_then(|existing| existing.builder)
-            .is_some_and(|b| {
-                b.started_ms > row.queued_ms
-                    || (b.started_ms == row.queued_ms
-                        && row.branch.as_deref() == Some(b.branch.as_str()))
-            });
+            .is_some_and(|b| row.branch.as_deref() == Some(b.branch.as_str()));
         let _ = if launched {
             queue.remove(&row.project, &row.job)
         } else {

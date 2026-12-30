@@ -22,6 +22,11 @@ pub fn call_of(limits: Arc<LimitsOps>) -> ClaudeCall {
     Arc::new(move |op, args| limits.claude_call(Some(caller), op, args))
 }
 
+pub fn masked_call_of(limits: Arc<LimitsOps>) -> ClaudeCall {
+    let caller = std::process::id();
+    Arc::new(move |op, args| limits.claude_call_masked(Some(caller), op, args))
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Unseated {
     Limit { resets_at: Option<f64>, why: String },

@@ -63,6 +63,14 @@ mod setup_retry_tests;
 #[path = "setup_room_tests.rs"]
 mod setup_room_tests;
 
+#[cfg(all(test, unix))]
+#[path = "setup_seat_tests.rs"]
+mod setup_seat_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_claude_tests.rs"]
+mod setup_claude_tests;
+
 #[path = "offers.rs"]
 pub(crate) mod offers;
 

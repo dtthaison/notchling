@@ -603,6 +603,7 @@ impl ChecksOps {
             code: -1,
             err: t::settings::checks_upgrades_stopped().to_string(),
             refused: false,
+            never_ran: false,
             queued: queued.is_some(),
             before: previous,
         };

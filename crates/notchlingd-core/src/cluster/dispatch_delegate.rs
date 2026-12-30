@@ -1,17 +1,21 @@
 use crate::acting_ops::bad;
 use crate::cluster_node::DELEGATE_WAIT;
 use crate::contract::{self, Failure};
+use crate::delegate_claude_cli::is_auto;
+use crate::delegate_claude_seat::{claim, ClaudeCall, Seat, Unseated};
 use crate::delegate_cli;
 use crate::layout::Layout;
 use notchling_cluster::shell_job::CODEX_DELEGATE;
 use notchling_engine::delegate::command::{self, Context};
+use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::followup;
 use notchling_engine::delegate::options::{
     self, take_machine, to_args, Parsed, Tool, MAX_REMOTE_TIMEOUT_SECS,
 };
-use notchling_engine::delegate::outcome::Outcome;
-use notchling_engine::delegate::real::{self, Folders};
+use notchling_engine::delegate::outcome::{render, to_json, Outcome, NO_ACCOUNT, NO_ROOM};
+use notchling_engine::delegate::real;
 use notchling_engine::delegate::record::{self, Delegation, Recorder};
+use notchling_engine::delegate::target::claims_account;
 use notchling_local_api::{ops, ApiError, Client, ClientError, ClientKind};
 use serde_json::{json, Value};
 use std::io::Write;
@@ -35,11 +39,14 @@ pub trait DelegateRunner: Send + Sync {
     }
 }
 
+pub type MakeDeps = Arc<dyn Fn(Arc<AtomicBool>) -> Deps + Send + Sync>;
+
 pub struct RealDelegate {
     records: PathBuf,
-    folders: Folders,
+    home: PathBuf,
+    make: MakeDeps,
     stop: Arc<AtomicBool>,
-    quota: Arc<crate::delegate_quota_cli::SocketQuota>,
+    claude: Option<ClaudeCall>,
 }
 
 impl RealDelegate {
@@ -52,12 +59,30 @@ impl RealDelegate {
             path,
             std::env::var_os("CODEX_HOME").as_deref(),
         );
+        let quota = delegate_cli::quota_switch(layout, &folders);
+        let home = folders.home.clone();
+        let make: MakeDeps = Arc::new(move |stop| {
+            let mut deps = real::deps(&folders, stop);
+            deps.quota_switch = Some(quota.clone());
+            deps.pool = Some(quota.clone());
+            deps
+        });
+        RealDelegate::with_deps(layout.data_dir.join(record::FOLDER), home, make)
+    }
+
+    pub fn with_deps(records: PathBuf, home: PathBuf, make: MakeDeps) -> RealDelegate {
         RealDelegate {
-            records: layout.data_dir.join(record::FOLDER),
-            quota: delegate_cli::quota_switch(layout, &folders),
-            folders,
+            records,
+            home,
+            make,
             stop: Arc::new(AtomicBool::new(false)),
+            claude: None,
         }
+    }
+
+    pub fn with_account(mut self, claude: ClaudeCall) -> RealDelegate {
+        self.claude = Some(claude);
+        self
     }
 
     pub fn stop(&self) {
@@ -114,14 +139,57 @@ impl DelegateRunner for RealDelegate {
     }
 }
 
+fn unseated(job: &Parsed, unseated: Unseated) -> (i32, String, String) {
+    let (code, why) = match unseated {
+        Unseated::Limit { why, .. } => (NO_ROOM, why),
+        Unseated::Refused(why) => (NO_ACCOUNT, why),
+    };
+    let why = crate::search_redact::mask(&why);
+    let mut outcome = Outcome::new(job.options.tool);
+    outcome.model.clone_from(&job.options.model);
+    outcome.effort.clone_from(&job.options.effort);
+    outcome.reason.clone_from(&job.reason);
+    outcome.code = Some(code.into());
+    outcome.error = Some(why.clone());
+    let said = match job.json {
+        true => to_json(&outcome),
+        false => render(&outcome),
+    };
+    (outcome.exit_code(), format!("{said}\n"), format!("{why}\n"))
+}
+
 impl RealDelegate {
+    fn seat(
+        &self,
+        args: &[String],
+        deps: &mut Deps,
+    ) -> Result<Option<Seat>, (i32, String, String)> {
+        let Some(call) = &self.claude else {
+            return Ok(None);
+        };
+        let Ok(job) = options::parse(args, Path::new("/"), Some(&self.home)) else {
+            return Ok(None);
+        };
+        let ready = claims_account(job.options.tool.raw())
+            && is_auto(job.account.as_deref())
+            && Path::new(&job.options.folder).exists();
+        if !ready {
+            return Ok(None);
+        }
+        claim(call, deps, job.options.timeout)
+            .map(Some)
+            .map_err(|refused| unseated(&job, refused))
+    }
+
     fn run_with_stop(&self, args: &[String], stop: Arc<AtomicBool>) -> (i32, String, String) {
-        let mut deps = real::deps(&self.folders, stop);
-        deps.quota_switch = Some(self.quota.clone());
-        deps.pool = Some(self.quota.clone());
+        let mut deps = (self.make)(stop);
+        let _seat = match self.seat(args, &mut deps) {
+            Ok(seat) => seat,
+            Err(refused) => return refused,
+        };
         let ctx = Context {
             cwd: Path::new("/"),
-            home: Some(&self.folders.home),
+            home: Some(&self.home),
             depth: Some(NESTED_DEPTH),
             record: None,
         };

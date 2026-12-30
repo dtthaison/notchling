@@ -448,6 +448,7 @@ fn other_tool(
     let (tool, model, effort) = found.picks.iter().find_map(|(name, model, effort)| {
         Tool::from_name(name)
             .filter(|tool| *tool != options.tool)
+            .filter(|tool| target::of(*tool).availability(deps).is_ready())
             .map(|tool| (tool, model.clone(), effort.clone()))
     })?;
     let mut next = options.clone();

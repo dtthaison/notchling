@@ -988,5 +988,8 @@ fn a_lane_named_by_another_spelling_of_its_folder_is_still_in_use() {
 #[path = "claude_ops_agent_tests.rs"]
 mod agent;
 
+#[path = "claude_ops_build_tests.rs"]
+mod build;
+
 #[path = "claude_ops_room_tests.rs"]
 mod room;

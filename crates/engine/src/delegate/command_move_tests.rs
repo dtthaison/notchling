@@ -138,3 +138,75 @@ fn the_model_of_a_stalled_run_that_moved_to_another_tool_stays_a_writer() {
     assert_eq!(records.len(), 1, "{records:?}");
     assert!(records[0].earlier.unknown, "{:?}", records[0]);
 }
+
+fn only_claude_is_left(rig: &Rig) {
+    let mut store = crate::settings::Settings::open(&rig.deps.settings_file().unwrap()).unwrap();
+    store.set("delegateCodex", json!(false)).unwrap();
+    store.set("delegateClaudeAccounts", json!(["a"])).unwrap();
+    let picks = "code.antigravity=gemini-4-hydrogen high; code.claude=opus high";
+    store.set("costPicks", json!(picks)).unwrap();
+}
+
+fn claude_seat() -> crate::delegate::deps::ClaudeTarget {
+    crate::delegate::deps::ClaudeTarget {
+        account: "acct-1".into(),
+        email: "b***@x***.com".into(),
+        masked: true,
+        config_dir: Some("lanes/b".into()),
+        job: "job-1".into(),
+        reason: None,
+    }
+}
+
+#[test]
+fn a_stalled_job_moves_only_to_a_tool_that_can_run_it() {
+    let mut rig = stocked();
+    only_claude_is_left(&rig);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let stalled_on = writing(&rig, Tool::Agy);
+    assert!(other_tool(&stalled_on, &rig.deps, deadline, true).is_none());
+    rig.deps.claude_target = Some(claude_seat());
+    let (next, _) = other_tool(&stalled_on, &rig.deps, deadline, true).expect("a seat");
+    assert_eq!(next.tool, Tool::Claude);
+}
+
+fn silent() -> Responder {
+    Arc::new(|message: &Value, handle: &FakeHandle| {
+        let id = message["id"].clone();
+        let reply =
+            |result: Value| handle.push(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
+        match message.get("method").and_then(Value::as_str) {
+            Some("initialize") => reply(json!({})),
+            Some("session/new") => reply(json!({"sessionId": "s9", "configOptions": []})),
+            _ => {}
+        }
+    })
+}
+
+#[test]
+fn a_job_that_stalled_ran_even_when_no_other_tool_takes_it() {
+    let rig = stocked_with(AcpFake::with_responder(silent()));
+    only_claude_is_left(&rig);
+    let ctx = Context {
+        cwd: &rig.folder,
+        home: Some(&rig.root),
+        depth: None,
+        record: None,
+    };
+    let watch = Watch {
+        tick: Duration::from_millis(10),
+        ..Watch::real(None)
+    };
+    let args: Vec<String> = "agy --write --no-checks --json --stall 0.005 --timeout 60 -- build"
+        .split(' ')
+        .map(String::from)
+        .collect();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = run_with(&args, &ctx, rig.deps.clone(), &watch, &mut out, &mut err);
+    let out = String::from_utf8_lossy(&out).into_owned();
+    assert_ne!(code, 0, "{out}");
+    let said = crate::delegate::outcome::from_json(&out).expect("an outcome");
+    assert!(said.quiet_secs.is_some(), "{out}");
+    assert!(!said.never_started(), "{out}");
+    assert!(!out.contains("notchling delegate claude"), "{out}");
+}

@@ -19,6 +19,7 @@ pub(crate) struct Ended {
     pub code: i32,
     pub err: String,
     pub refused: bool,
+    pub never_ran: bool,
     pub queued: bool,
     pub before: Option<Row>,
 }
@@ -32,6 +33,7 @@ impl Ended {
         let typed = from_json(&out);
         let never_ran = code != 0 && typed.as_ref().is_some_and(|o| o.never_started());
         self.code = code;
+        self.never_ran = never_ran;
         self.refused = code == BUSY || never_ran;
         self.err = match typed {
             _ if !never_ran && !err.trim().is_empty() => err,
@@ -58,6 +60,14 @@ impl Ended {
             unread: None,
         });
         store.finish(&self.project, self.job, &self.branch, outcome, clock())
+    }
+
+    fn left_by_refusal(&self, trees: &dyn Worktrees, clone: &Path) -> bool {
+        let (branch, folder) = (&self.branch, &self.folder);
+        if self.never_ran && self.base.is_some() && trees.head(folder) == self.base {
+            return trees.discard(clone, branch, folder).is_err();
+        }
+        trees.remove(clone, branch, folder).is_err() && !trees.holds_work(clone, branch, folder)
     }
 
     fn still_running(&self, store: &Jobs) -> bool {
@@ -108,10 +118,8 @@ impl ChecksOps {
         if undone.is_err() && ended.still_running(store) {
             return self.unsaved().push(ended);
         }
-        let left = local_clone(Path::new(project)).is_some_and(|clone| {
-            trees.remove(&clone, branch, &ended.folder).is_err()
-                && !trees.holds_work(&clone, branch, &ended.folder)
-        });
+        let left = local_clone(Path::new(project))
+            .is_some_and(|clone| ended.left_by_refusal(trees, &clone));
         if let Some(queue) = &self.upgrades.setup_queue {
             let why = ended.err.lines().last().unwrap_or_default().to_string();
             let left = left.then(|| branch.clone());

@@ -4,10 +4,9 @@ use super::setup_queue_tests::{allow, real_rig, rig_of, row};
 use crate::bots_review_real::MakeDeps;
 use crate::checks_mistakes_build::{GitWorktrees, Picker, PoolPicker, Worktrees, WORKTREES};
 use crate::checks_ops::ChecksOps;
-use crate::cluster_dispatch_delegate::DelegateRunner;
+use crate::cluster_dispatch_delegate::{DelegateRunner, RealDelegate};
 use crate::consent_testkit::{agent_caller, app_caller};
 use crate::op_group::OpGroup;
-use notchling_engine::delegate::command::{self, Context};
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::outcome::{to_json, Outcome};
 use notchling_engine::delegate::pool::PoolAccount;
@@ -31,10 +30,10 @@ const AGY: &str = "gemini-4-hydrogen-high\tH\n";
 const PICKS: &str = "code.codex=gpt-6-sol high; code.antigravity=gemini-4-hydrogen high; \
                      code.claude=opus high";
 
-type Seats = Vec<(Tool, Vec<PoolAccount>)>;
+pub(super) type Seats = Vec<(Tool, Vec<PoolAccount>)>;
 
-struct Limits {
-    root: PathBuf,
+pub(super) struct Limits {
+    pub(super) root: PathBuf,
     seats: Mutex<Seats>,
 }
 
@@ -46,7 +45,7 @@ impl notchling_engine::delegate::pool::Pool for Limits {
     }
 }
 
-fn seat(id: &str, used: f64) -> PoolAccount {
+pub(super) fn seat(id: &str, used: f64) -> PoolAccount {
     PoolAccount {
         id: id.into(),
         label: id.into(),
@@ -65,7 +64,7 @@ fn off(id: &str) -> PoolAccount {
 }
 
 impl Limits {
-    fn new(r: &Rig, claude: &[&str], seats: Seats) -> Arc<Limits> {
+    pub(super) fn new(r: &Rig, claude: &[&str], seats: Seats) -> Arc<Limits> {
         let root = r.data.join("limits");
         std::fs::create_dir_all(root.join("codex")).unwrap();
         std::fs::write(root.join("codex/models_cache.json"), CODEX).unwrap();
@@ -78,7 +77,7 @@ impl Limits {
         })
     }
 
-    fn files(&self, full: bool) {
+    pub(super) fn files(&self, full: bool) {
         let fetched = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -107,7 +106,7 @@ impl Limits {
         quota::save(&self.root.join("quota"), "antigravity", &agy);
     }
 
-    fn deps(self: &Arc<Self>, pooled: bool) -> MakeDeps {
+    pub(super) fn deps(self: &Arc<Self>, pooled: bool) -> MakeDeps {
         let limits = self.clone();
         let folders = Folders {
             home: self.root.join("home"),
@@ -132,16 +131,20 @@ impl Limits {
         })
     }
 
-    fn picker(self: &Arc<Self>) -> Arc<PoolPicker> {
+    pub(super) fn picker(self: &Arc<Self>) -> Arc<PoolPicker> {
         Arc::new(PoolPicker::with_deps(self.deps(false), self.deps(true)))
     }
 }
 
-fn linked(r: &Rig, runner: Arc<dyn DelegateRunner>, pool: Arc<dyn Picker>) -> Arc<ChecksOps> {
+pub(super) fn linked(
+    r: &Rig,
+    runner: Arc<dyn DelegateRunner>,
+    pool: Arc<dyn Picker>,
+) -> Arc<ChecksOps> {
     linked_in(r, runner, pool, r.trees.clone())
 }
 
-fn linked_in(
+pub(super) fn linked_in(
     r: &Rig,
     runner: Arc<dyn DelegateRunner>,
     pool: Arc<dyn Picker>,
@@ -157,17 +160,17 @@ fn linked_in(
     )
 }
 
-fn sweep(ops: &ChecksOps) {
+pub(super) fn sweep(ops: &ChecksOps) {
     ops.sweep_upgrades();
     let launcher = ops.mistakes.launcher.as_ref().unwrap();
     assert!(launcher.wait(Duration::from_secs(15)), "builder timed out");
 }
 
-fn waiting(r: &Rig) -> Vec<QueuedJob> {
+pub(super) fn waiting(r: &Rig) -> Vec<QueuedJob> {
     SetupQueue::new(&r.data).waiting(None).unwrap()
 }
 
-fn waits_behind(r: &Rig, jobs: &[&str], why: &str) {
+pub(super) fn waits_behind(r: &Rig, jobs: &[&str], why: &str) {
     let kept = waiting(r);
     let ids: Vec<&str> = kept.iter().map(|w| w.job.as_str()).collect();
     assert_eq!(ids, jobs, "a yes was dropped or kept its place");
@@ -245,8 +248,7 @@ fn a_direct_start_without_room_says_why() {
 }
 
 struct Delegate {
-    make: MakeDeps,
-    home: PathBuf,
+    real: RealDelegate,
     refuses: AtomicBool,
     runs: AtomicUsize,
     builder: Arc<FakeBuilder>,
@@ -255,8 +257,11 @@ struct Delegate {
 impl Delegate {
     fn new(limits: &Arc<Limits>, builder: &Arc<FakeBuilder>) -> Arc<Delegate> {
         Arc::new(Delegate {
-            make: limits.deps(true),
-            home: limits.root.clone(),
+            real: RealDelegate::with_deps(
+                limits.root.join("records"),
+                limits.root.clone(),
+                limits.deps(true),
+            ),
             refuses: AtomicBool::new(true),
             runs: AtomicUsize::new(0),
             builder: builder.clone(),
@@ -270,17 +275,7 @@ impl DelegateRunner for Delegate {
         if !self.refuses.load(Ordering::SeqCst) {
             return self.builder.run(args);
         }
-        let ctx = Context {
-            cwd: &self.home,
-            home: Some(&self.home),
-            depth: Some("1"),
-            record: None,
-        };
-        let deps = (self.make)(Arc::new(AtomicBool::new(false)));
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = command::run(args, &ctx, deps, &mut out, &mut err);
-        let text = |bytes| String::from_utf8(bytes).unwrap();
-        (code, text(out), text(err))
+        self.real.run(args)
     }
 }
 
@@ -305,20 +300,6 @@ fn a_pool_that_filled_up_since_the_pick_keeps_the_yes() {
     sweep(&ops);
     assert_eq!(builder.jobs().len(), 2);
     assert!(waiting(&r).is_empty());
-}
-
-#[test]
-fn a_claude_pick_the_daemon_cannot_run_keeps_the_yes() {
-    let builder = FakeBuilder::new(0, Gate::open());
-    let r = rig_of("claude-seat", &builder, false);
-    let limits = Limits::new(&r, &["a"], vec![(Tool::Claude, vec![seat("a", 0.0)])]);
-    limits.files(true);
-    allow(&r, &[FMT, DENY]);
-    let delegate = Delegate::new(&limits, &builder);
-    let ops = linked(&r, delegate.clone(), limits.picker());
-    sweep(&ops);
-    assert_eq!(delegate.runs.load(Ordering::SeqCst), 1);
-    waits_behind(&r, &[DENY, FMT], "notchling delegate claude");
 }
 
 #[test]
@@ -348,7 +329,7 @@ fn a_direct_start_that_is_refused_leaves_the_waiting_yes() {
     assert_eq!(kept(), [DENY, FMT]);
 }
 
-struct Says {
+pub(super) struct Says {
     said: (i32, String, String),
     runs: AtomicUsize,
 }
@@ -360,7 +341,7 @@ impl DelegateRunner for Says {
     }
 }
 
-fn says(code: i32, out: &str, err: &str) -> Arc<Says> {
+pub(super) fn says(code: i32, out: &str, err: &str) -> Arc<Says> {
     Arc::new(Says {
         said: (code, out.to_string(), err.to_string()),
         runs: AtomicUsize::new(0),
@@ -384,8 +365,13 @@ fn a_builder_that_ran_and_failed_ends_the_job_with_what_it_said() {
     ran.error = Some("limit reached halfway".into());
     ran.code = Some("no_room".into());
     ran.attempt_accounts = vec!["a".into()];
+    let mut stalled = Outcome::new(Tool::Claude);
+    stalled.error = Some("no account after a stall".into());
+    stalled.code = Some("no_account".into());
+    stalled.quiet_secs = Some(1260);
     let cases = [
         (to_json(&ran), "", "limit reached halfway"),
+        (to_json(&stalled), "", "no account after a stall"),
         ("it broke\n\n".to_string(), " \n", "it broke"),
         ("it broke\n".to_string(), "the reason\n", "the reason"),
     ];

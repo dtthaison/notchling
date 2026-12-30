@@ -69,8 +69,11 @@ impl Wired {
         }));
         checks.link_board(self.bridge.gate_board());
         checks.link_room(self.acting.room.clone());
+        let claude = crate::delegate_claude_seat::masked_call_of(self.limits.clone());
+        let builder =
+            crate::cluster_dispatch_delegate::RealDelegate::new(layout).with_account(claude);
         checks.link_builder(
-            Arc::new(crate::cluster_dispatch_delegate::RealDelegate::new(layout)),
+            Arc::new(builder),
             Arc::new(crate::checks_mistakes_build::GitWorktrees),
             Arc::new(crate::checks_mistakes_build::PoolPicker::new(
                 layout,
