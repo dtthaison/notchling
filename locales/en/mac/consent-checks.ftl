@@ -17,10 +17,27 @@ consent-checks-network-loopback = this Mac only (localhost)
 consent-checks-none = none
 # Shown instead of the request when it is too long to show in full, so nothing that runs is hidden.
 consent-checks-unshown = This request is too long to show in full here. Deny it, and approve the set in Settings > Checks, where every step is listed.
+# One line of the Set up checks card: write a new .notchling/checks.json before approving its sets. $project is the project folder; $file is .notchling/checks.json; $hash is the full SHA-256 of the exact bytes written.
+consent-checks-setup-write = Write { $file } in { $project }. SHA-256 { $hash }.
+# One line of the Set up checks card: the command that runs a package.json script, like "npm run lint". Shown above consent-checks-setup-script-runs.
+consent-checks-setup-script = { $command }
+# Shown on the line below consent-checks-setup-script: what package.json runs for that script. $runs is the script text, like "eslint .".
+consent-checks-setup-script-runs = { $runs }
+# Appended after a cut script text on the Set up checks card. $count is how many characters were left out.
+consent-checks-setup-script-more = { $count ->
+    [one] and one more character
+   *[other] and { $count } more characters
+}
+# One line of the Set up checks card, shown when a package script is missing, too large to read, or runs commands outside the known read-only check tools.
+consent-checks-setup-script-unshown = A package script may run more than is shown.
 # One line of the Set up checks card: turn on Gate on Stop. $project is the project folder; $set is the set the gate runs, like fast; $retries is how many times Claude Code is sent back before the gate gives up.
 consent-checks-setup-gate = Turn on Gate on Stop for { $project }: the { $set } set runs each time Claude Code stops, with { $retries } retries.
+# One line of the Set up checks card: turn on check-failure feedback for tools that have no Stop hook. $project is the project folder; $tools lists the tools, like codex, antigravity.
+consent-checks-setup-feedback = Turn on check-failure replies for { $tools } in { $project }, so a turn ending with failing checks receives the failure.
 # One line of the Set up checks card, shown when Claude Code's Stop hook is missing from its settings.
 consent-checks-setup-hook = Install Claude Code's Stop hook, keeping your other hooks and a backup of settings.json.
+# One line of the Set up checks card, shown when writing a new .notchling/checks.json: git worktrees only run the gate once that file is committed.
+consent-checks-setup-worktrees = Commit .notchling/checks.json before using git worktrees; until then, checks do not run in worktrees.
 # The card that asks you to turn Gate on Stop off. $project is the project folder.
 consent-checks-gate-off = Turn Gate on Stop off for { $project }. Claude Code then stops without the checks passing.
 # One line of the card that asks you to change Gate on Stop's settings: the retries. $project is the project folder; $to and $from are how many times the agent is sent back before the gate gives up, after and before the change.

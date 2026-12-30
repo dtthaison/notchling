@@ -49,14 +49,46 @@ pub mod words {
             CHECKS_UNSHOWN.get()
         }
 
+        pub fn checks_setup_write(file: &str, project: &str, hash: &str) -> String {
+            crate::format(Text(0x0a290fe3), &[Arg::Str(file), Arg::Str(project), Arg::Str(hash)])
+        }
+
+        pub fn checks_setup_script(command: &str) -> String {
+            crate::format(Text(0x500ccdaf), &[Arg::Str(command)])
+        }
+
+        pub fn checks_setup_script_runs(runs: &str) -> String {
+            crate::format(Text(0x643af1c4), &[Arg::Str(runs)])
+        }
+
+        pub fn checks_setup_script_more(count: impl Into<Num>) -> String {
+            crate::format(Text(0xb9b094a7), &[Arg::Num(count.into())])
+        }
+
+        pub const CHECKS_SETUP_SCRIPT_UNSHOWN: Text = Text(0xab589a16);
+
+        pub fn checks_setup_script_unshown() -> &'static str {
+            CHECKS_SETUP_SCRIPT_UNSHOWN.get()
+        }
+
         pub fn checks_setup_gate(project: &str, set: &str, retries: &str) -> String {
             crate::format(Text(0x545c44b3), &[Arg::Str(project), Arg::Str(set), Arg::Str(retries)])
+        }
+
+        pub fn checks_setup_feedback(tools: &str, project: &str) -> String {
+            crate::format(Text(0x590b1ebb), &[Arg::Str(tools), Arg::Str(project)])
         }
 
         pub const CHECKS_SETUP_HOOK: Text = Text(0xf9c515f3);
 
         pub fn checks_setup_hook() -> &'static str {
             CHECKS_SETUP_HOOK.get()
+        }
+
+        pub const CHECKS_SETUP_WORKTREES: Text = Text(0x47b31f7e);
+
+        pub fn checks_setup_worktrees() -> &'static str {
+            CHECKS_SETUP_WORKTREES.get()
         }
 
         pub fn checks_gate_off(project: &str) -> String {
@@ -173,8 +205,15 @@ pub(super) const MODULE: Module = Module {
         ("consent-checks-network-loopback", Body::Plain("this Mac only (localhost)")),
         ("consent-checks-none", Body::Plain("none")),
         ("consent-checks-unshown", Body::Plain("This request is too long to show in full here. Deny it, and approve the set in Settings > Checks, where every step is listed.")),
+        ("consent-checks-setup-write", Body::Parts(&[Part::Lit("Write "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(". SHA-256 "), Part::Str(2), Part::Lit(".")])),
+        ("consent-checks-setup-script", Body::Parts(&[Part::Str(0)])),
+        ("consent-checks-setup-script-runs", Body::Parts(&[Part::Str(0)])),
+        ("consent-checks-setup-script-more", Body::Plural(0, &[(Cat::One, &[Part::Lit("and one more character")]), (Cat::Other, &[Part::Lit("and "), Part::Int(0), Part::Lit(" more characters")])])),
+        ("consent-checks-setup-script-unshown", Body::Plain("A package script may run more than is shown.")),
         ("consent-checks-setup-gate", Body::Parts(&[Part::Lit("Turn on Gate on Stop for "), Part::Str(0), Part::Lit(": the "), Part::Str(1), Part::Lit(" set runs each time Claude Code stops, with "), Part::Str(2), Part::Lit(" retries.")])),
+        ("consent-checks-setup-feedback", Body::Parts(&[Part::Lit("Turn on check-failure replies for "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(", so a turn ending with failing checks receives the failure.")])),
         ("consent-checks-setup-hook", Body::Plain("Install Claude Code's Stop hook, keeping your other hooks and a backup of settings.json.")),
+        ("consent-checks-setup-worktrees", Body::Plain("Commit .notchling/checks.json before using git worktrees; until then, checks do not run in worktrees.")),
         ("consent-checks-gate-off", Body::Parts(&[Part::Lit("Turn Gate on Stop off for "), Part::Str(0), Part::Lit(". Claude Code then stops without the checks passing.")])),
         ("consent-checks-gate-set-retries", Body::Parts(&[Part::Lit("Gate on Stop for "), Part::Str(0), Part::Lit(": send the agent back up to "), Part::Str(1), Part::Lit(" times instead of "), Part::Str(2), Part::Lit(" before giving up.")])),
         ("consent-checks-gate-set-timeout-pass", Body::Parts(&[Part::Lit("Gate on Stop for "), Part::Str(0), Part::Lit(": when the checks run out of time, let the agent stop instead of sending it back.")])),

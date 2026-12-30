@@ -69,6 +69,8 @@ pub struct Gate {
     pub(crate) warm: Option<WarmStore>,
     pub(crate) warm_trees: Mutex<std::collections::HashMap<String, String>>,
     pub(crate) install_hook: OnceLock<crate::checks_asks::setup::Installer>,
+    pub(crate) setup_runner: OnceLock<crate::checks_asks::setup::SetupRunner>,
+    pub(crate) pending: Option<crate::checks_asks::setup_pending::PendingGates>,
     pub(crate) busy: OnceLock<Flag>,
     pub(crate) lane: cargo_queue::Lane,
     pub(crate) limit: OnceLock<cargo_lane::Limit>,
@@ -81,6 +83,7 @@ impl Gate {
             settings: data_dir.map(GateSettings::new),
             saved: data_dir.map(SavedStore::new),
             warm: data_dir.map(WarmStore::new),
+            pending: data_dir.map(crate::checks_asks::setup_pending::PendingGates::new),
             ..Gate::default()
         }
     }
@@ -221,8 +224,19 @@ impl ChecksOps {
         let _ = self.gate.install_hook.set(install);
     }
 
+    pub fn link_setup_runner(&self, runner: crate::checks_asks::setup::SetupRunner) {
+        let _ = self.gate.setup_runner.set(runner);
+    }
+
     pub(crate) fn gate_slot(&self) -> Option<bool> {
         self.slot()
+    }
+
+    pub(crate) fn gate_hook_used(&self) -> bool {
+        self.gate
+            .claude_settings
+            .get()
+            .is_some_and(|path| path.parent().is_some_and(Path::is_dir))
     }
 
     pub(crate) fn gate_settings_of(&self, project: &str) -> Result<ProjectGate, ApiError> {
@@ -567,21 +581,120 @@ impl ChecksOps {
         Ok(reply)
     }
 
+    fn apply_gate_edit(&self, project: &str, args: &Value) -> Result<ProjectGate, ApiError> {
+        let settings = self.gate.settings()?;
+        let gate = edited(settings.get(project), args)?;
+        settings
+            .put(project, gate.clone())
+            .map_err(ApiError::internal)?;
+        Ok(gate)
+    }
+
+    pub fn pending_setup(
+        &self,
+        root: &Path,
+    ) -> Option<crate::checks_asks::setup_pending::PendingGate> {
+        let store = self.gate.pending.as_ref()?;
+        let project = root.display().to_string();
+        let pending = store.get(&project)?;
+        if self.gate_settings_of(&project).is_ok_and(|g| g.on) {
+            let _ = store.remove(&project);
+            return None;
+        }
+        let exists = matches!(
+            notchling_work::checks::files::probe_under(
+                root,
+                notchling_work::checks::config::CONFIG_PATH,
+                crate::checks_asks::offers::MAX_CONFIG_BYTES as usize,
+            ),
+            notchling_work::checks::files::Probe::File(_)
+        );
+        if !exists {
+            let _ = store.remove(&project);
+            return None;
+        }
+        let (loaded, _) = self.nightly.configuration(root);
+        for (name, want_hash) in &pending.sets {
+            match crate::checks_sets::find(&loaded, name) {
+                Ok((_, cur_hash)) if cur_hash == want_hash.as_str() => {}
+                _ => {
+                    let _ = store.remove(&project);
+                    return None;
+                }
+            }
+        }
+        Some(pending)
+    }
+
+    pub fn clear_pending_setup(&self, root: &Path) -> bool {
+        let Some(store) = &self.gate.pending else {
+            return false;
+        };
+        store.remove(&root.display().to_string()).unwrap_or(false)
+    }
+
     pub(crate) fn gate_set(&self, args: &Value) -> Result<Value, ApiError> {
         let root = project_path(args)?.ok_or_else(|| {
             ApiError::bad_request("checks.gate.set takes {\"path\": an absolute project folder, \"on\": true or false}")
         })?;
         let project = root.display().to_string();
-        let settings = self.gate.settings()?;
-        let gate = edited(settings.get(&project), args)?;
-        settings
-            .put(&project, gate.clone())
-            .map_err(ApiError::internal)?;
+        let gate = self.apply_gate_edit(&project, args)?;
+        if args.get("on").is_some_and(Value::is_boolean) {
+            if let Some(pending) = &self.gate.pending {
+                let _ = pending.remove(&project);
+            }
+        }
         let mut reply = json!({"project": self.with_stats(gate_row(&project, &gate))});
         if let Some(slot) = self.slot() {
             reply["slot"] = json!(slot);
         }
         Ok(reply)
+    }
+
+    pub fn maybe_activate_pending_gate(&self, project: &str, set: &str, hash: &str) -> bool {
+        let root = PathBuf::from(project);
+        let Some(pending) = self.pending_setup(&root) else {
+            return false;
+        };
+        if pending.sets.get(set).map(String::as_str) != Some(hash) {
+            return false;
+        }
+        for (name, want_hash) in &pending.sets {
+            let Some(last) = self.sets.last_run(project, name) else {
+                return false;
+            };
+            if last.hash != *want_hash || last.verdict != "pass" {
+                return false;
+            }
+        }
+        let before = self.gate_settings_of(project).ok();
+        let mut body = pending.gate.clone();
+        body["path"] = json!(project);
+        body["on"] = json!(true);
+        if self.apply_gate_edit(project, &body).is_err() {
+            return false;
+        }
+        let after = self.gate_settings_of(project).ok();
+        if pending.hook && self.gate_slot() == Some(false) {
+            let hooked = match self.gate.install_hook.get() {
+                Some(install) => install()
+                    .and_then(crate::checks_asks::setup::check_hook_reply)
+                    .is_ok(),
+                None => false,
+            };
+            if !hooked {
+                if let (Some(was), Some(now), Some(settings)) =
+                    (before, after, self.gate.settings.as_ref())
+                {
+                    let _ = settings.restore_if(project, &now, was);
+                }
+                return false;
+            }
+        }
+        if let Some(store) = &self.gate.pending {
+            let _ = store.remove(project);
+        }
+        true
     }
 
     pub(crate) fn gate_set_if(

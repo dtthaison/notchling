@@ -94,6 +94,13 @@ pub fn config(project: &str) -> Request {
     }
 }
 
+pub fn setup(project: &str) -> Request {
+    Request {
+        op: ops::CHECKS_SETUP_REQUEST,
+        args: json!({ "path": project, "ask": true, "reason": "Settings > Checks" }),
+    }
+}
+
 pub fn approve(project: &str, set: &str, hash: &str) -> Request {
     Request {
         op: ops::CHECKS_CONFIG_APPROVE,

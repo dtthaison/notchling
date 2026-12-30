@@ -211,6 +211,9 @@ pub fn offers_text(reply: &Value) -> String {
             .filter_map(Value::as_str)
             .map(|s| format!("approve {s}"))
             .collect();
+        if missing["writeFile"] == json!(true) {
+            needs.insert(0, "write .notchling/checks.json".to_string());
+        }
         if missing["gate"] == json!(true) {
             needs.push("gate on".to_string());
         }
@@ -393,9 +396,23 @@ fn ask(args: &[String]) -> i32 {
     )
 }
 
-pub const SETUP_USAGE: &str = "Usage: notchling checks setup [<path>] [--retries <1-5>] [--warm on|off] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       notchling checks gate request-off [<path>] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       one card asks the user to approve each set not yet approved, turn on Gate on Stop and install Claude Code's Stop hook; turning the gate off also needs a card";
+pub const SETUP_USAGE: &str = "Usage: notchling checks setup [<path>] [--file <checks.json>] [--retries <1-5>] [--warm on|off] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       notchling checks gate request-off [<path>] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       one card asks the user to write .notchling/checks.json when missing, approve and run its sets, turn on Gate on Stop with feedback for all tools, and install Claude Code's Stop hook; turning the gate off also needs a card";
 
-pub const SETUP_OWN: [&str; 2] = ["--retries", "--warm"];
+pub const SETUP_OWN: [&str; 3] = ["--file", "--retries", "--warm"];
+
+fn read_check_file(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    const MAX: u64 = 256 * 1024;
+    let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.take(MAX + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    if bytes.len() as u64 > MAX {
+        return Err(format!("{} is over 256 KiB", path.display()));
+    }
+    String::from_utf8(bytes).map_err(|_| format!("{} is not UTF-8 text", path.display()))
+}
 
 pub fn setup_body(
     args: &[String],
@@ -414,6 +431,14 @@ pub fn setup_body(
         _ => return Err(SETUP_USAGE.to_string()),
     };
     let mut body = json!({"path": path.display().to_string(), "consent": consent_of(&scanned)});
+    if let Some(file) = scanned.one("file") {
+        let file_path = if Path::new(file).is_absolute() {
+            PathBuf::from(file)
+        } else {
+            cwd.join(file)
+        };
+        body["file"] = json!(read_check_file(&file_path)?);
+    }
     if let Some(n) = scanned.one("retries") {
         let n: u64 = n.parse().map_err(|_| SETUP_USAGE.to_string())?;
         body["retries"] = json!(n);
@@ -458,7 +483,9 @@ pub fn setup(args: &[String], off: bool) -> i32 {
                             .as_str()
                             .map(|n| format!(" {n}"))
                             .unwrap_or_default();
-                        let state = if s["ok"] == json!(true) {
+                        let state = if s["pending"] == json!(true) {
+                            "waiting for pass"
+                        } else if s["ok"] == json!(true) {
                             "done"
                         } else {
                             "failed"
@@ -469,6 +496,25 @@ pub fn setup(args: &[String], off: bool) -> i32 {
                     .join("; ")
             })
             .unwrap_or_default();
+        if reply.pointer("/result/pendingGate") == Some(&json!(true)) {
+            let failed = reply
+                .pointer("/result/failedStep")
+                .and_then(Value::as_str)
+                .unwrap_or("check");
+            let lines = reply
+                .pointer("/result/firstLines")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(|l| format!("\n  {l}"))
+                        .collect::<String>()
+                })
+                .unwrap_or_default();
+            return format!(
+                "Done: the user said yes. {steps}. {failed} failed; the gate stays off until those sets pass.{lines}"
+            );
+        }
         format!("Done: the user said yes. {steps}")
     })
 }

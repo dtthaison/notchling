@@ -36,6 +36,13 @@ fn feedback_on_and_warm_start_on_ask_on_a_card() {
     use notchling_work::checks::turn_end::TurnTool;
     let r = rig("gate-set-neutral");
     r.gate_on_at_two();
+    r.checks
+        .call(
+            &app_caller(),
+            ops::CHECKS_GATE_SET,
+            &json!({"path": r.path(), "feedback": {"codex": false}}),
+        )
+        .expect("turn feedback off");
     let _me = r.me();
     for args in [
         json!({"feedback": {"codex": true}}),

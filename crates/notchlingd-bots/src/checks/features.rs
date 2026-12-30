@@ -172,7 +172,7 @@ fn refuse_blocked(current: &Loaded) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn project_lock(root: &Path) -> Arc<Mutex<()>> {
+pub(crate) fn project_lock(root: &Path) -> Arc<Mutex<()>> {
     static LOCKS: OnceLock<Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
     let mut locks = LOCKS
         .get_or_init(|| Mutex::new(BTreeMap::new()))
@@ -186,6 +186,7 @@ fn write(root: &Path, bytes: &[u8]) -> Result<(), ApiError> {
     features::save(root, bytes).map_err(|fail| match fail {
         WriteFail::Link => forbidden(LINKED, "link"),
         WriteFail::NotAFile => forbidden(UNREADABLE, "unreadable"),
+        WriteFail::Exists => forbidden(STALE, "stale"),
         WriteFail::Io(why) => ApiError::internal(why).with_reason("write_failed"),
         WriteFail::Unsupported => unsupported(),
     })

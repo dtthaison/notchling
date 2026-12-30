@@ -203,6 +203,18 @@ fn an_offer_is_withdrawn_once_the_project_is_set_up() {
 }
 
 #[test]
+fn a_project_without_checks_is_offered_only_where_its_file_can_be_written() {
+    let r = rig("no-file");
+    r.checks.offers.set_temp_roots(Vec::new());
+    let bare = r.tmp.path("bare");
+    std::fs::create_dir_all(&bare).unwrap();
+    std::fs::write(bare.join("go.mod"), "module bare\n").unwrap();
+    let bare = std::fs::canonicalize(&bare).unwrap_or(bare);
+    let offered = r.asks.offer_tick(&[bare]).len();
+    assert_eq!(offered, usize::from(cfg!(unix)));
+}
+
+#[test]
 fn a_folder_without_checks_json_is_never_offered() {
     let r = rig("plain");
     let plain = r.tmp.path("plain");
