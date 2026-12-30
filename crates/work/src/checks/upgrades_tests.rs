@@ -92,6 +92,21 @@ fn every_jobs_precondition_maps_to_a_detector() {
 }
 
 #[test]
+fn no_brief_asks_the_builder_for_a_commit() {
+    let ours = "Leave the change in the folder; Notchling commits it";
+    for job in jobs() {
+        let text = brief(job, "shop", &[], None);
+        assert!(text.contains(ours), "{}: {text}", job.id);
+        let rest = text.replace(ours, "");
+        assert!(
+            !rest.to_lowercase().contains("commit"),
+            "{}: {rest}",
+            job.id
+        );
+    }
+}
+
+#[test]
 fn schema_check_names_each_fault() {
     let bad = Catalogue {
         version: 2,
@@ -172,6 +187,7 @@ fn done_only_when_the_item_flips_with_a_fake_builder() {
             error: None,
             pull_url: None,
             changed_sets: Vec::new(),
+            unread: None,
             updated_ms: T0,
         };
         settle(
@@ -182,6 +198,7 @@ fn done_only_when_the_item_flips_with_a_fake_builder() {
                 head: Some("a".repeat(40)),
                 error: (code != 0).then(|| "exit 1".to_string()),
                 after: Some(card_of(&files)),
+                unread: None,
             },
             T0 + 1,
         );
@@ -216,6 +233,7 @@ fn done_only_when_the_item_flips_with_a_fake_builder() {
             head: None,
             error: None,
             after: None,
+            unread: None,
         },
         T0 + 2,
     );
@@ -238,11 +256,25 @@ fn the_store_runs_one_builder_per_job_and_marks_landed_heads() {
     let branch = branch_for(&deny.id);
     assert_eq!(branch, "agent/checks-rust-cargo-deny");
     let row = store
-        .start_with("/p", deny, ItemState::Missing, T0, |_| builder(&branch))
+        .start_with(
+            "/p",
+            deny,
+            ItemState::Missing,
+            T0,
+            |_| false,
+            |_| builder(&branch),
+        )
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(row.state, JobState::Running);
     assert!(store
-        .start_with("/p", deny, ItemState::Missing, T0, |_| builder(&branch))
+        .start_with(
+            "/p",
+            deny,
+            ItemState::Missing,
+            T0,
+            |_| false,
+            |_| builder(&branch)
+        )
         .is_err());
     assert!(store
         .finish(
@@ -253,7 +285,8 @@ fn the_store_runs_one_builder_per_job_and_marks_landed_heads() {
                 code: 0,
                 head: None,
                 error: None,
-                after: None
+                after: None,
+                unread: None,
             },
             T0
         )
@@ -271,6 +304,7 @@ fn the_store_runs_one_builder_per_job_and_marks_landed_heads() {
                 head: Some(head.clone()),
                 error: None,
                 after: Some(card_of(&files)),
+                unread: None,
             },
             T0 + 5,
         )
@@ -287,7 +321,14 @@ fn the_store_runs_one_builder_per_job_and_marks_landed_heads() {
     assert_eq!(landed[0].state, JobState::Landed);
     assert_eq!(landed[0].builder.as_ref().and_then(|b| b.pull), Some(7));
     assert!(store
-        .start_with("/p", deny, ItemState::Missing, T0 + 7, |_| builder("again"))
+        .start_with(
+            "/p",
+            deny,
+            ItemState::Missing,
+            T0 + 7,
+            |_| false,
+            |_| builder("again")
+        )
         .is_err());
     assert!(store.ask("/p", deny, ItemState::Missing, T0 + 7).is_err());
     assert!(store.decline("/p", deny, T0 + 7).is_err());
@@ -297,12 +338,133 @@ fn the_store_runs_one_builder_per_job_and_marks_landed_heads() {
 }
 
 #[test]
+fn a_start_tells_a_refusal_from_a_store_that_failed() {
+    let dir = temp("not-started");
+    let store = Jobs::new(&dir);
+    let deny = job("rust.cargo-deny").unwrap_or_else(|| panic!("job"));
+    let start = |put_off: bool| {
+        let plan = |_: &Row| builder("b");
+        store.start_with("/p", deny, ItemState::Missing, T0, |_| put_off, plan)
+    };
+    let refused = |got: Result<Row, NotStarted>| matches!(got, Err(NotStarted::Refused(_)));
+    store.decline("/p", deny, T0).unwrap();
+    assert!(refused(start(true)));
+    let row = store.get("/p", &deny.id).unwrap();
+    assert_eq!((row.state, row.builder), (JobState::Declined, None));
+    assert_eq!(start(false).unwrap().state, JobState::Running);
+    assert!(refused(start(false)));
+    std::fs::write(dir.join(FILE), "[{").unwrap();
+    assert!(matches!(start(false), Err(NotStarted::Store(_))));
+}
+
+#[test]
+fn a_start_is_undone_only_while_its_own_builder_runs() {
+    let store = Jobs::new(&temp("undo-start"));
+    let deny = job("rust.cargo-deny").unwrap_or_else(|| panic!("job"));
+    let start = |branch: &str| {
+        let plan = |_: &Row| builder(branch);
+        let started = store.start_with("p", deny, ItemState::Missing, T0, |_| false, plan);
+        started.unwrap_or_else(|_| panic!("started"));
+    };
+    let undo = |branch: &str, before| store.undo_start("p", deny, branch, before);
+    start("b");
+    assert!(undo("another", None).is_err());
+    assert_eq!(undo("b", None), Ok(()));
+    assert_eq!(store.get("p", &deny.id), None);
+
+    let before = store.refuse("p", deny, "no", T0).unwrap();
+    start("b2");
+    assert_eq!(undo("b2", Some(before.clone())), Ok(()));
+    assert_eq!(store.get("p", &deny.id), Some(before));
+    assert!(undo("b2", None).is_err(), "nothing runs");
+}
+
+#[test]
+fn a_commit_that_was_not_read_waits_for_its_judgement() {
+    let dir = temp("unread");
+    let store = Jobs::new(&dir);
+    let deny = job("rust.cargo-deny").unwrap_or_else(|| panic!("job"));
+    let start = |store: &Jobs, branch: &str| {
+        store
+            .start_with(
+                "/p",
+                deny,
+                ItemState::Missing,
+                T0,
+                |_| false,
+                |_| builder(branch),
+            )
+            .unwrap_or_else(|e| panic!("{e}"))
+    };
+    let unread = || Outcome {
+        code: 0,
+        head: Some("c".repeat(40)),
+        error: Some("not read".to_string()),
+        after: None,
+        unread: Some(Unread { base: None }),
+    };
+    let filled = || {
+        let mut files = rust_repo();
+        files.push(("deny.toml", "[bans]\n"));
+        Outcome {
+            error: None,
+            after: Some(card_of(&files)),
+            unread: None,
+            ..unread()
+        }
+    };
+    start(&store, "b");
+    assert!(store.judged("/p", deny, "b", filled(), T0 + 1).is_err());
+    let row = store
+        .finish("/p", deny, "b", unread(), T0 + 1)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(row.state, JobState::Failed);
+    assert_eq!(row.error.as_deref(), Some("not read"));
+    assert_eq!(
+        store.ask("/p", deny, ItemState::Missing, T0 + 2),
+        Err("not read".to_string())
+    );
+    assert_eq!(store.stop_running("restarted"), Ok(0));
+    assert!(store.judged("/p", deny, "other", filled(), T0 + 2).is_err());
+    let row = store
+        .judged("/p", deny, "b", filled(), T0 + 2)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((row.state, row.error), (JobState::Filled, None));
+
+    let dir = temp("unread-again");
+    let store = Jobs::new(&dir);
+    start(&store, "b");
+    store
+        .finish("/p", deny, "b", unread(), T0 + 1)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(start(&store, "b2").unread, None);
+    assert_eq!(store.stop_running("restarted"), Ok(1));
+    assert!(store.judged("/p", deny, "b2", filled(), T0 + 2).is_err());
+    start(&store, "b3");
+    store
+        .finish("/p", deny, "b3", unread(), T0 + 3)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let row = store
+        .decline("/p", deny, T0 + 4)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((row.state, row.unread), (JobState::Declined, None));
+    assert!(store.judged("/p", deny, "b3", filled(), T0 + 5).is_err());
+}
+
+#[test]
 fn a_filled_job_is_not_started_again_or_put_off() {
     let dir = temp("filled");
     let store = Jobs::new(&dir);
     let deny = job("rust.cargo-deny").unwrap_or_else(|| panic!("job"));
     store
-        .start_with("/p", deny, ItemState::Missing, T0, |_| builder("b"))
+        .start_with(
+            "/p",
+            deny,
+            ItemState::Missing,
+            T0,
+            |_| false,
+            |_| builder("b"),
+        )
         .unwrap_or_else(|e| panic!("{e}"));
     let mut files = rust_repo();
     files.push(("deny.toml", "[bans]\n"));
@@ -311,13 +473,21 @@ fn a_filled_job_is_not_started_again_or_put_off() {
         head: Some("c".repeat(40)),
         error: None,
         after: Some(card_of(&files)),
+        unread: None,
     };
     let row = store
         .finish("/p", deny, "b", outcome, T0 + 1)
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(row.state, JobState::Filled);
     assert!(store
-        .start_with("/p", deny, ItemState::Missing, T0 + 2, |_| builder("b2"))
+        .start_with(
+            "/p",
+            deny,
+            ItemState::Missing,
+            T0 + 2,
+            |_| false,
+            |_| builder("b2")
+        )
         .is_err());
     assert!(store.ask("/p", deny, ItemState::Missing, T0 + 2).is_err());
     assert!(store.decline("/p", deny, T0 + 2).is_err());
@@ -343,7 +513,14 @@ fn a_filled_job_is_not_started_again_or_put_off() {
     assert_eq!(declined.pull_url, None);
     assert!(declined.changed_sets.is_empty());
     let retry = store
-        .start_with("/p", deny, ItemState::Missing, T0 + 6, |_| builder("b2"))
+        .start_with(
+            "/p",
+            deny,
+            ItemState::Missing,
+            T0 + 6,
+            |_| false,
+            |_| builder("b2"),
+        )
         .unwrap();
     assert_eq!(retry.state, JobState::Running);
     assert_eq!(retry.pull_url, None);
@@ -382,7 +559,14 @@ fn a_restart_fails_running_jobs() {
     let store = Jobs::new(&dir);
     let deny = job("rust.cargo-deny").unwrap_or_else(|| panic!("job"));
     store
-        .start_with("/p", deny, ItemState::Missing, T0, |_| builder("b"))
+        .start_with(
+            "/p",
+            deny,
+            ItemState::Missing,
+            T0,
+            |_| false,
+            |_| builder("b"),
+        )
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(store.stop_running("restart"), Ok(1));
     let row = store.get("/p", &deny.id).unwrap_or_else(|| panic!("row"));

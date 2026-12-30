@@ -83,6 +83,7 @@ pub fn upgrade_state(state: &str) -> &'static str {
         "unfilled" => t::settings::checks_upgrades_unfilled(),
         "filled" => t::settings::checks_upgrades_filled(),
         "landed" => t::settings::checks_upgrades_landed(),
+        "waiting" => t::settings::checks_upgrades_waiting(),
         _ => t::settings::checks_upgrades_declined(),
     }
 }
@@ -95,7 +96,13 @@ pub fn upgrade_rows(reply: &Value) -> Vec<UpgradeRow> {
             .cloned()
             .unwrap_or_default()
     };
-    let runs = list("runs");
+    let mut runs = list("waiting");
+    let queued = runs.len();
+    for run in list("runs") {
+        if !runs[..queued].iter().any(|r| r["job"] == run["job"]) {
+            runs.push(run);
+        }
+    }
     let run_of = |job: &str| {
         runs.iter()
             .find(|r| r.get("job").and_then(Value::as_str) == Some(job))
@@ -108,7 +115,7 @@ pub fn upgrade_rows(reply: &Value) -> Vec<UpgradeRow> {
             .is_some_and(|r| r.get("card").and_then(Value::as_str).is_some())
     };
     let waiting = |state: Option<&str>, card: bool| match state {
-        Some("running") => true,
+        Some("running" | "waiting") => true,
         Some("asked") => card,
         _ => false,
     };
@@ -116,6 +123,9 @@ pub fn upgrade_rows(reply: &Value) -> Vec<UpgradeRow> {
         runs.iter()
             .find(|r| r.get("job").and_then(Value::as_str) == Some(job))
             .and_then(|r| {
+                if r["waitsFor"] == "sessions" {
+                    return Some(t::chat::acting_off());
+                }
                 r.get("error")
                     .or_else(|| r.get("builder").and_then(|b| b.get("error")))
                     .and_then(Value::as_str)

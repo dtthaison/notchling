@@ -167,7 +167,7 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .parse_only("it asks the user to approve the set"),
         ex(
             GENERAL,
-            "checks setup [<path>] [--file <checks.json>] [--retries <1-5>] [--warm on|off] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+            "checks setup [<path>] [--file <checks.json>] [--retries <1-5>] [--warm on|off] [--parts <ids>] [--no-jobs] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
         )
         .sub("[<path>]", "")
         .sub("[--file <checks.json>]", "")

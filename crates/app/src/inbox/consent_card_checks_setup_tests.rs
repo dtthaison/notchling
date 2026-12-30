@@ -1,0 +1,166 @@
+use std::collections::HashSet;
+
+use serde_json::{json, Value};
+
+use super::consent_card::ConsentCard;
+use super::consent_family::{applied_note, kept_ids, toggled};
+use super::family_fixtures::{env, family};
+
+fn setup_parts_view() -> Value {
+    let long_title =
+        "Find unused code and dead dependencies across every workspace package in shop-web";
+    family(
+        "checks_setup",
+        json!({
+            "action": "setup_parts",
+            "project": "shop-web",
+            "apply": {"op": "checks.setup.apply", "args": {"path": "shop-web"}}
+        }),
+        json!([{"line": "consent-checks-setup-jobs-note", "args": {}}]),
+        json!([
+            {
+                "id": "checks",
+                "kind": "checks",
+                "title": "Check before done",
+                "why": "Each time an agent finishes, run npm run lint, npm run typecheck. Network off.",
+                "size": Value::Null,
+                "ticked": true,
+                "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+                "id": "job:ts.knip",
+                "kind": "job",
+                "job": "ts.knip",
+                "title": long_title,
+                "why": "It misleads agents.",
+                "size": "S",
+                "ticked": true,
+                "rev": 1,
+                "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            {
+                "id": "job:ts.strict",
+                "kind": "job",
+                "job": "ts.strict",
+                "title": "Turn on strict TypeScript checks",
+                "why": "Catches type bugs before tests run.",
+                "size": "M",
+                "ticked": false,
+                "rev": 1,
+                "hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+        ]),
+    )
+}
+
+#[test]
+fn setup_card_respects_default_ticks_and_toggles_unticked_jobs() {
+    let view = setup_parts_view();
+    let card = ConsentCard::build(&view, &env()).expect("setup card");
+    let apply = card.family_apply.as_ref().expect("family apply");
+    assert_eq!(apply.op, "checks.setup.apply");
+    let kept: Vec<bool> = card.parts.iter().map(|p| p.kept).collect();
+    assert_eq!(kept, vec![true, true, false]);
+    assert_eq!(kept_ids(&card.parts), json!(["checks", "job:ts.knip"]));
+
+    let mut flipped = HashSet::new();
+    toggled(&mut flipped, "job:ts.strict");
+    let mut e = env();
+    e.unticked = flipped;
+    let card2 = ConsentCard::build(&view, &e).expect("toggled card");
+    assert_eq!(
+        kept_ids(&card2.parts),
+        json!(["checks", "job:ts.knip", "job:ts.strict"])
+    );
+}
+
+#[test]
+fn setup_card_reports_skipped_and_failed_parts_by_title() {
+    let card = ConsentCard::build(&setup_parts_view(), &env()).expect("setup card");
+    let reply = json!({
+        "parts": [
+            {"id": "checks", "state": "pending", "reason": "pending_gate", "failedStep": "lint"},
+            {"id": "job:ts.knip", "state": "skipped", "reason": "already_taken"},
+            {"id": "job:ts.strict", "state": "failed", "error": "boom\u{0007}"}
+        ]
+    });
+    let note = applied_note(&reply, &card.parts).expect("note");
+    assert!(
+        note.contains(
+            "Check before done: pending (lint failed; the gate stays off until it passes)"
+        ),
+        "{note}"
+    );
+    assert!(note.contains("Find unused code"), "{note}");
+    assert!(
+        note.contains(": skipped (already running, waiting or done)"),
+        "{note}"
+    );
+    assert!(
+        note.contains("Turn on strict TypeScript checks: failed (boom)"),
+        "{note}"
+    );
+    assert!(!note.contains('\u{0007}'), "{note:?}");
+}
+
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn setup_card_with_long_title_fits_narrowest_inbox_width(cx: &mut gpui::TestAppContext) {
+    use super::family_fixtures::NOW;
+    use super::feed::InboxFeed;
+    use super::model::InboxModel;
+    use super::triage::Section;
+    use super::view::InboxPanelView;
+    use super::WIDTH;
+    use std::sync::Arc;
+
+    use gpui::{div, prelude::*, px, size, AnyView, Context, Render, Window};
+
+    struct Host(AnyView);
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(self.0.clone())
+        }
+    }
+
+    let mut view = setup_parts_view();
+    view["createdMs"] = json!(NOW - 60_000);
+    view["expiresMs"] = json!(NOW + 13 * 60_000);
+    let mut model = InboxModel::default();
+    model.load(&json!({"items": [{
+        "id": "consent:c20:1", "kind": "consent", "title": "Set up shop-web?", "detail": "",
+        "source": {}, "created_ms": NOW - 60_000, "closed_ms": null, "expires_ms": null,
+        "actions": [
+            {"id": "deny", "label": "Deny", "primary": false},
+            {"id": "open", "label": "Open on Mac", "primary": true}
+        ],
+        "state": "open", "answer": null, "answered_by": null, "seen": false,
+        "open": {"consent": "c20"}
+    }]}));
+    model.load_consents(&json!({"requests": [view]}));
+    model.set_now(NOW);
+
+    let feed = Arc::new(InboxFeed::fixed(model));
+    let (_, cx) = cx.add_window_view(move |_, cx| {
+        let panel = cx.new(|_| InboxPanelView::fixed(feed, NOW, Section::Waiting));
+        Host(panel.into())
+    });
+    cx.simulate_resize(size(px(WIDTH), px(760.0)));
+    cx.update(|window, cx| {
+        window.draw(cx).clear();
+    });
+    let bounds = cx
+        .debug_bounds("consent-part-c20-job:ts.knip")
+        .expect("job part laid out");
+    assert!(
+        bounds.right() <= px(WIDTH) + px(0.5),
+        "part reached {:?} past {WIDTH}",
+        bounds.right()
+    );
+    assert!(bounds.left() >= px(0.0));
+    assert!(
+        bounds.size.height > px(36.0),
+        "long title did not wrap: {:?}",
+        bounds.size.height
+    );
+}

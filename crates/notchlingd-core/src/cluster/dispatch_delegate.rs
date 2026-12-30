@@ -1,24 +1,29 @@
 use crate::acting_ops::bad;
 use crate::cluster_node::DELEGATE_WAIT;
 use crate::contract::{self, Failure};
+use crate::delegate_claude_cli::{is_auto, retry_args};
+use crate::delegate_claude_failover::{follow, NoSeat, Seats};
+use crate::delegate_claude_seat::{claim, ClaudeCall, Seat, Unseated};
 use crate::delegate_cli;
 use crate::layout::Layout;
 use notchling_cluster::shell_job::CODEX_DELEGATE;
 use notchling_engine::delegate::command::{self, Context};
+use notchling_engine::delegate::deps::{ClaudeTarget, Deps};
 use notchling_engine::delegate::followup;
 use notchling_engine::delegate::options::{
     self, take_machine, to_args, Parsed, Tool, MAX_REMOTE_TIMEOUT_SECS,
 };
-use notchling_engine::delegate::outcome::Outcome;
-use notchling_engine::delegate::real::{self, Folders};
+use notchling_engine::delegate::outcome::{render, to_json, Outcome, NO_ACCOUNT, NO_ROOM};
+use notchling_engine::delegate::real;
 use notchling_engine::delegate::record::{self, Delegation, Recorder};
+use notchling_engine::delegate::target::claims_account;
 use notchling_local_api::{ops, ApiError, Client, ClientError, ClientKind};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const OUTPUT_CAP: usize = 256 * 1024;
 const NESTED_DEPTH: &str = "1";
@@ -33,13 +38,20 @@ pub trait DelegateRunner: Send + Sync {
     fn records(&self) -> Vec<Delegation> {
         Vec::new()
     }
+
+    fn stopped(&self) -> bool {
+        false
+    }
 }
+
+pub type MakeDeps = Arc<dyn Fn(Arc<AtomicBool>) -> Deps + Send + Sync>;
 
 pub struct RealDelegate {
     records: PathBuf,
-    folders: Folders,
+    home: PathBuf,
+    make: MakeDeps,
     stop: Arc<AtomicBool>,
-    quota: Arc<crate::delegate_quota_cli::SocketQuota>,
+    claude: Option<ClaudeCall>,
 }
 
 impl RealDelegate {
@@ -52,12 +64,30 @@ impl RealDelegate {
             path,
             std::env::var_os("CODEX_HOME").as_deref(),
         );
+        let quota = delegate_cli::quota_switch(layout, &folders);
+        let home = folders.home.clone();
+        let make: MakeDeps = Arc::new(move |stop| {
+            let mut deps = real::deps(&folders, stop);
+            deps.quota_switch = Some(quota.clone());
+            deps.pool = Some(quota.clone());
+            deps
+        });
+        RealDelegate::with_deps(layout.data_dir.join(record::FOLDER), home, make)
+    }
+
+    pub fn with_deps(records: PathBuf, home: PathBuf, make: MakeDeps) -> RealDelegate {
         RealDelegate {
-            records: layout.data_dir.join(record::FOLDER),
-            quota: delegate_cli::quota_switch(layout, &folders),
-            folders,
+            records,
+            home,
+            make,
             stop: Arc::new(AtomicBool::new(false)),
+            claude: None,
         }
+    }
+
+    pub fn with_account(mut self, claude: ClaudeCall) -> RealDelegate {
+        self.claude = Some(claude);
+        self
     }
 
     pub fn stop(&self) {
@@ -83,6 +113,10 @@ pub fn cut(text: String) -> String {
 impl DelegateRunner for RealDelegate {
     fn records(&self) -> Vec<Delegation> {
         record::read_all(&self.records)
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
     }
 
     fn run(&self, args: &[String]) -> (i32, String, String) {
@@ -114,14 +148,53 @@ impl DelegateRunner for RealDelegate {
     }
 }
 
+fn at_a_limit(said: (i32, String, String), ran_on: &[String]) -> (i32, String, String) {
+    let (code, out, err) = said;
+    let out = match serde_json::from_str::<Value>(&out) {
+        Ok(Value::Object(mut outcome)) => {
+            outcome.insert("code".to_string(), json!(NO_ROOM));
+            outcome.insert("attemptAccounts".to_string(), json!(ran_on));
+            format!("{}\n", Value::Object(outcome))
+        }
+        _ => out,
+    };
+    (code, out, err)
+}
+
+fn unseated(job: &Parsed, unseated: Unseated, ran_on: Vec<String>) -> (i32, String, String) {
+    let (code, why) = match unseated {
+        Unseated::Limit { why, .. } => (NO_ROOM, why),
+        Unseated::Refused(why) => (NO_ACCOUNT, why),
+    };
+    let why = crate::search_redact::mask(&why);
+    let mut outcome = Outcome::new(job.options.tool);
+    outcome.model.clone_from(&job.options.model);
+    outcome.effort.clone_from(&job.options.effort);
+    outcome.reason.clone_from(&job.reason);
+    outcome.code = Some(code.into());
+    outcome.attempt_accounts = ran_on;
+    outcome.error = Some(why.clone());
+    let said = match job.json {
+        true => to_json(&outcome),
+        false => render(&outcome),
+    };
+    (outcome.exit_code(), format!("{said}\n"), format!("{why}\n"))
+}
+
 impl RealDelegate {
-    fn run_with_stop(&self, args: &[String], stop: Arc<AtomicBool>) -> (i32, String, String) {
-        let mut deps = real::deps(&self.folders, stop);
-        deps.quota_switch = Some(self.quota.clone());
-        deps.pool = Some(self.quota.clone());
+    fn seated(&self, args: &[String]) -> Option<(&ClaudeCall, Parsed)> {
+        let call = self.claude.as_ref()?;
+        let job = options::parse(args, Path::new("/"), Some(&self.home)).ok()?;
+        let ready = claims_account(job.options.tool.raw())
+            && is_auto(job.account.as_deref())
+            && Path::new(&job.options.folder).exists();
+        ready.then_some((call, job))
+    }
+
+    fn run_once(&self, args: &[String], deps: Deps) -> (i32, String, String) {
         let ctx = Context {
             cwd: Path::new("/"),
-            home: Some(&self.folders.home),
+            home: Some(&self.home),
             depth: Some(NESTED_DEPTH),
             record: None,
         };
@@ -129,6 +202,91 @@ impl RealDelegate {
         let code = command::run(args, &ctx, deps, &mut out, &mut err);
         let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
         (code, text(out), text(err))
+    }
+
+    fn run_with_stop(&self, args: &[String], stop: Arc<AtomicBool>) -> (i32, String, String) {
+        if self.stopped() {
+            let why = notchling_locale::delegate::quitting();
+            return (contract::BUSY, String::new(), format!("{why}\n"));
+        }
+        let mut deps = (self.make)(stop.clone());
+        let Some((call, job)) = self.seated(args) else {
+            return self.run_once(args, deps);
+        };
+        let started_at = Instant::now();
+        let seat = match claim(call, &mut deps, job.options.timeout) {
+            Ok(seat) => seat,
+            Err(refused) => return unseated(&job, refused, Vec::new()),
+        };
+        let said = self.run_once(args, deps);
+        let first = said.0;
+        let mut seats = JobSeats {
+            real: self,
+            call,
+            base: to_args(&job),
+            stop,
+            seat: Some(seat),
+            next: None,
+            said,
+            limited: false,
+            ran_on: Vec::new(),
+        };
+        let left = || job.options.timeout.saturating_sub(started_at.elapsed());
+        let followed = follow(&mut seats, first, &left);
+        let _ = seats.at_limit();
+        match followed {
+            Ok(_) if seats.limited => at_a_limit(seats.said, &seats.ran_on),
+            Ok(_) => seats.said,
+            Err(full) => unseated(&job, full, seats.ran_on),
+        }
+    }
+}
+
+struct JobSeats<'a> {
+    real: &'a RealDelegate,
+    call: &'a ClaudeCall,
+    base: Vec<String>,
+    stop: Arc<AtomicBool>,
+    seat: Option<Seat>,
+    next: Option<(Seat, Deps)>,
+    said: (i32, String, String),
+    limited: bool,
+    ran_on: Vec<String>,
+}
+
+impl Seats for JobSeats<'_> {
+    type Full = Unseated;
+
+    fn at_limit(&mut self) -> Option<ClaudeTarget> {
+        let seat = self.seat.take()?;
+        self.limited = seat.at_limit();
+        self.ran_on.push(seat.target().account.clone());
+        let go_on = self.limited && !self.stop.load(Ordering::SeqCst);
+        go_on.then(|| seat.target().clone())
+    }
+
+    fn claim(&mut self, left: Duration) -> Result<ClaudeTarget, NoSeat<Unseated>> {
+        let mut deps = (self.real.make)(self.stop.clone());
+        deps.pool = None;
+        let seat = claim(self.call, &mut deps, left).map_err(|refused| match refused {
+            Unseated::Limit { .. } => NoSeat::Full(refused),
+            Unseated::Refused(_) => NoSeat::Other,
+        })?;
+        let target = seat.target().clone();
+        self.next = Some((seat, deps));
+        Ok(target)
+    }
+
+    fn give_back(&mut self, _unused: ClaudeTarget) {
+        self.next = None;
+    }
+
+    fn run(&mut self, _from: &ClaudeTarget, _to: ClaudeTarget, left: Duration) -> i32 {
+        if let Some((seat, deps)) = self.next.take() {
+            self.said = self.real.run_once(&retry_args(&self.base, left), deps);
+            self.seat = Some(seat);
+        }
+        self.said.0
     }
 }
 

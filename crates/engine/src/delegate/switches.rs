@@ -48,6 +48,10 @@ pub fn off_tools(deps: &Deps) -> Vec<Tool> {
         .collect()
 }
 
+pub fn all_off(deps: &Deps) -> bool {
+    off_tools(deps).len() == TOOLS.len()
+}
+
 pub fn refusal(tool: Tool) -> String {
     crate::words::delegate::tool_off(name_of(tool))
 }

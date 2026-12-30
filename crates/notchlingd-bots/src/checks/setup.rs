@@ -24,12 +24,12 @@ use std::sync::Arc;
 pub type Installer = Arc<dyn Fn() -> Result<Value, ApiError> + Send + Sync>;
 pub type SetupRunner = Arc<dyn Fn(&str, &str) -> Result<Value, ApiError> + Send + Sync>;
 
-const SET_UP: &str =
+pub(super) const SET_UP: &str =
     "Checks are set up for this project already: every set is approved, Gate on Stop is on and the Stop hook is installed.";
-const WORKTREE_NO_FILE: &str =
+pub(super) const WORKTREE_NO_FILE: &str =
     "Checks are set up in the main checkout, but this worktree has no .notchling/checks.json. Commit .notchling/checks.json in the main checkout so Gate on Stop runs here.";
 const OFF_ALREADY: &str = "Gate on Stop is off for this project already.";
-const NIGHTLY: &str = "nightly";
+pub(super) const NIGHTLY: &str = "nightly";
 const MAX_FILE_BYTES: usize = 256 * 1024;
 const MAX_FAIL_LINES: usize = 5;
 const MAX_LINE_CHARS: usize = 160;
@@ -52,15 +52,15 @@ impl Missing {
     }
 }
 
-struct WriteSpec {
-    content: String,
-    sha256: String,
-    source: &'static str,
-    stack_hash: Option<String>,
-    dir_stamp: Option<String>,
+pub(super) struct WriteSpec {
+    pub content: String,
+    pub sha256: String,
+    pub source: &'static str,
+    pub stack_hash: Option<String>,
+    pub dir_stamp: Option<String>,
 }
 
-fn retries_of(args: &Value) -> Result<Option<u64>, ApiError> {
+pub(super) fn retries_of(args: &Value) -> Result<Option<u64>, ApiError> {
     match args.get("retries") {
         None | Some(Value::Null) => Ok(None),
         Some(v) => match v.as_u64() {
@@ -75,7 +75,7 @@ fn retries_of(args: &Value) -> Result<Option<u64>, ApiError> {
     }
 }
 
-fn warm_of(args: &Value) -> Result<Option<bool>, ApiError> {
+pub(super) fn warm_of(args: &Value) -> Result<Option<bool>, ApiError> {
     match args.get("warm") {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(on)) => Ok(Some(*on)),
@@ -374,6 +374,70 @@ fn verify_write_target(
     Ok(())
 }
 
+pub(super) struct SetupFacts {
+    pub facts: Vec<Value>,
+    pub shown_sets: Vec<Value>,
+    pub sets: Vec<Value>,
+}
+
+pub(super) fn setup_facts(
+    root: &Path,
+    project: &str,
+    loaded: &config::Loaded,
+    missing: &Missing,
+    write: Option<&WriteSpec>,
+) -> Result<SetupFacts, ApiError> {
+    let mut facts = Vec::new();
+    if let Some(spec) = write {
+        facts.push(fact(
+            "consent-checks-setup-write",
+            json!({"project": project, "file": CONFIG_PATH, "hash": spec.sha256}),
+        ));
+        facts.push(fact("consent-checks-setup-worktrees", json!({})));
+    }
+    let mut shown_sets = Vec::new();
+    let mut scripts_unshown = false;
+    for (name, hash) in &missing.sets {
+        let (set, _) = find(loaded, name)?;
+        facts.push(fact(
+            "consent-checks-approve",
+            card_vars(project, set, hash)?,
+        ));
+        let (script_lines, unshown) = script_facts(root, set);
+        facts.extend(script_lines);
+        scripts_unshown |= unshown;
+        shown_sets.push(json!({"set": name, "hash": hash, "steps": set.steps}));
+    }
+    if scripts_unshown {
+        facts.push(fact("consent-checks-setup-script-unshown", json!({})));
+    }
+    if let Some(gate) = &missing.gate {
+        facts.push(fact(
+            "consent-checks-setup-gate",
+            json!({"project": project, "set": GATE_SET, "retries": gate["maxRetries"].to_string()}),
+        ));
+    }
+    if !missing.feedback.is_empty() {
+        facts.push(fact(
+            "consent-checks-setup-feedback",
+            json!({"project": project, "tools": missing.feedback.join(", ")}),
+        ));
+    }
+    if missing.hook {
+        facts.push(fact("consent-checks-setup-hook", json!({})));
+    }
+    let sets: Vec<Value> = missing
+        .sets
+        .iter()
+        .map(|(name, hash)| json!({"set": name, "hash": hash}))
+        .collect();
+    Ok(SetupFacts {
+        facts,
+        shown_sets,
+        sets,
+    })
+}
+
 impl ChecksAsks {
     pub(crate) fn missing(
         &self,
@@ -502,6 +566,9 @@ impl ChecksAsks {
         write: Option<WriteSpec>,
         worktree_missing: bool,
     ) -> Result<Value, ApiError> {
+        if super::setup_parts::wants_parts(args) {
+            return self.setup_parts_request(caller, args, root, loaded, write, worktree_missing);
+        }
         let retries = retries_of(args)?;
         let warm = warm_of(args)?;
         let project = root.display().to_string();
@@ -521,50 +588,11 @@ impl ChecksAsks {
             }
             return Err(bad(SET_UP).with_reason("already_set_up"));
         }
-        let mut facts = Vec::new();
-        if let Some(spec) = &write {
-            facts.push(fact(
-                "consent-checks-setup-write",
-                json!({"project": project, "file": CONFIG_PATH, "hash": spec.sha256}),
-            ));
-            facts.push(fact("consent-checks-setup-worktrees", json!({})));
-        }
-        let mut shown_sets = Vec::new();
-        let mut scripts_unshown = false;
-        for (name, hash) in &missing.sets {
-            let (set, _) = find(loaded, name)?;
-            facts.push(fact(
-                "consent-checks-approve",
-                card_vars(&project, set, hash)?,
-            ));
-            let (script_lines, unshown) = script_facts(root, set);
-            facts.extend(script_lines);
-            scripts_unshown |= unshown;
-            shown_sets.push(json!({"set": name, "hash": hash, "steps": set.steps}));
-        }
-        if scripts_unshown {
-            facts.push(fact("consent-checks-setup-script-unshown", json!({})));
-        }
-        if let Some(gate) = &missing.gate {
-            facts.push(fact(
-                "consent-checks-setup-gate",
-                json!({"project": project, "set": GATE_SET, "retries": gate["maxRetries"].to_string()}),
-            ));
-        }
-        if !missing.feedback.is_empty() {
-            facts.push(fact(
-                "consent-checks-setup-feedback",
-                json!({"project": project, "tools": missing.feedback.join(", ")}),
-            ));
-        }
-        if missing.hook {
-            facts.push(fact("consent-checks-setup-hook", json!({})));
-        }
-        let sets: Vec<Value> = missing
-            .sets
-            .iter()
-            .map(|(name, hash)| json!({"set": name, "hash": hash}))
-            .collect();
+        let SetupFacts {
+            facts,
+            shown_sets,
+            sets,
+        } = setup_facts(root, &project, loaded, &missing, write.as_ref())?;
         let run = write.is_some();
         let mut inner =
             json!({"path": project, "sets": sets, "gate": missing.gate, "hook": missing.hook});

@@ -227,21 +227,24 @@ pub fn mask(text: &str) -> (String, u32) {
     (out, count)
 }
 
-pub fn has_secret(text: &str) -> bool {
+pub fn secrets(text: &str) -> impl Iterator<Item = &str> {
     let table = table();
-    if table.tokens.iter().any(|re| re.is_match(text))
-        || table.bearer.as_ref().is_some_and(|re| re.is_match(text))
-    {
-        return true;
-    }
-    table.assigned.as_ref().is_some_and(|re| {
-        re.captures_iter(text).any(|caps| {
-            caps.name("value").is_some_and(|value| {
-                let value = value.as_str();
-                value.starts_with(['"', '\'']) && !masked_already(value)
-            })
-        })
-    })
+    let whole = table.tokens.iter().chain(&table.bearer);
+    let assigned = table.assigned.iter();
+    whole
+        .flat_map(move |re| re.find_iter(text))
+        .map(|found| found.as_str())
+        .chain(
+            assigned
+                .flat_map(move |re| re.captures_iter(text))
+                .filter_map(|caps| caps.name("value").map(|value| value.as_str()))
+                .filter(|value| value.starts_with(['"', '\'']) && !masked_already(value))
+                .map(|value| value.trim_matches(['"', '\''])),
+        )
+}
+
+pub fn has_secret(text: &str) -> bool {
+    secrets(text).next().is_some()
 }
 
 pub fn cut_middle(text: &str, cap: usize) -> (String, bool) {

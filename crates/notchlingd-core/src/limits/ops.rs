@@ -730,6 +730,15 @@ impl LimitsOps {
         self.claude_call_as(false, caller, op, args)
     }
 
+    pub fn claude_call_masked(
+        &self,
+        caller: Option<u32>,
+        op: &str,
+        args: &Value,
+    ) -> Result<Value, ApiError> {
+        self.claude_call_as(true, caller, op, args)
+    }
+
     fn claude_call_as(
         &self,
         agent: bool,

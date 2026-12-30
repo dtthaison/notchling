@@ -1,5 +1,6 @@
 use crate::acting_ops_tests::FakeRoom;
 use crate::checks_evals::{card_id, judge_pick, print_of, Grader};
+use crate::checks_mistakes_build::AddError;
 use crate::checks_ops::ChecksOps;
 use crate::inbox_ops::InboxOps;
 use crate::op_group::OpGroup;
@@ -93,7 +94,13 @@ struct FakeTrees {
 }
 
 impl crate::checks_mistakes_build::Worktrees for FakeTrees {
-    fn add(&self, _project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), String> {
+    fn add(
+        &self,
+        _project: &Path,
+        branch: &str,
+        folder: &Path,
+        base: &str,
+    ) -> Result<(), AddError> {
         std::fs::create_dir_all(folder.join(".claude/rules")).map_err(|e| e.to_string())?;
         std::fs::write(folder.join(SUBJECT), "Never borrow needlessly.")
             .map_err(|e| e.to_string())?;

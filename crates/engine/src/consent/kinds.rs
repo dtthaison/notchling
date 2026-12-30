@@ -56,6 +56,7 @@ pub const AGENT_MCP: &str = "agent_mcp";
 pub const CLAUDE_MCP: &str = "claude_mcp";
 pub const DELIVERY_TRAIN: &str = "delivery_train";
 pub const CHECKS_APPROVE: &str = "checks_approve";
+pub const CHECKS_SETUP: &str = "checks_setup";
 pub const FILE_EDIT: &str = "file_edit";
 pub const GITHUB_APP: &str = "github_app";
 pub const OUTBOX: &str = "outbox";
@@ -500,6 +501,18 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
+    },
+    KindSpec {
+        name: CHECKS_SETUP,
+        title: "Set up a project",
+        answer_on: AnswerOn::Mac,
+        applied_by: AppliedBy::App,
+        result: Outcome::Stored,
+        item: ItemKind::Consent,
+        default_expiry_ms: DEFAULT_EXPIRY_MS,
+        max_expiry_ms: MAX_EXPIRY_MS,
+        parts: true,
         opener: Opener::Anyone,
     },
     KindSpec {

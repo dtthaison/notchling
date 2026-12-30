@@ -142,6 +142,23 @@ fn setup_sends_the_folder_retries_warm_and_reason() {
     assert_eq!(body["retries"], 2);
     assert_eq!(body["warm"], true);
     assert_eq!(body["consent"]["reason"], "keep main green");
+    assert_eq!(body["withParts"], true);
+    let (filtered, _) = setup_body(
+        &words(&[
+            "--parts",
+            "checks,job:rust.rustfmt",
+            "--no-jobs",
+            "--reason",
+            "pick",
+        ]),
+        &cwd,
+        false,
+    )
+    .expect("filtered");
+    assert_eq!(filtered["withParts"], true);
+    assert_eq!(filtered["parts"], json!(["checks", "job:rust.rustfmt"]));
+    assert_eq!(filtered["noJobs"], true);
+    assert!(setup_body(&words(&["--parts", " , ", "--reason", "x"]), &cwd, false).is_err());
     assert!(setup_body(&words(&["app"]), &cwd, false).is_err());
     assert!(setup_body(&words(&["--warm", "maybe", "--reason", "x"]), &cwd, false).is_err());
     assert!(setup_body(&words(&["--retries", "2", "--reason", "x"]), &cwd, true).is_err());
@@ -222,4 +239,54 @@ fn a_folder_of_an_unknown_language_says_how_to_name_commands_by_hand() {
     );
     let parsed = notchling_work::checks::config::parse(BY_HAND);
     assert!(parsed.is_ok_and(|file| file.sets.contains_key("fast")));
+}
+
+#[test]
+fn setup_done_text_names_pending_gate_and_part_errors() {
+    let pending = json!({
+        "result": {
+            "pendingGate": true,
+            "failedStep": "lint",
+            "firstLines": ["boom 1", "boom 2"],
+            "parts": [
+                {"id": "checks", "state": "pending", "reason": "pending_gate", "error": "lint failed; the gate stays off until those sets pass"},
+                {"id": "job:rust.rustfmt", "state": "started"}
+            ]
+        }
+    });
+    let text = setup_done_text(&pending, false);
+    assert!(text.starts_with("Partly done:"), "{text}");
+    assert!(text.contains("checks: pending"), "{text}");
+    assert_eq!(
+        text.matches("lint failed; the gate stays off").count(),
+        1,
+        "{text}"
+    );
+    assert!(!text.contains("pending_gate"), "{text}");
+    assert!(text.contains("boom 1"), "{text}");
+    assert!(text.contains("job:rust.rustfmt: started"), "{text}");
+
+    let failed = json!({
+        "result": {
+            "partlyDone": true,
+            "parts": [
+                {"id": "checks", "state": "failed", "error": "hook broken"},
+                {"id": "job:rust.rustfmt", "state": "skipped", "reason": "already_taken", "error": "that job is already done"},
+                {"id": "job:rust.clippy-deny", "state": "queued", "waitsFor": "sessions"}
+            ]
+        }
+    });
+    let text2 = setup_done_text(&failed, false);
+    assert!(text2.starts_with("Partly done:"), "{text2}");
+    assert!(text2.contains("hook broken"), "{text2}");
+    assert!(
+        text2.contains("job:rust.rustfmt: skipped: that job is already done"),
+        "{text2}"
+    );
+    assert!(
+        text2.ends_with(
+            "job:rust.clippy-deny: queued: Sessions are off. Turn Sessions on in Settings > Permissions."
+        ),
+        "{text2}"
+    );
 }

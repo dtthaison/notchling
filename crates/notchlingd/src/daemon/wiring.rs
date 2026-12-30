@@ -398,6 +398,8 @@ pub struct Wired {
     account_asks: OnceLock<Arc<crate::account_asks::AccountAsks>>,
     pub embed: OnceLock<Arc<crate::embed_ops::EmbedOps>>,
     pub bots: OnceLock<Arc<crate::bots_loop::BotsLoop>>,
+    pub checks: OnceLock<Arc<crate::checks_ops::ChecksOps>>,
+    pub(crate) checks_builder: OnceLock<Arc<crate::cluster_dispatch_delegate::RealDelegate>>,
     pub(crate) released: std::sync::atomic::AtomicBool,
 }
 
@@ -849,6 +851,8 @@ impl Wired {
             account_asks: OnceLock::new(),
             embed: OnceLock::new(),
             bots: OnceLock::new(),
+            checks: OnceLock::new(),
+            checks_builder: OnceLock::new(),
             released: std::sync::atomic::AtomicBool::new(false),
         }
     }
@@ -863,6 +867,9 @@ mod record_tests;
 #[cfg(test)]
 #[path = "wiring_resume_tests.rs"]
 mod resume_tests;
+#[cfg(all(test, unix))]
+#[path = "wiring_stop_tests.rs"]
+mod stop_tests;
 #[cfg(test)]
 #[path = "wiring_tests.rs"]
 mod tests;

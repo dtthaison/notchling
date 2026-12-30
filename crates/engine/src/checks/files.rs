@@ -32,9 +32,29 @@ const KEPT_HIDDEN_DIRS: &[&str] = &[
     ".husky",
 ];
 
+const REBUILT_DIRS: &[&str] = &[
+    "target",
+    "node_modules",
+    ".dart_tool",
+    ".gradle",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".next",
+    ".nuxt",
+    ".turbo",
+    ".parcel-cache",
+];
+
+const FINDER_FILE: &str = ".DS_Store";
+
 pub trait Files {
     fn list(&self) -> Listing;
     fn read(&self, path: &str, max: usize) -> Option<String>;
+    fn failed(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -63,6 +83,22 @@ pub fn kept_dir(rel: &str, name: &str) -> bool {
         return false;
     }
     !name.starts_with('.') || KEPT_HIDDEN_DIRS.contains(&name)
+}
+
+pub fn kept_path(path: &str) -> bool {
+    path.match_indices('/').all(|(at, _)| {
+        let dir = &path[..at];
+        kept_dir(dir, dir.rsplit('/').next().unwrap_or(dir))
+    })
+}
+
+pub fn rebuilt(path: &str) -> bool {
+    let folder = path.strip_suffix('/');
+    let name = folder.unwrap_or(path).rsplit('/').next();
+    name.is_some_and(|name| match folder {
+        Some(_) => REBUILT_DIRS.contains(&name),
+        None => name == FINDER_FILE,
+    })
 }
 
 impl Files for DiskFiles {
@@ -298,3 +334,7 @@ impl Files for MemFiles {
         Some(text[..end].to_string())
     }
 }
+
+#[cfg(test)]
+#[path = "files_tests.rs"]
+mod files_tests;

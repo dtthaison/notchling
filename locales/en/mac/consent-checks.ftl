@@ -104,3 +104,84 @@ consent-checks-rule-on = Turn the rule { $rule } on for { $project }.
 consent-checks-rule-off = Turn the rule { $rule } off for { $project }. Agents then work without it.
 # A second line on the card that turns a rule on, when the project doesn't have the bot that rule needs. $bot is the bot's short name, like verifier; $project is the project's name or folder.
 consent-checks-rule-adds-bot = The bot { $bot } will be added to { $project } for this rule.
+# Footer line on the setup card with parts explaining how ticked upgrade jobs run.
+consent-checks-setup-jobs-note = Jobs run one at a time on their own branch. You are asked before a pull request opens. Nothing is merged.
+# Line on the setup card with parts when git could not read the project, so the card leaves the upgrade jobs out.
+consent-checks-setup-jobs-unread = The project's files couldn't be read, so this card offers no jobs. Run setup again to see them.
+# Title of the checks part on the setup card with parts.
+consent-checks-setup-part-checks = Check before done
+# Short summary of the checks part on the setup card with parts when Gate on Stop will be turned on. $set is the gate set name, like fast; $network is consent-checks-network-on, consent-checks-network-off or consent-checks-network-loopback.
+consent-checks-setup-part-checks-why = Each time an agent finishes, run { $set }. Network: { $network }.
+# Added to the checks part summary when additional check sets are approved alongside the gate set. $sets lists them, each written as consent-checks-setup-part-checks-also-set.
+consent-checks-setup-part-checks-also = Also approves: { $sets }.
+# One extra set in consent-checks-setup-part-checks-also. $set is its name, like full; $network is consent-checks-network-on, consent-checks-network-off or consent-checks-network-loopback.
+consent-checks-setup-part-checks-also-set = { $set } (network: { $network })
+# Short summary of the checks part when Gate on Stop is already on and only check sets need approval. $sets lists the set names; $network is consent-checks-network-on, consent-checks-network-off or consent-checks-network-loopback.
+consent-checks-setup-part-checks-approve = Approves { $sets }. Network: { $network }.
+# Short summary of the checks part when only Claude Code's Stop hook needs to be installed.
+consent-checks-setup-part-checks-hook = Installs Claude Code's Stop hook.
+# Added to the checks part summary when the card writes a new .notchling/checks.json. $file is the relative path.
+consent-checks-setup-part-checks-write = Writes { $file }.
+# Size badge shown after a small job part's reason on the setup card with parts.
+consent-checks-setup-part-size-s = Small job
+# Size badge shown after a medium job part's reason on the setup card with parts.
+consent-checks-setup-part-size-m = Medium job
+# Size badge shown after a large job part's reason on the setup card with parts.
+consent-checks-setup-part-size-l = Large job
+# One plain line shown on the Mac card after applying a setup card part without extra detail. $title is the part title; $state is its localized state word.
+consent-checks-setup-part-line = { $title }: { $state }
+# One plain line shown on the Mac card after applying a setup card part with a reason or error. $title is the part title; $state is its localized state word; $detail is the reason or error.
+consent-checks-setup-part-line-detail = { $title }: { $state } ({ $detail })
+# State word for a setup card part that finished.
+consent-checks-setup-part-state-done = done
+# State word for a setup card part whose builder started.
+consent-checks-setup-part-state-started = started
+# State word for a setup card part waiting in the queue.
+consent-checks-setup-part-state-queued = queued
+# State word for a setup card checks part whose first run failed so the gate stays off.
+consent-checks-setup-part-state-pending = pending
+# State word for a setup card part that was skipped.
+consent-checks-setup-part-state-skipped = skipped
+# State word for a setup card part that failed.
+consent-checks-setup-part-state-failed = failed
+# Reason word when a setup card part changed after the card opened.
+consent-checks-setup-part-reason-stale = changed
+# Reason word when a setup card job is already running, waiting or done.
+consent-checks-setup-part-reason-already-taken = already running, waiting or done
+# Reason shown on the Mac card when the checks part's first run failed so the gate stays off. $step is the failing step name.
+consent-checks-setup-part-reason-pending-gate = { $step } failed; the gate stays off until it passes
+# Job part title when the job targets a specific stack. $title is the job title; $stack is the stack name.
+consent-checks-setup-job-title-stack = { $title } ({ $stack })
+# Stack names shown after upgrade job titles on the setup card with parts.
+consent-checks-stack-rust = Rust
+consent-checks-stack-typescript = TypeScript
+consent-checks-stack-python = Python
+consent-checks-stack-go = Go
+consent-checks-stack-dart = Dart
+consent-checks-stack-swift = Swift
+consent-checks-stack-c = C
+# Fallback reason for an upgrade job part on the setup card with parts. $item is the item name.
+consent-checks-setup-job-why-default = Fills { $item } on its own branch.
+# Reason for each upgrade job item on the setup card with parts.
+consent-checks-setup-job-why-agent-index = Gives agents a short map of the project.
+consent-checks-setup-job-why-ci-gate = Runs the full check set on pull requests.
+consent-checks-setup-job-why-dead-code = It misleads agents.
+consent-checks-setup-job-why-dependency-policy = Flags risky packages and licenses.
+consent-checks-setup-job-why-format = Keeps diffs clean and consistent.
+consent-checks-setup-job-why-fuzz = Finds crashes on unexpected inputs.
+consent-checks-setup-job-why-golden = Catches unintended output changes.
+consent-checks-setup-job-why-hermetic = Keeps CI builds tied to the lockfile.
+consent-checks-setup-job-why-import-boundaries = Keeps modules from tangling.
+consent-checks-setup-job-why-integration = Checks parts working together.
+consent-checks-setup-job-why-lint = Catches common bugs before tests run.
+consent-checks-setup-job-why-mutation = Checks whether tests catch real bugs.
+consent-checks-setup-job-why-property = Checks parsers against generated inputs.
+consent-checks-setup-job-why-race = Finds data races in tests.
+consent-checks-setup-job-why-rules = Writes the project's rules for agents.
+consent-checks-setup-job-why-rules-evaluated = Checks whether an agent rule holds.
+consent-checks-setup-job-why-sanitizers = Catches memory bugs in C and C++.
+consent-checks-setup-job-why-strict-concurrency = Checks Swift data races at compile time.
+consent-checks-setup-job-why-toolchain-pin = Pins the compiler version CI expects.
+consent-checks-setup-job-why-types = Catches type mistakes earlier.
+# Title overrides for upgrade job parts on the setup card with parts.
+consent-checks-setup-job-title-dead-code = Find unused code

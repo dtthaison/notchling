@@ -2108,6 +2108,8 @@ settings-checks-upgrades-unfilled = Item still missing
 settings-checks-upgrades-filled = Ready for Delivery
 settings-checks-upgrades-landed = Landed
 settings-checks-upgrades-declined = Not now
+# The same, for a job the user allowed on the setup card that has not started yet.
+settings-checks-upgrades-waiting = Waiting
 
 # Why an upgrade job can't start or didn't finish; shown on its row and returned to agents. $item is a check item's name, $job an upgrade job id, $op an op name, kept as written.
 settings-checks-upgrades-busy = A builder is already on this upgrade.
@@ -2116,13 +2118,35 @@ settings-checks-upgrades-done = This upgrade is already done or waiting to land.
 settings-checks-upgrades-open = A card for this upgrade is already open.
 settings-checks-upgrades-not-declinable = An upgrade cannot be put off while running, after landing or while waiting for its first pull request.
 settings-checks-upgrades-unflipped = { $item } is still not present.
-settings-checks-upgrades-no-commit = The builder committed nothing.
+settings-checks-upgrades-no-commit = The builder changed nothing.
 settings-checks-upgrades-dirty = The builder left changes it did not commit.
+# Shown for an upgrade whose change Notchling could not save on its branch. $why is the reason git gave.
+settings-checks-upgrades-uncommitted = Notchling couldn't commit the builder's change yet and tries again every 10 minutes: { $why }
+# Why Notchling did not commit what a builder left in its folder. $files lists the files, like: .env, config/key.pem.
+settings-checks-commit-secret = The change seems to hold a secret, so Notchling did not commit it: { $files }
+settings-checks-commit-moved = The folder is no longer on the job's own branch, so Notchling did not commit the change.
+settings-checks-commit-too-big = The change is too big for Notchling to check, so it was not committed.
+# The same, when the builder made a second git repository inside its folder. $path is that repository's folder, like: vendor/tool/.
+settings-checks-commit-nested = The folder holds another git repository, so Notchling did not commit the change: { $path }
+settings-checks-upgrades-stopped = The builder stopped unexpectedly.
+settings-checks-upgrades-put-off = You chose Not Now for this job.
+settings-checks-upgrades-not-on-card = This job is not on the setup card you allowed.
+settings-checks-upgrades-yes-old = Your yes is over 7 days old; run setup again.
 settings-checks-upgrades-on-base = { $item } is already present on the main branch.
 settings-checks-upgrades-no-fit = { $job } does not fit this project.
 settings-checks-upgrades-no-data = Checks has no data folder.
 settings-checks-upgrades-no-builder = No builder on this daemon.
 settings-checks-upgrades-no-delegate = No delegate on this daemon.
+# Why an upgrade job waits: every model it could run on is at its limit. $why lists each model with its reason, like: gpt-6-sol: limit reached, resets in 2h 5m; opus: no account has room.
+settings-checks-upgrades-no-room = No account can run this job now: { $why }
+# Why an upgrade job waits, when an earlier try already changed files. $why is the reason it waits. $places lists each branch with its folder, like: notchling-checks/rust.rustfmt in /Users/ada/checks/worktrees/rustfmt.
+settings-checks-upgrades-kept = { $why } (what it did so far is kept: { $places })
+# Why an upgrade job ended: each of its tries was cut off by an account's limit. $tries is how many tries it had.
+settings-checks-upgrades-limit-tries = The builder reached an account's limit { $tries } times, so this job ended.
+# The same, when the tries changed files. $branches lists the git branches that hold them.
+settings-checks-upgrades-limit-tries-kept = The builder reached an account's limit { $tries } times, so this job ended. Its work is kept on: { $branches }
+# One entry of $places above: a git branch and the folder it is checked out in.
+settings-checks-upgrades-kept-place = { $branch } in { $folder }
 settings-checks-upgrades-answer = The answer is start, not_now or open.
 settings-checks-upgrades-needs-job = { $op } needs a job id.
 settings-checks-upgrades-unknown = No upgrade job { $job }.
@@ -2132,6 +2156,10 @@ settings-checks-upgrades-pull-open = This upgrade already has a pull request.
 settings-checks-upgrades-no-remote = The project has no GitHub remote, so there is nowhere to open a pull request.
 settings-checks-upgrades-no-pulls = Opening pull requests is not set up on this daemon.
 settings-checks-upgrades-no-changes = The upgrade's branch changes nothing against the main branch.
+# Shown for an upgrade whose builder ended while git could not read its commit. $why is git's reason, like: git took longer than 120 s.
+settings-checks-upgrades-unread = The builder's commit couldn't be read yet and is checked again every 10 minutes: { $why }
+# The same upgrade once that went on for a day: it is not checked again.
+settings-checks-upgrades-never-read = The builder's commit couldn't be read for 24 hours, so this job ended without a check.
 # The reply to notchling checks upgrade pr: a card asks the user. $card is the Inbox card's id.
 settings-checks-upgrades-pull-asked = Asked on an Inbox card to open the pull request: { $card }
 # A filled upgrade's line once its pull request is open. $number is the pull request number.

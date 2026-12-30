@@ -1,7 +1,7 @@
 use super::super::agy_target;
 use super::super::deps::Deps;
 use super::super::options::{Options, Tool};
-use super::super::outcome::Outcome;
+use super::super::outcome::{Outcome, LOGIN_NOT_PREPARED};
 use super::super::pool::{self, PoolAccount};
 use super::super::quota::Out;
 use super::super::quota_switch::{seat_dir, try_gate, AccountQuota};
@@ -166,7 +166,7 @@ pub(super) fn run_private(
         } else {
             words::codex_home_failed(account)
         });
-        out.code = Some("login_prepare_failed".into());
+        out.code = Some(LOGIN_NOT_PREPARED.into());
         out.timed_out = Instant::now() >= deadline;
         out
     };

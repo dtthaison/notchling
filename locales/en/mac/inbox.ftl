@@ -268,9 +268,11 @@ inbox-mistakes-brief-examples = Examples:
 # Heading of the acceptance test in that brief.
 inbox-mistakes-brief-accept = Done when:
 # The acceptance test, one line each.
-inbox-mistakes-brief-bad = - a bad example that the new check fails on is committed with it
+inbox-mistakes-brief-bad = - a bad example that the new check fails on is added with it
 inbox-mistakes-brief-main = - the check passes on main
 inbox-mistakes-brief-baseline = - today's existing hits are fixed or listed as a baseline
+# A line of that brief: the builder edits files only, Notchling makes the commit.
+inbox-mistakes-brief-commit = Leave the change in the folder; Notchling commits it on this branch.
 # A line of that brief: where the project's map is. $map is a path.
 inbox-mistakes-brief-map = The project's map: { $map }
 # Title of an Inbox card: an agent asks to start an upgrade job that fills a gap in the project's checks. $job is the job id, like rust.cargo-deny.
@@ -311,8 +313,8 @@ inbox-upgrade-brief-accept = Done when:
 inbox-upgrade-brief-full = - the project's full check set stays green
 # A line of that list: Notchling scans the branch again. $item is the scorecard item.
 inbox-upgrade-brief-flip = - Notchling scans the branch again and the scorecard item { $item } reads present; the job is not done until it does
-# A line of that brief: where to commit.
-inbox-upgrade-brief-commit = Commit the change on this branch. Notchling scans it and hands it to Delivery as a pull request.
+# A line of that brief: the builder edits files only, Notchling makes the commit.
+inbox-upgrade-brief-commit = Leave the change in the folder; Notchling commits it on this branch, scans it and hands it to Delivery as a pull request.
 # A line of that brief: which packages it is for. $packages is a list of folders.
 inbox-upgrade-brief-packages = Packages: { $packages }
 # A line of that brief: where the project's map is. $map is a path.

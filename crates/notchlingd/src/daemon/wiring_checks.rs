@@ -69,10 +69,16 @@ impl Wired {
         }));
         checks.link_board(self.bridge.gate_board());
         checks.link_room(self.acting.room.clone());
+        let claude = crate::delegate_claude_seat::masked_call_of(self.limits.clone());
+        let builder = Arc::new(
+            crate::cluster_dispatch_delegate::RealDelegate::new(layout).with_account(claude),
+        );
+        let _ = self.checks_builder.set(builder.clone());
         checks.link_builder(
-            Arc::new(crate::cluster_dispatch_delegate::RealDelegate::new(layout)),
+            builder,
             Arc::new(crate::checks_mistakes_build::GitWorktrees),
             Arc::new(crate::checks_mistakes_build::PoolPicker::new(
+                layout,
                 crate::delegate_cli::folders(
                     layout,
                     &notchling_platform::paths::home().unwrap_or_else(|| layout.home()),
@@ -81,6 +87,15 @@ impl Wired {
                 ),
             )),
         );
+        let _ = self.checks.set(checks.clone());
+        let weak_checks = Arc::downgrade(&checks);
+        self.acting.acting_switch().watch(Arc::new(move |on| {
+            if on {
+                if let Some(checks) = weak_checks.upgrade() {
+                    checks.spawn_resume_setup_queues();
+                }
+            }
+        }));
         let every = Arc::downgrade(&self.every);
         let acting = Arc::downgrade(&self.acting);
         crate::checks_corrections::spawn_scan(
@@ -88,6 +103,7 @@ impl Wired {
             Arc::new(crate::checks_corrections::DelegateClassifier::new(
                 Arc::new(crate::cluster_dispatch_delegate::RealDelegate::new(layout)),
                 Arc::new(crate::checks_mistakes_build::PoolPicker::new(
+                    layout,
                     crate::delegate_cli::folders(
                         layout,
                         &notchling_platform::paths::home().unwrap_or_else(|| layout.home()),
@@ -111,7 +127,7 @@ impl Wired {
             .spawn(move || loop {
                 std::thread::sleep(crate::checks_mistakes::SWEEP_EVERY);
                 match weak.upgrade() {
-                    Some(checks) => checks.sweep(),
+                    Some(checks) => checks.sweep_all(),
                     None => return,
                 }
             });

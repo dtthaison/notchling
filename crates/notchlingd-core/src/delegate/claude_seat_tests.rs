@@ -1,8 +1,15 @@
 use super::*;
+use crate::acting_ops_tests::FakeRoom;
+use crate::cost_ops::CostSetup;
 use crate::delegate_claude_cli::DID_NOT_RUN;
+use crate::inbox_ops::InboxOps;
+use crate::layout::Layout;
+use crate::limits_ops_tests::{Claude, NoJobs, TempDir};
+use crate::switches::{SwitchFlag, ACCOUNTS, ACCOUNTS_OFF};
 use notchling_engine::delegate::claude_run;
 use notchling_engine::delegate::options::Options;
 use notchling_engine::delegate::real::{self, Folders};
+use notchling_engine::settings::Settings;
 use notchling_engine::tools::codex::fake::{FakeRun, FakeSpawner};
 use serde_json::json;
 use std::path::Path;
@@ -164,4 +171,43 @@ fn a_refused_claim_keeps_its_code_and_fills_nothing() {
         assert!(deps.claude_target.is_none());
         assert_eq!(ops(&calls), [DELEGATE_CLAUDE_ACCOUNT]);
     }
+}
+
+fn limits(tmp: &TempDir, enabled: &[&str]) -> Arc<LimitsOps> {
+    let root = tmp.path("root");
+    let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
+    std::fs::create_dir_all(&layout.data_dir).unwrap();
+    let mut store = Settings::open(&layout.data_dir.join("settings.json")).unwrap();
+    store.set("delegateClaudeAccounts", json!(enabled)).unwrap();
+    let cost = CostSetup {
+        roots: Vec::new(),
+        cache_data: None,
+        account_log: tmp.path("account-log.json"),
+        catalog: Arc::new(notchling_engine::catalog::Catalog::built_in()),
+    };
+    let room = Arc::new(FakeRoom::default());
+    let inbox = InboxOps::new(tmp.path("inbox"), room.clone());
+    let flag = SwitchFlag::off(ACCOUNTS, ACCOUNTS_OFF);
+    let ops = LimitsOps::for_daemon(&layout, flag, room, cost.service(), inbox);
+    ops.set_claude(Arc::new(Claude::default()), Arc::new(NoJobs));
+    ops
+}
+
+#[test]
+fn a_masked_call_names_no_address_and_no_accounts_that_are_off() {
+    let ask = json!({"account": "auto", "timeout_secs": 900});
+    let tmp = TempDir::new("masked-seat");
+    let reply = masked_call_of(limits(&tmp, &["me"]))(DELEGATE_CLAUDE_ACCOUNT, &ask).unwrap();
+    assert_eq!(reply["email"], "m***@x***.com", "{reply}");
+    assert_eq!(reply["masked"], true);
+    assert!(!reply.to_string().contains("me@x.com"), "{reply}");
+
+    let more = notchling_locale::delegate::CLAUDE_MORE.get();
+    let tmp = TempDir::new("masked-none");
+    let limits = limits(&tmp, &[]);
+    let plain = call_of(limits.clone())(DELEGATE_CLAUDE_ACCOUNT, &ask).unwrap();
+    assert!(plain.to_string().contains(more), "{plain}");
+    let masked = masked_call_of(limits)(DELEGATE_CLAUDE_ACCOUNT, &ask).unwrap();
+    assert_eq!(masked["refused"]["code"], "switch_off");
+    assert!(!masked.to_string().contains(more), "{masked}");
 }

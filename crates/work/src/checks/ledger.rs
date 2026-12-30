@@ -692,9 +692,9 @@ pub fn brief(row: &Row, map: Option<&str>, now_ms: i64) -> String {
     lines.push(t::inbox::mistakes_brief_bad().to_string());
     lines.push(t::inbox::mistakes_brief_main().to_string());
     lines.push(t::inbox::mistakes_brief_baseline().to_string());
+    lines.push(format!("\n{}", t::inbox::mistakes_brief_commit()));
     if let Some(map) = map {
-        lines.push(String::new());
-        lines.push(t::inbox::mistakes_brief_map(map));
+        lines.push(format!("\n{}", t::inbox::mistakes_brief_map(map)));
     }
     lines.join("\n")
 }

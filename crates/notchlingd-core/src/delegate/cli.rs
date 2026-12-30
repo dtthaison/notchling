@@ -2,11 +2,14 @@ use crate::contract::{self, Failure};
 use crate::delegate_agent_view::from_session;
 use crate::delegate_agy_cli as agy_delegate;
 use crate::delegate_claude_cli as claude_delegate;
+use crate::delegate_claude_failover::{self as claude_failover, NoSeat};
 use crate::delegate_quota_cli::SocketQuota;
 use crate::layout::Layout;
 use notchling_engine::delegate::command::{self, Context, RecordTo};
+use notchling_engine::delegate::deps::ClaudeTarget;
 use notchling_engine::delegate::followup;
 use notchling_engine::delegate::options::{Tool, DEPTH_VARIABLE};
+use notchling_engine::delegate::outcome::Outcome;
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::record;
 use notchling_engine::delegate::switches;
@@ -352,83 +355,26 @@ pub fn run(args: &[String]) -> i32 {
         );
     }
     if let Some((base, config_dir, timeout)) = &failover {
-        let mut tried: Vec<String> = Vec::new();
-        for _ in 1..claude_delegate::MAX_TRIES {
-            let hit = last
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .take()
-                .filter(claude_delegate::limit_hit);
-            if hit.is_none() {
-                break;
-            }
-            let from = claimed.lock().unwrap_or_else(|e| e.into_inner()).take();
-            let Some(from) = from else {
-                break;
-            };
-            tried.push(from.account.clone());
-            let remaining = timeout.saturating_sub(started_at.elapsed());
-            if remaining.as_secs() < claude_delegate::MIN_RETRY_SECS {
-                break;
-            }
-            let target = match claude_delegate::choose(
-                &layout.socket,
-                None,
-                config_dir.as_deref(),
-                remaining,
-            ) {
-                Ok(target) if !tried.contains(&target.account) => target,
-                Ok(target) => {
-                    let mut unused = notchling_engine::delegate::outcome::Outcome::new(
-                        notchling_engine::delegate::options::Tool::Claude,
-                    );
-                    unused.error = Some("The job did not run.".to_string());
-                    claude_delegate::report_done(
-                        &layout.socket,
-                        &layout.data_dir,
-                        &target,
-                        &unused,
-                        &stop,
-                    );
-                    break;
+        let mut seats = CommandSeats {
+            places: (&layout, &folders),
+            ctx: &ctx,
+            base,
+            config_dir: config_dir.as_deref(),
+            stop: stop.clone(),
+            claimed: claimed.clone(),
+            reported: reported.clone(),
+            last: last.clone(),
+            said: (&mut out, &mut err),
+        };
+        let left = || timeout.saturating_sub(started_at.elapsed());
+        match claude_failover::follow(&mut seats, code, &left) {
+            Ok(ended) => code = ended,
+            Err(failure) => {
+                if let Some(recorded) = recorded {
+                    crate::jobs_cli::delegate_end(recorded, failure.exit);
                 }
-                Err(failure) if failure.reason == "limit_reached" => {
-                    if let Some(recorded) = recorded {
-                        crate::jobs_cli::delegate_end(recorded, failure.exit);
-                    }
-                    return failure.report(json);
-                }
-                Err(_) => break,
-            };
-            let _ = writeln!(
-                std::io::stderr(),
-                "{}",
-                notchling_locale::delegate::claude_retried(&from.email, &target.email)
-            );
-            *claimed.lock().unwrap_or_else(|e| e.into_inner()) = Some(target.clone());
-            reported.store(false, Ordering::SeqCst);
-            let mut deps = checked(real::deps(&folders, stop.clone()), &layout.socket);
-            deps.quota_switch = Some(quota_switch(&layout, &folders));
-            deps.claude_target = Some(target);
-            let socket = layout.socket.clone();
-            let stopped = stop.clone();
-            deps.claude_started = Some(Arc::new(move |target, pid| {
-                claude_delegate::report_started(&socket, target, pid, &stopped)
-            }));
-            let socket = layout.socket.clone();
-            let data_dir = layout.data_dir.clone();
-            let done_reported = reported.clone();
-            let done_last = last.clone();
-            let stopped = stop.clone();
-            deps.claude_done = Some(Arc::new(move |target, outcome| {
-                done_reported.store(true, Ordering::SeqCst);
-                *done_last.lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome.clone());
-                claude_delegate::report_done(&socket, &data_dir, target, outcome, &stopped)
-            }));
-            out.clear();
-            err.clear();
-            let retry = claude_delegate::retry_args(base, remaining);
-            code = command::run(&retry, &ctx, deps, &mut out, &mut err);
+                return failure.report(json);
+            }
         }
     }
     let target = claimed.lock().unwrap_or_else(|e| e.into_inner()).take();
@@ -448,6 +394,89 @@ pub fn run(args: &[String]) -> i32 {
         json,
         (&mut std::io::stdout(), &mut std::io::stderr()),
     )
+}
+
+type Shared<T> = Arc<std::sync::Mutex<Option<T>>>;
+
+struct CommandSeats<'a> {
+    places: (&'a Layout, &'a Folders),
+    ctx: &'a Context<'a>,
+    base: &'a [String],
+    config_dir: Option<&'a str>,
+    stop: Arc<AtomicBool>,
+    claimed: Shared<ClaudeTarget>,
+    reported: Arc<AtomicBool>,
+    last: Shared<Outcome>,
+    said: (&'a mut Vec<u8>, &'a mut Vec<u8>),
+}
+
+impl claude_failover::Seats for CommandSeats<'_> {
+    type Full = Failure;
+
+    fn at_limit(&mut self) -> Option<ClaudeTarget> {
+        let last = self.last.lock().unwrap_or_else(|e| e.into_inner()).take();
+        last.filter(claude_delegate::limit_hit)?;
+        let mut claimed = self.claimed.lock().unwrap_or_else(|e| e.into_inner());
+        claimed.take()
+    }
+
+    fn claim(&mut self, left: Duration) -> Result<ClaudeTarget, NoSeat<Failure>> {
+        let socket = &self.places.0.socket;
+        claude_delegate::choose(socket, None, self.config_dir, left).map_err(|failure| {
+            if failure.reason == "limit_reached" {
+                NoSeat::Full(failure)
+            } else {
+                NoSeat::Other
+            }
+        })
+    }
+
+    fn give_back(&mut self, unused: ClaudeTarget) {
+        let layout = self.places.0;
+        let mut outcome = Outcome::new(Tool::Claude);
+        outcome.error = Some(claude_delegate::DID_NOT_RUN.to_string());
+        claude_delegate::report_done(
+            &layout.socket,
+            &layout.data_dir,
+            &unused,
+            &outcome,
+            &self.stop,
+        );
+    }
+
+    fn run(&mut self, from: &ClaudeTarget, to: ClaudeTarget, left: Duration) -> i32 {
+        let (layout, folders) = self.places;
+        let _ = writeln!(
+            std::io::stderr(),
+            "{}",
+            notchling_locale::delegate::claude_retried(&from.email, &to.email)
+        );
+        *self.claimed.lock().unwrap_or_else(|e| e.into_inner()) = Some(to.clone());
+        self.reported.store(false, Ordering::SeqCst);
+        let mut deps = checked(real::deps(folders, self.stop.clone()), &layout.socket);
+        deps.quota_switch = Some(quota_switch(layout, folders));
+        deps.claude_target = Some(to);
+        let socket = layout.socket.clone();
+        let stopped = self.stop.clone();
+        deps.claude_started = Some(Arc::new(move |target, pid| {
+            claude_delegate::report_started(&socket, target, pid, &stopped)
+        }));
+        let socket = layout.socket.clone();
+        let data_dir = layout.data_dir.clone();
+        let reported = self.reported.clone();
+        let last = self.last.clone();
+        let stopped = self.stop.clone();
+        deps.claude_done = Some(Arc::new(move |target, outcome| {
+            reported.store(true, Ordering::SeqCst);
+            *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome.clone());
+            claude_delegate::report_done(&socket, &data_dir, target, outcome, &stopped)
+        }));
+        let (out, err) = &mut self.said;
+        out.clear();
+        err.clear();
+        let retry = claude_delegate::retry_args(self.base, left);
+        command::run(&retry, self.ctx, deps, *out, *err)
+    }
 }
 
 fn checked(
@@ -608,11 +637,20 @@ pub fn models(args: &[String]) -> i32 {
     let Some((layout, folders)) = setup(json) else {
         return contract::FAILED;
     };
-    let mut deps = real::deps(&folders, Arc::new(AtomicBool::new(false)));
-    let socket = quota_switch(&layout, &folders);
+    let deps = pool_deps(&layout, &folders, Arc::new(AtomicBool::new(false)));
+    listing(args, json, &deps)
+}
+
+pub fn pool_deps(
+    layout: &Layout,
+    folders: &Folders,
+    stop: Arc<AtomicBool>,
+) -> notchling_engine::delegate::deps::Deps {
+    let mut deps = real::deps(folders, stop);
+    let socket = quota_switch(layout, folders);
     deps.quota_switch = Some(socket.clone());
     deps.pool = Some(socket);
-    listing(args, json, &deps)
+    deps
 }
 
 pub(crate) fn quota_switch(layout: &Layout, folders: &Folders) -> Arc<SocketQuota> {

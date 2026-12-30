@@ -1,3 +1,4 @@
+use crate::checks_asks::setup_queue::{QueuedJob, SetupQueue};
 use crate::checks_mistakes_build::{
     delegate_args_for, folder_for, local_clone, no_clone, Worktrees, BASE,
 };
@@ -14,7 +15,7 @@ use notchling_work::checks::repo::repo_of;
 use notchling_work::checks::reviewer::overlay;
 use notchling_work::checks::upgrades::{
     branch_for, brief, fits, fitting, item_state, job, job_json, packages_for, startable, Job,
-    JobState, Jobs, Outcome, Row, ASK_MS,
+    JobState, Jobs, NotStarted, Outcome, Row, Unread, ASK_MS,
 };
 use notchling_work::checks::{scan, scan_dir, scan_with, NoSpawn};
 use serde_json::{json, Value};
@@ -24,26 +25,60 @@ use std::sync::{Arc, Weak};
 #[path = "upgrades_pull.rs"]
 pub mod pull;
 
+#[path = "upgrades_judge.rs"]
+pub(crate) mod judge;
+
 pub const CARD_PREFIX: &str = "checks-upgrade:";
 pub const BRIEFS: &str = "checks/upgrade-briefs";
 
 #[derive(Default)]
 pub struct Upgrades {
     pub(crate) jobs: Option<Arc<Jobs>>,
+    pub(crate) setup_queue: Option<Arc<SetupQueue>>,
     pub(crate) data_dir: Option<PathBuf>,
     pub(crate) asks: std::sync::OnceLock<Weak<crate::checks_asks::ChecksAsks>>,
+    pub(crate) consent: std::sync::OnceLock<Weak<crate::consent_ops::ConsentOps>>,
     pub(crate) pulls: std::sync::OnceLock<Arc<dyn pull::Pulls>>,
+    pub(crate) unsaved: std::sync::Mutex<Vec<judge::Ended>>,
 }
 
 impl Upgrades {
     pub fn new(data_dir: Option<&Path>) -> Upgrades {
         Upgrades {
             jobs: data_dir.map(|d| Arc::new(Jobs::new(d))),
+            setup_queue: data_dir.map(|d| Arc::new(SetupQueue::new(d))),
             data_dir: data_dir.map(Path::to_path_buf),
             asks: std::sync::OnceLock::new(),
+            consent: std::sync::OnceLock::new(),
             pulls: std::sync::OnceLock::new(),
+            unsaved: std::sync::Mutex::default(),
         }
     }
+}
+
+pub(crate) enum NoStart {
+    Later {
+        error: String,
+        leftover: Option<String>,
+    },
+    Never(ApiError),
+}
+
+impl From<NoStart> for ApiError {
+    fn from(no: NoStart) -> ApiError {
+        match no {
+            NoStart::Later { error, .. } => ApiError::internal(error),
+            NoStart::Never(error) => error,
+        }
+    }
+}
+
+pub(crate) fn job_taken(row: &Row, now_ms: i64) -> bool {
+    matches!(
+        row.state,
+        JobState::Running | JobState::Filled | JobState::Landed
+    ) || (row.state == JobState::Asked && now_ms - row.updated_ms < ASK_MS)
+        || row.to_judge()
 }
 
 pub fn card_id(project: &str, job: &str) -> String {
@@ -166,12 +201,17 @@ pub fn committed(
     code: i32,
     err: &str,
 ) -> Outcome {
-    let head = worktrees.head(folder);
+    let head = worktrees.head_in_place(Path::new(project), folder);
     let refused = |head: Option<String>, error: &str| Outcome {
         code,
         head,
         error: Some(error.to_string()),
         after: None,
+        unread: None,
+    };
+    let unread = |head: Option<String>, why: &str| Outcome {
+        unread: Some(Unread { base: base.clone() }),
+        ..refused(head, &t::settings::checks_upgrades_unread(why))
     };
     if code != 0 {
         let last = err.lines().last().map(|l| l.chars().take(300).collect());
@@ -180,22 +220,40 @@ pub fn committed(
             head,
             error: last,
             after: None,
+            unread: None,
         };
+    }
+    if head.is_none() && folder.is_dir() {
+        return unread(head, "git rev-parse HEAD failed");
     }
     let Some(sha) = head.clone().filter(|h| base.as_ref() != Some(h)) else {
         return refused(head, t::settings::checks_upgrades_no_commit());
     };
-    if !worktrees.clean(folder) {
-        return refused(head, t::settings::checks_upgrades_dirty());
+    match worktrees.changed(folder) {
+        Err(why) => return unread(head, &why),
+        Ok(true) => return refused(head, t::settings::checks_upgrades_dirty()),
+        Ok(false) => {}
     }
     let Some(tree) = worktrees.tree(folder, &sha) else {
         return refused(head, t::settings::checks_upgrades_no_commit());
     };
+    let after = scan(project, tree.as_ref(), &NoSpawn);
+    if let Some(why) = tree.failed() {
+        return unread(head, &why);
+    }
     Outcome {
         code,
         head,
         error: None,
-        after: Some(scan(project, tree.as_ref(), &NoSpawn)),
+        after: Some(after),
+        unread: None,
+    }
+}
+
+fn clear_attempt(trees: &dyn Worktrees, clone: &Path, old: &Builder) {
+    let folder = Path::new(&old.folder);
+    if !trees.holds_work(clone, &old.branch, folder) {
+        let _ = trees.remove(clone, &old.branch, folder);
     }
 }
 
@@ -204,7 +262,9 @@ fn save_brief(data_dir: &Path, project: &str, job: &Job, text: &str) -> Result<P
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let name = card_id(project, &job.id).replace(':', "-");
     let path = dir.join(format!("{name}.md"));
-    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("md.tmp");
+    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
     Ok(path)
 }
 
@@ -216,7 +276,7 @@ impl ChecksOps {
             .ok_or_else(|| ApiError::internal(t::settings::checks_upgrades_no_data()))
     }
 
-    pub(crate) fn base_card(&self, root: &Path) -> Scorecard {
+    pub(crate) fn base_card(&self, root: &Path) -> Result<Scorecard, String> {
         let trees = self
             .mistakes
             .launcher
@@ -224,22 +284,63 @@ impl ChecksOps {
             .and_then(|l| l.worktrees.get().cloned());
         let project = root.display().to_string();
         let inputs = self.scan_inputs(root);
-        trees
+        let Some(files) = trees
             .zip(local_clone(root))
             .and_then(|(trees, clone)| trees.tree(&clone, BASE))
-            .map(|files| scan_with(&project, files.as_ref(), &NoSpawn, &inputs))
-            .unwrap_or_else(|| overlay(&scan_dir(root), &inputs))
+        else {
+            return Ok(overlay(&scan_dir(root), &inputs));
+        };
+        let card = scan_with(&project, files.as_ref(), &NoSpawn, &inputs);
+        match files.failed() {
+            Some(why) => Err(t::settings::checks_read_failed(&why)),
+            None => Ok(card),
+        }
+    }
+
+    fn waiting_rows(&self, store: &Jobs, project: Option<&str>) -> Result<Vec<Value>, ApiError> {
+        let Some(queue) = &self.upgrades.setup_queue else {
+            return Ok(Vec::new());
+        };
+        let rows = queue.waiting(project).map_err(ApiError::internal)?;
+        Ok(rows
+            .into_iter()
+            .filter(|r| {
+                !store
+                    .get(&r.project, &r.job)
+                    .is_some_and(|job| job.state == JobState::Running)
+            })
+            .map(|r| {
+                let mut out = json!({
+                    "project": r.project,
+                    "job": r.job,
+                    "item": job(&r.job).map(|j| j.item.as_str()),
+                    "rev": r.rev,
+                    "briefHash": r.brief_hash,
+                    "consentId": r.consent_id,
+                    "queuedMs": r.queued_ms,
+                    "state": "waiting",
+                });
+                if !self.acting_on() {
+                    out["waitsFor"] = json!("sessions");
+                }
+                if let Some(why) = r.error {
+                    out["error"] = json!(why);
+                }
+                out
+            })
+            .collect())
     }
 
     pub(crate) fn upgrades_list(&self, args: &Value) -> Result<Value, ApiError> {
         let store = self.upgrade_jobs()?;
         let Some(root) = project_path(args)? else {
             let runs: Vec<Value> = store.rows(None).iter().map(row_json).collect();
-            return Ok(json!({"runs": runs}));
+            let waiting = self.waiting_rows(store, None)?;
+            return Ok(json!({"runs": runs, "waiting": waiting}));
         };
         let project = root.display().to_string();
         let _ = store.expire_asked((self.clock)());
-        let card = self.base_card(&root);
+        let card = self.base_card(&root).map_err(ApiError::internal)?;
         let fit: Vec<Value> = fitting(&card)
             .into_iter()
             .map(|job| {
@@ -250,14 +351,17 @@ impl ChecksOps {
             })
             .collect();
         let runs: Vec<Value> = store.rows(Some(&project)).iter().map(row_json).collect();
-        Ok(json!({"project": project, "jobs": fit, "runs": runs}))
+        let waiting = self.waiting_rows(store, Some(&project))?;
+        Ok(json!({"project": project, "jobs": fit, "runs": runs, "waiting": waiting}))
     }
 
     pub(crate) fn upgrades_start(&self, args: &Value) -> Result<Value, ApiError> {
         let op = "checks.upgrades.start";
         let root = root_arg(args, op)?;
         let job = job_arg(args, op)?;
-        let card = self.base_card(Path::new(&root));
+        let card = self
+            .base_card(Path::new(&root))
+            .map_err(ApiError::internal)?;
         let before = item_state(job, &card);
         if !fits(job, &card) {
             return Err(ApiError::bad_request(t::settings::checks_upgrades_no_fit(
@@ -310,6 +414,9 @@ impl ChecksOps {
     }
 
     pub(crate) fn decline_job(&self, root: &str, job: &'static Job) -> Result<Row, ApiError> {
+        if let Some(queue) = &self.upgrades.setup_queue {
+            queue.remove(root, &job.id).map_err(ApiError::internal)?;
+        }
         let row = self
             .upgrade_jobs()?
             .decline(root, job, (self.clock)())
@@ -325,9 +432,17 @@ impl ChecksOps {
             .zip(trees)
             .zip(local_clone(Path::new(root)));
         if let Some(((builder, trees), clone)) = made {
-            let _ = trees.remove(&clone, &builder.branch, Path::new(&builder.folder));
+            clear_attempt(trees.as_ref(), &clone, builder);
         }
         Ok(row)
+    }
+
+    fn left_queue(&self, root: &str, job: &str) -> bool {
+        self.upgrades
+            .setup_queue
+            .as_ref()
+            .and_then(|queue| queue.queued_jobs(root).ok())
+            .is_some_and(|waiting| !waiting.contains(job))
     }
 
     pub(crate) fn start_job(
@@ -336,62 +451,131 @@ impl ChecksOps {
         job: &'static Job,
         tool: Option<&str>,
     ) -> Result<Row, ApiError> {
-        let store = self.upgrade_jobs()?.clone();
-        let launcher = self
-            .mistakes
-            .launcher
-            .clone()
-            .ok_or_else(|| ApiError::internal(t::settings::checks_upgrades_no_builder()))?;
-        let data_dir = self
-            .upgrades
-            .data_dir
-            .clone()
-            .ok_or_else(|| ApiError::internal(t::settings::checks_upgrades_no_data()))?;
+        Ok(self.begin_job(root, job, tool, None)?)
+    }
+
+    pub(crate) fn begin_job(
+        &self,
+        root: &str,
+        job: &'static Job,
+        tool: Option<&str>,
+        queued: Option<&QueuedJob>,
+    ) -> Result<Row, NoStart> {
+        let missing = |what: &str| NoStart::Later {
+            error: what.to_string(),
+            leftover: None,
+        };
+        let (Some(store), Some(data_dir)) =
+            (self.upgrades.jobs.clone(), self.upgrades.data_dir.clone())
+        else {
+            return Err(missing(t::settings::checks_upgrades_no_data()));
+        };
+        let Some(launcher) = self.mistakes.launcher.clone() else {
+            return Err(missing(t::settings::checks_upgrades_no_builder()));
+        };
         let now = (self.clock)();
         let _ = store.expire_asked(now);
-        let previous = store.get(root, &job.id);
-        if let Some(previous) = &previous {
-            startable(previous).map_err(ApiError::bad_request)?;
-        }
         let refuse = |error: String| {
             let _ = store.refuse(root, job, &error, now);
-            ApiError::bad_request(error)
+            NoStart::Never(ApiError::bad_request(error))
         };
+        let later = |error: String, leftover: Option<String>| match queued {
+            Some(_) => NoStart::Later { error, leftover },
+            None => refuse(error),
+        };
+        let previous = match store.read(Some(root)) {
+            Ok(rows) => rows.into_iter().find(|row| row.job == job.id),
+            Err(why) if queued.is_some() => return Err(later(why, None)),
+            Err(_) => None,
+        };
+        if let Some(previous) = &previous {
+            startable(previous).map_err(|e| NoStart::Never(ApiError::bad_request(e)))?;
+        }
         let (Some(runner), Some(worktrees)) = (
             launcher.runner.get().cloned(),
             launcher.worktrees.get().cloned(),
         ) else {
-            return Err(refuse(
+            return Err(later(
                 t::settings::checks_upgrades_no_delegate().to_string(),
+                None,
             ));
         };
         let clone = local_clone(Path::new(root)).ok_or_else(|| refuse(no_clone(root)))?;
-        let pick = launcher.pick(tool).map_err(refuse)?;
-        if let Some(old) = previous.as_ref().and_then(|r| r.builder.as_ref()) {
-            let _ = worktrees.remove(&clone, &old.branch, Path::new(&old.folder));
+        let pick = launcher
+            .pick_with_room(tool)
+            .map_err(|why| match launcher.turned_off() {
+                true => refuse(why),
+                false => later(why, None),
+            })?;
+        let old = previous.as_ref().and_then(|r| r.builder.as_ref());
+        if let Some(old) = old {
+            clear_attempt(worktrees.as_ref(), &clone, old);
         }
-        let branch = match previous.as_ref().and_then(|r| r.builder.as_ref()) {
-            Some(_) => format!("{}-{now}", branch_for(&job.id)),
-            None => branch_for(&job.id),
-        };
-        let folder = folder_for(&data_dir, &format!("{}-{branch}", project_key(root)));
+        let place =
+            |branch: &str| folder_for(&data_dir, &format!("{}-{branch}", project_key(root)));
+        let leftover = queued
+            .and_then(|q| q.leftover.as_deref())
+            .filter(|left| old.is_none_or(|b| b.branch != *left));
+        if let Some(left) = leftover {
+            worktrees
+                .undo_add(&clone, left, &place(left))
+                .map_err(|e| later(format!("git worktree remove {left} failed: {e}"), None))?;
+        }
+        let mut branch = branch_for(&job.id);
+        if old.is_some() || place(&branch).exists() || worktrees.branch_exists(&clone, &branch) {
+            branch = format!("{branch}-{now}");
+        }
+        let folder = place(&branch);
+        if let (Some(_), Some(queue)) = (queued, &self.upgrades.setup_queue) {
+            queue
+                .set_branch(root, &job.id, &branch)
+                .map_err(|e| later(e, None))?;
+        }
         if let Some(parent) = folder.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
         worktrees
             .add(&clone, &branch, &folder, BASE)
-            .map_err(refuse)?;
+            .map_err(|e| match e.no_base {
+                true => refuse(e.why),
+                false => later(e.why, e.left.then(|| branch.clone())),
+            })?;
         let base = worktrees.head(&folder);
         let card = overlay(&scan_dir(&folder), &self.scan_inputs(Path::new(root)));
         let before = item_state(job, &card);
         if !fits(job, &card) {
-            let _ = worktrees.remove(&clone, &branch, &folder);
+            let _ = worktrees.discard(&clone, &branch, &folder);
             return Err(refuse(t::settings::checks_upgrades_on_base(
                 item_title(&job.item).unwrap_or(&job.item),
             )));
         }
+        let map = crate::checks_mistakes::map_of(root);
+        let text = brief(job, root, &packages_for(job, &card), map.as_deref());
+        if let Some(queued) = queued {
+            if sha256_hex(text.as_bytes()) != queued.brief_hash {
+                let _ = worktrees.discard(&clone, &branch, &folder);
+                return Err(refuse(
+                    "the job brief changed since the card was shown".to_string(),
+                ));
+            }
+        }
+        let undo = || {
+            let gone = worktrees.discard(&clone, &branch, &folder);
+            gone.is_err().then(|| branch.clone())
+        };
+        if queued.is_some() && self.left_queue(root, &job.id) {
+            undo();
+            let error = ApiError::bad_request(t::settings::checks_upgrades_put_off());
+            return Err(NoStart::Never(error));
+        }
+        let saved = save_brief(&data_dir, root, job, &text).map_err(|e| later(e, undo()))?;
+        let marks = judge::marks(&folder);
+        let put_off = |row: &Row| {
+            let since = previous.as_ref() != Some(row);
+            row.state == JobState::Declined && since
+        };
         let row = store
-            .start_with(root, job, before, now, |_| Builder {
+            .start_with(root, job, before, now, put_off, |_| Builder {
                 tool: pick.0.clone(),
                 folder: folder.display().to_string(),
                 branch: branch.clone(),
@@ -403,49 +587,50 @@ impl ChecksOps {
                 head: None,
                 pull: None,
             })
-            .map_err(|e| {
-                let _ = worktrees.remove(&clone, &branch, &folder);
-                ApiError::bad_request(e)
+            .map_err(|e| match (undo(), e) {
+                (left, NotStarted::Store(why)) => later(why, left),
+                (_, NotStarted::Refused(why)) => NoStart::Never(ApiError::bad_request(why)),
             })?;
-        let Some(builder) = row.builder.clone() else {
-            return Ok(row);
-        };
-        let map = crate::checks_mistakes::map_of(root);
-        let text = brief(job, root, &packages_for(job, &card), map.as_deref());
-        let fail = |error: String| {
-            store.finish(
-                root,
-                job,
-                &builder.branch,
-                Outcome {
-                    code: -1,
-                    head: None,
-                    error: Some(error),
-                    after: None,
-                },
-                (self.clock)(),
-            )
-        };
-        let saved = match save_brief(&data_dir, root, job, &text) {
-            Ok(saved) => saved,
-            Err(error) => return fail(error).map_err(ApiError::internal),
-        };
-        let args = delegate_args_for(&pick, &folder, &saved, format!("upgrade {}", job.id));
+        let mut args = delegate_args_for(&pick, &folder, &saved, judge::reason_for(job));
+        args.push("--json".to_string());
         let clock = self.clock.clone();
-        let (project, branch) = (root.to_string(), builder.branch.clone());
+        let weak_ops = self.me.clone();
+        let mut ended = judge::Ended {
+            project: root.to_string(),
+            job,
+            branch: branch.clone(),
+            folder: folder.clone(),
+            base,
+            code: -1,
+            err: t::settings::checks_upgrades_stopped().to_string(),
+            refused: false,
+            never_ran: false,
+            at_limit: false,
+            marks,
+            queued: queued.is_some(),
+            before: previous,
+        };
         let handle = std::thread::spawn(move || {
-            let (code, _, err) = runner.run(&args);
-            let outcome = committed(worktrees.as_ref(), &project, &folder, base, code, &err);
-            let _ = store.finish(&project, job, &branch, outcome, clock());
+            if let Some(said) = judge::caught(|| runner.run(&args)) {
+                if said.0 != 0 || !runner.stopped() {
+                    ended.hear(said);
+                }
+            }
+            match weak_ops.upgrade() {
+                Some(ops) => ops.job_ended(&store, worktrees.as_ref(), ended),
+                None => {
+                    let _ = ended.save(&store, worktrees.as_ref(), &*clock);
+                }
+            }
         });
         launcher
             .jobs
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(handle);
-        Ok(self
-            .upgrade_jobs()?
-            .get(root, &job.id)
+        let latest = self.upgrades.jobs.as_ref();
+        Ok(latest
+            .and_then(|store| store.get(root, &job.id))
             .filter(|r| r.state != JobState::Asked)
             .unwrap_or(row))
     }

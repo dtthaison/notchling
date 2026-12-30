@@ -1,4 +1,5 @@
 use crate::acting_ops_tests::FakeRoom;
+use crate::checks_mistakes_build::AddError;
 use crate::checks_ops::ChecksOps;
 use crate::checks_upgrades::{card_id, note_landed};
 use crate::inbox_ops::InboxOps;
@@ -155,9 +156,15 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 impl crate::checks_mistakes_build::Worktrees for CopyTrees {
-    fn add(&self, project: &Path, branch: &str, folder: &Path, _base: &str) -> Result<(), String> {
+    fn add(
+        &self,
+        project: &Path,
+        branch: &str,
+        folder: &Path,
+        _base: &str,
+    ) -> Result<(), AddError> {
         if folder.exists() {
-            return Err(format!("{} already exists", folder.display()));
+            return Err(format!("{} already exists", folder.display()).into());
         }
         let from = self
             .base
@@ -187,6 +194,10 @@ impl crate::checks_mistakes_build::Worktrees for CopyTrees {
             true => same_tree(folder, &commit),
             false => same_tree(folder, &snap(folder, "base")),
         }
+    }
+
+    fn holds_work(&self, _project: &Path, _branch: &str, folder: &Path) -> bool {
+        snap(folder, "commit").is_dir() || !self.clean(folder)
     }
 
     fn tree(&self, repo: &Path, rev: &str) -> Option<Box<dyn Files>> {
@@ -535,7 +546,7 @@ fn two_projects_on_one_job_get_their_own_folders() {
 }
 
 #[test]
-fn a_retry_cleans_up_and_a_filled_job_is_not_started_or_put_off() {
+fn a_retry_keeps_the_last_commits_and_a_filled_job_is_not_started_or_put_off() {
     let r = rig("retry", Some(("README.md", "hi\n")), 0, true);
     start(&r).unwrap();
     r.wait();
@@ -547,7 +558,7 @@ fn a_retry_cleans_up_and_a_filled_job_is_not_started_or_put_off() {
     let run = r.run();
     assert_eq!(run["state"], "filled");
     assert_ne!(run["builder"]["branch"], first.as_str());
-    assert_eq!(r.trees.removed.lock().unwrap().clone(), vec![first]);
+    assert!(r.trees.removed.lock().unwrap().is_empty());
     assert!(start(&r).is_err());
     assert!(r
         .call(
@@ -575,13 +586,12 @@ fn a_card_start_that_fails_says_why_on_the_row() {
 }
 
 #[test]
-fn not_now_on_an_unfilled_job_removes_its_worktree_and_branch() {
+fn not_now_on_an_unfilled_job_keeps_the_commits_it_made() {
     let r = rig("decline-tree", Some(("README.md", "hi\n")), 0, true);
     start(&r).unwrap();
     r.wait();
     let run = r.run();
     assert_eq!(run["state"], "unfilled");
-    let branch = run["builder"]["branch"].as_str().unwrap().to_string();
     let folder = PathBuf::from(run["builder"]["folder"].as_str().unwrap());
     assert!(folder.is_dir());
     r.call(
@@ -590,8 +600,8 @@ fn not_now_on_an_unfilled_job_removes_its_worktree_and_branch() {
     )
     .unwrap();
     assert_eq!(r.run()["state"], "declined");
-    assert_eq!(r.trees.removed.lock().unwrap().clone(), vec![branch]);
-    assert!(!folder.exists());
+    assert!(r.trees.removed.lock().unwrap().is_empty());
+    assert!(folder.is_dir());
 }
 
 #[test]

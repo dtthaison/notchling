@@ -100,6 +100,7 @@ impl Wired {
     }
 
     pub fn close(&self) {
+        self.checks_builder.get().inspect(|builder| builder.stop());
         self.turns.stopping(wall_ms());
         self.every.close();
         if let Some(names) = self.names.get() {

@@ -488,6 +488,8 @@ fn a_resumed_run_that_hits_a_limit_again_does_not_restart() {
     let ran = delegate(&rig, &["codex", "--json", "--", "review"], None);
     assert_eq!(ran.code, 1, "{}", ran.out);
     assert_eq!(rig.codex.specs().len(), 2);
+    let out: Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(out["code"], "no_room", "{}", ran.out);
     flow.check();
 }
 
@@ -508,6 +510,8 @@ fn notify_reports_the_hit_without_switching_or_retrying() {
         "{}",
         ran.out
     );
+    let out: Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(out["code"], "no_room", "{}", ran.out);
     assert_eq!(rig.agy.spawned().len(), 1);
     assert!(flow.accounts.switches.lock().unwrap().is_empty());
     flow.check();

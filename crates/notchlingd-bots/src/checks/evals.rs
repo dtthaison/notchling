@@ -753,7 +753,7 @@ impl ChecksOps {
                     let folder = trials_root.join(&slot);
                     let branch = format!("notchling-eval/{slot}");
                     let trial = job.trial(arm, n, &folder, &branch);
-                    let _ = job.worktrees.remove(&job.clone, &branch, &folder);
+                    let _ = job.worktrees.discard(&job.clone, &branch, &folder);
                     if cancel.load(Ordering::SeqCst) && matches!(&trial, Err(e) if e == "stopped") {
                         break 'trials;
                     }

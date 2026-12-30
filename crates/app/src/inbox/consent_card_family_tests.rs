@@ -627,6 +627,9 @@ fn a_setup_script_card_line_shows_command_and_body_with_more_count() {
     let wt = fact_line_of("consent-checks-setup-worktrees", &json!({}));
     assert!(wt.contains("Commit .notchling/checks.json"), "{wt}");
 
+    let unread = fact_line_of("consent-checks-setup-jobs-unread", &json!({}));
+    assert!(unread.contains("offers no jobs"), "{unread}");
+
     let unshown = fact_line_of("consent-checks-setup-script-unshown", &json!({}));
     assert!(unshown.contains("may run more than is shown"), "{unshown}");
 }

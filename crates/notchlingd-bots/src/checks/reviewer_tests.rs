@@ -312,7 +312,7 @@ fn a_kept_scorecard_follows_the_reviewer_without_a_rescan() {
 }
 
 fn base_review(checks: &ChecksOps, root: &Path) -> Value {
-    let card = serde_json::to_value(checks.base_card(root)).unwrap_or_default();
+    let card = serde_json::to_value(checks.base_card(root).expect("a card")).unwrap_or_default();
     review_in(&card)["state"].clone()
 }
 

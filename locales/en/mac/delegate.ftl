@@ -95,6 +95,9 @@ delegate-followup-account-gone = The account this job ran on can't take it now. 
 # Printed on stderr when a delegated Claude job hit its limit and is run again on another account. { $from } and { $to } are the accounts' emails.
 delegate-claude-retried = Claude hit its limit on { $from }; trying { $to }.
 
+# Why a delegated job did not start: Notchling itself is closing. The job runs after Notchling opens again.
+delegate-quitting = Notchling is quitting, so this job did not start.
+
 # Printed on stderr when a delegated Antigravity job runs on a saved login that is not the active one. { $email } is the login's email.
 delegate-agy-account-used = Running on the Antigravity login { $email }.
 

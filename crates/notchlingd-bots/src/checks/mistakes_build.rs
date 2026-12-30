@@ -1,10 +1,21 @@
+use crate::bots_review_real::MakeDeps;
 use crate::cluster_dispatch_delegate::DelegateRunner;
-use notchling_work::checks::files::{Files, Listing};
+use notchling_locale as t;
+use notchling_work::checks::files::{kept_path, Files, Listing, MAX_READ};
 use notchling_work::checks::ledger::{branch_for, BuildState, Builder, Ledger, Row};
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
+
+#[path = "worktree_commit.rs"]
+pub mod commit;
+
+use commit::{NotCommitted, Work};
 
 pub const WORKTREES: &str = "checks/worktrees";
 pub const ROLE: &str = "code";
@@ -15,17 +26,36 @@ pub type Pick = (String, String, String);
 
 pub trait Picker: Send + Sync {
     fn picks(&self, role: &str) -> Vec<Pick>;
+    fn with_room(&self, role: &str) -> Result<Vec<Pick>, String> {
+        Ok(self.picks(role))
+    }
+    fn turned_off(&self) -> bool {
+        false
+    }
+    fn off(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }
 
 pub struct PoolPicker {
-    make: crate::bots_review_real::MakeDeps,
+    make: MakeDeps,
+    pooled: MakeDeps,
 }
 
 impl PoolPicker {
-    pub fn new(folders: notchling_engine::delegate::real::Folders) -> PoolPicker {
-        PoolPicker {
-            make: Arc::new(move |stop| notchling_engine::delegate::real::deps(&folders, stop)),
-        }
+    pub fn new(
+        layout: &crate::layout::Layout,
+        folders: notchling_engine::delegate::real::Folders,
+    ) -> PoolPicker {
+        let (layout, own) = (layout.clone(), folders.clone());
+        PoolPicker::with_deps(
+            Arc::new(move |stop| notchling_engine::delegate::real::deps(&own, stop)),
+            Arc::new(move |stop| crate::delegate_cli::pool_deps(&layout, &folders, stop)),
+        )
+    }
+
+    pub fn with_deps(make: MakeDeps, pooled: MakeDeps) -> PoolPicker {
+        PoolPicker { make, pooled }
     }
 }
 
@@ -35,6 +65,35 @@ impl Picker for PoolPicker {
         let roles = notchling_engine::catalog::roles::Roles::load(deps.catalog_file.as_deref());
         notchling_engine::delegate::role_models::find(role, &roles, &deps).picks
     }
+
+    fn with_room(&self, role: &str) -> Result<Vec<Pick>, String> {
+        let deps = (self.pooled)(Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        let roles = notchling_engine::catalog::roles::Roles::load(deps.catalog_file.as_deref());
+        notchling_engine::delegate::role_models::room::with_room(role, &roles, &deps)
+            .map_err(|why| t::settings::checks_upgrades_no_room(&why.join("; ")))
+    }
+
+    fn turned_off(&self) -> bool {
+        let deps = (self.make)(Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        notchling_engine::delegate::switches::all_off(&deps)
+    }
+
+    fn off(&self) -> Vec<(String, String)> {
+        use notchling_engine::delegate::switches::{off_tools, refusal};
+        let deps = (self.make)(Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        let tools = off_tools(&deps).into_iter();
+        tools
+            .map(|tool| (tool.raw().to_string(), refusal(tool)))
+            .collect()
+    }
+}
+
+fn with_off(picker: &dyn Picker, tool: Option<&str>, why: String) -> String {
+    let off = picker.off().into_iter();
+    let named = off.filter(|(name, _)| tool.is_none_or(|want| want == name));
+    let mut reasons = vec![why];
+    reasons.extend(named.map(|(_, refusal)| refusal));
+    reasons.join("; ")
 }
 
 pub fn pick_of(picks: &[Pick], tool: Option<&str>) -> Result<Pick, String> {
@@ -55,11 +114,48 @@ pub const BASE: &str = "origin/HEAD";
 pub const GIT_SECS: u64 = 120;
 pub const BUILD_SECS: u64 = 3_600;
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AddError {
+    pub why: String,
+    pub no_base: bool,
+    pub left: bool,
+}
+
+impl From<String> for AddError {
+    fn from(why: String) -> AddError {
+        AddError {
+            why,
+            ..AddError::default()
+        }
+    }
+}
+
+impl From<AddError> for String {
+    fn from(error: AddError) -> String {
+        error.why
+    }
+}
+
 pub trait Worktrees: Send + Sync {
-    fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), String>;
+    fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), AddError>;
     fn head(&self, folder: &Path) -> Option<String>;
+    fn in_place(&self, _project: &Path, _folder: &Path) -> Result<bool, String> {
+        Ok(true)
+    }
+    fn head_in_place(&self, project: &Path, folder: &Path) -> Option<String> {
+        match self.in_place(project, folder) {
+            Ok(true) => self.head(folder),
+            _ => None,
+        }
+    }
     fn clean(&self, _folder: &Path) -> bool {
         false
+    }
+    fn changed(&self, folder: &Path) -> Result<bool, String> {
+        Ok(!self.clean(folder))
+    }
+    fn commit(&self, _work: &Work<'_>) -> Result<(), NotCommitted> {
+        Ok(())
     }
     fn tree(&self, _repo: &Path, _rev: &str) -> Option<Box<dyn Files>> {
         None
@@ -67,74 +163,222 @@ pub trait Worktrees: Send + Sync {
     fn remove(&self, _project: &Path, _branch: &str, _folder: &Path) -> Result<(), String> {
         Ok(())
     }
+    fn discard(&self, project: &Path, branch: &str, folder: &Path) -> Result<(), String> {
+        self.remove(project, branch, folder)
+    }
+    fn undo_add(&self, project: &Path, branch: &str, folder: &Path) -> Result<(), String> {
+        self.discard(project, branch, folder)
+    }
+    fn branch_exists(&self, _project: &Path, _branch: &str) -> bool {
+        false
+    }
+    fn holds_work(&self, _project: &Path, _branch: &str, _folder: &Path) -> bool {
+        true
+    }
 }
 
 pub struct GitTree {
     repo: PathBuf,
     rev: String,
+    blobs: RefCell<Option<Blobs>>,
+    failed: RefCell<Option<String>>,
 }
 
 impl Files for GitTree {
     fn list(&self) -> Listing {
-        let args: [&std::ffi::OsStr; 5] = [
-            "ls-tree".as_ref(),
-            "-r".as_ref(),
-            "-z".as_ref(),
-            "--name-only".as_ref(),
-            self.rev.as_ref(),
-        ];
-        let out = git_within(&self.repo, &args, GIT_SECS).unwrap_or_default();
+        let out = self.ask(GitTree::rows).unwrap_or_default();
         Listing {
             paths: out
-                .split('\0')
-                .filter(|p| !p.is_empty())
-                .map(str::to_string)
+                .split(|b| *b == 0)
+                .filter_map(|row| std::str::from_utf8(row).ok()?.split_once('\t'))
+                .filter(|(kind, path)| kind.starts_with(FILE_MODE) && kept_path(path))
+                .map(|(_, path)| path.to_string())
                 .collect(),
             cut: false,
         }
     }
 
     fn read(&self, path: &str, max: usize) -> Option<String> {
-        let spec = format!("{}:{path}", self.rev);
-        let args: [&std::ffi::OsStr; 2] = ["show".as_ref(), spec.as_ref()];
-        let mut text = git_within(&self.repo, &args, GIT_SECS).ok()?;
-        if text.len() > max {
-            let mut cut = max;
-            while !text.is_char_boundary(cut) {
-                cut -= 1;
-            }
-            text.truncate(cut);
+        if path.contains('\n') {
+            return None;
         }
-        Some(text)
+        let mut bytes = self.ask(|tree| tree.blob(path)).flatten()?;
+        bytes.truncate(max);
+        Some(String::from_utf8_lossy(&bytes).into_owned())
     }
+
+    fn failed(&self) -> Option<String> {
+        self.failed.borrow().clone()
+    }
+}
+
+impl GitTree {
+    fn ask<T>(&self, git: impl FnOnce(&GitTree) -> Result<T, String>) -> Option<T> {
+        if self.failed.borrow().is_some() {
+            return None;
+        }
+        match git(self) {
+            Ok(got) => Some(got),
+            Err(why) => {
+                self.failed.replace(Some(why));
+                None
+            }
+        }
+    }
+
+    fn rows(&self) -> Result<Vec<u8>, String> {
+        if no_rev(&self.repo, &self.rev)? {
+            return Ok(Vec::new());
+        }
+        let args: [&std::ffi::OsStr; 4] = [
+            "ls-tree".as_ref(),
+            "-r".as_ref(),
+            "-z".as_ref(),
+            self.rev.as_ref(),
+        ];
+        git_bytes(&self.repo, &args, GIT_SECS)
+    }
+
+    fn blob(&self, path: &str) -> Result<Option<Vec<u8>>, String> {
+        let mut held = self.blobs.borrow_mut();
+        let mut blobs = held
+            .take()
+            .or_else(|| Blobs::open(&self.repo))
+            .ok_or_else(|| "git cat-file did not start".to_string())?;
+        let bytes = blobs.read(&format!("{}:{path}\n", self.rev))?;
+        *held = Some(blobs);
+        Ok(bytes)
+    }
+}
+
+struct Blobs {
+    child: Child,
+    ask: ChildStdin,
+    got: Receiver<Option<Vec<u8>>>,
+}
+
+impl Blobs {
+    fn open(repo: &Path) -> Option<Blobs> {
+        let mut child = Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(["cat-file", "--batch"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let (ask, out) = (child.stdin.take()?, child.stdout.take()?);
+        let (tx, got) = channel();
+        std::thread::spawn(move || {
+            let mut out = BufReader::new(out);
+            while let Ok(blob) = next_blob(&mut out) {
+                if tx.send(blob).is_err() {
+                    return;
+                }
+            }
+        });
+        Some(Blobs { child, ask, got })
+    }
+
+    fn read(&mut self, spec: &str) -> Result<Option<Vec<u8>>, String> {
+        self.ask
+            .write_all(spec.as_bytes())
+            .map_err(|e| format!("git cat-file: {e}"))?;
+        self.got
+            .recv_timeout(std::time::Duration::from_secs(GIT_SECS))
+            .map_err(|e| format!("git cat-file: {e}"))
+    }
+}
+
+impl Drop for Blobs {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn next_blob(out: &mut impl BufRead) -> std::io::Result<Option<Vec<u8>>> {
+    let cut = || std::io::Error::from(std::io::ErrorKind::UnexpectedEof);
+    let mut head = String::new();
+    out.read_line(&mut head)?;
+    let mut words = head.strip_suffix('\n').ok_or_else(cut)?.rsplit(' ');
+    let Some(size) = words.next().and_then(|s| s.parse::<u64>().ok()) else {
+        return Ok(None);
+    };
+    let blob = words.next() == Some("blob");
+    let mut bytes = Vec::new();
+    out.by_ref()
+        .take(size.min(MAX_READ as u64))
+        .read_to_end(&mut bytes)?;
+    let rest = size + 1 - bytes.len() as u64;
+    if std::io::copy(&mut out.by_ref().take(rest), &mut std::io::sink())? != rest {
+        return Err(cut());
+    }
+    Ok(blob.then_some(bytes))
 }
 
 pub struct GitWorktrees;
 
+static ADDING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+struct Adding(PathBuf);
+
+impl Adding {
+    fn claim(folder: &Path) -> Option<Adding> {
+        let folder = folder.to_path_buf();
+        let mut held = ADDING.lock().unwrap_or_else(|e| e.into_inner());
+        held.insert(folder.clone()).then(|| Adding(folder))
+    }
+}
+
+impl Drop for Adding {
+    fn drop(&mut self) {
+        let mut held = ADDING.lock().unwrap_or_else(|e| e.into_inner());
+        held.remove(&self.0);
+    }
+}
+
+const FILE_MODE: &str = "100";
+
 fn git_within(dir: &Path, args: &[&std::ffi::OsStr], secs: u64) -> Result<String, String> {
-    use std::io::Read;
-    let mut child = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
+    git_bytes(dir, args, secs).map(|out| String::from_utf8_lossy(&out).into_owned())
+}
+
+fn git_bytes(dir: &Path, args: &[&std::ffi::OsStr], secs: u64) -> Result<Vec<u8>, String> {
+    let mut git = Command::new("git");
+    git.arg("-C").arg(dir).args(args);
+    run_git(git, secs, usize::MAX)
+}
+
+fn run_git(mut git: Command, secs: u64, max: usize) -> Result<Vec<u8>, String> {
+    let mut child = git
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| e.to_string())?;
+    let stdout = child.stdout.take();
+    let (tx, got) = channel();
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        if let Some(mut stdout) = stdout {
+            let most = (max as u64).saturating_add(1);
+            let _ = stdout.by_ref().take(most).read_to_end(&mut out);
+            let _ = std::io::copy(&mut stdout, &mut std::io::sink());
+        }
+        let _ = tx.send(out);
+    });
     let until = std::time::Instant::now() + std::time::Duration::from_secs(secs);
     loop {
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(status) => {
-                let mut out = String::new();
-                if let Some(mut stdout) = child.stdout.take() {
-                    let _ = stdout.read_to_string(&mut out);
+                if !status.success() {
+                    return Err(format!("git exited with {status}"));
                 }
-                return if status.success() {
-                    Ok(out)
-                } else {
-                    Err(format!("git exited with {status}"))
-                };
+                return got
+                    .recv_timeout(until.saturating_duration_since(std::time::Instant::now()))
+                    .map_err(|_| "git's output was not read".to_string());
             }
             None if std::time::Instant::now() >= until => {
                 let _ = child.kill();
@@ -146,8 +390,66 @@ fn git_within(dir: &Path, args: &[&std::ffi::OsStr], secs: u64) -> Result<String
     }
 }
 
+fn git_words(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let args: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_ref()).collect();
+    git_within(dir, &args, GIT_SECS)
+}
+
+fn no_rev(dir: &Path, rev: &str) -> Result<bool, String> {
+    git_words(dir, &["rev-parse", "--revs-only", rev]).map(|out| out.trim().is_empty())
+}
+
+fn worktree_list(project: &Path) -> Result<String, String> {
+    git_words(project, &["worktree", "list", "--porcelain"])
+}
+
+fn real_path(path: &Path) -> PathBuf {
+    path.parent()
+        .zip(path.file_name())
+        .and_then(|(dir, name)| Some(dir.canonicalize().ok()?.join(name)))
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
+fn drop_folder(project: &Path, folder: &Path, force: &[&str]) -> Result<(), String> {
+    let mut args: Vec<&std::ffi::OsStr> = vec!["worktree".as_ref(), "remove".as_ref()];
+    args.extend(force.iter().map(std::ffi::OsStr::new));
+    args.push(folder.as_os_str());
+    let Err(error) = git_within(project, &args, GIT_SECS) else {
+        return Ok(());
+    };
+    let at = real_path(folder);
+    let listed = worktree_list(project)?
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .any(|line| real_path(Path::new(line)) == at);
+    if folder.exists() || listed {
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn delete_branch(project: &Path, branch: &str, judged: &str) -> Result<(), String> {
+    let full = format!("refs/heads/{branch}");
+    if worktree_list(project)?
+        .lines()
+        .any(|line| line.strip_prefix("branch ") == Some(full.as_str()))
+    {
+        return Err(format!("{branch} is checked out"));
+    }
+    git_words(project, &["update-ref", "-d", &full, judged])?;
+    let section = format!("branch.{branch}");
+    let _ = git_words(project, &["config", "--remove-section", &section]);
+    Ok(())
+}
+
 impl Worktrees for GitWorktrees {
-    fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), String> {
+    fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), AddError> {
+        let failed = |e| format!("git worktree add {branch} from {base} failed: {e}");
+        let Some(_adding) = Adding::claim(folder) else {
+            return Err(failed("another start is adding it".to_string()).into());
+        };
+        let own = format!("refs/heads/{branch}");
+        let ours = !folder.exists() && no_rev(project, &own).map_err(failed)?;
         let args: [&std::ffi::OsStr; 7] = [
             "worktree".as_ref(),
             "add".as_ref(),
@@ -157,44 +459,111 @@ impl Worktrees for GitWorktrees {
             folder.as_os_str(),
             base.as_ref(),
         ];
-        git_within(project, &args, GIT_SECS)
-            .map(|_| ())
-            .map_err(|e| format!("git worktree add {branch} from {base} failed: {e}"))
+        let Err(error) = git_within(project, &args, GIT_SECS) else {
+            return Ok(());
+        };
+        Err(AddError {
+            why: failed(error),
+            no_base: no_rev(project, base) == Ok(true),
+            left: ours && self.undo_add(project, branch, folder).is_err(),
+        })
     }
 
     fn head(&self, folder: &Path) -> Option<String> {
         let args: [&std::ffi::OsStr; 2] = ["rev-parse".as_ref(), "HEAD".as_ref()];
         let sha = git_within(folder, &args, GIT_SECS).ok()?.trim().to_string();
-        (sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
+        (matches!(sha.len(), 40 | 64) && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
+    }
+
+    fn in_place(&self, project: &Path, folder: &Path) -> Result<bool, String> {
+        commit::in_place(project, folder, &[])
     }
 
     fn clean(&self, folder: &Path) -> bool {
-        let args: [&std::ffi::OsStr; 3] = [
-            "status".as_ref(),
-            "--porcelain".as_ref(),
-            "--untracked-files=all".as_ref(),
-        ];
-        git_within(folder, &args, GIT_SECS).is_ok_and(|out| out.trim().is_empty())
+        self.changed(folder) == Ok(false)
+    }
+
+    fn changed(&self, folder: &Path) -> Result<bool, String> {
+        commit::changed(folder, &[])
+    }
+
+    fn commit(&self, work: &Work<'_>) -> Result<(), NotCommitted> {
+        commit::commit(work, &[])
     }
 
     fn tree(&self, repo: &Path, rev: &str) -> Option<Box<dyn Files>> {
         Some(Box::new(GitTree {
             repo: repo.to_path_buf(),
             rev: rev.to_string(),
+            blobs: RefCell::default(),
+            failed: RefCell::default(),
         }))
     }
 
     fn remove(&self, project: &Path, branch: &str, folder: &Path) -> Result<(), String> {
-        let gone: [&std::ffi::OsStr; 4] = [
-            "worktree".as_ref(),
-            "remove".as_ref(),
-            "--force".as_ref(),
-            folder.as_os_str(),
+        let full = format!("refs/heads/{branch}");
+        let tip = git_words(project, &["rev-parse", "--verify", "--quiet", &full]).ok();
+        if self.holds_work(project, branch, folder) {
+            return Err(format!("{} holds work, kept", folder.display()));
+        }
+        drop_folder(project, folder, &[])?;
+        match tip {
+            Some(judged) => delete_branch(project, branch, judged.trim()),
+            None => Ok(()),
+        }
+    }
+
+    fn discard(&self, project: &Path, branch: &str, folder: &Path) -> Result<(), String> {
+        drop_folder(project, folder, &["--force"])?;
+        git_words(project, &["branch", "-D", branch]).map(|_| ())
+    }
+
+    fn undo_add(&self, project: &Path, branch: &str, folder: &Path) -> Result<(), String> {
+        if folder.exists() {
+            std::fs::remove_dir_all(folder).map_err(|e| e.to_string())?;
+        }
+        drop_folder(project, folder, &["--force", "--force"])?;
+        self.remove(project, branch, folder)
+    }
+
+    fn branch_exists(&self, project: &Path, branch: &str) -> bool {
+        let full = format!("refs/heads/{branch}");
+        let args: [&std::ffi::OsStr; 4] = [
+            "show-ref".as_ref(),
+            "--verify".as_ref(),
+            "--quiet".as_ref(),
+            full.as_ref(),
         ];
-        let tree = git_within(project, &gone, GIT_SECS);
-        let drop: [&std::ffi::OsStr; 3] = ["branch".as_ref(), "-D".as_ref(), branch.as_ref()];
-        let branch = git_within(project, &drop, GIT_SECS);
-        tree.and(branch).map(|_| ())
+        git_within(project, &args, GIT_SECS).is_ok()
+    }
+
+    fn holds_work(&self, project: &Path, branch: &str, folder: &Path) -> bool {
+        let there = folder.exists();
+        let placed = there && self.in_place(project, folder) == Ok(true);
+        if there && !(placed && commit::untouched(folder, &[])) {
+            return true;
+        }
+        let (own, others) = (
+            format!("refs/heads/{branch}"),
+            format!("--exclude={branch}"),
+        );
+        if !there && no_rev(project, &own) == Ok(true) {
+            return false;
+        }
+        let mut args = vec!["rev-list", "--count", own.as_str()];
+        if there {
+            args.push("HEAD");
+        }
+        args.extend([
+            "--not",
+            others.as_str(),
+            "--branches",
+            "--remotes",
+            "--tags",
+        ]);
+        let args: Vec<&std::ffi::OsStr> = args.into_iter().map(|a| a.as_ref()).collect();
+        let at = if there { folder } else { project };
+        !git_within(at, &args, GIT_SECS).is_ok_and(|count| count.trim() == "0")
     }
 }
 
@@ -225,7 +594,11 @@ pub fn folder_for(data_dir: &Path, branch: &str) -> PathBuf {
 }
 
 pub fn delegate_args(pick: &Pick, folder: &Path, brief: &Path, fingerprint: &str) -> Vec<String> {
-    delegate_args_for(pick, folder, brief, format!("make {fingerprint} a check"))
+    delegate_args_for(pick, folder, brief, reason_for(fingerprint))
+}
+
+fn reason_for(fingerprint: &str) -> String {
+    format!("make {fingerprint} a check")
 }
 
 pub fn delegate_args_for(pick: &Pick, folder: &Path, brief: &Path, reason: String) -> Vec<String> {
@@ -263,11 +636,26 @@ impl Launcher {
         }
     }
 
-    pub fn pick(&self, tool: Option<&str>) -> Result<Pick, String> {
+    fn pool(&self) -> Result<&Arc<dyn Picker>, String> {
         self.picker
             .get()
             .ok_or_else(|| "no Delegation pool on this daemon".to_string())
-            .and_then(|picker| pick_of(&picker.picks(ROLE), tool))
+    }
+
+    pub fn pick(&self, tool: Option<&str>) -> Result<Pick, String> {
+        let pool = self.pool()?;
+        pick_of(&pool.picks(ROLE), tool).map_err(|why| with_off(pool.as_ref(), tool, why))
+    }
+
+    pub fn pick_with_room(&self, tool: Option<&str>) -> Result<Pick, String> {
+        let pool = self.pool()?;
+        pool.with_room(ROLE)
+            .and_then(|picks| pick_of(&picks, tool))
+            .map_err(|why| with_off(pool.as_ref(), tool, why))
+    }
+
+    pub fn turned_off(&self) -> bool {
+        self.picker.get().is_some_and(|picker| picker.turned_off())
     }
 
     pub fn builder_for(
@@ -370,23 +758,42 @@ impl Launcher {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         worktrees.add(&root, branch, folder, BASE)?;
+        let base = worktrees.head(folder);
         let args = delegate_args(pick, folder, brief, &row.fingerprint);
         let (project, fingerprint) = (row.project.clone(), row.fingerprint.clone());
         let (folder, mine) = (folder.to_path_buf(), branch.to_string());
         let handle = std::thread::spawn(move || {
-            let (code, _, err) = runner.run(&args);
-            let head = worktrees.head(&folder);
+            let (mut code, _, mut err) = runner.run(&args);
+            if code == 0 && runner.stopped() {
+                (code, err) = (-1, t::settings::checks_upgrades_stopped().to_string());
+            }
+            let work = Work {
+                project: &root,
+                folder: &folder,
+                branch: &mine,
+                base: base.as_deref(),
+                message: &reason_for(&fingerprint),
+            };
+            let saved = match code {
+                0 => worktrees.commit(&work),
+                _ => Ok(()),
+            };
+            let head = worktrees.head_in_place(&root, &folder);
             let _ = ledger.update(&project, &fingerprint, |row| {
                 let Some(builder) = row.builder.as_mut().filter(|b| b.branch == mine) else {
                     return Ok(());
                 };
                 builder.code = Some(code);
                 builder.head = head;
-                if code == 0 {
+                if let Err(not) = saved {
+                    builder.state = BuildState::Failed;
+                    builder.error = Some(not.why());
+                } else if code == 0 {
                     builder.state = BuildState::Done;
                 } else {
                     builder.state = BuildState::Failed;
-                    builder.error = err.lines().last().map(|l| l.chars().take(300).collect());
+                    let said = crate::search_redact::mask(&err);
+                    builder.error = said.lines().last().map(|l| l.chars().take(300).collect());
                 }
                 Ok(())
             });
@@ -421,3 +828,7 @@ impl Launcher {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "mistakes_build_tests.rs"]
+mod checks_mistakes_build_tests;

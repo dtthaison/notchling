@@ -4143,6 +4143,12 @@ pub mod words {
             CHECKS_UPGRADES_DECLINED.get()
         }
 
+        pub const CHECKS_UPGRADES_WAITING: Text = Text(0x1541ceea);
+
+        pub fn checks_upgrades_waiting() -> &'static str {
+            CHECKS_UPGRADES_WAITING.get()
+        }
+
         pub const CHECKS_UPGRADES_BUSY: Text = Text(0x4fe13312);
 
         pub fn checks_upgrades_busy() -> &'static str {
@@ -4189,6 +4195,54 @@ pub mod words {
             CHECKS_UPGRADES_DIRTY.get()
         }
 
+        pub fn checks_upgrades_uncommitted(why: &str) -> String {
+            crate::format(Text(0x81def39a), &[Arg::Str(why)])
+        }
+
+        pub fn checks_commit_secret(files: &str) -> String {
+            crate::format(Text(0x77f98d87), &[Arg::Str(files)])
+        }
+
+        pub const CHECKS_COMMIT_MOVED: Text = Text(0x33bf8d06);
+
+        pub fn checks_commit_moved() -> &'static str {
+            CHECKS_COMMIT_MOVED.get()
+        }
+
+        pub const CHECKS_COMMIT_TOO_BIG: Text = Text(0xdc282cd8);
+
+        pub fn checks_commit_too_big() -> &'static str {
+            CHECKS_COMMIT_TOO_BIG.get()
+        }
+
+        pub fn checks_commit_nested(path: &str) -> String {
+            crate::format(Text(0xffcfe29c), &[Arg::Str(path)])
+        }
+
+        pub const CHECKS_UPGRADES_STOPPED: Text = Text(0xbeca01fc);
+
+        pub fn checks_upgrades_stopped() -> &'static str {
+            CHECKS_UPGRADES_STOPPED.get()
+        }
+
+        pub const CHECKS_UPGRADES_PUT_OFF: Text = Text(0x54a5f2c8);
+
+        pub fn checks_upgrades_put_off() -> &'static str {
+            CHECKS_UPGRADES_PUT_OFF.get()
+        }
+
+        pub const CHECKS_UPGRADES_NOT_ON_CARD: Text = Text(0x58a589d7);
+
+        pub fn checks_upgrades_not_on_card() -> &'static str {
+            CHECKS_UPGRADES_NOT_ON_CARD.get()
+        }
+
+        pub const CHECKS_UPGRADES_YES_OLD: Text = Text(0x12123e6e);
+
+        pub fn checks_upgrades_yes_old() -> &'static str {
+            CHECKS_UPGRADES_YES_OLD.get()
+        }
+
         pub fn checks_upgrades_on_base(item: &str) -> String {
             crate::format(Text(0x8b2b0ec8), &[Arg::Str(item)])
         }
@@ -4213,6 +4267,26 @@ pub mod words {
 
         pub fn checks_upgrades_no_delegate() -> &'static str {
             CHECKS_UPGRADES_NO_DELEGATE.get()
+        }
+
+        pub fn checks_upgrades_no_room(why: &str) -> String {
+            crate::format(Text(0x4742a5ac), &[Arg::Str(why)])
+        }
+
+        pub fn checks_upgrades_kept(why: &str, places: &str) -> String {
+            crate::format(Text(0x32d363bf), &[Arg::Str(why), Arg::Str(places)])
+        }
+
+        pub fn checks_upgrades_limit_tries(tries: &str) -> String {
+            crate::format(Text(0x70c1c1f6), &[Arg::Str(tries)])
+        }
+
+        pub fn checks_upgrades_limit_tries_kept(tries: &str, branches: &str) -> String {
+            crate::format(Text(0x328488d5), &[Arg::Str(tries), Arg::Str(branches)])
+        }
+
+        pub fn checks_upgrades_kept_place(branch: &str, folder: &str) -> String {
+            crate::format(Text(0x02107039), &[Arg::Str(branch), Arg::Str(folder)])
         }
 
         pub const CHECKS_UPGRADES_ANSWER: Text = Text(0x355d75c9);
@@ -4263,6 +4337,16 @@ pub mod words {
 
         pub fn checks_upgrades_no_changes() -> &'static str {
             CHECKS_UPGRADES_NO_CHANGES.get()
+        }
+
+        pub fn checks_upgrades_unread(why: &str) -> String {
+            crate::format(Text(0x361a3d64), &[Arg::Str(why)])
+        }
+
+        pub const CHECKS_UPGRADES_NEVER_READ: Text = Text(0x3e30708a);
+
+        pub fn checks_upgrades_never_read() -> &'static str {
+            CHECKS_UPGRADES_NEVER_READ.get()
         }
 
         pub fn checks_upgrades_pull_asked(card: &str) -> String {
@@ -5678,19 +5762,34 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-filled", Body::Plain("Ready for Delivery")),
         ("settings-checks-upgrades-landed", Body::Plain("Landed")),
         ("settings-checks-upgrades-declined", Body::Plain("Not now")),
+        ("settings-checks-upgrades-waiting", Body::Plain("Waiting")),
         ("settings-checks-upgrades-busy", Body::Plain("A builder is already on this upgrade.")),
         ("settings-checks-upgrades-taken", Body::Plain("Another builder took this upgrade.")),
         ("settings-checks-upgrades-done", Body::Plain("This upgrade is already done or waiting to land.")),
         ("settings-checks-upgrades-open", Body::Plain("A card for this upgrade is already open.")),
         ("settings-checks-upgrades-not-declinable", Body::Plain("An upgrade cannot be put off while running, after landing or while waiting for its first pull request.")),
         ("settings-checks-upgrades-unflipped", Body::Parts(&[Part::Str(0), Part::Lit(" is still not present.")])),
-        ("settings-checks-upgrades-no-commit", Body::Plain("The builder committed nothing.")),
+        ("settings-checks-upgrades-no-commit", Body::Plain("The builder changed nothing.")),
         ("settings-checks-upgrades-dirty", Body::Plain("The builder left changes it did not commit.")),
+        ("settings-checks-upgrades-uncommitted", Body::Parts(&[Part::Lit("Notchling couldn't commit the builder's change yet and tries again every 10 minutes: "), Part::Str(0)])),
+        ("settings-checks-commit-secret", Body::Parts(&[Part::Lit("The change seems to hold a secret, so Notchling did not commit it: "), Part::Str(0)])),
+        ("settings-checks-commit-moved", Body::Plain("The folder is no longer on the job's own branch, so Notchling did not commit the change.")),
+        ("settings-checks-commit-too-big", Body::Plain("The change is too big for Notchling to check, so it was not committed.")),
+        ("settings-checks-commit-nested", Body::Parts(&[Part::Lit("The folder holds another git repository, so Notchling did not commit the change: "), Part::Str(0)])),
+        ("settings-checks-upgrades-stopped", Body::Plain("The builder stopped unexpectedly.")),
+        ("settings-checks-upgrades-put-off", Body::Plain("You chose Not Now for this job.")),
+        ("settings-checks-upgrades-not-on-card", Body::Plain("This job is not on the setup card you allowed.")),
+        ("settings-checks-upgrades-yes-old", Body::Plain("Your yes is over 7 days old; run setup again.")),
         ("settings-checks-upgrades-on-base", Body::Parts(&[Part::Str(0), Part::Lit(" is already present on the main branch.")])),
         ("settings-checks-upgrades-no-fit", Body::Parts(&[Part::Str(0), Part::Lit(" does not fit this project.")])),
         ("settings-checks-upgrades-no-data", Body::Plain("Checks has no data folder.")),
         ("settings-checks-upgrades-no-builder", Body::Plain("No builder on this daemon.")),
         ("settings-checks-upgrades-no-delegate", Body::Plain("No delegate on this daemon.")),
+        ("settings-checks-upgrades-no-room", Body::Parts(&[Part::Lit("No account can run this job now: "), Part::Str(0)])),
+        ("settings-checks-upgrades-kept", Body::Parts(&[Part::Str(0), Part::Lit(" (what it did so far is kept: "), Part::Str(1), Part::Lit(")")])),
+        ("settings-checks-upgrades-limit-tries", Body::Parts(&[Part::Lit("The builder reached an account's limit "), Part::Str(0), Part::Lit(" times, so this job ended.")])),
+        ("settings-checks-upgrades-limit-tries-kept", Body::Parts(&[Part::Lit("The builder reached an account's limit "), Part::Str(0), Part::Lit(" times, so this job ended. Its work is kept on: "), Part::Str(1)])),
+        ("settings-checks-upgrades-kept-place", Body::Parts(&[Part::Str(0), Part::Lit(" in "), Part::Str(1)])),
         ("settings-checks-upgrades-answer", Body::Plain("The answer is start, not_now or open.")),
         ("settings-checks-upgrades-needs-job", Body::Parts(&[Part::Str(0), Part::Lit(" needs a job id.")])),
         ("settings-checks-upgrades-unknown", Body::Parts(&[Part::Lit("No upgrade job "), Part::Str(0), Part::Lit(".")])),
@@ -5700,6 +5799,8 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-no-remote", Body::Plain("The project has no GitHub remote, so there is nowhere to open a pull request.")),
         ("settings-checks-upgrades-no-pulls", Body::Plain("Opening pull requests is not set up on this daemon.")),
         ("settings-checks-upgrades-no-changes", Body::Plain("The upgrade's branch changes nothing against the main branch.")),
+        ("settings-checks-upgrades-unread", Body::Parts(&[Part::Lit("The builder's commit couldn't be read yet and is checked again every 10 minutes: "), Part::Str(0)])),
+        ("settings-checks-upgrades-never-read", Body::Plain("The builder's commit couldn't be read for 24 hours, so this job ended without a check.")),
         ("settings-checks-upgrades-pull-asked", Body::Parts(&[Part::Lit("Asked on an Inbox card to open the pull request: "), Part::Str(0)])),
         ("settings-checks-upgrades-pull", Body::Parts(&[Part::Lit("Pull request #"), Part::Str(0)])),
         ("settings-checks-upgrades-open-pull", Body::Plain("Open Pull Request")),

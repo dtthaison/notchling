@@ -85,16 +85,23 @@ pub fn parse(list: bool, args: &[String], cwd: &Path) -> Result<Args, String> {
     })
 }
 
+pub(crate) fn waits_text(row: &Value) -> Option<&'static str> {
+    (row["waitsFor"] == "sessions").then(t::chat::acting_off)
+}
+
 fn run_text(row: &Value) -> String {
-    format!(
-        "{}  {}  {}",
+    let error = row["error"].as_str().or(row["builder"]["error"].as_str());
+    let mut line = vec![
         row["job"].as_str().unwrap_or("?"),
         row["state"].as_str().unwrap_or("?"),
-        row["builder"]["branch"].as_str().unwrap_or(""),
-    )
+    ];
+    let more = [row["builder"]["branch"].as_str(), error, waits_text(row)];
+    line.extend(more.into_iter().flatten().filter(|s| !s.is_empty()));
+    line.join("  ")
 }
 
 pub fn text_for(reply: &Value) -> String {
+    let waiting = reply["waiting"].as_array().cloned().unwrap_or_default();
     if let Some(jobs) = reply["jobs"].as_array() {
         let mut lines: Vec<String> = jobs
             .iter()
@@ -110,18 +117,33 @@ pub fn text_for(reply: &Value) -> String {
                 )
             })
             .collect();
-        if lines.is_empty() {
+        let runs = reply["runs"].as_array().cloned().unwrap_or_default();
+        if lines.is_empty() && runs.is_empty() && waiting.is_empty() {
             lines.push(t::settings::checks_upgrades_none().to_string());
         }
-        let runs = reply["runs"].as_array().cloned().unwrap_or_default();
         if !runs.is_empty() {
-            lines.push(String::new());
+            if !lines.is_empty() {
+                lines.push(String::new());
+            }
             lines.extend(runs.iter().map(run_text));
+        }
+        if !waiting.is_empty() {
+            if !lines.is_empty() {
+                lines.push(String::new());
+            }
+            lines.extend(waiting.iter().map(run_text));
         }
         return lines.join("\n");
     }
     if let Some(runs) = reply["runs"].as_array() {
-        return runs.iter().map(run_text).collect::<Vec<_>>().join("\n");
+        let mut lines: Vec<String> = runs.iter().map(run_text).collect();
+        if !waiting.is_empty() {
+            if !lines.is_empty() {
+                lines.push(String::new());
+            }
+            lines.extend(waiting.iter().map(run_text));
+        }
+        return lines.join("\n");
     }
     let mut lines = vec![run_text(&reply["upgrade"])];
     if let Some(number) = reply["upgrade"]["builder"]["pull"].as_u64() {
@@ -233,5 +255,17 @@ mod tests {
         );
         assert!(opened.contains(&t::settings::checks_upgrades_pull("9")));
         assert!(opened.contains("https://github.com/o/r/pull/9"));
+        let waiting = text_for(
+            &json!({"jobs": [], "runs": [], "waiting": [{"job": "rust.rustfmt", "state": "waiting"}]}),
+        );
+        assert_eq!(waiting, "rust.rustfmt  waiting");
+        let refused = text_for(&json!({"runs": [
+            {"job": "rust.x", "state": "failed", "error": "it moved"},
+            {"job": "rust.y", "state": "failed", "builder": {"branch": "agent/y", "error": "it broke"}},
+        ]}));
+        assert_eq!(
+            refused,
+            "rust.x  failed  it moved\nrust.y  failed  agent/y  it broke"
+        );
     }
 }

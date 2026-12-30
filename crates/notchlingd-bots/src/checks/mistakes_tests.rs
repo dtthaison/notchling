@@ -180,7 +180,7 @@ impl crate::checks_mistakes_build::Worktrees for FakeWorktrees {
         branch: &str,
         folder: &std::path::Path,
         base: &str,
-    ) -> Result<(), String> {
+    ) -> Result<(), crate::checks_mistakes_build::AddError> {
         self.bases.lock().unwrap().push(base.to_string());
         self.added.lock().unwrap().push((
             project.to_path_buf(),

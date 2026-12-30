@@ -1,10 +1,10 @@
 use super::alerts::alert_actions;
 use super::kinds::{
-    spec, ACCOUNT, AGENT_MCP, APP_UPDATE, AUTONOMY, BOT_CHANGE, CHECKS_APPROVE, CLAUDE_MCP,
-    CLUSTER, COST_PROFILE, DELIVERY_TRAIN, DISK_CLEAN, DISPATCH, ENDPOINT, FILE_EDIT, GITHUB_APP,
-    INSTALL, JOB, JOB_STOP, MACHINE, MODEL, OUTBOX, OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION,
-    SESSION_STOP, SETTING, SWITCH, UPDATE, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY,
-    WORK_STEER,
+    spec, ACCOUNT, AGENT_MCP, APP_UPDATE, AUTONOMY, BOT_CHANGE, CHECKS_APPROVE, CHECKS_SETUP,
+    CLAUDE_MCP, CLUSTER, COST_PROFILE, DELIVERY_TRAIN, DISK_CLEAN, DISPATCH, ENDPOINT, FILE_EDIT,
+    GITHUB_APP, INSTALL, JOB, JOB_STOP, MACHINE, MODEL, OUTBOX, OUTPUT_CHANGE, PLAN,
+    SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE, WORK_APPROVE, WORK_PRIORITY,
+    WORK_REJECT, WORK_RETRY, WORK_STEER,
 };
 use super::model::{AnswerOn, Consent};
 use crate::inbox::{Action, ActionId, Item, Kind, Place, Source, State};
@@ -244,6 +244,7 @@ pub fn title_of(row: &Consent) -> String {
         }
         DELIVERY_TRAIN => format!("{who} asks to turn on the delivery train"),
         CHECKS_APPROVE => format!("{who} asks you to approve a check set"),
+        CHECKS_SETUP => format!("{who} asks to set up a project"),
         FILE_EDIT => format!("{who} asks you to edit {}", file_name(&row.target)),
         GITHUB_APP => github_title(row, who),
         OUTBOX => outbox_title(row, who),
@@ -343,7 +344,7 @@ pub fn detail_of(row: &Consent) -> String {
         CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL | BOT_CHANGE
         | WORK_APPROVE | WORK_REJECT | WORK_RETRY | WORK_PRIORITY | WORK_STEER | PLAN
         | OUTPUT_CHANGE | ENDPOINT | AGENT_MCP | DELIVERY_TRAIN | CLAUDE_MCP | CHECKS_APPROVE
-        | GITHUB_APP | OUTBOX | AUTONOMY | DISK_CLEAN => {
+        | CHECKS_SETUP | GITHUB_APP | OUTBOX | AUTONOMY | DISK_CLEAN => {
             "Open the card on your Mac to read what it would do.".to_string()
         }
         _ => String::new(),

@@ -17,6 +17,7 @@ pub enum Family {
     Update,
     Install,
     Cost,
+    ChecksSetup,
     Model,
     Bots,
     Work,
@@ -30,6 +31,7 @@ impl Family {
             "update" => Some(Family::Update),
             "install" => Some(Family::Install),
             "cost_profile" => Some(Family::Cost),
+            "checks_setup" => Some(Family::ChecksSetup),
             "model" => Some(Family::Model),
             "bot_change" => Some(Family::Bots),
             "endpoint" | "agent_mcp" | "claude_mcp" | "delivery_train" | "checks_approve"
@@ -40,7 +42,7 @@ impl Family {
     }
 
     pub fn has_parts(self) -> bool {
-        matches!(self, Family::Install | Family::Cost)
+        matches!(self, Family::Install | Family::Cost | Family::ChecksSetup)
     }
 }
 
@@ -64,6 +66,10 @@ pub struct Part {
     pub notes: Vec<String>,
     pub fields: Vec<Field>,
     pub also: Vec<String>,
+    pub title: Option<String>,
+    pub why: Option<String>,
+    pub size: Option<String>,
+    pub default_ticked: bool,
     pub kept: bool,
 }
 
@@ -123,8 +129,18 @@ pub fn parts_of(view: &Value, unticked: &HashSet<String>) -> Vec<Part> {
         .flatten()
         .filter_map(|part| {
             let id = text(part, "id")?;
+            let default_ticked = part.get("ticked").and_then(Value::as_bool).unwrap_or(true);
+            let kept = if default_ticked {
+                !unticked.contains(&id)
+            } else {
+                unticked.contains(&id)
+            };
             Some(Part {
-                kept: !unticked.contains(&id),
+                kept,
+                default_ticked,
+                title: text(part, "title"),
+                why: text(part, "why"),
+                size: text(part, "size"),
                 path: text(part, "path").unwrap_or_default(),
                 tool: text(part, "tool").unwrap_or_default(),
                 change: text(part, "change").unwrap_or_default(),
@@ -546,6 +562,8 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         ),
         "consent-checks-setup-hook" => t::consent::checks_setup_hook().to_owned(),
         "consent-checks-setup-worktrees" => t::consent::checks_setup_worktrees().to_owned(),
+        "consent-checks-setup-jobs-note" => t::consent::checks_setup_jobs_note().to_owned(),
+        "consent-checks-setup-jobs-unread" => t::consent::checks_setup_jobs_unread().to_owned(),
         "consent-checks-gate-off" => {
             t::consent::checks_gate_off(&whole(args, "project", card::PROJECT)?)
         }
@@ -780,12 +798,89 @@ pub fn applied_note(reply: &Value, parts: &[Part]) -> Option<String> {
                 parts
                     .iter()
                     .find(|p| p.id == id)
-                    .map(|p| p.path.clone())
-                    .filter(|p| !p.is_empty())
+                    .and_then(|p| {
+                        p.title
+                            .clone()
+                            .filter(|t| !t.is_empty())
+                            .or_else(|| (!p.path.is_empty()).then(|| p.path.clone()))
+                    })
                     .unwrap_or_else(|| id.to_owned())
             })
             .collect()
     };
+    let setup_card = parts.iter().any(|p| p.title.is_some());
+    if setup_card {
+        let needs_note = states.iter().any(|s| {
+            matches!(
+                s.get("state").and_then(Value::as_str),
+                Some("pending" | "skipped" | "failed")
+            )
+        });
+        if !needs_note {
+            return None;
+        }
+        let lines: Vec<String> = states
+            .iter()
+            .map(|entry| {
+                let id = entry.get("id").and_then(Value::as_str).unwrap_or("?");
+                let raw_title = parts
+                    .iter()
+                    .find(|p| p.id == id)
+                    .and_then(|p| {
+                        p.title
+                            .clone()
+                            .filter(|t| !t.is_empty())
+                            .or_else(|| (!p.path.is_empty()).then(|| p.path.clone()))
+                    })
+                    .unwrap_or_else(|| id.to_owned());
+                let title = crate::bots::reviews::plain(&raw_title, 120);
+                let state = entry.get("state").and_then(Value::as_str).unwrap_or("");
+                let state_word = match state {
+                    "done" => t::consent::checks_setup_part_state_done(),
+                    "started" => t::consent::checks_setup_part_state_started(),
+                    "queued" => t::consent::checks_setup_part_state_queued(),
+                    "pending" => t::consent::checks_setup_part_state_pending(),
+                    "skipped" => t::consent::checks_setup_part_state_skipped(),
+                    "failed" => t::consent::checks_setup_part_state_failed(),
+                    other => other,
+                };
+                let reason = entry
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty());
+                let error = entry
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty());
+                let detail = match (state, reason, error) {
+                    ("pending", Some("pending_gate"), _) => {
+                        let step = entry
+                            .get("failedStep")
+                            .and_then(Value::as_str)
+                            .unwrap_or("check");
+                        let step = crate::bots::reviews::plain(step, 64);
+                        Some(t::consent::checks_setup_part_reason_pending_gate(&step))
+                    }
+                    (_, Some("already_taken"), _) => {
+                        Some(t::consent::checks_setup_part_reason_already_taken().to_owned())
+                    }
+                    (_, _, Some(err)) => Some(crate::bots::reviews::plain(err, 160)),
+                    (_, Some("stale"), None) => {
+                        Some(t::consent::checks_setup_part_reason_stale().to_owned())
+                    }
+                    (_, Some(other), None) => Some(crate::bots::reviews::plain(other, 64)),
+                    (_, None, None) => None,
+                };
+                match detail {
+                    Some(detail) if !detail.is_empty() => {
+                        t::consent::checks_setup_part_line_detail(&title, state_word, &detail)
+                    }
+                    _ => t::consent::checks_setup_part_line(&title, state_word),
+                }
+            })
+            .collect();
+        return (!lines.is_empty()).then(|| lines.join("\n"));
+    }
     let stale = of("stale");
     if !stale.is_empty() {
         return Some(stale_note(&stale));

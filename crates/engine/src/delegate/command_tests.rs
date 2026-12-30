@@ -762,6 +762,11 @@ mod said_out {
             1,
             "the second call never started agy"
         );
+        let args = ["agy", "--model", "gemini-4-hydrogen", "--json", "--", "x"];
+        let typed = delegate(&rig, &args, None);
+        let said = crate::delegate::outcome::from_json(&typed.out).expect("an outcome");
+        assert!(said.never_started(), "{}", typed.out);
+        assert!(said.error.unwrap().contains("can't run now"));
     }
 
     #[test]
