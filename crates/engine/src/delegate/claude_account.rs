@@ -236,7 +236,7 @@ pub fn pick_in(
                 .iter()
                 .map(|(_, account)| seat_of(account, pool))
                 .collect();
-            let ranking = pool::rank(Tool::Claude, "", &seats, caller, true, now);
+            let ranking = pool::rank_main_last(Tool::Claude, "", &seats, caller, now);
             match ranking.best {
                 Some(best) => {
                     let account = ready

@@ -226,3 +226,43 @@ fn a_row_without_the_week_reset_still_reads_and_writes_as_before() {
     let new = serde_json::to_string(&two_pools("a", (1.0, DAY), (1.0, DAY))).unwrap_or_default();
     assert_eq!(new.matches("weekResetsAt").count(), 3, "{new}");
 }
+
+fn main_last(accounts: &[PoolAccount]) -> String {
+    rank_main_last(Tool::Claude, "", accounts, None, NOW)
+        .best
+        .map(|s| s.id)
+        .unwrap_or_default()
+}
+
+#[test]
+fn the_main_account_is_taken_only_when_no_other_has_room() {
+    let main = PoolAccount {
+        active: true,
+        ..account("main", 5.0, 10.0, Some(HOUR))
+    };
+    let helper = account("helper", 60.0, 60.0, Some(6.0 * DAY));
+    let full = account("full", 0.0, 100.0, Some(DAY));
+    assert_eq!(picked(&[main.clone(), helper.clone()]), "main");
+    assert_eq!(main_last(&[main.clone(), helper]), "helper");
+    assert_eq!(main_last(&[main.clone(), full]), "main");
+    assert_eq!(main_last(&[main]), "main");
+}
+
+#[test]
+fn a_helper_that_asks_is_not_given_its_own_job_while_another_has_room() {
+    let main = PoolAccount {
+        active: true,
+        ..account("main", 5.0, 10.0, Some(HOUR))
+    };
+    let asks = account("asks", 5.0, 5.0, Some(DAY));
+    let other = account("other", 60.0, 60.0, Some(6.0 * DAY));
+    let pick = |accounts: &[PoolAccount]| {
+        rank_main_last(Tool::Claude, "", accounts, Some("asks"), NOW)
+            .best
+            .map(|s| s.id)
+            .unwrap_or_default()
+    };
+    assert_eq!(pick(&[main.clone(), asks.clone(), other]), "other");
+    assert_eq!(pick(&[main, asks.clone()]), "main");
+    assert_eq!(pick(&[asks]), "asks");
+}

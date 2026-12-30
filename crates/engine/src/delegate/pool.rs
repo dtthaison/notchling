@@ -362,6 +362,25 @@ fn why_taken(first: &Waiting<'_>, queue: &[Waiting<'_>], now: f64) -> String {
     }
 }
 
+pub fn rank_main_last(
+    tool: Tool,
+    model: &str,
+    accounts: &[PoolAccount],
+    caller: Option<&str>,
+    now: f64,
+) -> Ranking {
+    let others: Vec<PoolAccount> = accounts
+        .iter()
+        .filter(|a| !a.active && caller != Some(a.id.as_str()))
+        .cloned()
+        .collect();
+    let first = rank(tool, model, &others, caller, true, now);
+    if first.best.is_some() {
+        return first;
+    }
+    rank(tool, model, accounts, caller, true, now)
+}
+
 pub fn rank(
     tool: Tool,
     model: &str,

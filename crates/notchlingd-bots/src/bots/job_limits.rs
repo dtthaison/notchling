@@ -38,7 +38,7 @@ pub fn job_reading_of(accounts: &[PoolAccount], now: f64) -> Result<Reading, NoA
         })
         .ok_or(NoAccount)?;
     let caller = accounts.iter().find(|a| a.active).map(|a| a.id.as_str());
-    let picked = pool::rank(Tool::Claude, "", accounts, caller, true, now)
+    let picked = pool::rank_main_last(Tool::Claude, "", accounts, caller, now)
         .best
         .and_then(|seat| on.iter().copied().find(|a| a.id == seat.id));
     Ok(picked.map_or_else(|| without_room(least), reading_of))
