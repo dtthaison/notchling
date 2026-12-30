@@ -4215,6 +4215,10 @@ pub mod words {
             CHECKS_COMMIT_TOO_BIG.get()
         }
 
+        pub fn checks_commit_nested(path: &str) -> String {
+            crate::format(Text(0xffcfe29c), &[Arg::Str(path)])
+        }
+
         pub const CHECKS_UPGRADES_STOPPED: Text = Text(0xbeca01fc);
 
         pub fn checks_upgrades_stopped() -> &'static str {
@@ -4267,6 +4271,22 @@ pub mod words {
 
         pub fn checks_upgrades_no_room(why: &str) -> String {
             crate::format(Text(0x4742a5ac), &[Arg::Str(why)])
+        }
+
+        pub fn checks_upgrades_kept(why: &str, places: &str) -> String {
+            crate::format(Text(0x32d363bf), &[Arg::Str(why), Arg::Str(places)])
+        }
+
+        pub fn checks_upgrades_limit_tries(tries: &str) -> String {
+            crate::format(Text(0x70c1c1f6), &[Arg::Str(tries)])
+        }
+
+        pub fn checks_upgrades_limit_tries_kept(tries: &str, branches: &str) -> String {
+            crate::format(Text(0x328488d5), &[Arg::Str(tries), Arg::Str(branches)])
+        }
+
+        pub fn checks_upgrades_kept_place(branch: &str, folder: &str) -> String {
+            crate::format(Text(0x02107039), &[Arg::Str(branch), Arg::Str(folder)])
         }
 
         pub const CHECKS_UPGRADES_ANSWER: Text = Text(0x355d75c9);
@@ -5755,6 +5775,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-commit-secret", Body::Parts(&[Part::Lit("The change seems to hold a secret, so Notchling did not commit it: "), Part::Str(0)])),
         ("settings-checks-commit-moved", Body::Plain("The folder is no longer on the job's own branch, so Notchling did not commit the change.")),
         ("settings-checks-commit-too-big", Body::Plain("The change is too big for Notchling to check, so it was not committed.")),
+        ("settings-checks-commit-nested", Body::Parts(&[Part::Lit("The folder holds another git repository, so Notchling did not commit the change: "), Part::Str(0)])),
         ("settings-checks-upgrades-stopped", Body::Plain("The builder stopped unexpectedly.")),
         ("settings-checks-upgrades-put-off", Body::Plain("You chose Not Now for this job.")),
         ("settings-checks-upgrades-not-on-card", Body::Plain("This job is not on the setup card you allowed.")),
@@ -5765,6 +5786,10 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-no-builder", Body::Plain("No builder on this daemon.")),
         ("settings-checks-upgrades-no-delegate", Body::Plain("No delegate on this daemon.")),
         ("settings-checks-upgrades-no-room", Body::Parts(&[Part::Lit("No account can run this job now: "), Part::Str(0)])),
+        ("settings-checks-upgrades-kept", Body::Parts(&[Part::Str(0), Part::Lit(" (what it did so far is kept: "), Part::Str(1), Part::Lit(")")])),
+        ("settings-checks-upgrades-limit-tries", Body::Parts(&[Part::Lit("The builder reached an account's limit "), Part::Str(0), Part::Lit(" times, so this job ended.")])),
+        ("settings-checks-upgrades-limit-tries-kept", Body::Parts(&[Part::Lit("The builder reached an account's limit "), Part::Str(0), Part::Lit(" times, so this job ended. Its work is kept on: "), Part::Str(1)])),
+        ("settings-checks-upgrades-kept-place", Body::Parts(&[Part::Str(0), Part::Lit(" in "), Part::Str(1)])),
         ("settings-checks-upgrades-answer", Body::Plain("The answer is start, not_now or open.")),
         ("settings-checks-upgrades-needs-job", Body::Parts(&[Part::Str(0), Part::Lit(" needs a job id.")])),
         ("settings-checks-upgrades-unknown", Body::Parts(&[Part::Lit("No upgrade job "), Part::Str(0), Part::Lit(".")])),

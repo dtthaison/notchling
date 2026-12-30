@@ -1,15 +1,18 @@
 use super::committed;
+use crate::checks_asks::setup_queue::{Back, Kept};
 use crate::checks_mistakes_build::commit::{NotCommitted, Work};
 use crate::checks_mistakes_build::{local_clone, Worktrees};
 use crate::checks_ops::ChecksOps;
 use crate::contract::BUSY;
-use notchling_engine::delegate::outcome::from_json;
+use notchling_engine::delegate::outcome::{from_json, Outcome as Said, NO_ROOM};
 use notchling_locale as t;
+use notchling_work::checks::config::sha256_hex;
 use notchling_work::checks::upgrades::{job, Job, JobState, Jobs, Outcome, Row, Unread};
 use std::path::{Path, PathBuf};
 use std::sync::MutexGuard;
 
 const JUDGE_MS: i64 = 86_400_000;
+const LIMIT_TRIES: u32 = 3;
 
 pub(crate) struct Ended {
     pub project: String,
@@ -21,12 +24,39 @@ pub(crate) struct Ended {
     pub err: String,
     pub refused: bool,
     pub never_ran: bool,
+    pub at_limit: bool,
     pub queued: bool,
+    pub marks: Option<String>,
     pub before: Option<Row>,
 }
 
 pub(crate) fn reason_for(job: &Job) -> String {
     format!("upgrade {}", job.id)
+}
+
+pub(crate) fn marks(folder: &Path) -> Option<String> {
+    let mut seen = Vec::new();
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(at) = folders.pop() {
+        for entry in std::fs::read_dir(&at).ok()? {
+            let entry = entry.ok()?;
+            let (path, about) = (entry.path(), entry.metadata().ok()?);
+            let (kind, mode) = (about.file_type(), about.permissions());
+            let file = (!kind.is_dir()).then(|| (about.len(), about.modified().ok()));
+            seen.push(format!("{path:?} {kind:?} {mode:?} {file:?}"));
+            if kind.is_dir() {
+                folders.push(path);
+            }
+        }
+    }
+    seen.sort_unstable();
+    Some(sha256_hex(seen.join("\n").as_bytes()))
+}
+
+enum Left {
+    Nothing,
+    Leftover,
+    Work,
 }
 
 struct Built<'a> {
@@ -60,7 +90,7 @@ impl Built<'_> {
         };
         Outcome {
             code,
-            head: trees.head(self.folder),
+            head: trees.head_in_place(work.project, self.folder),
             error: Some(error),
             after: None,
             unread: again.then_some(Unread { base: self.base }),
@@ -75,12 +105,15 @@ pub(crate) fn caught<T>(run: impl FnOnce() -> T) -> Option<T> {
 impl Ended {
     pub fn hear(&mut self, (code, out, err): (i32, String, String)) {
         let typed = from_json(&out);
-        let never_ran = code != 0 && typed.as_ref().is_some_and(|o| o.never_started());
+        let says = |ask: fn(&Said) -> bool| code != 0 && typed.as_ref().is_some_and(ask);
+        let no_start = says(Said::never_started);
+        let no_room = says(|said| said.code.as_deref() == Some(NO_ROOM));
         self.code = code;
-        self.never_ran = never_ran;
-        self.refused = code == BUSY || never_ran;
+        self.never_ran = (code == BUSY || no_start) && self.as_it_was();
+        self.at_limit = no_room && !self.never_ran;
+        self.refused = code == BUSY || no_start || no_room;
         let said = match typed {
-            _ if !never_ran && !err.trim().is_empty() => err,
+            _ if !(no_start || no_room) && !err.trim().is_empty() => err,
             Some(outcome) => outcome.error.unwrap_or_default(),
             None => out,
         };
@@ -111,12 +144,46 @@ impl Ended {
         store.finish(&self.project, self.job, &self.branch, outcome, clock())
     }
 
-    fn left_by_refusal(&self, trees: &dyn Worktrees, clone: &Path) -> bool {
+    fn as_it_was(&self) -> bool {
+        self.marks.is_some() && marks(&self.folder) == self.marks
+    }
+
+    fn clear(&self, trees: &dyn Worktrees, clone: &Path) -> Left {
         let (branch, folder) = (&self.branch, &self.folder);
-        if self.never_ran && self.base.is_some() && trees.head(folder) == self.base {
-            return trees.discard(clone, branch, folder).is_err();
+        let untouched = self.never_ran && self.as_it_was();
+        let at_base = || self.base.is_some() && trees.head_in_place(clone, folder) == self.base;
+        if untouched && at_base() {
+            return match trees.discard(clone, branch, folder) {
+                Ok(()) => Left::Nothing,
+                Err(_) => Left::Leftover,
+            };
         }
-        trees.remove(clone, branch, folder).is_err() && !trees.holds_work(clone, branch, folder)
+        match trees.remove(clone, branch, folder) {
+            Ok(()) => Left::Nothing,
+            Err(_) if untouched && !trees.holds_work(clone, branch, folder) => Left::Leftover,
+            Err(_) => Left::Work,
+        }
+    }
+
+    fn kept(&self) -> Kept {
+        Kept {
+            branch: self.branch.clone(),
+            folder: self.folder.display().to_string(),
+        }
+    }
+
+    fn give_up(&mut self, trees: &dyn Worktrees, mut kept: Vec<Kept>) {
+        let clone = local_clone(Path::new(&self.project));
+        if clone.is_none_or(|clone| trees.holds_work(&clone, &self.branch, &self.folder)) {
+            kept.push(self.kept());
+        }
+        let tries = LIMIT_TRIES.to_string();
+        let branches: Vec<String> = kept.into_iter().map(|k| k.branch).collect();
+        self.err = match branches.is_empty() {
+            true => t::settings::checks_upgrades_limit_tries(&tries),
+            false => t::settings::checks_upgrades_limit_tries_kept(&tries, &branches.join(", ")),
+        };
+        self.refused = false;
     }
 
     fn still_running(&self, store: &Jobs) -> bool {
@@ -150,11 +217,22 @@ impl ChecksOps {
         saved
     }
 
-    pub(crate) fn job_ended(&self, store: &Jobs, trees: &dyn Worktrees, ended: Ended) {
-        let (project, job, refused) = (ended.project.clone(), ended.job, ended.refused);
-        if refused && ended.queued && !self.left_queue(&project, &job.id) {
-            return self.wait_again(store, trees, ended);
+    fn after_last_try(&self, ended: &Ended) -> Option<Vec<Kept>> {
+        let queue = self.upgrades.setup_queue.as_ref()?;
+        let waiting = queue.waiting(Some(&ended.project)).ok()?;
+        let row = waiting.into_iter().find(|row| row.job == ended.job.id)?;
+        (ended.at_limit && row.limit_tries + 1 >= LIMIT_TRIES).then_some(row.kept)
+    }
+
+    pub(crate) fn job_ended(&self, store: &Jobs, trees: &dyn Worktrees, mut ended: Ended) {
+        let (project, job) = (ended.project.clone(), ended.job);
+        if ended.refused && ended.queued && !self.left_queue(&project, &job.id) {
+            match self.after_last_try(&ended) {
+                Some(kept) => ended.give_up(trees, kept),
+                None => return self.wait_again(store, trees, ended),
+            }
         }
+        let refused = ended.refused;
         let _ = self.save_end(store, trees, ended);
         if !refused {
             self.after_job_ended(&project, &job.id);
@@ -167,12 +245,16 @@ impl ChecksOps {
         if undone.is_err() && ended.still_running(store) {
             return self.unsaved().push(ended);
         }
-        let left = local_clone(Path::new(project))
-            .is_some_and(|clone| ended.left_by_refusal(trees, &clone));
+        let left = local_clone(Path::new(project)).map(|clone| ended.clear(trees, &clone));
         if let Some(queue) = &self.upgrades.setup_queue {
             let why = ended.err.lines().last().unwrap_or_default().to_string();
-            let left = left.then(|| branch.clone());
-            let _ = queue.put_back(project, &job.id, Some(why), left);
+            let back = Back {
+                why: Some(why),
+                leftover: matches!(left, Some(Left::Leftover)).then(|| branch.clone()),
+                kept: matches!(left, Some(Left::Work)).then(|| ended.kept()),
+                at_limit: ended.at_limit,
+            };
+            let _ = queue.give_back(project, &job.id, back);
         }
     }
 

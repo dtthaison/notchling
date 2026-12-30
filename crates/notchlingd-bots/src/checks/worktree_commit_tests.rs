@@ -4,37 +4,49 @@ use std::os::unix::fs::{symlink, PermissionsExt};
 
 const SECRET: &str = "password = \"not-a-real-one\"\n";
 
-struct Place {
-    repo: Repo,
-    base: String,
+pub(super) struct Place {
+    pub(super) repo: Repo,
+    pub(super) base: String,
 }
 
-fn place(tag: &str) -> Place {
+pub(super) fn place(tag: &str) -> Place {
     let repo = Repo::with_worktree(&format!("commit-{tag}"));
     let base = git(&repo.folder, &["rev-parse", "HEAD"]);
     Place { repo, base }
 }
 
 impl Place {
-    fn write(&self, name: &str, text: &str) {
+    pub(super) fn write(&self, name: &str, text: &str) {
         let path = self.repo.folder.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
 
-    fn git(&self, args: &[&str]) -> String {
+    pub(super) fn git(&self, args: &[&str]) -> String {
         git(&self.repo.folder, args)
     }
 
-    fn commit_from(&self, base: Option<&str>) -> Result<(), NotCommitted> {
+    pub(super) fn home(&self) -> PathBuf {
         let home = self.repo.folder.parent().unwrap().join("home");
         std::fs::create_dir_all(&home).unwrap();
+        home
+    }
+
+    pub(super) fn with_env<T>(&self, run: impl FnOnce(Env<'_>) -> T) -> T {
+        let home = self.home();
         let config = home.join("gitconfig");
-        let env: [(&str, &OsStr); 3] = [
+        run(&[
             ("HOME", home.as_os_str()),
             ("GIT_CONFIG_GLOBAL", config.as_os_str()),
             ("GIT_CONFIG_NOSYSTEM", OsStr::new("1")),
-        ];
+        ])
+    }
+
+    pub(super) fn in_place(&self, project: &Path) -> Result<bool, String> {
+        self.with_env(|env| in_place(project, &self.repo.folder, env))
+    }
+
+    pub(super) fn commit_from(&self, base: Option<&str>) -> Result<(), NotCommitted> {
         let work = Work {
             project: &self.repo.project,
             folder: &self.repo.folder,
@@ -42,14 +54,14 @@ impl Place {
             base,
             message: "upgrade rust.rustfmt",
         };
-        commit(&work, &env)
+        self.with_env(|env| commit(&work, env))
     }
 
-    fn commit(&self) -> Result<(), NotCommitted> {
+    pub(super) fn commit(&self) -> Result<(), NotCommitted> {
         self.commit_from(Some(&self.base))
     }
 
-    fn head(&self) -> String {
+    pub(super) fn head(&self) -> String {
         self.git(&["rev-parse", "HEAD"])
     }
 
@@ -142,6 +154,66 @@ fn a_file_that_looks_like_a_secret_stops_the_commit() {
     let p = place("example");
     p.write(".env.example", "PORT=1\n");
     assert_eq!(p.commit(), Ok(()));
+}
+
+fn with_a_password(tag: &str) -> Place {
+    let mut p = place(tag);
+    p.write("app.toml", &format!("[db]\n{SECRET}"));
+    p.git(&["add", "app.toml"]);
+    p.git(&["commit", "-q", "-m", "a value in the base"]);
+    p.base = p.head();
+    p
+}
+
+#[test]
+fn a_value_the_same_file_held_before_is_no_new_secret() {
+    for text in [
+        "[db]\n    password = \"not-a-real-one\"\n",
+        "[db]\npassword='not-a-real-one'\nport = 1\n",
+        "db.password = \"not-a-real-one\"\n",
+    ] {
+        let p = with_a_password("held");
+        p.write("app.toml", text);
+        assert_eq!(p.commit(), Ok(()), "{text}");
+        assert_ne!(p.head(), p.base);
+    }
+}
+
+#[test]
+fn a_key_that_was_only_indented_is_no_new_secret() {
+    let key = |indent: &str| {
+        let lines = [
+            "-----BEGIN PRIVATE KEY-----",
+            "bm90LWEta2V5",
+            "-----END PRIVATE KEY-----",
+        ];
+        lines.map(|line| format!("{indent}{line}\n")).concat()
+    };
+    let mut p = place("held-key");
+    p.write("app.yaml", &format!("key: |\n{}", key("  ")));
+    p.git(&["add", "app.yaml"]);
+    p.git(&["commit", "-q", "-m", "a key in the base"]);
+    p.base = p.head();
+    p.write("app.yaml", &format!("key: |\n{}", key("    ")));
+    assert_eq!(p.commit(), Ok(()));
+}
+
+#[test]
+fn a_new_value_is_still_a_secret_beside_one_that_was_there() {
+    for (name, text) in [
+        ("app.toml", "[db]\npassword = \"another-one\"\n"),
+        ("app.toml", "[db]\npassword = \"not-a-real\"\n"),
+        (
+            "app.toml",
+            "[db]\n  password = \"not-a-real-one\"\n  token = \"another-one\"\n",
+        ),
+        ("Cargo.toml", SECRET),
+    ] {
+        let p = with_a_password("held-new");
+        p.write("app.toml", "[db]\n");
+        p.write(name, text);
+        p.refused(name);
+    }
 }
 
 #[test]

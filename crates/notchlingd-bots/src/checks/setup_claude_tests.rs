@@ -16,7 +16,7 @@ const DENY: &str = "rust.clippy-deny";
 const CLAUDE_OFF: &str = "Claude is off for delegated work in Settings → Delegation.";
 
 pub(super) struct Seats {
-    refusal: Mutex<Option<Value>>,
+    pub(super) refusal: Mutex<Option<Value>>,
     asked: Mutex<Vec<String>>,
 }
 

@@ -201,7 +201,7 @@ pub fn committed(
     code: i32,
     err: &str,
 ) -> Outcome {
-    let head = worktrees.head(folder);
+    let head = worktrees.head_in_place(Path::new(project), folder);
     let refused = |head: Option<String>, error: &str| Outcome {
         code,
         head,
@@ -569,6 +569,7 @@ impl ChecksOps {
             return Err(NoStart::Never(error));
         }
         let saved = save_brief(&data_dir, root, job, &text).map_err(|e| later(e, undo()))?;
+        let marks = judge::marks(&folder);
         let put_off = |row: &Row| {
             let since = previous.as_ref() != Some(row);
             row.state == JobState::Declined && since
@@ -604,6 +605,8 @@ impl ChecksOps {
             err: t::settings::checks_upgrades_stopped().to_string(),
             refused: false,
             never_ran: false,
+            at_limit: false,
+            marks,
             queued: queued.is_some(),
             before: previous,
         };

@@ -75,6 +75,14 @@ mod setup_claude_tests;
 #[path = "setup_commit_tests.rs"]
 mod setup_commit_tests;
 
+#[cfg(all(test, unix))]
+#[path = "setup_limit_tests.rs"]
+mod setup_limit_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_untrusted_tests.rs"]
+mod setup_untrusted_tests;
+
 #[path = "offers.rs"]
 pub(crate) mod offers;
 

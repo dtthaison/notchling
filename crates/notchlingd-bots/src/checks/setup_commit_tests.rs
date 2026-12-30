@@ -24,19 +24,19 @@ const POLICY: &str = "rust.cargo-deny";
 
 type Edit = Box<dyn Fn(&Path) -> i32 + Send + Sync>;
 
-struct Editor {
+pub(super) struct Editor {
     edit: Edit,
-    runs: AtomicUsize,
+    pub(super) runs: AtomicUsize,
 }
 
-fn editor(edit: impl Fn(&Path) -> i32 + Send + Sync + 'static) -> Arc<Editor> {
+pub(super) fn editor(edit: impl Fn(&Path) -> i32 + Send + Sync + 'static) -> Arc<Editor> {
     Arc::new(Editor {
         edit: Box::new(edit),
         runs: AtomicUsize::new(0),
     })
 }
 
-fn folder_of(args: &[String]) -> &Path {
+pub(super) fn folder_of(args: &[String]) -> &Path {
     let at = args.iter().position(|a| a == "--folder").unwrap();
     Path::new(&args[at + 1])
 }
@@ -67,14 +67,25 @@ impl DelegateRunner for Quits {
     }
 }
 
-struct Trees {
+pub(super) struct Trees {
     home: PathBuf,
 }
 
-fn trees(r: &Rig) -> Arc<Trees> {
+pub(super) fn trees(r: &Rig) -> Arc<Trees> {
     Arc::new(Trees {
         home: r.home.clone(),
     })
+}
+
+impl Trees {
+    fn with_env<T>(&self, run: impl FnOnce(commit::Env<'_>) -> T) -> T {
+        let config = self.home.join("no.gitconfig");
+        run(&[
+            ("HOME", self.home.as_os_str()),
+            ("GIT_CONFIG_GLOBAL", config.as_os_str()),
+            ("GIT_CONFIG_NOSYSTEM", OsStr::new("1")),
+        ])
+    }
 }
 
 impl Worktrees for Trees {
@@ -86,22 +97,16 @@ impl Worktrees for Trees {
         GitWorktrees.head(folder)
     }
 
-    fn clean(&self, folder: &Path) -> bool {
-        GitWorktrees.clean(folder)
+    fn in_place(&self, project: &Path, folder: &Path) -> Result<bool, String> {
+        self.with_env(|env| commit::in_place(project, folder, env))
     }
 
     fn changed(&self, folder: &Path) -> Result<bool, String> {
-        GitWorktrees.changed(folder)
+        self.with_env(|env| commit::changed(folder, env))
     }
 
     fn commit(&self, work: &Work<'_>) -> Result<(), NotCommitted> {
-        let config = self.home.join("no.gitconfig");
-        let env: [(&str, &OsStr); 3] = [
-            ("HOME", self.home.as_os_str()),
-            ("GIT_CONFIG_GLOBAL", config.as_os_str()),
-            ("GIT_CONFIG_NOSYSTEM", OsStr::new("1")),
-        ];
-        commit::commit(work, &env)
+        self.with_env(|env| commit::commit(work, env))
     }
 
     fn tree(&self, repo: &Path, rev: &str) -> Option<Box<dyn Files>> {

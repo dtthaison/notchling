@@ -362,15 +362,15 @@ fn the_busy_exit_code_keeps_the_yes() {
 #[test]
 fn a_builder_that_ran_and_failed_ends_the_job_with_what_it_said() {
     let mut ran = Outcome::new(Tool::Codex);
-    ran.error = Some("limit reached halfway".into());
-    ran.code = Some("no_room".into());
+    ran.error = Some("signed out halfway".into());
+    ran.code = Some("login_prepare_failed".into());
     ran.attempt_accounts = vec!["a".into()];
     let mut stalled = Outcome::new(Tool::Claude);
     stalled.error = Some("no account after a stall".into());
     stalled.code = Some("no_account".into());
     stalled.quiet_secs = Some(1260);
     let cases = [
-        (to_json(&ran), "", "limit reached halfway"),
+        (to_json(&ran), "", "signed out halfway"),
         (to_json(&stalled), "", "no account after a stall"),
         ("it broke\n\n".to_string(), " \n", "it broke"),
         ("it broke\n".to_string(), "the reason\n", "the reason"),

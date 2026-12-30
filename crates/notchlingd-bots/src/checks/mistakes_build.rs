@@ -1,7 +1,7 @@
 use crate::bots_review_real::MakeDeps;
 use crate::cluster_dispatch_delegate::DelegateRunner;
 use notchling_locale as t;
-use notchling_work::checks::files::{kept_path, rebuilt, Files, Listing, MAX_READ};
+use notchling_work::checks::files::{kept_path, Files, Listing, MAX_READ};
 use notchling_work::checks::ledger::{branch_for, BuildState, Builder, Ledger, Row};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -139,6 +139,15 @@ impl From<AddError> for String {
 pub trait Worktrees: Send + Sync {
     fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), AddError>;
     fn head(&self, folder: &Path) -> Option<String>;
+    fn in_place(&self, _project: &Path, _folder: &Path) -> Result<bool, String> {
+        Ok(true)
+    }
+    fn head_in_place(&self, project: &Path, folder: &Path) -> Option<String> {
+        match self.in_place(project, folder) {
+            Ok(true) => self.head(folder),
+            _ => None,
+        }
+    }
     fn clean(&self, _folder: &Path) -> bool {
         false
     }
@@ -433,21 +442,6 @@ fn delete_branch(project: &Path, branch: &str, judged: &str) -> Result<(), Strin
     Ok(())
 }
 
-fn untouched(folder: &Path) -> bool {
-    let args = [
-        "status",
-        "--porcelain",
-        "-z",
-        "--untracked-files=all",
-        "--ignored=matching",
-    ];
-    git_words(folder, &args).is_ok_and(|out| {
-        out.split('\0')
-            .filter(|entry| !entry.is_empty())
-            .all(|entry| entry.strip_prefix("!! ").is_some_and(rebuilt))
-    })
-}
-
 impl Worktrees for GitWorktrees {
     fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), AddError> {
         let failed = |e| format!("git worktree add {branch} from {base} failed: {e}");
@@ -481,13 +475,16 @@ impl Worktrees for GitWorktrees {
         (matches!(sha.len(), 40 | 64) && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
     }
 
+    fn in_place(&self, project: &Path, folder: &Path) -> Result<bool, String> {
+        commit::in_place(project, folder, &[])
+    }
+
     fn clean(&self, folder: &Path) -> bool {
         self.changed(folder) == Ok(false)
     }
 
     fn changed(&self, folder: &Path) -> Result<bool, String> {
-        git_words(folder, &["status", "--porcelain", "--untracked-files=all"])
-            .map(|out| !out.trim().is_empty())
+        commit::changed(folder, &[])
     }
 
     fn commit(&self, work: &Work<'_>) -> Result<(), NotCommitted> {
@@ -542,7 +539,8 @@ impl Worktrees for GitWorktrees {
 
     fn holds_work(&self, project: &Path, branch: &str, folder: &Path) -> bool {
         let there = folder.exists();
-        if there && !untouched(folder) {
+        let placed = there && self.in_place(project, folder) == Ok(true);
+        if there && !(placed && commit::untouched(folder, &[])) {
             return true;
         }
         let (own, others) = (
@@ -780,7 +778,7 @@ impl Launcher {
                 0 => worktrees.commit(&work),
                 _ => Ok(()),
             };
-            let head = worktrees.head(&folder);
+            let head = worktrees.head_in_place(&root, &folder);
             let _ = ledger.update(&project, &fingerprint, |row| {
                 let Some(builder) = row.builder.as_mut().filter(|b| b.branch == mine) else {
                     return Ok(());

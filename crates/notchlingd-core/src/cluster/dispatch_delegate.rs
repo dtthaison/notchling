@@ -148,7 +148,20 @@ impl DelegateRunner for RealDelegate {
     }
 }
 
-fn unseated(job: &Parsed, unseated: Unseated) -> (i32, String, String) {
+fn at_a_limit(said: (i32, String, String), ran_on: &[String]) -> (i32, String, String) {
+    let (code, out, err) = said;
+    let out = match serde_json::from_str::<Value>(&out) {
+        Ok(Value::Object(mut outcome)) => {
+            outcome.insert("code".to_string(), json!(NO_ROOM));
+            outcome.insert("attemptAccounts".to_string(), json!(ran_on));
+            format!("{}\n", Value::Object(outcome))
+        }
+        _ => out,
+    };
+    (code, out, err)
+}
+
+fn unseated(job: &Parsed, unseated: Unseated, ran_on: Vec<String>) -> (i32, String, String) {
     let (code, why) = match unseated {
         Unseated::Limit { why, .. } => (NO_ROOM, why),
         Unseated::Refused(why) => (NO_ACCOUNT, why),
@@ -159,6 +172,7 @@ fn unseated(job: &Parsed, unseated: Unseated) -> (i32, String, String) {
     outcome.effort.clone_from(&job.options.effort);
     outcome.reason.clone_from(&job.reason);
     outcome.code = Some(code.into());
+    outcome.attempt_accounts = ran_on;
     outcome.error = Some(why.clone());
     let said = match job.json {
         true => to_json(&outcome),
@@ -202,7 +216,7 @@ impl RealDelegate {
         let started_at = Instant::now();
         let seat = match claim(call, &mut deps, job.options.timeout) {
             Ok(seat) => seat,
-            Err(refused) => return unseated(&job, refused),
+            Err(refused) => return unseated(&job, refused, Vec::new()),
         };
         let said = self.run_once(args, deps);
         let first = said.0;
@@ -214,11 +228,16 @@ impl RealDelegate {
             seat: Some(seat),
             next: None,
             said,
+            limited: false,
+            ran_on: Vec::new(),
         };
         let left = || job.options.timeout.saturating_sub(started_at.elapsed());
-        match follow(&mut seats, first, &left) {
+        let followed = follow(&mut seats, first, &left);
+        let _ = seats.at_limit();
+        match followed {
+            Ok(_) if seats.limited => at_a_limit(seats.said, &seats.ran_on),
             Ok(_) => seats.said,
-            Err(full) => unseated(&job, full),
+            Err(full) => unseated(&job, full, seats.ran_on),
         }
     }
 }
@@ -231,6 +250,8 @@ struct JobSeats<'a> {
     seat: Option<Seat>,
     next: Option<(Seat, Deps)>,
     said: (i32, String, String),
+    limited: bool,
+    ran_on: Vec<String>,
 }
 
 impl Seats for JobSeats<'_> {
@@ -238,7 +259,9 @@ impl Seats for JobSeats<'_> {
 
     fn at_limit(&mut self) -> Option<ClaudeTarget> {
         let seat = self.seat.take()?;
-        let go_on = seat.at_limit() && !self.stop.load(Ordering::SeqCst);
+        self.limited = seat.at_limit();
+        self.ran_on.push(seat.target().account.clone());
+        let go_on = self.limited && !self.stop.load(Ordering::SeqCst);
         go_on.then(|| seat.target().clone())
     }
 

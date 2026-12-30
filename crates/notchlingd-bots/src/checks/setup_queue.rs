@@ -41,6 +41,38 @@ pub struct QueuedJob {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leftover: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<Kept>,
+    #[serde(default)]
+    pub limit_tries: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+    pub branch: String,
+    pub folder: String,
+}
+
+impl QueuedJob {
+    fn wait(&mut self, why: String) {
+        let places: Vec<String> = self
+            .kept
+            .iter()
+            .map(|k| t::settings::checks_upgrades_kept_place(&k.branch, &k.folder))
+            .collect();
+        self.error = Some(match places.is_empty() {
+            true => why,
+            false => t::settings::checks_upgrades_kept(&why, &places.join("; ")),
+        });
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Back {
+    pub why: Option<String>,
+    pub leftover: Option<String>,
+    pub kept: Option<Kept>,
+    pub at_limit: bool,
 }
 
 pub struct SetupQueue {
@@ -138,6 +170,8 @@ impl SetupQueue {
                 branch: None,
                 error: None,
                 leftover: None,
+                kept: Vec::new(),
+                limit_tries: 0,
             });
             added.push(job_id);
         }
@@ -196,9 +230,18 @@ impl SetupQueue {
         &self,
         project: &str,
         job_id: &str,
-        error: Option<String>,
+        why: Option<String>,
         leftover: Option<String>,
     ) -> Result<(), String> {
+        let back = Back {
+            why,
+            leftover,
+            ..Back::default()
+        };
+        self.give_back(project, job_id, back)
+    }
+
+    pub(crate) fn give_back(&self, project: &str, job_id: &str, back: Back) -> Result<(), String> {
         let mut claimed = self.hold();
         claimed.remove(&(project.to_string(), job_id.to_string()));
         let mut rows = self.read()?;
@@ -209,9 +252,12 @@ impl SetupQueue {
             let row = &mut rows[pos];
             row.state = QueueState::Pending;
             row.branch = None;
-            row.error = error;
-            row.leftover = leftover.or(row.leftover.take());
-            if row.error.is_some() {
+            row.error = None;
+            row.leftover = back.leftover.or(row.leftover.take());
+            row.kept.extend(back.kept);
+            row.limit_tries += u32::from(back.at_limit);
+            if let Some(why) = back.why {
+                row.wait(why);
                 rows[pos..].rotate_left(1);
             }
             self.write(&rows)?;

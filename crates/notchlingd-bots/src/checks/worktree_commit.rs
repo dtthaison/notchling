@@ -1,7 +1,8 @@
 use super::{local_clone, no_clone, run_git, GIT_SECS};
 use notchling_engine::file_edit::is_key_file;
 use notchling_locale as t;
-use notchling_work::bots::outputs_scan::has_secret;
+use notchling_work::bots::outputs_scan;
+use notchling_work::checks::files::rebuilt;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,9 +22,20 @@ const QUIET: [&str; 7] = [
     "gc.auto=0",
     "maintenance.auto=false",
 ];
-const DIFF: [&str; 11] = [
+const SKIP_NESTED: &str = "--ignore-submodules=dirty";
+const STATUS: [&str; 6] = [
+    "status",
+    "--porcelain=v2",
+    "-z",
+    "--untracked-files=all",
+    "--no-renames",
+    SKIP_NESTED,
+];
+const LINK: &str = "160000";
+const DIFF: [&str; 12] = [
     "diff",
     "--cached",
+    "--submodule=short",
     "-U0",
     "--text",
     "--no-renames",
@@ -75,6 +87,15 @@ fn redirects(name: &OsStr) -> bool {
 
 impl Git<'_> {
     fn bytes(&self, config: &[String], args: &[&str]) -> Result<Vec<u8>, NotCommitted> {
+        self.capped(config, args, OUTPUT_MAX)
+    }
+
+    fn capped(
+        &self,
+        config: &[String],
+        args: &[&str],
+        max: usize,
+    ) -> Result<Vec<u8>, NotCommitted> {
         let mut git = Command::new("git");
         for (name, _) in std::env::vars_os().filter(|(name, _)| redirects(name)) {
             git.env_remove(name);
@@ -91,9 +112,9 @@ impl Git<'_> {
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_EDITOR", ":")
             .envs(self.env.iter().copied());
-        let out = run_git(git, GIT_SECS, OUTPUT_MAX)
+        let out = run_git(git, GIT_SECS, max)
             .map_err(|why| NotCommitted::Unsaved(format!("git {}: {why}", args[0])))?;
-        if out.len() > OUTPUT_MAX {
+        if out.len() > max {
             let why = t::settings::checks_commit_too_big().to_string();
             return Err(NotCommitted::Refused(why));
         }
@@ -106,41 +127,98 @@ impl Git<'_> {
     }
 }
 
-fn in_its_own_place(git: &Git<'_>, work: &Work<'_>) -> Result<bool, NotCommitted> {
-    let Some(base) = work.base else {
-        return Ok(false);
-    };
-    let clone = local_clone(work.project)
-        .ok_or_else(|| NotCommitted::Unsaved(no_clone(&work.project.display().to_string())))?;
+fn head_in_place(git: &Git<'_>, project: &Path) -> Result<Option<String>, NotCommitted> {
+    let clone = local_clone(project)
+        .ok_or_else(|| NotCommitted::Unsaved(no_clone(&project.display().to_string())))?;
     let real = |at: &Path, said: Option<&str>| -> Option<PathBuf> {
         at.join(said.filter(|s| !s.is_empty())?).canonicalize().ok()
     };
     let said = git.text(&[
         "rev-parse",
         "--show-toplevel",
+        "--absolute-git-dir",
         "--git-common-dir",
         "--symbolic-full-name",
         "HEAD",
     ])?;
     let mut lines = said.lines();
-    let top = real(work.folder, lines.next());
-    let common = real(work.folder, lines.next());
-    let head = lines.next();
+    let top = real(git.at, lines.next());
+    let own = real(git.at, lines.next());
+    let common = real(git.at, lines.next());
     let owner = Git {
         at: &clone,
         env: git.env,
     };
     let shared = owner.text(&["rev-parse", "--git-common-dir"])?;
     let placed = top.is_some()
-        && top == work.folder.canonicalize().ok()
+        && top == git.at.canonicalize().ok()
         && common.is_some()
         && common == real(&clone, shared.lines().next())
-        && head == Some(&format!("refs/heads/{}", work.branch));
-    if !placed {
+        && own.as_deref().and_then(Path::parent)
+            == common.map(|dir| dir.join("worktrees")).as_deref();
+    let head = lines.next().unwrap_or_default();
+    Ok(placed.then(|| head.to_string()))
+}
+
+fn has_base(git: &Git<'_>, base: Option<&str>) -> Result<bool, NotCommitted> {
+    let Some(base) = base else {
         return Ok(false);
-    }
+    };
     let missing = git.text(&["rev-list", "--count", &format!("HEAD..{base}")])?;
     Ok(missing.trim() == "0")
+}
+
+pub fn in_place(project: &Path, folder: &Path, env: Env<'_>) -> Result<bool, String> {
+    head_in_place(&Git { at: folder, env }, project)
+        .map(|head| head.is_some())
+        .map_err(NotCommitted::why)
+}
+
+pub fn changed(folder: &Path, env: Env<'_>) -> Result<bool, String> {
+    Git { at: folder, env }
+        .capped(&[], &STATUS, usize::MAX)
+        .map(|out| !out.is_empty())
+        .map_err(NotCommitted::why)
+}
+
+pub fn untouched(folder: &Path, env: Env<'_>) -> bool {
+    let args = [
+        "status",
+        "--porcelain",
+        "-z",
+        "--untracked-files=all",
+        "--ignored=matching",
+        SKIP_NESTED,
+    ];
+    Git { at: folder, env }.text(&args).is_ok_and(|out| {
+        out.split_terminator('\0')
+            .all(|entry| entry.strip_prefix("!! ").is_some_and(rebuilt))
+    })
+}
+
+fn nested(status: &str) -> Option<&str> {
+    status.split_terminator('\0').find_map(|row| {
+        if let Some(path) = row.strip_prefix("? ") {
+            return path.ends_with('/').then_some(path);
+        }
+        let mut words = row.splitn(9, ' ');
+        let link = words.nth(5) == Some(LINK);
+        words.nth(2).filter(|_| link)
+    })
+}
+
+fn repositories(git: &Git<'_>) -> Result<Vec<String>, NotCommitted> {
+    let listed = git.capped(&[], &["ls-files", "-s", "-z"], usize::MAX)?;
+    let listed = String::from_utf8_lossy(&listed);
+    let links = listed
+        .split_terminator('\0')
+        .filter(|row| row.starts_with(LINK))
+        .filter_map(|row| row.split_once('\t'));
+    Ok(links
+        .map(|(_, path)| path)
+        .filter(|path| git.at.join(path).join(".git").symlink_metadata().is_ok())
+        .map(|path| format!(":(exclude,top,literal){path}"))
+        .collect())
 }
 
 fn env_file(path: &str) -> bool {
@@ -149,26 +227,51 @@ fn env_file(path: &str) -> bool {
     env && !PUBLIC_ENDS.iter().any(|end| name.ends_with(end))
 }
 
-fn added(patch: &str) -> Vec<(String, String)> {
-    let mut files: Vec<(String, String)> = Vec::new();
+#[derive(Default)]
+struct Patched {
+    path: String,
+    added: String,
+    removed: String,
+}
+
+fn patched(patch: &str) -> Vec<Patched> {
+    let mut files: Vec<Patched> = Vec::new();
     let mut in_hunk = false;
     for line in patch.lines() {
         if line.starts_with("diff --git ") {
             in_hunk = false;
-            files.push((String::new(), String::new()));
+            files.push(Patched::default());
         } else if line.starts_with("@@ ") {
             in_hunk = true;
-        } else if let Some((path, text)) = files.last_mut() {
+        } else if let Some(file) = files.last_mut() {
             if let Some(line) = line.strip_prefix('+').filter(|_| in_hunk) {
-                text.push_str(line);
-                text.push('\n');
+                file.added.push_str(line);
+                file.added.push('\n');
+            } else if let Some(line) = line.strip_prefix('-').filter(|_| in_hunk) {
+                file.removed.push_str(line.trim());
+                file.removed.push('\n');
             } else if let Some(name) = line.strip_prefix("+++ ").filter(|_| !in_hunk) {
                 let name = name.trim_end_matches('\t').trim_matches('"');
-                *path = name.strip_prefix("b/").unwrap_or(name).to_string();
+                file.path = name.strip_prefix("b/").unwrap_or(name).to_string();
             }
         }
     }
     files
+}
+
+impl Patched {
+    fn held(&self, value: &str) -> bool {
+        let value = value.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+        let goes_on = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || "_-".contains(c));
+        self.removed.match_indices(&value).any(|(at, _)| {
+            !goes_on(self.removed[..at].chars().next_back())
+                && !goes_on(self.removed[at + value.len()..].chars().next())
+        })
+    }
+
+    fn new_secret(&self) -> bool {
+        outputs_scan::secrets(&self.added).any(|value| !self.held(value))
+    }
 }
 
 fn secrets(git: &Git<'_>) -> Result<Vec<String>, NotCommitted> {
@@ -188,9 +291,9 @@ fn secrets(git: &Git<'_>) -> Result<Vec<String>, NotCommitted> {
         .map(str::to_string)
         .collect();
     let patch = git.text(&DIFF)?;
-    for (path, text) in added(&patch) {
-        if has_secret(&text) && !found.contains(&path) {
-            found.push(path);
+    for file in patched(&patch) {
+        if file.new_secret() && !found.contains(&file.path) {
+            found.push(file.path);
         }
     }
     Ok(found)
@@ -223,19 +326,30 @@ pub fn commit(work: &Work<'_>, env: Env<'_>) -> Result<(), NotCommitted> {
         at: work.folder,
         env,
     };
-    let status = ["status", "--porcelain", "--untracked-files=all"];
-    let changed = git.bytes(&[], &status).map_err(|failed| match failed {
+    let unread = |failed| match failed {
         NotCommitted::Unsaved(why) => NotCommitted::Unread(why),
         other => other,
-    })?;
+    };
+    let moved = || NotCommitted::Refused(t::settings::checks_commit_moved().to_string());
+    let head = head_in_place(&git, work.project).map_err(unread)?;
+    if head != Some(format!("refs/heads/{}", work.branch)) {
+        return Err(moved());
+    }
+    let changed = git.text(&STATUS).map_err(unread)?;
     if changed.is_empty() {
         return Ok(());
     }
-    if !in_its_own_place(&git, work)? {
-        let why = t::settings::checks_commit_moved().to_string();
+    if !has_base(&git, work.base)? {
+        return Err(moved());
+    }
+    if let Some(path) = nested(&changed) {
+        let why = t::settings::checks_commit_nested(path);
         return Err(NotCommitted::Refused(why));
     }
-    git.bytes(&[], &["add", "-A"])?;
+    let skipped = repositories(&git)?;
+    let mut add = vec!["add", "-A", "--", "."];
+    add.extend(skipped.iter().map(String::as_str));
+    git.bytes(&[], &add)?;
     let saved = save(&git, work.message);
     if saved.is_err() {
         let _ = git.bytes(&[], &["reset", "-q"]);
@@ -246,3 +360,7 @@ pub fn commit(work: &Work<'_>, env: Env<'_>) -> Result<(), NotCommitted> {
 #[cfg(all(test, unix))]
 #[path = "worktree_commit_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "worktree_untrusted_tests.rs"]
+pub(crate) mod untrusted_tests;

@@ -2126,6 +2126,8 @@ settings-checks-upgrades-uncommitted = Notchling couldn't commit the builder's c
 settings-checks-commit-secret = The change seems to hold a secret, so Notchling did not commit it: { $files }
 settings-checks-commit-moved = The folder is no longer on the job's own branch, so Notchling did not commit the change.
 settings-checks-commit-too-big = The change is too big for Notchling to check, so it was not committed.
+# The same, when the builder made a second git repository inside its folder. $path is that repository's folder, like: vendor/tool/.
+settings-checks-commit-nested = The folder holds another git repository, so Notchling did not commit the change: { $path }
 settings-checks-upgrades-stopped = The builder stopped unexpectedly.
 settings-checks-upgrades-put-off = You chose Not Now for this job.
 settings-checks-upgrades-not-on-card = This job is not on the setup card you allowed.
@@ -2137,6 +2139,14 @@ settings-checks-upgrades-no-builder = No builder on this daemon.
 settings-checks-upgrades-no-delegate = No delegate on this daemon.
 # Why an upgrade job waits: every model it could run on is at its limit. $why lists each model with its reason, like: gpt-6-sol: limit reached, resets in 2h 5m; opus: no account has room.
 settings-checks-upgrades-no-room = No account can run this job now: { $why }
+# Why an upgrade job waits, when an earlier try already changed files. $why is the reason it waits. $places lists each branch with its folder, like: notchling-checks/rust.rustfmt in /Users/ada/checks/worktrees/rustfmt.
+settings-checks-upgrades-kept = { $why } (what it did so far is kept: { $places })
+# Why an upgrade job ended: each of its tries was cut off by an account's limit. $tries is how many tries it had.
+settings-checks-upgrades-limit-tries = The builder reached an account's limit { $tries } times, so this job ended.
+# The same, when the tries changed files. $branches lists the git branches that hold them.
+settings-checks-upgrades-limit-tries-kept = The builder reached an account's limit { $tries } times, so this job ended. Its work is kept on: { $branches }
+# One entry of $places above: a git branch and the folder it is checked out in.
+settings-checks-upgrades-kept-place = { $branch } in { $folder }
 settings-checks-upgrades-answer = The answer is start, not_now or open.
 settings-checks-upgrades-needs-job = { $op } needs a job id.
 settings-checks-upgrades-unknown = No upgrade job { $job }.

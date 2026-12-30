@@ -226,6 +226,15 @@ fn a_new_github_token_is_masked_wherever_it_starts() {
 }
 
 #[test]
+fn every_secret_is_given_without_its_quotes() {
+    let text = format!(
+        "a {FAKE_OLD_TOKEN} b\npassword = \"one-two\"\nAPI_KEY: 'three'\ntoken = \"[masked]\"\nsecret = open_door\n"
+    );
+    let found: Vec<&str> = scan::secrets(&text).collect();
+    assert_eq!(found, [FAKE_OLD_TOKEN, "one-two", "three"]);
+}
+
+#[test]
 fn file_names_that_start_like_a_github_token_stay() {
     for plain in [
         "wrote ghr_v0.16.2_darwin_amd64.zip",

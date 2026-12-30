@@ -274,13 +274,15 @@ fn a_build_whose_account_is_out_goes_on_with_the_next_one() {
 }
 
 #[test]
-fn a_build_that_finds_every_account_out_never_started() {
+fn a_build_that_finds_every_account_out_says_where_it_ran() {
     let b = after_limits("all-accounts-out", 2);
     let (code, out, err) = b.delegate(true).run(&b.args("claude"));
     assert_eq!(code, 1, "{out} {err}");
     let said = from_json(&out).expect("an outcome");
     assert_eq!(said.code.as_deref(), Some("no_room"));
-    assert!(said.never_started(), "{out}");
+    assert!(!said.never_started(), "{out}");
+    assert_eq!(said.attempt_accounts.len(), 2, "{out}");
+    assert!(!out.contains("@x.com"), "{out}");
     assert!(err.contains("at its limit"), "{err}");
     assert_eq!(b.spawner.specs().len(), 2);
     b.untouched("all-accounts-out");
@@ -301,6 +303,8 @@ fn a_build_offered_the_account_that_is_out_ends_with_its_limit() {
     assert_eq!(code, 1, "{out}");
     let said = from_json(&out).expect("an outcome");
     assert!(!said.never_started(), "{out}");
+    assert_eq!(said.code.as_deref(), Some("no_room"), "{out}");
+    assert_eq!(said.attempt_accounts, ["a"]);
     assert_eq!(said.error.as_deref(), Some(LIMIT));
     assert_eq!(b.spawner.specs().len(), 1);
     let asked = asked.lock().unwrap();
@@ -309,6 +313,24 @@ fn a_build_offered_the_account_that_is_out_ends_with_its_limit() {
     let wanted = [claim, DELEGATE_CLAUDE_STARTED, done, claim, done];
     assert_eq!(ops, wanted);
     assert_eq!(asked[4].1["error"], "The job did not run.");
+}
+
+#[test]
+fn a_build_that_failed_on_its_next_account_is_not_at_a_limit() {
+    let mut b = after_limits("next-failed", 1);
+    b.spawner = Arc::new(FakeSpawner::new());
+    let failed = json!({"type": "result", "is_error": true, "result": "It broke"});
+    let mut broke = FakeRun::ok(&[INIT, &failed.to_string()]);
+    broke.exit.code = Some(1);
+    broke.pid = Some(CHILD);
+    b.spawner.push(at_limit());
+    b.spawner.push(broke);
+    let (code, out, _) = b.delegate(true).run(&b.args("claude"));
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(b.spawner.specs().len(), 2);
+    let said = from_json(&out).expect("an outcome");
+    assert_eq!(said.error.as_deref(), Some("It broke"));
+    assert_ne!(said.code.as_deref(), Some("no_room"), "{out}");
 }
 
 #[test]
