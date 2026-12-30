@@ -181,10 +181,7 @@ fn row(path: &Path, meta: codex::Meta) -> Agent {
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
-    let name = meta
-        .title
-        .clone()
-        .unwrap_or_else(|| format!("Codex {}", short_id(&meta.id)));
+    let name = meta.title.clone().unwrap_or_else(|| unnamed(&meta.id));
     built(meta, name, text.into_owned().into(), since_ms, working)
 }
 
@@ -201,6 +198,20 @@ pub fn finished(
         title: None,
     };
     built(meta, name.to_owned(), transcript, since_ms, false)
+}
+
+pub fn starting(id: &str, cwd: &str, since_ms: i64) -> Agent {
+    let meta = codex::Meta {
+        id: id.to_owned(),
+        cwd: cwd.to_owned(),
+        title: None,
+    };
+    let name = unnamed(id);
+    built(meta, name, None, since_ms, true)
+}
+
+fn unnamed(id: &str) -> String {
+    format!("Codex {}", short_id(id))
 }
 
 fn built(

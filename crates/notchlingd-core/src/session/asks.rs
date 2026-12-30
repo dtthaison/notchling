@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
 
 pub const MESSAGE_BYTES: usize = 20_000;
-const START_USAGE: &str = "session.start takes {\"folder\": \"/absolute/path\", \"tool\": \"claude\"|\"codex\"|\"agy\"|\"agent\", \"model\": text, \"effort\": text, \"message\": text, \"endpoint\": text, \"mode\": \"plan\"|\"ask\"|\"edits\", \"terminal\": true}";
+const START_USAGE: &str = "session.start takes {\"folder\": \"/absolute/path\", \"tool\": \"claude\"|\"codex\"|\"agy\"|\"agent\", \"model\": text, \"effort\": text, \"account\": \"acct-...\", \"message\": text, \"endpoint\": text, \"mode\": \"plan\"|\"ask\"|\"edits\", \"terminal\": true}";
 const SAY_USAGE: &str = "session.say takes {\"id\": text, \"text\": text}";
 const HALT_USAGE: &str = "session.halt takes {\"id\": text, \"how\": \"stop\"|\"interrupt\"}";
 const DISCARD_USAGE: &str = "session.discard takes {\"id\": text}";
@@ -236,6 +236,12 @@ impl SessionAsks {
             .filter(|_| action == Action::Start)
         {
             lines.push(json!({"line": "consent-session-effort", "args": {"effort": effort}}));
+        }
+        if let Some(account) = change["accountLabel"]
+            .as_str()
+            .filter(|_| action == Action::Start)
+        {
+            lines.push(json!({"line": "consent-session-account", "args": {"account": account}}));
         }
         if action == Action::Continue {
             if let Some(account) = change["account"].as_str() {

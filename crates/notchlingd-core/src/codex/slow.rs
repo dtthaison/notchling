@@ -2,7 +2,7 @@ use super::*;
 use crate::late_reply;
 use crate::outbox_ops::SendArgs;
 use crate::outbox_runners::Delivery;
-use notchling_engine::accounts::codex::store::lane::drop_session_account;
+use notchling_engine::accounts::codex::store::lane::forget_session;
 use notchling_engine::tools::codex::turn_lane::LaneIssue;
 use notchling_engine::tools::codex::writer;
 use notchling_locale::chat;
@@ -24,6 +24,7 @@ pub(super) fn sent_json(sent: Sent) -> Value {
 pub(super) fn send_error(e: SendError) -> ApiError {
     match e {
         SendError::NotAllowed => forbidden(ACTING_OFF),
+        SendError::DraftStarting => ApiError::new(ErrorCode::Failed, chat::codex_draft_starting()),
         SendError::TurnNotStarted => {
             ApiError::new(ErrorCode::Failed, chat::codex_turn_not_started())
         }
@@ -56,14 +57,14 @@ impl CodexOps {
         if self.runs.is_running(session) {
             return Ok(());
         }
-        if find_rollout(&self.sessions_dir(), session).is_none() {
+        if self.rollout(session).is_none() {
             return Err(bad("No such session."));
         }
         self.check_writer(session)
     }
 
     pub(crate) fn check_known(&self, session: &str) -> Result<(), ApiError> {
-        if self.runs.is_running(session) || find_rollout(&self.sessions_dir(), session).is_some() {
+        if self.runs.is_running(session) || self.rollout(session).is_some() {
             return Ok(());
         }
         Err(bad("No such session."))
@@ -79,7 +80,7 @@ impl CodexOps {
         Ok(())
     }
 
-    fn writer_locked(&self, session: &str) -> bool {
+    pub(super) fn writer_locked(&self, session: &str) -> bool {
         if writer::locked(&self.setup.codex_home, session) {
             return true;
         }
@@ -91,7 +92,10 @@ impl CodexOps {
     }
 
     pub(crate) fn is_busy(&self, session: &str) -> bool {
-        self.runs.is_running(session) || self.writer_locked(session) || self.left_running(session)
+        self.runs.is_running(session)
+            || self.runs.is_moving(session)
+            || self.writer_locked(session)
+            || self.left_running(session)
     }
 
     pub(super) fn enqueue(
@@ -143,6 +147,8 @@ impl CodexOps {
             folder,
             pick,
             chrome: None,
+            draft: None,
+            start_account: None,
         };
         let before = crate::control_stops::stop_before_in(
             self.outbox.get().map(Arc::as_ref),
@@ -244,6 +250,7 @@ impl CodexOps {
             room: self.room.clone(),
             codex_home: self.setup.codex_home.to_string_lossy().into_owned(),
             data_dir: self.setup.data_dir.clone(),
+            store_lanes: self.store_lanes.get().cloned(),
             lane_homes: self
                 .lanes
                 .get()
@@ -322,6 +329,7 @@ struct DeleteJob {
     room: Arc<dyn Room>,
     codex_home: String,
     data_dir: PathBuf,
+    store_lanes: Option<Arc<StoreLanes>>,
     lane_homes: Vec<PathBuf>,
     session: String,
     codex: PathBuf,
@@ -330,12 +338,39 @@ struct DeleteJob {
 
 impl DeleteJob {
     fn run(self) -> Result<(), ApiError> {
-        if self.runs.forget(&self.session) {
-            let until = Instant::now() + STOP_SETTLE;
+        if self.runs.is_moving(&self.session) {
+            return Err(ApiError::new(
+                ErrorCode::Failed,
+                chat::codex_delete_running(),
+            ));
+        }
+        let had_run = self.runs.forget(&self.session);
+        let until = Instant::now() + STOP_SETTLE;
+        if had_run {
             while self.runs.is_running(&self.session) && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
+        let _guard = loop {
+            match self.runs.try_begin_move(&self.session) {
+                Ok(guard) => break guard,
+                Err(_) if self.runs.is_moving(&self.session) => {
+                    return Err(ApiError::new(
+                        ErrorCode::Failed,
+                        chat::codex_delete_running(),
+                    ));
+                }
+                Err(_) if had_run && Instant::now() < until => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(_) => {
+                    return Err(ApiError::new(
+                        ErrorCode::Failed,
+                        chat::codex_delete_running(),
+                    ));
+                }
+            }
+        };
         match notchling_engine::tools::codex::history::bring_home(
             Path::new(&self.codex_home),
             &self.lane_homes,
@@ -386,7 +421,10 @@ impl DeleteJob {
         if let Some(outbox) = &self.outbox {
             outbox.remove_session(&row_id(&self.session));
         }
-        let _ = drop_session_account(&self.data_dir, &self.session);
+        let _ = forget_session(&self.data_dir, &self.session);
+        if let Some(lanes) = &self.store_lanes {
+            lanes.session_deleted(&self.session);
+        }
         Ok(())
     }
 }

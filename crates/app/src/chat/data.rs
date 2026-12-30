@@ -338,15 +338,14 @@ impl DataRoot {
             30,
             &hidden,
         );
-        for path in rollouts.shown.into_iter().chain(rollouts.skipped) {
-            if let Some(agent) = codex_list::session(&path) {
-                out.push(Session {
-                    agent,
-                    tool: Tool::Codex,
-                    transcript: Some(path),
-                });
-            }
-        }
+        let paths = rollouts.shown.iter().chain(&rollouts.skipped);
+        let listed = paths.filter_map(|path| codex_list::session(path));
+        let rows = self.codex_lanes().with_away(listed.collect());
+        out.extend(rows.into_iter().map(|agent| Session {
+            transcript: agent.transcript_path.as_ref().map(PathBuf::from),
+            agent,
+            tool: Tool::Codex,
+        }));
         out.extend(agy.rows(now_ms).into_iter().map(|agent| Session {
             agent,
             tool: Tool::Antigravity,
@@ -362,6 +361,13 @@ impl DataRoot {
                 }),
         );
         out
+    }
+
+    pub fn codex_lanes(&self) -> codex_list::Lanes<'_> {
+        codex_list::Lanes {
+            data_dir: &self.data_dir,
+            codex_dir: &self.codex_dir,
+        }
     }
 
     pub fn conversation_shared(&self, session: &Session) -> Arc<Conversation> {

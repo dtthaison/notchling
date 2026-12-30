@@ -552,17 +552,20 @@ fn lane_record_handles_missing_damaged_and_bounded_updates() {
         session: "s-turns".to_owned(),
         account: "acct-b".to_owned(),
         turns: many_turns,
+        ..SessionLane::default()
     }];
     for i in 0..(MAX_SESSIONS + 5) {
         sessions.push(SessionLane {
             session: format!("s-{i}"),
             account: "acct-b".to_owned(),
             turns: Vec::new(),
+            ..SessionLane::default()
         });
     }
     let bounded = bound_record(LaneRecord {
         version: 0,
         sessions,
+        ..LaneRecord::default()
     });
     assert_eq!(bounded.sessions.len(), MAX_SESSIONS + 6);
     assert!(bounded.sessions.iter().all(|e| e.turns.len() <= MAX_TURNS));
@@ -578,7 +581,9 @@ fn lane_record_handles_missing_damaged_and_bounded_updates() {
             session: "s-t".to_owned(),
             account: "acct-b".to_owned(),
             turns: (0..(MAX_TURNS + 5)).map(|i| format!("a-{i}")).collect(),
+            ..SessionLane::default()
         }],
+        ..LaneRecord::default()
     });
     assert_eq!(turns_bounded.sessions[0].turns.len(), MAX_TURNS);
     assert_eq!(

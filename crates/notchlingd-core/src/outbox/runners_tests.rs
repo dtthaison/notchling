@@ -157,6 +157,8 @@ impl CodexBench {
                 folder: self.s.work(),
                 pick: Pick::default(),
                 chrome: None,
+                draft: None,
+                start_account: None,
             })
             .unwrap();
     }

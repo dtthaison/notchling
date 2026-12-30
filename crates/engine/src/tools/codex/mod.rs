@@ -3,6 +3,7 @@ pub mod children;
 pub mod chrome;
 pub mod chrome_store;
 pub mod commands;
+pub mod copies;
 pub mod events;
 pub mod fake;
 pub mod history;

@@ -162,10 +162,11 @@ fn keep(kept: &Kept, room: &dyn Room, clock: &Clock, watch: &Watch, stop: &Atomi
         }
         for lists in kept.take_out().into_iter().filter(|_| followed) {
             let data = json!({
-                "rows": super::as_values(&lists.rows, &lists.elsewhere, kept),
-                "delegated": super::as_values(&lists.delegated, &lists.elsewhere, kept),
+                "rows": super::as_values(&lists.rows, &lists.elsewhere, kept, &lists.accounts),
+                "delegated": super::as_values(&lists.delegated, &lists.elsewhere, kept, &lists.accounts),
             });
-            room.publish(topics::SESSIONS_OTHERS, topics::SESSIONS_OTHERS, &data);
+            let topic = topics::SESSIONS_OTHERS;
+            crate::codex_ops::publish_rows(room, topic, topic, &data);
         }
         eyes.listen(kept);
     }

@@ -933,8 +933,12 @@ fn lanes_summary_lists_only_the_callers_lanes_without_names() {
         .unwrap();
     assert_eq!(
         reply,
-        json!({"organization": ORG, "lanes": [{"id": r.lane("cat"), "account": r.acct(A3),
-            "name": "c***@w***.com", "sessions": 1, "needsLogin": false}]})
+        json!({
+            "organization": ORG,
+            "lanes": [{"id": r.lane("cat"), "account": r.acct(A3),
+                "name": "c***@w***.com", "sessions": 1, "needsLogin": false}],
+            "codexAccounts": [],
+        })
     );
     *r.who.lock().unwrap() = shell("Terminal");
     let none = r

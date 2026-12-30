@@ -446,9 +446,10 @@ impl Session {
                 "only the Notchling app may follow this topic",
             ));
         }
+        let reads_as_app = self.tier == Tier::App && self.still_the_hello_process();
         self.shared
             .hub
-            .subscribe(self.id, &subscribe.topics, owner.as_deref());
+            .subscribe(self.id, &subscribe.topics, owner.as_deref(), reads_as_app);
         self.subscribed |= !subscribe.topics.is_empty();
         Ok(serde_json::json!({ "topics": subscribe.topics }))
     }

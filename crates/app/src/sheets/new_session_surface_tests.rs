@@ -86,6 +86,7 @@ fn each_login_tool_choice_starts_that_tool_with_one_of_its_own_logins() {
                     provider: p,
                     account,
                     switch,
+                    ..
                 } => {
                     assert_eq!(p, provider);
                     let login = logins

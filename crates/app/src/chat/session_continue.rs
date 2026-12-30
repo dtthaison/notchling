@@ -69,7 +69,7 @@ pub fn accounts_of(snapshot: &Snapshot) -> Vec<Account> {
                     });
                 }
             }
-            Place::Saved(_) => {}
+            Place::Saved(_) | Place::Active | Place::Account(_) => {}
         }
     }
     list

@@ -5,6 +5,8 @@ use notchling_engine::limits::report::UsageReport;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
+use crate::tools::live::{parse_session_account, SessionAccount};
+
 #[derive(Clone, PartialEq)]
 pub struct Call {
     pub op: &'static str,
@@ -236,6 +238,32 @@ pub struct Lane {
     pub email: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CodexLaneAccount {
+    pub id: String,
+    pub opaque_id: Option<String>,
+    pub label: String,
+    pub organization: Option<String>,
+    pub active: bool,
+    pub signed_in: Option<bool>,
+    pub limits: Option<UsageReport>,
+    pub sessions: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CodexSession {
+    pub account: SessionAccount,
+    pub organization: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LanesReply {
+    pub lanes: Vec<Lane>,
+    pub codex_supported: bool,
+    pub codex_accounts: Vec<CodexLaneAccount>,
+    pub codex_sessions: BTreeMap<String, CodexSession>,
+}
+
 pub fn parse_lanes(v: &Value) -> Vec<Lane> {
     list(v, "lanes")
         .iter()
@@ -248,6 +276,48 @@ pub fn parse_lanes(v: &Value) -> Vec<Lane> {
             })
         })
         .collect()
+}
+
+pub fn parse_lanes_reply(v: &Value) -> LanesReply {
+    LanesReply {
+        lanes: parse_lanes(v),
+        codex_supported: flag(v, "codexLanesSupported"),
+        codex_accounts: list(v, "codexAccounts")
+            .iter()
+            .filter_map(codex_lane_account)
+            .collect(),
+        codex_sessions: v
+            .get("codexSessions")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .filter_map(codex_session)
+            .collect(),
+    }
+}
+
+fn codex_session((id, v): (&String, &Value)) -> Option<(String, CodexSession)> {
+    let session = CodexSession {
+        account: parse_session_account(v)?,
+        organization: text(v, "organization"),
+    };
+    Some((id.clone(), session))
+}
+
+fn codex_lane_account(v: &Value) -> Option<CodexLaneAccount> {
+    let limits = v
+        .get("limits")
+        .and_then(|limits| serde_json::from_value::<UsageReport>(limits.clone()).ok());
+    Some(CodexLaneAccount {
+        id: text(v, "id")?,
+        opaque_id: text(v, "opaqueId"),
+        label: text(v, "label").unwrap_or_default(),
+        organization: text(v, "organization"),
+        active: flag(v, "active"),
+        signed_in: v.get("signedIn").and_then(Value::as_bool),
+        limits,
+        sessions: v.get("sessions").and_then(Value::as_u64).unwrap_or(0) as usize,
+    })
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

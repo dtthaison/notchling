@@ -93,6 +93,11 @@ fn each_account_fact_line_renders_its_english_text() {
             "Move notchling (~/go/src/pp/notchling) to the login of c***@w***.com. It stops and resumes there".into(),
         ),
         (
+            json!({"line": "consent-account-move-codex",
+                   "args": {"name": "fix-bug", "folder": "~/work/app", "before": "active", "account": "b***@w***.com"}}),
+            "Move fix-bug (~/work/app) from active to b***@w***.com for its next turn".into(),
+        ),
+        (
             json!({"line": "consent-lane-create", "args": {"account": "b***@w***.com"}}),
             "Open a lane for b***@w***.com, so sessions can run on it beside the main login"
                 .into(),

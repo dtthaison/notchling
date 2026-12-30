@@ -1,5 +1,7 @@
 pub mod agent;
 pub mod browse;
+pub mod codex_folder;
+pub mod codex_menu;
 pub mod cost;
 pub mod flows;
 pub mod github;

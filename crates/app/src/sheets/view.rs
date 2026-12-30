@@ -28,12 +28,15 @@ use crate::mac::gate;
 use crate::session_source::{Link, SessionSource};
 use crate::switches::feed::SwitchFeed;
 
+const HELD: f32 = 0.5;
+
 pub struct Dismiss;
 
 pub struct StartDraft {
     pub provider: String,
     pub folder: String,
     pub chrome: Option<bool>,
+    pub account: Option<String>,
 }
 
 pub struct StartedJob {
@@ -356,6 +359,7 @@ impl NewSessionView {
                 switch,
                 folder,
                 chrome,
+                lane,
             }) => {
                 if switch {
                     self.switch_then_draft(provider, account, confirm, folder, chrome, cx);
@@ -365,6 +369,7 @@ impl NewSessionView {
                         provider,
                         folder,
                         chrome,
+                        account: lane,
                     });
                     cx.emit(Dismiss);
                 }
@@ -438,6 +443,7 @@ impl NewSessionView {
                         provider,
                         folder,
                         chrome,
+                        account: None,
                     });
                     cx.emit(Dismiss);
                 }
@@ -505,8 +511,16 @@ impl NewSessionView {
                 &account.detail,
                 self.model.account == Some(i),
                 a,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
+            );
+            if let Some(why) = self.model.account_refused(i) {
+                let held = Control {
+                    enabled: false,
+                    tooltip: Some(why),
+                };
+                rows.push(gate::tip(row.opacity(HELD), held, a).into_any_element());
+                continue;
+            }
+            let row = row.on_click(cx.listener(move |this, _, _, cx| {
                 this.model.pick_account(i);
                 this.show_typed_model(cx);
                 cx.notify();

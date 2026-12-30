@@ -195,7 +195,7 @@ fn shows(view: &View, rows: &[&str]) -> bool {
 
 #[test]
 fn the_first_list_keeps_delegated_jobs_apart() {
-    let scratch = Scratch::new("ss-others");
+    let scratch = Scratch::new("sso");
     let socket = scratch.path().join(SOCKET_NAME);
     let list = json!([
         elsewhere(row("codex:a", "codex")),
@@ -222,7 +222,7 @@ fn the_first_list_keeps_delegated_jobs_apart() {
 
 #[test]
 fn an_event_replaces_both_lists_and_empty_lists_are_still_a_list() {
-    let scratch = Scratch::new("ss-others-event");
+    let scratch = Scratch::new("sso-event");
     let socket = scratch.path().join(SOCKET_NAME);
     let daemon = serve(&socket, WITH_OTHERS, json!([row("codex:a", "codex")]), None);
     let source = follow(&socket);
@@ -245,7 +245,7 @@ fn an_event_replaces_both_lists_and_empty_lists_are_still_a_list() {
 
 #[test]
 fn an_event_that_arrives_before_the_first_list_is_not_lost() {
-    let scratch = Scratch::new("ss-others-early");
+    let scratch = Scratch::new("sso-early");
     let socket = scratch.path().join(SOCKET_NAME);
     let event = json!({"rows": [row("codex:new", "codex")], "delegated": []});
     let daemon = serve(
@@ -261,7 +261,7 @@ fn an_event_that_arrives_before_the_first_list_is_not_lost() {
 
 #[test]
 fn a_slow_first_list_does_not_hold_up_the_link_and_shows_once_it_is_there() {
-    let scratch = Scratch::new("ss-others-slow");
+    let scratch = Scratch::new("sso-slow");
     let socket = scratch.path().join(SOCKET_NAME);
     let gate = Arc::new(Gate::default());
     let late = json!([row("codex:late", "codex")]);
@@ -288,7 +288,7 @@ fn a_late_first_list_does_not_replace_what_an_event_brought() {
 
 #[test]
 fn a_daemon_without_the_topic_gives_none_and_the_rest_works() {
-    let scratch = Scratch::new("ss-others-old");
+    let scratch = Scratch::new("sso-old");
     let socket = scratch.path().join(SOCKET_NAME);
     let daemon = serve(
         &socket,
@@ -306,7 +306,7 @@ fn a_daemon_without_the_topic_gives_none_and_the_rest_works() {
 
 #[test]
 fn a_lost_link_gives_none_and_a_new_link_the_new_daemons_list() {
-    let scratch = Scratch::new("ss-others-lost");
+    let scratch = Scratch::new("sso-lost");
     let socket = scratch.path().join(SOCKET_NAME);
     let daemon = serve(&socket, WITH_OTHERS, json!([row("codex:a", "codex")]), None);
     let source = follow(&socket);

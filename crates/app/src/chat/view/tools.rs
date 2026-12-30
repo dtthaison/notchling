@@ -25,6 +25,7 @@ use serde_json::Value;
 use super::first_turn::{FirstTurn, PutBack, Starting};
 use super::outbox_rows::{begin, Editing};
 use super::ChatView;
+use crate::accounts::codex_folder::FolderOwner;
 use crate::acting::{Acting, Request};
 use crate::actions::SendFailure;
 use crate::chat::claude_picker::Picks;
@@ -86,6 +87,9 @@ pub struct ChatTools {
     pub live: ToolLive,
     pub elsewhere: Arc<BTreeSet<String>>,
     pub failed_rows: Arc<BTreeMap<String, String>>,
+    pub others_accounts: Arc<BTreeMap<String, crate::tools::live::SessionAccount>>,
+    pub listed: Arc<BTreeSet<String>>,
+    pub moving_account: HashSet<String>,
     pub job_marks: Arc<crate::session_source::JobMarks>,
     pub held: BTreeSet<String>,
     pub drafts: HashMap<String, String>,
@@ -105,6 +109,8 @@ pub struct ChatTools {
     pub hold_sent_ms: i64,
     pub picks: HashMap<String, Pick>,
     pub chrome: HashMap<String, bool>,
+    pub draft_accounts: HashMap<String, String>,
+    pub folder_owners: HashMap<String, FolderOwner>,
     pub agy: Option<AgyConversation>,
     pub agy_fetched: Option<(String, u64)>,
     pub fetches: FetchGate,
@@ -154,6 +160,9 @@ impl ChatTools {
             live: ToolLive::default(),
             elsewhere: Arc::default(),
             failed_rows: Arc::default(),
+            others_accounts: Arc::default(),
+            listed: Arc::default(),
+            moving_account: HashSet::new(),
             job_marks: Arc::default(),
             held: BTreeSet::new(),
             drafts,
@@ -173,6 +182,8 @@ impl ChatTools {
             hold_sent_ms: 0,
             picks: HashMap::new(),
             chrome: HashMap::new(),
+            draft_accounts: HashMap::new(),
+            folder_owners: HashMap::new(),
             agy: None,
             agy_fetched: None,
             fetches: FetchGate::default(),
@@ -440,12 +451,15 @@ impl ChatView {
         self.forget_ended_stop(&view.tools);
         self.tools.live = view.tools;
         let others = view.others.unwrap_or_default();
-        self.tools.elsewhere = others.elsewhere;
-        self.tools.failed_rows = others.failed;
+        self.tools.elsewhere = others.elsewhere.clone();
+        self.tools.failed_rows = others.failed.clone();
+        let known = view.kept.unwrap_or(others);
+        self.tools.others_accounts = known.accounts;
+        self.tools.listed = known.listed;
         self.tools.job_marks = view.job_marks;
     }
 
-    fn turn_here(&self, row: &str) -> bool {
+    pub(super) fn turn_here(&self, row: &str) -> bool {
         self.tools.live.is_working(row) || self.tools.held.contains(row)
     }
 

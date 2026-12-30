@@ -496,6 +496,10 @@
         "suggestedReply": {
           "type": "string",
           "description": "The next prompt Claude Code suggests for an idle background job, as it shows in the job's input box. Sent only while the job is idle and has one. The phone shows it as grey text in an empty reply box and takes it on a tap; it is never sent by itself. Additive: an older Mac sends none, an older phone ignores it."
+        },
+        "account": {
+          "$ref": "#/$defs/SessionAccount",
+          "description": "The saved account pinned to this session, when it has one instead of following the active account. Additive: an older Mac sends none, an older phone ignores it."
         }
       },
       "required": [
@@ -509,6 +513,23 @@
         "statusUpdatedAt",
         "startedAt",
         "lastActivity"
+      ],
+      "additionalProperties": true
+    },
+    "SessionAccount": {
+      "type": "object",
+      "description": "A saved account pinned to a session, with its opaque id and masked label (never a raw account id or email).",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label"
       ],
       "additionalProperties": true
     },

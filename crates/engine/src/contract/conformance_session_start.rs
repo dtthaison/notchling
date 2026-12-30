@@ -66,6 +66,7 @@ fn whole(starter: &dyn Starter) -> Start {
         mode: given(Part::Mode, "plan"),
         endpoint: given(Part::Endpoint, "gpu"),
         terminal: false,
+        account: given(Part::Account, "acct-0123456789abcdef"),
         trusts: false,
     }
 }
@@ -95,6 +96,7 @@ pub fn check(tool: Tool) -> Checked {
             Part::Mode => less.mode = None,
             Part::Endpoint => less.endpoint = None,
             Part::Terminal => less.terminal = false,
+            Part::Account => less.account = None,
         }
         let needed = matches!(starter.takes(part), Takes::Needs(_));
         assert_eq!(
@@ -123,7 +125,13 @@ pub fn check(tool: Tool) -> Checked {
     assert!(message_queued, "{name}");
     assert_eq!(host.delivered(), 1, "{name}: the first message goes once");
     let calls = host.started();
-    let parts = [&start.model, &start.effort, &start.mode, &start.endpoint];
+    let parts = [
+        &start.model,
+        &start.effort,
+        &start.mode,
+        &start.endpoint,
+        &start.account,
+    ];
     for value in parts.into_iter().flatten().chain([&start.folder]) {
         assert!(carries(&calls, value), "{name}: {value} is lost");
     }

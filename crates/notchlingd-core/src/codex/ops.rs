@@ -11,10 +11,11 @@ use crate::turn_failures::{told_reason, TurnFailures};
 use notchling_engine::contract::commands::Ground;
 use notchling_engine::contract::Tool;
 use notchling_engine::control::{Command, Launcher, RealLauncher};
-use notchling_engine::sessions::AgentGroup;
+use notchling_engine::sessions::{Agent, AgentGroup};
 use notchling_engine::tools::codex::chrome_store::{self, ChromeStore};
+use notchling_engine::tools::codex::copies::{rollout_now, Places};
 use notchling_engine::tools::codex::events::lost_network;
-use notchling_engine::tools::codex::list::{find_rollout, session as row_of};
+use notchling_engine::tools::codex::list::{find_rollout, session as row_of, starting};
 use notchling_engine::tools::codex::models;
 use notchling_engine::tools::codex::plan::{
     augmented_path, find_binary, find_fixture_binary, path_with_binary_folder, valid_effort,
@@ -22,7 +23,7 @@ use notchling_engine::tools::codex::plan::{
 };
 use notchling_engine::tools::codex::process::{RealSpawner, ToolSpawner};
 use notchling_engine::tools::codex::runs::{
-    CodexRuns, Request, SendError, Sent, TurnEvent, TurnSink,
+    CodexRuns, Request, RunFolders, SendError, Sent, TurnEvent, TurnSink,
 };
 use notchling_engine::tools::codex::turn_lane::TurnLanes;
 use notchling_engine::transcript::codex::{meta, turn_end, TurnEnd};
@@ -32,6 +33,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+
+use lanes::CodexAccountLookup;
 
 pub const CODEX_OPS: [&str; 4] = [
     ops::CODEX_SEND,
@@ -77,7 +80,16 @@ pub struct CodexOps {
     follow: Arc<OnceLock<Follow>>,
     failures: Arc<OnceLock<Arc<TurnFailures>>>,
     left: OnceLock<Arc<LeftTurns>>,
-    lanes: OnceLock<Arc<dyn TurnLanes>>,
+    lanes: Arc<OnceLock<Arc<dyn TurnLanes>>>,
+    home_keeper: Arc<HomeKeeper>,
+    store_lanes: OnceLock<Arc<StoreLanes>>,
+    accounts_changed: OnceLock<Arc<dyn Fn() + Send + Sync>>,
+    account_lookup: Arc<OnceLock<CodexAccountLookup>>,
+    sink: Arc<RoomSink>,
+    #[cfg(test)]
+    on_bring_home: OnceLock<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(test)]
+    on_resolved: OnceLock<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl CodexOps {
@@ -90,14 +102,20 @@ impl CodexOps {
     ) -> CodexOps {
         let follow = Arc::new(OnceLock::new());
         let failures = Arc::new(OnceLock::new());
+        let account_lookup = Arc::new(OnceLock::new());
+        let lanes = Arc::new(OnceLock::new());
         let sink = Arc::new(RoomSink {
             room: room.clone(),
             sessions_dir: setup.codex_home.join("sessions"),
             follow: follow.clone(),
             failures: failures.clone(),
+            account_lookup: account_lookup.clone(),
+            lanes: lanes.clone(),
+            runs: OnceLock::new(),
         });
         let found = setup.clone();
-        let runs = CodexRuns::new(spawner, PathBuf::new(), None, sink);
+        let runs = CodexRuns::new(spawner, PathBuf::new(), None, sink.clone());
+        let _ = sink.runs.set(runs.folders());
         let switch = acting.clone();
         runs.set_may_start(Arc::new(move || switch.is_on()));
         runs.set_codex_home(setup.codex_home.clone());
@@ -116,7 +134,16 @@ impl CodexOps {
             follow,
             failures,
             left: OnceLock::new(),
-            lanes: OnceLock::new(),
+            lanes,
+            home_keeper: Arc::default(),
+            store_lanes: OnceLock::new(),
+            accounts_changed: OnceLock::new(),
+            account_lookup,
+            sink,
+            #[cfg(test)]
+            on_bring_home: OnceLock::new(),
+            #[cfg(test)]
+            on_resolved: OnceLock::new(),
         }
     }
 
@@ -136,7 +163,7 @@ impl CodexOps {
 
     pub fn mark(&self, row: &str) -> Option<u64> {
         let session = row.strip_prefix("codex:")?;
-        let rollout = find_rollout(&self.sessions_dir(), session)?;
+        let rollout = self.rollout(session)?;
         std::fs::metadata(rollout).ok().map(|file| file.len())
     }
 
@@ -287,6 +314,7 @@ impl CodexOps {
     }
 
     pub fn close(&self) {
+        self.home_keeper.close();
         self.runs.close_and_wait(CLOSE_WAIT);
     }
 
@@ -305,6 +333,10 @@ impl CodexOps {
             ops::CODEX_CHROME => self.chrome(args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
+    }
+
+    pub(super) fn rollout(&self, session: &str) -> Option<PathBuf> {
+        rollout_with(&self.sessions_dir(), self.lanes.get(), session)
     }
 
     fn sessions_dir(&self) -> PathBuf {
@@ -345,8 +377,14 @@ impl CodexOps {
         crate::command_routes::refuse_listed(Tool::Codex, text, &ground)?;
         let pick = self.pick(args)?;
         let draft = Self::draft_arg(args, args.get("draft_folder").is_some())?;
-        let (session, folder) = match (args.get("id"), args.get("draft_folder")) {
+        let (session, folder, draft_account) = match (args.get("id"), args.get("draft_folder")) {
             (Some(_), None) => {
+                if args.get("account").is_some() {
+                    return Err(
+                        bad("account goes with draft_folder, not an existing session")
+                            .with_reason("usage"),
+                    );
+                }
                 let session = Self::session_arg(args)?;
                 self.fenced(&session)?;
                 if let Some(outbox) = self.outbox.get() {
@@ -354,9 +392,13 @@ impl CodexOps {
                 }
                 let folder = self.folder_of(&session)?;
                 self.check_writer(&session)?;
-                (Some(session), folder)
+                (Some(session), folder, None)
             }
-            (None, Some(_)) => (None, self.draft_folder(text_arg(args, "draft_folder")?)?),
+            (None, Some(_)) => {
+                let folder = self.draft_folder(text_arg(args, "draft_folder")?)?;
+                let draft_account = self.check_draft_account(&folder, args)?;
+                (None, folder, draft_account)
+            }
             _ => {
                 return Err(bad(
                     "pass id (a session) or draft_folder (a new one), not both",
@@ -379,6 +421,8 @@ impl CodexOps {
             folder,
             pick,
             chrome: args.get("chrome").and_then(Value::as_bool),
+            draft: draft.clone(),
+            start_account: draft_account,
         };
         if request.session.is_none() {
             let named = Named {
@@ -475,7 +519,7 @@ impl CodexOps {
 
     fn delete(&self, args: &Value) -> Result<Value, ApiError> {
         let session = Self::session_arg(args)?;
-        if find_rollout(&self.sessions_dir(), &session).is_none() {
+        if self.rollout(&session).is_none() {
             return Err(bad(format!("no Codex session {session}")));
         }
         let (codex, path) = (self.resolve)()
@@ -488,7 +532,8 @@ impl CodexOps {
         if self.runs.is_running(session) {
             return Ok(String::new());
         }
-        let rollout = find_rollout(&self.sessions_dir(), session)
+        let rollout = self
+            .rollout(session)
             .ok_or_else(|| bad(format!("no Codex session {session}")))?;
         let cwd = meta(&rollout.to_string_lossy())
             .map(|m| m.cwd)
@@ -557,6 +602,21 @@ impl CodexOps {
     }
 }
 
+fn rollout_with(
+    shared: &Path,
+    lanes: Option<&Arc<dyn TurnLanes>>,
+    session: &str,
+) -> Option<PathBuf> {
+    let homes = lanes.map(|lanes| lanes.lane_homes()).unwrap_or_default();
+    let turn_home = lanes.and_then(|lanes| lanes.turn_home(session));
+    let places = Places {
+        shared_sessions: shared,
+        lane_homes: &homes,
+        turn_home: turn_home.as_deref(),
+    };
+    rollout_now(&places, session)
+}
+
 fn row_id(session: &str) -> String {
     format!("{ID_PREFIX}{session}")
 }
@@ -585,9 +645,20 @@ struct RoomSink {
     sessions_dir: PathBuf,
     follow: Arc<OnceLock<Follow>>,
     failures: Arc<OnceLock<Arc<TurnFailures>>>,
+    account_lookup: Arc<OnceLock<CodexAccountLookup>>,
+    lanes: Arc<OnceLock<Arc<dyn TurnLanes>>>,
+    runs: OnceLock<RunFolders>,
 }
 
 impl RoomSink {
+    fn agent(&self, session: &str, working: bool) -> Option<Agent> {
+        let rollout = rollout_with(&self.sessions_dir, self.lanes.get(), session);
+        rollout.and_then(|path| row_of(&path)).or_else(|| {
+            let folder = self.runs.get()?.of(session).filter(|_| working)?;
+            Some(starting(session, &folder, now_ms()))
+        })
+    }
+
     fn turn_began(&self, session: &str) {
         if let Some(failures) = self.failures.get() {
             failures.started(&row_id(session));
@@ -609,8 +680,7 @@ impl RoomSink {
     }
 
     fn row(&self, session: &str, working: bool) -> Value {
-        let Some(mut agent) = find_rollout(&self.sessions_dir, session).and_then(|p| row_of(&p))
-        else {
+        let Some(mut agent) = self.agent(session, working) else {
             return Value::Null;
         };
         (agent.group, agent.label) = if working {
@@ -618,11 +688,17 @@ impl RoomSink {
         } else {
             (AgentGroup::Completed, "Idle".to_string())
         };
-        serde_json::to_value(agent).unwrap_or(Value::Null)
+        let mut value = serde_json::to_value(agent).unwrap_or(Value::Null);
+        if let Some(lookup) = self.account_lookup.get() {
+            let row = row_id(session);
+            lookup(&row).mark(&row, &mut value);
+        }
+        value
     }
 
     fn changed(&self, session: &str, working: bool) {
-        self.room.publish(
+        row_accounts::publish_rows(
+            self.room.as_ref(),
             topics::TOOLS,
             topics::SESSION_CHANGED,
             &json!({"id": row_id(session), "session": session, "row": self.row(session, working)}),
@@ -672,7 +748,31 @@ impl TurnSink for RoomSink {
 
 #[path = "lanes.rs"]
 mod lanes;
-pub use lanes::StoreLanes;
+pub use lanes::{masked_label, CodexAccountsLookup, StoreLanes};
+
+#[path = "away.rs"]
+mod away;
+
+#[path = "home_keeper.rs"]
+mod home_keeper;
+use home_keeper::HomeKeeper;
+
+#[path = "owner.rs"]
+mod owner;
+pub(crate) use owner::{OwnerRefusal, Owners};
+
+#[path = "row_accounts.rs"]
+mod row_accounts;
+pub use row_accounts::{keep_accounts, publish_rows, PinnedRows};
+
+#[path = "move_ops.rs"]
+mod move_ops;
+
+#[path = "start_account.rs"]
+mod start_account;
+
+#[path = "move_asks.rs"]
+pub(crate) mod move_asks;
 
 #[path = "slow.rs"]
 mod slow;
@@ -701,3 +801,11 @@ mod chrome_tests;
 #[cfg(all(test, unix))]
 #[path = "lanes_tests.rs"]
 mod lanes_tests;
+
+#[cfg(all(test, unix))]
+#[path = "move_tests.rs"]
+mod move_tests;
+
+#[cfg(all(test, unix))]
+#[path = "start_account_tests.rs"]
+mod start_account_tests;

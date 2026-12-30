@@ -1,14 +1,42 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use notchling_engine::sessions::{Agent, AgentGroup};
+use notchling_engine::tools::codex::copies::named_now;
 use notchling_local_api::{topics, Event};
 use serde_json::Value;
 
 use super::requests::{RowTool, AGY_PREFIX};
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionAccount {
+    pub id: String,
+    pub label: String,
+}
+
+pub fn parse_session_account(row: &Value) -> Option<SessionAccount> {
+    let account = row.get("account")?;
+    let id = text(account, "id").filter(|id| !id.is_empty())?;
+    let label = text(account, "label")
+        .filter(|label| !label.is_empty())
+        .unwrap_or(id);
+    Some(SessionAccount {
+        id: id.to_owned(),
+        label: label.to_owned(),
+    })
+}
+
+pub fn parse_account_revision(row: &Value) -> u64 {
+    row.get("accountRevision")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ToolLive {
     pub rows: BTreeMap<String, Option<Agent>>,
+    pub accounts: BTreeMap<String, Option<SessionAccount>>,
+    pub account_revisions: BTreeMap<String, u64>,
     pub codex_running: BTreeSet<String>,
     pub codex_ended: BTreeSet<String>,
     pub codex_waiting: BTreeMap<String, usize>,
@@ -101,15 +129,19 @@ impl ToolLive {
                 match data.get("row") {
                     Some(Value::Null) | None => {
                         if data.get("deleted").and_then(Value::as_bool) == Some(true) {
+                            self.accounts.remove(id);
                             self.deleted.insert(id.to_owned());
                             self.rows.insert(id.to_owned(), None);
-                        } else {
+                        } else if !self.codex_running.contains(id) {
+                            self.accounts.remove(id);
                             self.rows.remove(id);
                         }
                     }
                     Some(row) => {
                         if let Ok(agent) = serde_json::from_value::<Agent>(row.clone()) {
                             self.rows.insert(id.to_owned(), Some(agent));
+                            let account = parse_session_account(row);
+                            self.set_account(id, account, parse_account_revision(row));
                         }
                     }
                 }
@@ -240,6 +272,48 @@ impl ToolLive {
         self.codex_waiting.get(id).copied().unwrap_or(0)
     }
 
+    pub fn set_account(
+        &mut self,
+        id: &str,
+        account: Option<SessionAccount>,
+        revision: u64,
+    ) -> bool {
+        let newest = self.raise_account_revision(id, revision);
+        if newest {
+            self.accounts.insert(id.to_owned(), account);
+        }
+        newest
+    }
+
+    pub fn account_revision(&self, id: &str) -> u64 {
+        self.account_revisions.get(id).copied().unwrap_or(0)
+    }
+
+    pub fn raise_account_revision(&mut self, id: &str, revision: u64) -> bool {
+        let newest = revision >= self.account_revision(id);
+        if newest {
+            self.account_revisions.insert(id.to_owned(), revision);
+        }
+        newest
+    }
+
+    pub fn transcript_now(
+        &self,
+        id: &str,
+        listed: Option<PathBuf>,
+        shared_sessions: &Path,
+    ) -> Option<PathBuf> {
+        let told = self.rows.get(id).and_then(Option::as_ref);
+        let told = told.and_then(|agent| agent.transcript_path.as_ref());
+        match (listed, told.map(Path::new)) {
+            (Some(listed), Some(told)) => {
+                let turn_here = self.is_working(id);
+                Some(named_now(shared_sessions, &listed, told, turn_here))
+            }
+            (listed, _) => listed,
+        }
+    }
+
     pub fn overlay(&self, rows: &mut Vec<Agent>) {
         rows.retain(|a| {
             RowTool::of(&a.id).is_none_or(|tool| tool == RowTool::Claude)
@@ -274,6 +348,10 @@ impl ToolLive {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "live_account_tests.rs"]
+mod account_tests;
 
 #[cfg(test)]
 mod tests {

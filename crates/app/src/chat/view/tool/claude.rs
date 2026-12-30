@@ -3,6 +3,7 @@ use notchling_locale as t;
 
 use super::super::outbox_rows::send_request;
 use super::{AccountButton, ChatTool};
+use crate::accounts::menu::{account_menu, AccountMenu, Target};
 use crate::accounts::model::CLAUDE_CODE;
 use crate::acting::Request;
 use crate::chat::claude_picker::Kind;
@@ -14,6 +15,7 @@ use crate::chat::pickers::{self, Menu, EFFORT};
 use crate::chat::terminal::{menu_route, MenuRoute};
 use crate::chat::view::limit_ring::Shown;
 use crate::chat::view::ChatView;
+use crate::switches::Switch;
 use notchling_engine::sessions::AgentGroup;
 
 pub(super) struct Claude;
@@ -156,7 +158,7 @@ impl ChatTool for Claude {
         view.pick_claude(kind, value, cx);
     }
 
-    fn account(&self, view: &ChatView) -> Option<AccountButton> {
+    fn account(&self, view: &ChatView, _session: &Session) -> Option<AccountButton> {
         let menu = view.menu()?;
         let text = match &menu.lane {
             Some(_) => t::chat::account_lane(&menu.label),
@@ -170,6 +172,36 @@ impl ChatTool for Claude {
 
     fn account_click(&self, view: &mut ChatView, cx: &mut Context<ChatView>) {
         view.toggle_account_menu(cx);
+    }
+
+    fn account_menu(&self, view: &ChatView, session: &Session) -> Option<AccountMenu> {
+        let agent = &session.agent;
+        let movable = matches!(agent.target, AgentTarget::Job(_))
+            && agent.command.is_none()
+            && agent.transcript_path.is_some();
+        Some(account_menu(
+            &view.accounts.snapshot(),
+            agent.config_dir.as_deref(),
+            movable,
+        ))
+    }
+
+    fn account_menu_note(&self, view: &ChatView) -> Option<&'static str> {
+        view.switches.switches().message(Switch::Accounts)
+    }
+
+    fn account_move(
+        &self,
+        view: &mut ChatView,
+        id: String,
+        target: Target,
+        cx: &mut Context<ChatView>,
+    ) {
+        view.move_claude_session(id, target, cx);
+    }
+
+    fn account_provider(&self) -> Option<&'static str> {
+        Some(CLAUDE_CODE)
     }
 
     fn limits(&self, view: &ChatView, session: &Session) -> Option<Shown> {

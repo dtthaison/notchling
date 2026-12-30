@@ -11,14 +11,15 @@ use notchling_locale as t;
 
 use super::ChatView;
 use crate::accounts::menu::{
-    account_menu, move_all_account, move_needs_accounts, AccountMenu, Entry, Place, Target,
+    move_all_account, move_needs_accounts, AccountMenu, Entry, Place, Target, LANE_ACCOUNT_UNKNOWN,
 };
 use crate::accounts::model::CLAUDE_CODE;
+use crate::accounts::store::Snapshot;
 use crate::acting::{Control, Request};
-use crate::chat::data::Tool;
 use crate::chat::remote_control::Action;
 use crate::mac::gate;
 use crate::switches::Switch;
+use crate::tools::live::SessionAccount;
 
 pub(super) const POLL: Duration = Duration::from_secs(10);
 
@@ -52,9 +53,10 @@ impl ChatView {
             .map(|s| {
                 crate::chat::sidebar::shows_account(&s.agent.id, s.tool)
                     .then(|| {
-                        crate::chat::sidebar::row_account(
+                        crate::chat::sidebar_accounts::session_row_account(
                             s.tool,
                             s.agent.config_dir.as_deref(),
+                            self.pinned_account(&s.agent.id, &snapshot),
                             &snapshot,
                         )
                     })
@@ -64,26 +66,32 @@ impl ChatView {
             .collect()
     }
 
+    pub(super) fn pinned_account<'a>(
+        &'a self,
+        id: &str,
+        accounts: &'a Snapshot,
+    ) -> Option<&'a SessionAccount> {
+        match self.tools.live.accounts.get(id) {
+            Some(told) => told.as_ref(),
+            None if self.tools.listed.contains(id) => self.tools.others_accounts.get(id),
+            None => accounts.codex_sessions.get(id).map(|held| &held.account),
+        }
+    }
+
     pub(super) fn menu(&self) -> Option<AccountMenu> {
         let session = self.selected_session()?;
-        if session.tool != Tool::Claude || self.remote_refused(&session.agent.id, Action::Move) {
+        if self.remote_refused(&session.agent.id, Action::Move) {
             return None;
         }
-        let agent = &session.agent;
-        let movable = matches!(
-            agent.target,
-            notchling_engine::sessions::AgentTarget::Job(_)
-        ) && agent.command.is_none()
-            && agent.transcript_path.is_some();
-        Some(account_menu(
-            &self.accounts.snapshot(),
-            agent.config_dir.as_deref(),
-            movable,
-        ))
+        super::tool::adapter(session).account_menu(self, session)
     }
 
     pub(super) fn toggle_account_menu(&mut self, cx: &mut Context<Self>) {
         self.account_menu = !self.account_menu;
+        let tool = self.selected_session().map(super::tool::adapter);
+        if let Some(tool) = tool.filter(|_| self.account_menu) {
+            tool.account_menu_opening(self);
+        }
         cx.notify();
     }
 
@@ -92,14 +100,25 @@ impl ChatView {
         cx.notify();
     }
 
-    fn move_to(&mut self, target: Target, cx: &mut Context<Self>) {
+    pub(super) fn move_to(&mut self, target: Target, cx: &mut Context<Self>) {
         self.account_menu = false;
         if self.refuse_selected(Action::Move, cx) {
             return;
         }
-        let Some(id) = self.selected.clone() else {
+        let Some(session) = self.selected_session() else {
             return;
         };
+        let (tool, id) = (super::tool::adapter(session), session.agent.id.clone());
+        tool.account_move(self, id, target, cx);
+        cx.notify();
+    }
+
+    pub(super) fn move_claude_session(
+        &mut self,
+        id: String,
+        target: Target,
+        cx: &mut Context<Self>,
+    ) {
         let acts = self.acts(cx);
         let (store, switches) = (self.accounts.clone(), self.switches.switches());
         let main_dir = self
@@ -116,6 +135,9 @@ impl ChatView {
                         Place::Main => main_dir,
                         Place::Lane(path) => path,
                         Place::Saved(account) => store.create_lane(&switches, &account)?.path,
+                        Place::Active | Place::Account(_) => {
+                            return Err(LANE_ACCOUNT_UNKNOWN.to_owned())
+                        }
                     };
                     acts.actions
                         .send(&Request::move_session(&id, &dir))
@@ -132,6 +154,29 @@ impl ChatView {
             .ok();
         })
         .detach();
+    }
+
+    pub(super) fn finish_account_move(
+        &mut self,
+        id: &str,
+        result: Result<(Option<SessionAccount>, u64), String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.tools.moving_account.remove(id);
+        match result {
+            Ok((account, revision)) => {
+                if self
+                    .source
+                    .set_session_account(id, account.clone(), revision)
+                {
+                    self.accounts.note_codex_move(id, account.as_ref());
+                }
+                self.take_live();
+                self.row_accounts = self.row_accounts();
+            }
+            Err(why) => self.tools.error = Some(why),
+        }
+        self.redraw_all_but_conversation(cx);
         cx.notify();
     }
 
@@ -166,7 +211,10 @@ impl ChatView {
             }
             Entry::AddAccount => {
                 self.account_menu = false;
-                self.open_accounts_sheet(Some(CLAUDE_CODE), cx);
+                let provider = self
+                    .selected_session()
+                    .and_then(|s| super::tool::adapter(s).account_provider());
+                self.open_accounts_sheet(provider, cx);
             }
             Entry::MoveAll | Entry::Header(_) | Entry::Note(_) | Entry::Separator => {}
         }
@@ -183,7 +231,7 @@ pub(super) fn account_control(
         return None;
     }
     let tool = super::tool::adapter(session);
-    let super::tool::AccountButton { text, tip } = tool.account(view)?;
+    let super::tool::AccountButton { text, tip } = tool.account(view, session)?;
     let kind = if view.account_menu {
         ButtonKind::Secondary
     } else {
@@ -256,6 +304,7 @@ pub(super) fn render_menu(
         return None;
     }
     let menu = view.menu()?;
+    let tool = super::tool::adapter(view.selected_session()?);
     let mut items = menu_panel_wide(a);
     let mut move_all = Vec::new();
     let accounts = view.switches.switches().control(Switch::Accounts);
@@ -267,16 +316,26 @@ pub(super) fn render_menu(
             Entry::Target { index, current } => {
                 let target = &menu.targets[*index];
                 let id = SharedString::from(format!("account-target-{i}"));
+                let item = MenuItem::new(id.clone(), target.title.clone())
+                    .detail(menu.target_detail(*index).unwrap_or_default())
+                    .checked(*current);
+                if let Some(why) = menu.target_disabled(*index) {
+                    let control = Control {
+                        enabled: false,
+                        tooltip: Some(why),
+                    };
+                    items = items.child(gate::tip(item.held(true).build(a), control, a));
+                    continue;
+                }
                 if !*current && move_needs_accounts(target) && !accounts.enabled {
                     items = items.child(held_item(id, &target.title, accounts, a));
                     continue;
                 }
                 let (entry, menu_clone) = (entry.clone(), menu.clone());
-                items = items.child(check_item(id, &target.title, *current, a).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.menu_entry(entry.clone(), &menu_clone, cx)
-                    }),
-                ));
+                let pick = cx.listener(move |this, _, _, cx| {
+                    this.menu_entry(entry.clone(), &menu_clone, cx)
+                });
+                items = items.child(item.build(a).on_click(pick));
             }
             Entry::Note(text) => {
                 items = items.child(menu_note(text, a));
@@ -312,7 +371,7 @@ pub(super) fn render_menu(
             }
         }
     }
-    if let Some(off) = view.switches.switches().message(Switch::Accounts) {
+    if let Some(off) = tool.account_menu_note(view) {
         items = items.child(menu_note(off, a));
     }
     Some(

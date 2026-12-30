@@ -53,7 +53,7 @@ impl ChatTool for ShellJob {
 
     fn pick(&self, _view: &mut ChatView, _menu: &str, _value: &str, _cx: &mut Context<ChatView>) {}
 
-    fn account(&self, _view: &ChatView) -> Option<AccountButton> {
+    fn account(&self, _view: &ChatView, _session: &Session) -> Option<AccountButton> {
         None
     }
 

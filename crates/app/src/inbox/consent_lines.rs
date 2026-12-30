@@ -117,6 +117,12 @@ pub(super) fn account_line(line: &str, args: &Value) -> Option<String> {
             text(args, "folder")?,
             text(args, "account")?,
         ),
+        "consent-account-move-codex" => t::consent::card_fact_account_move_codex(
+            text(args, "name")?,
+            text(args, "folder")?,
+            text(args, "before")?,
+            text(args, "account")?,
+        ),
         "consent-lane-create" => t::consent::card_fact_lane_create(text(args, "account")?),
         "consent-lane-close" => t::consent::card_fact_lane_close(text(args, "account")?),
         "consent-account-login" => {

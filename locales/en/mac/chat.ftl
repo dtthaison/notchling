@@ -502,8 +502,60 @@ chat-codex-turn-not-started = { -brand-codex } didn't start the turn.
 chat-codex-account-busy = This { -brand-codex } account is busy in another job. Try again when it finishes.
 chat-codex-account-signed-out = This { -brand-codex } account is signed out. Sign in again in Logins and Lanes.
 chat-codex-account-removed = This { -brand-codex } account was removed.
+# Stands where an account's name goes on the card that asks to move a Codex session: the account the session uses now was removed from Notchling. The card's line reads like "… from a removed account to a***@b***.com".
+chat-codex-removed-account = a removed account
 chat-codex-account-unsupported = Running this { -brand-codex } account separately isn't supported on this system.
 chat-codex-account-unavailable = This { -brand-codex } account can't be used right now.
+# Shown when moving a Codex session to another account is refused because a turn of that session is currently running.
+chat-codex-move-running = This { -brand-codex } session is running a turn. Wait until it finishes before moving it.
+# Shown when moving a Codex session to another account is refused on a system that cannot run separate Codex account lanes (such as Windows).
+chat-codex-move-unsupported = Moving a { -brand-codex } session to another account isn't possible here.
+# Shown when moving a Codex session to an account id that is not saved or was removed.
+chat-codex-move-unknown-account = No saved { -brand-codex } account has that id.
+# Shown when moving a Codex session to an account that belongs to a different organization than the session's current one.
+chat-codex-move-other-organization = That { -brand-codex } account is in another organization than this session.
+# Shown when Notchling cannot determine which organization the Codex session or target account belongs to.
+chat-codex-move-unknown-organization = { -brand-notchling } can't tell which organization this session or account belongs to.
+# Shown when the Codex session-account record has reached its maximum number of saved entries.
+chat-codex-move-record-full = Too many { -brand-codex } sessions already have saved accounts. Remove an old session and try again.
+# Shown when moving a Codex session id that has no rollout file.
+chat-codex-move-no-session = No { -brand-codex } session has that id.
+# Error when moving a Codex session, if Notchling's list of which account each session uses is damaged.
+chat-codex-move-record-damaged = { -brand-notchling }'s list of which account each { -brand-codex } session uses is damaged.
+# Section header above the account choices in Chat's Codex account menu.
+chat-codex-menu-header = This Session's Account
+# Section header above the account choices in Chat's Codex account menu for a draft before its first message is sent.
+chat-codex-draft-menu-header = Start This Session On
+# Short note under the account rows in Chat's Codex account menu for a draft before its first message is sent.
+chat-codex-draft-menu-note = Picking one changes which account this session starts on.
+# Error when starting a new Codex session on a chosen account fails because Notchling could not record which account owns the session, so the turn was stopped.
+chat-codex-start-record-failed = Couldn't save which account this { -brand-codex } session uses, so the turn was stopped.
+# Error when a later turn is refused because a Codex session started on a chosen account without finishing recording that account.
+chat-codex-start-unrecorded = This { -brand-codex } session started without saving its account. Remove it and start a new session.
+# Error when a second start request arrives for a Codex draft whose first message is still starting.
+chat-codex-draft-starting = This { -brand-codex } draft is already starting.
+# Error when starting a new Codex session in a folder assigned to a different organization than the chosen account.
+chat-codex-start-other-organization = That { -brand-codex } account is in another organization than this folder.
+# Error when Notchling cannot determine the organization of the folder or account for a new Codex session.
+chat-codex-start-unknown-organization = { -brand-notchling } can't tell which organization this folder or account belongs to.
+# Menu row in Chat's Codex account menu: clears the session's pinned account so future turns use whichever Codex account is active.
+chat-codex-follow-active = Follow the Active Account
+# Detail line on a disabled Codex account row in Chat's account menu when that saved account is signed out.
+chat-codex-menu-signed-out = Signed out
+# Detail line on a disabled Codex account row in Chat's account menu when that saved account has no id that can be moved to.
+chat-codex-menu-unavailable = Unavailable
+# Short note under the account rows in Chat's Codex account menu.
+chat-codex-move-note = Picking one moves this session for its next turn.
+# Short note under the disabled account rows in Chat's Codex account menu while a turn is running.
+chat-codex-move-wait-turn = Wait for this turn to finish before moving.
+# One usage bar in a Codex account row's detail line in Chat's account menu. $label is a short window label such as 5h or Week; $left is the rounded whole-number percentage remaining.
+chat-codex-limit-summary = { $label } { $left }% left
+# Tooltip on Chat's Codex account button while a session move is in flight.
+chat-codex-account-tip-moving = Moving this session to another account…
+# Error when the daemon answered a Codex session move without saying which account the session now uses.
+chat-codex-move-bad-reply = The daemon didn't say which account the session uses now.
+# Error when deleting a Codex session that still runs a turn or is being moved to another account.
+chat-codex-delete-running = This { -brand-codex } session is still busy. Try deleting it again when it has finished.
 chat-codex-history-conflict = This session changed in both places, so both copies were kept.
 chat-codex-history-pending = This turn's reply couldn't be copied to the session history yet. It will be tried again before the next turn.
 chat-codex-history-unchanged = This turn finished, but no session history file grew, so its reply may be missing.

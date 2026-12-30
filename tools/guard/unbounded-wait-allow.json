@@ -82,11 +82,6 @@
    "reason": "An idle worker thread waits for work and ends on its stop flag or when its senders drop; the owner joins it only at shutdown."
   },
   {
-   "path": "crates/engine/src/tools/codex/runs.rs",
-   "text": "if let Ok(process) = take.recv() {",
-   "reason": "An idle worker thread waits for work and ends on its stop flag or when its senders drop; the owner joins it only at shutdown."
-  },
-  {
    "path": "crates/notchlingd-core/src/agent/named.rs",
    "text": "None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),",
    "reason": "An idle worker thread waits for work and ends on its stop flag or when its senders drop; the owner joins it only at shutdown."

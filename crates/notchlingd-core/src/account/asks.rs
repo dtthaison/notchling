@@ -50,6 +50,8 @@ pub const ACCOUNTS_OFF: &str = "Accounts are off, so no agent may change them.";
 pub const ACTING_OFF: &str = "Acting is off, so no agent may move sessions.";
 pub const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
 
+pub const ACCOUNT_MOVING_BUSY: &str = "turn_running";
+
 pub trait Book: Send + Sync {
     fn claude(&self) -> Snapshot;
     fn signing_in(&self) -> bool;
@@ -71,6 +73,27 @@ pub trait Book: Send + Sync {
     fn lane_id(&self, name: &str) -> Option<String>;
     fn place(&self, kind: Kind, raw: &str, organization: &str) -> bool;
     fn refresh_check(&self, provider: &str, id: &str) -> Result<(), String>;
+    fn codex_sessions(&self) -> Vec<Agent> {
+        Vec::new()
+    }
+    fn codex_session_account(&self, _session: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn codex_session_org(&self, _session: &str) -> Option<String> {
+        None
+    }
+    fn codex_account_issue(&self, _raw: &str) -> Option<String> {
+        None
+    }
+    fn codex_move_supported(&self) -> bool {
+        false
+    }
+    fn codex_session_busy(&self, _session: &str) -> Option<String> {
+        None
+    }
+    fn codex_accounts_summary(&self, _org: &str, _state: &ProviderState) -> Option<Vec<Value>> {
+        None
+    }
 }
 
 pub struct Plan {
@@ -383,3 +406,7 @@ mod refresh_tests;
 #[cfg(test)]
 #[path = "asks_swap_tests.rs"]
 mod swap_tests;
+
+#[cfg(test)]
+#[path = "asks_codex_move_tests.rs"]
+mod codex_move_tests;

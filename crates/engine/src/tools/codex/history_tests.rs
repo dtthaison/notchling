@@ -42,6 +42,35 @@ fn stages_only_requested_session_at_same_relative_path() {
 }
 
 #[test]
+fn a_history_keeps_the_time_of_its_last_message_wherever_it_goes() {
+    let (_dir, shared, lane) = setup("times");
+    let written = |file: &Path| fs::metadata(file).unwrap().modified().unwrap();
+    let set = |file: &Path, secs: u64| {
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+        let open = File::options().append(true).open(file).unwrap();
+        open.set_modified(at).unwrap();
+        at
+    };
+    let first = set(&shared.join("sessions").join(REL), 1_790_000_000);
+    let staged = stage_session(&shared, &lane, SESSION).unwrap();
+    assert_eq!(written(&staged.lane_file), first);
+    fs::write(&staged.lane_file, b"line1\nline2\n").unwrap();
+    let last = set(&staged.lane_file, 1_790_000_600);
+    assert_eq!(sync_back(&staged), SyncBack::Updated);
+    assert_eq!(written(&staged.shared_file), last);
+
+    let only = lane.join("sessions").join(OTHER_REL);
+    fs::create_dir_all(only.parent().unwrap()).unwrap();
+    fs::remove_file(shared.join("sessions").join(OTHER_REL)).unwrap();
+    fs::write(&only, b"other\n").unwrap();
+    let alone = set(&only, 1_790_000_900);
+    let other = "019a5c3e-hist-7bbb-8ccc-000000000002";
+    let brought = bring_home(&shared, std::slice::from_ref(&lane), other);
+    assert_eq!(brought, Ok(SyncBack::Updated));
+    assert_eq!(written(&shared.join("sessions").join(OTHER_REL)), alone);
+}
+
+#[test]
 fn longer_lane_file_syncs_back_when_shared_is_unchanged() {
     let (_dir, shared, lane) = setup("grow-lane");
     let staged = stage_session(&shared, &lane, SESSION).unwrap();

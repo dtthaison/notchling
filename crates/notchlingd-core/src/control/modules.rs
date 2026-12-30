@@ -13,6 +13,9 @@ pub mod control_ops;
 #[path = "ops_lane_service_tests.rs"]
 pub(crate) mod control_ops_lane_service_tests;
 #[cfg(test)]
+#[path = "ops_move_null_tests.rs"]
+pub(crate) mod control_ops_move_null_tests;
+#[cfg(test)]
 #[path = "ops_tests.rs"]
 pub(crate) mod control_ops_tests;
 #[cfg(test)]

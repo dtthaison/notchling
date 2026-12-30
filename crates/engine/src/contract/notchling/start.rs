@@ -27,6 +27,7 @@ impl Starter for NotchlingStart {
             Part::Message | Part::Effort | Part::Mode | Part::Endpoint | Part::Terminal => {
                 Takes::May
             }
+            Part::Account => Takes::No("Notchling Agent sessions don't take an account on start."),
         }
     }
 

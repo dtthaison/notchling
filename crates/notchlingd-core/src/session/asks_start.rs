@@ -3,7 +3,9 @@ use super::{
     START_USAGE,
 };
 use crate::agent_launch::check_pick;
+use crate::codex_ops::{OwnerRefusal, Owners};
 use crate::session_children::Child;
+use notchling_engine::accounts::ids::is_hex_id;
 use notchling_engine::consent::Consent;
 use notchling_engine::contract::session_start::{
     self, Asks, FolderTrust, Models, Network, Part, Start, StartError, StartHost,
@@ -79,6 +81,7 @@ fn asked(args: &Value, folder: &str, models: Models) -> Result<Start, ApiError> 
         mode: word(Part::Mode)?,
         endpoint: word(Part::Endpoint)?,
         terminal,
+        account: word(Part::Account)?,
         trusts: false,
     })
 }
@@ -112,6 +115,37 @@ impl SessionAsks {
         };
         let who = self.consent.who(caller);
         let organization = self.check_org(&who, folder)?;
+        let account_label = match start.account.as_deref() {
+            None => None,
+            Some(account) if !is_hex_id(account, "acct-") => {
+                return Err(bad(START_USAGE).with_reason("usage"));
+            }
+            Some(account) => match self.dir.start_account(tool, account) {
+                Some(info) => {
+                    Owners {
+                        session: Some(organization.as_str()),
+                        target: info.organization.as_deref(),
+                        following_active: false,
+                        account_gone: false,
+                    }
+                    .check()
+                    .map_err(|refusal| match refusal {
+                        OwnerRefusal::Other => ApiError::new(
+                            ErrorCode::Forbidden,
+                            "That account is in another organization.",
+                        )
+                        .with_reason("other_organization"),
+                        OwnerRefusal::Unknown => ApiError::new(
+                            ErrorCode::Forbidden,
+                            "Notchling can't tell which organization that account belongs to.",
+                        )
+                        .with_reason("unknown_owner"),
+                    })?;
+                    Some(info.label)
+                }
+                None => None,
+            },
+        };
         if real.is_none() {
             return Err(bad("That folder doesn't exist.").with_reason("bad_value"));
         }
@@ -125,6 +159,12 @@ impl SessionAsks {
         });
         if let Some(effort) = &start.effort {
             change["effort"] = json!(effort);
+        }
+        if let Some(account) = &start.account {
+            change["account"] = json!(account);
+        }
+        if let Some(label) = &account_label {
+            change["accountLabel"] = json!(label);
         }
         if let Some(pick) = &pick {
             if let (Some(map), Some(extra)) = (change.as_object_mut(), pick.change().as_object()) {
@@ -161,7 +201,10 @@ impl SessionAsks {
     }
 
     pub(super) fn asked_hash(tool: &Value, folder: &str, args: &Value) -> String {
-        let sent = Part::ALL.map(|part| args.get(part.key()).filter(|v| **v != json!(false)));
+        let given = |part: Part| args.get(part.key()).filter(|v| **v != json!(false));
+        let first_parts = Part::ALL.into_iter().filter(|part| *part != Part::Account);
+        let mut sent: Vec<Option<&Value>> = first_parts.map(given).collect();
+        sent.extend(given(Part::Account).filter(|v| !v.is_null()).map(Some));
         let asked = json!([tool, folder, sent]);
         format!("{:x}", Sha256::digest(asked.to_string().as_bytes()))
     }
@@ -240,7 +283,13 @@ impl SessionAsks {
             Some(_) => {}
         }
         let tool = tool_of(change).ok_or_else(|| "no such tool".to_string())?;
-        let now = session_start::of(tool).check(&Start::of(change), &Hands(&self.run));
+        let start = Start::of(change);
+        let now = session_start::of(tool).check(&start, &Hands(&self.run));
+        if start.account.is_some() {
+            if let Err(err) = now {
+                return Err(refused(err).message);
+            }
+        }
         if now.is_ok_and(|ready| ready.network != network_of(change)) {
             return Err("the network was switched".to_string());
         }

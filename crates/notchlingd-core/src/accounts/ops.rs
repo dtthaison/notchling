@@ -81,6 +81,7 @@ struct Ctx {
     store: Arc<ClaudeAccounts>,
     room: Arc<dyn Room>,
     acting: Arc<OnceLock<Arc<ActingOps>>>,
+    codex_lanes: Arc<OnceLock<(Arc<crate::codex_ops::StoreLanes>, std::path::PathBuf)>>,
 }
 
 pub struct AccountsOps {
@@ -112,6 +113,7 @@ impl AccountsOps {
                 store,
                 room,
                 acting: Arc::new(OnceLock::new()),
+                codex_lanes: Arc::new(OnceLock::new()),
             },
             signins,
             random,
@@ -174,6 +176,14 @@ impl AccountsOps {
 
     pub fn attach_acting(&self, acting: Arc<ActingOps>) {
         let _ = self.ctx.acting.set(acting);
+    }
+
+    pub fn attach_codex(&self, lanes: Arc<crate::codex_ops::StoreLanes>, home: std::path::PathBuf) {
+        let _ = self.ctx.codex_lanes.set((lanes, home));
+    }
+
+    pub fn publish_changed(&self) {
+        self.ctx.changed();
     }
 
     pub fn store(&self) -> Arc<ClaudeAccounts> {
@@ -239,14 +249,31 @@ impl Ctx {
         json!({"on": self.flag.is_on(), "active": snap.active, "accounts": accounts})
     }
 
+    fn own_lanes(&self) -> Value {
+        let lanes = self.store.env().lanes.all();
+        json!(lanes.iter().map(lane_json).collect::<Vec<_>>())
+    }
+
+    fn tell_lanes(&self, data: &mut Value) {
+        data["lanes"] = self.own_lanes();
+        if let Some((codex, home)) = self.codex_lanes.get() {
+            data["codexLanesSupported"] = json!(codex.supported());
+            data["codexAccounts"] = json!(codex.accounts_json(home));
+        }
+    }
+
     fn lanes_json(&self) -> Value {
-        let lanes: Vec<Value> = self.store.env().lanes.all().iter().map(lane_json).collect();
-        json!({"lanes": lanes})
+        let mut reply = json!({});
+        self.tell_lanes(&mut reply);
+        if let Some((codex, home)) = self.codex_lanes.get() {
+            reply["codexSessions"] = codex.sessions_json(home);
+        }
+        reply
     }
 
     fn changed(&self) {
         let mut data = self.snapshot_json(&self.store.snapshot());
-        data["lanes"] = self.lanes_json()["lanes"].clone();
+        self.tell_lanes(&mut data);
         self.room
             .publish(topics::ACCOUNTS, topics::ACCOUNTS_CHANGED, &data);
     }
@@ -576,7 +603,7 @@ impl OpGroup for AccountsOps {
                     if let Some(moved) = done.lane_move {
                         reply["laneMoved"] = json!({"lane": moved.lane,
                             "from": moved.from, "to": moved.to});
-                        reply["lanes"] = ctx.lanes_json()["lanes"].clone();
+                        reply["lanes"] = ctx.own_lanes();
                     }
                     ctx.done(reply)
                 })

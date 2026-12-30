@@ -346,6 +346,18 @@ impl ActingOps {
                 Ok(json!({"trusted": true}))
             }
             ops::SESSION_MOVE => {
+                if caller.tier != notchling_local_api::Tier::App {
+                    return Err(ApiError::new(
+                        ErrorCode::Forbidden,
+                        "Only the Notchling app may call this.",
+                    )
+                    .with_reason("app_only"));
+                }
+                if args.get("tool").is_some_and(|v| !v.is_null())
+                    || args.get("account").is_some_and(|v| !v.is_null())
+                {
+                    return self.move_by_account(args);
+                }
                 let turn = self.moves_turn()?;
                 let agent = self.agent(args)?;
                 not_starting(&turn, &agent)?;
@@ -365,6 +377,13 @@ impl ActingOps {
             ops::ACCOUNTS_LOGIN => self.login_session(caller, args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
+    }
+
+    fn move_by_account(&self, args: &Value) -> Result<Value, ApiError> {
+        if let Some(result) = self.codex()?.move_session_if_codex(args) {
+            return result;
+        }
+        Err(bad("Moving that tool's sessions this way isn't supported.").with_reason("bad_value"))
     }
 
     fn login_session(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {

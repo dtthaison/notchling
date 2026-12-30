@@ -11,10 +11,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, MutexGuard, TryLockError, Weak};
 use std::time::{Duration, Instant};
 
+pub use super::lane_pending::{
+    clear_pending_session, clear_pending_start, complete_pending_start, mark_pending_start_failed,
+    now_stamp, pending_blocks_session, real_sessions, record_pending_start, settle_pending_starts,
+    PendingStart, Settled, StartBlock, StartPlaces, PENDING_DOC, PENDING_VERSION, START_WINDOW,
+};
 pub use super::lane_record::{
-    bound_record, drop_session_account, read_record, record_turn, record_turn_pruning,
-    session_account, set_session_account, set_session_account_pruning, LaneRecord, SessionLane,
-    DAMAGED_DOC, MAX_SESSIONS, MAX_TURNS, RECORD_DOC, RECORD_VERSION,
+    bound_record, drop_session_account, forget_session, read_record, record_turn,
+    record_turn_pruning, session_account, session_lane, session_record, set_session_account,
+    set_session_account_pruning, BrokenLane, LaneRecord, Recorded, SessionLane, DAMAGED_DOC,
+    MAX_SESSIONS, MAX_TURNS, RECORD_DOC, RECORD_VERSION,
 };
 
 pub const OP_WAIT: Duration = Duration::from_secs(2);
@@ -279,6 +285,10 @@ fn ensure_link(target: &Path, link: &Path, shared: &Path, name: &str) -> LinkOut
     }
 }
 
+pub(super) fn sessions_dir(home: &Path) -> PathBuf {
+    home.join("sessions")
+}
+
 fn link_sessions(shared: &Path, private: &Path, same_org: bool) -> LinkOutcome {
     let link = private.join("sessions");
     if !same_org {
@@ -288,7 +298,7 @@ fn link_sessions(shared: &Path, private: &Path, same_org: bool) -> LinkOutcome {
         }
         return outcome;
     }
-    let shared_sessions = shared.join("sessions");
+    let shared_sessions = sessions_dir(shared);
     if ensure_private_dir(&shared_sessions).is_err() {
         return LinkOutcome::Blocked("sessions".to_owned());
     }
@@ -387,6 +397,38 @@ impl CodexStore {
             Ok(Some(bytes)) if login::identity(&bytes).is_none() => AccountIssue::SignedOut,
             _ => AccountIssue::Unavailable,
         }
+    }
+
+    pub fn account_issue(&self, id: &str) -> Option<AccountIssue> {
+        let known = lock(&self.inner).accounts.iter().any(|a| a.id == id);
+        if !known {
+            return Some(AccountIssue::Removed);
+        }
+        match self.saved_checked(id) {
+            Ok(Some(bytes)) if login::identity(&bytes).is_some() => None,
+            Ok(None)
+            | Ok(Some(_))
+            | Err(crate::accounts::generic_password::KeychainError::Damaged) => {
+                Some(AccountIssue::SignedOut)
+            }
+            Err(_) => Some(AccountIssue::Unavailable),
+        }
+    }
+
+    pub fn saved_organization(&self, id: &str) -> Option<Option<String>> {
+        lock(&self.inner)
+            .accounts
+            .iter()
+            .find(|a| a.id == id)
+            .map(|a| a.organization.clone())
+    }
+
+    pub fn procs_read_env(&self) -> bool {
+        self.deps.procs.reads_env()
+    }
+
+    pub fn lanes_supported(&self) -> bool {
+        cfg!(unix) && self.deps.procs.reads_env()
     }
 
     fn drop_abandoned_lane(&self, id: &str, dir: &Path, nonce: &str) {
