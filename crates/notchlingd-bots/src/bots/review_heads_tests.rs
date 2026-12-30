@@ -100,6 +100,10 @@ fn a_diff_github_refuses_is_too_large_and_costs_no_model_run() {
     assert_eq!(row.verdict, "too_large");
     assert!(row.too_large);
     assert!(reviewer.calls().is_empty());
+    assert_eq!(
+        rig.store.run_note("r1").unwrap().as_deref(),
+        Some("#7 is too large to review (the limit is 800 changed lines).")
+    );
     assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Pass);
     assert_eq!(rig.store.undigested_reviews("p1").unwrap().len(), 1);
 }

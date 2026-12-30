@@ -513,6 +513,10 @@ fn a_big_diff_is_reported_as_too_large_without_a_model_call() {
     let bytes = rig.outputs.read(&review.output).unwrap();
     let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(value["tooLarge"], true);
+    assert_eq!(
+        rig.store.run_note("r1").unwrap().as_deref(),
+        Some("#7 is too large to review (900 changed lines, the limit is 800).")
+    );
 }
 
 #[test]
