@@ -5,6 +5,7 @@ use super::lane_record::{
 };
 use crate::store::{self, DocChange};
 use crate::tools::codex::children::day_folders;
+pub use crate::tools::codex::copies::real_sessions;
 use crate::tools::codex::list::{find_rollout, rollout_session};
 use crate::tools::codex::runs::ANNOUNCE_WAIT;
 use crate::transcript::codex::lineage_of_payload;
@@ -223,18 +224,25 @@ struct Birth {
     ours: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Made {
+    Perhaps,
+    Unknown,
+    Elsewhere,
+}
+
 fn since_epoch(time: SystemTime) -> Option<f64> {
     let since = time.duration_since(UNIX_EPOCH).ok()?;
     Some(since.as_secs_f64())
 }
 
+fn file_made(rollout: &Path) -> Option<f64> {
+    let meta = fs::metadata(rollout).ok()?;
+    since_epoch(meta.created().or_else(|_| meta.modified()).ok()?)
+}
+
 fn birth_of(rollout: &Path) -> Option<Birth> {
     let file = fs::File::open(rollout).ok()?;
-    let file_made = file
-        .metadata()
-        .ok()
-        .and_then(|meta| meta.created().or_else(|_| meta.modified()).ok())
-        .and_then(since_epoch);
     let mut line = Vec::new();
     BufReader::new(file.take(FIRST_LINE))
         .read_until(b'\n', &mut line)
@@ -243,7 +251,7 @@ fn birth_of(rollout: &Path) -> Option<Birth> {
     let payload = first.get("payload")?;
     let by_hand = str_of(payload, "source").is_some_and(|how| OPENED_BY_HAND.contains(&how));
     Some(Birth {
-        created: date_field(&first).or(file_made)?,
+        created: date_field(&first).or_else(|| file_made(rollout))?,
         folder: str_of(payload, "cwd")?.to_owned(),
         ours: !by_hand && lineage_of_payload(payload).is_none(),
     })
@@ -270,13 +278,6 @@ pub struct Settled {
     pub waiting: bool,
 }
 
-pub fn real_sessions(lane_home: &Path) -> Option<PathBuf> {
-    let sessions = lane_home.join("sessions");
-    fs::symlink_metadata(&sessions)
-        .is_ok_and(|meta| meta.is_dir())
-        .then_some(sessions)
-}
-
 fn lane_holding<'a>(lane_homes: &'a [PathBuf], session: &str) -> Option<&'a Path> {
     let holds = |home: &&PathBuf| {
         real_sessions(home).is_some_and(|dir| find_rollout(&dir, session).is_some())
@@ -297,13 +298,25 @@ impl PendingStart {
         now_stamp().0 as f64 > self.window_ends()
     }
 
-    fn may_have_made(&self, rollout: &Path) -> bool {
+    fn made(&self, rollout: &Path) -> Made {
         let window = self.started() - CLOCK_SLACK..=self.window_ends();
-        birth_of(rollout).is_some_and(|birth| {
-            birth.ours
-                && window.contains(&birth.created)
-                && same_folder(&birth.folder, &self.folder)
-        })
+        let (likely, answer) = match birth_of(rollout) {
+            Some(birth) => (
+                birth.ours
+                    && window.contains(&birth.created)
+                    && same_folder(&birth.folder, &self.folder),
+                Made::Perhaps,
+            ),
+            None => (
+                file_made(rollout).is_none_or(|at| window.contains(&at)),
+                Made::Unknown,
+            ),
+        };
+        if likely {
+            answer
+        } else {
+            Made::Elsewhere
+        }
     }
 
     fn sessions_dir(&self, shared_sessions: &Path) -> Option<PathBuf> {
@@ -313,28 +326,33 @@ impl PendingStart {
         }
     }
 
-    fn unclaimed(&self, places: &StartPlaces) -> Result<Vec<String>, LaneError> {
+    fn unclaimed(&self, places: &StartPlaces) -> Result<(Vec<String>, bool), LaneError> {
         let Some(sessions) = self.sessions_dir(places.shared_sessions) else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), false));
         };
         let next_day = (self.started() * 1000.0) as i64 + DAY_MS;
-        let mut found = Vec::new();
+        let (mut found, mut unknown) = (Vec::new(), false);
         for day in day_folders(&sessions, next_day, 3) {
             for file in fs::read_dir(day).into_iter().flatten().flatten() {
                 let name = file.file_name();
                 let Some(session) = name.to_str().and_then(rollout_session) else {
                     continue;
                 };
-                if !places.unpinned.contains(session)
-                    && self.may_have_made(&file.path())
-                    && session_account(places.data_dir, session)?.is_none()
-                {
-                    found.push(session.to_owned());
+                if places.unpinned.contains(session) {
+                    continue;
+                }
+                let made = self.made(&file.path());
+                if made == Made::Elsewhere || session_account(places.data_dir, session)?.is_some() {
+                    continue;
+                }
+                match made {
+                    Made::Perhaps => found.push(session.to_owned()),
+                    _ => unknown = true,
                 }
             }
         }
         found.sort();
-        Ok(found)
+        Ok((found, unknown))
     }
 }
 
@@ -367,7 +385,7 @@ pub fn pending_blocks_session(
     let mut unnamed = pending.iter().filter(|entry| entry.session.is_none());
     if let Some(rollout) = find_rollout(places.shared_sessions, session) {
         let mut likely = unnamed
-            .filter(|entry| entry.lane_home.is_none() && entry.may_have_made(&rollout))
+            .filter(|entry| entry.lane_home.is_none() && entry.made(&rollout) != Made::Elsewhere)
             .peekable();
         return Ok(if likely.peek().is_none() {
             StartBlock::Free
@@ -423,7 +441,7 @@ fn settle_one(
     ended: bool,
     recorded: &mut Vec<String>,
 ) -> Result<bool, LaneError> {
-    let found: Vec<String> = match entry.session.as_deref() {
+    let (found, unknown) = match entry.session.as_deref() {
         Some(named) => {
             if session_account(places.data_dir, named)?.is_some() {
                 clear_pending_start(places.data_dir, &entry.id)?;
@@ -431,10 +449,13 @@ fn settle_one(
             }
             let there = find_rollout(places.shared_sessions, named).is_some()
                 || lane_holding(places.lane_homes, named).is_some();
-            there.then(|| named.to_owned()).into_iter().collect()
+            (Vec::from_iter(there.then(|| named.to_owned())), false)
         }
         None => entry.unclaimed(places)?,
     };
+    if found.is_empty() && unknown {
+        return Ok(!entry.window_over());
+    }
     if found.is_empty() {
         if ended || entry.window_over() {
             clear_pending_start(places.data_dir, &entry.id)?;
@@ -443,7 +464,8 @@ fn settle_one(
         return Ok(true);
     }
     let own_lane = entry.lane_home.is_some();
-    if entry.session.is_none() && !own_lane && found.len() > 1 {
+    let unsure = unknown || found.len() > 1;
+    if entry.session.is_none() && !own_lane && unsure {
         return Ok(false);
     }
     for session in found {

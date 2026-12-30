@@ -93,6 +93,10 @@ fn cursors() -> &'static Cursors<Latest, Arc<Conversation>> {
     })
 }
 
+pub(super) fn goes_on_in(from: &str, to: &str) {
+    cursors().goes_on_in(from, to);
+}
+
 pub fn latest(path: &str) -> Arc<Conversation> {
     cursors().read(path).unwrap_or_default()
 }

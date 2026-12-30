@@ -6,7 +6,7 @@ use crate::left_turns::LeftTurns;
 use crate::turn_failures::{LastTurn, Seen, TurnFailures};
 use notchling_bridge::live::ForeignLive;
 use notchling_cluster::Qualified;
-use notchling_engine::accounts::codex::store::lane_away::AwayRollout;
+use notchling_engine::accounts::codex::store::lane_away::rows_with_away;
 use notchling_engine::bridge::foreign::{self, ForeignRow, Tool};
 use notchling_engine::contract::flows::delegate_jobs;
 use notchling_engine::contract::Tool as RowTool;
@@ -244,7 +244,15 @@ impl EverySession {
         self.kept.attach_codex_account(lookup);
     }
 
-    fn marked(&self, rows: Vec<Agent>) -> Vec<Agent> {
+    fn marked(&self, mut rows: Vec<Agent>) -> Vec<Agent> {
+        if let Some(lanes) = self.kept.away_lanes() {
+            for row in &mut rows {
+                let home = row.transcript_path.as_deref();
+                if let Some(home) = home.and_then(|file| lanes.came_home(file)) {
+                    row.transcript_path = Some(home);
+                }
+            }
+        }
         match self.left.get() {
             Some(left) => left.mark(rows),
             None => rows,
@@ -395,9 +403,9 @@ fn listable(dir: &Path) -> bool {
     !matches!(std::fs::read_dir(dir), Err(error) if error.kind() != ErrorKind::NotFound)
 }
 
-fn away_row(rollout: &AwayRollout) -> Option<Agent> {
-    let mut places = rollout.places().filter(|path| !is_inner(path));
-    places.find_map(codex_list::session)
+fn away_row(file: &Path) -> Option<Agent> {
+    let own = !is_inner(file);
+    own.then(|| codex_list::session(file)).flatten()
 }
 
 fn codex_source(roots: &Roots, away: SharedAway) -> Source {
@@ -423,14 +431,7 @@ fn codex_source(roots: &Roots, away: SharedAway) -> Source {
                         .filter_map(|path| codex_list::session(path))
                 })
                 .collect();
-            let listed: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
-            let mut all: Vec<Agent> = away
-                .iter()
-                .filter_map(away_row)
-                .filter(|row| !listed.contains(row.id.as_str()))
-                .collect();
-            all.extend(rows);
-            Some(all)
+            Some(rows_with_away(&away, rows, away_row))
         }),
     }
 }

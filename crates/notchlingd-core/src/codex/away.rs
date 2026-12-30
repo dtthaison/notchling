@@ -3,10 +3,11 @@ use notchling_engine::accounts::codex::store::lane::{
     clear_pending_session, read_record, real_sessions, settle_pending_starts, Settled, StartPlaces,
 };
 use notchling_engine::accounts::codex::store::lane_away::{
-    away_in, recorded_sessions, AwayRollout,
+    away_in, left_in, recorded_sessions, AwayRollout,
 };
+use notchling_engine::tools::codex::copies::{home_of, rollout_now, Places};
 use notchling_engine::tools::codex::turn_lane::TurnLanes;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -14,18 +15,32 @@ const MOST_UNPINNED: usize = 512;
 
 pub type Told = Arc<dyn Fn() + Send + Sync>;
 
-#[derive(Default)]
-struct LaneHeld {
-    turns: usize,
-    holds: bool,
+struct Turn {
+    home: PathBuf,
+    session: Option<String>,
 }
 
 #[derive(Default)]
 struct Held {
     seeded: bool,
-    lanes: BTreeMap<PathBuf, LaneHeld>,
+    count: u64,
+    lanes: BTreeMap<PathBuf, u64>,
+    turns: HashMap<u64, Turn>,
     starting: HashSet<String>,
     unpinned: HashSet<String>,
+}
+
+impl Held {
+    fn touch(&mut self, home: PathBuf) -> u64 {
+        self.count += 1;
+        self.lanes.insert(home, self.count);
+        self.count
+    }
+
+    fn turn_here(&self, home: &Path, session: &str) -> bool {
+        let mut turns = self.turns.values();
+        turns.any(|turn| turn.home == home && turn.session.as_deref() == Some(session))
+    }
 }
 
 #[derive(Default)]
@@ -33,6 +48,8 @@ pub(super) struct Away {
     held: Mutex<Held>,
     changed: OnceLock<Told>,
     put_off: OnceLock<Told>,
+    #[cfg(test)]
+    looks: std::sync::atomic::AtomicUsize,
 }
 
 impl Away {
@@ -46,18 +63,45 @@ impl Away {
         }
     }
 
-    pub(super) fn turn_began(&self, home: &Path) {
-        let mut held = self.held();
-        let lane = held.lanes.entry(home.to_path_buf()).or_default();
-        lane.turns += 1;
-        lane.holds = true;
+    fn looked(&self) {
+        #[cfg(test)]
+        self.looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
-    pub(super) fn turn_ended(&self, home: &Path) {
-        if let Some(lane) = self.held().lanes.get_mut(home) {
-            lane.turns = lane.turns.saturating_sub(1);
+    pub(super) fn turn_began(&self, home: &Path) -> u64 {
+        let mut held = self.held();
+        let turn = held.touch(home.to_path_buf());
+        let began = Turn {
+            home: home.to_path_buf(),
+            session: None,
+        };
+        held.turns.insert(turn, began);
+        turn
+    }
+
+    pub(super) fn turn_writes(&self, turn: u64, session: &str) {
+        if let Some(turn) = self.held().turns.get_mut(&turn) {
+            turn.session = Some(session.to_owned());
         }
         self.tell();
+    }
+
+    pub(super) fn turn_ended(&self, turn: u64) {
+        {
+            let mut held = self.held();
+            if let Some(ended) = held.turns.remove(&turn) {
+                held.touch(ended.home);
+            }
+        }
+        self.tell();
+    }
+
+    pub(super) fn turn_home(&self, session: &str) -> Option<PathBuf> {
+        let held = self.held();
+        let mut turns = held.turns.values();
+        turns
+            .find(|turn| turn.session.as_deref() == Some(session))
+            .map(|turn| turn.home.clone())
     }
 
     pub(super) fn starting(&self, pending: &str) {
@@ -75,6 +119,11 @@ impl Away {
         }
         held.unpinned.insert(session.to_owned());
     }
+}
+
+pub(super) struct LeftHere {
+    pub session: String,
+    pub homes: Vec<PathBuf>,
 }
 
 impl StoreLanes {
@@ -124,6 +173,25 @@ impl StoreLanes {
         self.settle_starts(None);
     }
 
+    pub(super) fn rollout_now(&self, session: &str) -> Option<PathBuf> {
+        let turn_home = self.away.turn_home(session);
+        let places = Places {
+            shared_sessions: &self.store().shared_sessions_dir(),
+            lane_homes: &self.lane_homes(),
+            turn_home: turn_home.as_deref(),
+        };
+        rollout_now(&places, session)
+    }
+
+    pub fn came_home(&self, file: &str) -> Option<String> {
+        let file = Path::new(file);
+        if !file.starts_with(self.store().lane_root()) || file.is_file() {
+            return None;
+        }
+        home_of(&self.store().shared_sessions_dir(), file)
+            .map(|home| home.to_string_lossy().into_owned())
+    }
+
     fn seed_away(&self) {
         if self.away.held().seeded {
             return;
@@ -139,44 +207,71 @@ impl StoreLanes {
         let mut held = self.away.held();
         held.seeded = true;
         for home in homes {
-            held.lanes.entry(home).or_default().holds = true;
+            held.touch(home);
         }
     }
 
     pub fn away_folders(&self) -> Vec<PathBuf> {
         self.seed_away();
         let held = self.away.held();
-        held.lanes
-            .keys()
-            .map(|home| home.join("sessions"))
-            .collect()
+        let homes = held.lanes.keys();
+        homes.map(|home| home.join("sessions")).collect()
+    }
+
+    fn held_lanes(&self) -> Vec<(PathBuf, u64)> {
+        self.seed_away();
+        let held = self.away.held();
+        held.lanes.iter().map(|(h, at)| (h.clone(), *at)).collect()
+    }
+
+    fn forget(&self, home: &Path, at: u64) {
+        let mut held = self.away.held();
+        let busy = held.turns.values().any(|turn| turn.home == home);
+        if !busy && held.lanes.get(home) == Some(&at) {
+            held.lanes.remove(home);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn lanes_walked(&self) -> usize {
+        self.away.looks.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     pub fn away(&self) -> Vec<AwayRollout> {
-        self.seed_away();
-        let look: Vec<PathBuf> = {
-            let held = self.away.held();
-            let lanes = held.lanes.iter();
-            lanes
-                .filter(|(_, lane)| lane.holds)
-                .map(|(home, _)| home.clone())
-                .collect()
-        };
-        if look.is_empty() {
+        let lanes = self.held_lanes();
+        if lanes.is_empty() {
             return Vec::new();
         }
         let recorded = recorded_sessions(self.data_dir());
         let shared = self.store().shared_sessions_dir();
         let mut found = Vec::new();
-        for home in look {
-            let here = away_in(&home, &shared, &recorded);
-            if here.is_empty() {
-                if let Some(lane) = self.away.held().lanes.get_mut(&home) {
-                    lane.holds = lane.turns > 0;
-                }
+        for (home, at) in lanes {
+            self.away.looked();
+            let turn_here = |session: &str| self.away.held().turn_here(&home, session);
+            let here = away_in(&home, &shared, &recorded, turn_here);
+            if here.is_empty() && left_in(&home, &shared, &recorded).is_empty() {
+                self.forget(&home, at);
             }
             found.extend(here);
         }
         found
+    }
+
+    pub(super) fn left_here(&self) -> Vec<LeftHere> {
+        let recorded = recorded_sessions(self.data_dir());
+        let shared = self.store().shared_sessions_dir();
+        let mut left: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+        for (home, at) in self.held_lanes() {
+            let sessions = left_in(&home, &shared, &recorded);
+            if sessions.is_empty() {
+                self.forget(&home, at);
+            }
+            for session in sessions {
+                left.entry(session).or_default().push(home.clone());
+            }
+        }
+        left.into_iter()
+            .map(|(session, homes)| LeftHere { session, homes })
+            .collect()
     }
 }

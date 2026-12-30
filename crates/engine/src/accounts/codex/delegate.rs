@@ -341,7 +341,7 @@ impl CodexStore {
             .join(format!("{}-delegates", Tool::Codex.raw()))
     }
 
-    fn lane_root(&self) -> PathBuf {
+    pub fn lane_root(&self) -> PathBuf {
         lane_away::lane_root(&self.paths.state_dir)
     }
 

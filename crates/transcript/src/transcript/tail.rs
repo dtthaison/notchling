@@ -492,6 +492,21 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
         })
     }
 
+    pub fn goes_on_in(&self, from: &str, to: &str) {
+        let Ok(meta) = fs::metadata(to) else {
+            return;
+        };
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = &mut *guard;
+        let known = state.cursors.get(from).map(|c| c.span);
+        let Some(span) = known.or_else(|| state.dropped.get(from).copied()) else {
+            return;
+        };
+        state.cursors.remove(to);
+        let inode = inode_of(&meta);
+        state.dropped.insert(to.to_owned(), Span { inode, ..span });
+    }
+
     pub fn read(&self, path: &str) -> Option<O> {
         let Ok(meta) = fs::metadata(path) else {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());

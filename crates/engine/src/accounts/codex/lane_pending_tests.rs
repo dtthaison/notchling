@@ -155,6 +155,48 @@ fn a_running_start_holds_only_what_it_may_have_made() {
 }
 
 #[test]
+fn a_rollout_nobody_can_read_yet_is_held_by_a_shared_start_of_its_time() {
+    let mut room = Room::new("unreadable");
+    let now = i64::try_from(now_stamp().0).unwrap();
+    let file = room.rollout("shared", FIRST, 3_605, "exec");
+    fs::write(&file, "{\"timestamp\":\"2026-11-13T01").unwrap();
+    room.pend("old", at(3_600), false);
+    assert_eq!(room.blocks(FIRST), StartBlock::Free, "made long after it");
+    room.pend("one", now, false);
+    assert_eq!(room.blocks(FIRST), StartBlock::Unrecorded);
+    assert!(room.settle(None).recorded.is_empty());
+    assert_eq!(room.blocks(FIRST), StartBlock::Unrecorded, "still held");
+    assert_eq!(room.left(), 1, "the old start is over");
+    room.running.insert("one".into());
+    assert_eq!(room.blocks(FIRST), StartBlock::Starting);
+    room.unpinned.insert(FIRST.into());
+    assert_eq!(room.blocks(FIRST), StartBlock::Free);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_leftover_start_waits_for_a_rollout_nobody_can_read_yet() {
+    use std::os::macos::fs::FileTimesExt;
+    let room = Room::new("unreadable-late");
+    room.pend("one", at(3_600), false);
+    let file = room.rollout("shared", FIRST, 3_605, "exec");
+    let whole = fs::read(&file).unwrap();
+    fs::write(&file, &whole[..20]).unwrap();
+    let made = UNIX_EPOCH + Duration::from_secs(u64::try_from(at(3_605)).unwrap());
+    let open = fs::File::options().write(true).open(&file).unwrap();
+    open.set_times(fs::FileTimes::new().set_created(made))
+        .unwrap();
+    let settled = room.settle(None);
+    assert!(!settled.waiting && settled.recorded.is_empty());
+    assert_eq!(room.left(), 1);
+    assert_eq!(room.blocks(FIRST), StartBlock::Unrecorded);
+
+    fs::write(&file, &whole).unwrap();
+    assert_eq!(room.settle(None).recorded, vec![FIRST.to_string()]);
+    assert_eq!(room.left(), 0);
+}
+
+#[test]
 fn an_unrecorded_session_of_a_lane_never_runs_on_the_active_account() {
     let mut room = Room::new("lane-only");
     room.rollout("lane/sessions", FIRST, 3_605, "exec");

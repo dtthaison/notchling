@@ -1,3 +1,4 @@
+use super::away::LeftHere;
 use super::{CodexOps, StoreLanes};
 use notchling_engine::tools::codex::history::{self, StageError, SyncBack};
 use notchling_engine::tools::codex::turn_lane::TurnLanes;
@@ -117,37 +118,46 @@ impl CodexOps {
     }
 
     pub(super) fn bring_histories_home(&self) -> bool {
-        let Some(lanes) = self.store_lanes().filter(|_| self.acting.is_on()) else {
+        let Some(lanes) = self.store_lanes() else {
             return false;
         };
-        let mut waiting = lanes.settle_starts(None).waiting;
-        let mut brought = 0;
-        for away in lanes.away() {
-            if self.home_keeper.closed() || !self.acting.is_on() {
-                return false;
-            }
-            if self.runs.is_running(&away.session) {
-                continue;
-            }
-            if brought == MOST_AT_ONCE {
-                return true;
-            }
-            match self.bring_history_home(lanes, &away.session) {
-                Brought::Home => {
-                    brought += 1;
-                    self.sink.changed(&away.session, false);
-                }
-                Brought::Later => waiting = true,
-                Brought::Never => {}
-            }
+        let waiting = lanes.settle_starts(None).waiting;
+        if !self.acting.is_on() {
+            return waiting;
         }
+        let (brought, later) = self.bring_left_home(lanes);
         if brought > 0 {
             lanes.away_changed();
         }
-        waiting
+        waiting || later
     }
 
-    fn bring_history_home(&self, lanes: &StoreLanes, session: &str) -> Brought {
+    fn bring_left_home(&self, lanes: &StoreLanes) -> (usize, bool) {
+        let (mut brought, mut later) = (0, false);
+        for left in lanes.left_here() {
+            if self.home_keeper.closed() || !self.acting.is_on() {
+                return (brought, false);
+            }
+            if self.runs.is_running(&left.session) {
+                continue;
+            }
+            if brought == MOST_AT_ONCE {
+                return (brought, true);
+            }
+            match self.bring_history_home(lanes, &left) {
+                Brought::Home => {
+                    brought += 1;
+                    self.sink.changed(&left.session, false);
+                }
+                Brought::Later => later = true,
+                Brought::Never => {}
+            }
+        }
+        (brought, later)
+    }
+
+    fn bring_history_home(&self, lanes: &StoreLanes, left: &LeftHere) -> Brought {
+        let session = left.session.as_str();
         let Ok(_guard) = self.runs.try_begin_move(session) else {
             return Brought::Later;
         };
@@ -161,7 +171,7 @@ impl CodexOps {
         if writer::locked_in_any(homes.iter().map(PathBuf::as_path), session) {
             return Brought::Later;
         }
-        match history::bring_home(&self.setup.codex_home, &lanes.lane_homes(), session) {
+        match history::bring_home(&self.setup.codex_home, &left.homes, session) {
             Ok(SyncBack::Deferred | SyncBack::Io) => Brought::Later,
             Ok(SyncBack::Conflict) | Err(StageError::Conflict | StageError::Symlink) => {
                 Brought::Never

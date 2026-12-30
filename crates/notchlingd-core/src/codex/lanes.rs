@@ -6,8 +6,8 @@ use crate::limits_ops::LimitsOps;
 use crate::reads_ops::mask_email;
 use notchling_engine::accounts::codex::store::lane::{
     complete_pending_start, mark_pending_start_failed, now_stamp, pending_blocks_session,
-    read_record, real_sessions, record_pending_start, session_account, AccountIssue, LaneEnded,
-    LaneError, LaneLease, LaneRecord, LaneStart, PendingStart, StartBlock,
+    read_record, record_pending_start, session_account, AccountIssue, LaneEnded, LaneError,
+    LaneLease, LaneRecord, LaneStart, PendingStart, StartBlock,
 };
 use notchling_engine::accounts::codex::CodexStore;
 use notchling_engine::accounts::ids::AccountIds;
@@ -16,7 +16,6 @@ use notchling_engine::delegate::quota::Detected;
 use notchling_engine::delegate::quota_switch::Report;
 use notchling_engine::organizations::{Kind, Organizations};
 use notchling_engine::providers::{AccountProvider, LimitsNote, ProviderId, ProviderState};
-use notchling_engine::tools::codex::list::find_rollout;
 use notchling_engine::tools::codex::turn_lane::{
     LaneIssue, StartAccount, TurnAccount, TurnLanes, TurnLease,
 };
@@ -30,29 +29,6 @@ use std::sync::{Arc, OnceLock, Weak};
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
 pub type CodexAccountLookup = Arc<dyn Fn(&str) -> PinnedRows + Send + Sync>;
 pub type CodexAccountsLookup = Arc<dyn Fn() -> PinnedRows + Send + Sync>;
-
-pub(super) fn rollout_of(
-    shared_sessions: &Path,
-    lane_homes: &[PathBuf],
-    session: &str,
-) -> Option<PathBuf> {
-    find_rollout(shared_sessions, session)
-        .or_else(|| rollout_in(shared_sessions, lane_homes, session))
-}
-
-pub(super) fn rollout_in(
-    shared_sessions: &Path,
-    lane_homes: &[PathBuf],
-    session: &str,
-) -> Option<PathBuf> {
-    if lane_homes.is_empty() {
-        return None;
-    }
-    let mut lanes = lane_homes.iter().filter_map(|home| real_sessions(home));
-    lanes
-        .find_map(|sessions| find_rollout(&sessions, session))
-        .or_else(|| find_rollout(shared_sessions, session))
-}
 
 pub fn issue_message(issue: LaneIssue) -> String {
     match issue {
@@ -350,6 +326,7 @@ struct StoreLease {
     clock: Clock,
     account_id: String,
     home: PathBuf,
+    turn: u64,
     shared_sessions: bool,
     lease: Option<LaneLease>,
     away: Arc<Away>,
@@ -358,7 +335,7 @@ struct StoreLease {
 impl StoreLease {
     fn leave(&self) {
         if !self.shared_sessions {
-            self.away.turn_ended(&self.home);
+            self.away.turn_ended(self.turn);
         }
     }
 }
@@ -389,6 +366,10 @@ impl TurnLease for StoreLease {
         if let Some(lease) = &self.lease {
             let _ = self.store.note_lane_child_auto(lease, pid);
         }
+    }
+
+    fn writes(&self, session: &str) {
+        self.away.turn_writes(self.turn, session);
     }
 
     fn end(mut self: Box<Self>) -> bool {
@@ -427,15 +408,18 @@ impl StoreLanes {
             Ok(LaneStart::Private(lease)) => {
                 let home = lease.home().to_path_buf();
                 let shared_sessions = lease.shared_sessions();
-                if !shared_sessions {
-                    self.away.turn_began(&home);
-                }
+                let turn = if shared_sessions {
+                    0
+                } else {
+                    self.away.turn_began(&home)
+                };
                 Ok(TurnAccount::Private(Box::new(StoreLease {
                     store: self.store.clone(),
                     limits: self.limits.clone(),
                     clock: self.clock.clone(),
                     account_id: account_id.to_owned(),
                     home,
+                    turn,
                     shared_sessions,
                     lease: Some(lease),
                     away: self.away.clone(),
@@ -561,6 +545,10 @@ impl TurnLanes for StoreLanes {
         if let Some(changed) = self.accounts_changed.get() {
             changed();
         }
+    }
+
+    fn turn_home(&self, session: &str) -> Option<PathBuf> {
+        self.away.turn_home(session)
     }
 
     fn extra_homes(&self) -> Vec<PathBuf> {

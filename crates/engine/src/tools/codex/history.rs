@@ -2,6 +2,7 @@ use super::children;
 use super::list::{find_rollout, rollout_session};
 use super::plan::valid_session_id;
 use super::writer;
+use crate::transcript::codex::goes_on_in;
 use notchling_platform::files::ensure_private_dir;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -44,8 +45,8 @@ pub struct StagedSession {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct FileStat {
-    len: u64,
+pub(super) struct FileStat {
+    pub(super) len: u64,
     mtime: Option<SystemTime>,
     #[cfg(unix)]
     dev: u64,
@@ -73,6 +74,18 @@ impl FileStat {
             }
         }
     }
+
+    pub(super) fn same_file(&self, other: &FileStat) -> bool {
+        #[cfg(unix)]
+        {
+            (self.dev, self.ino) == (other.dev, other.ino)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = other;
+            true
+        }
+    }
 }
 
 enum Reconcile {
@@ -83,7 +96,7 @@ enum Reconcile {
     Io,
 }
 
-fn open_read_no_follow(path: &Path) -> Result<File, StageError> {
+pub(super) fn open_read_no_follow(path: &Path) -> Result<File, StageError> {
     let meta = fs::symlink_metadata(path).map_err(|e| {
         if e.kind() == io::ErrorKind::NotFound {
             StageError::Missing
@@ -113,7 +126,7 @@ fn open_read_no_follow(path: &Path) -> Result<File, StageError> {
     })
 }
 
-fn stat_no_follow(path: &Path) -> Result<FileStat, StageError> {
+pub(super) fn stat_no_follow(path: &Path) -> Result<FileStat, StageError> {
     let meta = fs::symlink_metadata(path).map_err(|e| {
         if e.kind() == io::ErrorKind::NotFound {
             StageError::Missing
@@ -310,6 +323,9 @@ fn copy_to_temp_hashed(
             output.write_all(&buf[..n])?;
             total = total.saturating_add(n as u64);
         }
+        if let Some(written) = stat.mtime {
+            let _ = output.set_modified(written);
+        }
         output.sync_all()
     })();
     if result.is_err() {
@@ -324,6 +340,10 @@ fn copy_to_temp_hashed(
     Ok((temp, total, digest, stat))
 }
 
+fn told_of_copy(src: &Path, dst: &Path) {
+    goes_on_in(&src.to_string_lossy(), &dst.to_string_lossy());
+}
+
 fn copy_and_hash_atomic(src: &Path, dst: &Path) -> Result<(u64, [u8; 32]), StageError> {
     if let Ok(meta) = fs::symlink_metadata(dst) {
         if meta.file_type().is_symlink() {
@@ -335,6 +355,7 @@ fn copy_and_hash_atomic(src: &Path, dst: &Path) -> Result<(u64, [u8; 32]), Stage
         let _ = fs::remove_file(&temp);
         return Err(StageError::Io);
     }
+    told_of_copy(src, dst);
     Ok((len, digest))
 }
 
@@ -349,6 +370,7 @@ fn copy_atomic_no_follow(src: &Path, dst: &Path) -> Result<(), StageError> {
         let _ = fs::remove_file(&temp);
         return Err(StageError::Io);
     }
+    told_of_copy(src, dst);
     Ok(())
 }
 
@@ -367,6 +389,7 @@ fn copy_atomic_checked(src: &Path, dst: &Path, expected: FileStat) -> Result<(),
         let _ = fs::remove_file(&temp);
         return Err(StageError::Io);
     }
+    told_of_copy(src, dst);
     Ok(())
 }
 
@@ -383,6 +406,7 @@ fn copy_atomic_absent(src: &Path, dst: &Path) -> Result<(), StageError> {
         match fs::hard_link(&temp, dst) {
             Ok(()) => {
                 let _ = fs::remove_file(&temp);
+                told_of_copy(src, dst);
                 Ok(())
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
@@ -405,6 +429,7 @@ fn copy_atomic_absent(src: &Path, dst: &Path) -> Result<(), StageError> {
             let _ = fs::remove_file(&temp);
             return Err(StageError::Io);
         }
+        told_of_copy(src, dst);
         Ok(())
     }
 }

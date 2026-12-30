@@ -1,4 +1,4 @@
-use super::lanes::{masked_label, rollout_of, StoreLanes};
+use super::lanes::{masked_label, StoreLanes};
 use super::owner::{OwnerRefusal, Owners};
 use super::{row_id, CodexOps, ID_PREFIX};
 use crate::acting_events::Target;
@@ -212,7 +212,8 @@ impl CodexOps {
             .try_begin_move(&session)
             .map_err(|_| failed(chat::codex_move_running(), "turn_running"))?;
         let lane_homes = lanes.lane_homes();
-        let rollout = rollout_of(&self.sessions_dir(), &lane_homes, &session)
+        let rollout = self
+            .rollout(&session)
             .ok_or_else(|| bad_why(chat::codex_move_no_session(), "no_session"))?;
         if self.left_running(&session) {
             return Err(failed(chat::codex_move_running(), "turn_running"));

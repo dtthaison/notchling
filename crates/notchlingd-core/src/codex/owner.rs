@@ -1,4 +1,4 @@
-use super::lanes::{rollout_of, StoreLanes};
+use super::lanes::StoreLanes;
 use super::row_accounts::unavailable_account;
 use super::{row_id, CodexOps};
 use notchling_engine::accounts::codex::store::lane::{
@@ -192,11 +192,7 @@ impl StoreLanes {
             let organization =
                 session_organization(&view, home, own, entry.organization.as_deref(), || {
                     self.folders.of(&entry.session, self.now(), || {
-                        rollout_of(
-                            &self.store().shared_sessions_dir(),
-                            &self.store().lane_homes(),
-                            &entry.session,
-                        )
+                        self.rollout_now(&entry.session)
                     })
                 });
             let mut told = json!({"account": {"id": id, "label": label}});
@@ -265,7 +261,7 @@ impl CodexOps {
         };
         let state = lanes.store().state();
         lanes.owner_of_session(&self.setup.home, &state, recorded.as_ref(), || {
-            rollout_of(&self.sessions_dir(), &lanes.store().lane_homes(), session)
+            self.rollout(session)
         })
     }
 }

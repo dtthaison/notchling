@@ -50,6 +50,7 @@ pub trait TurnLease: Send + Sync {
     fn account_id(&self) -> &str;
     fn shared_sessions(&self) -> bool;
     fn note_child(&self, pid: u32);
+    fn writes(&self, _session: &str) {}
     fn end(self: Box<Self>) -> bool;
     fn record_limit(&self, model: Option<&str>, hit: Detected);
 }
@@ -89,6 +90,10 @@ pub trait TurnLanes: Send + Sync {
     fn history_put_off(&self, _session: &str) {}
 
     fn notify_started(&self) {}
+
+    fn turn_home(&self, _session: &str) -> Option<PathBuf> {
+        None
+    }
 
     fn extra_homes(&self) -> Vec<PathBuf> {
         Vec::new()
@@ -166,7 +171,14 @@ impl LaneGuard {
     }
 
     pub fn set_staged(&mut self, staged: StagedSession) {
+        self.writes(&staged.session);
         self.staged = Some(staged);
+    }
+
+    pub fn writes(&self, session: &str) {
+        if let Some(lease) = self.lease.as_deref().filter(|l| !l.shared_sessions()) {
+            lease.writes(session);
+        }
     }
 
     pub fn set_session(&mut self, session: String) {

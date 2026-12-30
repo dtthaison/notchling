@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use notchling_engine::sessions::{Agent, AgentGroup};
+use notchling_engine::tools::codex::copies::newer;
 use notchling_local_api::{topics, Event};
 use serde_json::Value;
 
@@ -299,11 +300,10 @@ impl ToolLive {
     pub fn transcript_now(&self, id: &str, listed: Option<PathBuf>) -> Option<PathBuf> {
         let told = self.rows.get(id).and_then(Option::as_ref);
         let told = told.and_then(|agent| agent.transcript_path.as_ref());
-        let moved = told.map(PathBuf::from).filter(|told| {
-            let gone = |listed: &PathBuf| listed != told && !listed.is_file();
-            listed.as_ref().is_some_and(gone) && told.is_file()
-        });
-        moved.or(listed)
+        match (listed, told.map(Path::new)) {
+            (Some(listed), Some(told)) => Some(newer(&listed, told).to_path_buf()),
+            (listed, _) => listed,
+        }
     }
 
     pub fn overlay(&self, rows: &mut Vec<Agent>) {

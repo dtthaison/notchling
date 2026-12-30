@@ -255,8 +255,12 @@ impl Kept {
         self.look_again(super::CODEX);
     }
 
+    pub fn away_lanes(&self) -> Option<&Arc<crate::codex_ops::StoreLanes>> {
+        self.away.get()
+    }
+
     fn away_folders(&self) -> Vec<PathBuf> {
-        let away = self.away.get();
+        let away = self.away_lanes();
         away.map(|lanes| lanes.away_folders()).unwrap_or_default()
     }
 

@@ -76,6 +76,19 @@ pub struct Loader {
     shell_titles: ShellTitles,
     agy_log: Option<AgyLog>,
     last: Option<(String, Arc<Conversation>)>,
+    files: HashMap<String, PathBuf>,
+}
+
+fn goes_on(files: &mut HashMap<String, PathBuf>, session: &Session) {
+    let Some(file) = &session.transcript else {
+        return;
+    };
+    match files.insert(session.agent.id.clone(), file.clone()) {
+        Some(before) if before != *file => {
+            codex::goes_on_in(&before.to_string_lossy(), &file.to_string_lossy());
+        }
+        _ => {}
+    }
 }
 
 impl Loader {
@@ -117,6 +130,7 @@ impl Loader {
             shell_titles: ShellTitles::default(),
             agy_log: None,
             last: None,
+            files: HashMap::new(),
             root,
         }
     }
@@ -168,15 +182,16 @@ impl Loader {
         let mut sessions: Vec<Session> = agents
             .into_iter()
             .filter_map(|agent| {
+                let file = match listed.iter().find(|s| s.agent.id == agent.id) {
+                    Some(known) => live.transcript_now(&agent.id, known.transcript.clone()),
+                    None => agent
+                        .transcript_path
+                        .as_ref()
+                        .filter(|_| agent.node.is_none())
+                        .map(PathBuf::from),
+                };
                 Some(Session {
-                    transcript: match listed.iter().find(|s| s.agent.id == agent.id) {
-                        Some(known) => live.transcript_now(&agent.id, known.transcript.clone()),
-                        None => agent
-                            .transcript_path
-                            .as_ref()
-                            .filter(|_| agent.node.is_none())
-                            .map(PathBuf::from),
-                    },
+                    transcript: file.map(|file| self.root.codex_lanes().file_now(file)),
                     tool: Tool::of(&agent.id)?,
                     agent,
                 })
@@ -232,10 +247,13 @@ impl Loader {
         let conversation = session.map_or_else(Arc::default, |s| {
             let shown = self.last.as_ref().filter(|(id, _)| *id == s.agent.id);
             let file = s.transcript.as_deref();
-            let moving = file.is_some_and(|file| self.root.left_its_lane(file));
+            let moving = file.is_some_and(|file| self.root.codex_lanes().left(file));
             match shown.filter(|_| moving) {
                 Some((_, shown)) => Arc::clone(shown),
-                None => self.root.conversation_shared(s),
+                None => {
+                    goes_on(&mut self.files, s);
+                    self.root.conversation_shared(s)
+                }
             }
         });
         let fan = match session {

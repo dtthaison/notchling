@@ -211,6 +211,7 @@ impl CodexRuns {
             if lane.home().is_some() {
                 if !lane.shared_sessions() {
                     lane.set_shared_home(shared_home.clone());
+                    lane.writes(thread_id);
                 }
                 if let Ok(Some(lock)) = writer::lock(shared_home, thread_id) {
                     lane.set_session_lock(lock);

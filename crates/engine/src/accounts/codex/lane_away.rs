@@ -1,8 +1,10 @@
-use super::lane_pending::real_sessions;
 use super::lane_record::read_record;
 use crate::delegate::options::Tool;
+use crate::sessions::Agent;
+use crate::tools::codex::copies::{lane_is_read, real_sessions, standing, Standing};
 use crate::tools::codex::list::{rollout_session, rollouts};
-use std::collections::HashSet;
+use crate::transcript::codex::lineage;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -17,7 +19,7 @@ pub struct AwayRollout {
 
 impl AwayRollout {
     pub fn places(&self) -> impl Iterator<Item = &Path> {
-        [&self.shared, &self.lane, &self.shared]
+        [&self.lane, &self.shared]
             .into_iter()
             .map(PathBuf::as_path)
             .filter(|path| path.is_file())
@@ -47,41 +49,110 @@ pub fn recorded_sessions(data_dir: &Path) -> HashSet<String> {
     entries.map(|entry| entry.session).collect()
 }
 
-pub fn away_in(home: &Path, shared: &Path, recorded: &HashSet<String>) -> Vec<AwayRollout> {
+struct LaneFile {
+    session: String,
+    lane: PathBuf,
+    shared: PathBuf,
+}
+
+fn files_in(home: &Path, shared: &Path) -> Vec<LaneFile> {
     let Some(sessions) = real_sessions(home) else {
         return Vec::new();
     };
-    let mut found = Vec::new();
-    for lane in rollouts(&sessions, None, 0, MOST_FILES) {
-        let named = lane.file_name().and_then(|name| name.to_str());
-        let Some(session) = named.and_then(rollout_session) else {
-            continue;
-        };
-        if !recorded.contains(session) {
-            continue;
-        }
-        let Ok(place) = lane.strip_prefix(&sessions) else {
-            continue;
-        };
-        let shared = shared.join(place);
-        if !shared.exists() {
-            found.push(AwayRollout {
-                session: session.to_owned(),
-                shared,
+    let found = rollouts(&sessions, None, 0, MOST_FILES).into_iter();
+    found
+        .filter_map(|lane| {
+            let session = rollout_session(lane.file_name()?.to_str()?)?.to_owned();
+            let shared = shared.join(lane.strip_prefix(&sessions).ok()?);
+            Some(LaneFile {
+                session,
                 lane,
-            });
+                shared,
+            })
+        })
+        .collect()
+}
+
+pub fn away_in(
+    home: &Path,
+    shared: &Path,
+    recorded: &HashSet<String>,
+    turn_here: impl Fn(&str) -> bool,
+) -> Vec<AwayRollout> {
+    files_in(home, shared)
+        .into_iter()
+        .filter(|file| recorded.contains(&file.session))
+        .filter(|file| lane_is_read(&file.shared, &file.lane, turn_here(&file.session)))
+        .map(|file| AwayRollout {
+            session: file.session,
+            lane: file.lane,
+            shared: file.shared,
+        })
+        .collect()
+}
+
+pub fn left_in(home: &Path, shared: &Path, recorded: &HashSet<String>) -> BTreeSet<String> {
+    let (mut left, mut apart) = (BTreeSet::new(), HashSet::new());
+    let mut children: HashMap<String, (String, bool)> = HashMap::new();
+    for file in files_in(home, shared) {
+        let goes_on = standing(&file.shared, &file.lane).is_some_and(|s| s != Standing::Apart);
+        if !recorded.contains(&file.session) {
+            if let Some(line) = lineage(&file.lane.to_string_lossy()) {
+                children.insert(file.session, (line.parent, goes_on));
+            }
+        } else if goes_on {
+            left.insert(file.session);
+        } else {
+            apart.insert(file.session);
         }
     }
-    found
+    for (parent, _) in children.values().filter(|(_, goes_on)| *goes_on) {
+        let mut top = parent;
+        for _ in 0..children.len() {
+            match children.get(top) {
+                Some((above, _)) => top = above,
+                None => break,
+            }
+        }
+        if recorded.contains(top) && !apart.contains(top) {
+            left.insert(top.clone());
+        }
+    }
+    left
 }
 
 pub fn away_rollouts(data_dir: &Path, state_dir: &Path, shared: &Path) -> Vec<AwayRollout> {
+    let homes = folders_in(&lane_root(state_dir));
+    if homes.iter().all(|home| real_sessions(home).is_none()) {
+        return Vec::new();
+    }
     let recorded = recorded_sessions(data_dir);
     if recorded.is_empty() {
         return Vec::new();
     }
-    folders_in(&lane_root(state_dir))
+    homes
         .iter()
-        .flat_map(|home| away_in(home, shared, &recorded))
+        .flat_map(|home| away_in(home, shared, &recorded, |_| false))
         .collect()
+}
+
+pub fn rows_with_away(
+    away: &[AwayRollout],
+    listed: Vec<Agent>,
+    read: impl Fn(&Path) -> Option<Agent>,
+) -> Vec<Agent> {
+    let mut rows: Vec<Agent> = Vec::new();
+    for rollout in away {
+        let Some(row) = rollout.places().find_map(&read) else {
+            continue;
+        };
+        match rows.iter_mut().find(|known| known.id == row.id) {
+            Some(known) if known.since_ms < row.since_ms => *known = row,
+            Some(_) => {}
+            None => rows.push(row),
+        }
+    }
+    let own: HashSet<String> = rows.iter().map(|row| row.id.clone()).collect();
+    rows.extend(listed.into_iter().filter(|row| !own.contains(&row.id)));
+    rows
 }

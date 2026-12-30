@@ -10,6 +10,7 @@ use notchling_engine::tools::codex::turn_lane::{LaneIssue, StartAccount, TurnAcc
 use std::io::Write;
 
 const SESSION_NEW: &str = "019a5c3e-d100-7bbb-8ccc-000000000203";
+const SESSION_NEXT: &str = "019a5c3e-d100-7bbb-8ccc-000000000204";
 
 pub(super) fn wall_ms() -> i64 {
     let since = std::time::SystemTime::now()
@@ -111,10 +112,19 @@ impl Rig {
         self.codex_home.join("sessions")
     }
 
+    fn shared_file(&self, session: &str) -> Option<String> {
+        let file = find_rollout(&self.shared_sessions(), session)?;
+        Some(file.to_string_lossy().into_owned())
+    }
+
     fn restarted(&self) -> (Arc<CodexOps>, Arc<StoreLanes>) {
+        self.restarted_with(Arc::new(Acting::in_memory(true)))
+    }
+
+    fn restarted_with(&self, acting: Arc<Acting>) -> (Arc<CodexOps>, Arc<StoreLanes>) {
         let bin = self.home.join("bin").join("codex");
         let codex = CodexOps::new(
-            Arc::new(Acting::in_memory(true)),
+            acting,
             CodexSetup {
                 codex_home: self.codex_home.clone(),
                 home: self.home.clone(),
@@ -154,6 +164,10 @@ impl Rig {
                 write_rollout_at(&home, &work, &named, wall_ms());
             }
         }));
+        self.send_in_lane(session)
+    }
+
+    fn send_in_lane(&self, session: &str) -> Value {
         self.spawner
             .push(FakeRun::held(&[&started_line(session), TURN_STARTED]));
         self.codex
@@ -234,15 +248,19 @@ fn a_start_cut_off_by_a_crash_is_found_on_its_own_account() {
 #[test]
 fn a_new_session_of_a_lane_has_its_row_from_the_first_event() {
     let r = Rig::new("lane-row", true, false);
-    let reply = r.start_in_lane(SESSION_1);
+    let reply = r.send_in_lane(SESSION_1);
     let id = format!("codex:{SESSION_1}");
     assert_eq!(reply["id"], id.as_str());
-    assert!(find_rollout(&r.codex_home.join("sessions"), SESSION_1).is_none());
+    for home in [&r.codex_home, &r.spare_home()] {
+        assert!(find_rollout(&home.join("sessions"), SESSION_1).is_none());
+    }
 
     let changed = r.room.inner.named(topics::SESSION_CHANGED);
     let row = &changed[0]["row"];
     assert_eq!(row["id"], id.as_str(), "{changed:?}");
     assert_eq!(row["account"]["id"], r.slug(SPARE_ID).as_str());
+
+    write_rollout_at(&r.spare_home(), &r.work, SESSION_1, wall_ms());
     assert!(r.codex.mark(&id).is_some());
 
     let stopped = r.codex.call(ops::CODEX_STOP, &json!({"id": id})).unwrap();
@@ -360,8 +378,51 @@ fn a_deleted_session_leaves_no_pending_start() {
 fn one_account_means_no_folder_to_watch_or_list() {
     let r = Rig::new("lane-none", true, true);
     write_rollout_at(&r.codex_home, &r.work, SESSION_1, wall_ms());
+    set_session_account(&r.data_dir, SESSION_1, SPARE_ID).unwrap();
+    fs::create_dir_all(r.spare_home()).unwrap();
+    std::os::unix::fs::symlink(r.shared_sessions(), r.spare_home().join("sessions")).unwrap();
     let lanes = r.codex.store_lanes().unwrap();
     assert!(lanes.away_folders().is_empty());
     assert!(lanes.away().is_empty());
+    assert_eq!(lanes.lanes_walked(), 0);
     assert!(!r.codex.bring_histories_home());
+    let listing = r.listing(lanes.clone(), None);
+    let row = listing.row(SESSION_1).expect("listed at home");
+    assert_eq!(row.transcript_path, r.shared_file(SESSION_1));
 }
+
+#[test]
+fn lanes_that_hold_nothing_are_walked_no_more() {
+    let r = Rig::new("lane-walks", true, false);
+    for (session, account) in [(SESSION_1, SPARE_ID), (SESSION_NEW, ACTIVE_ID)] {
+        write_rollout_at(&r.codex_home, &r.work, session, wall_ms());
+        set_session_account(&r.data_dir, session, account).unwrap();
+    }
+    let homes = [r.spare_home(), r.spare_home().with_file_name("acct-idle")];
+    for home in &homes {
+        fs::create_dir_all(home.join("sessions")).unwrap();
+    }
+    let lanes = r.codex.store_lanes().unwrap();
+    assert_eq!(lanes.away_folders().len(), 2);
+    let listing = r.listing(lanes.clone(), None);
+    assert!(listing.row(SESSION_1).is_some());
+    assert_eq!(lanes.lanes_walked(), 2);
+    assert!(lanes.away_folders().is_empty());
+
+    for _ in 0..5 {
+        assert!(listing.row(SESSION_1).is_some());
+    }
+    assert_eq!(lanes.lanes_walked(), 2);
+
+    r.start_in_lane(SESSION_NEXT);
+    assert_eq!(lanes.away_folders(), vec![r.spare_home().join("sessions")]);
+    assert!(listing.row(SESSION_NEXT).is_some());
+    assert!(lanes.lanes_walked() > 2);
+    assert!(r.codex.runs().stop(SESSION_NEXT));
+    r.wait_idle();
+    assert!(listing.row(SESSION_NEXT).is_some());
+    assert!(lanes.away_folders().is_empty());
+}
+
+#[path = "second_turn_tests.rs"]
+mod second_turn;

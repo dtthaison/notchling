@@ -17,6 +17,8 @@ mod fork_tests;
 mod lineage_tests;
 #[cfg(test)]
 mod long_lines_tests;
+#[cfg(test)]
+mod moved_tests;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testutil;
 
@@ -503,6 +505,11 @@ pub fn read(path: &str) -> Conversation {
 
 pub fn is_current(path: &str) -> bool {
     cursors().is_current(path)
+}
+
+pub fn goes_on_in(from: &str, to: &str) {
+    cursors().goes_on_in(from, to);
+    latest::goes_on_in(from, to);
 }
 
 const ERROR_FALLBACK: &str = "Codex hit an error.";

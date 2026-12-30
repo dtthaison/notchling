@@ -13,6 +13,7 @@ use notchling_engine::contract::Tool;
 use notchling_engine::control::{Command, Launcher, RealLauncher};
 use notchling_engine::sessions::{Agent, AgentGroup};
 use notchling_engine::tools::codex::chrome_store::{self, ChromeStore};
+use notchling_engine::tools::codex::copies::{rollout_now, Places};
 use notchling_engine::tools::codex::events::lost_network;
 use notchling_engine::tools::codex::list::{find_rollout, session as row_of, starting};
 use notchling_engine::tools::codex::models;
@@ -606,8 +607,14 @@ fn rollout_with(
     lanes: Option<&Arc<dyn TurnLanes>>,
     session: &str,
 ) -> Option<PathBuf> {
-    find_rollout(shared, session)
-        .or_else(|| lanes::rollout_in(shared, &lanes?.lane_homes(), session))
+    let homes = lanes.map(|lanes| lanes.lane_homes()).unwrap_or_default();
+    let turn_home = lanes.and_then(|lanes| lanes.turn_home(session));
+    let places = Places {
+        shared_sessions: shared,
+        lane_homes: &homes,
+        turn_home: turn_home.as_deref(),
+    };
+    rollout_now(&places, session)
 }
 
 fn row_id(session: &str) -> String {
