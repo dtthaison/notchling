@@ -58,6 +58,19 @@ pub enum Why {
 }
 
 impl Why {
+    fn of_limits(self) -> bool {
+        matches!(
+            self,
+            Why::FiveHour
+                | Why::Weekly
+                | Why::Unusable
+                | Why::Stale
+                | Why::LimitReached
+                | Why::NoReading
+                | Why::NoAccount
+        )
+    }
+
     fn event(self) -> BotWhy {
         match self {
             Why::NoGrant => BotWhy::NoGrant,
@@ -158,7 +171,7 @@ struct Inner {
     served: HashMap<String, i64>,
     last_skips: Vec<(Why, u32)>,
     trigger_skips: HashMap<String, (i64, Why)>,
-    trigger_holds: HashMap<String, (i64, Why)>,
+    trigger_holds: HashMap<String, (i64, Why, Option<String>)>,
     busy: usize,
 }
 
@@ -215,6 +228,10 @@ pub type Renewal = Arc<dyn Fn(&str, &str, i64) + Send + Sync>;
 
 fn fire_key(trigger: &str, fire_at: i64) -> String {
     format!("trigger:{trigger}:{fire_at}")
+}
+
+fn said_of(why: Why, recipe: &dyn Recipe) -> Option<String> {
+    why.of_limits().then(|| recipe.refusals()).flatten()
 }
 
 fn opaque(text: &str) -> String {
@@ -415,23 +432,30 @@ impl Dispatcher {
         (at >= trigger.since).then(|| (at, why.event()))
     }
 
-    pub(crate) fn hold_of(&self, trigger: &Trigger) -> Option<(i64, &'static str)> {
+    pub(crate) fn hold_of(&self, trigger: &Trigger) -> Option<(i64, String)> {
         let inner = self.lock();
         let found = inner
             .trigger_holds
             .get(&trigger.id)
-            .map(|(at, why)| (*at, why.plain()))
-            .or_else(|| inner.holds.get(&trigger.id).map(|h| (h.since, h.reason)))?;
+            .map(|(at, why, said)| {
+                let said = said.clone().unwrap_or_else(|| why.plain().to_string());
+                (*at, said)
+            })
+            .or_else(|| {
+                let parked = inner.holds.get(&trigger.id)?;
+                Some((parked.since, parked.reason.to_string()))
+            })?;
         (found.0 >= trigger.since).then_some(found)
     }
 
-    pub(crate) fn record_hold(&self, trigger: &str, now: i64, why: Why) {
+    pub(crate) fn record_hold(&self, trigger: &str, now: i64, why: Why, said: Option<String>) {
         let mut inner = self.lock();
         let entry = inner
             .trigger_holds
             .entry(trigger.to_string())
-            .or_insert((now, why));
+            .or_insert((now, why, None));
         entry.1 = why;
+        entry.2 = said;
     }
 
     pub(crate) fn clear_hold(&self, trigger: &str) {
@@ -458,7 +482,7 @@ impl Dispatcher {
 
     pub(super) fn skip_fire(&self, trigger: &Trigger, now: i64, why: Why, report: &mut TickReport) {
         self.note_skip(trigger, now, why, report);
-        self.record_hold(&trigger.id, now, why);
+        self.record_hold(&trigger.id, now, why, None);
     }
 
     fn visit(
@@ -683,7 +707,8 @@ impl Dispatcher {
         let item = recipe.item(trigger);
         let items: Vec<String> = item.iter().cloned().collect();
         if let Err(why) = self.admit(instance, recipe.as_ref(), &items, now) {
-            self.skip_fire(trigger, now, why, report);
+            self.note_skip(trigger, now, why, report);
+            self.record_hold(&trigger.id, now, why, said_of(why, recipe.as_ref()));
             return;
         }
         if !self.permitted(instance, generation) {

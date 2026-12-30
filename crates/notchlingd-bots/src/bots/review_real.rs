@@ -6,6 +6,7 @@ use crate::bots_review_ports::{Delegate, ReviewError, ReviewRequest, Reviewed, R
 use crate::bots_tool_free::{self as tool_free, Kept, REVIEWER_ROLES};
 use crate::delegate_claude_seat::ClaudeCall;
 use notchling_engine::catalog::roles::Roles;
+use notchling_engine::delegate::claude_account;
 use notchling_engine::delegate::command::{self, Context};
 use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::options::Tool;
@@ -13,7 +14,9 @@ use notchling_engine::delegate::quota;
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::review_loop::same_model;
 use notchling_engine::delegate::role_models;
+use notchling_engine::delegate::switches;
 use notchling_engine::delegate::target::may_answer_outside_text;
+use notchling_locale as t;
 use notchling_work::bots::review::{self, Meta};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,6 +51,7 @@ pub struct RealReviewer {
     hits: Option<HitRecorder>,
     limits: Option<Arc<dyn LimitsGate>>,
     picks: Kept,
+    picked_under: Mutex<Option<String>>,
     note: Mutex<Option<String>>,
 }
 
@@ -83,6 +87,7 @@ impl RealReviewer {
             hits: None,
             limits: None,
             picks: Kept::default(),
+            picked_under: Mutex::new(None),
             note: Mutex::new(None),
         }
     }
@@ -220,13 +225,60 @@ pub fn delegate_args(pick: &Pick, folder: &Path, prompt_file: &Path) -> Vec<Stri
 
 impl RealReviewer {
     fn picks_in_order(&self, stop: &Arc<AtomicBool>) -> Vec<Pick> {
+        self.drop_picks_of_old_settings();
         self.picks.get(PICK_TTL, || {
-            tool_free::picks(
+            tool_free::every_tool(
                 &REVIEWER_ROLES,
                 &(self.make)(stop.clone()),
                 may_answer_outside_text,
             )
         })
+    }
+
+    fn settings_file(&self) -> PathBuf {
+        self.folders.catalog_file.with_file_name("settings.json")
+    }
+
+    fn drop_picks_of_old_settings(&self) {
+        let file = self.settings_file();
+        let off = switches::TOOLS.map(|tool| switches::is_off(Some(&file), tool));
+        let now = format!("{off:?} {:?}", claude_account::enabled(Some(&file)));
+        let mut under = self.picked_under.lock().unwrap_or_else(|e| e.into_inner());
+        if under.as_ref().is_some_and(|under| *under != now) {
+            *self.picks.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+        *under = Some(now);
+    }
+
+    fn why_none_can(&self, picks: &[Pick]) -> Option<String> {
+        let file = self.settings_file();
+        let listed = picks.iter().filter_map(|pick| Tool::from_name(&pick.0));
+        let mut tools: Vec<Tool> = Vec::new();
+        for tool in listed.chain(switches::TOOLS) {
+            if !tools.contains(&tool) {
+                tools.push(tool);
+            }
+        }
+        let mut said = Vec::new();
+        for tool in tools {
+            let why = if switches::is_off(Some(&file), tool) {
+                t::bots::review_held_off().to_string()
+            } else if !may_answer_outside_text(tool.raw()) {
+                t::bots::review_held_cant_confine().to_string()
+            } else {
+                let own = picks.iter().filter(|pick| pick.0 == tool.raw());
+                let verdicts: Vec<_> = own.map(|pick| self.allowed(pick)).collect();
+                if verdicts.iter().any(Result::is_ok) {
+                    return None;
+                }
+                verdicts
+                    .into_iter()
+                    .find_map(Result::err)
+                    .unwrap_or_else(|| t::bots::review_held_no_model().to_string())
+            };
+            said.push(t::bots::review_held_tool(switches::name_of(tool), &why));
+        }
+        Some(said.join(" "))
     }
 
     fn pick(&self, stop: &Arc<AtomicBool>) -> Option<Pick> {
@@ -465,6 +517,10 @@ impl Reviewer for RealReviewer {
 
     fn ready(&self) -> bool {
         self.pick(&Arc::new(AtomicBool::new(false))).is_some()
+    }
+
+    fn refusals(&self) -> Option<String> {
+        self.why_none_can(&self.picks_in_order(&Arc::new(AtomicBool::new(false))))
     }
 
     fn take_note(&self) -> Option<String> {
