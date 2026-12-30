@@ -1,5 +1,5 @@
 use super::api::Api;
-use super::http::{parse_gh_output, GraphQl, Request, Response, Transport};
+use super::http::{parse_gh_output, GraphQl, Request, Response, Transport, DIFF};
 use super::types::Error;
 use notchling_engine::machines::process::ProcessRunner;
 use notchling_engine::machines::runner::{
@@ -129,12 +129,33 @@ impl GhTransport {
         self.call_as(argv, None, None)
     }
 
+    fn read(&self, request: &Request, token: Option<&str>) -> Result<Response, Error> {
+        if request.path.starts_with('-') || request.path.starts_with('/') {
+            return Err(Error::Invalid("path"));
+        }
+        let (response, failed) = self.exit_and_reply(self.argv(request), token, request.keep)?;
+        let cut = failed && request.accept == DIFF && (200..300).contains(&response.status);
+        if cut {
+            return Err(Error::Unreadable("the diff broke off"));
+        }
+        Ok(response)
+    }
+
     fn call_as(
         &self,
         argv: Vec<String>,
         token: Option<&str>,
         keep: Option<usize>,
     ) -> Result<Response, Error> {
+        Ok(self.exit_and_reply(argv, token, keep)?.0)
+    }
+
+    fn exit_and_reply(
+        &self,
+        argv: Vec<String>,
+        token: Option<&str>,
+        keep: Option<usize>,
+    ) -> Result<(Response, bool), Error> {
         let mut call = Call::new(argv, self.timeout);
         call.env = self.env.clone();
         if let Some(token) = token {
@@ -159,11 +180,14 @@ impl GhTransport {
             REFUSED => return Err(Error::Unavailable("gh refused")),
             _ => {}
         }
-        parse_gh_output(&result.out).ok_or(Error::Unavailable(if result.code == GH_AUTH_EXIT {
-            GH_SIGNED_OUT
-        } else {
-            "no reply from gh"
-        }))
+        let response = parse_gh_output(&result.out).ok_or(Error::Unavailable(
+            if result.code == GH_AUTH_EXIT {
+                GH_SIGNED_OUT
+            } else {
+                "no reply from gh"
+            },
+        ))?;
+        Ok((response, result.code != 0))
     }
 }
 
@@ -175,10 +199,7 @@ impl Default for GhTransport {
 
 impl Transport for GhTransport {
     fn get(&self, request: &Request) -> Result<Response, Error> {
-        if request.path.starts_with('-') || request.path.starts_with('/') {
-            return Err(Error::Invalid("path"));
-        }
-        self.call_as(self.argv(request), None, request.keep)
+        self.read(request, None)
     }
 
     fn graphql(&self, request: &GraphQl) -> Result<Response, Error> {
@@ -191,10 +212,7 @@ impl Transport for GhTransport {
 
 impl GhTransport {
     pub fn get_as(&self, request: &Request, token: Option<&str>) -> Result<Response, Error> {
-        if request.path.starts_with('-') || request.path.starts_with('/') {
-            return Err(Error::Invalid("path"));
-        }
-        self.call_as(self.argv(request), token, request.keep)
+        self.read(request, token)
     }
 
     pub fn graphql_as(&self, request: &GraphQl, token: Option<&str>) -> Result<Response, Error> {

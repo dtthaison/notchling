@@ -266,3 +266,34 @@ fn a_small_diff_keeps_the_count_it_had() {
     let diff = head("src/a.rs") + &hunk(1, 800, "x");
     assert_eq!(changed_lines(&diff), 800);
 }
+
+#[test]
+fn a_part_that_asked_for_changes_never_loses_every_finding() {
+    let diff = file("a/1.rs", 500) + &file("b/2.rs", 500);
+    let split = split(&diff, false, &none);
+    let first = found(Verdict::Merge, Vec::new());
+    let named = || vec![finding("b/a/1.rs", Severity::High, "elsewhere")];
+    for verdict in [Verdict::Changes, Verdict::NotRight] {
+        let second = found(verdict, named());
+        let joined = join(&[(&split.parts[0], &first), (&split.parts[1], &second)]);
+        assert_eq!(joined.verdict, verdict);
+        assert_eq!(
+            joined.findings,
+            vec![finding("a/1.rs", Severity::High, "elsewhere")]
+        );
+    }
+    let merge = found(Verdict::Merge, named());
+    let joined = join(&[(&split.parts[0], &first), (&split.parts[1], &merge)]);
+    assert!(joined.findings.is_empty());
+}
+
+#[test]
+fn changes_asked_for_with_no_place_never_read_as_good() {
+    let asked = "Changes were asked for, without a named place.\n";
+    let left = ["src/b.rs".to_string()];
+    for verdict in [Verdict::Changes, Verdict::NotRight] {
+        let empty = found(verdict, Vec::new());
+        assert!(posted(&empty, &[], false, false).starts_with(asked));
+        assert!(posted(&empty, &left, true, true).starts_with(asked));
+    }
+}

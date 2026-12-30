@@ -49,6 +49,12 @@ pub mod words {
             COMMENTS_REVIEW_GOOD.get()
         }
 
+        pub const COMMENTS_REVIEW_NO_PLACE: Text = Text(0x32b91fb8);
+
+        pub fn comments_review_no_place() -> &'static str {
+            COMMENTS_REVIEW_NO_PLACE.get()
+        }
+
         pub const COMMENTS_REVIEW_HAS: Text = Text(0x1d7f175f);
 
         pub fn comments_review_has() -> &'static str {
@@ -220,6 +226,7 @@ pub(super) const MODULE: Module = Module {
         ("github-comments-outside", Body::Plain("This is outside what the project plans to do.")),
         ("github-comments-signature", Body::Parts(&[Part::Lit("Checked by `"), Part::Str(0), Part::Lit("` for `"), Part::Str(1), Part::Lit("` (automated).")])),
         ("github-comments-review-good", Body::Plain("Looks good.")),
+        ("github-comments-review-no-place", Body::Plain("Changes were asked for, without a named place.")),
         ("github-comments-review-has", Body::Plain("Has findings.")),
         ("github-comments-review-partial", Body::Plain("Reviewed in part: no problems in what was read.")),
         ("github-comments-review-counts", Body::Parts(&[Part::Str(0), Part::Lit(" high, "), Part::Str(1), Part::Lit(" medium, "), Part::Str(2), Part::Lit(" low.")])),

@@ -529,6 +529,12 @@ pub mod words {
             BOARD_REVIEW_CLEAN.get()
         }
 
+        pub const BOARD_REVIEW_NO_PLACE: Text = Text(0x7db88ad9);
+
+        pub fn board_review_no_place() -> &'static str {
+            BOARD_REVIEW_NO_PLACE.get()
+        }
+
         pub fn board_review_found(count: impl Into<Num>) -> String {
             crate::format(Text(0xcd440b44), &[Arg::Num(count.into())])
         }
@@ -852,6 +858,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-board-review-head", Body::Parts(&[Part::Lit("Pull request #"), Part::Str(0), Part::Lit(" at "), Part::Str(1)])),
         ("bots-board-review-skipped", Body::Plain("Not reviewed")),
         ("bots-board-review-clean", Body::Plain("No findings")),
+        ("bots-board-review-no-place", Body::Plain("Changes asked for, with no named place")),
         ("bots-board-review-found", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 finding")]), (Cat::Other, &[Part::Int(0), Part::Lit(" findings")])])),
         ("bots-board-review-partial", Body::Plain("Reviewed in part: no problems in what was read")),
         ("bots-board-review-partial-found", Body::Plural(0, &[(Cat::One, &[Part::Lit("Reviewed in part: 1 finding")]), (Cat::Other, &[Part::Lit("Reviewed in part: "), Part::Int(0), Part::Lit(" findings")])])),

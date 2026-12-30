@@ -24,6 +24,7 @@ pub enum LeftReason {
     TooLarge,
     NoRoom,
     Cut,
+    NoAnswer,
 }
 
 impl LeftReason {
@@ -36,6 +37,7 @@ impl LeftReason {
             LeftReason::TooLarge => "too_large",
             LeftReason::NoRoom => "no_room",
             LeftReason::Cut => "cut",
+            LeftReason::NoAnswer => "no_answer",
         }
     }
 
@@ -47,6 +49,7 @@ impl LeftReason {
                 | LeftReason::TooLarge
                 | LeftReason::NoRoom
                 | LeftReason::Cut
+                | LeftReason::NoAnswer
         )
     }
 }
@@ -470,16 +473,18 @@ pub fn join(parts: &[(&Part, &Findings)]) -> Findings {
         if badness(found.verdict) > badness(verdict) {
             verdict = found.verdict;
         }
+        let elsewhere = |named: &str| parts.iter().find_map(|(other, _)| own_file(other, named));
+        let unplaced = found.verdict != Verdict::Merge
+            && found
+                .findings
+                .iter()
+                .all(|f| own_file(part, &f.file).is_none() && elsewhere(&f.file).is_some());
         for finding in &found.findings {
-            let elsewhere = || {
-                parts
-                    .iter()
-                    .any(|(other, _)| own_file(other, &finding.file).is_some())
-            };
-            let file = match own_file(part, &finding.file) {
-                Some(file) => file,
-                None if elsewhere() => continue,
-                None => finding.file.clone(),
+            let file = match (own_file(part, &finding.file), elsewhere(&finding.file)) {
+                (Some(file), _) => file,
+                (None, Some(_)) if !unplaced => continue,
+                (None, Some(file)) => file,
+                (None, None) => finding.file.clone(),
             };
             let finding = Finding {
                 file,

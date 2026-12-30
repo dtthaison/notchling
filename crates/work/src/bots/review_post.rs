@@ -2,7 +2,7 @@ use super::dedupe::fold;
 use super::publish::Failure;
 use super::publish_ledger::{ResultRef, Row};
 use super::publish_text::check_text;
-use super::review::{Finding, Findings, Severity};
+use super::review::{Finding, Findings, Severity, Verdict};
 use super::{BotStore, StoreError};
 use crate::github::scrub::scrub;
 use crate::github::write::{repo_path, AppClient, Token};
@@ -404,6 +404,8 @@ pub fn plan(
     });
     let verdict = if !found.findings.is_empty() {
         t::github::comments_review_has().to_string()
+    } else if found.verdict != Verdict::Merge {
+        t::github::comments_review_no_place().to_string()
     } else if meta.unread || meta.cut {
         t::github::comments_review_partial().to_string()
     } else {

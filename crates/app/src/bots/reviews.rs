@@ -170,10 +170,12 @@ pub fn summary_line(row: &ReviewRow) -> String {
         t::bots::board_review_partial().to_owned()
     } else if row.verdict == "partial" {
         t::bots::board_review_partial_found(i64::from(row.total))
-    } else if row.total == 0 {
+    } else if row.total > 0 {
+        t::bots::board_review_found(i64::from(row.total))
+    } else if row.verdict == "merge" {
         t::bots::board_review_clean().to_owned()
     } else {
-        t::bots::board_review_found(i64::from(row.total))
+        t::bots::board_review_no_place().to_owned()
     };
     format!("{head} · {found}")
 }

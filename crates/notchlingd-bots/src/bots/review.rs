@@ -60,7 +60,7 @@ struct Tally {
     failure_told: HashSet<(FailureKind, String)>,
     told: HashSet<(Setup, i64)>,
     labels: HashMap<PullKey, (String, String, bool)>,
-    kept: Vec<(Key, HashMap<String, Reviewed>)>,
+    kept: Vec<(Key, HashMap<String, Option<Reviewed>>)>,
 }
 
 pub fn pull_quota_who(project: &str, repo: &str, number: u64) -> String {
@@ -337,6 +337,7 @@ struct Pass<'a> {
     cancel: &'a CancelToken,
     repo: Repo,
     root: String,
+    said: notes::Reasons,
 }
 
 fn input<'a>(repo: &'a str, pull: &'a Pull, model: &'a str, truncated: bool) -> ReportInput<'a> {
@@ -377,8 +378,12 @@ impl Pass<'_> {
             .is_some_and(|now| now.head_sha != pull.head_sha)
     }
 
+    fn say(&self, why: &str) {
+        self.said.add_reason(self.ctx, why);
+    }
+
     fn skip(&self, why: &str) -> Step {
-        self.ctx.keep_reason(why);
+        self.say(why);
         Step::Skipped {
             reason: why.to_string(),
         }
@@ -392,12 +397,13 @@ impl Pass<'_> {
         let bytes = failed_report(&input(repo, pull, "", false));
         let step = self.save(pull, repo, &bytes, None, Outcome::Failed);
         if matches!(step, Step::Saved { .. }) {
-            self.ctx.keep_reason(why);
+            self.say(why);
         }
         step
     }
 
     fn step(&self, pull: &Pull) -> Step {
+        self.said.on(Some(pull.number));
         let repo = self.repo.full();
         let key: Key = (
             self.instance().project.clone(),
@@ -434,9 +440,8 @@ impl Pass<'_> {
             .store
             .quota_used(&pull_who, PULL_QUOTA_KIND, self.ctx.clock.now_ms())
         {
-            Ok(used) if used >= PULL_DAILY_CAP => {
-                self.ctx
-                    .keep_reason("Daily review limit reached for this pull request.");
+            Ok(used) if used >= PULL_DAILY_CAP && !self.recipe.has_kept(&key) => {
+                self.say("Daily review limit reached for this pull request.");
                 return Step::PullCapped;
             }
             Ok(_) => {}
@@ -448,7 +453,8 @@ impl Pass<'_> {
                 None => return self.give_up(&key, pull, &repo, false, "GitHub gave no diff."),
             },
             Err(error) if permanent(&error) => {
-                notes::add_reason(self.ctx, &notes::too_large_note(pull.number, None));
+                let why = notes::too_large_note(pull.number, None);
+                self.said.add_too_large(self.ctx, pull.number, &why);
                 let bytes = too_large_report(&input(&repo, pull, "", true));
                 return self.save(pull, &repo, &bytes, None, Outcome::TooLarge);
             }
@@ -467,7 +473,7 @@ impl Pass<'_> {
             return self.in_parts(&key, pull, &repo, &diff, lines);
         }
         if self.cancel.is_cancelled() {
-            self.ctx.keep_reason("Cancelled.");
+            self.say("Cancelled.");
             return Step::Stopped;
         }
         let settings = self
@@ -490,12 +496,11 @@ impl Pass<'_> {
         match self.ctx.store.take_quotas(&wants, self.ctx.clock.now_ms()) {
             Ok(None) => {}
             Ok(Some(0)) => {
-                self.ctx.keep_reason(notes::DAILY_CAP_NOTE);
+                self.say(notes::DAILY_CAP_NOTE);
                 return Step::Capped;
             }
             Ok(Some(_)) => {
-                self.ctx
-                    .keep_reason("Daily review limit reached for this pull request.");
+                self.say("Daily review limit reached for this pull request.");
                 return Step::PullCapped;
             }
             Err(_) => return self.skip("Could not reserve daily review limit."),
@@ -506,7 +511,7 @@ impl Pass<'_> {
         match result {
             Ok(done) => {
                 if let Some(note) = note {
-                    self.ctx.keep_reason(&note);
+                    self.said.add_remark(self.ctx, &note);
                 }
                 let bytes = report(
                     &input(&repo, pull, &done.model, diff.truncated),
@@ -736,6 +741,7 @@ impl Recipe for ReviewHeads {
             cancel: &cancel,
             repo: repo.clone(),
             root: mapped.root.clone(),
+            said: Default::default(),
         };
         let now = ctx.clock.now_ms();
         let (mut ordered, waiting) = notes::ready_to_review(&fresh, |p| {
@@ -751,12 +757,13 @@ impl Recipe for ReviewHeads {
         for pull in ordered.into_iter().take(MAX_PER_RUN) {
             if cancel.is_cancelled() {
                 persist(&state, saved.etag.clone());
-                ctx.keep_reason("Cancelled.");
+                pass.said.on(None);
+                pass.say("Cancelled.");
                 return RecipeOutcome::Failed;
             }
             let step = pass.step(pull);
             if let Some(note) = self.reviewer.take_note() {
-                ctx.keep_reason(&note);
+                pass.said.add_remark(&ctx, &note);
                 last_reason = Some(note);
             }
             match step {
@@ -807,12 +814,10 @@ impl Recipe for ReviewHeads {
         persist(&state, etag);
         if skipped && !saved_any {
             let reason = last_reason.unwrap_or_else(|| "The review did not finish.".to_string());
-            ctx.keep_reason(&reason);
             self.note_failure(&project, FailureKind::Review, &reason);
             return RecipeOutcome::Failed;
         }
         if capped && !saved_any {
-            ctx.keep_reason(notes::DAILY_CAP_NOTE);
             return RecipeOutcome::Pass;
         }
         if !saved_any && !short {
@@ -876,6 +881,7 @@ impl ReviewHeads {
             cancel,
             repo,
             root: mapped.root.clone(),
+            said: Default::default(),
         };
         match pass.reviewed(&pass.repo.full(), &pull) {
             Ok(true) => return self.post_again(ctx, &pass.repo, &mapped.root, &pull),

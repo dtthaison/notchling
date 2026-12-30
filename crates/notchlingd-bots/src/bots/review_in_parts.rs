@@ -8,7 +8,8 @@ use notchling_locale as t;
 use notchling_work::bots::outputs::sha_of;
 use notchling_work::bots::review::{PartOf, Verdict, PROMPT_VERSION};
 use notchling_work::bots::review_parts::{
-    join, report_in_parts, split, too_large_in_parts, LeftOut, LeftReason, Split, MAX_HUNK_LINES,
+    join, report_in_parts, split, too_large_in_parts, LeftOut, LeftReason, Part, Split,
+    MAX_HUNK_LINES,
 };
 use notchling_work::bots::review_post::PostRecord;
 use notchling_work::delivery::check_names::DELIVERY_FILE;
@@ -17,6 +18,7 @@ use notchling_work::github::{Diff, Pull, MAX_DIFF};
 
 const VERDICT_PARTIAL: &str = "partial";
 const MAX_KEPT: usize = 16;
+const MAX_RETRIES: u32 = 2;
 
 pub(super) fn part_verdict(verdict: Verdict, unread: bool) -> &'static str {
     if unread && verdict == Verdict::Merge {
@@ -55,14 +57,18 @@ fn why_left(reason: LeftReason, count: usize) -> String {
         LeftReason::TooLarge => t::bots::review_why_too_large(&text),
         LeftReason::NoRoom => t::bots::review_why_no_room(&text),
         LeftReason::Cut => t::bots::review_why_cut(&text),
+        LeftReason::NoAnswer => t::bots::review_why_no_answer(&text),
     }
 }
 
-fn parts_note(number: u64, parts: usize, left: &[LeftOut]) -> Option<String> {
+fn parts_note(number: u64, parts: usize, left: &[LeftOut]) -> Option<[String; 3]> {
     let pull = number.to_string();
     let count = parts.to_string();
     if left.is_empty() {
-        return (parts > 1).then(|| t::bots::review_run_parts(&pull, &count));
+        return (parts > 1).then(|| {
+            let note = t::bots::review_run_parts(&pull, &count);
+            [note.clone(), note.clone(), note]
+        });
     }
     let why: Vec<String> = [
         LeftReason::Lockfile,
@@ -72,6 +78,7 @@ fn parts_note(number: u64, parts: usize, left: &[LeftOut]) -> Option<String> {
         LeftReason::TooLarge,
         LeftReason::NoRoom,
         LeftReason::Cut,
+        LeftReason::NoAnswer,
     ]
     .into_iter()
     .filter_map(|reason| {
@@ -82,12 +89,17 @@ fn parts_note(number: u64, parts: usize, left: &[LeftOut]) -> Option<String> {
         (found > 0).then(|| why_left(reason, found))
     })
     .collect();
-    let files = t::bots::review_run_files(left.len() as u64, &why.join(", "));
-    Some(if parts > 1 {
-        t::bots::review_run_parts_left(&pull, &count, &files)
-    } else {
-        t::bots::review_run_left(&pull, &files)
-    })
+    let noted = |files: String| {
+        if parts > 1 {
+            t::bots::review_run_parts_left(&pull, &count, &files)
+        } else {
+            t::bots::review_run_left(&pull, &files)
+        }
+    };
+    let number = left.len() as u64;
+    let listed = noted(t::bots::review_run_files(number, &why.join(", ")));
+    let counted = noted(t::bots::review_run_files_count(number));
+    Some([listed, counted.clone(), counted])
 }
 
 fn part_mark(
@@ -108,13 +120,21 @@ fn part_mark(
 }
 
 impl ReviewHeads {
-    pub(crate) fn kept_part(&self, key: &Key, mark: &str) -> Option<Reviewed> {
+    pub(super) fn has_kept(&self, key: &Key) -> bool {
+        self.tally().kept.iter().any(|(kept, _)| kept == key)
+    }
+
+    pub(crate) fn kept_part(&self, key: &Key, mark: &str) -> Option<Option<Reviewed>> {
         let tally = self.tally();
         let (_, parts) = tally.kept.iter().find(|(kept, _)| kept == key)?;
         parts.get(mark).cloned()
     }
 
     pub(crate) fn keep_part(&self, key: &Key, mark: &str, done: &Reviewed) {
+        self.keep(key, mark, Some(done.clone()));
+    }
+
+    fn keep(&self, key: &Key, mark: &str, answer: Option<Reviewed>) {
         let mut tally = self.tally();
         let at = match tally.kept.iter().position(|(kept, _)| kept == key) {
             Some(at) => at,
@@ -133,7 +153,7 @@ impl ReviewHeads {
                 tally.kept.len() - 1
             }
         };
-        tally.kept[at].1.insert(mark.to_string(), done.clone());
+        tally.kept[at].1.insert(mark.to_string(), answer);
     }
 }
 
@@ -215,20 +235,20 @@ impl Pass<'_> {
         let note = note.as_deref();
         match error {
             ReviewError::Limit { resets_at } => {
-                self.ctx.keep_reason(note.unwrap_or("Usage limit reached."));
+                self.say(note.unwrap_or("Usage limit reached."));
                 Step::Limit { resets_at }
             }
             ReviewError::ReplyLimit { resets_at } => {
                 let why = note.unwrap_or("Usage limit reached.");
                 if self.recipe.failed_once(key) < MAX_WALLS {
-                    self.ctx.keep_reason(why);
+                    self.say(why);
                     Step::Limit { resets_at }
                 } else {
                     self.give_up(key, pull, repo, true, why)
                 }
             }
             ReviewError::Cancelled => {
-                self.ctx.keep_reason(note.unwrap_or("Cancelled."));
+                self.say(note.unwrap_or("Cancelled."));
                 Step::Stopped
             }
             ReviewError::NoPick => {
@@ -301,10 +321,10 @@ impl Pass<'_> {
                     .store
                     .quota_used(&reserved.project, QUOTA_KIND, reserved.at);
                 if used.is_ok_and(|used| used >= REVIEW_DAILY_CAP) {
-                    self.ctx.keep_reason(notes::DAILY_CAP_NOTE);
+                    self.say(notes::DAILY_CAP_NOTE);
                     return Err(Step::Capped);
                 }
-                self.ctx.keep_reason(&t::bots::review_run_no_room(
+                self.say(&t::bots::review_run_no_room(
                     &pull.number.to_string(),
                     &wanted.to_string(),
                 ));
@@ -351,12 +371,12 @@ impl Pass<'_> {
                 let known = (!diff.truncated).then_some(lines);
                 notes::too_large_note(pull.number, known)
             };
-            notes::add_reason(self.ctx, &why);
+            self.said.add_too_large(self.ctx, pull.number, &why);
             let bytes = too_large_in_parts(&input(repo, pull, "", diff.truncated), &split.left_out);
             return self.save(pull, repo, &bytes, None, Outcome::TooLarge);
         }
         if self.cancel.is_cancelled() {
-            self.ctx.keep_reason("Cancelled.");
+            self.say("Cancelled.");
             return Step::Stopped;
         }
         let settings = self
@@ -372,23 +392,30 @@ impl Pass<'_> {
         );
         let rules = read.text();
         let count = split.parts.len();
+        let limit = PULL_DAILY_CAP.max(count as u32 + MAX_RETRIES);
         let pick = self.recipe.reviewer.pick();
         let marks: Vec<String> = split
             .parts
             .iter()
             .map(|p| part_mark(&pick, pull, rules.as_deref(), &p.diff))
             .collect();
-        let mut found: Vec<Option<Reviewed>> = marks
+        let mut found: Vec<Option<Option<Reviewed>>> = marks
             .iter()
             .map(|mark| self.recipe.kept_part(key, mark))
             .collect();
         let wanted = found.iter().filter(|f| f.is_none()).count();
-        let pull_cap = PULL_DAILY_CAP.max(wanted as u32);
+        let pull_cap = if found.iter().any(Option::is_some) {
+            limit
+        } else {
+            PULL_DAILY_CAP.max(wanted as u32)
+        };
         let reserved = match self.reserve(pull, repo, wanted, pull_cap) {
             Ok(reserved) => reserved,
             Err(step) => return step,
         };
         let mut calls = 0;
+        let mut retries = 0;
+        let mut garbled: Option<String> = None;
         let mut remarks: Vec<String> = Vec::new();
         for (at, part) in split.parts.iter().enumerate() {
             if found[at].is_some() {
@@ -396,7 +423,7 @@ impl Pass<'_> {
             }
             if self.cancel.is_cancelled() {
                 self.give_back(&reserved, wanted - calls);
-                self.ctx.keep_reason("Cancelled.");
+                self.say("Cancelled.");
                 return Step::Stopped;
             }
             if calls > 0 && self.moved(pull) {
@@ -413,25 +440,33 @@ impl Pass<'_> {
             calls += 1;
             let mut result = self.recipe.reviewer.review(&request, self.cancel);
             let mut note = self.recipe.reviewer.take_note();
-            if matches!(result, Err(ReviewError::Unparsable)) {
-                let again = if self.cancel.is_cancelled() {
-                    self.ctx.keep_reason("Cancelled.");
-                    Err(Step::Stopped)
-                } else {
-                    self.reserve(pull, repo, 1, u32::MAX).map(drop)
-                };
-                if let Err(step) = again {
+            if matches!(result, Err(ReviewError::Unparsable))
+                && retries < MAX_RETRIES
+                && !self.cancel.is_cancelled()
+            {
+                if let Err(step) = self.reserve(pull, repo, 1, limit) {
                     self.give_back(&reserved, wanted - calls);
                     return step;
                 }
+                retries += 1;
                 result = self.recipe.reviewer.review(&request, self.cancel);
                 note = self.recipe.reviewer.take_note();
+            }
+            if matches!(result, Err(ReviewError::Unparsable)) && self.cancel.is_cancelled() {
+                self.give_back(&reserved, wanted - calls);
+                self.say("Cancelled.");
+                return Step::Stopped;
             }
             match result {
                 Ok(done) => {
                     self.recipe.keep_part(key, &marks[at], &done);
-                    found[at] = Some(done);
+                    found[at] = Some(Some(done));
                     remarks.extend(note.filter(|note| !remarks.contains(note)));
+                }
+                Err(ReviewError::Unparsable) => {
+                    self.recipe.keep(key, &marks[at], None);
+                    found[at] = Some(None);
+                    garbled = note;
                 }
                 Err(error) => {
                     self.give_back(&reserved, wanted - calls);
@@ -439,14 +474,21 @@ impl Pass<'_> {
                 }
             }
         }
-        let found: Vec<Reviewed> = found.into_iter().flatten().collect();
-        let answers: Vec<_> = split
+        let read_parts: Vec<(&Part, &Reviewed)> = split
             .parts
             .iter()
-            .zip(found.iter().map(|done| &done.findings))
+            .zip(&found)
+            .filter_map(|(part, answer)| Some((part, answer.as_ref()?.as_ref()?)))
+            .collect();
+        if read_parts.is_empty() {
+            return self.review_failed(key, pull, repo, ReviewError::Unparsable, garbled);
+        }
+        let answers: Vec<_> = read_parts
+            .iter()
+            .map(|(part, done)| (*part, &done.findings))
             .collect();
         let mut models: Vec<&str> = Vec::new();
-        for done in &found {
+        for (_, done) in &read_parts {
             if !models.contains(&done.model.as_str()) {
                 models.push(&done.model);
             }
@@ -455,6 +497,16 @@ impl Pass<'_> {
             findings: join(&answers),
             model: models.join(", "),
         };
+        let unanswered: Vec<String> = split
+            .parts
+            .iter()
+            .zip(&found)
+            .filter(|(_, answer)| matches!(answer, Some(None)))
+            .flat_map(|(part, _)| part.files.clone())
+            .collect();
+        for file in &unanswered {
+            split.leave(file, LeftReason::NoAnswer);
+        }
         let bytes = report_in_parts(
             &input(repo, pull, &done.model, diff.truncated),
             &done.findings,
@@ -481,12 +533,11 @@ impl Pass<'_> {
             },
         );
         if let Step::Saved { .. } = step {
-            let note: Vec<String> = parts_note(pull.number, count, &split.left_out)
-                .into_iter()
-                .chain(remarks)
-                .collect();
-            if !note.is_empty() {
-                notes::add_reason(self.ctx, &note.join(" "));
+            if let Some(note) = parts_note(pull.number, count, &split.left_out) {
+                self.said.add(self.ctx, note);
+            }
+            for remark in &remarks {
+                self.said.add_remark(self.ctx, remark);
             }
         }
         step

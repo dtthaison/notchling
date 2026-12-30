@@ -223,6 +223,8 @@ bots-board-review-head = Pull request #{ $pull } at { $head }
 bots-board-review-skipped = Not reviewed
 # A reviewed pull request with no finding.
 bots-board-review-clean = No findings
+# A review that asks for changes but has no finding to show. It must not read as a clean review.
+bots-board-review-no-place = Changes asked for, with no named place
 # Count of findings of one review.
 bots-board-review-found = { $count ->
     [one] 1 finding

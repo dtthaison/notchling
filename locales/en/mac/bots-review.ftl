@@ -50,6 +50,15 @@ bots-review-why-too-large = { $count } too large
 bots-review-why-no-room = { $count } past the part limit
 # $count files come after the place where the diff was cut.
 bots-review-why-cut = { $count } after the diff was cut
+# $count files were in a part whose reply from the model could not be read.
+bots-review-why-no-answer = { $count } where the reply could not be read
+# Used instead of bots-review-run-files when the run note is too long. $count is how many files were left out.
+bots-review-run-files-count = { $count ->
+    [one] 1 file left out
+   *[other] { $count } files left out
+}
+# Used instead of the longer reason when the run note is too long. $pull is the pull request number.
+bots-review-run-too-large = #{ $pull } is too large to review.
 # The pull request needs more model reviews than are left today. $pull is its number, $parts how many it needs.
 bots-review-run-no-room = #{ $pull } needs { $parts } model reviews, more than are left today.
 

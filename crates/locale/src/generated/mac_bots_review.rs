@@ -67,6 +67,18 @@ pub mod words {
             crate::format(Text(0x0ae279e8), &[Arg::Str(count)])
         }
 
+        pub fn review_why_no_answer(count: &str) -> String {
+            crate::format(Text(0xd91b62a8), &[Arg::Str(count)])
+        }
+
+        pub fn review_run_files_count(count: impl Into<Num>) -> String {
+            crate::format(Text(0x70b2008a), &[Arg::Num(count.into())])
+        }
+
+        pub fn review_run_too_large(pull: &str) -> String {
+            crate::format(Text(0xd4edce97), &[Arg::Str(pull)])
+        }
+
         pub fn review_run_no_room(pull: &str, parts: &str) -> String {
             crate::format(Text(0x5ed0c0d6), &[Arg::Str(pull), Arg::Str(parts)])
         }
@@ -102,6 +114,9 @@ pub(super) const MODULE: Module = Module {
         ("bots-review-why-too-large", Body::Parts(&[Part::Str(0), Part::Lit(" too large")])),
         ("bots-review-why-no-room", Body::Parts(&[Part::Str(0), Part::Lit(" past the part limit")])),
         ("bots-review-why-cut", Body::Parts(&[Part::Str(0), Part::Lit(" after the diff was cut")])),
+        ("bots-review-why-no-answer", Body::Parts(&[Part::Str(0), Part::Lit(" where the reply could not be read")])),
+        ("bots-review-run-files-count", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 file left out")]), (Cat::Other, &[Part::Int(0), Part::Lit(" files left out")])])),
+        ("bots-review-run-too-large", Body::Parts(&[Part::Lit("#"), Part::Str(0), Part::Lit(" is too large to review.")])),
         ("bots-review-run-no-room", Body::Parts(&[Part::Lit("#"), Part::Str(0), Part::Lit(" needs "), Part::Str(1), Part::Lit(" model reviews, more than are left today.")])),
         ("bots-review-post-failed-title", Body::Parts(&[Part::Lit("The Reviewer could not post its review on "), Part::Str(0)])),
         ("bots-review-post-failed-detail", Body::Parts(&[Part::Lit("It tried "), Part::Str(0), Part::Lit(" times ("), Part::Str(1), Part::Lit("). The findings stay on the board; run the review on that pull request again to retry.")])),

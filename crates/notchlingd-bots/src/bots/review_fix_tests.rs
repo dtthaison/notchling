@@ -191,7 +191,7 @@ fn a_part_with_an_unreadable_reply_is_asked_once_more() {
 }
 
 #[test]
-fn a_part_unreadable_twice_gives_up_the_head() {
+fn a_part_unreadable_twice_does_not_give_up_the_head() {
     let rig = set_up(&blocks(3, 700));
     let reviewer = Arc::new(FakeReviewer::new(vec![
         clean(),
@@ -200,9 +200,9 @@ fn a_part_unreadable_twice_gives_up_the_head() {
         clean(),
     ]));
     rig.tick(&rig.recipe(reviewer.clone()), "r1");
-    assert_eq!(reviewer.calls().len(), 3);
-    assert_eq!(saved(&rig).0.verdict, "failed");
-    assert_eq!(used(&rig), (3, 3));
+    assert_eq!(reviewer.calls().len(), 4);
+    assert_eq!(saved(&rig).0.verdict, "partial");
+    assert_eq!(used(&rig), (4, 4));
 }
 
 #[test]

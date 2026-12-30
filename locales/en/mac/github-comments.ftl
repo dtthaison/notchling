@@ -21,6 +21,8 @@ github-comments-signature = Checked by `{ $login }` for `{ $owner }` (automated)
 
 # First line of a review with no findings.
 github-comments-review-good = Looks good.
+# First line of a review that asks for changes but names no finding, so it must not say the change looks good.
+github-comments-review-no-place = Changes were asked for, without a named place.
 # First line of a review with findings.
 github-comments-review-has = Has findings.
 # First line of a review with no findings when some of the changed code was not read, so it must not say the change looks good. A line saying what was not reviewed follows.
