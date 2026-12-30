@@ -78,6 +78,10 @@ pub mod words {
         pub fn review_post_failed_detail(tries: &str, reason: &str) -> String {
             crate::format(Text(0xffff0c93), &[Arg::Str(tries), Arg::Str(reason)])
         }
+
+        pub fn review_run_change_too_large(pull: &str, lines: &str, bytes: &str) -> String {
+            crate::format(Text(0x4bb0c878), &[Arg::Str(pull), Arg::Str(lines), Arg::Str(bytes)])
+        }
     }
 }
 
@@ -92,7 +96,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-review-run-left", Body::Parts(&[Part::Lit("Reviewed #"), Part::Str(0), Part::Lit("; "), Part::Str(1), Part::Lit(".")])),
         ("bots-review-run-files", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 file left out ("), Part::Str(1), Part::Lit(")")]), (Cat::Other, &[Part::Int(0), Part::Lit(" files left out ("), Part::Str(1), Part::Lit(")")])])),
         ("bots-review-why-lock-file", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 lock file")]), (Cat::Other, &[Part::Int(0), Part::Lit(" lock files")])])),
-        ("bots-review-why-generated", Body::Parts(&[Part::Str(0), Part::Lit(" generated")])),
+        ("bots-review-why-generated", Body::Parts(&[Part::Str(0), Part::Lit(" listed as generated")])),
         ("bots-review-why-binary", Body::Parts(&[Part::Str(0), Part::Lit(" binary")])),
         ("bots-review-why-rename", Body::Parts(&[Part::Str(0), Part::Lit(" renamed only")])),
         ("bots-review-why-too-large", Body::Parts(&[Part::Str(0), Part::Lit(" too large")])),
@@ -101,6 +105,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-review-run-no-room", Body::Parts(&[Part::Lit("#"), Part::Str(0), Part::Lit(" needs "), Part::Str(1), Part::Lit(" model reviews, more than are left today.")])),
         ("bots-review-post-failed-title", Body::Parts(&[Part::Lit("The Reviewer could not post its review on "), Part::Str(0)])),
         ("bots-review-post-failed-detail", Body::Parts(&[Part::Lit("It tried "), Part::Str(0), Part::Lit(" times ("), Part::Str(1), Part::Lit("). The findings stay on the board; run the review on that pull request again to retry.")])),
+        ("bots-review-run-change-too-large", Body::Parts(&[Part::Lit("#"), Part::Str(0), Part::Lit(" is too large to review: one change holds more than "), Part::Str(1), Part::Lit(" changed lines or "), Part::Str(2), Part::Lit(" bytes, the most one review reads.")])),
     ],
     translated: &[
     ],

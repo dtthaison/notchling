@@ -128,9 +128,10 @@ pub fn reviewed(
     let branch = branch.trim();
     let head = head.trim();
     let delegated = review_of(records, branch, head);
+    let approves = |row: &ReviewRow| row.verdict == Verdict::Merge.as_str() && row.total == 0;
     let row = bot.filter(|row| {
         let named = row.model.as_deref().is_some_and(|m| !m.trim().is_empty());
-        !head.is_empty() && row.head_sha == head && !row.too_large && named
+        !head.is_empty() && row.head_sha == head && !row.too_large && (named || !approves(row))
     });
     let reviewed_at = row.map_or(f64::MAX, |row| row.created_ms as f64 / 1000.0);
     let by = row.and_then(|row| row.model.as_deref());
@@ -150,7 +151,7 @@ pub fn reviewed(
     let own = Review {
         author_model,
         reviewer_model: row.model.clone(),
-        approved: row.verdict == Verdict::Merge.as_str() && row.total == 0,
+        approved: approves(row),
         no_record,
     };
     if own.approved && !counts(&own) && counts(&delegated) {

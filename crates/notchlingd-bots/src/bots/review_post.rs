@@ -44,6 +44,7 @@ pub struct Done<'a> {
     pub rules_unreadable: Option<&'a str>,
     pub left_out: &'a [String],
     pub cut: bool,
+    pub unread: bool,
 }
 
 pub trait AfterReview: Send + Sync {
@@ -167,6 +168,7 @@ impl AfterReview for ReviewPoster {
                 rules_unreadable: done.rules_unreadable,
                 left_out: done.left_out,
                 cut: done.cut,
+                unread: done.unread,
             },
             done.findings,
             &map,

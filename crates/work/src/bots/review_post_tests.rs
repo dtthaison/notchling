@@ -60,6 +60,7 @@ fn meta(sha: &str) -> PlanMeta<'_> {
         rules_unreadable: None,
         left_out: &[],
         cut: false,
+        unread: false,
     }
 }
 

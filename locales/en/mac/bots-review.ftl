@@ -38,8 +38,8 @@ bots-review-why-lock-file = { $count ->
     [one] 1 lock file
    *[other] { $count } lock files
 }
-# $count files are listed by the project as generated.
-bots-review-why-generated = { $count } generated
+# $count files that were not read, which the project lists as generated.
+bots-review-why-generated = { $count } listed as generated
 # $count files are not text.
 bots-review-why-binary = { $count } binary
 # $count files only changed their name.
@@ -59,3 +59,5 @@ bots-review-run-no-room = #{ $pull } needs { $parts } model reviews, more than a
 bots-review-post-failed-title = The Reviewer could not post its review on { $pull }
 # The line under that title. $tries is how many times it tried. $reason is a short code for what went wrong, like github_write.
 bots-review-post-failed-detail = It tried { $tries } times ({ $reason }). The findings stay on the board; run the review on that pull request again to retry.
+# The pull request has a change too long to read, and nothing else that could be reviewed. $pull is its number. $lines is the most changed lines and $bytes the most bytes one change may hold.
+bots-review-run-change-too-large = #{ $pull } is too large to review: one change holds more than { $lines } changed lines or { $bytes } bytes, the most one review reads.

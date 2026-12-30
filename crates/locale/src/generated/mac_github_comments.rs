@@ -55,6 +55,12 @@ pub mod words {
             COMMENTS_REVIEW_HAS.get()
         }
 
+        pub const COMMENTS_REVIEW_PARTIAL: Text = Text(0xcbdefd76);
+
+        pub fn comments_review_partial() -> &'static str {
+            COMMENTS_REVIEW_PARTIAL.get()
+        }
+
         pub fn comments_review_counts(high: &str, medium: &str, low: &str) -> String {
             crate::format(Text(0xc2ad64d9), &[Arg::Str(high), Arg::Str(medium), Arg::Str(low)])
         }
@@ -215,6 +221,7 @@ pub(super) const MODULE: Module = Module {
         ("github-comments-signature", Body::Parts(&[Part::Lit("Checked by `"), Part::Str(0), Part::Lit("` for `"), Part::Str(1), Part::Lit("` (automated).")])),
         ("github-comments-review-good", Body::Plain("Looks good.")),
         ("github-comments-review-has", Body::Plain("Has findings.")),
+        ("github-comments-review-partial", Body::Plain("Reviewed in part: no problems in what was read.")),
         ("github-comments-review-counts", Body::Parts(&[Part::Str(0), Part::Lit(" high, "), Part::Str(1), Part::Lit(" medium, "), Part::Str(2), Part::Lit(" low.")])),
         ("github-comments-review-head", Body::Parts(&[Part::Lit("Reviewed `"), Part::Str(0), Part::Lit("` with "), Part::Str(1), Part::Lit(".")])),
         ("github-comments-review-no-rules", Body::Parts(&[Part::Lit("No `"), Part::Str(0), Part::Lit("` on the base branch: reviewed without the project's rules.")])),

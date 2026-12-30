@@ -64,6 +64,7 @@ fn planned(left_out: &[String], cut: bool) -> ReviewPlan {
             rules_unreadable: None,
             left_out,
             cut,
+            unread: false,
         },
         &found(Verdict::Merge, Vec::new()),
         &diff_map(&file("src/a.rs", 1)),
@@ -97,7 +98,7 @@ fn a_long_left_out_list_is_counted_past_the_first_files() {
     assert!(!body.contains("`f5`"));
 }
 
-fn hunk(at: usize, lines: usize, tag: &str) -> String {
+pub(super) fn hunk(at: usize, lines: usize, tag: &str) -> String {
     let mut out = format!("@@ -{at},0 +{at},{lines} @@\n");
     for n in 0..lines {
         out.push_str(&format!("+{tag} {n}\n"));
@@ -105,19 +106,19 @@ fn hunk(at: usize, lines: usize, tag: &str) -> String {
     out
 }
 
-fn head(path: &str) -> String {
+pub(super) fn head(path: &str) -> String {
     format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n")
 }
 
-fn file(path: &str, lines: usize) -> String {
+pub(super) fn file(path: &str, lines: usize) -> String {
     head(path) + &hunk(1, lines, path)
 }
 
-fn none(_: &str) -> bool {
+pub(super) fn none(_: &str) -> bool {
     false
 }
 
-fn files(split: &Split) -> Vec<Vec<&str>> {
+pub(super) fn files(split: &Split) -> Vec<Vec<&str>> {
     split
         .parts
         .iter()
@@ -125,7 +126,7 @@ fn files(split: &Split) -> Vec<Vec<&str>> {
         .collect()
 }
 
-fn left(split: &Split) -> Vec<(&str, &str)> {
+pub(super) fn left(split: &Split) -> Vec<(&str, &str)> {
     split
         .left_out
         .iter()
@@ -182,7 +183,11 @@ fn only_what_the_projects_delivery_file_lists_is_generated() {
     ]
     .concat();
     let split = split(&diff, false, &|path| listed.has(path));
-    assert_eq!(left(&split), vec![("gen/a.rs", "generated")]);
+    assert_eq!(
+        files(&split),
+        vec![vec!["gen/keep.rs", "docs/x.md"], vec!["gen/a.rs"]]
+    );
+    assert!(split.left_out.is_empty());
     assert!(!listed_generated(None).has("Cargo.lock"));
     assert!(!listed_generated(Some("not json")).has("gen/a.rs"));
 }
@@ -281,7 +286,7 @@ fn a_cut_diff_keeps_the_whole_files_and_names_the_cut_one() {
     assert!(split.unread());
 }
 
-fn finding(file: &str, severity: Severity, claim: &str) -> Finding {
+pub(super) fn finding(file: &str, severity: Severity, claim: &str) -> Finding {
     Finding {
         file: file.into(),
         line: 1,
@@ -291,7 +296,7 @@ fn finding(file: &str, severity: Severity, claim: &str) -> Finding {
     }
 }
 
-fn found(verdict: Verdict, findings: Vec<Finding>) -> Findings {
+pub(super) fn found(verdict: Verdict, findings: Vec<Finding>) -> Findings {
     Findings { verdict, findings }
 }
 

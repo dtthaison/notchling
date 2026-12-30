@@ -13,7 +13,7 @@ use notchling_work::bots::review_state::{Poll, ReviewRow};
 use notchling_work::bots::templates::HEADS_RECIPE;
 use notchling_work::bots::Instance;
 use notchling_work::github::{
-    Error, Etag, GitHub, Page, PollState, Pull, Repo, GH_NOT_FOUND, GH_SIGNED_OUT,
+    Error, Etag, GitHub, Page, PollState, Pull, Repo, GH_NOT_FOUND, GH_SIGNED_OUT, MAX_DIFF,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -60,7 +60,7 @@ struct Tally {
     failure_told: HashSet<(FailureKind, String)>,
     told: HashSet<(Setup, i64)>,
     labels: HashMap<PullKey, (String, String, bool)>,
-    kept: HashMap<Key, HashMap<String, Reviewed>>,
+    kept: Vec<(Key, HashMap<String, Reviewed>)>,
 }
 
 pub fn pull_quota_who(project: &str, repo: &str, number: u64) -> String {
@@ -184,7 +184,7 @@ impl ReviewHeads {
         let mut tally = self.tally();
         tally.attempts.remove(key);
         tally.backoff.remove(key);
-        tally.kept.remove(key);
+        tally.kept.retain(|(kept, _)| kept != key);
     }
 
     fn waiting(&self, key: &Key, now: i64) -> bool {
@@ -464,7 +464,7 @@ impl Pass<'_> {
         }
         let text = diff.text.expose();
         let lines = changed_lines(text);
-        if diff.truncated || lines > MAX_CHANGED_LINES {
+        if diff.truncated || lines > MAX_CHANGED_LINES || text.len() > MAX_DIFF {
             return self.in_parts(&key, pull, &repo, &diff, lines);
         }
         if self.cancel.is_cancelled() {
@@ -524,6 +524,7 @@ impl Pass<'_> {
                         rules_file: &settings.rules_file,
                         left: &[],
                         cut: false,
+                        unread: false,
                         outcome: Outcome::Reviewed,
                     },
                 )

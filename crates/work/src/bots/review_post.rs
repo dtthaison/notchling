@@ -325,6 +325,7 @@ pub struct PlanMeta<'a> {
     pub rules_unreadable: Option<&'a str>,
     pub left_out: &'a [String],
     pub cut: bool,
+    pub unread: bool,
 }
 
 fn rank(severity: Severity) -> u8 {
@@ -401,10 +402,12 @@ pub fn plan(
         gone.retain(|g| !unseen(&g.file));
         (b.sha.clone(), gone)
     });
-    let verdict = if found.findings.is_empty() {
-        t::github::comments_review_good().to_string()
-    } else {
+    let verdict = if !found.findings.is_empty() {
         t::github::comments_review_has().to_string()
+    } else if meta.unread || meta.cut {
+        t::github::comments_review_partial().to_string()
+    } else {
+        t::github::comments_review_good().to_string()
     };
     let count = |s| found.count(s).to_string();
     let mut lines = vec![

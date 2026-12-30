@@ -23,6 +23,8 @@ github-comments-signature = Checked by `{ $login }` for `{ $owner }` (automated)
 github-comments-review-good = Looks good.
 # First line of a review with findings.
 github-comments-review-has = Has findings.
+# First line of a review with no findings when some of the changed code was not read, so it must not say the change looks good. A line saying what was not reviewed follows.
+github-comments-review-partial = Reviewed in part: no problems in what was read.
 # Counts of findings by severity.
 github-comments-review-counts = { $high } high, { $medium } medium, { $low } low.
 # $sha is the short commit hash reviewed. $model is the model that reviewed it.

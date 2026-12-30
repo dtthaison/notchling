@@ -81,6 +81,8 @@ mod plan_reader_tests;
 #[cfg(test)]
 mod preflight_tests;
 #[cfg(test)]
+mod review_fix_tests;
+#[cfg(test)]
 mod review_parts_tests;
 #[cfg(test)]
 mod review_tests;

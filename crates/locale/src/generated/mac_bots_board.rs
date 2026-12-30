@@ -533,6 +533,16 @@ pub mod words {
             crate::format(Text(0xcd440b44), &[Arg::Num(count.into())])
         }
 
+        pub const BOARD_REVIEW_PARTIAL: Text = Text(0x96d06f99);
+
+        pub fn board_review_partial() -> &'static str {
+            BOARD_REVIEW_PARTIAL.get()
+        }
+
+        pub fn board_review_partial_found(count: impl Into<Num>) -> String {
+            crate::format(Text(0x6839ced0), &[Arg::Num(count.into())])
+        }
+
         pub const BOARD_REVIEW_MODEL: Text = Text(0x7351ae2d);
 
         pub fn board_review_model() -> &'static str {
@@ -843,6 +853,8 @@ pub(super) const MODULE: Module = Module {
         ("bots-board-review-skipped", Body::Plain("Not reviewed")),
         ("bots-board-review-clean", Body::Plain("No findings")),
         ("bots-board-review-found", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 finding")]), (Cat::Other, &[Part::Int(0), Part::Lit(" findings")])])),
+        ("bots-board-review-partial", Body::Plain("Reviewed in part: no problems in what was read")),
+        ("bots-board-review-partial-found", Body::Plural(0, &[(Cat::One, &[Part::Lit("Reviewed in part: 1 finding")]), (Cat::Other, &[Part::Lit("Reviewed in part: "), Part::Int(0), Part::Lit(" findings")])])),
         ("bots-board-review-model", Body::Plain("Written by the model")),
         ("bots-board-review-finding", Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit(" ("), Part::Str(2), Part::Lit(":"), Part::Str(3), Part::Lit(")")])),
         ("bots-board-review-more", Body::Plain("More findings are in notchling bot reviews.")),

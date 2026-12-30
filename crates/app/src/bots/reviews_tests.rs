@@ -70,6 +70,27 @@ fn lines_read_from_messages() {
 }
 
 #[test]
+fn a_review_in_part_never_reads_as_clean() {
+    let line = |total: u32| {
+        let reply = json!({"reviews": [{"repo": "o/r", "pull": 1, "head": "h",
+            "verdict": "partial", "total": total, "findings": []}]});
+        summary_line(&reviews_of(&reply).rows[0])
+    };
+    assert_eq!(
+        line(0),
+        "Pull request #1 at h · Reviewed in part: no problems in what was read"
+    );
+    assert_eq!(
+        line(1),
+        "Pull request #1 at h · Reviewed in part: 1 finding"
+    );
+    assert_eq!(
+        line(3),
+        "Pull request #1 at h · Reviewed in part: 3 findings"
+    );
+}
+
+#[test]
 fn rating_sends_the_apps_feedback_op() {
     let reviews = reviews_of(&reply());
     let request = feedback_request("p", &reviews.rows[0], false);

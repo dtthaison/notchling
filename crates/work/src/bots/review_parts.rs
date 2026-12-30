@@ -1,19 +1,25 @@
-use super::diff_scan::lockfile;
+use super::diff_scan::named_lockfile;
 use super::review::{
     report, too_large_report, Finding, Findings, ReportInput, Severity, Verdict, MAX_CHANGED_LINES,
     MAX_FINDINGS,
 };
+use crate::github::MAX_DIFF;
 use serde_json::{json, Value};
 
 pub const MAX_PARTS: usize = 8;
 pub const MAX_HUNK_LINES: usize = 2000;
 const MAX_OTHERS: usize = 300;
+const ASSET_ENDS: [&str; 16] = [
+    "png", "jpg", "jpeg", "gif", "webp", "ico", "icns", "pdf", "woff", "woff2", "ttf", "otf",
+    "mp3", "wav", "mp4", "mov",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LeftReason {
     Lockfile,
     Generated,
     Binary,
+    Asset,
     Rename,
     TooLarge,
     NoRoom,
@@ -25,7 +31,7 @@ impl LeftReason {
         match self {
             LeftReason::Lockfile => "lock_file",
             LeftReason::Generated => "generated",
-            LeftReason::Binary => "binary",
+            LeftReason::Binary | LeftReason::Asset => "binary",
             LeftReason::Rename => "rename",
             LeftReason::TooLarge => "too_large",
             LeftReason::NoRoom => "no_room",
@@ -36,7 +42,11 @@ impl LeftReason {
     fn unread(self) -> bool {
         matches!(
             self,
-            LeftReason::TooLarge | LeftReason::NoRoom | LeftReason::Cut
+            LeftReason::Generated
+                | LeftReason::Binary
+                | LeftReason::TooLarge
+                | LeftReason::NoRoom
+                | LeftReason::Cut
         )
     }
 }
@@ -79,11 +89,13 @@ impl Split {
     }
 
     pub fn leave(&mut self, file: &str, reason: LeftReason) {
-        if !self.left_out.iter().any(|l| l.file == file) {
-            self.left_out.push(LeftOut {
+        match self.left_out.iter_mut().find(|l| l.file == file) {
+            Some(kept) if reason.unread() && !kept.reason.unread() => kept.reason = reason,
+            Some(_) => {}
+            None => self.left_out.push(LeftOut {
                 file: file.to_string(),
                 reason,
-            });
+            }),
         }
     }
 }
@@ -129,8 +141,21 @@ fn side(line: &str, marker: &str, prefix: &str) -> Option<String> {
     (path != "/dev/null").then(|| path.strip_prefix(prefix).unwrap_or(path).to_string())
 }
 
+fn twice(rest: &str) -> Option<&str> {
+    let half = rest.len() / 2;
+    if rest.as_bytes().get(half) != Some(&b' ') {
+        return None;
+    }
+    let old = unquoted(rest.get(..half)?).strip_prefix("a/")?;
+    let new = unquoted(rest.get(half + 1..)?).strip_prefix("b/")?;
+    (old == new).then_some(new)
+}
+
 fn named(line: &str) -> Option<String> {
     let rest = line.strip_prefix("diff --git ")?;
+    if let Some(path) = twice(rest.trim_end_matches(['\r', '\t'])) {
+        return Some(path.to_string());
+    }
     let (_, path) = rest
         .rsplit_once(" b/")
         .or_else(|| rest.rsplit_once(" \"b/"))?;
@@ -171,15 +196,24 @@ fn changed(block: &str) -> Changed<'_> {
     }
 }
 
+fn asset(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.rsplit_once('.')
+        .is_some_and(|(_, end)| ASSET_ENDS.contains(&end.to_ascii_lowercase().as_str()))
+}
+
 impl Changed<'_> {
-    fn left(&self, generated: &dyn Fn(&str) -> bool) -> Option<LeftReason> {
-        let ends: Vec<&str> = std::iter::once(self.path.as_str())
+    fn every_end(&self, holds: impl Fn(&str) -> bool) -> bool {
+        std::iter::once(self.path.as_str())
             .chain(self.previous.as_deref())
-            .collect();
-        if ends.iter().all(|path| lockfile(path)) {
+            .all(holds)
+    }
+
+    fn left(&self) -> Option<LeftReason> {
+        if self.every_end(named_lockfile) {
             Some(LeftReason::Lockfile)
-        } else if ends.iter().all(|path| generated(path)) {
-            Some(LeftReason::Generated)
+        } else if self.binary && self.every_end(asset) {
+            Some(LeftReason::Asset)
         } else if self.binary {
             Some(LeftReason::Binary)
         } else if self.moved && self.hunks.is_empty() {
@@ -245,42 +279,55 @@ fn hunk_lines(hunk: &str) -> usize {
 struct Chunk<'a> {
     hunks: Vec<&'a str>,
     lines: usize,
+    bytes: usize,
     alone: bool,
+}
+
+fn written_bytes(text: &str) -> usize {
+    text.len() + usize::from(!text.is_empty() && !text.ends_with('\n'))
 }
 
 fn chunks<'a>(file: &Changed<'a>) -> (Vec<Chunk<'a>>, bool) {
     let total: usize = file.hunks.iter().map(|h| hunk_lines(h)).sum();
-    let whole = |hunks, lines, alone| Chunk {
+    let head = written_bytes(file.head);
+    let held: usize = head + file.hunks.iter().map(|h| written_bytes(h)).sum::<usize>();
+    let whole = |hunks, lines, bytes, alone| Chunk {
         hunks,
         lines,
+        bytes,
         alone,
     };
-    if total <= MAX_CHANGED_LINES {
-        return (vec![whole(file.hunks.clone(), total, false)], false);
+    if total <= MAX_CHANGED_LINES && held <= MAX_DIFF {
+        return (vec![whole(file.hunks.clone(), total, held, false)], false);
     }
     let mut out = Vec::new();
     let mut open: Vec<&str> = Vec::new();
     let mut size = 0;
-    let mut too_large = false;
+    let mut bytes = head;
+    let mut too_large = file.hunks.is_empty();
     for hunk in &file.hunks {
         let lines = hunk_lines(hunk);
-        if lines > MAX_HUNK_LINES {
+        let long = written_bytes(hunk);
+        if lines > MAX_HUNK_LINES || head + long > MAX_DIFF {
             too_large = true;
             continue;
         }
-        if size + lines > MAX_CHANGED_LINES && !open.is_empty() {
-            out.push(whole(std::mem::take(&mut open), size, false));
+        let full = size + lines > MAX_CHANGED_LINES || bytes + long > MAX_DIFF;
+        if full && !open.is_empty() {
+            out.push(whole(std::mem::take(&mut open), size, bytes, false));
             size = 0;
+            bytes = head;
         }
         if lines > MAX_CHANGED_LINES {
-            out.push(whole(vec![hunk], lines, true));
+            out.push(whole(vec![hunk], lines, head + long, true));
         } else {
             open.push(hunk);
             size += lines;
+            bytes += long;
         }
     }
     if !open.is_empty() {
-        out.push(whole(open, size, false));
+        out.push(whole(open, size, bytes, false));
     }
     (out, too_large)
 }
@@ -288,6 +335,7 @@ fn chunks<'a>(file: &Changed<'a>) -> (Vec<Chunk<'a>>, bool) {
 #[derive(Default)]
 struct Filling<'a> {
     lines: usize,
+    bytes: usize,
     alone: bool,
     files: Vec<(usize, Vec<&'a str>)>,
 }
@@ -319,24 +367,33 @@ pub fn split(diff: &str, cut: bool, generated: &dyn Fn(&str) -> bool) -> Split {
     let broken = if cut { blocks.pop() } else { None };
     let files: Vec<Changed<'_>> = blocks.into_iter().map(changed).collect();
     let mut out = Split::default();
+    let listed: Vec<bool> = files.iter().map(|f| f.every_end(generated)).collect();
     let mut order = Vec::new();
     for (at, file) in files.iter().enumerate() {
-        match file.left(generated) {
+        match file.left() {
             Some(reason) => out.leave(&file.path, reason),
             None => order.push(at),
         }
     }
-    order.sort_by_key(|at| choice(&files[*at].path));
+    order.sort_by_key(|at| (listed[*at], choice(&files[*at].path)));
     let mut filling: Vec<Filling<'_>> = Vec::new();
     for at in order {
         let file = &files[at];
+        let (long, full) = if listed[at] {
+            (LeftReason::Generated, LeftReason::Generated)
+        } else {
+            (LeftReason::TooLarge, LeftReason::NoRoom)
+        };
         let (chunks, too_large) = chunks(file);
         if too_large {
-            out.leave(&file.path, LeftReason::TooLarge);
+            out.leave(&file.path, long);
         }
         for chunk in chunks {
             let fits = |p: &Filling<'_>| {
-                !chunk.alone && !p.alone && p.lines + chunk.lines <= MAX_CHANGED_LINES
+                !chunk.alone
+                    && !p.alone
+                    && p.lines + chunk.lines <= MAX_CHANGED_LINES
+                    && p.bytes + chunk.bytes <= MAX_DIFF
             };
             let beside = |p: &Filling<'_>| {
                 p.files
@@ -357,12 +414,13 @@ pub fn split(diff: &str, cut: bool, generated: &dyn Fn(&str) -> bool) -> Split {
                     filling.len() - 1
                 }
                 None => {
-                    out.leave(&file.path, LeftReason::NoRoom);
+                    out.leave(&file.path, full);
                     continue;
                 }
             };
             let part = &mut filling[slot];
             part.lines += chunk.lines;
+            part.bytes += chunk.bytes;
             match part.files.iter_mut().find(|(other, _)| *other == at) {
                 Some((_, hunks)) => hunks.extend(chunk.hunks),
                 None => part.files.push((at, chunk.hunks)),
@@ -413,8 +471,15 @@ pub fn join(parts: &[(&Part, &Findings)]) -> Findings {
             verdict = found.verdict;
         }
         for finding in &found.findings {
-            let Some(file) = own_file(part, &finding.file) else {
-                continue;
+            let elsewhere = || {
+                parts
+                    .iter()
+                    .any(|(other, _)| own_file(other, &finding.file).is_some())
+            };
+            let file = match own_file(part, &finding.file) {
+                Some(file) => file,
+                None if elsewhere() => continue,
+                None => finding.file.clone(),
             };
             let finding = Finding {
                 file,
@@ -437,12 +502,16 @@ fn with_parts(bytes: Vec<u8>, parts: usize, left: &[LeftOut]) -> Vec<u8> {
     let Some(map) = value.as_object_mut() else {
         return bytes;
     };
+    let unread = left.iter().any(|l| l.reason.unread());
     let left: Vec<Value> = left
         .iter()
         .map(|l| json!({"file": l.file, "reason": l.reason.code()}))
         .collect();
     map.insert("parts".to_string(), json!(parts));
     map.insert("leftOut".to_string(), Value::Array(left));
+    if unread {
+        map.insert("unread".to_string(), Value::Bool(true));
+    }
     serde_json::to_vec(&value).unwrap_or(bytes)
 }
 
@@ -473,4 +542,8 @@ pub fn left_files(report: &Value) -> Vec<String> {
         .filter_map(|l| l.get("file").and_then(Value::as_str))
         .map(str::to_string)
         .collect()
+}
+
+pub fn left_unread(report: &Value) -> bool {
+    report.get("unread").and_then(Value::as_bool) == Some(true)
 }

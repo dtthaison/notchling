@@ -1,19 +1,19 @@
 use super::{
     input, notes, pull_quota_who, read_rules, Key, Outcome, Pass, ReviewHeads, RulesRead, Step,
-    MAX_WALLS, PULL_QUOTA_KIND, QUOTA_KIND, REVIEW_DAILY_CAP,
+    MAX_WALLS, PULL_DAILY_CAP, PULL_QUOTA_KIND, QUOTA_KIND, REVIEW_DAILY_CAP,
 };
 use crate::bots_review_ports::{ReviewError, ReviewRequest, Reviewed};
 use crate::bots_review_post::{Done, PENDING};
 use notchling_locale as t;
 use notchling_work::bots::outputs::sha_of;
-use notchling_work::bots::review::{PartOf, Verdict};
+use notchling_work::bots::review::{PartOf, Verdict, PROMPT_VERSION};
 use notchling_work::bots::review_parts::{
-    join, report_in_parts, split, too_large_in_parts, LeftOut, LeftReason, Split,
+    join, report_in_parts, split, too_large_in_parts, LeftOut, LeftReason, Split, MAX_HUNK_LINES,
 };
 use notchling_work::bots::review_post::PostRecord;
 use notchling_work::delivery::check_names::DELIVERY_FILE;
 use notchling_work::delivery::tier::{listed_generated, Listed};
-use notchling_work::github::{Diff, Pull};
+use notchling_work::github::{Diff, Pull, MAX_DIFF};
 
 const VERDICT_PARTIAL: &str = "partial";
 const MAX_KEPT: usize = 16;
@@ -34,6 +34,7 @@ pub(super) struct Whole<'a> {
     pub rules_file: &'a str,
     pub left: &'a [String],
     pub cut: bool,
+    pub unread: bool,
     pub outcome: Outcome,
 }
 
@@ -49,7 +50,7 @@ fn why_left(reason: LeftReason, count: usize) -> String {
     match reason {
         LeftReason::Lockfile => t::bots::review_why_lock_file(number),
         LeftReason::Generated => t::bots::review_why_generated(&text),
-        LeftReason::Binary => t::bots::review_why_binary(&text),
+        LeftReason::Binary | LeftReason::Asset => t::bots::review_why_binary(&text),
         LeftReason::Rename => t::bots::review_why_rename(&text),
         LeftReason::TooLarge => t::bots::review_why_too_large(&text),
         LeftReason::NoRoom => t::bots::review_why_no_room(&text),
@@ -74,7 +75,10 @@ fn parts_note(number: u64, parts: usize, left: &[LeftOut]) -> Option<String> {
     ]
     .into_iter()
     .filter_map(|reason| {
-        let found = left.iter().filter(|l| l.reason == reason).count();
+        let found = left
+            .iter()
+            .filter(|l| l.reason.code() == reason.code())
+            .count();
         (found > 0).then(|| why_left(reason, found))
     })
     .collect();
@@ -86,21 +90,50 @@ fn parts_note(number: u64, parts: usize, left: &[LeftOut]) -> Option<String> {
     })
 }
 
+fn part_mark(
+    pick: &Option<(String, String)>,
+    pull: &Pull,
+    rules: Option<&str>,
+    diff: &str,
+) -> String {
+    let asked = (
+        PROMPT_VERSION,
+        pick,
+        pull.title.expose(),
+        pull.body.expose(),
+        rules,
+        diff,
+    );
+    sha_of(&serde_json::to_vec(&asked).unwrap_or_default())
+}
+
 impl ReviewHeads {
-    fn kept_part(&self, key: &Key, mark: &str) -> Option<Reviewed> {
-        self.tally().kept.get(key)?.get(mark).cloned()
+    pub(crate) fn kept_part(&self, key: &Key, mark: &str) -> Option<Reviewed> {
+        let tally = self.tally();
+        let (_, parts) = tally.kept.iter().find(|(kept, _)| kept == key)?;
+        parts.get(mark).cloned()
     }
 
-    fn keep_part(&self, key: &Key, mark: &str, done: &Reviewed) {
+    pub(crate) fn keep_part(&self, key: &Key, mark: &str, done: &Reviewed) {
         let mut tally = self.tally();
-        if tally.kept.len() >= MAX_KEPT && !tally.kept.contains_key(key) {
-            tally.kept.clear();
-        }
-        tally
-            .kept
-            .entry(key.clone())
-            .or_default()
-            .insert(mark.to_string(), done.clone());
+        let at = match tally.kept.iter().position(|(kept, _)| kept == key) {
+            Some(at) => at,
+            None => {
+                if tally.kept.len() >= MAX_KEPT {
+                    let claimed = &tally.claimed;
+                    let oldest = tally
+                        .kept
+                        .iter()
+                        .position(|(kept, _)| !claimed.contains(kept));
+                    if let Some(oldest) = oldest {
+                        tally.kept.remove(oldest);
+                    }
+                }
+                tally.kept.push((key.clone(), Default::default()));
+                tally.kept.len() - 1
+            }
+        };
+        tally.kept[at].1.insert(mark.to_string(), done.clone());
     }
 }
 
@@ -165,6 +198,7 @@ impl Pass<'_> {
                 rules_unreadable,
                 left_out: whole.left,
                 cut: whole.cut,
+                unread: whole.unread,
             });
         }
         step
@@ -234,13 +268,21 @@ impl Pass<'_> {
             return;
         };
         for file in files {
-            if !split.parts.iter().any(|p| p.files.contains(&file.path)) {
+            let seen = split.parts.iter().any(|p| p.files.contains(&file.path))
+                || split.left_out.iter().any(|l| l.file == file.path);
+            if !seen {
                 split.leave(&file.path, LeftReason::Cut);
             }
         }
     }
 
-    fn reserve(&self, pull: &Pull, repo: &str, wanted: usize) -> Result<Reserved, Step> {
+    fn reserve(
+        &self,
+        pull: &Pull,
+        repo: &str,
+        wanted: usize,
+        pull_cap: u32,
+    ) -> Result<Reserved, Step> {
         let reserved = Reserved {
             project: format!("project:{}", self.instance().project),
             pull: pull_quota_who(&self.instance().project, repo, pull.number),
@@ -248,7 +290,7 @@ impl Pass<'_> {
         };
         let mut wants = vec![(reserved.project.as_str(), QUOTA_KIND, REVIEW_DAILY_CAP); wanted];
         wants.extend(vec![
-            (reserved.pull.as_str(), PULL_QUOTA_KIND, u32::MAX);
+            (reserved.pull.as_str(), PULL_QUOTA_KIND, pull_cap);
             wanted
         ]);
         match self.ctx.store.take_quotas(&wants, reserved.at) {
@@ -295,9 +337,21 @@ impl Pass<'_> {
             self.name_the_rest(&mut split, pull.number);
         }
         if split.parts.is_empty() {
-            let known = (!diff.truncated).then_some(lines);
-            self.ctx
-                .keep_reason(&notes::too_large_note(pull.number, known));
+            let long = split
+                .left_out
+                .iter()
+                .any(|l| matches!(l.reason, LeftReason::TooLarge | LeftReason::Generated));
+            let why = if long {
+                t::bots::review_run_change_too_large(
+                    &pull.number.to_string(),
+                    &MAX_HUNK_LINES.to_string(),
+                    &MAX_DIFF.to_string(),
+                )
+            } else {
+                let known = (!diff.truncated).then_some(lines);
+                notes::too_large_note(pull.number, known)
+            };
+            self.ctx.keep_reason(&why);
             let bytes = too_large_in_parts(&input(repo, pull, "", diff.truncated), &split.left_out);
             return self.save(pull, repo, &bytes, None, Outcome::TooLarge);
         }
@@ -318,17 +372,19 @@ impl Pass<'_> {
         );
         let rules = read.text();
         let count = split.parts.len();
+        let pick = self.recipe.reviewer.pick();
         let marks: Vec<String> = split
             .parts
             .iter()
-            .map(|p| sha_of(p.diff.as_bytes()))
+            .map(|p| part_mark(&pick, pull, rules.as_deref(), &p.diff))
             .collect();
         let mut found: Vec<Option<Reviewed>> = marks
             .iter()
             .map(|mark| self.recipe.kept_part(key, mark))
             .collect();
         let wanted = found.iter().filter(|f| f.is_none()).count();
-        let reserved = match self.reserve(pull, repo, wanted) {
+        let pull_cap = PULL_DAILY_CAP.max(wanted as u32);
+        let reserved = match self.reserve(pull, repo, wanted, pull_cap) {
             Ok(reserved) => reserved,
             Err(step) => return step,
         };
@@ -355,8 +411,22 @@ impl Pass<'_> {
             let request =
                 self.request(pull, repo, &part.diff, diff.truncated, rules.clone(), named);
             calls += 1;
-            let result = self.recipe.reviewer.review(&request, self.cancel);
-            let note = self.recipe.reviewer.take_note();
+            let mut result = self.recipe.reviewer.review(&request, self.cancel);
+            let mut note = self.recipe.reviewer.take_note();
+            if matches!(result, Err(ReviewError::Unparsable)) {
+                let again = if self.cancel.is_cancelled() {
+                    self.ctx.keep_reason("Cancelled.");
+                    Err(Step::Stopped)
+                } else {
+                    self.reserve(pull, repo, 1, u32::MAX).map(drop)
+                };
+                if let Err(step) = again {
+                    self.give_back(&reserved, wanted - calls);
+                    return step;
+                }
+                result = self.recipe.reviewer.review(&request, self.cancel);
+                note = self.recipe.reviewer.take_note();
+            }
             match result {
                 Ok(done) => {
                     self.recipe.keep_part(key, &marks[at], &done);
@@ -403,6 +473,7 @@ impl Pass<'_> {
                 rules_file: &settings.rules_file,
                 left: &left,
                 cut: diff.truncated,
+                unread: split.unread(),
                 outcome: Outcome::InParts {
                     unread: split.unread(),
                     mixed: models.len() > 1,

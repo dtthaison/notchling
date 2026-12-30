@@ -30,7 +30,7 @@ pub use fake::{FakeGitHub, FakeTransport, DIFF_ROUTE};
 pub use http::{GraphQl, Request, Response, Transport, ISSUE_EDITS_QUERY};
 pub use model::{
     Branch, CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, RunState, TimelineEvent,
-    TimelinePage,
+    TimelinePage, MAX_DIFF,
 };
 pub use poll::PollState;
 pub use rate::{Backoff, RateLimit};

@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 const DAY: i64 = 86_400_000;
 const FILES: &str = "repos/octo/hello/pulls/7/files?per_page=100";
 
-fn block(path: &str, lines: usize) -> String {
+pub(super) fn block(path: &str, lines: usize) -> String {
     let mut out = format!(
         "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,0 +1,{lines} @@\n"
     );
@@ -17,13 +17,13 @@ fn block(path: &str, lines: usize) -> String {
     out
 }
 
-fn blocks(count: usize, lines: usize) -> String {
+pub(super) fn blocks(count: usize, lines: usize) -> String {
     (0..count)
         .map(|n| block(&format!("src/f{n}.rs"), lines))
         .collect()
 }
 
-fn on(file: &str, severity: Severity, claim: &str) -> Finding {
+pub(super) fn on(file: &str, severity: Severity, claim: &str) -> Finding {
     Finding {
         file: file.into(),
         line: 1,
@@ -33,7 +33,7 @@ fn on(file: &str, severity: Severity, claim: &str) -> Finding {
     }
 }
 
-fn answer(model: &str, findings: Vec<Finding>) -> Result<Reviewed, ReviewError> {
+pub(super) fn answer(model: &str, findings: Vec<Finding>) -> Result<Reviewed, ReviewError> {
     let verdict = if findings.is_empty() {
         Verdict::Merge
     } else {
@@ -45,7 +45,7 @@ fn answer(model: &str, findings: Vec<Finding>) -> Result<Reviewed, ReviewError> 
     })
 }
 
-fn clean() -> Result<Reviewed, ReviewError> {
+pub(super) fn clean() -> Result<Reviewed, ReviewError> {
     answer("m1", Vec::new())
 }
 
@@ -54,24 +54,24 @@ fn one_of(sha: &'static str) -> String {
     list[1..list.len() - 1].to_string()
 }
 
-fn set_up(diff: &str) -> Rig {
+pub(super) fn set_up(diff: &str) -> Rig {
     let rig = Rig::new();
     rig.list(&[spec(7, SHA_A)], Some("W/\"e1\""));
     rig.diff(7, diff);
     rig
 }
 
-fn saved(rig: &Rig) -> (ReviewRow, Value) {
+pub(super) fn saved(rig: &Rig) -> (ReviewRow, Value) {
     let row = rig.store.undigested_reviews("p1").unwrap().pop().unwrap();
     let value = serde_json::from_slice(&rig.outputs.read(&row.output).unwrap()).unwrap();
     (row, value)
 }
 
-fn nothing_saved(rig: &Rig) -> bool {
+pub(super) fn nothing_saved(rig: &Rig) -> bool {
     rig.store.undigested_reviews("p1").unwrap().is_empty()
 }
 
-fn used(rig: &Rig) -> (u32, u32) {
+pub(super) fn used(rig: &Rig) -> (u32, u32) {
     let now = rig.clock.now_ms();
     let pull = pull_quota_who("p1", "octo/hello", 7);
     (
@@ -80,11 +80,11 @@ fn used(rig: &Rig) -> (u32, u32) {
     )
 }
 
-fn note(rig: &Rig, run: &str) -> String {
+pub(super) fn note(rig: &Rig, run: &str) -> String {
     rig.store.run_note(run).unwrap().unwrap_or_default()
 }
 
-fn parts_asked(requests: &[ReviewRequest]) -> Vec<(usize, usize)> {
+pub(super) fn parts_asked(requests: &[ReviewRequest]) -> Vec<(usize, usize)> {
     requests
         .iter()
         .filter_map(|r| r.part.as_ref().map(|p| (p.number, p.of)))
@@ -195,7 +195,7 @@ fn a_lock_file_that_made_a_pull_large_is_left_out_and_named() {
 }
 
 #[test]
-fn what_the_base_branch_lists_as_generated_is_left_out() {
+fn what_the_base_branch_lists_as_generated_is_read_last() {
     let diff = [
         block("src/a.rs", 10),
         block("gen/x.rs", 900),
@@ -211,10 +211,13 @@ fn what_the_base_branch_lists_as_generated_is_left_out() {
     );
     let reviewer = Arc::new(FakeReviewer::new(vec![clean()]));
     rig.tick(&rig.recipe(reviewer.clone()), "r1");
-    assert_eq!(reviewer.requests()[0].diff, block("src/a.rs", 10));
+    let requests = reviewer.requests();
+    assert_eq!(parts_asked(&requests), vec![(1, 2), (2, 2)]);
+    assert_eq!(requests[0].diff, block("src/a.rs", 10));
+    assert_eq!(requests[1].diff, block("gen/x.rs", 900));
     assert_eq!(
         note(&rig, "r1"),
-        "Reviewed #7; 3 files left out (2 lock files, 1 generated)."
+        "Reviewed #7 in 2 parts; 2 files left out (2 lock files)."
     );
 }
 

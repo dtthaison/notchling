@@ -228,6 +228,13 @@ bots-board-review-found = { $count ->
     [one] 1 finding
    *[other] { $count } findings
 }
+# A pull request of which only a part was read, with no finding in that part. It must not read as a clean review.
+bots-board-review-partial = Reviewed in part: no problems in what was read
+# The same with findings. $count is the count of findings in the part that was read.
+bots-board-review-partial-found = { $count ->
+    [one] Reviewed in part: 1 finding
+   *[other] Reviewed in part: { $count } findings
+}
 # Note that the finding text is written by a model, not by Notchling.
 bots-board-review-model = Written by the model
 # One finding. $severity is high, medium or low; $claim is the model's text; $file and $line say where.
