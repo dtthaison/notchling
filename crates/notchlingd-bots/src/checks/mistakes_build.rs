@@ -794,7 +794,8 @@ impl Launcher {
                     builder.state = BuildState::Done;
                 } else {
                     builder.state = BuildState::Failed;
-                    builder.error = err.lines().last().map(|l| l.chars().take(300).collect());
+                    let said = crate::search_redact::mask(&err);
+                    builder.error = said.lines().last().map(|l| l.chars().take(300).collect());
                 }
                 Ok(())
             });
