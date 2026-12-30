@@ -1,28 +1,32 @@
 use super::*;
-use crate::accounts_login::{LoginSessions, Place};
-use notchling_engine::sessions::jobs::parse_object;
-use notchling_engine::sessions::jobs::{agent_from_job, FIRST_PROMPT};
+use crate::accounts_login::{LoginSessions, Place, Used};
+use notchling_engine::sessions::jobs::{agent_from_job, parse_object, read_jobs, FIRST_PROMPT};
 use std::sync::Weak;
 
 const LOGIN_FOLDER: &str = "login-sessions";
 const LOGIN_NO_FOLDER: &str = "There is no folder to sign in from.";
+const LOGIN_NOT_RUNNING: &str = "No Log In is running for that account.";
 const UNTOUCHED_BYTES: u64 = 1024 * 1024;
 
 pub struct ActingSessions(pub Weak<ActingOps>);
 
 impl LoginSessions for ActingSessions {
-    fn open(&self, place: &Place) -> Result<Option<String>, String> {
+    fn open(&self, place: &Place, name: &str) -> Result<Option<String>, String> {
         let acting = self
             .0
             .upgrade()
             .ok_or_else(|| LOGIN_NO_FOLDER.to_string())?;
-        acting.open_login(place).map_err(|e| e.message)
+        acting.open_login(place, name).map_err(|e| e.message)
     }
 
-    fn untouched(&self, job: &str) -> bool {
+    fn find(&self, name: &str) -> Option<String> {
+        self.0.upgrade()?.find_login(name)
+    }
+
+    fn used(&self, job: &str) -> Used {
         self.0
             .upgrade()
-            .is_some_and(|acting| acting.login_untouched(job))
+            .map_or(Used::Unknown, |acting| acting.login_used(job))
     }
 
     fn close(&self, job: &str) -> bool {
@@ -30,6 +34,11 @@ impl LoginSessions for ActingSessions {
             .upgrade()
             .is_some_and(|acting| acting.close_login(job))
     }
+}
+
+fn login_transcript<'a>(state: &'a Value, agent: &'a Agent) -> Option<&'a str> {
+    let linked = state["linkScanPath"].as_str();
+    linked.or(agent.transcript_path.as_deref())
 }
 
 fn typed_in(transcript: &Path) -> bool {
@@ -64,18 +73,29 @@ impl ActingOps {
 
     pub(super) fn login_session(&self, args: &Value) -> Result<Value, ApiError> {
         let account = text_arg(args, "account")?;
+        let logins = self
+            .logins
+            .get()
+            .ok_or_else(|| ApiError::internal("Log In is not wired".to_string()))?;
+        if args["cancel"] == json!(true) {
+            return logins
+                .cancel(account)
+                .map(|run| run.to_json())
+                .ok_or_else(|| bad(LOGIN_NOT_RUNNING));
+        }
         let lane = read_lanes(&self.roots.lanes_file)
             .into_iter()
             .find(|lane| lane.account_id == account);
         if lane.is_none() && !self.main_holds(account) {
             return Err(bad(crate::account_asks::LOGIN_NOT_IN_USE).with_reason("not_in_use"));
         }
+        if let Some(opened) = logins.open_again(account) {
+            return opened
+                .map(|run| run.to_json())
+                .map_err(|why| ApiError::new(ErrorCode::Failed, why));
+        }
         let config_dir = lane.as_ref().map(|lane| lane.path.clone());
         let folder = self.login_folder(lane.as_ref(), config_dir.as_deref())?;
-        let logins = self
-            .logins
-            .get()
-            .ok_or_else(|| ApiError::internal("Log In is not wired".to_string()))?;
         let progress = logins.start(Place {
             account: account.to_string(),
             lane: lane.map(|l| l.name),
@@ -122,7 +142,7 @@ impl ActingOps {
         Ok(own.to_string_lossy().into_owned())
     }
 
-    fn open_login(&self, place: &Place) -> Result<Option<String>, ApiError> {
+    fn open_login(&self, place: &Place, name: &str) -> Result<Option<String>, ApiError> {
         if !self.acting.is_on() {
             return Err(switch_off("acting", ACTING_OFF));
         }
@@ -131,7 +151,7 @@ impl ActingOps {
         let plan = plan_new_session(&NewSession {
             folder: &place.folder,
             config_dir: dir,
-            flags: &[],
+            flags: &["--name".to_string(), name.to_string()],
             trust: self.needs_trust(&place.folder, dir),
         })
         .map_err(refused)?;
@@ -147,35 +167,65 @@ impl ActingOps {
         Some((state, agent))
     }
 
-    fn login_untouched(&self, job: &str) -> bool {
-        let Some((state, agent)) = self.login_job(job) else {
-            return false;
+    fn find_login(&self, name: &str) -> Option<String> {
+        let lanes = read_lanes(&self.roots.lanes_file);
+        let named = |state: &Value| {
+            let flags = state["respawnFlags"].as_array();
+            state["name"] == name || flags.is_some_and(|flags| flags.contains(&json!(name)))
         };
-        if state["needs"] != FIRST_PROMPT {
-            return false;
+        std::iter::once(self.roots.main_dir.clone())
+            .chain(lanes.into_iter().map(|lane| PathBuf::from(lane.path)))
+            .find_map(|dir| {
+                let mut jobs = read_jobs(&dir).into_iter();
+                jobs.find(|(_, state)| named(state)).map(|(id, _)| id)
+            })
+    }
+
+    fn login_used(&self, job: &str) -> Used {
+        let Some((state, agent)) = self.login_job(job) else {
+            return Used::Gone;
+        };
+        let read = login_transcript(&state, &agent).is_some();
+        let unprompted = state["needs"] == FIRST_PROMPT || (state["state"] == "stopped" && read);
+        match self.login_typed(&state, &agent) {
+            Some(true) => Used::Yes,
+            Some(false) if unprompted => Used::No,
+            _ => Used::Unknown,
         }
-        if let Some(transcript) = state["linkScanPath"].as_str() {
-            if typed_in(Path::new(transcript)) {
-                return false;
-            }
+    }
+
+    fn login_typed(&self, state: &Value, agent: &Agent) -> Option<bool> {
+        if login_transcript(state, agent).is_some_and(|path| typed_in(Path::new(path))) {
+            return Some(true);
         }
-        self.outbox().is_none_or(|outbox| {
-            outbox
-                .store()
-                .list(Some(&agent.outbox_key()))
-                .is_ok_and(|rows| rows.is_empty())
-        })
+        let rows = self.outbox()?.store().list(Some(&agent.outbox_key()));
+        rows.ok().map(|rows| !rows.is_empty())
     }
 
     fn close_login(&self, job: &str) -> bool {
+        if !self.acting.is_on() {
+            return false;
+        }
         let Some((_, agent)) = self.login_job(job) else {
             return false;
         };
-        if let Ok(plan) = plan_stop(&agent, &self.roots) {
-            self.about_to_stop(job);
-            if self.run_raw(&plan).is_err() {
+        let Ok(plan) = plan_stop(&agent, &self.roots) else {
+            return false;
+        };
+        self.about_to_stop(job);
+        if let Err(e) = self.run_raw(&plan) {
+            if !matches!(e, ControlError::TimedOut(_)) {
                 self.not_stopped(job);
             }
+            if self.job_runs(job) {
+                return false;
+            }
+        }
+        let typed = self
+            .login_job(job)
+            .and_then(|(state, agent)| self.login_typed(&state, &agent));
+        if typed != Some(false) {
+            return false;
         }
         let Ok(plan) = plan_remove(&agent, &self.roots) else {
             return false;

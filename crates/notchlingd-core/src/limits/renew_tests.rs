@@ -139,6 +139,24 @@ fn a_place_with_a_running_session_is_skipped_and_a_renewal_that_fails_says_so() 
 }
 
 #[test]
+fn a_place_log_in_is_renewing_is_left_out_and_the_claim_ends_with_the_renewal() {
+    let (w, _chain, _http) = expired_world("lim-renew-claimed");
+    let renewer = FakeRenewer::new(|_| {});
+    let source = source(&w, &renewer);
+    let log_in = source.claim(Some(LANE));
+    assert!(log_in.is_some());
+
+    source.sync_usage_now();
+    assert_eq!(renewer.calls(), vec![None], "only the free place");
+    assert_eq!(source.renewal(ID2), None);
+
+    drop(log_in);
+    source.sync_usage_now();
+    assert!(renewer.calls().contains(&Some(LANE.to_string())));
+    assert!(source.claim(None).is_some() && source.claim(Some(LANE)).is_some());
+}
+
+#[test]
 fn an_expired_lane_login_pauses_its_stats_keeps_the_last_read_and_a_fresh_one_clears_it() {
     let (w, chain, http) = expired_world("lim-paused");
     let lane = service_for(LANE).unwrap();

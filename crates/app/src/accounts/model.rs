@@ -102,6 +102,7 @@ pub struct AccountRow {
     pub cost: Option<String>,
     pub paused: bool,
     pub login: Option<Control>,
+    pub at_page: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -231,9 +232,9 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
                 });
             let login = s.claude.logins.get(&a.id);
             let running = login.is_some_and(Login::running);
-            let said = login.filter(|l| {
-                l.running() || l.state == "signed_in" || a.needs_login || paused.is_some()
-            });
+            let at_page = login.is_some_and(Login::at_page);
+            let works = !a.needs_login && paused.is_none();
+            let said = login.filter(|l| l.running() || works == (l.state == "signed_in"));
             let content = if a.needs_login {
                 RowContent::Text {
                     text: "Signed out. Add this account again to sign in.".into(),
@@ -304,7 +305,8 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
                 login: (paused.is_some()
                     || running
                     || (a.needs_login && (a.lane.is_some() || in_use)))
-                    .then(|| gate(switches, busy || running)),
+                    .then(|| gate(switches, busy || (running && !at_page))),
+                at_page,
             }
         })
         .collect::<Vec<_>>();
@@ -440,6 +442,7 @@ fn provider_page(
                 cost: cost_line(s, &a.id),
                 paused: false,
                 login: None,
+                at_page: false,
             }
         })
         .collect::<Vec<_>>();

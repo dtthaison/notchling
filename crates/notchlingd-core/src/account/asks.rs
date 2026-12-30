@@ -400,6 +400,10 @@ mod harness_tests;
 mod owner_tests;
 
 #[cfg(test)]
+#[path = "asks_login_tests.rs"]
+mod login_tests;
+
+#[cfg(test)]
 #[path = "asks_refresh_tests.rs"]
 mod refresh_tests;
 

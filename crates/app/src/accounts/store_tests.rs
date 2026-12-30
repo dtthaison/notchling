@@ -82,6 +82,8 @@ fn daemon(on: bool) -> impl Fn(&str, &Value) -> Result<Value, ClientError> + Sen
                        "accountID": "a1", "email": "me@example.com"}]})),
         "accounts.switch" | "accounts.remove" => Ok(json!({"on": true, "active": args["id"],
             "accounts": [{"id": args["id"], "email": "x@example.com"}]})),
+        "accounts.login" => Ok(json!({"account": args["account"], "message": "x",
+            "state": if args["cancel"] == true { "failed" } else { "sign_in" }})),
         "accounts.add.begin" => Ok(json!({"login": "l1", "url": "https://claude.ai/login"})),
         "accounts.add.finish" => Ok(json!({"login": "l1",
             "state": if args["cancel"] == true { "cancelled" } else { "added" },
@@ -148,6 +150,34 @@ fn a_refresh_reads_every_list_and_the_limits_only_with_the_switch_on() {
     assert!(s.attached && !s.claude.on && s.claude.active.is_none());
     assert_eq!(s.claude.accounts.len(), 2, "the saved names still list");
     assert!(s.usage.is_empty());
+}
+
+#[test]
+fn log_in_and_its_cancel_name_the_account_and_show_where_the_run_is() {
+    let (store, calls) = fake(daemon(true));
+    let on = Switches::all_on();
+    store.login_claude(&on, "a2").unwrap();
+    assert!(store.snapshot().claude.logins["a2"].at_page());
+    store.cancel_login_claude(&on, "a2").unwrap();
+    assert!(!store.snapshot().claude.logins["a2"].running());
+    let calls = calls.lock().unwrap();
+    let args: Vec<&Value> = calls.iter().map(|(_, args)| args).collect();
+    assert_eq!(
+        args,
+        [
+            &json!({"account": "a2"}),
+            &json!({"account": "a2", "cancel": true})
+        ]
+    );
+}
+
+#[test]
+fn a_cancel_that_answers_before_the_run_ended_does_not_bring_it_back() {
+    let (store, _calls) =
+        fake(|_, args| Ok(json!({"account": args["account"], "state": "sign_in", "message": "x"})));
+    let on = Switches::all_on();
+    store.cancel_login_claude(&on, "a2").unwrap();
+    assert!(store.snapshot().claude.logins.is_empty());
 }
 
 #[test]

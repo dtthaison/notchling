@@ -317,8 +317,8 @@ consent-card-fact-lane-close = Close the lane of { $account }
 consent-card-fact-lane-switch = The lane of { $before } signs in as { $account } instead
 # What the request does: restart the { -brand-claude-code } background service of a lane, which ends the lane's running sessions. $account is the lane's account (a masked email).
 consent-card-fact-lane-service = Restart the background service of the lane of { $account }, so it makes a new key
-# What the request does: start a { -brand-claude-code } session that runs /login, so the person signs in again. $tool is the tool, $account is the account (a masked email).
-consent-card-fact-account-login = Start a { $tool } session that runs /login, so { $account } can sign in again
+# What the request does: the tool renews the account's login; when it can't, a sign-in page opens in the person's browser. $tool is the tool, $account is the account (a masked email).
+consent-card-fact-account-login = Log in { $account } again: { $tool } renews the login, and if it can't, a sign-in page opens in your browser
 # What the request changes: the lane that takes another account. $lane is the lane's name.
 consent-card-fact-lane-name = The lane that changes: { $lane }
 # What the request touches: sessions running in a lane. $count is how many.

@@ -40,7 +40,7 @@ accounts-stats-paused-unread = Limits not read yet · { -brand-claude-code } ren
 # Button beside a paused account's row: opens New Session on that account (in its lane), so Claude Code runs and renews the login. Nothing starts until the person starts it there.
 accounts-open-session = Open Session
 
-# Button in the details of a Claude Code account whose login ran out. Starts a { -brand-claude-code } session in that account's lane (or the main login) that runs /login, so the person signs in there.
+# Button in the details of a Claude Code account whose login ran out. { -brand-claude-code } renews the login; when it can't, a sign-in page opens in the browser.
 accounts-log-in = Log In
 
 ## Log In
@@ -74,6 +74,30 @@ accounts-login-busy = Another sign-in is open in the browser. Finish or cancel i
 
 # Log In was answered by another account than the row's. $got and $wanted are email addresses.
 accounts-login-wrong-account = You signed in as { $got }, but this row is { $wanted }. Nothing was changed.
+
+# Log In found another account's login in the row's lane or main login. $got and $wanted are email addresses.
+accounts-login-other-account = { $got } is signed in there, not { $wanted }. Nothing was changed.
+
+# What an agent that asked for Log In is told when another account turned up. It names nobody on purpose.
+accounts-login-other-private = It was another account. The account's row in Notchling says which.
+
+# What an agent that asked for Log In is told when the reason is only for the person at the Mac.
+accounts-login-see-row = The account's row in Notchling says why.
+
+# While Log In ran, the account was taken out of the lane or main login it was started for.
+accounts-login-moved = The account isn't in use there any more. Try again.
+
+# Log In read a working login, but the check of whose it is got no answer.
+accounts-login-owner-unknown = Couldn't check which account is signed in. Try again.
+
+# Log In needed the browser, and the Mac couldn't open the page.
+accounts-login-no-page = The sign-in page couldn't be opened. Try again.
+
+# Button on a Claude Code account's row while Log In waits for the browser: opens the same sign-in page once more.
+accounts-login-open-again = Open Page Again
+
+# Button on a Claude Code account's row while Log In waits for the browser: gives the sign-in up.
+accounts-login-cancel = Cancel Sign-In
 
 # On a Claude Code account's row whose weekly limit is used up. $when says when it resets, such as "in 2h 5m" or "Mon 3:05".
 accounts-used-up-week = Weekly limit used up · resets { $when }

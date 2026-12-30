@@ -1,14 +1,14 @@
 use crate::accounts_late::{self, ticket_arg, Tickets, REPLY_WAIT, RESULT_WAIT};
 use crate::accounts_login::Logins;
-use crate::accounts_signin::{Added, Outcome, SignIns};
+use crate::accounts_signin::{Added, Outcome, Refused, SignIns, OTHER_ACCOUNT};
 use crate::acting::ACTING_OFF;
 use crate::acting_ops::{bad, forbidden, text_arg, ActingOps, Room, EXIT_WAIT};
 use crate::layout::Layout;
 use crate::op_group::OpGroup;
 use crate::switches::{SwitchFlag, ACCOUNTS_OFF};
-use notchling_engine::accounts::claude::SignInError;
 use notchling_engine::accounts::claude::{
-    account_value, AccountError, ClaudeAccounts, ClaudeEnv, LaneSwap, Snapshot, SwitchWhy,
+    account_value, AccountError, ClaudeAccounts, ClaudeEnv, LaneSwap, LoginSeat, SignInError,
+    Snapshot, SwitchWhy,
 };
 use notchling_engine::accounts::http::{
     HttpClient, HttpRequest, HttpResponse, LiveHttp, NoNetwork,
@@ -242,7 +242,15 @@ impl AccountsOps {
         )
     }
 
-    pub(crate) fn sign_in_again(&self, account: &str) -> Result<(String, Outcome), String> {
+    pub(crate) fn cancel_sign_in_again(&self) {
+        self.again.cancel_all();
+    }
+
+    pub(crate) fn sign_in_again(
+        &self,
+        account: &str,
+        seat: LoginSeat,
+    ) -> Result<(String, Outcome), String> {
         self.ctx.flag.check().map_err(|e| e.message)?;
         if self.signins.running() || self.again.running() {
             return Err(words::login_busy().to_string());
@@ -256,11 +264,12 @@ impl AccountsOps {
                 self.ctx.flag.clone(),
                 random,
                 move |store, oauth| {
-                    let account = store.sign_in_again(&id, oauth).map_err(|e| match e {
-                        SignInError::OtherAccount { got, wanted } => {
-                            words::login_wrong_account(&got, &wanted)
-                        }
-                        SignInError::Failed(why) => why,
+                    let account = store.sign_in_again(&id, seat, oauth).map_err(|e| match e {
+                        SignInError::OtherAccount { got, wanted } => Refused {
+                            error: words::login_wrong_account(&got, &wanted),
+                            reason: Some(OTHER_ACCOUNT),
+                        },
+                        SignInError::Failed(why) => why.into(),
                     })?;
                     ctx.changed();
                     Ok(account)

@@ -55,6 +55,13 @@ impl Call {
         Call::new(ops::ACCOUNTS_LOGIN, json!({ "account": id }))
     }
 
+    pub fn accounts_login_cancel(id: &str) -> Call {
+        Call::new(
+            ops::ACCOUNTS_LOGIN,
+            json!({ "account": id, "cancel": true }),
+        )
+    }
+
     pub fn accounts_remove(id: &str) -> Call {
         Call::new(ops::ACCOUNTS_REMOVE, json!({ "id": id }))
     }
@@ -213,6 +220,10 @@ pub struct Login {
 impl Login {
     pub fn running(&self) -> bool {
         matches!(self.state.as_str(), "working" | "sign_in")
+    }
+
+    pub fn at_page(&self) -> bool {
+        self.state == "sign_in"
     }
 }
 

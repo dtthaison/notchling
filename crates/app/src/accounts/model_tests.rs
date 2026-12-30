@@ -508,14 +508,41 @@ fn logging_in(state: &str, message: &str) -> Snapshot {
 
 #[test]
 fn a_log_in_under_way_keeps_the_button_off_and_says_so() {
-    for state in ["working", "sign_in"] {
-        let s = logging_in(state, "Under way");
-        let p = page(CLAUDE_CODE, &s, &on(), false, NOW, Zone::UTC);
-        let row = &p.rows[1];
-        assert!(!row.login.as_ref().unwrap().enabled, "{state}");
-        assert!(notes_of(&row.content).contains(&("Under way".to_owned(), false)));
-        assert!(p.rows[0].login.is_none());
-    }
+    let s = logging_in("working", "Under way");
+    let p = page(CLAUDE_CODE, &s, &on(), false, NOW, Zone::UTC);
+    let row = &p.rows[1];
+    assert!(!row.login.as_ref().unwrap().enabled);
+    assert!(!row.at_page);
+    assert!(notes_of(&row.content).contains(&("Under way".to_owned(), false)));
+    assert!(p.rows[0].login.is_none());
+}
+
+#[test]
+fn a_log_in_waiting_for_the_browser_can_open_the_page_again_or_be_cancelled() {
+    let s = logging_in("sign_in", "Sign in there");
+    let p = page(CLAUDE_CODE, &s, &on(), false, NOW, Zone::UTC);
+    let row = &p.rows[1];
+    assert!(row.login.as_ref().unwrap().enabled);
+    assert!(row.at_page && !p.rows[0].at_page);
+    assert!(notes_of(&row.content).contains(&("Sign in there".to_owned(), false)));
+}
+
+#[test]
+fn an_old_sign_in_never_says_signed_in_on_a_row_that_is_paused_or_signed_out() {
+    let said = ("Signed in.".to_owned(), false);
+    let shows = |s: &Snapshot| {
+        let p = page(CLAUDE_CODE, s, &on(), false, NOW, Zone::UTC);
+        notes_of(&p.rows[1].content).contains(&said)
+    };
+    let s = logging_in("signed_in", "Signed in.");
+    assert!(shows(&s));
+    let mut paused = s.clone();
+    let expired = notchling_engine::limits::paused::Paused::login_expired(None);
+    paused.claude_usage.paused.insert("a2".into(), expired);
+    assert!(!shows(&paused));
+    let mut signed_out = s;
+    signed_out.claude.accounts[1].needs_login = true;
+    assert!(!shows(&signed_out));
 }
 
 #[test]

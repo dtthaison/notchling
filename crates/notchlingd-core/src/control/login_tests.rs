@@ -1,32 +1,59 @@
-use crate::accounts_login::{Check, LoginDesk, Logins, SignInPage};
+use crate::accounts_login::{Check, LoginDesk, Logins, Place, SignInPage, SignedIn, Why};
 use crate::acting_ops::ActingOps;
 use crate::acting_ops_tests::{app, sessions, setup_in, PROMPT};
 use crate::control_ops::login::ActingSessions;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
 use crate::outbox_ops::OutboxOps;
-use notchling_engine::control::{Call, FakeLauncher, LaunchOutput, Launcher};
+use notchling_engine::control::{
+    Call, Command, FakeLauncher, LaunchError, LaunchOutput, Launcher, PtyScript,
+};
+use notchling_engine::limits::renew::{Claim, Claims};
 use notchling_engine::outbox::OutboxStore;
 use notchling_engine::sessions::Roots;
 use notchling_local_api::{ops, ApiError};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 const JOB: &str = "6ce4c19c";
+const SESSION: &str = "be50d36a-4348-4ba6-ab58-96959399a893";
+const URL: &str = "https://claude.com/cai/oauth/authorize?x=1";
+const NEEDS_PROMPT: &str = "send a prompt to start";
+const TYPED: &str = "{\"type\":\"user\",\"message\":{\"content\":\"/login\"}}\n";
+const UNTYPED: &str = "{\"type\":\"user\",\"isMeta\":true}\n";
 const STATE: &str = r#"{"state":"idle","tempo":"idle","detail":"x","template":"bg","name":"main",
 "inFlight":{"tasks":0,"queued":0,"kinds":[],"drainableMonitors":0},
 "sessionId":"be50d36a-4348-4ba6-ab58-96959399a893","linkScanPath":"/nonexistent/x.jsonl",
 "cwd":"/w/api","updatedAt":"2026-11-14T22:54:49.559Z"}"#;
 
-struct NoBrowser;
+type AtPage = Box<dyn FnOnce() + Send>;
+type OnRun = Box<dyn Fn(&str, &Command) + Send + Sync>;
 
-impl LoginDesk for NoBrowser {
-    fn check(&self, _account: &str) -> Check {
+#[derive(Default)]
+struct Desk {
+    at_page: Mutex<Option<AtPage>>,
+    log: Mutex<Vec<&'static str>>,
+}
+
+impl Desk {
+    fn count(&self, what: &str) -> usize {
+        let log = self.log.lock().unwrap();
+        log.iter().filter(|l| **l == what).count()
+    }
+}
+
+impl LoginDesk for Desk {
+    fn check(&self, _place: &Place) -> Check {
         Check::Expired
     }
 
     fn changed(&self) {}
+
+    fn claim(&self, config_dir: Option<&str>) -> Option<Claim> {
+        Claims::default().take(config_dir)
+    }
 
     fn busy(&self, _config_dir: Option<&str>) -> bool {
         false
@@ -34,8 +61,45 @@ impl LoginDesk for NoBrowser {
 
     fn renew(&self, _config_dir: Option<&str>) {}
 
-    fn sign_in(&self, _account: &str) -> Result<SignInPage, String> {
-        Err("No browser here.".into())
+    fn sign_in(&self, _place: &Place) -> Result<SignInPage, Why> {
+        let at_page = self.at_page.lock().unwrap().take();
+        let at_page = at_page.ok_or_else(|| Why::plain("No browser here."))?;
+        Ok(SignInPage {
+            url: URL.into(),
+            wait: Box::new(move || {
+                at_page();
+                SignedIn::Cancelled
+            }),
+        })
+    }
+
+    fn open(&self, _url: &str) -> bool {
+        self.log.lock().unwrap().push("open");
+        true
+    }
+
+    fn cancel(&self) {
+        self.log.lock().unwrap().push("cancel");
+    }
+}
+
+#[derive(Default)]
+struct Watched {
+    fake: Arc<FakeLauncher>,
+    on_run: Arc<Mutex<Option<OnRun>>>,
+}
+
+impl Launcher for Watched {
+    fn run(&self, command: &Command, timeout: Duration) -> Result<LaunchOutput, LaunchError> {
+        let word = command.argv.get(1).cloned().unwrap_or_default();
+        if let Some(on_run) = self.on_run.lock().unwrap().as_ref() {
+            on_run(&word, command);
+        }
+        self.fake.run(command, timeout)
+    }
+
+    fn run_pty(&self, script: &PtyScript) -> Result<bool, LaunchError> {
+        self.fake.run_pty(script)
     }
 }
 
@@ -44,10 +108,23 @@ struct Rig {
     ops: Arc<ActingOps>,
     outbox: Arc<OutboxOps>,
     fake: Arc<FakeLauncher>,
+    on_run: Arc<Mutex<Option<OnRun>>>,
+    desk: Arc<Desk>,
+    logins: Arc<Logins>,
     lane: PathBuf,
 }
 
 fn rig(tag: &str, job_file: bool, lane_folder: Option<&str>) -> Rig {
+    let started = LaunchOutput::ok(&format!("backgrounded · {JOB} · api (idle)\n"));
+    rig_starting(tag, job_file, lane_folder, Ok(started))
+}
+
+fn rig_starting(
+    tag: &str,
+    job_file: bool,
+    lane_folder: Option<&str>,
+    started: Result<LaunchOutput, LaunchError>,
+) -> Rig {
     let dir = TempDir::new(tag);
     if job_file {
         dir.write(&format!("claude/jobs/{JOB}/state.json"), STATE);
@@ -63,23 +140,27 @@ fn rig(tag: &str, job_file: bool, lane_folder: Option<&str>) -> Rig {
         main_dir: dir.path("claude"),
         lanes_file: dir.path("data/lanes.json"),
     };
-    let fake = Arc::new(FakeLauncher::new());
-    fake.push_output(Ok(LaunchOutput::ok(&format!(
-        "backgrounded · {JOB} · api (idle)\n"
-    ))));
-    let launcher: Arc<dyn Launcher> = fake.clone();
+    let watched = Watched::default();
+    let (fake, on_run) = (watched.fake.clone(), watched.on_run.clone());
+    fake.push_output(started);
+    let launcher: Arc<dyn Launcher> = Arc::new(watched);
     let s = setup_in(true, PROMPT, sessions(), roots.clone(), Some(launcher));
     let room = s.room.clone();
     let ops = Arc::new(s.ops);
+    let desk = Arc::new(Desk::default());
     let logins = Logins::new(
-        Arc::new(NoBrowser),
+        desk.clone(),
         Arc::new(ActingSessions(Arc::downgrade(&ops))),
         room.clone(),
         dir.path("data/login-sessions"),
     )
-    .with_spawn(Arc::new(|job| job()))
+    .with_spawn(Arc::new(|job| {
+        job();
+        true
+    }))
     .with_pause(Arc::new(|_| {}));
-    ops.attach_logins(Arc::new(logins));
+    let logins = Arc::new(logins);
+    ops.attach_logins(logins.clone());
     let outbox = Arc::new(OutboxOps::new(
         Arc::new(OutboxStore::in_memory_for_tests()),
         Arc::new(Mutex::new(json!([]))),
@@ -94,6 +175,9 @@ fn rig(tag: &str, job_file: bool, lane_folder: Option<&str>) -> Rig {
         ops,
         outbox,
         fake,
+        on_run,
+        desk,
+        logins,
         lane,
     }
 }
@@ -112,7 +196,7 @@ fn queued(r: &Rig) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-fn trusted(folder: &std::path::Path) -> String {
+fn trusted(folder: &Path) -> String {
     json!({"projects": {folder.to_string_lossy(): {"hasTrustDialogAccepted": true}}}).to_string()
 }
 
@@ -128,13 +212,47 @@ fn shown(r: &Rig) -> String {
     format!("{:?}", r.fake.calls())
 }
 
-fn debug_has(text: &str, path: &std::path::Path) -> bool {
+fn debug_has(text: &str, path: &Path) -> bool {
     let quoted = format!("{:?}", path.to_string_lossy());
     text.contains(&quoted[1..quoted.len() - 1])
 }
 
-fn shows(r: &Rig, path: &std::path::Path) -> bool {
+fn shows(r: &Rig, path: &Path) -> bool {
     debug_has(&shown(r), path)
+}
+
+fn ran(r: &Rig, word: &str) -> usize {
+    r.fake
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, Call::Run(command, _) if command.argv.get(1).is_some_and(|a| a == word)))
+        .count()
+}
+
+fn on_run(r: &Rig, does: impl Fn(&str, &Command) + Send + Sync + 'static) {
+    *r.on_run.lock().unwrap() = Some(Box::new(does));
+}
+
+fn left(r: &Rig) -> Vec<Value> {
+    std::fs::read_to_string(r.dir.path("data/login-sessions/started.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn job_state(transcript: &Path, state: &str, needs: Option<&str>, name: &str) -> String {
+    json!({"state": state, "needs": needs, "name": name, "sessionId": SESSION,
+           "linkScanPath": transcript, "updatedAt": "2026-11-14T22:54:49.559Z"})
+    .to_string()
+}
+
+fn unprompted(r: &Rig, lines: &str) {
+    r.dir.write("transcript.jsonl", lines);
+    let transcript = r.dir.path("transcript.jsonl");
+    r.dir.write(
+        &format!("claude/jobs/{JOB}/state.json"),
+        &job_state(&transcript, "working", Some(NEEDS_PROMPT), "x"),
+    );
 }
 
 #[test]
@@ -235,30 +353,10 @@ fn a_login_for_an_account_nothing_holds_is_refused_and_starts_nothing() {
     assert!(queued(&r).is_empty());
 }
 
-fn ran(r: &Rig, word: &str) -> usize {
-    r.fake
-        .calls()
-        .iter()
-        .filter(|c| matches!(c, Call::Run(command, _) if command.argv.get(1).is_some_and(|a| a == word)))
-        .count()
-}
-
-fn unprompted(r: &Rig, lines: &str) {
-    let transcript = r.dir.path("transcript.jsonl");
-    r.dir.write("transcript.jsonl", lines);
-    r.dir.write(
-        &format!("claude/jobs/{JOB}/state.json"),
-        &json!({"state": "working", "needs": "send a prompt to start", "name": "x",
-                "sessionId": "be50d36a-4348-4ba6-ab58-96959399a893",
-                "linkScanPath": transcript, "updatedAt": "2026-11-14T22:54:49.559Z"})
-        .to_string(),
-    );
-}
-
 #[test]
 fn a_login_session_nobody_typed_in_is_stopped_and_removed() {
     let r = rig("login-unused", false, None);
-    unprompted(&r, "{\"type\":\"user\",\"isMeta\":true}\n");
+    unprompted(&r, UNTYPED);
     let reply = login(&r, "acc-w").unwrap();
     assert_eq!(ran(&r, "stop"), 1, "{}", shown(&r));
     assert_eq!(ran(&r, "rm"), 1, "{}", shown(&r));
@@ -268,11 +366,122 @@ fn a_login_session_nobody_typed_in_is_stopped_and_removed() {
 #[test]
 fn a_login_session_someone_typed_in_is_left_running() {
     let r = rig("login-typed", false, None);
-    unprompted(
-        &r,
-        "{\"type\":\"user\",\"message\":{\"content\":\"/login\"}}\n",
-    );
+    unprompted(&r, TYPED);
     let reply = login(&r, "acc-w").unwrap();
     assert_eq!(ran(&r, "stop") + ran(&r, "rm"), 0, "{}", shown(&r));
     assert_eq!(reply["jobId"], JOB);
+}
+
+#[test]
+fn a_login_session_typed_in_while_it_stops_is_not_removed() {
+    let r = rig("login-typed-late", false, None);
+    unprompted(&r, UNTYPED);
+    let transcript = r.dir.path("transcript.jsonl");
+    on_run(&r, move |word, _| {
+        if word == "stop" {
+            std::fs::write(&transcript, TYPED).unwrap();
+        }
+    });
+    let reply = login(&r, "acc-w").unwrap();
+    assert_eq!(ran(&r, "stop"), 1, "{}", shown(&r));
+    assert_eq!(ran(&r, "rm"), 0, "{}", shown(&r));
+    assert_eq!(reply["jobId"], JOB);
+    r.logins.sweep();
+    assert_eq!(ran(&r, "rm"), 0);
+    assert!(left(&r).is_empty(), "it is the person's session now");
+}
+
+#[test]
+fn a_login_session_that_would_not_stop_is_not_removed_and_tried_again() {
+    let r = rig("login-no-stop", false, None);
+    unprompted(&r, UNTYPED);
+    let pid = std::process::id();
+    r.dir.write(
+        &format!("claude/sessions/{pid}.json"),
+        &json!({"pid": pid, "jobId": JOB, "sessionId": SESSION}).to_string(),
+    );
+    r.fake.push_output(Err(LaunchError::Timeout(60)));
+    login(&r, "acc-w").unwrap();
+    assert_eq!(ran(&r, "stop"), 1, "{}", shown(&r));
+    assert_eq!(ran(&r, "rm"), 0, "{}", shown(&r));
+    assert_eq!(left(&r)[0]["job"], JOB);
+    r.logins.sweep();
+    assert_eq!(ran(&r, "rm"), 1, "{}", shown(&r));
+    assert!(left(&r).is_empty());
+}
+
+#[test]
+fn a_login_session_that_stopped_but_was_not_removed_is_removed_later() {
+    let r = rig("login-no-rm", false, None);
+    unprompted(&r, UNTYPED);
+    let job = r.dir.path(&format!("claude/jobs/{JOB}/state.json"));
+    let transcript = r.dir.path("transcript.jsonl");
+    on_run(&r, move |word, _| {
+        if word == "stop" {
+            std::fs::write(&job, job_state(&transcript, "stopped", None, "x")).unwrap();
+        }
+    });
+    r.fake.push_output(Ok(LaunchOutput::ok("")));
+    r.fake.push_output(Err(LaunchError::Timeout(60)));
+    login(&r, "acc-w").unwrap();
+    assert_eq!(ran(&r, "rm"), 1, "{}", shown(&r));
+    assert_eq!(left(&r)[0]["job"], JOB);
+    r.logins.sweep();
+    assert_eq!(ran(&r, "rm"), 2, "{}", shown(&r));
+    assert!(left(&r).is_empty());
+}
+
+#[test]
+fn a_login_session_whose_start_timed_out_is_found_by_the_name_it_was_given() {
+    let late = Err(LaunchError::Timeout(60));
+    let r = rig_starting("login-timed-out", false, None, late);
+    r.dir.write("transcript.jsonl", UNTYPED);
+    let state = r.dir.path(&format!("lanes/work/jobs/{JOB}/state.json"));
+    std::fs::create_dir_all(state.parent().unwrap()).unwrap();
+    let transcript = r.dir.path("transcript.jsonl");
+    on_run(&r, move |_, command| {
+        let mut argv = command.argv.iter();
+        if argv.any(|a| a == "--name") {
+            let name = argv.next().unwrap();
+            assert!(name.starts_with("notchling-log-in-"), "{name}");
+            let text = job_state(&transcript, "working", Some(NEEDS_PROMPT), name);
+            std::fs::write(&state, text).unwrap();
+        }
+    });
+    login(&r, "acc-w").unwrap();
+    assert_eq!(ran(&r, "stop"), 1, "{}", shown(&r));
+    assert_eq!(ran(&r, "rm"), 1, "{}", shown(&r));
+    assert!(left(&r).is_empty());
+}
+
+#[test]
+fn a_login_session_that_never_got_ready_stays_on_record_for_the_next_sweep() {
+    let r = rig("login-not-ready", true, None);
+    login(&r, "acc-w").unwrap();
+    assert_eq!(ran(&r, "stop") + ran(&r, "rm"), 0, "{}", shown(&r));
+    assert_eq!(left(&r).len(), 1);
+    unprompted(&r, UNTYPED);
+    r.logins.sweep();
+    assert_eq!(ran(&r, "rm"), 1, "{}", shown(&r));
+    assert!(left(&r).is_empty());
+}
+
+#[test]
+fn log_in_again_opens_the_waiting_page_and_cancel_ends_it() {
+    let r = rig("login-again", true, None);
+    let cancel = json!({"account": "acc-w", "cancel": true});
+    assert!(r.ops.call(&app(), ops::ACCOUNTS_LOGIN, &cancel).is_err());
+    let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let (acting, tell) = (Arc::downgrade(&r.ops), seen.clone());
+    *r.desk.at_page.lock().unwrap() = Some(Box::new(move || {
+        let acting = acting.upgrade().unwrap();
+        for args in [json!({"account": "acc-w"}), cancel] {
+            let reply = acting.call(&app(), ops::ACCOUNTS_LOGIN, &args).unwrap();
+            tell.lock().unwrap().push(reply["state"].clone());
+        }
+    }));
+    login(&r, "acc-w").unwrap();
+    assert_eq!(*seen.lock().unwrap(), ["sign_in", "sign_in"]);
+    assert_eq!(r.desk.count("open"), 2);
+    assert_eq!(r.desk.count("cancel"), 1);
 }

@@ -953,7 +953,7 @@ impl AccountAsks {
                 json!({"action": "add", "done": true, "tool": tool, "account": account})
             }
             Watch::Ticket(_) => return self.finish(&row, &data["result"]),
-            Watch::ClaudeLogin { .. } => lanes::login_result(&row.change, &data),
+            Watch::LogIn { .. } => lanes::login_result(&row.change, &data),
             Watch::ProviderSwitch { .. } | Watch::ProviderRemove { .. } => {
                 self.result_of(&row.change, &Value::Null)
             }

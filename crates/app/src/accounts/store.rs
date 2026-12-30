@@ -514,12 +514,22 @@ impl Accounts {
 
     pub fn login_claude(&self, switches: &Switches, id: &str) -> Result<(), String> {
         let reply = self.send(switches, &Call::accounts_login(id))?;
-        if let Some((account, login)) = parse_login(&reply) {
+        self.show_login(parse_login(&reply));
+        Ok(())
+    }
+
+    pub fn cancel_login_claude(&self, switches: &Switches, id: &str) -> Result<(), String> {
+        let reply = self.send(switches, &Call::accounts_login_cancel(id))?;
+        self.show_login(parse_login(&reply).filter(|(_, login)| !login.running()));
+        Ok(())
+    }
+
+    fn show_login(&self, login: Option<(String, Login)>) {
+        if let Some((account, login)) = login {
             self.update(|s| {
                 s.claude.logins.insert(account, login);
             });
         }
-        Ok(())
     }
 
     pub fn remove_claude(&self, switches: &Switches, id: &str) -> Result<(), String> {

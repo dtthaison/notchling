@@ -1,25 +1,58 @@
 use crate::accounts_login::{
-    Check, LoginDesk, LoginSessions, Logins, Place, SignInPage, SignedIn, Spawn, State,
+    Check, LoginDesk, LoginSessions, Logins, Place, SignInPage, SignedIn, Spawn, State, Used, Why,
+    BUSY_CHECKS, CLAIM_CHECKS, GONE_AFTER_MS, SHOWN_FOR_MS,
 };
 use crate::acting_ops::Room;
 use crate::limits_ops_tests::TempDir;
+use notchling_engine::limits::renew::{Claim, Claims};
 use notchling_local_api::topics;
 use notchling_locale as t;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 const JOB: &str = "6ce4c19c";
+const URL: &str = "https://claude.com/cai/oauth/authorize?x=1";
 
-#[derive(Default)]
 struct Fake {
     log: Mutex<Vec<String>>,
     checks: Mutex<VecDeque<Check>>,
-    last: Mutex<Option<Check>>,
-    busy: bool,
-    typed: Mutex<bool>,
-    page: Mutex<Option<Result<SignedIn, String>>>,
+    last: Mutex<Check>,
+    busy: AtomicBool,
+    busy_after_renew: AtomicBool,
+    claims: Claims,
+    used: Mutex<VecDeque<Used>>,
+    use_now: Mutex<Used>,
+    starts: Mutex<Result<Option<String>, String>>,
+    named: Mutex<Option<String>>,
+    closes: AtomicBool,
+    opens: AtomicBool,
+    page: Mutex<Result<SignedIn, Why>>,
+    at_page: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     events: Mutex<Vec<(String, Value)>>,
+}
+
+impl Default for Fake {
+    fn default() -> Fake {
+        Fake {
+            log: Mutex::default(),
+            checks: Mutex::default(),
+            last: Mutex::new(Check::Expired),
+            busy: AtomicBool::new(false),
+            busy_after_renew: AtomicBool::new(false),
+            claims: Claims::default(),
+            used: Mutex::default(),
+            use_now: Mutex::new(Used::No),
+            starts: Mutex::new(Ok(Some(JOB.to_string()))),
+            named: Mutex::new(None),
+            closes: AtomicBool::new(true),
+            opens: AtomicBool::new(true),
+            page: Mutex::new(Ok(SignedIn::Cancelled)),
+            at_page: Mutex::new(None),
+            events: Mutex::default(),
+        }
+    }
 }
 
 impl Fake {
@@ -28,12 +61,12 @@ impl Fake {
     }
 
     fn count(&self, what: &str) -> usize {
-        self.log
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|l| *l == what)
-            .count()
+        let log = self.log.lock().unwrap();
+        log.iter().filter(|l| *l == what).count()
+    }
+
+    fn closed(&self) -> usize {
+        self.count(&format!("close {JOB}"))
     }
 
     fn answers(&self, checks: &[Check]) {
@@ -41,62 +74,105 @@ impl Fake {
     }
 
     fn page(&self, end: SignedIn) {
-        *self.page.lock().unwrap() = Some(Ok(end));
+        *self.page.lock().unwrap() = Ok(end);
+    }
+
+    fn used_now(&self, used: Used) {
+        *self.use_now.lock().unwrap() = used;
+    }
+
+    fn ends(&self) -> Vec<Value> {
+        let events = self.events.lock().unwrap();
+        events
+            .iter()
+            .filter(|(event, _)| event == topics::ACCOUNTS_LOGIN_ENDED)
+            .map(|(_, data)| data.clone())
+            .collect()
     }
 }
 
 impl LoginDesk for Fake {
-    fn check(&self, _account: &str) -> Check {
+    fn check(&self, _place: &Place) -> Check {
         self.note("check");
-        let next = self.checks.lock().unwrap().pop_front();
         let mut last = self.last.lock().unwrap();
-        if let Some(next) = next {
-            *last = Some(next);
+        if let Some(next) = self.checks.lock().unwrap().pop_front() {
+            *last = next;
         }
-        last.clone().unwrap_or(Check::Expired)
+        last.clone()
     }
 
     fn changed(&self) {
         self.note("changed");
     }
 
+    fn claim(&self, config_dir: Option<&str>) -> Option<Claim> {
+        self.note("claim");
+        self.claims.take(config_dir)
+    }
+
     fn busy(&self, _config_dir: Option<&str>) -> bool {
-        self.busy
+        self.busy.load(Ordering::SeqCst)
     }
 
-    fn renew(&self, _config_dir: Option<&str>) {
+    fn renew(&self, config_dir: Option<&str>) {
         self.note("renew");
+        assert!(
+            self.claims.take(config_dir).is_none(),
+            "a renewer holds the claim on its place"
+        );
+        if self.busy_after_renew.load(Ordering::SeqCst) {
+            self.busy.store(true, Ordering::SeqCst);
+        }
     }
 
-    fn sign_in(&self, _account: &str) -> Result<SignInPage, String> {
+    fn sign_in(&self, _place: &Place) -> Result<SignInPage, Why> {
         self.note("sign_in");
-        let end = self
-            .page
-            .lock()
-            .unwrap()
-            .clone()
-            .unwrap_or(Ok(SignedIn::Cancelled))?;
+        let end = self.page.lock().unwrap().clone()?;
+        let at_page = self.at_page.lock().unwrap().take();
         Ok(SignInPage {
-            url: "https://claude.com/cai/oauth/authorize?x=1".into(),
-            wait: Box::new(move || end),
+            url: URL.into(),
+            wait: Box::new(move || {
+                if let Some(at_page) = at_page {
+                    at_page();
+                }
+                end
+            }),
         })
+    }
+
+    fn open(&self, url: &str) -> bool {
+        assert_eq!(url, URL);
+        self.note("page");
+        self.opens.load(Ordering::SeqCst)
+    }
+
+    fn cancel(&self) {
+        self.note("cancel");
     }
 }
 
 impl LoginSessions for Fake {
-    fn open(&self, _place: &Place) -> Result<Option<String>, String> {
+    fn open(&self, _place: &Place, name: &str) -> Result<Option<String>, String> {
         self.note("open");
-        Ok(Some(JOB.to_string()))
+        *self.named.lock().unwrap() = Some(name.to_string());
+        self.starts.lock().unwrap().clone()
     }
 
-    fn untouched(&self, job: &str) -> bool {
+    fn find(&self, name: &str) -> Option<String> {
+        self.note("find");
+        let named = self.named.lock().unwrap();
+        (named.as_deref() == Some(name)).then(|| JOB.to_string())
+    }
+
+    fn used(&self, job: &str) -> Used {
         assert_eq!(job, JOB);
-        !*self.typed.lock().unwrap()
+        let next = self.used.lock().unwrap().pop_front();
+        next.unwrap_or(*self.use_now.lock().unwrap())
     }
 
     fn close(&self, job: &str) -> bool {
         self.note(&format!("close {job}"));
-        true
+        self.closes.load(Ordering::SeqCst)
     }
 }
 
@@ -141,21 +217,47 @@ struct Rig {
     dir: TempDir,
     fake: Arc<Fake>,
     logins: Arc<Logins>,
+    clock: Arc<AtomicI64>,
+}
+
+impl Rig {
+    fn left(&self) -> Vec<Value> {
+        std::fs::read_to_string(self.dir.path("login-sessions").join("started.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    fn leave(&self, place: &str, job: Option<&str>) {
+        let left = json!([{"name": "earlier", "place": place, "job": job, "at_ms": 0}]);
+        self.dir
+            .write("login-sessions/started.json", &left.to_string());
+        *self.fake.named.lock().unwrap() = Some("earlier".into());
+    }
 }
 
 fn inline() -> Spawn {
-    Arc::new(|job| job())
+    Arc::new(|job| {
+        job();
+        true
+    })
 }
 
 fn held() -> (Spawn, Held) {
     let jobs: Held = Arc::default();
     let kept = jobs.clone();
-    (Arc::new(move |job| kept.lock().unwrap().push(job)), jobs)
+    let spawn: Spawn = Arc::new(move |job| {
+        kept.lock().unwrap().push(job);
+        true
+    });
+    (spawn, jobs)
 }
 
-fn rig_with(tag: &str, fake: Fake, spawn: Spawn) -> Rig {
+fn rig_with(tag: &str, spawn: Spawn) -> Rig {
     let dir = TempDir::new(tag);
-    let fake = Arc::new(fake);
+    let fake = Arc::new(Fake::default());
+    let clock = Arc::new(AtomicI64::new(1));
+    let now = clock.clone();
     let logins = Logins::new(
         fake.clone(),
         fake.clone(),
@@ -163,16 +265,18 @@ fn rig_with(tag: &str, fake: Fake, spawn: Spawn) -> Rig {
         dir.path("login-sessions"),
     )
     .with_spawn(spawn)
+    .with_clock(Arc::new(move || now.load(Ordering::SeqCst)))
     .with_pause(Arc::new(|_| {}));
     Rig {
         dir,
         fake,
         logins: Arc::new(logins),
+        clock,
     }
 }
 
 fn rig(tag: &str) -> Rig {
-    rig_with(tag, Fake::default(), inline())
+    rig_with(tag, inline())
 }
 
 fn place() -> Place {
@@ -213,9 +317,101 @@ fn a_login_renewed_by_the_start_removes_the_session_it_started() {
     let end = r.logins.start(place());
     assert_eq!(end.state, State::SignedIn);
     assert_eq!(r.fake.count("open"), 1);
-    assert_eq!(r.fake.count(&format!("close {JOB}")), 1);
+    assert_eq!(r.fake.closed(), 1);
     assert_eq!(r.fake.count("sign_in"), 0);
     assert_eq!(end.job, None, "the removed session isn't named any more");
+    assert!(r.left().is_empty());
+}
+
+#[test]
+fn a_session_that_is_not_ready_yet_is_asked_about_again_and_removed() {
+    let r = rig("run-slow-state");
+    r.fake
+        .answers(&[Check::Expired, Check::Expired, Check::Good]);
+    r.fake
+        .used
+        .lock()
+        .unwrap()
+        .extend([Used::Gone, Used::Unknown, Used::Unknown]);
+    let end = r.logins.start(place());
+    assert_eq!(end.state, State::SignedIn);
+    assert_eq!(r.fake.closed(), 1);
+    assert_eq!(end.job, None);
+    assert!(r.left().is_empty());
+}
+
+#[test]
+fn a_session_that_stays_is_removed_by_the_next_log_in_or_the_next_start() {
+    let r = rig("run-kept");
+    r.fake
+        .answers(&[Check::Expired, Check::Expired, Check::Good]);
+    r.fake.used_now(Used::Unknown);
+    r.logins.start(place());
+    assert_eq!(r.fake.closed(), 0, "nobody can say yet that it is unused");
+    assert_eq!(r.left().len(), 1);
+    assert_eq!(r.left()[0]["job"], JOB);
+
+    r.fake.used_now(Used::No);
+    r.fake.closes.store(false, Ordering::SeqCst);
+    r.logins.start(place());
+    assert_eq!(r.fake.closed(), 1);
+    assert_eq!(r.left().len(), 1, "a failed stop or rm is tried again");
+
+    r.fake.closes.store(true, Ordering::SeqCst);
+    r.logins.start(place());
+    assert_eq!(r.fake.closed(), 2, "even when the login is good at once");
+    assert!(r.left().is_empty());
+
+    r.leave("home", Some(JOB));
+    r.logins.start(place());
+    assert_eq!(r.fake.closed(), 2, "another lane's is left to its own");
+    r.logins.sweep();
+    assert_eq!(r.fake.closed(), 3);
+    assert!(r.left().is_empty());
+}
+
+#[test]
+fn a_start_that_timed_out_is_found_by_its_name_and_removed() {
+    let r = rig("run-timed-out");
+    *r.fake.starts.lock().unwrap() = Err("claude took too long.".into());
+    r.fake.page(SignedIn::Yes);
+    r.logins.start(place());
+    assert_eq!(r.fake.closed(), 1);
+    assert!(r.left().is_empty());
+
+    r.leave("work", None);
+    r.logins.sweep();
+    assert_eq!(r.fake.closed(), 2, "after a restart too");
+    assert!(r.left().is_empty());
+}
+
+#[test]
+fn a_session_that_is_gone_is_forgotten_after_a_while() {
+    let r = rig("run-gone");
+    r.leave("work", Some(JOB));
+    r.fake.used_now(Used::Gone);
+    r.logins.sweep();
+    assert_eq!(r.left().len(), 1);
+    r.clock.store(GONE_AFTER_MS, Ordering::SeqCst);
+    r.logins.sweep();
+    assert!(r.left().is_empty());
+    assert_eq!(r.fake.closed(), 0);
+}
+
+#[test]
+fn a_session_someone_typed_in_stays() {
+    let r = rig("run-typed");
+    r.fake.used_now(Used::Yes);
+    r.fake
+        .answers(&[Check::Expired, Check::Expired, Check::Good]);
+    let end = r.logins.start(place());
+    assert_eq!(end.state, State::SignedIn);
+    assert_eq!(r.fake.count("open"), 1);
+    assert_eq!(r.fake.closed(), 0);
+    assert_eq!(end.job.as_deref(), Some(JOB));
+    r.logins.sweep();
+    assert_eq!(r.fake.closed(), 0);
+    assert!(r.left().is_empty(), "it is the person's session now");
 }
 
 #[test]
@@ -227,44 +423,110 @@ fn a_login_claude_code_cannot_renew_goes_to_the_browser() {
     r.fake.answers(&checks);
     let end = r.logins.start(place());
     assert_eq!(end.state, State::SignedIn, "{end:?}");
-    assert_eq!(r.fake.count(&format!("close {JOB}")), 1);
+    assert_eq!(r.fake.closed(), 1);
     assert_eq!(r.fake.count("sign_in"), 1);
-    let states: Vec<String> = r
-        .fake
-        .events
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|(event, _)| event == topics::ACCOUNTS_LOGIN_ENDED)
-        .map(|(_, data)| data["state"].as_str().unwrap_or_default().to_string())
-        .collect();
-    assert_eq!(states, ["signed_in"], "one end is published");
+    assert_eq!(r.fake.count("page"), 1);
+    let ends = r.fake.ends();
+    assert_eq!(ends.len(), 1, "one end is published");
+    assert_eq!(ends[0]["state"], "signed_in");
+    assert_eq!(ends[0]["run"], end.run);
 }
 
 #[test]
-fn a_sign_in_as_another_account_ends_with_its_reason() {
+fn a_sign_in_as_another_account_names_it_on_the_row_only() {
     let r = rig("run-wrong");
     let why = t::accounts::login_wrong_account("b@example.com", "w@example.com");
-    r.fake.page(SignedIn::No(why.clone()));
+    r.fake.page(SignedIn::No(Why::other_account(&why)));
     let end = r.logins.start(place());
     assert_eq!(end.state, State::Failed);
     assert_eq!(end.message, t::accounts::login_failed(&why));
     assert_eq!(end.url, None);
+    let ended = r.fake.ends().remove(0);
+    let agents = ended["agentMessage"].as_str().unwrap_or_default();
+    assert_eq!(
+        agents,
+        t::accounts::login_failed(t::accounts::login_other_private())
+    );
+    assert!(!agents.contains('@'), "{agents}");
+}
+
+#[test]
+fn another_accounts_login_in_the_place_is_never_signed_in() {
+    let why = Why::other_account("b@example.com is signed in there.");
+    let good_at = [0, 1, 2, 4];
+    for (n, before) in good_at.into_iter().enumerate() {
+        let r = rig(&format!("run-other-{n}"));
+        r.fake.answers(&vec![Check::Expired; before]);
+        r.fake.answers(&[Check::NotHere(why.clone())]);
+        let end = r.logins.start(place());
+        assert_eq!(end.state, State::Failed, "{before}");
+        assert_eq!(end.message, t::accounts::login_failed(&why.row));
+        assert_eq!(r.fake.count("sign_in"), 0);
+    }
+    let r = rig("run-other-after-page");
+    r.fake.page(SignedIn::Yes);
+    r.fake.answers(&vec![Check::Expired; 12]);
+    r.fake.answers(&[Check::NotHere(why.clone())]);
+    assert_eq!(r.logins.start(place()).state, State::Failed);
+    assert_eq!(r.fake.count("sign_in"), 1);
 }
 
 #[test]
 fn a_cancelled_sign_in_says_so() {
     let r = rig("run-cancel");
-    r.fake.page(SignedIn::Cancelled);
     let end = r.logins.start(place());
     assert_eq!(end.state, State::Failed);
     assert_eq!(end.message, t::accounts::login_cancelled());
 }
 
 #[test]
+fn a_page_that_does_not_open_ends_the_run() {
+    let r = rig("run-no-page");
+    r.fake.opens.store(false, Ordering::SeqCst);
+    let end = r.logins.start(place());
+    assert_eq!(end.state, State::Failed);
+    assert_eq!(
+        end.message,
+        t::accounts::login_failed(t::accounts::login_no_page())
+    );
+    assert_eq!(r.fake.count("cancel"), 1);
+}
+
+#[test]
+fn a_waiting_page_opens_again_or_is_cancelled_only_while_it_waits() {
+    let r = rig("run-again");
+    assert!(r.logins.open_again("acc-w").is_none());
+    assert!(r.logins.cancel("acc-w").is_none());
+    let seen: Arc<Mutex<Vec<Option<bool>>>> = Arc::default();
+    let (tell, fake, logins) = (seen.clone(), r.fake.clone(), r.logins.clone());
+    *r.fake.at_page.lock().unwrap() = Some(Box::new(move || {
+        let again = || logins.open_again("acc-w").map(|opened| opened.is_ok());
+        tell.lock().unwrap().push(again());
+        fake.opens.store(false, Ordering::SeqCst);
+        tell.lock().unwrap().push(again());
+        logins.cancel("acc-w");
+    }));
+    r.logins.start(place());
+    assert_eq!(*seen.lock().unwrap(), [Some(true), Some(false)]);
+    assert_eq!(r.fake.count("page"), 3);
+    assert_eq!(r.fake.count("cancel"), 1);
+    assert!(r.logins.open_again("acc-w").is_none());
+    r.logins.cancel("acc-w");
+    assert_eq!(r.fake.count("cancel"), 1, "nothing waits any more");
+
+    let (spawn, _jobs) = held();
+    let r = rig_with("run-again-early", spawn);
+    r.logins.start(place());
+    assert!(r.logins.open_again("acc-w").is_none(), "no page yet");
+    assert_eq!(r.logins.cancel("acc-w").unwrap().state, State::Working);
+    assert_eq!(r.fake.count("cancel"), 0);
+}
+
+#[test]
 fn a_read_that_says_nothing_about_the_login_opens_nothing() {
     let r = rig("run-unreadable");
-    r.fake.answers(&[Check::Unreadable("No answer.".into())]);
+    r.fake
+        .answers(&[Check::Unreadable(Why::plain("No answer."))]);
     let end = r.logins.start(place());
     assert_eq!(end.state, State::Failed);
     assert_eq!(end.message, t::accounts::login_failed("No answer."));
@@ -274,7 +536,7 @@ fn a_read_that_says_nothing_about_the_login_opens_nothing() {
 #[test]
 fn a_second_click_while_one_is_under_way_opens_nothing_new() {
     let (spawn, jobs) = held();
-    let r = rig_with("run-twice", Fake::default(), spawn);
+    let r = rig_with("run-twice", spawn);
     let first = r.logins.start(place());
     let second = r.logins.start(place());
     assert_eq!(first.state, State::Working);
@@ -288,43 +550,72 @@ fn a_second_click_while_one_is_under_way_opens_nothing_new() {
 }
 
 #[test]
-fn an_earlier_unused_login_session_is_not_doubled() {
-    let r = rig("run-earlier");
-    r.dir.write(
-        "login-sessions/started.json",
-        &format!(r#"{{"work":"{JOB}"}}"#),
-    );
-    r.logins.start(place());
-    assert_eq!(r.fake.count("open"), 0);
-    assert_eq!(r.fake.count(&format!("close {JOB}")), 1);
-}
-
-#[test]
-fn a_session_someone_typed_in_stays() {
-    let r = rig("run-typed");
-    *r.fake.typed.lock().unwrap() = true;
-    r.fake
-        .answers(&[Check::Expired, Check::Expired, Check::Good]);
+fn a_run_that_gets_no_thread_ends_as_failed() {
+    let r = rig_with("run-no-thread", Arc::new(|_| false));
     let end = r.logins.start(place());
-    assert_eq!(end.state, State::SignedIn);
-    assert_eq!(r.fake.count("open"), 1);
-    assert_eq!(r.fake.count(&format!("close {JOB}")), 0);
-    assert_eq!(end.job.as_deref(), Some(JOB));
+    assert_eq!(end.state, State::Failed);
+    assert_eq!(end.message, t::accounts::login_stopped());
+    assert!(!r.logins.running("acc-w"));
+    assert_eq!(r.fake.ends().len(), 1);
 }
 
 #[test]
-fn a_busy_lane_is_not_asked_by_a_second_renewer() {
-    let r = rig_with(
-        "run-busy",
-        Fake {
-            busy: true,
-            ..Fake::default()
-        },
-        inline(),
-    );
+fn a_busy_lane_gets_no_second_renewer() {
+    let r = rig("run-busy");
+    r.fake.busy.store(true, Ordering::SeqCst);
     r.fake.answers(&[Check::Expired, Check::Good]);
     let end = r.logins.start(place());
-    assert_eq!(end.state, State::SignedIn);
-    assert_eq!(r.fake.count("renew"), 0);
-    assert_eq!(r.fake.count("open"), 1);
+    assert_eq!(end.state, State::SignedIn, "its own session renewed it");
+    assert_eq!(r.fake.count("renew") + r.fake.count("open"), 0);
+
+    let r = rig("run-busy-expired");
+    r.fake.busy.store(true, Ordering::SeqCst);
+    r.logins.start(place());
+    assert_eq!(r.fake.count("renew") + r.fake.count("open"), 0);
+    assert_eq!(r.fake.count("check"), 1 + BUSY_CHECKS as usize);
+    assert_eq!(r.fake.count("sign_in"), 1);
+}
+
+#[test]
+fn a_session_opened_while_claude_code_was_asked_gets_no_second_one() {
+    let r = rig("run-busy-later");
+    r.fake.busy_after_renew.store(true, Ordering::SeqCst);
+    r.logins.start(place());
+    assert_eq!(r.fake.count("renew"), 1);
+    assert_eq!(r.fake.count("open"), 0);
+    assert_eq!(r.fake.count("sign_in"), 1);
+}
+
+#[test]
+fn a_place_refresh_is_renewing_is_waited_for_and_never_shared() {
+    let r = rig("run-claimed");
+    let refresh = r.fake.claims.take(Some("lanes/work"));
+    r.logins.start(place());
+    assert_eq!(r.fake.count("claim"), 1 + CLAIM_CHECKS as usize);
+    assert_eq!(r.fake.count("renew") + r.fake.count("open"), 0);
+    drop(refresh);
+    r.logins.start(place());
+    assert_eq!(r.fake.count("renew"), 1);
+    assert!(
+        r.fake.claims.take(Some("lanes/work")).is_some(),
+        "the claim ends with the run"
+    );
+}
+
+#[test]
+fn a_run_that_ended_is_shown_for_a_while_only() {
+    let r = rig("run-shown");
+    r.fake.answers(&[Check::Good]);
+    r.logins.start(place());
+    assert_eq!(r.logins.shown()["acc-w"]["state"], "signed_in");
+    r.clock.fetch_add(SHOWN_FOR_MS - 1, Ordering::SeqCst);
+    assert_eq!(r.logins.shown()["acc-w"]["state"], "signed_in");
+    r.clock.fetch_add(1, Ordering::SeqCst);
+    assert_eq!(r.logins.shown(), json!({}));
+
+    let (spawn, _jobs) = held();
+    let r = rig_with("run-shown-long", spawn);
+    r.logins.start(place());
+    r.clock.fetch_add(SHOWN_FOR_MS * 9, Ordering::SeqCst);
+    assert_eq!(r.logins.shown()["acc-w"]["state"], "working");
 }

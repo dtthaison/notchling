@@ -9,6 +9,8 @@ pub(crate) mod accounts_late_tests;
 pub mod accounts_login;
 #[path = "login_desk.rs"]
 pub mod accounts_login_desk;
+#[path = "login_left.rs"]
+pub mod accounts_login_left;
 #[cfg(test)]
 #[path = "login_run_tests.rs"]
 pub(crate) mod accounts_login_tests;

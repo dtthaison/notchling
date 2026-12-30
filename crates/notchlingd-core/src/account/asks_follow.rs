@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 pub const SIGN_IN_FOR_MS: i64 = 600_000;
 pub const GRACE_MS: i64 = 30_000;
 pub const SLOW_FOR_MS: i64 = 330_000;
+pub const LOG_IN_FOR_MS: i64 = SIGN_IN_FOR_MS + 120_000;
 pub const FAILED: &str = "the account change failed";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,8 +26,10 @@ pub enum Watch {
         limit_ms: i64,
     },
     Ticket(u64),
-    ClaudeLogin {
+    LogIn {
         account: String,
+        run: Option<u64>,
+        at_page: bool,
     },
     ProviderSwitch {
         provider: String,
@@ -61,7 +64,7 @@ impl Entry {
         match &self.watch {
             Watch::ClaudeAdd { .. } => SIGN_IN_FOR_MS,
             Watch::ProviderAdd { limit_ms, .. } => *limit_ms,
-            Watch::ClaudeLogin { .. } => SIGN_IN_FOR_MS + GRACE_MS,
+            Watch::LogIn { .. } => LOG_IN_FOR_MS,
             _ => SLOW_FOR_MS - GRACE_MS,
         }
     }
@@ -86,7 +89,28 @@ impl Entry {
         }
     }
 
-    fn note(&mut self, topic: &str, event: &str, data: &Value) {
+    fn ends_with_others(&self) -> bool {
+        matches!(self.watch, Watch::LogIn { .. })
+    }
+
+    fn note_page(&mut self, topic: &str, event: &str, data: &Value, now_ms: i64) {
+        let Watch::LogIn {
+            account, at_page, ..
+        } = &mut self.watch
+        else {
+            return;
+        };
+        let opened = topic == topics::ACCOUNTS
+            && event == topics::ACCOUNTS_CHANGED
+            && data["logins"][account.as_str()]["state"] == "sign_in";
+        if opened && !*at_page {
+            *at_page = true;
+            self.started_ms = now_ms;
+        }
+    }
+
+    fn note(&mut self, topic: &str, event: &str, data: &Value, now_ms: i64) {
+        self.note_page(topic, event, data, now_ms);
         let Watch::ClaudeAdd {
             login: Some(login),
             before,
@@ -163,17 +187,18 @@ impl Entry {
                     End::Failed
                 })
             }
-            Watch::ClaudeLogin { account } => {
+            Watch::LogIn { account, run, .. } => {
                 if topic != topics::ACCOUNTS
                     || event != topics::ACCOUNTS_LOGIN_ENDED
                     || data["account"] != account.as_str()
+                    || run.is_some() && data["run"].as_u64() != *run
                 {
                     return None;
                 }
                 Some(if state == "signed_in" {
                     End::Done(data.clone())
                 } else {
-                    let why = data["message"].as_str().unwrap_or(FAILED);
+                    let why = data["agentMessage"].as_str().unwrap_or(FAILED);
                     End::Refused(Failure::new("login_failed", why))
                 })
             }
@@ -260,7 +285,7 @@ impl AccountFollow {
                 if end.is_some() {
                     break;
                 }
-                entry.note(&topic, &event, &data);
+                entry.note(&topic, &event, &data, now_ms);
             }
             match end {
                 Some(end) => vec![(entry, end)],
@@ -329,9 +354,11 @@ impl AccountFollow {
             let mut kept = Vec::new();
             for mut entry in entries.drain(..) {
                 match entry.sees(topic, event, data, now) {
-                    Some(end) if ended.is_empty() => ended.push((entry, end)),
+                    Some(end) if ended.is_empty() || entry.ends_with_others() => {
+                        ended.push((entry, end));
+                    }
                     _ => {
-                        entry.note(topic, event, data);
+                        entry.note(topic, event, data, now);
                         kept.push(entry);
                     }
                 }

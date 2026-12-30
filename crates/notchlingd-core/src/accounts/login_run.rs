@@ -1,15 +1,23 @@
-use crate::acting_ops::Room;
+use crate::accounts_login_left::{Left, LeftSessions};
+use crate::acting_ops::{now_ms, Room};
+use notchling_engine::accounts::claude::LoginSeat;
+use notchling_engine::limits::renew::Claim;
 use notchling_local_api::topics;
 use notchling_locale::accounts as words;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 pub const RENEW_CHECKS: u32 = 10;
-pub const RENEW_GAP_MS: u64 = 1000;
-const RECORD: &str = "started.json";
+pub const BUSY_CHECKS: u32 = 3;
+pub const CLAIM_CHECKS: u32 = 40;
+pub const CLEAN_CHECKS: u32 = 5;
+pub const GAP_MS: u64 = 1000;
+pub const SHOWN_FOR_MS: i64 = 600_000;
+pub const GONE_AFTER_MS: i64 = 600_000;
 const MAIN: &str = "main";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,18 +28,61 @@ pub struct Place {
     pub folder: String,
 }
 
+impl Place {
+    pub fn seat(&self) -> LoginSeat {
+        match self.lane {
+            Some(_) => LoginSeat::Lane,
+            None => LoginSeat::Main,
+        }
+    }
+
+    fn key(&self) -> &str {
+        self.lane.as_deref().unwrap_or(MAIN)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Why {
+    pub row: String,
+    pub agents: String,
+}
+
+impl Why {
+    pub fn plain(text: &str) -> Why {
+        Why {
+            row: text.to_string(),
+            agents: text.to_string(),
+        }
+    }
+
+    pub fn private(text: &str) -> Why {
+        Why {
+            row: text.to_string(),
+            agents: words::login_see_row().to_string(),
+        }
+    }
+
+    pub fn other_account(text: &str) -> Why {
+        Why {
+            row: text.to_string(),
+            agents: words::login_other_private().to_string(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Check {
     Good,
     Expired,
-    Unreadable(String),
+    NotHere(Why),
+    Unreadable(Why),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SignedIn {
     Yes,
     Cancelled,
-    No(String),
+    No(Why),
 }
 
 pub struct SignInPage {
@@ -40,16 +91,28 @@ pub struct SignInPage {
 }
 
 pub trait LoginDesk: Send + Sync {
-    fn check(&self, account: &str) -> Check;
+    fn check(&self, place: &Place) -> Check;
     fn changed(&self);
+    fn claim(&self, config_dir: Option<&str>) -> Option<Claim>;
     fn busy(&self, config_dir: Option<&str>) -> bool;
     fn renew(&self, config_dir: Option<&str>);
-    fn sign_in(&self, account: &str) -> Result<SignInPage, String>;
+    fn sign_in(&self, place: &Place) -> Result<SignInPage, Why>;
+    fn open(&self, url: &str) -> bool;
+    fn cancel(&self);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Used {
+    No,
+    Yes,
+    Gone,
+    Unknown,
 }
 
 pub trait LoginSessions: Send + Sync {
-    fn open(&self, place: &Place) -> Result<Option<String>, String>;
-    fn untouched(&self, job: &str) -> bool;
+    fn open(&self, place: &Place, name: &str) -> Result<Option<String>, String>;
+    fn find(&self, name: &str) -> Option<String>;
+    fn used(&self, job: &str) -> Used;
     fn close(&self, job: &str) -> bool;
 }
 
@@ -74,6 +137,7 @@ impl State {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Progress {
+    pub run: u64,
     pub account: String,
     pub lane: Option<String>,
     pub folder: String,
@@ -81,6 +145,7 @@ pub struct Progress {
     pub job: Option<String>,
     pub url: Option<String>,
     pub message: String,
+    pub ended_ms: Option<i64>,
 }
 
 impl Progress {
@@ -90,6 +155,7 @@ impl Progress {
 
     pub fn to_json(&self) -> Value {
         let mut out = json!({
+            "run": self.run,
             "jobId": self.job,
             "lane": self.lane,
             "folder": self.folder,
@@ -105,18 +171,20 @@ impl Progress {
     }
 }
 
-pub type Spawn = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
+pub type Spawn = Arc<dyn Fn(Box<dyn FnOnce() + Send>) -> bool + Send + Sync>;
 pub type Pause = Arc<dyn Fn(u64) + Send + Sync>;
+pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 pub struct Logins {
     desk: Arc<dyn LoginDesk>,
     sessions: Arc<dyn LoginSessions>,
     room: Arc<dyn Room>,
-    records: PathBuf,
+    left: LeftSessions,
     spawn: Spawn,
     pause: Pause,
+    clock: Clock,
     runs: Mutex<HashMap<String, Progress>>,
-    writing: Mutex<()>,
+    next: AtomicU64,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -131,21 +199,28 @@ struct Stopped<'a> {
 impl Drop for Stopped<'_> {
     fn drop(&mut self) {
         if self.logins.running(self.account) {
-            self.logins.finish(
-                self.account,
-                State::Failed,
-                words::login_stopped().to_string(),
-            );
+            self.logins
+                .finish(self.account, State::Failed, stopped_short());
         }
     }
 }
 
-fn signed_in() -> (State, String) {
-    (State::SignedIn, words::login_signed_in().to_string())
+type Ended = (State, Why);
+
+fn stopped_short() -> Why {
+    Why::plain(words::login_stopped())
 }
 
-fn failed(why: &str) -> (State, String) {
-    (State::Failed, words::login_failed(why))
+fn signed_in() -> Ended {
+    (State::SignedIn, Why::plain(words::login_signed_in()))
+}
+
+fn failed(why: &Why) -> Ended {
+    let why = Why {
+        row: words::login_failed(&why.row),
+        agents: words::login_failed(&why.agents),
+    };
+    (State::Failed, why)
 }
 
 impl Logins {
@@ -159,13 +234,17 @@ impl Logins {
             desk,
             sessions,
             room,
-            records,
+            left: LeftSessions::new(records),
             spawn: Arc::new(|job| {
-                std::thread::spawn(job);
+                std::thread::Builder::new()
+                    .name("accounts-login".into())
+                    .spawn(job)
+                    .is_ok()
             }),
             pause: Arc::new(|ms| std::thread::sleep(Duration::from_millis(ms))),
+            clock: Arc::new(now_ms),
             runs: Mutex::new(HashMap::new()),
-            writing: Mutex::new(()),
+            next: AtomicU64::new(1),
         }
     }
 
@@ -179,6 +258,11 @@ impl Logins {
         self
     }
 
+    pub fn with_clock(mut self, clock: Clock) -> Logins {
+        self.clock = clock;
+        self
+    }
+
     pub fn start(self: &Arc<Self>, place: Place) -> Progress {
         let account = place.account.clone();
         let progress = {
@@ -187,6 +271,7 @@ impl Logins {
                 return run.clone();
             }
             let progress = Progress {
+                run: self.next.fetch_add(1, Ordering::SeqCst),
                 account: account.clone(),
                 lane: place.lane.clone(),
                 folder: place.folder.clone(),
@@ -194,14 +279,55 @@ impl Logins {
                 job: None,
                 url: None,
                 message: words::login_working().to_string(),
+                ended_ms: None,
             };
             runs.insert(account.clone(), progress.clone());
             progress
         };
         self.desk.changed();
         let logins = self.clone();
-        (self.spawn)(Box::new(move || logins.drive(&place)));
-        lock(&self.runs).get(&account).cloned().unwrap_or(progress)
+        if !(self.spawn)(Box::new(move || logins.drive(&place))) {
+            self.finish(&account, State::Failed, stopped_short());
+        }
+        self.progress(&account).unwrap_or(progress)
+    }
+
+    pub fn open_again(&self, account: &str) -> Option<Result<Progress, String>> {
+        let run = self.at_the_page(account)?;
+        let opened = run.url.as_deref().is_some_and(|url| self.desk.open(url));
+        Some(match opened {
+            true => Ok(run),
+            false => Err(words::login_no_page().to_string()),
+        })
+    }
+
+    pub fn cancel(&self, account: &str) -> Option<Progress> {
+        if self.at_the_page(account).is_some() {
+            self.desk.cancel();
+        }
+        self.progress(account)
+    }
+
+    pub fn sweep(self: &Arc<Self>) {
+        let left = self.left.all();
+        if left.is_empty() {
+            return;
+        }
+        let logins = self.clone();
+        (self.spawn)(Box::new(move || {
+            for left in &left {
+                logins.clean(left, CLEAN_CHECKS);
+            }
+        }));
+    }
+
+    fn at_the_page(&self, account: &str) -> Option<Progress> {
+        self.progress(account)
+            .filter(|run| run.state == State::SignIn)
+    }
+
+    fn progress(&self, account: &str) -> Option<Progress> {
+        lock(&self.runs).get(account).cloned()
     }
 
     pub fn running(&self, account: &str) -> bool {
@@ -209,7 +335,9 @@ impl Logins {
     }
 
     pub fn shown(&self) -> Value {
-        let runs = lock(&self.runs);
+        let now = (self.clock)();
+        let mut runs = lock(&self.runs);
+        runs.retain(|_, run| run.ended_ms.is_none_or(|at| now - at < SHOWN_FOR_MS));
         let mut out = Map::new();
         for (account, run) in runs.iter() {
             out.insert(
@@ -226,14 +354,19 @@ impl Logins {
         }
     }
 
-    fn finish(&self, account: &str, state: State, message: String) {
+    fn finish(&self, account: &str, state: State, why: Why) {
+        let mut number = 0;
+        let now = (self.clock)();
         self.update(account, |run| {
             run.state = state;
             run.url = None;
-            run.message = message.clone();
+            run.message = why.row.clone();
+            run.ended_ms = Some(now);
+            number = run.run;
         });
         self.desk.changed();
-        let data = json!({"account": account, "state": state.wire(), "message": message});
+        let data = json!({"account": account, "run": number, "state": state.wire(),
+            "message": why.row, "agentMessage": why.agents});
         self.room
             .publish(topics::ACCOUNTS, topics::ACCOUNTS_LOGIN_ENDED, &data);
     }
@@ -243,68 +376,139 @@ impl Logins {
             logins: self,
             account: &place.account,
         };
-        let (state, message) = self.run(place);
-        self.finish(&place.account, state, message);
+        let (state, why) = self.run(place);
+        self.finish(&place.account, state, why);
     }
 
-    fn run(&self, place: &Place) -> (State, String) {
-        match self.desk.check(&place.account) {
-            Check::Good => return signed_in(),
-            Check::Unreadable(why) => return failed(&why),
-            Check::Expired => {}
+    fn run(&self, place: &Place) -> Ended {
+        for left in self.left.all().iter().filter(|l| l.place == place.key()) {
+            self.clean(left, 1);
         }
-        let config_dir = place.config_dir.as_deref();
-        if !self.desk.busy(config_dir) {
-            self.desk.renew(config_dir);
-            match self.desk.check(&place.account) {
-                Check::Good => return signed_in(),
-                Check::Unreadable(why) => return failed(&why),
-                Check::Expired => {}
-            }
-        }
-        match self.renew_by_session(place) {
+        let seen = match self.desk.check(place) {
+            Check::Expired => self.renewed(place),
+            seen => seen,
+        };
+        match seen {
             Check::Good => signed_in(),
-            Check::Unreadable(why) => failed(&why),
+            Check::NotHere(why) | Check::Unreadable(why) => failed(&why),
             Check::Expired => self.sign_in(place),
         }
     }
 
-    fn renew_by_session(&self, place: &Place) -> Check {
-        let key = place.lane.as_deref().unwrap_or(MAIN);
-        let earlier = self
-            .recorded()
-            .remove(key)
-            .filter(|job| self.sessions.untouched(job));
-        let opened = match earlier {
-            Some(_) => None,
-            None => self.sessions.open(place).ok().flatten(),
-        };
-        let mut seen = Check::Expired;
-        if let Some(job) = &opened {
-            self.record(key, Some(job));
-            self.update(&place.account, |run| run.job = Some(job.clone()));
-            for _ in 0..RENEW_CHECKS {
-                (self.pause)(RENEW_GAP_MS);
-                seen = self.desk.check(&place.account);
-                if seen == Check::Good {
+    fn renewed(&self, place: &Place) -> Check {
+        let dir = place.config_dir.as_deref();
+        let mut claim = self.desk.claim(dir);
+        if claim.is_none() {
+            for _ in 0..CLAIM_CHECKS {
+                (self.pause)(GAP_MS);
+                claim = self.desk.claim(dir);
+                if claim.is_some() {
                     break;
                 }
             }
+            let seen = self.desk.check(place);
+            if seen != Check::Expired {
+                return seen;
+            }
         }
-        if let Some(job) = opened.or(earlier) {
-            if self.sessions.untouched(&job) && self.sessions.close(&job) {
-                self.record(key, None);
-                self.update(&place.account, |run| run.job = None);
+        if claim.is_none() || self.desk.busy(dir) {
+            return self.recheck(place, BUSY_CHECKS);
+        }
+        self.desk.renew(dir);
+        let seen = self.desk.check(place);
+        if seen != Check::Expired {
+            return seen;
+        }
+        if self.desk.busy(dir) {
+            return self.recheck(place, BUSY_CHECKS);
+        }
+        self.renew_by_session(place)
+    }
+
+    fn recheck(&self, place: &Place, times: u32) -> Check {
+        let mut seen = Check::Expired;
+        for _ in 0..times {
+            (self.pause)(GAP_MS);
+            seen = self.desk.check(place);
+            if matches!(seen, Check::Good | Check::NotHere(_)) {
+                break;
             }
         }
         seen
     }
 
-    fn sign_in(&self, place: &Place) -> (State, String) {
-        let page = match self.desk.sign_in(&place.account) {
+    fn renew_by_session(&self, place: &Place) -> Check {
+        let at_ms = (self.clock)();
+        let number = self.next.fetch_add(1, Ordering::SeqCst);
+        let mut left = Left {
+            name: format!("notchling-log-in-{at_ms}-{number}"),
+            place: place.key().to_string(),
+            job: None,
+            at_ms,
+        };
+        let _held = self.left.hold(&left.name);
+        self.left.put(&left);
+        left.job = self.sessions.open(place, &left.name).ok().flatten();
+        let checks = match left.job {
+            Some(_) => RENEW_CHECKS,
+            None => 1,
+        };
+        if left.job.is_some() {
+            self.left.put(&left);
+            self.update(&place.account, |run| run.job = left.job.clone());
+        }
+        let seen = self.recheck(place, checks);
+        if self.clean_held(&left, CLEAN_CHECKS) {
+            self.update(&place.account, |run| run.job = None);
+        }
+        seen
+    }
+
+    fn clean(&self, left: &Left, times: u32) {
+        if let Some(_held) = self.left.hold(&left.name) {
+            self.clean_held(left, times);
+        }
+    }
+
+    fn clean_held(&self, left: &Left, times: u32) -> bool {
+        let old = (self.clock)() - left.at_ms >= GONE_AFTER_MS;
+        for turn in 0..times {
+            if turn > 0 {
+                (self.pause)(GAP_MS);
+            }
+            let job = left.job.clone().or_else(|| self.sessions.find(&left.name));
+            let used = job.as_deref().map_or(Used::Gone, |j| self.sessions.used(j));
+            match (used, job) {
+                (Used::Yes, _) => {
+                    self.left.forget(&left.name);
+                    return false;
+                }
+                (Used::No, Some(job)) => {
+                    let closed = self.sessions.close(&job);
+                    if closed {
+                        self.left.forget(&left.name);
+                    }
+                    return closed;
+                }
+                (Used::Gone, _) if old => {
+                    self.left.forget(&left.name);
+                    return false;
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn sign_in(&self, place: &Place) -> Ended {
+        let page = match self.desk.sign_in(place) {
             Ok(page) => page,
             Err(why) => return failed(&why),
         };
+        if !self.desk.open(&page.url) {
+            self.desk.cancel();
+            return failed(&Why::plain(words::login_no_page()));
+        }
         self.update(&place.account, |run| {
             run.state = State::SignIn;
             run.url = Some(page.url.clone());
@@ -312,31 +516,13 @@ impl Logins {
         });
         self.desk.changed();
         match (page.wait)() {
-            SignedIn::Yes => match self.desk.check(&place.account) {
-                Check::Expired => failed(words::login_still_expired()),
+            SignedIn::Yes => match self.desk.check(place) {
+                Check::Expired => failed(&Why::plain(words::login_still_expired())),
+                Check::NotHere(why) => failed(&why),
                 Check::Good | Check::Unreadable(_) => signed_in(),
             },
-            SignedIn::Cancelled => (State::Failed, words::login_cancelled().to_string()),
+            SignedIn::Cancelled => (State::Failed, Why::plain(words::login_cancelled())),
             SignedIn::No(why) => failed(&why),
-        }
-    }
-
-    fn recorded(&self) -> HashMap<String, String> {
-        std::fs::read_to_string(self.records.join(RECORD))
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
-    }
-
-    fn record(&self, key: &str, job: Option<&str>) {
-        let _writing = lock(&self.writing);
-        let mut records = self.recorded();
-        match job {
-            Some(job) => records.insert(key.to_string(), job.to_string()),
-            None => records.remove(key),
-        };
-        if std::fs::create_dir_all(&self.records).is_ok() {
-            let _ = std::fs::write(self.records.join(RECORD), json!(records).to_string());
         }
     }
 }

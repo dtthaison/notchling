@@ -4,7 +4,6 @@ use crate::accounts_ops::AccountsOps;
 use crate::acting_ops::{ActingOps, Room};
 use crate::bridge_backend::APPROVAL_WAIT;
 use crate::bridge_ops::BridgeSetup;
-use crate::claude_mcp_ops::{Opener, SystemOpen};
 use crate::control_ops::login::ActingSessions;
 use crate::daemon::BridgeListen;
 use crate::identity::Identifier;
@@ -16,7 +15,7 @@ use crate::outbox_ops::OutboxOps;
 use crate::shells_ops::{Progress, ShellsOps};
 use crate::shells_watch::{candidates_in, ShellsWatch};
 use notchling_engine::control::session::home_of;
-use notchling_engine::limits::renew::ClaudeRenewer;
+use notchling_engine::control::{Command, Launcher};
 use notchling_engine::outbox::OutboxStore;
 use serde_json::Value;
 use std::ffi::OsStr;
@@ -30,6 +29,7 @@ mod tests;
 
 pub(crate) const BRIDGE_PORTS_ENV: &str = "NOTCHLING_BRIDGE_PORTS";
 const MEMORY_RETRY: Duration = Duration::from_millis(100);
+const OPEN_FOR: Duration = Duration::from_secs(15);
 
 pub(crate) fn bridge_listen(
     value: Option<&OsStr>,
@@ -244,15 +244,14 @@ pub(crate) fn attach_logins(
     acting: &Arc<ActingOps>,
     accounts: &Arc<AccountsOps>,
     limits: Arc<ClaudeLimits>,
-    renewer: ClaudeRenewer,
+    launcher: Arc<dyn Launcher>,
     room: Arc<dyn Room>,
     layout: &Layout,
 ) {
     let desk = LiveDesk {
         limits,
         accounts: Arc::downgrade(accounts),
-        renewer: Arc::new(renewer),
-        open: Arc::new(|url| SystemOpen.open(url)),
+        open: Arc::new(move |url| open_page(launcher.as_ref(), url)),
     };
     let logins = Arc::new(Logins::new(
         Arc::new(desk),
@@ -261,7 +260,20 @@ pub(crate) fn attach_logins(
         layout.data_dir.join("login-sessions"),
     ));
     accounts.attach_logins(logins.clone());
+    let left = Arc::downgrade(&logins);
+    acting.acting_switch().watch(Arc::new(move |on| {
+        if let Some(logins) = left.upgrade().filter(|_| on) {
+            logins.sweep();
+        }
+    }));
     acting.attach_logins(logins);
+}
+
+fn open_page(launcher: &dyn Launcher, url: &str) -> bool {
+    cfg!(target_os = "macos")
+        && launcher
+            .run(&Command::new(&["/usr/bin/open", url]), OPEN_FOR)
+            .is_ok_and(|out| out.code == 0)
 }
 
 pub(crate) fn account_asks(

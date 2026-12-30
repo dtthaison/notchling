@@ -484,10 +484,14 @@ impl AccountAsks {
 
 pub(super) fn login_watch(op: &str, reply: &Value) -> Option<Watch> {
     let account = reply["account"].as_str()?.to_string();
-    (op == ops::ACCOUNTS_LOGIN).then_some(Watch::ClaudeLogin { account })
+    (op == ops::ACCOUNTS_LOGIN).then(|| Watch::LogIn {
+        account,
+        run: reply["run"].as_u64(),
+        at_page: reply["state"] == "sign_in",
+    })
 }
 
 pub(super) fn login_result(change: &Value, data: &Value) -> Value {
     json!({"action": "login", "done": true, "account": change["account"],
-        "outcome": data["message"]})
+        "outcome": data["agentMessage"]})
 }

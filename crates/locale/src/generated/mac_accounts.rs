@@ -127,6 +127,52 @@ pub mod words {
             crate::format(Text(0xf828cea7), &[Arg::Str(got), Arg::Str(wanted)])
         }
 
+        pub fn login_other_account(got: &str, wanted: &str) -> String {
+            crate::format(Text(0xabc63dc4), &[Arg::Str(got), Arg::Str(wanted)])
+        }
+
+        pub const LOGIN_OTHER_PRIVATE: Text = Text(0x9ed00aa4);
+
+        pub fn login_other_private() -> &'static str {
+            LOGIN_OTHER_PRIVATE.get()
+        }
+
+        pub const LOGIN_SEE_ROW: Text = Text(0x3480b676);
+
+        pub fn login_see_row() -> &'static str {
+            LOGIN_SEE_ROW.get()
+        }
+
+        pub const LOGIN_MOVED: Text = Text(0xa85731fb);
+
+        pub fn login_moved() -> &'static str {
+            LOGIN_MOVED.get()
+        }
+
+        pub const LOGIN_OWNER_UNKNOWN: Text = Text(0x7b220094);
+
+        pub fn login_owner_unknown() -> &'static str {
+            LOGIN_OWNER_UNKNOWN.get()
+        }
+
+        pub const LOGIN_NO_PAGE: Text = Text(0x79ee74ed);
+
+        pub fn login_no_page() -> &'static str {
+            LOGIN_NO_PAGE.get()
+        }
+
+        pub const LOGIN_OPEN_AGAIN: Text = Text(0x38c7fc6d);
+
+        pub fn login_open_again() -> &'static str {
+            LOGIN_OPEN_AGAIN.get()
+        }
+
+        pub const LOGIN_CANCEL: Text = Text(0xcbf17cca);
+
+        pub fn login_cancel() -> &'static str {
+            LOGIN_CANCEL.get()
+        }
+
         pub fn used_up_week(when: &str) -> String {
             crate::format(Text(0x3eb50124), &[Arg::Str(when)])
         }
@@ -709,6 +755,14 @@ pub(super) const MODULE: Module = Module {
         ("accounts-login-still-expired", Body::Plain("The login still reads as expired. Try Log In again.")),
         ("accounts-login-busy", Body::Plain("Another sign-in is open in the browser. Finish or cancel it first.")),
         ("accounts-login-wrong-account", Body::Parts(&[Part::Lit("You signed in as "), Part::Str(0), Part::Lit(", but this row is "), Part::Str(1), Part::Lit(". Nothing was changed.")])),
+        ("accounts-login-other-account", Body::Parts(&[Part::Str(0), Part::Lit(" is signed in there, not "), Part::Str(1), Part::Lit(". Nothing was changed.")])),
+        ("accounts-login-other-private", Body::Plain("It was another account. The account's row in Notchling says which.")),
+        ("accounts-login-see-row", Body::Plain("The account's row in Notchling says why.")),
+        ("accounts-login-moved", Body::Plain("The account isn't in use there any more. Try again.")),
+        ("accounts-login-owner-unknown", Body::Plain("Couldn't check which account is signed in. Try again.")),
+        ("accounts-login-no-page", Body::Plain("The sign-in page couldn't be opened. Try again.")),
+        ("accounts-login-open-again", Body::Plain("Open Page Again")),
+        ("accounts-login-cancel", Body::Plain("Cancel Sign-In")),
         ("accounts-used-up-week", Body::Parts(&[Part::Lit("Weekly limit used up · resets "), Part::Str(0)])),
         ("accounts-used-up-week-unknown", Body::Plain("Weekly limit used up")),
         ("accounts-used-up-session", Body::Parts(&[Part::Lit("5-hour limit used up · resets "), Part::Str(0)])),

@@ -34,7 +34,23 @@ impl Job {
 
 pub type Added = Arc<dyn Fn() + Send + Sync>;
 pub type Outcome = Box<dyn FnOnce() -> Value + Send>;
-type Keep = Box<dyn FnOnce(&ClaudeAccounts, &Login) -> Result<ClaudeAccount, String> + Send>;
+pub const OTHER_ACCOUNT: &str = "other_account";
+
+pub struct Refused {
+    pub error: String,
+    pub reason: Option<&'static str>,
+}
+
+impl From<String> for Refused {
+    fn from(error: String) -> Refused {
+        Refused {
+            error,
+            reason: None,
+        }
+    }
+}
+
+type Keep = Box<dyn FnOnce(&ClaudeAccounts, &Login) -> Result<ClaudeAccount, Refused> + Send>;
 type Ended = Box<dyn FnOnce(&Job, Value) + Send>;
 
 #[derive(Default)]
@@ -71,7 +87,7 @@ impl SignIns {
         store: Arc<ClaudeAccounts>,
         flag: Arc<SwitchFlag>,
         random: [u8; 64],
-        keep: impl FnOnce(&ClaudeAccounts, &Login) -> Result<ClaudeAccount, String> + Send + 'static,
+        keep: impl FnOnce(&ClaudeAccounts, &Login) -> Result<ClaudeAccount, Refused> + Send + 'static,
     ) -> Result<(String, Outcome), ApiError> {
         let ended: Ended = Box::new(|job, data| job.end(data));
         let (job, url) = self.open(store, flag, random, Box::new(keep), ended)?;
@@ -122,7 +138,10 @@ impl SignIns {
                 let outcome = listen(&listener, &sign_in, &listening, &store, &flag, keep);
                 ended(&listening, outcome);
             })
-            .map_err(|e| ApiError::internal(e.to_string()))?;
+            .map_err(|e| {
+                job.end(json!({"state": "cancelled"}));
+                ApiError::internal(e.to_string())
+            })?;
         Ok((job, url))
     }
 
@@ -226,7 +245,13 @@ fn listen(
         };
         return match keep(store, &oauth) {
             Ok(account) => json!({"state": "added", "account": account_value(&account)}),
-            Err(error) => json!({"state": "failed", "error": error}),
+            Err(refused) => {
+                let mut data = json!({"state": "failed", "error": refused.error});
+                if let Some(reason) = refused.reason {
+                    data["reason"] = json!(reason);
+                }
+                data
+            }
         };
     }
 }

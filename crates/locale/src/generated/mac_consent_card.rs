@@ -749,8 +749,8 @@ pub mod words {
             crate::format(Text(0x1c44e13a), &[Arg::Str(account)])
         }
 
-        pub fn card_fact_account_login(tool: &str, account: &str) -> String {
-            crate::format(Text(0x3389c1b5), &[Arg::Str(tool), Arg::Str(account)])
+        pub fn card_fact_account_login(account: &str, tool: &str) -> String {
+            crate::format(Text(0x3389c1b5), &[Arg::Str(account), Arg::Str(tool)])
         }
 
         pub fn card_fact_lane_name(lane: &str) -> String {
@@ -935,7 +935,7 @@ pub(super) const MODULE: Module = Module {
         ("consent-card-fact-lane-close", Body::Parts(&[Part::Lit("Close the lane of "), Part::Str(0)])),
         ("consent-card-fact-lane-switch", Body::Parts(&[Part::Lit("The lane of "), Part::Str(0), Part::Lit(" signs in as "), Part::Str(1), Part::Lit(" instead")])),
         ("consent-card-fact-lane-service", Body::Parts(&[Part::Lit("Restart the background service of the lane of "), Part::Str(0), Part::Lit(", so it makes a new key")])),
-        ("consent-card-fact-account-login", Body::Parts(&[Part::Lit("Start a "), Part::Str(0), Part::Lit(" session that runs /login, so "), Part::Str(1), Part::Lit(" can sign in again")])),
+        ("consent-card-fact-account-login", Body::Parts(&[Part::Lit("Log in "), Part::Str(0), Part::Lit(" again: "), Part::Str(1), Part::Lit(" renews the login, and if it can't, a sign-in page opens in your browser")])),
         ("consent-card-fact-lane-name", Body::Parts(&[Part::Lit("The lane that changes: "), Part::Str(0)])),
         ("consent-card-fact-lane-sessions", Body::Parts(&[Part::Lit("Sessions running in that lane now: "), Part::Str(0)])),
         ("consent-card-word-master", Body::Plain("Master")),

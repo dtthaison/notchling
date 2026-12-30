@@ -1,11 +1,27 @@
 use super::profile::{
-    access_token, account_id_from_profile, oauth_account_from_profile, plan_name, valid_id,
+    access_token, account_id_from_profile, is_expired, oauth_account_from_profile, plan_name,
+    valid_id,
 };
-use super::{err, upsert, AccountError, ClaudeAccount, ClaudeAccounts, SAVED_SERVICE};
+use super::{err, upsert, AccountError, ClaudeAccount, ClaudeAccounts, SwitchWhy, LIVE_SERVICE};
 use crate::accounts::Login;
 use notchling_events::kinds::accounts::LoginAction;
 use notchling_events::kinds::choices::DoneOrFailed;
 use serde_json::{json, Value};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoginSeat {
+    Main,
+    Lane,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SeatLogin {
+    Own,
+    SignedOut,
+    Other { got: String, wanted: String },
+    Unknown,
+    Moved,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SignInError {
@@ -38,7 +54,24 @@ impl SignedInAs {
     }
 }
 
+fn holds_token(oauth: &Login) -> bool {
+    let has = |key: &str| oauth.str(key).is_some_and(|token| !token.is_empty());
+    has("accessToken") || has("refreshToken")
+}
+
 impl ClaudeAccounts {
+    fn email_of(&self, id: &str) -> String {
+        self.saved_list()
+            .into_iter()
+            .find(|a| a.id == id)
+            .map_or_else(|| id.to_string(), |a| a.email)
+    }
+
+    fn live_login(&self) -> Result<Option<Login>, AccountError> {
+        let live = self.env.keys.read_json(LIVE_SERVICE, &self.env.keys.user)?;
+        Ok(live.and_then(|l| l.object("claudeAiOauth")))
+    }
+
     pub(super) fn signed_in_as(&self, oauth: &Login) -> Result<SignedInAs, AccountError> {
         let unreadable = || err("Signed in, but couldn't read the account's profile. Try again.");
         let access = access_token(oauth).ok_or_else(unreadable)?;
@@ -74,31 +107,34 @@ impl ClaudeAccounts {
         Ok(fresh.account())
     }
 
-    pub fn sign_in_again(&self, id: &str, oauth: &Login) -> Result<ClaudeAccount, SignInError> {
+    pub fn sign_in_again(
+        &self,
+        id: &str,
+        seat: LoginSeat,
+        oauth: &Login,
+    ) -> Result<ClaudeAccount, SignInError> {
         if !valid_id(id) {
             return Err(err("That isn't an account id.").into());
         }
         let fresh = self.signed_in_as(oauth)?;
         if fresh.id != id {
-            let wanted = self
-                .saved_list()
-                .into_iter()
-                .find(|a| a.id == id)
-                .map_or_else(|| id.to_string(), |a| a.email);
             return Err(SignInError::OtherAccount {
                 got: fresh.account().email,
-                wanted,
+                wanted: self.email_of(id),
             });
         }
         let mut state = self.lock();
         let mut list = self.saved_list();
         self.capture(&mut state, &mut list)?;
         let lane = self.env.lanes.lane_for_account(id);
-        let main = state.active.as_deref() == Some(id);
+        let main = match state.active.as_deref() {
+            Some(active) => active == id,
+            None => seat == LoginSeat::Main,
+        };
         if let Some(lane) = &lane {
             self.return_login_verified(lane)?;
         }
-        if main {
+        if main && self.live_login()?.as_ref().is_some_and(holds_token) {
             self.live_is_saved(&state)?;
         }
         let account = self.keep_signed_in(&fresh)?;
@@ -115,22 +151,60 @@ impl ClaudeAccounts {
         }
         if main {
             self.activate(id)?;
+            state.active = Some(id.to_string());
+            self.note_active(&mut state, &SwitchWhy::OTHER);
         }
         upsert(&mut list, account.clone());
         self.save_list(&list)?;
         Ok(account)
     }
 
-    pub fn sign_in_worked(&self, id: &str) -> Result<(), AccountError> {
+    pub fn seat_login(&self, id: &str, seat: LoginSeat) -> Result<SeatLogin, AccountError> {
         if !valid_id(id) {
             return Err(err("That isn't an account id."));
         }
         let _state = self.lock();
-        if let Some(lane) = self.env.lanes.lane_for_account(id) {
-            self.return_login(&lane)?;
+        let lane = self.env.lanes.lane_for_account(id);
+        let login = match (seat, &lane) {
+            (LoginSeat::Main, _) => self.live_login()?,
+            (LoginSeat::Lane, Some(lane)) => self.env.lanes.login(&self.env.keys, lane)?,
+            (LoginSeat::Lane, None) => return Ok(SeatLogin::Moved),
+        };
+        let Some(oauth) = login.filter(|oauth| !is_expired(oauth, self.now())) else {
+            return Ok(SeatLogin::SignedOut);
+        };
+        let Some(access) = access_token(&oauth) else {
+            return Ok(SeatLogin::SignedOut);
+        };
+        let Some(profile) = self.profile(&access) else {
+            return Ok(SeatLogin::Unknown);
+        };
+        let Some(who) = account_id_from_profile(&profile) else {
+            return Ok(SeatLogin::Unknown);
+        };
+        if who != id {
+            let info = Login(
+                oauth_account_from_profile(&profile)
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+            return Ok(SeatLogin::Other {
+                got: info.str("emailAddress").unwrap_or("Unknown").to_string(),
+                wanted: self.email_of(id),
+            });
         }
-        if self.env.keys.read_json(SAVED_SERVICE, id)?.is_none() {
+        let _ = self.keep_proven(id, oauth);
+        Ok(SeatLogin::Own)
+    }
+
+    fn keep_proven(&self, id: &str, oauth: Login) -> Result<(), AccountError> {
+        let Some(mut saved) = self.saved_login(id)? else {
             return Ok(());
+        };
+        if saved.object("claudeAiOauth").as_ref() != Some(&oauth) {
+            saved.0.insert("claudeAiOauth".into(), oauth.into_value());
+            self.write_saved(id, &saved)?;
         }
         let mut list = self.saved_list();
         let mut marked = false;

@@ -1,14 +1,14 @@
-use crate::accounts_login::Check;
+use crate::accounts_login::{Check, Why};
 use crate::acting_ops::{now_ms, ActingOps, NoLog};
 use crate::limits_ops::SYNC_EVERY;
 use crate::providers_record::Recorder;
 use crate::switches::SwitchFlag;
-use notchling_engine::accounts::claude::{ClaudeAccounts, SwitchWhy};
+use notchling_engine::accounts::claude::{ClaudeAccounts, LoginSeat, SeatLogin, SwitchWhy};
 use notchling_engine::accounts::http::{HttpRequest, USAGE_URL};
 use notchling_engine::accounts::Secret;
 use notchling_engine::control::job_state_path;
 use notchling_engine::limits::paused::Paused;
-use notchling_engine::limits::renew::{self, LoginRenewer, RenewState, Seat};
+use notchling_engine::limits::renew::{self, Claim, Claims, LoginRenewer, RenewState, Seat};
 use notchling_engine::limits::report::{Bar, BarKind, Group, UsageReport};
 use notchling_engine::limits::sources::{
     stopped_in, AccountInfo, ClaudeSource, LaneInfo, LimitWhy, ProviderAccountInfo, ProviderSource,
@@ -21,6 +21,7 @@ use notchling_engine::providers::{AccountError, AccountProvider};
 
 use notchling_engine::reply::plan as reply_plan;
 use notchling_engine::sessions::AgentTarget;
+use notchling_locale::accounts as words;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
@@ -45,6 +46,7 @@ pub struct ClaudeLimits {
     asked_sign_in: Mutex<HashMap<String, f64>>,
     rechecks: Mutex<HashMap<String, Recheck>>,
     renewer: Option<Arc<dyn LoginRenewer>>,
+    claims: Claims,
     jobs: Option<(
         PathBuf,
         Arc<dyn notchling_engine::delegate::claude_jobs::Pids>,
@@ -54,6 +56,7 @@ pub struct ClaudeLimits {
 
 struct Failure {
     why: String,
+    expired: bool,
     expired_in_use: bool,
     transient: bool,
     token: Option<u64>,
@@ -80,6 +83,7 @@ impl Failure {
     fn new(why: &str) -> Failure {
         Failure {
             why: why.into(),
+            expired: false,
             expired_in_use: false,
             transient: false,
             token: None,
@@ -99,6 +103,7 @@ impl ClaudeLimits {
             asked_sign_in: Mutex::new(HashMap::new()),
             rechecks: Mutex::new(HashMap::new()),
             renewer: None,
+            claims: Claims::default(),
             jobs: None,
             now: Arc::new(now_secs),
         }
@@ -132,12 +137,16 @@ impl ClaudeLimits {
         if self.in_use(id) {
             Failure {
                 why: "Its login has expired. Claude Code renews it the next time it runs.".into(),
+                expired: true,
                 expired_in_use: true,
                 transient: false,
                 token: None,
             }
         } else {
-            Failure::new("The saved login has expired. Add the account again to sign in.")
+            Failure {
+                expired: true,
+                ..Failure::new("The saved login has expired. Add the account again to sign in.")
+            }
         }
     }
 
@@ -168,6 +177,7 @@ impl ClaudeLimits {
             }),
             None => Err(Failure {
                 why: format!("Anthropic answered with an error ({}).", reply.status),
+                expired: false,
                 expired_in_use: false,
                 transient: reply.status == 429 || reply.status >= 500,
                 token: None,
@@ -232,22 +242,72 @@ impl ClaudeLimits {
             .is_none_or(|last| last.hash != hash || now >= last.next)
     }
 
-    pub fn read_login(&self, id: &str) -> Check {
+    pub fn read_login(&self, id: &str, seat: LoginSeat) -> Check {
         if let Err(off) = self.accounts.check() {
-            return Check::Unreadable(off.message);
+            return Check::Unreadable(Why::plain(&off.message));
         }
         let _ = self.store.sync();
-        self.read(id, (self.now)());
-        let why = lock(&self.errors).get(id).cloned();
-        let Some(why) = why else {
-            let _ = self.store.sign_in_worked(id);
-            self.login_worked(id);
-            return Check::Good;
+        if let Some(why) = self.moved(id, seat) {
+            return Check::NotHere(why);
+        }
+        let now = (self.now)();
+        let usage = match self.fetch(id, now) {
+            Ok(usage) => usage,
+            Err(failure) => {
+                let said = match failure.expired {
+                    true => Check::Expired,
+                    false => Check::Unreadable(Why::plain(&failure.why)),
+                };
+                self.settle(id, now, Err(failure));
+                return said;
+            }
         };
-        if lock(&self.expired).contains(id) {
-            Check::Expired
-        } else {
-            Check::Unreadable(why)
+        match self.store.seat_login(id, seat) {
+            Ok(SeatLogin::Own) => {
+                self.settle(id, now, Ok(usage));
+                self.login_worked(id);
+                Check::Good
+            }
+            Ok(SeatLogin::SignedOut) => Check::Expired,
+            Ok(SeatLogin::Other { got, wanted }) => Check::NotHere(Why::other_account(
+                &words::login_other_account(&got, &wanted),
+            )),
+            Ok(SeatLogin::Moved) => Check::NotHere(Why::plain(words::login_moved())),
+            Ok(SeatLogin::Unknown) => Check::Unreadable(Why::plain(words::login_owner_unknown())),
+            Err(why) => Check::Unreadable(Why::private(&why.0)),
+        }
+    }
+
+    fn moved(&self, id: &str, seat: LoginSeat) -> Option<Why> {
+        if seat == LoginSeat::Lane {
+            let held = self.store.lanes().iter().any(|l| l.account_id == id);
+            return (!held).then(|| Why::plain(words::login_moved()));
+        }
+        let snap = self.store.snapshot();
+        let active = snap.active.filter(|active| active != id)?;
+        let email = |id: &str| {
+            let saved = snap.accounts.iter().find(|a| a.id == id);
+            saved.map(|a| a.email.clone()).unwrap_or_default()
+        };
+        let (got, wanted) = (email(&active), email(id));
+        Some(Why::other_account(&words::login_other_account(
+            &got, &wanted,
+        )))
+    }
+
+    pub fn claim(&self, config_dir: Option<&str>) -> Option<Claim> {
+        self.claims.take(config_dir)
+    }
+
+    pub fn seat_busy(&self, config_dir: Option<&str>) -> bool {
+        self.renewer
+            .as_deref()
+            .is_none_or(|renewer| renewer.busy(config_dir))
+    }
+
+    pub fn renew_seat(&self, config_dir: Option<&str>) {
+        if let Some(renewer) = self.renewer.as_deref() {
+            let _ = renewer.renew(config_dir);
         }
     }
 
@@ -268,18 +328,28 @@ impl ClaudeLimits {
             return;
         };
         let expired = lock(&self.expired).clone();
-        let picked = renew::targets(&self.seats(), &expired, |dir| renewer.busy(dir));
+        let picked: Vec<(Seat, Claim)> =
+            renew::targets(&self.seats(), &expired, |dir| renewer.busy(dir))
+                .into_iter()
+                .filter_map(|seat| {
+                    let claim = self.claim(seat.config_dir.as_deref())?;
+                    Some((seat, claim))
+                })
+                .collect();
         if picked.is_empty() {
             return;
         }
         lock(&self.renewal).extend(
             picked
                 .iter()
-                .map(|s| (s.account.clone(), (RenewState::Renewing, 0.0))),
+                .map(|(s, _)| (s.account.clone(), (RenewState::Renewing, 0.0))),
         );
         std::thread::scope(|scope| {
-            for seat in &picked {
-                scope.spawn(move || self.renew_one(renewer, seat));
+            for (seat, claim) in picked {
+                scope.spawn(move || {
+                    let _claim = claim;
+                    self.renew_one(renewer, &seat);
+                });
             }
         });
     }

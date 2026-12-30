@@ -1,4 +1,4 @@
-use super::{bridge_listen, shells_ops};
+use super::{bridge_listen, open_page, shells_ops};
 use crate::acting::Acting;
 use crate::consent_testkit::{agent_caller, verified};
 use crate::daemon::BridgeListen;
@@ -9,6 +9,7 @@ use crate::op_group::OpGroup;
 use crate::shells_ops::ShellsOps;
 use crate::shells_watch::{Candidate, Candidates, ShellsWatch};
 use crate::vault_caller::SystemProcesses;
+use notchling_engine::control::{FakeLauncher, LaunchError, LaunchOutput};
 use notchling_engine::transcript::conversation;
 use notchling_local_api::{bind_identity, ops};
 use serde_json::json;
@@ -50,6 +51,20 @@ fn only_any_from_a_cargo_build_over_a_data_root_moves_the_bridge_to_loopback() {
             }
         }
     }
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_sign_in_page_counts_as_open_only_when_open_says_so() {
+    let url = "https://claude.com/cai/oauth/authorize?x=1";
+    let launcher = FakeLauncher::new();
+    launcher.push_output(Ok(LaunchOutput::ok("")));
+    launcher.push_output(Ok(LaunchOutput::failed(1, "")));
+    launcher.push_output(Err(LaunchError::Timeout(15)));
+    let opened: Vec<bool> = (0..3).map(|_| open_page(&launcher, url)).collect();
+    assert_eq!(opened, [true, false, false]);
+    let commands = launcher.commands();
+    assert!(commands.iter().all(|c| c.argv.last().unwrap() == url));
 }
 
 #[test]

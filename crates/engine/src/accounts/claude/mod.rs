@@ -9,7 +9,7 @@ mod tokens;
 
 pub use crate::providers::SwitchWhy;
 pub use lanes_side::MoveAllAccounts;
-pub use signin_again::SignInError;
+pub use signin_again::{LoginSeat, SeatLogin, SignInError};
 pub use swap::{lane_heir, LaneMove, LaneSwap, Switched};
 pub use tokens::Renewal;
 

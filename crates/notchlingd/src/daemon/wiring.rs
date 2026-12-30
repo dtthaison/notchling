@@ -616,10 +616,7 @@ impl Wired {
             &acting,
             &accounts,
             claude_limits.clone(),
-            ClaudeRenewer::new(
-                Arc::new(RealLauncher::with_claude(claude.clone())),
-                layout.roots(),
-            ),
+            Arc::new(RealLauncher::with_claude(claude.clone())),
             tapped.clone(),
             layout,
         );
