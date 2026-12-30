@@ -116,6 +116,18 @@ pub mod words {
         pub fn review_held_no_model() -> &'static str {
             REVIEW_HELD_NO_MODEL.get()
         }
+
+        pub const REVIEW_HELD_SIGN_IN: Text = Text(0x78855ca0);
+
+        pub fn review_held_sign_in() -> &'static str {
+            REVIEW_HELD_SIGN_IN.get()
+        }
+
+        pub const REVIEW_HELD_HIT: Text = Text(0x07b19dc2);
+
+        pub fn review_held_hit() -> &'static str {
+            REVIEW_HELD_HIT.get()
+        }
     }
 }
 
@@ -147,6 +159,8 @@ pub(super) const MODULE: Module = Module {
         ("bots-review-held-off", Body::Plain("Turned off in Settings → Delegation.")),
         ("bots-review-held-cant-confine", Body::Plain("It can't review without running commands.")),
         ("bots-review-held-no-model", Body::Plain("No model or account is set up to review with it.")),
+        ("bots-review-held-sign-in", Body::Plain("An account needs signing in again.")),
+        ("bots-review-held-hit", Body::Plain("An account reached a usage limit that hasn't reset yet.")),
     ],
     translated: &[
     ],

@@ -322,6 +322,9 @@ impl GithubWatch {
         now_ms: i64,
         tick: &mut Tick,
     ) {
+        if watch.pending.is_empty() {
+            self.verifier.free(&target.project);
+        }
         let settings = self
             .store
             .verify_settings(&target.project)

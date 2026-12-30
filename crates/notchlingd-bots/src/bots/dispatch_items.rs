@@ -59,7 +59,7 @@ impl Dispatcher {
                 let Some(state) = state_of(trigger) else {
                     continue;
                 };
-                let Ok(items) = self
+                let Ok(mut items) = self
                     .parts
                     .store
                     .list_items(Some(&instance.project), Some(state))
@@ -67,6 +67,16 @@ impl Dispatcher {
                     report.skip(Why::Store);
                     continue;
                 };
+                if state == State::Building && trigger.recipe.starts_with(BUILD_PREFIX) {
+                    let listed = self
+                        .parts
+                        .store
+                        .list_items(Some(&instance.project), Some(State::Review));
+                    match listed {
+                        Ok(reviewing) => items.extend(reviewing),
+                        Err(_) => report.skip(Why::Store),
+                    }
+                }
                 for item in items {
                     if item.held
                         || resumed.contains(&item.id)
@@ -172,6 +182,13 @@ impl Dispatcher {
         {
             return;
         }
+        let reviewing = building && item.state == State::Review;
+        let wait = reviewing
+            .then(|| recipe.review_wait(&self.parts.store, &item.id, now))
+            .flatten();
+        if reviewing && wait.is_none() {
+            return;
+        }
         let counted = if building {
             self.parts.store.build_attempts(&item.id)
         } else {
@@ -206,8 +223,18 @@ impl Dispatcher {
             self.skip_fire(trigger, now, why, report);
             return;
         }
+        if let Some(Err((why, said))) = wait {
+            self.note_skip(trigger, now, why, report);
+            self.record_hold(&trigger.id, now, why, Some(said));
+            return;
+        }
         let items = vec![item.id.clone()];
-        if let Err(why) = self.admit(instance, recipe.as_ref(), &items, now) {
+        let target = if reviewing {
+            (crate::bots_digest::TOOL.to_string(), String::new())
+        } else {
+            recipe.target()
+        };
+        if let Err(why) = self.admit_on((true, target), instance, recipe.as_ref(), &items, now) {
             self.skip_fire(trigger, now, why, report);
             return;
         }

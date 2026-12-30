@@ -10,11 +10,13 @@ use crate::bots_recipe::Recipes;
 use crate::bots_review::poll::tests::{pulls, DIFF, PULLS, SHA_A, WAIT};
 use crate::bots_review::poll::ReviewPoll;
 use crate::bots_review::{ReviewHeads, BOT};
+use crate::late_emit::Events;
 use crate::switches::Switches;
 use notchling_engine::delegate::pool::PoolAccount;
 use notchling_engine::delegate::quota::{self, Detected, Pool, Quota, Window};
 use notchling_engine::delegate::quota_switch::{ModelQuota, Progress};
 use notchling_engine::limits::delegate_quota::Entry;
+use notchling_events::{FieldValue, MemorySink, Salt};
 use notchling_work::bots::outputs::OutputStore;
 use notchling_work::bots::review_state::ProjectRepo;
 use notchling_work::bots::templates::HEADS_RECIPE;
@@ -155,6 +157,7 @@ struct World {
     dispatcher: Arc<Dispatcher>,
     poll: Arc<ReviewPoll>,
     clock: Arc<FakeClock>,
+    make: MakeDeps,
 }
 
 impl Drop for World {
@@ -180,6 +183,14 @@ fn agy_models() -> String {
 }
 
 fn world() -> World {
+    world_with(vec![hit_on_the_account_in_use()], agy_reply(MERGE))
+}
+
+fn world_with(hits: Vec<Entry>, agy: Arc<FakeAcpSpawner>) -> World {
+    world_logging(hits, agy, None)
+}
+
+fn world_logging(hits: Vec<Entry>, agy: Arc<FakeAcpSpawner>, events: Option<Events>) -> World {
     let root = temp_dir();
     delegation(&root, "delegateCodex", json!(false));
     delegation(
@@ -198,10 +209,9 @@ fn world() -> World {
     let daemon = Arc::new(Daemon {
         quota_dir,
         claude: Mutex::new(claude_accounts()),
-        hits: vec![hit_on_the_account_in_use()],
+        hits,
     });
     let claude = Arc::new(FakeClaudeSpawner::new());
-    let agy = agy_reply(MERGE);
     let made = folders(&root);
     let agy_bin = root.join("fake-agy").to_string_lossy().into_owned();
     let claude_bin = root.join("fake-claude");
@@ -219,7 +229,7 @@ fn world() -> World {
         deps
     });
     let reviewer = Arc::new(
-        RealReviewer::with_deps(folders(&root), make, root.join("work"))
+        RealReviewer::with_deps(folders(&root), make.clone(), root.join("work"))
             .with_account(claude_call())
             .with_limits(daemon.clone()),
     );
@@ -296,7 +306,7 @@ fn world() -> World {
         plans: Arc::new(NoPlanCards),
         jitter: Arc::new(FixedJitter(2 * JITTER_LOW_MS)),
         switches: switches.clone(),
-        events: None,
+        events,
     });
     switches.bots.set(true);
     let poll = ReviewPoll::new(store.clone(), &dispatcher);
@@ -309,6 +319,7 @@ fn world() -> World {
         dispatcher,
         poll,
         clock,
+        make,
     }
 }
 
@@ -415,3 +426,140 @@ fn a_held_reviewer_says_when_no_claude_account_may_do_delegated_work() {
     assert!(said.contains(none), "{said}");
     assert!(w.claude.specs().is_empty());
 }
+
+impl World {
+    fn release(&self, at: i64) {
+        self.clock.set(at);
+        self.dispatcher.tick();
+        assert!(self.dispatcher.wait_idle(WAIT), "the run ends in time");
+    }
+}
+
+#[test]
+fn claude_failures_beside_a_skipped_tool_do_not_give_up_the_pull_request() {
+    let w = world();
+    for _ in 0..2 {
+        w.claude.push(FakeRun::ok(&[]).exiting(1));
+    }
+    w.tick(START);
+    w.tick(START + 2 * DEFAULT_WAIT_MS);
+    w.release(now_ms() + 3 * DEFAULT_WAIT_MS);
+    assert!(!w.store.has_head_review("p1", SHA_A).unwrap());
+    assert_eq!(w.claude.specs().len(), 2);
+    let said = w.held().expect("held").1;
+    assert_eq!(said, "The model's usage limit was reached.");
+
+    w.claude.push(claude_reply(MERGE));
+    w.release(now_ms() + 6 * DEFAULT_WAIT_MS);
+    assert!(w.reviewed());
+}
+
+#[test]
+fn a_run_parked_on_a_long_limit_looks_at_every_tool_again_within_the_hour() {
+    let out = agy_spawner_offering("gemini-helium", |h, m| {
+        h.push(&json!({"jsonrpc": "2.0", "id": m["id"],
+            "error": {"code": -32000, "message": "Individual quota reached. Resets in 5d"}}));
+    });
+    let w = world_with(Vec::new(), out);
+    delegation(&w.root, "delegateClaude", json!(false));
+    w.tick(START);
+    assert!(!w.reviewed());
+    let limited = "The model's usage limit was reached.".to_string();
+    assert_eq!(w.held(), Some((START, limited)));
+
+    let later = now_ms() + 2 * DEFAULT_WAIT_MS;
+    w.release(later);
+    let off = "Claude: Turned off in Settings → Delegation.";
+    let said = w.held().expect("held").1;
+    let each = said.starts_with("Antigravity: ") && said.contains(OFF_CODEX);
+    assert!(each && said.contains(off), "{said}");
+
+    delegation(&w.root, "delegateClaude", json!(true));
+    w.claude.push(claude_reply(MERGE));
+    w.release(later + MINUTE);
+    assert!(w.reviewed(), "{:?}", w.held());
+}
+
+#[test]
+fn claude_turned_off_in_models_and_costs_is_not_started_from_the_kept_list() {
+    let w = world();
+    w.daemon.accounts(Vec::new());
+    assert!(w.tick(START).is_empty());
+    delegation(&w.root, "costClaude", json!(false));
+    w.daemon.accounts(claude_accounts());
+    w.claude.push(claude_reply(MERGE));
+    assert!(w.tick(START + MINUTE).is_empty());
+    assert!(w.claude.specs().is_empty());
+}
+
+fn held_on(helper: PoolAccount) -> String {
+    let w = world();
+    let in_use = PoolAccount {
+        reachable: false,
+        ..seat("main", true, 67.0, 46.0)
+    };
+    w.daemon.accounts(vec![in_use, helper]);
+    assert!(w.tick(START).is_empty());
+    w.held().expect("held").1
+}
+
+#[test]
+fn a_hold_says_a_claude_account_needs_signing_in_and_not_that_a_limit_was_reached() {
+    let said = held_on(PoolAccount {
+        login_failed: true,
+        ..seat("acct-1", false, 10.0, 10.0)
+    });
+    let why = "Claude: An account needs signing in again.";
+    assert!(said.contains(why) && !said.contains("60%"), "{said}");
+}
+
+#[test]
+fn a_hold_says_a_claude_account_has_a_recorded_limit_however_low_its_figures() {
+    let hit = ModelQuota {
+        out: quota::Out {
+            pool: "Claude Code".to_string(),
+            what: "limit".to_string(),
+            resets_at: Some(now_secs() + 86_400.0),
+        },
+        model: None,
+        expires_at: now_secs() + 86_400.0,
+        recorded_at: None,
+    };
+    let said = held_on(PoolAccount {
+        hits: vec![hit],
+        ..seat("acct-1", false, 10.0, 10.0)
+    });
+    let why = "Claude: An account reached a usage limit that hasn't reset yet.";
+    assert!(said.contains(why) && !said.contains("60%"), "{said}");
+}
+
+#[test]
+fn a_refusal_the_poll_used_to_drop_is_recorded_once_with_its_reason() {
+    let sink = Arc::new(MemorySink::new());
+    let events = Events::fixed(sink.clone(), Salt([3; 32]));
+    let w = world_logging(Vec::new(), agy_reply(MERGE), Some(events));
+    let said = || -> Vec<&'static str> {
+        let logged = sink.events();
+        let why = logged.iter().filter_map(|e| match e.fields.get("why") {
+            Some(FieldValue::Name(why)) => Some(*why),
+            _ => None,
+        });
+        why.collect()
+    };
+    w.store.set_paused(Some("p1"), true).unwrap();
+    for minute in 0..3 {
+        assert!(w.tick(START + minute * MINUTE).is_empty());
+    }
+    assert_eq!(said(), ["paused"]);
+
+    w.store.set_paused(Some("p1"), false).unwrap();
+    assert!(w.store.set_trigger_on("heads", false).unwrap());
+    assert!(w.tick(START + 4 * MINUTE).is_empty());
+    assert_eq!(said(), ["paused", "no_trigger"]);
+}
+
+#[path = "verify_room_tests.rs"]
+mod verifier;
+
+#[path = "build_room_tests.rs"]
+mod builder;

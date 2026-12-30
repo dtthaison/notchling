@@ -1,0 +1,240 @@
+use super::*;
+use crate::bots_recipe::CancelToken;
+use crate::bots_verify::tests::{rig, Rig, NOW_MS, OTHER, PROJECT, REPO};
+use crate::bots_verify::{Ran, ReproError, ReproRequest, Reproducer, Verifier};
+use crate::bots_verify_heads::{bug_repro_of_folder, VerifyHeads};
+use crate::bots_verify_repro::real::DelegateWriter;
+use crate::bots_verify_repro::ReproWriter;
+use notchling_engine::forge::FakeForge;
+use notchling_work::bots::templates::VERIFY_HEADS_RECIPE;
+use notchling_work::bots::verdict_state::VerdictRow;
+use notchling_work::github::watch::{Event, EventKind, RepoWatch};
+
+const BUG: &str = r#"{"class":"bug","missing":[]}"#;
+const TITLE: &str = "Chat window crashes on paste";
+const NO_ACCOUNT: &str = "Claude: No free account is available.";
+
+#[derive(Default)]
+struct Writer {
+    held: Mutex<Option<String>>,
+}
+
+impl Reproducer for Writer {
+    fn held(&self) -> Option<String> {
+        self.held.lock().unwrap().clone()
+    }
+
+    fn reproduce(&self, _request: &ReproRequest, _cancel: &CancelToken) -> Result<Ran, ReproError> {
+        Err(ReproError::Failed)
+    }
+}
+
+struct Judged {
+    w: World,
+    r: Rig,
+    writer: Arc<Writer>,
+    verifier: Arc<Verifier>,
+    watch: RepoWatch,
+}
+
+fn judged(tag: &str) -> Judged {
+    let w = world();
+    let r = rig(tag);
+    r.put(7, TITLE);
+    r.lists(&[(7, TITLE)], &[]);
+    let writer = Arc::new(Writer::default());
+    let verifier = Verifier::new(
+        r.ops.store.clone(),
+        r.github.clone(),
+        w.reviewer.clone(),
+        writer.clone(),
+        Arc::new(|job| job()),
+        Arc::new(|| NOW_MS),
+    );
+    w.dispatcher.bind_verifier(&verifier);
+    let mut watch = RepoWatch::default();
+    let event = Event {
+        kind: EventKind::IssueNew,
+        repo: REPO.into(),
+        number: 7,
+        updated_at: "2026-12-01T10:00:00Z".into(),
+    };
+    watch.queue(&event, false);
+    r.ops.store.put_watch_state(REPO, &watch.to_json()).unwrap();
+    Judged {
+        w,
+        r,
+        writer,
+        verifier,
+        watch,
+    }
+}
+
+impl Judged {
+    fn look(&mut self) {
+        let target = self.r.target();
+        let issue = self.verifier.fetch(&target, 7).unwrap();
+        self.verifier
+            .start_pending(&target, issue, &mut self.watch, NOW_MS)
+            .unwrap();
+    }
+
+    fn row(&self) -> Option<VerdictRow> {
+        self.r.stored(7)
+    }
+
+    fn held(&self) -> Option<String> {
+        let held = self.w.dispatcher.verifier_held(PROJECT);
+        held.map(|(_, why)| why)
+    }
+}
+
+#[test]
+fn a_verifier_held_on_its_first_tool_judges_with_the_next() {
+    let j = judged("verify-next-tool");
+    j.w.claude.push(claude_reply(OTHER));
+    j.verifier.start(&j.r.target(), 7).unwrap();
+    assert_eq!(j.w.claude.specs().len(), 1);
+    assert_eq!(j.row().expect("a verdict").outcome, "other");
+    assert_eq!(j.held(), None);
+}
+
+#[test]
+fn a_verifier_with_no_room_waits_names_each_tool_and_starts_by_itself() {
+    let mut j = judged("verify-no-room");
+    j.w.daemon.accounts(Vec::new());
+    j.look();
+    assert!(j.row().is_none());
+    let said = format!("{AGY_OUT} {NO_ACCOUNT} {OFF_CODEX}");
+    assert_eq!(j.held(), Some(said));
+    assert!(j.w.claude.specs().is_empty());
+
+    j.w.daemon.accounts(claude_accounts());
+    j.w.claude.push(claude_reply(OTHER));
+    j.look();
+    assert_eq!(j.row().expect("a verdict").outcome, "other");
+    assert_eq!(j.held(), None);
+}
+
+#[test]
+fn a_person_who_asks_a_verifier_with_no_room_is_told_it_did_not_run() {
+    let j = judged("verify-asked-no-room");
+    j.w.daemon.accounts(Vec::new());
+    j.verifier.start(&j.r.target(), 7).unwrap();
+    assert_eq!(j.row().expect("a row").detail, "limit_reached");
+    assert!(j.w.claude.specs().is_empty());
+}
+
+#[test]
+fn a_bug_waits_for_a_test_writer_with_room_and_is_not_judged_again_meanwhile() {
+    let mut j = judged("verify-no-writer");
+    *j.writer.held.lock().unwrap() = Some("Claude: no room to write.".into());
+    j.w.claude.push(claude_reply(BUG));
+    j.look();
+    j.look();
+    assert!(j.row().is_none());
+    assert_eq!(j.w.claude.specs().len(), 1);
+    assert_eq!(j.held().as_deref(), Some("Claude: no room to write."));
+
+    *j.writer.held.lock().unwrap() = None;
+    j.w.claude.push(claude_reply(BUG));
+    j.look();
+    assert_eq!(j.row().expect("a verdict").outcome, "failed");
+    assert_eq!(j.held(), None);
+}
+
+#[test]
+fn the_pull_request_check_of_a_held_verifier_names_each_tool() {
+    let j = judged("verify-heads-held");
+    j.w.daemon.accounts(Vec::new());
+    let heads = Arc::new(VerifyHeads::new(j.r.github.clone(), bug_repro_of_folder()));
+    heads.bind(j.verifier.clone(), Arc::new(FakeForge::new()));
+    j.w.store
+        .upsert_instance(&Instance {
+            bot: "verifier".into(),
+            project: "p1".into(),
+            organization: "personal".into(),
+            level: Level::Active,
+            follow: Follow::Pin,
+            template: TemplateRef {
+                id: "maintainer".into(),
+                version: 1,
+                hash: "h".into(),
+            },
+        })
+        .unwrap();
+    j.w.store
+        .upsert_grant(&Grant {
+            bot: "verifier".into(),
+            project: "p1".into(),
+            tools: Vec::new(),
+            paths: Vec::new(),
+            network: Vec::new(),
+            commands: Vec::new(),
+            card_id: "c2".into(),
+            expires_at: 1 << 50,
+        })
+        .unwrap();
+    let trigger = Trigger {
+        id: "verify-heads".into(),
+        bot: "verifier".into(),
+        project: "p1".into(),
+        kind: TriggerKind::Manual,
+        recipe: VERIFY_HEADS_RECIPE.into(),
+        active_hours: None,
+        overlap: Overlap::Skip,
+        catch_up: CatchUp::Merge,
+        budget_share: 0,
+        on: true,
+        since: 0,
+    };
+    j.w.store.add_trigger(&trigger).unwrap();
+    let switches = Arc::new(Switches::off());
+    let dispatcher = Dispatcher::new(Parts {
+        store: j.w.store.clone(),
+        clock: j.w.clock.clone(),
+        limits: j.w.daemon.clone(),
+        recipes: Arc::new(Recipes::new().with(heads)),
+        notices: Arc::new(NoNotices),
+        cards: Arc::new(NoCards),
+        plans: Arc::new(NoPlanCards),
+        jitter: Arc::new(FixedJitter(2 * JITTER_LOW_MS)),
+        switches: switches.clone(),
+        events: None,
+    });
+    switches.bots.set(true);
+    let started = dispatcher.run_now("verifier", "p1", VERIFY_HEADS_RECIPE, None);
+    assert!(started.is_err());
+    let said = dispatcher.hold_of(&trigger).expect("held").1;
+    assert_eq!(said, format!("{AGY_OUT} {NO_ACCOUNT} {OFF_CODEX}"));
+    dispatcher.close();
+}
+
+#[test]
+fn the_test_writer_passes_the_same_start_check_as_every_other_run() {
+    let w = world();
+    let folders = folders(&w.root);
+    let work = w.root.join("writer");
+    let writer = DelegateWriter::with_deps(folders, w.make.clone(), work, Some(claude_call()))
+        .with_limits(w.daemon.clone());
+    let tree = w.root.join("tree");
+    std::fs::create_dir_all(&tree).unwrap();
+    let write = || {
+        let budget = std::time::Duration::from_secs(30);
+        writer.write(&tree, "t1", "brief", budget, &CancelToken::new())
+    };
+
+    w.daemon.accounts(Vec::new());
+    assert!(writer.enforced());
+    let agy = "Antigravity: It can't write a test without running commands.";
+    let said = format!("{NO_ACCOUNT} {OFF_CODEX} {agy}");
+    assert_eq!(writer.held(), Some(said));
+    assert_eq!(write(), Err(ReproError::Unavailable));
+    assert!(w.claude.specs().is_empty());
+
+    w.daemon.accounts(claude_accounts());
+    w.claude.push(claude_reply("{}"));
+    assert_eq!(writer.held(), None);
+    assert_eq!(write(), Err(ReproError::Failed));
+    assert_eq!(w.claude.specs().len(), 1);
+}

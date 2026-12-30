@@ -95,18 +95,30 @@ impl Verifier {
             if !same {
                 self.follow_edit(target, queued, &issue);
             }
-            return HeadVerdict::Row(Box::new(self.judge_as(target, &issue, others, false)));
+            if self.no_room(target, &issue, false) {
+                return HeadVerdict::Busy;
+            }
+            let row = self.judge_as(target, &issue, others, false);
+            return row.map_or(HeadVerdict::Busy, |row| HeadVerdict::Row(Box::new(row)));
         }
         if grant.is_some_and(|g| same && !g.valid(self, target, &issue)) {
             return unused(HeadVerdict::Busy);
         }
-        if !(0..TRIES).any(|_| self.admit(target, &issue, None, ticket).is_ok()) {
+        let waits = || {
             if matches!(why, Why::Asked) && unseen() {
                 self.did_not_run(target, queued, NO_ROOM);
             }
-            return unused(HeadVerdict::Busy);
+            unused(HeadVerdict::Busy)
+        };
+        let allowed = grant.is_some() && same;
+        if self.no_room(target, &issue, allowed)
+            || !(0..TRIES).any(|_| self.admit(target, &issue, None, ticket).is_ok())
+        {
+            return waits();
         }
-        let row = self.judge_as(target, &issue, others, grant.is_some() && same);
+        let Some(row) = self.judge_as(target, &issue, others, allowed) else {
+            return waits();
+        };
         let unavailable = row.outcome == Outcome::Unverified.as_str() && self.reproducer.ready();
         let found = HeadVerdict::Row(Box::new(row));
         if same && unavailable {

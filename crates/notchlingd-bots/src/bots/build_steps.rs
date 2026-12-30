@@ -468,11 +468,7 @@ impl Flow {
                 diff: stat.diff,
                 spec: item.spec.clone().unwrap_or_default(),
                 checks: self.proof.checks.clone(),
-                writer: ModelPick {
-                    tool: self.proof.writer.tool.clone(),
-                    model: self.proof.writer.model.clone(),
-                    effort: self.proof.writer.effort.clone(),
-                },
+                writer: super::writer_of(&self.proof),
             },
             &self.cancel,
         ) {
@@ -504,8 +500,21 @@ impl Flow {
         Next::Continue
     }
 
+    fn review_waits(&self) -> bool {
+        let now = self.ctx.clock.now_ms();
+        super::review_capped(&self.ctx.store, &self.ctx.instance.project, now)
+            || self
+                .parts
+                .review
+                .held(&super::writer_of(&self.proof))
+                .is_some()
+    }
+
     fn review_failed(&self, item: &WorkItem, reason: &str) -> Next {
         match reason {
+            "limit" | "capped" | "no_pick" if self.review_waits() => {
+                Next::Done(RecipeOutcome::Pass)
+            }
             "limit" | "capped" | "no_pick" => {
                 let until = self.ctx.clock.now_ms() + crate::bots_build_budget::BUDGET_PARK_MS;
                 crate::bots_build_budget::park(

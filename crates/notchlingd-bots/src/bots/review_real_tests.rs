@@ -349,15 +349,15 @@ use serde_json::{json, Value};
 
 const CLAUDE_INIT: &str = r#"{"type":"system","subtype":"init","tools":[],"mcp_servers":[]}"#;
 
-fn agy_config() -> Value {
+fn agy_config(model: &str) -> Value {
     let options = |list: &[&str]| -> Vec<Value> {
         list.iter()
             .map(|v| json!({"value": v, "name": v}))
             .collect()
     };
     json!([
-        {"id": "model", "name": "Model", "type": "select", "currentValue": "gemini-4-argon",
-         "options": options(&["gemini-4-argon"])},
+        {"id": "model", "name": "Model", "type": "select", "currentValue": model,
+         "options": options(&[model])},
         {"id": "thought_level", "name": "Thinking", "type": "select", "currentValue": "high",
          "options": options(&["low", "medium", "high"])},
         {"id": "mode", "name": "Mode", "type": "select", "currentValue": "default",
@@ -366,6 +366,13 @@ fn agy_config() -> Value {
 }
 
 fn agy_spawner(
+    on_prompt: impl Fn(&FakeAcpHandle, &Value) + Send + Sync + 'static,
+) -> Arc<FakeAcpSpawner> {
+    agy_spawner_offering("gemini-4-argon", on_prompt)
+}
+
+fn agy_spawner_offering(
+    model: &'static str,
     on_prompt: impl Fn(&FakeAcpHandle, &Value) + Send + Sync + 'static,
 ) -> Arc<FakeAcpSpawner> {
     Arc::new(FakeAcpSpawner::with_responder(Arc::new(
@@ -378,7 +385,9 @@ fn agy_spawner(
             };
             match method {
                 "initialize" => reply(json!({"protocolVersion": 1})),
-                "session/new" => reply(json!({"sessionId": "s1", "configOptions": agy_config()})),
+                "session/new" => {
+                    reply(json!({"sessionId": "s1", "configOptions": agy_config(model)}))
+                }
                 "session/set_config_option" => reply(json!({})),
                 "session/prompt" => on_prompt(h, m),
                 _ => {}
@@ -638,21 +647,20 @@ fn the_tool_a_run_is_admitted_with_is_the_first_one_that_has_room() {
 }
 
 #[test]
-fn a_far_reset_of_the_second_tool_does_not_outwait_a_refused_first_one() {
+fn a_far_reset_does_not_keep_the_reviewer_from_looking_again() {
     let (now, far) = (1_000, 1_000 + MAX_WAIT_MS);
     let soon = now + DEFAULT_WAIT_MS;
     let limit = |resets_at| ReviewError::Limit { resets_at };
-    assert_eq!(sooner_tool_first(limit(far), true, now), limit(soon));
-    assert_eq!(sooner_tool_first(limit(far), false, now), limit(far));
-    assert_eq!(sooner_tool_first(limit(now + 1), true, now), limit(now + 1));
+    assert_eq!(sooner_tool_first(limit(far), now), limit(soon));
+    assert_eq!(sooner_tool_first(limit(now + 1), now), limit(now + 1));
     assert_eq!(
-        sooner_tool_first(ReviewError::Failed, true, now),
+        sooner_tool_first(ReviewError::Failed, now),
         ReviewError::Failed
     );
 }
 
 #[test]
-fn a_failed_run_beside_a_refused_tool_counts_as_a_failure() {
+fn a_failed_run_beside_a_refused_tool_waits_for_that_tool() {
     let root = temp_dir();
     let claude = Arc::new(FakeClaudeSpawner::new());
     let gate = GateByTool::new([
@@ -661,8 +669,13 @@ fn a_failed_run_beside_a_refused_tool_counts_as_a_failure() {
     ]);
     let r =
         two_pick_reviewer(&root, agy_error("the server closed"), claude.clone()).with_limits(gate);
+    let before = now_ms();
     let result = r.review(&request(), &CancelToken::new());
-    assert!(matches!(result, Err(ReviewError::Failed)), "{result:?}");
+    assert!(
+        matches!(result, Err(ReviewError::Limit { resets_at })
+            if resets_at >= before + DEFAULT_WAIT_MS && resets_at <= now_ms() + DEFAULT_WAIT_MS),
+        "{result:?}"
+    );
     assert!(claude.specs().is_empty());
     let _ = std::fs::remove_dir_all(&root);
 }

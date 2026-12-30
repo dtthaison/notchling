@@ -4,8 +4,10 @@ use crate::bots_build_ports::{
 use crate::bots_ports::Clock;
 use crate::bots_recipe::CancelToken;
 use crate::bots_review::{QUOTA_KIND, REVIEW_DAILY_CAP};
-use crate::bots_review_ports::{Delegate, Pick, ReviewError};
-use crate::bots_review_real::{reply_limit, without_writer};
+use crate::bots_review_ports::{held_reason, open_or_first, Delegate, Pick, ReviewError};
+use crate::bots_review_real::reply_limit;
+use notchling_engine::delegate::review_loop::same_model;
+use notchling_locale as t;
 use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_work::bots::proof::{FindingCounts, ProofCheck, ReviewVerdict};
 use notchling_work::bots::review::{
@@ -77,10 +79,18 @@ impl StepReviewer {
         self
     }
 
+    fn candidates(&self, writer: &ModelPick) -> Vec<Pick> {
+        let mut found: Vec<Pick> = Vec::new();
+        for pick in ROLES.iter().flat_map(|role| self.delegate.kept_picks(role)) {
+            if !same_model(&pick.1, &writer.model) && !found.contains(&pick) {
+                found.push(pick);
+            }
+        }
+        found
+    }
+
     pub fn pick_for(&self, writer: &ModelPick) -> Option<Pick> {
-        ROLES
-            .iter()
-            .find_map(|role| without_writer(&self.delegate.picks(role), &writer.model))
+        open_or_first(self.delegate.as_ref(), self.candidates(writer))
     }
 
     fn take(&self, project: &str) -> Result<(), BuildFailure> {
@@ -93,6 +103,11 @@ impl StepReviewer {
             Ok(false) => Err(fail("capped")),
             Err(_) => Err(fail("store")),
         }
+    }
+
+    fn give_back(&self, project: &str) {
+        let who = format!("project:{project}");
+        let _ = self.store.give_quota(&who, QUOTA_KIND, self.clock.now_ms());
     }
 
     fn once(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<Findings, Failed> {
@@ -177,6 +192,15 @@ fn notes_of(found: &Findings) -> Vec<String> {
 }
 
 impl StepReview for StepReviewer {
+    fn held(&self, writer: &ModelPick) -> Option<String> {
+        let picks = self.candidates(writer);
+        if !picks.is_empty() {
+            return held_reason(self.delegate.as_ref(), &picks);
+        }
+        let why = self.delegate.refusals_of(&picks);
+        Some(why.unwrap_or_else(|| t::bots::review_held_no_model().to_string()))
+    }
+
     fn review(&self, request: StepReviewRequest) -> Result<StepReviewResult, BuildFailure> {
         self.review_run(request, &self.cancel)
     }
@@ -189,6 +213,9 @@ impl StepReview for StepReviewer {
         let Some(pick) = self.pick_for(&request.writer) else {
             return Err(fail("no_pick"));
         };
+        if self.delegate.allowed(&pick).is_err() {
+            return Err(fail("limit"));
+        }
         let checks = checks_summary(&request.checks);
         let meta = LocalMeta {
             item: &request.item.item,
@@ -212,7 +239,8 @@ impl StepReview for StepReviewer {
                 Err(Failed::Unparsable) if tries < PARSE_TRIES => {}
                 Err(Failed::Unparsable) => return Err(fail("unparsable")),
                 Err(Failed::Other(ReviewError::Limit { .. } | ReviewError::ReplyLimit { .. })) => {
-                    return Err(fail("limit"))
+                    self.give_back(&request.item.project);
+                    return Err(fail("limit"));
                 }
                 Err(Failed::Other(ReviewError::Cancelled)) => return Err(fail("cancelled")),
                 Err(Failed::Other(ReviewError::NoPick)) => return Err(fail("no_pick")),

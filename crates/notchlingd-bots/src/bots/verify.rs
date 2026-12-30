@@ -1,13 +1,11 @@
 pub use crate::bots_merge::{Clock, Spawn};
 use crate::bots_recipe::CancelToken;
 use crate::bots_review_ports::{Delegate, Pick};
-use crate::bots_review_real::ROLE;
 use line::Line;
-use notchling_engine::delegate::target::may_answer_outside_text;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::{
-    classify_prompt, find_duplicate, fit_prompt, issue_hash, parse_classified, parse_fit, plain,
-    Candidate, Class, Classified, Outcome, ParseError, BODY_CHARS, GOALS_CHARS,
+    find_duplicate, fit_prompt, issue_hash, parse_fit, plain, Candidate, Class, Classified,
+    Outcome, ParseError, BODY_CHARS, GOALS_CHARS,
 };
 use notchling_work::bots::verify_settings::MAC;
 use notchling_work::bots::verify_trust::{
@@ -86,6 +84,10 @@ pub enum ReproError {
 pub trait Reproducer: Send + Sync {
     fn ready(&self) -> bool {
         true
+    }
+
+    fn held(&self) -> Option<String> {
+        None
     }
 
     fn reproduce(&self, request: &ReproRequest, cancel: &CancelToken) -> Result<Ran, ReproError>;
@@ -214,6 +216,7 @@ pub struct Verifier {
     app_state: Mutex<Option<AppState>>,
     stranger_ask: Mutex<Option<Arc<dyn StrangerAsk>>>,
     after: Mutex<Option<Arc<dyn AfterVerdict>>>,
+    waits: Mutex<room::Waits>,
 }
 
 impl Verifier {
@@ -238,6 +241,7 @@ impl Verifier {
             app_state: Mutex::new(None),
             stranger_ask: Mutex::new(None),
             after: Mutex::new(None),
+            waits: Mutex::default(),
         })
     }
 
@@ -425,66 +429,7 @@ impl Verifier {
 
     pub fn verify_issue(&self, target: &Target, issue: &Issue, others: &[Candidate]) -> VerdictRow {
         self.verify_as(target, issue, others, false)
-    }
-
-    fn outsider(&self, target: &Target, issue: &Issue) -> VerdictRow {
-        let on = self
-            .store
-            .verify_settings(&target.project)
-            .map_or_else(|_| MAC.to_string(), |s| s.reproduce_on);
-        let ask = lock(&self.stranger_ask).clone();
-        if let Some(ask) = ask {
-            let cap = settings_cap(&self.store, &target.project, "cards");
-            ask.ask(target, issue, &on, cap);
-        }
-        self.row(target, issue, Class::Other, Outcome::NeedsMaintainer, "")
-    }
-
-    pub(crate) fn judge_pick(&self) -> Option<Pick> {
-        self.judge
-            .picks(ROLE)
-            .into_iter()
-            .find(|(tool, _, _)| may_answer_outside_text(tool))
-    }
-
-    fn verify_as(
-        &self,
-        target: &Target,
-        issue: &Issue,
-        others: &[Candidate],
-        allowed: bool,
-    ) -> VerdictRow {
-        let cancel = self.token(&target.repo, issue.number);
-        if cancel.is_cancelled() {
-            return self.row(target, issue, Class::Other, Outcome::Failed, REPRO_FAILED);
-        }
-        if !allowed && self.trust(target, issue) == Trust::Stranger.as_str() {
-            return self.outsider(target, issue);
-        }
-        let Some(pick) = self.judge_pick() else {
-            return self.row(target, issue, Class::Other, Outcome::Failed, NO_PICK);
-        };
-        let prompt = classify_prompt(issue.title.expose(), issue.body.expose());
-        let classified = match self.ask(&pick, &prompt, &cancel, parse_classified) {
-            Ok(found) => found,
-            Err(why) => return self.row(target, issue, Class::Other, Outcome::Failed, why),
-        };
-        match classified.class {
-            Class::Bug => match self.bug(target, issue, classified, others, &pick, &cancel) {
-                Some(row) => row,
-                None => {
-                    let on = self
-                        .store
-                        .verify_settings(&target.project)
-                        .map_or_else(|_| MAC.to_string(), |s| s.reproduce_on);
-                    self.reproduce(target, issue, on, allowed, &cancel)
-                }
-            },
-            Class::Feature | Class::Enhancement => {
-                self.fit(target, issue, classified.class, &pick, &cancel)
-            }
-            Class::Other => self.row(target, issue, Class::Other, Outcome::Other, ""),
-        }
+            .unwrap_or_else(|| self.row(target, issue, Class::Bug, Outcome::Unverified, ""))
     }
 
     fn bug(
@@ -672,12 +617,12 @@ impl Verifier {
         issue: &Issue,
         others: Option<Vec<Candidate>>,
         allowed: bool,
-    ) -> VerdictRow {
+    ) -> Option<VerdictRow> {
         let row = match others {
-            Some(others) => self.verify_as(target, issue, &others, allowed),
+            Some(others) => self.verify_as(target, issue, &others, allowed)?,
             None => self.row(target, issue, Class::Other, Outcome::Failed, GITHUB_FAILED),
         };
-        self.keep(target, row)
+        Some(self.keep(target, row))
     }
 
     fn keep(&self, target: &Target, row: VerdictRow) -> VerdictRow {
@@ -700,7 +645,8 @@ impl Verifier {
 
     pub fn verify_one(&self, target: &Target, number: u64) -> Result<VerdictRow, Refusal> {
         let issue = self.fetch(target, number)?;
-        Ok(self.judge_as(target, &issue, self.others(target, number), false))
+        self.judge_as(target, &issue, self.others(target, number), false)
+            .ok_or(Refusal::Busy)
     }
 
     fn claim(&self, target: &Target, number: u64, asked: bool) -> bool {
@@ -982,6 +928,9 @@ pub mod tests;
 
 #[path = "verify_line.rs"]
 mod line;
+
+#[path = "verify_room.rs"]
+mod room;
 
 #[path = "verify_turn.rs"]
 pub(crate) mod turn;
