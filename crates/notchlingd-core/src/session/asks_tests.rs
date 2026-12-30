@@ -136,6 +136,23 @@ impl Directory for FakeDir {
             _ => None,
         }
     }
+    fn start_account(
+        &self,
+        _tool: ToolId,
+        account: &str,
+    ) -> Option<crate::session_directory::StartAccountInfo> {
+        match account {
+            "acct-1111111111111111" => Some(crate::session_directory::StartAccountInfo {
+                label: "b***@acme.invalid".to_string(),
+                organization: Some("Personal".to_string()),
+            }),
+            "acct-2222222222222222" => Some(crate::session_directory::StartAccountInfo {
+                label: "c***@globex.invalid".to_string(),
+                organization: Some("Work".to_string()),
+            }),
+            _ => None,
+        }
+    }
     fn gist(&self, _id: &str) -> notchling_engine::sessions::continue_on::Gist {
         notchling_engine::sessions::continue_on::Gist {
             first_prompt: Some("fix the billing tests".to_string()),
@@ -901,3 +918,6 @@ mod removing;
 
 #[path = "who_stopped_tests.rs"]
 mod who_stopped;
+
+#[path = "start_account_tests.rs"]
+mod start_account;

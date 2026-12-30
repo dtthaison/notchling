@@ -14,6 +14,8 @@ mod claude_picks;
 #[cfg(test)]
 mod claude_picks_tests;
 mod cluster;
+#[cfg(test)]
+mod codex_account_tests;
 mod completed;
 mod composer;
 mod composer_suggestion;
@@ -204,6 +206,7 @@ pub struct ChatView {
     load_again: bool,
     loading: bool,
     gate: ReloadGate,
+    outside: crate::chat::outside_file::OutsideFile,
     source: Arc<SessionSource>,
     seen_generation: u64,
     seen_catalog: u64,
@@ -582,6 +585,7 @@ impl ChatView {
             load_again: false,
             loading: true,
             gate: ReloadGate::default(),
+            outside: Default::default(),
             seen_generation: source.generation(),
             seen_catalog: source.catalog_generation(),
             daemon_note: source.view().note(),

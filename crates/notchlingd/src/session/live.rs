@@ -41,6 +41,7 @@ pub struct LiveDirectory {
     hosts: Option<Arc<AgentHosts>>,
     agent_home: Option<std::path::PathBuf>,
     codex_home: Option<std::path::PathBuf>,
+    codex: Option<Arc<CodexOps>>,
     over: JobsOver,
     acting: Option<Arc<ActingOps>>,
 }
@@ -65,12 +66,18 @@ impl LiveDirectory {
             hosts: None,
             agent_home: None,
             codex_home: None,
+            codex: None,
             acting: None,
         }
     }
 
     pub fn with_codex_home(mut self, home: std::path::PathBuf) -> LiveDirectory {
         self.codex_home = Some(home);
+        self
+    }
+
+    pub fn with_codex(mut self, codex: Arc<CodexOps>) -> LiveDirectory {
+        self.codex = Some(codex);
         self
     }
 
@@ -536,6 +543,18 @@ impl Directory for LiveDirectory {
                     .any(|own| !own.is_empty() && own.eq_ignore_ascii_case(account))
             })
             .map(|lane| Some(lane.path))
+    }
+
+    fn start_account(
+        &self,
+        tool: notchling_engine::contract::Tool,
+        account: &str,
+    ) -> Option<crate::session_directory::StartAccountInfo> {
+        let (label, organization) = self.codex.as_deref()?.start_account_info(tool, account)?;
+        Some(crate::session_directory::StartAccountInfo {
+            label,
+            organization,
+        })
     }
 
     fn gist(&self, id: &str) -> Gist {

@@ -252,6 +252,8 @@ fn req(session: &str, text: &str, folder: &Path) -> Request {
         folder: folder.to_string_lossy().into_owned(),
         pick: Pick::default(),
         chrome: None,
+        draft: None,
+        start_account: None,
     }
 }
 
@@ -533,3 +535,6 @@ mod round2;
 
 #[path = "runs_lane_round3_tests.rs"]
 mod round3;
+
+#[path = "runs_lane_starts_tests.rs"]
+mod starts;

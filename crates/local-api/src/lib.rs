@@ -41,6 +41,8 @@ mod server_scoped_tests;
 #[cfg(test)]
 mod server_slots_tests;
 #[cfg(test)]
+mod server_tier_events_tests;
+#[cfg(test)]
 mod still_there_tests;
 #[cfg(test)]
 mod wire_ops_tests;

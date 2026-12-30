@@ -15,6 +15,7 @@ use std::time::Duration;
 #[derive(Default)]
 pub struct FakeRoom {
     pub events: Mutex<Vec<(String, Value)>>,
+    pub agents: Mutex<Vec<(String, Value)>>,
     pub scoped: Mutex<Vec<(String, String, String, Value)>>,
     pub app: AtomicBool,
     pub following: Mutex<Vec<String>>,
@@ -33,12 +34,15 @@ impl Room for FakeRoom {
         self.followers.attach(push);
     }
     fn publish(&self, topic: &str, event: &str, data: &Value) {
-        self.events
-            .lock()
-            .unwrap()
-            .push((event.to_string(), data.clone()));
+        self.publish_by_tier(topic, event, data, data);
+    }
+    fn publish_by_tier(&self, topic: &str, event: &str, app: &Value, agents: &Value) {
+        for (told, data) in [(&self.events, app), (&self.agents, agents)] {
+            let mut told = told.lock().unwrap();
+            told.push((event.to_string(), data.clone()));
+        }
         self.followers
-            .relay(crate::acting_ops::now_ms(), topic, event, data);
+            .relay(crate::acting_ops::now_ms(), topic, event, app);
     }
     fn publish_to(&self, owner: &str, topic: &str, event: &str, data: &Value) {
         self.scoped.lock().unwrap().push((
@@ -74,6 +78,12 @@ impl FakeRoom {
             .filter(|(n, _)| n == name)
             .map(|(_, d)| d.clone())
             .collect()
+    }
+
+    pub fn told_agents(&self, name: &str) -> Vec<Value> {
+        let told = self.agents.lock().unwrap();
+        let named = told.iter().filter(|(event, _)| event == name);
+        named.map(|(_, data)| data.clone()).collect()
     }
 }
 

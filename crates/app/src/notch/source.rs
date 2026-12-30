@@ -68,6 +68,13 @@ impl DataRoot {
         DataRoot::fixture(&root)
     }
 
+    fn codex_lanes(&self) -> codex_list::Lanes<'_> {
+        codex_list::Lanes {
+            data_dir: &self.data_dir,
+            codex_dir: &self.codex_dir,
+        }
+    }
+
     pub fn roots(&self) -> Roots {
         Roots {
             main_dir: self.claude_dir.clone(),
@@ -188,7 +195,12 @@ impl Source {
             }
         }
         self.locator.retain(&agents);
-        for agent in self.foreign_rows(live, now_ms) {
+        let shared = self.root.codex_lanes().shared();
+        for mut agent in self.foreign_rows(live, now_ms) {
+            let file = agent.transcript_path.take().map(PathBuf::from);
+            let file = live.transcript_now(&agent.id, file, &shared);
+            let file = file.map(|file| self.root.codex_lanes().file_now(file));
+            agent.transcript_path = file.map(|file| file.to_string_lossy().into_owned());
             let conversation = match RowTool::of(&agent.id) {
                 Some(RowTool::Codex) => agent.transcript_path.as_deref().map(codex::latest),
                 Some(RowTool::Agy) if live.is_open(&agent.id) => self
@@ -254,12 +266,10 @@ impl Source {
         let days = self.root.fixture.is_none().then_some(14);
         let sessions = self.root.codex_dir.join("sessions");
         let delegated = crate::chat::delegated::hidden_in(&self.root.data_dir);
-        let mut rows: Vec<Agent> =
-            codex_list::rollouts_skipping(&sessions, days, now_ms, 30, &delegated)
-                .shown
-                .iter()
-                .filter_map(|path| codex_list::session(path))
-                .collect();
+        let rollouts = codex_list::rollouts_skipping(&sessions, days, now_ms, 30, &delegated);
+        let listed = rollouts.shown.iter();
+        let listed = listed.filter_map(|path| codex_list::session(path));
+        let mut rows = self.root.codex_lanes().with_away(listed.collect());
         rows.extend(self.agy_list.rows(now_ms));
         rows.retain(|row| !delegated.contains(&row.id));
         rows

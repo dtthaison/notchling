@@ -151,13 +151,15 @@ pub(super) fn model(view: &ChatView, _: &App) -> SidebarModel {
         running,
     );
     let shown = crate::chat::sidebar_running::lifted(&view.sessions, &busy);
+    let accounts = view.accounts.snapshot();
     sidebar_model(
         &shown,
         view.now_ms,
         view.selected.as_deref(),
-        &view.accounts.snapshot(),
+        &accounts,
         view.daemon_note,
     )
+    .with_session_accounts(|id| view.pinned_account(id, &accounts), &accounts)
     .with_nodes(&view.nodes())
     .with_folders(&view.folders_gone, &view.sessions)
     .with_asks(&view.source.asks(), &view.sessions)

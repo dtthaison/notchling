@@ -6,14 +6,17 @@ use notchling_engine::contract::chrome::adapter as chrome_adapter;
 use notchling_engine::contract::Tool as ContractTool;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 
-use crate::accounts::menu::{Place, Target};
 use crate::accounts::model::{ANTIGRAVITY, CODEX};
-use crate::accounts::wire::{Outcome, Provider, ProviderAccount};
+use crate::accounts::wire::Outcome;
 use crate::acting::{self, Acting, Control, Request};
 use crate::chat::data::{Session, Tool};
 use crate::sheets::new_session_agent::AgentOptions;
 use crate::sheets::run_on::{Remote, RunOn, RunTarget};
 use crate::tools::requests::{AGY_DRAFT_PREFIX, CLAUDE_DRAFT_PREFIX, CODEX_DRAFT_PREFIX};
+
+#[path = "new_session_lanes.rs"]
+mod new_session_lanes;
+pub use new_session_lanes::{accounts, accounts_with, LaneOwners, ToolLanes};
 
 pub const MAX_FOLDERS: usize = 30;
 
@@ -68,6 +71,7 @@ pub enum Pick {
         provider: String,
         account: String,
         switch: bool,
+        lane: Option<String>,
     },
     Agent {
         endpoint: String,
@@ -88,6 +92,7 @@ pub enum Plan {
         switch: bool,
         folder: String,
         chrome: Option<bool>,
+        lane: Option<String>,
     },
 }
 
@@ -120,90 +125,7 @@ pub struct NewSession {
     pub chrome_default: bool,
     pub chrome_defaults: Vec<(String, bool)>,
     pub agent: AgentOptions,
-}
-
-pub fn accounts(
-    targets: &[Target],
-    agents: &[Agent],
-    providers: &[Provider],
-) -> Vec<AccountChoice> {
-    let claude = |title: &str, detail: &str, pick: Pick| AccountChoice {
-        title: title.to_owned(),
-        detail: detail.to_owned(),
-        section: Section::Claude,
-        pick,
-    };
-    let mut list: Vec<AccountChoice> = targets
-        .iter()
-        .map(|t| match &t.place {
-            Place::Main => claude(&t.title, t::chat::sheet_main_login(), Pick::Claude(None)),
-            Place::Lane(path) => claude(
-                &t.title,
-                t::chat::sheet_lane(),
-                Pick::Claude(Some(path.clone())),
-            ),
-            Place::Saved(account) => claude(
-                &t.title,
-                t::chat::sheet_opens_lane(),
-                Pick::ClaudeSaved(account.clone()),
-            ),
-        })
-        .collect();
-    if list.is_empty() {
-        list.push(claude(
-            t::chat::tool_claude_code(),
-            t::chat::sheet_main_login(),
-            Pick::Claude(None),
-        ));
-        let lanes: BTreeSet<&str> = agents
-            .iter()
-            .filter_map(|a| a.config_dir.as_deref())
-            .collect();
-        list.extend(lanes.into_iter().map(|dir| {
-            claude(
-                last_part(dir),
-                t::chat::sheet_lane(),
-                Pick::Claude(Some(dir.to_owned())),
-            )
-        }));
-    }
-    for (id, section) in [(CODEX, Section::Codex), (ANTIGRAVITY, Section::Antigravity)] {
-        let Some(p) = providers.iter().find(|p| p.id == id && p.available) else {
-            continue;
-        };
-        let active = p.active_id.as_deref();
-        let mut usable: Vec<&ProviderAccount> = p
-            .accounts
-            .iter()
-            .filter(|acc| Some(acc.id.as_str()) == active || (acc.switchable && !acc.needs_login))
-            .collect();
-        usable.sort_by_key(|acc| Some(acc.id.as_str()) != active);
-        let tool = |title: &str, detail: String, account: &str, switch: bool| AccountChoice {
-            title: title.to_owned(),
-            detail,
-            section,
-            pick: Pick::Tool {
-                provider: id.to_owned(),
-                account: account.to_owned(),
-                switch,
-            },
-        };
-        for acc in &usable {
-            let in_use = Some(acc.id.as_str()) == active;
-            let detail = if in_use {
-                t::chat::sheet_in_use().to_owned()
-            } else {
-                t::chat::sheet_switches(section.title())
-            };
-            list.push(tool(&acc.email, detail, &acc.id, !in_use));
-        }
-        if usable.is_empty() {
-            if let Some(title) = &p.unlisted_active_title {
-                list.push(tool(title, t::chat::sheet_in_use().to_owned(), "", false));
-            }
-        }
-    }
-    list
+    pub owners: LaneOwners,
 }
 
 pub fn folders(saved: &[String], agents: &[Agent]) -> Vec<String> {
@@ -320,6 +242,7 @@ impl NewSession {
             chrome_default: false,
             chrome_defaults: Vec::new(),
             agent: AgentOptions::default(),
+            owners: LaneOwners::default(),
         }
     }
 
@@ -396,7 +319,7 @@ impl NewSession {
         if self.busy() {
             return;
         }
-        if i < self.accounts.len() {
+        if i < self.accounts.len() && self.account_refused(i).is_none() {
             let before = self.chrome_tool();
             self.account = Some(i);
             if before != self.chrome_tool() {
@@ -427,6 +350,7 @@ impl NewSession {
         self.folders.retain(|f| f != path);
         self.folders.insert(0, path.to_owned());
         self.folders.truncate(MAX_FOLDERS);
+        self.owners.learn(path);
         self.folder = Some(0);
         self.reset();
     }
@@ -468,6 +392,13 @@ impl NewSession {
         if !gate.enabled {
             return gate;
         }
+        let refused = self.account.and_then(|i| self.account_refused(i));
+        if let Some(why) = refused.filter(|_| !self.on_worker()) {
+            return Control {
+                enabled: false,
+                tooltip: Some(why),
+            };
+        }
         let ready = if self.on_worker() {
             self.remote_ready()
         } else {
@@ -508,12 +439,14 @@ impl NewSession {
                 provider,
                 account,
                 switch,
+                lane,
             } => Plan::Draft {
                 provider,
                 account,
                 switch,
                 folder: folder.to_owned(),
                 chrome: self.draft_chrome(),
+                lane,
             },
         };
         self.stage = Stage::Starting;
@@ -681,6 +614,8 @@ pub fn trust_text(folder: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::accounts::menu::{Place, Target};
+    use crate::accounts::wire::{Provider, ProviderAccount};
     use crate::acting::off_message;
     use notchling_engine::sessions::{AgentGroup, AgentTarget};
     use serde_json::json;
@@ -847,6 +782,7 @@ mod tests {
                 switch: true,
                 folder: "/h/w".into(),
                 chrome: None,
+                lane: None,
             })
         );
         assert!(s.busy());

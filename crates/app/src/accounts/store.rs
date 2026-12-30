@@ -14,13 +14,15 @@ use super::agent::{parse_endpoints, parse_saved, Endpoint, Saved};
 use super::standing;
 use super::wire::{
     parse_add, parse_calm, parse_claude_list, parse_claude_usage, parse_cost, parse_errors,
-    parse_lanes, parse_limits, parse_move_plan, parse_move_result, parse_outcome, parse_providers,
-    parse_usage, still_refreshing, working_ticket, AddProgress, Call, ClaudeList, ClaudeUsage,
-    CostReply, Lane, LimitsStatus, MovePlan, MoveResult, Outcome, ProviderList, Renewal,
+    parse_lanes, parse_lanes_reply, parse_limits, parse_move_plan, parse_move_result,
+    parse_outcome, parse_providers, parse_usage, still_refreshing, working_ticket, AddProgress,
+    Call, ClaudeList, ClaudeUsage, CodexLaneAccount, CodexSession, CostReply, Lane, LimitsStatus,
+    MovePlan, MoveResult, Outcome, ProviderList, Renewal,
 };
 use crate::actions::{Socket, Transport};
 use crate::chat::data::DataRoot;
 use crate::switches::{self, Switch, Switches};
+use crate::tools::live::SessionAccount;
 
 const SETTLE_LIMIT: Duration = Duration::from_secs(150);
 
@@ -43,6 +45,9 @@ pub struct Snapshot {
     pub lost: bool,
     pub claude: ClaudeList,
     pub lanes: Vec<Lane>,
+    pub codex_lanes_supported: bool,
+    pub codex_accounts: Vec<CodexLaneAccount>,
+    pub codex_sessions: BTreeMap<String, CodexSession>,
     pub providers: ProviderList,
     pub usage: BTreeMap<String, BTreeMap<String, UsageReport>>,
     pub standing: BTreeMap<String, BTreeMap<String, Standing>>,
@@ -164,6 +169,19 @@ impl Accounts {
 
     fn update(&self, f: impl FnOnce(&mut Snapshot)) {
         f(&mut lock(&self.snapshot));
+    }
+
+    pub fn note_codex_move(&self, id: &str, account: Option<&SessionAccount>) {
+        self.update(|s| {
+            let held = s.codex_sessions.remove(id);
+            if let Some(account) = account {
+                let session = CodexSession {
+                    account: account.clone(),
+                    organization: held.and_then(|held| held.organization),
+                };
+                s.codex_sessions.insert(id.to_owned(), session);
+            }
+        });
     }
 
     fn call(&self, call: &Call) -> Result<Value, ClientError> {
@@ -342,7 +360,9 @@ impl Accounts {
                 return;
             }
         };
-        let lanes = self.call(&Call::lanes_list()).map(|v| parse_lanes(&v));
+        let lanes = self
+            .call(&Call::lanes_list())
+            .map(|v| parse_lanes_reply(&v));
         let read = self.provider_reads.fetch_add(1, Ordering::SeqCst) + 1;
         let providers = self
             .call(&Call::providers_list(sync))
@@ -400,8 +420,11 @@ impl Accounts {
             s.attached = true;
             s.lost = false;
             s.claude = claude;
-            if let Ok(lanes) = lanes {
-                s.lanes = lanes;
+            if let Ok(reply) = lanes {
+                s.lanes = reply.lanes;
+                s.codex_lanes_supported = reply.codex_supported;
+                s.codex_accounts = reply.codex_accounts;
+                s.codex_sessions = reply.codex_sessions;
             }
             if let Ok(providers) = providers {
                 s.providers = providers;

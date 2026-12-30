@@ -34,6 +34,7 @@ impl ChatTools {
             }
         }
         shift(&mut self.picks, draft, real);
+        self.draft_accounts.remove(draft);
         merge(&mut self.outgoing, draft, real);
         merge(&mut self.queued, draft, real);
         self.starting.remove(draft);
@@ -56,6 +57,7 @@ impl ChatTools {
 
     pub(super) fn forget(&mut self, id: &str) {
         self.picks.remove(id);
+        self.draft_accounts.remove(id);
         self.outgoing.remove(id);
         self.queued.remove(id);
         self.starting.remove(id);

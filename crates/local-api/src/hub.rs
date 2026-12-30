@@ -13,6 +13,7 @@ struct Entry {
     tier: Tier,
     topics: Vec<String>,
     owner: Option<String>,
+    reads_as_app: bool,
     max_line: usize,
     out: Outgoing,
     stream: Arc<Stream>,
@@ -38,6 +39,7 @@ impl Hub {
                 tier,
                 topics: Vec::new(),
                 owner: None,
+                reads_as_app: false,
                 max_line: MAX_LINE,
                 out,
                 stream,
@@ -54,8 +56,15 @@ impl Hub {
         }
     }
 
-    pub(crate) fn subscribe(&self, id: u64, topics: &[String], owner: Option<&str>) {
+    pub(crate) fn subscribe(
+        &self,
+        id: u64,
+        topics: &[String],
+        owner: Option<&str>,
+        reads_as_app: bool,
+    ) {
         if let Some(entry) = self.entries().get_mut(&id) {
+            entry.reads_as_app = reads_as_app;
             if let Some(owner) = owner {
                 entry.owner = Some(owner.to_string());
             }
@@ -132,6 +141,21 @@ impl Hub {
 
     pub(crate) fn publish_to(&self, owner: &str, topic: &str, event: &str, data: &Value) -> usize {
         self.publish_where(topic, event, data, |e| e.owner.as_deref() == Some(owner))
+    }
+
+    pub(crate) fn publish_by_tier(
+        &self,
+        topic: &str,
+        event: &str,
+        app: &Value,
+        agents: &Value,
+    ) -> usize {
+        if topic.starts_with(crate::wire::topics::MINE_PREFIX) {
+            return 0;
+        }
+        let is_app = |e: &Entry| e.reads_as_app && e.tier == Tier::App;
+        self.publish_where(topic, event, app, is_app)
+            + self.publish_where(topic, event, agents, |e| !is_app(e))
     }
 
     fn publish_where(

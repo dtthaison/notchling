@@ -19,6 +19,7 @@ impl Starter for ClaudeStart {
             Part::Mode => Takes::No("Claude Code sessions take a model, not a mode."),
             Part::Endpoint => Takes::No("Claude Code sessions take a model, not an endpoint."),
             Part::Terminal => Takes::No("Only a Notchling Agent session takes terminal."),
+            Part::Account => Takes::No("Claude Code sessions don't take an account on start."),
         }
     }
 

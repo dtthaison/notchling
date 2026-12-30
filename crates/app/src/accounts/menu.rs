@@ -5,6 +5,8 @@ pub enum Place {
     Main,
     Lane(String),
     Saved(String),
+    Active,
+    Account(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +25,7 @@ pub fn move_all_account(target: &Target) -> Result<Option<String>, &'static str>
         Place::Lane(_) | Place::Saved(_) => {
             target.account.clone().map(Some).ok_or(LANE_ACCOUNT_UNKNOWN)
         }
+        Place::Active | Place::Account(_) => Err(LANE_ACCOUNT_UNKNOWN),
     }
 }
 
@@ -80,6 +83,18 @@ pub struct AccountMenu {
     pub tooltip: String,
     pub targets: Vec<Target>,
     pub entries: Vec<Entry>,
+    pub details: Vec<Option<String>>,
+    pub disabled: Vec<Option<&'static str>>,
+}
+
+impl AccountMenu {
+    pub fn target_detail(&self, index: usize) -> Option<&str> {
+        self.details.get(index).and_then(Option::as_deref)
+    }
+
+    pub fn target_disabled(&self, index: usize) -> Option<&'static str> {
+        self.disabled.get(index).copied().flatten()
+    }
 }
 
 pub fn account_menu(s: &Snapshot, config_dir: Option<&str>, movable: bool) -> AccountMenu {
@@ -129,6 +144,8 @@ pub fn account_menu(s: &Snapshot, config_dir: Option<&str>, movable: bool) -> Ac
         tooltip,
         targets,
         entries,
+        details: Vec::new(),
+        disabled: Vec::new(),
     }
 }
 

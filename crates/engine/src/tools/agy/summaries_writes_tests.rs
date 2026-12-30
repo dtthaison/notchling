@@ -1,14 +1,17 @@
 use super::*;
 use crate::tools::agy::app_store;
 use rusqlite::Connection;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 const TEST_NOW: f64 = 1_794_182_400.0;
 const FRESH_AT: &str = "2026-11-07 10:00:00.000000+00:00";
 
 fn test_dir(tag: &str) -> PathBuf {
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    let made = MADE.fetch_add(1, Ordering::Relaxed);
     let dir = crate::test_tmp::sweep_at_exit(
-        std::env::temp_dir().join(format!("nl-agy-wr-{tag}-{}", std::process::id())),
+        std::env::temp_dir().join(format!("nl-agy-wr-{tag}-{}-{made}", std::process::id())),
     );
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

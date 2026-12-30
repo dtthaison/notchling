@@ -301,6 +301,10 @@ impl ServerHandle {
         self.shared.hub.publish_to(owner, topic, event, data)
     }
 
+    pub fn publish_by_tier(&self, topic: &str, event: &str, app: &Value, agents: &Value) -> usize {
+        self.shared.hub.publish_by_tier(topic, event, app, agents)
+    }
+
     pub fn shutdown(&self) {
         self.shared.stop.store(true, Ordering::SeqCst);
         self.shared.hub.close_all();

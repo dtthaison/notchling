@@ -52,6 +52,19 @@ fn each_word_becomes_an_action_with_its_args() {
         json!({"session": "agent-7", "to": "main"})
     );
     assert_eq!(
+        body(&["move", "codex:019a5c3e-e2e0-7bbb-8ccc-000000000001", A2]).unwrap(),
+        json!({"action": "move", "args": {"session": "codex:019a5c3e-e2e0-7bbb-8ccc-000000000001", "to": A2}, "consent": {}})
+    );
+    assert_eq!(
+        body(&[
+            "move",
+            "codex:019a5c3e-e2e0-7bbb-8ccc-000000000001",
+            "active"
+        ])
+        .unwrap()["args"],
+        json!({"session": "codex:019a5c3e-e2e0-7bbb-8ccc-000000000001", "to": "active"})
+    );
+    assert_eq!(
         lanes_body(&["create", A2]).unwrap(),
         json!({"action": "lane_create", "args": {"account": A2}, "consent": {}})
     );

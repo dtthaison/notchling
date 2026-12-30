@@ -343,6 +343,10 @@ pub mod words {
             crate::format(Text(0xee7f793b), &[Arg::Str(effort)])
         }
 
+        pub fn card_fact_session_account(account: &str) -> String {
+            crate::format(Text(0x2ee69628), &[Arg::Str(account)])
+        }
+
         pub fn card_fact_session_endpoint(endpoint: &str, host: &str) -> String {
             crate::format(Text(0xe34aa330), &[Arg::Str(endpoint), Arg::Str(host)])
         }
@@ -725,6 +729,10 @@ pub mod words {
             crate::format(Text(0xb8b886a4), &[Arg::Str(name), Arg::Str(folder), Arg::Str(account)])
         }
 
+        pub fn card_fact_account_move_codex(name: &str, folder: &str, before: &str, account: &str) -> String {
+            crate::format(Text(0xee04157f), &[Arg::Str(name), Arg::Str(folder), Arg::Str(before), Arg::Str(account)])
+        }
+
         pub fn card_fact_lane_create(account: &str) -> String {
             crate::format(Text(0x951ab9bf), &[Arg::Str(account)])
         }
@@ -846,6 +854,7 @@ pub(super) const MODULE: Module = Module {
         ("consent-card-fact-session-unknown-command", Body::Plain("Notchling doesn't know this command.")),
         ("consent-card-fact-session-model", Body::Parts(&[Part::Lit("Uses the model "), Part::Str(0)])),
         ("consent-card-fact-session-effort", Body::Parts(&[Part::Lit("Thinks with "), Part::Str(0), Part::Lit(" effort")])),
+        ("consent-card-fact-session-account", Body::Parts(&[Part::Lit("Starts on the account "), Part::Str(0)])),
         ("consent-card-fact-session-endpoint", Body::Parts(&[Part::Lit("Sends to the endpoint "), Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit(")")])),
         ("consent-card-fact-session-mode", Body::Parts(&[Part::Lit("Starts in "), Part::Str(0), Part::Lit(" mode")])),
         ("consent-card-fact-session-untrusted", Body::Plain("The folder isn't trusted yet, so it starts without the folder's instructions, skills, MCP servers and saved rules.")),
@@ -921,6 +930,7 @@ pub(super) const MODULE: Module = Module {
         ("consent-card-fact-account-move-all", Body::Parts(&[Part::Lit("Sessions moved from lanes to the main login, signed in as "), Part::Str(0), Part::Lit(": "), Part::Str(1)])),
         ("consent-card-fact-account-signed-out", Body::Parts(&[Part::Lit("Sessions in that lane outside Notchling that are signed out: "), Part::Str(0)])),
         ("consent-card-fact-account-move-session", Body::Parts(&[Part::Lit("Move "), Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit(") to the login of "), Part::Str(2), Part::Lit(". It stops and resumes there")])),
+        ("consent-card-fact-account-move-codex", Body::Parts(&[Part::Lit("Move "), Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit(") from "), Part::Str(2), Part::Lit(" to "), Part::Str(3), Part::Lit(" for its next turn")])),
         ("consent-card-fact-lane-create", Body::Parts(&[Part::Lit("Open a lane for "), Part::Str(0), Part::Lit(", so sessions can run on it beside the main login")])),
         ("consent-card-fact-lane-close", Body::Parts(&[Part::Lit("Close the lane of "), Part::Str(0)])),
         ("consent-card-fact-lane-switch", Body::Parts(&[Part::Lit("The lane of "), Part::Str(0), Part::Lit(" signs in as "), Part::Str(1), Part::Lit(" instead")])),

@@ -16,9 +16,9 @@ const STEPS: &str = r#"
 '{binary}' lanes list --json
 ```
 
-`accounts` lists the accounts of your organization per tool. Each has an `id` (`acct-` and 16 hex digits), a masked `name`, `active`, `needsLogin`, its `lane` and its `organization`. `lanes list` gives each Claude Code lane an `id` (`lane-` and 16 hex digits), its account and how many sessions run in it.
+`accounts` lists the accounts of your organization per tool. Each has an `id` (`acct-` and 16 hex digits), a masked `name`, `active`, `needsLogin`, its `lane` and its `organization`. `lanes list` gives each Claude Code lane an `id` (`lane-` and 16 hex digits), its account and how many sessions run in it, and each Codex account (`codexAccounts`) with its opaque `id`, masked `label`, `active`, `signedIn`, already-read `limits` and how many sessions use it.
 
-Refer to an account or a lane by its `id`, never by an email. The commands refuse anything else, and a card shows only a masked email. `main` names the account Claude Code uses without a lane.
+Refer to an account or a lane by its `id`, never by an email. The commands refuse anything else, and a card shows only a masked email. `main` names the account Claude Code uses without a lane. `active` names following the active Codex account.
 
 `limits` is not here: it lives on `notchling-delegate`. Run `'{binary}' limits --json` to see whether a tool can run now.
 
@@ -41,6 +41,7 @@ Switching and logging in always goes through a card. Every change here, `account
 '{binary}' accounts refresh <account> --dry-run --json
 '{binary}' accounts move-all <account> --dry-run --json
 '{binary}' accounts move <session> <lane> --dry-run --json
+'{binary}' accounts move codex:<session> <account>|active --dry-run --json
 '{binary}' lanes create <account> --dry-run --json
 '{binary}' lanes remove <lane> --dry-run --json
 '{binary}' lanes switch <lane> <account> --dry-run --json

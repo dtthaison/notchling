@@ -1681,6 +1681,12 @@ pub mod words {
             CODEX_ACCOUNT_REMOVED.get()
         }
 
+        pub const CODEX_REMOVED_ACCOUNT: Text = Text(0xdbdaacf6);
+
+        pub fn codex_removed_account() -> &'static str {
+            CODEX_REMOVED_ACCOUNT.get()
+        }
+
         pub const CODEX_ACCOUNT_UNSUPPORTED: Text = Text(0xb64872d1);
 
         pub fn codex_account_unsupported() -> &'static str {
@@ -1691,6 +1697,154 @@ pub mod words {
 
         pub fn codex_account_unavailable() -> &'static str {
             CODEX_ACCOUNT_UNAVAILABLE.get()
+        }
+
+        pub const CODEX_MOVE_RUNNING: Text = Text(0x7a28ddc7);
+
+        pub fn codex_move_running() -> &'static str {
+            CODEX_MOVE_RUNNING.get()
+        }
+
+        pub const CODEX_MOVE_UNSUPPORTED: Text = Text(0x02a56a47);
+
+        pub fn codex_move_unsupported() -> &'static str {
+            CODEX_MOVE_UNSUPPORTED.get()
+        }
+
+        pub const CODEX_MOVE_UNKNOWN_ACCOUNT: Text = Text(0x572b9f94);
+
+        pub fn codex_move_unknown_account() -> &'static str {
+            CODEX_MOVE_UNKNOWN_ACCOUNT.get()
+        }
+
+        pub const CODEX_MOVE_OTHER_ORGANIZATION: Text = Text(0xad96253a);
+
+        pub fn codex_move_other_organization() -> &'static str {
+            CODEX_MOVE_OTHER_ORGANIZATION.get()
+        }
+
+        pub const CODEX_MOVE_UNKNOWN_ORGANIZATION: Text = Text(0x23736702);
+
+        pub fn codex_move_unknown_organization() -> &'static str {
+            CODEX_MOVE_UNKNOWN_ORGANIZATION.get()
+        }
+
+        pub const CODEX_MOVE_RECORD_FULL: Text = Text(0x48fd0945);
+
+        pub fn codex_move_record_full() -> &'static str {
+            CODEX_MOVE_RECORD_FULL.get()
+        }
+
+        pub const CODEX_MOVE_NO_SESSION: Text = Text(0xaf6ba622);
+
+        pub fn codex_move_no_session() -> &'static str {
+            CODEX_MOVE_NO_SESSION.get()
+        }
+
+        pub const CODEX_MOVE_RECORD_DAMAGED: Text = Text(0xd06ea84f);
+
+        pub fn codex_move_record_damaged() -> &'static str {
+            CODEX_MOVE_RECORD_DAMAGED.get()
+        }
+
+        pub const CODEX_MENU_HEADER: Text = Text(0x1f012797);
+
+        pub fn codex_menu_header() -> &'static str {
+            CODEX_MENU_HEADER.get()
+        }
+
+        pub const CODEX_DRAFT_MENU_HEADER: Text = Text(0x31a4496d);
+
+        pub fn codex_draft_menu_header() -> &'static str {
+            CODEX_DRAFT_MENU_HEADER.get()
+        }
+
+        pub const CODEX_DRAFT_MENU_NOTE: Text = Text(0xaf194364);
+
+        pub fn codex_draft_menu_note() -> &'static str {
+            CODEX_DRAFT_MENU_NOTE.get()
+        }
+
+        pub const CODEX_START_RECORD_FAILED: Text = Text(0x72fbd674);
+
+        pub fn codex_start_record_failed() -> &'static str {
+            CODEX_START_RECORD_FAILED.get()
+        }
+
+        pub const CODEX_START_UNRECORDED: Text = Text(0x905ad830);
+
+        pub fn codex_start_unrecorded() -> &'static str {
+            CODEX_START_UNRECORDED.get()
+        }
+
+        pub const CODEX_DRAFT_STARTING: Text = Text(0xe9fe9c76);
+
+        pub fn codex_draft_starting() -> &'static str {
+            CODEX_DRAFT_STARTING.get()
+        }
+
+        pub const CODEX_START_OTHER_ORGANIZATION: Text = Text(0xf3083141);
+
+        pub fn codex_start_other_organization() -> &'static str {
+            CODEX_START_OTHER_ORGANIZATION.get()
+        }
+
+        pub const CODEX_START_UNKNOWN_ORGANIZATION: Text = Text(0x6d631e25);
+
+        pub fn codex_start_unknown_organization() -> &'static str {
+            CODEX_START_UNKNOWN_ORGANIZATION.get()
+        }
+
+        pub const CODEX_FOLLOW_ACTIVE: Text = Text(0x60761a42);
+
+        pub fn codex_follow_active() -> &'static str {
+            CODEX_FOLLOW_ACTIVE.get()
+        }
+
+        pub const CODEX_MENU_SIGNED_OUT: Text = Text(0xf5f22517);
+
+        pub fn codex_menu_signed_out() -> &'static str {
+            CODEX_MENU_SIGNED_OUT.get()
+        }
+
+        pub const CODEX_MENU_UNAVAILABLE: Text = Text(0x5508c808);
+
+        pub fn codex_menu_unavailable() -> &'static str {
+            CODEX_MENU_UNAVAILABLE.get()
+        }
+
+        pub const CODEX_MOVE_NOTE: Text = Text(0xc8468e74);
+
+        pub fn codex_move_note() -> &'static str {
+            CODEX_MOVE_NOTE.get()
+        }
+
+        pub const CODEX_MOVE_WAIT_TURN: Text = Text(0x174fbad3);
+
+        pub fn codex_move_wait_turn() -> &'static str {
+            CODEX_MOVE_WAIT_TURN.get()
+        }
+
+        pub fn codex_limit_summary(label: &str, left: &str) -> String {
+            crate::format(Text(0xfcdb6b7e), &[Arg::Str(label), Arg::Str(left)])
+        }
+
+        pub const CODEX_ACCOUNT_TIP_MOVING: Text = Text(0x3b8716e4);
+
+        pub fn codex_account_tip_moving() -> &'static str {
+            CODEX_ACCOUNT_TIP_MOVING.get()
+        }
+
+        pub const CODEX_MOVE_BAD_REPLY: Text = Text(0x30747efe);
+
+        pub fn codex_move_bad_reply() -> &'static str {
+            CODEX_MOVE_BAD_REPLY.get()
+        }
+
+        pub const CODEX_DELETE_RUNNING: Text = Text(0xdf272ff9);
+
+        pub fn codex_delete_running() -> &'static str {
+            CODEX_DELETE_RUNNING.get()
         }
 
         pub const CODEX_HISTORY_CONFLICT: Text = Text(0x964868b5);
@@ -5836,8 +5990,34 @@ pub(super) const MODULE: Module = Module {
         ("chat-codex-account-busy", Body::Plain("This Codex account is busy in another job. Try again when it finishes.")),
         ("chat-codex-account-signed-out", Body::Plain("This Codex account is signed out. Sign in again in Logins and Lanes.")),
         ("chat-codex-account-removed", Body::Plain("This Codex account was removed.")),
+        ("chat-codex-removed-account", Body::Plain("a removed account")),
         ("chat-codex-account-unsupported", Body::Plain("Running this Codex account separately isn't supported on this system.")),
         ("chat-codex-account-unavailable", Body::Plain("This Codex account can't be used right now.")),
+        ("chat-codex-move-running", Body::Plain("This Codex session is running a turn. Wait until it finishes before moving it.")),
+        ("chat-codex-move-unsupported", Body::Plain("Moving a Codex session to another account isn't possible here.")),
+        ("chat-codex-move-unknown-account", Body::Plain("No saved Codex account has that id.")),
+        ("chat-codex-move-other-organization", Body::Plain("That Codex account is in another organization than this session.")),
+        ("chat-codex-move-unknown-organization", Body::Plain("Notchling can't tell which organization this session or account belongs to.")),
+        ("chat-codex-move-record-full", Body::Plain("Too many Codex sessions already have saved accounts. Remove an old session and try again.")),
+        ("chat-codex-move-no-session", Body::Plain("No Codex session has that id.")),
+        ("chat-codex-move-record-damaged", Body::Plain("Notchling's list of which account each Codex session uses is damaged.")),
+        ("chat-codex-menu-header", Body::Plain("This Session's Account")),
+        ("chat-codex-draft-menu-header", Body::Plain("Start This Session On")),
+        ("chat-codex-draft-menu-note", Body::Plain("Picking one changes which account this session starts on.")),
+        ("chat-codex-start-record-failed", Body::Plain("Couldn't save which account this Codex session uses, so the turn was stopped.")),
+        ("chat-codex-start-unrecorded", Body::Plain("This Codex session started without saving its account. Remove it and start a new session.")),
+        ("chat-codex-draft-starting", Body::Plain("This Codex draft is already starting.")),
+        ("chat-codex-start-other-organization", Body::Plain("That Codex account is in another organization than this folder.")),
+        ("chat-codex-start-unknown-organization", Body::Plain("Notchling can't tell which organization this folder or account belongs to.")),
+        ("chat-codex-follow-active", Body::Plain("Follow the Active Account")),
+        ("chat-codex-menu-signed-out", Body::Plain("Signed out")),
+        ("chat-codex-menu-unavailable", Body::Plain("Unavailable")),
+        ("chat-codex-move-note", Body::Plain("Picking one moves this session for its next turn.")),
+        ("chat-codex-move-wait-turn", Body::Plain("Wait for this turn to finish before moving.")),
+        ("chat-codex-limit-summary", Body::Parts(&[Part::Str(0), Part::Lit(" "), Part::Str(1), Part::Lit("% left")])),
+        ("chat-codex-account-tip-moving", Body::Plain("Moving this session to another account…")),
+        ("chat-codex-move-bad-reply", Body::Plain("The daemon didn't say which account the session uses now.")),
+        ("chat-codex-delete-running", Body::Plain("This Codex session is still busy. Try deleting it again when it has finished.")),
         ("chat-codex-history-conflict", Body::Plain("This session changed in both places, so both copies were kept.")),
         ("chat-codex-history-pending", Body::Plain("This turn's reply couldn't be copied to the session history yet. It will be tried again before the next turn.")),
         ("chat-codex-history-unchanged", Body::Plain("This turn finished, but no session history file grew, so its reply may be missing.")),

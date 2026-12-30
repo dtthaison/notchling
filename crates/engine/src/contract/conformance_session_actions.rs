@@ -447,6 +447,8 @@ fn codex_request(folder: &str, text: &str) -> CodexRequest {
         folder: folder.to_string(),
         pick: CodexPick::default(),
         chrome: None,
+        draft: None,
+        start_account: None,
     }
 }
 

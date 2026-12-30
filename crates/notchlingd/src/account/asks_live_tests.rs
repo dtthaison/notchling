@@ -70,17 +70,17 @@ fn tools() -> ProviderRegistry {
     registry
 }
 
-struct Rig {
-    w: World,
-    book: LiveBook,
-    orgs: Organizations,
-    consent: Arc<ConsentOps>,
-    asks: Arc<AccountAsks>,
-    who: Arc<Mutex<AgentIdentity>>,
-    acme: String,
-    other: String,
-    acme_dir: PathBuf,
-    far_dir: PathBuf,
+pub(super) struct Rig {
+    pub(super) w: World,
+    pub(super) book: LiveBook,
+    pub(super) orgs: Organizations,
+    pub(super) consent: Arc<ConsentOps>,
+    pub(super) asks: Arc<AccountAsks>,
+    pub(super) who: Arc<Mutex<AgentIdentity>>,
+    pub(super) acme: String,
+    pub(super) other: String,
+    pub(super) acme_dir: PathBuf,
+    pub(super) far_dir: PathBuf,
 }
 
 impl Drop for Rig {
@@ -93,7 +93,7 @@ fn rig(tag: &str) -> Rig {
     live(tag, |_| tools())
 }
 
-fn live(tag: &str, registry: impl FnOnce(&Path) -> ProviderRegistry) -> Rig {
+pub(super) fn live(tag: &str, registry: impl FnOnce(&Path) -> ProviderRegistry) -> Rig {
     let w = world(tag, true, Arc::new(PanicKeychain), Arc::new(PanicHttp));
     let data = w.d.0.join("data");
     let home = w.d.0.join("home");

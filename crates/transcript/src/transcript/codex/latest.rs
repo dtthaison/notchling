@@ -90,7 +90,12 @@ fn cursors() -> &'static Cursors<Latest, Arc<Conversation>> {
         )
         .long_lines_free(LONG_LINE_SCAN)
         .floor(fork::own_start)
+        .going_elsewhere()
     })
+}
+
+pub(super) fn goes_on_in(from: &str, to: &str) {
+    cursors().goes_on_in(from, to);
 }
 
 pub fn latest(path: &str) -> Arc<Conversation> {

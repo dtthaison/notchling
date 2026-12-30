@@ -1,6 +1,7 @@
 use super::follow::{End, Watch};
 use super::*;
 use crate::account_ids::is_hex_id;
+use crate::codex_ops::move_asks;
 use crate::reads_ops::mask_email;
 use crate::refresh_words;
 use notchling_engine::accounts::claude::ClaudeAccount;
@@ -93,7 +94,7 @@ fn account_id(text: &str) -> Result<(), ApiError> {
 }
 
 fn lane_or_main(text: &str) -> Result<(), ApiError> {
-    if text == "main" || is_hex_id(text, "lane-") {
+    if matches!(text, "main" | "active") || is_hex_id(text, "lane-") || is_hex_id(text, "acct-") {
         Ok(())
     } else {
         Err(value_error(NOT_LANE_ID))
@@ -663,7 +664,7 @@ impl AccountAsks {
         let op = change["apply"]["op"].as_str()?;
         let mut out = change["apply"]["args"].clone();
         for key in ["id", "account", "target", "laneTo"] {
-            if key == "id" && op == ops::SESSION_MOVE {
+            if move_asks::keep_raw_arg(op, key, &out) {
                 continue;
             }
             if let Some(id) = out.get(key).and_then(Value::as_str).map(str::to_string) {
@@ -681,7 +682,7 @@ impl AccountAsks {
             let id = out["name"].as_str()?.to_string();
             out["name"] = json!(self.lane_by(&seen, &id)?.name);
         }
-        if op == ops::SESSION_MOVE {
+        if op == ops::SESSION_MOVE && out.get("tool").is_none() {
             let to = out["to_config_dir"].as_str()?.to_string();
             out["to_config_dir"] = if to == "main" {
                 json!(seen.main_dir)
@@ -988,7 +989,8 @@ impl AccountAsks {
                 }))
             })
             .collect();
-        json!({"organization": mine, "lanes": lanes})
+        let codex = move_asks::summary(self.book.as_ref(), &mine, seen.state(ProviderId::CODEX));
+        json!({"organization": mine, "lanes": lanes, "codexAccounts": codex})
     }
 }
 

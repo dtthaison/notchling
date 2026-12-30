@@ -3,8 +3,7 @@ use super::events::{parse_line, Event};
 use super::history::SyncBack;
 use super::plan::{failure_of, turn_spec, Pick, Turn, TurnSpec};
 use super::process::{Next, Stream, ToolProcess, ToolSpawner};
-use super::turn_lane::{LaneGuard, LaneIssue, TurnAccount, TurnLanes};
-use super::writer::{self, LockError};
+use super::turn_lane::{LaneGuard, LaneIssue, StartAccount, TurnLanes};
 use crate::delegate::quota::{self, Detected};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -18,6 +17,7 @@ pub const MAX_RUNNING: usize = 8;
 pub const ANNOUNCE_WAIT: Duration = Duration::from_secs(180);
 const SETTLE_WAIT: Duration = Duration::from_secs(10);
 const LOOK_EVERY: Duration = Duration::from_millis(250);
+const HAND_WAIT: Duration = Duration::from_secs(60);
 const GAVE_UP: &str = "Notchling stopped this turn before Codex answered. Send your message again.";
 
 #[derive(Clone, Debug)]
@@ -27,6 +27,8 @@ pub struct Request {
     pub folder: String,
     pub pick: Pick,
     pub chrome: Option<bool>,
+    pub draft: Option<String>,
+    pub start_account: Option<StartAccount>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,6 +66,7 @@ pub enum SendError {
     TurnNotStarted,
     NotAllowed,
     Busy,
+    DraftStarting,
     Cut,
     Account(LaneIssue),
 }
@@ -77,6 +80,7 @@ impl std::fmt::Display for SendError {
             SendError::TurnNotStarted => f.write_str("missing turn.started event"),
             SendError::NotAllowed => f.write_str("Codex turns may not start right now"),
             SendError::Busy => f.write_str("a Codex turn is running"),
+            SendError::DraftStarting => f.write_str("this draft is already starting"),
             SendError::Cut => f.write_str("the Codex turn was stopped as it started"),
             SendError::Account(issue) => std::fmt::Display::fmt(issue, f),
         }
@@ -103,15 +107,12 @@ struct State {
     running: HashMap<String, Live>,
     reserved: HashMap<String, String>,
     reserved_private: HashSet<String>,
+    unnamed: UnnamedStarts,
+    drafts_starting: HashSet<String>,
+    moving: HashSet<String>,
     outbox: HashMap<String, VecDeque<Waiting>>,
     chrome_choice: HashMap<String, bool>,
     active: usize,
-}
-
-impl State {
-    fn has_private(&self) -> bool {
-        !self.reserved_private.is_empty() || self.running.values().any(|live| live.private_lease)
-    }
 }
 
 struct Inner {
@@ -139,6 +140,8 @@ pub struct CodexRuns {
 
 type Told = Result<String, SendError>;
 type Announce = Sender<Told>;
+
+type Handed = (Arc<dyn ToolProcess>, LaneGuard, Option<Unnamed>);
 
 struct Begun {
     process: Arc<dyn ToolProcess>,
@@ -274,47 +277,6 @@ impl CodexRuns {
         let _ = self.inner.lanes.set(lanes);
     }
 
-    pub fn close_and_wait(&self, wait: Duration) {
-        self.stop_waiting();
-        self.stop_all();
-        let until = Instant::now() + wait;
-        let kill_at = Instant::now() + wait / 2;
-        let mut killed = false;
-        let mut state = self.state();
-        while state.has_private() {
-            let now = Instant::now();
-            let Some(left) = until.checked_duration_since(now) else {
-                break;
-            };
-            if !killed && now >= kill_at {
-                killed = true;
-                let processes: Vec<Arc<dyn ToolProcess>> = state
-                    .running
-                    .values()
-                    .filter(|live| live.private_lease)
-                    .map(|live| live.process.clone())
-                    .collect();
-                drop(state);
-                for process in processes {
-                    process.kill();
-                }
-                state = self.state();
-                continue;
-            }
-            let step = if killed {
-                left
-            } else {
-                kill_at.saturating_duration_since(now).min(left)
-            };
-            let (next, _) = self
-                .inner
-                .idle_cv
-                .wait_timeout(state, step)
-                .unwrap_or_else(|e| e.into_inner());
-            state = next;
-        }
-    }
-
     fn send_error_text(&self, error: &SendError) -> String {
         match error {
             SendError::Account(issue) => self
@@ -345,85 +307,6 @@ impl CodexRuns {
             || "history_unchanged".to_string(),
             |lanes| lanes.unchanged_message(),
         )
-    }
-
-    fn recover_lane_files(
-        &self,
-        lanes: &dyn TurnLanes,
-        session: &str,
-        guard: &mut LaneGuard,
-    ) -> Result<(), SendError> {
-        let Some(shared_home) = self.inner.home.get() else {
-            return Ok(());
-        };
-        let homes = lanes.lane_homes();
-        if homes.is_empty() {
-            return Ok(());
-        }
-        match super::history::bring_home(shared_home, &homes, session) {
-            Ok(SyncBack::Conflict) => {
-                guard.set_prior_conflict(true);
-                Ok(())
-            }
-            Ok(SyncBack::Deferred) | Err(super::history::StageError::Locked) => {
-                Err(SendError::Account(LaneIssue::OpenElsewhere))
-            }
-            Ok(SyncBack::Io) | Err(_) => Err(SendError::Account(LaneIssue::Unavailable)),
-            Ok(_) => Ok(()),
-        }
-    }
-
-    fn acquire_lane(&self, session: Option<&str>) -> Result<LaneGuard, SendError> {
-        let (Some(session), Some(lanes)) = (session, self.inner.lanes.get()) else {
-            return Ok(LaneGuard::none());
-        };
-        match lanes.acquire(session) {
-            Ok(TurnAccount::Default | TurnAccount::Active) => {
-                let mut guard = LaneGuard::none();
-                self.recover_lane_files(lanes.as_ref(), session, &mut guard)?;
-                Ok(guard)
-            }
-            Ok(TurnAccount::Private(lease)) => {
-                let mut guard = LaneGuard::private(lease);
-                guard.set_session(session.to_string());
-                if let Some(shared_home) = self.inner.home.get() {
-                    match writer::lock(shared_home, session) {
-                        Ok(Some(lock)) => guard.set_session_lock(lock),
-                        Ok(None) => {}
-                        Err(LockError::Taken) => {
-                            return Err(SendError::Account(LaneIssue::OpenElsewhere));
-                        }
-                        Err(LockError::Io) => {
-                            return Err(SendError::Account(LaneIssue::Unavailable));
-                        }
-                    }
-                }
-                self.recover_lane_files(lanes.as_ref(), session, &mut guard)?;
-                if !guard.shared_sessions() {
-                    let shared_home = self
-                        .inner
-                        .home
-                        .get()
-                        .ok_or(SendError::Account(LaneIssue::Unavailable))?;
-                    let lane_home = guard
-                        .home()
-                        .ok_or(SendError::Account(LaneIssue::Unavailable))?;
-                    if writer::locked(lane_home, session) {
-                        return Err(SendError::Account(LaneIssue::OpenElsewhere));
-                    }
-                    let staged = super::history::stage_session(shared_home, lane_home, session)
-                        .map_err(|err| match err {
-                            super::history::StageError::Conflict => {
-                                SendError::Account(LaneIssue::HistoryConflict)
-                            }
-                            _ => SendError::Account(LaneIssue::Unavailable),
-                        })?;
-                    guard.set_staged(staged);
-                }
-                Ok(guard)
-            }
-            Err(issue) => Err(SendError::Account(issue)),
-        }
     }
 
     fn may_start(&self) -> bool {
@@ -476,6 +359,9 @@ impl CodexRuns {
             if !self.may_start() {
                 return Err(SendError::NotAllowed);
             }
+            if session.is_some_and(|id| state.moving.contains(id)) {
+                return Err(SendError::Busy);
+            }
             if let Some(session) = session
                 .filter(|&id| state.running.contains_key(id) || state.reserved.contains_key(id))
             {
@@ -507,6 +393,11 @@ impl CodexRuns {
             if state.active >= MAX_RUNNING {
                 return Err(SendError::TooMany);
             }
+            if let Some(draft) = request.draft.as_deref() {
+                if !state.drafts_starting.insert(draft.to_string()) {
+                    return Err(SendError::DraftStarting);
+                }
+            }
             state.active += 1;
             if let Some(session) = session {
                 state
@@ -516,10 +407,14 @@ impl CodexRuns {
         }
         let (tx, rx) = channel();
         let announce = (session.is_none() || !queue_busy).then_some(tx);
-        let begun = match self.begin(&request, session, announce) {
+        let mut put_off = SyncBack::Clean;
+        let begun = match self.begin(&request, session, announce, &mut put_off) {
             Ok(begun) => begun,
             Err(e) => {
                 let mut state = self.state();
+                if let Some(draft) = request.draft.as_deref() {
+                    state.drafts_starting.remove(draft);
+                }
                 if let Some(session) = session {
                     state.reserved.remove(session);
                     state.reserved_private.remove(session);
@@ -528,6 +423,8 @@ impl CodexRuns {
                 if state.active == 0 || !state.has_private() {
                     self.inner.idle_cv.notify_all();
                 }
+                drop(state);
+                self.note_put_off(put_off, session);
                 return Err(e);
             }
         };
@@ -611,12 +508,20 @@ impl CodexRuns {
         request: &Request,
         session: Option<&str>,
         announce: Option<Announce>,
+        put_off: &mut SyncBack,
     ) -> Result<Begun, SendError> {
         if !self.may_start() {
             return Err(SendError::NotAllowed);
         }
-        let lane = self.acquire_lane(session)?;
+        let starting = session.is_none() && request.start_account.is_some();
+        let mut unnamed = starting.then(|| self.hold_unnamed());
+        let mut lane = self
+            .acquire_for_start(session, request.start_account.as_ref())
+            .inspect_err(|_| *put_off = SyncBack::Deferred)?;
         let private_lease = lane.home().is_some();
+        if !private_lease {
+            drop(unnamed.take());
+        }
         if private_lease {
             if let Some(session) = session {
                 self.state().reserved_private.insert(session.to_string());
@@ -628,28 +533,48 @@ impl CodexRuns {
         }
         let chrome = request.chrome;
         let model = request.pick.model.clone();
-        let (hand, take) = channel::<(Arc<dyn ToolProcess>, LaneGuard)>();
+        let draft = request.draft.clone();
+        let start_account = request.start_account.clone();
+        let (hand, take) = channel::<Handed>();
         let runs = self.clone();
         let owner = session.map(String::from);
         let folder = request.folder.clone();
         let gave_up = Arc::new(AtomicBool::new(false));
         let given_up = gave_up.clone();
-        spawn_follow(move || {
-            if let Ok(process) = take.recv() {
-                let (process, lane) = process;
+        if let Err(e) = spawn_follow(move || {
+            if let Ok((process, lane, unnamed)) = take.recv_timeout(HAND_WAIT) {
                 runs.follow(
-                    process, owner, folder, announce, chrome, model, lane, &given_up,
+                    process,
+                    owner,
+                    folder,
+                    announce,
+                    chrome,
+                    model,
+                    draft,
+                    start_account,
+                    unnamed,
+                    lane,
+                    &given_up,
                 );
             }
-        })
-        .map_err(|e| SendError::Spawn(e.to_string()))?;
-        let process = self
-            .inner
-            .spawner
-            .spawn(&spec)
-            .map_err(|e| SendError::Spawn(e.to_string()))?;
+        }) {
+            *put_off = lane.finish();
+            self.clear_pending_start(request.start_account.as_ref());
+            return Err(SendError::Spawn(e.to_string()));
+        }
+        let process = match self.inner.spawner.spawn(&spec) {
+            Ok(process) => process,
+            Err(e) => {
+                *put_off = lane.finish();
+                self.clear_pending_start(request.start_account.as_ref());
+                return Err(SendError::Spawn(e.to_string()));
+            }
+        };
         if let Some(pid) = process.pid() {
             lane.note_child(pid);
+        }
+        if let Some(unnamed) = &unnamed {
+            unnamed.note(&process);
         }
         let stopped = Arc::new(AtomicBool::new(false));
         if let Some(session) = session {
@@ -675,7 +600,9 @@ impl CodexRuns {
                 session: session.to_string(),
             });
         }
-        let _ = hand.send((process.clone(), lane));
+        if let Err(lost) = hand.send((process.clone(), lane, unnamed)) {
+            return Err(self.never_followed(request, session, lost.0, put_off));
+        }
         Ok(Begun {
             process,
             cut,
@@ -693,6 +620,9 @@ impl CodexRuns {
         mut announce: Option<Announce>,
         chrome: Option<bool>,
         mut model: Option<String>,
+        draft: Option<String>,
+        mut start_account: Option<StartAccount>,
+        mut unnamed: Option<Unnamed>,
         mut lane: LaneGuard,
         gave_up: &AtomicBool,
     ) {
@@ -716,18 +646,45 @@ impl CodexRuns {
                         }
                         Stream::Out => match parse_line(&line.text) {
                             Event::ThreadStarted { thread_id } if session.is_none() => {
+                                if let Some(start) = start_account.take() {
+                                    if !self.record_named_start(
+                                        &process,
+                                        &thread_id,
+                                        &start,
+                                        &mut lane,
+                                        &mut announce,
+                                    ) {
+                                        self.release_draft(draft.as_deref());
+                                        let sync = lane.finish();
+                                        self.release_named(&thread_id);
+                                        let _ = self.finish(None);
+                                        self.note_put_off(sync, Some(&thread_id));
+                                        return;
+                                    }
+                                } else if let Some(lanes) = self.inner.lanes.get() {
+                                    lanes.note_unpinned(&thread_id);
+                                }
                                 if let Some(on) = chrome {
                                     self.set_session_chrome(&thread_id, on);
                                 }
-                                self.state().running.insert(
+                                let private_lease = lane.home().is_some();
+                                let mut state = self.state();
+                                if let Some(draft) = draft.as_deref() {
+                                    state.drafts_starting.remove(draft);
+                                }
+                                state.reserved.remove(&thread_id);
+                                state.reserved_private.remove(&thread_id);
+                                state.running.insert(
                                     thread_id.clone(),
                                     Live {
                                         process: process.clone(),
                                         folder: folder.clone(),
                                         stopped: Arc::default(),
-                                        private_lease: false,
+                                        private_lease,
                                     },
                                 );
+                                drop(state);
+                                drop(unnamed.take());
                                 self.inner.sink.event(TurnEvent::Started {
                                     session: thread_id.clone(),
                                 });
@@ -809,7 +766,12 @@ impl CodexRuns {
                 (None, Some(note)) => Some(note),
                 (None, None) => None,
             };
+            if session.is_none() {
+                self.release_draft(draft.as_deref());
+                self.clear_pending_start(start_account.take().as_ref());
+            }
             let next = self.finish(session.as_deref());
+            self.note_put_off(sync, session.as_deref());
             if let Some(tx) = announce.take() {
                 let error = failure.map_or(SendError::TurnNotStarted, SendError::NotStarted);
                 let _ = tx.send(Err(error));
@@ -827,11 +789,14 @@ impl CodexRuns {
                 folder: waiting.folder,
                 pick: waiting.pick,
                 chrome: None,
+                draft: None,
+                start_account: None,
             };
             let next_lane = match self.acquire_lane(Some(&id)) {
                 Ok(next_lane) => next_lane,
                 Err(why) => {
                     self.abort_restart(&id, &self.send_error_text(&why));
+                    self.note_put_off(SyncBack::Deferred, Some(&id));
                     return;
                 }
             };
@@ -846,8 +811,9 @@ impl CodexRuns {
                     self.inner.sink.event(TurnEvent::Started { session: id });
                 }
                 Err(why) => {
-                    let _ = lane.finish();
+                    let sync = lane.finish();
                     self.abort_restart(&id, &why);
+                    self.note_put_off(sync, Some(&id));
                     return;
                 }
             }
@@ -967,6 +933,18 @@ impl CodexRuns {
         self.stop(session)
     }
 }
+
+#[path = "runs_close.rs"]
+mod runs_close;
+use runs_close::{Unnamed, UnnamedStarts};
+
+#[path = "runs_move.rs"]
+mod runs_move;
+pub use runs_move::MoveGuard;
+
+#[path = "runs_start.rs"]
+mod runs_start;
+pub use runs_start::RunFolders;
 
 #[cfg(test)]
 #[path = "runs_tests.rs"]

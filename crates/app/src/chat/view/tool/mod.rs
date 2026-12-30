@@ -2,9 +2,11 @@ use gpui::{App, Context};
 use notchling_engine::contract::SessionAction;
 use notchling_engine::sessions::AgentGroup;
 use notchling_locale as t;
+use std::path::PathBuf;
 
 use super::limit_ring::Shown;
 use super::ChatView;
+use crate::accounts::menu::{AccountMenu, Target};
 use crate::acting::Request;
 use crate::chat::data::{Session, Tool};
 use crate::chat::pickers::Menu;
@@ -133,9 +135,36 @@ pub(super) trait ChatTool: Sync {
 
     fn pick(&self, view: &mut ChatView, menu: &str, value: &str, cx: &mut Context<ChatView>);
 
-    fn account(&self, view: &ChatView) -> Option<AccountButton>;
+    fn account(&self, view: &ChatView, session: &Session) -> Option<AccountButton>;
 
     fn account_click(&self, view: &mut ChatView, cx: &mut Context<ChatView>);
+
+    fn account_menu(&self, _view: &ChatView, _session: &Session) -> Option<AccountMenu> {
+        None
+    }
+
+    fn account_menu_opening(&self, _view: &mut ChatView) {}
+
+    fn unwatched_file(&self, _view: &ChatView, _session: &Session) -> Option<PathBuf> {
+        None
+    }
+
+    fn account_menu_note(&self, _view: &ChatView) -> Option<&'static str> {
+        None
+    }
+
+    fn account_move(
+        &self,
+        _view: &mut ChatView,
+        _id: String,
+        _target: Target,
+        _cx: &mut Context<ChatView>,
+    ) {
+    }
+
+    fn account_provider(&self) -> Option<&'static str> {
+        None
+    }
 
     fn limits(&self, view: &ChatView, session: &Session) -> Option<Shown>;
 }

@@ -119,6 +119,7 @@ mod outbox_picture_tests;
 #[cfg(test)]
 mod outbox_unsure_tests;
 pub mod outgoing;
+pub mod outside_file;
 pub mod page_panel;
 pub mod paging;
 pub mod panels;
@@ -177,6 +178,7 @@ pub mod shell_live;
 mod shell_live_tests;
 pub mod shell_rows;
 pub mod sidebar;
+pub mod sidebar_accounts;
 #[cfg(test)]
 mod sidebar_agent_tests;
 pub mod sidebar_ask;

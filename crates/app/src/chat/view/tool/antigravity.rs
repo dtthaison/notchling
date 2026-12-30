@@ -161,7 +161,7 @@ impl ChatTool for Antigravity {
         view.set_agy_option(agy_option(menu), value, cx);
     }
 
-    fn account(&self, view: &ChatView) -> Option<AccountButton> {
+    fn account(&self, view: &ChatView, _session: &Session) -> Option<AccountButton> {
         Some(AccountButton {
             text: active_email(view, ANTIGRAVITY)?,
             tip: t::chat::antigravity_account_tip().to_owned(),

@@ -6,6 +6,7 @@ use crate::left_turns::LeftTurns;
 use crate::turn_failures::{LastTurn, Seen, TurnFailures};
 use notchling_bridge::live::ForeignLive;
 use notchling_cluster::Qualified;
+use notchling_engine::accounts::codex::store::lane_away::rows_with_away;
 use notchling_engine::bridge::foreign::{self, ForeignRow, Tool};
 use notchling_engine::contract::flows::delegate_jobs;
 use notchling_engine::contract::Tool as RowTool;
@@ -46,6 +47,8 @@ pub const ANTIGRAVITY: &str = "antigravity";
 pub const NOTCHLING: &str = "notchling";
 
 pub type Running = Box<dyn Fn() -> HashSet<String> + Send + Sync>;
+use crate::codex_ops::StoreLanes;
+pub use crate::codex_ops::{CodexAccountsLookup, PinnedRows};
 
 pub struct EverySession {
     agent_home: PathBuf,
@@ -59,6 +62,7 @@ pub struct EverySession {
 }
 
 type SharedRemovals = Arc<OnceLock<Arc<Removals>>>;
+pub(crate) type SharedAway = Arc<OnceLock<Arc<StoreLanes>>>;
 pub(crate) type SharedFailures = Arc<OnceLock<Arc<TurnFailures>>>;
 
 #[derive(Clone, Default)]
@@ -114,8 +118,9 @@ impl EverySession {
             read: Box::new(move || delegate_jobs::hidden_in(&data_dir)),
         };
         let counting = Counting::default();
+        let away = SharedAway::default();
         let sources = vec![
-            codex_source(&roots),
+            codex_source(&roots, away.clone()),
             antigravity_cli_source(&roots, counting.clone()),
             antigravity_app_source(&roots, counting.clone()),
             notchling_source(&roots),
@@ -129,7 +134,8 @@ impl EverySession {
                 &agent_home,
             )));
         }
-        let mut every = EverySession::of(agent_home, Kept::new(jobs, sources, counting.failures));
+        let kept = Kept::new(jobs, sources, counting.failures).with_away(away);
+        let mut every = EverySession::of(agent_home, kept);
         every.data_dir = roots.data_dir;
         every.past = past;
         every.removals = counting.removals;
@@ -223,7 +229,30 @@ impl EverySession {
         self.kept.attach_running(running);
     }
 
-    fn marked(&self, rows: Vec<Agent>) -> Vec<Agent> {
+    pub fn attach_codex_lanes(&self, lanes: Arc<StoreLanes>) {
+        self.attach_codex_account(lanes.session_accounts_lookup());
+        let kept = Arc::downgrade(&self.kept);
+        lanes.on_away_changed(Arc::new(move || {
+            if let Some(kept) = kept.upgrade() {
+                kept.look_again(CODEX);
+            }
+        }));
+        self.kept.attach_away(lanes);
+    }
+
+    pub fn attach_codex_account(&self, lookup: CodexAccountsLookup) {
+        self.kept.attach_codex_account(lookup);
+    }
+
+    fn marked(&self, mut rows: Vec<Agent>) -> Vec<Agent> {
+        if let Some(lanes) = self.kept.away_lanes() {
+            for row in &mut rows {
+                let home = row.transcript_path.as_deref();
+                if let Some(home) = home.and_then(|file| lanes.came_home(file)) {
+                    row.transcript_path = Some(home);
+                }
+            }
+        }
         match self.left.get() {
             Some(left) => left.mark(rows),
             None => rows,
@@ -296,16 +325,44 @@ impl EverySession {
 
     pub fn values(&self, now_ms: i64) -> Vec<Value> {
         let agents = self.agents(now_ms);
-        as_values(&agents, &self.kept.elsewhere(&agents), &self.kept)
+        let accounts = self.kept.codex_accounts();
+        as_values(
+            &agents,
+            &self.kept.elsewhere(&agents),
+            &self.kept,
+            &accounts,
+        )
     }
 
     pub fn delegated_values(&self, now_ms: i64) -> Vec<Value> {
         self.kept.refresh(now_ms, self.kept.caller_rule(), None);
         let delegated = self.kept.delegated();
         let elsewhere = self.kept.elsewhere(&delegated);
-        let mut values = as_values(&delegated, &elsewhere, &self.kept);
+        let accounts = self.kept.codex_accounts();
+        let mut values = as_values(&delegated, &elsewhere, &self.kept, &accounts);
         for value in &mut values {
             value["delegated"] = json!(true);
+        }
+        values
+    }
+
+    pub fn values_with_delegated(&self, now_ms: i64, delegated: bool) -> Vec<Value> {
+        let agents = self.agents(now_ms);
+        let accounts = self.kept.codex_accounts();
+        let mut values = as_values(
+            &agents,
+            &self.kept.elsewhere(&agents),
+            &self.kept,
+            &accounts,
+        );
+        if delegated {
+            let extra = self.kept.delegated();
+            let elsewhere = self.kept.elsewhere(&extra);
+            let mut extra_values = as_values(&extra, &elsewhere, &self.kept, &accounts);
+            for value in &mut extra_values {
+                value["delegated"] = json!(true);
+            }
+            values.extend(extra_values);
         }
         values
     }
@@ -317,12 +374,18 @@ impl Drop for EverySession {
     }
 }
 
-fn as_values(agents: &[Agent], elsewhere: &HashSet<String>, kept: &Kept) -> Vec<Value> {
+fn as_values(
+    agents: &[Agent],
+    elsewhere: &HashSet<String>,
+    kept: &Kept,
+    pinned: &PinnedRows,
+) -> Vec<Value> {
     agents
         .iter()
         .filter_map(|agent| {
             let mut value = serde_json::to_value(agent).ok()?;
             value["tool"] = json!(tool_of(&agent.id));
+            pinned.mark(&agent.id, &mut value);
             if elsewhere.contains(&agent.id) {
                 value["elsewhere"] = json!(true);
             }
@@ -340,19 +403,25 @@ fn listable(dir: &Path) -> bool {
     !matches!(std::fs::read_dir(dir), Err(error) if error.kind() != ErrorKind::NotFound)
 }
 
-fn codex_source(roots: &Roots) -> Source {
+fn away_row(file: &Path) -> Option<Agent> {
+    let own = !is_inner(file);
+    own.then(|| codex_list::session(file)).flatten()
+}
+
+fn codex_source(roots: &Roots, away: SharedAway) -> Source {
     let sessions = roots.codex_sessions.clone();
     let within_days = roots.within_days;
     Source {
         tool: CODEX,
         folders: vec![sessions.clone()],
         read: Box::new(move |hidden: &HashSet<String>, now_ms| {
+            let away = away.get().map(|lanes| lanes.away()).unwrap_or_default();
             if !listable(&sessions) {
                 return None;
             }
             let found =
                 codex_list::rollouts_skipping(&sessions, within_days, now_ms, CODEX_SCAN, hidden);
-            let rows = [found.shown, found.skipped]
+            let rows: Vec<Agent> = [found.shown, found.skipped]
                 .iter()
                 .flat_map(|paths| {
                     paths
@@ -362,7 +431,7 @@ fn codex_source(roots: &Roots) -> Source {
                         .filter_map(|path| codex_list::session(path))
                 })
                 .collect();
-            Some(rows)
+            Some(rows_with_away(&away, rows, away_row))
         }),
     }
 }
@@ -550,3 +619,6 @@ mod failing_tests;
 
 #[cfg(test)]
 mod removing_tests;
+
+#[cfg(test)]
+mod codex_account_tests;

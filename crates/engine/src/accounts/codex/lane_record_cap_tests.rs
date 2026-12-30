@@ -73,11 +73,13 @@ fn bound_record_keeps_all_sessions_while_trimming_turns() {
             session: format!("s-{i}"),
             account: "acct-a".into(),
             turns: (0..(MAX_TURNS + 2)).map(|t| format!("a-{t}")).collect(),
+            ..SessionLane::default()
         })
         .collect();
     let bounded = bound_record(LaneRecord {
         version: 1,
         sessions,
+        ..LaneRecord::default()
     });
     assert_eq!(bounded.sessions.len(), MAX_SESSIONS + 3);
     assert_eq!(bounded.sessions[0].turns.len(), MAX_TURNS);
@@ -100,16 +102,21 @@ fn set_session_account_pruning_forgets_missing_sessions_before_refusing() {
     }
     fill(&dir.0);
 
-    assert!(
-        set_session_account_pruning(&dir.0, &dir.0.join("missing"), &[], "s-512", "acct-b")
-            .is_err()
-    );
+    assert!(set_session_account_pruning(
+        &dir.0,
+        &dir.0.join("missing"),
+        &[],
+        "s-512",
+        "acct-b",
+        None
+    )
+    .is_err());
     assert_eq!(
         session_account(&dir.0, "s-0").unwrap().as_deref(),
         Some("acct-a")
     );
 
-    set_session_account_pruning(&dir.0, &shared_sessions, &[], "s-512", "acct-b").unwrap();
+    set_session_account_pruning(&dir.0, &shared_sessions, &[], "s-512", "acct-b", None).unwrap();
     assert_eq!(session_account(&dir.0, "s-0").unwrap(), None);
     assert_eq!(
         session_account(&dir.0, "s-1").unwrap().as_deref(),
@@ -122,7 +129,7 @@ fn set_session_account_pruning_forgets_missing_sessions_before_refusing() {
     assert_eq!(read_record(&dir.0).sessions.len(), MAX_SESSIONS);
 
     fs::write(day.join("rollout-2026-11-08T09-00-00-s-512.jsonl"), b"{}\n").unwrap();
-    let err = set_session_account_pruning(&dir.0, &shared_sessions, &[], "s-513", "acct-b");
+    let err = set_session_account_pruning(&dir.0, &shared_sessions, &[], "s-513", "acct-b", None);
     assert!(
         err.is_err(),
         "expected full error when all exist, got {err:?}"
@@ -141,8 +148,9 @@ fn a_folder_that_cannot_be_read_forgets_no_session() {
     let looping = shared_sessions.join("2026");
     std::os::unix::fs::symlink(&looping, &looping).unwrap();
     fill(&dir.0);
-    let set =
-        || set_session_account_pruning(&dir.0, &shared_sessions, &[], "s-new", "acct-b").is_ok();
+    let set = || {
+        set_session_account_pruning(&dir.0, &shared_sessions, &[], "s-new", "acct-b", None).is_ok()
+    };
     assert!(!set());
     assert_eq!(read_record(&dir.0).sessions.len(), MAX_SESSIONS);
     fs::remove_file(&looping).unwrap();

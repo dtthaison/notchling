@@ -7,6 +7,10 @@ pub mod store;
 mod lane_home_tests;
 #[cfg(test)]
 mod lane_record_cap_tests;
+#[cfg(test)]
+mod lane_record_keep_tests;
+#[cfg(test)]
+mod lane_record_repair_tests;
 #[cfg(all(test, unix))]
 mod lane_round2_tests;
 #[cfg(all(test, unix))]

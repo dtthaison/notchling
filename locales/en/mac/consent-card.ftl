@@ -152,6 +152,8 @@ consent-card-fact-session-unknown-command = { -brand-notchling } doesn't know th
 consent-card-fact-session-model = Uses the model { $model }
 # Said on a start request that picks how hard the model thinks. $effort is the tool's own word for it, such as low, medium or high; it stays as it is.
 consent-card-fact-session-effort = Thinks with { $effort } effort
+# Said on a start request that picks a saved account for the new session. $account is the account's masked label, such as b***@example.com.
+consent-card-fact-session-account = Starts on the account { $account }
 # Said on a Notchling Agent start request: the endpoint's name and the host the prompts and code go to.
 consent-card-fact-session-endpoint = Sends to the endpoint { $endpoint } ({ $host })
 # Said on a Notchling Agent start request. $mode is the permission mode: plan, ask or edits.
@@ -305,6 +307,8 @@ consent-card-fact-account-move-all = Sessions moved from lanes to the main login
 consent-card-fact-account-signed-out = Sessions in that lane outside Notchling that are signed out: { $count }
 # What the request does: move one session to another login. $name is the session's name, $folder its folder, $account the account it moves to (a masked email).
 consent-card-fact-account-move-session = Move { $name } ({ $folder }) to the login of { $account }. It stops and resumes there
+# What the request does: move one Codex session to another saved Codex account for its next turn. $name is the session's name, $folder its folder, $before its current account (a masked email or "active"), and $account the account it moves to (a masked email or "active").
+consent-card-fact-account-move-codex = Move { $name } ({ $folder }) from { $before } to { $account } for its next turn
 # What the request does: open a lane. $account is the lane's account (a masked email).
 consent-card-fact-lane-create = Open a lane for { $account }, so sessions can run on it beside the main login
 # What the request does: close a lane. $account is the lane's account (a masked email).

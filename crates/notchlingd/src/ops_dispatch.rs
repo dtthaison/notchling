@@ -60,12 +60,14 @@ impl Ops {
         let Some(other) = &self.every else {
             return Vec::new();
         };
-        let now = crate::acting_ops::now_ms();
-        let mut rows = other.values(now);
-        if delegated {
-            rows.extend(other.delegated_values(now));
-        }
-        rows
+        other.values_with_delegated(crate::acting_ops::now_ms(), delegated)
+    }
+
+    fn keep_own_accounts(&self, caller: &Caller, list: &mut Value) {
+        let organization = crate::reads_ops::verified_org(caller);
+        let mine = self.codex.as_ref().zip(organization);
+        let mine = mine.map(|(codex, organization)| codex.accounts_in(&organization));
+        crate::codex_ops::keep_accounts(list, &mine.unwrap_or_default());
     }
 
     pub(super) fn sessions_list(
@@ -73,6 +75,14 @@ impl Ops {
         caller: &Caller,
         args: &Value,
     ) -> Result<(Value, bool), ApiError> {
+        let (mut list, landed) = self.every_row(caller, args)?;
+        if caller.tier != Tier::App {
+            self.keep_own_accounts(caller, &mut list);
+        }
+        Ok((list, landed))
+    }
+
+    fn every_row(&self, caller: &Caller, args: &Value) -> Result<(Value, bool), ApiError> {
         let tools = asked_tools(args)?;
         let delegated = with_delegated(args)?;
         let (shell, codex) = with_remote_kinds(args)?;

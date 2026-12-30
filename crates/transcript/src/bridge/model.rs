@@ -176,6 +176,7 @@ impl Session {
             gate: self.gate.clone(),
             suggested_reply: self.suggested_reply.clone(),
             turn_failed: self.turn_failed.clone(),
+            account: None,
         }
     }
 }

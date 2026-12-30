@@ -124,7 +124,7 @@ impl ChatTool for Bot {
         );
     }
 
-    fn account(&self, _view: &ChatView) -> Option<AccountButton> {
+    fn account(&self, _view: &ChatView, _session: &Session) -> Option<AccountButton> {
         None
     }
 
