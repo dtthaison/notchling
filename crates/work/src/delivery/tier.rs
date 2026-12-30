@@ -229,6 +229,18 @@ fn globs<S: AsRef<str>>(list: &[S], folded: bool) -> Vec<Glob> {
         .collect()
 }
 
+pub struct Listed(Vec<Glob>);
+
+impl Listed {
+    pub fn has(&self, path: &str) -> bool {
+        ordered(&self.0, path)
+    }
+}
+
+pub fn listed_generated(text: Option<&str>) -> Listed {
+    Listed(globs(&config::load(text).config.tiers.generated, false))
+}
+
 fn words(text: &str) -> Vec<&str> {
     text.split_whitespace().collect()
 }

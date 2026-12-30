@@ -561,7 +561,7 @@ fn stale_hold_without_known_hit_raises_unreadable_notice_and_words_are_honest() 
     );
     clock.set(11 * HOUR);
     let held_hit = dispatcher.tick();
-    assert_eq!(held_hit.skipped(Why::Stale), 1);
+    assert_eq!(held_hit.skipped(Why::LimitReached), 1);
     assert_eq!(notices.unreadable(), 1);
 }
 
@@ -655,7 +655,7 @@ fn stale_with_no_hit_runs_and_clears_hold() {
     );
     let held_tick = r.dispatcher.tick();
     assert_eq!(held_tick.fired, 0);
-    assert_eq!(held_tick.skipped(Why::Stale), 1);
+    assert_eq!(held_tick.skipped(Why::LimitReached), 1);
 
     use crate::op_group::OpGroup;
     let c = crate::setup_testkit::cards("stale-reason");
@@ -675,7 +675,7 @@ fn stale_with_no_hit_runs_and_clears_hold() {
         )
         .expect("show");
     let reason = shown["heldReason"].as_str().expect("heldReason");
-    assert!(reason.contains("out of date"), "{reason}");
+    assert!(reason.contains("limit is reached"), "{reason}");
     assert!(!reason.contains("again"), "{reason}");
 
     r.limits.set(

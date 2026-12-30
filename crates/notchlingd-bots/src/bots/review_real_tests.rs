@@ -56,6 +56,7 @@ fn request() -> ReviewRequest {
         diff: "+x\n".into(),
         rules: None,
         truncated: false,
+        part: None,
     }
 }
 
@@ -617,6 +618,37 @@ fn review_skips_refused_fallback_and_returns_limit_when_all_refused() {
     assert!(agy.calls().is_empty());
     assert_eq!(claude.specs().len(), 1);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_tool_a_run_is_admitted_with_is_the_first_one_that_has_room() {
+    let root = temp_dir();
+    let tool_with = |agy: crate::bots_ports::ToolLimits, claude: crate::bots_ports::ToolLimits| {
+        let gate = GateByTool::new([("agy", Ok(Some(agy))), ("claude", Ok(Some(claude)))]);
+        let r = two_pick_reviewer(&root, agy_reply(""), Arc::new(FakeClaudeSpawner::new()))
+            .with_limits(gate);
+        let tool = Reviewer::pick(&r).expect("a pick").0;
+        assert_eq!(Reviewer::tool(&r).as_deref(), Some(tool.as_str()));
+        tool
+    };
+    assert_eq!(tool_with(room_limits(), room_limits()), "agy");
+    assert_eq!(tool_with(stale_closed_limits(), room_limits()), "claude");
+    assert_eq!(tool_with(over_limits(), over_limits()), "agy");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_far_reset_of_the_second_tool_does_not_outwait_a_refused_first_one() {
+    let (now, far) = (1_000, 1_000 + MAX_WAIT_MS);
+    let soon = now + DEFAULT_WAIT_MS;
+    let limit = |resets_at| ReviewError::Limit { resets_at };
+    assert_eq!(sooner_tool_first(limit(far), true, now), limit(soon));
+    assert_eq!(sooner_tool_first(limit(far), false, now), limit(far));
+    assert_eq!(sooner_tool_first(limit(now + 1), true, now), limit(now + 1));
+    assert_eq!(
+        sooner_tool_first(ReviewError::Failed, true, now),
+        ReviewError::Failed
+    );
 }
 
 #[test]

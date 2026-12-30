@@ -75,13 +75,17 @@ pub struct Scan<'a> {
     pub named: &'a [String],
 }
 
-fn lockfile(path: &str) -> bool {
+pub(super) fn named_lockfile(path: &str) -> bool {
     let name = path
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or(path)
         .to_lowercase();
-    LOCK_NAMES.contains(&name.as_str()) || name.ends_with(".lock")
+    LOCK_NAMES.contains(&name.as_str())
+}
+
+fn lockfile(path: &str) -> bool {
+    named_lockfile(path) || path.to_lowercase().ends_with(".lock")
 }
 
 fn at(reason: Reason, path: &str) -> Finding {

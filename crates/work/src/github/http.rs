@@ -12,6 +12,7 @@ pub struct Request {
     pub query: Vec<(String, String)>,
     pub accept: &'static str,
     pub etag: Option<Etag>,
+    pub keep: Option<usize>,
 }
 
 impl Request {
@@ -21,7 +22,13 @@ impl Request {
             query: Vec::new(),
             accept,
             etag: None,
+            keep: None,
         }
+    }
+
+    pub fn keeping(mut self, bytes: usize) -> Request {
+        self.keep = Some(bytes);
+        self
     }
 
     pub fn query(mut self, key: &str, value: &str) -> Request {

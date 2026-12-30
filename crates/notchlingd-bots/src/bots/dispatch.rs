@@ -41,6 +41,7 @@ pub enum Why {
     Weekly,
     Unusable,
     Stale,
+    LimitReached,
     NoReading,
     NoAccount,
     Sessions,
@@ -62,7 +63,7 @@ impl Why {
             Why::NoGrant => BotWhy::NoGrant,
             Why::FiveHour => BotWhy::FiveHour,
             Why::Weekly => BotWhy::Weekly,
-            Why::Unusable | Why::Stale => BotWhy::Unusable,
+            Why::Unusable | Why::Stale | Why::LimitReached => BotWhy::Unusable,
             Why::NoReading => BotWhy::NoReading,
             Why::NoAccount => BotWhy::NoAccount,
             Why::Sessions => BotWhy::Sessions,
@@ -84,6 +85,7 @@ impl Why {
             Why::Weekly => "The weekly usage limit reached 70%.",
             Why::Unusable => "Usage limits could not be trusted.",
             Why::Stale => "Usage limits are out of date.",
+            Why::LimitReached => "The tool's usage limit is reached.",
             Why::NoReading => "Usage limits could not be read.",
             Why::NoAccount => "No free account is available.",
             Why::Sessions => "Too many bot sessions are already running.",
@@ -553,6 +555,8 @@ pub fn check_reading(
     if got.stale {
         return if got.may_run_stale {
             Ok(())
+        } else if got.known_hit {
+            Err(Why::LimitReached)
         } else {
             Err(Why::Stale)
         };
@@ -578,12 +582,11 @@ impl Dispatcher {
         now: i64,
     ) -> Result<(), Why> {
         let got = self.parts.limits.reading_for(tool, model, delegated);
-        let known_hit = matches!(&got, Ok(Some(limits)) if limits.known_hit);
         let err = match check_reading(got) {
             Ok(()) => return Ok(()),
             Err(why) => why,
         };
-        if matches!(err, Why::NoReading | Why::Unusable) || (err == Why::Stale && !known_hit) {
+        if matches!(err, Why::NoReading | Why::Unusable | Why::Stale) {
             self.notice_unreadable(tool, now);
         }
         Err(err)

@@ -15,7 +15,7 @@ fn reply() -> Value {
             {"claim": "four", "severity": "low", "file": "y", "line": 3}]},
         {"repo": "o/r", "pull": 8, "head": "1111111111", "verdict": "failed", "total": 0,
          "feedback": "useful", "findings": []},
-        {"repo": "o/r", "pull": 9, "head": "2222222222", "verdict": "approve", "total": 0,
+        {"repo": "o/r", "pull": 9, "head": "2222222222", "verdict": "merge", "total": 0,
          "feedback": "not_useful", "findings": []}],
         "precision": {"useful": 3, "notUseful": 1}})
 }
@@ -67,6 +67,27 @@ fn lines_read_from_messages() {
         "3 of 4 rated findings were useful"
     );
     assert_eq!(precision_line(&Reviews::default()), "Nothing is rated yet");
+}
+
+#[test]
+fn a_review_in_part_never_reads_as_clean() {
+    let line = |total: u32| {
+        let reply = json!({"reviews": [{"repo": "o/r", "pull": 1, "head": "h",
+            "verdict": "partial", "total": total, "findings": []}]});
+        summary_line(&reviews_of(&reply).rows[0])
+    };
+    assert_eq!(
+        line(0),
+        "Pull request #1 at h · Reviewed in part: no problems in what was read"
+    );
+    assert_eq!(
+        line(1),
+        "Pull request #1 at h · Reviewed in part: 1 finding"
+    );
+    assert_eq!(
+        line(3),
+        "Pull request #1 at h · Reviewed in part: 3 findings"
+    );
 }
 
 #[test]
@@ -148,4 +169,19 @@ fn only_a_github_review_link_reaches_the_row() {
     assert_eq!(row("https://evil.example/o/r"), None);
     assert_eq!(row("https://github.com/o/r pull"), None);
     assert_eq!(reviews_of(&reply()).rows[0].review_url, None);
+}
+
+#[test]
+fn a_review_that_asked_for_changes_never_reads_as_clean() {
+    let asked = "Changes asked for, with no named place";
+    for (verdict, ends) in [
+        ("merge", "No findings"),
+        ("changes", asked),
+        ("not_right", asked),
+    ] {
+        let reply = json!({"reviews": [{"repo": "o/r", "pull": 1, "head": "h",
+            "verdict": verdict, "total": 0, "findings": []}]});
+        let line = summary_line(&reviews_of(&reply).rows[0]);
+        assert!(line.ends_with(ends), "{verdict}: {line}");
+    }
 }

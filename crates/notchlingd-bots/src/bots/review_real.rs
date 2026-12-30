@@ -453,13 +453,14 @@ impl Delegate for RealReviewer {
 
 impl Reviewer for RealReviewer {
     fn tool(&self) -> Option<String> {
-        let first = self.pick(&Arc::new(AtomicBool::new(false)));
-        first.map(|(tool, _, _)| tool)
+        Reviewer::pick(self).map(|(tool, _)| tool)
     }
 
     fn pick(&self) -> Option<(String, String)> {
-        self.pick(&Arc::new(AtomicBool::new(false)))
-            .map(|(tool, model, _)| (tool, model))
+        let picks = self.picks_in_order(&Arc::new(AtomicBool::new(false)));
+        let open = picks.iter().find(|pick| self.allowed(pick).is_ok());
+        open.or(picks.first())
+            .map(|(tool, model, _)| (tool.clone(), model.clone()))
     }
 
     fn ready(&self) -> bool {
@@ -489,8 +490,12 @@ impl Reviewer for RealReviewer {
             title: &request.title,
             body: &request.body,
         };
-        let Some(text) = review::prompt_ruled(&meta, &request.diff, request.rules.as_deref())
-        else {
+        let Some(text) = review::prompt_in_part(
+            &meta,
+            &request.diff,
+            request.rules.as_deref(),
+            request.part.as_ref(),
+        ) else {
             self.keep_note(Some(PROMPT_FAILED_NOTE.to_string()));
             return Err(ReviewError::Failed);
         };
@@ -538,7 +543,21 @@ impl Reviewer for RealReviewer {
                 resets_at: now_ms() + DEFAULT_WAIT_MS,
             });
         }
-        Err(final_error(&failed))
+        let refused = tried.len() > failed.len();
+        Err(sooner_tool_first(final_error(&failed), refused, now_ms()))
+    }
+}
+
+pub fn sooner_tool_first(error: ReviewError, refused: bool, now: i64) -> ReviewError {
+    let latest = now + DEFAULT_WAIT_MS;
+    match error {
+        ReviewError::Limit { resets_at } if refused => ReviewError::Limit {
+            resets_at: resets_at.min(latest),
+        },
+        ReviewError::ReplyLimit { resets_at } if refused => ReviewError::ReplyLimit {
+            resets_at: resets_at.min(latest),
+        },
+        other => other,
     }
 }
 

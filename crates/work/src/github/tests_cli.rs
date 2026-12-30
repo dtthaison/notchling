@@ -258,3 +258,38 @@ fn a_rules_lookup_sends_the_base_ref_once_encoded_by_gh() {
     assert!(!text.contains("%2F"), "{text}");
     assert!(text.ends_with("repos/octo/hello/contents/docs/AGENTS.md"));
 }
+
+#[test]
+fn a_diff_that_broke_off_is_an_error_and_never_a_whole_diff() {
+    let runner = Arc::new(ScriptedRunner::new());
+    let half = output("HTTP/2.0 200 OK", "", "diff --git a/x b/x\n+y\n");
+    runner.on(|_| true, CommandResult::new(1, &half, "gh: unexpected EOF"));
+    let api = cli(&runner);
+    assert!(api.review_diff(&repo(), 12).is_err());
+    assert!(api.pull_diff(&repo(), 12, None).is_err());
+    let request = Request::new(repo().path("pulls/12"), http::DIFF);
+    assert!(api.transport().get_as(&request, Some("token")).is_err());
+}
+
+#[test]
+fn a_failing_exit_still_reads_a_diffs_status_and_a_querys_answer() {
+    let runner = Arc::new(ScriptedRunner::new());
+    let refused = output("HTTP/2.0 406 Not Acceptable", "", "{}");
+    runner.on(
+        |_| true,
+        CommandResult::new(1, &refused, "gh: too large (HTTP 406)"),
+    );
+    assert_eq!(
+        cli(&runner).review_diff(&repo(), 12).map(drop),
+        Err(Error::Status(406))
+    );
+    let runner = Arc::new(ScriptedRunner::new());
+    let partly = output("HTTP/2.0 200 OK", "", r#"{"data":null,"errors":[{}]}"#);
+    runner.on(
+        |_| true,
+        CommandResult::new(1, &partly, "gh: GraphQL error"),
+    );
+    let request = GraphQl::issue_edits("octo", "hello", 7);
+    let reply = cli(&runner).transport().graphql(&request).unwrap();
+    assert_eq!(reply.status, 200);
+}

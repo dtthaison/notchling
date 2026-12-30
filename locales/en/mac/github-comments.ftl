@@ -21,8 +21,12 @@ github-comments-signature = Checked by `{ $login }` for `{ $owner }` (automated)
 
 # First line of a review with no findings.
 github-comments-review-good = Looks good.
+# First line of a review that asks for changes but names no finding, so it must not say the change looks good.
+github-comments-review-no-place = Changes were asked for, without a named place.
 # First line of a review with findings.
 github-comments-review-has = Has findings.
+# First line of a review with no findings when some of the changed code was not read, so it must not say the change looks good. A line saying what was not reviewed follows.
+github-comments-review-partial = Reviewed in part: no problems in what was read.
 # Counts of findings by severity.
 github-comments-review-counts = { $high } high, { $medium } medium, { $low } low.
 # $sha is the short commit hash reviewed. $model is the model that reviewed it.
@@ -31,6 +35,14 @@ github-comments-review-head = Reviewed `{ $sha }` with { $model }.
 github-comments-review-no-rules = No `{ $file }` on the base branch: reviewed without the project's rules.
 # $file is the rules file the review tried to read on the base branch; GitHub did not answer, so the review went ahead without it.
 github-comments-review-rules-unreadable = Could not read `{ $file }` on the base branch: reviewed without the project's rules.
+# Some changed files were not reviewed. $files names them, like `a.rs`, `b.png`.
+github-comments-review-left = Not reviewed in full: { $files }.
+# The same with more files than are named. $files names the first ones, $count is how many more there are.
+github-comments-review-left-more = Not reviewed in full: { $files } and { $count } more.
+# The diff was longer than the Reviewer reads. $files names the changed files it knows were not read.
+github-comments-review-left-cut = Not reviewed in full because the diff was cut: { $files }, and anything after the cut.
+# The diff was longer than the Reviewer reads, and no file name is known.
+github-comments-review-left-cut-only = Not reviewed in full because the diff was cut.
 # $sha is the earlier short commit hash. $count is how many earlier findings are gone.
 github-comments-review-fixed = Fixed since `{ $sha }`: { $count }
 # One fixed finding. $file and $line locate it, $claim says what it was.

@@ -112,6 +112,7 @@ fn request() -> ReviewRequest {
         diff: "+x\n".into(),
         rules: None,
         truncated: false,
+        part: None,
     }
 }
 

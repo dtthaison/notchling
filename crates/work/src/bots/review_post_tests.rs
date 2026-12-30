@@ -58,6 +58,9 @@ fn meta(sha: &str) -> PlanMeta<'_> {
         login: LOGIN,
         rules_missing: None,
         rules_unreadable: None,
+        left_out: &[],
+        cut: false,
+        unread: false,
     }
 }
 

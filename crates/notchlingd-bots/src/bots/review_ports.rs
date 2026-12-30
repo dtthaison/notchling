@@ -1,5 +1,5 @@
 use crate::bots_recipe::CancelToken;
-use notchling_work::bots::review::Findings;
+use notchling_work::bots::review::{Findings, PartOf};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -15,6 +15,7 @@ pub struct ReviewRequest {
     pub diff: String,
     pub truncated: bool,
     pub rules: Option<String>,
+    pub part: Option<PartOf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

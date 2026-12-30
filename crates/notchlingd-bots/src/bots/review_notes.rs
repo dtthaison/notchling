@@ -1,5 +1,10 @@
 use super::is_bot;
+use crate::bots_recipe::RunCtx;
+use notchling_engine::inbox::REASON_MAX;
+use notchling_locale as t;
+use notchling_work::bots::review::MAX_CHANGED_LINES;
 use notchling_work::github::{Error, Pull};
+use std::cell::{Cell, RefCell};
 
 pub const HEAD_BACKOFF_BASE_MS: i64 = 60 * 60_000;
 pub const HEAD_BACKOFF_MAX_MS: i64 = 24 * 60 * 60_000;
@@ -19,6 +24,108 @@ pub(super) fn pulls_error_note(error: &Error) -> String {
         Error::Refused(why) => format!("GitHub refused the request: {why}."),
         Error::Invalid(why) => format!("Invalid GitHub request: {why}."),
         Error::Status(code) => format!("GitHub answered {code}."),
+    }
+}
+
+const FORMS: usize = 3;
+const SHORT_REASON: usize = 80;
+
+struct Said {
+    pull: Option<u64>,
+    forms: [String; FORMS],
+}
+
+#[derive(Default)]
+pub(super) struct Reasons {
+    pull: Cell<Option<u64>>,
+    said: RefCell<Vec<Said>>,
+}
+
+fn same(text: &str) -> [String; FORMS] {
+    [text.to_string(), text.to_string(), text.to_string()]
+}
+
+fn clipped(text: &str) -> String {
+    if text.chars().count() <= SHORT_REASON {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(SHORT_REASON - 1).collect();
+    format!("{}…", kept.trim_end())
+}
+
+fn names(text: &str, pull: u64) -> bool {
+    let mark = format!("#{pull}");
+    text.match_indices(&mark)
+        .any(|(at, _)| !text[at + mark.len()..].starts_with(|c: char| c.is_ascii_digit()))
+}
+
+fn composed(said: &[Said], form: usize) -> String {
+    let mut pulls = said.iter().filter_map(|s| s.pull);
+    let first = pulls.next();
+    let many = pulls.any(|pull| Some(pull) != first);
+    let lines: Vec<String> = said
+        .iter()
+        .filter(|s| !s.forms[form].is_empty())
+        .map(|s| {
+            let text = &s.forms[form];
+            match s.pull {
+                Some(pull) if many && !names(text, pull) => format!("#{pull}: {text}"),
+                _ => text.clone(),
+            }
+        })
+        .collect();
+    lines.join(" ")
+}
+
+impl Reasons {
+    pub(super) fn on(&self, pull: Option<u64>) {
+        self.pull.set(pull);
+    }
+
+    pub(super) fn add_reason(&self, ctx: &RunCtx, note: &str) {
+        self.add(ctx, [note.to_string(), note.to_string(), clipped(note)]);
+    }
+
+    pub(super) fn add_remark(&self, ctx: &RunCtx, note: &str) {
+        self.add(ctx, [note.to_string(), note.to_string(), String::new()]);
+    }
+
+    pub(super) fn add_too_large(&self, ctx: &RunCtx, pull: u64, why: &str) {
+        let bare = t::bots::review_run_too_large(&pull.to_string());
+        self.add(ctx, [why.to_string(), why.to_string(), bare]);
+    }
+
+    pub(super) fn add(&self, ctx: &RunCtx, forms: [String; FORMS]) {
+        let mut said = self.said.borrow_mut();
+        if said.is_empty() {
+            if let Some(before) = ctx.store.run_note(&ctx.run.id).ok().flatten() {
+                said.push(Said {
+                    pull: None,
+                    forms: same(&before),
+                });
+            }
+        }
+        let pull = self.pull.get();
+        if !said
+            .iter()
+            .any(|s| s.pull == pull && s.forms[0] == forms[0])
+        {
+            said.push(Said { pull, forms });
+        }
+        let note = (0..FORMS)
+            .map(|form| composed(&said, form))
+            .find(|note| note.chars().count() <= REASON_MAX)
+            .unwrap_or_else(|| composed(&said, FORMS - 1));
+        ctx.keep_reason(&note);
+    }
+}
+
+pub(super) fn too_large_note(pull: u64, lines: Option<usize>) -> String {
+    match lines {
+        Some(n) => format!(
+            "#{pull} is too large to review ({n} changed lines, the limit is {MAX_CHANGED_LINES})."
+        ),
+        None => format!("#{pull} is too large to review (GitHub didn't give its whole diff)."),
     }
 }
 
@@ -110,3 +217,7 @@ pub(super) fn empty_pass_note(
     }
     "Nothing reviewed in this run.".to_string()
 }
+
+#[cfg(test)]
+#[path = "review_notes_tests.rs"]
+mod review_notes_tests;

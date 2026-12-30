@@ -239,13 +239,17 @@ pub fn issues(text: &str) -> Result<Vec<Issue>, Error> {
 }
 
 pub fn diff(text: &str) -> Diff {
-    if text.len() <= MAX_DIFF {
+    diff_within(text, MAX_DIFF)
+}
+
+pub fn diff_within(text: &str, limit: usize) -> Diff {
+    if text.len() <= limit {
         return Diff {
             text: Untrusted::new(text.into()),
             truncated: false,
         };
     }
-    let mut end = MAX_DIFF;
+    let mut end = limit;
     while !text.is_char_boundary(end) {
         end -= 1;
     }
