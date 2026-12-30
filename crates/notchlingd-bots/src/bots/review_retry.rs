@@ -2,6 +2,7 @@ use super::{read_rules, Key, OneReview, ReviewHeads, MAX_PER_RUN};
 use crate::bots_recipe::RunCtx;
 use crate::bots_review_post::{backoff_ms, Done, FAILED, RETRY_MAX};
 use notchling_work::bots::review::Findings;
+use notchling_work::bots::review_parts::left_files;
 use notchling_work::bots::review_post::PostRecord;
 use notchling_work::bots::review_state::ReviewRow;
 use notchling_work::github::{Error, Pull, Repo};
@@ -23,6 +24,8 @@ pub enum Repost {
 struct Saved {
     findings: Findings,
     model: String,
+    left_out: Vec<String>,
+    cut: bool,
 }
 
 fn saved_of(bytes: &[u8]) -> Option<Saved> {
@@ -37,7 +40,12 @@ fn saved_of(bytes: &[u8]) -> Option<Saved> {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
-    Some(Saved { findings, model })
+    Some(Saved {
+        findings,
+        model,
+        left_out: left_files(&report),
+        cut: report.get("truncated").and_then(Value::as_bool) == Some(true),
+    })
 }
 
 impl ReviewHeads {
@@ -180,7 +188,7 @@ impl ReviewHeads {
         };
         let Some(diff) = self
             .github
-            .pull_diff(repo, pull.number, None)
+            .review_diff(repo, pull.number)
             .ok()
             .and_then(|page| page.fresh())
         else {
@@ -206,6 +214,8 @@ impl ReviewHeads {
             model: &saved.model,
             rules_missing,
             rules_unreadable,
+            left_out: &saved.left_out,
+            cut: saved.cut,
         }))
     }
 

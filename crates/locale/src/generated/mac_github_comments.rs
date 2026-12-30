@@ -71,6 +71,24 @@ pub mod words {
             crate::format(Text(0xd62b7ae8), &[Arg::Str(file)])
         }
 
+        pub fn comments_review_left(files: &str) -> String {
+            crate::format(Text(0x568786e4), &[Arg::Str(files)])
+        }
+
+        pub fn comments_review_left_more(files: &str, count: &str) -> String {
+            crate::format(Text(0x8e1fc51e), &[Arg::Str(files), Arg::Str(count)])
+        }
+
+        pub fn comments_review_left_cut(files: &str) -> String {
+            crate::format(Text(0xab5330d9), &[Arg::Str(files)])
+        }
+
+        pub const COMMENTS_REVIEW_LEFT_CUT_ONLY: Text = Text(0x9135e4d6);
+
+        pub fn comments_review_left_cut_only() -> &'static str {
+            COMMENTS_REVIEW_LEFT_CUT_ONLY.get()
+        }
+
         pub fn comments_review_fixed(sha: &str, count: &str) -> String {
             crate::format(Text(0x3488435d), &[Arg::Str(sha), Arg::Str(count)])
         }
@@ -201,6 +219,10 @@ pub(super) const MODULE: Module = Module {
         ("github-comments-review-head", Body::Parts(&[Part::Lit("Reviewed `"), Part::Str(0), Part::Lit("` with "), Part::Str(1), Part::Lit(".")])),
         ("github-comments-review-no-rules", Body::Parts(&[Part::Lit("No `"), Part::Str(0), Part::Lit("` on the base branch: reviewed without the project's rules.")])),
         ("github-comments-review-rules-unreadable", Body::Parts(&[Part::Lit("Could not read `"), Part::Str(0), Part::Lit("` on the base branch: reviewed without the project's rules.")])),
+        ("github-comments-review-left", Body::Parts(&[Part::Lit("Not reviewed in full: "), Part::Str(0), Part::Lit(".")])),
+        ("github-comments-review-left-more", Body::Parts(&[Part::Lit("Not reviewed in full: "), Part::Str(0), Part::Lit(" and "), Part::Str(1), Part::Lit(" more.")])),
+        ("github-comments-review-left-cut", Body::Parts(&[Part::Lit("Not reviewed in full because the diff was cut: "), Part::Str(0), Part::Lit(", and anything after the cut.")])),
+        ("github-comments-review-left-cut-only", Body::Plain("Not reviewed in full because the diff was cut.")),
         ("github-comments-review-fixed", Body::Parts(&[Part::Lit("Fixed since `"), Part::Str(0), Part::Lit("`: "), Part::Str(1)])),
         ("github-comments-review-fixed-item", Body::Parts(&[Part::Lit("`"), Part::Str(0), Part::Lit(":"), Part::Str(1), Part::Lit("`: "), Part::Str(2)])),
         ("github-comments-review-other", Body::Plain("Not on a changed line:")),

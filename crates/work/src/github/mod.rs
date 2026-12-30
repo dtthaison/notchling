@@ -56,6 +56,8 @@ mod tests_poll;
 #[cfg(test)]
 mod tests_required;
 #[cfg(test)]
+mod tests_review_diff;
+#[cfg(test)]
 mod tests_scrub;
 #[cfg(test)]
 mod tests_watch;

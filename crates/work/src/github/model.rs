@@ -1,6 +1,7 @@
 use super::types::Untrusted;
 
 pub const MAX_DIFF: usize = 200_000;
+pub const MAX_REVIEW_DIFF: usize = 3_000_000;
 pub const MAX_FAILING: usize = 20;
 pub const NAME_CUT: usize = 100;
 

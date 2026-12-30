@@ -323,6 +323,8 @@ pub struct PlanMeta<'a> {
     pub login: &'a str,
     pub rules_missing: Option<&'a str>,
     pub rules_unreadable: Option<&'a str>,
+    pub left_out: &'a [String],
+    pub cut: bool,
 }
 
 fn rank(severity: Severity) -> u8 {
@@ -341,6 +343,25 @@ fn item(f: &Finding, own: u64) -> String {
         &scrub(&f.claim, MAX_COMMENT, Some(own)),
     );
     format!("- {line}")
+}
+
+const LEFT_NAMED: usize = 5;
+
+fn left_line(left: &[String], cut: bool, own: Option<u64>) -> Option<String> {
+    let names = left
+        .iter()
+        .take(LEFT_NAMED)
+        .map(|file| format!("`{}`", scrub(file, MAX_COMMENT, own)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let more = left.len().saturating_sub(LEFT_NAMED);
+    Some(match (cut, left.is_empty()) {
+        (false, true) => return None,
+        (true, true) => t::github::comments_review_left_cut_only().to_string(),
+        (true, false) => t::github::comments_review_left_cut(&names),
+        (false, false) if more == 0 => t::github::comments_review_left(&names),
+        (false, false) => t::github::comments_review_left_more(&names, &more.to_string()),
+    })
 }
 
 pub fn plan(
@@ -371,9 +392,15 @@ pub fn plan(
             over.push(f);
         }
     }
-    let gone = before
-        .filter(|b| b.sha != meta.head_sha)
-        .map(|b| (b.sha.clone(), fixed(b, diff, found)));
+    let unseen = |file: &str| {
+        meta.left_out.iter().any(|left| left == file)
+            || (meta.cut && !diff.patches.contains_key(file))
+    };
+    let gone = before.filter(|b| b.sha != meta.head_sha).map(|b| {
+        let mut gone = fixed(b, diff, found);
+        gone.retain(|g| !unseen(&g.file));
+        (b.sha.clone(), gone)
+    });
     let verdict = if found.findings.is_empty() {
         t::github::comments_review_good().to_string()
     } else {
@@ -403,6 +430,7 @@ pub fn plan(
             own,
         )));
     }
+    lines.extend(left_line(meta.left_out, meta.cut, own));
     let mut fixed_count = 0;
     let mut fixed_since = None;
     if let Some((sha, gone)) = &gone {

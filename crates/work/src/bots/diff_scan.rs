@@ -75,7 +75,7 @@ pub struct Scan<'a> {
     pub named: &'a [String],
 }
 
-fn lockfile(path: &str) -> bool {
+pub(super) fn lockfile(path: &str) -> bool {
     let name = path
         .rsplit(['/', '\\'])
         .next()
