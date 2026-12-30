@@ -444,8 +444,7 @@ impl Pass<'_> {
                 None => return self.give_up(&key, pull, &repo, false, "GitHub gave no diff."),
             },
             Err(error) if permanent(&error) => {
-                self.ctx
-                    .keep_reason(&notes::too_large_note(pull.number, None));
+                notes::add_reason(self.ctx, &notes::too_large_note(pull.number, None));
                 let bytes = too_large_report(&input(&repo, pull, "", true));
                 return self.save(pull, &repo, &bytes, None, Outcome::TooLarge);
             }
@@ -462,8 +461,7 @@ impl Pass<'_> {
         let lines = changed_lines(text);
         if diff.truncated || lines > MAX_CHANGED_LINES {
             let known = (!diff.truncated).then_some(lines);
-            self.ctx
-                .keep_reason(&notes::too_large_note(pull.number, known));
+            notes::add_reason(self.ctx, &notes::too_large_note(pull.number, known));
             let bytes = too_large_report(&input(&repo, pull, "", diff.truncated));
             return self.save(pull, &repo, &bytes, None, Outcome::TooLarge);
         }

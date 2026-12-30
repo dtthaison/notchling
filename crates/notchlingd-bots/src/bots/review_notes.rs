@@ -1,4 +1,5 @@
 use super::is_bot;
+use crate::bots_recipe::RunCtx;
 use notchling_work::bots::review::MAX_CHANGED_LINES;
 use notchling_work::github::{Error, Pull};
 
@@ -23,14 +24,19 @@ pub(super) fn pulls_error_note(error: &Error) -> String {
     }
 }
 
+pub(super) fn add_reason(ctx: &RunCtx, note: &str) {
+    match ctx.store.run_note(&ctx.run.id).ok().flatten() {
+        Some(before) => ctx.keep_reason(&format!("{before} {note}")),
+        None => ctx.keep_reason(note),
+    }
+}
+
 pub(super) fn too_large_note(pull: u64, lines: Option<usize>) -> String {
     match lines {
         Some(n) => format!(
             "#{pull} is too large to review ({n} changed lines, the limit is {MAX_CHANGED_LINES})."
         ),
-        None => format!(
-            "#{pull} is too large to review (the limit is {MAX_CHANGED_LINES} changed lines)."
-        ),
+        None => format!("#{pull} is too large to review (GitHub didn't give its whole diff)."),
     }
 }
 
