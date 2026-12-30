@@ -458,8 +458,10 @@ impl Reviewer for RealReviewer {
     }
 
     fn pick(&self) -> Option<(String, String)> {
-        self.pick(&Arc::new(AtomicBool::new(false)))
-            .map(|(tool, model, _)| (tool, model))
+        let picks = self.picks_in_order(&Arc::new(AtomicBool::new(false)));
+        let open = picks.iter().find(|pick| self.allowed(pick).is_ok());
+        open.or(picks.first())
+            .map(|(tool, model, _)| (tool.clone(), model.clone()))
     }
 
     fn ready(&self) -> bool {

@@ -95,7 +95,9 @@ fn a_diff_github_refuses_is_too_large_and_costs_no_model_run() {
         .status(&format!("{PULLS}/7"), 406, &[]);
     let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
     let recipe = rig.recipe(reviewer.clone());
-    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Pass);
+    let ctx = rig.ctx("r1");
+    rig.store.start_run(&ctx.run).unwrap();
+    assert_eq!(recipe.run(ctx, CancelToken::new()), RecipeOutcome::Pass);
     let row = row_of(&rig, 7, SHA_A);
     assert_eq!(row.verdict, "too_large");
     assert!(row.too_large);

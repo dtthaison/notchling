@@ -621,6 +621,21 @@ fn review_skips_refused_fallback_and_returns_limit_when_all_refused() {
 }
 
 #[test]
+fn the_tool_a_run_is_admitted_with_is_the_first_one_that_has_room() {
+    let root = temp_dir();
+    let tool_with = |agy: crate::bots_ports::ToolLimits, claude: crate::bots_ports::ToolLimits| {
+        let gate = GateByTool::new([("agy", Ok(Some(agy))), ("claude", Ok(Some(claude)))]);
+        let r = two_pick_reviewer(&root, agy_reply(""), Arc::new(FakeClaudeSpawner::new()))
+            .with_limits(gate);
+        Reviewer::pick(&r).expect("a pick").0
+    };
+    assert_eq!(tool_with(room_limits(), room_limits()), "agy");
+    assert_eq!(tool_with(stale_closed_limits(), room_limits()), "claude");
+    assert_eq!(tool_with(over_limits(), over_limits()), "agy");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_failed_run_beside_a_refused_tool_counts_as_a_failure() {
     let root = temp_dir();
     let claude = Arc::new(FakeClaudeSpawner::new());
