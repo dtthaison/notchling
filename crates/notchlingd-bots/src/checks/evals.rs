@@ -330,11 +330,8 @@ impl Job {
         }
         self.worktrees
             .add(&self.clone, branch, folder, &self.eval.start)?;
-        lay_fakes(&self.root, folder, &self.eval.fakes)
-            .and_then(|()| prepare(folder, arm, &self.eval.subject, &self.body))
-            .inspect_err(|_| {
-                let _ = self.worktrees.discard(&self.clone, branch, folder);
-            })?;
+        lay_fakes(&self.root, folder, &self.eval.fakes)?;
+        prepare(folder, arm, &self.eval.subject, &self.body)?;
         let reason = format!("eval {} {} {n}", self.eval.id, arm.as_str());
         let args = trial_args(&self.model, &self.effort, folder, &self.prompt, &reason);
         let (code, out, err) = self.runner.run_stoppable(&args, self.cancel.clone());
@@ -756,7 +753,7 @@ impl ChecksOps {
                     let folder = trials_root.join(&slot);
                     let branch = format!("notchling-eval/{slot}");
                     let trial = job.trial(arm, n, &folder, &branch);
-                    let _ = job.worktrees.remove(&job.clone, &branch, &folder);
+                    let _ = job.worktrees.discard(&job.clone, &branch, &folder);
                     if cancel.load(Ordering::SeqCst) && matches!(&trial, Err(e) if e == "stopped") {
                         break 'trials;
                     }
