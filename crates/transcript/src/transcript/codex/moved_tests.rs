@@ -54,3 +54,22 @@ fn a_file_nobody_read_changes_nothing() {
     goes_on_in(&home, "nowhere.jsonl");
     assert_eq!(read(&lane).items.len(), 4);
 }
+
+#[test]
+fn a_conversation_that_went_another_way_is_read_as_one_just_opened() {
+    for home_stays in [true, false] {
+        let dir = TempDir::new(&format!("codex-moved-apart-{home_stays}"));
+        let home = text(&dir, "home.jsonl", &all(0, 1_200));
+        assert!(!read(&home).items.is_empty());
+        assert!(!latest(&home).items.is_empty());
+        let other = all(0, 700) + &all(10_000, 10_520);
+        let lane = text(&dir, "lane.jsonl", &other);
+        let opened = text(&dir, "opened.jsonl", &other);
+        if !home_stays {
+            std::fs::remove_file(&home).expect("gone");
+        }
+        goes_on_in(&home, &lane);
+        assert!(read(&lane).items == read(&opened).items, "{home_stays}");
+        assert!(latest(&lane).items == latest(&opened).items, "{home_stays}");
+    }
+}

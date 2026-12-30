@@ -426,3 +426,6 @@ fn lanes_that_hold_nothing_are_walked_no_more() {
 
 #[path = "second_turn_tests.rs"]
 mod second_turn;
+
+#[path = "first_moment_tests.rs"]
+mod first_moment;

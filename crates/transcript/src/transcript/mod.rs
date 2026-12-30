@@ -19,6 +19,7 @@ pub mod model;
 pub mod pastes;
 pub mod queue_state;
 pub mod restart;
+pub mod same_start;
 pub mod scan;
 pub mod sent;
 pub mod shell_titles;

@@ -90,6 +90,7 @@ fn cursors() -> &'static Cursors<Latest, Arc<Conversation>> {
         )
         .long_lines_free(LONG_LINE_SCAN)
         .floor(fork::own_start)
+        .going_elsewhere()
     })
 }
 

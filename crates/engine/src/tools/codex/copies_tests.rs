@@ -54,6 +54,10 @@ impl Homes {
         };
         rollout_now(&places, SESSION)
     }
+
+    fn named(&self, listed: &Path, told: &Path, turn_here: bool) -> PathBuf {
+        named_now(&self.shared, listed, told, turn_here)
+    }
 }
 
 #[test]
@@ -126,20 +130,58 @@ fn of_two_named_files_the_one_that_goes_on_is_the_newer() {
     let h = Homes::new("newer");
     let (home, lane) = (h.home(), h.lane(0));
     write(&lane, "one\ntwo\n");
-    assert_eq!(newer(&home, &lane), lane, "only one is there");
-    assert_eq!(newer(&lane, &home), lane);
+    assert_eq!(h.named(&home, &lane, false), lane, "only one is there");
+    assert_eq!(h.named(&lane, &home, false), lane);
     write(&home, "one\n");
-    assert_eq!(newer(&home, &lane), lane);
-    assert_eq!(newer(&lane, &home), lane);
+    assert_eq!(h.named(&home, &lane, false), lane);
+    assert_eq!(h.named(&lane, &home, false), lane);
     fs::remove_file(&lane).unwrap();
-    assert_eq!(newer(&home, &lane), home);
-    assert_eq!(newer(&lane, &home), home);
+    assert_eq!(h.named(&home, &lane, false), home);
+    assert_eq!(h.named(&lane, &home, false), home);
 
     let elsewhere = h.root.join("projects/folder/of/another/tool.jsonl");
     write(&elsewhere, "one\ntwo\n");
-    assert_eq!(newer(&home, &elsewhere), home, "no copy of this file");
+    assert_eq!(
+        h.named(&home, &elsewhere, false),
+        home,
+        "no copy of this file"
+    );
     fs::remove_file(&home).unwrap();
-    assert_eq!(newer(&home, &elsewhere), elsewhere);
+    assert_eq!(h.named(&home, &elsewhere, false), elsewhere);
+}
+
+#[test]
+fn copies_that_went_apart_are_read_by_where_the_turn_runs_in_either_order() {
+    let h = Homes::new("apart");
+    let (home, lane) = (h.home(), h.lane(0));
+    for (at_home, in_lane) in [
+        ("one\nat home\n", "one\nin the lane, and a long one\n"),
+        ("one\nat home, and a long one\n", "one\nin the lane\n"),
+    ] {
+        write(&home, at_home);
+        write(&lane, in_lane);
+        assert_eq!(standing(&home, &lane), Some(Standing::Apart));
+        for (listed, told) in [(&home, &lane), (&lane, &home)] {
+            assert_eq!(h.named(listed, told, true), lane, "its turn writes there");
+            assert_eq!(h.named(listed, told, false), home, "no turn runs");
+        }
+        assert_eq!(
+            h.now(Some(0)),
+            Some(lane.clone()),
+            "the daemon says the same"
+        );
+        assert_eq!(h.now(None), Some(home.clone()));
+    }
+}
+
+#[test]
+fn of_two_named_lanes_the_longer_is_read_in_either_order() {
+    let h = Homes::new("lanes");
+    write(&h.lane(0), "one\ntwo\nthree\n");
+    write(&h.lane(1), "one\ntwo\n");
+    for (listed, told) in [(h.lane(0), h.lane(1)), (h.lane(1), h.lane(0))] {
+        assert_eq!(h.named(&listed, &told, false), h.lane(0));
+    }
 }
 
 #[cfg(unix)]

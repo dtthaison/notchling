@@ -407,7 +407,8 @@ impl CodexRuns {
         }
         let (tx, rx) = channel();
         let announce = (session.is_none() || !queue_busy).then_some(tx);
-        let begun = match self.begin(&request, session, announce) {
+        let mut put_off = SyncBack::Clean;
+        let begun = match self.begin(&request, session, announce, &mut put_off) {
             Ok(begun) => begun,
             Err(e) => {
                 let mut state = self.state();
@@ -422,6 +423,8 @@ impl CodexRuns {
                 if state.active == 0 || !state.has_private() {
                     self.inner.idle_cv.notify_all();
                 }
+                drop(state);
+                self.note_put_off(put_off, session);
                 return Err(e);
             }
         };
@@ -505,13 +508,16 @@ impl CodexRuns {
         request: &Request,
         session: Option<&str>,
         announce: Option<Announce>,
+        put_off: &mut SyncBack,
     ) -> Result<Begun, SendError> {
         if !self.may_start() {
             return Err(SendError::NotAllowed);
         }
         let starting = session.is_none() && request.start_account.is_some();
         let mut unnamed = starting.then(|| self.hold_unnamed());
-        let lane = self.acquire_for_start(session, request.start_account.as_ref())?;
+        let mut lane = self
+            .acquire_for_start(session, request.start_account.as_ref())
+            .inspect_err(|_| *put_off = SyncBack::Deferred)?;
         let private_lease = lane.home().is_some();
         if !private_lease {
             drop(unnamed.take());
@@ -552,12 +558,14 @@ impl CodexRuns {
                 );
             }
         }) {
+            *put_off = lane.finish();
             self.clear_pending_start(request.start_account.as_ref());
             return Err(SendError::Spawn(e.to_string()));
         }
         let process = match self.inner.spawner.spawn(&spec) {
             Ok(process) => process,
             Err(e) => {
+                *put_off = lane.finish();
                 self.clear_pending_start(request.start_account.as_ref());
                 return Err(SendError::Spawn(e.to_string()));
             }
@@ -593,7 +601,7 @@ impl CodexRuns {
             });
         }
         if let Err(lost) = hand.send((process.clone(), lane, unnamed)) {
-            return Err(self.never_followed(request, session, lost.0));
+            return Err(self.never_followed(request, session, lost.0, put_off));
         }
         Ok(Begun {
             process,
@@ -647,8 +655,10 @@ impl CodexRuns {
                                         &mut announce,
                                     ) {
                                         self.release_draft(draft.as_deref());
-                                        let _ = lane.finish();
+                                        let sync = lane.finish();
+                                        self.release_named(&thread_id);
                                         let _ = self.finish(None);
+                                        self.note_put_off(sync, Some(&thread_id));
                                         return;
                                     }
                                 } else if let Some(lanes) = self.inner.lanes.get() {
@@ -662,6 +672,8 @@ impl CodexRuns {
                                 if let Some(draft) = draft.as_deref() {
                                     state.drafts_starting.remove(draft);
                                 }
+                                state.reserved.remove(&thread_id);
+                                state.reserved_private.remove(&thread_id);
                                 state.running.insert(
                                     thread_id.clone(),
                                     Live {
@@ -740,7 +752,6 @@ impl CodexRuns {
             }
             lane.set_completed(completed);
             let sync = lane.finish();
-            self.note_put_off(sync, session.as_deref());
             let shut = self.inner.closing.load(Ordering::SeqCst) || !self.may_start();
             let stopped = shut || session.as_deref().is_some_and(|id| self.was_stopped(id));
             let extra = match sync {
@@ -760,6 +771,7 @@ impl CodexRuns {
                 self.clear_pending_start(start_account.take().as_ref());
             }
             let next = self.finish(session.as_deref());
+            self.note_put_off(sync, session.as_deref());
             if let Some(tx) = announce.take() {
                 let error = failure.map_or(SendError::TurnNotStarted, SendError::NotStarted);
                 let _ = tx.send(Err(error));
@@ -784,6 +796,7 @@ impl CodexRuns {
                 Ok(next_lane) => next_lane,
                 Err(why) => {
                     self.abort_restart(&id, &self.send_error_text(&why));
+                    self.note_put_off(SyncBack::Deferred, Some(&id));
                     return;
                 }
             };
@@ -798,8 +811,9 @@ impl CodexRuns {
                     self.inner.sink.event(TurnEvent::Started { session: id });
                 }
                 Err(why) => {
-                    let _ = lane.finish();
+                    let sync = lane.finish();
                     self.abort_restart(&id, &why);
+                    self.note_put_off(sync, Some(&id));
                     return;
                 }
             }

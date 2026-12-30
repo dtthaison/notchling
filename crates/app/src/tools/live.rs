@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use notchling_engine::sessions::{Agent, AgentGroup};
-use notchling_engine::tools::codex::copies::newer;
+use notchling_engine::tools::codex::copies::named_now;
 use notchling_local_api::{topics, Event};
 use serde_json::Value;
 
@@ -297,11 +297,19 @@ impl ToolLive {
         newest
     }
 
-    pub fn transcript_now(&self, id: &str, listed: Option<PathBuf>) -> Option<PathBuf> {
+    pub fn transcript_now(
+        &self,
+        id: &str,
+        listed: Option<PathBuf>,
+        shared_sessions: &Path,
+    ) -> Option<PathBuf> {
         let told = self.rows.get(id).and_then(Option::as_ref);
         let told = told.and_then(|agent| agent.transcript_path.as_ref());
         match (listed, told.map(Path::new)) {
-            (Some(listed), Some(told)) => Some(newer(&listed, told).to_path_buf()),
+            (Some(listed), Some(told)) => {
+                let turn_here = self.is_working(id);
+                Some(named_now(shared_sessions, &listed, told, turn_here))
+            }
             (listed, _) => listed,
         }
     }

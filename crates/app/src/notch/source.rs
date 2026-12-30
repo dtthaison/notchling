@@ -195,9 +195,10 @@ impl Source {
             }
         }
         self.locator.retain(&agents);
+        let shared = self.root.codex_lanes().shared();
         for mut agent in self.foreign_rows(live, now_ms) {
             let file = agent.transcript_path.take().map(PathBuf::from);
-            let file = live.transcript_now(&agent.id, file);
+            let file = live.transcript_now(&agent.id, file, &shared);
             let file = file.map(|file| self.root.codex_lanes().file_now(file));
             agent.transcript_path = file.map(|file| file.to_string_lossy().into_owned());
             let conversation = match RowTool::of(&agent.id) {

@@ -491,6 +491,7 @@ fn cursors() -> &'static Cursors<Parser, Arc<Conversation>> {
         )
         .long_lines_free(64_000_000)
         .floor(fork::own_start)
+        .going_elsewhere()
         .weighing(CONVERSATION_BYTES, held::bytes)
     })
 }

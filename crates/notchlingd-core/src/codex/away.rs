@@ -3,7 +3,7 @@ use notchling_engine::accounts::codex::store::lane::{
     clear_pending_session, read_record, real_sessions, settle_pending_starts, Settled, StartPlaces,
 };
 use notchling_engine::accounts::codex::store::lane_away::{
-    away_in, left_in, recorded_sessions, AwayRollout,
+    away_in, files_in, left_in, recorded_sessions, AwayRollout, LaneFile,
 };
 use notchling_engine::tools::codex::copies::{home_of, rollout_now, Places};
 use notchling_engine::tools::codex::turn_lane::TurnLanes;
@@ -237,6 +237,11 @@ impl StoreLanes {
         self.away.looks.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    fn files_of(&self, home: &Path, shared: &Path) -> Vec<LaneFile> {
+        self.away.looked();
+        files_in(home, shared)
+    }
+
     pub fn away(&self) -> Vec<AwayRollout> {
         let lanes = self.held_lanes();
         if lanes.is_empty() {
@@ -246,10 +251,10 @@ impl StoreLanes {
         let shared = self.store().shared_sessions_dir();
         let mut found = Vec::new();
         for (home, at) in lanes {
-            self.away.looked();
             let turn_here = |session: &str| self.away.held().turn_here(&home, session);
-            let here = away_in(&home, &shared, &recorded, turn_here);
-            if here.is_empty() && left_in(&home, &shared, &recorded).is_empty() {
+            let files = self.files_of(&home, &shared);
+            let here = away_in(&files, &recorded, turn_here);
+            if here.is_empty() && left_in(&files, &recorded).is_empty() {
                 self.forget(&home, at);
             }
             found.extend(here);
@@ -262,7 +267,7 @@ impl StoreLanes {
         let shared = self.store().shared_sessions_dir();
         let mut left: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
         for (home, at) in self.held_lanes() {
-            let sessions = left_in(&home, &shared, &recorded);
+            let sessions = left_in(&self.files_of(&home, &shared), &recorded);
             if sessions.is_empty() {
                 self.forget(&home, at);
             }

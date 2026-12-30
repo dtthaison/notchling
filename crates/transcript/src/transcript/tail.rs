@@ -1,3 +1,4 @@
+use super::same_start::{words_before, ReadSoFar, LAST_WORDS};
 use super::scan::{scan_lines, Line};
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -200,11 +201,21 @@ struct Span {
     budget: u64,
     floor: u64,
     used: u64,
+    last_words: Option<u64>,
 }
 
 impl Span {
     fn too_long_to_parse_again(&self, size: u64) -> bool {
         size.saturating_sub(self.start) > self.budget.saturating_mul(TAILS_PARSED_AGAIN)
+    }
+
+    fn read_so_far(&self) -> Option<ReadSoFar> {
+        Some(ReadSoFar {
+            inode: self.inode,
+            line_start: if self.cut { 0 } else { self.start },
+            offset: self.offset,
+            last_words: self.last_words?,
+        })
     }
 }
 
@@ -243,6 +254,7 @@ pub struct Cursors<P: LineParser, O: Clone> {
     output_bytes: usize,
     weigh: Option<Weigh<O>>,
     held_tails: Option<u64>,
+    goes_elsewhere: bool,
 }
 
 pub fn tail_weight(size: u64, budget: u64) -> u64 {
@@ -340,7 +352,13 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
             output_bytes: usize::MAX,
             weigh: None,
             held_tails: None,
+            goes_elsewhere: false,
         }
+    }
+
+    pub fn going_elsewhere(mut self) -> Self {
+        self.goes_elsewhere = true;
+        self
     }
 
     pub fn holding_tails(mut self, tails: u64) -> Self {
@@ -493,18 +511,30 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
     }
 
     pub fn goes_on_in(&self, from: &str, to: &str) {
-        let Ok(meta) = fs::metadata(to) else {
+        let lock = || self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let known = {
+            let state = lock();
+            let held = state.cursors.get(from).map(|c| c.span);
+            held.or_else(|| state.dropped.get(from).copied())
+        };
+        let Some(span) = known else {
             return;
         };
-        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let state = &mut *guard;
-        let known = state.cursors.get(from).map(|c| c.span);
-        let Some(span) = known.or_else(|| state.dropped.get(from).copied()) else {
-            return;
-        };
+        let goes_on = span.read_so_far().and_then(|read| read.begins(from, to));
+        let mut state = lock();
         state.cursors.remove(to);
-        let inode = inode_of(&meta);
-        state.dropped.insert(to.to_owned(), Span { inode, ..span });
+        state.dropped.remove(to);
+        if let Some(inode) = goes_on {
+            state.dropped.insert(to.to_owned(), Span { inode, ..span });
+        }
+    }
+
+    fn last_words(&self, path: &str, offset: u64) -> Option<u64> {
+        if !self.goes_elsewhere {
+            return None;
+        }
+        self.count_read(offset.min(LAST_WORDS));
+        words_before(path, offset)
     }
 
     pub fn read(&self, path: &str) -> Option<O> {
@@ -576,6 +606,7 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
                     budget,
                     floor,
                     used: clock,
+                    last_words: self.last_words(path, start + consumed),
                 },
                 modified,
                 size,
@@ -612,6 +643,9 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
         let (parser, modified, size) = match fed {
             Ok(consumed) => {
                 span.offset += consumed;
+                if consumed > 0 {
+                    span.last_words = self.last_words(path, span.offset);
+                }
                 (Some(parser), modified, size)
             }
             Err(unread) => {

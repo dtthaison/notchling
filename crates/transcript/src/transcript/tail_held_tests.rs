@@ -235,3 +235,85 @@ fn a_session_and_its_subagent_both_stay_when_together_they_weigh_too_much() {
     assert_eq!(cursors.read_bytes(), read, "neither is read again");
     assert_eq!(cursors.held().0, 2, "the long one left behind went");
 }
+
+fn numbered(what: &str, lines: std::ops::Range<usize>) -> String {
+    lines.map(|n| format!("{what} {n:02}\n")).collect()
+}
+
+fn afresh(path: &str) -> Shown {
+    once(50, 4).read(path).expect("read afresh")
+}
+
+fn switched(folder: &Folder, to: &str, from_stays: bool) -> (Shown, Shown) {
+    let cursors = once(50, 4).going_elsewhere();
+    let from = folder.file("from.jsonl", &numbered("one", 0..40));
+    let shown = cursors.read(&from).expect("read");
+    let to = folder.file("to.jsonl", to);
+    if !from_stays {
+        fs::remove_file(&from).expect("gone");
+    }
+    cursors.goes_on_in(&from, &to);
+    let there = cursors.read(&to).expect("read there");
+    assert_eq!(
+        cursors.read(&to).as_ref(),
+        Some(&there),
+        "and the same after"
+    );
+    (shown, there)
+}
+
+#[test]
+fn a_file_that_begins_the_same_goes_on_from_the_same_place() {
+    for from_stays in [true, false] {
+        let folder = Folder::new(&format!("moved-same-{from_stays}"));
+        let longer = numbered("one", 0..44);
+        let (shown, there) = switched(&folder, &longer, from_stays);
+        assert_eq!(there.0[..shown.0.len()], shown.0[..], "{from_stays}");
+        assert_eq!(there.0.len(), shown.0.len() + 4, "{from_stays}");
+    }
+}
+
+#[test]
+fn a_file_that_begins_otherwise_is_read_afresh_without_a_half_line() {
+    for from_stays in [true, false] {
+        let folder = Folder::new(&format!("moved-apart-{from_stays}"));
+        let other = numbered("quite other words", 0..14);
+        let (_, there) = switched(&folder, &other, from_stays);
+        let whole = |line: &String| line.starts_with("quite other words ");
+        assert!(there.0.iter().all(whole), "{from_stays}: {there:?}");
+        assert_eq!(there, afresh(&folder.0.join("to.jsonl").to_string_lossy()));
+    }
+}
+
+#[test]
+fn a_file_with_a_line_across_the_read_offset_is_read_afresh() {
+    for from_stays in [true, false] {
+        let folder = Folder::new(&format!("moved-cut-{from_stays}"));
+        let across = numbered("one", 0..39) + "one, but a longer line\nand the end\n";
+        let (_, there) = switched(&folder, &across, from_stays);
+        let last = &there.0[there.0.len() - 2..];
+        assert_eq!(last, ["one, but a longer line", "and the end"]);
+        assert_eq!(there, afresh(&folder.0.join("to.jsonl").to_string_lossy()));
+    }
+}
+
+#[test]
+fn a_difference_long_before_the_read_offset_is_seen_while_both_are_there() {
+    let folder = Folder::new("moved-early");
+    let cursors = once(20_000, 4).going_elsewhere();
+    let from = folder.file("from.jsonl", &numbered("one", 0..90).repeat(40));
+    cursors.read(&from).expect("read");
+    let same = numbered("one", 0..90).repeat(39);
+    let to = format!("two 00\n{}{same}more\n", numbered("one", 1..90));
+    let to = folder.file("to.jsonl", &to);
+    cursors.goes_on_in(&from, &to);
+    let there = cursors.read(&to).expect("read there");
+    assert_eq!(Some(there), once(20_000, 4).read(&to));
+}
+
+#[test]
+fn a_shorter_file_is_read_afresh() {
+    let folder = Folder::new("moved-shorter");
+    let (_, there) = switched(&folder, &numbered("one", 0..30), true);
+    assert_eq!(there, afresh(&folder.0.join("to.jsonl").to_string_lossy()));
+}

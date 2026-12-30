@@ -179,11 +179,14 @@ impl Loader {
         let held_rows = agents.iter_mut().filter(|a| held.contains(&a.id));
         held_rows.for_each(mark_working);
         super::rename::overlay(&self.root.data_dir, &mut agents);
+        let shared = self.root.codex_lanes().shared();
         let mut sessions: Vec<Session> = agents
             .into_iter()
             .filter_map(|agent| {
                 let file = match listed.iter().find(|s| s.agent.id == agent.id) {
-                    Some(known) => live.transcript_now(&agent.id, known.transcript.clone()),
+                    Some(known) => {
+                        live.transcript_now(&agent.id, known.transcript.clone(), &shared)
+                    }
                     None => agent
                         .transcript_path
                         .as_ref()

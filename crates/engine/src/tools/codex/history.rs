@@ -96,7 +96,14 @@ enum Reconcile {
     Io,
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static OPENED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub(super) fn open_read_no_follow(path: &Path) -> Result<File, StageError> {
+    #[cfg(test)]
+    OPENED.with(|opened| opened.set(opened.get() + 1));
     let meta = fs::symlink_metadata(path).map_err(|e| {
         if e.kind() == io::ErrorKind::NotFound {
             StageError::Missing

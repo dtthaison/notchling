@@ -1,9 +1,21 @@
 use super::*;
+use crate::tools::codex::writer;
 
 struct Starts {
     lanes: LanesRef,
     unpinned: Mutex<Vec<String>>,
     put_off: Mutex<Vec<String>>,
+    running_when_put_off: Mutex<Vec<bool>>,
+    recorded: Mutex<Vec<(bool, bool)>>,
+    record_fails: AtomicBool,
+    runs: OnceLock<CodexRuns>,
+    shared: PathBuf,
+}
+
+impl Starts {
+    fn running(&self, session: &str) -> bool {
+        self.runs.get().is_some_and(|runs| runs.is_running(session))
+    }
 }
 
 impl TurnLanes for Starts {
@@ -23,7 +35,19 @@ impl TurnLanes for Starts {
         self.unpinned.lock().unwrap().push(session.to_string());
     }
 
+    fn record_start(&self, session: &str, _account: &StartAccount) -> Result<(), LaneIssue> {
+        let locked = writer::locked(&self.shared, session);
+        let seen = (self.running(session), locked);
+        self.recorded.lock().unwrap().push(seen);
+        match self.record_fails.load(Ordering::SeqCst) {
+            true => Err(LaneIssue::RecordFailed),
+            false => Ok(()),
+        }
+    }
+
     fn history_put_off(&self, session: &str) {
+        let running = self.running(session);
+        self.running_when_put_off.lock().unwrap().push(running);
         self.put_off.lock().unwrap().push(session.to_string());
     }
 }
@@ -47,6 +71,11 @@ fn room(tag: &str) -> Room {
         lanes: LanesRef(lanes.clone()),
         unpinned: Mutex::default(),
         put_off: Mutex::default(),
+        running_when_put_off: Mutex::default(),
+        recorded: Mutex::default(),
+        record_fails: AtomicBool::new(false),
+        runs: OnceLock::new(),
+        shared: dir.0.join("shared"),
     });
     let runs = CodexRuns::new(
         spawner.clone(),
@@ -56,6 +85,7 @@ fn room(tag: &str) -> Room {
     );
     runs.set_codex_home(dir.0.join("shared"));
     runs.set_lanes(starts.clone());
+    let _ = starts.runs.set(runs.clone());
     Room {
         work: dir.0.clone(),
         _dir: dir,
@@ -151,11 +181,16 @@ fn a_history_that_could_not_come_home_is_reported() {
     fs::write(&blocked, b"no folder").unwrap();
     room.spawner.push(FakeRun::ok(&[&started, DONE]));
     room.runs.send(new_session(&room, Some("start-1"))).unwrap();
+    let events = room.sink.wait_for(2);
     wait_idle(&room.runs);
     assert_eq!(*room.starts.put_off.lock().unwrap(), vec![SESSION_B]);
-    let events = room.sink.wait_for(2);
+    let running = room.starts.running_when_put_off.lock().unwrap().clone();
+    assert_eq!(running, vec![false], "told once it is free");
     assert!(matches!(
         &events[1],
         TurnEvent::Ended { failure: Some(why), .. } if why == "history_pending"
     ));
 }
+
+#[path = "runs_lane_failed_tests.rs"]
+mod failed;

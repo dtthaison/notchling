@@ -1,14 +1,11 @@
 use super::history::{open_read_no_follow, stat_no_follow, FileStat, StageError};
 use super::list::find_rollout;
+use crate::transcript::same_start::{same_bytes, LAST_WORDS};
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-const CHUNK: usize = 64 * 1024;
-const LAST_WORDS: u64 = 4 * 1024;
-const MOST_KEPT: usize = 512;
+const MOST_KEPT: usize = 4_096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Standing {
@@ -20,77 +17,69 @@ pub enum Standing {
 }
 
 #[derive(Clone, Copy)]
-struct Alike {
+struct Seen {
     shared: FileStat,
     lane: FileStat,
-    upto: u64,
+    alike: bool,
 }
 
-type Kept = HashMap<(PathBuf, PathBuf), Alike>;
+impl Seen {
+    fn upto(&self) -> u64 {
+        self.shared.len.min(self.lane.len)
+    }
+
+    fn known_upto(&self, now: &Seen) -> u64 {
+        let grew = self.alike
+            && self.shared == now.shared
+            && self.lane.same_file(&now.lane)
+            && self.lane.len <= now.lane.len
+            && self.upto() == now.upto();
+        if grew {
+            self.upto().saturating_sub(LAST_WORDS)
+        } else {
+            0
+        }
+    }
+}
+
+type Kept = HashMap<(PathBuf, PathBuf), Seen>;
 
 fn kept() -> &'static Mutex<Kept> {
     static KEPT: OnceLock<Mutex<Kept>> = OnceLock::new();
     KEPT.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn fill(file: &mut File, buf: &mut [u8]) -> io::Result<usize> {
-    let mut done = 0;
-    while done < buf.len() {
-        match file.read(&mut buf[done..])? {
-            0 => break,
-            n => done += n,
-        }
-    }
-    Ok(done)
-}
-
 fn alike_between(shared: &Path, lane: &Path, from: u64, upto: u64) -> Option<bool> {
     let mut one = open_read_no_follow(shared).ok()?;
     let mut two = open_read_no_follow(lane).ok()?;
-    one.seek(SeekFrom::Start(from)).ok()?;
-    two.seek(SeekFrom::Start(from)).ok()?;
-    let mut left = upto.saturating_sub(from);
-    let (mut a, mut b) = (vec![0u8; CHUNK], vec![0u8; CHUNK]);
-    while left > 0 {
-        let want = usize::try_from(left).unwrap_or(CHUNK).min(CHUNK);
-        let (got, had) = (
-            fill(&mut one, &mut a[..want]).ok()?,
-            fill(&mut two, &mut b[..want]).ok()?,
-        );
-        if got < want || had < want || a[..want] != b[..want] {
-            return Some(false);
-        }
-        left -= want as u64;
-    }
-    Some(true)
+    same_bytes(&mut one, &mut two, from, upto).ok()
 }
 
-fn begin_alike(shared: &Path, lane: &Path, stats: (FileStat, FileStat), upto: u64) -> bool {
+fn begin_alike(shared: &Path, lane: &Path, stats: (FileStat, FileStat)) -> bool {
     let lock = || kept().lock().unwrap_or_else(|e| e.into_inner());
     let key = (shared.to_path_buf(), lane.to_path_buf());
-    let known = lock().get(&key).copied().filter(|known| {
-        known.shared == stats.0
-            && known.upto == upto
-            && known.lane.same_file(&stats.1)
-            && known.lane.len <= stats.1.len
-    });
-    let from = known.map_or(0, |known| known.upto.saturating_sub(LAST_WORDS));
-    let alike = alike_between(shared, lane, from, upto) == Some(true);
+    let mut now = Seen {
+        shared: stats.0,
+        lane: stats.1,
+        alike: false,
+    };
+    let known = lock().get(&key).copied();
+    if let Some(known) = known.filter(|known| (known.shared, known.lane) == stats) {
+        return known.alike;
+    }
+    let from = known.map_or(0, |known| known.known_upto(&now));
+    let alike = alike_between(shared, lane, from, now.upto());
     let mut kept = lock();
-    if !alike {
+    let Some(alike) = alike else {
         kept.remove(&key);
         return false;
-    }
+    };
     if kept.len() >= MOST_KEPT && !kept.contains_key(&key) {
         kept.clear();
     }
-    let now = Alike {
-        shared: stats.0,
-        lane: stats.1,
-        upto,
-    };
+    now.alike = alike;
     kept.insert(key, now);
-    true
+    alike
 }
 
 pub fn standing(shared: &Path, lane: &Path) -> Option<Standing> {
@@ -100,8 +89,7 @@ pub fn standing(shared: &Path, lane: &Path) -> Option<Standing> {
         Err(StageError::Missing) => return Some(Standing::OnlyLane),
         Err(_) => return Some(Standing::Apart),
     };
-    let upto = home.len.min(there.len);
-    if !begin_alike(shared, lane, (home, there), upto) {
+    if !begin_alike(shared, lane, (home, there)) {
         return Some(Standing::Apart);
     }
     Some(match there.len.cmp(&home.len) {
@@ -134,6 +122,14 @@ pub struct Places<'a> {
     pub turn_home: Option<&'a Path>,
 }
 
+fn now_of(home: &Path, lanes: impl Iterator<Item = (PathBuf, bool)>) -> PathBuf {
+    let long = |lane: &Path| std::fs::metadata(lane).map_or(0, |meta| meta.len());
+    lanes
+        .filter(|(lane, turn_here)| lane_is_read(home, lane, *turn_here))
+        .max_by_key(|(lane, turn_here)| (*turn_here, long(lane)))
+        .map_or_else(|| home.to_path_buf(), |(lane, _)| lane)
+}
+
 pub fn rollout_now(places: &Places, session: &str) -> Option<PathBuf> {
     let turn_sessions = places.turn_home.and_then(real_sessions);
     let lanes = || places.lane_homes.iter().filter_map(|h| real_sessions(h));
@@ -148,15 +144,9 @@ pub fn rollout_now(places: &Places, session: &str) -> Option<PathBuf> {
     let Ok(place) = home.strip_prefix(places.shared_sessions) else {
         return Some(home);
     };
-    let of_turn = turn_sessions.map(|sessions| sessions.join(place));
-    if let Some(lane) = of_turn.filter(|lane| lane_is_read(&home, lane, true)) {
-        return Some(lane);
-    }
-    let ahead = lanes()
-        .map(|sessions| sessions.join(place))
-        .filter(|lane| lane_is_read(&home, lane, false))
-        .max_by_key(|lane| std::fs::metadata(lane).map_or(0, |meta| meta.len()));
-    Some(ahead.unwrap_or(home))
+    let of_turn = turn_sessions.map(|sessions| (sessions.join(place), true));
+    let others = lanes().map(|sessions| (sessions.join(place), false));
+    Some(now_of(&home, of_turn.into_iter().chain(others)))
 }
 
 fn split(file: &Path) -> Option<(&Path, &Path)> {
@@ -170,17 +160,20 @@ pub fn home_of(shared_sessions: &Path, lane_file: &Path) -> Option<PathBuf> {
     (sessions != shared_sessions && home.is_file()).then_some(home)
 }
 
-pub fn newer<'a>(listed: &'a Path, told: &'a Path) -> &'a Path {
+pub fn named_now(shared_sessions: &Path, listed: &Path, told: &Path, turn_here: bool) -> PathBuf {
     if listed == told || !told.is_file() {
-        return listed;
+        return listed.to_path_buf();
     }
-    let place = |file: &'a Path| split(file).map(|(_, place)| place);
-    let copies = || place(listed).is_some() && place(listed) == place(told);
-    if !listed.is_file() || (copies() && lane_is_read(listed, told, false)) {
-        told
-    } else {
-        listed
+    if !listed.is_file() {
+        return told.to_path_buf();
     }
+    let place = |file| split(file).map(|(_, place)| place);
+    let Some(place) = place(listed).filter(|here| place(told) == Some(*here)) else {
+        return listed.to_path_buf();
+    };
+    let home = shared_sessions.join(place);
+    let lanes = [listed, told].into_iter().filter(|file| *file != home);
+    now_of(&home, lanes.map(|lane| (lane.to_path_buf(), turn_here)))
 }
 
 #[cfg(test)]

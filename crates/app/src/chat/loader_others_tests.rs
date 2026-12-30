@@ -345,3 +345,39 @@ fn a_second_turn_told_by_an_event_is_shown_while_it_runs_and_once_at_home() {
 fn a_second_turn_told_by_the_list_is_shown_while_it_runs_and_once_at_home() {
     follow_a_second_turn("others-second-list", false);
 }
+
+#[test]
+fn copies_that_went_apart_are_shown_by_where_the_turn_runs_whoever_names_them_first() {
+    let s = Scratch::new("others-apart");
+    let id = "codex:moving";
+    let home = said_in(&s, "codex", 0..3);
+    let lane = said_in(&s, LANE, 5..10);
+    for (listed, told) in [(&home, &lane), (&lane, &home)] {
+        let mut live = ToolLive::default();
+        live.rows
+            .insert(id.into(), Some(given(id, NOW, Some(told))));
+        let others = || {
+            Some(Others {
+                rows: Arc::new(vec![given(id, NOW, Some(listed))]),
+                ..Others::default()
+            })
+        };
+        let mut loader = Loader::new(DataRoot::fixture(s.path()));
+        let mut notch = NotchSource::keeping_everything(NotchRoot::fixture(s.path()));
+        loader.others = others();
+        notch.others = others();
+        for (running, file, said) in [(true, &lane, 5), (false, &home, 3), (true, &lane, 5)] {
+            live.codex_running.clear();
+            if running {
+                live.codex_running.insert(id.into());
+            }
+            let shown = loader.load_live(Some(id), Some(Vec::new()), &live, NOW);
+            assert_eq!(found(&shown, id).transcript.as_ref(), Some(file));
+            assert_eq!(shown.conversation.items.len(), said + 1, "its messages");
+            let rows = notch.load_live(Some(Vec::new()), None, &live, NOW).agents;
+            let row = rows.iter().find(|row| row.id == id).expect("in the notch");
+            let file = file.to_string_lossy();
+            assert_eq!(row.transcript_path.as_deref(), Some(&*file), "the notch");
+        }
+    }
+}

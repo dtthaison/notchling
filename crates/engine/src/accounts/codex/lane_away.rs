@@ -49,13 +49,13 @@ pub fn recorded_sessions(data_dir: &Path) -> HashSet<String> {
     entries.map(|entry| entry.session).collect()
 }
 
-struct LaneFile {
+pub struct LaneFile {
     session: String,
     lane: PathBuf,
     shared: PathBuf,
 }
 
-fn files_in(home: &Path, shared: &Path) -> Vec<LaneFile> {
+pub fn files_in(home: &Path, shared: &Path) -> Vec<LaneFile> {
     let Some(sessions) = real_sessions(home) else {
         return Vec::new();
     };
@@ -74,36 +74,35 @@ fn files_in(home: &Path, shared: &Path) -> Vec<LaneFile> {
 }
 
 pub fn away_in(
-    home: &Path,
-    shared: &Path,
+    files: &[LaneFile],
     recorded: &HashSet<String>,
     turn_here: impl Fn(&str) -> bool,
 ) -> Vec<AwayRollout> {
-    files_in(home, shared)
-        .into_iter()
+    files
+        .iter()
         .filter(|file| recorded.contains(&file.session))
         .filter(|file| lane_is_read(&file.shared, &file.lane, turn_here(&file.session)))
         .map(|file| AwayRollout {
-            session: file.session,
-            lane: file.lane,
-            shared: file.shared,
+            session: file.session.clone(),
+            lane: file.lane.clone(),
+            shared: file.shared.clone(),
         })
         .collect()
 }
 
-pub fn left_in(home: &Path, shared: &Path, recorded: &HashSet<String>) -> BTreeSet<String> {
+pub fn left_in(files: &[LaneFile], recorded: &HashSet<String>) -> BTreeSet<String> {
     let (mut left, mut apart) = (BTreeSet::new(), HashSet::new());
     let mut children: HashMap<String, (String, bool)> = HashMap::new();
-    for file in files_in(home, shared) {
+    for file in files {
         let goes_on = standing(&file.shared, &file.lane).is_some_and(|s| s != Standing::Apart);
         if !recorded.contains(&file.session) {
             if let Some(line) = lineage(&file.lane.to_string_lossy()) {
-                children.insert(file.session, (line.parent, goes_on));
+                children.insert(file.session.clone(), (line.parent, goes_on));
             }
         } else if goes_on {
-            left.insert(file.session);
+            left.insert(file.session.clone());
         } else {
-            apart.insert(file.session);
+            apart.insert(file.session.as_str());
         }
     }
     for (parent, _) in children.values().filter(|(_, goes_on)| *goes_on) {
@@ -114,7 +113,7 @@ pub fn left_in(home: &Path, shared: &Path, recorded: &HashSet<String>) -> BTreeS
                 None => break,
             }
         }
-        if recorded.contains(top) && !apart.contains(top) {
+        if recorded.contains(top) && !apart.contains(top.as_str()) {
             left.insert(top.clone());
         }
     }
@@ -132,7 +131,7 @@ pub fn away_rollouts(data_dir: &Path, state_dir: &Path, shared: &Path) -> Vec<Aw
     }
     homes
         .iter()
-        .flat_map(|home| away_in(home, shared, &recorded, |_| false))
+        .flat_map(|home| away_in(&files_in(home, shared), &recorded, |_| false))
         .collect()
 }
 
@@ -156,3 +155,7 @@ pub fn rows_with_away(
     rows.extend(listed.into_iter().filter(|row| !own.contains(&row.id)));
     rows
 }
+
+#[cfg(test)]
+#[path = "lane_away_tests.rs"]
+mod tests;

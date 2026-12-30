@@ -145,10 +145,11 @@ impl CodexRuns {
         request: &Request,
         session: Option<&str>,
         handed: Handed,
+        put_off: &mut SyncBack,
     ) -> SendError {
         let (process, mut lane, unnamed) = handed;
         process.kill();
-        let _ = lane.finish();
+        *put_off = lane.finish();
         self.clear_pending_start(request.start_account.as_ref());
         drop(unnamed);
         if let Some(session) = session {
@@ -167,6 +168,29 @@ impl CodexRuns {
         {
             lanes.history_put_off(session);
         }
+    }
+
+    fn reserve_named(&self, thread_id: &str, folder: &str, lane: &mut LaneGuard) {
+        let private = lane.home().is_some();
+        {
+            let mut state = self.state();
+            let folder = folder.to_string();
+            state.reserved.insert(thread_id.to_string(), folder);
+            if private {
+                state.reserved_private.insert(thread_id.to_string());
+            }
+        }
+        if let Some(shared_home) = self.inner.home.get().filter(|_| private) {
+            if let Ok(Some(lock)) = writer::lock(shared_home, thread_id) {
+                lane.set_session_lock(lock);
+            }
+        }
+    }
+
+    pub(super) fn release_named(&self, thread_id: &str) {
+        let mut state = self.state();
+        state.reserved.remove(thread_id);
+        state.reserved_private.remove(thread_id);
     }
 
     pub(super) fn record_named_start(
@@ -191,6 +215,7 @@ impl CodexRuns {
             });
             return false;
         };
+        self.reserve_named(thread_id, &start.folder, lane);
         if let Err(issue) = lanes.record_start(thread_id, start) {
             lanes.mark_pending_failed(start, Some(thread_id));
             process.interrupt();
@@ -208,14 +233,9 @@ impl CodexRuns {
         }
         lane.set_session(thread_id.to_string());
         if let Some(shared_home) = self.inner.home.get() {
-            if lane.home().is_some() {
-                if !lane.shared_sessions() {
-                    lane.set_shared_home(shared_home.clone());
-                    lane.writes(thread_id);
-                }
-                if let Ok(Some(lock)) = writer::lock(shared_home, thread_id) {
-                    lane.set_session_lock(lock);
-                }
+            if lane.home().is_some() && !lane.shared_sessions() {
+                lane.set_shared_home(shared_home.clone());
+                lane.writes(thread_id);
             }
         }
         lanes.notify_started();

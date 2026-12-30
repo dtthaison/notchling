@@ -19,7 +19,7 @@ impl Lanes<'_> {
         self.data_dir.join("daemon").join("accounts")
     }
 
-    fn shared(&self) -> PathBuf {
+    pub fn shared(&self) -> PathBuf {
         self.codex_dir.join("sessions")
     }
 
