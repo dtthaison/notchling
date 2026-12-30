@@ -1,4 +1,6 @@
 use super::is_bot;
+use crate::bots_recipe::RunCtx;
+use notchling_work::bots::review::MAX_CHANGED_LINES;
 use notchling_work::github::{Error, Pull};
 
 pub const HEAD_BACKOFF_BASE_MS: i64 = 60 * 60_000;
@@ -19,6 +21,22 @@ pub(super) fn pulls_error_note(error: &Error) -> String {
         Error::Refused(why) => format!("GitHub refused the request: {why}."),
         Error::Invalid(why) => format!("Invalid GitHub request: {why}."),
         Error::Status(code) => format!("GitHub answered {code}."),
+    }
+}
+
+pub(super) fn add_reason(ctx: &RunCtx, note: &str) {
+    match ctx.store.run_note(&ctx.run.id).ok().flatten() {
+        Some(before) => ctx.keep_reason(&format!("{before} {note}")),
+        None => ctx.keep_reason(note),
+    }
+}
+
+pub(super) fn too_large_note(pull: u64, lines: Option<usize>) -> String {
+    match lines {
+        Some(n) => format!(
+            "#{pull} is too large to review ({n} changed lines, the limit is {MAX_CHANGED_LINES})."
+        ),
+        None => format!("#{pull} is too large to review (GitHub didn't give its whole diff)."),
     }
 }
 
