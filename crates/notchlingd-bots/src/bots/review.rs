@@ -448,8 +448,7 @@ impl Pass<'_> {
                 None => return self.give_up(&key, pull, &repo, false, "GitHub gave no diff."),
             },
             Err(error) if permanent(&error) => {
-                self.ctx
-                    .keep_reason(&notes::too_large_note(pull.number, None));
+                notes::add_reason(self.ctx, &notes::too_large_note(pull.number, None));
                 let bytes = too_large_report(&input(&repo, pull, "", true));
                 return self.save(pull, &repo, &bytes, None, Outcome::TooLarge);
             }

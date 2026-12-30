@@ -351,7 +351,7 @@ impl Pass<'_> {
                 let known = (!diff.truncated).then_some(lines);
                 notes::too_large_note(pull.number, known)
             };
-            self.ctx.keep_reason(&why);
+            notes::add_reason(self.ctx, &why);
             let bytes = too_large_in_parts(&input(repo, pull, "", diff.truncated), &split.left_out);
             return self.save(pull, repo, &bytes, None, Outcome::TooLarge);
         }
@@ -486,7 +486,7 @@ impl Pass<'_> {
                 .chain(remarks)
                 .collect();
             if !note.is_empty() {
-                self.ctx.keep_reason(&note.join(" "));
+                notes::add_reason(self.ctx, &note.join(" "));
             }
         }
         step
