@@ -54,7 +54,7 @@ pub struct Kept {
 }
 
 impl QueuedJob {
-    fn wait(&mut self, why: String) {
+    fn put_off(&mut self, why: String) {
         let places: Vec<String> = self
             .kept
             .iter()
@@ -257,7 +257,7 @@ impl SetupQueue {
             row.kept.extend(back.kept);
             row.limit_tries += u32::from(back.at_limit);
             if let Some(why) = back.why {
-                row.wait(why);
+                row.put_off(why);
                 rows[pos..].rotate_left(1);
             }
             self.write(&rows)?;
