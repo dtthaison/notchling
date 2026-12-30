@@ -43,6 +43,10 @@ pub(crate) mod setup_queue;
 #[path = "setup_parts_tests.rs"]
 mod setup_parts_tests;
 
+#[cfg(test)]
+#[path = "setup_parts_review_tests.rs"]
+mod setup_parts_review_tests;
+
 #[path = "offers.rs"]
 pub(crate) mod offers;
 
@@ -184,6 +188,7 @@ impl ChecksAsks {
             checks,
         });
         let _ = asks.checks.upgrades.asks.set(asks.me.clone());
+        let _ = asks.checks.upgrades.consent.set(Arc::downgrade(&consent));
         consent.register(CHECKS_APPROVE, Arc::new(Apply(asks.me.clone())));
         consent.register(CHECKS_SETUP, Arc::new(Apply(asks.me.clone())));
         asks

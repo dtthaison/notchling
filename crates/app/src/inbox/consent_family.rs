@@ -809,15 +809,75 @@ pub fn applied_note(reply: &Value, parts: &[Part]) -> Option<String> {
     };
     let setup_card = parts.iter().any(|p| p.title.is_some());
     if setup_card {
-        let mut lines = Vec::new();
-        let skipped = of("skipped");
-        if !skipped.is_empty() {
-            lines.push(t::consent::checks_setup_part_skipped(&skipped.join(", ")));
+        let needs_note = states.iter().any(|s| {
+            matches!(
+                s.get("state").and_then(Value::as_str),
+                Some("pending" | "skipped" | "failed")
+            )
+        });
+        if !needs_note {
+            return None;
         }
-        let failed = of("failed");
-        if !failed.is_empty() {
-            lines.push(t::consent::checks_setup_part_failed(&failed.join(", ")));
-        }
+        let lines: Vec<String> = states
+            .iter()
+            .map(|entry| {
+                let id = entry.get("id").and_then(Value::as_str).unwrap_or("?");
+                let raw_title = parts
+                    .iter()
+                    .find(|p| p.id == id)
+                    .and_then(|p| {
+                        p.title
+                            .clone()
+                            .filter(|t| !t.is_empty())
+                            .or_else(|| (!p.path.is_empty()).then(|| p.path.clone()))
+                    })
+                    .unwrap_or_else(|| id.to_owned());
+                let title = crate::bots::reviews::plain(&raw_title, 120);
+                let state = entry.get("state").and_then(Value::as_str).unwrap_or("");
+                let state_word = match state {
+                    "done" => t::consent::checks_setup_part_state_done(),
+                    "started" => t::consent::checks_setup_part_state_started(),
+                    "queued" => t::consent::checks_setup_part_state_queued(),
+                    "pending" => t::consent::checks_setup_part_state_pending(),
+                    "skipped" => t::consent::checks_setup_part_state_skipped(),
+                    "failed" => t::consent::checks_setup_part_state_failed(),
+                    other => other,
+                };
+                let reason = entry
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty());
+                let error = entry
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty());
+                let detail = match (state, reason, error) {
+                    ("pending", Some("pending_gate"), _) => {
+                        let step = entry
+                            .get("failedStep")
+                            .and_then(Value::as_str)
+                            .unwrap_or("check");
+                        let step = crate::bots::reviews::plain(step, 64);
+                        Some(t::consent::checks_setup_part_reason_pending_gate(&step))
+                    }
+                    (_, Some("already_taken"), _) => {
+                        Some(t::consent::checks_setup_part_reason_already_taken().to_owned())
+                    }
+                    (_, _, Some(err)) => Some(crate::bots::reviews::plain(err, 160)),
+                    (_, Some("stale"), None) => {
+                        Some(t::consent::checks_setup_part_reason_stale().to_owned())
+                    }
+                    (_, Some(other), None) => Some(crate::bots::reviews::plain(other, 64)),
+                    (_, None, None) => None,
+                };
+                match detail {
+                    Some(detail) if !detail.is_empty() => {
+                        t::consent::checks_setup_part_line_detail(&title, state_word, &detail)
+                    }
+                    _ => t::consent::checks_setup_part_line(&title, state_word),
+                }
+            })
+            .collect();
         return (!lines.is_empty()).then(|| lines.join("\n"));
     }
     let stale = of("stale");

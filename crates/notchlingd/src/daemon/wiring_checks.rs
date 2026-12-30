@@ -81,6 +81,15 @@ impl Wired {
                 ),
             )),
         );
+        let _ = self.checks.set(checks.clone());
+        let weak_checks = Arc::downgrade(&checks);
+        self.acting.acting_switch().watch(Arc::new(move |on| {
+            if on {
+                if let Some(checks) = weak_checks.upgrade() {
+                    checks.spawn_resume_setup_queues();
+                }
+            }
+        }));
         let every = Arc::downgrade(&self.every);
         let acting = Arc::downgrade(&self.acting);
         crate::checks_corrections::spawn_scan(

@@ -205,8 +205,22 @@ pub mod words {
             CHECKS_SETUP_PART_CHECKS.get()
         }
 
-        pub fn checks_setup_part_checks_why(sets: &str, network: &str) -> String {
-            crate::format(Text(0x88df1a6a), &[Arg::Str(sets), Arg::Str(network)])
+        pub fn checks_setup_part_checks_why(set: &str, network: &str) -> String {
+            crate::format(Text(0x88df1a6a), &[Arg::Str(set), Arg::Str(network)])
+        }
+
+        pub fn checks_setup_part_checks_also(sets: &str) -> String {
+            crate::format(Text(0xe974ffbf), &[Arg::Str(sets)])
+        }
+
+        pub fn checks_setup_part_checks_approve(sets: &str, network: &str) -> String {
+            crate::format(Text(0x1e68b0f1), &[Arg::Str(sets), Arg::Str(network)])
+        }
+
+        pub const CHECKS_SETUP_PART_CHECKS_HOOK: Text = Text(0x9d24c38f);
+
+        pub fn checks_setup_part_checks_hook() -> &'static str {
+            CHECKS_SETUP_PART_CHECKS_HOOK.get()
         }
 
         pub fn checks_setup_part_checks_write(file: &str) -> String {
@@ -231,12 +245,110 @@ pub mod words {
             CHECKS_SETUP_PART_SIZE_L.get()
         }
 
-        pub fn checks_setup_part_skipped(parts: &str) -> String {
-            crate::format(Text(0xb3c0aa58), &[Arg::Str(parts)])
+        pub fn checks_setup_part_line(title: &str, state: &str) -> String {
+            crate::format(Text(0x4f482ee6), &[Arg::Str(title), Arg::Str(state)])
         }
 
-        pub fn checks_setup_part_failed(parts: &str) -> String {
-            crate::format(Text(0x79b90009), &[Arg::Str(parts)])
+        pub fn checks_setup_part_line_detail(title: &str, state: &str, detail: &str) -> String {
+            crate::format(Text(0xbdbebc80), &[Arg::Str(title), Arg::Str(state), Arg::Str(detail)])
+        }
+
+        pub const CHECKS_SETUP_PART_STATE_DONE: Text = Text(0x7f092f8c);
+
+        pub fn checks_setup_part_state_done() -> &'static str {
+            CHECKS_SETUP_PART_STATE_DONE.get()
+        }
+
+        pub const CHECKS_SETUP_PART_STATE_STARTED: Text = Text(0xe954a1a1);
+
+        pub fn checks_setup_part_state_started() -> &'static str {
+            CHECKS_SETUP_PART_STATE_STARTED.get()
+        }
+
+        pub const CHECKS_SETUP_PART_STATE_QUEUED: Text = Text(0x79b31b65);
+
+        pub fn checks_setup_part_state_queued() -> &'static str {
+            CHECKS_SETUP_PART_STATE_QUEUED.get()
+        }
+
+        pub const CHECKS_SETUP_PART_STATE_PENDING: Text = Text(0x3ed98877);
+
+        pub fn checks_setup_part_state_pending() -> &'static str {
+            CHECKS_SETUP_PART_STATE_PENDING.get()
+        }
+
+        pub const CHECKS_SETUP_PART_STATE_SKIPPED: Text = Text(0xb274bca0);
+
+        pub fn checks_setup_part_state_skipped() -> &'static str {
+            CHECKS_SETUP_PART_STATE_SKIPPED.get()
+        }
+
+        pub const CHECKS_SETUP_PART_STATE_FAILED: Text = Text(0x202f4e41);
+
+        pub fn checks_setup_part_state_failed() -> &'static str {
+            CHECKS_SETUP_PART_STATE_FAILED.get()
+        }
+
+        pub const CHECKS_SETUP_PART_REASON_STALE: Text = Text(0x87d1b248);
+
+        pub fn checks_setup_part_reason_stale() -> &'static str {
+            CHECKS_SETUP_PART_REASON_STALE.get()
+        }
+
+        pub const CHECKS_SETUP_PART_REASON_ALREADY_TAKEN: Text = Text(0xc03d59e3);
+
+        pub fn checks_setup_part_reason_already_taken() -> &'static str {
+            CHECKS_SETUP_PART_REASON_ALREADY_TAKEN.get()
+        }
+
+        pub fn checks_setup_part_reason_pending_gate(step: &str) -> String {
+            crate::format(Text(0xc80cfe8e), &[Arg::Str(step)])
+        }
+
+        pub fn checks_setup_job_title_stack(title: &str, stack: &str) -> String {
+            crate::format(Text(0xd3fea451), &[Arg::Str(title), Arg::Str(stack)])
+        }
+
+        pub const CHECKS_STACK_RUST: Text = Text(0x986640e5);
+
+        pub fn checks_stack_rust() -> &'static str {
+            CHECKS_STACK_RUST.get()
+        }
+
+        pub const CHECKS_STACK_TYPESCRIPT: Text = Text(0xe8b7b7dc);
+
+        pub fn checks_stack_typescript() -> &'static str {
+            CHECKS_STACK_TYPESCRIPT.get()
+        }
+
+        pub const CHECKS_STACK_PYTHON: Text = Text(0x84d92205);
+
+        pub fn checks_stack_python() -> &'static str {
+            CHECKS_STACK_PYTHON.get()
+        }
+
+        pub const CHECKS_STACK_GO: Text = Text(0x3acc3689);
+
+        pub fn checks_stack_go() -> &'static str {
+            CHECKS_STACK_GO.get()
+        }
+
+        pub const CHECKS_STACK_DART: Text = Text(0x86bfe3ba);
+
+        pub fn checks_stack_dart() -> &'static str {
+            CHECKS_STACK_DART.get()
+        }
+
+        pub const CHECKS_STACK_SWIFT: Text = Text(0x49262ea6);
+
+        pub fn checks_stack_swift() -> &'static str {
+            CHECKS_STACK_SWIFT.get()
+        }
+
+        pub const CHECKS_STACK_C: Text = Text(0x6c9d6250);
+
+        pub fn checks_stack_c() -> &'static str {
+            CHECKS_STACK_C.get()
         }
 
         pub fn checks_setup_job_why_default(item: &str) -> String {
@@ -417,12 +529,32 @@ pub(super) const MODULE: Module = Module {
         ("consent-checks-setup-jobs-note", Body::Plain("Jobs run one at a time on their own branch. You are asked before a pull request opens. Nothing is merged.")),
         ("consent-checks-setup-part-checks", Body::Plain("Check before done")),
         ("consent-checks-setup-part-checks-why", Body::Parts(&[Part::Lit("Each time an agent finishes, run "), Part::Str(0), Part::Lit(". Network: "), Part::Str(1), Part::Lit(".")])),
+        ("consent-checks-setup-part-checks-also", Body::Parts(&[Part::Lit("Also approves: "), Part::Str(0), Part::Lit(".")])),
+        ("consent-checks-setup-part-checks-approve", Body::Parts(&[Part::Lit("Approves "), Part::Str(0), Part::Lit(". Network: "), Part::Str(1), Part::Lit(".")])),
+        ("consent-checks-setup-part-checks-hook", Body::Plain("Installs Claude Code's Stop hook.")),
         ("consent-checks-setup-part-checks-write", Body::Parts(&[Part::Lit("Writes "), Part::Str(0), Part::Lit(".")])),
         ("consent-checks-setup-part-size-s", Body::Plain("Small job")),
         ("consent-checks-setup-part-size-m", Body::Plain("Medium job")),
         ("consent-checks-setup-part-size-l", Body::Plain("Large job")),
-        ("consent-checks-setup-part-skipped", Body::Parts(&[Part::Lit("Skipped because it changed: "), Part::Str(0)])),
-        ("consent-checks-setup-part-failed", Body::Parts(&[Part::Lit("Failed: "), Part::Str(0)])),
+        ("consent-checks-setup-part-line", Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1)])),
+        ("consent-checks-setup-part-line-detail", Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit(" ("), Part::Str(2), Part::Lit(")")])),
+        ("consent-checks-setup-part-state-done", Body::Plain("done")),
+        ("consent-checks-setup-part-state-started", Body::Plain("started")),
+        ("consent-checks-setup-part-state-queued", Body::Plain("queued")),
+        ("consent-checks-setup-part-state-pending", Body::Plain("pending")),
+        ("consent-checks-setup-part-state-skipped", Body::Plain("skipped")),
+        ("consent-checks-setup-part-state-failed", Body::Plain("failed")),
+        ("consent-checks-setup-part-reason-stale", Body::Plain("changed")),
+        ("consent-checks-setup-part-reason-already-taken", Body::Plain("already running, waiting or done")),
+        ("consent-checks-setup-part-reason-pending-gate", Body::Parts(&[Part::Str(0), Part::Lit(" failed; the gate stays off until it passes")])),
+        ("consent-checks-setup-job-title-stack", Body::Parts(&[Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit(")")])),
+        ("consent-checks-stack-rust", Body::Plain("Rust")),
+        ("consent-checks-stack-typescript", Body::Plain("TypeScript")),
+        ("consent-checks-stack-python", Body::Plain("Python")),
+        ("consent-checks-stack-go", Body::Plain("Go")),
+        ("consent-checks-stack-dart", Body::Plain("Dart")),
+        ("consent-checks-stack-swift", Body::Plain("Swift")),
+        ("consent-checks-stack-c", Body::Plain("C")),
         ("consent-checks-setup-job-why-default", Body::Parts(&[Part::Lit("Fills "), Part::Str(0), Part::Lit(" on its own branch.")])),
         ("consent-checks-setup-job-why-agent-index", Body::Plain("Gives agents a short map of the project.")),
         ("consent-checks-setup-job-why-ci-gate", Body::Plain("Runs the full check set on pull requests.")),

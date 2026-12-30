@@ -67,6 +67,15 @@ pub trait Worktrees: Send + Sync {
     fn remove(&self, _project: &Path, _branch: &str, _folder: &Path) -> Result<(), String> {
         Ok(())
     }
+    fn branch_exists(&self, _project: &Path, _branch: &str) -> bool {
+        false
+    }
+    fn commits_beyond(&self, _project: &Path, _branch: &str, _base: &str) -> Result<usize, String> {
+        Ok(0)
+    }
+    fn busy(&self, _project: &Path, _branch: &str, _folder: &Path) -> bool {
+        false
+    }
 }
 
 pub struct GitTree {
@@ -185,16 +194,66 @@ impl Worktrees for GitWorktrees {
     }
 
     fn remove(&self, project: &Path, branch: &str, folder: &Path) -> Result<(), String> {
-        let gone: [&std::ffi::OsStr; 4] = [
-            "worktree".as_ref(),
-            "remove".as_ref(),
-            "--force".as_ref(),
-            folder.as_os_str(),
+        let tree = if folder.exists() {
+            let gone: [&std::ffi::OsStr; 4] = [
+                "worktree".as_ref(),
+                "remove".as_ref(),
+                "--force".as_ref(),
+                folder.as_os_str(),
+            ];
+            git_within(project, &gone, GIT_SECS).map(|_| ())
+        } else {
+            Ok(())
+        };
+        let drop = if tree.is_ok() && self.branch_exists(project, branch) {
+            let args: [&std::ffi::OsStr; 3] = ["branch".as_ref(), "-D".as_ref(), branch.as_ref()];
+            git_within(project, &args, GIT_SECS).map(|_| ())
+        } else {
+            Ok(())
+        };
+        tree.and(drop)
+    }
+
+    fn branch_exists(&self, project: &Path, branch: &str) -> bool {
+        let full = format!("refs/heads/{branch}");
+        let args: [&std::ffi::OsStr; 4] = [
+            "show-ref".as_ref(),
+            "--verify".as_ref(),
+            "--quiet".as_ref(),
+            full.as_ref(),
         ];
-        let tree = git_within(project, &gone, GIT_SECS);
-        let drop: [&std::ffi::OsStr; 3] = ["branch".as_ref(), "-D".as_ref(), branch.as_ref()];
-        let branch = git_within(project, &drop, GIT_SECS);
-        tree.and(branch).map(|_| ())
+        git_within(project, &args, GIT_SECS).is_ok()
+    }
+
+    fn commits_beyond(&self, project: &Path, branch: &str, base: &str) -> Result<usize, String> {
+        let range = format!("{base}..{branch}");
+        let args: [&std::ffi::OsStr; 3] = ["rev-list".as_ref(), "--count".as_ref(), range.as_ref()];
+        let out = git_within(project, &args, GIT_SECS)?;
+        out.trim()
+            .parse::<usize>()
+            .map_err(|e| format!("bad commit count for {range}: {e}"))
+    }
+
+    fn busy(&self, project: &Path, branch: &str, folder: &Path) -> bool {
+        let args: [&std::ffi::OsStr; 3] =
+            ["worktree".as_ref(), "list".as_ref(), "--porcelain".as_ref()];
+        let Ok(out) = git_within(project, &args, GIT_SECS) else {
+            return false;
+        };
+        let target_branch = format!("branch refs/heads/{branch}");
+        let mut current: Option<PathBuf> = None;
+        for line in out.lines() {
+            if let Some(path) = line.strip_prefix("worktree ") {
+                current = Some(PathBuf::from(path));
+            } else if line == target_branch {
+                if current.as_deref() != Some(folder) {
+                    return true;
+                }
+            } else if line.is_empty() {
+                current = None;
+            }
+        }
+        false
     }
 }
 

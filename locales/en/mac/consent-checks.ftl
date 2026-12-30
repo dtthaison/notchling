@@ -108,8 +108,14 @@ consent-checks-rule-adds-bot = The bot { $bot } will be added to { $project } fo
 consent-checks-setup-jobs-note = Jobs run one at a time on their own branch. You are asked before a pull request opens. Nothing is merged.
 # Title of the checks part on the setup card with parts.
 consent-checks-setup-part-checks = Check before done
-# Short summary of the checks part on the setup card with parts. $sets lists the check sets; $network is consent-checks-network-on, consent-checks-network-off or consent-checks-network-loopback.
-consent-checks-setup-part-checks-why = Each time an agent finishes, run { $sets }. Network: { $network }.
+# Short summary of the checks part on the setup card with parts when Gate on Stop will be turned on. $set is the gate set name, like fast; $network is consent-checks-network-on, consent-checks-network-off or consent-checks-network-loopback.
+consent-checks-setup-part-checks-why = Each time an agent finishes, run { $set }. Network: { $network }.
+# Added to the checks part summary when additional check sets are approved alongside the gate set. $sets lists the extra set names.
+consent-checks-setup-part-checks-also = Also approves: { $sets }.
+# Short summary of the checks part when Gate on Stop is already on and only check sets need approval. $sets lists the set names; $network is consent-checks-network-on, consent-checks-network-off or consent-checks-network-loopback.
+consent-checks-setup-part-checks-approve = Approves { $sets }. Network: { $network }.
+# Short summary of the checks part when only Claude Code's Stop hook needs to be installed.
+consent-checks-setup-part-checks-hook = Installs Claude Code's Stop hook.
 # Added to the checks part summary when the card writes a new .notchling/checks.json. $file is the relative path.
 consent-checks-setup-part-checks-write = Writes { $file }.
 # Size badge shown after a small job part's reason on the setup card with parts.
@@ -118,10 +124,38 @@ consent-checks-setup-part-size-s = Small job
 consent-checks-setup-part-size-m = Medium job
 # Size badge shown after a large job part's reason on the setup card with parts.
 consent-checks-setup-part-size-l = Large job
-# Shown after applying the setup card with parts when one or more parts were skipped because they changed. $parts lists their names.
-consent-checks-setup-part-skipped = Skipped because it changed: { $parts }
-# Shown after applying the setup card with parts when one or more parts failed. $parts lists their names.
-consent-checks-setup-part-failed = Failed: { $parts }
+# One plain line shown on the Mac card after applying a setup card part without extra detail. $title is the part title; $state is its localized state word.
+consent-checks-setup-part-line = { $title }: { $state }
+# One plain line shown on the Mac card after applying a setup card part with a reason or error. $title is the part title; $state is its localized state word; $detail is the reason or error.
+consent-checks-setup-part-line-detail = { $title }: { $state } ({ $detail })
+# State word for a setup card part that finished.
+consent-checks-setup-part-state-done = done
+# State word for a setup card part whose builder started.
+consent-checks-setup-part-state-started = started
+# State word for a setup card part waiting in the queue.
+consent-checks-setup-part-state-queued = queued
+# State word for a setup card checks part whose first run failed so the gate stays off.
+consent-checks-setup-part-state-pending = pending
+# State word for a setup card part that was skipped.
+consent-checks-setup-part-state-skipped = skipped
+# State word for a setup card part that failed.
+consent-checks-setup-part-state-failed = failed
+# Reason word when a setup card part changed after the card opened.
+consent-checks-setup-part-reason-stale = changed
+# Reason word when a setup card job is already running, waiting or done.
+consent-checks-setup-part-reason-already-taken = already running, waiting or done
+# Reason shown on the Mac card when the checks part's first run failed so the gate stays off. $step is the failing step name.
+consent-checks-setup-part-reason-pending-gate = { $step } failed; the gate stays off until it passes
+# Job part title when the job targets a specific stack. $title is the job title; $stack is the stack name.
+consent-checks-setup-job-title-stack = { $title } ({ $stack })
+# Stack names shown after upgrade job titles on the setup card with parts.
+consent-checks-stack-rust = Rust
+consent-checks-stack-typescript = TypeScript
+consent-checks-stack-python = Python
+consent-checks-stack-go = Go
+consent-checks-stack-dart = Dart
+consent-checks-stack-swift = Swift
+consent-checks-stack-c = C
 # Fallback reason for an upgrade job part on the setup card with parts. $item is the item name.
 consent-checks-setup-job-why-default = Fills { $item } on its own branch.
 # Reason for each upgrade job item on the setup card with parts.

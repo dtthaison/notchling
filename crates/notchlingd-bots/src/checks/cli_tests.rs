@@ -240,3 +240,38 @@ fn a_folder_of_an_unknown_language_says_how_to_name_commands_by_hand() {
     let parsed = notchling_work::checks::config::parse(BY_HAND);
     assert!(parsed.is_ok_and(|file| file.sets.contains_key("fast")));
 }
+
+#[test]
+fn setup_done_text_names_pending_gate_and_part_errors() {
+    let pending = json!({
+        "result": {
+            "pendingGate": true,
+            "failedStep": "lint",
+            "firstLines": ["boom 1", "boom 2"],
+            "parts": [
+                {"id": "checks", "state": "pending", "reason": "pending_gate", "error": "lint failed; the gate stays off until those sets pass"},
+                {"id": "job:rust.rustfmt", "state": "started"}
+            ]
+        }
+    });
+    let text = setup_done_text(&pending, false);
+    assert!(text.starts_with("Partly done:"), "{text}");
+    assert!(text.contains("checks: pending"), "{text}");
+    assert!(text.contains("lint failed; the gate stays off"), "{text}");
+    assert!(text.contains("boom 1"), "{text}");
+    assert!(text.contains("job:rust.rustfmt: started"), "{text}");
+
+    let failed = json!({
+        "result": {
+            "partlyDone": true,
+            "parts": [
+                {"id": "checks", "state": "failed", "error": "hook broken"},
+                {"id": "job:rust.rustfmt", "state": "skipped", "reason": "already_taken"}
+            ]
+        }
+    });
+    let text2 = setup_done_text(&failed, false);
+    assert!(text2.starts_with("Partly done:"), "{text2}");
+    assert!(text2.contains("hook broken"), "{text2}");
+    assert!(text2.contains("already_taken"), "{text2}");
+}

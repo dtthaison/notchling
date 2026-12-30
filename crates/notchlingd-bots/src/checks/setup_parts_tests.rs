@@ -242,6 +242,10 @@ fn rig(tag: &str, files: &[(&str, &str)], builder: Arc<FakeBuilder>) -> Rig {
         Some(&home),
     );
     let trees = Arc::new(CopyTrees::default());
+    checks.link_gate(crate::checks_gate::GateLink {
+        acting: Arc::new(|| true),
+        peer: Arc::new(|_, _| false),
+    });
     checks.link_inbox(inbox);
     checks.link_builder(builder.clone(), trees.clone(), Arc::new(Pool));
     checks.link_setup_runner(Arc::new(|_, set| {
@@ -330,8 +334,13 @@ impl Rig {
             None,
             Some(&self.home),
         );
+        checks.link_gate(crate::checks_gate::GateLink {
+            acting: Arc::new(|| true),
+            peer: Arc::new(|_, _| false),
+        });
         checks.link_inbox(inbox);
         checks.link_builder(builder, self.trees.clone(), Arc::new(Pool));
+        let _asks = ChecksAsks::new(self.consent.clone(), checks.clone());
         checks
     }
 }
@@ -521,6 +530,10 @@ fn one_failing_part_leaves_the_others_done() {
     let r = rig("fail-one", &rust_files(), FakeBuilder::new(0, Gate::open()));
     let checks = ChecksOps::build(Arc::new(|| 1_000_000), Some(&r.data), None, Some(&r.home));
     let inbox = InboxOps::new(r.inbox_dir.clone(), r.room.clone());
+    checks.link_gate(crate::checks_gate::GateLink {
+        acting: Arc::new(|| true),
+        peer: Arc::new(|_, _| false),
+    });
     checks.link_inbox(inbox);
     checks.link_builder(r.builder.clone(), r.trees.clone(), Arc::new(Pool));
     checks.link_setup_runner(Arc::new(|_, set| {
@@ -626,6 +639,7 @@ fn a_restart_between_two_jobs_starts_the_second_once() {
 
     let second_builder = FakeBuilder::new(0, Gate::closed());
     let restarted = r.restarted(second_builder.clone());
+    restarted.resume_setup_queues();
     second_builder.gate.wait_entered(1);
     assert_eq!(second_builder.jobs().len(), 1);
     assert!(second_builder.jobs()[0].contains("rust.clippy-deny"));
@@ -636,6 +650,7 @@ fn a_restart_between_two_jobs_starts_the_second_once() {
 
     let third_builder = FakeBuilder::new(0, Gate::open());
     let restarted_again = r.restarted(third_builder.clone());
+    restarted_again.resume_setup_queues();
     second_builder.gate.release();
     let _ = restarted
         .mistakes

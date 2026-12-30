@@ -33,6 +33,7 @@ pub struct Upgrades {
     pub(crate) setup_queue: Option<Arc<crate::checks_asks::setup_queue::SetupQueue>>,
     pub(crate) data_dir: Option<PathBuf>,
     pub(crate) asks: std::sync::OnceLock<Weak<crate::checks_asks::ChecksAsks>>,
+    pub(crate) consent: std::sync::OnceLock<Weak<crate::consent_ops::ConsentOps>>,
     pub(crate) pulls: std::sync::OnceLock<Arc<dyn pull::Pulls>>,
 }
 
@@ -44,6 +45,7 @@ impl Upgrades {
                 .map(|d| Arc::new(crate::checks_asks::setup_queue::SetupQueue::new(d))),
             data_dir: data_dir.map(Path::to_path_buf),
             asks: std::sync::OnceLock::new(),
+            consent: std::sync::OnceLock::new(),
             pulls: std::sync::OnceLock::new(),
         }
     }
@@ -241,11 +243,38 @@ impl ChecksOps {
             .unwrap_or_else(|| overlay(&scan_dir(root), &inputs))
     }
 
+    fn waiting_rows(&self, store: &Jobs, project: Option<&str>) -> Result<Vec<Value>, ApiError> {
+        let Some(queue) = &self.upgrades.setup_queue else {
+            return Ok(Vec::new());
+        };
+        let rows = queue.waiting(project).map_err(ApiError::internal)?;
+        Ok(rows
+            .into_iter()
+            .filter(|r| {
+                !store
+                    .get(&r.project, &r.job)
+                    .is_some_and(|job| job.state == JobState::Running)
+            })
+            .map(|r| {
+                json!({
+                    "project": r.project,
+                    "job": r.job,
+                    "rev": r.rev,
+                    "briefHash": r.brief_hash,
+                    "consentId": r.consent_id,
+                    "queuedMs": r.queued_ms,
+                    "state": "waiting",
+                })
+            })
+            .collect())
+    }
+
     pub(crate) fn upgrades_list(&self, args: &Value) -> Result<Value, ApiError> {
         let store = self.upgrade_jobs()?;
         let Some(root) = project_path(args)? else {
             let runs: Vec<Value> = store.rows(None).iter().map(row_json).collect();
-            return Ok(json!({"runs": runs}));
+            let waiting = self.waiting_rows(store, None)?;
+            return Ok(json!({"runs": runs, "waiting": waiting}));
         };
         let project = root.display().to_string();
         let _ = store.expire_asked((self.clock)());
@@ -260,7 +289,8 @@ impl ChecksOps {
             })
             .collect();
         let runs: Vec<Value> = store.rows(Some(&project)).iter().map(row_json).collect();
-        Ok(json!({"project": project, "jobs": fit, "runs": runs}))
+        let waiting = self.waiting_rows(store, Some(&project))?;
+        Ok(json!({"project": project, "jobs": fit, "runs": runs, "waiting": waiting}))
     }
 
     pub(crate) fn upgrades_start(&self, args: &Value) -> Result<Value, ApiError> {
@@ -346,6 +376,17 @@ impl ChecksOps {
         job: &'static Job,
         tool: Option<&str>,
     ) -> Result<Row, ApiError> {
+        self.start_job_with_hash(root, job, tool, None, false)
+    }
+
+    pub(crate) fn start_job_with_hash(
+        &self,
+        root: &str,
+        job: &'static Job,
+        tool: Option<&str>,
+        expected_hash: Option<&str>,
+        from_queue: bool,
+    ) -> Result<Row, ApiError> {
         let store = self.upgrade_jobs()?.clone();
         let launcher = self
             .mistakes
@@ -385,6 +426,13 @@ impl ChecksOps {
             None => branch_for(&job.id),
         };
         let folder = folder_for(&data_dir, &format!("{}-{branch}", project_key(root)));
+        if from_queue {
+            if let Some(queue) = &self.upgrades.setup_queue {
+                queue
+                    .set_worktree(root, &job.id, &branch, &folder)
+                    .map_err(ApiError::internal)?;
+            }
+        }
         if let Some(parent) = folder.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -399,6 +447,16 @@ impl ChecksOps {
             return Err(refuse(t::settings::checks_upgrades_on_base(
                 item_title(&job.item).unwrap_or(&job.item),
             )));
+        }
+        let map = crate::checks_mistakes::map_of(root);
+        let text = brief(job, root, &packages_for(job, &card), map.as_deref());
+        if let Some(expected) = expected_hash {
+            if sha256_hex(text.as_bytes()) != expected {
+                let _ = worktrees.remove(&clone, &branch, &folder);
+                return Err(refuse(
+                    "the job brief changed since the card was shown".to_string(),
+                ));
+            }
         }
         let row = store
             .start_with(root, job, before, now, |_| Builder {
@@ -420,8 +478,6 @@ impl ChecksOps {
         let Some(builder) = row.builder.clone() else {
             return Ok(row);
         };
-        let map = crate::checks_mistakes::map_of(root);
-        let text = brief(job, root, &packages_for(job, &card), map.as_deref());
         let fail = |error: String| {
             store.finish(
                 root,

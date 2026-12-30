@@ -475,62 +475,36 @@ pub fn setup_body(
     Ok((body, scanned))
 }
 
-pub fn setup(args: &[String], off: bool) -> i32 {
-    let json = contract::wants_json(args);
-    let cwd = std::env::current_dir().unwrap_or_default();
-    let (body, scanned) = match setup_body(args, &cwd, off) {
-        Ok(parts) => parts,
-        Err(m) => return Failure::usage(m).report(json),
-    };
-    let op = if off {
-        ops::CHECKS_GATE_REQUEST_OFF
-    } else {
-        ops::CHECKS_SETUP_REQUEST
-    };
-    through_card(op, body, &scanned, SETUP_USAGE, move |reply, _| {
-        if off {
-            return "Done: Gate on Stop is off for this project (the user said yes).".to_string();
-        }
-        if let Some(parts) = reply.pointer("/result/parts").and_then(Value::as_array) {
-            let line = parts
+pub(super) fn setup_done_text(reply: &Value, off: bool) -> String {
+    if off {
+        return "Done: Gate on Stop is off for this project (the user said yes).".to_string();
+    }
+    if let Some(parts) = reply.pointer("/result/parts").and_then(Value::as_array) {
+        let partly = reply.pointer("/result/partlyDone") == Some(&json!(true))
+            || parts
                 .iter()
-                .map(|p| {
-                    let id = p["id"].as_str().unwrap_or("?");
-                    let state = p["state"].as_str().unwrap_or("?");
-                    match p["reason"].as_str() {
-                        Some(reason) => format!("{id}: {state} ({reason})"),
-                        None => format!("{id}: {state}"),
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("; ");
-            return format!("Done: the user said yes. {line}");
-        }
-        let steps = reply
-            .pointer("/result/steps")
-            .and_then(Value::as_array)
-            .map(|steps| {
-                steps
-                    .iter()
-                    .map(|s| {
-                        let what = s["step"].as_str().unwrap_or("?");
-                        let set = s["set"]
-                            .as_str()
-                            .map(|n| format!(" {n}"))
-                            .unwrap_or_default();
-                        let state = if s["pending"] == json!(true) {
-                            "waiting for pass"
-                        } else if s["ok"] == json!(true) {
-                            "done"
-                        } else {
-                            "failed"
-                        };
-                        format!("{what}{set}: {state}")
-                    })
-                    .collect::<Vec<_>>()
-                    .join("; ")
+                .any(|p| matches!(p["state"].as_str(), Some("pending" | "skipped" | "failed")));
+        let head = if partly {
+            "Partly done: the user said yes."
+        } else {
+            "Done: the user said yes."
+        };
+        let line = parts
+            .iter()
+            .map(|p| {
+                let id = p["id"].as_str().unwrap_or("?");
+                let state = p["state"].as_str().unwrap_or("?");
+                let reason = p["reason"].as_str().filter(|s| !s.is_empty());
+                let error = p["error"].as_str().filter(|s| !s.is_empty());
+                match (reason, error) {
+                    (Some(reason), Some(error)) => format!("{id}: {state} ({reason}): {error}"),
+                    (Some(reason), None) => format!("{id}: {state} ({reason})"),
+                    (None, Some(error)) => format!("{id}: {state}: {error}"),
+                    (None, None) => format!("{id}: {state}"),
+                }
             })
-            .unwrap_or_default();
+            .collect::<Vec<_>>()
+            .join("; ");
         if reply.pointer("/result/pendingGate") == Some(&json!(true)) {
             let failed = reply
                 .pointer("/result/failedStep")
@@ -547,10 +521,72 @@ pub fn setup(args: &[String], off: bool) -> i32 {
                 })
                 .unwrap_or_default();
             return format!(
-                "Done: the user said yes. {steps}. {failed} failed; the gate stays off until those sets pass.{lines}"
+                "{head} {line}. {failed} failed; the gate stays off until those sets pass.{lines}"
             );
         }
-        format!("Done: the user said yes. {steps}")
+        return format!("{head} {line}");
+    }
+    let steps = reply
+        .pointer("/result/steps")
+        .and_then(Value::as_array)
+        .map(|steps| {
+            steps
+                .iter()
+                .map(|s| {
+                    let what = s["step"].as_str().unwrap_or("?");
+                    let set = s["set"]
+                        .as_str()
+                        .map(|n| format!(" {n}"))
+                        .unwrap_or_default();
+                    let state = if s["pending"] == json!(true) {
+                        "waiting for pass"
+                    } else if s["ok"] == json!(true) {
+                        "done"
+                    } else {
+                        "failed"
+                    };
+                    format!("{what}{set}: {state}")
+                })
+                .collect::<Vec<_>>()
+                .join("; ")
+        })
+        .unwrap_or_default();
+    if reply.pointer("/result/pendingGate") == Some(&json!(true)) {
+        let failed = reply
+            .pointer("/result/failedStep")
+            .and_then(Value::as_str)
+            .unwrap_or("check");
+        let lines = reply
+            .pointer("/result/firstLines")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(|l| format!("\n  {l}"))
+                    .collect::<String>()
+            })
+            .unwrap_or_default();
+        return format!(
+            "Done: the user said yes. {steps}. {failed} failed; the gate stays off until those sets pass.{lines}"
+        );
+    }
+    format!("Done: the user said yes. {steps}")
+}
+
+pub fn setup(args: &[String], off: bool) -> i32 {
+    let json = contract::wants_json(args);
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (body, scanned) = match setup_body(args, &cwd, off) {
+        Ok(parts) => parts,
+        Err(m) => return Failure::usage(m).report(json),
+    };
+    let op = if off {
+        ops::CHECKS_GATE_REQUEST_OFF
+    } else {
+        ops::CHECKS_SETUP_REQUEST
+    };
+    through_card(op, body, &scanned, SETUP_USAGE, move |reply, _| {
+        setup_done_text(reply, off)
     })
 }
 

@@ -1,16 +1,20 @@
 use super::setup::{retries_of, warm_of, Missing, WriteSpec, NIGHTLY, SET_UP, WORKTREE_NO_FILE};
 use super::{bad, setup_failed, ChecksAsks, KEY_REUSED};
+use crate::checks_gate::GATE_SET;
 use crate::checks_sets::find;
 use crate::checks_upgrades::job_taken;
-use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
+use crate::consent_ops::{options, retry_of, ConsentOps, Failure, Opening};
 use crate::setup_cards::{dry_run, fact, forbidden, shown};
 use notchling_engine::consent::{Consent, CHECKS_SETUP};
-use notchling_local_api::{ops, ApiError, Caller};
+use notchling_local_api::{ops, ApiError, Caller, ErrorCode};
 use notchling_locale as t;
+use notchling_work::bots::verify::plain;
+use notchling_work::checks::card;
 use notchling_work::checks::config::{self, CONFIG_PATH};
 use notchling_work::checks::item_title;
+use notchling_work::checks::model::Stack;
 use notchling_work::checks::upgrades::{
-    brief, fitting, item_state, job, packages_for, Job, VERSION,
+    brief, fitting, item_state, job, packages_for, stack_of, Job, VERSION,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,12 +64,28 @@ fn parse_parts_filter(args: &Value) -> Result<Option<BTreeSet<String>>, ApiError
     Ok(Some(out))
 }
 
+fn stack_label(stack: Stack) -> &'static str {
+    match stack {
+        Stack::Rust => t::consent::checks_stack_rust(),
+        Stack::TypeScript => t::consent::checks_stack_typescript(),
+        Stack::Python => t::consent::checks_stack_python(),
+        Stack::Go => t::consent::checks_stack_go(),
+        Stack::Dart => t::consent::checks_stack_dart(),
+        Stack::Swift => t::consent::checks_stack_swift(),
+        Stack::C => t::consent::checks_stack_c(),
+    }
+}
+
 fn job_title(spec: &Job) -> String {
     let key = format!("consent-checks-setup-job-title-{}", spec.item);
-    t::lookup(&key)
+    let base = t::lookup(&key)
         .map(|text| text.get().to_string())
         .or_else(|| item_title(&spec.item).map(str::to_string))
-        .unwrap_or_else(|| spec.id.clone())
+        .unwrap_or_else(|| spec.id.clone());
+    match stack_of(spec) {
+        Some(Some(stack)) => t::consent::checks_setup_job_title_stack(&base, stack_label(stack)),
+        _ => base,
+    }
 }
 
 fn job_why(spec: &Job) -> String {
@@ -75,10 +95,14 @@ fn job_why(spec: &Job) -> String {
         .unwrap_or_else(|| t::consent::checks_setup_job_why_default(&job_title(spec)))
 }
 
-fn checks_network_word(loaded: &config::Loaded, sets: &[(String, String)]) -> &'static str {
+fn clean_set_name(name: &str) -> String {
+    plain(name, card::SET)
+}
+
+fn checks_network_word(loaded: &config::Loaded, sets: &[&str]) -> &'static str {
     let mut any_net = false;
     let mut any_loopback = false;
-    for (name, _) in sets {
+    for name in sets {
         if let Ok((set, _)) = find(loaded, name) {
             any_net |= set.network;
             any_loopback |= set.loopback;
@@ -94,14 +118,31 @@ fn checks_network_word(loaded: &config::Loaded, sets: &[(String, String)]) -> &'
 }
 
 fn checks_why(loaded: &config::Loaded, missing: &Missing, write: Option<&WriteSpec>) -> String {
-    let sets: Vec<String> = missing.sets.iter().map(|(name, _)| name.clone()).collect();
-    let set_list = if sets.is_empty() {
-        t::consent::checks_none().to_string()
+    let mut out = if missing.gate.is_some() {
+        let network = checks_network_word(loaded, &[GATE_SET]);
+        let mut line = t::consent::checks_setup_part_checks_why(&clean_set_name(GATE_SET), network);
+        let others: Vec<String> = missing
+            .sets
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .filter(|name| *name != GATE_SET)
+            .map(clean_set_name)
+            .collect();
+        if !others.is_empty() {
+            line.push(' ');
+            line.push_str(&t::consent::checks_setup_part_checks_also(
+                &others.join(", "),
+            ));
+        }
+        line
+    } else if !missing.sets.is_empty() {
+        let names: Vec<&str> = missing.sets.iter().map(|(name, _)| name.as_str()).collect();
+        let cleaned: Vec<String> = names.iter().map(|name| clean_set_name(name)).collect();
+        let network = checks_network_word(loaded, &names);
+        t::consent::checks_setup_part_checks_approve(&cleaned.join(", "), network)
     } else {
-        sets.join(", ")
+        t::consent::checks_setup_part_checks_hook().to_string()
     };
-    let network = checks_network_word(loaded, &missing.sets);
-    let mut out = t::consent::checks_setup_part_checks_why(&set_list, network);
     if write.is_some() {
         out.push(' ');
         out.push_str(&t::consent::checks_setup_part_checks_write(CONFIG_PATH));
@@ -233,13 +274,10 @@ impl ChecksAsks {
                         .collect()
                 })
                 .unwrap_or_default();
-            let queued = self
-                .checks
-                .upgrades
-                .setup_queue
-                .as_ref()
-                .map(|q| q.queued_jobs(&project))
-                .unwrap_or_default();
+            let queued = match self.checks.upgrades.setup_queue.as_ref() {
+                Some(q) => q.queued_jobs(&project).map_err(ApiError::internal)?,
+                None => BTreeSet::new(),
+            };
             let card = self.checks.base_card(root);
             let map = crate::checks_mistakes::map_of(&project);
             let mut ticked_small = 0usize;
@@ -436,10 +474,28 @@ impl ChecksAsks {
                                 extra.insert(key.to_string(), v.clone());
                             }
                         }
-                        results.push(json!({
-                            "id": CHECKS_PART,
-                            "state": "done",
-                        }));
+                        if reply["pendingGate"] == json!(true) {
+                            let failed = reply["failedStep"].as_str().unwrap_or("check");
+                            let mut entry = json!({
+                                "id": CHECKS_PART,
+                                "state": "pending",
+                                "reason": "pending_gate",
+                                "pendingGate": true,
+                                "error": format!("{failed} failed; the gate stays off until those sets pass"),
+                            });
+                            if let Some(step) = reply.get("failedStep") {
+                                entry["failedStep"] = step.clone();
+                            }
+                            if let Some(lines) = reply.get("firstLines") {
+                                entry["firstLines"] = lines.clone();
+                            }
+                            results.push(entry);
+                        } else {
+                            results.push(json!({
+                                "id": CHECKS_PART,
+                                "state": "done",
+                            }));
+                        }
                     }
                     Ok(reply) => {
                         let err = setup_failed(&reply);
@@ -511,18 +567,27 @@ impl ChecksAsks {
                 .as_ref()
                 .and_then(|store| store.get(&project, &spec.id))
                 .is_some_and(|r| job_taken(&r, now));
-            let already_queued = self
-                .checks
-                .upgrades
-                .setup_queue
-                .as_ref()
-                .is_some_and(|q| q.queued_jobs(&project).contains(&spec.id));
+            let already_queued = match self.checks.upgrades.setup_queue.as_ref() {
+                Some(q) => match q.queued_jobs(&project) {
+                    Ok(set) => set.contains(&spec.id),
+                    Err(err) => {
+                        results.push(json!({
+                            "id": id,
+                            "job": job_id,
+                            "state": "failed",
+                            "error": err,
+                        }));
+                        continue;
+                    }
+                },
+                None => false,
+            };
             if already_taken || already_queued {
                 results.push(json!({
                     "id": id,
                     "job": job_id,
                     "state": "skipped",
-                    "reason": "stale",
+                    "reason": "already_taken",
                     "error": "that job is already running, asked, queued or done",
                 }));
                 continue;
@@ -546,7 +611,7 @@ impl ChecksAsks {
 
         if !to_queue.is_empty() {
             if let Some(queue) = self.checks.upgrades.setup_queue.as_ref() {
-                match queue.enqueue(&project, to_queue.clone(), now) {
+                match queue.enqueue(&project, &row.id, to_queue.clone(), now) {
                     Ok(added) => {
                         let outcomes = self.checks.pump_setup_queue(&project);
                         let mut settled = BTreeSet::new();
@@ -615,23 +680,72 @@ impl ChecksAsks {
             }
         }
 
+        let any_succeeded = results.iter().any(|p| {
+            matches!(
+                p["state"].as_str(),
+                Some("done" | "started" | "queued" | "pending")
+            )
+        });
+        let any_not_done = results
+            .iter()
+            .any(|p| matches!(p["state"].as_str(), Some("pending" | "skipped" | "failed")));
+        if !any_succeeded {
+            let summary = parts_summary(&results, &offered);
+            self.consent
+                .finish_use_failing(&row, Err(Failure::new("failed", summary.clone())));
+            let mut err = ApiError::new(ErrorCode::Failed, summary)
+                .with_reason("setup_failed")
+                .with_field("parts", json!(results));
+            for (k, v) in extra {
+                err = err.with_field(&k, v);
+            }
+            return Err(err);
+        }
         let mut out = json!({
             "project": project,
             "done": true,
+            "partlyDone": any_not_done,
             "parts": results,
         });
-        if let Some(map) = out.as_object_mut() {
-            for (k, v) in extra {
-                map.insert(k, v);
-            }
-        }
-        let note = json!({
+        let mut note = json!({
             "action": "setup_parts",
             "project": project,
             "done": true,
+            "partlyDone": any_not_done,
             "parts": out["parts"],
         });
+        if let (Some(out_map), Some(note_map)) = (out.as_object_mut(), note.as_object_mut()) {
+            for (k, v) in extra {
+                note_map.insert(k.clone(), v.clone());
+                out_map.insert(k, v);
+            }
+        }
         self.consent.finish_use(&row, Ok(note));
         Ok(out)
     }
+}
+
+fn parts_summary(results: &[Value], offered: &BTreeMap<String, Value>) -> String {
+    results
+        .iter()
+        .map(|p| {
+            let id = p["id"].as_str().unwrap_or("?");
+            let title = offered
+                .get(id)
+                .and_then(|part| part["title"].as_str())
+                .filter(|t| !t.is_empty())
+                .unwrap_or(id);
+            let title = plain(title, 64);
+            let state = p["state"].as_str().unwrap_or("?");
+            let detail = p["error"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| p["reason"].as_str().filter(|s| !s.is_empty()));
+            match detail {
+                Some(detail) => format!("{title}: {state} ({})", plain(detail, 120)),
+                None => format!("{title}: {state}"),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }

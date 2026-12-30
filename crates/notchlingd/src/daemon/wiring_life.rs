@@ -92,6 +92,11 @@ impl Wired {
         self.consent.start();
         self.embed.get().inspect(|embed| embed.start());
         self.bots.get().inspect(|bots| bots.spawn_loop());
+        if self.acting.is_on() {
+            if let Some(checks) = self.checks.get() {
+                checks.spawn_resume_setup_queues();
+            }
+        }
         self.every.keep(
             self.acting.room.clone(),
             Arc::new(crate::acting_ops::now_ms),

@@ -94,7 +94,16 @@ fn run_text(row: &Value) -> String {
     )
 }
 
+fn waiting_text(row: &Value) -> String {
+    format!(
+        "{}  {}",
+        row["job"].as_str().unwrap_or("?"),
+        row["state"].as_str().unwrap_or("waiting"),
+    )
+}
+
 pub fn text_for(reply: &Value) -> String {
+    let waiting = reply["waiting"].as_array().cloned().unwrap_or_default();
     if let Some(jobs) = reply["jobs"].as_array() {
         let mut lines: Vec<String> = jobs
             .iter()
@@ -110,18 +119,33 @@ pub fn text_for(reply: &Value) -> String {
                 )
             })
             .collect();
-        if lines.is_empty() {
+        let runs = reply["runs"].as_array().cloned().unwrap_or_default();
+        if lines.is_empty() && runs.is_empty() && waiting.is_empty() {
             lines.push(t::settings::checks_upgrades_none().to_string());
         }
-        let runs = reply["runs"].as_array().cloned().unwrap_or_default();
         if !runs.is_empty() {
-            lines.push(String::new());
+            if !lines.is_empty() {
+                lines.push(String::new());
+            }
             lines.extend(runs.iter().map(run_text));
+        }
+        if !waiting.is_empty() {
+            if !lines.is_empty() {
+                lines.push(String::new());
+            }
+            lines.extend(waiting.iter().map(waiting_text));
         }
         return lines.join("\n");
     }
     if let Some(runs) = reply["runs"].as_array() {
-        return runs.iter().map(run_text).collect::<Vec<_>>().join("\n");
+        let mut lines: Vec<String> = runs.iter().map(run_text).collect();
+        if !waiting.is_empty() {
+            if !lines.is_empty() {
+                lines.push(String::new());
+            }
+            lines.extend(waiting.iter().map(waiting_text));
+        }
+        return lines.join("\n");
     }
     let mut lines = vec![run_text(&reply["upgrade"])];
     if let Some(number) = reply["upgrade"]["builder"]["pull"].as_u64() {
@@ -233,5 +257,9 @@ mod tests {
         );
         assert!(opened.contains(&t::settings::checks_upgrades_pull("9")));
         assert!(opened.contains("https://github.com/o/r/pull/9"));
+        let waiting = text_for(
+            &json!({"jobs": [], "runs": [], "waiting": [{"job": "rust.rustfmt", "state": "waiting"}]}),
+        );
+        assert_eq!(waiting, "rust.rustfmt  waiting");
     }
 }

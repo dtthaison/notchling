@@ -80,14 +80,28 @@ fn setup_card_reports_skipped_and_failed_parts_by_title() {
     let card = ConsentCard::build(&setup_parts_view(), &env()).expect("setup card");
     let reply = json!({
         "parts": [
-            {"id": "checks", "state": "done"},
-            {"id": "job:ts.knip", "state": "skipped", "reason": "stale"},
-            {"id": "job:ts.strict", "state": "failed", "error": "boom"}
+            {"id": "checks", "state": "pending", "reason": "pending_gate", "failedStep": "lint"},
+            {"id": "job:ts.knip", "state": "skipped", "reason": "already_taken"},
+            {"id": "job:ts.strict", "state": "failed", "error": "boom\u{0007}"}
         ]
     });
     let note = applied_note(&reply, &card.parts).expect("note");
+    assert!(
+        note.contains(
+            "Check before done: pending (lint failed; the gate stays off until it passes)"
+        ),
+        "{note}"
+    );
     assert!(note.contains("Find unused code"), "{note}");
-    assert!(note.contains("Turn on strict TypeScript checks"), "{note}");
+    assert!(
+        note.contains(": skipped (already running, waiting or done)"),
+        "{note}"
+    );
+    assert!(
+        note.contains("Turn on strict TypeScript checks: failed (boom)"),
+        "{note}"
+    );
+    assert!(!note.contains('\u{0007}'), "{note:?}");
 }
 
 #[cfg(target_os = "macos")]
