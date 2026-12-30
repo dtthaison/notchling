@@ -54,7 +54,7 @@ fn typed_in(transcript: &Path) -> bool {
     };
     String::from_utf8_lossy(&text)
         .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter_map(|line| parse_object(line.as_bytes()))
         .any(|line| line["type"] == "user" && line["isMeta"] != json!(true))
 }
 
@@ -122,8 +122,7 @@ impl ActingOps {
         }
         let json =
             std::fs::read_to_string(claude_json_for(&self.roots, config_dir)).unwrap_or_default();
-        let trusted = serde_json::from_str::<Value>(&json)
-            .ok()
+        let trusted = parse_object(json.as_bytes())
             .and_then(|root| root.get("projects").and_then(Value::as_object).cloned())
             .unwrap_or_default();
         for (folder, entry) in &trusted {
