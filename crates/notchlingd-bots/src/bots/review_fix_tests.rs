@@ -266,7 +266,7 @@ fn spent(rig: &Rig, calls: u32) {
 
 #[test]
 fn a_review_that_would_pass_the_pulls_own_limit_waits_for_tomorrow() {
-    for (before, parts) in [(5, 8), (1, 8), (5, 2), (3, 4)] {
+    for (before, parts) in [(5, 8), (3, 8), (5, 2), (3, 4)] {
         let rig = set_up(&blocks(parts, 700));
         spent(&rig, before);
         let reviewer = Arc::new(FakeReviewer::new(vec![clean()]));
@@ -287,7 +287,7 @@ fn a_review_that_would_pass_the_pulls_own_limit_waits_for_tomorrow() {
 
 #[test]
 fn a_review_that_fits_the_pulls_own_limit_starts() {
-    for (before, parts) in [(0, 8), (4, 2), (5, 1)] {
+    for (before, parts) in [(0, 8), (1, 8), (2, 8), (4, 2), (5, 1)] {
         let diff = if parts == 1 {
             block("src/a.rs", 10) + &block("Cargo.lock", 900)
         } else {

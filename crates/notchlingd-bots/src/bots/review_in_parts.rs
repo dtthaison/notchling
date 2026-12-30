@@ -404,12 +404,7 @@ impl Pass<'_> {
             .map(|mark| self.recipe.kept_part(key, mark))
             .collect();
         let wanted = found.iter().filter(|f| f.is_none()).count();
-        let pull_cap = if found.iter().any(Option::is_some) {
-            limit
-        } else {
-            PULL_DAILY_CAP.max(wanted as u32)
-        };
-        let reserved = match self.reserve(pull, repo, wanted, pull_cap) {
+        let reserved = match self.reserve(pull, repo, wanted, limit) {
             Ok(reserved) => reserved,
             Err(step) => return step,
         };

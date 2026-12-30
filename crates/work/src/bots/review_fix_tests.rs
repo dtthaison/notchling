@@ -268,12 +268,12 @@ fn a_small_diff_keeps_the_count_it_had() {
 }
 
 #[test]
-fn a_part_that_asked_for_changes_never_loses_every_finding() {
+fn a_part_never_loses_every_finding() {
     let diff = file("a/1.rs", 500) + &file("b/2.rs", 500);
     let split = split(&diff, false, &none);
     let first = found(Verdict::Merge, Vec::new());
     let named = || vec![finding("b/a/1.rs", Severity::High, "elsewhere")];
-    for verdict in [Verdict::Changes, Verdict::NotRight] {
+    for verdict in [Verdict::Merge, Verdict::Changes, Verdict::NotRight] {
         let second = found(verdict, named());
         let joined = join(&[(&split.parts[0], &first), (&split.parts[1], &second)]);
         assert_eq!(joined.verdict, verdict);
@@ -282,9 +282,6 @@ fn a_part_that_asked_for_changes_never_loses_every_finding() {
             vec![finding("a/1.rs", Severity::High, "elsewhere")]
         );
     }
-    let merge = found(Verdict::Merge, named());
-    let joined = join(&[(&split.parts[0], &first), (&split.parts[1], &merge)]);
-    assert!(joined.findings.is_empty());
 }
 
 #[test]

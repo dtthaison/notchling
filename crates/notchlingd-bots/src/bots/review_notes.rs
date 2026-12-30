@@ -28,6 +28,7 @@ pub(super) fn pulls_error_note(error: &Error) -> String {
 }
 
 const FORMS: usize = 3;
+const SHORT_REASON: usize = 80;
 
 struct Said {
     pull: Option<u64>,
@@ -42,6 +43,14 @@ pub(super) struct Reasons {
 
 fn same(text: &str) -> [String; FORMS] {
     [text.to_string(), text.to_string(), text.to_string()]
+}
+
+fn clipped(text: &str) -> String {
+    if text.chars().count() <= SHORT_REASON {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(SHORT_REASON - 1).collect();
+    format!("{}…", kept.trim_end())
 }
 
 fn names(text: &str, pull: u64) -> bool {
@@ -74,7 +83,7 @@ impl Reasons {
     }
 
     pub(super) fn add_reason(&self, ctx: &RunCtx, note: &str) {
-        self.add(ctx, same(note));
+        self.add(ctx, [note.to_string(), note.to_string(), clipped(note)]);
     }
 
     pub(super) fn add_remark(&self, ctx: &RunCtx, note: &str) {
@@ -208,3 +217,7 @@ pub(super) fn empty_pass_note(
     }
     "Nothing reviewed in this run.".to_string()
 }
+
+#[cfg(test)]
+#[path = "review_notes_tests.rs"]
+mod review_notes_tests;

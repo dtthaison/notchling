@@ -474,11 +474,10 @@ pub fn join(parts: &[(&Part, &Findings)]) -> Findings {
             verdict = found.verdict;
         }
         let elsewhere = |named: &str| parts.iter().find_map(|(other, _)| own_file(other, named));
-        let unplaced = found.verdict != Verdict::Merge
-            && found
-                .findings
-                .iter()
-                .all(|f| own_file(part, &f.file).is_none() && elsewhere(&f.file).is_some());
+        let unplaced = found
+            .findings
+            .iter()
+            .all(|f| own_file(part, &f.file).is_none() && elsewhere(&f.file).is_some());
         for finding in &found.findings {
             let file = match (own_file(part, &finding.file), elsewhere(&finding.file)) {
                 (Some(file), _) => file,
