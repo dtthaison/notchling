@@ -238,11 +238,13 @@ fn an_antigravity_login_full_in_the_gemini_pool_is_no_seat_for_a_gemini_model() 
             name: name.into(),
             session: Some(97.0),
             week: None,
+            week_resets_at: None,
         })
         .chain(std::iter::once(PoolUse {
             name: "Claude and GPT models".into(),
             session: Some(0.0),
             week: None,
+            week_resets_at: None,
         }))
         .collect();
     let second = PoolAccount {

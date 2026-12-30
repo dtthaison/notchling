@@ -556,3 +556,40 @@ fn an_agent_sees_only_the_claude_accounts_that_are_on_and_masked() {
     assert_eq!(limits.claude_named("b").as_deref(), Some(id));
     assert_eq!(limits.claude_named("a"), None);
 }
+
+#[test]
+fn a_seat_carries_its_weekly_reset_apart_from_the_next_reset() {
+    let bar = |kind: BarKind, after: f64| Bar {
+        label: "x".into(),
+        kind,
+        percent: 10.0,
+        resets_at: Some(NOW + after),
+        projected: false,
+    };
+    let group = |name: &str, session: f64, week: f64| Group {
+        name: Some(name.into()),
+        bars: vec![bar(BarKind::Session, session), bar(BarKind::Week, week)],
+    };
+    let report = UsageReport {
+        groups: vec![
+            group("Gemini Models", 3600.0, 500_000.0),
+            group("Claude and GPT models", 7200.0, 90_000.0),
+        ],
+        fetched: NOW,
+    };
+    let seat = crate::delegate_pool_ops::account(crate::delegate_pool_ops::Row {
+        id: "a".into(),
+        label: "a",
+        active: false,
+        reachable: true,
+        signed_out: false,
+        report: Some(&report),
+        hits: Vec::new(),
+        jobs: 0,
+        gemini_jobs: 0,
+    });
+    assert_eq!(seat.resets_at, Some(NOW + 3600.0));
+    assert_eq!(seat.week_resets_at, Some(NOW + 90_000.0));
+    let weekly: Vec<Option<f64>> = seat.pools.iter().map(|p| p.week_resets_at).collect();
+    assert_eq!(weekly, vec![Some(NOW + 500_000.0), Some(NOW + 90_000.0)]);
+}

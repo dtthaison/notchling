@@ -1,6 +1,8 @@
 use super::options::Tool;
 use super::quota::{Out, Verdict};
 use super::quota_switch::ModelQuota;
+use crate::limits::logic::RESET_TIE;
+use crate::limits::text::{clock, Zone};
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
@@ -28,6 +30,8 @@ pub struct PoolAccount {
     pub gemini_jobs: u32,
     #[serde(default)]
     pub resets_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub week_resets_at: Option<f64>,
     #[serde(default)]
     pub off: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -46,6 +50,8 @@ pub struct PoolUse {
     pub name: String,
     pub session: Option<f64>,
     pub week: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub week_resets_at: Option<f64>,
 }
 
 impl PoolUse {
@@ -63,18 +69,32 @@ impl PoolAccount {
     }
 
     pub fn used_for(&self, tool: Tool, model: &str) -> Option<f64> {
+        self.own_pool(tool, model)
+            .map_or_else(|| self.used(), PoolUse::used)
+    }
+
+    fn own_pool(&self, tool: Tool, model: &str) -> Option<&PoolUse> {
         let wanted = (tool == Tool::Agy)
             .then(|| super::quota::pool_name(tool, model))
-            .flatten();
-        let own = wanted.and_then(|wanted| {
-            self.pools
-                .iter()
-                .find(|p| super::quota::pool_matches(wanted, &p.name))
-        });
-        match own {
-            Some(pool) => pool.used().or_else(|| self.used()),
-            None => self.used(),
-        }
+            .flatten()?;
+        self.pools
+            .iter()
+            .find(|p| super::quota::pool_matches(wanted, &p.name))
+            .filter(|p| p.used().is_some())
+    }
+
+    fn not_ready(&self, tool: Tool, model: &str) -> bool {
+        let session = self
+            .own_pool(tool, model)
+            .map_or(self.session, |pool| pool.session);
+        self.used_for(tool, model).is_none()
+            || session.unwrap_or(0.0) + SPREAD * f64::from(self.jobs) >= BUSY_AT
+    }
+
+    fn week_reset(&self, tool: Tool, model: &str, now: f64) -> Option<f64> {
+        self.own_pool(tool, model)
+            .map_or(self.week_resets_at, |pool| pool.week_resets_at)
+            .filter(|at| *at > now)
     }
 
     pub(super) fn capped(&self, tool: Tool, model: &str) -> Option<String> {
@@ -290,6 +310,58 @@ pub fn mark_all_out(
     }
 }
 
+struct Waiting<'a> {
+    tier: (u8, bool),
+    reset: Option<f64>,
+    next: Option<f64>,
+    turn: usize,
+    order: usize,
+    account: &'a PoolAccount,
+}
+
+fn in_turns<'a>(mut queue: Vec<Waiting<'a>>, tool: Tool, model: &str) -> Vec<Waiting<'a>> {
+    let soonest = |at: Option<f64>| at.unwrap_or(f64::MAX);
+    queue.sort_by(|a, b| {
+        a.tier
+            .cmp(&b.tier)
+            .then(soonest(a.reset).total_cmp(&soonest(b.reset)))
+    });
+    let mut head: Option<((u8, bool), f64)> = None;
+    let mut turn = 0;
+    for waiting in &mut queue {
+        let own = soonest(waiting.reset);
+        if head.is_none_or(|(tier, first)| tier != waiting.tier || own - first > RESET_TIE) {
+            head = Some((waiting.tier, own));
+            turn += 1;
+        }
+        waiting.turn = turn;
+    }
+    queue.sort_by(|a, b| {
+        a.turn
+            .cmp(&b.turn)
+            .then(
+                a.account
+                    .band(tool, model)
+                    .cmp(&b.account.band(tool, model)),
+            )
+            .then(soonest(a.next).total_cmp(&soonest(b.next)))
+            .then(b.account.active.cmp(&a.account.active))
+            .then(a.order.cmp(&b.order))
+    });
+    queue
+}
+
+fn why_taken(first: &Waiting<'_>, queue: &[Waiting<'_>], now: f64) -> String {
+    let usage = first.account.usage_text();
+    let by_reset = queue
+        .iter()
+        .any(|other| other.tier == first.tier && other.turn != first.turn);
+    match first.reset.filter(|_| by_reset) {
+        Some(at) => crate::words::delegate::pool_reason_week(&usage, &clock(at, now, Zone::LOCAL)),
+        None => usage,
+    }
+}
+
 pub fn rank(
     tool: Tool,
     model: &str,
@@ -356,24 +428,26 @@ pub fn rank(
         x if x.used_for(tool, model).is_some() => 0,
         _ => 3,
     };
-    let reset_of = |x: &PoolAccount| {
-        x.resets_at
-            .filter(|at| *at > now)
-            .map_or(f64::MAX, |at| at - now)
-    };
-    ranked.sort_by(|(oa, a), (ob, b)| {
-        class(a)
-            .cmp(&class(b))
-            .then(a.band(tool, model).cmp(&b.band(tool, model)))
-            .then(reset_of(a).total_cmp(&reset_of(b)))
-            .then(b.active.cmp(&a.active))
-            .then(oa.cmp(ob))
-    });
-    let best = ranked.first().map(|(_, best)| Seat {
-        id: best.id.clone(),
-        label: best.label.clone(),
-        active: best.active,
-        reason: best.usage_text(),
+    let queue = in_turns(
+        ranked
+            .into_iter()
+            .map(|(order, account)| Waiting {
+                tier: (class(account), account.not_ready(tool, model)),
+                reset: account.week_reset(tool, model, now),
+                next: account.resets_at.filter(|at| *at > now),
+                turn: 0,
+                order,
+                account,
+            })
+            .collect(),
+        tool,
+        model,
+    );
+    let best = queue.first().map(|first| Seat {
+        id: first.account.id.clone(),
+        label: first.account.label.clone(),
+        active: first.account.active,
+        reason: why_taken(first, &queue, now),
         skipped,
     });
     Ranking {
@@ -429,6 +503,10 @@ pub fn settle(
         },
     }
 }
+
+#[cfg(test)]
+#[path = "pool_reset_tests.rs"]
+mod reset_tests;
 
 #[cfg(test)]
 #[path = "pool_tests.rs"]

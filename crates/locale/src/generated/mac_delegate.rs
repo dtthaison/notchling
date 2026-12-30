@@ -443,6 +443,10 @@ pub mod words {
             crate::format(Text(0xc407a089), &[Arg::Str(reason), Arg::Str(jobs)])
         }
 
+        pub fn pool_reason_week(reason: &str, when: &str) -> String {
+            crate::format(Text(0xe7bbb6a9), &[Arg::Str(reason), Arg::Str(when)])
+        }
+
         pub fn pool_capped_gemini(account: &str, jobs: &str) -> String {
             crate::format(Text(0xf93b41cd), &[Arg::Str(account), Arg::Str(jobs)])
         }
@@ -813,6 +817,7 @@ pub(super) const MODULE: Module = Module {
         ("delegate-pool-none-has-room", Body::Plain("no account has room")),
         ("delegate-pool-every-account-out", Body::Plain("every account is out of quota")),
         ("delegate-pool-reason-jobs", Body::Parts(&[Part::Str(0), Part::Lit(", "), Part::Str(1), Part::Lit(" running")])),
+        ("delegate-pool-reason-week", Body::Parts(&[Part::Str(0), Part::Lit(", week resets "), Part::Str(1)])),
         ("delegate-pool-capped-gemini", Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit(" Gemini jobs running, the most one account takes")])),
         ("delegate-pool-capped-busy", Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit("% used with "), Part::Str(2), Part::Lit(" running, so it takes no more")])),
         ("delegate-pool-all-busy", Body::Plain("every account with room is at its job limit")),

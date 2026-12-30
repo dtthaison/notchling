@@ -35,6 +35,7 @@ pub(crate) fn account(row: Row<'_>) -> PoolAccount {
         jobs: row.jobs,
         gemini_jobs: row.gemini_jobs,
         resets_at: row.report.and_then(next_reset),
+        week_resets_at: candidate.week_resets_at,
         off: false,
         held: false,
         unread: false,
@@ -56,6 +57,7 @@ pub(crate) fn pools_of(id: &str, report: &UsageReport, signed_out: bool) -> Vec<
                 name: name.to_string(),
                 session: own.session,
                 week: own.week,
+                week_resets_at: own.week_resets_at,
             }
         })
         .collect()

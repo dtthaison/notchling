@@ -454,6 +454,10 @@ pub mod delegate {
         say("delegate-pool-reason-jobs", &[Arg::Str(reason), Arg::Str(jobs)])
     }
 
+    pub fn pool_reason_week(reason: &str, when: &str) -> String {
+        say("delegate-pool-reason-week", &[Arg::Str(reason), Arg::Str(when)])
+    }
+
     pub fn pool_capped_gemini(account: &str, jobs: &str) -> String {
         say("delegate-pool-capped-gemini", &[Arg::Str(account), Arg::Str(jobs)])
     }

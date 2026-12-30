@@ -263,6 +263,9 @@ delegate-pool-every-account-out = every account is out of quota
 # Added to the reason an account is picked for a delegated job when it already has jobs running. { $reason } is the account and its limits; { $jobs } is a number of jobs.
 delegate-pool-reason-jobs = { $reason }, { $jobs } running
 
+# Added to the reason an account is picked for a delegated job when it was picked because its weekly limit resets before the others'. { $reason } is the account and its limits; { $when } is a time of day, or a weekday and a time, like Fri 9:00 PM.
+delegate-pool-reason-week = { $reason }, week resets { $when }
+
 # Why an Antigravity account is skipped for a Gemini job. { $account } is the account's email or name; { $jobs } is the number of Gemini jobs it already runs.
 delegate-pool-capped-gemini = { $account }: { $jobs } Gemini jobs running, the most one account takes
 

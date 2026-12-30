@@ -265,11 +265,13 @@ fn agy_account(id: &str, gemini: f64, third_party: f64) -> PoolAccount {
                 name: "Gemini Models".into(),
                 session: Some(gemini),
                 week: None,
+                week_resets_at: None,
             },
             PoolUse {
                 name: "Claude and GPT models".into(),
                 session: None,
                 week: Some(third_party),
+                week_resets_at: None,
             },
         ],
         ..account(id, Some(gemini.max(third_party)), None)
@@ -423,6 +425,7 @@ fn an_account_whose_pool_has_no_reading_falls_back_to_its_overall_use() {
             name: "Gemini Models".into(),
             session: None,
             week: None,
+            week_resets_at: None,
         }],
         ..account("a", Some(92.0), None)
     };
