@@ -893,3 +893,6 @@ fn failure_of_output_uses_stderr_without_paths_when_stdout_is_empty() {
     assert!(why.contains("No folder at"), "{why}");
     assert!(!why.contains("/Users/carol"), "{why}");
 }
+
+#[path = "review_room_tests.rs"]
+mod room;

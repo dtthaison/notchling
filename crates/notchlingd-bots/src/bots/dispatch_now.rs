@@ -1,4 +1,4 @@
-use super::{opaque, Dispatcher, Why};
+use super::{opaque, said_of, Dispatcher, Why};
 use crate::bots_recipe::Recipe;
 use notchling_work::bots::{Level, RunStart};
 use std::sync::atomic::Ordering;
@@ -56,7 +56,7 @@ impl Dispatcher {
         let item = recipe.item(&trigger);
         let items: Vec<String> = item.iter().cloned().collect();
         if let Err(why) = self.admit_from(false, &instance, recipe.as_ref(), &items, now) {
-            self.record_hold(&trigger.id, now, why);
+            self.record_hold(&trigger.id, now, why, said_of(why, recipe.as_ref()));
             return Err(NowRefusal::Skipped(why));
         }
         if !self.permitted(&instance, generation) {
@@ -73,7 +73,7 @@ impl Dispatcher {
                     self.clear_hold(&trigger.id);
                     Ok(id)
                 } else {
-                    self.record_hold(&trigger.id, now, Why::Lease);
+                    self.record_hold(&trigger.id, now, Why::Lease, None);
                     Err(NowRefusal::Skipped(Why::Lease))
                 }
             }

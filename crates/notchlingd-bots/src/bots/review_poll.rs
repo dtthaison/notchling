@@ -116,6 +116,10 @@ impl Recipe for OneHead {
         self.heads.delegated()
     }
 
+    fn refusals(&self) -> Option<String> {
+        self.heads.refusals()
+    }
+
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
         outcome_of(self.heads.review_one(&ctx, &cancel, self.number))
     }

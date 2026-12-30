@@ -153,6 +153,10 @@ pub trait Recipe: Send + Sync {
         false
     }
 
+    fn refusals(&self) -> Option<String> {
+        None
+    }
+
     fn item(&self, _trigger: &Trigger) -> Option<String> {
         None
     }
