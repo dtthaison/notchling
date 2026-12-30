@@ -65,7 +65,8 @@ fn ties_keep_the_active_account_then_the_listed_order() {
         active,
         account("c", Some(10.0), None),
     ];
-    assert_eq!(seat(&accounts, Verdict::Room).1, Some("b".into()));
+    let ranked = rank(Tool::Claude, "opus", &accounts, None, true, NOW);
+    assert_eq!(ranked.best.map(|s| s.id), Some("b".into()));
     let plain = [
         account("a", Some(10.0), None),
         account("c", Some(10.0), None),

@@ -145,7 +145,56 @@ fn the_text_pick_names_the_account_and_the_reason() {
     assert_eq!(models_listing(&args, &rig.deps, &mut out), 0);
     assert_eq!(
         String::from_utf8(out).unwrap(),
-        "claude --model opus --effort high --account b\nnote: opus: b@example.invalid: 5h 5%\n"
+        "claude --model opus --effort high --account auto\nnote: opus: b@example.invalid: 5h 5%\n"
+    );
+}
+
+fn printed(rig: &Rig) -> String {
+    let mut out = Vec::new();
+    let args = vec!["--for".to_string(), "code".to_string()];
+    assert_eq!(models_listing(&args, &rig.deps, &mut out), 0);
+    String::from_utf8(out).unwrap()
+}
+
+fn main_and_helper() -> Rig {
+    let now = crate::transcript::util::now_secs();
+    let mut main = account("a", Some(5.0), Some(10.0));
+    main.active = true;
+    main.week_resets_at = Some(now + 3_600.0);
+    let mut helper = account("b", Some(60.0), Some(60.0));
+    helper.week_resets_at = Some(now + 6.0 * 86_400.0);
+    setup(vec![(Tool::Claude, vec![main, helper])])
+}
+
+#[test]
+fn the_line_to_run_leaves_the_account_to_the_claim_and_the_json_names_todays() {
+    let rig = main_and_helper();
+    let text = printed(&rig);
+    assert!(
+        text.starts_with("claude --model opus --effort high --account auto\n"),
+        "{text}"
+    );
+    let (_, v) = found(&rig, "code");
+    assert_eq!(v["picks"][0]["account"], "b", "{v}");
+    assert_eq!(v["picks"][0]["active"], false, "{v}");
+}
+
+#[test]
+fn the_only_account_turned_on_is_named_in_the_line_to_run() {
+    let mut main = account("a", Some(5.0), Some(10.0));
+    main.active = true;
+    main.off = true;
+    let helper = account("b", Some(60.0), Some(60.0));
+    let rig = setup(vec![(Tool::Claude, vec![main, helper])]);
+    let file = rig.deps.settings_file().unwrap();
+    crate::settings::Settings::open(&file)
+        .unwrap()
+        .set("delegateClaudeAccounts", json!(["b"]))
+        .unwrap();
+    let text = printed(&rig);
+    assert!(
+        text.starts_with("claude --model opus --effort high --account b\n"),
+        "{text}"
     );
 }
 

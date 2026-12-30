@@ -75,16 +75,103 @@ fn a_busy_account_past_the_mark_takes_no_second_job() {
 
 #[test]
 fn jobs_started_together_move_on_when_the_first_account_fills() {
-    let mut accounts = table();
-    let mut taken = Vec::new();
-    for _ in 0..4 {
-        let id = picked(&accounts);
-        for row in accounts.iter_mut().filter(|row| row.id == id) {
-            row.jobs += 1;
-        }
-        taken.push(id);
+    let taken = started(&mut table(), 13);
+    let expected = [
+        "b", "b", "b", "a", "a", "a", "a", "a", "a", "a", "b", "a", "b",
+    ];
+    assert_eq!(taken, expected);
+}
+
+fn started(accounts: &mut [PoolAccount], jobs: usize) -> Vec<String> {
+    (0..jobs)
+        .map(|_| {
+            let id = picked(accounts);
+            for row in accounts.iter_mut().filter(|row| row.id == id) {
+                row.jobs += 1;
+            }
+            id
+        })
+        .collect()
+}
+
+#[test]
+fn once_every_account_is_near_jobs_still_go_to_the_one_with_more_room() {
+    let mut accounts = [
+        account("a", 72.0, 10.0, Some(6.0 * DAY)),
+        account("b", 40.0, 40.0, Some(2.0 * DAY)),
+    ];
+    assert_eq!(started(&mut accounts, 6), ["b", "b", "b", "b", "a", "b"]);
+}
+
+#[test]
+fn among_accounts_near_their_five_hour_limit_room_counts_before_the_reset() {
+    let near = [
+        account("sooner", 84.0, 10.0, Some(2.0 * DAY)),
+        account("roomier", 71.0, 10.0, Some(5.0 * DAY)),
+    ];
+    assert_eq!(picked(&near), "roomier");
+    assert!(!reason(&near).contains("week resets"));
+    let level = [
+        account("later", 74.0, 10.0, Some(5.0 * DAY)),
+        account("sooner", 71.0, 10.0, Some(2.0 * DAY)),
+    ];
+    assert_eq!(picked(&level), "sooner");
+    assert!(reason(&level).ends_with(&week_text(2.0 * DAY)));
+}
+
+fn suggested(tool: Tool, accounts: &[PoolAccount]) -> String {
+    settle(tool, "", accounts, Verdict::Room, NOW)
+        .1
+        .map(|s| s.id)
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_tool_whose_plain_run_stays_on_the_active_login_suggests_it_while_it_has_room() {
+    let active = PoolAccount {
+        active: true,
+        ..account("active", 40.0, 40.0, Some(6.0 * DAY))
+    };
+    let sooner = account("sooner", 10.0, 10.0, Some(DAY));
+    for tool in [Tool::Codex, Tool::Agy] {
+        let stays = [active.clone(), sooner.clone()];
+        assert_eq!(suggested(tool, &stays), "active");
+        let seat = settle(tool, "", &stays, Verdict::Room, NOW).1;
+        assert!(seat.is_some_and(|s| !s.reason.contains("week resets")));
+        let full = PoolAccount {
+            session: Some(FULL_AT),
+            ..active.clone()
+        };
+        assert_eq!(suggested(tool, &[full, sooner.clone()]), "sooner");
+        let busy = PoolAccount {
+            session: Some(BUSY_AT),
+            jobs: 1,
+            ..active.clone()
+        };
+        assert_eq!(suggested(tool, &[busy, sooner.clone()]), "sooner");
     }
-    assert_eq!(taken, ["b", "b", "b", "a"]);
+}
+
+#[test]
+fn a_tool_that_claims_its_account_at_the_start_suggests_the_main_one_last() {
+    let main = PoolAccount {
+        active: true,
+        ..account("main", 5.0, 10.0, Some(HOUR))
+    };
+    let helper = account("helper", 60.0, 60.0, Some(6.0 * DAY));
+    let full = account("full", 0.0, 100.0, Some(DAY));
+    assert_eq!(suggested(Tool::Claude, &[main.clone(), helper]), "helper");
+    assert_eq!(
+        suggested(Tool::Claude, &[main.clone(), full.clone()]),
+        "main"
+    );
+    let out = Verdict::Out(Out {
+        pool: "Claude Code".into(),
+        what: "limit reached".into(),
+        resets_at: None,
+    });
+    let (verdict, seat) = settle(Tool::Claude, "", &[main, full], out.clone(), NOW);
+    assert_eq!((verdict, seat), (out, None));
 }
 
 #[test]

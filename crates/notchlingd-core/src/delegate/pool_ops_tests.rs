@@ -559,16 +559,20 @@ fn an_agent_sees_only_the_claude_accounts_that_are_on_and_masked() {
 
 #[test]
 fn a_seat_carries_its_weekly_reset_apart_from_the_next_reset() {
-    let bar = |kind: BarKind, after: f64| Bar {
-        label: "x".into(),
+    let bar = |label: &str, kind: BarKind, percent: f64, after: f64| Bar {
+        label: label.into(),
         kind,
-        percent: 10.0,
+        percent,
         resets_at: Some(NOW + after),
         projected: false,
     };
     let group = |name: &str, session: f64, week: f64| Group {
         name: Some(name.into()),
-        bars: vec![bar(BarKind::Session, session), bar(BarKind::Week, week)],
+        bars: vec![
+            bar("5h", BarKind::Session, 10.0, session),
+            bar("Week", BarKind::Week, 10.0, week),
+            bar("Opus", BarKind::Week, 40.0, 40_000.0),
+        ],
     };
     let report = UsageReport {
         groups: vec![
@@ -590,6 +594,7 @@ fn a_seat_carries_its_weekly_reset_apart_from_the_next_reset() {
     });
     assert_eq!(seat.resets_at, Some(NOW + 3600.0));
     assert_eq!(seat.week_resets_at, Some(NOW + 90_000.0));
+    assert_eq!(seat.week, Some(40.0));
     let weekly: Vec<Option<f64>> = seat.pools.iter().map(|p| p.week_resets_at).collect();
     assert_eq!(weekly, vec![Some(NOW + 500_000.0), Some(NOW + 90_000.0)]);
 }

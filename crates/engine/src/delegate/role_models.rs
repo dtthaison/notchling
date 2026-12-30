@@ -16,6 +16,9 @@ use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+#[path = "role_models_args.rs"]
+mod args;
+pub use args::{run_for, wants_for};
 #[path = "role_models_claude.rs"]
 mod claude_reviews;
 use claude_reviews::{claude_review, has_agent_pick, is_review, Reviewer};
@@ -844,6 +847,13 @@ fn account_of<'a>(found: &'a Found, at: usize, tool: &str) -> Option<&'a str> {
     })
 }
 
+fn account_to_run(deps: &Deps) -> String {
+    match enabled_claude(deps).as_slice() {
+        [only] => only.clone(),
+        _ => super::claude_account::AUTO.to_string(),
+    }
+}
+
 fn pick_line(tool: &str, model: &str, effort: &str, account: Option<&str>) -> String {
     let mut line = format!("{tool} --model {model}");
     if !effort.is_empty() {
@@ -904,6 +914,7 @@ pub fn models_for(
         let _ = writeln!(out, "{}", lines.join("\n"));
         return code;
     }
+    let run_as = account_to_run(deps);
     let mut lines: Vec<String> = found
         .picks
         .iter()
@@ -916,7 +927,10 @@ pub fn models_for(
                     effort,
                     None,
                 ),
-                None => pick_line(tool, model, effort, account_of(&found, at, tool)),
+                None => {
+                    let account = account_of(&found, at, tool).map(|_| run_as.as_str());
+                    pick_line(tool, model, effort, account)
+                }
             },
         )
         .collect();
@@ -932,45 +946,6 @@ pub fn models_for(
     lines.extend(found.notes.iter().map(|n| format!("note: {n}")));
     let _ = writeln!(out, "{}", lines.join("\n"));
     code
-}
-
-pub fn wants_for(args: &[String]) -> bool {
-    args.iter().any(|a| a == "--for" || a.starts_with("--for="))
-}
-
-pub fn run_for(args: &[String], json: bool, deps: &Deps, out: &mut dyn Write) -> i32 {
-    let roles = Roles::load(deps.catalog_file.as_deref());
-    let mut role: Option<String> = None;
-    let mut json = json;
-    let mut extra: Option<&String> = None;
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--for" {
-            role = Some(it.next().cloned().unwrap_or_default());
-        } else if let Some(r) = a.strip_prefix("--for=") {
-            role = Some(r.to_string());
-        } else if a == "--json" {
-            json = true;
-        } else {
-            extra.get_or_insert(a);
-        }
-    }
-    let role = role.map(|r| r.trim().to_string()).filter(|r| !r.is_empty());
-    let Some(role) = role else {
-        let _ = writeln!(out, "--for needs a role: {}", roles.all_roles().join(", "));
-        return 2;
-    };
-    if let Some(extra) = extra {
-        let _ = writeln!(out, "--for takes only a role, not {extra}");
-        return 2;
-    }
-    let not_by = std::env::var(review_loop::NOT_BY_ENV).unwrap_or_default();
-    let authors: Vec<String> = not_by
-        .split(',')
-        .filter(|author| !author.trim().is_empty())
-        .map(str::to_string)
-        .collect();
-    models_for(&role, json, &roles, deps, &authors, out)
 }
 
 #[cfg(test)]

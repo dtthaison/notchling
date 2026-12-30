@@ -262,7 +262,10 @@ fn auto_and_the_pool_pick_the_same_account() {
     let accounts = all();
     let pool: Vec<PoolAccount> = accounts
         .iter()
-        .map(|a| seat(&a.id, a.used.unwrap(), 0))
+        .map(|a| PoolAccount {
+            active: a.id == "b",
+            ..seat(&a.id, a.used.unwrap(), 0)
+        })
         .collect();
     let (picked, _) = pick_in(
         &Request::Auto,

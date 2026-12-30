@@ -310,8 +310,10 @@ pub fn mark_all_out(
     }
 }
 
+type Tier = (u8, Option<i64>);
+
 struct Waiting<'a> {
-    tier: (u8, bool),
+    tier: Tier,
     reset: Option<f64>,
     next: Option<f64>,
     turn: usize,
@@ -326,7 +328,7 @@ fn in_turns<'a>(mut queue: Vec<Waiting<'a>>, tool: Tool, model: &str) -> Vec<Wai
             .cmp(&b.tier)
             .then(soonest(a.reset).total_cmp(&soonest(b.reset)))
     });
-    let mut head: Option<((u8, bool), f64)> = None;
+    let mut head: Option<(Tier, f64)> = None;
     let mut turn = 0;
     for waiting in &mut queue {
         let own = soonest(waiting.reset);
@@ -369,6 +371,17 @@ pub fn rank_main_last(
     caller: Option<&str>,
     now: f64,
 ) -> Ranking {
+    main_last(tool, model, accounts, caller, true, now)
+}
+
+fn main_last(
+    tool: Tool,
+    model: &str,
+    accounts: &[PoolAccount],
+    caller: Option<&str>,
+    base_room: bool,
+    now: f64,
+) -> Ranking {
     let others: Vec<PoolAccount> = accounts
         .iter()
         .filter(|a| !a.active && caller != Some(a.id.as_str()))
@@ -378,7 +391,26 @@ pub fn rank_main_last(
     if first.best.is_some() {
         return first;
     }
-    rank(tool, model, accounts, caller, true, now)
+    rank(tool, model, accounts, caller, base_room, now)
+}
+
+fn suggestion(
+    tool: Tool,
+    model: &str,
+    accounts: &[PoolAccount],
+    base_room: bool,
+    now: f64,
+) -> Ranking {
+    if !super::target::of(tool).uses_seats() {
+        return main_last(tool, model, accounts, None, base_room, now);
+    }
+    let mut ranking = rank(tool, model, accounts, None, base_room, now);
+    let active: Vec<PoolAccount> = accounts.iter().filter(|a| a.active).cloned().collect();
+    if let Some(stays) = rank(tool, model, &active, None, base_room, now).best {
+        let skipped = ranking.best.map(|best| best.skipped).unwrap_or_default();
+        ranking.best = Some(Seat { skipped, ..stays });
+    }
+    ranking
 }
 
 pub fn rank(
@@ -451,7 +483,12 @@ pub fn rank(
         ranked
             .into_iter()
             .map(|(order, account)| Waiting {
-                tier: (class(account), account.not_ready(tool, model)),
+                tier: (
+                    class(account),
+                    account
+                        .not_ready(tool, model)
+                        .then(|| account.band(tool, model)),
+                ),
                 reset: account.week_reset(tool, model, now),
                 next: account.resets_at.filter(|at| *at > now),
                 turn: 0,
@@ -500,7 +537,7 @@ pub fn settle(
     now: f64,
 ) -> (Verdict, Option<Seat>) {
     let base_room = base == Verdict::Room;
-    let ranking = rank(tool, model, accounts, None, base_room, now);
+    let ranking = suggestion(tool, model, accounts, base_room, now);
     match ranking.best {
         Some(seat) => (Verdict::Room, Some(seat)),
         None => match base {

@@ -32,6 +32,10 @@ impl Bar {
             resets_at: self.resets_at,
         }
     }
+
+    pub fn is_overall_week(&self) -> bool {
+        self.kind == BarKind::Week && self.label == "Week"
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

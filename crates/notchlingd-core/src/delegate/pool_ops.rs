@@ -1,7 +1,7 @@
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::pool::{PoolAccount, PoolUse};
 use notchling_engine::delegate::quota_switch::ModelQuota;
-use notchling_engine::limits::logic::Candidate;
+use notchling_engine::limits::logic::{watched_bars, Candidate};
 use notchling_engine::limits::report::UsageReport;
 
 pub(crate) struct Row<'a> {
@@ -35,7 +35,9 @@ pub(crate) fn account(row: Row<'_>) -> PoolAccount {
         jobs: row.jobs,
         gemini_jobs: row.gemini_jobs,
         resets_at: row.report.and_then(next_reset),
-        week_resets_at: candidate.week_resets_at,
+        week_resets_at: row
+            .report
+            .and_then(|report| overall_week_reset(report, None)),
         off: false,
         held: false,
         unread: false,
@@ -57,10 +59,18 @@ pub(crate) fn pools_of(id: &str, report: &UsageReport, signed_out: bool) -> Vec<
                 name: name.to_string(),
                 session: own.session,
                 week: own.week,
-                week_resets_at: own.week_resets_at,
+                week_resets_at: overall_week_reset(report, Some(name)),
             }
         })
         .collect()
+}
+
+fn overall_week_reset(report: &UsageReport, group: Option<&str>) -> Option<f64> {
+    watched_bars(report, group)
+        .into_iter()
+        .filter(|(_, bar)| bar.is_overall_week())
+        .filter_map(|(_, bar)| bar.resets_at)
+        .min_by(f64::total_cmp)
 }
 
 fn next_reset(report: &UsageReport) -> Option<f64> {
