@@ -396,9 +396,10 @@ fn ask(args: &[String]) -> i32 {
     )
 }
 
-pub const SETUP_USAGE: &str = "Usage: notchling checks setup [<path>] [--file <checks.json>] [--retries <1-5>] [--warm on|off] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       notchling checks gate request-off [<path>] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       one card asks the user to write .notchling/checks.json when missing, approve and run its sets, turn on Gate on Stop with feedback for all tools, and install Claude Code's Stop hook; turning the gate off also needs a card";
+pub const SETUP_USAGE: &str = "Usage: notchling checks setup [<path>] [--file <checks.json>] [--retries <1-5>] [--warm on|off] [--parts <ids>] [--no-jobs] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       notchling checks gate request-off [<path>] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       one card asks the user to write .notchling/checks.json when missing, approve and run its sets, turn on Gate on Stop with feedback for all tools, and install Claude Code's Stop hook, plus fitting upgrade jobs as tickable parts; turning the gate off also needs a card";
 
-pub const SETUP_OWN: [&str; 3] = ["--file", "--retries", "--warm"];
+pub const SETUP_OWN: [&str; 4] = ["--file", "--retries", "--warm", "--parts"];
+pub const SETUP_FLAGS: [&str; 1] = ["--no-jobs"];
 
 fn read_check_file(path: &Path) -> Result<String, String> {
     use std::io::Read;
@@ -420,7 +421,8 @@ pub fn setup_body(
     off: bool,
 ) -> Result<(Value, crate::jobs_cli::Scanned), String> {
     let own: &[&str] = if off { &[] } else { &SETUP_OWN };
-    let scanned = scan_with_flags(args, SETUP_USAGE, own, &[])?;
+    let flags: &[&str] = if off { &[] } else { &SETUP_FLAGS };
+    let scanned = scan_with_flags(args, SETUP_USAGE, own, flags)?;
     if scanned.flags.reason.as_deref().is_none_or(str::is_empty) {
         return Err(SETUP_USAGE.to_string());
     }
@@ -431,6 +433,24 @@ pub fn setup_body(
         _ => return Err(SETUP_USAGE.to_string()),
     };
     let mut body = json!({"path": path.display().to_string(), "consent": consent_of(&scanned)});
+    if !off {
+        body["withParts"] = json!(true);
+    }
+    if let Some(raw_parts) = scanned.one("parts") {
+        let ids: Vec<String> = raw_parts
+            .split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+            .collect();
+        if ids.is_empty() {
+            return Err(SETUP_USAGE.to_string());
+        }
+        body["parts"] = json!(ids);
+    }
+    if scanned.one("no-jobs").is_some() {
+        body["noJobs"] = json!(true);
+    }
     if let Some(file) = scanned.one("file") {
         let file_path = if Path::new(file).is_absolute() {
             PathBuf::from(file)
@@ -470,6 +490,21 @@ pub fn setup(args: &[String], off: bool) -> i32 {
     through_card(op, body, &scanned, SETUP_USAGE, move |reply, _| {
         if off {
             return "Done: Gate on Stop is off for this project (the user said yes).".to_string();
+        }
+        if let Some(parts) = reply.pointer("/result/parts").and_then(Value::as_array) {
+            let line = parts
+                .iter()
+                .map(|p| {
+                    let id = p["id"].as_str().unwrap_or("?");
+                    let state = p["state"].as_str().unwrap_or("?");
+                    match p["reason"].as_str() {
+                        Some(reason) => format!("{id}: {state} ({reason})"),
+                        None => format!("{id}: {state}"),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+            return format!("Done: the user said yes. {line}");
         }
         let steps = reply
             .pointer("/result/steps")

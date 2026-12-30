@@ -30,6 +30,7 @@ pub const BRIEFS: &str = "checks/upgrade-briefs";
 #[derive(Default)]
 pub struct Upgrades {
     pub(crate) jobs: Option<Arc<Jobs>>,
+    pub(crate) setup_queue: Option<Arc<crate::checks_asks::setup_queue::SetupQueue>>,
     pub(crate) data_dir: Option<PathBuf>,
     pub(crate) asks: std::sync::OnceLock<Weak<crate::checks_asks::ChecksAsks>>,
     pub(crate) pulls: std::sync::OnceLock<Arc<dyn pull::Pulls>>,
@@ -39,11 +40,20 @@ impl Upgrades {
     pub fn new(data_dir: Option<&Path>) -> Upgrades {
         Upgrades {
             jobs: data_dir.map(|d| Arc::new(Jobs::new(d))),
+            setup_queue: data_dir
+                .map(|d| Arc::new(crate::checks_asks::setup_queue::SetupQueue::new(d))),
             data_dir: data_dir.map(Path::to_path_buf),
             asks: std::sync::OnceLock::new(),
             pulls: std::sync::OnceLock::new(),
         }
     }
+}
+
+pub(crate) fn job_taken(row: &Row, now_ms: i64) -> bool {
+    matches!(
+        row.state,
+        JobState::Running | JobState::Filled | JobState::Landed
+    ) || (row.state == JobState::Asked && now_ms - row.updated_ms < ASK_MS)
 }
 
 pub fn card_id(project: &str, job: &str) -> String {
@@ -432,11 +442,15 @@ impl ChecksOps {
         };
         let args = delegate_args_for(&pick, &folder, &saved, format!("upgrade {}", job.id));
         let clock = self.clock.clone();
+        let weak_ops = self.me.clone();
         let (project, branch) = (root.to_string(), builder.branch.clone());
         let handle = std::thread::spawn(move || {
             let (code, _, err) = runner.run(&args);
             let outcome = committed(worktrees.as_ref(), &project, &folder, base, code, &err);
             let _ = store.finish(&project, job, &branch, outcome, clock());
+            if let Some(ops) = weak_ops.upgrade() {
+                ops.after_job_ended(&project, &job.id);
+            }
         });
         launcher
             .jobs

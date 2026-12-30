@@ -4,7 +4,7 @@ use crate::checks_inherit::gone;
 use crate::checks_ops::ChecksOps;
 use crate::inbox_ops::{InboxOps, Responder};
 use crate::setup_cards::shown;
-use notchling_engine::consent::{Consent, State as ConsentState, CHECKS_APPROVE};
+use notchling_engine::consent::{Consent, State as ConsentState, CHECKS_APPROVE, CHECKS_SETUP};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
 use notchling_engine::sessions::{Agent, AgentGroup};
 use notchling_events::kinds::choices::AgentTool;
@@ -286,7 +286,7 @@ impl ChecksAsks {
             .unwrap_or_default()
             .into_iter()
             .find(|r| {
-                r.kind == CHECKS_APPROVE
+                (r.kind == CHECKS_APPROVE || r.kind == CHECKS_SETUP)
                     && r.target == target
                     && r.state.open()
                     && r.expires_ms > now
@@ -443,7 +443,11 @@ impl ChecksAsks {
         for row in self.consent.store().open_rows().unwrap_or_default() {
             let waiting = matches!(row.state, ConsentState::Waiting | ConsentState::Opened);
             let project = row.change["project"].as_str().unwrap_or_default();
-            if row.kind == CHECKS_APPROVE && waiting && row.expires_ms > now && gone(project) {
+            if (row.kind == CHECKS_APPROVE || row.kind == CHECKS_SETUP)
+                && waiting
+                && row.expires_ms > now
+                && gone(project)
+            {
                 self.consent.withdraw_use(&row);
             }
         }

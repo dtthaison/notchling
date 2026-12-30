@@ -236,8 +236,8 @@ pub const ROWS: &[Row] = &[
     )),
     waits(row(
         "checks setup",
-        "notchling checks setup [<path>] [--file <checks.json>] [--retries <1-5>] [--warm on|off] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
-        "ask the user, on one card, to set up checks for a project: write a drafted or --file .notchling/checks.json when missing, approve and run its sets, turn on Gate on Stop with feedback for tools without a Stop hook, and install Claude Code's Stop hook when it is missing; Allow does each step in order and the reply lists them",
+        "notchling checks setup [<path>] [--file <checks.json>] [--retries <1-5>] [--warm on|off] [--parts <ids>] [--no-jobs] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        "ask the user, on one card with tickable parts, to set up checks for a project (write a drafted or --file .notchling/checks.json when missing, approve and run its sets, turn on Gate on Stop with feedback for tools without a Stop hook, and install Claude Code's Stop hook when it is missing) plus fitting upgrade jobs (up to three small jobs ticked first, up to eight jobs shown); only ticked parts run, each stands alone, and jobs run one at a time on their own branches across restarts",
         &[acts("checks.setup.request")],
         "request",
         true,

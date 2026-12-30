@@ -4,7 +4,7 @@ use crate::cited::Cited;
 use crate::consent_ops::{options, retry_of, ConsentOps, Failure, Handler, Opening};
 use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
-use notchling_engine::consent::{Consent, CHECKS_APPROVE};
+use notchling_engine::consent::{Consent, CHECKS_APPROVE, CHECKS_SETUP};
 use notchling_events::kinds::choices::AgentTool;
 use notchling_local_api::{
     bind_identity, ops, AgentIdentity, ApiError, Caller, ClientKind, ErrorCode, OpSpec, Tier,
@@ -32,6 +32,16 @@ pub mod setup;
 
 #[path = "setup_pending.rs"]
 pub mod setup_pending;
+
+#[path = "setup_parts.rs"]
+pub(crate) mod setup_parts;
+
+#[path = "setup_queue.rs"]
+pub(crate) mod setup_queue;
+
+#[cfg(test)]
+#[path = "setup_parts_tests.rs"]
+mod setup_parts_tests;
 
 #[path = "offers.rs"]
 pub(crate) mod offers;
@@ -175,6 +185,7 @@ impl ChecksAsks {
         });
         let _ = asks.checks.upgrades.asks.set(asks.me.clone());
         consent.register(CHECKS_APPROVE, Arc::new(Apply(asks.me.clone())));
+        consent.register(CHECKS_SETUP, Arc::new(Apply(asks.me.clone())));
         asks
     }
 
@@ -321,6 +332,9 @@ impl ChecksAsks {
     }
 
     pub(crate) fn still_fits(&self, row: &Consent) -> Result<(), String> {
+        if row.kind == CHECKS_SETUP {
+            return Ok(());
+        }
         match row.change["action"].as_str() {
             Some("setup") => return self.setup_fits(row),
             Some("gate_off") | Some("gate_pause") => return Ok(()),
@@ -481,7 +495,7 @@ impl Handler for Apply {
         _device: Option<&str>,
     ) {
         if then == notchling_events::kinds::choices::ConsentThen::Denied
-            && row.change["action"] == "setup"
+            && (row.change["action"] == "setup" || row.kind == CHECKS_SETUP)
         {
             if let Some(asks) = self.0.upgrade() {
                 if let Some(project) = row.change["project"].as_str().filter(|p| !p.is_empty()) {
@@ -535,6 +549,13 @@ impl OpGroup for ChecksAsks {
             ops::PROJECTS_RULES_REQUEST_SET => self.rules_request(caller, args),
             ops::PROJECTS_RULES_SET => self.checks.rules_set(args),
             ops::CHECKS_SETUP_APPLY => {
+                if let Some(id) = args.get("consentId").and_then(Value::as_str) {
+                    if let Ok(stored) = self.consent.get_row(id) {
+                        if stored.kind == CHECKS_SETUP {
+                            return self.setup_parts_apply(caller, &stored, args);
+                        }
+                    }
+                }
                 self.apply(caller, op, args, &|given| self.setup_apply(caller, given))
             }
             ops::CHECKS_FEATURES_SET => {

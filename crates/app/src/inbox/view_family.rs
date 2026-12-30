@@ -151,8 +151,36 @@ fn tick_box(kept: bool, a: Appearance) -> Div {
         .children(kept.then(|| icon(Icon::Check, 10.0, Ink::AccentText, a)))
 }
 
+fn size_word(size: &str) -> Option<&'static str> {
+    match size {
+        "S" => Some(t::consent::checks_setup_part_size_s()),
+        "M" => Some(t::consent::checks_setup_part_size_m()),
+        "L" => Some(t::consent::checks_setup_part_size_l()),
+        _ => None,
+    }
+}
+
 fn part_lines(part: &Part, a: Appearance) -> Div {
     let ink = if part.kept { Ink::Text } else { Ink::TextFaint };
+    if let Some(title) = &part.title {
+        let mut meta = Vec::new();
+        if let Some(why) = &part.why {
+            meta.push(why.clone());
+        }
+        if let Some(size) = part.size.as_deref().and_then(size_word) {
+            meta.push(size.to_owned());
+        }
+        let mut col = div().flex().flex_col().flex_1().min_w(px(0.0)).child(label(
+            title,
+            TypeRole::Body,
+            ink,
+            a,
+        ));
+        if !meta.is_empty() {
+            col = col.child(label(&meta.join(" "), TypeRole::Meta, Ink::TextMuted, a));
+        }
+        return col;
+    }
     let mut meta = vec![part_counts(part)];
     meta.extend(part_hash(part));
     let mut col = div()
@@ -217,11 +245,13 @@ impl InboxPanelView {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let (card_id, part_id) = (card.id.clone(), part.id.clone());
+        let selector = format!("consent-part-{card_id}-{part_id}");
         div()
-            .id(SharedString::from(format!(
-                "consent-part-{card_id}-{part_id}"
-            )))
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector.clone())
             .cursor_pointer()
+            .w_full()
+            .min_w(px(0.0))
             .flex()
             .items_start()
             .gap(px(SPACE[1]))

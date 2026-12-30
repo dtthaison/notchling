@@ -49,6 +49,8 @@ pub const PANEL_MIN: f32 = 320.0;
 pub const PANEL_CHROME: f32 = 100.0;
 pub const TABS_SHARE: f32 = 120.0;
 
+#[cfg(test)]
+mod consent_card_checks_setup_tests;
 pub(crate) mod family_fixtures;
 #[cfg(test)]
 mod tray_rows_tests;

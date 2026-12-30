@@ -142,6 +142,23 @@ fn setup_sends_the_folder_retries_warm_and_reason() {
     assert_eq!(body["retries"], 2);
     assert_eq!(body["warm"], true);
     assert_eq!(body["consent"]["reason"], "keep main green");
+    assert_eq!(body["withParts"], true);
+    let (filtered, _) = setup_body(
+        &words(&[
+            "--parts",
+            "checks,job:rust.rustfmt",
+            "--no-jobs",
+            "--reason",
+            "pick",
+        ]),
+        &cwd,
+        false,
+    )
+    .expect("filtered");
+    assert_eq!(filtered["withParts"], true);
+    assert_eq!(filtered["parts"], json!(["checks", "job:rust.rustfmt"]));
+    assert_eq!(filtered["noJobs"], true);
+    assert!(setup_body(&words(&["--parts", " , ", "--reason", "x"]), &cwd, false).is_err());
     assert!(setup_body(&words(&["app"]), &cwd, false).is_err());
     assert!(setup_body(&words(&["--warm", "maybe", "--reason", "x"]), &cwd, false).is_err());
     assert!(setup_body(&words(&["--retries", "2", "--reason", "x"]), &cwd, true).is_err());

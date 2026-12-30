@@ -1,14 +1,15 @@
 use serde_json::{json, Value};
 
 use super::family_fixtures::{
-    cost_view, family, install_view, machine_add_view, machine_view, network_view, update_view,
+    checks_setup_view, cost_view, family, install_view, machine_add_view, machine_view,
+    network_view, update_view,
 };
 use super::model::InboxModel;
 use super::renders::NOW_MS;
 use super::WIDTH;
 use crate::views::ViewSpec;
 
-pub const VIEWS: [ViewSpec; 7] = [
+pub const VIEWS: [ViewSpec; 8] = [
     ViewSpec {
         name: "inbox-consent-machine-add",
         size: (WIDTH + 32.0, 560.0),
@@ -33,6 +34,11 @@ pub const VIEWS: [ViewSpec; 7] = [
         name: "inbox-consent-cost",
         size: (WIDTH + 32.0, 700.0),
         about: "the Inbox panel with a request to apply the cost profile: file rows and the profile row (made-up data)",
+    },
+    ViewSpec {
+        name: "inbox-consent-checks-setup",
+        size: (WIDTH + 32.0, 700.0),
+        about: "the Inbox panel with a setup card holding checks and tickable upgrade jobs (made-up data)",
     },
     ViewSpec {
         name: "inbox-consent-update",
@@ -96,6 +102,7 @@ pub fn model(name: &str) -> InboxModel {
             install_view(),
         ),
         "inbox-consent-cost" => ("Claude Code asks to apply the cost profile", cost_view()),
+        "inbox-consent-checks-setup" => ("Set up shop-web?", checks_setup_view()),
         "inbox-consent-bot-skill" => ("Claude Code asks to give Assistant a skill", skill_view()),
         _ => ("Claude Code asks to update Codex", update_view()),
     };

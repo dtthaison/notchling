@@ -118,6 +118,28 @@ pub(crate) fn cost_view() -> Value {
     )
 }
 
+pub(crate) fn checks_setup_view() -> Value {
+    family(
+        "checks_setup",
+        json!({"action": "setup_parts", "project": "shop-web",
+               "apply": {"op": "checks.setup.apply", "args": {"path": "shop-web"}}}),
+        json!([{"line": "consent-checks-setup-jobs-note", "args": {}}]),
+        json!([
+            {"id": "checks", "kind": "checks", "title": "Check before done",
+             "why": "Each time an agent finishes, run fast. Network: blocked. Writes .notchling/checks.json.",
+             "size": Value::Null, "ticked": true,
+             "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+            {"id": "job:ts.knip", "kind": "job", "job": "ts.knip",
+             "title": "Find unused code and dead dependencies across every workspace package in shop-web",
+             "why": "It misleads agents.", "size": "S", "ticked": true, "rev": 1,
+             "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+            {"id": "job:ts.strict", "kind": "job", "job": "ts.strict",
+             "title": "Types", "why": "Catches type mistakes earlier.", "size": "M", "ticked": false, "rev": 1,
+             "hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}
+        ]),
+    )
+}
+
 pub(crate) fn machine_view(admin: bool) -> Value {
     let args = json!({"machine": "m1"});
     let need = if admin { "password" } else { "none" };

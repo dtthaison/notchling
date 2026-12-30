@@ -467,6 +467,7 @@ impl ChecksOps {
             if let Some(jobs) = &self.upgrades.jobs {
                 let _ = jobs.stop_running("the daemon restarted while it ran");
             }
+            self.resume_setup_queues();
         }
     }
 

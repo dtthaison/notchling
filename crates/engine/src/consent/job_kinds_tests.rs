@@ -197,6 +197,7 @@ fn the_account_kind_is_for_the_mac_the_app_applies_it_and_keeps_a_result() {
             CLAUDE_MCP,
             DELIVERY_TRAIN,
             CHECKS_APPROVE,
+            CHECKS_SETUP,
             FILE_EDIT,
             GITHUB_APP,
             OUTBOX,

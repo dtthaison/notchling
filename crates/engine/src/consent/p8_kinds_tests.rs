@@ -13,9 +13,9 @@ fn the_four_phase_8_kinds_are_for_the_mac_and_applied_by_the_app() {
 }
 
 #[test]
-fn only_install_and_the_cost_profile_have_parts() {
+fn only_install_cost_profile_and_checks_setup_have_parts() {
     let with: Vec<&str> = KINDS.iter().filter(|k| k.parts).map(|k| k.name).collect();
-    assert_eq!(with, vec![INSTALL, COST_PROFILE]);
+    assert_eq!(with, vec![INSTALL, COST_PROFILE, CHECKS_SETUP]);
 }
 
 #[test]
