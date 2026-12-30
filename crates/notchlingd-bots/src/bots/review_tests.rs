@@ -194,7 +194,9 @@ impl Rig {
     }
 
     fn tick(&self, recipe: &ReviewHeads, run: &str) -> RecipeOutcome {
-        recipe.run(self.ctx(run), CancelToken::new())
+        let ctx = self.ctx(run);
+        let _ = self.store.start_run(&ctx.run);
+        recipe.run(ctx, CancelToken::new())
     }
 
     fn diff_requests(&self) -> usize {
@@ -497,7 +499,7 @@ fn a_big_diff_is_reported_as_too_large_without_a_model_call() {
     let rig = Rig::new();
     rig.list(&[spec(7, SHA_A)], Some("W/\"e1\""));
     let mut big = String::from("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@\n");
-    for n in 0..900 {
+    for n in 0..2_100 {
         big.push_str(&format!("+line {n}\n"));
     }
     rig.diff(7, &big);
@@ -515,7 +517,7 @@ fn a_big_diff_is_reported_as_too_large_without_a_model_call() {
     assert_eq!(value["tooLarge"], true);
     assert_eq!(
         rig.store.run_note("r1").unwrap().as_deref(),
-        Some("#7 is too large to review (900 changed lines, the limit is 800).")
+        Some("#7 is too large to review: one change holds more than 2000 changed lines or 200000 bytes, the most one review reads.")
     );
 }
 
@@ -809,3 +811,12 @@ fn review_a_head_with_a_pipeline_review_is_not_reviewed_again_by_the_poller() {
 
 #[path = "review_authors_tests.rs"]
 mod authors;
+
+#[path = "review_fix_tests.rs"]
+mod fixes;
+
+#[path = "review_in_parts_tests.rs"]
+mod in_parts;
+
+#[path = "review_part_limits_tests.rs"]
+mod part_limits;

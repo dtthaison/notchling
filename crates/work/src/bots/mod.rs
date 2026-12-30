@@ -43,6 +43,7 @@ pub mod reports;
 pub mod requests;
 pub mod result;
 pub mod review;
+pub mod review_parts;
 pub mod review_post;
 pub mod review_state;
 pub mod run_sessions;
@@ -79,6 +80,10 @@ mod plan_fence_tests;
 mod plan_reader_tests;
 #[cfg(test)]
 mod preflight_tests;
+#[cfg(test)]
+mod review_fix_tests;
+#[cfg(test)]
+mod review_parts_tests;
 #[cfg(test)]
 mod review_tests;
 #[cfg(test)]

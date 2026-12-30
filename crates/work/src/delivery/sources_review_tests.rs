@@ -208,6 +208,40 @@ fn a_delegate_record_that_names_its_reviewer_at_the_head_still_counts() {
 }
 
 #[test]
+fn a_mixed_review_that_is_not_an_approval_counts_over_a_delegated_approval() {
+    let mut own = job(Some("agent/x"), Some("aaa"), Some("opus"), (10.0, 20.0));
+    own.review = Some(KeptReview {
+        by: Some("gemini-4-carbon".into()),
+        rounds: 1,
+        approved: true,
+        ..KeptReview::default()
+    });
+    let records = std::slice::from_ref(&own);
+    let mut high = bot("aaa");
+    high.model = None;
+    high.verdict = "changes".into();
+    high.total = 1;
+    high.high = 1;
+    assert!(!holds(records, Some(&high)), "a finding");
+    let found = reviewed(records, "agent/x", "aaa", Some(&high));
+    assert!(!found.approved);
+    assert_eq!(found.reviewer_model, None);
+    for verdict in ["changes", "not_right", "partial"] {
+        let mut other = bot("aaa");
+        other.model = None;
+        other.verdict = verdict.into();
+        assert!(!holds(records, Some(&other)), "{verdict}");
+        assert!(!holds(&[], Some(&other)), "{verdict}");
+    }
+    let mut clean = bot("aaa");
+    clean.model = None;
+    assert!(holds(records, Some(&clean)), "a mixed approval is no word");
+    let mut older = high.clone();
+    older.head_sha = "older".into();
+    assert!(holds(records, Some(&older)), "another head");
+}
+
+#[test]
 fn without_a_review_the_author_is_still_named() {
     let found = reviewed(&[by("opus")], "agent/x", "aaa", None);
     assert_eq!(found.author_model.as_deref(), Some("opus"));

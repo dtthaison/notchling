@@ -166,10 +166,16 @@ pub fn summary_line(row: &ReviewRow) -> String {
     let head = t::bots::board_review_head(&row.pull.to_string(), &row.short_head);
     let found = if matches!(row.verdict.as_str(), "failed" | "too_large") {
         t::bots::board_review_skipped().to_owned()
-    } else if row.total == 0 {
+    } else if row.verdict == "partial" && row.total == 0 {
+        t::bots::board_review_partial().to_owned()
+    } else if row.verdict == "partial" {
+        t::bots::board_review_partial_found(i64::from(row.total))
+    } else if row.total > 0 {
+        t::bots::board_review_found(i64::from(row.total))
+    } else if row.verdict == "merge" {
         t::bots::board_review_clean().to_owned()
     } else {
-        t::bots::board_review_found(i64::from(row.total))
+        t::bots::board_review_no_place().to_owned()
     };
     format!("{head} · {found}")
 }

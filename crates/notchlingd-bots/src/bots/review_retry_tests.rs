@@ -624,3 +624,35 @@ fn a_failed_repost_keeps_a_plain_reason() {
         .expect("repost failure note");
     assert!(!note.is_empty());
 }
+
+#[test]
+fn a_review_in_part_is_posted_as_one_on_the_first_try_and_on_a_retry() {
+    for fails_once in [false, true] {
+        let rig = Rig::new(true);
+        let text: String = (0..9).map(|n| diff(&format!("src/f{n}.rs"), 700)).collect();
+        rig.serve("octo", &[], &text);
+        if fails_once {
+            rig.write.fail_next("POST", REVIEWS, 502);
+        }
+        let reviewer = Arc::new(FakeReviewer::new(vec![Ok(Reviewed {
+            findings: Findings {
+                verdict: Verdict::Merge,
+                findings: Vec::new(),
+            },
+            model: "gemini".into(),
+        })]));
+        let heads = rig.heads(reviewer);
+        rig.tick(&heads, "r1");
+        if fails_once {
+            rig.clock.advance(5 * MINUTE);
+            rig.tick(&heads, "r2");
+        }
+        assert!(rig.record().unwrap().posted(), "{fails_once}");
+        let posted = rig.write.reviews();
+        let body = posted[posted.len() - 1]["body"].as_str().unwrap();
+        assert!(
+            body.starts_with("Reviewed in part: no problems in what was read.\n"),
+            "{fails_once}: {body}"
+        );
+    }
+}

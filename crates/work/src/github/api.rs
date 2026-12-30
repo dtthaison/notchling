@@ -2,6 +2,7 @@ use super::http::{GraphQl, Request, Response, Transport, DIFF, JSON};
 use super::issues::{self, Comment, IssueStatus};
 use super::model::{
     Branch, CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, RunState, TimelinePage,
+    MAX_REVIEW_DIFF,
 };
 use super::required::Required;
 use super::types::{Error, Etag, Page, Repo};
@@ -30,6 +31,9 @@ pub trait GitHub: Send + Sync {
     fn pull_closing(&self, repo: &Repo, number: u64) -> Result<Vec<u64>, Error>;
     fn pull_diff(&self, repo: &Repo, number: u64, etag: Option<&Etag>)
         -> Result<Page<Diff>, Error>;
+    fn review_diff(&self, repo: &Repo, number: u64) -> Result<Page<Diff>, Error> {
+        self.pull_diff(repo, number, None)
+    }
     fn pull(&self, repo: &Repo, number: u64, etag: Option<&Etag>) -> Result<Page<Pull>, Error>;
     fn issue(&self, repo: &Repo, number: u64, etag: Option<&Etag>) -> Result<Page<Issue>, Error>;
     fn issues_with_label(
@@ -342,6 +346,13 @@ impl<T: Transport> GitHub for Api<T> {
         valid_number(number)?;
         let request = Request::new(repo.path(&format!("pulls/{number}")), DIFF).etag(etag);
         self.fetch(request, |r| Ok(wire::diff(&r.body)))
+    }
+
+    fn review_diff(&self, repo: &Repo, number: u64) -> Result<Page<Diff>, Error> {
+        valid_number(number)?;
+        let request =
+            Request::new(repo.path(&format!("pulls/{number}")), DIFF).keeping(MAX_REVIEW_DIFF);
+        self.fetch(request, |r| Ok(wire::diff_within(&r.body, MAX_REVIEW_DIFF)))
     }
 
     fn issue(&self, repo: &Repo, number: u64, etag: Option<&Etag>) -> Result<Page<Issue>, Error> {

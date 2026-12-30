@@ -490,8 +490,12 @@ impl Reviewer for RealReviewer {
             title: &request.title,
             body: &request.body,
         };
-        let Some(text) = review::prompt_ruled(&meta, &request.diff, request.rules.as_deref())
-        else {
+        let Some(text) = review::prompt_in_part(
+            &meta,
+            &request.diff,
+            request.rules.as_deref(),
+            request.part.as_ref(),
+        ) else {
             self.keep_note(Some(PROMPT_FAILED_NOTE.to_string()));
             return Err(ReviewError::Failed);
         };

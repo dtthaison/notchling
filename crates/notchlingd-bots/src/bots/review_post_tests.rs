@@ -356,9 +356,25 @@ fn a_label_added_by_a_non_collaborator_gets_no_review() {
 }
 
 #[test]
-fn eight_hundred_and_one_changed_lines_are_skipped_without_a_model_call() {
+fn a_posted_review_says_what_it_left_out() {
     let rig = Rig::new(true);
-    rig.serve("octo", &[], &diff("src/a.rs", 801));
+    let text = format!("{}{}", diff("src/a.rs", 3), diff("Cargo.lock", 900));
+    rig.serve("octo", &[], &text);
+    let reviewer = Arc::new(FakeReviewer::new(vec![Ok(reply("claim"))]));
+    rig.tick(&rig.heads(reviewer.clone()), "r1");
+    assert_eq!(rig.posts(), 1);
+    let posted = rig.write.reviews();
+    let body = posted[0]["body"].as_str().unwrap_or_default();
+    assert!(
+        body.contains("Not reviewed in full: `Cargo.lock`."),
+        "{body}"
+    );
+}
+
+#[test]
+fn a_hunk_past_two_thousand_lines_is_skipped_without_a_model_call() {
+    let rig = Rig::new(true);
+    rig.serve("octo", &[], &diff("src/a.rs", 2_001));
     let reviewer = Arc::new(FakeReviewer::new(vec![Ok(reply("claim"))]));
     let heads = rig.heads(reviewer.clone());
     rig.tick(&heads, "r1");

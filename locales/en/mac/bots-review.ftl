@@ -20,9 +20,53 @@ bots-review-digest-posted = { $count ->
    *[other] It posted { $count } reviews on GitHub.
 }
 
+## The note on a run that reviewed a large pull request in parts
+
+# $pull is the pull request number. $parts is how many parts it was reviewed in, always more than one.
+bots-review-run-parts = Reviewed #{ $pull } in { $parts } parts.
+# The same when some files were not reviewed. $left is the bots-review-run-files text.
+bots-review-run-parts-left = Reviewed #{ $pull } in { $parts } parts; { $left }.
+# A pull request reviewed in one part with some files left out. $left is the bots-review-run-files text.
+bots-review-run-left = Reviewed #{ $pull }; { $left }.
+# $count is how many files were left out. $why lists how many for each reason, like "2 generated, 1 too large".
+bots-review-run-files = { $count ->
+    [one] 1 file left out ({ $why })
+   *[other] { $count } files left out ({ $why })
+}
+# $count is how many of the left out files are lock files.
+bots-review-why-lock-file = { $count ->
+    [one] 1 lock file
+   *[other] { $count } lock files
+}
+# $count files that were not read, which the project lists as generated.
+bots-review-why-generated = { $count } listed as generated
+# $count files are not text.
+bots-review-why-binary = { $count } binary
+# $count files only changed their name.
+bots-review-why-rename = { $count } renamed only
+# $count files have a change too long to review.
+bots-review-why-too-large = { $count } too large
+# $count files did not fit in the most parts one pull request gets.
+bots-review-why-no-room = { $count } past the part limit
+# $count files come after the place where the diff was cut.
+bots-review-why-cut = { $count } after the diff was cut
+# $count files were in a part whose reply from the model could not be read.
+bots-review-why-no-answer = { $count } where the reply could not be read
+# Used instead of bots-review-run-files when the run note is too long. $count is how many files were left out.
+bots-review-run-files-count = { $count ->
+    [one] 1 file left out
+   *[other] { $count } files left out
+}
+# Used instead of the longer reason when the run note is too long. $pull is the pull request number.
+bots-review-run-too-large = #{ $pull } is too large to review.
+# The pull request needs more model reviews than are left today. $pull is its number, $parts how many it needs.
+bots-review-run-no-room = #{ $pull } needs { $parts } model reviews, more than are left today.
+
 ## A review that could not be posted
 
 # Title of the Inbox notice when the Reviewer gave up posting a review on GitHub after its retries. $pull is the pull request, like owner/name#7.
 bots-review-post-failed-title = The Reviewer could not post its review on { $pull }
 # The line under that title. $tries is how many times it tried. $reason is a short code for what went wrong, like github_write.
 bots-review-post-failed-detail = It tried { $tries } times ({ $reason }). The findings stay on the board; run the review on that pull request again to retry.
+# The pull request has a change too long to read, and nothing else that could be reviewed. $pull is its number. $lines is the most changed lines and $bytes the most bytes one change may hold.
+bots-review-run-change-too-large = #{ $pull } is too large to review: one change holds more than { $lines } changed lines or { $bytes } bytes, the most one review reads.

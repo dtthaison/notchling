@@ -181,6 +181,7 @@ pub fn reviewer_case(input: &Value, brain: &Brain<'_>) -> Value {
                 diff: diff.into(),
                 truncated,
                 rules: None,
+                part: None,
             },
             &CancelToken::new(),
         ),
