@@ -134,7 +134,7 @@ fn attempt(r: &Rig) -> Builder {
 
 #[test]
 fn a_job_starts_in_a_real_repository_that_vendors_a_package() {
-    let builder = FakeBuilder::new(0, Gate::open());
+    let builder = FakeBuilder::new(0, Gate::closed());
     let vendored = [
         (
             "vendor/gpui/Cargo.toml",
@@ -149,6 +149,7 @@ fn a_job_starts_in_a_real_repository_that_vendors_a_package() {
         "started",
         "{applied}"
     );
+    builder.gate.release();
     r.wait_builder();
     assert_eq!(builder.jobs().len(), 1);
     assert!(!builder.briefs()[0].contains("vendor/gpui"));

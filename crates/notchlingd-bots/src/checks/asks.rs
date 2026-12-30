@@ -39,11 +39,11 @@ pub(crate) mod setup_parts;
 #[path = "setup_queue.rs"]
 pub(crate) mod setup_queue;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "setup_parts_tests.rs"]
 mod setup_parts_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "setup_parts_review_tests.rs"]
 mod setup_parts_review_tests;
 

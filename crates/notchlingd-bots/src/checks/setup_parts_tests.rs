@@ -520,13 +520,18 @@ fn only_ticked_parts_run_when_checks_only_or_job_only() {
     assert!(r.project.join(CONFIG_PATH).is_file());
     assert!(r.builder.jobs().is_empty());
 
-    let r2 = rig("job-only", &rust_files(), FakeBuilder::new(0, Gate::open()));
+    let r2 = rig(
+        "job-only",
+        &rust_files(),
+        FakeBuilder::new(0, Gate::closed()),
+    );
     let reply2 = r2.request(json!({"withParts": true})).expect("request");
     let id2 = reply2["request"]["id"].as_str().unwrap();
     let applied2 = r2
         .allow_parts(id2, json!(["job:rust.rustfmt"]))
         .expect("allow");
     assert_eq!(part_state(&applied2, "job:rust.rustfmt"), "started");
+    r2.builder.gate.release();
     r2.wait_builder();
     assert!(!r2.project.join(CONFIG_PATH).exists());
     assert!(!r2.checks.gate_settings_of(&r2.path()).unwrap().on);
@@ -535,7 +540,11 @@ fn only_ticked_parts_run_when_checks_only_or_job_only() {
 
 #[test]
 fn one_failing_part_leaves_the_others_done() {
-    let r = rig("fail-one", &rust_files(), FakeBuilder::new(0, Gate::open()));
+    let r = rig(
+        "fail-one",
+        &rust_files(),
+        FakeBuilder::new(0, Gate::closed()),
+    );
     let checks = ChecksOps::build(Arc::new(|| 1_000_000), Some(&r.data), None, Some(&r.home));
     let inbox = InboxOps::new(r.inbox_dir.clone(), r.room.clone());
     checks.link_gate(crate::checks_gate::GateLink {
@@ -579,6 +588,7 @@ fn one_failing_part_leaves_the_others_done() {
         .expect("apply");
     assert_eq!(part_state(&applied, "checks"), "failed");
     assert_eq!(part_state(&applied, "job:rust.rustfmt"), "started");
+    r.builder.gate.release();
 }
 
 #[test]
@@ -588,7 +598,7 @@ fn a_brief_changed_after_the_card_is_skipped_while_others_go_on() {
         CONFIG_PATH,
         r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"ok","run":["echo","hi"]}]}}}"#,
     ));
-    let r = rig("stale-brief", &files, FakeBuilder::new(0, Gate::open()));
+    let r = rig("stale-brief", &files, FakeBuilder::new(0, Gate::closed()));
     let reply = r
         .request(json!({
             "withParts": true,
@@ -608,6 +618,7 @@ fn a_brief_changed_after_the_card_is_skipped_while_others_go_on() {
     assert_eq!(part_state(&applied, "checks"), "done");
     assert_eq!(part_state(&applied, "job:rust.rustfmt"), "skipped");
     assert_eq!(part_state(&applied, "job:agents.index-file"), "started");
+    r.builder.gate.release();
     r.wait_builder();
     assert_eq!(r.builder.jobs().len(), 1);
     assert!(r.builder.jobs()[0].contains("agents.index-file"));

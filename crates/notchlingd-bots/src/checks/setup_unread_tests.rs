@@ -100,8 +100,10 @@ fn a_card_offers_the_checks_when_the_files_cannot_be_read() {
     assert_eq!(lines.iter().filter(|l| *l == UNREAD).count(), 1);
     assert!(!lines.iter().any(|l| l == NOTE), "{lines:?}");
     let id = reply["request"]["id"].as_str().unwrap().to_string();
-    let applied = r.allow_parts(&id, json!(["checks"])).expect("apply");
-    assert_eq!(part_of(&applied["parts"], "checks")["state"], "done");
+    if notchling_work::checks::runner::sandbox_available() {
+        let applied = r.allow_parts(&id, json!(["checks"])).expect("apply");
+        assert_eq!(part_of(&applied["parts"], "checks")["state"], "done");
+    }
 
     for args in [json!({"withParts": true}), json!({"parts": [part(FMT)]})] {
         let err = r.request(args.clone()).expect_err("nothing to offer");
