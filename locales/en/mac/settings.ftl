@@ -2140,6 +2140,8 @@ settings-checks-upgrades-no-pulls = Opening pull requests is not set up on this 
 settings-checks-upgrades-no-changes = The upgrade's branch changes nothing against the main branch.
 # Shown for an upgrade whose builder ended while git could not read its commit. $why is git's reason, like: git took longer than 120 s.
 settings-checks-upgrades-unread = The builder's commit couldn't be read yet and is checked again every 10 minutes: { $why }
+# The same upgrade once that went on for a day: it is not checked again.
+settings-checks-upgrades-never-read = The builder's commit couldn't be read for 24 hours, so this job ended without a check.
 # The reply to notchling checks upgrade pr: a card asks the user. $card is the Inbox card's id.
 settings-checks-upgrades-pull-asked = Asked on an Inbox card to open the pull request: { $card }
 # A filled upgrade's line once its pull request is open. $number is the pull request number.

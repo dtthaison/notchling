@@ -2,6 +2,7 @@ use crate::cluster_dispatch_delegate::DelegateRunner;
 use notchling_work::checks::files::{kept_path, rebuilt, Files, Listing, MAX_READ};
 use notchling_work::checks::ledger::{branch_for, BuildState, Builder, Ledger, Row};
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -18,6 +19,9 @@ pub type Pick = (String, String, String);
 
 pub trait Picker: Send + Sync {
     fn picks(&self, role: &str) -> Vec<Pick>;
+    fn turned_off(&self) -> bool {
+        false
+    }
 }
 
 pub struct PoolPicker {
@@ -37,6 +41,11 @@ impl Picker for PoolPicker {
         let deps = (self.make)(Arc::new(std::sync::atomic::AtomicBool::new(false)));
         let roles = notchling_engine::catalog::roles::Roles::load(deps.catalog_file.as_deref());
         notchling_engine::delegate::role_models::find(role, &roles, &deps).picks
+    }
+
+    fn turned_off(&self) -> bool {
+        let deps = (self.make)(Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        notchling_engine::delegate::switches::all_off(&deps)
     }
 }
 
@@ -58,8 +67,30 @@ pub const BASE: &str = "origin/HEAD";
 pub const GIT_SECS: u64 = 120;
 pub const BUILD_SECS: u64 = 3_600;
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AddError {
+    pub why: String,
+    pub no_base: bool,
+    pub left: bool,
+}
+
+impl From<String> for AddError {
+    fn from(why: String) -> AddError {
+        AddError {
+            why,
+            ..AddError::default()
+        }
+    }
+}
+
+impl From<AddError> for String {
+    fn from(error: AddError) -> String {
+        error.why
+    }
+}
+
 pub trait Worktrees: Send + Sync {
-    fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), String>;
+    fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), AddError>;
     fn head(&self, folder: &Path) -> Option<String>;
     fn clean(&self, _folder: &Path) -> bool {
         false
@@ -75,6 +106,9 @@ pub trait Worktrees: Send + Sync {
     }
     fn discard(&self, project: &Path, branch: &str, folder: &Path) -> Result<(), String> {
         self.remove(project, branch, folder)
+    }
+    fn undo_add(&self, project: &Path, branch: &str, folder: &Path) -> Result<(), String> {
+        self.discard(project, branch, folder)
     }
     fn branch_exists(&self, _project: &Path, _branch: &str) -> bool {
         false
@@ -227,6 +261,25 @@ fn next_blob(out: &mut impl BufRead) -> std::io::Result<Option<Vec<u8>>> {
 
 pub struct GitWorktrees;
 
+static ADDING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+struct Adding(PathBuf);
+
+impl Adding {
+    fn claim(folder: &Path) -> Option<Adding> {
+        let folder = folder.to_path_buf();
+        let mut held = ADDING.lock().unwrap_or_else(|e| e.into_inner());
+        held.insert(folder.clone()).then(|| Adding(folder))
+    }
+}
+
+impl Drop for Adding {
+    fn drop(&mut self) {
+        let mut held = ADDING.lock().unwrap_or_else(|e| e.into_inner());
+        held.remove(&self.0);
+    }
+}
+
 const FILE_MODE: &str = "100";
 
 fn git_within(dir: &Path, args: &[&std::ffi::OsStr], secs: u64) -> Result<String, String> {
@@ -293,11 +346,9 @@ fn real_path(path: &Path) -> PathBuf {
         .unwrap_or_else(|| path.to_path_buf())
 }
 
-fn drop_folder(project: &Path, folder: &Path, force: bool) -> Result<(), String> {
+fn drop_folder(project: &Path, folder: &Path, force: &[&str]) -> Result<(), String> {
     let mut args: Vec<&std::ffi::OsStr> = vec!["worktree".as_ref(), "remove".as_ref()];
-    if force {
-        args.push("--force".as_ref());
-    }
+    args.extend(force.iter().map(std::ffi::OsStr::new));
     args.push(folder.as_os_str());
     let Err(error) = git_within(project, &args, GIT_SECS) else {
         return Ok(());
@@ -343,7 +394,13 @@ fn untouched(folder: &Path) -> bool {
 }
 
 impl Worktrees for GitWorktrees {
-    fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), String> {
+    fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), AddError> {
+        let failed = |e| format!("git worktree add {branch} from {base} failed: {e}");
+        let Some(_adding) = Adding::claim(folder) else {
+            return Err(failed("another start is adding it".to_string()).into());
+        };
+        let own = format!("refs/heads/{branch}");
+        let ours = !folder.exists() && no_rev(project, &own).map_err(failed)?;
         let args: [&std::ffi::OsStr; 7] = [
             "worktree".as_ref(),
             "add".as_ref(),
@@ -353,15 +410,20 @@ impl Worktrees for GitWorktrees {
             folder.as_os_str(),
             base.as_ref(),
         ];
-        git_within(project, &args, GIT_SECS)
-            .map(|_| ())
-            .map_err(|e| format!("git worktree add {branch} from {base} failed: {e}"))
+        let Err(error) = git_within(project, &args, GIT_SECS) else {
+            return Ok(());
+        };
+        Err(AddError {
+            why: failed(error),
+            no_base: no_rev(project, base) == Ok(true),
+            left: ours && self.undo_add(project, branch, folder).is_err(),
+        })
     }
 
     fn head(&self, folder: &Path) -> Option<String> {
         let args: [&std::ffi::OsStr; 2] = ["rev-parse".as_ref(), "HEAD".as_ref()];
         let sha = git_within(folder, &args, GIT_SECS).ok()?.trim().to_string();
-        (sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
+        (matches!(sha.len(), 40 | 64) && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
     }
 
     fn clean(&self, folder: &Path) -> bool {
@@ -388,7 +450,7 @@ impl Worktrees for GitWorktrees {
         if self.holds_work(project, branch, folder) {
             return Err(format!("{} holds work, kept", folder.display()));
         }
-        drop_folder(project, folder, false)?;
+        drop_folder(project, folder, &[])?;
         match tip {
             Some(judged) => delete_branch(project, branch, judged.trim()),
             None => Ok(()),
@@ -396,8 +458,16 @@ impl Worktrees for GitWorktrees {
     }
 
     fn discard(&self, project: &Path, branch: &str, folder: &Path) -> Result<(), String> {
-        drop_folder(project, folder, true)?;
+        drop_folder(project, folder, &["--force"])?;
         git_words(project, &["branch", "-D", branch]).map(|_| ())
+    }
+
+    fn undo_add(&self, project: &Path, branch: &str, folder: &Path) -> Result<(), String> {
+        if folder.exists() {
+            std::fs::remove_dir_all(folder).map_err(|e| e.to_string())?;
+        }
+        drop_folder(project, folder, &["--force", "--force"])?;
+        self.remove(project, branch, folder)
     }
 
     fn branch_exists(&self, project: &Path, branch: &str) -> bool {
@@ -510,6 +580,10 @@ impl Launcher {
             .get()
             .ok_or_else(|| "no Delegation pool on this daemon".to_string())
             .and_then(|picker| pick_of(&picker.picks(ROLE), tool))
+    }
+
+    pub fn turned_off(&self) -> bool {
+        self.picker.get().is_some_and(|picker| picker.turned_off())
     }
 
     pub fn builder_for(

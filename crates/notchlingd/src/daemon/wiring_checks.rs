@@ -120,10 +120,7 @@ impl Wired {
             .spawn(move || loop {
                 std::thread::sleep(crate::checks_mistakes::SWEEP_EVERY);
                 match weak.upgrade() {
-                    Some(checks) => {
-                        checks.sweep();
-                        checks.sweep_upgrades();
-                    }
+                    Some(checks) => checks.sweep_all(),
                     None => return,
                 }
             });

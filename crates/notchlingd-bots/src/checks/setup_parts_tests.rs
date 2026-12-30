@@ -1,5 +1,6 @@
 use crate::acting_ops_tests::FakeRoom;
 use crate::checks_asks::ChecksAsks;
+use crate::checks_mistakes_build::AddError;
 use crate::checks_ops::ChecksOps;
 use crate::consent_ops::ConsentOps;
 use crate::consent_testkit::{agent_caller, app_caller, consent};
@@ -139,7 +140,13 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 impl crate::checks_mistakes_build::Worktrees for CopyTrees {
-    fn add(&self, project: &Path, _branch: &str, folder: &Path, _base: &str) -> Result<(), String> {
+    fn add(
+        &self,
+        project: &Path,
+        _branch: &str,
+        folder: &Path,
+        _base: &str,
+    ) -> Result<(), AddError> {
         copy_tree(project, folder);
         Ok(())
     }
@@ -461,6 +468,7 @@ fn running_asked_and_landed_jobs_are_not_offered() {
             job("rust.clippy-deny").unwrap(),
             ItemState::Missing,
             now,
+            |_| false,
             |_| notchling_work::checks::ledger::Builder {
                 tool: "codex".to_string(),
                 folder: r.path(),

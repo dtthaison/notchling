@@ -1,4 +1,4 @@
-use super::{delete_branch, next_blob, GitWorktrees, Worktrees, BASE};
+use super::{delete_branch, next_blob, AddError, Adding, GitWorktrees, Worktrees, BASE};
 use crate::limits_ops_tests::TempDir;
 use notchling_work::checks::files::{Files, Listing, MAX_READ};
 use std::io::ErrorKind;
@@ -207,6 +207,125 @@ fn a_folder_just_made_is_discarded_with_its_files() {
     assert!(!repo.branch());
 }
 
+#[cfg(unix)]
+fn fail_after_checkout(repo: &Repo, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let hooks = repo.project.with_file_name("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    let hook = hooks.join("post-checkout");
+    std::fs::write(&hook, format!("#!/bin/sh\n{script}\nexit 1\n")).unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let at = hooks.display().to_string();
+    git(&repo.project, &["config", "core.hooksPath", &at]);
+}
+
+fn add(repo: &Repo) -> Result<(), AddError> {
+    GitWorktrees.add(&repo.project, BRANCH, &repo.folder, BASE)
+}
+
+#[cfg(unix)]
+#[test]
+fn an_add_that_failed_late_takes_what_it_made_with_it() {
+    for script in [
+        "true",
+        "git worktree lock .",
+        "git worktree lock .; rm -f .git",
+    ] {
+        let repo = Repo::new("late");
+        fail_after_checkout(&repo, script);
+        let error = add(&repo).expect_err("the hook failed");
+        assert!(!error.left && !error.no_base, "{script}: {error:?}");
+        assert!(error.why.contains("git worktree add"), "{error:?}");
+        assert!(!repo.folder.exists(), "{script}");
+        assert!(!repo.branch(), "{script}");
+        let list = git(&repo.project, &["worktree", "list", "--porcelain"]);
+        assert!(!list.contains("folders/one"), "{script}: {list}");
+        git(&repo.project, &["config", "--unset", "core.hooksPath"]);
+        add(&repo).expect("the same name is free again");
+    }
+}
+
+#[test]
+fn an_add_leaves_a_folder_another_add_is_making() {
+    let repo = Repo::new("two-adds");
+    let first = Adding::claim(&repo.folder).expect("free");
+    let error = add(&repo).expect_err("another add is on it");
+    assert!(!error.left && !error.no_base, "{error:?}");
+    assert!(!repo.branch());
+    drop(first);
+    add(&repo).expect("free again");
+}
+
+#[test]
+fn a_failed_add_keeps_what_was_there_before_it() {
+    let repo = Repo::new("before");
+    git(&repo.project, &["branch", BRANCH]);
+    assert!(!add(&repo).expect_err("the branch is there").left);
+    assert!(repo.branch());
+    git(&repo.project, &["branch", "-D", BRANCH]);
+    repo.write("mine.txt", "mine\n");
+    assert!(!add(&repo).expect_err("the folder is there").left);
+    assert!(repo.folder.join("mine.txt").exists());
+}
+
+#[test]
+fn an_undone_add_keeps_a_commit_that_is_nowhere_else() {
+    let repo = Repo::with_worktree("undone");
+    repo.write("mine.txt", "committed\n");
+    git(&repo.folder, &["add", "mine.txt"]);
+    git(&repo.folder, &["commit", "-q", "-m", "mine"]);
+    let undone = GitWorktrees.undo_add(&repo.project, BRANCH, &repo.folder);
+    assert!(undone.is_err());
+    assert!(repo.branch());
+}
+
+#[test]
+fn a_failed_add_says_when_there_is_no_base() {
+    let repo = Repo::new("no-base");
+    let name = format!(".git/refs/heads/{BRANCH}.lock");
+    let lock = repo.project.join(name);
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    std::fs::write(&lock, "").unwrap();
+    assert!(!add(&repo).expect_err("the branch is locked").no_base);
+    std::fs::remove_file(&lock).unwrap();
+    let head = "refs/remotes/origin/HEAD";
+    git(&repo.project, &["symbolic-ref", "-d", head]);
+    assert!(add(&repo).expect_err("no base").no_base);
+}
+
+#[test]
+fn a_sha256_repository_has_a_head() {
+    let tmp = TempDir::new("worktrees-sha256");
+    let dir = tmp.path("project");
+    std::fs::create_dir_all(&dir).unwrap();
+    git(
+        &dir,
+        &["init", "-q", "--template=", "--object-format=sha256"],
+    );
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "base"]);
+    let head = git(&dir, &["rev-parse", "HEAD"]);
+    assert_eq!(head.len(), 64);
+    assert_eq!(GitWorktrees.head(&dir), Some(head));
+}
+
+#[test]
+fn an_ignored_file_in_a_tracked_folder_named_like_a_cache_is_work() {
+    let repo = Repo::new("tracked-cache");
+    std::fs::create_dir_all(repo.project.join("src/target")).unwrap();
+    std::fs::write(repo.project.join("src/target/mod.rs"), "code\n").unwrap();
+    git(&repo.project, &["add", "-f", "src/target/mod.rs"]);
+    git(&repo.project, &["commit", "-q", "-m", "target"]);
+    let base = ["update-ref", "refs/remotes/origin/main", "HEAD"];
+    git(&repo.project, &base);
+    add(&repo).expect("add");
+    repo.write("target/debug/app", "built\n");
+    assert!(!repo.holds_work());
+    repo.write("src/target/.env", "secret\n");
+    assert!(repo.holds_work());
+    assert!(repo.remove().is_err());
+    assert!(repo.folder.join("src/target/.env").exists());
+}
+
 #[test]
 fn an_ignored_file_is_work() {
     for path in [
@@ -396,7 +515,7 @@ struct Built {
 }
 
 impl Worktrees for Built {
-    fn add(&self, _: &Path, _: &str, _: &Path, _: &str) -> Result<(), String> {
+    fn add(&self, _: &Path, _: &str, _: &Path, _: &str) -> Result<(), AddError> {
         Ok(())
     }
 

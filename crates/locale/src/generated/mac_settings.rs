@@ -4299,6 +4299,12 @@ pub mod words {
             crate::format(Text(0x361a3d64), &[Arg::Str(why)])
         }
 
+        pub const CHECKS_UPGRADES_NEVER_READ: Text = Text(0x3e30708a);
+
+        pub fn checks_upgrades_never_read() -> &'static str {
+            CHECKS_UPGRADES_NEVER_READ.get()
+        }
+
         pub fn checks_upgrades_pull_asked(card: &str) -> String {
             crate::format(Text(0x9f627989), &[Arg::Str(card)])
         }
@@ -5740,6 +5746,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-no-pulls", Body::Plain("Opening pull requests is not set up on this daemon.")),
         ("settings-checks-upgrades-no-changes", Body::Plain("The upgrade's branch changes nothing against the main branch.")),
         ("settings-checks-upgrades-unread", Body::Parts(&[Part::Lit("The builder's commit couldn't be read yet and is checked again every 10 minutes: "), Part::Str(0)])),
+        ("settings-checks-upgrades-never-read", Body::Plain("The builder's commit couldn't be read for 24 hours, so this job ended without a check.")),
         ("settings-checks-upgrades-pull-asked", Body::Parts(&[Part::Lit("Asked on an Inbox card to open the pull request: "), Part::Str(0)])),
         ("settings-checks-upgrades-pull", Body::Parts(&[Part::Lit("Pull request #"), Part::Str(0)])),
         ("settings-checks-upgrades-open-pull", Body::Plain("Open Pull Request")),

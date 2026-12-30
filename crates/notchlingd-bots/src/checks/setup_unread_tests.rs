@@ -1,7 +1,7 @@
 use super::setup_parts_review_tests::{part_of, FakeBuilder, FakeTrees, Gate, Rig};
 use super::setup_queue::{QueueState, QueuedJob, SetupQueue, FILE};
 use super::setup_queue_tests::{allow, git, mark_started, part, real_rig, rig_of, row};
-use crate::checks_mistakes_build::{GitWorktrees, Worktrees};
+use crate::checks_mistakes_build::{AddError, GitWorktrees, Worktrees};
 use crate::checks_ops::ChecksOps;
 use crate::cluster_dispatch_delegate::DelegateRunner;
 use crate::consent_testkit::{agent_caller, app_caller};
@@ -72,6 +72,7 @@ fn a_failed_listing_keeps_a_waiting_job_for_the_sweep() {
     let kept = waiting(&r);
     assert_eq!(kept.len(), 1, "the yes was dropped");
     assert_eq!(kept[0].state, QueueState::Pending);
+    assert!(kept[0].error.is_some());
 
     find_objects(&r.project);
     r.acting.store(false, Ordering::SeqCst);
@@ -244,6 +245,7 @@ fn a_job_file_that_cannot_be_read_starts_and_drops_nothing() {
         let kept = waiting(&r);
         assert_eq!(kept.len(), 1, "{state:?}: the yes was dropped");
         assert_eq!(kept[0].state, state);
+        assert_eq!(kept[0].error.is_some(), state == QueueState::Pending);
         std::fs::remove_file(&file).unwrap();
         r.checks.sweep_upgrades();
         r.wait_builder();
@@ -263,6 +265,7 @@ fn a_consent_store_that_cannot_be_read_keeps_the_yes() {
     assert!(builder.jobs().is_empty());
     assert_eq!(waiting(&r).len(), 1, "the yes was dropped");
     assert_eq!(waiting(&r)[0].state, QueueState::Pending);
+    assert!(waiting(&r)[0].error.is_some());
     sql("ALTER TABLE away RENAME TO consents");
     r.checks.sweep_upgrades();
     r.wait_builder();
@@ -275,7 +278,7 @@ struct PanicsOnce {
 }
 
 impl Worktrees for PanicsOnce {
-    fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), String> {
+    fn add(&self, project: &Path, branch: &str, folder: &Path, base: &str) -> Result<(), AddError> {
         self.trees.add(project, branch, folder, base)
     }
 

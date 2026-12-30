@@ -65,6 +65,16 @@ fn every_tool_is_on_until_its_switch_says_off() {
 }
 
 #[test]
+fn all_tools_are_off_only_when_each_switch_says_so() {
+    let rig = with_models();
+    for key in ["delegateCodex", "delegateAgy", "delegateClaude"] {
+        assert!(!all_off(&rig.deps), "{key}");
+        turn(&rig, key, false);
+    }
+    assert!(all_off(&rig.deps));
+}
+
+#[test]
 fn the_keys_default_on_ask_the_user_to_turn_on_and_free_a_turn_off() {
     for name in DELEGATE_KEYS {
         let key = spec(name).unwrap();

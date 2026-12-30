@@ -6,6 +6,8 @@ use notchling_work::checks::upgrades::{job, Job, JobState, Jobs, Outcome, Row};
 use std::path::{Path, PathBuf};
 use std::sync::MutexGuard;
 
+const JUDGE_MS: i64 = 86_400_000;
+
 pub(crate) struct Ended {
     pub project: String,
     pub job: &'static Job,
@@ -76,6 +78,11 @@ impl ChecksOps {
         self.after_job_ended(&project, &job.id);
     }
 
+    pub fn sweep_all(&self) {
+        caught(|| self.sweep());
+        self.sweep_upgrades();
+    }
+
     pub fn sweep_upgrades(&self) {
         caught(|| self.judge_again());
         caught(|| self.resume_setup_queues());
@@ -100,11 +107,20 @@ impl ChecksOps {
                 continue;
             };
             let folder = Path::new(&builder.folder);
-            let outcome = committed(trees.as_ref(), &row.project, folder, unread.base, 0, "");
-            if outcome.unread.is_none() {
-                let now = (self.clock)();
-                let _ = store.judged(&row.project, job, &builder.branch, outcome, now);
+            let mut outcome = committed(trees.as_ref(), &row.project, folder, unread.base, 0, "");
+            let now = (self.clock)();
+            if outcome.unread.is_some() {
+                if now - row.updated_ms < JUDGE_MS {
+                    continue;
+                }
+                outcome = Outcome {
+                    code: -1,
+                    error: Some(t::settings::checks_upgrades_never_read().to_string()),
+                    unread: None,
+                    ..outcome
+                };
             }
+            let _ = store.judged(&row.project, job, &builder.branch, outcome, now);
         }
     }
 }

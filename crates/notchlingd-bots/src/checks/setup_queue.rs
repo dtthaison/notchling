@@ -1,11 +1,11 @@
 use crate::checks_ops::ChecksOps;
-use crate::checks_upgrades::job_taken;
+use crate::checks_upgrades::{job_taken, NoStart};
 use notchling_engine::consent::{
     AnswerOn, Consent, State as ConsentState, CHECKS_SETUP, KEEP_CLOSED_MS,
 };
 use notchling_locale as t;
 use notchling_work::checks::config::sha256_hex;
-use notchling_work::checks::upgrades::{fits, job, Job, JobState, Jobs, VERSION};
+use notchling_work::checks::upgrades::{fits, job, Job, JobState, Jobs, Row, VERSION};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -37,6 +37,10 @@ pub struct QueuedJob {
     pub state: QueueState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leftover: Option<String>,
 }
 
 pub struct SetupQueue {
@@ -132,6 +136,8 @@ impl SetupQueue {
                 queued_ms: now_ms,
                 state: QueueState::Pending,
                 branch: None,
+                error: None,
+                leftover: None,
             });
             added.push(job_id);
         }
@@ -173,6 +179,7 @@ impl SetupQueue {
             return Ok(());
         };
         row.branch = Some(branch.to_string());
+        row.leftover = None;
         self.write(&rows)
     }
 
@@ -182,6 +189,16 @@ impl SetupQueue {
     }
 
     pub fn reset_to_pending(&self, project: &str, job_id: &str) -> Result<(), String> {
+        self.put_back(project, job_id, None, None)
+    }
+
+    pub fn put_back(
+        &self,
+        project: &str,
+        job_id: &str,
+        error: Option<String>,
+        leftover: Option<String>,
+    ) -> Result<(), String> {
         let mut claimed = self.hold();
         claimed.remove(&(project.to_string(), job_id.to_string()));
         let mut rows = self.read()?;
@@ -191,6 +208,8 @@ impl SetupQueue {
         {
             row.state = QueueState::Pending;
             row.branch = None;
+            row.error = error;
+            row.leftover = leftover.or(row.leftover.take());
             self.write(&rows)?;
         }
         Ok(())
@@ -379,10 +398,9 @@ impl ChecksOps {
             if !self.acting_on() {
                 break;
             }
-            let idle = store
-                .read(Some(project))
-                .is_ok_and(|rows| rows.iter().all(|r| r.state != JobState::Running));
-            if !idle {
+            let rows = store.read(Some(project));
+            let running = |rows: &Vec<Row>| rows.iter().any(|r| r.state == JobState::Running);
+            if rows.as_ref().is_ok_and(running) {
                 break;
             }
             let next = match queue.claim_next(project) {
@@ -391,11 +409,21 @@ impl ChecksOps {
             };
             let claimed = next.job.clone();
             let _claim = OnPanic(|| queue.give_up_claim(project, &claimed));
+            let wait = |why: String, leftover: Option<String>| {
+                let _ = queue.put_back(project, &claimed, Some(why), leftover);
+            };
+            if let Err(why) = rows {
+                wait(why, None);
+                break;
+            }
             let now = (self.clock)();
             let spec = job(&next.job);
-            let Ok(consent) = self.queued_consent(&next) else {
-                let _ = queue.reset_to_pending(project, &next.job);
-                break;
+            let consent = match self.queued_consent(&next) {
+                Ok(consent) => consent,
+                Err(why) => {
+                    wait(why, None);
+                    break;
+                }
             };
             if let Err(err) = self.verify_queued_consent(&next, consent) {
                 refuse_waiting(&store, project, spec, &err, now);
@@ -431,9 +459,12 @@ impl ChecksOps {
                 continue;
             }
             let root = Path::new(project);
-            let Ok(card) = self.base_card(root) else {
-                let _ = queue.reset_to_pending(project, &next.job);
-                break;
+            let card = match self.base_card(root) {
+                Ok(card) => card,
+                Err(why) => {
+                    wait(why, None);
+                    break;
+                }
             };
             if !fits(spec, &card) {
                 let err = "that job no longer fits the project".to_string();
@@ -480,7 +511,7 @@ impl ChecksOps {
                 let _ = queue.reset_to_pending(project, &next.job);
                 break;
             }
-            match self.start_job_with_hash(project, spec, None, Some(&next.brief_hash), true) {
+            match self.begin_job(project, spec, None, Some(&next)) {
                 Ok(row) if row.state == JobState::Running => {
                     outcomes.push(QueueOutcome {
                         job: next.job,
@@ -499,7 +530,11 @@ impl ChecksOps {
                         error: row.error,
                     });
                 }
-                Err(err) => {
+                Err(NoStart::Later { error, leftover }) => {
+                    wait(error, leftover);
+                    break;
+                }
+                Err(NoStart::Never(err)) => {
                     let _ = queue.remove(project, &next.job);
                     outcomes.push(QueueOutcome {
                         job: next.job,

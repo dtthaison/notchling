@@ -55,6 +55,10 @@ mod setup_queue_tests;
 #[path = "setup_unread_tests.rs"]
 mod setup_unread_tests;
 
+#[cfg(all(test, unix))]
+#[path = "setup_retry_tests.rs"]
+mod setup_retry_tests;
+
 #[path = "offers.rs"]
 pub(crate) mod offers;
 

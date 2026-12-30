@@ -93,8 +93,12 @@ pub fn kept_path(path: &str) -> bool {
 }
 
 pub fn rebuilt(path: &str) -> bool {
-    let (dirs, name) = path.rsplit_once('/').unwrap_or(("", path));
-    name == FINDER_FILE || dirs.split('/').any(|dir| REBUILT_DIRS.contains(&dir))
+    let folder = path.strip_suffix('/');
+    let name = folder.unwrap_or(path).rsplit('/').next();
+    name.is_some_and(|name| match folder {
+        Some(_) => REBUILT_DIRS.contains(&name),
+        None => name == FINDER_FILE,
+    })
 }
 
 impl Files for DiskFiles {

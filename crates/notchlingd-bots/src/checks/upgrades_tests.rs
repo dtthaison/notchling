@@ -1,4 +1,5 @@
 use crate::acting_ops_tests::FakeRoom;
+use crate::checks_mistakes_build::AddError;
 use crate::checks_ops::ChecksOps;
 use crate::checks_upgrades::{card_id, note_landed};
 use crate::inbox_ops::InboxOps;
@@ -155,9 +156,15 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 impl crate::checks_mistakes_build::Worktrees for CopyTrees {
-    fn add(&self, project: &Path, branch: &str, folder: &Path, _base: &str) -> Result<(), String> {
+    fn add(
+        &self,
+        project: &Path,
+        branch: &str,
+        folder: &Path,
+        _base: &str,
+    ) -> Result<(), AddError> {
         if folder.exists() {
-            return Err(format!("{} already exists", folder.display()));
+            return Err(format!("{} already exists", folder.display()).into());
         }
         let from = self
             .base

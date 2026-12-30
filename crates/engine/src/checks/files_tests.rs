@@ -4,10 +4,8 @@ use super::rebuilt;
 fn only_build_output_and_caches_are_made_again() {
     for path in [
         "target/",
-        "target/debug/app",
         "web/node_modules/",
-        "web/node_modules/a/index.js",
-        "app/.dart_tool/one.json",
+        "app/.dart_tool/",
         "py/pkg/__pycache__/",
         ".DS_Store",
         "web/.DS_Store",
@@ -17,6 +15,10 @@ fn only_build_output_and_caches_are_made_again() {
     for path in [
         "target",
         "node_modules",
+        "target/debug/app",
+        "src/target/.env",
+        "src/target/keys/",
+        "web/node_modules/a/index.js",
         ".env",
         ".secrets/",
         ".venv/",

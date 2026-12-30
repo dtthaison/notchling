@@ -1,7 +1,8 @@
 use crate::acting_ops_tests::FakeRoom;
 use crate::checks_asks::ChecksAsks;
 use crate::checks_gate::GateLink;
-use crate::checks_ops::ChecksOps;
+use crate::checks_mistakes_build::AddError;
+use crate::checks_ops::{ChecksOps, Clock};
 use crate::consent_ops::ConsentOps;
 use crate::consent_testkit::{agent_caller, app_caller, consent};
 use crate::inbox_ops::InboxOps;
@@ -160,11 +161,17 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 impl crate::checks_mistakes_build::Worktrees for FakeTrees {
-    fn add(&self, project: &Path, branch: &str, folder: &Path, _base: &str) -> Result<(), String> {
+    fn add(
+        &self,
+        project: &Path,
+        branch: &str,
+        folder: &Path,
+        _base: &str,
+    ) -> Result<(), AddError> {
         self.added.lock().unwrap().push(branch.to_string());
         self.adding.enter();
         if folder.exists() || !self.branches.lock().unwrap().insert(branch.to_string()) {
-            return Err(format!("{branch} already exists"));
+            return Err(format!("{branch} already exists").into());
         }
         copy_tree(project, folder);
         if self.add_extra_rust_pkg.load(Ordering::SeqCst) {
@@ -203,7 +210,7 @@ impl crate::checks_mistakes_build::Worktrees for FakeTrees {
     }
 }
 
-struct Pool;
+pub(super) struct Pool;
 
 impl crate::checks_mistakes_build::Picker for Pool {
     fn picks(&self, role: &str) -> Vec<crate::checks_mistakes_build::Pick> {
@@ -392,19 +399,26 @@ impl Rig {
         trees: Arc<dyn crate::checks_mistakes_build::Worktrees>,
     ) -> Arc<ChecksOps> {
         let clk = self.clock.clone();
+        let clock = Arc::new(move || clk.load(Ordering::SeqCst));
+        self.linked_by(clock, builder, acting, trees, Arc::new(Pool))
+    }
+
+    pub(super) fn linked_by(
+        &self,
+        clock: Clock,
+        builder: Arc<dyn crate::cluster_dispatch_delegate::DelegateRunner>,
+        acting: Arc<dyn Fn() -> bool + Send + Sync>,
+        trees: Arc<dyn crate::checks_mistakes_build::Worktrees>,
+        pool: Arc<dyn crate::checks_mistakes_build::Picker>,
+    ) -> Arc<ChecksOps> {
         let inbox = InboxOps::new(self.inbox_dir.clone(), self.room.clone());
-        let checks = ChecksOps::build(
-            Arc::new(move || clk.load(Ordering::SeqCst)),
-            Some(&self.data),
-            None,
-            Some(&self.home),
-        );
+        let checks = ChecksOps::build(clock, Some(&self.data), None, Some(&self.home));
         checks.link_gate(GateLink {
             acting,
             peer: Arc::new(|_, _| false),
         });
         checks.link_inbox(inbox);
-        checks.link_builder(builder, trees, Arc::new(Pool));
+        checks.link_builder(builder, trees, pool);
         let _asks = ChecksAsks::new(self.consent.clone(), checks.clone());
         checks
     }

@@ -372,6 +372,20 @@ pub fn settle(row: &mut Row, job: &Job, outcome: Outcome, now_ms: i64) {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotStarted {
+    Refused(String),
+    Store(String),
+}
+
+impl std::fmt::Display for NotStarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NotStarted::Refused(why) | NotStarted::Store(why) => f.write_str(why),
+        }
+    }
+}
+
 static LOCK: Mutex<()> = Mutex::new(());
 
 pub struct Jobs {
@@ -506,13 +520,20 @@ impl Jobs {
         job: &Job,
         before: ItemState,
         now_ms: i64,
+        put_off: impl FnOnce(&Row) -> bool,
         plan: F,
-    ) -> Result<Row, String>
+    ) -> Result<Row, NotStarted>
     where
         F: FnOnce(&Row) -> Builder,
     {
-        self.put(project, job, |row| {
-            startable(row)?;
+        let mut refused = false;
+        let started = self.put(project, job, |row| {
+            let may = match put_off(row) {
+                true => Err(t::settings::checks_upgrades_put_off().to_string()),
+                false => startable(row),
+            };
+            refused = may.is_err();
+            may?;
             row.error = None;
             row.unread = None;
             let builder = plan(row);
@@ -526,6 +547,10 @@ impl Jobs {
             row.builder = Some(builder);
             row.updated_ms = now_ms;
             Ok(())
+        });
+        started.map_err(|why| match refused {
+            true => NotStarted::Refused(why),
+            false => NotStarted::Store(why),
         })
     }
 

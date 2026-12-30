@@ -1,7 +1,7 @@
 use super::setup_parts_review_tests::{part_of, rig_with, rust_files, FakeBuilder, Gate, Rig};
 use super::setup_queue::SetupQueue;
 use crate::checks_asks::ChecksAsks;
-use crate::checks_mistakes_build::{folder_for, GitWorktrees, Worktrees, BASE};
+use crate::checks_mistakes_build::{folder_for, AddError, GitWorktrees, Worktrees, BASE};
 use crate::checks_upgrades::project_key;
 use crate::consent_testkit::agent_caller;
 use crate::op_group::OpGroup;
@@ -462,8 +462,8 @@ struct UnreadableBase {
 }
 
 impl Worktrees for UnreadableBase {
-    fn add(&self, _: &Path, _: &str, _: &Path, _: &str) -> Result<(), String> {
-        Err("no worktree in this test".to_string())
+    fn add(&self, _: &Path, _: &str, _: &Path, _: &str) -> Result<(), AddError> {
+        Err("no worktree in this test".to_string().into())
     }
 
     fn head(&self, _folder: &Path) -> Option<String> {
