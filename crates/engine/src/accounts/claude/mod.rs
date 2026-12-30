@@ -3,11 +3,13 @@ mod events;
 mod lanes_side;
 pub mod profile;
 pub mod signin;
+mod signin_again;
 mod swap;
 mod tokens;
 
 pub use crate::providers::SwitchWhy;
 pub use lanes_side::MoveAllAccounts;
+pub use signin_again::SignInError;
 pub use swap::{lane_heir, LaneMove, LaneSwap, Switched};
 pub use tokens::Renewal;
 
@@ -27,6 +29,7 @@ use profile::{
     oauth_account_from_profile, plan_name, valid_id,
 };
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -243,43 +246,10 @@ impl ClaudeAccounts {
     }
 
     pub fn add(&self, oauth: &Login) -> Result<ClaudeAccount, AccountError> {
-        let unreadable = || err("Signed in, but couldn't read the account's profile. Try again.");
-        let access = access_token(oauth).ok_or_else(unreadable)?;
-        let profile = self.profile(&access).ok_or_else(unreadable)?;
-        let id = account_id_from_profile(&profile)
-            .filter(|id| valid_id(id))
-            .ok_or_else(unreadable)?;
-        let mut login = oauth.clone();
-        let org = profile.object("organization").unwrap_or_default();
-        if let Some(kind) = org.str("organization_type") {
-            login.0.insert(
-                "subscriptionType".into(),
-                json!(kind.replace("claude_", "")),
-            );
-        }
-        if let Some(tier) = org.str("rate_limit_tier") {
-            login.0.insert("rateLimitTier".into(), json!(tier));
-        }
-        let info = oauth_account_from_profile(&profile);
+        let fresh = self.signed_in_as(oauth)?;
         let _state = self.lock();
         let mut list = self.saved_list();
-        let mut slot = Login::default();
-        slot.0
-            .insert("claudeAiOauth".into(), login.clone().into_value());
-        slot.0.insert("oauthAccount".into(), info.clone());
-        if let Err(e) = self.write_saved(&id, &slot) {
-            self.push_login(&id, LoginAction::Added, DoneOrFailed::Failed);
-            return Err(e);
-        }
-        self.push_login(&id, LoginAction::Added, DoneOrFailed::Done);
-        let info = Login(info.as_object().cloned().unwrap_or_default());
-        let account = ClaudeAccount {
-            id: id.clone(),
-            email: info.str("emailAddress").unwrap_or("Unknown").to_string(),
-            plan: plan_name(&info, &login),
-            needs_login: false,
-            organization: None,
-        };
+        let account = self.keep_signed_in(&fresh)?;
         upsert(&mut list, account.clone());
         self.save_list(&list)?;
         Ok(account)
@@ -498,6 +468,8 @@ mod tests_log;
 mod tests_preserve;
 #[cfg(test)]
 mod tests_safe;
+#[cfg(test)]
+mod tests_signin_again;
 #[cfg(test)]
 mod tests_support;
 #[cfg(test)]

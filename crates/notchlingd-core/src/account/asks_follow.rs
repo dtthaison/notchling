@@ -25,6 +25,9 @@ pub enum Watch {
         limit_ms: i64,
     },
     Ticket(u64),
+    ClaudeLogin {
+        account: String,
+    },
     ProviderSwitch {
         provider: String,
     },
@@ -58,6 +61,7 @@ impl Entry {
         match &self.watch {
             Watch::ClaudeAdd { .. } => SIGN_IN_FOR_MS,
             Watch::ProviderAdd { limit_ms, .. } => *limit_ms,
+            Watch::ClaudeLogin { .. } => SIGN_IN_FOR_MS + GRACE_MS,
             _ => SLOW_FOR_MS - GRACE_MS,
         }
     }
@@ -157,6 +161,20 @@ impl Entry {
                     End::Done(serde_json::json!({"result": data["result"]}))
                 } else {
                     End::Failed
+                })
+            }
+            Watch::ClaudeLogin { account } => {
+                if topic != topics::ACCOUNTS
+                    || event != topics::ACCOUNTS_LOGIN_ENDED
+                    || data["account"] != account.as_str()
+                {
+                    return None;
+                }
+                Some(if state == "signed_in" {
+                    End::Done(data.clone())
+                } else {
+                    let why = data["message"].as_str().unwrap_or(FAILED);
+                    End::Refused(Failure::new("login_failed", why))
                 })
             }
             Watch::ProviderSwitch { provider } => {

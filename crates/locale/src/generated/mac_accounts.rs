@@ -71,6 +71,82 @@ pub mod words {
             LOG_IN.get()
         }
 
+        pub const LOGIN_WORKING: Text = Text(0x345b1ca3);
+
+        pub fn login_working() -> &'static str {
+            LOGIN_WORKING.get()
+        }
+
+        pub const LOGIN_SIGN_IN: Text = Text(0x6ff6157b);
+
+        pub fn login_sign_in() -> &'static str {
+            LOGIN_SIGN_IN.get()
+        }
+
+        pub const LOGIN_NEXT: Text = Text(0x02379f41);
+
+        pub fn login_next() -> &'static str {
+            LOGIN_NEXT.get()
+        }
+
+        pub const LOGIN_SIGNED_IN: Text = Text(0x42d134d4);
+
+        pub fn login_signed_in() -> &'static str {
+            LOGIN_SIGNED_IN.get()
+        }
+
+        pub fn login_failed(why: &str) -> String {
+            crate::format(Text(0xcf746c45), &[Arg::Str(why)])
+        }
+
+        pub const LOGIN_CANCELLED: Text = Text(0x24c93e63);
+
+        pub fn login_cancelled() -> &'static str {
+            LOGIN_CANCELLED.get()
+        }
+
+        pub const LOGIN_STOPPED: Text = Text(0xfb568549);
+
+        pub fn login_stopped() -> &'static str {
+            LOGIN_STOPPED.get()
+        }
+
+        pub const LOGIN_STILL_EXPIRED: Text = Text(0x56ac4992);
+
+        pub fn login_still_expired() -> &'static str {
+            LOGIN_STILL_EXPIRED.get()
+        }
+
+        pub const LOGIN_BUSY: Text = Text(0xd39d6d65);
+
+        pub fn login_busy() -> &'static str {
+            LOGIN_BUSY.get()
+        }
+
+        pub fn login_wrong_account(got: &str, wanted: &str) -> String {
+            crate::format(Text(0xf828cea7), &[Arg::Str(got), Arg::Str(wanted)])
+        }
+
+        pub fn used_up_week(when: &str) -> String {
+            crate::format(Text(0x3eb50124), &[Arg::Str(when)])
+        }
+
+        pub const USED_UP_WEEK_UNKNOWN: Text = Text(0xdb9553eb);
+
+        pub fn used_up_week_unknown() -> &'static str {
+            USED_UP_WEEK_UNKNOWN.get()
+        }
+
+        pub fn used_up_session(when: &str) -> String {
+            crate::format(Text(0x94c65b34), &[Arg::Str(when)])
+        }
+
+        pub const USED_UP_SESSION_UNKNOWN: Text = Text(0x498a507b);
+
+        pub fn used_up_session_unknown() -> &'static str {
+            USED_UP_SESSION_UNKNOWN.get()
+        }
+
         pub const AGENT_TAB: Text = Text(0x8b1475a3);
 
         pub fn agent_tab() -> &'static str {
@@ -623,6 +699,20 @@ pub(super) const MODULE: Module = Module {
         ("accounts-stats-paused-unread", Body::Plain("Limits not read yet · Claude Code renews the login the next time it runs")),
         ("accounts-open-session", Body::Plain("Open Session")),
         ("accounts-log-in", Body::Plain("Log In")),
+        ("accounts-login-working", Body::Plain("Claude Code is renewing the login…")),
+        ("accounts-login-sign-in", Body::Plain("Finish signing in in your browser.")),
+        ("accounts-login-next", Body::Plain("Claude Code renews the login first. A sign-in page opens only if it can't.")),
+        ("accounts-login-signed-in", Body::Plain("Signed in.")),
+        ("accounts-login-failed", Body::Parts(&[Part::Lit("Couldn't sign in. "), Part::Str(0)])),
+        ("accounts-login-cancelled", Body::Plain("The sign-in was cancelled.")),
+        ("accounts-login-stopped", Body::Plain("Log In stopped before it finished. Try again.")),
+        ("accounts-login-still-expired", Body::Plain("The login still reads as expired. Try Log In again.")),
+        ("accounts-login-busy", Body::Plain("Another sign-in is open in the browser. Finish or cancel it first.")),
+        ("accounts-login-wrong-account", Body::Parts(&[Part::Lit("You signed in as "), Part::Str(0), Part::Lit(", but this row is "), Part::Str(1), Part::Lit(". Nothing was changed.")])),
+        ("accounts-used-up-week", Body::Parts(&[Part::Lit("Weekly limit used up · resets "), Part::Str(0)])),
+        ("accounts-used-up-week-unknown", Body::Plain("Weekly limit used up")),
+        ("accounts-used-up-session", Body::Parts(&[Part::Lit("5-hour limit used up · resets "), Part::Str(0)])),
+        ("accounts-used-up-session-unknown", Body::Plain("5-hour limit used up")),
         ("accounts-agent-tab", Body::Plain("Agent")),
         ("accounts-agent-empty", Body::Plain("No endpoints yet. Add one so Notchling Agent has a model to run on.")),
         ("accounts-agent-note", Body::Plain("A key is kept in the Vault and never shown here.")),

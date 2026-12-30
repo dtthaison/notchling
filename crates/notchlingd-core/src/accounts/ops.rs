@@ -1,10 +1,12 @@
 use crate::accounts_late::{self, ticket_arg, Tickets, REPLY_WAIT, RESULT_WAIT};
-use crate::accounts_signin::{Added, SignIns};
+use crate::accounts_login::Logins;
+use crate::accounts_signin::{Added, Outcome, SignIns};
 use crate::acting::ACTING_OFF;
 use crate::acting_ops::{bad, forbidden, text_arg, ActingOps, Room, EXIT_WAIT};
 use crate::layout::Layout;
 use crate::op_group::OpGroup;
 use crate::switches::{SwitchFlag, ACCOUNTS_OFF};
+use notchling_engine::accounts::claude::SignInError;
 use notchling_engine::accounts::claude::{
     account_value, AccountError, ClaudeAccounts, ClaudeEnv, LaneSwap, Snapshot, SwitchWhy,
 };
@@ -82,11 +84,13 @@ struct Ctx {
     room: Arc<dyn Room>,
     acting: Arc<OnceLock<Arc<ActingOps>>>,
     codex_lanes: Arc<OnceLock<(Arc<crate::codex_ops::StoreLanes>, std::path::PathBuf)>>,
+    logins: Arc<OnceLock<Arc<Logins>>>,
 }
 
 pub struct AccountsOps {
     ctx: Ctx,
     signins: Arc<SignIns>,
+    again: Arc<SignIns>,
     random: Random,
     tickets: Arc<Tickets>,
     reply_wait_ms: AtomicU64,
@@ -100,10 +104,11 @@ impl AccountsOps {
         random: Random,
     ) -> AccountsOps {
         let signins = Arc::new(SignIns::default());
-        let off = signins.clone();
+        let again = Arc::new(SignIns::default());
+        let off = [signins.clone(), again.clone()];
         flag.subscribe(move |on| {
             if !on {
-                off.cancel_all();
+                off.iter().for_each(|s| s.cancel_all());
             }
         });
         store.tell_processes_by(crate::process_facts::process);
@@ -114,8 +119,10 @@ impl AccountsOps {
                 room,
                 acting: Arc::new(OnceLock::new()),
                 codex_lanes: Arc::new(OnceLock::new()),
+                logins: Arc::new(OnceLock::new()),
             },
             signins,
+            again,
             random,
             tickets: Arc::new(Tickets::default()),
             reply_wait_ms: AtomicU64::new(REPLY_WAIT.as_millis() as u64),
@@ -182,6 +189,10 @@ impl AccountsOps {
         let _ = self.ctx.codex_lanes.set((lanes, home));
     }
 
+    pub fn attach_logins(&self, logins: Arc<Logins>) {
+        let _ = self.ctx.logins.set(logins);
+    }
+
     pub fn publish_changed(&self) {
         self.ctx.changed();
     }
@@ -221,6 +232,7 @@ impl AccountsOps {
             (self.random)().ok_or_else(|| ApiError::internal("no random bytes for the sign-in"))?;
         let ctx = self.ctx.clone();
         let added: Added = Arc::new(move || ctx.changed());
+        self.again.cancel_all();
         self.signins.begin(
             self.ctx.store.clone(),
             self.ctx.flag.clone(),
@@ -228,6 +240,33 @@ impl AccountsOps {
             random,
             added,
         )
+    }
+
+    pub(crate) fn sign_in_again(&self, account: &str) -> Result<(String, Outcome), String> {
+        self.ctx.flag.check().map_err(|e| e.message)?;
+        if self.signins.running() || self.again.running() {
+            return Err(words::login_busy().to_string());
+        }
+        let random = (self.random)().ok_or_else(|| words::login_stopped().to_string())?;
+        let ctx = self.ctx.clone();
+        let id = account.to_string();
+        self.again
+            .begin_again(
+                self.ctx.store.clone(),
+                self.ctx.flag.clone(),
+                random,
+                move |store, oauth| {
+                    let account = store.sign_in_again(&id, oauth).map_err(|e| match e {
+                        SignInError::OtherAccount { got, wanted } => {
+                            words::login_wrong_account(&got, &wanted)
+                        }
+                        SignInError::Failed(why) => why,
+                    })?;
+                    ctx.changed();
+                    Ok(account)
+                },
+            )
+            .map_err(|e| e.message)
     }
 }
 
@@ -246,7 +285,14 @@ impl Ctx {
                 v
             })
             .collect();
-        json!({"on": self.flag.is_on(), "active": snap.active, "accounts": accounts})
+        let mut data =
+            json!({"on": self.flag.is_on(), "active": snap.active, "accounts": accounts});
+        if let Some(logins) = self.logins.get().map(|l| l.shown()) {
+            if logins.as_object().is_some_and(|map| !map.is_empty()) {
+                data["logins"] = logins;
+            }
+        }
+        data
     }
 
     fn own_lanes(&self) -> Value {

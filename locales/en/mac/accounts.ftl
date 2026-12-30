@@ -43,6 +43,50 @@ accounts-open-session = Open Session
 # Button in the details of a Claude Code account whose login ran out. Starts a { -brand-claude-code } session in that account's lane (or the main login) that runs /login, so the person signs in there.
 accounts-log-in = Log In
 
+## Log In
+
+# On a Claude Code account's row while Log In runs: Claude Code is asked to renew the login that ran out.
+accounts-login-working = { -brand-claude-code } is renewing the login…
+
+# On a Claude Code account's row while Log In waits for a sign-in in the browser.
+accounts-login-sign-in = Finish signing in in your browser.
+
+# What the answer to Log In says will happen next.
+accounts-login-next = { -brand-claude-code } renews the login first. A sign-in page opens only if it can't.
+
+# On a Claude Code account's row, and printed by the command line, once Log In worked.
+accounts-login-signed-in = Signed in.
+
+# Log In did not work. $why is one sentence with the reason.
+accounts-login-failed = Couldn't sign in. { $why }
+
+# The sign-in page of Log In was given up: another sign-in was started, or Accounts was turned off.
+accounts-login-cancelled = The sign-in was cancelled.
+
+# Log In ended without an answer, because something inside Notchling stopped.
+accounts-login-stopped = Log In stopped before it finished. Try again.
+
+# After a sign-in that went through, when the login still reads as run out.
+accounts-login-still-expired = The login still reads as expired. Try Log In again.
+
+# Log In needs the browser while another sign-in is already waiting there.
+accounts-login-busy = Another sign-in is open in the browser. Finish or cancel it first.
+
+# Log In was answered by another account than the row's. $got and $wanted are email addresses.
+accounts-login-wrong-account = You signed in as { $got }, but this row is { $wanted }. Nothing was changed.
+
+# On a Claude Code account's row whose weekly limit is used up. $when says when it resets, such as "in 2h 5m" or "Mon 3:05".
+accounts-used-up-week = Weekly limit used up · resets { $when }
+
+# Same as accounts-used-up-week, when the reset time is not known.
+accounts-used-up-week-unknown = Weekly limit used up
+
+# Same as accounts-used-up-week, for the 5-hour limit.
+accounts-used-up-session = 5-hour limit used up · resets { $when }
+
+# Same as accounts-used-up-session, when the reset time is not known.
+accounts-used-up-session-unknown = 5-hour limit used up
+
 ## Notchling Agent endpoints
 
 # Title of the tab in the Accounts window that lists the model endpoints Notchling Agent runs on. Notchling Agent is a product name.

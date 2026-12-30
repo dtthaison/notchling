@@ -187,7 +187,8 @@ pub struct ActingOps {
     chrome: OnceLock<Arc<crate::chrome_ops::ChromeOps>>,
     reload: OnceLock<Arc<crate::reload_ops::ReloadOps>>,
     pub(crate) login: OnceLock<Arc<dyn crate::cluster_logins::LoginEnv>>,
-    main_holds: OnceLock<Holds>,
+    pub(crate) main_holds: OnceLock<Holds>,
+    pub(crate) logins: OnceLock<Arc<crate::accounts_login::Logins>>,
     pub(crate) agent_data: Option<PathBuf>,
     screen_file: Option<PathBuf>,
     pub(crate) agent_home: Option<(PathBuf, PathBuf)>,
@@ -233,6 +234,7 @@ impl ActingOps {
             reload: OnceLock::new(),
             login: OnceLock::new(),
             main_holds: OnceLock::new(),
+            logins: OnceLock::new(),
             agent_data: None,
             screen_file: None,
             agent_home: None,
@@ -340,14 +342,6 @@ impl ActingOps {
 
     pub fn outbox(&self) -> Option<&Arc<OutboxOps>> {
         self.outbox.get()
-    }
-
-    pub fn attach_main_holds(&self, holds: Holds) {
-        let _ = self.main_holds.set(holds);
-    }
-
-    pub(crate) fn main_holds(&self, account: &str) -> bool {
-        self.main_holds.get().is_some_and(|holds| holds(account))
     }
 
     pub fn attach_login(&self, login: Arc<dyn crate::cluster_logins::LoginEnv>) {

@@ -204,17 +204,48 @@ pub struct ClaudeAccount {
     pub lane: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Login {
+    pub state: String,
+    pub message: String,
+}
+
+impl Login {
+    pub fn running(&self) -> bool {
+        matches!(self.state.as_str(), "working" | "sign_in")
+    }
+}
+
+fn login_of(v: &Value) -> Option<Login> {
+    Some(Login {
+        state: text(v, "state")?,
+        message: text(v, "message").unwrap_or_default(),
+    })
+}
+
+pub fn parse_login(reply: &Value) -> Option<(String, Login)> {
+    Some((text(reply, "account")?, login_of(reply)?))
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClaudeList {
     pub on: bool,
     pub active: Option<String>,
     pub accounts: Vec<ClaudeAccount>,
+    pub logins: BTreeMap<String, Login>,
 }
 
 pub fn parse_claude_list(v: &Value) -> ClaudeList {
     ClaudeList {
         on: flag(v, "on"),
         active: text(v, "active"),
+        logins: v
+            .get("logins")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .filter_map(|(id, login)| Some((id.clone(), login_of(login)?)))
+            .collect(),
         accounts: list(v, "accounts")
             .iter()
             .filter_map(|a| {

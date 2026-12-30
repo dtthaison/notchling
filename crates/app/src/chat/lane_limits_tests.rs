@@ -39,6 +39,7 @@ fn account(id: &str, plan: &str, lane: Option<&str>) -> ClaudeAccount {
 fn snapshot() -> Snapshot {
     let mut s = Snapshot {
         claude: ClaudeList {
+            logins: Default::default(),
             on: true,
             active: Some("main".into()),
             accounts: vec![

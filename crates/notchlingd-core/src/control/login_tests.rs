@@ -1,4 +1,7 @@
-use crate::acting_ops_tests::{app, sessions, setup_in, Setup, PROMPT};
+use crate::accounts_login::{Check, LoginDesk, Logins, SignInPage};
+use crate::acting_ops::ActingOps;
+use crate::acting_ops_tests::{app, sessions, setup_in, PROMPT};
+use crate::control_ops::login::ActingSessions;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
 use crate::outbox_ops::OutboxOps;
@@ -16,9 +19,29 @@ const STATE: &str = r#"{"state":"idle","tempo":"idle","detail":"x","template":"b
 "sessionId":"be50d36a-4348-4ba6-ab58-96959399a893","linkScanPath":"/nonexistent/x.jsonl",
 "cwd":"/w/api","updatedAt":"2026-11-14T22:54:49.559Z"}"#;
 
+struct NoBrowser;
+
+impl LoginDesk for NoBrowser {
+    fn check(&self, _account: &str) -> Check {
+        Check::Expired
+    }
+
+    fn changed(&self) {}
+
+    fn busy(&self, _config_dir: Option<&str>) -> bool {
+        false
+    }
+
+    fn renew(&self, _config_dir: Option<&str>) {}
+
+    fn sign_in(&self, _account: &str) -> Result<SignInPage, String> {
+        Err("No browser here.".into())
+    }
+}
+
 struct Rig {
     pub dir: TempDir,
-    s: Setup,
+    ops: Arc<ActingOps>,
     outbox: Arc<OutboxOps>,
     fake: Arc<FakeLauncher>,
     lane: PathBuf,
@@ -46,18 +69,29 @@ fn rig(tag: &str, job_file: bool, lane_folder: Option<&str>) -> Rig {
     ))));
     let launcher: Arc<dyn Launcher> = fake.clone();
     let s = setup_in(true, PROMPT, sessions(), roots.clone(), Some(launcher));
+    let room = s.room.clone();
+    let ops = Arc::new(s.ops);
+    let logins = Logins::new(
+        Arc::new(NoBrowser),
+        Arc::new(ActingSessions(Arc::downgrade(&ops))),
+        room.clone(),
+        dir.path("data/login-sessions"),
+    )
+    .with_spawn(Arc::new(|job| job()))
+    .with_pause(Arc::new(|_| {}));
+    ops.attach_logins(Arc::new(logins));
     let outbox = Arc::new(OutboxOps::new(
         Arc::new(OutboxStore::in_memory_for_tests()),
         Arc::new(Mutex::new(json!([]))),
         roots,
-        s.ops.acting_switch(),
-        s.room.clone(),
+        ops.acting_switch(),
+        room,
         None,
     ));
-    s.ops.attach_outbox(outbox.clone());
+    ops.attach_outbox(outbox.clone());
     Rig {
         dir,
-        s,
+        ops,
         outbox,
         fake,
         lane,
@@ -65,7 +99,7 @@ fn rig(tag: &str, job_file: bool, lane_folder: Option<&str>) -> Rig {
 }
 
 fn login(r: &Rig, account: &str) -> Result<Value, ApiError> {
-    r.s.ops
+    r.ops
         .call(&app(), ops::ACCOUNTS_LOGIN, &json!({"account": account}))
 }
 
@@ -114,9 +148,11 @@ fn a_lane_login_starts_in_the_lanes_last_folder_and_queues_slash_login() {
     assert_eq!(reply["lane"], "work");
     assert_eq!(reply["folder"], json!(folder));
     assert_eq!(ptys(&r), 0, "a trusted folder needs no trust step");
-    assert!(
-        reply["next"].as_str().unwrap().contains("/login"),
-        "{reply}"
+    assert_eq!(reply["account"], "acc-w");
+    assert_eq!(reply["state"], "failed", "{reply}");
+    assert_eq!(
+        reply["next"],
+        json!(notchling_locale::accounts::login_next())
     );
     assert!(
         queued(&r).is_empty(),
@@ -175,7 +211,7 @@ fn a_lane_folder_that_is_the_home_folder_is_not_used() {
 #[test]
 fn the_main_login_signs_in_from_a_trusted_project_or_its_own_folder() {
     let r = rig("login-main", true, None);
-    r.s.ops.attach_main_holds(Arc::new(|id| id == "acc-main"));
+    r.ops.attach_main_holds(Arc::new(|id| id == "acc-main"));
     let reply = login(&r, "acc-main").unwrap();
     let own = r.dir.path("data").join("login-sessions").join("main");
     assert_eq!(reply["folder"], json!(own));
@@ -189,7 +225,7 @@ fn a_login_for_an_account_nothing_holds_is_refused_and_starts_nothing() {
     let r = rig("login-nobody", true, None);
     for attached in [false, true] {
         if attached {
-            r.s.ops.attach_main_holds(Arc::new(|id| id == "acc-main"));
+            r.ops.attach_main_holds(Arc::new(|id| id == "acc-main"));
         }
         let e = login(&r, "acc-other").unwrap_err();
         assert_eq!(e.message, crate::account_asks::LOGIN_NOT_IN_USE);
@@ -197,4 +233,46 @@ fn a_login_for_an_account_nothing_holds_is_refused_and_starts_nothing() {
     }
     assert!(r.fake.calls().is_empty());
     assert!(queued(&r).is_empty());
+}
+
+fn ran(r: &Rig, word: &str) -> usize {
+    r.fake
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, Call::Run(command, _) if command.argv.get(1).is_some_and(|a| a == word)))
+        .count()
+}
+
+fn unprompted(r: &Rig, lines: &str) {
+    let transcript = r.dir.path("transcript.jsonl");
+    r.dir.write("transcript.jsonl", lines);
+    r.dir.write(
+        &format!("claude/jobs/{JOB}/state.json"),
+        &json!({"state": "working", "needs": "send a prompt to start", "name": "x",
+                "sessionId": "be50d36a-4348-4ba6-ab58-96959399a893",
+                "linkScanPath": transcript, "updatedAt": "2026-11-14T22:54:49.559Z"})
+        .to_string(),
+    );
+}
+
+#[test]
+fn a_login_session_nobody_typed_in_is_stopped_and_removed() {
+    let r = rig("login-unused", false, None);
+    unprompted(&r, "{\"type\":\"user\",\"isMeta\":true}\n");
+    let reply = login(&r, "acc-w").unwrap();
+    assert_eq!(ran(&r, "stop"), 1, "{}", shown(&r));
+    assert_eq!(ran(&r, "rm"), 1, "{}", shown(&r));
+    assert_eq!(reply["jobId"], Value::Null);
+}
+
+#[test]
+fn a_login_session_someone_typed_in_is_left_running() {
+    let r = rig("login-typed", false, None);
+    unprompted(
+        &r,
+        "{\"type\":\"user\",\"message\":{\"content\":\"/login\"}}\n",
+    );
+    let reply = login(&r, "acc-w").unwrap();
+    assert_eq!(ran(&r, "stop") + ran(&r, "rm"), 0, "{}", shown(&r));
+    assert_eq!(reply["jobId"], JOB);
 }

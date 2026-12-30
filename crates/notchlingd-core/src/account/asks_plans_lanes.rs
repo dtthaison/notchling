@@ -481,3 +481,13 @@ impl AccountAsks {
         })
     }
 }
+
+pub(super) fn login_watch(op: &str, reply: &Value) -> Option<Watch> {
+    let account = reply["account"].as_str()?.to_string();
+    (op == ops::ACCOUNTS_LOGIN).then_some(Watch::ClaudeLogin { account })
+}
+
+pub(super) fn login_result(change: &Value, data: &Value) -> Value {
+    json!({"action": "login", "done": true, "account": change["account"],
+        "outcome": data["message"]})
+}

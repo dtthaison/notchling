@@ -1,3 +1,4 @@
+use crate::accounts_login::Check;
 use crate::acting_ops::{now_ms, ActingOps, NoLog};
 use crate::limits_ops::SYNC_EVERY;
 use crate::providers_record::Recorder;
@@ -229,6 +230,25 @@ impl ClaudeLimits {
         lock(&self.rechecks)
             .get(id)
             .is_none_or(|last| last.hash != hash || now >= last.next)
+    }
+
+    pub fn read_login(&self, id: &str) -> Check {
+        if let Err(off) = self.accounts.check() {
+            return Check::Unreadable(off.message);
+        }
+        let _ = self.store.sync();
+        self.read(id, (self.now)());
+        let why = lock(&self.errors).get(id).cloned();
+        let Some(why) = why else {
+            let _ = self.store.sign_in_worked(id);
+            self.login_worked(id);
+            return Check::Good;
+        };
+        if lock(&self.expired).contains(id) {
+            Check::Expired
+        } else {
+            Check::Unreadable(why)
+        }
     }
 
     fn seats(&self) -> Vec<Seat> {

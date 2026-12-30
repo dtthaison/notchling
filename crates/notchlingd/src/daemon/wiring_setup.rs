@@ -1,15 +1,22 @@
+use crate::accounts_login::Logins;
+use crate::accounts_login_desk::LiveDesk;
+use crate::accounts_ops::AccountsOps;
 use crate::acting_ops::{ActingOps, Room};
 use crate::bridge_backend::APPROVAL_WAIT;
 use crate::bridge_ops::BridgeSetup;
+use crate::claude_mcp_ops::{Opener, SystemOpen};
+use crate::control_ops::login::ActingSessions;
 use crate::daemon::BridgeListen;
 use crate::identity::Identifier;
 use crate::inbox_ops::InboxOps;
 use crate::late_emit::Events;
 use crate::layout::Layout;
+use crate::limits_sources::ClaudeLimits;
 use crate::outbox_ops::OutboxOps;
 use crate::shells_ops::{Progress, ShellsOps};
 use crate::shells_watch::{candidates_in, ShellsWatch};
 use notchling_engine::control::session::home_of;
+use notchling_engine::limits::renew::ClaudeRenewer;
 use notchling_engine::outbox::OutboxStore;
 use serde_json::Value;
 use std::ffi::OsStr;
@@ -231,6 +238,30 @@ pub(crate) fn job_asks(
     );
     cluster.dispatch.set_asks(asks.clone());
     asks
+}
+
+pub(crate) fn attach_logins(
+    acting: &Arc<ActingOps>,
+    accounts: &Arc<AccountsOps>,
+    limits: Arc<ClaudeLimits>,
+    renewer: ClaudeRenewer,
+    room: Arc<dyn Room>,
+    layout: &Layout,
+) {
+    let desk = LiveDesk {
+        limits,
+        accounts: Arc::downgrade(accounts),
+        renewer: Arc::new(renewer),
+        open: Arc::new(|url| SystemOpen.open(url)),
+    };
+    let logins = Arc::new(Logins::new(
+        Arc::new(desk),
+        Arc::new(ActingSessions(Arc::downgrade(acting))),
+        room,
+        layout.data_dir.join("login-sessions"),
+    ));
+    accounts.attach_logins(logins.clone());
+    acting.attach_logins(logins);
 }
 
 pub(crate) fn account_asks(
