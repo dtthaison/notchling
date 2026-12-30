@@ -551,3 +551,48 @@ fn move_updates_the_provider_usage_seen_by_accounts_and_the_notch() {
     assert_eq!(window["percent"], 100.0);
     assert_eq!(window["resets_at"], NOW + 16860.0);
 }
+
+#[test]
+fn running_jobs_are_parsed_once_and_a_new_one_is_seen_at_once() {
+    use notchling_engine::delegate::options::Options;
+    use notchling_engine::delegate::record::{self, Delegation};
+    use notchling_engine::delegate::record_cache;
+    let (tmp, _, _, _) = rig();
+    let folder = tmp.root().join(record::FOLDER);
+    let started = |account: &str| {
+        let options = Options {
+            tool: Tool::Codex,
+            prompt: "Fix it".into(),
+            model: None,
+            effort: None,
+            folder: "work".into(),
+            out: None,
+            write: false,
+            map: false,
+            session: None,
+            timeout: std::time::Duration::from_secs(60),
+            commands: Vec::new(),
+        };
+        let pid = std::process::id();
+        let mut job = Delegation::new("parent", "work", &options, NOW - 1.0, pid);
+        job.session = Some(format!("job-{account}"));
+        job.account = Some(account.to_string());
+        record::write(&folder, &job).unwrap();
+    };
+    let parsed = || {
+        let cache = record_cache::shared().lock().unwrap();
+        cache.parsed_in(&folder)
+    };
+    let ops = QuotaOps::open(tmp.root().to_owned(), &tmp.path("codex"));
+
+    started("one");
+    for _ in 0..2 {
+        let jobs = ops.live_jobs(Tool::Codex, NOW);
+        assert_eq!(jobs, [("one".to_string(), false)]);
+    }
+    assert_eq!(parsed(), 1);
+
+    started("two");
+    assert_eq!(ops.live_jobs(Tool::Codex, NOW).len(), 2);
+    assert_eq!(parsed(), 2);
+}

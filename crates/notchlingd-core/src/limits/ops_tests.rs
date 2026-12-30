@@ -575,3 +575,40 @@ fn a_job_that_died_is_closed_while_accounts_are_off() {
     let line: serde_json::Value = serde_json::from_str(logged.trim()).unwrap();
     assert_eq!(line["unknown"], true, "{logged}");
 }
+
+#[test]
+fn a_tick_ten_minutes_after_the_last_summary_lets_the_usage_count_go() {
+    let tmp = TempDir::new("limits-cost-release");
+    let project = tmp.path("claude/projects/-w");
+    std::fs::create_dir_all(&project).unwrap();
+    let line = json!({
+        "type": "assistant", "timestamp": "2027-01-10T00:00:00Z", "requestId": "r",
+        "message": {"id": "m", "model": "claude-opus-5-5", "usage": {"output_tokens": 1}},
+    });
+    std::fs::write(project.join("a.jsonl"), format!("{line}\n")).unwrap();
+    let cost = CostSetup {
+        roots: vec![Root {
+            dir: tmp.path("claude/projects"),
+            channel: CLAUDE_CODE,
+        }],
+        cache_data: Some(tmp.path("data")),
+        account_log: tmp.path("account-log.json"),
+        catalog: Arc::new(notchling_engine::catalog::Catalog::built_in()),
+    }
+    .service();
+    let ops = LimitsOps::new(
+        SwitchFlag::off(ACCOUNTS, ACCOUNTS_OFF),
+        Arc::new(LimitConfig::in_memory()),
+        cost,
+        Arc::new(FakeRoom::default()),
+    )
+    .with_clock(Arc::new(|| NOW));
+
+    ops.cost().refresh(NOW);
+    ops.call(COST_SUMMARY, &json!({})).unwrap();
+    ops.tick_at(NOW + 599.0);
+    assert_eq!(ops.cost().keys_held(), 1);
+
+    ops.tick_at(NOW + 600.0);
+    assert_eq!(ops.cost().keys_held(), 0);
+}

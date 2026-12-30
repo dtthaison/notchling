@@ -3,13 +3,14 @@ use super::compare::{compare, window_start, Comparison};
 use super::ledger::{Call, Ledger};
 use super::summary::{day_key, Window};
 use super::tracker::{Ranged, Tracker};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 pub const SCAN_EVERY: f64 = 20.0;
 pub const LEDGER_SLICE: Duration = Duration::from_secs(3);
 pub const LEDGER_EVERY: f64 = 300.0;
+pub const IDLE_RELEASE: f64 = 600.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Checked {
@@ -41,6 +42,8 @@ pub struct CostService {
     settled: AtomicBool,
     last_started: Mutex<Option<f64>>,
     last_kept: Mutex<Option<f64>>,
+    last_asked: Mutex<Option<f64>>,
+    keys: AtomicUsize,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -70,6 +73,8 @@ impl CostService {
             settled: AtomicBool::new(false),
             last_started: Mutex::new(None),
             last_kept: Mutex::new(None),
+            last_asked: Mutex::new(None),
+            keys: AtomicUsize::new(0),
         })
     }
 
@@ -83,6 +88,7 @@ impl CostService {
     }
 
     pub fn request(self: &Arc<Self>, now: f64) -> Snapshot {
+        *lock(&self.last_asked) = Some(now);
         let due = lock(&self.last_started).is_none_or(|t| now - t >= SCAN_EVERY);
         if due && !self.scanning.load(Ordering::SeqCst) {
             let service = self.clone();
@@ -101,9 +107,37 @@ impl CostService {
         *lock(&self.last_started) = Some(now);
         let mut tracker = lock(&self.tracker);
         tracker.refresh(now);
+        self.keys.store(tracker.keys_held(), Ordering::SeqCst);
+        if !tracker.loaded() {
+            return;
+        }
         let ranged = tracker.ranged(now);
         drop(tracker);
         *lock(&self.published) = (Some(now), ranged);
+    }
+
+    pub fn keys_held(&self) -> usize {
+        self.keys.load(Ordering::SeqCst)
+    }
+
+    fn idle(&self, now: f64) -> bool {
+        lock(&self.last_asked).is_some_and(|t| now - t >= IDLE_RELEASE)
+    }
+
+    pub fn release_idle(&self, now: f64) -> bool {
+        if !self.idle(now) {
+            return false;
+        }
+        let Ok(mut tracker) = self.tracker.try_lock() else {
+            return false;
+        };
+        if !self.idle(now) || !tracker.release(now) {
+            return false;
+        }
+        self.keys.store(0, Ordering::SeqCst);
+        drop(tracker);
+        notchling_platform::heap::give_back_freed_memory();
+        true
     }
 
     pub fn keep(self: &Arc<Self>, now: f64) {
@@ -182,3 +216,7 @@ impl CostService {
         lock(&self.tracker).save_now(now);
     }
 }
+
+#[cfg(test)]
+#[path = "release_tests.rs"]
+mod release_tests;

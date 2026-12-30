@@ -49,6 +49,14 @@ pub mod words {
             crate::format(Text(0xde4e7b0c), &[Arg::Str(name), Arg::Str(size)])
         }
 
+        pub fn usage_keys(keys: &str) -> String {
+            crate::format(Text(0x6114b9b8), &[Arg::Str(keys)])
+        }
+
+        pub fn records_parsed(records: &str) -> String {
+            crate::format(Text(0x278e8722), &[Arg::Str(records)])
+        }
+
         pub const CHECK_OK: Text = Text(0x446b003b);
 
         pub fn check_ok() -> &'static str {
@@ -132,6 +140,8 @@ pub(super) const MODULE: Module = Module {
         ("diagnostics-helper", Body::Parts(&[Part::Lit("Helper "), Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit(" MB")])),
         ("diagnostics-helpers-none", Body::Plain("No helper programs are running")),
         ("diagnostics-cache", Body::Parts(&[Part::Lit("Cache "), Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit(" MB")])),
+        ("diagnostics-usage-keys", Body::Parts(&[Part::Lit("Usage count keys held: "), Part::Str(0)])),
+        ("diagnostics-records-parsed", Body::Parts(&[Part::Lit("Delegation records parsed: "), Part::Str(0)])),
         ("diagnostics-check-ok", Body::Plain("Within every budget that could be measured.")),
         ("diagnostics-check-over", Body::Parts(&[Part::Lit("Over budget: "), Part::Str(0), Part::Lit(" is "), Part::Str(1), Part::Lit(", the budget is "), Part::Str(2)])),
         ("diagnostics-check-skipped", Body::Parts(&[Part::Lit("Not checked: "), Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit(")")])),

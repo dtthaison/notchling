@@ -28,10 +28,6 @@ impl DelegateRunner for NoRuns {
     fn run(&self, _args: &[String]) -> (i32, String, String) {
         (1, String::new(), String::new())
     }
-
-    fn records(&self) -> Vec<notchling_engine::delegate::record::Delegation> {
-        Vec::new()
-    }
 }
 
 fn calls(dir: &Dir, agent: Option<AgentRunner>) -> DispatchCalls {

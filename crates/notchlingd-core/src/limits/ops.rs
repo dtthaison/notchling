@@ -528,6 +528,7 @@ impl LimitsOps {
 
     pub fn tick_at(&self, now: f64) -> bool {
         self.cost.keep(now);
+        self.cost.release_idle(now);
         self.late_claude_jobs(now);
         self.delegate_claude.sweep(now);
         if !self.accounts.is_on() {

@@ -1,6 +1,7 @@
 use crate::delivery_budget_spend::Spend;
 use crate::delivery_ops::bot_checks::{posts_checks, VERIFIER};
 use notchling_engine::delegate::record::{self, Delegation, Records};
+use notchling_engine::delegate::record_cache;
 use notchling_work::bots::review_state::ReviewRow;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::{issue_hash, Outcome};
@@ -145,7 +146,11 @@ impl Stores for LiveStores {
     }
 
     fn records(&self) -> Records {
-        record::read_checked(&self.data_dir.join(record::FOLDER))
+        let read = record_cache::read_now(&self.data_dir.join(record::FOLDER));
+        Records {
+            list: read.list.to_vec(),
+            unread: read.unread,
+        }
     }
 
     fn remotes(&self, record: &Delegation) -> Vec<String> {

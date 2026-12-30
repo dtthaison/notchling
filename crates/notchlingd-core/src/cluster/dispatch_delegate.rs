@@ -16,6 +16,7 @@ use notchling_engine::delegate::options::{
 use notchling_engine::delegate::outcome::{render, to_json, Outcome, NO_ACCOUNT, NO_ROOM};
 use notchling_engine::delegate::real;
 use notchling_engine::delegate::record::{self, Delegation, Recorder};
+use notchling_engine::delegate::record_cache;
 use notchling_engine::delegate::target::claims_account;
 use notchling_local_api::{ops, ApiError, Client, ClientError, ClientKind};
 use serde_json::{json, Value};
@@ -35,8 +36,8 @@ pub trait DelegateRunner: Send + Sync {
         self.run(args)
     }
 
-    fn records(&self) -> Vec<Delegation> {
-        Vec::new()
+    fn records(&self) -> Arc<Vec<Delegation>> {
+        Arc::default()
     }
 
     fn stopped(&self) -> bool {
@@ -111,8 +112,8 @@ pub fn cut(text: String) -> String {
 }
 
 impl DelegateRunner for RealDelegate {
-    fn records(&self) -> Vec<Delegation> {
-        record::read_all(&self.records)
+    fn records(&self) -> Arc<Vec<Delegation>> {
+        record_cache::read_now(&self.records).list
     }
 
     fn stopped(&self) -> bool {
