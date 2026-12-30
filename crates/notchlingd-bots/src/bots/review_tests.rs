@@ -502,10 +502,10 @@ fn a_big_diff_is_reported_as_too_large_without_a_model_call() {
     }
     rig.diff(7, &big);
     let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
-    assert_eq!(
-        rig.tick(&rig.recipe(reviewer.clone()), "r1"),
-        RecipeOutcome::Pass
-    );
+    let ctx = rig.ctx("r1");
+    rig.store.start_run(&ctx.run).unwrap();
+    let recipe = rig.recipe(reviewer.clone());
+    assert_eq!(recipe.run(ctx, CancelToken::new()), RecipeOutcome::Pass);
     assert!(reviewer.calls().is_empty());
     let review = &rig.store.undigested_reviews("p1").unwrap()[0];
     assert!(review.too_large);
