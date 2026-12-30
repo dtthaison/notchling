@@ -590,7 +590,7 @@ impl ChecksOps {
                 (left, NotStarted::Store(why)) => later(why, left),
                 (_, NotStarted::Refused(why)) => NoStart::Never(ApiError::bad_request(why)),
             })?;
-        let mut args = delegate_args_for(&pick, &folder, &saved, format!("upgrade {}", job.id));
+        let mut args = delegate_args_for(&pick, &folder, &saved, judge::reason_for(job));
         args.push("--json".to_string());
         let clock = self.clock.clone();
         let weak_ops = self.me.clone();
@@ -609,7 +609,9 @@ impl ChecksOps {
         };
         let handle = std::thread::spawn(move || {
             if let Some(said) = judge::caught(|| runner.run(&args)) {
-                ended.hear(said);
+                if said.0 != 0 || !runner.stopped() {
+                    ended.hear(said);
+                }
             }
             match weak_ops.upgrade() {
                 Some(ops) => ops.job_ended(&store, worktrees.as_ref(), ended),

@@ -92,6 +92,21 @@ fn every_jobs_precondition_maps_to_a_detector() {
 }
 
 #[test]
+fn no_brief_asks_the_builder_for_a_commit() {
+    let ours = "Leave the change in the folder; Notchling commits it";
+    for job in jobs() {
+        let text = brief(job, "shop", &[], None);
+        assert!(text.contains(ours), "{}: {text}", job.id);
+        let rest = text.replace(ours, "");
+        assert!(
+            !rest.to_lowercase().contains("commit"),
+            "{}: {rest}",
+            job.id
+        );
+    }
+}
+
+#[test]
 fn schema_check_names_each_fault() {
     let bad = Catalogue {
         version: 2,

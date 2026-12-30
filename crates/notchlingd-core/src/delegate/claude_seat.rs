@@ -1,4 +1,4 @@
-use crate::delegate_claude_cli::{done_args, started_args, target_of, DID_NOT_RUN};
+use crate::delegate_claude_cli::{done_args, limit_hit, started_args, target_of, DID_NOT_RUN};
 use crate::limits_ops::LimitsOps;
 use notchling_engine::delegate::deps::{ClaudeTarget, Deps};
 use notchling_engine::delegate::options::Tool;
@@ -37,6 +37,17 @@ pub struct Seat {
     call: ClaudeCall,
     target: ClaudeTarget,
     closed: Arc<AtomicBool>,
+    at_limit: Arc<AtomicBool>,
+}
+
+impl Seat {
+    pub(crate) fn target(&self) -> &ClaudeTarget {
+        &self.target
+    }
+
+    pub(crate) fn at_limit(&self) -> bool {
+        self.at_limit.load(Ordering::SeqCst)
+    }
 }
 
 impl Drop for Seat {
@@ -77,20 +88,23 @@ pub fn claim(call: &ClaudeCall, deps: &mut Deps, timeout: Duration) -> Result<Se
         return Err(Unseated::Refused(NO_ACCOUNT_NAMED.into()));
     };
     let closed = Arc::new(AtomicBool::new(false));
+    let at_limit = Arc::new(AtomicBool::new(false));
     deps.claude_target = Some(target.clone());
     let started = call.clone();
     deps.claude_started = Some(Arc::new(move |target, pid| {
         started(DELEGATE_CLAUDE_STARTED, &started_args(target, pid)).is_ok()
     }));
-    let (done, reported) = (call.clone(), closed.clone());
+    let (done, reported, full) = (call.clone(), closed.clone(), at_limit.clone());
     deps.claude_done = Some(Arc::new(move |target, outcome| {
         reported.store(true, Ordering::SeqCst);
+        full.store(limit_hit(outcome), Ordering::SeqCst);
         let _ = done(DELEGATE_CLAUDE_DONE, &done_args(target, outcome));
     }));
     Ok(Seat {
         call: call.clone(),
         target,
         closed,
+        at_limit,
     })
 }
 

@@ -8,6 +8,8 @@ pub mod delegate_agy_ops;
 pub mod delegate_checks;
 #[path = "claude_cli.rs"]
 pub mod delegate_claude_cli;
+#[path = "claude_failover.rs"]
+pub(crate) mod delegate_claude_failover;
 #[path = "claude_late.rs"]
 pub(crate) mod delegate_claude_late;
 #[path = "claude_ops.rs"]

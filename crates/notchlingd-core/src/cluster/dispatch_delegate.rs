@@ -1,13 +1,14 @@
 use crate::acting_ops::bad;
 use crate::cluster_node::DELEGATE_WAIT;
 use crate::contract::{self, Failure};
-use crate::delegate_claude_cli::is_auto;
+use crate::delegate_claude_cli::{is_auto, retry_args};
+use crate::delegate_claude_failover::{follow, NoSeat, Seats};
 use crate::delegate_claude_seat::{claim, ClaudeCall, Seat, Unseated};
 use crate::delegate_cli;
 use crate::layout::Layout;
 use notchling_cluster::shell_job::CODEX_DELEGATE;
 use notchling_engine::delegate::command::{self, Context};
-use notchling_engine::delegate::deps::Deps;
+use notchling_engine::delegate::deps::{ClaudeTarget, Deps};
 use notchling_engine::delegate::followup;
 use notchling_engine::delegate::options::{
     self, take_machine, to_args, Parsed, Tool, MAX_REMOTE_TIMEOUT_SECS,
@@ -22,7 +23,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const OUTPUT_CAP: usize = 256 * 1024;
 const NESTED_DEPTH: &str = "1";
@@ -36,6 +37,10 @@ pub trait DelegateRunner: Send + Sync {
 
     fn records(&self) -> Vec<Delegation> {
         Vec::new()
+    }
+
+    fn stopped(&self) -> bool {
+        false
     }
 }
 
@@ -110,6 +115,10 @@ impl DelegateRunner for RealDelegate {
         record::read_all(&self.records)
     }
 
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+
     fn run(&self, args: &[String]) -> (i32, String, String) {
         self.run_with_stop(args, self.stop.clone())
     }
@@ -159,34 +168,16 @@ fn unseated(job: &Parsed, unseated: Unseated) -> (i32, String, String) {
 }
 
 impl RealDelegate {
-    fn seat(
-        &self,
-        args: &[String],
-        deps: &mut Deps,
-    ) -> Result<Option<Seat>, (i32, String, String)> {
-        let Some(call) = &self.claude else {
-            return Ok(None);
-        };
-        let Ok(job) = options::parse(args, Path::new("/"), Some(&self.home)) else {
-            return Ok(None);
-        };
+    fn seated(&self, args: &[String]) -> Option<(&ClaudeCall, Parsed)> {
+        let call = self.claude.as_ref()?;
+        let job = options::parse(args, Path::new("/"), Some(&self.home)).ok()?;
         let ready = claims_account(job.options.tool.raw())
             && is_auto(job.account.as_deref())
             && Path::new(&job.options.folder).exists();
-        if !ready {
-            return Ok(None);
-        }
-        claim(call, deps, job.options.timeout)
-            .map(Some)
-            .map_err(|refused| unseated(&job, refused))
+        ready.then_some((call, job))
     }
 
-    fn run_with_stop(&self, args: &[String], stop: Arc<AtomicBool>) -> (i32, String, String) {
-        let mut deps = (self.make)(stop);
-        let _seat = match self.seat(args, &mut deps) {
-            Ok(seat) => seat,
-            Err(refused) => return refused,
-        };
+    fn run_once(&self, args: &[String], deps: Deps) -> (i32, String, String) {
         let ctx = Context {
             cwd: Path::new("/"),
             home: Some(&self.home),
@@ -197,6 +188,82 @@ impl RealDelegate {
         let code = command::run(args, &ctx, deps, &mut out, &mut err);
         let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
         (code, text(out), text(err))
+    }
+
+    fn run_with_stop(&self, args: &[String], stop: Arc<AtomicBool>) -> (i32, String, String) {
+        if self.stopped() {
+            let why = notchling_locale::delegate::quitting();
+            return (contract::BUSY, String::new(), format!("{why}\n"));
+        }
+        let mut deps = (self.make)(stop.clone());
+        let Some((call, job)) = self.seated(args) else {
+            return self.run_once(args, deps);
+        };
+        let started_at = Instant::now();
+        let seat = match claim(call, &mut deps, job.options.timeout) {
+            Ok(seat) => seat,
+            Err(refused) => return unseated(&job, refused),
+        };
+        let said = self.run_once(args, deps);
+        let first = said.0;
+        let mut seats = JobSeats {
+            real: self,
+            call,
+            base: to_args(&job),
+            stop,
+            seat: Some(seat),
+            next: None,
+            said,
+        };
+        let left = || job.options.timeout.saturating_sub(started_at.elapsed());
+        match follow(&mut seats, first, &left) {
+            Ok(_) => seats.said,
+            Err(full) => unseated(&job, full),
+        }
+    }
+}
+
+struct JobSeats<'a> {
+    real: &'a RealDelegate,
+    call: &'a ClaudeCall,
+    base: Vec<String>,
+    stop: Arc<AtomicBool>,
+    seat: Option<Seat>,
+    next: Option<(Seat, Deps)>,
+    said: (i32, String, String),
+}
+
+impl Seats for JobSeats<'_> {
+    type Full = Unseated;
+
+    fn at_limit(&mut self) -> Option<ClaudeTarget> {
+        let seat = self.seat.take()?;
+        let go_on = seat.at_limit() && !self.stop.load(Ordering::SeqCst);
+        go_on.then(|| seat.target().clone())
+    }
+
+    fn claim(&mut self, left: Duration) -> Result<ClaudeTarget, NoSeat<Unseated>> {
+        let mut deps = (self.real.make)(self.stop.clone());
+        deps.pool = None;
+        let seat = claim(self.call, &mut deps, left).map_err(|refused| match refused {
+            Unseated::Limit { .. } => NoSeat::Full(refused),
+            Unseated::Refused(_) => NoSeat::Other,
+        })?;
+        let target = seat.target().clone();
+        self.next = Some((seat, deps));
+        Ok(target)
+    }
+
+    fn give_back(&mut self, _unused: ClaudeTarget) {
+        self.next = None;
+    }
+
+    fn run(&mut self, _from: &ClaudeTarget, _to: ClaudeTarget, left: Duration) -> i32 {
+        if let Some((seat, deps)) = self.next.take() {
+            self.said = self.real.run_once(&retry_args(&self.base, left), deps);
+            self.seat = Some(seat);
+        }
+        self.said.0
     }
 }
 

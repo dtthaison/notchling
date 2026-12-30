@@ -737,6 +737,12 @@ pub mod words {
             MISTAKES_BRIEF_BASELINE.get()
         }
 
+        pub const MISTAKES_BRIEF_COMMIT: Text = Text(0x1e098880);
+
+        pub fn mistakes_brief_commit() -> &'static str {
+            MISTAKES_BRIEF_COMMIT.get()
+        }
+
         pub fn mistakes_brief_map(map: &str) -> String {
             crate::format(Text(0x1d5603b5), &[Arg::Str(map)])
         }
@@ -1283,9 +1289,10 @@ pub(super) const MODULE: Module = Module {
         ("inbox-mistakes-brief-proposal", Body::Parts(&[Part::Lit("Start from this change: "), Part::Str(0)])),
         ("inbox-mistakes-brief-examples", Body::Plain("Examples:")),
         ("inbox-mistakes-brief-accept", Body::Plain("Done when:")),
-        ("inbox-mistakes-brief-bad", Body::Plain("- a bad example that the new check fails on is committed with it")),
+        ("inbox-mistakes-brief-bad", Body::Plain("- a bad example that the new check fails on is added with it")),
         ("inbox-mistakes-brief-main", Body::Plain("- the check passes on main")),
         ("inbox-mistakes-brief-baseline", Body::Plain("- today's existing hits are fixed or listed as a baseline")),
+        ("inbox-mistakes-brief-commit", Body::Plain("Leave the change in the folder; Notchling commits it on this branch.")),
         ("inbox-mistakes-brief-map", Body::Parts(&[Part::Lit("The project's map: "), Part::Str(0)])),
         ("inbox-upgrade-title", Body::Parts(&[Part::Lit("Start upgrade? · "), Part::Str(0)])),
         ("inbox-upgrade-detail", Body::Parts(&[Part::Lit("Fills "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(". Size "), Part::Str(2), Part::Lit(". A builder makes the change on its own branch.")])),
@@ -1313,7 +1320,7 @@ pub(super) const MODULE: Module = Module {
         ("inbox-upgrade-brief-accept", Body::Plain("Done when:")),
         ("inbox-upgrade-brief-full", Body::Plain("- the project's full check set stays green")),
         ("inbox-upgrade-brief-flip", Body::Parts(&[Part::Lit("- Notchling scans the branch again and the scorecard item "), Part::Str(0), Part::Lit(" reads present; the job is not done until it does")])),
-        ("inbox-upgrade-brief-commit", Body::Plain("Commit the change on this branch. Notchling scans it and hands it to Delivery as a pull request.")),
+        ("inbox-upgrade-brief-commit", Body::Plain("Leave the change in the folder; Notchling commits it on this branch, scans it and hands it to Delivery as a pull request.")),
         ("inbox-upgrade-brief-packages", Body::Parts(&[Part::Lit("Packages: "), Part::Str(0)])),
         ("inbox-upgrade-brief-map", Body::Parts(&[Part::Lit("The project's map: "), Part::Str(0)])),
         ("inbox-bots-unreadable-title", Body::Parts(&[Part::Lit("Maintainer bots cannot read the usage of "), Part::Str(0)])),

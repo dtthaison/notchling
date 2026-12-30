@@ -4195,6 +4195,26 @@ pub mod words {
             CHECKS_UPGRADES_DIRTY.get()
         }
 
+        pub fn checks_upgrades_uncommitted(why: &str) -> String {
+            crate::format(Text(0x81def39a), &[Arg::Str(why)])
+        }
+
+        pub fn checks_commit_secret(files: &str) -> String {
+            crate::format(Text(0x77f98d87), &[Arg::Str(files)])
+        }
+
+        pub const CHECKS_COMMIT_MOVED: Text = Text(0x33bf8d06);
+
+        pub fn checks_commit_moved() -> &'static str {
+            CHECKS_COMMIT_MOVED.get()
+        }
+
+        pub const CHECKS_COMMIT_TOO_BIG: Text = Text(0xdc282cd8);
+
+        pub fn checks_commit_too_big() -> &'static str {
+            CHECKS_COMMIT_TOO_BIG.get()
+        }
+
         pub const CHECKS_UPGRADES_STOPPED: Text = Text(0xbeca01fc);
 
         pub fn checks_upgrades_stopped() -> &'static str {
@@ -5729,8 +5749,12 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-open", Body::Plain("A card for this upgrade is already open.")),
         ("settings-checks-upgrades-not-declinable", Body::Plain("An upgrade cannot be put off while running, after landing or while waiting for its first pull request.")),
         ("settings-checks-upgrades-unflipped", Body::Parts(&[Part::Str(0), Part::Lit(" is still not present.")])),
-        ("settings-checks-upgrades-no-commit", Body::Plain("The builder committed nothing.")),
+        ("settings-checks-upgrades-no-commit", Body::Plain("The builder changed nothing.")),
         ("settings-checks-upgrades-dirty", Body::Plain("The builder left changes it did not commit.")),
+        ("settings-checks-upgrades-uncommitted", Body::Parts(&[Part::Lit("Notchling couldn't commit the builder's change yet and tries again every 10 minutes: "), Part::Str(0)])),
+        ("settings-checks-commit-secret", Body::Parts(&[Part::Lit("The change seems to hold a secret, so Notchling did not commit it: "), Part::Str(0)])),
+        ("settings-checks-commit-moved", Body::Plain("The folder is no longer on the job's own branch, so Notchling did not commit the change.")),
+        ("settings-checks-commit-too-big", Body::Plain("The change is too big for Notchling to check, so it was not committed.")),
         ("settings-checks-upgrades-stopped", Body::Plain("The builder stopped unexpectedly.")),
         ("settings-checks-upgrades-put-off", Body::Plain("You chose Not Now for this job.")),
         ("settings-checks-upgrades-not-on-card", Body::Plain("This job is not on the setup card you allowed.")),

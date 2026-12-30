@@ -15,7 +15,7 @@ const FMT: &str = "rust.rustfmt";
 const DENY: &str = "rust.clippy-deny";
 const CLAUDE_OFF: &str = "Claude is off for delegated work in Settings → Delegation.";
 
-struct Seats {
+pub(super) struct Seats {
     refusal: Mutex<Option<Value>>,
     asked: Mutex<Vec<String>>,
 }
@@ -27,7 +27,7 @@ impl Seats {
     }
 }
 
-fn seats(refusal: Option<Value>) -> (Arc<Seats>, ClaudeCall) {
+pub(super) fn seats(refusal: Option<Value>) -> (Arc<Seats>, ClaudeCall) {
     let seats = Arc::new(Seats {
         refusal: Mutex::new(refusal),
         asked: Mutex::default(),
@@ -47,7 +47,11 @@ fn seats(refusal: Option<Value>) -> (Arc<Seats>, ClaudeCall) {
     (seats, call)
 }
 
-fn on_claude(limits: &Arc<Limits>, spawner: &Arc<FakeSpawner>, call: ClaudeCall) -> RealDelegate {
+pub(super) fn on_claude(
+    limits: &Arc<Limits>,
+    spawner: &Arc<FakeSpawner>,
+    call: ClaudeCall,
+) -> RealDelegate {
     let (inner, claude) = (limits.deps(true), spawner.clone());
     let binary = limits.root.join("claude");
     let make: MakeDeps = Arc::new(move |stop| {
@@ -60,7 +64,7 @@ fn on_claude(limits: &Arc<Limits>, spawner: &Arc<FakeSpawner>, call: ClaudeCall)
         .with_account(call)
 }
 
-fn built() -> FakeRun {
+pub(super) fn built() -> FakeRun {
     let mut run = FakeRun::ok(&[
         r#"{"type":"system","subtype":"init","tools":[],"mcp_servers":[]}"#,
         r#"{"type":"result","subtype":"success","is_error":false,"result":"Built."}"#,

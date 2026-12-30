@@ -5,11 +5,11 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const BRANCH: &str = "notchling-checks/one";
+pub(super) const BRANCH: &str = "notchling-checks/one";
 const IGNORES: &str = ".env\n*.log\n.DS_Store\n.venv/\n.secrets/\n.scratch/\ntarget/\n\
     node_modules/\n.next/\n__pycache__/\ndist/\nbuild/\nvendor/\n";
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -32,14 +32,14 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-struct Repo {
+pub(super) struct Repo {
     _tmp: TempDir,
-    project: PathBuf,
-    folder: PathBuf,
+    pub(super) project: PathBuf,
+    pub(super) folder: PathBuf,
 }
 
 impl Repo {
-    fn new(tag: &str) -> Repo {
+    pub(super) fn new(tag: &str) -> Repo {
         let tmp = TempDir::new(&format!("worktrees-{tag}"));
         let project = tmp.path("project");
         let folder = tmp.path("folders/one");
@@ -69,7 +69,7 @@ impl Repo {
         }
     }
 
-    fn with_worktree(tag: &str) -> Repo {
+    pub(super) fn with_worktree(tag: &str) -> Repo {
         let repo = Repo::new(tag);
         GitWorktrees
             .add(&repo.project, BRANCH, &repo.folder, BASE)

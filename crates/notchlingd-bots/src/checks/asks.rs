@@ -71,6 +71,10 @@ mod setup_seat_tests;
 #[path = "setup_claude_tests.rs"]
 mod setup_claude_tests;
 
+#[cfg(all(test, unix))]
+#[path = "setup_commit_tests.rs"]
+mod setup_commit_tests;
+
 #[path = "offers.rs"]
 pub(crate) mod offers;
 

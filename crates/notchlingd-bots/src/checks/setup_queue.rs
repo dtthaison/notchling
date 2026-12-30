@@ -391,7 +391,8 @@ impl ChecksOps {
         let Some(launcher) = self.mistakes.launcher.clone() else {
             return outcomes;
         };
-        if launcher.runner.get().is_none() || launcher.worktrees.get().is_none() {
+        let stopped = launcher.runner.get().is_none_or(|r| r.stopped());
+        if stopped || launcher.worktrees.get().is_none() {
             return outcomes;
         }
         loop {

@@ -1,10 +1,11 @@
 use super::committed;
+use crate::checks_mistakes_build::commit::{NotCommitted, Work};
 use crate::checks_mistakes_build::{local_clone, Worktrees};
 use crate::checks_ops::ChecksOps;
 use crate::contract::BUSY;
 use notchling_engine::delegate::outcome::from_json;
 use notchling_locale as t;
-use notchling_work::checks::upgrades::{job, Job, JobState, Jobs, Outcome, Row};
+use notchling_work::checks::upgrades::{job, Job, JobState, Jobs, Outcome, Row, Unread};
 use std::path::{Path, PathBuf};
 use std::sync::MutexGuard;
 
@@ -24,6 +25,49 @@ pub(crate) struct Ended {
     pub before: Option<Row>,
 }
 
+pub(crate) fn reason_for(job: &Job) -> String {
+    format!("upgrade {}", job.id)
+}
+
+struct Built<'a> {
+    project: &'a str,
+    job: &'a Job,
+    branch: &'a str,
+    folder: &'a Path,
+    base: Option<String>,
+}
+
+impl Built<'_> {
+    fn judge(self, trees: &dyn Worktrees, code: i32, err: &str) -> Outcome {
+        let work = Work {
+            project: Path::new(self.project),
+            folder: self.folder,
+            branch: self.branch,
+            base: self.base.as_deref(),
+            message: &reason_for(self.job),
+        };
+        let saved = match code {
+            0 => trees.commit(&work),
+            _ => Ok(()),
+        };
+        let Err(not) = saved else {
+            return committed(trees, self.project, self.folder, self.base, code, err);
+        };
+        let (error, again) = match not {
+            NotCommitted::Refused(why) => (why, false),
+            NotCommitted::Unread(why) => (t::settings::checks_upgrades_unread(&why), true),
+            NotCommitted::Unsaved(why) => (t::settings::checks_upgrades_uncommitted(&why), true),
+        };
+        Outcome {
+            code,
+            head: trees.head(self.folder),
+            error: Some(error),
+            after: None,
+            unread: again.then_some(Unread { base: self.base }),
+        }
+    }
+}
+
 pub(crate) fn caught<T>(run: impl FnOnce() -> T) -> Option<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).ok()
 }
@@ -35,13 +79,12 @@ impl Ended {
         self.code = code;
         self.never_ran = never_ran;
         self.refused = code == BUSY || never_ran;
-        self.err = match typed {
+        let said = match typed {
             _ if !never_ran && !err.trim().is_empty() => err,
             Some(outcome) => outcome.error.unwrap_or_default(),
             None => out,
-        }
-        .trim_end()
-        .to_string();
+        };
+        self.err = crate::search_redact::mask(said.trim_end());
     }
 
     pub fn save(
@@ -50,8 +93,14 @@ impl Ended {
         trees: &dyn Worktrees,
         clock: &dyn Fn() -> i64,
     ) -> Result<Row, String> {
-        let (folder, base) = (&self.folder, self.base.clone());
-        let judge = || committed(trees, &self.project, folder, base, self.code, &self.err);
+        let built = Built {
+            project: &self.project,
+            job: self.job,
+            branch: &self.branch,
+            folder: &self.folder,
+            base: self.base.clone(),
+        };
+        let judge = || built.judge(trees, self.code, &self.err);
         let outcome = caught(judge).unwrap_or_else(|| Outcome {
             code: -1,
             head: None,
@@ -155,8 +204,14 @@ impl ChecksOps {
             else {
                 continue;
             };
-            let folder = Path::new(&builder.folder);
-            let mut outcome = committed(trees.as_ref(), &row.project, folder, unread.base, 0, "");
+            let built = Built {
+                project: &row.project,
+                job,
+                branch: &builder.branch,
+                folder: Path::new(&builder.folder),
+                base: unread.base,
+            };
+            let mut outcome = built.judge(trees.as_ref(), 0, "");
             let now = (self.clock)();
             if outcome.unread.is_some() {
                 if now - row.updated_ms < JUDGE_MS {

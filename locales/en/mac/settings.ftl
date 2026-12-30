@@ -2118,8 +2118,14 @@ settings-checks-upgrades-done = This upgrade is already done or waiting to land.
 settings-checks-upgrades-open = A card for this upgrade is already open.
 settings-checks-upgrades-not-declinable = An upgrade cannot be put off while running, after landing or while waiting for its first pull request.
 settings-checks-upgrades-unflipped = { $item } is still not present.
-settings-checks-upgrades-no-commit = The builder committed nothing.
+settings-checks-upgrades-no-commit = The builder changed nothing.
 settings-checks-upgrades-dirty = The builder left changes it did not commit.
+# Shown for an upgrade whose change Notchling could not save on its branch. $why is the reason git gave.
+settings-checks-upgrades-uncommitted = Notchling couldn't commit the builder's change yet and tries again every 10 minutes: { $why }
+# Why Notchling did not commit what a builder left in its folder. $files lists the files, like: .env, config/key.pem.
+settings-checks-commit-secret = The change seems to hold a secret, so Notchling did not commit it: { $files }
+settings-checks-commit-moved = The folder is no longer on the job's own branch, so Notchling did not commit the change.
+settings-checks-commit-too-big = The change is too big for Notchling to check, so it was not committed.
 settings-checks-upgrades-stopped = The builder stopped unexpectedly.
 settings-checks-upgrades-put-off = You chose Not Now for this job.
 settings-checks-upgrades-not-on-card = This job is not on the setup card you allowed.

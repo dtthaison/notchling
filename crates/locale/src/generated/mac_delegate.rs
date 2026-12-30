@@ -165,6 +165,12 @@ pub mod words {
             crate::format(Text(0xa5b38c95), &[Arg::Str(from), Arg::Str(to)])
         }
 
+        pub const QUITTING: Text = Text(0xea5e1daa);
+
+        pub fn quitting() -> &'static str {
+            QUITTING.get()
+        }
+
         pub fn agy_account_used(email: &str) -> String {
             crate::format(Text(0x1332bf00), &[Arg::Str(email)])
         }
@@ -751,6 +757,7 @@ pub(super) const MODULE: Module = Module {
         ("delegate-claude-more", Body::Plain("Turn on Use for delegated work for more accounts in Settings → Delegation.")),
         ("delegate-followup-account-gone", Body::Plain("The account this job ran on can't take it now. Pass --account auto to use another one.")),
         ("delegate-claude-retried", Body::Parts(&[Part::Lit("Claude hit its limit on "), Part::Str(0), Part::Lit("; trying "), Part::Str(1), Part::Lit(".")])),
+        ("delegate-quitting", Body::Plain("Notchling is quitting, so this job did not start.")),
         ("delegate-agy-account-used", Body::Parts(&[Part::Lit("Running on the Antigravity login "), Part::Str(0), Part::Lit(".")])),
         ("delegate-agy-retried", Body::Parts(&[Part::Lit("Antigravity hit its limit on "), Part::Str(0), Part::Lit("; moving to "), Part::Str(1), Part::Lit(".")])),
         ("delegate-agy-limit-hit", Body::Parts(&[Part::Lit("Antigravity hit its limit on "), Part::Str(0), Part::Lit(".")])),

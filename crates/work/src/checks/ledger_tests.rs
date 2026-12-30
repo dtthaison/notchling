@@ -373,6 +373,20 @@ fn brief_carries_fingerprint_examples_and_acceptance() {
 }
 
 #[test]
+fn the_brief_leaves_the_commit_to_notchling() {
+    let dir = temp("brief-commit");
+    let ledger = Ledger::new(&dir);
+    let print = tool_code("clippy", "needless_borrow");
+    ledger.record("me/app", &print, hit(T0, "a"), T0).unwrap();
+    let row = ledger.get("me/app", "clippy:needless_borrow").unwrap();
+    let text = brief(&row, None, T0);
+    let ours = "Leave the change in the folder; Notchling commits it";
+    assert!(text.contains(ours), "{text}");
+    let rest = text.replace(ours, "");
+    assert!(!rest.to_lowercase().contains("commit"), "{rest}");
+}
+
+#[test]
 fn train_ejections_and_guard_blocks_become_hits() {
     use crate::delivery::train::history::{Event, Kind as TrainKind};
     let mut event = Event {

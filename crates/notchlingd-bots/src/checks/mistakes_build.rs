@@ -12,6 +12,11 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 
+#[path = "worktree_commit.rs"]
+pub mod commit;
+
+use commit::{NotCommitted, Work};
+
 pub const WORKTREES: &str = "checks/worktrees";
 pub const ROLE: &str = "code";
 pub const TOOLS: [&str; 3] = ["codex", "agy", "claude"];
@@ -139,6 +144,9 @@ pub trait Worktrees: Send + Sync {
     }
     fn changed(&self, folder: &Path) -> Result<bool, String> {
         Ok(!self.clean(folder))
+    }
+    fn commit(&self, _work: &Work<'_>) -> Result<(), NotCommitted> {
+        Ok(())
     }
     fn tree(&self, _repo: &Path, _rev: &str) -> Option<Box<dyn Files>> {
         None
@@ -329,10 +337,13 @@ fn git_within(dir: &Path, args: &[&std::ffi::OsStr], secs: u64) -> Result<String
 }
 
 fn git_bytes(dir: &Path, args: &[&std::ffi::OsStr], secs: u64) -> Result<Vec<u8>, String> {
-    let mut child = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
+    let mut git = Command::new("git");
+    git.arg("-C").arg(dir).args(args);
+    run_git(git, secs, usize::MAX)
+}
+
+fn run_git(mut git: Command, secs: u64, max: usize) -> Result<Vec<u8>, String> {
+    let mut child = git
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -343,7 +354,9 @@ fn git_bytes(dir: &Path, args: &[&std::ffi::OsStr], secs: u64) -> Result<Vec<u8>
     std::thread::spawn(move || {
         let mut out = Vec::new();
         if let Some(mut stdout) = stdout {
-            let _ = stdout.read_to_end(&mut out);
+            let most = (max as u64).saturating_add(1);
+            let _ = stdout.by_ref().take(most).read_to_end(&mut out);
+            let _ = std::io::copy(&mut stdout, &mut std::io::sink());
         }
         let _ = tx.send(out);
     });
@@ -477,6 +490,10 @@ impl Worktrees for GitWorktrees {
             .map(|out| !out.trim().is_empty())
     }
 
+    fn commit(&self, work: &Work<'_>) -> Result<(), NotCommitted> {
+        commit::commit(work, &[])
+    }
+
     fn tree(&self, repo: &Path, rev: &str) -> Option<Box<dyn Files>> {
         Some(Box::new(GitTree {
             repo: repo.to_path_buf(),
@@ -579,7 +596,11 @@ pub fn folder_for(data_dir: &Path, branch: &str) -> PathBuf {
 }
 
 pub fn delegate_args(pick: &Pick, folder: &Path, brief: &Path, fingerprint: &str) -> Vec<String> {
-    delegate_args_for(pick, folder, brief, format!("make {fingerprint} a check"))
+    delegate_args_for(pick, folder, brief, reason_for(fingerprint))
+}
+
+fn reason_for(fingerprint: &str) -> String {
+    format!("make {fingerprint} a check")
 }
 
 pub fn delegate_args_for(pick: &Pick, folder: &Path, brief: &Path, reason: String) -> Vec<String> {
@@ -739,11 +760,26 @@ impl Launcher {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         worktrees.add(&root, branch, folder, BASE)?;
+        let base = worktrees.head(folder);
         let args = delegate_args(pick, folder, brief, &row.fingerprint);
         let (project, fingerprint) = (row.project.clone(), row.fingerprint.clone());
         let (folder, mine) = (folder.to_path_buf(), branch.to_string());
         let handle = std::thread::spawn(move || {
-            let (code, _, err) = runner.run(&args);
+            let (mut code, _, mut err) = runner.run(&args);
+            if code == 0 && runner.stopped() {
+                (code, err) = (-1, t::settings::checks_upgrades_stopped().to_string());
+            }
+            let work = Work {
+                project: &root,
+                folder: &folder,
+                branch: &mine,
+                base: base.as_deref(),
+                message: &reason_for(&fingerprint),
+            };
+            let saved = match code {
+                0 => worktrees.commit(&work),
+                _ => Ok(()),
+            };
             let head = worktrees.head(&folder);
             let _ = ledger.update(&project, &fingerprint, |row| {
                 let Some(builder) = row.builder.as_mut().filter(|b| b.branch == mine) else {
@@ -751,7 +787,10 @@ impl Launcher {
                 };
                 builder.code = Some(code);
                 builder.head = head;
-                if code == 0 {
+                if let Err(not) = saved {
+                    builder.state = BuildState::Failed;
+                    builder.error = Some(not.why());
+                } else if code == 0 {
                     builder.state = BuildState::Done;
                 } else {
                     builder.state = BuildState::Failed;

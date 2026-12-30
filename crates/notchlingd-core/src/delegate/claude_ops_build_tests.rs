@@ -20,13 +20,38 @@ fn builds(tag: &str, lanes: Vec<LaneInfo>, enabled: &[&str]) -> Builds {
     std::fs::create_dir_all(s.dir.join("work")).unwrap();
     std::fs::write(s.dir.join("brief.md"), "build this").unwrap();
     let spawner = Arc::new(FakeSpawner::new());
+    spawner.push(built());
+    Builds { s, spawner }
+}
+
+const INIT: &str = r#"{"type":"system","subtype":"init","tools":[],"mcp_servers":[]}"#;
+const LIMIT: &str = "Claude AI usage limit reached|1800086400";
+
+fn built() -> FakeRun {
     let mut run = FakeRun::ok(&[
-        r#"{"type":"system","subtype":"init","tools":[],"mcp_servers":[]}"#,
+        INIT,
         r#"{"type":"result","subtype":"success","is_error":false,"result":"Built."}"#,
     ]);
     run.pid = Some(CHILD);
-    spawner.push(run);
-    Builds { s, spawner }
+    run
+}
+
+fn at_limit() -> FakeRun {
+    let said = json!({"type": "result", "subtype": "success", "is_error": true, "result": LIMIT});
+    let mut run = FakeRun::ok(&[INIT, &said.to_string()]);
+    run.exit.code = Some(1);
+    run.pid = Some(CHILD);
+    run
+}
+
+fn after_limits(tag: &str, hits: usize) -> Builds {
+    let mut b = builds(tag, vec![lane("b")], &["a", "b"]);
+    b.spawner = Arc::new(FakeSpawner::new());
+    for _ in 0..hits {
+        b.spawner.push(at_limit());
+    }
+    b.spawner.push(built());
+    b
 }
 
 impl Builds {
@@ -232,4 +257,83 @@ fn a_build_on_another_tool_claims_no_account() {
     }
     assert!(b.s.jobs().is_empty());
     assert!(!claude_log::path(&b.s.dir).exists());
+}
+
+#[test]
+fn a_build_whose_account_is_out_goes_on_with_the_next_one() {
+    let b = after_limits("next-account", 1);
+    let (code, out, err) = b.delegate(true).run(&b.args("claude"));
+    assert_eq!(code, 0, "{out} {err}");
+    assert_eq!(from_json(&out).unwrap().reply, "Built.");
+    assert!(!format!("{out}{err}").contains("limit"), "{out} {err}");
+    let specs = b.spawner.specs();
+    let dirs: Vec<Option<String>> = specs.iter().map(config_dir).collect();
+    assert_eq!(dirs, [Some(lane("b").path), None]);
+    assert_eq!(specs[0].cwd, specs[1].cwd);
+    b.untouched("next-account");
+}
+
+#[test]
+fn a_build_that_finds_every_account_out_never_started() {
+    let b = after_limits("all-accounts-out", 2);
+    let (code, out, err) = b.delegate(true).run(&b.args("claude"));
+    assert_eq!(code, 1, "{out} {err}");
+    let said = from_json(&out).expect("an outcome");
+    assert_eq!(said.code.as_deref(), Some("no_room"));
+    assert!(said.never_started(), "{out}");
+    assert!(err.contains("at its limit"), "{err}");
+    assert_eq!(b.spawner.specs().len(), 2);
+    b.untouched("all-accounts-out");
+}
+
+#[test]
+fn a_build_offered_the_account_that_is_out_ends_with_its_limit() {
+    let b = after_limits("same-account", 1);
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let call: ClaudeCall = Arc::new(move |op, args| {
+        seen.lock().unwrap().push((op.to_string(), args.clone()));
+        Ok(json!({"id": "a", "email": "a***@x***.com", "job": "job-1", "masked": true}))
+    });
+    let home = b.s.dir.join("home");
+    let real = RealDelegate::with_deps(b.s.dir.join("records"), home, b.make()).with_account(call);
+    let (code, out, _) = real.run(&b.args("claude"));
+    assert_eq!(code, 1, "{out}");
+    let said = from_json(&out).expect("an outcome");
+    assert!(!said.never_started(), "{out}");
+    assert_eq!(said.error.as_deref(), Some(LIMIT));
+    assert_eq!(b.spawner.specs().len(), 1);
+    let asked = asked.lock().unwrap();
+    let ops: Vec<&str> = asked.iter().map(|(op, _)| op.as_str()).collect();
+    let (claim, done) = (DELEGATE_CLAUDE_ACCOUNT, "delegate.claude_done");
+    let wanted = [claim, DELEGATE_CLAUDE_STARTED, done, claim, done];
+    assert_eq!(ops, wanted);
+    assert_eq!(asked[4].1["error"], "The job did not run.");
+}
+
+#[test]
+fn a_stopped_delegate_ends_its_run_and_starts_no_other() {
+    let b = builds("stopped", vec![lane("b")], &["b"]);
+    let mut held = FakeRun::held(&[INIT]);
+    held.pid = Some(CHILD);
+    let spawner = Arc::new(FakeSpawner::new());
+    spawner.push(held);
+    let b = Builds { s: b.s, spawner };
+    let real = Arc::new(b.delegate(true));
+    let (tx, ended) = std::sync::mpsc::channel();
+    let (runner, args) = (real.clone(), b.args("claude"));
+    b.spawner.on_spawn(Box::new({
+        let real = real.clone();
+        move || real.stop()
+    }));
+    std::thread::spawn(move || tx.send(runner.run(&args)));
+    let wait = std::time::Duration::from_secs(15);
+    let (code, out, _) = ended.recv_timeout(wait).expect("the run outlived the stop");
+    assert_ne!(code, 0, "{out}");
+    let (code, _, err) = real.run(&b.args("claude"));
+    assert_eq!(code, crate::contract::BUSY);
+    assert!(err.contains("quitting"), "{err}");
+    assert_eq!(b.spawner.specs().len(), 1);
+    assert_eq!(b.s.jobs().len(), 1);
+    b.untouched("stopped");
 }
