@@ -1,6 +1,6 @@
 use super::super::deps::Deps;
 use super::super::options::{Options, Tool};
-use super::super::outcome::Outcome;
+use super::super::outcome::{Outcome, LOGIN_NOT_PREPARED, NO_ROOM};
 use super::super::pool::{self, PoolAccount};
 use super::super::quota::{self, Verdict};
 use super::super::quota_switch::{seat_dir, try_gate, AccountQuota, Progress, Report};
@@ -168,7 +168,7 @@ pub(super) fn run(
                 ),
                 None => crate::words::delegate::pool_none_has_room().into(),
             });
-            outcome.code = Some("no_room".into());
+            outcome.code = Some(NO_ROOM.into());
             outcome
         } else if options.timeout.is_zero() {
             let mut outcome = Outcome::new(options.tool);
@@ -198,7 +198,7 @@ pub(super) fn run(
                         &mut restart,
                         err,
                     );
-                    if out.code.as_deref() == Some("login_prepare_failed") {
+                    if out.code.as_deref() == Some(LOGIN_NOT_PREPARED) {
                         if let (Some(switch), Some((from, model))) =
                             (&deps.quota_switch, moved_from)
                         {
@@ -388,7 +388,7 @@ pub(super) fn run(
                 switch.unmoved(options.tool, &from.account, model, deadline);
             }
         } else if let Progress::NoRoom { tried: all } = progress {
-            outcome.code = Some("no_room".into());
+            outcome.code = Some(NO_ROOM.into());
             for id in all {
                 if !tried.contains(&id) {
                     skipped.push(crate::words::delegate::seat_unavailable(&id));

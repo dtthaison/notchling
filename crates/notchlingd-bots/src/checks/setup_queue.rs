@@ -202,14 +202,18 @@ impl SetupQueue {
         let mut claimed = self.hold();
         claimed.remove(&(project.to_string(), job_id.to_string()));
         let mut rows = self.read()?;
-        if let Some(row) = rows
-            .iter_mut()
-            .find(|r| r.project == project && r.job == job_id && r.state == QueueState::Started)
+        if let Some(pos) = rows
+            .iter()
+            .position(|r| r.project == project && r.job == job_id && r.state == QueueState::Started)
         {
+            let row = &mut rows[pos];
             row.state = QueueState::Pending;
             row.branch = None;
             row.error = error;
             row.leftover = leftover.or(row.leftover.take());
+            if row.error.is_some() {
+                rows[pos..].rotate_left(1);
+            }
             self.write(&rows)?;
         }
         Ok(())

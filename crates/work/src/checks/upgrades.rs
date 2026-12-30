@@ -554,6 +554,30 @@ impl Jobs {
         })
     }
 
+    pub fn undo_start(
+        &self,
+        project: &str,
+        job: &Job,
+        branch: &str,
+        before: Option<Row>,
+    ) -> Result<(), String> {
+        let _held = self.guard();
+        let mut rows = self.load()?;
+        let id = row_id(project, &job.id);
+        let started = rows.get(&id).is_some_and(|row| {
+            row.state == JobState::Running
+                && row.builder.as_ref().is_some_and(|b| b.branch == branch)
+        });
+        if !started {
+            return Err(t::settings::checks_upgrades_taken().to_string());
+        }
+        match before {
+            Some(before) => rows.insert(id, before),
+            None => rows.remove(&id),
+        };
+        self.write(&rows)
+    }
+
     pub fn decline(&self, project: &str, job: &Job, now_ms: i64) -> Result<Row, String> {
         self.put(project, job, |row| {
             match row.state {

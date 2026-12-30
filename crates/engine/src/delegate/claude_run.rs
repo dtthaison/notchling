@@ -487,6 +487,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     }
     if deps.claude_target.is_none() {
         o.error = Some(NO_ACCOUNT.into());
+        o.code = Some(super::outcome::NO_ACCOUNT.into());
         return o;
     }
     let Some(claude) = &deps.claude_binary else {

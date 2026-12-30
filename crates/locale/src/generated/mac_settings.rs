@@ -4245,6 +4245,10 @@ pub mod words {
             CHECKS_UPGRADES_NO_DELEGATE.get()
         }
 
+        pub fn checks_upgrades_no_room(why: &str) -> String {
+            crate::format(Text(0x4742a5ac), &[Arg::Str(why)])
+        }
+
         pub const CHECKS_UPGRADES_ANSWER: Text = Text(0x355d75c9);
 
         pub fn checks_upgrades_answer() -> &'static str {
@@ -5736,6 +5740,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-no-data", Body::Plain("Checks has no data folder.")),
         ("settings-checks-upgrades-no-builder", Body::Plain("No builder on this daemon.")),
         ("settings-checks-upgrades-no-delegate", Body::Plain("No delegate on this daemon.")),
+        ("settings-checks-upgrades-no-room", Body::Parts(&[Part::Lit("No account can run this job now: "), Part::Str(0)])),
         ("settings-checks-upgrades-answer", Body::Plain("The answer is start, not_now or open.")),
         ("settings-checks-upgrades-needs-job", Body::Parts(&[Part::Str(0), Part::Lit(" needs a job id.")])),
         ("settings-checks-upgrades-unknown", Body::Parts(&[Part::Lit("No upgrade job "), Part::Str(0), Part::Lit(".")])),

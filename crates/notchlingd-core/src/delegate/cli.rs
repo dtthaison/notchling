@@ -608,11 +608,20 @@ pub fn models(args: &[String]) -> i32 {
     let Some((layout, folders)) = setup(json) else {
         return contract::FAILED;
     };
-    let mut deps = real::deps(&folders, Arc::new(AtomicBool::new(false)));
-    let socket = quota_switch(&layout, &folders);
+    let deps = pool_deps(&layout, &folders, Arc::new(AtomicBool::new(false)));
+    listing(args, json, &deps)
+}
+
+pub fn pool_deps(
+    layout: &Layout,
+    folders: &Folders,
+    stop: Arc<AtomicBool>,
+) -> notchling_engine::delegate::deps::Deps {
+    let mut deps = real::deps(folders, stop);
+    let socket = quota_switch(layout, folders);
     deps.quota_switch = Some(socket.clone());
     deps.pool = Some(socket);
-    listing(args, json, &deps)
+    deps
 }
 
 pub(crate) fn quota_switch(layout: &Layout, folders: &Folders) -> Arc<SocketQuota> {

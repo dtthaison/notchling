@@ -3,6 +3,10 @@ use super::options::Tool;
 use serde_json::json;
 use std::collections::BTreeMap;
 
+pub const NO_ROOM: &str = "no_room";
+pub const LOGIN_NOT_PREPARED: &str = "login_prepare_failed";
+pub const NO_ACCOUNT: &str = "no_account";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
     pub tool: Tool,
@@ -194,6 +198,12 @@ impl Outcome {
             self.checks = Some(summary);
             self.needs_checks = true;
         }
+    }
+
+    pub fn never_started(&self) -> bool {
+        let refused = [NO_ROOM, LOGIN_NOT_PREPARED, NO_ACCOUNT];
+        self.attempt_accounts.is_empty()
+            && self.code.as_deref().is_some_and(|c| refused.contains(&c))
     }
 
     pub fn exit_code(&self) -> i32 {
@@ -447,6 +457,23 @@ pub fn to_json(o: &Outcome) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_typed_refusal_before_any_run_never_started() {
+        let mut o = Outcome::new(Tool::Codex);
+        o.error = Some("no_room".into());
+        assert!(!o.never_started(), "the words of an error are not typed");
+        for code in [NO_ROOM, LOGIN_NOT_PREPARED, NO_ACCOUNT] {
+            o.code = Some(code.into());
+            o.attempt_accounts.clear();
+            assert!(from_json(&to_json(&o)).unwrap().never_started(), "{code}");
+            o.attempt_accounts.push("a".into());
+            assert!(!from_json(&to_json(&o)).unwrap().never_started(), "{code}");
+        }
+        o.attempt_accounts.clear();
+        o.code = Some("checks_failed".into());
+        assert!(!o.never_started());
+    }
 
     #[test]
     fn what_to_json_says_renders_to_the_same_plain_text() {

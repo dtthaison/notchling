@@ -2129,6 +2129,8 @@ settings-checks-upgrades-no-fit = { $job } does not fit this project.
 settings-checks-upgrades-no-data = Checks has no data folder.
 settings-checks-upgrades-no-builder = No builder on this daemon.
 settings-checks-upgrades-no-delegate = No delegate on this daemon.
+# Why an upgrade job waits: every model it could run on is at its limit. $why lists each model with its reason, like: gpt-6-sol: limit reached, resets in 2h 5m; opus: no account has room.
+settings-checks-upgrades-no-room = No account can run this job now: { $why }
 settings-checks-upgrades-answer = The answer is start, not_now or open.
 settings-checks-upgrades-needs-job = { $op } needs a job id.
 settings-checks-upgrades-unknown = No upgrade job { $job }.

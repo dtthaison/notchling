@@ -1,4 +1,6 @@
+use crate::bots_review_real::MakeDeps;
 use crate::cluster_dispatch_delegate::DelegateRunner;
+use notchling_locale as t;
 use notchling_work::checks::files::{kept_path, rebuilt, Files, Listing, MAX_READ};
 use notchling_work::checks::ledger::{branch_for, BuildState, Builder, Ledger, Row};
 use std::cell::RefCell;
@@ -19,20 +21,33 @@ pub type Pick = (String, String, String);
 
 pub trait Picker: Send + Sync {
     fn picks(&self, role: &str) -> Vec<Pick>;
+    fn with_room(&self, role: &str) -> Result<Vec<Pick>, String> {
+        Ok(self.picks(role))
+    }
     fn turned_off(&self) -> bool {
         false
     }
 }
 
 pub struct PoolPicker {
-    make: crate::bots_review_real::MakeDeps,
+    make: MakeDeps,
+    pooled: MakeDeps,
 }
 
 impl PoolPicker {
-    pub fn new(folders: notchling_engine::delegate::real::Folders) -> PoolPicker {
-        PoolPicker {
-            make: Arc::new(move |stop| notchling_engine::delegate::real::deps(&folders, stop)),
-        }
+    pub fn new(
+        layout: &crate::layout::Layout,
+        folders: notchling_engine::delegate::real::Folders,
+    ) -> PoolPicker {
+        let (layout, own) = (layout.clone(), folders.clone());
+        PoolPicker::with_deps(
+            Arc::new(move |stop| notchling_engine::delegate::real::deps(&own, stop)),
+            Arc::new(move |stop| crate::delegate_cli::pool_deps(&layout, &folders, stop)),
+        )
+    }
+
+    pub fn with_deps(make: MakeDeps, pooled: MakeDeps) -> PoolPicker {
+        PoolPicker { make, pooled }
     }
 }
 
@@ -41,6 +56,13 @@ impl Picker for PoolPicker {
         let deps = (self.make)(Arc::new(std::sync::atomic::AtomicBool::new(false)));
         let roles = notchling_engine::catalog::roles::Roles::load(deps.catalog_file.as_deref());
         notchling_engine::delegate::role_models::find(role, &roles, &deps).picks
+    }
+
+    fn with_room(&self, role: &str) -> Result<Vec<Pick>, String> {
+        let deps = (self.pooled)(Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        let roles = notchling_engine::catalog::roles::Roles::load(deps.catalog_file.as_deref());
+        notchling_engine::delegate::role_models::room::with_room(role, &roles, &deps)
+            .map_err(|why| t::settings::checks_upgrades_no_room(&why.join("; ")))
     }
 
     fn turned_off(&self) -> bool {
@@ -575,11 +597,18 @@ impl Launcher {
         }
     }
 
-    pub fn pick(&self, tool: Option<&str>) -> Result<Pick, String> {
+    fn pool(&self) -> Result<&Arc<dyn Picker>, String> {
         self.picker
             .get()
             .ok_or_else(|| "no Delegation pool on this daemon".to_string())
-            .and_then(|picker| pick_of(&picker.picks(ROLE), tool))
+    }
+
+    pub fn pick(&self, tool: Option<&str>) -> Result<Pick, String> {
+        pick_of(&self.pool()?.picks(ROLE), tool)
+    }
+
+    pub fn pick_with_room(&self, tool: Option<&str>) -> Result<Pick, String> {
+        pick_of(&self.pool()?.with_room(ROLE)?, tool)
     }
 
     pub fn turned_off(&self) -> bool {

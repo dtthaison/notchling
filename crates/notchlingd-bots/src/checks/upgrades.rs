@@ -502,7 +502,7 @@ impl ChecksOps {
         };
         let clone = local_clone(Path::new(root)).ok_or_else(|| refuse(no_clone(root)))?;
         let pick = launcher
-            .pick(tool)
+            .pick_with_room(tool)
             .map_err(|why| match launcher.turned_off() {
                 true => refuse(why),
                 false => later(why, None),
@@ -571,7 +571,7 @@ impl ChecksOps {
         let saved = save_brief(&data_dir, root, job, &text).map_err(|e| later(e, undo()))?;
         let put_off = |row: &Row| {
             let since = previous.as_ref() != Some(row);
-            queued.is_some() && row.state == JobState::Declined && since
+            row.state == JobState::Declined && since
         };
         let row = store
             .start_with(root, job, before, now, put_off, |_| Builder {
@@ -590,7 +590,8 @@ impl ChecksOps {
                 (left, NotStarted::Store(why)) => later(why, left),
                 (_, NotStarted::Refused(why)) => NoStart::Never(ApiError::bad_request(why)),
             })?;
-        let args = delegate_args_for(&pick, &folder, &saved, format!("upgrade {}", job.id));
+        let mut args = delegate_args_for(&pick, &folder, &saved, format!("upgrade {}", job.id));
+        args.push("--json".to_string());
         let clock = self.clock.clone();
         let weak_ops = self.me.clone();
         let mut ended = judge::Ended {
@@ -601,10 +602,13 @@ impl ChecksOps {
             base,
             code: -1,
             err: t::settings::checks_upgrades_stopped().to_string(),
+            refused: false,
+            queued: queued.is_some(),
+            before: previous,
         };
         let handle = std::thread::spawn(move || {
-            if let Some((code, _, err)) = judge::caught(|| runner.run(&args)) {
-                (ended.code, ended.err) = (code, err);
+            if let Some(said) = judge::caught(|| runner.run(&args)) {
+                ended.hear(said);
             }
             match weak_ops.upgrade() {
                 Some(ops) => ops.job_ended(&store, worktrees.as_ref(), ended),

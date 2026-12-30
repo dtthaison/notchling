@@ -343,6 +343,28 @@ fn a_start_tells_a_refusal_from_a_store_that_failed() {
 }
 
 #[test]
+fn a_start_is_undone_only_while_its_own_builder_runs() {
+    let store = Jobs::new(&temp("undo-start"));
+    let deny = job("rust.cargo-deny").unwrap_or_else(|| panic!("job"));
+    let start = |branch: &str| {
+        let plan = |_: &Row| builder(branch);
+        let started = store.start_with("p", deny, ItemState::Missing, T0, |_| false, plan);
+        started.unwrap_or_else(|_| panic!("started"));
+    };
+    let undo = |branch: &str, before| store.undo_start("p", deny, branch, before);
+    start("b");
+    assert!(undo("another", None).is_err());
+    assert_eq!(undo("b", None), Ok(()));
+    assert_eq!(store.get("p", &deny.id), None);
+
+    let before = store.refuse("p", deny, "no", T0).unwrap();
+    start("b2");
+    assert_eq!(undo("b2", Some(before.clone())), Ok(()));
+    assert_eq!(store.get("p", &deny.id), Some(before));
+    assert!(undo("b2", None).is_err(), "nothing runs");
+}
+
+#[test]
 fn a_commit_that_was_not_read_waits_for_its_judgement() {
     let dir = temp("unread");
     let store = Jobs::new(&dir);

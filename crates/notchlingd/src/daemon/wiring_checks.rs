@@ -73,6 +73,7 @@ impl Wired {
             Arc::new(crate::cluster_dispatch_delegate::RealDelegate::new(layout)),
             Arc::new(crate::checks_mistakes_build::GitWorktrees),
             Arc::new(crate::checks_mistakes_build::PoolPicker::new(
+                layout,
                 crate::delegate_cli::folders(
                     layout,
                     &notchling_platform::paths::home().unwrap_or_else(|| layout.home()),
@@ -97,6 +98,7 @@ impl Wired {
             Arc::new(crate::checks_corrections::DelegateClassifier::new(
                 Arc::new(crate::cluster_dispatch_delegate::RealDelegate::new(layout)),
                 Arc::new(crate::checks_mistakes_build::PoolPicker::new(
+                    layout,
                     crate::delegate_cli::folders(
                         layout,
                         &notchling_platform::paths::home().unwrap_or_else(|| layout.home()),

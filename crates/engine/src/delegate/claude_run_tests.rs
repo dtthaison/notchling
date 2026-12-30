@@ -135,6 +135,7 @@ fn nothing_runs_without_an_account_a_binary_or_a_known_effort() {
     let mut rig = rig(AcpFake::new());
     let outcome = run(&rig.options(Tool::Claude, "x"), &rig.deps);
     assert_eq!(outcome.error.as_deref(), Some(NO_ACCOUNT));
+    assert!(outcome.never_started());
     rig.deps.claude_target = Some(target(None));
     rig.deps.claude_binary = None;
     let outcome = run(&rig.options(Tool::Claude, "x"), &rig.deps);

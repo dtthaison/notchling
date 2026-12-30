@@ -43,11 +43,12 @@ fn still_waits(r: &Rig, jobs: &[&str], why: &str) {
     assert!(kept.iter().all(|w| w.state == QueueState::Pending));
     assert!(Jobs::new(&r.data).read(None).unwrap().is_empty());
     let list = listed(r);
-    let said = list["waiting"][0]["error"].as_str().unwrap_or_default();
+    let (tried, others) = kept.split_last().unwrap();
+    let said = tried.error.as_deref().unwrap_or_default();
     assert!(said.contains(why), "{list}");
-    assert!(kept[1..].iter().all(|w| w.error.is_none()), "{list}");
+    assert!(others.iter().all(|w| w.error.is_none()), "{list}");
     let text = crate::checks_upgrades_cli::text_for(&list);
-    assert!(text.contains(&format!("{}  waiting  {said}", jobs[0])));
+    assert!(text.contains(&format!("{}  waiting  {said}", tried.job)));
 }
 
 #[test]
@@ -62,7 +63,7 @@ fn a_worktree_that_was_not_added_drops_no_yes() {
     std::fs::write(&lock, "").unwrap();
     r.checks.sweep_upgrades();
     assert!(builder.jobs().is_empty());
-    still_waits(&r, &[FMT, DENY], "git worktree add");
+    still_waits(&r, &[DENY, FMT], "git worktree add");
 
     std::fs::remove_file(&lock).unwrap();
     r.checks.sweep_upgrades();
@@ -114,7 +115,7 @@ fn accounts_without_room_drop_no_yes() {
     let (ops, pool) = with_pool(&r, &builder, false);
     ops.sweep_upgrades();
     assert!(r.trees.added.lock().unwrap().is_empty());
-    still_waits(&r, &[FMT, DENY], "no pick");
+    still_waits(&r, &[DENY, FMT], "no pick");
 
     pool.empty.store(false, Ordering::SeqCst);
     ops.sweep_upgrades();
@@ -247,7 +248,7 @@ fn a_full_disk_when_a_job_starts_drops_no_yes() {
         r.checks.sweep_upgrades();
         r.wait_builder();
         assert!(builder.jobs().is_empty(), "{blocked}");
-        still_waits(&r, &[FMT, DENY], "os error");
+        still_waits(&r, &[DENY, FMT], "os error");
         assert!(r.trees.branches.lock().unwrap().is_empty(), "{blocked}");
 
         match brief {

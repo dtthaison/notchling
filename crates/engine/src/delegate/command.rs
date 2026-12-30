@@ -2,7 +2,7 @@ use super::agy_evidence::EditEvidence;
 use super::agy_trust::{self, Trusted};
 use super::deps::{Deps, Ended, GateAsk};
 use super::options::{self, Tool};
-use super::outcome::{render, to_json, Outcome};
+use super::outcome::{render, to_json, Outcome, NO_ROOM};
 use super::record::{Delegation, Recorder};
 use super::watchdog::Watch;
 use super::{
@@ -155,6 +155,7 @@ pub fn run_with(
         outcome.model = options.model.clone();
         outcome.effort = options.effort.clone();
         outcome.error = Some(message);
+        outcome.code = Some(NO_ROOM.into());
         outcome.reason = reason.clone();
         return finish(&outcome, parsed.json, out);
     }

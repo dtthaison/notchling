@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 #[path = "role_models_claude.rs"]
 mod claude_reviews;
 use claude_reviews::{claude_review, has_agent_pick, is_review, Reviewer};
+#[path = "role_models_room.rs"]
+pub mod room;
 
 pub fn catalog_name(tool: Tool) -> &'static str {
     match tool {
@@ -341,6 +343,7 @@ pub struct Found {
     pub notes: Vec<String>,
     pub error: Option<String>,
     pub endpoint: Option<String>,
+    room: room::Room,
 }
 
 fn agent_first(role: &str, deps: &Deps, found: &mut Found) -> Result<bool, String> {
@@ -503,7 +506,7 @@ fn choose(
     deps: &Deps,
     lives: &mut Lives,
     taken: &Taken,
-) -> Result<(Cand, Vec<String>), Option<Vec<String>>> {
+) -> room::Chosen {
     let source = deps.quota.as_ref();
     let now = source.map_or_else(crate::transcript::util::now_secs, |s| s.now());
     let mut tried: Vec<Cand> = Vec::new();
@@ -700,6 +703,7 @@ fn find_with(
         notes: Vec::new(),
         error: None,
         endpoint: None,
+        room: room::Room::default(),
     };
     let mut marked = false;
     let mut seats = 0;
@@ -717,7 +721,8 @@ fn find_with(
     if !custom.is_empty() {
         marked = true;
         seats = 1;
-        if let Ok((cand, notes)) = choose(&role, custom, roles, deps, &mut lives, &taken) {
+        let chosen = choose(&role, custom, roles, deps, &mut lives, &taken);
+        if let Ok((cand, notes)) = found.room.note(chosen) {
             if cand.tool == Tool::Claude {
                 found.account = cand
                     .seat
@@ -743,7 +748,8 @@ fn find_with(
             seats += picks.len();
             for pick in picks {
                 let steps = ladder_of(&role, pick, tool, roles);
-                let (cand, notes) = match choose(&role, steps, roles, deps, &mut lives, &taken) {
+                let chosen = choose(&role, steps, roles, deps, &mut lives, &taken);
+                let (cand, notes) = match found.room.note(chosen) {
                     Ok(chosen) => chosen,
                     Err(Some(notes)) if !found.picks.is_empty() => {
                         short = true;

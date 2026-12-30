@@ -1,6 +1,8 @@
 use super::committed;
-use crate::checks_mistakes_build::Worktrees;
+use crate::checks_mistakes_build::{local_clone, Worktrees};
 use crate::checks_ops::ChecksOps;
+use crate::contract::BUSY;
+use notchling_engine::delegate::outcome::from_json;
 use notchling_locale as t;
 use notchling_work::checks::upgrades::{job, Job, JobState, Jobs, Outcome, Row};
 use std::path::{Path, PathBuf};
@@ -16,6 +18,9 @@ pub(crate) struct Ended {
     pub base: Option<String>,
     pub code: i32,
     pub err: String,
+    pub refused: bool,
+    pub queued: bool,
+    pub before: Option<Row>,
 }
 
 pub(crate) fn caught<T>(run: impl FnOnce() -> T) -> Option<T> {
@@ -23,6 +28,20 @@ pub(crate) fn caught<T>(run: impl FnOnce() -> T) -> Option<T> {
 }
 
 impl Ended {
+    pub fn hear(&mut self, (code, out, err): (i32, String, String)) {
+        let typed = from_json(&out);
+        let never_ran = code != 0 && typed.as_ref().is_some_and(|o| o.never_started());
+        self.code = code;
+        self.refused = code == BUSY || never_ran;
+        self.err = match typed {
+            _ if !never_ran && !err.trim().is_empty() => err,
+            Some(outcome) => outcome.error.unwrap_or_default(),
+            None => out,
+        }
+        .trim_end()
+        .to_string();
+    }
+
     pub fn save(
         &self,
         store: &Jobs,
@@ -73,9 +92,31 @@ impl ChecksOps {
     }
 
     pub(crate) fn job_ended(&self, store: &Jobs, trees: &dyn Worktrees, ended: Ended) {
-        let (project, job) = (ended.project.clone(), ended.job);
+        let (project, job, refused) = (ended.project.clone(), ended.job, ended.refused);
+        if refused && ended.queued && !self.left_queue(&project, &job.id) {
+            return self.wait_again(store, trees, ended);
+        }
         let _ = self.save_end(store, trees, ended);
-        self.after_job_ended(&project, &job.id);
+        if !refused {
+            self.after_job_ended(&project, &job.id);
+        }
+    }
+
+    fn wait_again(&self, store: &Jobs, trees: &dyn Worktrees, ended: Ended) {
+        let (project, job, branch) = (&ended.project, ended.job, &ended.branch);
+        let undone = store.undo_start(project, job, branch, ended.before.clone());
+        if undone.is_err() && ended.still_running(store) {
+            return self.unsaved().push(ended);
+        }
+        let left = local_clone(Path::new(project)).is_some_and(|clone| {
+            trees.remove(&clone, branch, &ended.folder).is_err()
+                && !trees.holds_work(&clone, branch, &ended.folder)
+        });
+        if let Some(queue) = &self.upgrades.setup_queue {
+            let why = ended.err.lines().last().unwrap_or_default().to_string();
+            let left = left.then(|| branch.clone());
+            let _ = queue.put_back(project, &job.id, Some(why), left);
+        }
     }
 
     pub fn sweep_all(&self) {
