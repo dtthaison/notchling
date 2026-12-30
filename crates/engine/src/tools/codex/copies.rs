@@ -173,7 +173,8 @@ pub fn named_now(shared_sessions: &Path, listed: &Path, told: &Path, turn_here: 
     };
     let home = shared_sessions.join(place);
     let lanes = [listed, told].into_iter().filter(|file| *file != home);
-    now_of(&home, lanes.map(|lane| (lane.to_path_buf(), turn_here)))
+    let of_turn = |lane: &Path| turn_here && lane == told;
+    now_of(&home, lanes.map(|lane| (lane.to_path_buf(), of_turn(lane))))
 }
 
 #[cfg(test)]

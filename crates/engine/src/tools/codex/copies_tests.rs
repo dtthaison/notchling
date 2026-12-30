@@ -151,7 +151,7 @@ fn of_two_named_files_the_one_that_goes_on_is_the_newer() {
 }
 
 #[test]
-fn copies_that_went_apart_are_read_by_where_the_turn_runs_in_either_order() {
+fn copies_that_went_apart_are_read_where_the_daemon_says_the_turn_runs() {
     let h = Homes::new("apart");
     let (home, lane) = (h.home(), h.lane(0));
     for (at_home, in_lane) in [
@@ -162,7 +162,7 @@ fn copies_that_went_apart_are_read_by_where_the_turn_runs_in_either_order() {
         write(&lane, in_lane);
         assert_eq!(standing(&home, &lane), Some(Standing::Apart));
         for (listed, told) in [(&home, &lane), (&lane, &home)] {
-            assert_eq!(h.named(listed, told, true), lane, "its turn writes there");
+            assert_eq!(&h.named(listed, told, true), told, "its turn writes there");
             assert_eq!(h.named(listed, told, false), home, "no turn runs");
         }
         assert_eq!(
@@ -182,6 +182,16 @@ fn of_two_named_lanes_the_longer_is_read_in_either_order() {
     for (listed, told) in [(h.lane(0), h.lane(1)), (h.lane(1), h.lane(0))] {
         assert_eq!(h.named(&listed, &told, false), h.lane(0));
     }
+}
+
+#[test]
+fn of_two_named_lanes_the_one_of_the_running_turn_is_read_though_it_is_shorter() {
+    let h = Homes::new("turn-lane");
+    write(&h.home(), "one\nat home\n");
+    write(&h.lane(0), "one\nan old turn, and a long one\n");
+    write(&h.lane(1), "one\nnow\n");
+    assert_eq!(h.named(&h.lane(0), &h.lane(1), true), h.lane(1));
+    assert_eq!(h.named(&h.lane(0), &h.lane(1), false), h.home());
 }
 
 #[cfg(unix)]

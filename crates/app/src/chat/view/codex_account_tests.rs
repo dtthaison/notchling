@@ -194,6 +194,12 @@ fn open(
     (chat, window, calls)
 }
 
+fn row_account(view: &ChatView, id: &str) -> Option<(String, bool)> {
+    let at = view.sessions.iter().position(|s| s.agent.id == id);
+    view.row_accounts()
+        .swap_remove(at.expect("the session's row"))
+}
+
 fn settle(window: &mut VisualTestContext) {
     window.executor().advance_clock(Duration::from_millis(500));
     window.run_until_parked();
@@ -320,8 +326,8 @@ fn moving_keeps_old_text_ignores_second_click_and_updates_immediately(cx: &mut T
             Some(20.0)
         );
         assert_eq!(
-            view.row_accounts(),
-            vec![Some(("spare@example.com".into(), true))]
+            row_account(view, "codex:s1"),
+            Some(("spare@example.com".into(), true))
         );
     });
 }
@@ -439,8 +445,8 @@ fn live_account_overlay_sets_button_and_sidebar_before_reload(cx: &mut TestAppCo
                 "spare@example.com"
             );
             assert_eq!(
-                view.row_accounts(),
-                vec![Some(("spare@example.com".into(), true))]
+                row_account(view, "codex:s1"),
+                Some(("spare@example.com".into(), true))
             );
         });
     });

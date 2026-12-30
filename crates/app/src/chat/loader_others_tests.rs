@@ -347,12 +347,12 @@ fn a_second_turn_told_by_the_list_is_shown_while_it_runs_and_once_at_home() {
 }
 
 #[test]
-fn copies_that_went_apart_are_shown_by_where_the_turn_runs_whoever_names_them_first() {
+fn copies_that_went_apart_are_shown_where_the_daemon_says_the_turn_runs() {
     let s = Scratch::new("others-apart");
     let id = "codex:moving";
     let home = said_in(&s, "codex", 0..3);
     let lane = said_in(&s, LANE, 5..10);
-    for (listed, told) in [(&home, &lane), (&lane, &home)] {
+    for (listed, told, told_says) in [(&home, &lane, 5), (&lane, &home, 3)] {
         let mut live = ToolLive::default();
         live.rows
             .insert(id.into(), Some(given(id, NOW, Some(told))));
@@ -366,7 +366,11 @@ fn copies_that_went_apart_are_shown_by_where_the_turn_runs_whoever_names_them_fi
         let mut notch = NotchSource::keeping_everything(NotchRoot::fixture(s.path()));
         loader.others = others();
         notch.others = others();
-        for (running, file, said) in [(true, &lane, 5), (false, &home, 3), (true, &lane, 5)] {
+        for (running, file, said) in [
+            (true, told, told_says),
+            (false, &home, 3),
+            (true, told, told_says),
+        ] {
             live.codex_running.clear();
             if running {
                 live.codex_running.insert(id.into());

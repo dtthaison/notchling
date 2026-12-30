@@ -131,8 +131,8 @@ fn a_session_outside_the_daemons_list_shows_and_moves_its_recorded_account(
             assert_eq!(ticked(view), "spare@example.com");
             assert_eq!(plan(view).as_deref(), Some("Pro"));
             assert_eq!(
-                view.row_accounts(),
-                vec![Some(("spare@example.com".into(), true))]
+                row_account(view, "codex:old"),
+                Some(("spare@example.com".into(), true))
             );
             let target = view.menu().unwrap().targets[1].clone();
             view.move_to(target, cx);
