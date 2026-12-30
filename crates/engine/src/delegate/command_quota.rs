@@ -585,6 +585,7 @@ fn report_hit(
     let model = outcome.model.as_deref().or(options.model.as_deref());
     let out = quota::out_of(options.tool, model, &hit, now);
     outcome.error = Some(quota::refusal(options.tool, model, &out, now));
+    outcome.code = Some(NO_ROOM.into());
     if let (Some(switch), Some(account)) = (&deps.quota_switch, account) {
         return switch.report(
             options.tool,
