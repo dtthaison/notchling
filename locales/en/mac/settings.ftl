@@ -2170,6 +2170,17 @@ settings-checks-upgrades-open-pull = Open Pull Request
 # notchling checks upgrade, after a reply: $card is the Inbox card's id.
 settings-checks-upgrades-card = Card: { $card }
 
+# A line of notchling checks upgrades, one per setup, once all its jobs have ended. $id is the setup card's id. $ready of its $jobs jobs filled their item.
+settings-checks-upgrades-setup-ended = { $jobs ->
+    [one] Setup { $id }: finished, { $ready } of { $jobs } job ready
+   *[other] Setup { $id }: finished, { $ready } of { $jobs } jobs ready
+}
+# The same line while a job of that setup still waits or runs.
+settings-checks-upgrades-setup-working = { $jobs ->
+    [one] Setup { $id }: not finished, { $ready } of { $jobs } job ready
+   *[other] Setup { $id }: not finished, { $ready } of { $jobs } jobs ready
+}
+
 # Under Check Sets when the project has no check file. .notchling/checks.json is a file name, kept as written.
 settings-checks-sets-none = This project has no .notchling/checks.json yet.
 # Button under Check Sets when a project has no check file yet but Notchling can draft one.

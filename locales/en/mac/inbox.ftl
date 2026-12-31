@@ -177,6 +177,23 @@ inbox-checks-offer-detail-draft = An agent is working here. Set Up shows one car
 inbox-checks-offer-set-up = Set Up
 # Button on that card: don't offer again until the project's checks file changes.
 inbox-checks-offer-not-now = Not Now
+# Title of an Inbox notice once every job ticked on a setup card has ended. $project is the project's folder name. $ready is how many of the jobs filled their item; $jobs is how many were ticked.
+inbox-checks-setup-title = { $jobs ->
+    [one] { $project }: setup is finished. { $ready } of { $jobs } job is ready.
+   *[other] { $project }: setup is finished. { $ready } of { $jobs } jobs are ready.
+}
+# A line of that notice, one per job. $job is the job's title; $what is its branch, or why it failed.
+inbox-checks-setup-line = { $job }: { $what }
+# Last line of that notice when a job is ready. Settings > Checks has the Open Pull Request button.
+inbox-checks-setup-open = Open the pull requests in Settings > Checks.
+# Last line of that notice when no job is ready.
+inbox-checks-setup-see = See Settings > Checks.
+# What a job's line says when the job was never started.
+inbox-checks-setup-skipped = It didn't run.
+# What a job's line says when a setup made afterwards ran the same job again.
+inbox-checks-setup-replaced = A later setup ran it again.
+# What a job's line says when a card of its own asks about it.
+inbox-checks-setup-asked = Waiting for your answer on its card.
 # A line under a check set in `notchling checks config`: the set is approved here because the same set, unchanged, was approved in another worktree of the same repository. $project is that worktree's folder.
 inbox-checks-approved-from = approved in { $project }
 # A line under a check set in `notchling checks config`: the set isn't approved here yet, but the same set, unchanged, was approved in another worktree of the same repository, and the next check or Stop will reuse that approval. $project is that worktree's folder.

@@ -540,7 +540,8 @@ impl ChecksAsks {
             peer: None,
             pid: Some(std::process::id()),
         };
-        match self.setup_request(&caller, &json!({"path": root.display().to_string()})) {
+        let args = json!({"path": root.display().to_string(), "withParts": true});
+        match self.setup_request(&caller, &args) {
             Err(e)
                 if e.data
                     .as_ref()

@@ -76,7 +76,7 @@ fn stack_label(stack: Stack) -> &'static str {
     }
 }
 
-fn job_title(spec: &Job) -> String {
+pub(super) fn job_title(spec: &Job) -> String {
     let key = format!("consent-checks-setup-job-title-{}", spec.item);
     let base = t::lookup(&key)
         .map(|text| text.get().to_string())
@@ -723,6 +723,7 @@ impl ChecksAsks {
             let summary = parts_summary(&results, &offered);
             self.consent
                 .finish_use_failing(&row, Err(Failure::new("failed", summary.clone())));
+            self.checks.note_setup_end(&row.id);
             let mut err = ApiError::new(ErrorCode::Failed, summary)
                 .with_reason("setup_failed")
                 .with_field("parts", json!(results));
@@ -751,6 +752,7 @@ impl ChecksAsks {
             }
         }
         self.consent.finish_use(&row, Ok(note));
+        self.checks.note_setup_end(&row.id);
         Ok(out)
     }
 }

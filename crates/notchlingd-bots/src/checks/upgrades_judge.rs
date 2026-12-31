@@ -232,10 +232,12 @@ impl ChecksOps {
                 None => return self.wait_again(store, trees, ended),
             }
         }
-        let refused = ended.refused;
+        let (refused, queued) = (ended.refused, ended.queued);
         let _ = self.save_end(store, trees, ended);
         if !refused {
-            self.after_job_ended(&project, &job.id);
+            self.after_job_ended(&project, &job.id, queued);
+        } else if queued {
+            self.note_job_setup(&project, &job.id);
         }
     }
 
@@ -306,7 +308,10 @@ impl ChecksOps {
                     ..outcome
                 };
             }
-            let _ = store.judged(&row.project, job, &builder.branch, outcome, now);
+            let judged = store.judged(&row.project, job, &builder.branch, outcome, now);
+            if let Some(setup) = judged.ok().and_then(|judged| judged.setup) {
+                self.note_setup_end(&setup);
+            }
         }
     }
 }

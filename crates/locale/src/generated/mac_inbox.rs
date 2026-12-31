@@ -487,6 +487,44 @@ pub mod words {
             CHECKS_OFFER_NOT_NOW.get()
         }
 
+        pub fn checks_setup_title(jobs: impl Into<Num>, project: &str, ready: &str) -> String {
+            crate::format(Text(0x213fa678), &[Arg::Num(jobs.into()), Arg::Str(project), Arg::Str(ready)])
+        }
+
+        pub fn checks_setup_line(job: &str, what: &str) -> String {
+            crate::format(Text(0xbd585874), &[Arg::Str(job), Arg::Str(what)])
+        }
+
+        pub const CHECKS_SETUP_OPEN: Text = Text(0xd5fd06fe);
+
+        pub fn checks_setup_open() -> &'static str {
+            CHECKS_SETUP_OPEN.get()
+        }
+
+        pub const CHECKS_SETUP_SEE: Text = Text(0xfe693829);
+
+        pub fn checks_setup_see() -> &'static str {
+            CHECKS_SETUP_SEE.get()
+        }
+
+        pub const CHECKS_SETUP_SKIPPED: Text = Text(0xf96b759e);
+
+        pub fn checks_setup_skipped() -> &'static str {
+            CHECKS_SETUP_SKIPPED.get()
+        }
+
+        pub const CHECKS_SETUP_REPLACED: Text = Text(0x86ec45ea);
+
+        pub fn checks_setup_replaced() -> &'static str {
+            CHECKS_SETUP_REPLACED.get()
+        }
+
+        pub const CHECKS_SETUP_ASKED: Text = Text(0x93d3eb02);
+
+        pub fn checks_setup_asked() -> &'static str {
+            CHECKS_SETUP_ASKED.get()
+        }
+
         pub fn checks_approved_from(project: &str) -> String {
             crate::format(Text(0xf732d398), &[Arg::Str(project)])
         }
@@ -1452,6 +1490,13 @@ pub(super) const MODULE: Module = Module {
         ("inbox-checks-offer-detail-draft", Body::Plain("An agent is working here. Set Up shows one card to write .notchling/checks.json, approve and run its checks, and turn on Gate on Stop.")),
         ("inbox-checks-offer-set-up", Body::Plain("Set Up")),
         ("inbox-checks-offer-not-now", Body::Plain("Not Now")),
+        ("inbox-checks-setup-title", Body::Plural(0, &[(Cat::One, &[Part::Str(1), Part::Lit(": setup is finished. "), Part::Str(2), Part::Lit(" of "), Part::Int(0), Part::Lit(" job is ready.")]), (Cat::Other, &[Part::Str(1), Part::Lit(": setup is finished. "), Part::Str(2), Part::Lit(" of "), Part::Int(0), Part::Lit(" jobs are ready.")])])),
+        ("inbox-checks-setup-line", Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1)])),
+        ("inbox-checks-setup-open", Body::Plain("Open the pull requests in Settings > Checks.")),
+        ("inbox-checks-setup-see", Body::Plain("See Settings > Checks.")),
+        ("inbox-checks-setup-skipped", Body::Plain("It didn't run.")),
+        ("inbox-checks-setup-replaced", Body::Plain("A later setup ran it again.")),
+        ("inbox-checks-setup-asked", Body::Plain("Waiting for your answer on its card.")),
         ("inbox-checks-approved-from", Body::Parts(&[Part::Lit("approved in "), Part::Str(0)])),
         ("inbox-checks-would-reuse-from", Body::Parts(&[Part::Lit("would reuse the approval from "), Part::Str(0)])),
         ("inbox-checks-gate-failed", Body::Parts(&[Part::Lit("Checks failed: "), Part::Str(0)])),

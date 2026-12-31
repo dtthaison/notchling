@@ -39,6 +39,9 @@ pub(crate) mod setup_parts;
 #[path = "setup_queue.rs"]
 pub(crate) mod setup_queue;
 
+#[path = "setup_end.rs"]
+pub(crate) mod setup_end;
+
 #[cfg(all(test, unix))]
 #[path = "setup_parts_tests.rs"]
 mod setup_parts_tests;
@@ -50,6 +53,10 @@ mod setup_parts_review_tests;
 #[cfg(all(test, unix))]
 #[path = "setup_queue_tests.rs"]
 mod setup_queue_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_end_tests.rs"]
+mod setup_end_tests;
 
 #[cfg(all(test, unix))]
 #[path = "setup_unread_tests.rs"]
