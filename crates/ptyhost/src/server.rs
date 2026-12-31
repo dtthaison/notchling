@@ -53,6 +53,10 @@ pub struct HostServer {
     this: Weak<HostServer>,
 }
 
+fn say(what: &str) {
+    eprintln!("hostd: {what}");
+}
+
 impl HostServer {
     pub fn new(
         host: Arc<SessionHost>,
@@ -61,7 +65,9 @@ impl HostServer {
     ) -> Arc<HostServer> {
         let breaks = Breaks::new(|broke| {
             let (count, error) = (broke.count, broke.os_error.unwrap_or_default());
-            eprintln!("hostd: the system broke {count} connection(s), error {error}");
+            say(&format!(
+                "the system broke {count} connection(s), error {error}"
+            ));
         });
         HostServer::telling(host, socket_path, authorize, breaks)
     }
@@ -190,7 +196,7 @@ impl HostServer {
             return;
         };
         if !(self.authorize)(uid) {
-            eprintln!("hostd: refused a connection from uid {uid}");
+            say(&format!("refused a connection from uid {uid}"));
             let _ = stream.shutdown(std::net::Shutdown::Both);
             return;
         }
