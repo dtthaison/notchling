@@ -190,6 +190,7 @@ fn done_only_when_the_item_flips_with_a_fake_builder() {
             unread: None,
             setup: None,
             base: None,
+            alone: false,
             updated_ms: T0,
         };
         settle(

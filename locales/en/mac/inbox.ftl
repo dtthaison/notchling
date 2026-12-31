@@ -194,6 +194,8 @@ inbox-checks-setup-see = See Settings > Checks.
 inbox-checks-setup-skipped = It didn't run.
 # What a job's line says when a setup made afterwards ran the same job again.
 inbox-checks-setup-replaced = A later setup ran it again.
+# What a job's line says when, after the setup had ended, the job was asked for again on a card of its own. What came of it is no longer part of the setup.
+inbox-checks-setup-alone = It was asked for again on its own.
 # What a job's line says when a card of its own asks about it.
 inbox-checks-setup-asked = Waiting for your answer on its card.
 # A line under a check set in `notchling checks config`: the set is approved here because the same set, unchanged, was approved in another worktree of the same repository. $project is that worktree's folder.
@@ -326,6 +328,8 @@ inbox-upgrade-pull-setup-name = { $jobs ->
 }
 # Body of that pull request. A line for each job follows, with the job id and the scorecard item it fills.
 inbox-upgrade-pull-setup-body = Opened by Notchling for the upgrade jobs of one setup. Each job's builder filled its scorecard item:
+# Shown on the Open pull request? card and in the pull request, when a pull request opened earlier for the same setup is still open. $number is its number; $jobs names the jobs whose work is in both, separated by commas.
+inbox-upgrade-pull-also-open = Pull request #{ $number } is already open and holds the same work: { $jobs }.
 # Body of the pull request an upgrade job opens. $job is the job id, $item the scorecard item it fills.
 inbox-upgrade-pull-body = Opened by Notchling for the upgrade job { $job }. Its builder filled the scorecard item { $item }.
 inbox-upgrade-pull-sets = These check sets changed and need approval on each Mac before they can run after merge: { $sets }.
@@ -458,7 +462,7 @@ inbox-refused-no-tool = No tool can build this right now. Check Settings > Deleg
 # Shown when as many builders are at work as may run at once. $limit is that number, like 16.
 inbox-refused-builders = The limit of { NUMBER($limit) } builders is reached. Try again when one finishes.
 # Shown on the Open pull request? card of a setup when another of its jobs became ready after the card was made.
-inbox-refused-setup-changed = The setup's branch changed after this card was made. Ask for the pull request again.
+inbox-refused-setup-changed = The setup changed after this card was made. Ask for the pull request again.
 # Shown when git could not make a separate copy of a project to work in. $project is its folder name.
 inbox-refused-worktree = A git worktree couldn't be made in { $project }.
 # Shown when the instructions for a builder could not be written to disk.

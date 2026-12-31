@@ -523,6 +523,12 @@ pub mod words {
             CHECKS_SETUP_REPLACED.get()
         }
 
+        pub const CHECKS_SETUP_ALONE: Text = Text(0x4f1e9951);
+
+        pub fn checks_setup_alone() -> &'static str {
+            CHECKS_SETUP_ALONE.get()
+        }
+
         pub const CHECKS_SETUP_ASKED: Text = Text(0x93d3eb02);
 
         pub fn checks_setup_asked() -> &'static str {
@@ -849,6 +855,10 @@ pub mod words {
 
         pub fn upgrade_pull_setup_body() -> &'static str {
             UPGRADE_PULL_SETUP_BODY.get()
+        }
+
+        pub fn upgrade_pull_also_open(number: &str, jobs: &str) -> String {
+            crate::format(Text(0x94ea7b3d), &[Arg::Str(number), Arg::Str(jobs)])
         }
 
         pub fn upgrade_pull_body(job: &str, item: &str) -> String {
@@ -1521,6 +1531,7 @@ pub(super) const MODULE: Module = Module {
         ("inbox-checks-setup-see", Body::Plain("See Settings > Checks.")),
         ("inbox-checks-setup-skipped", Body::Plain("It didn't run.")),
         ("inbox-checks-setup-replaced", Body::Plain("A later setup ran it again.")),
+        ("inbox-checks-setup-alone", Body::Plain("It was asked for again on its own.")),
         ("inbox-checks-setup-asked", Body::Plain("Waiting for your answer on its card.")),
         ("inbox-checks-approved-from", Body::Parts(&[Part::Lit("approved in "), Part::Str(0)])),
         ("inbox-checks-would-reuse-from", Body::Parts(&[Part::Lit("would reuse the approval from "), Part::Str(0)])),
@@ -1587,6 +1598,7 @@ pub(super) const MODULE: Module = Module {
         ("inbox-upgrade-pull-setup-title", Body::Plural(0, &[(Cat::One, &[Part::Lit("Open pull request? · "), Part::Int(0), Part::Lit(" job")]), (Cat::Other, &[Part::Lit("Open pull request? · "), Part::Int(0), Part::Lit(" jobs")])])),
         ("inbox-upgrade-pull-setup-name", Body::Plural(0, &[(Cat::One, &[Part::Lit("Checks: "), Part::Int(0), Part::Lit(" upgrade job")]), (Cat::Other, &[Part::Lit("Checks: "), Part::Int(0), Part::Lit(" upgrade jobs")])])),
         ("inbox-upgrade-pull-setup-body", Body::Plain("Opened by Notchling for the upgrade jobs of one setup. Each job's builder filled its scorecard item:")),
+        ("inbox-upgrade-pull-also-open", Body::Parts(&[Part::Lit("Pull request #"), Part::Str(0), Part::Lit(" is already open and holds the same work: "), Part::Str(1), Part::Lit(".")])),
         ("inbox-upgrade-pull-body", Body::Parts(&[Part::Lit("Opened by Notchling for the upgrade job "), Part::Str(0), Part::Lit(". Its builder filled the scorecard item "), Part::Str(1), Part::Lit(".")])),
         ("inbox-upgrade-pull-sets", Body::Parts(&[Part::Lit("These check sets changed and need approval on each Mac before they can run after merge: "), Part::Str(0), Part::Lit(".")])),
         ("inbox-upgrade-pull-review", Body::Parts(&[Part::Lit("Upgrade "), Part::Str(0), Part::Lit(" changes this check set. Update the local project before approving it.")])),
@@ -1659,7 +1671,7 @@ pub(super) const MODULE: Module = Module {
         ("inbox-refused-gone", Body::Plain("Notchling no longer keeps what this card is about.")),
         ("inbox-refused-no-tool", Body::Plain("No tool can build this right now. Check Settings > Delegation and your limits.")),
         ("inbox-refused-builders", Body::Parts(&[Part::Lit("The limit of "), Part::Int(0), Part::Lit(" builders is reached. Try again when one finishes.")])),
-        ("inbox-refused-setup-changed", Body::Plain("The setup's branch changed after this card was made. Ask for the pull request again.")),
+        ("inbox-refused-setup-changed", Body::Plain("The setup changed after this card was made. Ask for the pull request again.")),
         ("inbox-refused-worktree", Body::Parts(&[Part::Lit("A git worktree couldn't be made in "), Part::Str(0), Part::Lit(".")])),
         ("inbox-refused-brief", Body::Plain("The brief for the builder couldn't be saved. Check the free disk space.")),
         ("inbox-refused-eval-changed", Body::Plain("The eval changed after this card was made. Ask for it again.")),

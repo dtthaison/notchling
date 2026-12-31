@@ -87,6 +87,10 @@ mod setup_commit_tests;
 mod setup_branch_tests;
 
 #[cfg(all(test, unix))]
+#[path = "setup_beside_tests.rs"]
+mod setup_beside_tests;
+
+#[cfg(all(test, unix))]
 #[path = "setup_pull_tests.rs"]
 mod setup_pull_tests;
 

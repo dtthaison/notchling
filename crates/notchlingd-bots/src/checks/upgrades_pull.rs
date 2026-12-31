@@ -14,8 +14,8 @@ use notchling_work::checks::config::{sha256_hex, Loaded};
 use notchling_work::checks::item_title;
 use notchling_work::checks::ledger::Builder;
 use notchling_work::checks::repo::repo_of;
-use notchling_work::checks::setup_branch::{also_holds, pull_row, ready_on};
-use notchling_work::checks::upgrades::{job, pullable, Job, JobState, Jobs, Row, ASK_MS};
+use notchling_work::checks::setup_branch::{also_holds, at_work, open_pulls, pull_row, ready_on};
+use notchling_work::checks::upgrades::{job, pullable, Job, Jobs, Row, ASK_MS};
 use notchling_work::delivery::pull::{Failure, Opened};
 use notchling_work::delivery::pull_tree::{TreeFile, TreePull, MAX_BYTES, MAX_FILES};
 use notchling_work::github::Repo;
@@ -235,11 +235,18 @@ pub fn pull_card(job: &Job, project: &str, branch: &str, files: usize, now_ms: i
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Shown {
+    head: String,
+    lines: Vec<String>,
+    notes: Vec<String>,
+}
+
 struct PullAnswer {
     ops: Weak<ChecksOps>,
     root: String,
     job: String,
-    head: String,
+    shown: Shown,
     why: Why,
 }
 
@@ -252,7 +259,7 @@ impl Responder for PullAnswer {
             return self.why.refuse(t::inbox::refused_gone());
         };
         match action {
-            ActionId::Choice1 => match ops.open_pull(&self.root, job, Some(&self.head)) {
+            ActionId::Choice1 => match ops.open_pull(&self.root, job, Some(&self.shown)) {
                 Ok(_) => true,
                 Err(error) => self.why.refuse(card_words(&error)),
             },
@@ -290,29 +297,28 @@ impl Unrecorded {
 struct Ready {
     repo: Repo,
     row: Row,
-    head: String,
     branch: String,
     clone: std::path::PathBuf,
     pulls: Arc<dyn Pulls>,
-    lines: Vec<String>,
-    also: Option<String>,
+    shown: Shown,
 }
 
 impl Ready {
     fn card(&self, job: &Job, root: &str, files: usize, now_ms: i64) -> Item {
         let mut item = pull_card(job, root, &self.branch, files, now_ms);
-        if self.lines.len() > 1 {
-            item.title = t::inbox::upgrade_pull_setup_title(self.lines.len() as u64);
-            item.detail = format!("{}\n{}", item.detail, self.lines.join("\n"));
+        let mut detail = vec![item.detail];
+        if self.shown.lines.len() > 1 {
+            item.title = t::inbox::upgrade_pull_setup_title(self.shown.lines.len() as u64);
+            detail.extend(self.shown.lines.iter().cloned());
         }
-        if let Some(also) = &self.also {
-            item.detail = format!("{}\n{also}", item.detail);
-        }
+        detail.extend(self.shown.notes.iter().cloned());
+        item.detail = detail.join("\n");
         item
     }
 
     fn words(&self, job: &Job) -> (String, String) {
-        let (title, mut body) = match self.lines.len() {
+        let lines = &self.shown.lines;
+        let (title, body) = match lines.len() {
             0 | 1 => (
                 t::inbox::upgrade_pull_name(&job.id),
                 t::inbox::upgrade_pull_body(&job.id, item_title(&job.item).unwrap_or(&job.item)),
@@ -322,19 +328,26 @@ impl Ready {
                 format!(
                     "{}\n\n- {}",
                     t::inbox::upgrade_pull_setup_body(),
-                    self.lines.join("\n- ")
+                    lines.join("\n- ")
                 ),
             ),
         };
-        if let Some(also) = &self.also {
-            body = format!("{body}\n\n{also}");
-        }
-        (title, body)
+        let mut parts = vec![body];
+        parts.extend(self.shown.notes.iter().cloned());
+        (title, parts.join("\n\n"))
     }
 }
 
 fn job_line(row: &Row) -> String {
     t::inbox::checks_setup_line(&row.job, item_title(&row.item).unwrap_or(&row.item))
+}
+
+fn notes(rows: &[Row], row: &Row) -> Vec<String> {
+    let open = open_pulls(rows, row).into_iter();
+    let same = open.map(|(number, jobs)| {
+        t::inbox::upgrade_pull_also_open(&number.to_string(), &jobs.join(", "))
+    });
+    also_holds(rows, row).into_iter().chain(same).collect()
 }
 
 fn tip_of(rows: &[Row], pressed: &'static Job) -> &'static Job {
@@ -354,7 +367,7 @@ impl ChecksOps {
         let _ = self.upgrades.pulls.set(pulls);
     }
 
-    fn setup_ended(&self, root: &str, rows: &[Row], job: &Job) -> Result<(), ApiError> {
+    pub(super) fn setup_ended(&self, root: &str, rows: &[Row], job: &Job) -> Result<(), ApiError> {
         let row = rows.iter().find(|row| row.job == job.id);
         let setup = row.and_then(|row| row.setup.clone());
         let Some(setup) = setup.or_else(|| self.waits_in(root, &job.id)) else {
@@ -364,11 +377,7 @@ impl ChecksOps {
             Some(queue) => queue.waiting(Some(root)).map_err(ApiError::internal)?,
             None => Vec::new(),
         };
-        let runs = |row: &Row| row.state == JobState::Running || row.to_judge();
-        let busy = waiting.iter().any(|row| row.consent_id == setup)
-            || rows
-                .iter()
-                .any(|row| row.setup.as_ref() == Some(&setup) && runs(row));
+        let busy = waiting.iter().any(|row| row.consent_id == setup) || at_work(rows, root, &setup);
         match busy {
             true => Err(ApiError::bad_request(
                 t::settings::checks_upgrades_setup_busy(),
@@ -420,12 +429,14 @@ impl ChecksOps {
         Ok(Ready {
             repo,
             row: row.clone(),
-            head,
             branch,
             clone,
             pulls,
-            lines: ready_on(rows, row).into_iter().map(job_line).collect(),
-            also: also_holds(rows, row),
+            shown: Shown {
+                head,
+                lines: ready_on(rows, row).into_iter().map(job_line).collect(),
+                notes: notes(rows, row),
+            },
         })
     }
 
@@ -442,7 +453,7 @@ impl ChecksOps {
         let ready = self.ready_for_pull(&root, &rows, job)?;
         let (_, files) = ready
             .pulls
-            .changes(&ready.clone, &ready.head)
+            .changes(&ready.clone, &ready.shown.head)
             .map_err(ApiError::bad_request)?;
         if files.is_empty() {
             return Err(ApiError::bad_request(
@@ -453,13 +464,17 @@ impl ChecksOps {
         let id = item.id.clone();
         self.close_pull_cards(&root, &job.id, Some(&job.id));
         if let Some(inbox) = self.gate.inbox.get() {
+            let kept = inbox.own_item(&id);
+            if kept.is_some_and(|card| card.state != CardState::Open) {
+                inbox.remove(&id);
+            }
             inbox.raise(
                 item,
                 Some(Arc::new(PullAnswer {
                     ops: self.me.clone(),
                     root: root.clone(),
                     job: job.id.clone(),
-                    head: ready.head.clone(),
+                    shown: ready.shown.clone(),
                     why: Why::default(),
                 })),
             );
@@ -495,7 +510,7 @@ impl ChecksOps {
         &self,
         root: &str,
         pressed: &'static Job,
-        shown: Option<&str>,
+        shown: Option<&Shown>,
     ) -> Result<Row, ApiError> {
         let rows = self.upgrade_jobs()?.rows(Some(root));
         let job = tip_of(&rows, pressed);
@@ -513,13 +528,13 @@ impl ChecksOps {
         }
         self.setup_ended(root, &rows, pressed)?;
         let ready = self.ready_for_pull(root, &rows, job)?;
-        if ready.row.setup.is_some() && shown.is_some_and(|head| head != ready.head) {
+        if ready.row.setup.is_some() && shown.is_some_and(|shown| *shown != ready.shown) {
             let words = t::inbox::refused_setup_changed();
             return Err(for_card(ApiError::bad_request(words), words));
         }
         let (parent, files) = ready
             .pulls
-            .changes(&ready.clone, &ready.head)
+            .changes(&ready.clone, &ready.shown.head)
             .map_err(ApiError::bad_request)?;
         let config = |rev: &str| {
             ready
@@ -527,7 +542,7 @@ impl ChecksOps {
                 .configuration(&ready.clone, rev)
                 .map_err(ApiError::bad_request)
         };
-        let after = config(&ready.head)?;
+        let after = config(&ready.shown.head)?;
         let names = approval::changed(&config(&parent)?, &after).map_err(ApiError::bad_request)?;
         let (title, mut body) = ready.words(job);
         if !names.is_empty() {
@@ -555,7 +570,7 @@ impl ChecksOps {
         let pull = Unrecorded {
             root: root.to_string(),
             job,
-            head: ready.head,
+            head: ready.shown.head,
             sets: names,
             after,
             opened,

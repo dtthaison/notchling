@@ -134,8 +134,14 @@ impl Worktrees for Trees {
         GitWorktrees.holds_work(project, branch, folder)
     }
 
-    fn carries(&self, project: &Path, branch: &str, commit: &str) -> Result<bool, String> {
-        GitWorktrees.carries(project, branch, commit)
+    fn carries(
+        &self,
+        project: &Path,
+        branch: &str,
+        commit: &str,
+        began_at: Option<&str>,
+    ) -> Result<bool, String> {
+        GitWorktrees.carries(project, branch, commit, began_at)
     }
 }
 

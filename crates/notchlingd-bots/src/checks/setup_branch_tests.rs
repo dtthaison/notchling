@@ -197,7 +197,7 @@ impl Set {
         self.ops.gate.inbox.get().unwrap()
     }
 
-    fn notice(&self) -> String {
+    pub(super) fn notice(&self) -> String {
         self.ops.note_setup_ends();
         let id = format!("checks-setup:{}", self.id);
         self.inbox().own_item(&id).expect("a notice").detail
@@ -229,7 +229,7 @@ impl Set {
     }
 }
 
-fn subject(id: &str) -> String {
+pub(super) fn subject(id: &str) -> String {
     format!("upgrade {id}")
 }
 
@@ -511,6 +511,7 @@ fn cleaning_up_an_attempt_keeps_the_branches_a_setup_stands_on() {
     let pushed = format!("refs/remotes/origin/{}", branches[1]);
     git(&s.r.project, &["update-ref", &pushed, &branches[1]]);
     for id in [first, second] {
+        s.says_pull(&[id], 77);
         s.answer(id, "not_now").expect("put off");
     }
     for branch in &branches {

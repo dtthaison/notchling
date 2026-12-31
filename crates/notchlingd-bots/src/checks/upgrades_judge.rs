@@ -65,9 +65,20 @@ struct Built<'a> {
     branch: &'a str,
     folder: &'a Path,
     base: Option<String>,
+    row: Option<&'a Row>,
 }
 
 impl Built<'_> {
+    fn off_base(&self) -> String {
+        let base: String = self.base.iter().flat_map(|b| b.chars().take(7)).collect();
+        let holds = self.row.map_or(&[][..], Row::holds);
+        let jobs: Vec<&str> = holds.iter().map(|held| held.job.as_str()).collect();
+        match jobs.is_empty() {
+            true => t::settings::checks_upgrades_off_base(&base),
+            false => t::settings::checks_upgrades_off_base_held(&base, &jobs.join(", ")),
+        }
+    }
+
     fn judge(self, trees: &dyn Worktrees, code: i32, err: &str) -> Outcome {
         let work = Work {
             project: Path::new(self.project),
@@ -84,6 +95,7 @@ impl Built<'_> {
             return committed(trees, self.project, self.folder, self.base, code, err);
         };
         let (error, again) = match not {
+            NotCommitted::OffBase => (self.off_base(), false),
             NotCommitted::Refused(why) => (why, false),
             NotCommitted::Unread(why) => (t::settings::checks_upgrades_unread(&why), true),
             NotCommitted::Unsaved(why) => (t::settings::checks_upgrades_uncommitted(&why), true),
@@ -126,12 +138,14 @@ impl Ended {
         trees: &dyn Worktrees,
         clock: &dyn Fn() -> i64,
     ) -> Result<Row, String> {
+        let row = store.get(&self.project, &self.job.id);
         let built = Built {
             project: &self.project,
             job: self.job,
             branch: &self.branch,
             folder: &self.folder,
             base: self.base.clone(),
+            row: row.as_ref(),
         };
         let judge = || built.judge(trees, self.code, &self.err);
         let outcome = caught(judge).unwrap_or_else(|| Outcome {
@@ -285,8 +299,9 @@ impl ChecksOps {
             }
         }
         for row in store.rows(None).into_iter().filter(Row::to_judge) {
-            let started_from = row.base.and_then(|base| base.commit);
-            let (Some(unread), Some(builder), Some(job)) = (row.unread, row.builder, job(&row.job))
+            let started_from = row.base.as_ref().and_then(|base| base.commit.clone());
+            let (Some(unread), Some(builder), Some(job)) =
+                (&row.unread, &row.builder, job(&row.job))
             else {
                 continue;
             };
@@ -295,7 +310,8 @@ impl ChecksOps {
                 job,
                 branch: &builder.branch,
                 folder: Path::new(&builder.folder),
-                base: started_from.or(unread.base),
+                base: started_from.or(unread.base.clone()),
+                row: Some(&row),
             };
             let mut outcome = built.judge(trees.as_ref(), 0, "");
             let now = (self.clock)();

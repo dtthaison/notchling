@@ -14,7 +14,9 @@ use notchling_work::checks::ledger::{BuildState, Builder};
 use notchling_work::checks::model::Scorecard;
 use notchling_work::checks::repo::repo_of;
 use notchling_work::checks::reviewer::overlay;
-use notchling_work::checks::setup_branch::{also_holds, stood_on, to_build_on, Base};
+use notchling_work::checks::setup_branch::{
+    also_holds, at_work, began_at, stood_on, to_build_on, Base,
+};
 use notchling_work::checks::upgrades::{
     branch_for, brief, fits, fitting, item_state, job, job_json, packages_for, startable, Job,
     JobState, Jobs, NotStarted, Outcome, Row, Unread, ASK_MS,
@@ -60,7 +62,17 @@ impl Upgrades {
     }
 }
 
+#[derive(Debug)]
+pub(crate) enum Started {
+    Runs(Box<Row>),
+    Waits(Box<QueuedJob>),
+}
+
 pub(crate) enum NoStart {
+    Behind {
+        setup: String,
+        leftover: Option<String>,
+    },
     Later {
         error: String,
         leftover: Option<String>,
@@ -80,6 +92,7 @@ impl NoStart {
 impl From<NoStart> for ApiError {
     fn from(no: NoStart) -> ApiError {
         match no {
+            NoStart::Behind { .. } => ApiError::bad_request(t::settings::checks_upgrades_behind()),
             NoStart::Later { error, .. } => ApiError::internal(error),
             NoStart::Never(error) => error,
         }
@@ -294,8 +307,9 @@ fn start_point(
     let Some((before, held)) = before.and_then(|row| Some((row, row.held()?))) else {
         return Ok(Base::default());
     };
-    let there =
-        before.state == JobState::Filled && trees.carries(clone, &held.branch, &held.head)?;
+    let began = began_at(rows, before);
+    let there = before.state == JobState::Filled
+        && trees.carries(clone, &held.branch, &held.head, began)?;
     if !there {
         return Ok(Base {
             gone: Some(held.branch),
@@ -369,26 +383,28 @@ impl ChecksOps {
                     .get(&r.project, &r.job)
                     .is_some_and(|job| job.state == JobState::Running)
             })
-            .map(|r| {
-                let mut out = json!({
-                    "project": r.project,
-                    "job": r.job,
-                    "item": job(&r.job).map(|j| j.item.as_str()),
-                    "rev": r.rev,
-                    "briefHash": r.brief_hash,
-                    "consentId": r.consent_id,
-                    "queuedMs": r.queued_ms,
-                    "state": "waiting",
-                });
-                if !self.acting_on() {
-                    out["waitsFor"] = json!("sessions");
-                }
-                if let Some(why) = r.error {
-                    out["error"] = json!(why);
-                }
-                out
-            })
+            .map(|r| self.waiting_json(r))
             .collect())
+    }
+
+    fn waiting_json(&self, r: QueuedJob) -> Value {
+        let mut out = json!({
+            "project": r.project,
+            "job": r.job,
+            "item": job(&r.job).map(|j| j.item.as_str()),
+            "rev": r.rev,
+            "briefHash": r.brief_hash,
+            "consentId": r.consent_id,
+            "queuedMs": r.queued_ms,
+            "state": "waiting",
+        });
+        if !self.acting_on() {
+            out["waitsFor"] = json!("sessions");
+        }
+        if let Some(why) = r.error {
+            out["error"] = json!(why);
+        }
+        out
     }
 
     fn with_setups(&self, mut reply: Value, project: Option<&str>) -> Value {
@@ -439,10 +455,21 @@ impl ChecksOps {
         }
         let now = (self.clock)();
         let _ = self.upgrade_jobs()?.expire_asked(now);
-        let row = self
-            .upgrade_jobs()?
+        let store = self.upgrade_jobs()?;
+        let mut row = store
             .ask(&root, job, before, now)
             .map_err(ApiError::bad_request)?;
+        if row.setup.is_some()
+            && self
+                .setup_ended(&root, &store.rows(Some(&root)), job)
+                .is_ok()
+        {
+            let left = store.put(&root, job, |row| {
+                row.leave_setup();
+                Ok(())
+            });
+            row = left.map_err(ApiError::internal)?;
+        }
         let item = card_item(job, &root, now);
         let id = item.id.clone();
         if let Some(inbox) = self.gate.inbox.get() {
@@ -468,10 +495,13 @@ impl ChecksOps {
         let root = root_arg(args, op)?;
         let job = job_arg(args, op)?;
         let answer = text_arg(args, "answer")?.unwrap_or("");
-        let row = match answer {
-            "start" => self.start_job(&root, job, text_arg(args, "tool")?)?,
-            "not_now" | "not-now" => self.decline_job(&root, job)?,
-            "open" => self.open_pull(&root, job, None)?,
+        let shown = match answer {
+            "start" => match self.start_job(&root, job, text_arg(args, "tool")?)? {
+                Started::Runs(row) => row_json(&row),
+                Started::Waits(row) => self.waiting_json(*row),
+            },
+            "not_now" | "not-now" => row_json(&self.decline_job(&root, job)?),
+            "open" => row_json(&self.open_pull(&root, job, None)?),
             _ => return Err(ApiError::bad_request(t::settings::checks_upgrades_answer())),
         };
         if let Some(inbox) = self.gate.inbox.get() {
@@ -480,7 +510,7 @@ impl ChecksOps {
         if answer == "open" {
             self.close_pull_cards(&root, &job.id, None);
         }
-        Ok(json!({"upgrade": row_json(&row)}))
+        Ok(json!({"upgrade": shown}))
     }
 
     pub(crate) fn decline_job(&self, root: &str, job: &'static Job) -> Result<Row, ApiError> {
@@ -545,8 +575,14 @@ impl ChecksOps {
         root: &str,
         job: &'static Job,
         tool: Option<&str>,
-    ) -> Result<Row, ApiError> {
-        Ok(self.begin_job(root, job, tool, None)?)
+    ) -> Result<Started, ApiError> {
+        match self.begin_job(root, job, tool, None) {
+            Ok(row) => Ok(Started::Runs(Box::new(row))),
+            Err(NoStart::Behind { setup, leftover }) => {
+                self.wait_behind(root, job, tool, (&setup, leftover))
+            }
+            Err(no) => Err(no.into()),
+        }
     }
 
     pub(crate) fn begin_job(
@@ -587,6 +623,23 @@ impl ChecksOps {
         if let Some(previous) = &previous {
             startable(previous).map_err(|e| NoStart::Never(ApiError::bad_request(e)))?;
         }
+        let setup = match queued {
+            Some(queued) => Some(queued.consent_id.clone()),
+            None => self
+                .waits_in(root, &job.id)
+                .or_else(|| previous.as_ref().and_then(|row| row.setup.clone())),
+        };
+        let behind = |leftover: Option<String>| NoStart::Behind {
+            setup: setup.clone().unwrap_or_default(),
+            leftover,
+        };
+        let others = || rows.iter().filter(|row| row.job != job.id);
+        if setup
+            .as_deref()
+            .is_some_and(|setup| at_work(others(), root, setup))
+        {
+            return Err(behind(None));
+        }
         let (Some(runner), Some(worktrees)) = (
             launcher.runner.get().cloned(),
             launcher.worktrees.get().cloned(),
@@ -624,12 +677,6 @@ impl ChecksOps {
                         .worded(t::inbox::refused_worktree(name))
                 })?;
         }
-        let setup = match queued {
-            Some(queued) => Some(queued.consent_id.clone()),
-            None => self
-                .waits_in(root, &job.id)
-                .or_else(|| previous.as_ref().and_then(|row| row.setup.clone())),
-        };
         let start = start_point(worktrees.as_ref(), &clone, &rows, root, setup.as_deref())
             .map_err(|why| later(why, None).worded(t::inbox::refused_worktree(name)))?;
         let from = start.holds.last().map_or(BASE, |held| held.head.as_str());
@@ -698,6 +745,7 @@ impl ChecksOps {
         };
         let row = store
             .start_with(root, job, before, now, put_off, |row| {
+                row.join(setup.clone());
                 row.error = start.note();
                 row.base = Some(Base {
                     commit: base.clone(),
@@ -717,14 +765,12 @@ impl ChecksOps {
                 }
             })
             .map_err(|e| match (undo(), e) {
+                (left, NotStarted::Behind) => behind(left),
                 (left, NotStarted::Store(why)) => {
                     later(why, left).worded(t::inbox::refused_not_saved())
                 }
                 (_, NotStarted::Refused(why)) => NoStart::Never(ApiError::bad_request(why)),
             })?;
-        if let Some(queued) = queued {
-            self.claim_for_setup(queued);
-        }
         let mut args = delegate_args_for(&pick, &folder, &saved, judge::reason_for(job));
         args.push("--json".to_string());
         let clock = self.clock.clone();

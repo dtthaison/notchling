@@ -4,7 +4,7 @@ use super::setup_room_tests::sweep;
 use crate::checks_upgrades::pull::{git_changes, pull_card_id, Pulls};
 use crate::consent_testkit::agent_caller;
 use crate::op_group::OpGroup;
-use notchling_engine::inbox::{ActionId, State};
+use notchling_engine::inbox::{ActionId, Item, State};
 use notchling_local_api::{ops, ApiError};
 use notchling_locale as t;
 use notchling_work::checks::config::{load_from, Loaded};
@@ -316,4 +316,132 @@ fn a_job_started_alone_keeps_its_own_pull() {
         t::settings::checks_upgrades_pull_open()
     );
     assert_eq!(pull_of(&s, &s.order[1]), None);
+}
+
+fn a_retry_on_top_of_an_open_pull(tag: &str) -> (Set, Arc<Forge>, String) {
+    let s = set(tag, &[PIN, POLICY, FMT]);
+    let late = s.order[1].clone();
+    s.plan_fails(&late);
+    s.run_all();
+    let forge = forge(&s);
+    s.answer(&s.order[0], "open").expect("the first one");
+    s.plan_works();
+    s.answer(&late, "start").expect("again");
+    sweep(&s.ops);
+    assert_eq!(row(&s.r, &late).state, JobState::Filled);
+    (s, forge, late)
+}
+
+fn card_of(s: &Set, id: &str) -> Item {
+    let asked = ask(s, id).expect("a card");
+    let card = s.inbox().own_item(asked["card"].as_str().unwrap());
+    card.expect("the card is in the Inbox")
+}
+
+#[test]
+fn a_second_pull_names_the_open_one_and_the_work_in_both() {
+    let (s, forge, late) = a_retry_on_top_of_an_open_pull("pull-second");
+    let pull = || s.list()["setups"][0]["pull"].clone();
+    assert_eq!(pull(), 77, "the open one is still shown");
+    let both = format!("{}, {}", s.order[0], s.order[2]);
+    let said = t::inbox::upgrade_pull_also_open("77", &both);
+    let card = card_of(&s, &late);
+    assert!(card.detail.contains(&said), "{}", card.detail);
+    let answered = s.inbox().decide(&card.id, ActionId::Choice1, "mac");
+    assert!(answered.unwrap().answered);
+    let sent = forge.sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 2);
+    assert!(!sent[0].body.contains("already open"), "{}", sent[0].body);
+    assert!(sent[1].body.contains(&said), "{}", sent[1].body);
+    assert_eq!(pull_of(&s, &s.order[0]), Some(77));
+    assert_eq!(pull_of(&s, &late), Some(78));
+    assert_eq!(pull(), 78);
+}
+
+#[test]
+fn not_now_clears_a_closed_pull_from_every_job_it_held() {
+    let s = set("pull-closed", &[PIN, POLICY]);
+    s.run_all();
+    let forge = forge(&s);
+    let (first, last) = (&s.order[0], &s.order[1]);
+    s.answer(first, "open").expect("opened");
+    assert_eq!(pull_of(&s, first), Some(77));
+    s.answer(last, "not_now").expect("put off");
+    let left = row(&s.r, first);
+    assert_eq!(left.state, JobState::Filled);
+    assert_eq!(left.pull_url, None);
+    assert_eq!(pull_of(&s, first), None);
+    s.answer(last, "start").expect("again");
+    sweep(&s.ops);
+    let reply = s.answer(first, "open").expect("a new one");
+    assert_eq!(forge.sent.lock().unwrap().len(), 2);
+    assert!(reply["upgrade"]["pullUrl"]
+        .as_str()
+        .unwrap()
+        .ends_with("pull/78"));
+    assert_eq!(pull_of(&s, last), Some(78));
+}
+
+#[test]
+fn a_card_whose_jobs_changed_opens_nothing() {
+    let (s, forge, late) = a_retry_on_top_of_an_open_pull("pull-put-off-card");
+    let card = card_of(&s, &late);
+    s.answer(&s.order[0], "not_now").expect("put off");
+    let said = s
+        .inbox()
+        .decide(&card.id, ActionId::Choice1, "mac")
+        .unwrap();
+    assert!(!said.answered);
+    let kept = s.inbox().own_item(&card.id).unwrap();
+    assert_eq!(
+        kept.note.as_deref(),
+        Some(t::inbox::refused_setup_changed())
+    );
+    assert_eq!(forge.sent.lock().unwrap().len(), 1);
+    let fresh = card_of(&s, &late);
+    assert_ne!(fresh.detail, card.detail);
+    let said = s.inbox().decide(&fresh.id, ActionId::Choice1, "mac");
+    assert!(said.unwrap().answered);
+    assert_eq!(forge.sent.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn a_pull_card_you_put_off_comes_back_when_it_is_asked_for() {
+    let s = set("pull-card-again", &[PIN, POLICY]);
+    s.run_all();
+    let forge = forge(&s);
+    let first = card_of(&s, &s.order[1]);
+    let said = s.inbox().decide(&first.id, ActionId::Choice2, "mac");
+    assert!(said.unwrap().answered);
+    assert!(forge.sent.lock().unwrap().is_empty());
+    let again = card_of(&s, &s.order[1]);
+    assert_eq!(again.state, State::Open);
+    let said = s.inbox().decide(&again.id, ActionId::Choice1, "mac");
+    assert!(said.unwrap().answered);
+    assert_eq!(forge.sent.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_job_asked_for_alone_after_its_setup_has_its_own_pull() {
+    let s = set("pull-asked-alone", &[PIN, POLICY]);
+    let late = s.order[1].clone();
+    s.plan_fails(&late);
+    s.run_all();
+    let forge = forge(&s);
+    s.answer(&s.order[0], "open").expect("the setup's one");
+    s.plan_works();
+    let args = json!({"path": s.r.path(), "job": late});
+    s.ops
+        .call(&agent_caller(), ops::CHECKS_UPGRADES_START, &args)
+        .expect("a card of its own");
+    s.answer(&late, "start").expect("started");
+    sweep(&s.ops);
+    let card = card_of(&s, &late);
+    assert!(!card.detail.contains("#77"), "{}", card.detail);
+    s.answer(&late, "open").expect("its own");
+    let sent = forge.sent.lock().unwrap().clone();
+    assert_eq!(sent[1].branch, s.branch(&late));
+    assert_eq!(sent[1].title, t::inbox::upgrade_pull_name(&late));
+    assert_eq!(sent[1].files.len(), 1, "{:?}", sent[1].files);
+    assert_eq!(s.list()["setups"][0]["pull"], 77);
 }

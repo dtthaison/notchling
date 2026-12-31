@@ -6,7 +6,7 @@ use notchling_engine::consent::{Consent, State as ConsentState, CHECKS_SETUP};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State, CHECKS_SETUP_ID_PREFIX};
 use notchling_locale as t;
 use notchling_work::bots::verify::plain;
-use notchling_work::checks::setup_branch::{also_holds, branch_row, ready_on, Base};
+use notchling_work::checks::setup_branch::{also_holds, branch_row, open_pulls, ready_on, Base};
 use notchling_work::checks::upgrades::{branch_for, job, JobState, Row};
 use serde_json::{json, Value};
 use std::path::{Path, MAIN_SEPARATOR};
@@ -59,7 +59,7 @@ impl SetupJob {
                 .filter(|_| !tip.is_some_and(|tip| tip.jobs.contains(&self.job)))
                 .unwrap_or_else(|| t::settings::checks_upgrades_filled().to_string()),
             "skipped" => said(t::inbox::checks_setup_skipped()),
-            "replaced" => t::inbox::checks_setup_replaced().to_string(),
+            "replaced" => said(t::inbox::checks_setup_replaced()),
             "asked" => t::inbox::checks_setup_asked().to_string(),
             "declined" => t::settings::checks_upgrades_declined().to_string(),
             "unfilled" => said(t::settings::checks_upgrades_unfilled()),
@@ -85,7 +85,9 @@ impl Tip {
         let row = branch_row(rows, project, setup)?;
         Some(Tip {
             branch: row.builder.as_ref()?.branch.clone(),
-            pull: row.pull(),
+            pull: row
+                .pull()
+                .or_else(|| open_pulls(rows, row).into_keys().next_back()),
             jobs: ready_on(rows, row).iter().map(|r| r.job.clone()).collect(),
         })
     }
@@ -300,6 +302,12 @@ fn standing(
         return SetupJob {
             over: false,
             ..SetupJob::unbuilt(job_id, "waiting")
+        };
+    }
+    if row.is_some_and(|r| r.alone) {
+        return SetupJob {
+            error: Some(t::inbox::checks_setup_alone().to_string()),
+            ..SetupJob::unbuilt(job_id, "replaced")
         };
     }
     if let Some(row) = row.filter(|r| unmarked_run_since(r, card.used_ms)) {

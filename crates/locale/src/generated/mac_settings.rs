@@ -4255,6 +4255,24 @@ pub mod words {
             crate::format(Text(0x595d54fc), &[Arg::Str(branch)])
         }
 
+        pub const CHECKS_UPGRADES_BEHIND: Text = Text(0xde5f0f83);
+
+        pub fn checks_upgrades_behind() -> &'static str {
+            CHECKS_UPGRADES_BEHIND.get()
+        }
+
+        pub fn checks_upgrades_lost(jobs: &str) -> String {
+            crate::format(Text(0x7e80ddc5), &[Arg::Str(jobs)])
+        }
+
+        pub fn checks_upgrades_off_base(commit: &str) -> String {
+            crate::format(Text(0x02a9c75e), &[Arg::Str(commit)])
+        }
+
+        pub fn checks_upgrades_off_base_held(commit: &str, jobs: &str) -> String {
+            crate::format(Text(0xbf9975aa), &[Arg::Str(commit), Arg::Str(jobs)])
+        }
+
         pub fn checks_upgrades_also_holds(branch: &str, jobs: &str) -> String {
             crate::format(Text(0xeca5e11b), &[Arg::Str(branch), Arg::Str(jobs)])
         }
@@ -5808,7 +5826,11 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-yes-old", Body::Plain("Your yes is over 7 days old; run setup again.")),
         ("settings-checks-upgrades-on-base", Body::Parts(&[Part::Str(0), Part::Lit(" is already present on the main branch.")])),
         ("settings-checks-upgrades-in-setup", Body::Parts(&[Part::Lit("An earlier job of this setup already added this: "), Part::Str(0), Part::Lit(".")])),
-        ("settings-checks-upgrades-gone", Body::Parts(&[Part::Lit("The earlier branch "), Part::Str(0), Part::Lit(" is gone or merged, so this job started from the main branch.")])),
+        ("settings-checks-upgrades-gone", Body::Parts(&[Part::Lit("The earlier branch "), Part::Str(0), Part::Lit(" is gone, merged or no longer fits the main branch, so this job started from the main branch.")])),
+        ("settings-checks-upgrades-behind", Body::Plain("Another job of this setup still runs, or its commit isn't read yet. Start this one when that has ended.")),
+        ("settings-checks-upgrades-lost", Body::Parts(&[Part::Lit("The work of "), Part::Str(0), Part::Lit(" is missing from this job's commit, so this job isn't ready.")])),
+        ("settings-checks-upgrades-off-base", Body::Parts(&[Part::Lit("The commit this job started from, "), Part::Str(0), Part::Lit(", is missing from its branch, so this job isn't ready.")])),
+        ("settings-checks-upgrades-off-base-held", Body::Parts(&[Part::Lit("The commit this job started from, "), Part::Str(0), Part::Lit(", with the work of "), Part::Str(1), Part::Lit(", is missing from its branch, so this job isn't ready.")])),
         ("settings-checks-upgrades-also-holds", Body::Parts(&[Part::Str(0), Part::Lit(" also holds work that is no longer ready: "), Part::Str(1), Part::Lit(".")])),
         ("settings-checks-upgrades-setup-busy", Body::Plain("Jobs of this setup still run or wait. Open the pull request when all of them have ended.")),
         ("settings-checks-upgrades-no-fit", Body::Parts(&[Part::Str(0), Part::Lit(" does not fit this project.")])),

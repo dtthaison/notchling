@@ -1,11 +1,16 @@
+use crate::checks_mistakes_build::{pick_of, TOOLS};
 use crate::checks_ops::ChecksOps;
-use crate::checks_upgrades::{job_taken, NoStart};
+use crate::checks_upgrades::{job_taken, NoStart, Started};
 use notchling_engine::consent::{
     AnswerOn, Consent, State as ConsentState, CHECKS_SETUP, KEEP_CLOSED_MS,
 };
+use notchling_local_api::ApiError;
 use notchling_locale as t;
 use notchling_work::checks::config::sha256_hex;
-use notchling_work::checks::upgrades::{fits, job, Job, JobState, Jobs, Row, VERSION};
+use notchling_work::checks::model::Scorecard;
+use notchling_work::checks::upgrades::{
+    brief, fits, job, packages_for, Job, JobState, Jobs, Row, VERSION,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -45,6 +50,8 @@ pub struct QueuedJob {
     pub kept: Vec<Kept>,
     #[serde(default)]
     pub limit_tries: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +61,29 @@ pub struct Kept {
 }
 
 impl QueuedJob {
+    fn pending(
+        project: &str,
+        consent_id: &str,
+        (job, rev, brief_hash): (String, u32, String),
+        now_ms: i64,
+    ) -> QueuedJob {
+        QueuedJob {
+            project: project.to_string(),
+            job,
+            rev,
+            brief_hash,
+            consent_id: consent_id.to_string(),
+            queued_ms: now_ms,
+            state: QueueState::Pending,
+            branch: None,
+            error: None,
+            leftover: None,
+            kept: Vec::new(),
+            limit_tries: 0,
+            tool: None,
+        }
+    }
+
     fn put_off(&mut self, why: String) {
         let places: Vec<String> = self
             .kept
@@ -155,30 +185,36 @@ impl SetupQueue {
         let _held = self.hold();
         let mut rows = self.read()?;
         let mut added = Vec::new();
-        for (job_id, rev, brief_hash) in items {
-            if rows.iter().any(|r| r.project == project && r.job == job_id) {
+        for item in items {
+            if rows.iter().any(|r| r.project == project && r.job == item.0) {
                 continue;
             }
-            rows.push(QueuedJob {
-                project: project.to_string(),
-                job: job_id.clone(),
-                rev,
-                brief_hash,
-                consent_id: consent_id.to_string(),
-                queued_ms: now_ms,
-                state: QueueState::Pending,
-                branch: None,
-                error: None,
-                leftover: None,
-                kept: Vec::new(),
-                limit_tries: 0,
-            });
-            added.push(job_id);
+            added.push(item.0.clone());
+            rows.push(QueuedJob::pending(project, consent_id, item, now_ms));
         }
         if !added.is_empty() {
             self.write(&rows)?;
         }
         Ok(added)
+    }
+
+    pub(crate) fn keep(&self, asked: QueuedJob) -> Result<QueuedJob, String> {
+        let _held = self.hold();
+        let mut rows = self.read()?;
+        let same = |r: &&mut QueuedJob| r.project == asked.project && r.job == asked.job;
+        let kept = match rows.iter_mut().find(same) {
+            Some(row) => {
+                row.tool = asked.tool.or(row.tool.take());
+                row.leftover = asked.leftover.or(row.leftover.take());
+                row.clone()
+            }
+            None => {
+                rows.push(asked.clone());
+                asked
+            }
+        };
+        self.write(&rows)?;
+        Ok(kept)
     }
 
     pub fn claim_next(&self, project: &str) -> Result<Option<QueuedJob>, String> {
@@ -322,6 +358,12 @@ fn refuse_waiting(store: &Jobs, project: &str, spec: Option<&'static Job>, error
         return;
     }
     let _ = store.refuse(project, spec, error, now);
+}
+
+fn hash_of(spec: &Job, project: &str, card: &Scorecard) -> String {
+    let map = crate::checks_mistakes::map_of(project);
+    let text = brief(spec, project, &packages_for(spec, card), map.as_deref());
+    sha256_hex(text.as_bytes())
 }
 
 fn part_matches_row(part: &Value, row: &QueuedJob) -> bool {
@@ -561,11 +603,7 @@ impl ChecksOps {
                 });
                 continue;
             }
-            let packages = notchling_work::checks::upgrades::packages_for(spec, &card);
-            let map = crate::checks_mistakes::map_of(project);
-            let text =
-                notchling_work::checks::upgrades::brief(spec, project, &packages, map.as_deref());
-            if sha256_hex(text.as_bytes()) != next.brief_hash {
+            if hash_of(spec, project, &card) != next.brief_hash {
                 let err = "the job brief changed since the card was shown".to_string();
                 refuse_waiting(&store, project, Some(spec), &err, now);
                 self.drop_waiting(&queue, &next, &mut left);
@@ -581,7 +619,7 @@ impl ChecksOps {
                 let _ = queue.reset_to_pending(project, &next.job);
                 break;
             }
-            match self.begin_job(project, spec, None, Some(&next)) {
+            match self.begin_job(project, spec, next.tool.as_deref(), Some(&next)) {
                 Ok(_) => {
                     outcomes.push(QueueOutcome {
                         job: next.job,
@@ -589,6 +627,10 @@ impl ChecksOps {
                         reason: None,
                         error: None,
                     });
+                    break;
+                }
+                Err(NoStart::Behind { leftover, .. }) => {
+                    let _ = queue.put_back(project, &next.job, None, leftover);
                     break;
                 }
                 Err(NoStart::Later { error, leftover }) => {
@@ -610,6 +652,52 @@ impl ChecksOps {
             self.note_setup_end(&setup);
         }
         outcomes
+    }
+
+    pub(crate) fn wait_behind(
+        &self,
+        root: &str,
+        job: &'static Job,
+        tool: Option<&str>,
+        (setup, leftover): (&str, Option<String>),
+    ) -> Result<Started, ApiError> {
+        if tool.is_some_and(|tool| !TOOLS.contains(&tool)) {
+            let no = pick_of(&[], tool).err().unwrap_or_default();
+            return Err(ApiError::bad_request(no));
+        }
+        let taken = self.queue_behind(root, job, setup, |asked| {
+            asked.tool = tool.map(str::to_string);
+            asked.leftover = leftover;
+        });
+        let waits =
+            taken.map_err(|_| ApiError::bad_request(t::settings::checks_upgrades_behind()))?;
+        let _ = self.pump_setup_queue(root);
+        let runs = self.upgrade_jobs()?.get(root, &job.id);
+        Ok(match runs.filter(|row| row.state == JobState::Running) {
+            Some(row) => Started::Runs(Box::new(row)),
+            None => Started::Waits(Box::new(waits)),
+        })
+    }
+
+    fn queue_behind(
+        &self,
+        root: &str,
+        job: &'static Job,
+        setup: &str,
+        with: impl FnOnce(&mut QueuedJob),
+    ) -> Result<QueuedJob, String> {
+        let queue = self.upgrades.setup_queue.as_ref();
+        let queue = queue.ok_or_else(|| "no setup queue on this daemon".to_string())?;
+        let store = self.upgrade_jobs().map_err(|e| e.message)?;
+        let card = self.base_card(Path::new(root))?;
+        let item = (job.id.clone(), VERSION, hash_of(job, root, &card));
+        let mut asked = QueuedJob::pending(root, setup, item, (self.clock)());
+        with(&mut asked);
+        if !queue.queued_jobs(root)?.contains(&job.id) {
+            self.verify_queued_consent(&asked, self.queued_consent(&asked)?)?;
+        }
+        store.queued(root, &job.id)?;
+        queue.keep(asked)
     }
 
     pub(crate) fn after_job_ended(&self, project: &str, job_id: &str) {

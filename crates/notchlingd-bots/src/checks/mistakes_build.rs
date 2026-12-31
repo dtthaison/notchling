@@ -175,7 +175,13 @@ pub trait Worktrees: Send + Sync {
     fn holds_work(&self, _project: &Path, _branch: &str, _folder: &Path) -> bool {
         true
     }
-    fn carries(&self, _project: &Path, _branch: &str, _commit: &str) -> Result<bool, String> {
+    fn carries(
+        &self,
+        _project: &Path,
+        _branch: &str,
+        _commit: &str,
+        _began_at: Option<&str>,
+    ) -> Result<bool, String> {
         Ok(false)
     }
 }
@@ -569,16 +575,25 @@ impl Worktrees for GitWorktrees {
         !git_within(at, &args, GIT_SECS).is_ok_and(|count| count.trim() == "0")
     }
 
-    fn carries(&self, project: &Path, branch: &str, commit: &str) -> Result<bool, String> {
+    fn carries(
+        &self,
+        project: &Path,
+        branch: &str,
+        commit: &str,
+        began_at: Option<&str>,
+    ) -> Result<bool, String> {
         let own = format!("refs/heads/{branch}");
-        if no_rev(project, &own)? || no_rev(project, &format!("{commit}^{{commit}}"))? {
-            return Ok(false);
-        }
-        let inside = |rev: &str| {
+        let inside = |commit: &str, rev: &str| {
+            if no_rev(project, &format!("{commit}^{{commit}}"))? {
+                return Ok(false);
+            }
             let args = ["rev-list", "--count", "--max-count=1", commit, "--not", rev];
             git_words(project, &args).map(|count| count.trim() == "0")
         };
-        Ok(inside(&own)? && !inside(BASE)?)
+        if no_rev(project, &own)? || !inside(commit, &own)? || inside(commit, BASE)? {
+            return Ok(false);
+        }
+        began_at.map_or(Ok(true), |start| inside(start, BASE))
     }
 }
 
