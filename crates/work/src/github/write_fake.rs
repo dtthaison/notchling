@@ -422,6 +422,15 @@ impl WriteTransport for FakeWrite {
                 state.comments.push(comment.clone());
                 reply(201, comment)
             }
+            ("PATCH", _) if number(tail, "/pulls/").is_some() => {
+                let n = number(tail, "/pulls/").unwrap_or(0);
+                for pull in &mut state.pulls {
+                    if pull["number"] == n {
+                        pull["body"] = body.map(|b| b["body"].clone()).unwrap_or_default();
+                    }
+                }
+                reply(200, json!({}))
+            }
             ("PATCH", _) if tail.starts_with("/issues/comments/") => {
                 let id = number(tail, "/issues/comments/").unwrap_or(0);
                 for comment in &mut state.comments {

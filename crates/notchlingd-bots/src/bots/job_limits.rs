@@ -28,7 +28,13 @@ pub fn job_reading_of(accounts: &[PoolAccount], now: f64) -> Result<Reading, NoA
         .iter()
         .filter(|a| a.reachable && !a.signed_out && !a.off)
         .collect();
-    let least = on
+    let signed_in: Vec<&PoolAccount> = on.iter().copied().filter(|a| !a.login_failed).collect();
+    let none = if on.is_empty() {
+        NoAccount::Free
+    } else {
+        NoAccount::SignIn
+    };
+    let least = signed_in
         .iter()
         .copied()
         .min_by(|a, b| {
@@ -36,10 +42,19 @@ pub fn job_reading_of(accounts: &[PoolAccount], now: f64) -> Result<Reading, NoA
                 .unwrap_or(FULL)
                 .total_cmp(&b.used().unwrap_or(FULL))
         })
-        .ok_or(NoAccount)?;
+        .ok_or(none)?;
     let caller = accounts.iter().find(|a| a.active).map(|a| a.id.as_str());
     let picked = pool::rank(Tool::Claude, "", accounts, caller, true, now)
         .best
         .and_then(|seat| on.iter().copied().find(|a| a.id == seat.id));
-    Ok(picked.map_or_else(|| without_room(least), reading_of))
+    if let Some(account) = picked {
+        return Ok(reading_of(account));
+    }
+    let hit = signed_in
+        .iter()
+        .any(|a| a.hits.iter().any(|h| h.expires_at > now));
+    if hit && least.used().is_none_or(|used| used < pool::BUSY_AT) {
+        return Err(NoAccount::Hit);
+    }
+    Ok(without_room(least))
 }

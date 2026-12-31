@@ -3,9 +3,12 @@ use crate::bots_build_ports::{
 };
 use crate::bots_ports::Clock;
 use crate::bots_recipe::CancelToken;
-use crate::bots_review::{QUOTA_KIND, REVIEW_DAILY_CAP};
-use crate::bots_review_ports::{Delegate, Pick, ReviewError};
-use crate::bots_review_real::{reply_limit, without_writer};
+use crate::bots_review::{MAX_WALLS, QUOTA_KIND, REVIEW_DAILY_CAP};
+use crate::bots_review_ports::{held_reason, Delegate, Pick, ReviewError};
+use crate::bots_review_real::reply_limit;
+use notchling_engine::delegate::review_loop::same_model;
+use notchling_engine::delegate::target::may_answer_outside_text;
+use notchling_locale as t;
 use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_work::bots::proof::{FindingCounts, ProofCheck, ReviewVerdict};
 use notchling_work::bots::review::{
@@ -14,7 +17,8 @@ use notchling_work::bots::review::{
 };
 use notchling_work::bots::review_state::ReviewRow;
 use notchling_work::bots::BotStore;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 pub const BOT: &str = "builder";
 pub const ROLES: [&str; 2] = ["review-final", "review"];
@@ -28,7 +32,10 @@ pub struct StepReviewer {
     clock: Arc<dyn Clock>,
     cancel: CancelToken,
     mistakes: Option<std::path::PathBuf>,
+    walls: Mutex<HashMap<Head, u32>>,
 }
+
+type Head = (String, String, String);
 
 fn fail(reason: &'static str) -> BuildFailure {
     BuildFailure { reason }
@@ -69,6 +76,7 @@ impl StepReviewer {
             clock,
             cancel,
             mistakes: None,
+            walls: Mutex::default(),
         }
     }
 
@@ -77,10 +85,17 @@ impl StepReviewer {
         self
     }
 
-    pub fn pick_for(&self, writer: &ModelPick) -> Option<Pick> {
-        ROLES
-            .iter()
-            .find_map(|role| without_writer(&self.delegate.picks(role), &writer.model))
+    fn candidates(&self, writer: &ModelPick) -> Vec<Pick> {
+        let mut found: Vec<Pick> = Vec::new();
+        for pick in ROLES.iter().flat_map(|role| self.delegate.kept_picks(role)) {
+            if may_answer_outside_text(&pick.0)
+                && !same_model(&pick.1, &writer.model)
+                && !found.contains(&pick)
+            {
+                found.push(pick);
+            }
+        }
+        found
     }
 
     fn take(&self, project: &str) -> Result<(), BuildFailure> {
@@ -93,6 +108,19 @@ impl StepReviewer {
             Ok(false) => Err(fail("capped")),
             Err(_) => Err(fail("store")),
         }
+    }
+
+    fn give_back(&self, project: &str) {
+        let who = format!("project:{project}");
+        let _ = self.store.give_quota(&who, QUOTA_KIND, self.clock.now_ms());
+    }
+
+    fn walls(&self) -> MutexGuard<'_, HashMap<Head, u32>> {
+        self.walls.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn spent(&self, head: &Head) -> bool {
+        self.walls().get(head).is_some_and(|n| *n >= MAX_WALLS)
     }
 
     fn once(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<Findings, Failed> {
@@ -109,6 +137,77 @@ impl StepReviewer {
             }
             Err(_) => Err(Failed::Unparsable),
         }
+    }
+
+    fn turn(
+        &self,
+        head: &Head,
+        pick: &Pick,
+        prompt: &str,
+        cancel: &CancelToken,
+    ) -> Result<Findings, &'static str> {
+        let project = &head.0;
+        let mut tries = 0;
+        loop {
+            if cancel.is_cancelled() {
+                return Err("cancelled");
+            }
+            if self.spent(head) {
+                return Err("walled");
+            }
+            self.take(project).map_err(|failure| failure.reason)?;
+            tries += 1;
+            match self.once(pick, prompt, cancel) {
+                Ok(found) => return Ok(found),
+                Err(Failed::Unparsable) if tries < PARSE_TRIES => {}
+                Err(Failed::Unparsable) => return Err("unparsable"),
+                Err(Failed::Other(ReviewError::ReplyLimit { .. })) => {
+                    *self.walls().entry(head.clone()).or_default() += 1;
+                    let spent = self.spent(head);
+                    return Err(if spent { "walled" } else { "limit" });
+                }
+                Err(Failed::Other(ReviewError::Limit { .. })) => {
+                    self.give_back(project);
+                    return Err(if tries > 1 { "unparsable" } else { "limit" });
+                }
+                Err(Failed::Other(ReviewError::Cancelled)) => return Err("cancelled"),
+                Err(Failed::Other(ReviewError::NoPick)) => return Err("no_pick"),
+                Err(Failed::Other(_)) => return Err("failed"),
+            }
+        }
+    }
+
+    fn first_reviewed(
+        &self,
+        head: &Head,
+        picks: Vec<Pick>,
+        prompt: &str,
+        cancel: &CancelToken,
+    ) -> Result<(Pick, Findings), &'static str> {
+        let mut broke = false;
+        let mut unread = false;
+        for pick in picks {
+            if self.delegate.allowed(&pick).is_err() {
+                continue;
+            }
+            match self.turn(head, &pick, prompt, cancel) {
+                Ok(found) => {
+                    self.walls().remove(head);
+                    return Ok((pick, found));
+                }
+                Err("failed") => broke = true,
+                Err("unparsable") => unread = true,
+                Err("limit" | "no_pick") => {}
+                Err("capped" | "store") if broke => return Err("failed"),
+                Err("capped" | "store") if unread => return Err("unparsable"),
+                Err(reason) => return Err(reason),
+            }
+        }
+        Err(match (broke, unread) {
+            (true, _) => "failed",
+            (false, true) => "unparsable",
+            (false, false) => "limit",
+        })
     }
 
     fn save(&self, request: &StepReviewRequest, pick: &Pick, found: &Findings) -> Option<String> {
@@ -177,6 +276,15 @@ fn notes_of(found: &Findings) -> Vec<String> {
 }
 
 impl StepReview for StepReviewer {
+    fn held(&self, writer: &ModelPick) -> Option<String> {
+        let picks = self.candidates(writer);
+        if !picks.is_empty() {
+            return held_reason(self.delegate.as_ref(), &picks);
+        }
+        let why = self.delegate.refusals_of(&picks);
+        Some(why.unwrap_or_else(|| t::bots::review_held_no_model().to_string()))
+    }
+
     fn review(&self, request: StepReviewRequest) -> Result<StepReviewResult, BuildFailure> {
         self.review_run(request, &self.cancel)
     }
@@ -186,9 +294,10 @@ impl StepReview for StepReviewer {
         request: StepReviewRequest,
         cancel: &CancelToken,
     ) -> Result<StepReviewResult, BuildFailure> {
-        let Some(pick) = self.pick_for(&request.writer) else {
+        let picks = self.candidates(&request.writer);
+        if picks.is_empty() {
             return Err(fail("no_pick"));
-        };
+        }
         let checks = checks_summary(&request.checks);
         let meta = LocalMeta {
             item: &request.item.item,
@@ -200,25 +309,14 @@ impl StepReview for StepReviewer {
         let Some(prompt) = local_prompt(&meta, &request.diff) else {
             return Err(fail("failed"));
         };
-        let mut tries = 0;
-        let found = loop {
-            if cancel.is_cancelled() {
-                return Err(fail("cancelled"));
-            }
-            self.take(&request.item.project)?;
-            tries += 1;
-            match self.once(&pick, &prompt, cancel) {
-                Ok(found) => break found,
-                Err(Failed::Unparsable) if tries < PARSE_TRIES => {}
-                Err(Failed::Unparsable) => return Err(fail("unparsable")),
-                Err(Failed::Other(ReviewError::Limit { .. } | ReviewError::ReplyLimit { .. })) => {
-                    return Err(fail("limit"))
-                }
-                Err(Failed::Other(ReviewError::Cancelled)) => return Err(fail("cancelled")),
-                Err(Failed::Other(ReviewError::NoPick)) => return Err(fail("no_pick")),
-                Err(Failed::Other(_)) => return Err(fail("failed")),
-            }
-        };
+        let head = (
+            request.item.project.clone(),
+            request.item.item.clone(),
+            request.head.clone(),
+        );
+        let (pick, found) = self
+            .first_reviewed(&head, picks, &prompt, cancel)
+            .map_err(fail)?;
         let output = self.save(&request, &pick, &found);
         self.record(&request, &pick, &found, &output)?;
         if let Some(data_dir) = &self.mistakes {

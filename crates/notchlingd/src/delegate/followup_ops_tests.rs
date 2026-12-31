@@ -18,8 +18,8 @@ impl DelegateRunner for Fake {
         (0, "reply\n".into(), String::new())
     }
 
-    fn records(&self) -> Vec<Delegation> {
-        self.records.clone()
+    fn records(&self) -> Arc<Vec<Delegation>> {
+        Arc::new(self.records.clone())
     }
 }
 

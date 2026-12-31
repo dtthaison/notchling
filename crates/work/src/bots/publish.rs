@@ -424,11 +424,18 @@ impl Call<'_> {
             if found.is_some() || row["head"]["ref"].as_str() != Some(branch) {
                 return Err(Failure::Refused("pull_moved"));
             }
-            found = Some(self.matching_pull(row, &proof.head)?);
+            let stale = row["state"].as_str() == Some("open") && row["body"] != body.as_str();
+            let lagging = row["head"]["sha"].as_str().filter(|_| stale);
+            let pull = self.matching_pull(row, lagging.unwrap_or(&proof.head))?;
+            found = Some((pull, stale));
             Ok(())
         })?;
-        if let Some(found) = found {
-            return Ok(found);
+        if let Some((pull, stale)) = found {
+            if let Some(number) = pull.number.filter(|_| stale) {
+                let body = json!({ "body": body });
+                self.rest("PATCH", &format!("/pulls/{number}"), Some(&body))?;
+            }
+            return Ok(pull);
         }
         let base = self.publisher.default_branch(&self.token)?;
         let pull = self.rest(

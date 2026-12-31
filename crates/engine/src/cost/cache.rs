@@ -129,21 +129,25 @@ mod packed {
 
 impl Cache {
     pub fn load(data: &Path, catalog: &Catalog) -> Cache {
+        Cache::try_load(data, catalog).unwrap_or_else(|_| Cache::empty())
+    }
+
+    pub fn try_load(data: &Path, catalog: &Catalog) -> Result<Cache, String> {
         let _ = store::import_file(data, CACHE_DOC, &old_cache_file(data), parses);
-        let Some(text) = store::doc(data, CACHE_DOC).ok().flatten() else {
-            return Cache::empty();
+        let Some(text) = store::doc(data, CACHE_DOC)? else {
+            return Ok(Cache::empty());
         };
         if let Some(cache) = serde_json::from_str::<Cache>(&text)
             .ok()
             .filter(|c| c.version == CURRENT)
         {
-            return cache;
+            return Ok(cache);
         }
-        serde_json::from_str::<CacheV2>(&text)
+        Ok(serde_json::from_str::<CacheV2>(&text)
             .ok()
             .filter(|c| c.version == V2)
             .map(|old| Cache::from_v2(old, catalog))
-            .unwrap_or_else(Cache::empty)
+            .unwrap_or_else(Cache::empty))
     }
 
     pub fn save(&self, data: &Path) -> std::io::Result<()> {
@@ -154,7 +158,13 @@ impl Cache {
     }
 
     pub fn seen_set(&self) -> HashSet<u64> {
-        self.seen.values().flatten().copied().collect()
+        let mut seen = HashSet::with_capacity(self.keys());
+        seen.extend(self.seen.values().flatten());
+        seen
+    }
+
+    pub fn keys(&self) -> usize {
+        self.seen.values().map(Vec::len).sum()
     }
 
     pub fn prune_before(&mut self, cutoff: &str) {

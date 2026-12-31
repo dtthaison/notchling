@@ -81,3 +81,7 @@ bots-review-held-off = Turned off in Settings → Delegation.
 bots-review-held-cant-confine = It can't review without running commands.
 # Why: the tool has no model to review with, or no account of it may do delegated work.
 bots-review-held-no-model = No model or account is set up to review with it.
+# Why: no account may take the work until the user signs in to it again.
+bots-review-held-sign-in = An account needs signing in again.
+# Why: an account that may take the work ran into a usage limit that is still on record.
+bots-review-held-hit = An account reached a usage limit that hasn't reset yet.

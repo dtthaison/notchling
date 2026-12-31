@@ -574,3 +574,32 @@ fn an_unreadable_reviewer_row_is_no_review_and_not_the_jobs_own_one() {
         assert!(missing(&facts).contains(&Item::OtherReviewer), "{table}");
     }
 }
+
+#[test]
+fn the_gate_parses_a_record_once_and_still_sees_one_it_cannot_read() {
+    use notchling_engine::delegate::record_cache;
+    let data = std::env::temp_dir().join(format!("nl-facts-records-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let folder = data.join(record::FOLDER);
+    let github: Arc<dyn GitHub> = Arc::new(FakeGitHub::fake());
+    let stores = LiveStores::new(data.clone(), github, Arc::new(|| NOW));
+    let parsed = || {
+        let cache = record_cache::shared().lock().unwrap();
+        cache.parsed_in(&folder)
+    };
+
+    record::write(&folder, &wrote("o/n", "claude-opus-5-6")).unwrap();
+    for _ in 0..2 {
+        let read = stores.records();
+        assert_eq!((read.list.len(), read.unread), (1, false));
+    }
+    assert_eq!(parsed(), 1);
+
+    std::fs::write(folder.join("torn.json"), "{").unwrap();
+    let read = stores.records();
+    assert_eq!((read.list.len(), read.unread), (1, true));
+    assert_eq!(parsed(), 2);
+    let none = stores.records_where(&|_| false);
+    assert_eq!((none.list.len(), none.unread), (0, true));
+    std::fs::remove_dir_all(&data).ok();
+}

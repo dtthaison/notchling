@@ -324,6 +324,18 @@ pub mod words {
         pub fn verify_digest_line(number: &str, outcome: &str, post: &str) -> String {
             crate::format(Text(0xbdfe041b), &[Arg::Str(number), Arg::Str(outcome), Arg::Str(post)])
         }
+
+        pub const VERIFY_HELD_CANT_CONFINE: Text = Text(0xd19b1d0b);
+
+        pub fn verify_held_cant_confine() -> &'static str {
+            VERIFY_HELD_CANT_CONFINE.get()
+        }
+
+        pub const VERIFY_HELD_NO_MODEL: Text = Text(0x15191a7b);
+
+        pub fn verify_held_no_model() -> &'static str {
+            VERIFY_HELD_NO_MODEL.get()
+        }
     }
 }
 
@@ -387,6 +399,8 @@ pub(super) const MODULE: Module = Module {
         ("bots-verify-missing-permission", Body::Parts(&[Part::Lit("The GitHub App can't write to issues on "), Part::Str(0), Part::Lit(".")])),
         ("bots-verify-digest", Body::Parts(&[Part::Lit("Issue checks for "), Part::Str(0)])),
         ("bots-verify-digest-line", Body::Parts(&[Part::Lit("#"), Part::Str(0), Part::Lit(" · "), Part::Str(1), Part::Lit(" · "), Part::Str(2)])),
+        ("bots-verify-held-cant-confine", Body::Plain("It can't write a test without running commands.")),
+        ("bots-verify-held-no-model", Body::Plain("No model or account is set up to write a test with it.")),
     ],
     translated: &[
     ],

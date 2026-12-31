@@ -668,7 +668,17 @@ pub fn doc(data_dir: &Path, name: &str) -> Result<Option<String>, String> {
 }
 
 pub fn put_doc(data_dir: &Path, name: &str, value: &str) -> Result<(), String> {
-    update_doc(data_dir, name, |_| Ok(Some(value.to_owned()))).map(|_| ())
+    let mut db = open(data_dir)?;
+    let tx = db
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT INTO docs (name, value) VALUES (?1, ?2)
+         ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+        params![name, value],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())
 }
 
 pub fn update_doc(
@@ -958,6 +968,9 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+#[path = "store_doc_tests.rs"]
+mod store_doc_tests;
 #[cfg(test)]
 #[path = "store_v18_tests.rs"]
 mod store_v18_tests;

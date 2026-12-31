@@ -1,13 +1,11 @@
 pub use crate::bots_merge::{Clock, Spawn};
 use crate::bots_recipe::CancelToken;
-use crate::bots_review_ports::{Delegate, Pick};
-use crate::bots_review_real::ROLE;
+use crate::bots_review_ports::{Delegate, Pick, ReviewError};
 use line::Line;
-use notchling_engine::delegate::target::may_answer_outside_text;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::{
-    classify_prompt, find_duplicate, fit_prompt, issue_hash, parse_classified, parse_fit, plain,
-    Candidate, Class, Classified, Outcome, ParseError, BODY_CHARS, GOALS_CHARS,
+    find_duplicate, fit_prompt, issue_hash, parse_fit, plain, Candidate, Class, Classified,
+    Outcome, ParseError, BODY_CHARS, GOALS_CHARS,
 };
 use notchling_work::bots::verify_settings::MAC;
 use notchling_work::bots::verify_trust::{
@@ -17,6 +15,7 @@ use notchling_work::bots::verify_trust::{
 use notchling_work::bots::BotStore;
 use notchling_work::github::watch::RepoWatch;
 use notchling_work::github::{timestamp, Error, GitHub, Issue, Repo};
+use room::Unasked;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -86,6 +85,10 @@ pub enum ReproError {
 pub trait Reproducer: Send + Sync {
     fn ready(&self) -> bool {
         true
+    }
+
+    fn held(&self) -> Option<String> {
+        None
     }
 
     fn reproduce(&self, request: &ReproRequest, cancel: &CancelToken) -> Result<Ran, ReproError>;
@@ -214,6 +217,7 @@ pub struct Verifier {
     app_state: Mutex<Option<AppState>>,
     stranger_ask: Mutex<Option<Arc<dyn StrangerAsk>>>,
     after: Mutex<Option<Arc<dyn AfterVerdict>>>,
+    waits: Mutex<room::Waits>,
 }
 
 impl Verifier {
@@ -238,6 +242,7 @@ impl Verifier {
             app_state: Mutex::new(None),
             stranger_ask: Mutex::new(None),
             after: Mutex::new(None),
+            waits: Mutex::default(),
         })
     }
 
@@ -410,81 +415,28 @@ impl Verifier {
         prompt: &str,
         cancel: &CancelToken,
         parse: impl Fn(&str) -> Result<T, ParseError>,
-    ) -> Result<T, &'static str> {
+    ) -> Result<T, Unasked> {
+        let mut answered = false;
         for _ in 0..2 {
-            let reply = self
-                .judge
-                .ask(pick, prompt, cancel)
-                .map_err(|_| JUDGE_FAILED)?;
+            let reply = match self.judge.ask(pick, prompt, cancel) {
+                Ok(reply) => reply,
+                Err(ReviewError::Limit { .. }) => return Err(Unasked::Limit { answered }),
+                Err(ReviewError::ReplyLimit { .. }) => {
+                    return Err(Unasked::Limit { answered: true })
+                }
+                Err(_) => return Err(Unasked::Why(JUDGE_FAILED)),
+            };
+            answered = true;
             if let Ok(found) = parse(&reply) {
                 return Ok(found);
             }
         }
-        Err(UNPARSABLE)
+        Err(Unasked::Why(UNPARSABLE))
     }
 
     pub fn verify_issue(&self, target: &Target, issue: &Issue, others: &[Candidate]) -> VerdictRow {
         self.verify_as(target, issue, others, false)
-    }
-
-    fn outsider(&self, target: &Target, issue: &Issue) -> VerdictRow {
-        let on = self
-            .store
-            .verify_settings(&target.project)
-            .map_or_else(|_| MAC.to_string(), |s| s.reproduce_on);
-        let ask = lock(&self.stranger_ask).clone();
-        if let Some(ask) = ask {
-            let cap = settings_cap(&self.store, &target.project, "cards");
-            ask.ask(target, issue, &on, cap);
-        }
-        self.row(target, issue, Class::Other, Outcome::NeedsMaintainer, "")
-    }
-
-    pub(crate) fn judge_pick(&self) -> Option<Pick> {
-        self.judge
-            .picks(ROLE)
-            .into_iter()
-            .find(|(tool, _, _)| may_answer_outside_text(tool))
-    }
-
-    fn verify_as(
-        &self,
-        target: &Target,
-        issue: &Issue,
-        others: &[Candidate],
-        allowed: bool,
-    ) -> VerdictRow {
-        let cancel = self.token(&target.repo, issue.number);
-        if cancel.is_cancelled() {
-            return self.row(target, issue, Class::Other, Outcome::Failed, REPRO_FAILED);
-        }
-        if !allowed && self.trust(target, issue) == Trust::Stranger.as_str() {
-            return self.outsider(target, issue);
-        }
-        let Some(pick) = self.judge_pick() else {
-            return self.row(target, issue, Class::Other, Outcome::Failed, NO_PICK);
-        };
-        let prompt = classify_prompt(issue.title.expose(), issue.body.expose());
-        let classified = match self.ask(&pick, &prompt, &cancel, parse_classified) {
-            Ok(found) => found,
-            Err(why) => return self.row(target, issue, Class::Other, Outcome::Failed, why),
-        };
-        match classified.class {
-            Class::Bug => match self.bug(target, issue, classified, others, &pick, &cancel) {
-                Some(row) => row,
-                None => {
-                    let on = self
-                        .store
-                        .verify_settings(&target.project)
-                        .map_or_else(|_| MAC.to_string(), |s| s.reproduce_on);
-                    self.reproduce(target, issue, on, allowed, &cancel)
-                }
-            },
-            Class::Feature | Class::Enhancement => {
-                self.fit(target, issue, classified.class, &pick, &cancel)
-            }
-            Class::Other => self.row(target, issue, Class::Other, Outcome::Other, ""),
-        }
+            .unwrap_or_else(|| self.row(target, issue, Class::Bug, Outcome::Unverified, ""))
     }
 
     fn bug(
@@ -495,7 +447,7 @@ impl Verifier {
         others: &[Candidate],
         pick: &Pick,
         cancel: &CancelToken,
-    ) -> Option<VerdictRow> {
+    ) -> Result<Option<VerdictRow>, Unasked> {
         let title = issue.title.expose();
         if let Some(of) = find_duplicate(issue.number, title, others) {
             let found = others.iter().find(|c| c.number == of);
@@ -503,16 +455,22 @@ impl Verifier {
             let now_secs = u64::try_from(self.now() / 1000).unwrap_or(0);
             let recent = found.is_some_and(|c| duplicate_recent(now_secs, c.at_secs));
             let prompt = same_prompt(title, issue.body.expose(), other);
+            let mut agrees = false;
+            if found.is_some_and(|c| !c.outside) {
+                match self.ask(pick, &prompt, cancel, parse_same) {
+                    Err(limit @ Unasked::Limit { .. }) => return Err(limit),
+                    said => agrees = said == Ok(true),
+                }
+            }
             let evidence = Evidence {
                 duplicate_by_code: true,
-                duplicate_model_agrees: found.is_some_and(|c| !c.outside)
-                    && self.ask(pick, &prompt, cancel, parse_same) == Ok(true),
+                duplicate_model_agrees: agrees,
                 duplicate_recent: recent,
                 ..Evidence::default()
             };
             let mut row = self.row(target, issue, Class::Bug, Outcome::Duplicate, "");
             row.duplicate_of = Some(of);
-            return Some(Self::rated(row, Outcome::Duplicate, &evidence));
+            return Ok(Some(Self::rated(row, Outcome::Duplicate, &evidence)));
         }
         if !classified.missing.is_empty() {
             let evidence = Evidence {
@@ -521,12 +479,13 @@ impl Verifier {
             };
             let mut row = self.row(target, issue, Class::Bug, Outcome::NeedsDetails, "");
             row.missing = classified.missing;
-            return Some(Self::rated(row, Outcome::NeedsDetails, &evidence));
+            return Ok(Some(Self::rated(row, Outcome::NeedsDetails, &evidence)));
         }
         if !self.reproducer.ready() {
-            return Some(self.row(target, issue, Class::Bug, Outcome::Unverified, ""));
+            let row = self.row(target, issue, Class::Bug, Outcome::Unverified, "");
+            return Ok(Some(row));
         }
-        None
+        Ok(None)
     }
 
     fn reproduce(
@@ -536,7 +495,7 @@ impl Verifier {
         on: String,
         pinned: bool,
         cancel: &CancelToken,
-    ) -> VerdictRow {
+    ) -> Option<VerdictRow> {
         let title = issue.title.expose();
         let request = ReproRequest {
             pinned,
@@ -549,9 +508,9 @@ impl Verifier {
             on,
         };
         if cancel.is_cancelled() {
-            return self.row(target, issue, Class::Bug, Outcome::Failed, REPRO_FAILED);
+            return Some(self.row(target, issue, Class::Bug, Outcome::Failed, REPRO_FAILED));
         }
-        match self.reproducer.reproduce(&request, cancel) {
+        Some(match self.reproducer.reproduce(&request, cancel) {
             Ok(Ran {
                 base,
                 repro: Repro::Reproduced { test, how },
@@ -584,13 +543,14 @@ impl Verifier {
                 row.ran_on = Some(plain(&on, DETAIL_CHARS));
                 row
             }
+            Err(ReproError::Unavailable) if self.reproducer.held().is_some() => return None,
             Err(ReproError::Unavailable) => {
                 self.row(target, issue, Class::Bug, Outcome::Unverified, "")
             }
             Err(ReproError::Failed | ReproError::Cancelled) => {
                 self.row(target, issue, Class::Bug, Outcome::Failed, REPRO_FAILED)
             }
-        }
+        })
     }
 
     fn fit(
@@ -600,9 +560,9 @@ impl Verifier {
         class: Class,
         pick: &Pick,
         cancel: &CancelToken,
-    ) -> VerdictRow {
+    ) -> Option<VerdictRow> {
         let Some(goals) = goals_of(&target.root) else {
-            return self.row(target, issue, class, Outcome::Unverified, "");
+            return Some(self.row(target, issue, class, Outcome::Unverified, ""));
         };
         let (title, body) = (issue.title.expose(), issue.body.expose());
         let prompt = fit_prompt(title, body, &goals);
@@ -621,9 +581,10 @@ impl Verifier {
                     ..Evidence::default()
                 };
                 let row = self.row(target, issue, class, outcome, &fit.why);
-                Self::rated(row, outcome, &evidence)
+                Some(Self::rated(row, outcome, &evidence))
             }
-            Err(why) => self.row(target, issue, class, Outcome::Failed, why),
+            Err(Unasked::Why(why)) => Some(self.row(target, issue, class, Outcome::Failed, why)),
+            Err(Unasked::Limit { .. }) => None,
         }
     }
 
@@ -672,12 +633,12 @@ impl Verifier {
         issue: &Issue,
         others: Option<Vec<Candidate>>,
         allowed: bool,
-    ) -> VerdictRow {
+    ) -> Option<VerdictRow> {
         let row = match others {
-            Some(others) => self.verify_as(target, issue, &others, allowed),
+            Some(others) => self.verify_as(target, issue, &others, allowed)?,
             None => self.row(target, issue, Class::Other, Outcome::Failed, GITHUB_FAILED),
         };
-        self.keep(target, row)
+        Some(self.keep(target, row))
     }
 
     fn keep(&self, target: &Target, row: VerdictRow) -> VerdictRow {
@@ -700,7 +661,8 @@ impl Verifier {
 
     pub fn verify_one(&self, target: &Target, number: u64) -> Result<VerdictRow, Refusal> {
         let issue = self.fetch(target, number)?;
-        Ok(self.judge_as(target, &issue, self.others(target, number), false))
+        self.judge_as(target, &issue, self.others(target, number), false)
+            .ok_or(Refusal::Busy)
     }
 
     fn claim(&self, target: &Target, number: u64, asked: bool) -> bool {
@@ -982,6 +944,9 @@ pub mod tests;
 
 #[path = "verify_line.rs"]
 mod line;
+
+#[path = "verify_room.rs"]
+mod room;
 
 #[path = "verify_turn.rs"]
 pub(crate) mod turn;
