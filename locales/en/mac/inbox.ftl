@@ -452,8 +452,6 @@ inbox-refused-allow-on-mac = Open this card on your Mac to allow it.
 inbox-refused-clean = The cleanup couldn't start. Try again later.
 # Shown on the card about low disk space once it has asked to free space.
 inbox-disk-clean-asked = The cleanup has its own card.
-# Shown when the files an upgrade or an eval needs could not be read.
-
 inbox-nightly-title = Nightly checks · { $organization }
 inbox-nightly-summary = { $repo } · Jobs { NUMBER($jobs) } · Failed { NUMBER($failed) } · Surviving mutants { NUMBER($missed) } · Fuzz crashes { NUMBER($crashes) }
 inbox-nightly-window-title = Change the Nightly Window?
