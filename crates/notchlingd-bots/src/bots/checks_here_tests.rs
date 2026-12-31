@@ -219,6 +219,7 @@ fn place_of(out: &ChecksResult) -> &str {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_machine_with_the_runner_goes_first_and_this_mac_takes_what_none_can() {
     let r = rig("here-order");
@@ -245,6 +246,7 @@ fn a_machine_with_the_runner_goes_first_and_this_mac_takes_what_none_can() {
     assert_eq!(rows[0].node.as_deref(), Some("this Mac"));
 }
 
+#[cfg(unix)]
 #[test]
 fn an_item_is_prepared_until_its_check_starts() {
     let r = rig("here-prepares");
@@ -269,6 +271,7 @@ fn an_item_is_prepared_until_its_check_starts() {
     assert!(!r.here.prepares("w1"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pass_with_excused_tests_is_not_saved_as_a_plain_one() {
     let r = rig("here-named");
@@ -302,6 +305,7 @@ fn no_sandbox_or_a_phone_check_leaves_it_to_a_machine() {
     assert!(r.sandbox.runs.lock().unwrap().is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_check_runs_the_shared_runner_softly_with_half_the_cores() {
     let r = rig("here-argv");
@@ -328,6 +332,7 @@ fn the_check_runs_the_shared_runner_softly_with_half_the_cores() {
     assert!(RUN_HERE.contains("class Box"));
 }
 
+#[cfg(unix)]
 #[test]
 fn every_run_has_a_new_folder_that_nobody_can_name_before() {
     let r = rig("here-clean");
@@ -419,6 +424,7 @@ fn a_built_base_is_kept_for_seven_days_and_only_the_two_newest() {
     assert!(r.left("warm").is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_built_base_goes_first_when_the_disk_is_full() {
     struct Tight(PathBuf);
@@ -447,6 +453,7 @@ fn a_built_base_goes_first_when_the_disk_is_full() {
     assert!(!built.exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_full_disk_or_memory_stops_a_check_before_it_starts() {
     let r = rig("here-short");
@@ -483,6 +490,7 @@ fn short_means_under_thirty_gigabytes_or_nearly_all_memory_used() {
     assert_eq!(short_of(None, None), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn one_check_at_a_time_over_all_projects() {
     let r = rig("here-one");
@@ -520,6 +528,7 @@ fn one_check_at_a_time_over_all_projects() {
     assert_eq!(r.sandbox.most.load(Ordering::SeqCst), 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_stopped_check_is_lost_and_leaves_nothing() {
     let r = rig("here-stop");
@@ -541,6 +550,7 @@ fn a_stopped_check_is_lost_and_leaves_nothing() {
     assert_eq!(rows[0].state, "lost");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_runner_that_ends_badly_or_late_is_a_failure_with_its_reason() {
     let (full, base) = (slow_here("full"), slow_here("base"));
@@ -563,6 +573,7 @@ fn a_runner_that_ends_badly_or_late_is_a_failure_with_its_reason() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_check_that_runs_out_of_time_gets_one_longer_try() {
     let r = rig("here-slow");
@@ -582,6 +593,7 @@ fn a_check_that_runs_out_of_time_gets_one_longer_try() {
     assert_eq!(*times.lock().unwrap(), [60, 60 * SLOW_TIMES]);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_base_that_does_not_build_ahead_does_not_stop_the_check() {
     let r = rig("here-cold");

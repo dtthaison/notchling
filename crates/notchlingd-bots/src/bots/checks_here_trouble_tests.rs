@@ -61,6 +61,7 @@ fn after_a_machine_that_lacks(what: &'static str, r: &Rig) -> PlacedChecks {
     PlacedChecks::new(Arc::new(Lacks(what)), r.here.clone())
 }
 
+#[cfg(unix)]
 #[test]
 fn this_mac_takes_the_check_of_a_machine_whose_package_cache_is_old() {
     let r = rig("here-old-cache");
@@ -131,6 +132,7 @@ fn only_the_lock_file_of_the_packages_a_machine_lacks_ends_the_build() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_failed_fetch_keeps_what_it_said_and_only_an_unreachable_registry_is_no_network() {
     use Verdict::{Error, Fail, Timeout};
@@ -158,6 +160,7 @@ fn a_failed_fetch_keeps_what_it_said_and_only_an_unreachable_registry_is_no_netw
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_base_that_fills_the_disk_or_never_ends_stops_the_check() {
     for (exit, said, reason) in [
@@ -175,6 +178,7 @@ fn a_base_that_fills_the_disk_or_never_ends_stops_the_check() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_base_this_mac_cant_prepare_is_rebuilt_once_and_never_checked_on() {
     use Phase::{Fetch, Warm};
@@ -196,6 +200,7 @@ fn a_base_this_mac_cant_prepare_is_rebuilt_once_and_never_checked_on() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_base_that_does_not_compile_still_lets_the_check_run() {
     let r = rig("here-unbuilt");
@@ -205,6 +210,7 @@ fn a_base_that_does_not_compile_still_lets_the_check_run() {
     assert_eq!(r.phases(), [Phase::Fetch, Phase::Warm, Phase::Check]);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_disk_that_fills_during_the_check_is_named() {
     let r = rig("here-filled");
@@ -214,6 +220,7 @@ fn a_disk_that_fills_during_the_check_is_named() {
     assert_eq!(failed.reason, DISK_FULL);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_step_that_ran_out_of_time_twice_is_named_and_its_log_kept() {
     let r = rig("here-named-step");
@@ -224,6 +231,7 @@ fn the_step_that_ran_out_of_time_twice_is_named_and_its_log_kept() {
     assert_eq!(r.logs(), [("docs.log".to_string(), "the log".to_string())]);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_damaged_base_is_thrown_away_once_and_then_the_mac_is_to_blame() {
     for (times, blamed) in [(1, false), (2, true)] {

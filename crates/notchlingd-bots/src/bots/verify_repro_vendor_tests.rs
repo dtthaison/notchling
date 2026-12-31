@@ -98,6 +98,7 @@ fn tried(run: &GitRun, dir: &Path) -> TestRun {
     run.run(&project, TEST, limit, &CancelToken::new())
 }
 
+#[cfg(unix)]
 #[test]
 fn what_cargo_vendor_prints_is_where_the_test_finds_its_packages() {
     let dir = tiny();
