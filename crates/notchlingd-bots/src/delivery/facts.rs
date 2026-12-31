@@ -34,6 +34,11 @@ pub struct Unread;
 pub trait Stores: Send + Sync {
     fn now(&self) -> u64;
     fn records(&self) -> Records;
+    fn records_where(&self, keep: &dyn Fn(&Delegation) -> bool) -> Records {
+        let mut read = self.records();
+        read.list.retain(|r| keep(r));
+        read
+    }
     fn remotes(&self, _record: &Delegation) -> Vec<String> {
         Vec::new()
     }
@@ -146,9 +151,13 @@ impl Stores for LiveStores {
     }
 
     fn records(&self) -> Records {
+        self.records_where(&|_| true)
+    }
+
+    fn records_where(&self, keep: &dyn Fn(&Delegation) -> bool) -> Records {
         let read = record_cache::read_now(&self.data_dir.join(record::FOLDER));
         Records {
-            list: read.list.to_vec(),
+            list: read.list.iter().filter(|r| keep(r)).cloned().collect(),
             unread: read.unread,
         }
     }
@@ -267,7 +276,9 @@ fn records_here(stores: &dyn Stores, repo: &Repo, branch: &str, head: &str) -> H
     let Records {
         list: mut records,
         unread,
-    } = stores.records();
+    } = stores.records_where(&|r| {
+        r.on_head(head) || r.on_branch(branch) || (r.wrote() && r.ended.is_none())
+    });
     for r in records
         .iter_mut()
         .filter(|r| r.wrote() && r.ended.is_none())

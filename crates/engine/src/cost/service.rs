@@ -4,7 +4,7 @@ use super::ledger::{Call, Ledger};
 use super::summary::{day_key, Window};
 use super::tracker::{Ranged, Tracker};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
 pub const SCAN_EVERY: f64 = 20.0;
@@ -44,6 +44,7 @@ pub struct CostService {
     last_kept: Mutex<Option<f64>>,
     last_asked: Mutex<Option<f64>>,
     keys: AtomicUsize,
+    unread: Mutex<Option<String>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -75,6 +76,7 @@ impl CostService {
             last_kept: Mutex::new(None),
             last_asked: Mutex::new(None),
             keys: AtomicUsize::new(0),
+            unread: Mutex::new(None),
         })
     }
 
@@ -108,6 +110,7 @@ impl CostService {
         let mut tracker = lock(&self.tracker);
         tracker.refresh(now);
         self.keys.store(tracker.keys_held(), Ordering::SeqCst);
+        *lock(&self.unread) = tracker.unread().map(str::to_owned);
         if !tracker.loaded() {
             return;
         }
@@ -120,6 +123,10 @@ impl CostService {
         self.keys.load(Ordering::SeqCst)
     }
 
+    pub fn unread(&self) -> Option<String> {
+        lock(&self.unread).clone()
+    }
+
     fn idle(&self, now: f64) -> bool {
         lock(&self.last_asked).is_some_and(|t| now - t >= IDLE_RELEASE)
     }
@@ -128,8 +135,10 @@ impl CostService {
         if !self.idle(now) {
             return false;
         }
-        let Ok(mut tracker) = self.tracker.try_lock() else {
-            return false;
+        let mut tracker = match self.tracker.try_lock() {
+            Ok(tracker) => tracker,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return false,
         };
         if !self.idle(now) || !tracker.release(now) {
             return false;

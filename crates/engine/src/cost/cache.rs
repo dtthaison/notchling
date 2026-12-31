@@ -158,7 +158,9 @@ impl Cache {
     }
 
     pub fn seen_set(&self) -> HashSet<u64> {
-        self.seen.values().flatten().copied().collect()
+        let mut seen = HashSet::with_capacity(self.keys());
+        seen.extend(self.seen.values().flatten());
+        seen
     }
 
     pub fn keys(&self) -> usize {

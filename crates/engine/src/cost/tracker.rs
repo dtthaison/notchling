@@ -94,7 +94,7 @@ pub struct Tracker {
     unsaved: bool,
     last_persist: Option<f64>,
     save_failed: Option<f64>,
-    released: bool,
+    unread: Option<String>,
     recount: Option<Recount>,
 }
 
@@ -118,7 +118,7 @@ impl Tracker {
             unsaved: false,
             last_persist: None,
             save_failed: None,
-            released: false,
+            unread: None,
             recount: None,
         }
     }
@@ -137,15 +137,19 @@ impl Tracker {
         if self.cache.is_some() {
             return;
         }
-        let cache = match self.cache_data.as_deref() {
-            Some(data) if self.released => match Cache::try_load(data, &self.catalog) {
-                Ok(cache) => cache,
-                Err(_) => return,
-            },
-            Some(data) => Cache::load(data, &self.catalog),
+        let read = self
+            .cache_data
+            .as_deref()
+            .map(|data| Cache::try_load(data, &self.catalog));
+        let cache = match read {
+            Some(Ok(cache)) => cache,
+            Some(Err(why)) => {
+                self.unread = Some(why);
+                return;
+            }
             None => Cache::empty(),
         };
-        self.released = false;
+        self.unread = None;
         self.cache = Some(cache);
         if self.reprice() {
             self.unsaved = true;
@@ -158,6 +162,10 @@ impl Tracker {
 
     pub fn keys_held(&self) -> usize {
         self.cache.as_ref().map_or(0, Cache::keys)
+    }
+
+    pub fn unread(&self) -> Option<&str> {
+        self.unread.as_deref()
     }
 
     pub fn release(&mut self, now: f64) -> bool {
@@ -174,8 +182,9 @@ impl Tracker {
             }
         }
         self.cache = None;
+        self.seen = None;
+        self.recount = None;
         self.log = Vec::new();
-        self.released = true;
         true
     }
 

@@ -599,5 +599,7 @@ fn the_gate_parses_a_record_once_and_still_sees_one_it_cannot_read() {
     let read = stores.records();
     assert_eq!((read.list.len(), read.unread), (1, true));
     assert_eq!(parsed(), 2);
+    let none = stores.records_where(&|_| false);
+    assert_eq!((none.list.len(), none.unread), (0, true));
     std::fs::remove_dir_all(&data).ok();
 }

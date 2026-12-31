@@ -34,6 +34,7 @@ const GROWING: usize = 6;
 const RECORDS: usize = 1_500;
 const MADE_UP_KEYS: u64 = 1_000_000;
 const SAVE_PEAK_MB: f64 = 36.0;
+const COUNTED_PEAK_MB: f64 = 23.0;
 
 struct Data {
     root: PathBuf,
@@ -176,11 +177,28 @@ fn conversations(data: &Data) {
     });
 }
 
-fn made_up_count(data: &Path) {
+fn made_up_keys() -> Cache {
     let mut cache = Cache::empty();
     let keys = (1..=MADE_UP_KEYS).map(|n| n.wrapping_mul(0x9E37_79B9_7F4A_7C15));
     cache.seen.insert("2026-12-20".to_owned(), keys.collect());
-    cache.save(data).expect("a saved count");
+    cache
+}
+
+fn made_up_count(data: &Path) {
+    made_up_keys().save(data).expect("a saved count");
+}
+
+#[test]
+fn rebuilding_the_counted_keys_takes_their_room_once() {
+    let _serial = crate::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let cache = made_up_keys();
+    let (seen, cost) = cost_of(|| cache.seen_set());
+    assert_eq!(seen.len() as u64, MADE_UP_KEYS);
+    assert!(
+        cost.peak_mb < COUNTED_PEAK_MB,
+        "rebuilding the counted keys peaked at {:.1} MB",
+        cost.peak_mb
+    );
 }
 
 fn saved_under_its_limit(tracker: &mut Tracker) {

@@ -4,10 +4,23 @@ use crate::cost::cache::CACHE_DOC;
 use crate::cost::tracker::{Root, CLAUDE_CODE};
 use crate::sessions::testutil::TempDir;
 use crate::store;
+use std::cell::Cell;
 use std::io::Write;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 const NOW: f64 = 1_798_266_000.0;
 const EACH: f64 = 20.0;
+const DAY_BEFORE_ENDS: f64 = 1_797_724_800.0;
+
+thread_local!(static BROKEN: Cell<bool> = const { Cell::new(false) });
+
+fn breaking_zone(ts: f64) -> i64 {
+    assert!(
+        !BROKEN.get() || ts >= DAY_BEFORE_ENDS,
+        "a scan that stops half way"
+    );
+    0
+}
 
 fn line(id: &str) -> String {
     format!(
@@ -130,6 +143,33 @@ fn a_count_that_cannot_be_read_back_is_not_written_over() {
 }
 
 #[test]
+fn a_count_that_cannot_be_read_at_the_start_is_not_written_over() {
+    let tmp = TempDir::new("cost-first-unread");
+    said(&tmp, "a.jsonl", &["m1", "m2"]);
+    tracker(&tmp).refresh(NOW);
+    let saved = store::doc(&tmp.path("data"), CACHE_DOC).unwrap().unwrap();
+    sql(
+        &tmp,
+        &format!("UPDATE docs SET value = CAST(value AS BLOB) WHERE name = '{CACHE_DOC}';"),
+    );
+    std::fs::remove_dir_all(tmp.path("projects")).unwrap();
+    said(&tmp, "b.jsonl", &["m3"]);
+
+    let mut t = tracker(&tmp);
+    t.refresh(NOW + 10.0);
+    assert!(!t.loaded());
+    t.save_now(NOW + 20.0);
+    assert!(
+        store::doc(&tmp.path("data"), CACHE_DOC).is_err(),
+        "the saved count was written over"
+    );
+
+    store::put_doc(&tmp.path("data"), CACHE_DOC, &saved).unwrap();
+    t.refresh(NOW + 30.0);
+    assert_eq!(messages(&t), 3.0);
+}
+
+#[test]
 fn a_count_with_nowhere_to_be_saved_is_never_dropped() {
     let tmp = TempDir::new("cost-release-nowhere");
     said(&tmp, "a.jsonl", &["m1"]);
@@ -178,6 +218,35 @@ fn a_drop_waits_for_a_scan_to_end() {
     assert!(!service.release_idle(NOW + IDLE_RELEASE));
     drop(scan);
     assert!(service.release_idle(NOW + IDLE_RELEASE));
+}
+
+#[test]
+fn a_scan_that_stopped_half_way_neither_keeps_the_count_for_good_nor_loses_from_it() {
+    let tmp = TempDir::new("cost-idle-poisoned");
+    said(&tmp, "a.jsonl", &["m1"]);
+    let service = CostService::new(tracker(&tmp).with_zone(breaking_zone));
+    service.refresh(NOW);
+    service.request(NOW);
+    said(&tmp, "a.jsonl", &["m2"]);
+    let older = line("m3").replace("2026-12-20", "2026-12-19");
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(tmp.path("projects/-tmp-demo/a.jsonl"))
+        .unwrap()
+        .write_all(older.as_bytes())
+        .unwrap();
+    BROKEN.set(true);
+    let scan = catch_unwind(AssertUnwindSafe(|| service.refresh(NOW + 10.0)));
+    BROKEN.set(false);
+    assert!(scan.is_err());
+
+    assert!(service.release_idle(NOW + IDLE_RELEASE));
+    service.refresh(NOW + 700.0);
+    let shown = service.snapshot();
+    assert_eq!(
+        shown.summary(Window::All).map(|s| s.month),
+        Some(3.0 * EACH)
+    );
 }
 
 #[test]
