@@ -230,3 +230,32 @@ fn two_simultaneous_retries_of_one_denial_open_one_card_and_refuse_the_other() {
     let err = results.into_iter().find_map(Result::err).unwrap();
     assert_eq!(err.code.as_str(), "forbidden");
 }
+
+#[test]
+fn a_press_that_is_refused_says_why() {
+    use crate::inbox_ops::Responder;
+    let r = rig("refused-why");
+    let row = r.open(1, SETTING, "k1");
+    let item = r
+        .inbox
+        .own_item(&item_id_for(&r.inbox, &row.id))
+        .expect("the card");
+    let press = |ops: std::sync::Weak<ConsentOps>, id: &str| {
+        let answers = crate::consent_answers::Answers {
+            ops,
+            id: id.to_string(),
+            why: Default::default(),
+        };
+        assert!(!answers.answered_by(&item, ActionId::Allow, "phone"));
+        answers.refusal_note().unwrap_or_default()
+    };
+    assert_eq!(
+        press(std::sync::Weak::new(), &row.id),
+        notchling_locale::inbox::refused_stopping()
+    );
+    assert_eq!(
+        press(std::sync::Arc::downgrade(&r.consent), "gone"),
+        notchling_locale::inbox::banner_already_ended()
+    );
+    assert_eq!(r.state(&row.id), "waiting");
+}

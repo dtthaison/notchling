@@ -32,6 +32,17 @@ fn ids(rows: &[Row]) -> Vec<&str> {
 }
 
 #[test]
+fn an_open_card_shows_why_a_press_was_refused() {
+    let mut card = item_of(&item("a", 1, "open", false)).unwrap();
+    assert_eq!(row_of(&card, 10, Section::Waiting).refused, None);
+    card.note = Some("No git clone.".into());
+    let row = row_of(&card, 10, Section::Waiting);
+    assert_eq!(row.refused.as_deref(), Some("No git clone."));
+    card.state = State::Answered;
+    assert_eq!(row_of(&card, 10, Section::Waiting).refused, None);
+}
+
+#[test]
 fn changed_event_upserts_and_orders_newest_first() {
     let mut model = InboxModel::default();
     model.apply(&changed(item("a", 1_000, "open", false)));

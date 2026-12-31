@@ -1,5 +1,5 @@
 use crate::cluster_node::{JoinAsk, Submit};
-use crate::inbox_ops::{InboxOps, Responder};
+use crate::inbox_ops::{InboxOps, Responder, Why};
 use notchling_cluster::LocalCmd;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_engine::text;
@@ -82,6 +82,7 @@ struct JoinResponder {
     ask: JoinAsk,
     node: Submit,
     done: Arc<AtomicBool>,
+    why: Why,
 }
 
 impl Responder for JoinResponder {
@@ -98,10 +99,16 @@ impl Responder for JoinResponder {
             _ => return false,
         };
         if self.done.swap(true, Ordering::SeqCst) {
-            return false;
+            return self
+                .why
+                .refuse(notchling_locale::inbox::banner_already_ended());
         }
         self.node.send(cmd);
         true
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -124,6 +131,7 @@ impl JoinAsker {
             ask: ask.clone(),
             node: node.clone(),
             done: done.clone(),
+            why: Why::default(),
         });
         self.inbox.raise(item, Some(responder));
         let (inbox, wait) = (self.inbox.clone(), self.wait);

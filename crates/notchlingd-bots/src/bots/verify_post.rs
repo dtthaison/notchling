@@ -849,24 +849,29 @@ impl Responder for CardAnswer {
 
     fn answered_by(&self, _item: &Item, action: ActionId, by: &str) -> bool {
         *lock(&self.note) = None;
-        if !MAY_ANSWER.contains(&by) || !matches!(action, ActionId::Send | ActionId::Discard) {
+        if !matches!(action, ActionId::Send | ActionId::Discard) {
             return false;
         }
+        let refuse = |why: &str| {
+            *lock(&self.note) = Some(why.to_string());
+            false
+        };
+        if !MAY_ANSWER.contains(&by) {
+            return refuse(t::inbox::refused_mac_only());
+        }
         let Some(poster) = self.poster.upgrade() else {
-            return false;
+            return refuse(t::inbox::refused_stopping());
         };
         let Some(after) =
             poster.answer(&self.repo, self.number, &self.id, action == ActionId::Send)
         else {
-            return false;
+            return refuse(t::inbox::refused_comment_gone());
         };
         if after.state == FAILED {
-            let word = match after.reason.as_deref() {
+            return refuse(match after.reason.as_deref() {
                 Some("switch_off" | "vault_off") => t::bots::verify_not_sent_off(),
                 _ => t::bots::verify_not_sent(),
-            };
-            *lock(&self.note) = Some(word.to_string());
-            return false;
+            });
         }
         true
     }

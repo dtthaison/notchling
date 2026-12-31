@@ -45,6 +45,7 @@ pub struct Row {
     pub title: String,
     pub detail: String,
     pub result: Option<String>,
+    pub refused: Option<String>,
     pub ago: String,
     pub actions: Vec<(ActionId, String, bool)>,
     pub enabled: bool,
@@ -154,6 +155,13 @@ pub(super) fn sent_back(item: &Item) -> Option<&str> {
         return None;
     }
     item.note.as_deref().filter(|note| !note.trim().is_empty())
+}
+
+fn refused(item: &Item) -> Option<String> {
+    if item.state != State::Open {
+        return None;
+    }
+    item.note.clone().filter(|note| !note.trim().is_empty())
 }
 
 pub(super) fn change_route(item: &Item) -> Option<ChangeRoute> {
@@ -275,6 +283,7 @@ pub(super) fn row_of(item: &Item, now_ms: i64, section: Section) -> Row {
         title,
         detail,
         result,
+        refused: refused(item),
         ago: age(now_ms, item.created_ms),
         actions: item
             .actions
