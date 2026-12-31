@@ -201,6 +201,7 @@ fn a_claim_answers_its_home_and_token_and_only_that_token_releases_it() {
     assert_eq!(reply["claim"], "claim-raw-b");
     let again = account(Some(&claims), &rows, &json!({"account": "auto"}), 0.0).unwrap();
     assert_eq!(again["active"], true);
+    assert_eq!(again["id"], json!(rows[0].1.id));
     let other = done(
         Some(&claims),
         &json!({"id": "raw-b", "claim": "guessed"}),

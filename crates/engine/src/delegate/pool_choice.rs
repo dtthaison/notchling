@@ -36,6 +36,7 @@ impl PoolAccount {
             session_resets_at: session.and_then(|window| window.resets_at),
             week_resets_at: week.and_then(|window| window.resets_at),
             chat: false,
+            read_at: self.read_at,
         })
     }
 

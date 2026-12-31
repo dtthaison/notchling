@@ -108,9 +108,25 @@ pub struct Job {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Seat {
+pub enum Seat {
     Login(AgyTarget),
-    Active(String),
+    Active { id: Option<String>, email: String },
+}
+
+impl Seat {
+    pub(crate) fn login(&self) -> Option<&AgyTarget> {
+        match self {
+            Seat::Login(target) => Some(target),
+            Seat::Active { .. } => None,
+        }
+    }
+
+    fn email(&self) -> &str {
+        match self {
+            Seat::Login(target) => &target.email,
+            Seat::Active { email, .. } => email,
+        }
+    }
 }
 
 pub(crate) fn job_of(args: &[String], cwd: &Path, real_home: &Path) -> Option<Job> {
@@ -165,15 +181,13 @@ pub(crate) fn seat(
                 .min(Duration::from_millis(50)),
         );
     };
+    let text = |key: &str| reply.get(key).and_then(Value::as_str).map(str::to_string);
     Ok(match target_of(&reply)? {
         Some(target) => Seat::Login(target),
-        None => Seat::Active(
-            reply
-                .get("email")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string(),
-        ),
+        None => Seat::Active {
+            id: text("id"),
+            email: text("email").unwrap_or_default(),
+        },
     })
 }
 
@@ -426,6 +440,12 @@ pub(crate) fn finish(
     release(call, target)
 }
 
+fn log_on(deps: &mut Deps, account: Option<String>) {
+    if let Some(plans) = &mut deps.plans {
+        plans.account = account;
+    }
+}
+
 pub(crate) fn prepare_seat(
     call: &mut Call<'_>,
     deps: &mut Deps,
@@ -440,9 +460,10 @@ pub(crate) fn prepare_seat(
                 return Err(failure);
             }
         }
-        Seat::Active(_) => {
+        Seat::Active { id, .. } => {
             deps.pool = None;
             deps.quota_switch = None;
+            log_on(deps, id.clone());
         }
     }
     Ok(picked)
@@ -456,7 +477,7 @@ pub(crate) fn prepare(
 ) -> Result<Option<AgyTarget>, Failure> {
     Ok(match prepare_seat(call, deps, job, places)? {
         Seat::Login(target) => Some(target),
-        Seat::Active(_) => None,
+        Seat::Active { .. } => None,
     })
 }
 
@@ -477,10 +498,9 @@ pub(crate) fn limit_hit(outcome: Option<&Outcome>) -> bool {
     outcome.is_some_and(crate::delegate_claude_cli::limit_hit)
 }
 
-pub(crate) type Rerun<'a> =
-    dyn FnMut(Option<&AgyTarget>, Duration, bool) -> Result<i32, Failure> + 'a;
+pub(crate) type Rerun<'a> = dyn FnMut(&Seat, Duration, bool) -> Result<i32, Failure> + 'a;
 
-const VALUE_FLAGS: [&str; 13] = [
+const VALUE_FLAGS: [&str; 14] = [
     "--model",
     "--effort",
     "--folder",
@@ -494,6 +514,7 @@ const VALUE_FLAGS: [&str; 13] = [
     "--review-rounds",
     "--stall",
     "--disk-wait",
+    "--for",
 ];
 
 pub(crate) fn without_session(args: &[String]) -> Vec<String> {
@@ -554,17 +575,14 @@ pub(crate) fn follow_seat(
             .as_ref()
             .filter(|o| !hit && !stall_retried && o.code.as_deref() == Some(STALLED))
             .map(|o| o.quiet_secs.unwrap_or_default());
-        let from = match &current {
+        let from = current.email().to_string();
+        match &current {
             Seat::Login(target) => {
                 finish(call, target, places, note);
                 tried.push(target.id.clone());
-                target.email.clone()
             }
-            Seat::Active(email) => {
-                tried.push(email.clone());
-                email.clone()
-            }
-        };
+            Seat::Active { email, .. } => tried.push(email.clone()),
+        }
         if !hit && quiet.is_none() {
             return code;
         }
@@ -593,26 +611,19 @@ pub(crate) fn follow_seat(
             let _ = writeln!(note, "{}", notchling_locale::delegate::agy_limit_hit(&from));
             return contract::BUSY;
         };
-        let to = match &next {
-            Seat::Login(target) => target.email.clone(),
-            Seat::Active(email) => email.clone(),
-        };
+        let to = next.email();
         let said = match quiet {
             Some(secs) => {
                 stall_retried = true;
-                notchling_locale::delegate::stalled_retried(&from, &(secs / 60).to_string(), &to)
+                notchling_locale::delegate::stalled_retried(&from, &(secs / 60).to_string(), to)
             }
-            None => notchling_locale::delegate::agy_retried(&from, &to),
+            None => notchling_locale::delegate::agy_retried(&from, to),
         };
         let _ = writeln!(note, "{said}");
-        let target = match &next {
-            Seat::Login(target) => Some(target),
-            Seat::Active(_) => None,
-        };
-        match (runner.run)(target, left, quiet.is_some()) {
+        match (runner.run)(&next, left, quiet.is_some()) {
             Ok(rerun) => code = rerun,
             Err(failure) => {
-                if let Some(target) = target {
+                if let Some(target) = next.login() {
                     finish(call, target, places, note);
                 }
                 return failure.exit;
@@ -765,9 +776,7 @@ pub(crate) fn point_at(
         deps.agy_binary = Some(binary.clone());
     }
     deps.pool = None;
-    if let Some(plans) = &mut deps.plans {
-        plans.account = Some(target.id.clone());
-    }
+    log_on(deps, Some(target.id.clone()));
     if let Some(switch) = deps.quota_switch.take() {
         let id = target.id.clone();
         let claim = target.claim.clone();
@@ -788,15 +797,18 @@ pub(crate) fn rerun_deps(
     mut deps: Deps,
     quota: std::sync::Arc<dyn notchling_engine::delegate::quota_switch::QuotaSwitch>,
     seen: notchling_engine::delegate::deps::OutcomeSeen,
-    target: Option<&AgyTarget>,
+    seat: &Seat,
     places: &Places<'_>,
 ) -> Result<Deps, Failure> {
     deps.pool = None;
     deps.quota_switch = None;
     deps.outcome_seen = Some(seen);
-    if let Some(target) = target {
-        deps.quota_switch = Some(quota);
-        point_at(&mut deps, target, places)?;
+    match seat {
+        Seat::Login(target) => {
+            deps.quota_switch = Some(quota);
+            point_at(&mut deps, target, places)?;
+        }
+        Seat::Active { id, .. } => log_on(&mut deps, id.clone()),
     }
     Ok(deps)
 }

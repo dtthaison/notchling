@@ -1,11 +1,21 @@
 use super::*;
 use crate::delegate::command::{run_with, Context, RecordTo};
+use crate::delegate::plan_use::Plans;
+use crate::delegate::pool::Pool;
 use crate::delegate::record;
 use crate::delegate::test_support::{rig, Rig};
 use crate::tools::acp::fake::{FakeHandle, FakeSpawner as AcpFake, Responder};
 use crate::tools::codex::fake::FakeRun;
 use serde_json::{json, Value};
 use std::sync::Arc;
+
+struct Nobody;
+
+impl Pool for Nobody {
+    fn accounts(&self, _: Tool, _: Instant) -> Vec<PoolAccount> {
+        Vec::new()
+    }
+}
 
 const CODEX: &str = r#"{"models":[{"slug":"gpt-6-astra","priority":1,"visibility":"list","supported_reasoning_levels":[{"effort":"xhigh"}]}]}"#;
 
@@ -82,8 +92,7 @@ fn a_job_that_is_neither_a_write_nor_a_review_restarts_on_another_account_only()
     assert!(other_tool(&options, &rig.deps, deadline, true).is_none());
 }
 
-#[test]
-fn the_model_of_a_stalled_run_that_moved_to_another_tool_stays_a_writer() {
+fn moved_to_codex(account: Option<&str>) -> record::Delegation {
     let responder: Responder = Arc::new(|message: &Value, handle: &FakeHandle| {
         let id = message["id"].clone();
         let reply =
@@ -94,7 +103,11 @@ fn the_model_of_a_stalled_run_that_moved_to_another_tool_stays_a_writer() {
             _ => {}
         }
     });
-    let rig = stocked_with(AcpFake::with_responder(responder));
+    let mut rig = stocked_with(AcpFake::with_responder(responder));
+    rig.deps.plans = account.map(|id| Plans {
+        pool: Arc::new(Nobody),
+        account: Some(id.into()),
+    });
     rig.codex.push(FakeRun::ok(&[
         r#"{"type":"thread.started","thread_id":"019e-s1"}"#,
         r#"{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"Built."}}"#,
@@ -134,9 +147,22 @@ fn the_model_of_a_stalled_run_that_moved_to_another_tool_stays_a_writer() {
     let out = String::from_utf8_lossy(&out).into_owned();
     assert_eq!(code, 0, "{out} {}", String::from_utf8_lossy(&err));
     assert_eq!(rig.codex.specs().len(), 1, "the job moved: {out}");
-    let records = record::read_all(&dir);
+    let mut records = record::read_all(&dir);
     assert_eq!(records.len(), 1, "{records:?}");
-    assert!(records[0].earlier.unknown, "{:?}", records[0]);
+    records.remove(0)
+}
+
+#[test]
+fn the_model_of_a_stalled_run_that_moved_to_another_tool_stays_a_writer() {
+    let job = moved_to_codex(None);
+    assert!(job.earlier.unknown, "{job:?}");
+}
+
+#[test]
+fn a_job_that_moved_to_another_tool_leaves_its_old_account_behind() {
+    let job = moved_to_codex(Some("ag-1"));
+    assert_eq!((&job.account, &job.account_label), (&None, &None));
+    assert_eq!(job.earlier_plans[0].account, "ag-1");
 }
 
 fn only_claude_is_left(rig: &Rig) {

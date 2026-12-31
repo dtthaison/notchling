@@ -12,6 +12,7 @@ const KNOWN_AFTER: f64 = 7.0 * DAY;
 const BUSY_MARK: f64 = 0.9;
 const FENCE: f64 = 1.5;
 const NEAR: f64 = 3_600.0;
+const FRESH: f64 = 600.0;
 const LEAST_COST: f64 = 0.25;
 const MOST_COST: f64 = 4.0;
 const ROUNDING: f64 = 1e-6;
@@ -235,7 +236,9 @@ fn spells_of<'a>(
     let found = groups.into_iter().enumerate().filter_map(|(at, group)| {
         let (began, ended, jobs) = group;
         let last = at.checked_sub(1).and_then(|at| edges.get(at));
-        let after = last.map_or(f64::MIN, |(_, ended)| *ended).max(began - NEAR);
+        let after = last
+            .map_or(f64::MIN, |(_, ended)| *ended)
+            .max(began - FRESH);
         let next = edges.get(at + 1);
         let before = next.map_or(f64::MAX, |(began, _)| *began).min(ended + NEAR);
         let first = jobs.first()?;

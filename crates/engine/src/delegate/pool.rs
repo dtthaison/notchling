@@ -96,6 +96,8 @@ pub struct PoolAccount {
     pub model_weeks: Vec<ModelWeek>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub asking: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

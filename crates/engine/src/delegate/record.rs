@@ -126,6 +126,8 @@ pub struct PlanUse {
     pub week_resets_at: Option<f64>,
     #[serde(skip_serializing_if = "is_false")]
     pub chat: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -293,6 +295,14 @@ impl Delegation {
             .map_or(began, |left| left.ended.max(began))
     }
 
+    pub(super) fn on_plan_until(&self, now: f64) -> f64 {
+        let began = self.on_plan_since();
+        self.ended.unwrap_or(match pid_alive(self.pid) {
+            true => now.min(began + STALE_AFTER_SECS),
+            false => began,
+        })
+    }
+
     pub(super) fn leave_plan(&mut self, account: Option<&str>, now: f64) {
         let (start, end) = (self.use_at_start.take(), self.use_at_end.take());
         let read = start.as_ref().map(|seen| seen.account.clone());
@@ -364,7 +374,7 @@ impl Delegation {
 
     fn inherit(&mut self, old: &Delegation) {
         let mut before = old.clone();
-        before.leave_plan(old.account.as_deref(), old.ended.unwrap_or(self.started));
+        before.leave_plan(old.account.as_deref(), old.on_plan_until(self.started));
         self.earlier_plans = before.earlier_plans;
         let since = self.started - KEEP_SECS;
         self.earlier_plans
@@ -693,6 +703,10 @@ impl Recorder {
                 r.effort = Some(effort.to_string());
             }
         });
+    }
+
+    pub(super) fn drop_account(&self) {
+        self.save(|r| (r.account, r.account_label) = (None, None));
     }
 
     pub fn stamp(&self, found: GitHead) {

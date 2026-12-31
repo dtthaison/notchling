@@ -232,11 +232,9 @@ pub fn run(args: &[String]) -> i32 {
                 let mut asked = Asked::new(parsed.options.model.clone(), &|name| {
                     std::env::var(name).ok()
                 });
-                asked.choice = deps.new_choice.then_some(claude_delegate::ByRule {
-                    write: parsed.options.write,
-                    urgent: parsed.urgent,
-                    chat: deps.caller_tool,
-                });
+                asked.choice = deps
+                    .new_choice
+                    .then(|| claude_delegate::ByRule::of(&parsed, deps.caller_tool));
                 if claude_delegate::is_auto(parsed.account.as_deref()) {
                     failover = Some((
                         notchling_engine::delegate::options::to_args(&parsed),
@@ -334,23 +332,16 @@ pub fn run(args: &[String]) -> i32 {
         let last = agy_last.clone();
         let last_seen = move || last.lock().unwrap_or_else(|e| e.into_inner()).take();
         let left = || job.timeout.saturating_sub(started_at.elapsed());
-        let mut rerun =
-            |target: Option<&agy_delegate::AgyTarget>, remaining: Duration, stall: bool| {
-                let deps = agy_rerun_deps(
-                    (&layout, &folders),
-                    stop.clone(),
-                    &agy_last,
-                    target,
-                    &places,
-                )?;
-                out.clear();
-                err.clear();
-                let mut retry = claude_delegate::retry_args(&job.base, remaining);
-                if stall {
-                    retry = agy_delegate::without_session(&retry);
-                }
-                Ok(command::run(&retry, &ctx, deps, &mut out, &mut err))
-            };
+        let mut rerun = |seat: &agy_delegate::Seat, remaining: Duration, stall: bool| {
+            let deps = agy_rerun_deps((&layout, &folders), stop.clone(), &agy_last, seat, &places)?;
+            out.clear();
+            err.clear();
+            let mut retry = claude_delegate::retry_args(&job.base, remaining);
+            if stall {
+                retry = agy_delegate::without_session(&retry);
+            }
+            Ok(command::run(&retry, &ctx, deps, &mut out, &mut err))
+        };
         code = agy_delegate::follow_seat(
             &mut agy_call,
             job,
@@ -516,13 +507,13 @@ fn agy_rerun_deps(
     (layout, folders): (&Layout, &Folders),
     stop: Arc<AtomicBool>,
     last: &Arc<std::sync::Mutex<Option<notchling_engine::delegate::outcome::Outcome>>>,
-    target: Option<&agy_delegate::AgyTarget>,
+    seat: &agy_delegate::Seat,
     places: &agy_delegate::Places<'_>,
 ) -> Result<notchling_engine::delegate::deps::Deps, Failure> {
     let quota = quota_switch(layout, folders);
     let mut fresh = real::deps(folders, stop);
     fresh.plans = Some(Plans::of(quota.clone()));
-    let deps = agy_delegate::rerun_deps(fresh, quota, agy_seen(last), target, places)?;
+    let deps = agy_delegate::rerun_deps(fresh, quota, agy_seen(last), seat, places)?;
     Ok(checked(deps, &layout.socket))
 }
 
@@ -840,7 +831,10 @@ mod tests {
             (&layout, &f),
             Arc::new(AtomicBool::new(false)),
             &last,
-            None,
+            &agy_delegate::Seat::Active {
+                id: None,
+                email: String::new(),
+            },
             &places,
         ) else {
             panic!("the rerun deps were refused");

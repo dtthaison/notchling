@@ -433,6 +433,23 @@ fn a_followup_keeps_when_the_run_before_it_was_on_which_plan() {
 }
 
 #[test]
+fn a_followup_of_a_crashed_job_does_not_stretch_the_run_before_it() {
+    let ended = |tag: &str, pid: u32| {
+        let dir = scratch(tag);
+        let mut first = started(Tool::Codex, 1_000.0, pid);
+        first.session = Some("s1".into());
+        first.account = Some("acct-1".into());
+        write(&dir, &first).unwrap();
+        let mut o = options(Tool::Codex, "Again");
+        o.session = Some("s1".into());
+        Recorder::start(&dir, Delegation::new("p", "/w", &o, 9_000.0, 42), 9_000.0);
+        read_all(&dir).remove(0).earlier_plans.remove(0).ended
+    };
+    assert_eq!(ended("rec-crashed", 0), 1_000.0);
+    assert_eq!(ended("rec-running", std::process::id()), 9_000.0);
+}
+
+#[test]
 fn a_pending_record_of_a_reused_pid_is_not_taken_for_a_followup() {
     let dir = scratch("rec-pending-reuse");
     let mut old = started(Tool::Codex, 100.0, 500);

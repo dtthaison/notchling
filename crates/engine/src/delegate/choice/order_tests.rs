@@ -428,3 +428,39 @@ fn a_reading_from_before_its_reset_counts_as_unused() {
     one.session = window(100.0, -HOUR, 0.5);
     assert_eq!(who(&code(), &[one]), Some("one"));
 }
+
+fn with_cost(id: &str, used: f64, session: f64) -> Seat {
+    let mark = Cost {
+        work: None,
+        session,
+        week: 2.0,
+    };
+    let mut one = seat(id, "red", 0.0, DAY);
+    one.session = window(used, 4.0 * HOUR, 0.5);
+    one.usual = vec![Usual {
+        middle: mark,
+        mark,
+        ..plain_usual("red-1")
+    }];
+    one
+}
+
+#[test]
+fn the_default_cost_is_only_for_a_job_too_big_for_an_empty_plan() {
+    let cost = |choice: &Choice, at: usize| choice.looked[at].room.unwrap().session_cost;
+    let used = with_cost("used", 60.0, 40.0);
+    let choice = run(&code(), std::slice::from_ref(&used));
+    let reset = Wait::Reset(NOW + 4.0 * HOUR);
+    assert_eq!(choice.decision, Decision::Wait(reset));
+    let choice = run(&code(), &[used, with_cost("big", 0.0, 90.0)]);
+    assert!(matches!(choice.decision, Decision::Take { seat: 1, .. }));
+    assert_eq!((cost(&choice, 0), cost(&choice, 1)), (40.0, 10.0));
+    let mut busy = with_cost("busy", 50.0, 90.0);
+    busy.running = 1;
+    busy.held_session = Amount::percent(30.0);
+    let choice = run(&code(), &[busy]);
+    assert!(
+        !matches!(choice.decision, Decision::Take { .. }),
+        "{choice:?}"
+    );
+}

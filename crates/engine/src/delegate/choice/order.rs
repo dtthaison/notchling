@@ -272,23 +272,21 @@ pub fn urgent_helps(job: &Job, seats: &[Seat], host: Host, now: f64) -> bool {
     !job.urgent && !takes(job) && takes(&urgent)
 }
 
-fn at_the_default(seat: &Seat) -> Seat {
+fn at_the_default(seats: &[Seat], looked: &[Looked]) -> Vec<Seat> {
     let plain = plain_usual("").mark;
-    let running = f64::from(seat.running);
-    let of = |usual: &Usual| Usual {
-        middle: Cost {
-            work: usual.middle.work,
-            ..plain
-        },
-        mark: plain,
-        ..usual.clone()
-    };
-    Seat {
-        usual: seat.usual.iter().map(of).collect(),
-        held_session: plain.in_session().times(running),
-        held_week: plain.in_week().times(running),
-        ..seat.clone()
+    let mut seats = seats.to_vec();
+    for one in looked.iter().filter(|one| one.seen == Seen::TooBig) {
+        let Seat { usual, offers, .. } = &mut seats[one.seat];
+        let model = &offers[one.offer].model;
+        for usual in usual.iter_mut().filter(|usual| usual.model == *model) {
+            usual.middle = Cost {
+                work: usual.middle.work,
+                ..plain
+            };
+            usual.mark = plain;
+        }
     }
+    seats
 }
 
 pub fn choose(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
@@ -297,11 +295,10 @@ pub fn choose(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
         choice.decision,
         Decision::Take { .. } | Decision::Wait(Wait::Host)
     );
-    if fits || seats.iter().all(|seat| seat.usual.is_empty()) {
+    if fits || choice.looked.iter().all(|one| one.seen != Seen::TooBig) {
         return choice;
     }
-    let plain: Vec<Seat> = seats.iter().map(at_the_default).collect();
-    let again = weigh(job, &plain, host, now);
+    let again = weigh(job, &at_the_default(seats, &choice.looked), host, now);
     match again.decision {
         Decision::Take { .. } | Decision::Wait(Wait::Host) => again,
         _ => choice,

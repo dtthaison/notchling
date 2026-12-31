@@ -302,6 +302,9 @@ pub(super) fn run(
                         options = fresh;
                         resumed = false;
                         attempts = Vec::new();
+                        if let Some(recorder) = &deps.recorder {
+                            recorder.drop_account();
+                        }
                         prepared = next;
                         continue;
                     }

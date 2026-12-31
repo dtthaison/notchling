@@ -217,6 +217,7 @@ fn a_logged_job_gives_its_readings_unless_the_person_chats_there() {
             session: Some(session),
             week: Some(3.0),
             chat,
+            read_at: Some(session),
             ..PlanUse::default()
         })
     };
@@ -231,6 +232,10 @@ fn a_logged_job_gives_its_readings_unless_the_person_chats_there() {
         account: "main".into(),
         ..seen
     });
+    let mut untimed = plain.clone();
+    for read in [&mut untimed.use_at_start, &mut untimed.use_at_end] {
+        read.as_mut().unwrap().read_at = None;
+    }
     let old = job(5.0, "opus", true, record::End::Ok);
     let rows = |job: &record::Delegation| {
         let whole = (&Keys::default(), NOW);
@@ -239,10 +244,10 @@ fn a_logged_job_gives_its_readings_unless_the_person_chats_there() {
     let kept = rows(&plain);
     assert_eq!(kept.jobs[0].account, "second");
     assert_eq!(kept.readings.len(), 2);
-    assert_eq!(kept.readings[0].at, kept.jobs[0].began);
-    assert_eq!(kept.readings[1].at, kept.jobs[0].ended);
+    assert_eq!(kept.readings[0].at, 10.0, "when it was read");
+    assert_eq!(kept.readings[1].at, 14.0);
     assert!(!kept.jobs[0].beside_chat && rows(&chatting).jobs[0].beside_chat);
-    for job in [chatting, moved, old] {
+    for job in [chatting, moved, untimed, old] {
         let rows = rows(&job);
         assert_eq!((rows.jobs.len(), rows.readings.len()), (1, 0));
     }
@@ -280,10 +285,11 @@ fn a_job_that_still_runs_is_seen_beside_the_others() {
 
 #[test]
 fn a_moved_job_is_a_row_on_each_of_its_plans() {
-    let seen = |account: &str, session: f64| {
+    let seen = |account: &str, at: f64| {
         Some(PlanUse {
             account: account.into(),
-            session: Some(session),
+            session: Some(at / 100.0),
+            read_at: Some(at),
             ..PlanUse::default()
         })
     };
@@ -292,12 +298,12 @@ fn a_moved_job_is_a_row_on_each_of_its_plans() {
         account: account.into(),
         began,
         ended,
-        start: seen(account, 70.0),
-        end: seen(account, 85.0),
+        start: seen(account, began),
+        end: seen(account, ended),
     };
     moved.earlier_plans = vec![left("old", 100.0, 200.0), left("first", 1_000.0, 1_015.0)];
-    moved.use_at_start = seen("second", 10.0);
-    moved.use_at_end = seen("second", 14.0);
+    moved.use_at_start = seen("second", 1_015.0);
+    moved.use_at_end = seen("second", 1_060.0);
     let costs = [("s-1000".to_string(), 8.0)].into_iter().collect();
     let whole = (&Keys::default(), NOW);
     let rows = log::rows_of(&[moved], &costs, &[], whole);

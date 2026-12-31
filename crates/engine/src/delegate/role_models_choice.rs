@@ -87,6 +87,18 @@ fn needs_of(role: &str) -> Vec<String> {
     vec![need.to_string()]
 }
 
+pub(super) fn told(role: &str, urgent: bool) -> String {
+    let role = role.to_lowercase();
+    let mut told = String::new();
+    if !needs_of(&role).iter().any(|need| need == WRITE) {
+        told = format!(" --for {role}");
+    }
+    if urgent {
+        told.push_str(" --urgent");
+    }
+    told
+}
+
 fn writers(role: &str, ask: &Ask, deps: &Deps, table: &Table) -> Vec<Writer> {
     if !is_review(role) {
         return Vec::new();
@@ -263,3 +275,7 @@ mod tests;
 #[cfg(test)]
 #[path = "role_models_choice_table_tests.rs"]
 mod table_tests;
+
+#[cfg(test)]
+#[path = "role_models_choice_log_tests.rs"]
+mod log_tests;

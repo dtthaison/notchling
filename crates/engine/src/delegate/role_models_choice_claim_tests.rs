@@ -150,15 +150,16 @@ fn dear_jobs(rig: &Rig, account: &str) {
     let dir = rig.root.join(record::FOLDER);
     for day in 1..7 {
         let mut job = job(NOW - f64::from(day) * DAY, "opus", true, record::End::Ok);
-        let seen = |session: f64| PlanUse {
+        let seen = |session: f64, at: f64| PlanUse {
             account: account.into(),
             session: Some(session),
+            read_at: Some(at),
             session_resets_at: Some(NOW + DAY),
             ..PlanUse::default()
         };
         job.tool = "claude".into();
-        job.use_at_start = Some(seen(10.0));
-        job.use_at_end = Some(seen(50.0));
+        job.use_at_start = Some(seen(10.0, job.started));
+        job.use_at_end = Some(seen(50.0, job.started + 60.0));
         record::write(&dir, &job).unwrap();
     }
 }

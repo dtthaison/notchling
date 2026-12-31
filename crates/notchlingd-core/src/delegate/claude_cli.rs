@@ -2,7 +2,7 @@ use crate::contract::{self, Failure};
 use crate::delegate_agent_view::from_session;
 use crate::delegate_claude_late::{self as claude_late, Late};
 use notchling_engine::delegate::deps::ClaudeTarget;
-use notchling_engine::delegate::options::{Tool, BOT_VARIABLE};
+use notchling_engine::delegate::options::{Parsed, Tool, BOT_VARIABLE};
 use notchling_engine::delegate::outcome::Outcome;
 use notchling_engine::delegate::quota;
 use notchling_engine::delegate::role_models::NEW_CHOICE;
@@ -224,11 +224,23 @@ pub(crate) struct Asked {
     pub choice: Option<ByRule>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct ByRule {
+    pub role: Option<String>,
     pub write: bool,
     pub urgent: bool,
     pub chat: Option<Tool>,
+}
+
+impl ByRule {
+    pub(crate) fn of(parsed: &Parsed, chat: Option<Tool>) -> ByRule {
+        ByRule {
+            role: parsed.role.clone(),
+            write: parsed.options.write,
+            urgent: parsed.urgent,
+            chat,
+        }
+    }
 }
 
 impl Asked {
@@ -256,10 +268,13 @@ fn claim_args(account: Option<&str>, asked: &Asked, timeout: Duration) -> Value 
     if asked.bot {
         args["bot"] = json!(true);
     }
-    if let Some(rule) = asked.choice {
+    if let Some(rule) = &asked.choice {
         args["choice"] = json!(NEW_CHOICE);
         args["write"] = json!(rule.write);
         args["urgent"] = json!(rule.urgent);
+        if let Some(role) = &rule.role {
+            args["role"] = json!(role);
+        }
         if let Some(chat) = rule.chat {
             args["chat"] = json!(chat.raw());
         }

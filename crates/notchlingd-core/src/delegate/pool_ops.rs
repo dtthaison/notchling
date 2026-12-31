@@ -45,6 +45,7 @@ pub(crate) fn account(row: Row<'_>) -> PoolAccount {
         unread: false,
         login_failed: false,
         asking: false,
+        read_at: row.report.map(|report| report.fetched),
     }
 }
 

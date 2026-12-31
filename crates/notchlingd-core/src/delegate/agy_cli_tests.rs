@@ -1,6 +1,10 @@
 use super::*;
 use notchling_engine::delegate::agy_trust::{self, Trusted};
 
+#[path = "agy_cli_active_tests.rs"]
+mod active;
+use active::on_active;
+
 fn scratch(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("nl-agy-cli-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -166,7 +170,8 @@ fn follow_failing(
     let last = || queue.borrow_mut().remove(0);
     let mut runs: Vec<Option<String>> = Vec::new();
     let mut fresh: Vec<bool> = Vec::new();
-    let mut run = |target: Option<&AgyTarget>, _left: Duration, stall: bool| {
+    let mut run = |seat: &Seat, _left: Duration, stall: bool| {
+        let target = seat.login();
         runs.push(target.map(|t| t.id.clone()));
         fresh.push(stall);
         if fail {
@@ -864,7 +869,7 @@ fn active_named_account_and_active_auto_fallback_keep_pool_and_quota_switch_off(
     };
     let named = job("a@example.com");
     let picked = prepare_seat(&mut active_call, &mut deps, &named, &places).unwrap();
-    assert_eq!(picked, Seat::Active("a@example.com".to_string()));
+    assert_eq!(picked, on_active());
     assert!(deps.pool.is_none());
     assert!(deps.quota_switch.is_none());
 
@@ -876,7 +881,7 @@ fn active_named_account_and_active_auto_fallback_keep_pool_and_quota_switch_off(
     let named_queue = std::cell::RefCell::new(vec![Some(limited())]);
     let named_last = || named_queue.borrow_mut().remove(0);
     let mut named_runs = 0;
-    let mut named_run = |_: Option<&AgyTarget>, _: Duration, _: bool| {
+    let mut named_run = |_: &Seat, _: Duration, _: bool| {
         named_runs += 1;
         Ok(0)
     };
@@ -885,7 +890,7 @@ fn active_named_account_and_active_auto_fallback_keep_pool_and_quota_switch_off(
     let named_code = follow_seat(
         &mut no_next,
         &named,
-        (Seat::Active("a@example.com".to_string()), 1),
+        (on_active(), 1),
         &places,
         Runner {
             last: &named_last,
@@ -918,14 +923,14 @@ fn active_named_account_and_active_auto_fallback_keep_pool_and_quota_switch_off(
     let auto_queue = std::cell::RefCell::new(vec![Some(limited()), None]);
     let auto_last = || auto_queue.borrow_mut().remove(0);
     let mut auto_runs = Vec::new();
-    let mut auto_run = |target: Option<&AgyTarget>, _: Duration, _: bool| {
-        auto_runs.push(target.map(|t| t.id.clone()));
+    let mut auto_run = |seat: &Seat, _: Duration, _: bool| {
+        auto_runs.push(seat.login().map(|t| t.id.clone()));
         Ok(0)
     };
     let auto_code = follow_seat(
         &mut auto_call,
         &job("auto"),
-        (Seat::Active("a@example.com".to_string()), 1),
+        (on_active(), 1),
         &places,
         Runner {
             last: &auto_last,
@@ -942,7 +947,7 @@ fn active_named_account_and_active_auto_fallback_keep_pool_and_quota_switch_off(
     let seen: notchling_engine::delegate::deps::OutcomeSeen = std::sync::Arc::new(|_| {});
     let base = deps_in(&root);
     let seen_copy = seen.clone();
-    let active_rerun = rerun_deps(base, quota.clone(), seen_copy, None, &places).unwrap();
+    let active_rerun = rerun_deps(base, quota.clone(), seen_copy, &on_active(), &places).unwrap();
     assert!(active_rerun.pool.is_none());
     assert!(active_rerun.quota_switch.is_none());
     let on = |deps: &Deps| deps.plans.as_ref().map(|plans| plans.account.clone());
@@ -953,7 +958,7 @@ fn active_named_account_and_active_auto_fallback_keep_pool_and_quota_switch_off(
         base,
         quota,
         seen,
-        Some(&login("c", &root.join("c/home"))),
+        &Seat::Login(login("c", &root.join("c/home"))),
         &places,
     )
     .unwrap();

@@ -36,6 +36,7 @@ impl Pool for Rising {
             reachable: true,
             session: Some(10.0 + more),
             week: Some(20.0 + more / 4.0),
+            read_at: Some(900.0 + more),
             ..PoolAccount::default()
         };
         let _ = self.told.send(());
@@ -98,6 +99,7 @@ fn a_finished_job_keeps_what_its_plan_had_used_before_and_after() {
         let (start, end) = (job.use_at_start.unwrap(), job.use_at_end.unwrap());
         assert_eq!((start.session, start.week), (Some(10.0), Some(20.0)));
         assert_eq!((end.session, end.week), (Some(14.0), Some(21.0)));
+        assert_eq!((start.read_at, end.read_at), (Some(900.0), Some(904.0)));
         assert_eq!(start.account, "work");
         assert!(!start.chat, "the person chats in another tool");
     }

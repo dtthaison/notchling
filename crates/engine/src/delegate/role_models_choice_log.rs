@@ -1,7 +1,7 @@
 use super::*;
 use crate::delegate::addresses::Keys;
 use crate::delegate::choice::learn::{learn, End, JobRow, Learned, ReadingRow, Rows};
-use crate::delegate::record::{self, Delegation, PlanTime, PlanUse, STALE_AFTER_SECS};
+use crate::delegate::record::{self, Delegation, PlanTime, PlanUse};
 use crate::delegate::{claude_log, record_cache, target};
 use std::collections::HashMap;
 
@@ -66,12 +66,11 @@ fn row_of(job: &Delegation, costs: &HashMap<String, f64>, reviewers: &[String]) 
 }
 
 fn times_of(job: &Delegation, now: f64) -> Vec<PlanTime> {
-    let began = job.on_plan_since();
     let read = job.use_at_start.as_ref().map(|seen| seen.account.clone());
     let last = PlanTime {
         account: read.or_else(|| job.account.clone()).unwrap_or_default(),
-        began,
-        ended: job.ended.unwrap_or(now.min(began + STALE_AFTER_SECS)),
+        began: job.on_plan_since(),
+        ended: job.on_plan_until(now),
         start: job.use_at_start.clone(),
         end: job.use_at_end.clone(),
     };
@@ -99,22 +98,25 @@ fn on_plan(whole: &JobRow, time: &PlanTime, all: f64, account: String) -> JobRow
     }
 }
 
-fn readings_of(time: &PlanTime, key: &dyn Fn(&str) -> String) -> Option<[ReadingRow; 2]> {
-    let (start, end) = (time.start.as_ref()?, time.end.as_ref()?);
-    let same = (key(&start.account), &start.pool) == (key(&end.account), &end.pool);
-    if !same || start.chat || end.chat {
-        return None;
+fn readings_of(time: &PlanTime, key: &dyn Fn(&str) -> String) -> Vec<ReadingRow> {
+    let seen = || time.start.iter().chain(&time.end);
+    let plan = |seen: &PlanUse| (key(&seen.account), seen.pool.clone());
+    let first = seen().next().map(plan);
+    if seen().any(|one| one.chat || Some(plan(one)) != first) {
+        return Vec::new();
     }
-    let row = |at: f64, seen: &PlanUse| ReadingRow {
-        at,
-        account: key(&seen.account),
-        pool: seen.pool.clone(),
-        session: seen.session,
-        week: seen.week,
-        session_resets_at: seen.session_resets_at,
-        week_resets_at: seen.week_resets_at,
+    let row = |seen: &PlanUse| {
+        Some(ReadingRow {
+            at: seen.read_at?,
+            account: key(&seen.account),
+            pool: seen.pool.clone(),
+            session: seen.session,
+            week: seen.week,
+            session_resets_at: seen.session_resets_at,
+            week_resets_at: seen.week_resets_at,
+        })
     };
-    Some([row(time.began, start), row(time.ended, end)])
+    seen().filter_map(row).collect()
 }
 
 pub(super) fn rows_of(
@@ -133,8 +135,7 @@ pub(super) fn rows_of(
         for time in &times {
             let account = key(&time.account);
             rows.jobs.push(on_plan(&whole, time, all, account));
-            rows.readings
-                .extend(readings_of(time, &key).into_iter().flatten());
+            rows.readings.extend(readings_of(time, &key));
         }
     }
     rows

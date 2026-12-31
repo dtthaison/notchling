@@ -108,7 +108,7 @@ fn a_cost_is_learned_for_its_own_plan_and_held_near_the_default() {
 #[test]
 fn a_learned_cost_never_makes_a_job_impossible() {
     let mut own = seat("a", "red-1");
-    own.session.as_mut().unwrap().used = 50.0;
+    own.session.as_mut().unwrap().used = 0.0;
     let mut seats = [own];
     let base = || Job {
         role: "code".into(),
@@ -121,8 +121,8 @@ fn a_learned_cost_never_makes_a_job_impossible() {
         matches!(choice.decision, Decision::Take { .. }),
         "{choice:?}"
     );
-    assert_eq!(choice.looked[0].room.unwrap().session_cost, 10.0);
-    seats[0].session.as_mut().unwrap().used = 80.0;
+    assert_eq!(choice.looked[0].room.unwrap().session_cost, 40.0);
+    seats[0].session.as_mut().unwrap().used = 60.0;
     let choice = choose(&job, &seats, Host::default(), NOW);
     assert!(matches!(choice.decision, Decision::Wait(_)), "{choice:?}");
 }
