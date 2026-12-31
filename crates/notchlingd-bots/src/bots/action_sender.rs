@@ -4,6 +4,7 @@ use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_work::bots::personal::action_ledger::Sender;
 use notchling_work::bots::personal::actions::{self, Action};
 use notchling_work::bots::personal::secrets::Initiator;
+use notchling_work::bots::personal::taint::RunMarks;
 use serde_json::Value;
 
 use crate::bots_broker::Broker;
@@ -50,6 +51,10 @@ impl Sender for BrokerSender {
             initiator_of(a.initiator),
             granted,
         );
+        ctx.marks = ctx.marks.and(RunMarks {
+            private: a.private,
+            tainted: a.tainted,
+        });
         ctx.approved = a.decided_at.is_some() || a.grant.is_some();
         let answer = self
             .broker

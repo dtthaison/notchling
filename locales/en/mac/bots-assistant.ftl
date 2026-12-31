@@ -89,6 +89,10 @@ bots-assistant-brain-held = Every brain this bot may use is at its limit.
 bots-assistant-no-brain = This bot has no brain on in Delegation.
 # Why a message to a bot was refused: Notchling could not read the bot's brains from Delegation in time.
 bots-assistant-brain-unavailable = Couldn't reach the bot's brains. Try again.
+# Why a message to a bot was not answered: the chat had read text from outside (a mail, a web page), and Notchling could not write down that fact, which it needs to limit what the bot may do.
+bots-assistant-guard-unsaved = Couldn't note that this chat read outside text, so the bot didn't start. Check your free disk space, then try again.
+# What a bot is told when it asked for text from outside (a mail, a web page) and Notchling could not write down that it read it, so the text was kept back.
+bots-assistant-guard-text-withheld = Couldn't note that this run read outside text, so the text was kept back.
 # Words for a turn's state, beside its dot.
 bots-assistant-turn-running = Running
 bots-assistant-turn-answered = Answered

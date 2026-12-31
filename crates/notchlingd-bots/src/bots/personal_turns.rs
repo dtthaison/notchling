@@ -5,10 +5,15 @@ use notchling_work::bots::personal::def::Definition;
 use notchling_work::bots::personal::episodes::Episodes;
 use notchling_work::bots::personal::journal;
 use notchling_work::bots::personal::session::SessionPlan;
-use notchling_work::bots::personal::turns::{BrainEvent, Spawner, Turn, TurnRequest, TurnState};
+use notchling_work::bots::personal::session_marks::MarkKey;
+use notchling_work::bots::personal::taint::GUARD_UNSAVED;
+use notchling_work::bots::personal::turns::{
+    BrainEvent, RunGuard, Spawner, Turn, TurnRequest, TurnState,
+};
 use notchling_work::bots::personal::BotHome;
 use serde_json::json;
 
+use self::guard::Guard;
 use super::{HoldSink, PersonalOps, Pooled, Shared};
 use crate::bots_ops::Clock;
 use crate::reads_ops::mask_email;
@@ -86,13 +91,13 @@ pub(super) fn report_hold(conv: &Shared, id: &str, sink: Option<&HoldSink>) {
 pub(super) fn drive(
     conv: &Shared,
     spawner: &dyn Spawner,
-    (home, bot): (&BotHome, &str),
+    (home, guard): (&BotHome, &Guard),
     (turn, spare): (&Turn, &[Choice]),
     clock: &Clock,
     marks: &dyn Fn(&[Turn]) -> Vec<String>,
 ) {
     note(home, turn, "started", "", clock());
-    run_turn(conv, spawner, (home, bot), (turn, spare), clock);
+    run_turn(conv, spawner, (home, guard), (turn, spare), clock);
     let end = conv.lock().ok().and_then(|c| c.get(&turn.id).cloned());
     if let Some(t) = end {
         let state = serde_json::to_value(t.state)
@@ -128,51 +133,83 @@ fn notes(
     threads.frame(&chat)
 }
 
-fn asked(conv: &Shared, home: &BotHome, turn: &Turn) -> Option<(String, Option<String>)> {
+struct Asked {
+    prompt: String,
+    resume: Option<String>,
+    from: Vec<MarkKey>,
+}
+
+fn asked(conv: &Shared, home: &BotHome, turn: &Turn) -> Option<Asked> {
     let mut c = conv.lock().ok()?;
     c.get(&turn.id).filter(|t| t.state == TurnState::Running)?;
     let window = turn.pick.as_ref().and_then(|p| p.window);
     Some(match c.plan_in(turn, window) {
-        SessionPlan::Resume(s) => (turn.sent.clone(), Some(s)),
-        SessionPlan::Fresh => (format!("{}{}", notes(home, &c, turn), turn.sent), None),
+        SessionPlan::Resume(s) => Asked {
+            prompt: turn.sent.clone(),
+            from: c.carried(turn, Some(&s)),
+            resume: Some(s),
+        },
+        SessionPlan::Fresh => Asked {
+            prompt: format!("{}{}", notes(home, &c, turn), turn.sent),
+            resume: None,
+            from: Vec::new(),
+        },
         SessionPlan::Rebuild { prompt, note, .. } => {
             let _ = c.mark(&turn.id, note);
-            (format!("{}{prompt}", notes(home, &c, turn)), None)
+            Asked {
+                prompt: format!("{}{prompt}", notes(home, &c, turn)),
+                resume: None,
+                from: c.carried(turn, None),
+            }
         }
     })
+}
+
+fn fail(conv: &Shared, turn: &Turn, reason: &str, at: i64) {
+    if let Ok(mut c) = conv.lock() {
+        let _ = c.fail(&turn.id, reason, at);
+    }
 }
 
 fn run_turn(
     conv: &Shared,
     spawner: &dyn Spawner,
-    (home, bot): (&BotHome, &str),
+    (home, guard): (&BotHome, &Guard),
     (turn, spare): (&Turn, &[Choice]),
     clock: &Clock,
 ) {
     let mut turn = turn.clone();
+    let log = conv.lock().map(|c| c.logged()).unwrap_or_default();
+    guard.tidy(&log, &turn.id);
     let mut spare = spare.iter();
     let mut refused: Vec<(Choice, BrainEvent)> = Vec::new();
     let mut run = loop {
-        let Some((prompt, resume)) = asked(conv, home, &turn) else {
+        let Some(asked) = asked(conv, home, &turn) else {
             return;
         };
+        let resume = asked.resume.as_deref();
+        let Ok(marks) = guard.start(&turn, &asked.from, resume) else {
+            return fail(conv, &turn, GUARD_UNSAVED, clock());
+        };
         let req = TurnRequest {
-            bot,
+            bot: home.bot(),
             home: home.root(),
-            prompt: &prompt,
-            resume: resume.as_deref(),
+            prompt: &asked.prompt,
+            resume,
             config_hash: &turn.config_hash,
             pick: turn.pick.as_ref(),
             owner: turn.initiator.is_none(),
+            guard: RunGuard {
+                turn: Some(&turn.id),
+                marks,
+            },
         };
         let run = match spawner.start(&req) {
             Ok(r) => r,
-            Err(_) => {
-                if let Ok(mut c) = conv.lock() {
-                    let _ = c.fail(&turn.id, "brain_unavailable", clock());
-                }
-                return;
+            Err(why) if why == GUARD_UNSAVED => {
+                return fail(conv, &turn, GUARD_UNSAVED, clock());
             }
+            Err(_) => return fail(conv, &turn, "brain_unavailable", clock()),
         };
         let (Some(pick), Some(end)) = (turn.pick.clone(), run.refused()) else {
             break run;
@@ -201,6 +238,9 @@ fn run_turn(
         return;
     };
     while let Some(event) = run.next() {
+        if let BrainEvent::Accepted { session: Some(s) } = &event {
+            guard.opened(&turn.id, s);
+        }
         let Ok(mut c) = conv.lock() else {
             return;
         };
@@ -209,9 +249,7 @@ fn run_turn(
             _ => return,
         }
     }
-    if let Ok(mut c) = conv.lock() {
-        let _ = c.fail(&turn.id, "brain_exited", clock());
-    }
+    fail(conv, &turn, "brain_exited", clock());
 }
 
 #[derive(Default)]
@@ -262,6 +300,9 @@ impl PersonalOps {
         }
     }
 }
+
+#[path = "personal_guard.rs"]
+pub(super) mod guard;
 
 #[cfg(test)]
 #[path = "personal_pins_tests.rs"]

@@ -10,6 +10,7 @@ use notchling_work::bots::personal::actions::{
     family_of, wants_judge, Action, ActionError, Class, Grant, Initiator, Payload, Verdict, DAY_MS,
 };
 use notchling_work::bots::personal::journal::{self, Step};
+use notchling_work::bots::personal::taint::RunMarks;
 use notchling_work::bots::personal::{self as personal, BotHome, PersonalError};
 use serde_json::{json, Value};
 
@@ -148,13 +149,24 @@ impl PersonalOps {
     }
 
     fn marks(&self, home: &BotHome) -> (bool, bool) {
-        match self.broker.get() {
-            Some(b) => {
-                let m = b.turn_marks(home.organization(), home.bot());
-                (m.tainted, m.private)
-            }
-            None => (false, false),
-        }
+        let running = self
+            .broker
+            .get()
+            .map(|b| b.turn_of(home.organization(), home.bot()));
+        let m = match running {
+            Some(Some(turn)) => turn.marks,
+            Some(None) => self.chat_marks(home),
+            None => return (false, false),
+        };
+        (m.tainted, m.private)
+    }
+
+    fn chat_marks(&self, home: &BotHome) -> RunMarks {
+        let Ok(conv) = self.conversation(home) else {
+            return RunMarks::GUARDED;
+        };
+        let keys = conv.lock().map(|c| c.current_keys((self.now)()));
+        keys.map_or(RunMarks::GUARDED, |keys| self.guard_of(home).of(&keys))
     }
 
     fn send_outside(

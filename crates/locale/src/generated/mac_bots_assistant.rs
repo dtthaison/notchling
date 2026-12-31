@@ -251,6 +251,18 @@ pub mod words {
             ASSISTANT_BRAIN_UNAVAILABLE.get()
         }
 
+        pub const ASSISTANT_GUARD_UNSAVED: Text = Text(0x1367b6cd);
+
+        pub fn assistant_guard_unsaved() -> &'static str {
+            ASSISTANT_GUARD_UNSAVED.get()
+        }
+
+        pub const ASSISTANT_GUARD_TEXT_WITHHELD: Text = Text(0x1c99879a);
+
+        pub fn assistant_guard_text_withheld() -> &'static str {
+            ASSISTANT_GUARD_TEXT_WITHHELD.get()
+        }
+
         pub const ASSISTANT_TURN_RUNNING: Text = Text(0xc0a6b67c);
 
         pub fn assistant_turn_running() -> &'static str {
@@ -1134,6 +1146,8 @@ pub(super) const MODULE: Module = Module {
         ("bots-assistant-brain-held", Body::Plain("Every brain this bot may use is at its limit.")),
         ("bots-assistant-no-brain", Body::Plain("This bot has no brain on in Delegation.")),
         ("bots-assistant-brain-unavailable", Body::Plain("Couldn't reach the bot's brains. Try again.")),
+        ("bots-assistant-guard-unsaved", Body::Plain("Couldn't note that this chat read outside text, so the bot didn't start. Check your free disk space, then try again.")),
+        ("bots-assistant-guard-text-withheld", Body::Plain("Couldn't note that this run read outside text, so the text was kept back.")),
         ("bots-assistant-turn-running", Body::Plain("Running")),
         ("bots-assistant-turn-answered", Body::Plain("Answered")),
         ("bots-assistant-turn-refused", Body::Plain("Refused")),

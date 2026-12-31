@@ -15,7 +15,7 @@ use notchling_work::bots::personal::digest;
 use notchling_work::bots::personal::journal;
 use notchling_work::bots::personal::routine_tick::{self, Finished};
 use notchling_work::bots::personal::routines::{self, prompt_of, Clock, Routine};
-use notchling_work::bots::personal::turns::{BrainEvent, Spawner, TurnRequest};
+use notchling_work::bots::personal::turns::{BrainEvent, RunGuard, Spawner, TurnRequest};
 use notchling_work::bots::personal::{self as personal, BotHome};
 
 use super::PersonalOps;
@@ -120,6 +120,7 @@ fn run_once(
         config_hash: hash,
         pick,
         owner: false,
+        guard: RunGuard::default(),
     };
     let fired = AtomicBool::new(false);
     let (done, wait) = mpsc::channel::<()>();

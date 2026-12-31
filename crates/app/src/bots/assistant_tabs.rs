@@ -11,8 +11,8 @@ use super::assistant::{
 };
 use super::assistant_page::{
     can_revert, can_save_soul, can_say, core_title, current_version, fill_line, gauge_ink,
-    needs_fold, newer, older, skill_ink, skill_toggle_word, starts_conversation, turn_ink,
-    turn_lines, turn_word, turns_newest_first, Tab, CORES, FOLD_LINES,
+    needs_fold, newer, older, reason_words, skill_ink, skill_toggle_word, starts_conversation,
+    turn_ink, turn_lines, turn_word, turns_newest_first, Tab, CORES, FOLD_LINES,
 };
 use super::assistant_view::AssistantView;
 
@@ -222,7 +222,12 @@ impl AssistantView {
                 c = c.child(label(&turn.reply, TypeRole::Body, Ink::TextMuted, a));
             }
             if !turn.reason.is_empty() {
-                c = c.child(label(&turn.reason, TypeRole::Meta, Ink::Expired, a));
+                c = c.child(label(
+                    reason_words(&turn.reason),
+                    TypeRole::Meta,
+                    Ink::Expired,
+                    a,
+                ));
             }
             let offset =
                 notchling_engine::pages::clock::local_offset_secs(self.now() as f64 / 1000.0);

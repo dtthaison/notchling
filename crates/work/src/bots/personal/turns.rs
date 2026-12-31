@@ -22,6 +22,12 @@ pub enum BrainEvent {
     Failed { reason: String },
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RunGuard<'a> {
+    pub turn: Option<&'a str>,
+    pub marks: super::taint::RunMarks,
+}
+
 pub struct TurnRequest<'a> {
     pub bot: &'a str,
     pub home: &'a Path,
@@ -30,6 +36,7 @@ pub struct TurnRequest<'a> {
     pub config_hash: &'a str,
     pub pick: Option<&'a super::brain::Choice>,
     pub owner: bool,
+    pub guard: RunGuard<'a>,
 }
 
 pub trait BrainRun {
@@ -389,6 +396,7 @@ impl Conversation {
             config_hash: &turn.config_hash,
             pick: turn.pick.as_ref(),
             owner: turn.initiator.is_none(),
+            guard: RunGuard::default(),
         };
         let mut run = match spawner.start(&req) {
             Ok(r) => r,

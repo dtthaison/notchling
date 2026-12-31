@@ -107,7 +107,7 @@ impl Conversation {
         (start, last_end)
     }
 
-    fn prior(&self, turn: &Turn) -> &[Turn] {
+    pub(super) fn prior(&self, turn: &Turn) -> &[Turn] {
         let idx = self
             .turns
             .iter()

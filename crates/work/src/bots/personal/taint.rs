@@ -4,7 +4,9 @@ use serde_json::Value;
 use super::connectors::{Connector, ToolClass};
 use super::episodes::{MARK_PRIVATE, MARK_TAINTED};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub const GUARD_UNSAVED: &str = "guard_unsaved";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunMarks {
     pub private: bool,
     pub tainted: bool,
@@ -18,6 +20,22 @@ pub enum Gate {
 }
 
 impl RunMarks {
+    pub const GUARDED: RunMarks = RunMarks {
+        private: true,
+        tainted: true,
+    };
+
+    pub fn and(self, other: RunMarks) -> RunMarks {
+        RunMarks {
+            private: self.private || other.private,
+            tainted: self.tainted || other.tainted,
+        }
+    }
+
+    pub fn is_clean(&self) -> bool {
+        *self == RunMarks::default()
+    }
+
     pub fn from_marks(marks: &[String]) -> RunMarks {
         RunMarks {
             private: marks.iter().any(|m| m == MARK_PRIVATE),

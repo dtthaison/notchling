@@ -199,6 +199,13 @@ pub fn brain_label(key: &str) -> String {
     t::bots::assistant_brain(tool, account)
 }
 
+pub fn reason_words(reason: &str) -> &str {
+    match reason {
+        "guard_unsaved" => t::bots::assistant_guard_unsaved(),
+        other => other,
+    }
+}
+
 pub fn starts_conversation(page: &Page, turn: &TurnRow) -> bool {
     page.current_from.as_deref() == Some(turn.id.as_str())
 }

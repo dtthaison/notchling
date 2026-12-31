@@ -4,6 +4,7 @@ use std::sync::Arc;
 use notchling_engine::catalog::Tool as CatalogTool;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::target::claims_account;
+use notchling_events::Emit;
 use notchling_work::bots::personal::brain::{Choice, Hold};
 use notchling_work::bots::personal::turns::Spawner;
 use serde_json::Value;
@@ -14,6 +15,7 @@ use crate::bots_personal_brain::{
 };
 use crate::bots_personal_ops::HoldSink;
 use crate::bots_personal_ops::PersonalOps;
+use crate::late_emit::{Events, LateSalt};
 pub use crate::launch_spawn::own_exe;
 use crate::layout::Layout;
 
@@ -71,14 +73,17 @@ pub fn brain_exe(_set: Option<std::ffi::OsString>) -> Option<PathBuf> {
 
 pub fn turn_sink(broker: Arc<crate::bots_broker::Broker>) -> TurnSink {
     Arc::new(move |edge: TurnEdge<'_>| match edge {
-        TurnEdge::Begin {
-            home,
-            owner,
-            tool,
-            resumed,
-        } => broker.begin_turn(home, owner, tool, resumed),
-        TurnEdge::Brain { home, pid } => broker.brain_started(home, pid),
-        TurnEdge::End { home, opened } => broker.end_turn(home, opened),
+        TurnEdge::Begin { home, start } => broker
+            .begin_turn(home, start)
+            .map_err(|e| e.code.to_string()),
+        TurnEdge::Brain { home, token, pid } => {
+            broker.brain_started(home, token, pid);
+            Ok(())
+        }
+        TurnEdge::End { home, token } => {
+            broker.end_turn(home, token);
+            Ok(())
+        }
     })
 }
 
@@ -89,14 +94,14 @@ pub fn bind_brain(
         Arc<crate::catalog_ops::CatalogService>,
         Arc<crate::limits_ops::LimitsOps>,
     ),
-    broker: Arc<crate::bots_broker::Broker>,
+    (broker, emit, salt): (Arc<crate::bots_broker::Broker>, Arc<dyn Emit>, LateSalt),
 ) -> Option<Procs> {
+    broker.bind_events(Events::new(emit, salt));
     let exe = brain_exe(std::env::var_os(BRAIN_ENV))?;
     let weak = Arc::downgrade(personal);
     broker.bind_tainted(Arc::new(move |organization: &str, bot: &str| {
-        if let Some(p) = weak.upgrade() {
-            p.taint_live_runs(organization, bot);
-        }
+        weak.upgrade()
+            .is_none_or(|p| p.taint_live_runs(organization, bot))
     }));
     let procs = Procs::default();
     let prompts = layout.data_dir.join("bots").join("prompts");

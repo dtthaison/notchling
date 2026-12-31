@@ -7,8 +7,9 @@ use super::assistant::{
 };
 use super::assistant_page::{
     brain_label, can_revert, can_save_soul, can_say, change_of, current_version, fill_line,
-    gauge_ink, journal_day, journal_days, needs_fold, newer, older, skill_ink, skill_toggle_word,
-    starts_conversation, status_ink, turn_ink, turn_lines, turn_word, Tab, CORES,
+    gauge_ink, journal_day, journal_days, needs_fold, newer, older, reason_words, skill_ink,
+    skill_toggle_word, starts_conversation, status_ink, turn_ink, turn_lines, turn_word, Tab,
+    CORES,
 };
 use super::renders_assistant::{shown, VIEWS};
 
@@ -147,6 +148,15 @@ fn the_day_picker_steps_through_the_days_kept() {
     assert_eq!(newer(&days, "2026-11-06"), None);
     assert_eq!(older(&days, "2026-01-01"), None);
     assert!(journal_days(&json!({})).is_empty());
+}
+
+#[test]
+fn a_turn_stopped_by_an_unsaved_guard_says_so_in_words() {
+    assert_eq!(
+        reason_words("guard_unsaved"),
+        t::bots::assistant_guard_unsaved()
+    );
+    assert_eq!(reason_words("limit"), "limit");
 }
 
 #[test]

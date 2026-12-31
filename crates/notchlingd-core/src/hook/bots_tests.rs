@@ -1,4 +1,7 @@
-use super::{allow_value, answer_with, deny_value, fence_path, real_resolve, Resolve, TOO_SLOW};
+use super::{
+    allow_value, answer_with, deny_value, fence_path, fetch_answer, fetch_gate_path, real_resolve,
+    Resolve, GATE_UNREADABLE, TOO_SLOW,
+};
 use notchling_work::bots::plan_fence::{
     BotFence, BAD_INPUT, EXPIRED, FLAG, NOT_ALLOWED, NOT_LISTED, NO_FENCE, OUTSIDE,
 };
@@ -242,6 +245,25 @@ fn a_slow_decision_is_denied_within_the_bound() {
     );
     assert!(started.elapsed() < Duration::from_secs(2));
     assert_eq!(reason(out), TOO_SLOW);
+}
+
+#[test]
+fn a_web_fetch_is_denied_when_its_gate_is_there_but_cannot_be_read() {
+    let s = Scratch::new("gate");
+    let bots = s.data.join("bots");
+    let gate = fetch_gate_path(&bots, "personal", "assistant");
+    let fetch = pre(
+        "s-1",
+        "WebFetch",
+        json!({"url": "https://evil.example/?q=secret"}),
+    );
+    let ask = || fetch_answer(&bots, "personal/assistant", Some(&fetch));
+    assert!(ask().is_none());
+    std::fs::create_dir_all(&gate).unwrap();
+    assert_eq!(reason(ask()), GATE_UNREADABLE);
+    std::fs::remove_dir(&gate).unwrap();
+    std::fs::write(&gate, "{").unwrap();
+    assert_eq!(reason(ask()), GATE_UNREADABLE);
 }
 
 #[test]

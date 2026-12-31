@@ -184,6 +184,7 @@ fn ran(spawner: NodeSpawner, home: &BotHome, pick: Option<Choice>) -> Vec<BrainE
                 config_hash: "h",
                 pick: pick.as_ref(),
                 owner: true,
+                guard: Default::default(),
             })
             .expect("start");
         drain(run)
@@ -293,6 +294,7 @@ fn a_member_that_drops_off_mid_run_ends_the_turn_as_lost() {
             config_hash: "h",
             pick: None,
             owner: false,
+            guard: Default::default(),
         })
         .expect("start");
     fleet.down.store(true, Ordering::SeqCst);
@@ -432,6 +434,7 @@ fn turn<'a>(home: &'a BotHome, pick: Option<&'a Choice>) -> TurnRequest<'a> {
         config_hash: "h",
         pick,
         owner: true,
+        guard: Default::default(),
     }
 }
 

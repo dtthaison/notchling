@@ -14,6 +14,7 @@ use notchling_work::bots::personal::gateway;
 use notchling_work::bots::personal::turns::{BrainEvent, BrainRun, Spawner, TurnRequest};
 use serde_json::Value;
 
+use crate::bots_gateway::TurnStart;
 use crate::contract::REFUSED;
 
 pub const TURN_TIMEOUT_SECS: u64 = 1800;
@@ -93,15 +94,14 @@ struct SlotGuard<'a> {
     token: u64,
     turns: Option<&'a TurnSink>,
     home: &'a Path,
-    opened: bool,
 }
 
 impl Drop for SlotGuard<'_> {
     fn drop(&mut self) {
         if let Some(sink) = self.turns {
-            sink(TurnEdge::End {
+            let _ = sink(TurnEdge::End {
                 home: self.home,
-                opened: self.opened,
+                token: self.token,
             });
         }
         self.procs.release(self.key, self.token);
@@ -119,21 +119,20 @@ pub struct DelegateBrain {
 pub enum TurnEdge<'a> {
     Begin {
         home: &'a Path,
-        owner: bool,
-        tool: &'a str,
-        resumed: bool,
+        start: TurnStart<'a>,
     },
     Brain {
         home: &'a Path,
+        token: u64,
         pid: u32,
     },
     End {
         home: &'a Path,
-        opened: bool,
+        token: u64,
     },
 }
 
-pub type TurnSink = Arc<dyn Fn(TurnEdge<'_>) + Send + Sync>;
+pub type TurnSink = Arc<dyn Fn(TurnEdge<'_>) -> Result<(), String> + Send + Sync>;
 
 impl DelegateBrain {
     pub fn new(run: Run, procs: Procs, prompts: PathBuf) -> DelegateBrain {
@@ -266,13 +265,6 @@ struct Events {
     refused: Option<BrainEvent>,
 }
 
-impl Events {
-    fn has_session(&self) -> bool {
-        let named = |e: &BrainEvent| matches!(e, BrainEvent::Accepted { session: Some(_) });
-        self.all.as_slice().iter().any(named)
-    }
-}
-
 impl BrainRun for Events {
     fn next(&mut self) -> Option<BrainEvent> {
         self.all.next()
@@ -289,22 +281,25 @@ impl Spawner for DelegateBrain {
         let key = key_of(req.home);
         let token = self.procs.reserve(&key).ok_or_else(|| BUSY.to_string())?;
         let _ = std::fs::create_dir_all(&self.prompts);
-        if let Some(sink) = &self.turns {
-            sink(TurnEdge::Begin {
-                home: req.home,
-                owner: req.owner,
-                tool: &pick.tool,
-                resumed: req.resume.is_some(),
-            });
-        }
-        let mut guard = SlotGuard {
+        let _slot = SlotGuard {
             procs: &self.procs,
             key: &key,
             token,
             turns: self.turns.as_ref(),
             home: req.home,
-            opened: false,
         };
+        if let Some(sink) = &self.turns {
+            sink(TurnEdge::Begin {
+                home: req.home,
+                start: TurnStart {
+                    token,
+                    owner: req.owner,
+                    tool: &pick.tool,
+                    resume: req.resume,
+                    guard: req.guard,
+                },
+            })?;
+        }
         match self.gateway.as_ref() {
             Some(exe) if pick.tool == gateway::GATEWAY_TOOL => {
                 let _ = gateway::write_mcp(req.home, &exe.to_string_lossy());
@@ -319,8 +314,9 @@ impl Spawner for DelegateBrain {
                 let procs = self.procs.clone();
                 let started = |pid: u32| {
                     if let Some(sink) = &self.turns {
-                        sink(TurnEdge::Brain {
+                        let _ = sink(TurnEdge::Brain {
                             home: req.home,
+                            token,
                             pid,
                         });
                     }
@@ -333,12 +329,10 @@ impl Spawner for DelegateBrain {
         let _ = std::fs::remove_file(&prompt);
         let out = out?;
         let now = crate::acting_ops::now_ms();
-        let events = Events {
+        Ok(Box::new(Events {
             all: events_of(&out, req.resume.is_some(), now).into_iter(),
             refused: refused_claim(&out, pick),
-        };
-        guard.opened = events.has_session();
-        Ok(Box::new(events))
+        }))
     }
 
     fn stop(&self, home: &Path) -> bool {

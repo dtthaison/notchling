@@ -124,7 +124,8 @@ pub fn fetch_answer(bots: &Path, key: &str, event: Option<&Value>) -> Option<Val
             Ok(g) => Some(g),
             Err(_) => return Some(deny_value(GATE_UNREADABLE)),
         },
-        Err(_) => None,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return Some(deny_value(GATE_UNREADABLE)),
     };
     match fetch_verdict(gate.as_ref(), event) {
         Gate::Deny(reason) => Some(deny_value(reason)),

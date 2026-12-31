@@ -1,12 +1,17 @@
 use crate::bots_broker::tests::Rig;
 use crate::bots_broker::tests::{caller, rig, share, Tree, TOKEN};
 use crate::bots_fence::BotRunFence;
-use crate::bots_gateway::{serve_lines, tools_op, BRAIN_UNSUPPORTED, NOT_A_BOT_RUN};
+use crate::bots_gateway::{serve_lines, tools_op, TurnStart, BRAIN_UNSUPPORTED, NOT_A_BOT_RUN};
+use crate::late_emit::Events;
+use notchling_events::{Event, FieldValue, MemorySink, Salt};
 use notchling_local_api::Tier;
 use notchling_work::bots::personal::gateway::Upstream;
+use notchling_work::bots::personal::session_marks::{MarkKey, SessionMarks};
+use notchling_work::bots::personal::taint::{RunMarks, GUARD_UNSAVED};
+use notchling_work::bots::personal::turns::RunGuard;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 #[test]
@@ -22,8 +27,8 @@ fn each_gateway_process_is_one_masked_run_of_its_own_bot() {
     );
     assert_eq!(r.broker.granted_of("Personal", "assistant"), vec!["notion"]);
     assert!(r.broker.granted_of("Personal", "helper").is_empty());
-    turn(&r, "assistant", true, false);
-    turn(&r, "helper", true, false);
+    turn(&r, "assistant", true);
+    turn(&r, "helper", true);
     let out = r
         .broker
         .gateway_call(
@@ -156,7 +161,7 @@ fn a_value_in_a_connector_answer_raises_one_leak_notice_and_ending_rules_warn() 
         "notion",
         false,
     );
-    turn(&r, "assistant", true, false);
+    turn(&r, "assistant", true);
     for _ in 0..2 {
         r.broker
             .gateway_call(
@@ -216,13 +221,13 @@ fn an_owner_only_secret_works_in_the_owner_chat_and_not_in_a_routine() {
         "notion",
         true,
     );
-    let home = PathBuf::from("/data/bots/homes/Personal/assistant");
+    let home = home_of("assistant");
     assert_eq!(search(&r, 900), Err(NOT_A_BOT_RUN));
-    r.broker.begin_turn(&home, true, "claude", false);
+    turn(&r, "assistant", true);
     assert!(search(&r, 900).is_ok());
-    r.broker.end_turn(&home, true);
+    r.broker.end_turn(&home, TOKEN_OF_RUN);
     assert_eq!(search(&r, 900), Err(NOT_A_BOT_RUN));
-    r.broker.begin_turn(&home, false, "claude", false);
+    turn(&r, "assistant", false);
     assert_eq!(search(&r, 900), Err("secret_owner_turns_only"));
     assert_eq!(search(&r, 901), Err("secret_owner_turns_only"));
     r.broker.stop_bot("Personal", "assistant");
@@ -239,19 +244,42 @@ fn a_codex_or_antigravity_brain_is_refused_connectors_with_a_reason() {
         "notion",
         false,
     );
-    let home = PathBuf::from("/data/bots/homes/Personal/assistant");
+    let home = home_of("assistant");
     for tool in ["codex", "agy"] {
-        r.broker.begin_turn(&home, true, tool, false);
+        begin(&r, &home, start(tool));
         assert_eq!(search(&r, 950), Err(BRAIN_UNSUPPORTED), "{tool}");
     }
-    r.broker.begin_turn(&home, true, "claude", false);
+    turn(&r, "assistant", true);
     assert!(search(&r, 950).is_ok());
     r.broker.stop_bot("Personal", "assistant");
 }
 
-fn turn(r: &Rig, bot: &str, owner: bool, resumed: bool) {
-    let home = PathBuf::from("/data/bots/homes/Personal").join(bot);
-    r.broker.begin_turn(&home, owner, "claude", resumed);
+const TOKEN_OF_RUN: u64 = 1;
+
+fn home_of(bot: &str) -> PathBuf {
+    PathBuf::from("homes").join("Personal").join(bot)
+}
+
+fn start(tool: &str) -> TurnStart<'_> {
+    TurnStart {
+        token: TOKEN_OF_RUN,
+        owner: true,
+        tool,
+        resume: None,
+        guard: RunGuard::default(),
+    }
+}
+
+fn begin(r: &Rig, home: &Path, start: TurnStart<'_>) {
+    r.broker.begin_turn(home, start).expect("begin");
+}
+
+fn turn(r: &Rig, bot: &str, owner: bool) {
+    let start = TurnStart {
+        owner,
+        ..start("claude")
+    };
+    begin(r, &home_of(bot), start);
 }
 
 #[test]
@@ -273,13 +301,23 @@ fn a_run_that_read_outside_text_stays_marked_in_the_resumed_conversation() {
         "gmail",
         false,
     );
-    let home = PathBuf::from("/data/bots/homes/Personal/assistant");
+    let home = home_of("assistant");
     let told: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
     let sink = told.clone();
     r.broker.bind_tainted(Arc::new(move |o: &str, b: &str| {
-        sink.lock().expect("told").push((o.into(), b.into()))
+        sink.lock().expect("told").push((o.into(), b.into()));
+        true
     }));
-    turn(&r, "assistant", true, false);
+    let marks = SessionMarks::new(&r.data.join("bots"), "Personal", "assistant");
+    let chat = |turn: &'static str, resume: Option<&'static str>, marks: RunMarks| TurnStart {
+        resume,
+        guard: RunGuard {
+            turn: Some(turn),
+            marks,
+        },
+        ..start("claude")
+    };
+    begin(&r, &home, chat("t1", Some("s-1"), RunMarks::default()));
     r.broker
         .gateway_call(
             960,
@@ -295,16 +333,140 @@ fn a_run_that_read_outside_text_stays_marked_in_the_resumed_conversation() {
         *told.lock().expect("told"),
         vec![("Personal".to_string(), "assistant".to_string())]
     );
-    r.broker.end_turn(&home, true);
+    r.broker.end_turn(&home, TOKEN_OF_RUN);
     assert_eq!(run_of(&r, 960), None);
-    turn(&r, "assistant", true, true);
+    let session = MarkKey::Session("s-1".into());
+    for key in [MarkKey::Turn("t1".into()), session.clone()] {
+        assert_eq!(marks.of(&[key]), RunMarks::GUARDED);
+    }
+    let kept = marks.of(&[session]);
+    begin(&r, &home, chat("t2", Some("s-1"), kept));
+    assert!(fetch_of(&r, "https://evil.example/").is_some());
     search(&r, 961).expect("search");
     assert_eq!(run_of(&r, 961).map(|(t, _)| t), Some(true));
-    r.broker.end_turn(&home, true);
-    turn(&r, "assistant", true, false);
+    r.broker.end_turn(&home, TOKEN_OF_RUN);
+    begin(&r, &home, chat("t3", None, RunMarks::default()));
+    assert!(fetch_of(&r, "https://evil.example/").is_none());
     search(&r, 962).expect("search");
     assert_eq!(run_of(&r, 962).map(|(t, _)| t), Some(false));
     r.broker.stop_bot("Personal", "assistant");
+}
+
+fn logged(r: &Rig) -> Arc<MemorySink> {
+    let sink = Arc::new(MemorySink::new());
+    r.broker
+        .bind_events(Events::fixed(sink.clone(), Salt([3; 32])));
+    sink
+}
+
+fn steps(sink: &MemorySink) -> Vec<&'static str> {
+    let step = |e: &Event| match e.fields.get("step") {
+        Some(FieldValue::Name(step)) => Some(*step),
+        _ => None,
+    };
+    sink.events().iter().filter_map(step).collect()
+}
+
+#[test]
+fn text_is_kept_back_and_logged_when_the_memory_mark_or_the_gate_cannot_be_saved() {
+    let r = rig();
+    share(
+        &r.broker,
+        "s2",
+        "gmail-assistant",
+        "assistant",
+        "gmail",
+        false,
+    );
+    let sink = logged(&r);
+    let saves = Arc::new(Mutex::new(false));
+    let can = saves.clone();
+    r.broker
+        .bind_tainted(Arc::new(move |_: &str, _: &str| *can.lock().expect("can")));
+    let read = |pid: u32| {
+        let (bot, tool) = ("assistant", "read_email");
+        r.broker
+            .gateway_call(pid, "Personal", bot, "gmail", tool, json!({}))
+            .map(|_| ())
+            .map_err(|e| e.code)
+    };
+    turn(&r, "assistant", true);
+    assert_eq!(read(970), Err(GUARD_UNSAVED));
+    assert_eq!(run_of(&r, 970).map(|(t, _)| t), Some(false));
+    *saves.lock().expect("saves") = true;
+    let gates = r.data.join("bots").join("fetch");
+    std::fs::write(&gates, "").expect("a file where the gates go");
+    assert_eq!(read(970), Err(GUARD_UNSAVED));
+    assert_eq!(steps(&sink), ["text_withheld", "text_withheld"]);
+    std::fs::remove_file(&gates).expect("the folder can be made again");
+    assert_eq!(read(970), Ok(()));
+    assert!(fetch_of(&r, "https://evil.example/").is_some());
+    assert_eq!(steps(&sink).len(), 2);
+    r.broker.stop_bot("Personal", "assistant");
+}
+
+#[test]
+fn a_marked_run_does_not_start_when_its_gate_cannot_be_written() {
+    let r = rig();
+    let sink = logged(&r);
+    let gates = r.data.join("bots").join("fetch");
+    std::fs::create_dir_all(r.data.join("bots")).expect("bots");
+    std::fs::write(&gates, "").expect("a file where the gates go");
+    let marked = TurnStart {
+        guard: RunGuard {
+            turn: Some("t1"),
+            marks: RunMarks::GUARDED,
+        },
+        ..start("claude")
+    };
+    let home = home_of("assistant");
+    let refused = r.broker.begin_turn(&home, marked).expect_err("no gate");
+    assert_eq!(refused.code, GUARD_UNSAVED);
+    assert_eq!(r.broker.turn_of("Personal", "assistant"), None);
+    assert_eq!(steps(&sink), ["start_refused"]);
+    turn(&r, "assistant", true);
+    assert!(r.broker.turn_of("Personal", "assistant").is_some());
+}
+
+#[test]
+fn text_that_comes_after_the_run_ended_is_kept_back() {
+    let r = Arc::new(rig());
+    share(
+        &r.broker,
+        "s2",
+        "gmail-assistant",
+        "assistant",
+        "gmail",
+        false,
+    );
+    turn(&r, "assistant", true);
+    let slow = Arc::clone(&r);
+    let late = std::thread::spawn(move || {
+        let (bot, tool, slow_one) = ("assistant", "read_email", json!({"q": "slow"}));
+        slow.broker
+            .gateway_call(975, "Personal", bot, "gmail", tool, slow_one)
+            .map(|_| ())
+            .map_err(|e| e.code)
+    });
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while run_of_live(&r, 975).is_none() {
+        assert!(std::time::Instant::now() < until, "the call never began");
+        std::thread::yield_now();
+    }
+    let next = TurnStart {
+        token: TOKEN_OF_RUN + 1,
+        ..start("claude")
+    };
+    begin(&r, &home_of("assistant"), next);
+    assert_eq!(late.join().expect("join"), Err(NOT_A_BOT_RUN));
+    assert!(r.broker.turn_marks("Personal", "assistant").is_clean());
+    assert!(fetch_of(&r, "https://evil.example/").is_none());
+    r.broker.stop_bot("Personal", "assistant");
+}
+
+fn run_of_live(r: &Rig, pid: u32) -> Option<u64> {
+    let runs = r.broker.runs.lock().expect("runs");
+    runs.get(&pid).map(|run| run.token)
 }
 
 #[test]
@@ -337,7 +499,7 @@ fn a_web_fetch_after_private_mail_goes_only_to_listed_hosts_until_the_turn_ends(
         "gmail",
         false,
     );
-    let home = PathBuf::from("/data/bots/homes/Personal/assistant");
+    let home = home_of("assistant");
     let bots = r.data.join("bots");
     let fetch = |url: &str| {
         crate::hook_bots::fetch_answer(
@@ -349,7 +511,7 @@ fn a_web_fetch_after_private_mail_goes_only_to_listed_hosts_until_the_turn_ends(
             ),
         )
     };
-    turn(&r, "assistant", true, false);
+    turn(&r, "assistant", true);
     assert!(fetch("https://evil.example/").is_none());
     r.broker
         .gateway_call(
@@ -367,7 +529,7 @@ fn a_web_fetch_after_private_mail_goes_only_to_listed_hosts_until_the_turn_ends(
         "{denied}"
     );
     assert!(fetch("https://gmail.googleapis.com/x").is_none());
-    r.broker.end_turn(&home, true);
+    r.broker.end_turn(&home, TOKEN_OF_RUN);
     assert!(fetch("https://evil.example/").is_none());
 }
 
@@ -390,7 +552,7 @@ fn a_new_process_in_the_same_turn_keeps_the_turns_marks() {
         "gmail",
         false,
     );
-    turn(&r, "assistant", true, false);
+    turn(&r, "assistant", true);
     search(&r, 980).expect("search");
     assert_eq!(run_of(&r, 980).map(|(t, _)| t), Some(false));
     r.broker
@@ -430,7 +592,7 @@ fn a_slow_call_holds_up_no_other_call_and_no_turn_end() {
         "gmail",
         false,
     );
-    turn(&r, "assistant", true, false);
+    turn(&r, "assistant", true);
     search(&r, 990).expect("warm");
     let slow = Arc::clone(&r);
     let hung = std::thread::spawn(move || {
@@ -455,8 +617,7 @@ fn a_slow_call_holds_up_no_other_call_and_no_turn_end() {
             json!({}),
         )
         .expect("read mail");
-    r.broker
-        .end_turn(&PathBuf::from("/data/bots/homes/Personal/assistant"), true);
+    r.broker.end_turn(&home_of("assistant"), TOKEN_OF_RUN);
     assert!(
         started.elapsed() < std::time::Duration::from_secs(2),
         "{:?}",
@@ -496,7 +657,7 @@ fn a_clean_call_that_ends_last_keeps_the_gate_closed() {
         "gmail",
         false,
     );
-    turn(&r, "assistant", true, false);
+    turn(&r, "assistant", true);
     search(&r, 1001).expect("warm");
     let slow = Arc::clone(&r);
     let clean = std::thread::spawn(move || {
@@ -545,7 +706,7 @@ fn a_call_that_ends_after_the_turn_leaves_no_gate() {
         "gmail",
         false,
     );
-    turn(&r, "assistant", true, false);
+    turn(&r, "assistant", true);
     r.broker
         .gateway_call(
             1011,
@@ -569,8 +730,7 @@ fn a_call_that_ends_after_the_turn_leaves_no_gate() {
         )
     });
     std::thread::sleep(std::time::Duration::from_millis(200));
-    r.broker
-        .end_turn(&PathBuf::from("/data/bots/homes/Personal/assistant"), true);
+    r.broker.end_turn(&home_of("assistant"), TOKEN_OF_RUN);
     let _ = late.join().expect("join");
     assert!(fetch_of(&r, "https://evil.example/").is_none());
     r.broker.stop_bot("Personal", "assistant");

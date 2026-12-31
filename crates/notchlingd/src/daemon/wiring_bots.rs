@@ -954,7 +954,7 @@ pub fn wire(
         &personal,
         layout,
         (wired.catalog.clone(), wired.limits.clone()),
-        broker,
+        (broker, wired.events.clone(), wired.salt.clone()),
     ) {
         wired
             .awake

@@ -22,6 +22,7 @@ pub mod routine_tick;
 pub mod routines;
 pub mod secrets;
 pub mod session;
+pub mod session_marks;
 pub mod skills;
 pub use notchling_engine::bots::personal::slug;
 pub mod soul;
@@ -67,6 +68,8 @@ mod routine_tick_tests;
 mod routines_tests;
 #[cfg(test)]
 mod secrets_tests;
+#[cfg(test)]
+mod session_marks_tests;
 #[cfg(test)]
 mod session_tests;
 #[cfg(test)]

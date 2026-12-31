@@ -15,7 +15,8 @@ use notchling_work::bots::personal::reach::{
     save_notes, staged_path, take_home, to_stage, Kept, Member, NoteFile, Notes, Outbox, Staged,
     KEEP_MS, MAX_STAGED_BYTES,
 };
-use notchling_work::bots::personal::turns::{BrainEvent, BrainRun, Spawner, TurnRequest};
+use notchling_work::bots::personal::taint::RunMarks;
+use notchling_work::bots::personal::turns::{BrainEvent, BrainRun, RunGuard, Spawner, TurnRequest};
 use notchling_work::bots::personal::BotHome;
 use notchling_work::bots::BotStore;
 use serde_json::{json, Value};
@@ -343,7 +344,8 @@ impl Spawner for NodeSpawner {
                 NODE_BOT_START,
                 json!({"organization": self.organization, "bot": req.bot, "job": asked,
                     "prompt": req.prompt, "resume": req.resume, "configHash": req.config_hash,
-                    "pick": plain_pick(req.pick), "owner": req.owner, "files": files}),
+                    "pick": plain_pick(req.pick), "owner": req.owner, "files": files,
+                    "marks": req.guard.marks}),
             )
             .map_err(
                 |e| match e.data.as_ref().and_then(|d| d["reason"].as_str()) {
@@ -840,6 +842,9 @@ impl MemberRuns {
             .ok()
             .and_then(|c| plain_pick(Some(&c)));
         let owner = args["owner"] == json!(true);
+        let marks = args.get("marks").map_or_else(RunMarks::default, |marks| {
+            serde_json::from_value(marks.clone()).unwrap_or(RunMarks::GUARDED)
+        });
         let files = args["files"].as_array().cloned().unwrap_or_default();
         let brain = (self.brain)().ok_or_else(|| {
             ApiError::new(ErrorCode::Unavailable, "This machine has no bot brain.")
@@ -903,6 +908,7 @@ impl MemberRuns {
                 config_hash: &config_hash,
                 pick: pick.as_ref(),
                 owner,
+                guard: RunGuard { turn: None, marks },
             };
             let started = if stopped.load(Ordering::SeqCst) {
                 Err("stopped".to_string())

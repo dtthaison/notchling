@@ -15,9 +15,11 @@ fn only_a_claude_brain_gets_the_gateway_and_every_turn_is_reported() {
     let brain = DelegateBrain::new(run, Procs::default(), dir.join("prompts"))
         .with_gateway(Some(dir.join("notchling")))
         .with_turns(Arc::new(move |edge: TurnEdge<'_>| {
-            if let TurnEdge::Begin { owner, tool, .. } = edge {
-                sink.lock().expect("told").push((owner, tool.to_string()))
+            if let TurnEdge::Begin { start, .. } = edge {
+                let one = (start.owner, start.tool.to_string());
+                sink.lock().expect("told").push(one);
             }
+            Ok(())
         }));
     let claude = pick("claude", ACTIVE_ACCOUNT);
     let _ = brain
@@ -36,9 +38,41 @@ fn only_a_claude_brain_gets_the_gateway_and_every_turn_is_reported() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_turn_whose_guard_cannot_be_kept_never_reaches_the_brain() {
+    let dir = temp("guard-brain");
+    let home = dir.join("Personal").join("assistant");
+    std::fs::create_dir_all(&home).expect("home");
+    let ran = Arc::new(Mutex::new(0));
+    let count = ran.clone();
+    let run: Run = Arc::new(move |_: &[String], _: &(dyn Fn(u32) + Sync)| {
+        *count.lock().expect("ran") += 1;
+        Ok(json!({"ok": true, "reply": "Yes."}).to_string())
+    });
+    let kept = Arc::new(Mutex::new(false));
+    let keeps = kept.clone();
+    let brain = DelegateBrain::new(run, Procs::default(), dir.join("prompts")).with_turns(
+        Arc::new(move |edge: TurnEdge<'_>| match edge {
+            TurnEdge::Begin { .. } if !*keeps.lock().expect("kept") => {
+                Err(GUARD_UNSAVED.to_string())
+            }
+            _ => Ok(()),
+        }),
+    );
+    let claude = pick("claude", ACTIVE_ACCOUNT);
+    let refused = brain.start(&req(&home, None, Some(&claude)));
+    assert_eq!(refused.err().as_deref(), Some(GUARD_UNSAVED));
+    assert_eq!(*ran.lock().expect("ran"), 0);
+    *kept.lock().expect("kept") = true;
+    assert!(brain.start(&req(&home, None, Some(&claude))).is_ok());
+    assert_eq!(*ran.lock().expect("ran"), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 use notchling_engine::limits::report::UsageReport;
 use notchling_engine::limits::sources::{ProviderAccountInfo, ProviderSource};
 use notchling_work::bots::personal::brain::Choice;
+use notchling_work::bots::personal::taint::GUARD_UNSAVED;
 use notchling_work::bots::personal::turns::{BrainEvent, Spawner, TurnRequest};
 use serde_json::json;
 
@@ -137,6 +171,7 @@ fn req<'a>(home: &'a Path, resume: Option<&'a str>, p: Option<&'a Choice>) -> Tu
         config_hash: "h",
         pick: p,
         owner: true,
+        guard: Default::default(),
     }
 }
 

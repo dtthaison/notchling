@@ -552,7 +552,7 @@ impl PersonalOps {
         let placed = self.spawner_for(&home, reach_ops::TURN_LIMIT);
         let spawner = placed.spawner();
         let clock = self.now.clone();
-        let bot = home.bot().to_string();
+        let guard = self.guard_of(&home);
         let job_turn = turn.clone();
         let job_conv = conv.clone();
         let sink = self.holds.get().cloned();
@@ -562,7 +562,7 @@ impl PersonalOps {
             turns::drive(
                 &job_conv,
                 spawner.as_ref(),
-                (&home, &bot),
+                (&home, &guard),
                 (&job_turn, &spare),
                 &clock,
                 &marks,

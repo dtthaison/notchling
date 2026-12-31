@@ -1,0 +1,244 @@
+use std::collections::HashSet;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use notchling_engine::bridge::net::crypto::sha256_hex;
+
+use super::home::write_atomic;
+use super::taint::RunMarks;
+use super::turns::{Conversation, Turn};
+
+pub const MAX_MARKS: usize = 256;
+pub const MARKS_DIR: &str = "session-marks";
+pub const OLD_MARKS_DIR: &str = "tainted";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MarkKey {
+    Session(String),
+    Turn(String),
+}
+
+impl MarkKey {
+    fn name(&self) -> String {
+        let (kind, id) = match self {
+            MarkKey::Session(id) => ("session", id),
+            MarkKey::Turn(id) => ("turn", id),
+        };
+        format!("{kind}-{}", sha256_hex(id.as_bytes()))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoggedTurn {
+    pub turn: String,
+    pub session: Option<String>,
+}
+
+impl LoggedTurn {
+    fn of(t: &Turn) -> LoggedTurn {
+        LoggedTurn {
+            turn: t.id.clone(),
+            session: t.session.clone(),
+        }
+    }
+
+    fn keys(&self) -> impl Iterator<Item = MarkKey> {
+        let session = self.session.clone().map(MarkKey::Session);
+        session
+            .into_iter()
+            .chain([MarkKey::Turn(self.turn.clone())])
+    }
+}
+
+fn keys_of(turns: &[Turn]) -> Vec<MarkKey> {
+    turns
+        .iter()
+        .flat_map(|t| LoggedTurn::of(t).keys())
+        .collect()
+}
+
+impl Conversation {
+    pub fn logged(&self) -> Vec<LoggedTurn> {
+        self.turns.iter().map(LoggedTurn::of).collect()
+    }
+
+    pub fn carried(&self, turn: &Turn, resume: Option<&str>) -> Vec<MarkKey> {
+        let from: Vec<Turn> = self
+            .prior(turn)
+            .iter()
+            .filter(|t| resume.is_none_or(|s| t.session.as_deref() == Some(s)))
+            .cloned()
+            .collect();
+        keys_of(&from)
+    }
+
+    pub fn current_keys(&self, now: i64) -> Vec<MarkKey> {
+        keys_of(self.current(now))
+    }
+}
+
+enum Old {
+    Gone,
+    Every,
+    Listed(Vec<String>),
+}
+
+pub struct SessionMarks {
+    dir: PathBuf,
+    old: PathBuf,
+}
+
+fn gone_is_fine(done: io::Result<()>) -> io::Result<()> {
+    match done {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+impl SessionMarks {
+    pub fn new(bots: &Path, organization: &str, bot: &str) -> SessionMarks {
+        SessionMarks {
+            dir: bots.join(MARKS_DIR).join(organization).join(bot),
+            old: bots.join(OLD_MARKS_DIR).join(organization).join(bot),
+        }
+    }
+
+    fn saved(&self, name: &str) -> io::Result<Option<RunMarks>> {
+        match std::fs::read(self.dir.join(name)) {
+            Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn read(&self, name: &str) -> Option<RunMarks> {
+        self.saved(name).unwrap_or(Some(RunMarks::GUARDED))
+    }
+
+    fn old(&self) -> Old {
+        match std::fs::read(&self.old) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_or(Old::Every, Old::Listed),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Old::Gone,
+            Err(_) => Old::Every,
+        }
+    }
+
+    pub fn of(&self, keys: &[MarkKey]) -> RunMarks {
+        if keys.is_empty() {
+            return RunMarks::default();
+        }
+        let old = self.old();
+        keys.iter().fold(RunMarks::default(), |all, key| {
+            let name = key.name();
+            let from_before = match &old {
+                Old::Gone => false,
+                Old::Every => true,
+                Old::Listed(names) => names.contains(&name),
+            };
+            if from_before {
+                return RunMarks::GUARDED;
+            }
+            all.and(self.read(&name).unwrap_or_default())
+        })
+    }
+
+    pub fn add(&self, key: &MarkKey, marks: RunMarks) -> io::Result<()> {
+        let name = key.name();
+        let saved = self.saved(&name);
+        let known = saved
+            .as_ref()
+            .map_or(RunMarks::GUARDED, |s| s.unwrap_or_default());
+        let all = known.and(marks);
+        if saved.is_ok() && all == known {
+            return Ok(());
+        }
+        write_atomic(&self.dir.join(name), &serde_json::to_vec(&all)?)
+    }
+
+    pub fn start(&self, turn: &str, resume: Option<&str>, marks: RunMarks) -> io::Result<()> {
+        let key = MarkKey::Turn(turn.to_string());
+        if marks.is_clean() {
+            let _ = std::fs::remove_file(self.dir.join(key.name()));
+            return Ok(());
+        }
+        self.add(&key, marks)?;
+        match resume {
+            Some(session) => self.add(&MarkKey::Session(session.to_string()), marks),
+            None => Ok(()),
+        }
+    }
+
+    pub fn bind(&self, turn: &str, session: &str) -> io::Result<()> {
+        let marks = self.read(&MarkKey::Turn(turn.to_string()).name());
+        self.add(
+            &MarkKey::Session(session.to_string()),
+            marks.unwrap_or_default(),
+        )
+    }
+
+    fn covered(&self, t: &LoggedTurn, turn: &str) -> bool {
+        let session = t.session.clone().map(|s| MarkKey::Session(s).name());
+        let session = session.and_then(|name| self.read(&name));
+        let turn = self.read(turn).unwrap_or_default();
+        session.is_some_and(|s| s.and(turn) == s)
+    }
+
+    fn kept(&self, log: &[LoggedTurn], files: &HashSet<String>) -> HashSet<String> {
+        let mut kept = HashSet::new();
+        for t in log.iter().rev() {
+            for key in t.keys() {
+                let name = key.name();
+                if kept.len() == MAX_MARKS {
+                    return kept;
+                }
+                if !files.contains(&name) {
+                    continue;
+                }
+                if matches!(key, MarkKey::Session(_)) || !self.covered(t, &name) {
+                    kept.insert(name);
+                }
+            }
+        }
+        kept
+    }
+
+    fn settle_old(&self, log: &[LoggedTurn], running: &str) -> io::Result<()> {
+        let listed = match self.old() {
+            Old::Gone => return Ok(()),
+            Old::Every => None,
+            Old::Listed(names) => Some(names),
+        };
+        let mut seen = HashSet::new();
+        let names: Vec<String> = log
+            .iter()
+            .filter(|t| t.turn != running)
+            .filter_map(|t| t.keys().next())
+            .map(|key| key.name())
+            .filter(|name| listed.as_ref().is_none_or(|l| l.contains(name)))
+            .filter(|name| seen.insert(name.clone()))
+            .collect();
+        if names.is_empty() {
+            return gone_is_fine(std::fs::remove_file(&self.old));
+        }
+        if listed.is_some_and(|l| l.len() == names.len()) {
+            return Ok(());
+        }
+        write_atomic(&self.old, &serde_json::to_vec(&names)?)
+    }
+
+    pub fn tidy(&self, log: &[LoggedTurn], running: &str) -> io::Result<()> {
+        self.settle_old(log, running)?;
+        let files: HashSet<String> = match std::fs::read_dir(&self.dir) {
+            Ok(files) => files
+                .flatten()
+                .map(|f| f.file_name().to_string_lossy().into_owned())
+                .collect(),
+            Err(e) => return gone_is_fine(Err(e)),
+        };
+        let kept = self.kept(log, &files);
+        for name in files.difference(&kept) {
+            gone_is_fine(std::fs::remove_file(self.dir.join(name)))?;
+        }
+        Ok(())
+    }
+}
