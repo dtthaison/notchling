@@ -10,6 +10,7 @@ use notchling_engine::delegate::deps::ClaudeTarget;
 use notchling_engine::delegate::followup;
 use notchling_engine::delegate::options::{Tool, DEPTH_VARIABLE};
 use notchling_engine::delegate::outcome::Outcome;
+use notchling_engine::delegate::plan_use::Plans;
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::record;
 use notchling_engine::delegate::switches;
@@ -213,6 +214,7 @@ pub fn run(args: &[String]) -> i32 {
     let mut deps = real::deps(&folders, stop.clone());
     let quota = quota_switch(&layout, &folders);
     deps.pool = Some(quota.clone());
+    deps.plans = Some(Plans::of(quota.clone()));
     deps.quota_switch = Some(quota);
     let mut deps = checked(deps, &layout.socket);
     deps.caller_tool = calling_tool(&layout, &folders);
@@ -461,9 +463,7 @@ impl claude_failover::Seats for CommandSeats<'_> {
         );
         *self.claimed.lock().unwrap_or_else(|e| e.into_inner()) = Some(to.clone());
         self.reported.store(false, Ordering::SeqCst);
-        let mut deps = checked(real::deps(folders, self.stop.clone()), &layout.socket);
-        deps.quota_switch = Some(quota_switch(layout, folders));
-        deps.claude_target = Some(to);
+        let mut deps = claude_rerun_deps((layout, folders), self.stop.clone(), to);
         let socket = layout.socket.clone();
         let stopped = self.stop.clone();
         deps.claude_started = Some(Arc::new(move |target, pid| {
@@ -499,6 +499,19 @@ fn checked(
     deps
 }
 
+fn claude_rerun_deps(
+    (layout, folders): (&Layout, &Folders),
+    stop: Arc<AtomicBool>,
+    to: ClaudeTarget,
+) -> notchling_engine::delegate::deps::Deps {
+    let mut deps = checked(real::deps(folders, stop), &layout.socket);
+    let quota = quota_switch(layout, folders);
+    deps.plans = Some(Plans::of(quota.clone()));
+    deps.quota_switch = Some(quota);
+    deps.claude_target = Some(to);
+    deps
+}
+
 fn agy_rerun_deps(
     (layout, folders): (&Layout, &Folders),
     stop: Arc<AtomicBool>,
@@ -506,13 +519,10 @@ fn agy_rerun_deps(
     target: Option<&agy_delegate::AgyTarget>,
     places: &agy_delegate::Places<'_>,
 ) -> Result<notchling_engine::delegate::deps::Deps, Failure> {
-    let deps = agy_delegate::rerun_deps(
-        real::deps(folders, stop),
-        quota_switch(layout, folders),
-        agy_seen(last),
-        target,
-        places,
-    )?;
+    let quota = quota_switch(layout, folders);
+    let mut fresh = real::deps(folders, stop);
+    fresh.plans = Some(Plans::of(quota.clone()));
+    let deps = agy_delegate::rerun_deps(fresh, quota, agy_seen(last), target, places)?;
     Ok(checked(deps, &layout.socket))
 }
 
@@ -838,6 +848,18 @@ mod tests {
         assert!(deps.end_checks.is_some());
         assert!(deps.review_loop.is_some());
         assert!(deps.pool.is_none());
+        assert!(deps.plans.is_some_and(|plans| plans.account.is_none()));
+        let to = ClaudeTarget {
+            account: "acc-2".into(),
+            email: "two@example.com".into(),
+            masked: false,
+            config_dir: None,
+            job: "job-1".into(),
+            reason: None,
+        };
+        let deps = claude_rerun_deps((&layout, &f), Arc::default(), to);
+        assert!(deps.plans.is_some() && deps.claude_target.is_some());
+        assert!(deps.end_checks.is_some() && deps.quota_switch.is_some());
     }
 
     #[test]

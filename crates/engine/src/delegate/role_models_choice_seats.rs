@@ -1,4 +1,5 @@
 use super::*;
+use crate::delegate::addresses::Keys;
 use crate::delegate::choice::learn::{Learned, Special};
 use crate::delegate::choice::{Closed, Why, Window};
 use crate::delegate::quota::{pool_matches, pool_name, Quota, MAX_AGE_SECS};
@@ -162,6 +163,7 @@ struct Building<'a> {
     role: &'a str,
     deps: &'a Deps,
     learned: &'a Learned,
+    keys: &'a Keys,
     chat: Option<Tool>,
     now: f64,
 }
@@ -231,7 +233,10 @@ impl Building<'_> {
                 continue;
             }
             let verdict = quota::verdict(file.as_ref(), tool, model, self.now);
-            let usual = self.learned.usual(self.role, &offer.model);
+            let key = self.keys.of_account(tool.raw(), &account.id);
+            let usual = self
+                .learned
+                .usual_on(self.role, &offer.model, (&key, &pool));
             let place = account.place(tool, offer.clone(), &usual, self.now);
             let of_file =
                 closed_by(&verdict).filter(|_| account.active || file_stops_all(tool, &verdict));
@@ -239,6 +244,7 @@ impl Building<'_> {
                 main: self.chat == Some(tool) && (account.active || account.asking),
                 abilities: Self::abilities(tool),
                 closed: place.closed.or(of_file),
+                key,
                 ..place
             });
         }
@@ -322,12 +328,15 @@ impl Table {
             .filter(|offer| offer.roles.iter().any(|role| role == REVIEW))
             .map(|offer| offer.model.clone())
             .collect();
-        let learned = log::learned(deps, &reviewers, now);
+        let data = deps.catalog_file.as_deref().and_then(Path::parent);
+        let keys = data.map(Keys::with_emails).unwrap_or_default();
+        let learned = log::learned(deps, &reviewers, &keys, now);
         let chat = chat_tool(deps);
         let building = Building {
             role,
             deps,
             learned: &learned,
+            keys: &keys,
             chat,
             now,
         };

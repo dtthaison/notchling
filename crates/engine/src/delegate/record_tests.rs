@@ -396,6 +396,43 @@ fn a_running_followup_to_an_old_job_is_not_stale_and_is_not_pruned() {
 }
 
 #[test]
+fn a_followup_keeps_when_the_run_before_it_was_on_which_plan() {
+    let dir = scratch("rec-plans");
+    let seen = |session: f64| {
+        Some(PlanUse {
+            account: "acct-1".into(),
+            session: Some(session),
+            ..PlanUse::default()
+        })
+    };
+    let mut first = started(Tool::Codex, 1_000.0, 1);
+    first.session = Some("s1".into());
+    first.ended = Some(1_060.0);
+    first.outcome = Some(End::Ok);
+    (first.use_at_start, first.use_at_end) = (seen(10.0), seen(14.0));
+    write(&dir, &first).unwrap();
+    for now in [2_000.0, 3_000.0] {
+        let mut o = options(Tool::Codex, "Again");
+        o.session = Some("s1".into());
+        Recorder::start(&dir, Delegation::new("p", "/w", &o, now, 42), now);
+    }
+    let last = read_all(&dir).remove(0);
+    assert_eq!((last.use_at_start, last.use_at_end), (None, None));
+    let kept = PlanTime {
+        account: "acct-1".into(),
+        began: 1_000.0,
+        ended: 1_060.0,
+        start: seen(10.0),
+        end: seen(14.0),
+    };
+    assert_eq!(
+        last.earlier_plans,
+        [kept],
+        "the second run named no account"
+    );
+}
+
+#[test]
 fn a_pending_record_of_a_reused_pid_is_not_taken_for_a_followup() {
     let dir = scratch("rec-pending-reuse");
     let mut old = started(Tool::Codex, 100.0, 500);

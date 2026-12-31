@@ -765,6 +765,9 @@ pub(crate) fn point_at(
         deps.agy_binary = Some(binary.clone());
     }
     deps.pool = None;
+    if let Some(plans) = &mut deps.plans {
+        plans.account = Some(target.id.clone());
+    }
     if let Some(switch) = deps.quota_switch.take() {
         let id = target.id.clone();
         let claim = target.claim.clone();

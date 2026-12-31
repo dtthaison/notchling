@@ -9,6 +9,7 @@ const READ: &str = "read";
 
 pub struct Claim<'a> {
     pub catalog_file: &'a Path,
+    pub role: Option<&'a str>,
     pub write: bool,
     pub urgent: bool,
     pub chat: Option<Tool>,
@@ -16,13 +17,11 @@ pub struct Claim<'a> {
 }
 
 impl Claim<'_> {
-    fn role(&self, model: &str, deps: &Deps) -> &'static str {
-        let reviews = |(own, _): &(String, String)| claude_reviews::wrote(model, own);
-        match self.write {
-            true => CODE,
-            false if model.is_empty() => READ,
-            false if claude_reviews::reviewers(REVIEW, deps).iter().any(reviews) => REVIEW,
-            false => READ,
+    fn role(&self) -> &str {
+        match self.role {
+            _ if self.write => CODE,
+            Some(role) if !role.is_empty() => role,
+            _ => READ,
         }
     }
 
@@ -66,9 +65,9 @@ impl Claim<'_> {
                 .filter(|of| none(*of)),
         );
         lives.off.retain(|off| *off != tool);
-        let role = self.role(asker.model, &deps);
+        let role = self.role();
         let claimed = Some((tool, asker.model, CLAIM));
-        let table = Table::with(role, &roles, &deps, &mut lives, now, claimed);
+        let mut table = Table::with(role, &roles, &deps, &mut lives, now, claimed);
         let base = Job {
             role: role.to_string(),
             special: special(role),
@@ -78,7 +77,7 @@ impl Claim<'_> {
         };
         let job = Job {
             role: CLAIM.to_string(),
-            ..table.learned.job(base, &table.places)
+            ..table.learned.job(base, &mut table.places)
         };
         let chosen = choice::choose(&job, &table.places, Host::default(), now);
         let seen = |wanted: fn(&Seen) -> bool| chosen.looked.iter().any(|one| wanted(&one.seen));

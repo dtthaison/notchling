@@ -1,16 +1,25 @@
 use super::*;
+use crate::accounts::ids::AccountIds;
 use crate::delegate::command::{run_with, Context, RecordTo};
 use crate::delegate::outcome::Outcome;
 use crate::delegate::pool::PoolAccount;
+use crate::delegate::quota_switch::{AccountQuota, Progress, QuotaSwitch, Report};
 use crate::delegate::record::{self, Delegation, Recorder};
 use crate::delegate::test_support::{rig, Rig};
 use crate::delegate::watchdog::Watch;
+use crate::providers::ProviderId;
 use crate::tools::acp::fake::FakeSpawner as AcpFake;
 use crate::tools::codex::fake::{FakeRun, FakeSpawner as CodexFake};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
+const WAIT: Duration = Duration::from_secs(10);
 
 struct Rising {
     ran: Arc<CodexFake>,
     active: bool,
+    told: mpsc::Sender<()>,
 }
 
 impl Pool for Rising {
@@ -29,6 +38,7 @@ impl Pool for Rising {
             week: Some(20.0 + more / 4.0),
             ..PoolAccount::default()
         };
+        let _ = self.told.send(());
         (tool == Tool::Codex).then_some(seat).into_iter().collect()
     }
 }
@@ -40,9 +50,14 @@ fn ready(active: bool) -> Rig {
         r#"{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"Read."}}"#,
         r#"{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}"#,
     ]));
+    let (told, read) = mpsc::channel();
+    rig.codex.on_spawn(Box::new(move || {
+        let _ = read.recv_timeout(WAIT);
+    }));
     rig.deps.pool = Some(Arc::new(Rising {
         ran: rig.codex.clone(),
         active,
+        told,
     }));
     rig
 }
@@ -132,5 +147,182 @@ fn a_job_that_makes_an_image_is_logged_as_one() {
     assert!(made(false, Some("pictures"), &[]));
     assert!(made(false, None, &["a.png"]));
     assert!(!made(true, None, &["a.png"]));
+    assert!(!made(true, Some("pictures"), &[]), "it writes code");
     assert!(!made(false, None, &[]));
+}
+
+struct Waiting {
+    ran: Arc<CodexFake>,
+    dir: PathBuf,
+    asked: Mutex<Vec<[bool; 2]>>,
+}
+
+impl Pool for Waiting {
+    fn accounts(&self, tool: Tool, _: Instant) -> Vec<PoolAccount> {
+        let ran = || !self.ran.specs().is_empty();
+        let kept = !record::read_all(&self.dir).is_empty();
+        let until = Instant::now() + READ_WITHIN;
+        while !ran() && Instant::now() < until {
+            std::thread::yield_now();
+        }
+        self.asked.lock().unwrap().push([kept, ran()]);
+        let rising = Rising {
+            ran: self.ran.clone(),
+            active: true,
+            told: mpsc::channel().0,
+        };
+        rising.accounts(tool, until)
+    }
+}
+
+#[test]
+fn a_job_is_on_record_and_runs_while_its_plan_is_still_being_read() {
+    let mut rig = ready(true);
+    let pool = Arc::new(Waiting {
+        ran: rig.codex.clone(),
+        dir: rig.root.join("data/delegations"),
+        asked: Mutex::default(),
+    });
+    rig.deps.pool = Some(pool.clone());
+    let job = run(&rig, &[]);
+    let asked = pool.asked.lock().unwrap().clone();
+    assert_eq!(asked[0], [true, true], "{asked:?}");
+    assert!(job.use_at_start.is_some() && job.use_at_end.is_some());
+}
+
+struct Moves {
+    ran: Arc<CodexFake>,
+    hit: AtomicBool,
+}
+
+impl QuotaSwitch for Moves {
+    fn current(&self, _: Tool, _: Instant) -> Option<AccountQuota> {
+        let on = match self.hit.load(Ordering::SeqCst) {
+            true => "second",
+            false => "first",
+        };
+        Some(AccountQuota {
+            account: on.into(),
+            hits: Vec::new(),
+        })
+    }
+
+    fn report(&self, _: Tool, _: Report, _: Instant) -> Progress {
+        self.hit.store(true, Ordering::SeqCst);
+        Progress::Switched {
+            account: "second".into(),
+        }
+    }
+}
+
+impl Pool for Moves {
+    fn accounts(&self, _: Tool, _: Instant) -> Vec<PoolAccount> {
+        let ran = self.ran.specs().len();
+        let hit = self.hit.load(Ordering::SeqCst);
+        let seat = |id: &str, active: bool, used: f64| PoolAccount {
+            id: id.into(),
+            active,
+            reachable: true,
+            session: Some(used),
+            session_resets_at: Some(9_000.0),
+            ..PoolAccount::default()
+        };
+        vec![
+            seat("first", !hit, if ran == 0 { 80.0 } else { 100.0 }),
+            seat("second", hit, if ran < 2 { 10.0 } else { 14.0 }),
+        ]
+    }
+}
+
+#[test]
+fn a_job_that_moves_at_a_limit_has_a_reading_on_each_plan() {
+    let mut rig = rig(AcpFake::new());
+    let started = r#"{"type":"thread.started","thread_id":"019e-s1"}"#;
+    rig.codex
+        .push(FakeRun::ok(&[started]).stderr("Out of credits").exiting(1));
+    rig.codex.push(FakeRun::ok(&[
+        started,
+        r#"{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"Read."}}"#,
+        r#"{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}"#,
+    ]));
+    let moves = Arc::new(Moves {
+        ran: rig.codex.clone(),
+        hit: AtomicBool::new(false),
+    });
+    rig.deps.pool = Some(moves.clone());
+    rig.deps.quota_switch = Some(moves);
+    let job = run(&rig, &[]);
+    assert_eq!(job.account.as_deref(), Some("second"));
+    let left = &job.earlier_plans[0];
+    let used = |seen: &Option<PlanUse>| seen.as_ref().and_then(|seen| seen.session);
+    assert_eq!(left.account, "first");
+    assert_eq!(used(&left.end), Some(100.0));
+    assert!(left.start.is_some() && left.began <= left.ended);
+    assert!(left.ended <= job.ended.unwrap());
+    let (start, end) = (job.use_at_start.unwrap(), job.use_at_end.unwrap());
+    assert_eq!(
+        (start.account.as_str(), end.account.as_str()),
+        ("second", "second")
+    );
+    assert_eq!(
+        (end.session, end.session_resets_at),
+        (Some(14.0), Some(9_000.0))
+    );
+}
+
+#[test]
+fn a_move_before_the_first_plan_is_known_leaves_earlier_runs_alone() {
+    let rig = ready(false);
+    let dir = rig.root.join("log");
+    let mut options = rig.options(Tool::Codex, "read");
+    options.session = Some("s1".into());
+    let mut before = Delegation::new("parent", "", &options, 1.0, std::process::id());
+    before.account = Some("old".into());
+    before.ended = Some(2.0);
+    record::write(&dir, &before).unwrap();
+    let again = Delegation::new("parent", "", &options, 3.0, std::process::id());
+    let recorder = Arc::new(Recorder::start(&dir, again, 3.0));
+    let meter = Meter::open(Gauge::of(&rig.deps), recorder, Tool::Codex);
+    meter.on_plan(Tool::Codex, Some("work"));
+    meter.on_plan(Tool::Codex, Some("work"));
+    meter.close();
+    let job = record::read_all(&dir).remove(0);
+    let plans: Vec<(&str, bool)> = job
+        .earlier_plans
+        .iter()
+        .map(|left| (left.account.as_str(), left.start.is_some()))
+        .collect();
+    assert_eq!(plans, [("old", false), ("", false)]);
+    assert_eq!(job.use_at_end.unwrap().account, "work");
+}
+
+#[test]
+fn a_job_on_a_named_account_logs_that_account_and_its_readings() {
+    let mut rig = ready(false);
+    let pool = rig.deps.pool.take().unwrap();
+    rig.deps.plans = Some(Plans {
+        pool,
+        account: Some("work".into()),
+    });
+    let job = run(&rig, &[]);
+    assert_eq!(job.account.as_deref(), Some("work"));
+    let (start, end) = (job.use_at_start.unwrap(), job.use_at_end.unwrap());
+    assert_eq!(
+        (start.account.as_str(), end.account.as_str()),
+        ("work", "work")
+    );
+}
+
+#[test]
+fn one_account_has_one_key_whoever_asked_for_the_job() {
+    let mut rig = ready(true);
+    let ids = AccountIds::in_dir(&rig.root.join("daemon"));
+    let key = ids.id(ProviderId::CODEX, "work").unwrap();
+    let job = run(&rig, &[]);
+    assert_eq!(job.use_at_start.unwrap().account, key);
+    let keys = Keys::of(&rig.root);
+    assert_eq!(keys.of_account("codex", "work"), key);
+    assert_eq!(keys.of_account("codex", &key), key);
+    rig.deps.pool = None;
+    assert_ne!(keys.of_account("claude", "work"), key);
 }

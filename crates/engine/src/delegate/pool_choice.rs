@@ -33,6 +33,8 @@ impl PoolAccount {
             pool: self.pool_of(tool, model),
             session: session.map(|window| window.used),
             week: week.map(|window| window.used),
+            session_resets_at: session.and_then(|window| window.resets_at),
+            week_resets_at: week.and_then(|window| window.resets_at),
             chat: false,
         })
     }

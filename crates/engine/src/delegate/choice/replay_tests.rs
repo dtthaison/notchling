@@ -117,6 +117,8 @@ fn learned() -> Learned {
                 pool: String::new(),
                 written_by: due.maker.clone(),
                 work: Some(due.work),
+                part: 1.0,
+                beside_chat: false,
                 end: End::Well,
             })
         })

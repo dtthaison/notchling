@@ -94,6 +94,20 @@ pub struct Delegation {
     pub use_at_start: Option<PlanUse>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub use_at_end: Option<PlanUse>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier_plans: Vec<PlanTime>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PlanTime {
+    pub account: String,
+    pub began: f64,
+    pub ended: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<PlanUse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<PlanUse>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -106,6 +120,10 @@ pub struct PlanUse {
     pub session: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub week: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_resets_at: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub week_resets_at: Option<f64>,
     #[serde(skip_serializing_if = "is_false")]
     pub chat: bool,
 }
@@ -220,9 +238,10 @@ impl Delegation {
             branch: None,
             head: None,
             earlier: Earlier::default(),
-            image: options.out.is_some(),
+            image: !options.write && options.out.is_some(),
             use_at_start: None,
             use_at_end: None,
+            earlier_plans: Vec::new(),
         }
     }
 
@@ -265,6 +284,26 @@ impl Delegation {
 
     pub fn began(&self) -> f64 {
         self.last_started.unwrap_or(self.started)
+    }
+
+    pub fn on_plan_since(&self) -> f64 {
+        let began = self.began();
+        self.earlier_plans
+            .last()
+            .map_or(began, |left| left.ended.max(began))
+    }
+
+    pub(super) fn leave_plan(&mut self, account: Option<&str>, now: f64) {
+        let (start, end) = (self.use_at_start.take(), self.use_at_end.take());
+        let read = start.as_ref().map(|seen| seen.account.clone());
+        let account = read.or_else(|| account.map(String::from));
+        self.earlier_plans.push(PlanTime {
+            account: account.unwrap_or_default(),
+            began: self.on_plan_since(),
+            ended: now,
+            start,
+            end,
+        });
     }
 
     pub fn state(&self, now: f64, alive: &dyn Fn(u32) -> bool) -> State {
@@ -324,6 +363,12 @@ impl Delegation {
     }
 
     fn inherit(&mut self, old: &Delegation) {
+        let mut before = old.clone();
+        before.leave_plan(old.account.as_deref(), old.ended.unwrap_or(self.started));
+        self.earlier_plans = before.earlier_plans;
+        let since = self.started - KEEP_SECS;
+        self.earlier_plans
+            .retain(|left| !left.account.is_empty() && left.ended >= since);
         self.earlier = old.earlier.clone();
         if old.write {
             self.earlier.wrote = true;
@@ -605,7 +650,12 @@ impl Recorder {
         recorder
     }
 
-    fn save(&self, change: impl FnOnce(&mut Delegation)) {
+    pub(super) fn kept(&self) -> Delegation {
+        let record = self.record.lock().unwrap_or_else(|e| e.into_inner());
+        record.clone()
+    }
+
+    pub(super) fn save(&self, change: impl FnOnce(&mut Delegation)) {
         let mut record = self.record.lock().unwrap_or_else(|e| e.into_inner());
         let before = record.file_name();
         change(&mut record);
@@ -663,17 +713,6 @@ impl Recorder {
             Some(model) => keep(&mut r.earlier.models, model),
             None => r.earlier.unknown = true,
         });
-    }
-
-    pub fn used_at_end(&self, read: impl FnOnce(&str, Option<&str>) -> Option<PlanUse>) {
-        let (model, account) = {
-            let record = self.record.lock().unwrap_or_else(|e| e.into_inner());
-            (record.model.clone(), record.account.clone())
-        };
-        let model = model.unwrap_or_default();
-        if let Some(seen) = read(&model, account.as_deref()) {
-            self.save(|r| r.use_at_end = Some(seen));
-        }
     }
 
     pub fn finish(&self, outcome: &Outcome, stopped: bool, now: f64) {

@@ -103,6 +103,8 @@ pub fn rig(agy: AcpFake) -> Rig {
         quota: None,
         quota_switch: None,
         pool: None,
+        plans: None,
+        meter: None,
         reply_limits: true,
         confine: false,
         clean: false,

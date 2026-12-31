@@ -41,9 +41,10 @@ pub fn plain_usual(model: &str) -> Usual {
     }
 }
 
-fn usual_of(job: &Job, model: &str) -> Usual {
-    job.usual
+fn usual_of(job: &Job, seat: &Seat, model: &str) -> Usual {
+    seat.usual
         .iter()
+        .chain(&job.usual)
         .find(|usual| usual.model == model)
         .cloned()
         .unwrap_or_else(|| plain_usual(model))
@@ -113,7 +114,7 @@ fn look(job: &Job, seats: &[Seat], (seat, offer): (usize, usize), now: f64) -> L
         .or_else(|| wrote(job, at, taken));
     let (seen, room) = match barred {
         Some(seen) => (seen, None),
-        None => measure(job, at, &usual_of(job, &taken.model), now),
+        None => measure(job, at, &usual_of(job, at, &taken.model), now),
     };
     let (seen, room) = match limit(at, now) {
         Some(until) if barred.is_none() => (behind_limit(seen, until), None),
@@ -271,7 +272,43 @@ pub fn urgent_helps(job: &Job, seats: &[Seat], host: Host, now: f64) -> bool {
     !job.urgent && !takes(job) && takes(&urgent)
 }
 
+fn at_the_default(seat: &Seat) -> Seat {
+    let plain = plain_usual("").mark;
+    let running = f64::from(seat.running);
+    let of = |usual: &Usual| Usual {
+        middle: Cost {
+            work: usual.middle.work,
+            ..plain
+        },
+        mark: plain,
+        ..usual.clone()
+    };
+    Seat {
+        usual: seat.usual.iter().map(of).collect(),
+        held_session: plain.in_session().times(running),
+        held_week: plain.in_week().times(running),
+        ..seat.clone()
+    }
+}
+
 pub fn choose(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
+    let choice = weigh(job, seats, host, now);
+    let fits = matches!(
+        choice.decision,
+        Decision::Take { .. } | Decision::Wait(Wait::Host)
+    );
+    if fits || seats.iter().all(|seat| seat.usual.is_empty()) {
+        return choice;
+    }
+    let plain: Vec<Seat> = seats.iter().map(at_the_default).collect();
+    let again = weigh(job, &plain, host, now);
+    match again.decision {
+        Decision::Take { .. } | Decision::Wait(Wait::Host) => again,
+        _ => choice,
+    }
+}
+
+fn weigh(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
     let mut looked: Vec<Looked> = seats
         .iter()
         .enumerate()
@@ -298,7 +335,7 @@ pub fn choose(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
                         tier: tier(job, seat, offer),
                         reset: week_reset(seat, now),
                         turn: 0,
-                        price: price(&usual_of(job, &offer.model)),
+                        price: price(&usual_of(job, seat, &offer.model)),
                         used: used(seat, now),
                     }
                 })

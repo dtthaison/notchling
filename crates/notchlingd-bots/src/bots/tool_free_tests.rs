@@ -245,6 +245,7 @@ fn a_bot_claim_says_it_is_a_bot_and_which_model_it_runs() {
     let args = asked.lock().unwrap().remove(0);
     assert_eq!(args["bot"], true, "{args}");
     assert_eq!(args["model"], "fable", "{args}");
+    assert_eq!(args["role"], "review", "{args}");
 }
 
 #[test]

@@ -44,6 +44,16 @@ fn a_refused_claim_says_when_a_limit_starts_again() {
 }
 
 #[test]
+fn the_only_account_is_not_given_to_a_second_job_it_has_no_room_for() {
+    let s = setup("choice-one", vec![lane("b")], &["b"]);
+    *s.fake.session_of_b.lock().unwrap() = 66.0;
+    let asked = json!({"account": "auto", "model": "opus", "choice": "new", "write": true});
+    assert_eq!(s.account(asked.clone(), T0)["id"], "b");
+    let second = s.account(asked, T0 + 1.0);
+    assert_eq!(second["refused"]["code"], "limit_reached", "{second}");
+}
+
+#[test]
 fn a_claim_passes_on_that_the_job_is_urgent_and_where_the_person_chats() {
     let s = setup("choice-urgent", vec![lane("b")], &["b"]);
     let mut fake = Fake::new(vec![lane("b")]);
@@ -54,6 +64,8 @@ fn a_claim_passes_on_that_the_job_is_urgent_and_where_the_person_chats() {
     assert_eq!(plain["refused"]["code"], "limit_reached", "{plain}");
     let urgent = claimed(&s, json!({"choice": "new", "urgent": true}));
     assert_eq!(urgent["id"], "b", "{urgent}");
+    let review = claimed(&s, json!({"choice": "new", "role": "review"}));
+    assert_eq!(review["id"], "b", "{review}");
     let elsewhere = claimed(&s, json!({"choice": "new", "chat": "codex"}));
     assert_eq!(elsewhere["id"], "b", "{elsewhere}");
 }

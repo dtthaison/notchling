@@ -116,8 +116,12 @@ pub(super) fn used(seat: &Seat, now: f64) -> Option<f64> {
         .reduce(f64::max)
 }
 
-pub(super) fn is_full(seat: &Seat, now: f64) -> bool {
-    Windows::of(seat, now).known().any(|open| open.full)
+pub(super) fn one_fits(seat: &Seat, usual: &Usual, now: f64) -> bool {
+    let windows = Windows::of(seat, now);
+    let fits = |open: Option<Open>, cost: Amount| {
+        open.is_none_or(|open| !open.full && open.window.share(cost) <= open.left + ROUNDING)
+    };
+    fits(windows.session, usual.mark.in_session()) && fits(windows.week, usual.mark.in_week())
 }
 
 pub(super) fn measure(job: &Job, seat: &Seat, usual: &Usual, now: f64) -> (Seen, Option<Room>) {

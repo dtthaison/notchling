@@ -1,6 +1,7 @@
 pub(super) use super::super::quota_tests::NOW;
 use super::super::quota_tests::{codex, put, room, setup};
 use super::*;
+use crate::delegate::addresses::Keys;
 use crate::delegate::command::{models_listing, models_listing_json};
 use crate::delegate::pool::Pool;
 use crate::delegate::record;
@@ -113,6 +114,29 @@ fn the_line_leaves_the_claude_account_to_the_claim() {
     let first = said.lines().next().unwrap();
     assert_eq!(first, "claude --model opus --effort high --account auto");
     assert!(said.contains("its week resets first"), "{said}");
+}
+
+#[test]
+fn the_line_leaves_it_to_the_claim_with_one_account_too() {
+    for (new_choice, account) in [(true, "auto"), (false, "second")] {
+        let mut seats = three();
+        seats.remove(0);
+        let mut rig = rig(seats);
+        rig.deps.new_choice = new_choice;
+        let file = rig.deps.settings_file().unwrap();
+        let mut store = crate::settings::Settings::open(&file).unwrap();
+        store
+            .set("delegateClaudeAccounts", json!(["second"]))
+            .unwrap();
+        for key in ["delegateCodex", "delegateAgy"] {
+            store.set(key, json!(false)).unwrap();
+        }
+        let (code, said) = text(&rig, &["--for", "code"]);
+        assert_eq!(code, 0, "{said}");
+        let line = said.lines().find(|line| line.starts_with("claude"));
+        let wanted = format!("claude --model opus --effort high --account {account}");
+        assert_eq!(line, Some(wanted.as_str()), "{said}");
+    }
 }
 
 #[test]
@@ -289,7 +313,8 @@ fn the_records_of_past_jobs_become_rows() {
         job(4.0, "gpt-6-sol", false, record::End::Stopped),
     ];
     let costs = [("s-1".to_string(), 2.5)].into_iter().collect();
-    let rows = log::rows_of(&jobs, &costs, &["gpt-6-astra".to_string()]).jobs;
+    let whole = (&Keys::default(), NOW);
+    let rows = log::rows_of(&jobs, &costs, &["gpt-6-astra".to_string()], whole).jobs;
     let seen: Vec<(&str, bool, End, Option<f64>)> = rows
         .iter()
         .map(|row| (row.role.as_str(), row.special, row.end, row.work))

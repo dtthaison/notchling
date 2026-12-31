@@ -635,6 +635,7 @@ impl ClaudeDelegate {
             .filter(|_| by_rule)
             .map(|file| Claim {
                 catalog_file: file,
+                role: args.get("role").and_then(Value::as_str),
                 write: says("write"),
                 urgent: says("urgent"),
                 chat: args

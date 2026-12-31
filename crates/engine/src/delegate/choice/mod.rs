@@ -147,6 +147,8 @@ pub struct Seat {
     pub main: bool,
     pub abilities: Vec<String>,
     pub offers: Vec<Offer>,
+    pub usual: Vec<Usual>,
+    pub key: String,
     pub session: Option<Window>,
     pub week: Option<Window>,
     pub needed: Kept,
@@ -159,6 +161,14 @@ pub struct Seat {
 }
 
 impl Seat {
+    pub fn plan(&self) -> (&str, &str) {
+        let account = match self.key.is_empty() {
+            true => &self.id,
+            false => &self.key,
+        };
+        (account, &self.pool)
+    }
+
     pub fn take(&mut self, usual: &Usual) {
         self.running += 1;
         let add = |held: Amount, cost: Amount| match held == Amount::default() {

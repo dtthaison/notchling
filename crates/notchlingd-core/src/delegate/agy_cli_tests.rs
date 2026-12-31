@@ -856,6 +856,8 @@ fn active_named_account_and_active_auto_fallback_keep_pool_and_quota_switch_off(
     });
     let mut deps = deps_in(&root);
     deps.pool = Some(quota.clone());
+    let plans = notchling_engine::delegate::plan_use::Plans::of(quota.clone());
+    deps.plans = Some(plans.clone());
     deps.quota_switch = Some(quota.clone());
     let mut active_call = |_: &str, _: Value| -> Result<Value, Failure> {
         Ok(json!({"active": true, "email": "a@example.com"}))
@@ -943,14 +945,19 @@ fn active_named_account_and_active_auto_fallback_keep_pool_and_quota_switch_off(
     let active_rerun = rerun_deps(base, quota.clone(), seen_copy, None, &places).unwrap();
     assert!(active_rerun.pool.is_none());
     assert!(active_rerun.quota_switch.is_none());
+    let on = |deps: &Deps| deps.plans.as_ref().map(|plans| plans.account.clone());
+    assert_eq!(on(&deps), Some(None));
+    let mut base = deps_in(&root);
+    base.plans = Some(plans);
     let private_rerun = rerun_deps(
-        deps_in(&root),
+        base,
         quota,
         seen,
         Some(&login("c", &root.join("c/home"))),
         &places,
     )
     .unwrap();
+    assert_eq!(on(&private_rerun), Some(Some("c".to_string())));
     assert!(private_rerun.pool.is_none());
     assert!(private_rerun.quota_switch.is_none());
     assert!(private_rerun.agy_reading.is_some());

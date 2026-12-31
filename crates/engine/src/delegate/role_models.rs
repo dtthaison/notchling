@@ -833,7 +833,7 @@ fn account_in_line<'a>(
     let own = account_of(found, at, tool)?;
     let target = super::target::of(Tool::from_name(tool)?);
     if target.claims_account() {
-        return Some(account_to_run(own, only_one));
+        return Some(account_to_run(own, only_one && !new_choice));
     }
     let active = matches!(found.seats.get(at), Some(Some(seat)) if seat.active);
     (new_choice && target.takes_account() && !active).then_some(own)

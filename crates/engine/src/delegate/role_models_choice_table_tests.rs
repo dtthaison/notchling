@@ -1,6 +1,9 @@
 use super::tests::*;
 use super::*;
-use crate::delegate::record::{self, PlanUse};
+use crate::accounts::ids::AccountIds;
+use crate::delegate::addresses::Keys;
+use crate::delegate::choice::learn::End;
+use crate::delegate::record::{self, PlanTime, PlanUse};
 use crate::delegate::test_support::Rig;
 
 fn used(seats: &mut [(Tool, PoolAccount)], tool: Tool, week: f64) {
@@ -230,13 +233,15 @@ fn a_logged_job_gives_its_readings_unless_the_person_chats_there() {
     });
     let old = job(5.0, "opus", true, record::End::Ok);
     let rows = |job: &record::Delegation| {
-        log::rows_of(std::slice::from_ref(job), &Default::default(), &[])
+        let whole = (&Keys::default(), NOW);
+        log::rows_of(std::slice::from_ref(job), &Default::default(), &[], whole)
     };
     let kept = rows(&plain);
     assert_eq!(kept.jobs[0].account, "second");
     assert_eq!(kept.readings.len(), 2);
     assert_eq!(kept.readings[0].at, kept.jobs[0].began);
     assert_eq!(kept.readings[1].at, kept.jobs[0].ended);
+    assert!(!kept.jobs[0].beside_chat && rows(&chatting).jobs[0].beside_chat);
     for job in [chatting, moved, old] {
         let rows = rows(&job);
         assert_eq!((rows.jobs.len(), rows.readings.len()), (1, 0));
@@ -248,8 +253,91 @@ fn a_logged_image_becomes_an_image_row() {
     let mut drawn = job(1.0, "gpt-6-sol", false, record::End::Ok);
     drawn.image = true;
     drawn.model = None;
-    let rows = log::rows_of(&[drawn], &Default::default(), &["gpt-6-sol".to_string()]);
+    let reviewers = ["gpt-6-sol".to_string()];
+    let whole = (&Keys::default(), NOW);
+    let rows = log::rows_of(&[drawn], &Default::default(), &reviewers, whole);
     let row = &rows.jobs[0];
     assert_eq!((row.role.as_str(), row.special), (IMAGE, true));
     assert_eq!((row.model.as_str(), row.maker.as_str()), ("", "codex"));
+}
+
+#[test]
+fn a_job_that_still_runs_is_seen_beside_the_others() {
+    let mut running = job(NOW - 600.0, "opus", true, record::End::Ok);
+    (running.ended, running.outcome) = (None, None);
+    running.account = Some("second".into());
+    let mut unnamed = running.clone();
+    (unnamed.model, unnamed.started) = (None, NOW - 30.0 * DAY);
+    let whole = (&Keys::default(), NOW);
+    let rows = log::rows_of(&[running, unnamed], &Default::default(), &[], whole).jobs;
+    let seen: Vec<(f64, End, f64)> = rows
+        .iter()
+        .map(|row| (row.ended - row.began, row.end, row.part))
+        .collect();
+    assert_eq!(seen, [(600.0, End::Stopped, 0.0), (DAY, End::Stopped, 0.0)]);
+    assert!(rows.iter().all(|row| row.account == "second"));
+}
+
+#[test]
+fn a_moved_job_is_a_row_on_each_of_its_plans() {
+    let seen = |account: &str, session: f64| {
+        Some(PlanUse {
+            account: account.into(),
+            session: Some(session),
+            ..PlanUse::default()
+        })
+    };
+    let mut moved = job(1_000.0, "opus", true, record::End::Ok);
+    let left = |account: &str, began: f64, ended: f64| PlanTime {
+        account: account.into(),
+        began,
+        ended,
+        start: seen(account, 70.0),
+        end: seen(account, 85.0),
+    };
+    moved.earlier_plans = vec![left("old", 100.0, 200.0), left("first", 1_000.0, 1_015.0)];
+    moved.use_at_start = seen("second", 10.0);
+    moved.use_at_end = seen("second", 14.0);
+    let costs = [("s-1000".to_string(), 8.0)].into_iter().collect();
+    let whole = (&Keys::default(), NOW);
+    let rows = log::rows_of(&[moved], &costs, &[], whole);
+    let on: Vec<(&str, f64, Option<f64>, End)> = rows
+        .jobs
+        .iter()
+        .map(|row| (row.account.as_str(), row.part, row.work, row.end))
+        .collect();
+    assert_eq!(
+        on,
+        [
+            ("old", 0.0, None, End::Stopped),
+            ("first", 0.25, Some(2.0), End::Well),
+            ("second", 0.75, Some(6.0), End::Well),
+        ]
+    );
+    let at: Vec<f64> = rows.readings.iter().map(|one| one.at).collect();
+    assert_eq!(at, [100.0, 200.0, 1_000.0, 1_015.0, 1_015.0, 1_060.0]);
+}
+
+#[test]
+fn an_old_row_is_matched_to_its_account_when_that_is_certain() {
+    let rig = rig(three());
+    let ids = AccountIds::in_dir(&rig.root.join("daemon"));
+    let key = ids.id(crate::providers::ProviderId::CLAUDE_CODE, "acc-1");
+    let saved = |id: &str, email: &str| json!({"id": id, "email": email, "plan": "max"});
+    let list = json!([
+        saved("acc-1", "one@example.com"),
+        saved("acc-2", "two@example.com"),
+        saved("acc-3", "two@example.com"),
+    ]);
+    std::fs::write(rig.root.join("daemon/accounts.json"), list.to_string()).unwrap();
+    let mut old = job(1.0, "opus", true, record::End::Ok);
+    old.tool = "claude".into();
+    let of = |name: &str| {
+        old.account = Some(name.into());
+        let whole = (&Keys::with_emails(&rig.root), NOW);
+        let rows = log::rows_of(std::slice::from_ref(&old), &Default::default(), &[], whole);
+        Some(rows.jobs[0].account.clone())
+    };
+    let seen = ["acc-1", "one@example.com", "two@example.com"].map(of);
+    assert_eq!(seen, [key.clone(), key, Some(String::new())]);
 }

@@ -39,7 +39,7 @@ pub mod models_update;
 mod network_again;
 pub mod options;
 pub mod outcome;
-mod plan_use;
+pub mod plan_use;
 pub mod pool;
 pub mod progress;
 pub mod quota;

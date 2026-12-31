@@ -176,7 +176,7 @@ pub(super) fn find(
         written_by: writers(&role, ask, deps, &table),
         usual: Vec::new(),
     };
-    let mut job = table.learned.job(base, &table.places);
+    let mut job = table.learned.job(base, &mut table.places);
     let mut rows: Vec<Looked> = Vec::new();
     let mut until = None;
     for turn in 0..picks_wanted(&role, roles) {
@@ -213,7 +213,8 @@ pub(super) fn find(
         }
         table.pick(&mut found, (seat, offer), why, now);
         let picked = table.places[seat].offers[offer].clone();
-        let usual = table.learned.usual(&role, &picked.model);
+        let plan = table.places[seat].plan();
+        let usual = table.learned.usual_on(&role, &picked.model, plan);
         table.places[seat].take(&usual);
         host.running += 1;
         job.written_by.push(Writer {
