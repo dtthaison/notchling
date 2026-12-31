@@ -12,17 +12,18 @@ use crate::bots_review_ports::FakeDelegate;
 use crate::bots_worktrees::BotWorktrees;
 use crate::switches::SwitchFlag;
 use notchling_work::bots::build_state::{build_run_key, BuildState};
+use notchling_work::bots::preflight::text_sha256;
 use notchling_work::bots::proof::Repro;
 use notchling_work::bots::publish::Failure;
 use notchling_work::bots::publish_ledger::Query;
 use notchling_work::bots::review_state::ProjectRepo;
 use notchling_work::bots::templates;
 use notchling_work::bots::{
-    Ask, CatchUp, Overlap, Run, State, Task, TaskStatus, Trigger, TriggerKind, WorkItem,
+    Ask, CatchUp, Outcome, Overlap, Run, State, Task, TaskStatus, Trigger, TriggerKind, WorkItem,
 };
 use notchling_work::github::write::{AppClient, WriteTransport};
 use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT};
-use notchling_work::github::{FakeGitHub, Repo};
+use notchling_work::github::{FakeGitHub, Repo, STATUS_ROUTE};
 use serde_json::json;
 use std::path::Path;
 use std::process::Command;
@@ -87,9 +88,14 @@ impl LimitsGate for Usable {
     }
 }
 
+type Before = Box<dyn Fn(u32) + Send + Sync>;
+
 struct Model {
     store: Arc<BotStore>,
     folder: Mutex<Option<std::path::PathBuf>>,
+    wrote: Mutex<u32>,
+    before: Mutex<Option<Before>>,
+    briefs: Mutex<Vec<String>>,
 }
 
 impl PlanSession for Model {
@@ -103,6 +109,7 @@ impl PlanSession for Model {
     }
 
     fn send(&self, _opened: &Opened, text: &str) -> Result<(), PlanError> {
+        self.briefs.lock().unwrap().push(text.to_string());
         let marker = text
             .split("notchling work task add w-1 \"")
             .nth(1)
@@ -110,9 +117,17 @@ impl PlanSession for Model {
             .expect("the brief names the marker")
             .to_string();
         let folder = self.folder.lock().unwrap().clone().expect("opened");
+        let n = {
+            let mut wrote = self.wrote.lock().unwrap();
+            *wrote += 1;
+            *wrote
+        };
+        if let Some(before) = &*self.before.lock().unwrap_or_else(|e| e.into_inner()) {
+            before(n);
+        }
         std::fs::write(
             folder.join("crates/engine/src/count.rs"),
-            "pub fn count() -> u32 {\n    1\n}\n",
+            format!("pub fn count() -> u32 {{\n    {n}\n}}\n"),
         )
         .unwrap();
         std::fs::create_dir_all(folder.join("crates/engine/tests")).unwrap();
@@ -124,7 +139,7 @@ impl PlanSession for Model {
         self.store
             .add_task(&Task {
                 item: ITEM.into(),
-                id: "t1".into(),
+                id: format!("t{n}"),
                 title: format!("{marker} test=cargo:notchling-engine:counts_one"),
                 status: TaskStatus::Done,
                 order: 1,
@@ -143,6 +158,7 @@ impl PlanSession for Model {
 #[derive(Default)]
 struct Machine {
     seen: Mutex<Vec<CheckRequest>>,
+    ends: Mutex<Option<usize>>,
 }
 
 fn step(name: &str, result: CheckResult) -> CheckStep {
@@ -158,7 +174,13 @@ impl Checks for Machine {
     fn check(&self, request: CheckRequest) -> Result<ChecksResult, BuildFailure> {
         let repro = request.manifest.kinds.contains(&CheckKind::ReproMain);
         let sha = request.manifest.sha.clone();
-        self.seen.lock().unwrap().push(request);
+        let n = {
+            let mut seen = self.seen.lock().unwrap();
+            seen.push(request);
+            seen.len()
+        };
+        let ends = *self.ends.lock().unwrap();
+        assert_ne!(ends, Some(n), "the daemon ended while the checks ran");
         let (steps, repro) = if repro {
             (
                 vec![
@@ -196,15 +218,20 @@ struct Flow {
     dir: tempfile::TempDir,
     store: Arc<BotStore>,
     write: Arc<FakeWrite>,
+    wire: Arc<Wire>,
+    github: Arc<FakeGitHub>,
     machine: Arc<Machine>,
     delegate: Arc<FakeDelegate>,
-    recipes: Recipes,
+    model: Arc<Model>,
+    notices: Arc<FakeBuildNotices>,
+    vault: Arc<SwitchFlag>,
+    recipes: Mutex<Recipes>,
     clock: Arc<FakeClock>,
     runs: Mutex<i64>,
     base: String,
 }
 
-fn serve_github(gh: &FakeGitHub) {
+fn serve_github(gh: &FakeGitHub, checks: &[&str]) {
     let t = gh.transport();
     let issue = json!({"number": 7, "state": "open", "updated_at": "2026-11-08T12:00:00Z",
         "labels": [{"name": "notchling:queued"}, {"name": "bug"}],
@@ -226,10 +253,17 @@ fn serve_github(gh: &FakeGitHub) {
     let edits = json!({"data": {"repository": {"issue": {"lastEditedAt": null,
         "userContentEdits": {"nodes": [], "pageInfo": {"hasNextPage": false}}}}}});
     t.ok("graphql", &edits.to_string(), None);
-    t.ok("repos/owner/repo/commits/", GREEN, None);
+    for body in checks {
+        t.ok("repos/owner/repo/commits/", body, None);
+    }
+    t.ok(STATUS_ROUTE, r#"{"statuses":[]}"#, None);
 }
 
 fn build() -> Flow {
+    build_with(&[GREEN])
+}
+
+fn build_with(checks: &[&str]) -> Flow {
     let dir = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(dir.path()).unwrap();
     let data = root.join("data");
@@ -269,6 +303,7 @@ fn build() -> Flow {
     item.state = State::Building;
     item.organization = "org".into();
     item.issue = Some(7);
+    item.pinned_sha = Some(text_sha256("Fix the count", "text"));
     item.spec = Some(SPEC.into());
     store.insert_item(&item).unwrap();
 
@@ -311,70 +346,44 @@ fn build() -> Flow {
         .unwrap();
 
     let github = Arc::new(FakeGitHub::fake());
-    serve_github(&github);
+    serve_github(&github, checks);
     let write = Arc::new(FakeWrite::new("owner/repo"));
     write.add_issue(7, "text", "reporter");
-    let transport: Arc<dyn WriteTransport> = write.clone();
-    let publish = RealPublish::new(
-        store.clone(),
-        AppClient::new(transport),
-        Arc::new(FakeKeys),
-        [
-            SwitchFlag::in_memory("bots", "Bots are off.", true),
-            SwitchFlag::in_memory("vault", "The vault is off.", true),
-        ],
-        root.join("publish"),
-        Arc::new(|| 1_800_000_000_000),
-    )
-    .with_remote(format!("file://{}", remote.display()));
     std::fs::create_dir_all(root.join("publish")).unwrap();
-
-    let machine = Arc::new(Machine::default());
     let delegate = Arc::new(FakeDelegate::default().with_picks(
         "review-final",
         &[("claude".into(), "opus-x".into(), "high".into())],
     ));
     delegate.reply(Ok(MERGE.into()));
-    let clock = FakeClock::at(1_000_000);
-    let parts = parts(BuildEdges {
-        store: store.clone(),
-        outputs: Arc::new(OutputStore::new(&data)),
-        github,
-        publish: Arc::new(publish),
-        checks: machine.clone(),
-        commits: Arc::new(RealCommits {
-            trees: trees.clone(),
-            store: store.clone(),
+    let flow = Flow {
+        dir,
+        wire: Arc::new(Wire {
+            write: write.clone(),
+            remote,
+            sent: Mutex::new(Vec::new()),
+            ends: Mutex::new(None),
         }),
-        trees,
-        session: Arc::new(Model {
+        write,
+        github,
+        machine: Arc::new(Machine::default()),
+        delegate,
+        model: Arc::new(Model {
             store: store.clone(),
             folder: Mutex::new(None),
+            wrote: Mutex::new(0),
+            before: Mutex::new(None),
+            briefs: Mutex::default(),
         }),
-        fences: Arc::new(FenceDir::new(&data)),
-        delegate: delegate.clone(),
-        limits: Arc::new(Usable),
-        usage: Arc::new(NoUsage),
-        notices: FakeBuildNotices::new(),
-        clock: clock.clone(),
-        hook_command: "hook".to_string(),
-        clones: data.join("bots/clones"),
-        timing: BuildTiming {
-            ci_poll: std::time::Duration::from_millis(1),
-            ci_limit: std::time::Duration::from_secs(5),
-        },
-    });
-    Flow {
-        dir,
         store,
-        write,
-        machine,
-        delegate,
-        recipes: with_builders(Recipes::new(), &parts),
-        clock,
+        notices: FakeBuildNotices::new(),
+        vault: SwitchFlag::in_memory("vault", "The vault is off.", true),
+        recipes: Mutex::new(Recipes::new()),
+        clock: FakeClock::at(1_000_000),
         runs: Mutex::new(0),
         base,
-    }
+    };
+    flow.boot();
+    flow
 }
 
 impl Flow {
@@ -425,30 +434,21 @@ impl Flow {
             held: Arc::new(Mutex::new(vec![ITEM.to_string()])),
             bound: Bindings::default(),
         };
-        self.recipes
-            .get("build_bug")
-            .expect("registered")
-            .run(ctx, CancelToken::new())
+        let recipe = self.recipes.lock().unwrap().get("build_bug");
+        let outcome = recipe.expect("registered").run(ctx, CancelToken::new());
+        let ended = match outcome {
+            RecipeOutcome::Pass => Outcome::Pass,
+            RecipeOutcome::Failed => Outcome::Failed,
+            _ => Outcome::Blocked,
+        };
+        self.store
+            .end_run(&format!("run-{n}"), self.clock.now_ms(), ended)
+            .unwrap();
+        outcome
     }
 
     fn remote_branch(&self) -> Option<String> {
-        let remote = self.dir.path().join("remote.git");
-        let out = Command::new("git")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .arg("--git-dir")
-            .arg(remote)
-            .args([
-                "rev-parse",
-                "--verify",
-                "-q",
-                &format!("refs/heads/{BRANCH}"),
-            ])
-            .output()
-            .unwrap();
-        out.status
-            .success()
-            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        branch_at(&self.wire.remote)
     }
 }
 
@@ -532,3 +532,13 @@ fn a_bug_item_goes_from_the_model_to_a_ready_draft_through_the_real_ports() {
     assert_eq!(f.delegate.asked().len(), 1);
     assert_eq!(f.remote_branch().as_deref(), Some(head.as_str()));
 }
+
+#[path = "build_flow_rig_tests.rs"]
+mod rig;
+use rig::{branch_at, Ends, Wire};
+
+#[path = "build_path_tests.rs"]
+mod path;
+
+#[path = "build_restart_tests.rs"]
+mod restart;

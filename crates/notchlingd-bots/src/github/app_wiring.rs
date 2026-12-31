@@ -1,8 +1,12 @@
 use crate::bots_publish::KEY_NAME;
 use crate::bots_publish_config::{app_id, app_login};
+use crate::github_watch::read::Grants;
 use notchling_engine::organizations::github_app::{valid_login, valid_slug};
 use notchling_engine::organizations::{GithubApp, Organizations};
-use std::path::Path;
+use notchling_work::bots::BotStore;
+use notchling_work::github::installs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppRef {
@@ -29,6 +33,24 @@ fn org_app(orgs: &Organizations, home: &Path, root: &Path) -> OrgApp {
 
 pub fn organization_of(orgs: &Organizations, home: &Path, root: &Path) -> String {
     org_app(orgs, home, root).org
+}
+
+pub fn saved_grants(
+    store: Arc<BotStore>,
+    data_dir: &Path,
+    home: PathBuf,
+    names: &'static [&'static str],
+) -> Grants {
+    let orgs = Organizations::new(data_dir).with_home(&home);
+    let data_dir = data_dir.to_path_buf();
+    Arc::new(move |project| {
+        let Some(row) = store.project_repo(project).ok().flatten() else {
+            return Vec::new();
+        };
+        let org = organization_of(&orgs, &home, Path::new(&row.root));
+        let owner = row.repo.split('/').next().unwrap_or_default();
+        installs::reads_granted(&installs::rows(&data_dir, &org), owner, names)
+    })
 }
 
 pub fn slug_of(login: &str) -> Option<String> {

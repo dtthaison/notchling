@@ -1,5 +1,5 @@
 use crate::bots_build_ports::{
-    BuildFailure, ModelPick, StepReview, StepReviewRequest, StepReviewResult,
+    BuildFailure, BuildItem, ModelPick, StepReview, StepReviewRequest, StepReviewResult,
 };
 use crate::bots_ports::Clock;
 use crate::bots_recipe::CancelToken;
@@ -35,7 +35,7 @@ pub struct StepReviewer {
     walls: Mutex<HashMap<Head, u32>>,
 }
 
-type Head = (String, String, String);
+type Head = (String, String, String, u32);
 
 fn fail(reason: &'static str) -> BuildFailure {
     BuildFailure { reason }
@@ -285,6 +285,11 @@ impl StepReview for StepReviewer {
         Some(why.unwrap_or_else(|| t::bots::review_held_no_model().to_string()))
     }
 
+    fn handed_over(&self, item: &BuildItem) {
+        self.walls()
+            .retain(|head, _| head.0 != item.project || head.1 != item.item);
+    }
+
     fn review(&self, request: StepReviewRequest) -> Result<StepReviewResult, BuildFailure> {
         self.review_run(request, &self.cancel)
     }
@@ -313,6 +318,9 @@ impl StepReview for StepReviewer {
             request.item.project.clone(),
             request.item.item.clone(),
             request.head.clone(),
+            self.store
+                .times_queued_again(&request.item.item)
+                .unwrap_or_default(),
         );
         let (pick, found) = self
             .first_reviewed(&head, picks, &prompt, cancel)

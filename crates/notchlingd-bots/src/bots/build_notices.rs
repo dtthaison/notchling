@@ -1,4 +1,5 @@
 use crate::acting_ops::now_ms;
+use crate::bots_build_outside::Lasting;
 use crate::inbox_ops::InboxOps;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
@@ -12,6 +13,10 @@ const NOTICE_DAYS_MS: i64 = 7 * 86_400_000;
 pub enum Told {
     Parked(Detail),
     Stuck,
+    StuckOn(Lasting),
+    BadTitle,
+    Edited,
+    Blocked,
     Waiting(Detail),
 }
 
@@ -19,7 +24,10 @@ impl Told {
     fn name(self) -> String {
         match self {
             Told::Parked(d) => format!("parked-{}", d.as_str()),
-            Told::Stuck => "stuck".to_string(),
+            Told::Stuck | Told::StuckOn(_) => "stuck".to_string(),
+            Told::BadTitle => "bad-title".to_string(),
+            Told::Edited => "edited".to_string(),
+            Told::Blocked => "blocked".to_string(),
             Told::Waiting(d) => format!("waiting-{}", d.as_str()),
         }
     }
@@ -79,16 +87,54 @@ fn waiting_detail(detail: Detail) -> &'static str {
     }
 }
 
+fn stuck_detail(why: Lasting) -> &'static str {
+    match why {
+        Lasting::Key => t::bots::build_stuck_key(),
+        Lasting::Access => t::bots::build_stuck_access(),
+        Lasting::Closed => t::bots::build_stuck_closed(),
+        Lasting::Slow => t::bots::build_stuck_slow(),
+        Lasting::Checks => t::bots::build_stuck_checks(),
+        Lasting::Statuses => t::bots::build_stuck_statuses(),
+        Lasting::Large => t::bots::build_stuck_large(),
+    }
+}
+
+fn parked_detail(detail: Detail) -> &'static str {
+    match detail {
+        Detail::VaultOff => t::bots::build_parked_vault(),
+        Detail::NeedsNetwork => t::bots::build_parked_network(),
+        Detail::NoMachine => t::bots::build_parked_no_machine(),
+        Detail::Unsaved => t::bots::build_parked_unsaved(),
+        _ => t::bots::build_parked_detail(),
+    }
+}
+
 pub fn notice_item(item: &WorkItem, what: Told, created_ms: i64) -> Item {
     let id = format!("{BUILD_PREFIX}{}:{}:{}", what.name(), item.id, item.rev);
     let (title, detail) = match what {
-        Told::Parked(_) => (
+        Told::Parked(d) => (
             t::bots::build_parked_title(&item.project),
-            t::bots::build_parked_detail().to_string(),
+            parked_detail(d).to_string(),
         ),
         Told::Stuck => (
             t::bots::build_stuck_title(&item.project),
             t::bots::build_stuck_detail().to_string(),
+        ),
+        Told::StuckOn(why) => (
+            t::bots::build_stuck_title(&item.project),
+            stuck_detail(why).to_string(),
+        ),
+        Told::BadTitle => (
+            t::inbox::bots_plan_bad_title_title(&item.project),
+            t::inbox::bots_plan_bad_title_detail().to_string(),
+        ),
+        Told::Edited => (
+            t::bots::build_waiting_title(&item.project),
+            t::bots::build_waiting_edited().to_string(),
+        ),
+        Told::Blocked => (
+            t::bots::build_waiting_title(&item.project),
+            t::bots::build_waiting_blocked().to_string(),
         ),
         Told::Waiting(d) => (
             t::bots::build_waiting_title(&item.project),
@@ -120,5 +166,55 @@ pub fn notice_item(item: &WorkItem, what: Told, created_ms: i64) -> Item {
 impl BuildNotices for InboxBuildNotices {
     fn told(&self, item: &WorkItem, what: Told) {
         self.inbox.raise(notice_item(item, what, now_ms()), None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn a_parked_item_says_what_it_waits_for() {
+        let item = WorkItem::new("w", "p", "bug", "t", 1);
+        let said: HashSet<String> = [
+            Detail::Budget,
+            Detail::VaultOff,
+            Detail::NeedsNetwork,
+            Detail::NoMachine,
+            Detail::Unsaved,
+        ]
+        .map(|d| notice_item(&item, Told::Parked(d), 1).detail)
+        .into();
+        assert_eq!(said.len(), 5, "{said:?}");
+    }
+
+    #[test]
+    fn a_stuck_item_says_what_the_user_has_to_change() {
+        let item = WorkItem::new("w", "p", "bug", "t", 1);
+        let said: HashSet<String> = [
+            Told::Stuck,
+            Told::StuckOn(Lasting::Key),
+            Told::StuckOn(Lasting::Access),
+            Told::StuckOn(Lasting::Closed),
+            Told::StuckOn(Lasting::Slow),
+            Told::StuckOn(Lasting::Checks),
+            Told::StuckOn(Lasting::Statuses),
+            Told::StuckOn(Lasting::Large),
+            Told::BadTitle,
+            Told::Edited,
+            Told::Blocked,
+        ]
+        .map(|told| notice_item(&item, told, 1).detail)
+        .into();
+        assert_eq!(said.len(), 11, "{said:?}");
+        for (why, name) in [
+            (Lasting::Checks, "Checks: read"),
+            (Lasting::Statuses, "Commit statuses: read"),
+            (Lasting::Large, "too large for one pull request"),
+        ] {
+            let detail = notice_item(&item, Told::StuckOn(why), 1).detail;
+            assert!(detail.contains(name), "{detail}");
+        }
     }
 }

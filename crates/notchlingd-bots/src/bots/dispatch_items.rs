@@ -120,7 +120,8 @@ impl Dispatcher {
     }
 
     fn leased(&self, item: &str, now: i64) -> bool {
-        matches!(self.parts.store.lease(item), Ok(Some(lease)) if lease.expires > now)
+        self.lock().still_works_on(item)
+            || matches!(self.parts.store.lease(item), Ok(Some(lease)) if lease.expires > now)
     }
 
     pub(super) fn check_plan_cap(&self, project: &str, now: i64) -> Result<(), Why> {

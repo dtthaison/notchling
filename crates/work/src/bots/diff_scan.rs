@@ -60,6 +60,10 @@ impl Reason {
             Reason::Lockfile => "lockfile",
         }
     }
+
+    pub fn is_size(self) -> bool {
+        matches!(self, Reason::TooManyLines | Reason::TooManyFiles)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +99,13 @@ fn at(reason: Reason, path: &str) -> Finding {
     }
 }
 
+pub(super) fn lines_of<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> u64 {
+    entries
+        .into_iter()
+        .map(|e| e.added.unwrap_or(0).saturating_add(e.deleted.unwrap_or(0)))
+        .fold(0, u64::saturating_add)
+}
+
 pub fn scan(input: &Scan<'_>) -> Vec<Finding> {
     let mut out: Vec<Finding> = Vec::new();
     let mut push = |finding: Finding| {
@@ -108,12 +119,7 @@ pub fn scan(input: &Scan<'_>) -> Vec<Finding> {
             path: None,
         });
     }
-    let lines: u64 = input
-        .entries
-        .iter()
-        .map(|e| e.added.unwrap_or(0).saturating_add(e.deleted.unwrap_or(0)))
-        .fold(0, u64::saturating_add);
-    if lines > MAX_LINES {
+    if lines_of(input.entries) > MAX_LINES {
         push(Finding {
             reason: Reason::TooManyLines,
             path: None,

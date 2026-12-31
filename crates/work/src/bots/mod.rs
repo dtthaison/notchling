@@ -67,6 +67,8 @@ pub use notchling_engine::bots::write_fence;
 pub mod zone;
 
 #[cfg(test)]
+mod build_queue_tests;
+#[cfg(test)]
 mod evals_tests;
 #[cfg(test)]
 mod outputs_media_tests;

@@ -449,6 +449,7 @@ fn head() -> Head<'static> {
         branch: BRANCH,
         base: BASE,
         sha: HEAD,
+        own: &[],
     }
 }
 
@@ -478,6 +479,7 @@ fn a_push_runs_once_and_only_for_an_agent_branch() {
         branch: BRANCH,
         base: BASE,
         sha: HEAD,
+        own: &[],
     };
     rig.run(None, Action::Push(Head { ..head }))
         .expect("pushed");
@@ -488,6 +490,7 @@ fn a_push_runs_once_and_only_for_an_agent_branch() {
             branch: BRANCH,
             base: BASE,
             sha: HEAD,
+            own: &[],
         }),
     )
     .expect("done key");
@@ -514,6 +517,7 @@ fn a_push_runs_once_and_only_for_an_agent_branch() {
                     branch: bad,
                     base: BASE,
                     sha: HEAD,
+                    own: &[],
                 }),
             )
             .expect_err("refused");
@@ -538,6 +542,7 @@ fn a_push_that_failed_runs_again_under_the_same_key() {
             branch: BRANCH,
             base: BASE,
             sha: HEAD,
+            own: &[],
         })
     };
     rig.git
@@ -740,33 +745,28 @@ fn a_moved_pull_or_a_foreign_issue_is_not_taken_over() {
 }
 
 #[test]
-fn a_later_push_rewrites_the_proof_in_the_pull_request_text() {
-    const NEXT: &str = "dddddddddddddddddddddddddddddddddddddddd";
+fn a_pull_the_user_closed_is_neither_pushed_to_nor_made_ready() {
     let rig = Rig::new();
-    let draft = |index, proof: &ProofV1| {
+    let p = proof();
+    let draft = |rig: &Rig| {
         rig.run(
-            Some(index),
+            None,
             Action::Draft {
                 branch: BRANCH,
                 title: "Fix",
-                proof,
+                proof: &p,
                 summary: None,
             },
         )
     };
-    let made = draft(1, &proof()).expect("draft");
-    let mut second = proof();
-    second.head = NEXT.into();
-    let told = draft(2, &second).expect("told");
-    assert_eq!(told.number, made.number);
-    let pull = rig.write.pulls().remove(0);
-    let body = pull["body"].as_str().unwrap_or_default();
-    assert!(body.contains(&format!("\"head\": \"{NEXT}\"")), "{body}");
-
-    rig.write.set_pull_head(made.number.unwrap_or(0), NEXT);
-    let acts = rig.write.acts().len();
-    draft(3, &second).expect("nothing new to say");
-    assert_eq!(rig.write.acts().len(), acts);
+    let number = draft(&rig).expect("draft").number.unwrap_or(0);
+    rig.write.close_pull(number);
+    rig.forget_done();
+    assert_eq!(draft(&rig), Err(Failure::Refused("pull_closed")));
+    rig.write
+        .set_pull_head(number, "cccccccccccccccccccccccccccccccccccccccc");
+    rig.forget_done();
+    assert_eq!(draft(&rig), Err(Failure::Refused("pull_closed")));
 }
 
 #[test]
@@ -940,3 +940,40 @@ fn the_ledger_pages_and_finds_filed_issues() {
         .expect("rows");
     assert!(none.is_empty());
 }
+
+#[test]
+fn every_issue_gets_a_branch_that_can_be_published() {
+    for (title, branch) in [
+        ("Fix the count", "agent/7-fix-the-count"),
+        (
+            "The notch shows an old count when a Mac wakes",
+            "agent/7-the-notch-shows-an-old-count-when-a-mac",
+        ),
+        ("  [notch] -- Two   dashes!", "agent/7-notch-two-dashes"),
+        ("\u{6570}\u{304c}\u{53e4}\u{3044}", "agent/7-issue"),
+        ("", "agent/7-issue"),
+    ] {
+        let named = text::branch_name(7, title);
+        assert_eq!(named, branch, "{title}");
+        assert!(text::valid_branch(&named, 7), "{title}");
+        assert!(crate::bots::commit_split::branch_ok(&named), "{title}");
+    }
+}
+
+#[test]
+fn a_title_or_branch_no_pull_request_can_have_is_named() {
+    let bad_title = Err(Failure::Refused("bad_title"));
+    let good = "agent/7-fix";
+    assert_eq!(text::check_names(good, 7, "Fix it"), Ok(()));
+    assert_eq!(text::check_names(good, 7, "Fix\u{200b} it"), bad_title);
+    assert_eq!(text::check_names(good, 7, " "), bad_title);
+    for branch in ["agent/7-fix-", "agent/7-", "agent/8-fix"] {
+        assert_eq!(
+            text::check_names(branch, 7, "Fix it"),
+            Err(Failure::Refused("bad_branch"))
+        );
+    }
+}
+
+#[path = "publish_text_tests.rs"]
+mod pull_text;

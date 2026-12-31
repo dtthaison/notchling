@@ -385,4 +385,4 @@ impl OpGroup for BotsReplay {
 
 #[cfg(test)]
 #[path = "replay_tests.rs"]
-mod tests;
+pub(crate) mod tests;

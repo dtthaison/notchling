@@ -1,0 +1,101 @@
+use super::{Flow, Next, CUT_RUNS_GIVEN_BACK};
+use crate::bots_build_budget::park;
+use crate::bots_build_notices::{BuildNotices, NoBuildNotices};
+use crate::bots_build_outside::{outside, PULL_CLOSED};
+use crate::bots_recipe::RecipeOutcome;
+use notchling_work::bots::publish::Failure;
+use notchling_work::bots::publish_text::valid_branch;
+use notchling_work::bots::{Detail, WorkItem};
+
+const MOST_BRANCHES: u32 = 99;
+
+impl Flow {
+    pub(super) fn not_done(&mut self, reason: &str) -> Next {
+        if self.cancel.is_cancelled() {
+            return Next::Done(RecipeOutcome::Failed);
+        }
+        if reason == Failure::Busy.reason() || reason == "switch_off" {
+            return Next::Done(RecipeOutcome::Pass);
+        }
+        if reason == PULL_CLOSED {
+            return self.stuck_for(reason);
+        }
+        let Some(cause) = outside(reason) else {
+            self.waits = Some(reason.to_string());
+            self.save_resume();
+            return Next::Done(self.ctx.failed(reason));
+        };
+        self.ctx.keep_reason(reason);
+        let Some(item) = self.item() else {
+            return Next::Done(RecipeOutcome::Failed);
+        };
+        let known = self.waits.as_deref() == Some(cause.detail.as_str());
+        let notices: &dyn BuildNotices = if known {
+            &NoBuildNotices
+        } else {
+            &*self.parts.notices
+        };
+        let until = self.ctx.clock.now_ms() + cause.wait_ms;
+        if !self.park_until(&item, cause.detail, until, notices) {
+            return Next::Done(RecipeOutcome::Failed);
+        }
+        if !known {
+            self.waits = Some(cause.detail.as_str().to_string());
+            if !self.save_resume() {
+                self.ctx.keep_reason(reason);
+            }
+        }
+        Next::Done(RecipeOutcome::Pass)
+    }
+
+    pub(super) fn park_until(
+        &self,
+        item: &WorkItem,
+        detail: Detail,
+        until: i64,
+        notices: &dyn BuildNotices,
+    ) -> bool {
+        park(&self.ctx, &self.cancel, item, (detail, until), notices)
+    }
+
+    pub(super) fn take_back_a_cut_run(&mut self) {
+        let Some(step_up) = self.writing.take() else {
+            return;
+        };
+        if self.bs.cut < CUT_RUNS_GIVEN_BACK {
+            self.bs.cut += 1;
+            self.give_back(step_up);
+        } else {
+            self.save_resume();
+        }
+    }
+
+    pub(super) fn give_back(&mut self, step_up: bool) {
+        if step_up {
+            self.bs.step_ups = self.bs.step_ups.saturating_sub(1);
+        } else {
+            self.bs.writer_runs = self.bs.writer_runs.saturating_sub(1);
+        }
+        self.save();
+    }
+
+    pub(super) fn own_branch(&self, item: &WorkItem, wanted: String) -> String {
+        let saved = self.bs.branch.as_ref();
+        if let Some(branch) = saved.filter(|b| valid_branch(b, self.issue)) {
+            return branch.clone();
+        }
+        let taken = |branch: &str| {
+            self.ctx
+                .store
+                .branch_taken(branch, &item.id)
+                .unwrap_or(false)
+        };
+        if !taken(&wanted) {
+            return wanted;
+        }
+        (2..=MOST_BRANCHES)
+            .map(|n| format!("{wanted}-{n}"))
+            .find(|branch| !taken(branch))
+            .unwrap_or(wanted)
+    }
+}

@@ -5,13 +5,15 @@ use crate::bots_build_fakes::BuildFakes;
 use crate::bots_build_gates::{DiffStat, FakeDiffs, FakePreflight};
 use crate::bots_build_notices::FakeBuildNotices;
 use crate::bots_build_ports::*;
+use crate::bots_review_ports::{Delegate, FakeDelegate, ReviewError};
 use crate::bots_review_step::StepReviewer;
 use notchling_work::bots::grants::{default_powers, step_up_pick, writer_pick};
 use notchling_work::bots::proof::{CheckResult, CommitRole, ProofCommit, ResultV1};
-use notchling_work::bots::{templates, Ask, State, WorkItem};
+use notchling_work::bots::{templates, Actor, Ask, ItemEvent, State, WorkItem};
 
 const SPEC: &str = r#"{"goal":"Add it","kind":"feature","where":["crates/engine/"],"adds":["changes/7.md"],"size":"S","protected":[]}"#;
 const ITEM: &str = "w-1";
+const PINNED: &str = "pinned";
 
 struct Open;
 
@@ -42,11 +44,17 @@ fn built() -> Built {
 }
 
 fn built_on(w: World) -> Built {
+    let delegate: Arc<dyn Delegate> = w.reviewer.clone();
+    built_asking(w, delegate)
+}
+
+fn built_asking(w: World, delegate: Arc<dyn Delegate>) -> Built {
     let mut item = WorkItem::new(ITEM, "p1", "feature", "Add the count", 1);
     item.state = State::Building;
     item.organization = "personal".into();
     item.issue = Some(7);
     item.spec = Some(SPEC.into());
+    item.pinned_sha = Some(PINNED.into());
     w.store.insert_item(&item).unwrap();
     w.store
         .upsert_instance(&Instance {
@@ -121,7 +129,7 @@ fn built_on(w: World) -> Built {
         outputs: vec![],
     }));
     let diffs = FakeDiffs::new();
-    for _ in 0..3 {
+    for _ in 0..6 {
         diffs.enqueue(Ok(DiffStat {
             paths: vec!["crates/engine/src/a.rs".into(), "changes/7.md".into()],
             added: vec!["changes/7.md".into()],
@@ -133,7 +141,7 @@ fn built_on(w: World) -> Built {
     }
     let outputs = Arc::new(OutputStore::new(&w.root.join("data")));
     let review = Arc::new(StepReviewer::new(
-        w.reviewer.clone(),
+        delegate,
         w.store.clone(),
         outputs.clone(),
         w.clock.clone(),
@@ -330,7 +338,7 @@ fn a_build_whose_checks_on_github_could_not_be_read_is_picked_up_again() {
     b.ci.enqueue(Ok(Ci::Green));
     assert_eq!(b.tick(START + MINUTE), 1);
     assert_eq!(b.item().state, State::WaitingForYou(Ask::Merge));
-    assert_eq!(b.ci.asked().len(), 2);
+    assert!(b.ci.asked().len() > 2);
 }
 
 #[test]
@@ -412,4 +420,102 @@ fn a_build_whose_review_tool_is_refused_waits_and_goes_on_when_there_is_one() {
     assert_eq!(b.tick(START + 5 * MINUTE), 1);
     assert_eq!(b.w.claude.specs().len(), 1);
     assert_eq!(b.held(), None);
+}
+
+fn three_reviewers() -> Arc<FakeDelegate> {
+    let pick = |tool: &str, model: &str| (tool.to_string(), model.to_string(), "high".to_string());
+    Arc::new(
+        FakeDelegate::default()
+            .with_picks("review-final", &[pick("claude", "opus-x")])
+            .with_picks(
+                "review",
+                &[pick("agy", "gemini-r"), pick("agy", "gemini-s")],
+            ),
+    )
+}
+
+fn walled(delegate: &Arc<FakeDelegate>) -> Built {
+    let b = built_asking(world(), delegate.clone());
+    for _ in 0..3 {
+        delegate.reply(Err(ReviewError::ReplyLimit { resets_at: 9 }));
+    }
+    assert_eq!(b.tick(START), 1);
+    assert_eq!(b.item().state, State::WaitingForYou(Ask::Plan));
+    assert_eq!(delegate.asked().len(), 3);
+    b
+}
+
+fn write_again(b: &Built) {
+    b.fakes.budget.enqueue(Ok(BudgetResult {
+        five_hour_share: 0.1,
+        week_share: 0.2,
+        bot_week_share: 0.05,
+        resets_at: None,
+    }));
+    b.fakes.write.enqueue(Ok(WriteResult {
+        worktree: b.w.root.join("wt"),
+        head: "h1".into(),
+        commits: vec![ProofCommit {
+            sha: "h1-f".into(),
+            role: CommitRole::Fix,
+        }],
+        test: None,
+        summary: None,
+    }));
+    b.fakes.checks.enqueue(Ok(ChecksResult::Completed {
+        node: "m1".into(),
+        result: ResultV1 {
+            job: "j2".into(),
+            sha: "h1".into(),
+            steps: vec![CheckStep {
+                name: "clippy".into(),
+                result: CheckResult::Pass,
+                ms: 1_000,
+                log: "clippy.log".into(),
+            }],
+            repro: None,
+        },
+        outputs: vec![],
+    }));
+}
+
+#[test]
+fn a_retry_the_user_asks_for_after_a_walled_review_asks_a_tool_again() {
+    let delegate = three_reviewers();
+    let b = walled(&delegate);
+    b.w.store
+        .apply(ITEM, ItemEvent::PlanApproved, START + 1, None)
+        .unwrap();
+    write_again(&b);
+    delegate.reply(Ok(MERGE.into()));
+    b.published(5);
+    b.ci.enqueue(Ok(Ci::Green));
+    assert_eq!(b.tick(START + MINUTE), 1);
+    assert_eq!(delegate.asked().len(), 4);
+    assert_eq!(b.item().state, State::WaitingForYou(Ask::Merge));
+}
+
+#[test]
+fn a_build_queued_again_starts_its_count_of_walls_over() {
+    let delegate = three_reviewers();
+    let b = built_asking(world(), delegate.clone());
+    let wall = || Err(ReviewError::ReplyLimit { resets_at: 9 });
+    delegate.reply(wall());
+    delegate.reply(wall());
+    delegate.reply(Err(ReviewError::Limit { resets_at: 9 }));
+    assert_eq!(b.tick(START), 1);
+    assert!(matches!(b.item().state, State::Parked(_)));
+    let at = START + 1;
+    b.w.store.apply(ITEM, ItemEvent::Stop, at, None).unwrap();
+    let again =
+        b.w.store
+            .queue_again(ITEM, PINNED, at, None, &Actor::code());
+    assert!(again.unwrap());
+    delegate.reply(wall());
+    delegate.reply(Ok(MERGE.into()));
+    b.published(5);
+    b.ci.enqueue(Ok(Ci::Green));
+    assert_eq!(b.tick(START + MINUTE), 1);
+    assert_eq!(delegate.asked().len(), 5);
+    assert_eq!(b.item().state, State::WaitingForYou(Ask::Merge));
 }

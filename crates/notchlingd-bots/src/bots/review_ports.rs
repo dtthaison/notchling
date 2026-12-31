@@ -201,6 +201,14 @@ pub trait Delegate: Send + Sync {
         None
     }
 
+    fn refusals_resting(
+        &self,
+        picks: &[Pick],
+        _resting: &dyn Fn(&Pick) -> Option<String>,
+    ) -> Option<String> {
+        self.refusals_of(picks)
+    }
+
     fn ask(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<String, ReviewError>;
 }
 

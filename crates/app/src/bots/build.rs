@@ -34,6 +34,7 @@ pub fn step_word(step: Detail) -> &'static str {
         Detail::NoMachine => t::bots::board_step_no_machine(),
         Detail::VaultOff => t::bots::board_step_vault_off(),
         Detail::NeedsNetwork => t::bots::board_step_needs_network(),
+        Detail::Unsaved => t::bots::board_step_unsaved(),
         Detail::CiRed => t::bots::board_step_ci_red(),
         Detail::TooBig => t::bots::board_step_too_big(),
         Detail::Protected => t::bots::board_step_protected(),
@@ -66,6 +67,7 @@ pub fn parked_reason(step: Option<Detail>) -> Option<&'static str> {
         Detail::NoMachine => t::bots::room_parked_no_machine(),
         Detail::VaultOff => t::bots::room_parked_vault_off(),
         Detail::NeedsNetwork => t::bots::room_parked_needs_network(),
+        Detail::Unsaved => t::bots::room_parked_unsaved(),
         _ => return None,
     })
 }

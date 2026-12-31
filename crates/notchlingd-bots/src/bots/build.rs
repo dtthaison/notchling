@@ -12,7 +12,7 @@ use notchling_work::bots::build_caps::BUILD_RUN_FAILURES;
 use notchling_work::bots::build_state::BuildState;
 use notchling_work::bots::grants;
 use notchling_work::bots::outputs::{sha_of, NewOutput, OutputQuery, OutputStore, Trust};
-use notchling_work::bots::proof::CheckTest;
+use notchling_work::bots::proof::{CheckTest, ProofReview};
 use notchling_work::bots::{Actor, BotStore, Detail, ItemEvent, State, WorkItem};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,6 +23,8 @@ pub const FEATURE_RECIPE: &str = "build_feature";
 pub const DOCS_RECIPE: &str = "build_docs";
 pub use crate::bots_build_reads::{recipe_fits, PROOF_KIND};
 pub const RESUME_KIND: &str = "resume";
+const CUT_RUNS_GIVEN_BACK: u32 = 3;
+const ATTEMPTS_A_ROUND: u32 = 10;
 const PROOF_MIME: &str = "application/json";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +48,22 @@ impl Flavor {
 struct Resume {
     feedback: Vec<String>,
     test: Option<CheckTest>,
+    #[serde(default)]
+    waits: Option<String>,
+    #[serde(default)]
+    writing: Option<bool>,
+    #[serde(default)]
+    cut: u32,
+    #[serde(default)]
+    limited: u32,
+    #[serde(default)]
+    reviewed: Option<ProofReview>,
+    #[serde(default)]
+    saves: u32,
+    #[serde(default)]
+    slow: Option<u32>,
+    #[serde(default)]
+    large: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -187,6 +205,12 @@ pub(crate) struct Flow {
     pub(crate) proof: ProofV1,
     pub(crate) test: Option<CheckTest>,
     pub(crate) feedback: Vec<String>,
+    pub(crate) waits: Option<String>,
+    pub(crate) writing: Option<bool>,
+    pub(crate) reviewed: Option<ProofReview>,
+    pub(crate) saves: u32,
+    pub(crate) large: Option<u32>,
+    pub(crate) round: u32,
     pub(crate) lost: u32,
 }
 
@@ -247,18 +271,22 @@ impl Flow {
         let (repo, issue, spec, spec_text) = match Flow::facts(&ctx, &item) {
             Ok(facts) => facts,
             Err(reason) => {
-                let _ = ctx.store.apply_by(
+                let asked = ctx.store.apply_by(
                     id,
                     ItemEvent::Question,
                     ctx.clock.now_ms(),
                     Some(&ctx.run.id),
                     &Actor::by(&ctx.instance.bot).detail(reason),
                 );
+                if asked.is_ok() {
+                    parts.notices.told(&item, Told::Blocked);
+                }
                 return Err(RecipeOutcome::Blocked);
             }
         };
         let spec_sha = sha_of(spec_text.as_bytes());
-        let Ok(bs) = ctx.store.build_state(id) else {
+        let (Ok(bs), Ok(round)) = (ctx.store.build_state(id), ctx.store.times_queued_again(id))
+        else {
             return Err(RecipeOutcome::Failed);
         };
         let mut flow = Flow {
@@ -275,6 +303,12 @@ impl Flow {
             proof: empty_proof(id, issue, &spec_sha),
             test: None,
             feedback: Vec::new(),
+            waits: None,
+            writing: None,
+            reviewed: None,
+            saves: 0,
+            large: None,
+            round,
             lost: 0,
         };
         if let Some(saved) = flow.load_proof() {
@@ -283,7 +317,16 @@ impl Flow {
         if let Some(saved) = flow.load_resume() {
             flow.feedback = saved.feedback;
             flow.test = saved.test;
+            flow.waits = saved.waits;
+            flow.writing = saved.writing;
+            flow.bs.cut = flow.bs.cut.max(saved.cut);
+            flow.bs.limited = flow.bs.limited.max(saved.limited);
+            flow.reviewed = saved.reviewed;
+            flow.saves = saved.saves;
+            flow.bs.slow = flow.bs.slow.max(saved.slow);
+            flow.large = saved.large;
         }
+        flow.take_back_a_cut_run();
         Ok(flow)
     }
 
@@ -342,13 +385,25 @@ impl Flow {
         serde_json::from_slice(&bytes).ok()
     }
 
-    pub(crate) fn save_resume(&self) {
+    pub(crate) fn save_resume(&mut self) -> bool {
+        if self.cancel.is_cancelled() {
+            return false;
+        }
+        self.saves = self.saves.wrapping_add(1);
         let resume = Resume {
             feedback: self.feedback.clone(),
             test: self.test.clone(),
+            waits: self.waits.clone(),
+            writing: self.writing,
+            cut: self.bs.cut,
+            limited: self.bs.limited,
+            reviewed: self.reviewed.clone(),
+            saves: self.saves,
+            slow: self.bs.slow,
+            large: self.large,
         };
         let Ok(bytes) = serde_json::to_vec(&resume) else {
-            return;
+            return false;
         };
         let new = NewOutput {
             kind: RESUME_KIND,
@@ -360,10 +415,17 @@ impl Flow {
             trust: Trust::Code,
             created_ms: self.ctx.clock.now_ms(),
         };
-        let _ = self.parts.outputs.put(&self.ctx.store, &new, &bytes);
+        let saved = self.parts.outputs.put(&self.ctx.store, &new, &bytes);
+        if saved.is_err() {
+            self.ctx.keep_reason("resume_save");
+        }
+        saved.is_ok()
     }
 
     pub(crate) fn save_proof(&self) {
+        if self.cancel.is_cancelled() {
+            return;
+        }
         let Ok(bytes) = serde_json::to_vec(&self.proof) else {
             return;
         };
@@ -377,12 +439,21 @@ impl Flow {
             trust: Trust::Code,
             created_ms: self.ctx.clock.now_ms(),
         };
-        let _ = self.parts.outputs.put(&self.ctx.store, &new, &bytes);
+        let saved = self.parts.outputs.put(&self.ctx.store, &new, &bytes);
+        if saved.is_err() {
+            self.ctx.keep_reason("proof_save");
+        }
     }
 
-    pub(crate) fn save(&self) {
-        let _ = self.ctx.store.save_build_state(&self.id, &self.bs);
-        self.save_resume();
+    pub(crate) fn save(&mut self) -> bool {
+        if self.cancel.is_cancelled() {
+            return false;
+        }
+        let saved = self.ctx.store.save_build_state(&self.id, &self.bs);
+        if saved.is_err() {
+            self.ctx.keep_reason("state_save");
+        }
+        self.save_resume() || saved.is_ok()
     }
 
     pub(crate) fn build_item(&self) -> BuildItem {
@@ -399,48 +470,55 @@ impl Flow {
     }
 
     pub(crate) fn apply(&self, event: ItemEvent) -> bool {
-        self.ctx
-            .store
-            .apply_by(
-                &self.id,
-                event,
-                self.ctx.clock.now_ms(),
-                Some(&self.ctx.run.id),
-                &Actor::by(&self.ctx.instance.bot),
-            )
-            .is_ok()
+        self.apply_as(event, &Actor::by(&self.ctx.instance.bot))
     }
 
-    pub(crate) fn step(&self, detail: Detail) {
+    fn apply_as(&self, event: ItemEvent, by: &Actor) -> bool {
+        let now = self.ctx.clock.now_ms();
+        let run = Some(self.ctx.run.id.as_str());
+        !self.cancel.is_cancelled()
+            && self
+                .ctx
+                .store
+                .apply_by(&self.id, event, now, run, by)
+                .is_ok()
+    }
+
+    pub(crate) fn step(&mut self, detail: Detail) {
+        self.waits = None;
         self.save_resume();
         self.apply(ItemEvent::Step(detail));
     }
 
     pub(crate) fn attempt(&self) -> u32 {
-        self.bs.writer_runs + self.bs.step_ups
+        self.round * ATTEMPTS_A_ROUND + self.bs.writer_runs + self.bs.step_ups
     }
 
-    fn g0(&self, item: &WorkItem) -> Option<Next> {
-        match self
-            .parts
-            .preflight
-            .check(&self.repo, self.issue, item.pinned_sha.as_deref())
-        {
+    fn asked(&self, item: &WorkItem) -> Gate0 {
+        let pinned = item.pinned_sha.as_deref();
+        self.parts.preflight.check(&self.repo, self.issue, pinned)
+    }
+
+    fn g0(&mut self, item: &WorkItem) -> Option<Next> {
+        match self.asked(item) {
             Gate0::Ready => None,
-            Gate0::Failed => Some(Next::Done(RecipeOutcome::Failed)),
+            Gate0::Outside(reason) => Some(self.not_done(reason)),
+            Gate0::Failed => Some(self.not_done("github_read")),
             Gate0::Refused(reason) => {
                 let event = if reason.closes() {
                     ItemEvent::Closed
                 } else {
                     ItemEvent::Question
                 };
-                let _ = self.ctx.store.apply_by(
-                    &self.id,
-                    event,
-                    self.ctx.clock.now_ms(),
-                    Some(&self.ctx.run.id),
-                    &Actor::by(&self.ctx.instance.bot).detail(reason.code()),
-                );
+                let by = Actor::by(&self.ctx.instance.bot).detail(reason.code());
+                if self.apply_as(event, &by) && !reason.closes() {
+                    let told = if reason.edited() {
+                        Told::Edited
+                    } else {
+                        Told::Blocked
+                    };
+                    self.parts.notices.told(item, told);
+                }
                 Some(Next::Done(RecipeOutcome::Blocked))
             }
         }
@@ -448,6 +526,7 @@ impl Flow {
 
     pub(crate) fn needs_you(&self, detail: Detail) -> Next {
         if self.apply(ItemEvent::NeedsYou(detail)) {
+            self.parts.review.handed_over(&self.build_item());
             if let Some(item) = self.item() {
                 self.parts.notices.told(&item, Told::Waiting(detail));
             }
@@ -505,7 +584,7 @@ impl Flow {
 
     pub(crate) fn gated(&mut self, item: &WorkItem, pick: &ModelPick) -> Option<Next> {
         match gate(
-            &self.ctx,
+            (&self.ctx, &self.cancel),
             item,
             &*self.parts.budget,
             pick,
@@ -521,6 +600,8 @@ impl Flow {
     }
 }
 
+#[path = "build_park.rs"]
+mod park;
 #[path = "build_steps.rs"]
 mod steps;
 

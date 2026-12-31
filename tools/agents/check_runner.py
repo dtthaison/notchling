@@ -66,7 +66,7 @@ def fenced(argv, platform=None, exists=os.path.exists, *, writes=(), reads=()):
 
 
 class Deadline(Exception):
-    pass
+    output = b""
 
 
 class Stopped(Exception):
@@ -114,7 +114,9 @@ def run_process(argv, cwd, env, deadline, max_output=MAX_OUTPUT):
             child.wait(timeout=5)
             if isinstance(error, Stopped):
                 raise
-            raise Deadline() from None
+            late = Deadline()
+            late.output = bytes(output)
+            raise late from None
         if clipped:
             output.extend(b"\n[output truncated]\n")
         return Process(code, bytes(output))
@@ -447,8 +449,8 @@ class Check:
                         self.run_check(kind, start)
                     if self.steps[-1]["name"] == "repro_unclear":
                         break
-        except Deadline:
-            self.step(kind, "timeout", b"", start)
+        except Deadline as late:
+            self.step(kind, "timeout", late.output, start)
         except Refused as error:
             self.step(str(error), "fail", b"", start)
         except (OSError, ValueError, subprocess.SubprocessError):

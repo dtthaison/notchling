@@ -384,7 +384,13 @@ fn app_reads(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Arc<dyn G
         app_ids(store, layout),
         Arc::new(VaultKeys::new(wired.vault.clone(), app_ids(store, layout))),
         Arc::new(Https),
-    );
+    )
+    .with_grants(github_app_wiring::saved_grants(
+        store.clone(),
+        &layout.data_dir,
+        layout.home(),
+        &crate::github_watch::read::READS_OF_CI,
+    ));
     Arc::new(AppRead::app(Arc::new(tokens)))
 }
 
@@ -413,22 +419,18 @@ fn shadow_apps(
     layout: &Layout,
 ) -> crate::delivery_train::shadow_sweep::ShadowApps {
     let ids = app_ids(store, layout);
-    let lookup = store.clone();
-    let orgs = Organizations::new(&layout.data_dir).with_home(&layout.home());
-    let home = layout.home();
-    let data_dir = layout.data_dir.clone();
+    let granted = github_app_wiring::saved_grants(
+        store.clone(),
+        &layout.data_dir,
+        layout.home(),
+        &notchling_work::delivery::train::github::READS_OF_RESULTS,
+    );
     Arc::new(move |project| {
         let app = ids(project)?;
-        let row = lookup.project_repo(project).ok().flatten()?;
-        let org = github_app_wiring::organization_of(&orgs, &home, Path::new(&row.root));
-        let owner = row.repo.split('/').next().unwrap_or_default();
         Some(crate::delivery_train::shadow_sweep::ShadowApp {
             id: app.id,
             key: app.key,
-            results: crate::delivery_train::shadow_sweep::results_granted(
-                &notchling_work::github::installs::rows(&data_dir, &org),
-                owner,
-            ),
+            results: granted(project),
         })
     })
 }

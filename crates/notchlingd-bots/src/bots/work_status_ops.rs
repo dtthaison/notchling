@@ -1,7 +1,8 @@
 use super::{refusal, VerifyOps};
+use crate::bots_acts::change_asks::{would_apply, would_ask};
 use crate::bots_ops::{bad, refuse, store_error, text_of};
 use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
-use crate::setup_cards::{fact, session_of, shown};
+use crate::setup_cards::{dry_run, fact, session_of, shown};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, BOT_CHANGE};
 use notchling_local_api::{ops, ApiError, Caller};
@@ -55,6 +56,9 @@ impl VerifyOps {
         let was = store.work_status_on(&target.project).map_err(store_error)?;
         let repo = target.repo.full();
         if on == was || !on {
+            if dry_run(args) {
+                return Ok(would_apply(ops::BOTS_WORK_STATUS_SET));
+            }
             store
                 .put_work_status(&target.project, on)
                 .map_err(store_error)?;
@@ -65,26 +69,27 @@ impl VerifyOps {
         let apply_args = json!({"project": target.project, "on": true, "was": was});
         let digest = sha256_hex(apply_args.to_string().as_bytes());
         let (reason, expires_in_ms, key) = options(args);
-        let opened = consent.open(
-            caller,
-            Opening {
-                kind: BOT_CHANGE,
-                target: format!("work-status:{}", target.project),
-                change: json!({"action": BotChangeAction::WorkStatus,
-                    "apply": {"op": ops::BOTS_WORK_STATUS_APPLY, "args": apply_args}}),
-                facts: json!([fact(
-                    BotChangeAction::WorkStatus.line(),
-                    json!({"project": target.project})
-                )]),
-                request: json!({"op": ops::BOTS_WORK_STATUS_SET,
-                    "action": BotChangeAction::WorkStatus, "digest": digest}),
-                parts: None,
-                reason,
-                expires_in_ms,
-                key,
-                retry_of: retry_of(args),
-            },
-        )?;
+        let opening = Opening {
+            kind: BOT_CHANGE,
+            target: format!("work-status:{}", target.project),
+            change: json!({"action": BotChangeAction::WorkStatus,
+                "apply": {"op": ops::BOTS_WORK_STATUS_APPLY, "args": apply_args}}),
+            facts: json!([fact(
+                BotChangeAction::WorkStatus.line(),
+                json!({"project": target.project})
+            )]),
+            request: json!({"op": ops::BOTS_WORK_STATUS_SET,
+                "action": BotChangeAction::WorkStatus, "digest": digest}),
+            parts: None,
+            reason,
+            expires_in_ms,
+            key,
+            retry_of: retry_of(args),
+        };
+        if dry_run(args) {
+            return would_ask(consent, ops::BOTS_WORK_STATUS_SET, &opening);
+        }
+        let opened = consent.open(caller, opening)?;
         Ok(shown(consent, opened.row()))
     }
 

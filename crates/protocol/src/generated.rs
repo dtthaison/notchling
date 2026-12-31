@@ -2357,7 +2357,7 @@ pub struct WorkProgress {
     /// The board group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
-    /// The build step: writing, checking_repro, checking, fixing, step_up, reviewing, re_reviewing, publishing, ci, ready, limit, budget, wip, no_machine, vault_off, needs_network, ci_red, too_big, protected, repro_unclear or review_split. A word the phone doesn't know is shown as no step.
+    /// The build step: writing, checking_repro, checking, fixing, step_up, reviewing, re_reviewing, publishing, ci, ready, limit, budget, wip, no_machine, vault_off, needs_network, unsaved, ci_red, too_big, protected, repro_unclear or review_split. A word the phone doesn't know is shown as no step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

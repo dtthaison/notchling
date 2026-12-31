@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
 pub const BODY_MAX: usize = 60_000;
+const BRANCH_SLUG_MAX: usize = 40;
 const ZWJ: &str = "\u{200d}";
 const WORDS: &str = include_str!("../../../../locales/en/mac/bots-publish.ftl");
 
@@ -52,6 +53,29 @@ pub fn valid_branch(branch: &str, issue: u64) -> bool {
                         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
             })
     })
+}
+
+pub fn branch_name(issue: u64, title: &str) -> String {
+    let mut slug = String::new();
+    for c in title.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    slug.truncate(BRANCH_SLUG_MAX);
+    match slug.trim_end_matches('-') {
+        "" => format!("agent/{issue}-issue"),
+        slug => format!("agent/{issue}-{slug}"),
+    }
+}
+
+pub fn check_names(branch: &str, issue: u64, issue_title: &str) -> Result<(), Failure> {
+    if !valid_branch(branch, issue) {
+        return Err(Failure::Refused("bad_branch"));
+    }
+    title(issue_title).map(|_| ())
 }
 
 pub fn valid_base(base: &str) -> bool {
