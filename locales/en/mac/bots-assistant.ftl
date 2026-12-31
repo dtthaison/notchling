@@ -85,6 +85,8 @@ bots-assistant-back = The limit has reset. Back on { $brain }.
 bots-assistant-brain = { $tool } ({ $account })
 # Why a message to a bot was refused: every brain it may use is at its usage limit.
 bots-assistant-brain-held = Every brain this bot may use is at its limit.
+# Why a message to a bot was refused: this chat read private text, so only Claude Code may answer in it, and Claude Code is at its usage limit. $time is when the limit resets, such as "3:00 PM" or "Tue 3:00 PM". "New Chat" is the name of a button. Claude Code is a product name.
+bots-assistant-brain-held-private = This chat read private text, so only Claude Code can answer here, and it's at its limit until { $time }. Try again then, or start a New Chat.
 # Why a message to a bot was refused: no tool is turned on for it in the Delegation settings.
 bots-assistant-no-brain = This bot has no brain on in Delegation.
 # Why a message to a bot was refused: Notchling could not read the bot's brains from Delegation in time.

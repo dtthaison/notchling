@@ -103,9 +103,9 @@ pub fn bind_brain(
     broker.bind_events(Events::new(emit, salt));
     let exe = brain_exe(std::env::var_os(BRAIN_ENV))?;
     let weak = Arc::downgrade(personal);
-    broker.bind_tainted(Arc::new(move |organization: &str, bot: &str| {
+    broker.bind_tainted(Arc::new(move |organization: &str, bot: &str, marks| {
         weak.upgrade()
-            .is_none_or(|p| p.taint_live_runs(organization, bot))
+            .is_none_or(|p| p.mark_live_runs(organization, bot, marks))
     }));
     let procs = Procs::default();
     let prompts = layout.data_dir.join("bots").join("prompts");

@@ -302,12 +302,13 @@ fn a_run_that_read_outside_text_stays_marked_in_the_resumed_conversation() {
         false,
     );
     let home = home_of("assistant");
-    let told: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+    let told: Arc<Mutex<Vec<(String, String, RunMarks)>>> = Arc::default();
     let sink = told.clone();
-    r.broker.bind_tainted(Arc::new(move |o: &str, b: &str| {
-        sink.lock().expect("told").push((o.into(), b.into()));
-        true
-    }));
+    r.broker
+        .bind_tainted(Arc::new(move |o: &str, b: &str, marks| {
+            sink.lock().expect("told").push((o.into(), b.into(), marks));
+            true
+        }));
     let marks = SessionMarks::new(&r.data.join("bots"), "Personal", "assistant");
     let chat = |turn: &'static str, resume: Option<&'static str>, marks: RunMarks| TurnStart {
         resume,
@@ -331,7 +332,11 @@ fn a_run_that_read_outside_text_stays_marked_in_the_resumed_conversation() {
     assert_eq!(run_of(&r, 960).map(|(t, _)| t), Some(true));
     assert_eq!(
         *told.lock().expect("told"),
-        vec![("Personal".to_string(), "assistant".to_string())]
+        vec![(
+            "Personal".to_string(),
+            "assistant".to_string(),
+            RunMarks::GUARDED
+        )]
     );
     r.broker.end_turn(&home, TOKEN_OF_RUN);
     assert_eq!(run_of(&r, 960), None);
@@ -381,8 +386,9 @@ fn text_is_kept_back_and_logged_when_the_memory_mark_or_the_gate_cannot_be_saved
     let sink = logged(&r);
     let saves = Arc::new(Mutex::new(false));
     let can = saves.clone();
-    r.broker
-        .bind_tainted(Arc::new(move |_: &str, _: &str| *can.lock().expect("can")));
+    r.broker.bind_tainted(Arc::new(move |_: &str, _: &str, _| {
+        *can.lock().expect("can")
+    }));
     let read = |pid: u32| {
         let (bot, tool) = ("assistant", "read_email");
         r.broker
@@ -815,7 +821,11 @@ fn text_handed_to_a_run_marks_its_session_or_is_kept_back() {
             .text_given("Personal", "assistant", RunMarks::GUARDED)
             .map_err(|e| e.code)
     };
-    assert_eq!(give(), Ok(()));
+    assert_eq!(give(), Err(GUARD_UNSAVED));
+    let clean = r
+        .broker
+        .text_given("Personal", "assistant", RunMarks::default());
+    assert!(clean.is_ok());
     begin(&r, &home, chat("t1", Some("s-1"), RunMarks::default()));
     let folder = r.data.join("bots").join("session-marks");
     std::fs::write(&folder, "").expect("a file where the marks go");

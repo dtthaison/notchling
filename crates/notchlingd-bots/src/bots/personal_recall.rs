@@ -15,6 +15,7 @@ use notchling_work::bots::personal::BotHome;
 use serde_json::{json, Value};
 
 use super::{PersonalOps, Shared};
+use crate::bots_fence::{self, BotRunFence};
 use crate::bots_ops::{bad, text_of};
 use crate::setup_cards::shown;
 use notchling_locale as t;
@@ -25,6 +26,7 @@ const EMBED_BACKOFF_MS: i64 = 600_000;
 
 pub struct RecallState {
     source: OnceLock<RecallSource>,
+    fence: OnceLock<BotRunFence>,
     boot: String,
     searching: Mutex<()>,
     embed_after: Mutex<i64>,
@@ -38,6 +40,7 @@ impl Default for RecallState {
             .unwrap_or_default();
         RecallState {
             source: OnceLock::new(),
+            fence: OnceLock::new(),
             boot: format!("{}-{nanos}", std::process::id()),
             searching: Mutex::new(()),
             embed_after: Mutex::new(0),
@@ -90,6 +93,21 @@ fn mode(hybrid: bool) -> &'static str {
 }
 
 impl PersonalOps {
+    #[cfg(test)]
+    pub(crate) fn bind_fence(&self, fence: BotRunFence) {
+        let _ = self.recall_state.fence.set(fence);
+    }
+
+    pub(super) fn reader(&self, caller: &Caller) -> Option<(String, String)> {
+        if caller.tier == Tier::App {
+            return None;
+        }
+        match self.recall_state.fence.get() {
+            Some(fence) => fence.bot_of(caller.pid?),
+            None => bots_fence::bot_of(caller),
+        }
+    }
+
     pub fn bind_recall(&self, source: RecallSource) {
         let _ = self.recall_state.source.set(source);
     }
@@ -144,12 +162,12 @@ impl PersonalOps {
         runs
     }
 
-    pub fn taint_live_runs(&self, organization: &str, bot: &str) -> bool {
+    pub fn mark_live_runs(&self, organization: &str, bot: &str, marks: RunMarks) -> bool {
         let Ok(home) = BotHome::new(&self.data, organization, bot) else {
             return false;
         };
         let r = Recall::new(&home);
-        let marks = [notchling_work::bots::personal::episodes::MARK_TAINTED.to_string()];
+        let marks = marks.marks();
         self.live_runs(&home)
             .iter()
             .all(|run| r.note_read(run, &marks, (self.now)()).is_ok())
@@ -207,35 +225,29 @@ impl PersonalOps {
             .ok_or_else(|| bad("This bot has no conversation now.").with_reason("chat_not_found"))
     }
 
-    fn text_given(
-        &self,
-        caller: &Caller,
-        home: &BotHome,
-        marks: &[String],
-    ) -> Result<(), ApiError> {
-        let Some(broker) = self.broker.get().filter(|_| caller.tier != Tier::App) else {
-            return Ok(());
-        };
-        let marks = RunMarks::from_marks(marks);
-        broker
-            .text_given(home.organization(), home.bot(), marks)
-            .map_err(|e| crate::bots_gateway::withheld(&e))
+    fn reader_home(&self, caller: &Caller) -> Option<BotHome> {
+        let (organization, bot) = self.reader(caller)?;
+        BotHome::new(&self.data, &organization, &bot).ok()
     }
 
     fn memory_search(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let (home, _) = self.open(caller, args)?;
         let query = text_of(args, "query").ok_or_else(|| bad(SEARCH_USAGE))?;
         let since = args.get("since").and_then(Value::as_i64);
-        let runs = match text_of(args, "run") {
-            Some(run) if caller.tier == Tier::App => vec![run.to_string()],
-            _ => self.live_runs(&home),
+        let (reader, runs) = match (text_of(args, "run"), self.reader_home(caller)) {
+            (Some(run), _) if caller.tier == Tier::App => (home.clone(), vec![run.to_string()]),
+            (_, Some(reader)) => {
+                let runs = self.live_runs(&reader);
+                (reader, runs)
+            }
+            _ => (home.clone(), Vec::new()),
         };
         let _held = self
             .recall_state
             .searching
             .lock()
             .map_err(|_| ApiError::internal("lock"))?;
-        let r = Recall::new(&home);
+        let r = Recall::new(&reader);
         if runs
             .iter()
             .any(|run| r.searches(run) >= recall::MAX_SEARCHES)
@@ -247,7 +259,6 @@ impl PersonalOps {
         }
         let embed = self.recall_embed();
         let found = Recall::search_in(self.recall_view(&home), query, since, embed.as_deref());
-        self.text_given(caller, &home, &found.marks)?;
         for run in &runs {
             r.note_read(run, &found.marks, (self.now)())
                 .map_err(|e| recall_refused(&e))?;
@@ -295,12 +306,6 @@ impl PersonalOps {
         let threads = Threads::new(&home);
         let text = threads.get(&chat);
         let marks = threads.marks(&chat);
-        self.text_given(caller, &home, &marks)?;
-        let r = Recall::new(&home);
-        for run in self.live_runs(&home) {
-            r.note_read(&run, &marks, (self.now)())
-                .map_err(|e| recall_refused(&e))?;
-        }
         Ok(
             json!({"bot": home.bot(), "chat": chat, "text": recall::frame_marked(&text, &marks),
             "marks": marks, "max": threads::MAX_CHARS}),
@@ -328,7 +333,7 @@ impl PersonalOps {
                 })
                 .unwrap_or_default()
         } else {
-            self.run_marks(&home)
+            self.written_with(caller, &home)
         };
         if caller.tier != Tier::App && !marks.is_empty() {
             let apply = json!({"op": ops::BOTS_MEMORY_NOTES_SET, "args": {
@@ -352,10 +357,21 @@ impl PersonalOps {
         Ok(json!({"bot": home.bot(), "chat": chat, "text": kept, "marks": marks}))
     }
 
+    pub(super) fn written_with(&self, caller: &Caller, home: &BotHome) -> Vec<String> {
+        match self.reader_home(caller) {
+            _ if caller.tier == Tier::App => Vec::new(),
+            Some(writer) => self.run_marks(&writer),
+            None => self.run_marks(home),
+        }
+    }
+
     fn run_marks(&self, home: &BotHome) -> Vec<String> {
         let runs = self.live_runs(home);
         let ids: Vec<&str> = runs.iter().map(String::as_str).collect();
         let mut marks = Recall::new(home).read_marks(&ids);
+        if let Some(broker) = self.broker.get() {
+            marks.extend(broker.turn_marks(home.organization(), home.bot()).marks());
+        }
         if let Ok(conv) = self.conversation(home) {
             if let Ok(c) = conv.lock() {
                 if let Some(t) = c.running() {

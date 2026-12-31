@@ -366,13 +366,14 @@ fn a_chat_an_older_machine_can_not_guard_goes_on_here_from_its_log_and_says_so()
     let ops = installed(&d.0, spawn);
     let old = OldMachine::new(answer());
     ops.bind_reach(Arc::new(OldReach(old.clone(), d.0.clone())));
-    let here = Arc::new(FakeSpawner::new(vec![vec![
+    let answer_here = vec![
         BrainEvent::Accepted {
             session: Some("s-here".into()),
         },
         BrainEvent::Text("Here.".into()),
         BrainEvent::Done,
-    ]]));
+    ];
+    let here = Arc::new(FakeSpawner::new(vec![answer_here; 4]));
     ops.bind_spawner(here.clone());
     let told: Arc<Mutex<Vec<runner::BotNotice>>> = Arc::default();
     let sink = told.clone();
@@ -389,11 +390,27 @@ fn a_chat_an_older_machine_can_not_guard_goes_on_here_from_its_log_and_says_so()
     assert_eq!(next["turn"]["state"], "answered", "{next}");
     assert_eq!(next["turn"]["reply"], "Here.");
     assert_eq!(old.starts.lock().expect("starts").len(), 1);
-    let prompts = here.prompts.lock().expect("prompts");
+    let prompts = here.sent();
     assert_eq!(prompts.len(), 1);
     assert!(prompts[0].0.contains("Hi."), "{}", prompts[0].0);
     assert_eq!(prompts[0].1, None);
-    let told = told.lock().expect("told");
-    assert_eq!(told.len(), 1);
-    assert_eq!(told[0].id, "bot-reach:personal/assistant:marks_unknown");
+    let notices = || -> Vec<String> {
+        let told = told.lock().expect("told");
+        told.iter().map(|n| n.id.clone()).collect()
+    };
+    let notice = "bot-reach:personal/assistant:marks_unknown";
+    assert_eq!(notices(), [notice]);
+    for text in ["three", "four"] {
+        assert_eq!(say(text)["turn"]["reply"], "Here.");
+    }
+    let resumed: Vec<Option<String>> = here.sent().into_iter().map(|(_, s)| s).collect();
+    let known = Some("s-here".to_string());
+    assert_eq!(resumed, [None, known.clone(), known]);
+    assert_eq!(notices(), [notice], "once per chat");
+    let bot = Value::from_iter([("bot", "assistant")]);
+    ops.call(&app(), ops::BOTS_CHAT_NEW, &bot)
+        .expect("new chat");
+    assert_eq!(say("five")["turn"]["reply"], "Hi.");
+    assert_eq!(say("six")["turn"]["reply"], "Here.");
+    assert_eq!(notices(), [notice, notice], "again in the next chat");
 }

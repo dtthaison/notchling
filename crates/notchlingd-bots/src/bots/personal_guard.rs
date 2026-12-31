@@ -108,13 +108,30 @@ impl Guard {
     }
 
     fn note_read(&self, turn: &Turn, marks: RunMarks) -> bool {
-        let outside = RunMarks {
-            private: false,
-            ..marks
-        };
         Recall::new(&self.home)
-            .note_read(&turn.id, &outside.marks(), turn.started)
+            .note_read(&turn.id, &marks.marks(), turn.started)
             .is_ok()
+    }
+
+    pub(crate) fn leaves(&self, turn: &str, resume: Option<&str>) -> Result<(), Unsaved> {
+        self.marks.leave(turn, resume).map_err(|_| {
+            self.log(GuardStep::StartRefused);
+            Unsaved
+        })
+    }
+
+    pub(crate) fn is_back(&self, turn: &str, resume: Option<&str>) {
+        if self.marks.back(turn, resume).is_err() {
+            self.log(GuardStep::CleanUpFailed);
+        }
+    }
+
+    pub(crate) fn is_lost(&self, turn: &str, resume: Option<&str>) {
+        let session = resume.map(|s| MarkKey::Session(s.to_string()));
+        let kept = session.is_none_or(|key| self.marks.add(&key, RunMarks::OUTSIDE).is_ok());
+        if kept {
+            self.is_back(turn, resume);
+        }
     }
 
     pub(super) fn opened(&self, turn: &str, session: &str) {

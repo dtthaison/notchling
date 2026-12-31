@@ -239,6 +239,10 @@ pub mod words {
             ASSISTANT_BRAIN_HELD.get()
         }
 
+        pub fn assistant_brain_held_private(time: &str) -> String {
+            crate::format(Text(0xa243d5df), &[Arg::Str(time)])
+        }
+
         pub const ASSISTANT_NO_BRAIN: Text = Text(0xc899dd83);
 
         pub fn assistant_no_brain() -> &'static str {
@@ -1162,6 +1166,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-assistant-back", Body::Parts(&[Part::Lit("The limit has reset. Back on "), Part::Str(0), Part::Lit(".")])),
         ("bots-assistant-brain", Body::Parts(&[Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit(")")])),
         ("bots-assistant-brain-held", Body::Plain("Every brain this bot may use is at its limit.")),
+        ("bots-assistant-brain-held-private", Body::Parts(&[Part::Lit("This chat read private text, so only Claude Code can answer here, and it's at its limit until "), Part::Str(0), Part::Lit(". Try again then, or start a New Chat.")])),
         ("bots-assistant-no-brain", Body::Plain("This bot has no brain on in Delegation.")),
         ("bots-assistant-brain-unavailable", Body::Plain("Couldn't reach the bot's brains. Try again.")),
         ("bots-assistant-guard-unsaved", Body::Plain("Couldn't note that this chat read outside text, so the bot didn't start. Check your free disk space, then try again.")),

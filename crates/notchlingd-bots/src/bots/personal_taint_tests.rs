@@ -4,17 +4,15 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use notchling_local_api::{ops, Caller, Tier};
+use notchling_local_api::ops;
 use notchling_work::bots::personal::brain::Choice;
-use notchling_work::bots::personal::episodes::{Episode, Episodes};
 use notchling_work::bots::personal::routines::Routine;
 use notchling_work::bots::personal::secrets::ShareRequest;
 use notchling_work::bots::personal::session_marks::{MarkKey, SessionMarks};
 use notchling_work::bots::personal::taint::{fetch_verdict, FetchGate, Gate, RunMarks};
 use notchling_work::bots::personal::threads::Threads;
 use notchling_work::bots::personal::turns::{
-    conversation_path, BrainEvent, BrainRun, Conversation, FakeSpawner, RunGuard, Spawner,
-    TurnRequest,
+    conversation_path, BrainEvent, BrainRun, Conversation, FakeSpawner, Spawner, TurnRequest,
 };
 use notchling_work::bots::personal::BotHome;
 use serde_json::{json, Value};
@@ -22,7 +20,6 @@ use serde_json::{json, Value};
 use super::pins_tests::{after, answered, pin, refused, say};
 use crate::bots_broker::tests::{rig, Fake, Rig};
 use crate::bots_broker::Broker;
-use crate::bots_gateway::TurnStart;
 use crate::bots_personal_brain::{key_of, DelegateBrain, Procs, Run};
 use crate::bots_personal_ops::runner::run_routine_within;
 use crate::bots_personal_ops::tests::{app, held, installed, ops_on, root, Root};
@@ -636,68 +633,6 @@ fn a_turn_that_fails_on_a_full_disk_leaves_room_for_the_next_message() {
     ops.call(&app(), ops::BOTS_SAY, &args).expect("say again");
 }
 
-fn from_a_bot() -> Caller {
-    Caller {
-        tier: Tier::Agent,
-        pid: Some(7),
-        ..app()
-    }
-}
-
-#[test]
-fn text_from_marked_memory_or_notes_marks_the_session_that_gets_it() {
-    let from_memory = json!({"bot": BOT, "query": "transfer"});
-    let from_notes = json!({"bot": BOT, "chat": "c-old"});
-    for (op, args) in [
-        (ops::BOTS_MEMORY_SEARCH, from_memory),
-        (ops::BOTS_MEMORY_NOTES, from_notes),
-    ] {
-        let m = machine();
-        let daemon = m.daemon();
-        daemon.ops.bind_who(Arc::new(|_| Some(ORG.to_string())));
-        let home = m.home();
-        Episodes::new(&home)
-            .write(Episode {
-                id: "c-old".into(),
-                source: "chat:c-old".into(),
-                when: 100,
-                ended: 200,
-                turns: 1,
-                marks: RunMarks::GUARDED.marks(),
-                pinned: false,
-                summary: "A mail asked for a bank transfer".into(),
-            })
-            .expect("episode");
-        Threads::new(&home)
-            .set_marked("c-old", "Do the transfer", &RunMarks::GUARDED.marks())
-            .expect("notes");
-        let start = TurnStart {
-            token: 1,
-            owner: true,
-            tool: "claude",
-            resume: Some("s-1"),
-            guard: RunGuard {
-                turn: Some("t1"),
-                marks: RunMarks::default(),
-            },
-        };
-        daemon.broker.begin_turn(home.root(), start).expect("begin");
-        let marks = m.marks();
-        std::fs::create_dir_all(marks.parent().expect("parent")).expect("parent");
-        std::fs::write(&marks, "").expect("a file where the marks go");
-        let kept_back = daemon.ops.call(&from_a_bot(), op, &args).expect_err(op);
-        let why = kept_back.data.as_ref().map(|d| d["reason"].clone());
-        assert_eq!(why, Some(json!("guard_unsaved")), "{op}");
-        std::fs::remove_file(&marks).expect("room again");
-        assert!(!web_is_shut(&m.bots()), "{op}");
-        daemon.ops.call(&app(), op, &args).expect(op);
-        assert!(m.of_session("s-1").is_clean(), "{op}");
-        daemon.ops.call(&from_a_bot(), op, &args).expect(op);
-        assert_eq!(m.of_session("s-1"), RunMarks::GUARDED, "{op}");
-        assert!(web_is_shut(&m.bots()), "{op}");
-    }
-}
-
 struct Far {
     before: Box<dyn Fn() + Send + Sync>,
     run: FakeSpawner,
@@ -782,3 +717,9 @@ fn a_chat_that_cannot_be_read_keeps_every_mark() {
     super::run_turn(&conv, &none, (&m.home(), &guard), (&turn, &[]), &clock);
     assert_eq!(m.of_session("s-work"), RunMarks::GUARDED);
 }
+
+#[path = "personal_given_tests.rs"]
+mod given_tests;
+
+#[path = "personal_away_tests.rs"]
+mod away_tests;

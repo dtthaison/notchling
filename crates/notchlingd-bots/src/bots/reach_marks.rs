@@ -2,7 +2,7 @@ use notchling_work::bots::personal::brain::Choice;
 use notchling_work::bots::personal::gateway::has_gate;
 use notchling_work::bots::personal::reach::told_marks;
 use notchling_work::bots::personal::taint::RunMarks;
-use notchling_work::bots::personal::turns::BrainEvent;
+use notchling_work::bots::personal::turns::{BrainEvent, TurnRequest};
 use serde_json::{json, Value};
 
 use crate::bots_checks::Fleet;
@@ -12,7 +12,14 @@ pub(crate) const MARKS_UNKNOWN: &str = "marks_unknown";
 pub(super) const TIMED_OUT: &str = "brain_timeout";
 const AFTER_THE_RUN: [&str; 3] = [TIMED_OUT, "brain_failed", "brain_output"];
 
-pub(super) fn known_by(fleet: &dyn Fleet, node: &str) -> Result<(), String> {
+fn gated(pick: Option<&Choice>) -> bool {
+    pick.is_none_or(|pick| has_gate(&pick.tool))
+}
+
+pub(super) fn known_by(fleet: &dyn Fleet, node: &str, req: &TurnRequest<'_>) -> Result<(), String> {
+    if req.guard.marks.is_clean() || !gated(req.pick) {
+        return Ok(());
+    }
     let known = match fleet.call(node, NODE_BOT_STATUS, json!({"marks": true})) {
         Ok(reply) if reply["marks"] == json!(true) => return Ok(()),
         Ok(_) => MARKS_UNKNOWN.to_string(),
@@ -48,24 +55,24 @@ pub(super) enum Told {
 }
 
 pub(super) struct Teller {
-    gated: bool,
+    unknown: Option<RunMarks>,
     told: bool,
 }
 
 impl Teller {
-    pub(super) fn new(pick: Option<&Choice>) -> Teller {
+    pub(super) fn new(pick: Option<&Choice>, sent: RunMarks) -> Teller {
         Teller {
-            gated: pick.is_none_or(|pick| has_gate(&pick.tool)),
+            unknown: gated(pick).then_some(sent.and(RunMarks::OUTSIDE)),
             told: false,
         }
     }
 
     pub(super) fn hear(&mut self, event: &BrainEvent) -> Told {
         let first = !std::mem::replace(&mut self.told, true);
-        match event {
-            BrainEvent::Marks(marks) if marks.is_clean() => Told::Skip,
-            BrainEvent::Marks(_) => Told::Pass,
-            _ if first && self.gated && may_have_read(event) => Told::First(RunMarks::GUARDED),
+        match (event, self.unknown) {
+            (BrainEvent::Marks(marks), _) if marks.is_clean() => Told::Skip,
+            (BrainEvent::Marks(_), _) => Told::Pass,
+            (_, Some(marks)) if first && may_have_read(event) => Told::First(marks),
             _ => Told::Pass,
         }
     }

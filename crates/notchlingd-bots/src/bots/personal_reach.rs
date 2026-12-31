@@ -8,15 +8,17 @@ use notchling_engine::consent::BotChangeAction;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use notchling_locale as t;
 use notchling_work::bots::personal::reach::{
-    self, check_pin, load_notes, load_pin, notes_path, pin_path, place, save_notes, FellBack, Pin,
-    Place,
+    self, check_pin, load_notes, load_pin, notes_path, pin_path, place, save_notes, FellBack,
+    Notes, Pin, Place,
 };
 use notchling_work::bots::personal::routines::RUN_DEADLINE_MS;
+use notchling_work::bots::personal::taint::GUARD_UNSAVED;
 use notchling_work::bots::personal::turns::{BrainRun, Spawner, TurnRequest};
 use notchling_work::bots::personal::BotHome;
 use serde_json::{json, Value};
 
 use super::runner::{BotNotice, Notify};
+use super::turns::guard::Guard;
 use super::PersonalOps;
 use crate::bots_ops::Clock;
 use crate::bots_ops::{bad, refuse};
@@ -109,6 +111,8 @@ impl Placed {
     }
 }
 
+const NO_ANSWER: [&str; 2] = ["unreachable", "no_job"];
+
 const NOTICE_REASONS: [&str; 5] = [
     "bots_off",
     "not_member",
@@ -135,6 +139,8 @@ struct Placing {
     now: Clock,
     whose: (String, String),
     tell: Option<Notify>,
+    guard: Guard,
+    here: Option<Vec<String>>,
 }
 
 impl Placing {
@@ -166,23 +172,40 @@ impl Placing {
 
 impl Spawner for Placing {
     fn start(&self, req: &TurnRequest<'_>) -> Result<Box<dyn BrainRun>, String> {
-        match self.remote.start(req) {
+        let turn = req.guard.turn;
+        if turn.is_some_and(|turn| self.guard.leaves(turn, req.resume).is_err()) {
+            return Err(GUARD_UNSAVED.to_string());
+        }
+        let reason = match self.remote.start(req) {
             Ok(run) => {
                 self.note(None);
-                Ok(run)
+                return Ok(run);
             }
-            Err(reason) if reason == MARKS_UNKNOWN && req.resume.is_some() => Err(reason),
-            Err(reason) => {
-                let at = (self.now)();
-                self.tell_refused(&reason, at);
-                self.note(Some(FellBack {
-                    node: self.node.clone(),
-                    reason,
-                    at_ms: at,
-                }));
-                self.local.start(req)
+            Err(reason) => reason,
+        };
+        match turn {
+            Some(turn) if NO_ANSWER.contains(&reason.as_str()) => {
+                self.guard.is_lost(turn, req.resume);
             }
+            Some(turn) => self.guard.is_back(turn, req.resume),
+            None => {}
         }
+        let here = self.here.as_ref().filter(|_| reason == MARKS_UNKNOWN);
+        let made_here = |s: &str| here.is_some_and(|here| here.iter().any(|h| h == s));
+        if reason == MARKS_UNKNOWN && req.resume.is_some_and(|s| !made_here(s)) {
+            return Err(reason);
+        }
+        if here.is_none() {
+            let at = (self.now)();
+            self.tell_refused(&reason, at);
+            self.note(Some(FellBack {
+                node: self.node.clone(),
+                reason,
+                at_ms: at,
+                turn: turn.map(str::to_string),
+            }));
+        }
+        self.local.start(req)
     }
 
     fn stop(&self, home: &Path) -> bool {
@@ -214,6 +237,19 @@ impl PersonalOps {
         place(pin.as_ref(), &members)
     }
 
+    fn made_here(&self, home: &BotHome, fell_back: &FellBack) -> Option<Vec<String>> {
+        let first = fell_back.turn.as_ref()?;
+        if fell_back.reason != MARKS_UNKNOWN {
+            return None;
+        }
+        let conv = self.conversation(home).ok()?;
+        let c = conv.lock().ok()?;
+        let chat = c.current((self.now)());
+        let from = chat.iter().position(|t| &t.id == first)?;
+        let sessions = chat[from..].iter().flat_map(|t| t.session.clone());
+        Some(sessions.collect())
+    }
+
     pub(super) fn spawner_for(&self, home: &BotHome, limit: Duration) -> Placed {
         let local = self.spawner();
         let placed = self.place_of(home);
@@ -221,7 +257,9 @@ impl PersonalOps {
         let Some(reach) = self.reach.get() else {
             return Placed::here(local);
         };
-        let owed = load_notes(&notes).owed;
+        let Notes {
+            owed, fell_back, ..
+        } = load_notes(&notes);
         let coming = |node: &str| Homecoming {
             fleet: reach.fleet(),
             data: self.data.clone(),
@@ -235,6 +273,7 @@ impl PersonalOps {
                 ..Placed::here(local)
             };
         };
+        let here = fell_back.and_then(|fell_back| self.made_here(home, &fell_back));
         let remote = Arc::new(Remote {
             spawner: Arc::new(Placing {
                 remote: reach.spawner(home.organization(), &node, limit),
@@ -244,6 +283,8 @@ impl PersonalOps {
                 now: self.now.clone(),
                 whose: (home.organization().to_string(), home.bot().to_string()),
                 tell: self.notify.get().cloned(),
+                guard: self.guard_of(home),
+                here,
             }),
             stopped: AtomicBool::new(false),
         });

@@ -9,6 +9,7 @@ use notchling_work::bots::personal::media::thumbs::{
 use notchling_work::bots::personal::media::{
     Item, Kind, MediaError, MediaStore, Origin, Put, Trust,
 };
+use notchling_work::bots::personal::taint::RunMarks;
 use notchling_work::bots::personal::turns::{Conversation, Turn};
 use notchling_work::bots::personal::BotHome;
 use serde_json::{json, Value};
@@ -16,6 +17,7 @@ use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use super::given_ops::with_marks;
 use super::PersonalOps;
 use crate::bots_ops::{bad, text_of};
 use crate::setup_cards::shown;
@@ -164,6 +166,13 @@ fn page_refused(e: &PageError) -> ApiError {
         .with_reason(e.code()),
         PageError::NotFound => bad(PAGE_REMOVE_USAGE).with_reason(e.code()),
         _ => bad(PAGE_USAGE).with_reason(e.code()),
+    }
+}
+
+fn marks_of_item(i: &Item) -> RunMarks {
+    RunMarks {
+        private: i.private,
+        tainted: i.trust != Trust::Owner,
     }
 }
 
@@ -383,12 +392,15 @@ impl PersonalOps {
         };
         let store = self.media_of(&home);
         let items: Vec<Value> = store.list(kind).into_iter().map(item_value).collect();
-        Ok(json!({
+        let marks = store.list(kind).into_iter().map(marks_of_item);
+        let marks = marks.fold(RunMarks::default(), RunMarks::and);
+        let out = json!({
             "bot": home.bot(),
             "items": items,
             "usedBytes": store.used_bytes(),
             "maxBytes": store.max_bytes(),
-        }))
+        });
+        Ok(with_marks(caller, out, marks))
     }
 
     fn item(&self, caller: &Caller, args: &Value) -> Result<(BotHome, MediaStore, Item), ApiError> {
@@ -404,7 +416,8 @@ impl PersonalOps {
 
     fn media_get(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let (_, _, item) = self.item(caller, args)?;
-        Ok(json!({"item": item_value(&item)}))
+        let out = json!({"item": item_value(&item)});
+        Ok(with_marks(caller, out, marks_of_item(&item)))
     }
 
     fn media_read(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -418,14 +431,15 @@ impl PersonalOps {
         let chunk = store
             .read_chunk(&item.id, offset, length)
             .map_err(|e| media_refused(&e))?;
-        Ok(json!({
+        let out = json!({
             "id": item.id,
             "offset": chunk.offset,
             "total": chunk.total,
             "sha256": chunk.sha256,
             "eof": chunk.eof,
             "data": b64(&chunk.data),
-        }))
+        });
+        Ok(with_marks(caller, out, marks_of_item(&item)))
     }
 
     fn media_thumb(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -436,7 +450,8 @@ impl PersonalOps {
             .and_then(Value::as_u64)
             .and_then(|s| u32::try_from(s).ok());
         let (size, bytes) = store.thumb(&item.id, size).map_err(|e| media_refused(&e))?;
-        Ok(json!({"id": item.id, "size": size, "mime": "image/webp", "data": b64(&bytes)}))
+        let out = json!({"id": item.id, "size": size, "mime": "image/webp", "data": b64(&bytes)});
+        Ok(with_marks(caller, out, marks_of_item(&item)))
     }
 
     fn media_pin(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -588,7 +603,12 @@ impl PersonalOps {
             home.organization(),
             home.bot(),
         ));
-        Ok(json!({"bot": home.bot(), "pages": pages.rows()}))
+        let marks = match pages.rows() {
+            [] => RunMarks::default(),
+            _ => RunMarks::GUARDED,
+        };
+        let out = json!({"bot": home.bot(), "pages": pages.rows()});
+        Ok(with_marks(caller, out, marks))
     }
 
     fn page_make(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {

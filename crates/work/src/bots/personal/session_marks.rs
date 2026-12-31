@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use notchling_engine::bridge::net::crypto::sha256_hex;
+use serde::{Deserialize, Serialize};
 
 use super::home::write_synced;
 use super::taint::RunMarks;
@@ -55,7 +56,7 @@ impl LoggedTurn {
     }
 }
 
-fn keys_of(turns: &[Turn]) -> Vec<MarkKey> {
+pub fn keys_of(turns: &[Turn]) -> Vec<MarkKey> {
     turns
         .iter()
         .flat_map(|t| LoggedTurn::of(t).keys())
@@ -89,6 +90,23 @@ impl Conversation {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Saved {
+    #[serde(flatten)]
+    marks: RunMarks,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    away: Option<String>,
+}
+
+impl Saved {
+    fn all(&self) -> RunMarks {
+        match self.away {
+            Some(_) => self.marks.and(RunMarks::OUTSIDE),
+            None => self.marks,
+        }
+    }
+}
+
 enum Old {
     Gone,
     Every,
@@ -99,6 +117,14 @@ pub struct SessionMarks {
     dir: PathBuf,
     lock: PathBuf,
     old: PathBuf,
+}
+
+fn names_of(turn: &str, resume: Option<&str>) -> Vec<String> {
+    let session = resume.map(|s| MarkKey::Session(s.to_string()).name());
+    session
+        .into_iter()
+        .chain([MarkKey::Turn(turn.to_string()).name()])
+        .collect()
 }
 
 fn gone_is_fine(done: io::Result<()>) -> io::Result<()> {
@@ -138,7 +164,7 @@ impl SessionMarks {
         }
     }
 
-    fn saved(&self, name: &str) -> io::Result<Option<RunMarks>> {
+    fn saved(&self, name: &str) -> io::Result<Option<Saved>> {
         match std::fs::read(self.dir.join(name)) {
             Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -147,7 +173,8 @@ impl SessionMarks {
     }
 
     fn read(&self, name: &str) -> Option<RunMarks> {
-        self.saved(name).unwrap_or(Some(RunMarks::GUARDED))
+        self.saved(name)
+            .map_or(Some(RunMarks::GUARDED), |s| s.map(|s| s.all()))
     }
 
     fn old(&self) -> Old {
@@ -181,14 +208,55 @@ impl SessionMarks {
         let name = key.name();
         let _held = self.hold()?;
         let saved = self.saved(&name);
-        let known = saved
-            .as_ref()
-            .map_or(RunMarks::GUARDED, |s| s.unwrap_or_default());
-        let all = known.and(marks);
+        let known = match &saved {
+            Ok(saved) => saved.clone().unwrap_or_default(),
+            Err(_) => Saved {
+                marks: RunMarks::GUARDED,
+                away: None,
+            },
+        };
+        let all = Saved {
+            marks: known.marks.and(marks),
+            away: known.away.clone(),
+        };
         if saved.is_ok() && all == known {
             return Ok(());
         }
-        write_synced(&self.dir.join(name), &serde_json::to_vec(&all)?)
+        self.write(&name, &all)
+    }
+
+    fn write(&self, name: &str, saved: &Saved) -> io::Result<()> {
+        write_synced(&self.dir.join(name), &serde_json::to_vec(saved)?)
+    }
+
+    pub fn leave(&self, turn: &str, resume: Option<&str>) -> io::Result<()> {
+        let _held = self.hold()?;
+        for name in names_of(turn, resume) {
+            let known = self.saved(&name)?.unwrap_or_default();
+            let away = Some(turn.to_string());
+            let marks = known.all();
+            self.write(&name, &Saved { marks, away })?;
+        }
+        Ok(())
+    }
+
+    pub fn back(&self, turn: &str, resume: Option<&str>) -> io::Result<()> {
+        let _held = self.hold()?;
+        for name in names_of(turn, resume) {
+            let Some(known) = self.saved(&name)? else {
+                continue;
+            };
+            if known.away.as_deref() != Some(turn) {
+                continue;
+            }
+            let (marks, away) = (known.marks, None);
+            if marks.is_clean() {
+                gone_is_fine(std::fs::remove_file(self.dir.join(&name)))?;
+            } else {
+                self.write(&name, &Saved { marks, away })?;
+            }
+        }
+        Ok(())
     }
 
     pub fn start(&self, turn: &str, resume: Option<&str>, marks: RunMarks) -> io::Result<()> {

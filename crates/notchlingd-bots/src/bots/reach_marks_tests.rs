@@ -115,9 +115,18 @@ fn a_marked_chat_is_not_sent_to_a_machine_that_does_not_know_marks() {
 }
 
 #[test]
-fn an_answer_from_a_machine_that_tells_no_marks_counts_as_guarded() {
+fn a_tool_without_a_gate_is_not_sent_home_for_an_older_machine() {
     let d = dir();
-    let guarded = BrainEvent::Marks(RunMarks::GUARDED);
+    let old = OldMachine::new(answer());
+    let sent = far(&d, old.clone(), "codex", RunMarks::OUTSIDE);
+    assert_eq!(sent, Ok(answer()));
+    assert_eq!(lock(&old.starts).len(), 1);
+}
+
+#[test]
+fn an_answer_from_a_machine_that_tells_no_marks_has_what_was_sent_and_may_have_read() {
+    let d = dir();
+    let read = BrainEvent::Marks(RunMarks::OUTSIDE);
     let failed = |reason: &str| BrainEvent::Failed {
         reason: reason.into(),
     };
@@ -128,11 +137,11 @@ fn an_answer_from_a_machine_that_tells_no_marks_counts_as_guarded() {
         far(&d, OldMachine::new(events), tool, RunMarks::default()).expect("start")
     };
     let mut after = answer();
-    after.insert(0, guarded.clone());
+    after.insert(0, read.clone());
     assert_eq!(told(answer(), "claude"), after);
     assert_eq!(told(answer(), "codex"), answer());
     let late = failed("brain_timeout");
-    assert_eq!(told(vec![late.clone()], "claude"), [guarded, late]);
+    assert_eq!(told(vec![late.clone()], "claude"), [read, late]);
     for clean in [refused, failed("no_brain")] {
         assert_eq!(told(vec![clean.clone()], "claude"), [clean]);
     }

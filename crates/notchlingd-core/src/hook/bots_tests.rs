@@ -309,6 +309,23 @@ fn a_web_page_marks_its_session_before_the_page_is_let_through() {
 }
 
 #[test]
+fn a_web_search_marks_its_session_like_a_page() {
+    let s = Scratch::new("web-search");
+    let bots = s.data.join("bots");
+    let search = pre("s-1", "WebSearch", json!({"query": "the weather"}));
+    let ask = || fetch_answer(&bots, "personal/assistant", Some(&search));
+    let marks = SessionMarks::new(&bots, "personal", "assistant");
+    put_gate(&bots, &gate_of(false));
+    assert!(ask().is_none());
+    assert!(web_read(&bots, "personal", "assistant"));
+    for key in [MarkKey::Turn("t1".into()), MarkKey::Session("s-1".into())] {
+        assert_eq!(marks.of(&[key]), RunMarks::OUTSIDE);
+    }
+    put_gate(&bots, &gate_of(true));
+    assert_eq!(reason(ask()), "taint_host_not_listed");
+}
+
+#[test]
 fn a_web_page_is_kept_back_when_its_session_cannot_be_marked() {
     let s = Scratch::new("web-unsaved");
     let bots = s.data.join("bots");

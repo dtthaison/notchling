@@ -19,6 +19,8 @@ pub struct Reminder {
     pub posted: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancelled: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<String>,
 }
 
 impl Reminder {
@@ -90,6 +92,16 @@ impl Reminders {
     }
 
     pub fn add(&mut self, text: &str, at: i64, now: i64) -> Result<Reminder, ReminderError> {
+        self.add_marked(text, Vec::new(), at, now)
+    }
+
+    pub fn add_marked(
+        &mut self,
+        text: &str,
+        marks: Vec<String>,
+        at: i64,
+        now: i64,
+    ) -> Result<Reminder, ReminderError> {
         let one: String = text
             .chars()
             .map(|c| if c.is_control() { ' ' } else { c })
@@ -122,6 +134,7 @@ impl Reminders {
             created: now,
             posted: None,
             cancelled: None,
+            marks,
         };
         self.rows.push(row.clone());
         self.save()?;

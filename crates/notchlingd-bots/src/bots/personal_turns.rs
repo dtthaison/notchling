@@ -1,8 +1,10 @@
+use notchling_engine::limits::text::{self, Zone};
 use notchling_local_api::{ApiError, ErrorCode};
 use notchling_locale as t;
 use notchling_work::bots::personal::brain::{self, BrainPick, Choice, Move};
 use notchling_work::bots::personal::def::Definition;
 use notchling_work::bots::personal::episodes::Episodes;
+use notchling_work::bots::personal::gateway::has_gate;
 use notchling_work::bots::personal::journal;
 use notchling_work::bots::personal::session::SessionPlan;
 use notchling_work::bots::personal::session_marks::MarkKey;
@@ -62,6 +64,10 @@ pub(super) fn moved_of(m: &Move) -> Option<(String, Option<i64>)> {
         Move::Took { held, until } => Some((held.key(), Some(*until))),
         Move::Back => Some((String::new(), None)),
     }
+}
+
+fn clock_text(at: i64, now: i64) -> String {
+    text::clock(at as f64 / 1000.0, now as f64 / 1000.0, Zone::LOCAL)
 }
 
 fn note(home: &BotHome, turn: &Turn, step: &str, label: &str, at: i64) {
@@ -174,6 +180,11 @@ fn asked(conv: &Shared, home: &BotHome, turn: &Turn, afresh: bool) -> Option<Ask
     })
 }
 
+fn is_running(conv: &Shared, id: &str) -> bool {
+    conv.lock()
+        .is_ok_and(|c| c.get(id).is_some_and(|t| t.state == TurnState::Running))
+}
+
 fn fail(conv: &Shared, turn: &Turn, reason: &str, at: i64) {
     if let Ok(mut c) = conv.lock() {
         let _ = c.fail(&turn.id, reason, at);
@@ -253,12 +264,19 @@ fn run_turn(
         }
         return;
     };
+    let mut answered = false;
     while let Some(event) = run.next() {
         if let BrainEvent::Marks(marks) = event {
             if guard.told(&turn, resumed.as_deref(), marks).is_err() {
                 return fail(conv, &turn, GUARD_UNSAVED, clock());
             }
             continue;
+        }
+        if !std::mem::replace(&mut answered, true)
+            && event != BrainEvent::Lost
+            && is_running(conv, &turn.id)
+        {
+            guard.is_back(&turn.id, resumed.as_deref());
         }
         if let BrainEvent::Accepted { session: Some(s) } = &event {
             guard.opened(&turn.id, s);
@@ -297,23 +315,28 @@ impl PersonalOps {
         def: &Definition,
         pooled: Option<&Pooled>,
         last: Option<&str>,
-        now: i64,
+        (private, now): (bool, i64),
     ) -> Result<Picked, ApiError> {
         let Some((all, holds)) = pooled else {
             return Ok(Picked::default());
         };
-        let all = brain::narrow(all, &def.brain);
+        let mut all = brain::narrow(all, &def.brain);
+        let private = private && all.iter().any(|pick| has_gate(&pick.tool));
+        if private {
+            all.retain(|pick| has_gate(&pick.tool));
+        }
+        let held = |until: i64| match private {
+            true => t::bots::assistant_brain_held_private(&clock_text(until, now)),
+            false => t::bots::assistant_brain_held().to_string(),
+        };
         match brain::pick(&all, holds, last, now) {
             BrainPick::Use { choice, moved } => Ok(Picked {
                 spare: brain::spare(&all, holds, &choice, now),
                 first: Some((*choice, *moved)),
             }),
-            BrainPick::Wait { until } => Err(ApiError::new(
-                ErrorCode::Forbidden,
-                t::bots::assistant_brain_held(),
-            )
-            .with_reason("brain_held")
-            .with_field("resetAt", json!(until))),
+            BrainPick::Wait { until } => Err(ApiError::new(ErrorCode::Forbidden, held(until))
+                .with_reason("brain_held")
+                .with_field("resetAt", json!(until))),
             BrainPick::NoBrain => Err(ApiError::new(
                 ErrorCode::Forbidden,
                 t::bots::assistant_no_brain(),

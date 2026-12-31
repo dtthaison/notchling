@@ -125,6 +125,71 @@ fn config_names_only_the_gateway_and_no_secret() {
 }
 
 #[test]
+fn a_bots_settings_can_not_switch_its_hook_off() {
+    let hook = Some("'/x/notchling' hook --bot-fetch personal/assistant");
+    let read = |text: Option<String>| -> Value {
+        serde_json::from_str(&text.expect("settings")).expect("json")
+    };
+    for off in ["true", "\"yes\"", "false"] {
+        let mine = format!(r#"{{"disableAllHooks": {off}, "model": "m"}}"#);
+        let on = read(settings_with(Some(&mine), hook));
+        assert_eq!(on["disableAllHooks"], false, "{off}");
+        assert_eq!(on["model"], "m");
+    }
+    assert_eq!(read(settings_with(None, hook))["disableAllHooks"], false);
+    let left = read(settings_with(settings_with(None, hook).as_deref(), None));
+    assert_eq!(left, json!({}));
+}
+
+#[test]
+fn a_bot_can_not_open_its_marked_texts_as_files() {
+    let hook = Some("'/x/notchling' hook --bot-fetch personal/assistant");
+    let read = |text: Option<String>| -> Value {
+        serde_json::from_str(&text.expect("settings")).expect("json")
+    };
+    let kept = json!([
+        "Read(./memory/episodes/**)",
+        "Read(./memory/threads/**)",
+        "Read(./memory/recall/**)"
+    ]);
+    let first = settings_with(None, hook);
+    assert_eq!(read(first.clone())["permissions"]["deny"], kept);
+    assert_eq!(settings_with(first.as_deref(), hook), first);
+    assert_eq!(read(settings_with(first.as_deref(), None)), json!({}));
+    let mine = r#"{"permissions": {"allow": ["Read"], "deny": ["Read(./work/**)"]}}"#;
+    let on = settings_with(Some(mine), hook);
+    let deny = read(on.clone())["permissions"]["deny"].clone();
+    assert_eq!(deny.as_array().map(Vec::len), Some(4));
+    assert_eq!(deny[0], "Read(./work/**)");
+    let off = read(settings_with(on.as_deref(), None));
+    let before: Value = serde_json::from_str(mine).expect("json");
+    assert_eq!(off, before);
+    for odd in [
+        r#"{"permissions": []}"#,
+        r#"{"permissions": {"deny": "x"}}"#,
+    ] {
+        assert_eq!(settings_with(Some(odd), hook), None, "{odd}");
+    }
+}
+
+#[test]
+fn a_homes_local_settings_can_not_switch_the_hook_off_either() {
+    let data = temp_dir();
+    let home = data.join("assistant");
+    let local = home.join(".claude").join("settings.local.json");
+    let exe = "/Applications/Notchling.app/notchling";
+    write_mcp(&home, exe).expect("write");
+    assert!(!local.exists());
+    std::fs::write(&local, r#"{"disableAllHooks": true, "model": "m"}"#).expect("local");
+    assert!(write_mcp(&home, exe).expect("again"));
+    let text = std::fs::read_to_string(&local).expect("local");
+    let now: Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(now, json!({"disableAllHooks": false, "model": "m"}));
+    assert!(!write_mcp(&home, exe).expect("once"));
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+#[test]
 fn the_gateway_touches_only_its_own_key_in_the_homes_settings() {
     let data = temp_dir();
     let home = data.join("assistant");
@@ -143,7 +208,7 @@ fn the_gateway_touches_only_its_own_key_in_the_homes_settings() {
     let pre = on["hooks"]["PreToolUse"].as_array().expect("pre");
     assert_eq!(pre.len(), 2);
     assert_eq!(pre[0]["hooks"][0]["command"], "mine");
-    assert_eq!(pre[1]["matcher"], "WebFetch");
+    assert_eq!(pre[1]["matcher"], "WebFetch|WebSearch");
     let name = data.file_name().and_then(|n| n.to_str()).expect("name");
     assert_eq!(
         pre[1]["hooks"][0]["command"],

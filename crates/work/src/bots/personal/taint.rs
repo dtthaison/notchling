@@ -113,7 +113,8 @@ impl RunMarks {
     }
 }
 
-pub const FETCH_TOOL: &str = "WebFetch";
+pub const WEB_TOOLS: &str = "WebFetch|WebSearch";
+const SEARCH_TOOL: &str = "WebSearch";
 pub const FETCH_FLAG: &str = "--bot-fetch";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,8 +128,12 @@ pub struct FetchGate {
     pub resume: Option<String>,
 }
 
+fn tool_of(event: &Value) -> Option<&str> {
+    event.get("tool_name").and_then(Value::as_str)
+}
+
 pub fn is_fetch(event: &Value) -> bool {
-    event.get("tool_name").and_then(Value::as_str) == Some(FETCH_TOOL)
+    tool_of(event).is_some_and(|tool| WEB_TOOLS.split('|').any(|web| web == tool))
 }
 
 pub fn host_of(url: &str) -> String {
@@ -157,5 +162,9 @@ pub fn fetch_verdict(gate: Option<&FetchGate>, event: &Value) -> Gate {
         private: gate.private,
         tainted: gate.tainted,
     };
-    marks.web_fetch(&host_of(url), &gate.listed)
+    let host = match tool_of(event) {
+        Some(SEARCH_TOOL) => SEARCH_TOOL.to_string(),
+        _ => host_of(url),
+    };
+    marks.web_fetch(&host, &gate.listed)
 }

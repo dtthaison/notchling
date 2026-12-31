@@ -216,7 +216,7 @@ pub struct Broker {
     extra: Vec<&'static Connector>,
 }
 
-pub type TaintSink = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+pub type TaintSink = Arc<dyn Fn(&str, &str, RunMarks) -> bool + Send + Sync>;
 
 impl Broker {
     pub fn new(
@@ -319,7 +319,7 @@ impl Broker {
     fn tell_tainted(&self, ctx: &RunCtx) -> bool {
         self.tainted
             .get()
-            .is_none_or(|sink| sink(&ctx.organization, &ctx.bot))
+            .is_none_or(|sink| sink(&ctx.organization, &ctx.bot, ctx.marks))
     }
 
     pub fn with_connectors(mut self, extra: Vec<&'static Connector>) -> Broker {
@@ -504,7 +504,7 @@ impl Broker {
             masks: MaskSet::new(&[]),
         };
         ctx.masks = self.masks_for(organization, bot);
-        if ctx.marks.tainted {
+        if !ctx.marks.is_clean() {
             let _ = self.tell_tainted(&ctx);
         }
         ctx
@@ -573,9 +573,9 @@ impl Broker {
             .union(&held);
         let (masked, hits) = ctx.masks.mask_json(&result);
         ctx.hits.extend(hits);
-        let was = ctx.marks.tainted;
+        let was = ctx.marks;
         ctx.marks.after(c, c.class(tool));
-        if ctx.marks.tainted && !was && !self.tell_tainted(ctx) {
+        if ctx.marks != was && !self.tell_tainted(ctx) {
             return Err(self.guard_unsaved(GuardStep::TextWithheld));
         }
         let tainted = ctx.marks.tainted.then_some(ctx.run.as_str());

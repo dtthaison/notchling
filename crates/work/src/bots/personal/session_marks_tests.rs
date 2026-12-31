@@ -315,3 +315,44 @@ fn a_rebuilt_prompt_names_every_earlier_turn_and_a_resumed_one_its_own() {
     keys.push(turn("t4"));
     assert_eq!(c.current_keys(21), keys);
 }
+
+#[test]
+fn a_turn_that_went_away_is_marked_until_its_own_answer_is_back() {
+    let (bots, marks) = store();
+    let keys = [turn("t2"), session("s")];
+    marks.leave("t2", Some("s")).expect("leave");
+    let after_a_restart = SessionMarks::new(&bots, "personal", "assistant");
+    for key in &keys {
+        assert_eq!(after_a_restart.of(std::slice::from_ref(key)), PAGE);
+    }
+    marks.bind("t2", "s-far").expect("bind");
+    assert_eq!(marks.of(&[session("s-far")]), PAGE);
+    marks.back("t1", Some("s")).expect("another turn's answer");
+    assert_eq!(marks.of(&[session("s")]), PAGE);
+    marks.back("t2", Some("s")).expect("back");
+    assert_eq!(marks.of(&keys), CLEAN);
+    marks.leave("t3", Some("s")).expect("leave");
+    marks.start("t3", Some("s"), PAGE).expect("told");
+    marks.back("t3", Some("s")).expect("back");
+    assert_eq!(marks.of(&[turn("t3")]), PAGE);
+    assert_eq!(marks.of(&[session("s")]), PAGE);
+}
+
+#[test]
+fn a_turn_that_leaves_while_another_is_away_keeps_the_first_ones_mark() {
+    let (_bots, marks) = store();
+    marks.leave("t2", Some("s")).expect("leave");
+    marks.leave("t3", Some("s")).expect("leave");
+    marks.back("t3", Some("s")).expect("back");
+    assert_eq!(marks.of(&[session("s")]), PAGE);
+    assert_eq!(marks.of(&[turn("t3")]), CLEAN);
+}
+
+#[test]
+fn a_turn_does_not_leave_when_its_mark_can_not_be_saved() {
+    let (bots, marks) = store();
+    let dir = bots.join(MARKS_DIR).join("personal").join("assistant");
+    std::fs::create_dir_all(dir.parent().expect("parent")).expect("parent");
+    std::fs::write(&dir, "").expect("a file where the folder goes");
+    assert!(marks.leave("t1", None).is_err());
+}

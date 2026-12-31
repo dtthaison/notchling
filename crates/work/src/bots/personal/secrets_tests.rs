@@ -363,3 +363,29 @@ fn a_web_fetch_after_private_and_outside_text_goes_only_to_listed_hosts() {
     assert_eq!(fetch_verdict(Some(&both), &other), Gate::Allow);
     assert_eq!(host_of("http://[::1]:8080/a"), "::1");
 }
+
+#[test]
+fn a_web_search_after_private_and_outside_text_goes_to_no_listed_host() {
+    use super::taint::{fetch_verdict, is_fetch, FetchGate};
+    let search = json!({"tool_name": "WebSearch", "tool_input": {"query": "the board's mail"}});
+    assert!(is_fetch(&search));
+    let gate = |private, tainted| FetchGate {
+        private,
+        tainted,
+        listed: vec!["api.notion.com".into()],
+        ..FetchGate::default()
+    };
+    assert_eq!(
+        fetch_verdict(Some(&gate(true, true)), &search),
+        Gate::Deny("taint_host_not_listed")
+    );
+    assert_eq!(
+        fetch_verdict(Some(&gate(true, false)), &search),
+        Gate::Allow
+    );
+    assert_eq!(
+        fetch_verdict(Some(&gate(false, true)), &search),
+        Gate::Allow
+    );
+    assert_eq!(fetch_verdict(None, &search), Gate::Allow);
+}

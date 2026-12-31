@@ -5,7 +5,7 @@ use notchling_local_api::{ops, ApiError, Caller, ErrorCode};
 use notchling_work::bots::personal::gateway::{self, Upstream};
 use notchling_work::bots::personal::secrets::Initiator;
 use notchling_work::bots::personal::session_marks::SessionMarks;
-use notchling_work::bots::personal::taint::{RunMarks, GUARD_UNSAVED};
+use notchling_work::bots::personal::taint::{RunMarks, GUARD_NO_TOOL, GUARD_UNSAVED};
 use notchling_work::bots::personal::turns::RunGuard;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
@@ -179,12 +179,16 @@ impl Broker {
         bot: &str,
         marks: RunMarks,
     ) -> Result<(), BrokerError> {
-        match self.turn_of(organization, bot) {
-            Some(turn) if !marks.is_clean() => {
-                self.keep_marks(organization, bot, turn.token, marks)
-            }
-            _ => Ok(()),
+        if marks.is_clean() {
+            return Ok(());
         }
+        let Some(turn) = self.turn_of(organization, bot) else {
+            return Err(self.guard_unsaved(GuardStep::TextWithheld));
+        };
+        if marks.private && !turn.confined {
+            return Err(BrokerError::of(GUARD_NO_TOOL));
+        }
+        self.keep_marks(organization, bot, turn.token, marks)
     }
 
     pub fn turn_of(&self, organization: &str, bot: &str) -> Option<TurnMark> {
@@ -327,15 +331,15 @@ pub fn call_op(broker: &Broker, caller: &Caller, args: &Value) -> Result<Value, 
     broker
         .gateway_call(pid, &organization, &bot, connector, tool, arguments)
         .map(|result| json!({"result": result}))
-        .map_err(|e| withheld(&e))
+        .map_err(|e| withheld(e.code))
 }
 
-pub(crate) fn withheld(e: &BrokerError) -> ApiError {
-    let text = match e.code {
+pub(crate) fn withheld(code: &'static str) -> ApiError {
+    let text = match code {
         GUARD_UNSAVED => notchling_locale::bots::assistant_guard_text_withheld(),
         _ => "The connector call was refused.",
     };
-    ApiError::new(ErrorCode::Forbidden, text).with_reason(e.code)
+    ApiError::new(ErrorCode::Forbidden, text).with_reason(code)
 }
 
 struct Daemon;

@@ -1,6 +1,6 @@
 use super::connectors::{self, ToolClass};
 use super::home::write_atomic;
-use super::taint::{FETCH_FLAG, FETCH_TOOL};
+use super::taint::{FETCH_FLAG, WEB_TOOLS};
 use serde_json::{json, Value};
 use std::io;
 use std::path::Path;
@@ -28,6 +28,15 @@ pub fn mcp_config(exe: &str) -> String {
 pub const ENABLED_KEY: &str = "enabledMcpjsonServers";
 const HOOKS_KEY: &str = "hooks";
 const PRE_TOOL_USE: &str = "PreToolUse";
+const HOOKS_OFF_KEY: &str = "disableAllHooks";
+const LOCAL_SETTINGS_FILE: &str = ".claude/settings.local.json";
+const PERMISSIONS_KEY: &str = "permissions";
+const DENY_KEY: &str = "deny";
+const MARKED_TEXTS: [&str; 3] = [
+    "Read(./memory/episodes/**)",
+    "Read(./memory/threads/**)",
+    "Read(./memory/recall/**)",
+];
 
 pub fn settings_with(existing: Option<&str>, hook: Option<&str>) -> Option<String> {
     let mut config = match existing {
@@ -51,11 +60,47 @@ pub fn settings_with(existing: Option<&str>, hook: Option<&str>) -> Option<Strin
     } else {
         config.insert(ENABLED_KEY.to_string(), Value::Array(names));
     }
+    if hook.is_some() {
+        config.insert(HOOKS_OFF_KEY.to_string(), json!(false));
+    } else if config.get(HOOKS_OFF_KEY) == Some(&json!(false)) {
+        config.remove(HOOKS_OFF_KEY);
+    }
+    with_texts_withheld(&mut config, hook.is_some())?;
     with_fetch_hook(&mut config, hook)?;
     Some(format!(
         "{}\n",
         serde_json::to_string_pretty(&Value::Object(config)).unwrap_or_default()
     ))
+}
+
+fn with_texts_withheld(config: &mut serde_json::Map<String, Value>, on: bool) -> Option<()> {
+    if !on && !config.contains_key(PERMISSIONS_KEY) {
+        return Some(());
+    }
+    let permissions = config
+        .entry(PERMISSIONS_KEY)
+        .or_insert_with(|| json!({}))
+        .as_object_mut()?;
+    let mut deny = match permissions.get(DENY_KEY) {
+        Some(Value::Array(list)) => list.clone(),
+        None => Vec::new(),
+        Some(_) => return None,
+    };
+    let had = deny.len();
+    deny.retain(|rule| !rule.as_str().is_some_and(|r| MARKED_TEXTS.contains(&r)));
+    let ours = had > deny.len();
+    if on {
+        deny.extend(MARKED_TEXTS.map(|rule| json!(rule)));
+    }
+    if on || !deny.is_empty() {
+        permissions.insert(DENY_KEY.to_string(), Value::Array(deny));
+    } else if ours {
+        permissions.remove(DENY_KEY);
+        if permissions.is_empty() {
+            config.remove(PERMISSIONS_KEY);
+        }
+    }
+    Some(())
 }
 
 fn ours(entry: &Value) -> bool {
@@ -84,9 +129,7 @@ fn with_fetch_hook(config: &mut serde_json::Map<String, Value>, hook: Option<&st
     };
     pre.retain(|e| !ours(e));
     if let Some(command) = hook {
-        pre.push(
-            json!({"matcher": FETCH_TOOL, "hooks": [{"type": "command", "command": command}]}),
-        );
+        pre.push(json!({"matcher": WEB_TOOLS, "hooks": [{"type": "command", "command": command}]}));
     }
     if !pre.is_empty() {
         hooks.insert(PRE_TOOL_USE.to_string(), Value::Array(pre));
@@ -145,7 +188,21 @@ pub fn write_mcp(home: &Path, exe: &str) -> io::Result<bool> {
         .ok_or_else(|| io::Error::other("settings_unreadable"))?;
     let mcp = put(&home.join(MCP_FILE), &mcp_config(exe))?;
     let set = put(&home.join(SETTINGS_FILE), &settings)?;
-    Ok(mcp || set)
+    let local = keep_hooks_on(&home.join(LOCAL_SETTINGS_FILE))?;
+    Ok(mcp || set || local)
+}
+
+fn keep_hooks_on(path: &Path) -> io::Result<bool> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let Ok(Value::Object(mut config)) = serde_json::from_str::<Value>(&text) else {
+        return Ok(false);
+    };
+    if matches!(config.get(HOOKS_OFF_KEY), None | Some(Value::Bool(false))) {
+        return Ok(false);
+    }
+    config.insert(HOOKS_OFF_KEY.to_string(), json!(false));
+    let text = serde_json::to_string_pretty(&Value::Object(config)).unwrap_or_default();
+    put(path, &format!("{text}\n"))
 }
 
 pub fn remove_mcp(home: &Path) {

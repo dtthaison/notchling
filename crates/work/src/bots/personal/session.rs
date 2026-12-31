@@ -54,7 +54,7 @@ impl Conversation {
             .iter()
             .map(|t| t.id.clone())
             .collect();
-        let text = std::fs::read_to_string(&self.path).unwrap_or_default();
+        let text = super::turns::read_log(&self.path).unwrap_or_default();
         let mut kept = String::new();
         for line in text.lines() {
             let gone = serde_json::from_str::<serde_json::Value>(line)
@@ -197,7 +197,7 @@ impl Conversation {
         if plain.is_empty() {
             return Ok(gone);
         }
-        let text = std::fs::read_to_string(&self.path).unwrap_or_default();
+        let text = super::turns::read_log(&self.path).unwrap_or_default();
         let mut kept = String::new();
         let mut done: std::collections::HashSet<String> = std::collections::HashSet::new();
         for line in text.lines() {
@@ -241,7 +241,7 @@ impl Conversation {
         let mut t = self.get(id).cloned().ok_or(TurnError::NotFound)?;
         t.media = media.to_vec();
         t.sent = super::media::with_markers(&t.sent, bot, media);
-        self.save(t.clone())?;
+        self.note(t.clone());
         Ok(t)
     }
 

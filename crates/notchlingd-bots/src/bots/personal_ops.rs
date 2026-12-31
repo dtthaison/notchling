@@ -534,7 +534,8 @@ impl PersonalOps {
                 id
             };
             let last = c.moved_brain(now).map(str::to_string);
-            let picked = self.brain_for(&def, pooled.as_ref(), last.as_deref(), now)?;
+            let private = self.is_private(&home, &c, now);
+            let picked = self.brain_for(&def, pooled.as_ref(), last.as_deref(), (private, now))?;
             let t = c
                 .begin_as(&id, text, &pins, now, initiator)
                 .map_err(|e| turn_refused(&e))?;
@@ -578,22 +579,6 @@ impl PersonalOps {
         }
         (self.spawn)(Box::new(job));
         Ok(json!({"turn": turn_json(&turn)}))
-    }
-
-    fn turns(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let (home, _) = self.open(caller, args)?;
-        let conv = self.conversation(&home)?;
-        let c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
-        let limit = args
-            .get("limit")
-            .and_then(Value::as_u64)
-            .unwrap_or(50)
-            .min(500) as usize;
-        let all = c.turns();
-        let from = all.len().saturating_sub(limit);
-        let turns: Vec<Value> = all[from..].iter().map(turn_json).collect();
-        let current = c.current((self.now)()).first().map(|t| t.id.clone());
-        Ok(json!({"turns": turns, "currentFrom": current}))
     }
 
     fn new_chat(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -708,32 +693,6 @@ impl PersonalOps {
     fn memory_of(&self, home: &BotHome) -> Result<Memory, ApiError> {
         let def = personal::definition(home).map_err(|e| refused(&e))?;
         Memory::open(&self.data, home, def.memory).map_err(|e| mem_refused(&e))
-    }
-
-    fn memory_get(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let (home, _) = self.open(caller, args)?;
-        let lock = self.lock_of(&home)?;
-        let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
-        let mut mem = self.memory_of(&home)?;
-        self.sweep(&mut mem)?;
-        let foreign = mem.reconcile().map_err(|e| mem_refused(&e))?;
-        let entries: Vec<Value> = mem
-            .store
-            .entries
-            .iter()
-            .map(
-                |e| json!({"id": e.id, "core": e.core, "text": e.text, "from": e.from, "at": e.at}),
-            )
-            .collect();
-        let staged: Vec<Value> = mem
-            .store
-            .staged
-            .iter()
-            .map(
-                |e| json!({"id": e.id, "core": e.core, "text": e.text, "from": e.from, "at": e.at}),
-            )
-            .collect();
-        Ok(json!({"bot": home.bot(), "entries": entries, "staged": staged, "foreign": foreign}))
     }
 
     fn memory_write(&self, caller: &Caller, args: &Value, owner: bool) -> Result<Value, ApiError> {
@@ -923,7 +882,7 @@ impl OpGroup for PersonalOps {
         Ok(if caller.tier == Tier::App {
             out
         } else {
-            more::masked(out)
+            self.text_given(caller, more::masked(out))?
         })
     }
 }
@@ -967,6 +926,8 @@ impl Cited for PersonalOps {
 mod actions_ops;
 #[path = "personal_channels.rs"]
 pub mod channels_ops;
+#[path = "personal_given.rs"]
+mod given_ops;
 #[path = "personal_media.rs"]
 mod media_ops;
 pub(crate) use media_ops::with_media_lock;

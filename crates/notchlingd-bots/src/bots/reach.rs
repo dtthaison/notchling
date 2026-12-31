@@ -334,9 +334,7 @@ fn plain_pick(pick: Option<&Choice>) -> Option<Choice> {
 
 impl Spawner for NodeSpawner {
     fn start(&self, req: &TurnRequest<'_>) -> Result<Box<dyn BrainRun>, String> {
-        if !req.guard.marks.is_clean() {
-            marks::known_by(self.fleet.as_ref(), &self.node)?;
-        }
+        marks::known_by(self.fleet.as_ref(), &self.node, req)?;
         let home = BotHome::new(&self.data, &self.organization, req.bot)
             .map_err(|_| "bad_bot".to_string())?;
         let files: Vec<Value> = to_stage(home.pinned().map_err(|e| e.to_string())?)
@@ -377,7 +375,7 @@ impl Spawner for NodeSpawner {
             job,
             from: 0,
             queue: VecDeque::new(),
-            teller: Teller::new(req.pick),
+            teller: Teller::new(req.pick, req.guard.marks),
             done: false,
             misses: 0,
             poll: self.poll,

@@ -15,6 +15,7 @@ use notchling_work::bots::personal::digest;
 use notchling_work::bots::personal::journal;
 use notchling_work::bots::personal::routine_tick::{self, Finished};
 use notchling_work::bots::personal::routines::{self, prompt_of, Clock, Routine};
+use notchling_work::bots::personal::taint::RunMarks;
 use notchling_work::bots::personal::turns::{BrainEvent, RunGuard, Spawner, TurnRequest};
 use notchling_work::bots::personal::{self as personal, BotHome};
 
@@ -73,11 +74,13 @@ pub struct Ran {
     pub links_known: bool,
     pub timed_out: bool,
     pub refused: Vec<String>,
+    pub told: RunMarks,
 }
 
 impl Ran {
     pub fn marks(&self) -> Vec<String> {
-        taint(self.unknown || !self.read.is_empty())
+        let read = RunMarks::from_marks(&taint(self.unknown || !self.read.is_empty()));
+        self.told.and(read).marks()
     }
 }
 
@@ -89,6 +92,7 @@ struct Once {
     limit: Option<Option<i64>>,
     timed_out: bool,
     refused: Vec<String>,
+    told: RunMarks,
 }
 
 impl Once {
@@ -159,6 +163,7 @@ fn run_once(
                 match event {
                     BrainEvent::Accepted { session } => once.session = session,
                     BrainEvent::Text(s) => once.text.push_str(&s),
+                    BrainEvent::Marks(marks) => once.told = once.told.and(marks),
                     BrainEvent::Limit { reset_at } => {
                         once.limit = Some(reset_at);
                         break;
@@ -217,11 +222,13 @@ pub fn run_routine_within(
     fetched: Option<&Fetched>,
     within: Duration,
 ) -> Ran {
+    let mut told = RunMarks::default();
     let done = check_kit::run_checked(
         &prompt_of(routine),
         routines::checked(routine),
         &mut |prompt| {
             let once = run_once(spawner, home, prompt, brain, within);
+            told = told.and(once.told);
             let read = match (fetched, once.session.as_deref()) {
                 (Some(f), Some(session)) => f(home.root(), session),
                 _ => None,
@@ -236,6 +243,7 @@ pub fn run_routine_within(
                 links_known: fetched.is_some() && !unknown,
                 timed_out: once.timed_out,
                 refused: once.refused,
+                told,
                 issues: Vec::new(),
             }
         },
@@ -611,7 +619,7 @@ impl PersonalOps {
                 brain::soonest(&brain::narrow(all, &def.brain), holds, now)
             });
             let picked = self
-                .brain_for(def, pooled.as_ref(), None, now)
+                .brain_for(def, pooled.as_ref(), None, (false, now))
                 .map_err(|e| e.message)?;
             let first = picked.first.map(|(choice, _)| choice);
             let picks = first.into_iter().chain(picked.spare).collect();
