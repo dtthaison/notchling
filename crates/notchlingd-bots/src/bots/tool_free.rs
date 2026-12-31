@@ -7,6 +7,8 @@ use crate::delegate_claude_seat::{claim, Ask, ClaudeCall, Seat, Unseated};
 use notchling_engine::catalog::roles::Roles;
 use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::role_models;
+use notchling_engine::delegate::role_picks;
+use notchling_engine::delegate::switches;
 use notchling_engine::delegate::target::claims_account;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -34,6 +36,22 @@ pub fn picks(order: &[&str], deps: &Deps, may: fn(&str) -> bool) -> Vec<Pick> {
             .flat_map(|role| role_models::find(role, &roles, deps).picks),
         may,
     )
+}
+
+pub fn every_tool(order: &[&str], deps: &Deps, may: fn(&str) -> bool) -> Vec<Pick> {
+    let roles = Roles::load(deps.catalog_file.as_deref());
+    let mut found = picks(order, deps, may);
+    for tool in switches::TOOLS {
+        if !may(tool.raw()) || found.iter().any(|pick| pick.0 == tool.raw()) {
+            continue;
+        }
+        let own = order
+            .iter()
+            .map(|role| role_picks::of_tool(role, &roles, deps, tool))
+            .find(|own| !own.is_empty());
+        found.extend(own.into_iter().flatten().take(1));
+    }
+    found
 }
 
 #[derive(Default)]

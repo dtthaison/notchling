@@ -684,18 +684,18 @@ fn profile_steps(role: &str, deps: &Deps) -> Vec<(Tool, String, String)> {
 }
 
 pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
-    find_with(role, roles, deps, None, None)
+    find_with(role, roles, deps, &[], None)
 }
 
 pub fn find_elsewhere(role: &str, roles: &Roles, deps: &Deps, away_from: Tool) -> Found {
-    find_with(role, roles, deps, Some(away_from), None)
+    find_with(role, roles, deps, &[away_from], None)
 }
 
-fn find_with(
+pub(super) fn find_with(
     role: &str,
     roles: &Roles,
     deps: &Deps,
-    away_from: Option<Tool>,
+    away: &[Tool],
     listed_for: Option<&[String]>,
 ) -> Found {
     let role = role.to_lowercase();
@@ -715,7 +715,7 @@ fn find_with(
     let mut lives = Lives {
         off: switches::off_tools(deps)
             .into_iter()
-            .chain(away_from)
+            .chain(away.iter().copied())
             .collect(),
         ..Lives::default()
     };
@@ -825,7 +825,7 @@ fn find_with(
         lives
             .off
             .iter()
-            .filter(|tool| Some(**tool) != away_from)
+            .filter(|tool| !away.contains(tool))
             .map(|tool| switches::note(*tool)),
     );
     if let Err(gone) = agent {
@@ -874,7 +874,7 @@ pub fn models_for(
     authors: &[String],
     out: &mut dyn Write,
 ) -> i32 {
-    let found = find_with(role, roles, deps, None, Some(authors));
+    let found = find_with(role, roles, deps, &[], Some(authors));
     let code = i32::from(found.error.is_some());
     if json {
         let mut v = json!({

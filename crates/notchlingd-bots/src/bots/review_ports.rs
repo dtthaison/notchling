@@ -56,6 +56,10 @@ pub trait Reviewer: Send + Sync {
     fn take_note(&self) -> Option<String> {
         None
     }
+
+    fn refusals(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
