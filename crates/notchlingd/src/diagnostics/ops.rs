@@ -1,18 +1,30 @@
 use super::{budgets, build, now_ms, perf, procs};
 use crate::op_group::OpGroup;
+use notchling_engine::cost::CostService;
+use notchling_engine::delegate::record_cache;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 pub struct DiagnosticsOps {
     data_dir: PathBuf,
     probe: Arc<dyn procs::Probe>,
+    cost: Option<Arc<CostService>>,
 }
 
 impl DiagnosticsOps {
     pub fn new(data_dir: PathBuf, probe: Arc<dyn procs::Probe>) -> DiagnosticsOps {
-        DiagnosticsOps { data_dir, probe }
+        DiagnosticsOps {
+            data_dir,
+            probe,
+            cost: None,
+        }
+    }
+
+    pub fn with_cost(mut self, cost: Arc<CostService>) -> DiagnosticsOps {
+        self.cost = Some(cost);
+        self
     }
 
     pub fn report(&self, args: &Value) -> Result<Value, ApiError> {
@@ -22,6 +34,10 @@ impl DiagnosticsOps {
             std::process::id(),
             self.probe.as_ref(),
         );
+        report["counters"] = json!({
+            "usageKeys": self.cost.as_ref().map(|c| c.keys_held()),
+            "recordsParsed": record_cache::parsed_total(),
+        });
         if args["check"].as_bool().unwrap_or(false) {
             let limits = match args["budgets"].as_str() {
                 Some(text) => budgets::parse(text).map_err(ApiError::bad_request)?,

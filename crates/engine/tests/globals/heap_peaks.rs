@@ -8,6 +8,7 @@ mod rollouts;
 use fixture::{append, write_session, Folder};
 use heap::{cost_of, live_mb};
 use notchling_engine::catalog::Catalog;
+use notchling_engine::cost::cache::Cache;
 use notchling_engine::cost::ledger::Ledger;
 use notchling_engine::cost::tracker::{CLAUDE_CODE, CODEX};
 use notchling_engine::cost::{Root, Tracker};
@@ -31,6 +32,9 @@ const NOW: f64 = 1_798_266_000.0;
 const SESSIONS: usize = 60;
 const GROWING: usize = 6;
 const RECORDS: usize = 1_500;
+const MADE_UP_KEYS: u64 = 1_000_000;
+const SAVE_PEAK_MB: f64 = 36.0;
+const COUNTED_PEAK_MB: f64 = 23.0;
 
 struct Data {
     root: PathBuf,
@@ -173,14 +177,90 @@ fn conversations(data: &Data) {
     });
 }
 
+fn made_up_keys() -> Cache {
+    let mut cache = Cache::empty();
+    let keys = (1..=MADE_UP_KEYS).map(|n| n.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    cache.seen.insert("2026-12-20".to_owned(), keys.collect());
+    cache
+}
+
+fn made_up_count(data: &Path) {
+    made_up_keys().save(data).expect("a saved count");
+}
+
+#[test]
+fn rebuilding_the_counted_keys_takes_their_room_once() {
+    let _serial = crate::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let cache = made_up_keys();
+    let (seen, cost) = cost_of(|| cache.seen_set());
+    assert_eq!(seen.len() as u64, MADE_UP_KEYS);
+    assert!(
+        cost.peak_mb < COUNTED_PEAK_MB,
+        "rebuilding the counted keys peaked at {:.1} MB",
+        cost.peak_mb
+    );
+}
+
+fn saved_under_its_limit(tracker: &mut Tracker) {
+    let (_, cost) = cost_of(|| tracker.save_now(NOW));
+    println!(
+        "peaks: {:<34} peak {:>6.1} MB, kept {:>6.1} MB, every 300 s",
+        "usage count: saved", cost.peak_mb, cost.kept_mb
+    );
+    assert!(
+        cost.peak_mb < SAVE_PEAK_MB,
+        "saving the usage count peaked at {:.1} MB",
+        cost.peak_mb
+    );
+}
+
+#[test]
+fn saving_the_usage_count_stays_under_its_limit() {
+    let _serial = crate::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let folder = Folder::new("peaks-save");
+    let project = folder.0.join("claude/projects/-Users-me-work-bench");
+    std::fs::create_dir_all(&project).expect("a folder");
+    let transcript = project.join("save.jsonl");
+    let line = |id: &str| {
+        json!({
+            "type": "assistant", "timestamp": AT, "requestId": id,
+            "message": {"id": id, "model": "claude-sonnet-5-6", "usage": {"output_tokens": 1}},
+        })
+        .to_string()
+            + "\n"
+    };
+    std::fs::write(&transcript, line("one")).expect("a transcript");
+    let data = folder.0.join("data");
+    made_up_count(&data);
+    let catalog = Arc::new(Catalog::built_in());
+    let saved = data.clone();
+    let mut tracker = Tracker::new(roots(&folder.0), Some(data), None, catalog.clone());
+    tracker.refresh(NOW);
+    std::fs::write(&transcript, line("one") + &line("two")).expect("a longer transcript");
+    tracker.refresh(NOW);
+
+    saved_under_its_limit(&mut tracker);
+
+    let kept = Cache::load(&saved, &catalog);
+    let keys: usize = kept.seen.values().map(Vec::len).sum();
+    assert_eq!(
+        keys as u64,
+        MADE_UP_KEYS + 2,
+        "the save was the measured one"
+    );
+}
+
 fn usage(data: &Data) {
     let catalog = Arc::new(Catalog::built_in());
-    let mut tracker = Tracker::new(roots(&data.root), None, None, catalog.clone());
+    let kept = data.root.join("data");
+    made_up_count(&kept);
+    let mut tracker = Tracker::new(roots(&data.root), Some(kept), None, catalog.clone());
     measured("usage count: first", "at the start", || {
         tracker.refresh(NOW)
     });
     grow(data, 3);
     measured("usage count: 7 grew", "every 20 s", || tracker.refresh(NOW));
+    saved_under_its_limit(&mut tracker);
     let db = data.root.join("usage.db");
     let mut ledger = Ledger::open(&db, roots(&data.root), catalog).expect("a ledger");
     measured("usage ledger: first", "at the start", || {

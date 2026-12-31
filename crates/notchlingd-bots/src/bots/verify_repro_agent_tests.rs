@@ -302,3 +302,22 @@ fn an_answer_cut_by_length_or_by_the_stream_is_never_installed() {
         assert!(!dir.path().join("tests/issue_9.rs").exists());
     }
 }
+
+#[test]
+fn the_agent_writer_is_off_when_delegating_to_notchling_agent_is_off() {
+    let data = ready_data();
+    let writer = AgentWriter::new(data.path().to_path_buf(), Fake::new(0, String::new()));
+    assert!(writer.enforced());
+    notchling_engine::settings::Settings::open(&data.path().join("settings.json"))
+        .unwrap()
+        .set("delegateAgent", json!(false))
+        .unwrap();
+    assert!(!writer.enforced());
+    let dir = crate_dir();
+    let run = Fake::new(0, result(&json!({"source": SOURCE}).to_string(), "done", 0));
+    assert_eq!(
+        write_with(data.path(), run.clone(), dir.path()),
+        Err(ReproError::Unavailable)
+    );
+    assert!(run.seen.lock().unwrap().is_empty());
+}

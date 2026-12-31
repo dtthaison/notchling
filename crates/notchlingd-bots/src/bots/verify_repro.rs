@@ -52,6 +52,10 @@ pub trait ReproWriter: Send + Sync {
         false
     }
 
+    fn held(&self) -> Option<String> {
+        None
+    }
+
     fn write(
         &self,
         dir: &Path,
@@ -310,6 +314,10 @@ pub const MIN_SANDBOX: u32 = 1;
 impl Reproducer for MacReproducer {
     fn ready(&self) -> bool {
         self.writer.enforced()
+    }
+
+    fn held(&self) -> Option<String> {
+        self.writer.held()
     }
 
     fn reproduce(&self, request: &ReproRequest, cancel: &CancelToken) -> Result<Ran, ReproError> {

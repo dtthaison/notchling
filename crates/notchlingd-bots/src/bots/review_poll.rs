@@ -4,13 +4,15 @@ use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_review::{OneReview, ReviewHeads, BOT};
 use notchling_work::bots::templates::HEADS_RECIPE;
 use notchling_work::bots::{BotStore, Level};
-use std::sync::{Arc, Weak};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, Weak};
 
 pub const TICK_MS: i64 = 60_000;
 
 pub struct ReviewPoll {
     store: Arc<BotStore>,
     dispatcher: Weak<Dispatcher>,
+    said: Mutex<HashMap<String, NowRefusal>>,
 }
 
 impl ReviewPoll {
@@ -18,7 +20,16 @@ impl ReviewPoll {
         Arc::new(ReviewPoll {
             store,
             dispatcher: Arc::downgrade(dispatcher),
+            said: Mutex::default(),
         })
+    }
+
+    fn refused(&self, project: &str, refusal: Option<NowRefusal>) -> bool {
+        let mut said = self.said.lock().unwrap_or_else(|e| e.into_inner());
+        match refusal {
+            Some(refusal) => said.insert(project.to_string(), refusal) != Some(refusal),
+            None => said.remove(project).is_some(),
+        }
     }
 
     fn projects(&self) -> Vec<String> {
@@ -57,13 +68,18 @@ impl ReviewPoll {
             }
             match dispatcher.run_now(BOT, &project, HEADS_RECIPE, None) {
                 Ok(_) => {
+                    self.refused(&project, None);
                     let _ = self.store.set_review_polled(&project, now_ms);
                     started.push(project);
                 }
                 Err(NowRefusal::Busy) => {
                     let _ = self.store.set_review_polled(&project, now_ms);
                 }
-                Err(_) => {}
+                Err(refusal) => {
+                    if self.refused(&project, Some(refusal)) {
+                        dispatcher.note_refusal(BOT, &project, HEADS_RECIPE, refusal);
+                    }
+                }
             }
         }
         started
@@ -114,6 +130,10 @@ impl Recipe for OneHead {
 
     fn delegated(&self) -> bool {
         self.heads.delegated()
+    }
+
+    fn refusals(&self) -> Option<String> {
+        self.heads.refusals()
     }
 
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {

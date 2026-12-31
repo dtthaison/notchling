@@ -94,6 +94,40 @@ pub mod words {
         pub fn review_run_change_too_large(pull: &str, lines: &str, bytes: &str) -> String {
             crate::format(Text(0x4bb0c878), &[Arg::Str(pull), Arg::Str(lines), Arg::Str(bytes)])
         }
+
+        pub fn review_held_tool(tool: &str, why: &str) -> String {
+            crate::format(Text(0x2c58613f), &[Arg::Str(tool), Arg::Str(why)])
+        }
+
+        pub const REVIEW_HELD_OFF: Text = Text(0xafa2add2);
+
+        pub fn review_held_off() -> &'static str {
+            REVIEW_HELD_OFF.get()
+        }
+
+        pub const REVIEW_HELD_CANT_CONFINE: Text = Text(0xb4987cd6);
+
+        pub fn review_held_cant_confine() -> &'static str {
+            REVIEW_HELD_CANT_CONFINE.get()
+        }
+
+        pub const REVIEW_HELD_NO_MODEL: Text = Text(0x6bd91852);
+
+        pub fn review_held_no_model() -> &'static str {
+            REVIEW_HELD_NO_MODEL.get()
+        }
+
+        pub const REVIEW_HELD_SIGN_IN: Text = Text(0x78855ca0);
+
+        pub fn review_held_sign_in() -> &'static str {
+            REVIEW_HELD_SIGN_IN.get()
+        }
+
+        pub const REVIEW_HELD_HIT: Text = Text(0x07b19dc2);
+
+        pub fn review_held_hit() -> &'static str {
+            REVIEW_HELD_HIT.get()
+        }
     }
 }
 
@@ -121,6 +155,12 @@ pub(super) const MODULE: Module = Module {
         ("bots-review-post-failed-title", Body::Parts(&[Part::Lit("The Reviewer could not post its review on "), Part::Str(0)])),
         ("bots-review-post-failed-detail", Body::Parts(&[Part::Lit("It tried "), Part::Str(0), Part::Lit(" times ("), Part::Str(1), Part::Lit("). The findings stay on the board; run the review on that pull request again to retry.")])),
         ("bots-review-run-change-too-large", Body::Parts(&[Part::Lit("#"), Part::Str(0), Part::Lit(" is too large to review: one change holds more than "), Part::Str(1), Part::Lit(" changed lines or "), Part::Str(2), Part::Lit(" bytes, the most one review reads.")])),
+        ("bots-review-held-tool", Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1)])),
+        ("bots-review-held-off", Body::Plain("Turned off in Settings → Delegation.")),
+        ("bots-review-held-cant-confine", Body::Plain("It can't review without running commands.")),
+        ("bots-review-held-no-model", Body::Plain("No model or account is set up to review with it.")),
+        ("bots-review-held-sign-in", Body::Plain("An account needs signing in again.")),
+        ("bots-review-held-hit", Body::Plain("An account reached a usage limit that hasn't reset yet.")),
     ],
     translated: &[
     ],

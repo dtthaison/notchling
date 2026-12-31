@@ -115,6 +115,10 @@ impl Reproducer for CappedReproducer {
         self.inner.ready()
     }
 
+    fn held(&self) -> Option<String> {
+        self.inner.held()
+    }
+
     fn reproduce(&self, request: &ReproRequest, cancel: &CancelToken) -> Result<Ran, ReproError> {
         let Some(_slot) = self.slot(&request.project) else {
             return Err(ReproError::Unavailable);

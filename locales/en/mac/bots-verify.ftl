@@ -108,3 +108,8 @@ bots-verify-missing-permission = The GitHub App can't write to issues on { $repo
 bots-verify-digest = Issue checks for { $repo }
 # A line of the daily digest. $number is an issue number, $outcome and $post are short descriptions.
 bots-verify-digest-line = #{ $number } · { $outcome } · { $post }
+
+# Why the Verifier can't write a test with a tool: it can't be kept from running commands.
+bots-verify-held-cant-confine = It can't write a test without running commands.
+# Why the Verifier can't write a test with a tool: it has no model, or no account of it may do delegated work.
+bots-verify-held-no-model = No model or account is set up to write a test with it.

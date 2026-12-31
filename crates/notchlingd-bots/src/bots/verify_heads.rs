@@ -45,6 +45,10 @@ pub trait HeadVerifier: Send + Sync {
     fn pick(&self) -> Option<(String, String)> {
         self.tool().map(|tool| (tool, String::new()))
     }
+
+    fn refusals(&self) -> Option<String> {
+        None
+    }
 }
 
 impl HeadVerifier for Verifier {
@@ -58,6 +62,10 @@ impl HeadVerifier for Verifier {
 
     fn pick(&self) -> Option<(String, String)> {
         self.judge_pick().map(|(tool, model, _)| (tool, model))
+    }
+
+    fn refusals(&self) -> Option<String> {
+        self.judge_refusals()
     }
 }
 
@@ -446,6 +454,10 @@ impl Recipe for VerifyHeads {
 
     fn delegated(&self) -> bool {
         true
+    }
+
+    fn refusals(&self) -> Option<String> {
+        self.verifier.get().and_then(|verifier| verifier.refusals())
     }
 
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {

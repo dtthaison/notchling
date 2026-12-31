@@ -453,3 +453,44 @@ fn a_budgets_file_is_read_and_checked_before_it_is_sent() {
     let scanned = cli::parse(&args(&["--check", "--budgets", gone.to_str().unwrap()])).unwrap();
     assert!(cli::body_of(&scanned).is_err());
 }
+
+#[test]
+fn the_report_counts_the_usage_keys_held_and_the_records_parsed() {
+    use notchling_engine::cost::tracker::{Root, CLAUDE_CODE};
+    use notchling_engine::cost::{CostService, Tracker};
+    use notchling_engine::delegate::record_cache;
+
+    let dir = data_dir();
+    let project = dir.path().join("projects/-w");
+    std::fs::create_dir_all(&project).unwrap();
+    let line = json!({
+        "type": "assistant", "timestamp": "2026-12-20T00:00:00Z", "requestId": "r",
+        "message": {"id": "m", "model": "claude-opus-5-5", "usage": {"output_tokens": 1}},
+    });
+    std::fs::write(project.join("a.jsonl"), format!("{line}\n")).unwrap();
+    let cost = CostService::new(Tracker::new(
+        vec![Root {
+            dir: dir.path().join("projects"),
+            channel: CLAUDE_CODE,
+        }],
+        Some(dir.path().join("data")),
+        None,
+        Arc::new(notchling_engine::catalog::Catalog::built_in()),
+    ));
+    let ops = DiagnosticsOps::new(dir.path().to_path_buf(), Arc::new(fake(None, 10)))
+        .with_cost(cost.clone());
+    let folder = dir.path().join("delegations");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("torn.json"), "{").unwrap();
+
+    cost.refresh(1_798_266_000.0);
+    record_cache::read_now(&folder);
+    let report = ops.report(&json!({})).unwrap();
+
+    assert_eq!(report["counters"]["usageKeys"], 1);
+    let parsed = report["counters"]["recordsParsed"].as_u64().unwrap();
+    assert!(parsed >= 1, "{parsed}");
+    let text = lines(&report).join("\n");
+    assert!(text.contains("Usage count keys held: 1"), "{text}");
+    assert!(text.contains("Delegation records parsed:"), "{text}");
+}

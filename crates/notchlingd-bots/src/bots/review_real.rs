@@ -2,7 +2,9 @@ use crate::acting_ops::now_ms;
 use crate::bots_ports::LimitsGate;
 use crate::bots_recipe::CancelToken;
 pub use crate::bots_review_ports::Pick;
-use crate::bots_review_ports::{Delegate, ReviewError, ReviewRequest, Reviewed, Reviewer};
+use crate::bots_review_ports::{
+    open_or_first, Delegate, ReviewError, ReviewRequest, Reviewed, Reviewer,
+};
 use crate::bots_tool_free::{self as tool_free, Kept, REVIEWER_ROLES};
 use crate::delegate_claude_seat::ClaudeCall;
 use notchling_engine::catalog::roles::Roles;
@@ -14,11 +16,13 @@ use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::review_loop::same_model;
 use notchling_engine::delegate::role_models;
 use notchling_engine::delegate::target::may_answer_outside_text;
+use notchling_locale as t;
 use notchling_work::bots::review::{self, Meta};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const ROLE: &str = "review";
 pub const TIMEOUT_SECS: u64 = 900;
@@ -48,6 +52,8 @@ pub struct RealReviewer {
     hits: Option<HitRecorder>,
     limits: Option<Arc<dyn LimitsGate>>,
     picks: Kept,
+    picked_under: Mutex<Option<String>>,
+    others: Mutex<HashMap<String, (Instant, Vec<Pick>)>>,
     note: Mutex<Option<String>>,
 }
 
@@ -83,6 +89,8 @@ impl RealReviewer {
             hits: None,
             limits: None,
             picks: Kept::default(),
+            picked_under: Mutex::new(None),
+            others: Mutex::default(),
             note: Mutex::new(None),
         }
     }
@@ -220,8 +228,9 @@ pub fn delegate_args(pick: &Pick, folder: &Path, prompt_file: &Path) -> Vec<Stri
 
 impl RealReviewer {
     fn picks_in_order(&self, stop: &Arc<AtomicBool>) -> Vec<Pick> {
+        tool_free::drop_on_new_settings(&self.picks, &self.picked_under, &self.settings_file());
         self.picks.get(PICK_TTL, || {
-            tool_free::picks(
+            tool_free::every_tool(
                 &REVIEWER_ROLES,
                 &(self.make)(stop.clone()),
                 may_answer_outside_text,
@@ -229,20 +238,16 @@ impl RealReviewer {
         })
     }
 
-    fn pick(&self, stop: &Arc<AtomicBool>) -> Option<Pick> {
-        self.picks_in_order(stop).into_iter().next()
+    fn settings_file(&self) -> PathBuf {
+        self.folders.catalog_file.with_file_name("settings.json")
     }
 
     fn keep_note(&self, note: Option<String>) {
         *self.note.lock().unwrap_or_else(|e| e.into_inner()) = note;
     }
 
-    fn allowed(&self, pick: &Pick) -> Result<(), String> {
-        let Some(limits) = &self.limits else {
-            return Ok(());
-        };
-        crate::bots_dispatch::check_reading(limits.reading_for(&pick.0, &pick.1, true))
-            .map_err(|why| why.plain().to_string())
+    fn pick(&self, stop: &Arc<AtomicBool>) -> Option<Pick> {
+        self.picks_in_order(stop).into_iter().next()
     }
 
     fn begin_hit(&self, tool: &str) -> Option<RecordHit> {
@@ -437,6 +442,34 @@ impl Delegate for RealReviewer {
         role_models::find(role, &roles, &deps).picks
     }
 
+    fn allowed(&self, pick: &Pick) -> Result<(), String> {
+        tool_free::start_check(self.limits.as_ref(), pick)
+    }
+
+    fn kept_picks(&self, role: &str) -> Vec<Pick> {
+        if role == ROLE {
+            return self.picks(role);
+        }
+        let key = format!("{role} {}", tool_free::settings_key(&self.settings_file()));
+        let mut others = self.others.lock().unwrap_or_else(|e| e.into_inner());
+        others.retain(|_, (at, _)| at.elapsed() < PICK_TTL);
+        others
+            .entry(key)
+            .or_insert_with(|| (Instant::now(), self.picks(role)))
+            .1
+            .clone()
+    }
+
+    fn refusals_of(&self, picks: &[Pick]) -> Option<String> {
+        let file = self.settings_file();
+        let cant = tool_free::CantDo {
+            confine: t::bots::review_held_cant_confine(),
+            model: t::bots::review_held_no_model(),
+        };
+        let allowed = |pick: &Pick| self.allowed(pick);
+        tool_free::why_none_can(&file, picks, may_answer_outside_text, allowed, cant)
+    }
+
     fn ask(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<String, ReviewError> {
         let record = self.begin_hit(&pick.0);
         let (text, _) = self.run_model(pick, prompt, cancel).map_err(|(e, _)| e)?;
@@ -458,13 +491,15 @@ impl Reviewer for RealReviewer {
 
     fn pick(&self) -> Option<(String, String)> {
         let picks = self.picks_in_order(&Arc::new(AtomicBool::new(false)));
-        let open = picks.iter().find(|pick| self.allowed(pick).is_ok());
-        open.or(picks.first())
-            .map(|(tool, model, _)| (tool.clone(), model.clone()))
+        open_or_first(self, picks).map(|(tool, model, _)| (tool, model))
     }
 
     fn ready(&self) -> bool {
         self.pick(&Arc::new(AtomicBool::new(false))).is_some()
+    }
+
+    fn refusals(&self) -> Option<String> {
+        self.refusals_of(&self.picks_in_order(&Arc::new(AtomicBool::new(false))))
     }
 
     fn take_note(&self) -> Option<String> {
@@ -501,6 +536,7 @@ impl Reviewer for RealReviewer {
         };
         let mut tried: Vec<String> = Vec::new();
         let mut failed: Vec<ReviewError> = Vec::new();
+        let mut broke = false;
         for pick in &picks {
             if let Err(why) = self.allowed(pick) {
                 tried.push(format!("{} {} skipped: {why}", pick.0, pick.1));
@@ -516,6 +552,7 @@ impl Reviewer for RealReviewer {
                     ) {
                         self.note_limit(pick, &out, record);
                     }
+                    broke |= matches!(parsed, Err(ReviewError::Failed));
                     parsed.map_err(|e| (e, failure_of_output(&out, &err)))
                 }
                 Err(failed) => Err(failed),
@@ -538,23 +575,28 @@ impl Reviewer for RealReviewer {
             }
         }
         self.keep_note(fallback_note(&tried, None));
-        if failed.is_empty() {
-            return Err(ReviewError::Limit {
-                resets_at: now_ms() + DEFAULT_WAIT_MS,
-            });
-        }
-        let refused = tried.len() > failed.len();
-        Err(sooner_tool_first(final_error(&failed), refused, now_ms()))
+        let skipped = tried.len() > failed.len();
+        let now = now_ms();
+        let error = match final_error(&failed) {
+            ReviewError::Failed if skipped => ReviewError::Limit {
+                resets_at: now + DEFAULT_WAIT_MS,
+            },
+            error => sooner_tool_first(error, now),
+        };
+        Err(match error {
+            ReviewError::Limit { resets_at } if broke => ReviewError::ReplyLimit { resets_at },
+            error => error,
+        })
     }
 }
 
-pub fn sooner_tool_first(error: ReviewError, refused: bool, now: i64) -> ReviewError {
+pub fn sooner_tool_first(error: ReviewError, now: i64) -> ReviewError {
     let latest = now + DEFAULT_WAIT_MS;
     match error {
-        ReviewError::Limit { resets_at } if refused => ReviewError::Limit {
+        ReviewError::Limit { resets_at } => ReviewError::Limit {
             resets_at: resets_at.min(latest),
         },
-        ReviewError::ReplyLimit { resets_at } if refused => ReviewError::ReplyLimit {
+        ReviewError::ReplyLimit { resets_at } => ReviewError::ReplyLimit {
             resets_at: resets_at.min(latest),
         },
         other => other,

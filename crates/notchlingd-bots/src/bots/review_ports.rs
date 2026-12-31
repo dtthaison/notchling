@@ -56,6 +56,10 @@ pub trait Reviewer: Send + Sync {
     fn take_note(&self) -> Option<String> {
         None
     }
+
+    fn refusals(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -185,7 +189,35 @@ pub type Pick = (String, String, String);
 pub trait Delegate: Send + Sync {
     fn picks(&self, role: &str) -> Vec<Pick>;
 
+    fn kept_picks(&self, role: &str) -> Vec<Pick> {
+        self.picks(role)
+    }
+
+    fn allowed(&self, _pick: &Pick) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn refusals_of(&self, _picks: &[Pick]) -> Option<String> {
+        None
+    }
+
     fn ask(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<String, ReviewError>;
+}
+
+pub fn open_or_first<D: Delegate + ?Sized>(delegate: &D, picks: Vec<Pick>) -> Option<Pick> {
+    let open = picks.iter().position(|pick| delegate.allowed(pick).is_ok());
+    picks.into_iter().nth(open.unwrap_or(0))
+}
+
+pub fn held_reason<D: Delegate + ?Sized>(delegate: &D, picks: &[Pick]) -> Option<String> {
+    let mut first = None;
+    for pick in picks {
+        match delegate.allowed(pick) {
+            Ok(()) => return None,
+            Err(why) => first = first.or(Some(why)),
+        }
+    }
+    first.map(|why| delegate.refusals_of(picks).unwrap_or(why))
 }
 
 #[derive(Default)]

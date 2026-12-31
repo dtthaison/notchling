@@ -7,6 +7,7 @@ use crate::switches::Switches;
 use notchling_events::kinds::bots::{BotStep, BotWhy, BotsStep};
 use notchling_events::spec::Outcome as LogOutcome;
 use notchling_events::{Count, Event, Job, Ref};
+use notchling_locale as t;
 use notchling_work::bots::{
     due, BotStore, Decision, Due, EventKind, Instance, ItemEvent, Level, LogEvent, Outcome, Run,
     RunStart, Trigger,
@@ -44,6 +45,8 @@ pub enum Why {
     LimitReached,
     NoReading,
     NoAccount,
+    SignIn,
+    AccountHit,
     Sessions,
     SessionsInProject,
     Cards,
@@ -58,14 +61,29 @@ pub enum Why {
 }
 
 impl Why {
+    fn of_limits(self) -> bool {
+        matches!(
+            self,
+            Why::FiveHour
+                | Why::Weekly
+                | Why::Unusable
+                | Why::Stale
+                | Why::LimitReached
+                | Why::NoReading
+                | Why::NoAccount
+                | Why::SignIn
+                | Why::AccountHit
+        )
+    }
+
     fn event(self) -> BotWhy {
         match self {
             Why::NoGrant => BotWhy::NoGrant,
             Why::FiveHour => BotWhy::FiveHour,
             Why::Weekly => BotWhy::Weekly,
-            Why::Unusable | Why::Stale | Why::LimitReached => BotWhy::Unusable,
+            Why::Unusable | Why::Stale | Why::LimitReached | Why::AccountHit => BotWhy::Unusable,
             Why::NoReading => BotWhy::NoReading,
-            Why::NoAccount => BotWhy::NoAccount,
+            Why::NoAccount | Why::SignIn => BotWhy::NoAccount,
             Why::Sessions => BotWhy::Sessions,
             Why::SessionsInProject => BotWhy::SessionsInProject,
             Why::Cards => BotWhy::Cards,
@@ -88,6 +106,8 @@ impl Why {
             Why::LimitReached => "The tool's usage limit is reached.",
             Why::NoReading => "Usage limits could not be read.",
             Why::NoAccount => "No free account is available.",
+            Why::SignIn => t::bots::review_held_sign_in(),
+            Why::AccountHit => t::bots::review_held_hit(),
             Why::Sessions => "Too many bot sessions are already running.",
             Why::SessionsInProject => "Too many bot sessions are already running in this project.",
             Why::Cards => "Too many bot cards are waiting in the Inbox.",
@@ -158,7 +178,7 @@ struct Inner {
     served: HashMap<String, i64>,
     last_skips: Vec<(Why, u32)>,
     trigger_skips: HashMap<String, (i64, Why)>,
-    trigger_holds: HashMap<String, (i64, Why)>,
+    trigger_holds: HashMap<String, (i64, Why, Option<String>)>,
     busy: usize,
 }
 
@@ -217,6 +237,10 @@ fn fire_key(trigger: &str, fire_at: i64) -> String {
     format!("trigger:{trigger}:{fire_at}")
 }
 
+fn said_of(why: Why, recipe: &dyn Recipe) -> Option<String> {
+    why.of_limits().then(|| recipe.refusals()).flatten()
+}
+
 fn opaque(text: &str) -> String {
     let digest = notchling_engine::bridge::net::crypto::sha256_hex(text.as_bytes());
     digest.chars().take(12).collect()
@@ -239,6 +263,11 @@ impl Dispatcher {
 
     pub fn bind_verifier(&self, verifier: &Arc<crate::bots_verify::Verifier>) {
         let _ = self.verifier.set(Arc::downgrade(verifier));
+    }
+
+    pub(crate) fn verifier_held(&self, project: &str) -> Option<(i64, String)> {
+        let verifier = self.verifier.get().and_then(std::sync::Weak::upgrade)?;
+        verifier.held(project)
     }
 
     pub fn bind_session_stop(&self, stop: Arc<dyn SessionStop>) {
@@ -324,13 +353,17 @@ impl Dispatcher {
     }
 
     fn log(&self, step: BotStep, why: Option<Why>, count: u64, run: Option<&str>) {
+        self.log_why(step, why.map(Why::event), count, run);
+    }
+
+    fn log_why(&self, step: BotStep, why: Option<BotWhy>, count: u64, run: Option<&str>) {
         let Some(events) = &self.parts.events else {
             return;
         };
         events.push(Event::new(
             &BotsStep {
                 step,
-                why: why.map(Why::event),
+                why,
                 count: Count(count),
                 run: run.map(Ref::<Job>::new),
             },
@@ -415,23 +448,30 @@ impl Dispatcher {
         (at >= trigger.since).then(|| (at, why.event()))
     }
 
-    pub(crate) fn hold_of(&self, trigger: &Trigger) -> Option<(i64, &'static str)> {
+    pub(crate) fn hold_of(&self, trigger: &Trigger) -> Option<(i64, String)> {
         let inner = self.lock();
         let found = inner
             .trigger_holds
             .get(&trigger.id)
-            .map(|(at, why)| (*at, why.plain()))
-            .or_else(|| inner.holds.get(&trigger.id).map(|h| (h.since, h.reason)))?;
+            .map(|(at, why, said)| {
+                let said = said.clone().unwrap_or_else(|| why.plain().to_string());
+                (*at, said)
+            })
+            .or_else(|| {
+                let parked = inner.holds.get(&trigger.id)?;
+                Some((parked.since, parked.reason.to_string()))
+            })?;
         (found.0 >= trigger.since).then_some(found)
     }
 
-    pub(crate) fn record_hold(&self, trigger: &str, now: i64, why: Why) {
+    pub(crate) fn record_hold(&self, trigger: &str, now: i64, why: Why, said: Option<String>) {
         let mut inner = self.lock();
         let entry = inner
             .trigger_holds
             .entry(trigger.to_string())
-            .or_insert((now, why));
+            .or_insert((now, why, None));
         entry.1 = why;
+        entry.2 = said;
     }
 
     pub(crate) fn clear_hold(&self, trigger: &str) {
@@ -458,7 +498,7 @@ impl Dispatcher {
 
     pub(super) fn skip_fire(&self, trigger: &Trigger, now: i64, why: Why, report: &mut TickReport) {
         self.note_skip(trigger, now, why, report);
-        self.record_hold(&trigger.id, now, why);
+        self.record_hold(&trigger.id, now, why, None);
     }
 
     fn visit(
@@ -548,7 +588,11 @@ impl Dispatcher {
 pub fn check_reading(
     got: Result<Option<crate::bots_ports::ToolLimits>, crate::bots_ports::NoAccount>,
 ) -> Result<(), Why> {
-    let got = got.map_err(|_| Why::NoAccount)?;
+    let got = got.map_err(|none| match none {
+        crate::bots_ports::NoAccount::Free => Why::NoAccount,
+        crate::bots_ports::NoAccount::SignIn => Why::SignIn,
+        crate::bots_ports::NoAccount::Hit => Why::AccountHit,
+    })?;
     let Some(got) = got else {
         return Err(Why::NoReading);
     };
@@ -610,6 +654,17 @@ impl Dispatcher {
         items: &[String],
         now: i64,
     ) -> Result<(), Why> {
+        self.admit_on((autonomous, recipe.target()), instance, recipe, items, now)
+    }
+
+    fn admit_on(
+        &self,
+        (autonomous, (tool, model)): (bool, (String, String)),
+        instance: &Instance,
+        recipe: &dyn Recipe,
+        items: &[String],
+        now: i64,
+    ) -> Result<(), Why> {
         if self
             .bot_filter
             .get()
@@ -630,7 +685,6 @@ impl Dispatcher {
         } else {
             self.warn_budget(&instance.project, now);
         }
-        let (tool, model) = recipe.target();
         if tool != crate::bots_digest::TOOL {
             self.check_limits_for(&tool, &model, recipe.delegated(), now)?;
         }
@@ -683,7 +737,8 @@ impl Dispatcher {
         let item = recipe.item(trigger);
         let items: Vec<String> = item.iter().cloned().collect();
         if let Err(why) = self.admit(instance, recipe.as_ref(), &items, now) {
-            self.skip_fire(trigger, now, why, report);
+            self.note_skip(trigger, now, why, report);
+            self.record_hold(&trigger.id, now, why, said_of(why, recipe.as_ref()));
             return;
         }
         if !self.permitted(instance, generation) {

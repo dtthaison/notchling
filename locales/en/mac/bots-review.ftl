@@ -70,3 +70,18 @@ bots-review-post-failed-title = The Reviewer could not post its review on { $pul
 bots-review-post-failed-detail = It tried { $tries } times ({ $reason }). The findings stay on the board; run the review on that pull request again to retry.
 # The pull request has a change too long to read, and nothing else that could be reviewed. $pull is its number. $lines is the most changed lines and $bytes the most bytes one change may hold.
 bots-review-run-change-too-large = #{ $pull } is too large to review: one change holds more than { $lines } changed lines or { $bytes } bytes, the most one review reads.
+
+## Why the Reviewer is held: one sentence for each tool it can't use now
+
+# One tool and why the Reviewer can't use it now. $tool is the tool's name and $why is a sentence.
+bots-review-held-tool = { $tool }: { $why }
+# Why: the user switched the tool off for delegated work.
+bots-review-held-off = Turned off in Settings → Delegation.
+# Why: the tool can't be kept from running commands, so it may not read a pull request.
+bots-review-held-cant-confine = It can't review without running commands.
+# Why: the tool has no model to review with, or no account of it may do delegated work.
+bots-review-held-no-model = No model or account is set up to review with it.
+# Why: no account may take the work until the user signs in to it again.
+bots-review-held-sign-in = An account needs signing in again.
+# Why: an account that may take the work ran into a usage limit that is still on record.
+bots-review-held-hit = An account reached a usage limit that hasn't reset yet.

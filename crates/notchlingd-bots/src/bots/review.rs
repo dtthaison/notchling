@@ -647,6 +647,10 @@ impl Recipe for ReviewHeads {
         true
     }
 
+    fn refusals(&self) -> Option<String> {
+        self.reviewer.refusals()
+    }
+
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
         let project = ctx.instance.project.clone();
         let Ok(mapped) = ctx.store.project_repo(&project) else {
