@@ -596,3 +596,26 @@ mod filing {
         assert_eq!(r.store.get_item(&id).unwrap().unwrap().issue, None);
     }
 }
+
+#[test]
+fn a_refused_resume_says_why() {
+    let r = rig("acts-resume-refused", true);
+    let tmp = crate::limits_ops_tests::TempDir::new("acts-resume-refused");
+    let inbox = crate::inbox_ops::InboxOps::new(
+        tmp.path("inbox"),
+        std::sync::Arc::new(crate::acting_ops_tests::FakeRoom::default()),
+    );
+    r.ops.bind_inbox(inbox.clone());
+    queued(&r, "q");
+    r.ops
+        .raise_stopped(&r.store.get_item("q").unwrap().unwrap());
+    let press = |by: &str| {
+        let action = notchling_engine::inbox::ActionId::Continue;
+        let out = inbox.decide("bot-stop:q", action, by).unwrap();
+        assert!(!out.answered);
+        let card = inbox.own_item("bot-stop:q").unwrap();
+        card.note.unwrap_or_default()
+    };
+    assert_eq!(press("phone"), notchling_locale::inbox::refused_mac_only());
+    assert_eq!(press("mac"), notchling_locale::inbox::refused_work());
+}

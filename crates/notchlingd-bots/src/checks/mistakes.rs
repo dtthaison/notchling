@@ -1,20 +1,24 @@
-use crate::checks_mistakes_build::Launcher;
+use crate::checks_mistakes_build::{local_clone, Launcher, Unstarted};
 use crate::checks_ops::{project_path, ChecksOps, Clock};
-use crate::inbox_ops::Responder;
+use crate::inbox_ops::{Responder, Why};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
 use notchling_local_api::ApiError;
 use notchling_locale as t;
 use notchling_work::checks::config::sha256_hex;
 use notchling_work::checks::ledger::{
     brief, card_detail, ci_step, failing_test, from_guard, from_train, generic, guard_rule,
-    prints_of_run, review_finding, row_json, tool_code, Example, Hit, Ledger, Print, Row, Source,
-    State,
+    prints_of_run, review_finding, row_json, tool_code, BuildState, Example, Hit, Ledger, Print,
+    Row, Source, State,
 };
 use notchling_work::checks::repo::{is_repo_key, repo_of};
 use notchling_work::checks::runner::{RunResult, Verdict};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+#[path = "mistakes_place.rs"]
+mod place;
+pub use place::short_name;
 
 pub const CARD_PREFIX: &str = "checks-rule:";
 pub const BRIEFS: &str = "checks/briefs";
@@ -264,26 +268,43 @@ pub struct Want<'a> {
     pub tool: Option<&'a str>,
 }
 
+fn not_accepted(ledger: &Ledger, row: &Row, before: Option<State>, error: Option<String>) {
+    let _ = ledger.update(&row.project, &row.fingerprint, |kept| {
+        let branch = |row: &Row| row.builder.as_ref().map(|builder| builder.branch.clone());
+        if branch(kept) != branch(row) {
+            return Ok(());
+        }
+        if let (Some(builder), Some(error)) = (kept.builder.as_mut(), error) {
+            builder.state = BuildState::Failed;
+            builder.error = Some(error);
+        }
+        if let (State::Accepted, Some(before)) = (kept.state, before) {
+            kept.state = before;
+        }
+        Ok(())
+    });
+}
+
 pub fn apply(
     ledger: &Ledger,
     data_dir: Option<&Path>,
     launcher: Option<&Launcher>,
     clock: &Clock,
     want: Want<'_>,
-) -> Result<(Row, Option<String>), String> {
+) -> Result<(Row, Option<String>, Option<Unstarted>), String> {
     let (project, fingerprint, now_ms, answer) =
         (want.project, want.fingerprint, clock(), want.answer);
     match answer {
-        Answer::NotNow => Ok((ledger.decline(project, fingerprint, now_ms)?, None)),
-        Answer::Never => Ok((ledger.never(project, fingerprint)?, None)),
+        Answer::NotNow => Ok((ledger.decline(project, fingerprint, now_ms)?, None, None)),
+        Answer::Never => Ok((ledger.never(project, fingerprint)?, None, None)),
         Answer::Write => {
-            if launcher.is_some_and(Launcher::ready)
-                && crate::checks_mistakes_build::local_clone(Path::new(want.root)).is_none()
+            if launcher.is_some_and(Launcher::ready) && local_clone(Path::new(want.root)).is_none()
             {
                 return Err(crate::checks_mistakes_build::no_clone(project));
             }
-            let pick = launcher.map(|l| l.pick(want.tool));
+            let pick = launcher.map(|l| l.pick_with_room(want.tool));
             let started_ms = clock();
+            let before = ledger.get(project, fingerprint).map(|row| row.state);
             let row = ledger.accept_with(project, fingerprint, |row| {
                 launcher
                     .zip(pick.as_ref())
@@ -293,19 +314,28 @@ pub fn apply(
             let saved = data_dir
                 .ok_or_else(|| "checks has no data folder".to_string())
                 .and_then(|dir| save_brief(dir, &row, &text));
-            let saved = match (saved, launcher) {
-                (Ok(saved), _) => saved,
-                (Err(error), Some(launcher)) => {
-                    launcher.fail(&row, error.clone());
+            let saved = match saved {
+                Ok(saved) => saved,
+                Err(error) => {
+                    not_accepted(ledger, &row, before, launcher.map(|_| error.clone()));
                     return Err(error);
                 }
-                (Err(error), None) => return Err(error),
             };
-            if let (Some(launcher), Some(Ok(pick))) = (launcher, pick.as_ref()) {
-                launcher.start(&row, Path::new(want.root), Path::new(&saved), pick);
-            }
+            let failed = match (launcher, pick.as_ref()) {
+                (Some(launcher), Some(Ok(pick))) => launcher
+                    .start(&row, Path::new(want.root), Path::new(&saved), pick)
+                    .err()
+                    .map(|(why, error)| (why, Some(error))),
+                (Some(_), Some(Err(_))) => Some((Unstarted::NoTool, None)),
+                _ => None,
+            };
+            let ready = launcher.is_some_and(Launcher::ready);
+            let unstarted = failed.and_then(|(why, error)| {
+                not_accepted(ledger, &row, before.filter(|_| ready), error);
+                ready.then_some(why)
+            });
             let row = ledger.get(project, fingerprint).unwrap_or(row);
-            Ok((row, Some(saved)))
+            Ok((row, Some(saved), unstarted))
         }
     }
 }
@@ -327,6 +357,39 @@ struct CardAnswer {
     project: String,
     fingerprint: String,
     clock: Clock,
+    why: Why,
+}
+
+impl CardAnswer {
+    fn not_started(&self, why: Unstarted) -> String {
+        match why {
+            Unstarted::NoTool => t::inbox::refused_no_tool().to_string(),
+            Unstarted::NoWorktree => t::inbox::refused_worktree(short_name(&self.project)),
+            Unstarted::Other => t::inbox::refused_not_started().to_string(),
+        }
+    }
+
+    fn refusal(&self, answer: Answer) -> String {
+        let Some(row) = self.ledger.get(&self.project, &self.fingerprint) else {
+            return t::inbox::refused_gone().to_string();
+        };
+        if answer != Answer::Write {
+            return t::inbox::refused_not_saved().to_string();
+        }
+        let building = row
+            .builder
+            .as_ref()
+            .is_some_and(|builder| builder.state == BuildState::Running);
+        if matches!(row.state, State::Never | State::Ruled) {
+            t::inbox::refused_settled().to_string()
+        } else if building {
+            t::inbox::refused_building().to_string()
+        } else if local_clone(Path::new(&self.root)).is_none() {
+            t::inbox::refused_no_clone(short_name(&self.project))
+        } else {
+            t::inbox::refused_not_saved().to_string()
+        }
+    }
 }
 
 impl Responder for CardAnswer {
@@ -334,7 +397,14 @@ impl Responder for CardAnswer {
         let Some(answer) = Answer::of_action(action) else {
             return false;
         };
-        apply(
+        let row = self.ledger.get(&self.project, &self.fingerprint);
+        if answer != Answer::Write && row.is_none() {
+            if answer == Answer::Never && self.ledger.load().is_err() {
+                return self.why.refuse(t::inbox::refused_not_saved().to_string());
+            }
+            return true;
+        }
+        let applied = apply(
             &self.ledger,
             self.data_dir.as_deref(),
             self.launcher.as_deref(),
@@ -346,8 +416,16 @@ impl Responder for CardAnswer {
                 answer,
                 tool: None,
             },
-        )
-        .is_ok()
+        );
+        match applied {
+            Ok((_, _, None)) => true,
+            Ok((_, _, Some(why))) => self.why.refuse(self.not_started(why)),
+            Err(_) => self.why.refuse(self.refusal(answer)),
+        }
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -427,20 +505,32 @@ impl ChecksOps {
 
     pub(crate) fn raise_rule(&self, row: &Row) -> Option<String> {
         let ledger = self.mistakes.ledger.clone()?;
+        let Some(root) = self.buildable_root(&row.project) else {
+            self.give_up(row);
+            return None;
+        };
         let now = (self.clock)();
-        let item = card_item(row, now);
+        let mut item = card_item(row, now);
+        item.open = Some(json!({"folder": root}));
         let id = item.id.clone();
         if let Some(inbox) = self.gate.inbox.get() {
+            if inbox
+                .own_item(&id)
+                .is_some_and(|old| old.state == CardState::Withdrawn)
+            {
+                inbox.remove(&id);
+            }
             inbox.raise(
                 item,
                 Some(Arc::new(CardAnswer {
                     ledger: ledger.clone(),
-                    root: self.root_of(&row.project),
+                    root,
                     data_dir: self.mistakes.data_dir.clone(),
                     launcher: self.mistakes.launcher.clone(),
                     project: row.project.clone(),
                     fingerprint: row.fingerprint.clone(),
                     clock: self.clock.clone(),
+                    why: Why::default(),
                 })),
             );
         }
@@ -474,6 +564,7 @@ impl ChecksOps {
         let Some(ledger) = self.mistakes.ledger.clone() else {
             return;
         };
+        self.withdraw_unbuildable(&ledger);
         for row in ledger.sweep((self.clock)()).unwrap_or_default() {
             self.raise_rule(&row);
         }
@@ -510,7 +601,8 @@ impl ChecksOps {
     pub(crate) fn mistakes_list(&self, args: &Value) -> Result<Value, ApiError> {
         let ledger = self.ledger()?;
         let now = (self.clock)();
-        let project = project_path(args)?.map(|p| p.display().to_string());
+        let given = project_path(args)?.map(|p| p.display().to_string());
+        let project = given.as_deref().map(ledger_key);
         if let Some(fingerprint) = text_arg(args, "fingerprint")? {
             let project = project
                 .ok_or_else(|| ApiError::bad_request("a fingerprint needs the project's path"))?;
@@ -536,7 +628,7 @@ impl ChecksOps {
             } else {
                 Some(row.project.clone())
             };
-            if project.is_some() && local != project {
+            if project.is_some() && local != project && local != given {
                 continue;
             }
             let mut out = row_json(row, now);
@@ -549,11 +641,11 @@ impl ChecksOps {
         Ok(json!({"mistakes": list}))
     }
 
-    fn repo_map(
+    fn local_projects(
         &self,
         project: Option<&str>,
         rows: &[Row],
-    ) -> std::collections::BTreeMap<String, String> {
+    ) -> std::collections::BTreeSet<String> {
         let mut locals: std::collections::BTreeSet<String> = rows
             .iter()
             .filter(|r| !is_repo_key(&r.project))
@@ -564,28 +656,21 @@ impl ChecksOps {
         if let Some(settings) = &self.gate.settings {
             locals.extend(settings.all().into_keys());
         }
+        locals
+    }
+
+    fn repo_map(
+        &self,
+        project: Option<&str>,
+        rows: &[Row],
+    ) -> std::collections::BTreeMap<String, String> {
         let mut map = std::collections::BTreeMap::new();
-        for local in locals {
+        for local in self.local_projects(project, rows) {
             if let Some(repo) = repo_of(Path::new(&local)) {
                 map.entry(repo).or_insert(local);
             }
         }
         map
-    }
-
-    fn root_of(&self, project: &str) -> String {
-        if !is_repo_key(project) {
-            return project.to_string();
-        }
-        let rows = self
-            .mistakes
-            .ledger
-            .as_ref()
-            .map(|l| l.rows(None))
-            .unwrap_or_default();
-        self.repo_map(None, &rows)
-            .remove(project)
-            .unwrap_or_else(|| project.to_string())
     }
 
     fn key_for(&self, local: &str, fingerprint: &str) -> String {
@@ -595,9 +680,13 @@ impl ChecksOps {
         if ledger.get(local, fingerprint).is_some() {
             return local.to_string();
         }
+        let main = ledger_key(local);
+        if ledger.get(&main, fingerprint).is_some() {
+            return main;
+        }
         repo_of(Path::new(local))
             .filter(|repo| ledger.get(repo, fingerprint).is_some())
-            .unwrap_or_else(|| local.to_string())
+            .unwrap_or(main)
     }
 
     pub(crate) fn mistakes_propose(&self, args: &Value) -> Result<Value, ApiError> {
@@ -609,12 +698,16 @@ impl ChecksOps {
             .ledger()?
             .propose(&project, &fingerprint, (self.clock)())
             .map_err(ApiError::bad_request)?;
-        let card = self.raise_rule(&row);
+        let Some(card) = self.raise_rule(&row) else {
+            return Err(ApiError::bad_request(t::inbox::refused_not_buildable(
+                short_name(&project),
+            )));
+        };
         Ok(json!({"mistake": row_json(&row, (self.clock)()), "card": card}))
     }
 
     pub(crate) fn mistakes_record(&self, args: &Value) -> Result<Value, ApiError> {
-        let project = required_project(args, "checks.mistakes.record")?;
+        let project = ledger_key(&required_project(args, "checks.mistakes.record")?);
         let (print, source) = print_of(args)?;
         let session = text_arg(args, "session")?
             .unwrap_or(source.as_str())
@@ -642,7 +735,7 @@ impl ChecksOps {
         let op = "checks.mistakes.answer";
         let project = required_project(args, op)?;
         let fingerprint = fingerprint_arg(args, op)?;
-        let root = project.clone();
+        let root = ledger_key(&project);
         let project = self.key_for(&project, &fingerprint);
         let ledger = self.ledger()?;
         let now = (self.clock)();
@@ -659,7 +752,7 @@ impl ChecksOps {
             ApiError::bad_request("answer is one of write, not_now, never, ruled")
         })?;
         let tool = text_arg(args, "tool")?;
-        let (row, brief) = apply(
+        let (row, brief, unstarted) = apply(
             ledger,
             self.mistakes.data_dir.as_deref(),
             self.mistakes.launcher.as_deref(),
@@ -673,7 +766,8 @@ impl ChecksOps {
             },
         )
         .map_err(ApiError::bad_request)?;
-        if let (Some(inbox), Some(card)) = (self.gate.inbox.get(), row.card.as_deref()) {
+        let card = row.card.as_deref().filter(|_| unstarted.is_none());
+        if let (Some(inbox), Some(card)) = (self.gate.inbox.get(), card) {
             inbox.withdraw(card);
         }
         let mut out = json!({"mistake": row_json(&row, now)});

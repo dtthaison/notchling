@@ -183,6 +183,62 @@ fn silent() -> Responder {
     })
 }
 
+fn said(rig: &Rig, args: &str) -> crate::delegate::outcome::Outcome {
+    let ctx = Context {
+        cwd: &rig.folder,
+        home: Some(&rig.root),
+        depth: None,
+        record: None,
+    };
+    let watch = Watch {
+        tick: Duration::from_millis(10),
+        ..Watch::real(None)
+    };
+    let args: Vec<String> = args.split(' ').map(String::from).collect();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    run_with(&args, &ctx, rig.deps.clone(), &watch, &mut out, &mut err);
+    let out = String::from_utf8_lossy(&out).into_owned();
+    crate::delegate::outcome::from_json(&out).expect("an outcome")
+}
+
+const STALLING: &str = "agy --write --no-checks --json --stall 0.005 --timeout 60 -- build";
+
+fn runs_out_while_silent(source: quota::Source) -> Responder {
+    let quiet = silent();
+    Arc::new(move |message: &Value, handle: &FakeHandle| {
+        if message.get("method").and_then(Value::as_str) == Some("session/new") {
+            let hit = quota::detect("You've hit your usage limit.").expect("a limit");
+            quota::mark_out(&source, Tool::Agy, Some("gemini-4-hydrogen"), &hit);
+        }
+        quiet(message, handle);
+    })
+}
+
+#[test]
+fn a_job_that_stalled_with_its_limit_used_up_is_marked() {
+    let source = quota::Source {
+        dir: crate::delegate::test_support::scratch("stall-limit"),
+        clock: now_secs,
+    };
+    let mut rig = stocked_with(AcpFake::with_responder(runs_out_while_silent(
+        source.clone(),
+    )));
+    only_claude_is_left(&rig);
+    rig.deps.quota = Some(source);
+    let said = said(&rig, STALLING);
+    assert!(said.quiet_secs.is_some(), "{said:?}");
+    assert!(said.limit_used_up, "{said:?}");
+}
+
+#[test]
+fn a_job_its_limit_stopped_is_marked() {
+    let rig = stocked();
+    let limit = r#"{"type":"turn.failed","error":{"message":"You've hit your usage limit."}}"#;
+    rig.codex.push(FakeRun::ok(&[limit]).exiting(1));
+    let said = said(&rig, "codex --no-checks --json --timeout 60 -- build");
+    assert!(said.limit_used_up, "{said:?}");
+}
+
 #[test]
 fn a_job_that_stalled_ran_even_when_no_other_tool_takes_it() {
     let rig = stocked_with(AcpFake::with_responder(silent()));
@@ -207,6 +263,7 @@ fn a_job_that_stalled_ran_even_when_no_other_tool_takes_it() {
     assert_ne!(code, 0, "{out}");
     let said = crate::delegate::outcome::from_json(&out).expect("an outcome");
     assert!(said.quiet_secs.is_some(), "{out}");
+    assert!(!said.limit_used_up, "{out}");
     assert!(!said.never_started(), "{out}");
     assert!(!out.contains("notchling delegate claude"), "{out}");
 }

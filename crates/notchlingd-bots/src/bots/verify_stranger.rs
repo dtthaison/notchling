@@ -135,22 +135,27 @@ impl Responder for Answer {
     }
 
     fn answered_by(&self, _item: &Item, action: ActionId, by: &str) -> bool {
+        let refuse = |why: &str| {
+            *self.why.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.to_string());
+            false
+        };
         if action == ActionId::Deny {
-            return self.grant.ticket.as_ref().is_none_or(|(id, value)| {
+            let dismissed = self.grant.ticket.as_ref().is_none_or(|(id, value)| {
                 self.verifier
                     .upgrade()
                     .is_some_and(|v| v.store.dismiss_ask(id, value).unwrap_or(false))
             });
+            return dismissed || refuse(t::inbox::refused_not_saved());
         }
-        if action != ActionId::Allow || !MAY_ALLOW.contains(&by) {
+        if action != ActionId::Allow {
             return false;
+        }
+        if !MAY_ALLOW.contains(&by) {
+            return refuse(t::inbox::refused_mac_only());
         }
         match self.try_it() {
             Ok(()) => true,
-            Err(why) => {
-                *self.why.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.to_string());
-                false
-            }
+            Err(why) => refuse(why),
         }
     }
 

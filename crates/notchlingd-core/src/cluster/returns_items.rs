@@ -1,10 +1,11 @@
 use crate::cluster_move::raise_notice;
 use crate::cluster_promote_items::{action, open_item};
 use crate::cluster_returns::Returns;
-use crate::inbox_ops::Responder;
+use crate::inbox_ops::{Responder, Why};
 use notchling_cluster::Member;
 use notchling_engine::inbox::{ActionId, Item, Kind, Live, State, Waiter};
 use notchling_engine::text::{plain, NAME_MAX};
+use notchling_locale::inbox as words;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
@@ -25,11 +26,13 @@ fn is_waits_of(item: &Item, session: &str) -> bool {
 struct Back {
     returns: Weak<Returns>,
     term: u64,
+    why: Why,
 }
 
 struct Waits {
     returns: Weak<Returns>,
     session: String,
+    why: Why,
 }
 
 fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> bool {
@@ -42,13 +45,13 @@ fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> bool {
 impl Responder for Back {
     fn answered(&self, _item: &Item, answered: ActionId) -> bool {
         let Some(returns) = self.returns.upgrade() else {
-            return false;
+            return self.why.refuse(words::refused_stopping());
         };
         match answered {
             ActionId::Keep => true,
             ActionId::TakeBack if returns.p.acting.is_on() => {
                 let term = self.term;
-                spawn("cluster-take-back", move || {
+                let spawned = spawn("cluster-take-back", move || {
                     if let Err(e) = returns.take_back() {
                         returns.failed(
                             &format!("take-back-failed:{term}"),
@@ -56,17 +59,23 @@ impl Responder for Back {
                             &e.message,
                         );
                     }
-                })
+                });
+                self.why.done_or(spawned, words::refused_not_started())
             }
+            ActionId::TakeBack => self.why.refuse(words::refused_acting_off()),
             _ => false,
         }
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
 impl Responder for Waits {
     fn answered(&self, _item: &Item, answered: ActionId) -> bool {
         let Some(returns) = self.returns.upgrade() else {
-            return false;
+            return self.why.refuse(words::refused_stopping());
         };
         match answered {
             ActionId::WaitFor => true,
@@ -89,10 +98,15 @@ impl Responder for Waits {
                 if !spawned {
                     returns.remember(|m| m.continuing.remove(&self.session));
                 }
-                spawned
+                self.why.done_or(spawned, words::refused_not_started())
             }
+            ActionId::ContinueHere => self.why.refuse(words::refused_acting_off()),
             _ => false,
         }
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -139,6 +153,7 @@ impl Returns {
         let responder = Arc::new(Back {
             returns: Arc::downgrade(self),
             term,
+            why: Why::default(),
         });
         self.p.mover.p.inbox.raise(item, Some(responder));
     }
@@ -232,6 +247,7 @@ impl Returns {
         let responder = Arc::new(Waits {
             returns: Arc::downgrade(self),
             session: session.to_string(),
+            why: Why::default(),
         });
         let created = item.created_ms;
         let inbox = &self.p.mover.p.inbox;

@@ -47,7 +47,7 @@ impl Notices for Book {
         self.open.lock().unwrap().retain(|i| i.id != id);
     }
 
-    fn open_items(&self) -> Vec<Item> {
+    fn kept_items(&self) -> Vec<Item> {
         self.open.lock().unwrap().clone()
     }
 }
@@ -245,6 +245,38 @@ fn with_cleaner(data: &tempfile::TempDir, root: &tempfile::TempDir) -> (Arc<Book
 }
 
 #[test]
+fn clean_on_the_paused_card_says_what_happened() {
+    let dir = tempfile::tempdir().unwrap();
+    let press = |name: Option<&str>| {
+        let data = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        if let Some(name) = name {
+            recorded(data.path(), root.path(), name, 10_000, 1);
+        }
+        let buttons = PausedButtons {
+            pause: Pause::new(dir.path().to_path_buf(), Arc::new(Calls::default())),
+            clean: Some(Cleaner::new(
+                data.path().to_path_buf(),
+                root.path().to_path_buf(),
+                Arc::new(AllMerged),
+                Arc::new(NoJobs),
+            )),
+            why: Default::default(),
+        };
+        assert!(!buttons.answered(&Item::default(), ActionId::Discard));
+        buttons.refusal_note()
+    };
+    assert_eq!(
+        press(Some("a")).as_deref(),
+        Some(notchling_locale::inbox::refused_clean())
+    );
+    assert_eq!(
+        press(None).as_deref(),
+        Some(notchling_locale::disk::clean_none())
+    );
+}
+
+#[test]
 fn the_warning_names_the_three_biggest_folders_and_offers_clean() {
     let data = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -269,20 +301,132 @@ fn the_warning_names_the_three_biggest_folders_and_offers_clean() {
     assert!(at("b") < at("c") && at("c") < at("d"), "{detail}");
     assert_eq!(at("a"), usize::MAX, "{detail}");
     assert_eq!(at("e"), usize::MAX, "{detail}");
-    assert_eq!(card.actions.len(), 1);
+    assert_eq!(card.actions.len(), 2);
     assert_eq!(card.actions[0].id, ActionId::Discard);
     assert!(card.actions[0].primary);
-    assert_eq!(book.responders.lock().unwrap().len(), 1);
+    assert_eq!(card.actions[1].id, ActionId::Done);
+    assert!(!card.actions[1].primary);
+    let responders = book.responders.lock().unwrap();
+    assert_eq!(responders.len(), 1);
+    assert!(responders[0].answered(card, ActionId::Done));
 }
 
 #[test]
-fn nothing_to_clean_means_no_button() {
+fn nothing_to_clean_leaves_only_done() {
     let data = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let (book, watch) = with_cleaner(&data, &root);
     watch.check(space(20), Thresholds::default(), 1000);
-    assert!(book.raised.lock().unwrap()[0].actions.is_empty());
-    assert!(book.responders.lock().unwrap().is_empty());
+    let card = book.raised.lock().unwrap()[0].clone();
+    let offered: Vec<ActionId> = card.actions.iter().map(|a| a.id).collect();
+    assert_eq!(offered, [ActionId::Done]);
+    let responders = book.responders.lock().unwrap();
+    assert!(responders[0].answered(&card, ActionId::Done));
+}
+
+fn on_the_inbox() -> (crate::inbox_ops_tests::Rig, DiskWatch) {
+    let inbox = crate::inbox_ops_tests::rig();
+    let watch = DiskWatch::new(PathBuf::from("nowhere"), Arc::new(Fake), inbox.ops.clone());
+    (inbox, watch)
+}
+
+fn shown_ids(inbox: &crate::inbox_ops_tests::Rig) -> Vec<String> {
+    let open = Notices::open_items(inbox.ops.as_ref()).into_iter();
+    open.map(|item| item.id).collect()
+}
+
+fn press_done(inbox: &crate::inbox_ops_tests::Rig, id: &str) {
+    let reply = inbox.ops.decide(id, ActionId::Done, "mac").unwrap();
+    assert!(reply.answered);
+    assert!(shown_ids(inbox).is_empty());
+}
+
+#[test]
+fn done_closes_the_warning_when_there_is_no_cleaner() {
+    let (inbox, watch) = on_the_inbox();
+    watch.check(space(20), Thresholds::default(), 1000);
+    press_done(&inbox, "disk-low:1000");
+}
+
+#[test]
+fn after_done_only_a_lower_step_warns_again() {
+    let (inbox, watch) = on_the_inbox();
+    watch.check(space(20), Thresholds::default(), 1000);
+    press_done(&inbox, "disk-low:1000");
+    for (free, at) in [(18, 2000), (26, 3000), (21, 4000), (16, 5000)] {
+        watch.check(space(free), Thresholds::default(), at);
+        assert!(shown_ids(&inbox).is_empty(), "{free}");
+    }
+    watch.check(space(15), Thresholds::default(), 6000);
+    assert_eq!(shown_ids(&inbox), ["disk-low:6000"]);
+    watch.check(space(10), Thresholds::default(), 7000);
+    assert_eq!(shown_ids(&inbox), ["disk-low:6000"]);
+    watch.check(space(31), Thresholds::default(), 8000);
+    assert!(shown_ids(&inbox).is_empty());
+}
+
+fn restarted(inbox: &crate::inbox_ops_tests::Rig) -> (crate::inbox_ops_tests::Rig, DiskWatch) {
+    assert!(inbox.ops.flush_within(Duration::from_secs(120)));
+    let mut next = crate::inbox_ops_tests::rig();
+    let clock = next.clock.clone();
+    next.ops = InboxOps::with_clock(
+        inbox.dir.clone(),
+        next.room.clone(),
+        Arc::new(move || clock.load(std::sync::atomic::Ordering::SeqCst)),
+    );
+    assert_eq!(next.ops.load(), None);
+    let watch = DiskWatch::new(PathBuf::from("nowhere"), Arc::new(Fake), next.ops.clone());
+    (next, watch)
+}
+
+#[test]
+fn done_is_kept_until_space_is_five_gb_over_the_limit() {
+    let (inbox, watch) = on_the_inbox();
+    watch.check(space(29), Thresholds::default(), 1000);
+    press_done(&inbox, "disk-low:1000");
+    for (free, at) in [(30, 2000), (29, 3000), (34, 4000), (29, 5000)] {
+        watch.check(space(free), Thresholds::default(), at);
+        assert!(shown_ids(&inbox).is_empty(), "{free}");
+    }
+    watch.check(space(35), Thresholds::default(), 6000);
+    watch.check(space(29), Thresholds::default(), 7000);
+    assert_eq!(shown_ids(&inbox), ["disk-low:7000"]);
+}
+
+#[test]
+fn done_is_kept_over_a_restart() {
+    let (inbox, watch) = on_the_inbox();
+    watch.check(space(29), Thresholds::default(), 1000);
+    press_done(&inbox, "disk-low:1000");
+    let (next, watch) = restarted(&inbox);
+    for (free, at) in [(29, 2000), (32, 3000), (29, 4000)] {
+        watch.check(space(free), Thresholds::default(), at);
+        assert!(shown_ids(&next).is_empty(), "{free}");
+    }
+    watch.check(space(24), Thresholds::default(), 5000);
+    assert_eq!(shown_ids(&next), ["disk-low:5000"]);
+}
+
+#[test]
+fn a_forgotten_done_stays_forgotten_over_a_restart() {
+    let (inbox, watch) = on_the_inbox();
+    watch.check(space(29), Thresholds::default(), 1000);
+    press_done(&inbox, "disk-low:1000");
+    watch.check(space(35), Thresholds::default(), 2000);
+    let (next, watch) = restarted(&inbox);
+    watch.check(space(29), Thresholds::default(), 3000);
+    assert_eq!(shown_ids(&next), ["disk-low:3000"]);
+}
+
+#[test]
+fn a_warning_nobody_closed_is_back_after_a_restart() {
+    let (inbox, watch) = on_the_inbox();
+    watch.check(space(29), Thresholds::default(), 1000);
+    press_done(&inbox, "disk-low:1000");
+    watch.check(space(24), Thresholds::default(), 2000);
+    let (next, watch) = restarted(&inbox);
+    watch.check(space(24), Thresholds::default(), 3000);
+    assert_eq!(shown_ids(&next), ["disk-low:3000"]);
 }
 
 fn pausing(pids: &[u32]) -> (Arc<Book>, DiskWatch, Arc<Calls>, tempfile::TempDir) {

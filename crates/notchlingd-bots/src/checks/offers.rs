@@ -1,8 +1,9 @@
 use super::setup::resolve_project;
 use super::ChecksAsks;
 use crate::checks_inherit::gone;
+use crate::checks_mistakes::short_name;
 use crate::checks_ops::ChecksOps;
-use crate::inbox_ops::{InboxOps, Responder};
+use crate::inbox_ops::{InboxOps, Responder, Why};
 use crate::setup_cards::shown;
 use notchling_engine::consent::{Consent, State as ConsentState, CHECKS_APPROVE, CHECKS_SETUP};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
@@ -234,17 +235,23 @@ struct OfferAnswer {
     asks: Weak<ChecksAsks>,
     root: PathBuf,
     hash: String,
+    why: Why,
 }
 
 impl Responder for OfferAnswer {
     fn answered(&self, item: &Item, action: ActionId) -> bool {
         let Some(asks) = self.asks.upgrade() else {
-            return false;
+            return self.why.refuse(t::inbox::refused_stopping());
         };
         match action {
             ActionId::Choice1 => {
-                asks.mark_offer_handled(&self.root, &self.hash, &item.id);
-                asks.offer_set_up(&self.root).is_ok()
+                if asks.offer_set_up(&self.root).is_ok() {
+                    asks.mark_offer_handled(&self.root, &self.hash, &item.id);
+                    return true;
+                }
+                let project = self.root.display().to_string();
+                self.why
+                    .refuse(t::inbox::refused_checks_setup(short_name(&project)))
             }
             ActionId::Choice2 => {
                 asks.offer_not_now(&self.root, &self.hash, &item.id);
@@ -252,6 +259,10 @@ impl Responder for OfferAnswer {
             }
             _ => false,
         }
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -472,6 +483,7 @@ impl ChecksAsks {
             asks: self.me.clone(),
             root: root.to_path_buf(),
             hash: mark.hash.clone(),
+            why: Why::default(),
         });
         inbox.raise(offer_item(&name, mark), Some(responder));
         let open = inbox

@@ -3,11 +3,12 @@ use crate::disk::folders::{size_text, Entry};
 use crate::disk::pause::{Pause, Step};
 use crate::disk::reserve::Reserve;
 use crate::disk::{whole_gb, FreeSpace, Space, Thresholds};
-use crate::inbox_ops::{InboxOps, Responder};
+use crate::inbox_ops::{InboxOps, Responder, Why};
 use notchling_engine::inbox::{
     Action, ActionId, Item, Kind, State, DISK_LOW_ID_PREFIX, DISK_PAUSED_ID_PREFIX,
 };
 use notchling_locale::disk as words;
+use notchling_locale::inbox as inbox_words;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -17,6 +18,7 @@ pub(crate) const PAUSED_PREFIX: &str = DISK_PAUSED_ID_PREFIX;
 const BIGGEST: usize = 3;
 pub(crate) const EVERY: Duration = Duration::from_secs(60);
 pub(crate) const STEP_GB: u64 = 5;
+const FREE_GB: &str = "free_gb";
 
 pub trait Notices: Send + Sync {
     fn raise(&self, item: Item);
@@ -24,7 +26,12 @@ pub trait Notices: Send + Sync {
         self.raise(item);
     }
     fn withdraw(&self, id: &str);
-    fn open_items(&self) -> Vec<Item>;
+    fn kept_items(&self) -> Vec<Item>;
+    fn open_items(&self) -> Vec<Item> {
+        let mut items = self.kept_items();
+        items.retain(|item| item.state == State::Open);
+        items
+    }
 }
 
 impl Notices for InboxOps {
@@ -40,10 +47,8 @@ impl Notices for InboxOps {
         InboxOps::withdraw(self, id);
     }
 
-    fn open_items(&self) -> Vec<Item> {
-        let mut items = self.own_items();
-        items.retain(|item| item.state == State::Open);
-        items
+    fn kept_items(&self) -> Vec<Item> {
+        self.own_items()
     }
 }
 
@@ -69,9 +74,18 @@ fn clean_action(primary: bool) -> Action {
     }
 }
 
+fn done_action() -> Action {
+    Action {
+        id: ActionId::Done,
+        label: inbox_words::decided_done().to_string(),
+        primary: false,
+    }
+}
+
 struct PausedButtons {
     pause: Arc<Pause>,
     clean: Option<Arc<Cleaner>>,
+    why: Why,
 }
 
 impl Responder for PausedButtons {
@@ -82,14 +96,33 @@ impl Responder for PausedButtons {
                 true
             }
             ActionId::Discard => {
-                if let Some(cleaner) = &self.clean {
-                    let _ = cleaner.ask_for_user();
+                let Some(cleaner) = &self.clean else {
+                    return false;
+                };
+                match cleaner.ask_for_user() {
+                    Ok(reply) if reply["free"] == true => self.why.refuse(words::clean_none()),
+                    Ok(_) => self.why.refuse(inbox_words::disk_clean_asked()),
+                    Err(_) => self.why.refuse(inbox_words::refused_clean()),
                 }
-                false
             }
             _ => false,
         }
     }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
+    }
+}
+
+fn closed_by_done(item: &Item) -> Option<Open> {
+    if item.state != State::Answered || item.answer != Some(ActionId::Done) {
+        return None;
+    }
+    let free_gb = item.open.as_ref()?.get(FREE_GB)?.as_u64()?;
+    Some(Open {
+        id: item.id.clone(),
+        free_gb: Some(free_gb),
+    })
 }
 
 #[derive(Default)]
@@ -175,7 +208,11 @@ impl DiskWatch {
             state.open = self.adopt();
         }
         if !thresholds.warns(space) {
-            if let Some(was) = state.open.take() {
+            let recovered = whole_gb(space.free) >= thresholds.warn_gb.saturating_add(STEP_GB);
+            if let Some(was) = state
+                .open
+                .take_if(|was| recovered || self.shown(&was.id).is_some())
+            {
                 self.notices.withdraw(&was.id);
             }
             return;
@@ -183,8 +220,9 @@ impl DiskWatch {
         let free_gb = whole_gb(space.free);
         let id = match state.open.as_ref() {
             Some(was) if was.free_gb.is_some_and(|gb| gb.abs_diff(free_gb) < STEP_GB) => return,
-            Some(was) => was.id.clone(),
-            None => format!("{ID_PREFIX}{now_ms}"),
+            Some(was) if self.shown(&was.id).is_some() => was.id.clone(),
+            Some(was) if was.free_gb.is_some_and(|gb| gb < free_gb) => return,
+            _ => format!("{ID_PREFIX}{now_ms}"),
         };
         let mut next = item(&id, space, thresholds, now_ms);
         let acting = self.cleaner.as_ref().map(|cleaner| {
@@ -195,13 +233,15 @@ impl DiskWatch {
             if can {
                 next.actions.push(clean_action(true));
             }
-            Arc::new(CleanButton(cleaner.clone())) as Arc<dyn Responder>
+            Arc::new(CleanButton::new(cleaner.clone())) as Arc<dyn Responder>
         });
+        next.actions.push(done_action());
+        next.open = Some(serde_json::json!({ FREE_GB: free_gb }));
         if let Some(shown) = self.shown(&id) {
             next.seen = shown.seen;
             next.created_ms = shown.created_ms;
         }
-        match acting.filter(|_| !next.actions.is_empty()) {
+        match acting {
             Some(responder) => self.notices.raise_acting(next, responder),
             None => self.notices.raise(next),
         }
@@ -262,6 +302,7 @@ impl DiskWatch {
         let responder = Arc::new(PausedButtons {
             pause: pause.clone(),
             clean,
+            why: Why::default(),
         });
         self.notices.raise_acting(card, responder);
     }
@@ -269,13 +310,17 @@ impl DiskWatch {
     fn adopt(&self) -> Option<Open> {
         let mut found: Vec<Item> = self
             .notices
-            .open_items()
+            .kept_items()
             .into_iter()
             .filter(|item| item.kind == Kind::Notice && item.id.starts_with(ID_PREFIX))
             .collect();
         found.sort_by_key(|item| std::cmp::Reverse(item.created_ms));
+        let done = found.first().and_then(closed_by_done);
+        found.retain(|item| item.state == State::Open);
         let mut found = found.into_iter();
-        let kept = found.next()?;
+        let Some(kept) = found.next() else {
+            return done;
+        };
         for extra in found {
             self.notices.withdraw(&extra.id);
         }

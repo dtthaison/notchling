@@ -151,6 +151,16 @@ fn the_log_keeps_fixed_reasons_and_account_ids_never_output_or_emails() {
 }
 
 #[test]
+fn a_job_cut_off_by_a_used_up_limit_is_not_a_mistake() {
+    let data = scratch("mistakes-limit");
+    let folder = data.to_string_lossy().into_owned();
+    let mut cut = stalled();
+    cut.limit_used_up = true;
+    assert!(!note(&data, &cut, &folder, "job", 1));
+    assert!(Ledger::new(&data).rows(None).is_empty());
+}
+
+#[test]
 fn a_job_that_ended_well_adds_nothing() {
     let data = scratch("mistakes-none");
     let folder = data.to_string_lossy().into_owned();

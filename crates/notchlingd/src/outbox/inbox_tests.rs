@@ -351,6 +351,10 @@ fn send_and_discard_are_refused_while_acting_is_off() {
         let outcome = e.inbox.ops.decide(&item, action, "mac").unwrap();
         assert!(!outcome.answered);
         e.notice.drain();
+        assert_eq!(
+            e.items()[0].note.as_deref(),
+            Some(notchling_locale::inbox::refused_acting_off())
+        );
     }
     let after: Vec<_> = ids.iter().map(|id| e.state(id)).collect();
     assert_eq!(before, after);

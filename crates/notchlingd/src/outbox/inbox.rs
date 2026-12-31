@@ -1,10 +1,11 @@
 use crate::acting::Acting;
 use crate::acting_ops::now_ms;
-use crate::inbox_ops::{InboxOps, Responder};
+use crate::inbox_ops::{InboxOps, Responder, Why};
 use crate::outbox_ops::OutboxOps;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_engine::outbox::{Row, State as RowState};
 use notchling_events::kinds::agents::OutboxThen;
+use notchling_locale::inbox as words;
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -24,19 +25,25 @@ enum Msg {
 struct Handoff {
     tx: Sender<Msg>,
     acting: Arc<Acting>,
+    why: Why,
 }
 
 impl Responder for Handoff {
     fn answered(&self, item: &Item, action: ActionId) -> bool {
         if !self.acting.is_on() {
-            return false;
+            return self.why.refuse(words::refused_acting_off());
         }
         match action {
-            ActionId::Send | ActionId::Discard => {
-                self.tx.send(Msg::Answer(item.id.clone(), action)).is_ok()
-            }
+            ActionId::Send | ActionId::Discard => self.why.done_or(
+                self.tx.send(Msg::Answer(item.id.clone(), action)).is_ok(),
+                words::refused_stopping(),
+            ),
             _ => false,
         }
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -163,6 +170,7 @@ impl OutboxNotice {
         let responder = Arc::new(Handoff {
             tx: self.tx.clone(),
             acting: self.outbox.acting().clone(),
+            why: Why::default(),
         });
         self.inbox.raise(item, Some(responder));
     }

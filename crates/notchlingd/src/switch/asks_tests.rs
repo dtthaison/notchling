@@ -294,10 +294,15 @@ fn turn_on_in_the_notice_works_from_the_mac_only() {
             })
         },
         headless: Arc::new(|| false),
+        why: Default::default(),
     };
     let item = off_notice("vault", "claude", None, 1);
     assert!(!responder.answered_by(&item, ActionId::Continue, "phone"));
     assert!(!r.is_on("vault"));
+    assert_eq!(
+        responder.refusal_note().as_deref(),
+        Some(notchling_locale::inbox::refused_mac_only())
+    );
     assert!(responder.answered_by(&item, ActionId::Continue, "mac"));
     assert!(r.is_on("vault"));
 }
@@ -313,10 +318,15 @@ fn turn_on_in_the_notice_does_nothing_on_a_worker_with_no_app() {
             Ok(json!({}))
         }),
         headless: Arc::new(|| true),
+        why: Default::default(),
     };
     let item = off_notice("vault", "claude", None, 1);
     assert!(!responder.answered_by(&item, ActionId::Continue, "mac"));
     assert!(!r.is_on("vault"));
+    assert_eq!(
+        responder.refusal_note().as_deref(),
+        Some(notchling_locale::inbox::refused_switch())
+    );
 }
 
 #[test]
