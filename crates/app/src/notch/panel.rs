@@ -250,7 +250,8 @@ async fn poll_forever(this: WeakEntity<NotchView>, cx: &mut AsyncApp) {
                 .is_some_and(|s| s.view().link == Link::Daemon);
             let fresh = attached && !was_attached;
             was_attached = attached;
-            (attached && (fresh || polls % ACTING_EVERY == 1)).then(|| view.actions.clone())
+            let due = fresh || polls % ACTING_EVERY == 1 || view.actions.asks_again();
+            (attached && due).then(|| view.actions.clone())
         });
         match asking {
             Ok(Some(actions)) => {

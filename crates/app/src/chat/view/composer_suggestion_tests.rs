@@ -190,3 +190,18 @@ fn a_blocked_row_that_asked_in_text_still_shows_the_suggestion(cx: &mut TestAppC
         assert_eq!(shown(view).as_deref(), Some(SUGGESTION));
     });
 }
+
+#[gpui::test]
+fn a_restarting_daemon_leaves_the_text_in_the_box(cx: &mut TestAppContext) {
+    let actions = Arc::new(Actions::fixed(Acting::Restarting));
+    cx.update(|cx| cx.set_global(AppActions(actions)));
+    let chat = open(cx);
+    chat.update(cx, |view, cx| {
+        let id = with_suggestion(view);
+        view.put_draft(&id, "keep these words".to_owned(), cx);
+        view.send_text(cx);
+        assert_eq!(view.tools.draft(&id), "keep these words");
+        assert_eq!(view.tools.editor.read(cx).text(), "keep these words");
+        assert!(!view.sending_here());
+    });
+}

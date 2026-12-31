@@ -28,10 +28,12 @@ mod apply;
 mod connect;
 mod follow;
 mod others;
+mod recovery;
 
 use apply::held_change;
 use connect::{connect, Connected};
 pub use others::{JobMarks, Others};
+use recovery::Recovery;
 
 pub type Starter = Arc<dyn Fn(&Path) -> Result<Started, ClientError> + Send + Sync>;
 
@@ -126,6 +128,7 @@ pub enum Link {
     Daemon,
     Down,
     Reconnecting,
+    Restarting,
     Untrusted,
 }
 
@@ -166,6 +169,7 @@ impl View {
         match self.link {
             Link::Down => Some(DAEMON_DOWN_NOTE),
             Link::Reconnecting => Some(notchling_locale::chat::daemon_reconnecting()),
+            Link::Restarting => Some(notchling_locale::chat::daemon_restarting()),
             Link::Untrusted => Some(DAEMON_UNTRUSTED_NOTE),
             Link::Files | Link::Connecting | Link::Daemon => None,
         }
@@ -679,8 +683,7 @@ impl Drop for SessionSource {
 }
 
 fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) {
-    let mut last_start = None;
-    let mut closed_since: Option<Instant> = None;
+    let mut recovery = Recovery::default();
     let mut successor = Takeover {
         replacement,
         tried: false,
@@ -688,18 +691,17 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
     };
     let mut failures = 0u32;
     while !shared.stopped() {
-        let mut link = Link::Down;
         successor.before_connect(&config.socket);
-        let mut made = connect(&config, &mut last_start);
+        let mut made = connect(&config, &mut recovery);
         if matches!(made, Err(ClientError::UntrustedServer(_)))
             && successor.untrusted(&config.socket, shared)
         {
-            made = connect(&config, &mut last_start);
+            made = connect(&config, &mut recovery);
         }
-        if !matches!(made, Err(ClientError::Closed)) {
-            closed_since = None;
+        if !matches!(made, Err(ClientError::Closed | ClientError::Timeout)) {
+            recovery.served();
         }
-        match made {
+        let link = match made {
             Ok(Connected {
                 client,
                 pid,
@@ -723,25 +725,27 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
                 shared.set_rows(rows);
                 failures = 0;
                 follow::follow(client, first_others, listed, config.backoff, shared);
+                recovery.lost(&config)
             }
             Err(ClientError::UntrustedServer(_)) => {
-                link = Link::Untrusted;
                 failures = failures.saturating_add(1);
+                Link::Untrusted
             }
-            Err(ClientError::Closed) => {
-                let since = *closed_since.get_or_insert_with(Instant::now);
-                if config.backoff.closed_long(since) {
-                    link = Link::Reconnecting;
-                }
+            Err(ClientError::Closed | ClientError::Timeout) => {
                 failures = failures.saturating_add(1);
+                recovery.unserved(&config.backoff)
             }
-            Err(_) => failures = failures.saturating_add(1),
-        }
+            Err(_) => {
+                failures = failures.saturating_add(1);
+                recovery.lost(&config)
+            }
+        };
         if shared.stopped() {
             return;
         }
         shared.lose_link(link);
-        sleep(config.backoff.delay(failures.saturating_sub(1)), shared);
+        let wait = config.backoff.delay(failures.saturating_sub(1));
+        recovery.rest(wait, &config.socket, shared);
     }
 }
 
@@ -868,17 +872,6 @@ fn read_tool_catalog(
 pub fn parse_catalog(reply: &Value) -> Option<Vec<ModelInfo>> {
     let models: Vec<ModelInfo> = serde_json::from_value(reply.get("models")?.clone()).ok()?;
     (!models.is_empty()).then_some(models)
-}
-
-fn sleep(total: Duration, shared: &Shared) {
-    let end = Instant::now() + total;
-    while !shared.stopped() {
-        let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return;
-        }
-        std::thread::sleep(left.min(Duration::from_millis(50)));
-    }
 }
 
 #[cfg(test)]

@@ -25,7 +25,7 @@ use crate::accounts::store::Accounts;
 use crate::acting::{Acting, Control};
 use crate::actions::Actions;
 use crate::mac::gate;
-use crate::session_source::{Link, SessionSource};
+use crate::session_source::SessionSource;
 use crate::switches::feed::SwitchFeed;
 
 const HELD: f32 = 0.5;
@@ -66,11 +66,8 @@ pub struct Acts {
 
 impl Acts {
     pub fn acting(&self) -> Acting {
-        let attached = self
-            .sessions
-            .as_ref()
-            .is_some_and(|s| s.view().link == Link::Daemon);
-        self.actions.acting(attached)
+        let link = self.sessions.as_ref().map(|s| s.view().link);
+        self.actions.acting_over(link)
     }
 }
 

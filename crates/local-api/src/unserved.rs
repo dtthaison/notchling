@@ -6,6 +6,7 @@ pub(crate) const TELL_EVERY: Duration = Duration::from_secs(60);
 pub(crate) const SERVES_NOBODY_AFTER: Duration = Duration::from_secs(30);
 const SERVES_NOBODY_CLOSED: u32 = 5;
 const LONGEST_GAP: Duration = Duration::from_secs(30);
+pub(crate) const LOST_TWICE_WITHIN: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Tell {
@@ -59,6 +60,9 @@ struct State {
     total: u64,
     reasons: Vec<Reason>,
     streak: Option<Streak>,
+    lost_at: Option<Instant>,
+    traced_at: Option<Instant>,
+    damaged: bool,
 }
 
 #[derive(Default)]
@@ -116,6 +120,26 @@ impl Unserved {
         self.state().streak = None;
     }
 
+    pub(crate) fn lost(&self, now: Instant) -> bool {
+        let mut state = self.state();
+        let again = state
+            .lost_at
+            .is_some_and(|at| now.saturating_duration_since(at) <= LOST_TWICE_WITHIN);
+        state.damaged |= again;
+        state.lost_at = Some(now);
+        let waits = state
+            .traced_at
+            .is_some_and(|at| now.saturating_duration_since(at) < TELL_EVERY);
+        if !waits {
+            state.traced_at = Some(now);
+        }
+        !waits
+    }
+
+    pub(crate) fn hears_nobody(&self) {
+        self.state().damaged = true;
+    }
+
     pub(crate) fn due(&self, now: Instant) -> Vec<Tell> {
         self.state()
             .reasons
@@ -138,10 +162,12 @@ impl Unserved {
     }
 
     pub(crate) fn serves_nobody(&self, after: Duration) -> bool {
-        self.state().streak.is_some_and(|streak| {
-            streak.closed >= SERVES_NOBODY_CLOSED
-                && streak.last.saturating_duration_since(streak.since) >= after
-        })
+        let state = self.state();
+        state.damaged
+            || state.streak.is_some_and(|streak| {
+                streak.closed >= SERVES_NOBODY_CLOSED
+                    && streak.last.saturating_duration_since(streak.since) >= after
+            })
     }
 }
 
@@ -238,6 +264,34 @@ mod tests {
         };
         assert!(!ends(libc::ENFILE));
         assert!(ends(libc::EMFILE), "its own descriptors are its own doing");
+    }
+
+    #[test]
+    fn a_second_lost_descriptor_within_ten_seconds_is_serving_nobody_for_good() {
+        let start = Instant::now();
+        let unserved = Unserved::default();
+        assert!(unserved.lost(start), "the first is traced");
+        assert!(!unserved.serves_nobody(SERVES_NOBODY_AFTER));
+        assert!(!unserved.lost(at(start, 11)), "one trace a minute");
+        assert!(
+            !unserved.serves_nobody(SERVES_NOBODY_AFTER),
+            "too far apart"
+        );
+        assert!(!unserved.lost(at(start, 21)));
+        assert!(unserved.serves_nobody(SERVES_NOBODY_AFTER));
+        unserved.served();
+        assert!(
+            unserved.serves_nobody(SERVES_NOBODY_AFTER),
+            "a client served on an older connection heals nothing"
+        );
+        assert!(unserved.lost(at(start, 60)), "traced again after a minute");
+    }
+
+    #[test]
+    fn a_server_that_stopped_listening_serves_nobody() {
+        let unserved = Unserved::default();
+        unserved.hears_nobody();
+        assert!(unserved.serves_nobody(SERVES_NOBODY_AFTER));
     }
 
     #[test]

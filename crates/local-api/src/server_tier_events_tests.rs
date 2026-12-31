@@ -3,6 +3,7 @@
 use crate::client::{Client, ConnectOptions};
 use crate::hub::Hub;
 use crate::outgoing::{Lines, Outgoing};
+use crate::own::Own;
 use crate::server::{Caller, Handler, Limits, OpSpec, Server, ServerConfig, ServerHandle};
 use crate::testutil::TempDir;
 use crate::tier::Allowlist;
@@ -92,10 +93,11 @@ fn only_the_real_app_is_told_what_the_app_is_told() {
     assert_eq!(told(&posing), (Tier::Agent, json!({})));
 }
 
-fn follower(hub: &Hub, tier: Tier, topic: &str, reads_as_app: bool) -> Lines {
+fn follower(run: &Running, hub: &Hub, tier: Tier, topic: &str, reads_as_app: bool) -> Lines {
     let (out, lines) = Outgoing::new(4);
     let (stream, _) = Stream::pair().unwrap();
-    let id = hub.add(tier, out, Arc::new(stream));
+    let own = Own::new(stream, run.handle.shared.clone());
+    let id = hub.add(tier, out, Arc::new(own));
     hub.subscribe(id, &[topic.to_owned()], None, reads_as_app);
     lines
 }
@@ -113,12 +115,13 @@ fn read(lines: Lines) -> String {
 
 #[test]
 fn an_event_by_tier_tells_the_app_and_agents_apart_on_one_topic() {
+    let run = start(Allowlist::empty());
     let hub = Hub::default();
-    let app = follower(&hub, Tier::App, TOPIC, true);
-    let agent = follower(&hub, Tier::Agent, TOPIC, false);
-    let taken_over = follower(&hub, Tier::App, TOPIC, false);
-    let never = follower(&hub, Tier::Agent, TOPIC, true);
-    let elsewhere = follower(&hub, Tier::App, "sessions", true);
+    let app = follower(&run, &hub, Tier::App, TOPIC, true);
+    let agent = follower(&run, &hub, Tier::Agent, TOPIC, false);
+    let taken_over = follower(&run, &hub, Tier::App, TOPIC, false);
+    let never = follower(&run, &hub, Tier::Agent, TOPIC, true);
+    let elsewhere = follower(&run, &hub, Tier::App, "sessions", true);
 
     let sent = hub.publish_by_tier(TOPIC, "e", &json!({"account": SECRET}), &json!({"n": 1}));
     drop(hub);

@@ -212,7 +212,7 @@ impl Client {
         let id = self.next_id;
         self.next_id += 1;
         let request = json!({ "id": id, "op": op, "args": args });
-        write_line(&mut self.stream, &request).map_err(ClientError::Io)?;
+        write_line(&mut self.stream, &request).map_err(|e| self.ended(e))?;
         let deadline = Instant::now() + self.timeout;
         loop {
             match self.read_until(deadline)? {
@@ -288,6 +288,13 @@ impl Client {
         rx
     }
 
+    fn ended(&self, error: io::Error) -> ClientError {
+        match crate::still_there::peer_there(&self.stream) {
+            true => ClientError::Io(error),
+            false => ClientError::Closed,
+        }
+    }
+
     fn read_until(
         &mut self,
         deadline: Instant,
@@ -297,9 +304,12 @@ impl Client {
             if remaining.is_zero() {
                 return Err(ClientError::Timeout);
             }
-            self.stream
-                .set_read_timeout(Some(remaining.min(Duration::from_millis(100))))
-                .map_err(ClientError::Io)?;
+            let step = remaining.min(Duration::from_millis(100));
+            if let Err(e) = self.stream.set_read_timeout(Some(step)) {
+                if crate::still_there::peer_there(&self.stream) {
+                    return Err(ClientError::Io(e));
+                }
+            }
             match self.reader.next_line() {
                 Ok(Some(line)) => {
                     return Incoming::parse_with_extras(&line).map_err(ClientError::Protocol)
@@ -357,6 +367,37 @@ mod tests {
                     "{check_server} {turn}: {error:?}"
                 );
             }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_server_that_closes_right_after_hello_reads_as_closed_at_every_call() {
+        use std::io::{Read, Write};
+        let dir = crate::testutil::TempDir::new("hello-closes");
+        let socket = dir.path().join("s.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut some = [0u8; 512];
+                let _ = stream.read(&mut some);
+                let hello = json!({"api": 1, "daemon": "9.9.9", "tier": "agent"});
+                let line = format!("{}\n", crate::wire::ok_reply(1, hello));
+                let _ = stream.write_all(line.as_bytes());
+            }
+        });
+        let options = ConnectOptions {
+            check_server: false,
+            ..ConnectOptions::default()
+        };
+        for turn in 0..300 {
+            let mut client =
+                Client::connect_with(&socket, ClientKind::Cli, "0.1.0", &options).unwrap();
+            let error = client.status().unwrap_err();
+            assert!(matches!(error, ClientError::Closed), "{turn}: {error:?}");
+            let error = client.next_event(Duration::from_secs(1)).unwrap_err();
+            assert!(matches!(error, ClientError::Closed), "{turn}: {error:?}");
         }
     }
 

@@ -2,10 +2,12 @@
 
 use super::*;
 use crate::testutil::Scratch;
+use notchling_local_api::restarts::Restarts;
 use notchling_local_api::{
     Allowlist, ApiError, Caller, Handler, Limits, OpSpec, Server, ServerConfig, ServerHandle,
 };
-use std::os::unix::net::UnixListener;
+use std::io::{Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::AtomicUsize;
 
 const FIRST: Duration = Duration::from_millis(20);
@@ -48,8 +50,26 @@ struct Closes {
     socket: PathBuf,
 }
 
+const HELLO: &[u8] = b"{\"id\":1,\"ok\":{\"api\":1,\"daemon\":\"test\",\"tier\":\"agent\"}}\n";
+
+fn greet(mut stream: UnixStream, reply: &[u8]) {
+    if reply.is_empty() {
+        return;
+    }
+    stream.set_nonblocking(false).unwrap();
+    let wait = Some(Duration::from_secs(5));
+    let _ = stream.set_read_timeout(wait);
+    let mut some = [0u8; 512];
+    let _ = stream.read(&mut some);
+    let _ = stream.write_all(reply);
+}
+
 impl Closes {
     fn at(socket: &Path) -> Closes {
+        Closes::saying(socket, b"")
+    }
+
+    fn saying(socket: &Path, reply: &'static [u8]) -> Closes {
         let listener = UnixListener::bind(socket).unwrap();
         listener.set_nonblocking(true).unwrap();
         let (accepted, stop) = (
@@ -61,8 +81,9 @@ impl Closes {
             std::thread::spawn(move || {
                 while !stop.load(Ordering::SeqCst) {
                     match listener.accept() {
-                        Ok(_) => {
+                        Ok((stream, _)) => {
                             accepted.fetch_add(1, Ordering::SeqCst);
+                            greet(stream, reply);
                         }
                         Err(_) => std::thread::sleep(Duration::from_millis(1)),
                     }
@@ -85,6 +106,14 @@ impl Closes {
 }
 
 fn source(socket: &Path, held: &Arc<Mutex<Vec<ServerHandle>>>) -> SessionSource {
+    source_every(FIRST, socket, held)
+}
+
+fn source_every(
+    first: Duration,
+    socket: &Path,
+    held: &Arc<Mutex<Vec<ServerHandle>>>,
+) -> SessionSource {
     let held = held.clone();
     SessionSource::start(SourceConfig {
         socket: socket.to_path_buf(),
@@ -93,8 +122,8 @@ fn source(socket: &Path, held: &Arc<Mutex<Vec<ServerHandle>>>) -> SessionSource 
             Ok(Started::Spawned)
         })),
         backoff: Backoff {
-            first: FIRST,
-            max: FIRST * 4,
+            first,
+            max: first * 4,
         },
         version: "test".into(),
         check_server: false,
@@ -159,4 +188,95 @@ fn a_daemon_that_ended_long_after_its_start_is_started_again() {
         std::thread::sleep(Duration::from_millis(10));
     }
     wait_for(&source, "the second daemon", |v| v.link == Link::Daemon);
+}
+
+#[test]
+fn a_daemon_that_closes_after_hello_reads_as_restarting_and_then_as_reconnecting() {
+    for reply in [b"", HELLO] {
+        let scratch = Scratch::new("ss-slow");
+        let socket = scratch.path().join(SOCKET_NAME);
+        let closes = Closes::saying(&socket, reply);
+        let held = Arc::new(Mutex::new(Vec::new()));
+        let source = source_every(Duration::from_millis(100), &socket, &held);
+        let view = wait_for(&source, "the restart", |v| v.link == Link::Restarting);
+        assert_eq!(
+            view.note(),
+            Some("Notchling is restarting its background service…")
+        );
+        assert!(
+            closes.accepted.load(Ordering::SeqCst) > 1,
+            "not at one slip"
+        );
+        wait_for(&source, "the usual note", |v| v.link == Link::Reconnecting);
+        closes.end();
+        wait_for(&source, "the next daemon", |v| v.link == Link::Daemon);
+        assert_eq!(held.lock().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn a_daemon_that_ended_itself_is_followed_by_a_new_one_at_once_and_only_once() {
+    let scratch = Scratch::new("ss-ended");
+    let socket = scratch.path().join(SOCKET_NAME);
+    let held: Arc<Mutex<Vec<ServerHandle>>> = Arc::new(Mutex::new(Vec::new()));
+    let first = Duration::from_millis(500);
+    let source = source_every(first, &socket, &held);
+    let starts = || held.lock().unwrap().len();
+    let began = Instant::now();
+    for turn in 1..=2 {
+        wait_for(&source, "a daemon", |v| {
+            starts() == turn && v.link == Link::Daemon
+        });
+        assert!(Restarts::beside(&socket).may_end(now_ms(), Duration::ZERO));
+        held.lock().unwrap()[turn - 1].shutdown();
+        wait_for(&source, "the restart", |v| v.link == Link::Restarting);
+    }
+    wait_for(&source, "the third", |v| {
+        starts() == 3 && v.link == Link::Daemon
+    });
+    assert!(
+        began.elapsed() < first * START_AGAIN_AFTER,
+        "sooner than after a daemon that just went away"
+    );
+    held.lock().unwrap()[2].shutdown();
+    wait_for(&source, "the usual note", View::daemon_down);
+    assert_eq!(starts(), 3, "one start for each end");
+}
+
+#[test]
+fn a_start_that_came_while_the_old_daemon_was_still_ending_is_tried_again_soon() {
+    let scratch = Scratch::new("ss-busy");
+    let socket = scratch.path().join(SOCKET_NAME);
+    let held: Arc<Mutex<Vec<ServerHandle>>> = Arc::new(Mutex::new(Vec::new()));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let start: Starter = {
+        let (held, asked) = (held.clone(), asked.clone());
+        Arc::new(move |socket: &Path| {
+            if asked.fetch_add(1, Ordering::SeqCst) == 1 {
+                let still = std::io::Error::other("the daemon exited at once");
+                return Err(ClientError::Io(still));
+            }
+            held.lock().unwrap().push(serve(socket));
+            Ok(Started::Spawned)
+        })
+    };
+    let first = Duration::from_millis(500);
+    let source = SessionSource::start(SourceConfig {
+        socket: socket.clone(),
+        start: Some(start),
+        backoff: Backoff {
+            first,
+            max: first * 4,
+        },
+        version: "test".into(),
+        check_server: false,
+    });
+    wait_for(&source, "the first daemon", |v| v.link == Link::Daemon);
+    assert!(Restarts::beside(&socket).may_end(now_ms(), Duration::ZERO));
+    held.lock().unwrap()[0].shutdown();
+    wait_for(&source, "the refused start", |v| {
+        asked.load(Ordering::SeqCst) == 2 && v.link == Link::Restarting
+    });
+    wait_for(&source, "the next daemon", |v| v.link == Link::Daemon);
+    assert_eq!(asked.load(Ordering::SeqCst), 3);
 }

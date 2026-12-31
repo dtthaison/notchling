@@ -62,12 +62,20 @@ pub enum Acting {
     On,
     Off,
     Detached,
+    Restarting,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Control {
     pub enabled: bool,
     pub tooltip: Option<&'static str>,
+}
+
+impl Control {
+    pub fn restarting(self) -> Option<&'static str> {
+        let own = Acting::Restarting.control();
+        own.tooltip.filter(|_| self == own)
+    }
 }
 
 impl Acting {
@@ -83,6 +91,7 @@ impl Acting {
             Acting::On => None,
             Acting::Off => Some(off_message()),
             Acting::Detached => Some(DETACHED_MESSAGE),
+            Acting::Restarting => Some(t::chat::daemon_restarting()),
         }
     }
 
@@ -90,7 +99,7 @@ impl Acting {
         match self {
             Acting::On => "On",
             Acting::Off => "Off",
-            Acting::Detached => "Daemon not attached",
+            Acting::Detached | Acting::Restarting => "Daemon not attached",
         }
     }
 }
@@ -133,7 +142,7 @@ fn slow_kind(kind: io::ErrorKind) -> bool {
     )
 }
 
-fn is_busy(error: &ClientError) -> bool {
+pub(crate) fn is_busy(error: &ClientError) -> bool {
     match error {
         ClientError::Timeout => true,
         ClientError::Io(e) => slow_kind(e.kind()),
@@ -560,6 +569,19 @@ mod tests {
     use super::*;
     use notchling_local_api::ApiError;
     use std::io;
+
+    #[test]
+    fn only_a_restarting_daemon_has_its_own_words_under_the_box() {
+        let words = Acting::Restarting.control().restarting();
+        assert_eq!(
+            words,
+            Some("Notchling is restarting its background service…")
+        );
+        assert!(!Acting::Restarting.control().enabled);
+        for other in [Acting::On, Acting::Off, Acting::Detached] {
+            assert_eq!(other.control().restarting(), None);
+        }
+    }
 
     #[test]
     fn the_outbox_requests_have_the_wire_shapes() {

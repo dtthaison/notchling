@@ -88,7 +88,9 @@ fn status(
     cx: &Context<ChatView>,
 ) -> Option<Div> {
     let mut copies = false;
-    let (text, ink) = if let Some(state) = view.bring_back_note() {
+    let (text, ink) = if let Some(words) = control.restarting() {
+        (sentence(words), Ink::TextMuted)
+    } else if let Some(state) = view.bring_back_note() {
         let ink = if state.failed() {
             Ink::Needs
         } else {

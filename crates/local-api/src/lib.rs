@@ -11,15 +11,19 @@ mod hub;
 pub mod leftover;
 pub mod lock;
 mod outgoing;
+mod own;
 pub mod peer;
 mod presence;
 mod record;
+pub mod restarts;
 pub mod server;
 pub mod spawn;
 mod still_there;
 pub mod tier;
+mod trace;
 pub mod transport;
 mod unserved;
+mod waiting;
 pub mod wire;
 
 #[cfg(test)]
@@ -30,6 +34,8 @@ mod presence_tests;
 mod server_audit_reason_tests;
 #[cfg(test)]
 mod server_audit_tests;
+#[cfg(test)]
+mod server_draining_tests;
 #[cfg(test)]
 mod server_events_tests;
 #[cfg(test)]
@@ -53,6 +59,8 @@ mod wire_topics_tests;
 mod agent_called_tests;
 #[cfg(test)]
 mod server_fd_tests;
+#[cfg(test)]
+mod server_lost_tests;
 #[cfg(test)]
 mod server_tests;
 #[cfg(test)]

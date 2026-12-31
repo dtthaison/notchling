@@ -1,6 +1,6 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use notchling_engine::cost_profile::probe;
 use notchling_engine::tools::agy_sidecar::deliver::START_CALL_WITHIN;
@@ -11,7 +11,9 @@ use serde_json::{json, Value};
 
 use crate::acting::{self, ops, Acting, AskAnswer, Request};
 use crate::chat::data::DataRoot;
+use crate::session_source::Link;
 use crate::switches::restart::{Area, RestartNotice, Said};
+use crate::unanswered::Unanswered;
 
 pub trait Transport: Send + Sync {
     fn call(&self, op: &str, args: Value) -> Result<Value, ClientError>;
@@ -179,6 +181,7 @@ impl SendFailure {
 pub struct Actions {
     transport: Option<Box<dyn Transport>>,
     said: Mutex<Acting>,
+    unanswered: Mutex<Unanswered>,
     restart: Option<Arc<RestartNotice>>,
 }
 
@@ -187,6 +190,7 @@ impl Actions {
         Actions {
             transport: Some(transport),
             said: Mutex::new(Acting::Off),
+            unanswered: Mutex::default(),
             restart: None,
         }
     }
@@ -200,6 +204,7 @@ impl Actions {
         Actions {
             transport: None,
             said: Mutex::new(acting),
+            unanswered: Mutex::default(),
             restart: None,
         }
     }
@@ -229,11 +234,37 @@ impl Actions {
         }
     }
 
+    pub fn acting_over(&self, link: Option<Link>) -> Acting {
+        let waits = match link {
+            Some(Link::Restarting) => true,
+            Some(Link::Daemon) => self.asks_again(),
+            _ => false,
+        };
+        match self.transport {
+            Some(_) if waits => Acting::Restarting,
+            _ => self.acting(link == Some(Link::Daemon)),
+        }
+    }
+
+    pub fn asks_again(&self) -> bool {
+        self.unanswered().restarting(Instant::now())
+    }
+
+    fn unanswered(&self) -> MutexGuard<'_, Unanswered> {
+        self.unanswered.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn call(&self, transport: &dyn Transport, op: &str, args: Value) -> Result<Value, ClientError> {
+        let answer = transport.call(op, args);
+        self.unanswered().note(&answer, Instant::now());
+        answer
+    }
+
     pub fn refresh(&self) -> Acting {
         let Some(transport) = &self.transport else {
             return self.said();
         };
-        let now = match transport.call(ops::DAEMON_STATUS, json!({})) {
+        let now = match self.call(transport.as_ref(), ops::DAEMON_STATUS, json!({})) {
             Ok(status) => acting::from_status(&status),
             Err(e) => acting::after_error(&e).unwrap_or_else(|| self.said()),
         };
@@ -242,7 +273,7 @@ impl Actions {
             let said = match now {
                 Acting::On => Said::On,
                 Acting::Off => Said::Off,
-                Acting::Detached => Said::Detached,
+                Acting::Detached | Acting::Restarting => Said::Detached,
             };
             notice.observe(Area::Acting, said);
         }
@@ -262,7 +293,7 @@ impl Actions {
         } else {
             json!({ "on": on })
         };
-        match transport.call(ops::SETTINGS_SET_ACTING, args) {
+        match self.call(transport.as_ref(), ops::SETTINGS_SET_ACTING, args) {
             Ok(reply) => {
                 let now = acting::from_status(&reply);
                 self.set(now);
@@ -294,8 +325,7 @@ impl Actions {
         if let Some(message) = said.message() {
             return Err(SendFailure::said(message));
         }
-        transport
-            .call(request.op, request.args.clone())
+        self.call(transport.as_ref(), request.op, request.args.clone())
             .map_err(|e| {
                 if let Some(acting) = acting::after_error(&e) {
                     self.set(acting);
@@ -324,8 +354,7 @@ impl Actions {
                 Acting::Detached.message().unwrap_or_default(),
             ));
         };
-        transport
-            .call(request.op, request.args.clone())
+        self.call(transport.as_ref(), request.op, request.args.clone())
             .map_err(|e| match e {
                 ClientError::Api(api) => SendFailure {
                     message: api.message,
@@ -344,8 +373,7 @@ impl Actions {
         let Some(transport) = &self.transport else {
             return Err(Acting::Detached.message().unwrap_or_default().to_owned());
         };
-        transport
-            .call(request.op, request.args.clone())
+        self.call(transport.as_ref(), request.op, request.args.clone())
             .map_err(|e| {
                 if let Some(Acting::Detached) = acting::after_error(&e) {
                     self.set(Acting::Detached);
@@ -358,8 +386,7 @@ impl Actions {
         let Some(transport) = &self.transport else {
             return Err(CommandsError::Unavailable);
         };
-        transport
-            .call(request.op, request.args.clone())
+        self.call(transport.as_ref(), request.op, request.args.clone())
             .map_err(|error| match error {
                 ClientError::Api(api) if api.code == notchling_local_api::ErrorCode::UnknownOp => {
                     CommandsError::Unsupported
@@ -837,3 +864,7 @@ mod tests {
 #[cfg(test)]
 #[path = "actions_busy_tests.rs"]
 mod busy_tests;
+
+#[cfg(test)]
+#[path = "actions_restarting_tests.rs"]
+mod restarting_tests;

@@ -52,6 +52,17 @@ pub fn connect_at_once(path: &Path) -> io::Result<Stream> {
 }
 
 #[cfg(unix)]
+pub(crate) fn number(listener: &Listener) -> i32 {
+    use std::os::fd::AsRawFd;
+    listener.as_raw_fd()
+}
+
+#[cfg(not(unix))]
+pub(crate) fn number(listener: &Listener) -> i32 {
+    match *listener {}
+}
+
+#[cfg(unix)]
 pub fn is_socket(path: &Path) -> io::Result<bool> {
     use std::os::unix::fs::FileTypeExt;
     Ok(std::fs::symlink_metadata(path)?.file_type().is_socket())

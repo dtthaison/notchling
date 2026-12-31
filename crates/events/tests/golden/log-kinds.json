@@ -17,6 +17,14 @@
     {"name":"open","type":"count","optional":false,"list":false,"choices":[]},
     {"name":"limit","type":"count","optional":false,"list":false,"choices":[]}
   ]},
+  {"name":"api.descriptor_lost","kv":1,"group":"security","lock":"always","sinks":["audit","activity","diagnostics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
+    {"name":"descriptor","type":"count","optional":false,"list":false,"choices":[]},
+    {"name":"os_error","type":"count","optional":true,"list":false,"choices":[]},
+    {"name":"still_ours","type":"flag","optional":false,"list":false,"choices":[]},
+    {"name":"open","type":"count","optional":true,"list":false,"choices":[]},
+    {"name":"free","type":"listing","optional":false,"list":false,"choices":[]},
+    {"name":"threads","type":"listing","optional":false,"list":false,"choices":[]}
+  ]},
   {"name":"switch.changed","kv":1,"group":"security","lock":"always","sinks":["audit","activity","diagnostics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
     {"name":"switch","type":"choice","optional":false,"list":false,"choices":["acting","bridge","accounts","vault","install","cluster","machines","bots","other"]},
     {"name":"on","type":"flag","optional":false,"list":false,"choices":[]},
