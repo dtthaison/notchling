@@ -64,6 +64,26 @@ fn a_mac_short_of_disk_or_memory_parks_with_its_reason_and_tries_again() {
 }
 
 #[test]
+fn what_is_this_macs_own_problem_parks_and_costs_no_paid_run() {
+    use crate::bots_checks_here::{LEFTOVER, NEEDS_NETWORK, SLOW_HERE};
+    for (reason, detail) in [
+        (NEEDS_NETWORK, "needs_network"),
+        (SLOW_HERE, "slow_here"),
+        (LEFTOVER, "leftover"),
+    ] {
+        let r = rig("park-here");
+        r.wrote("h1", false);
+        r.fakes.checks.enqueue(Err(BuildFailure { reason }));
+        assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Pass);
+        let parked = r.item();
+        assert_eq!(parked.state, State::Parked(Resume::Building), "{reason}");
+        assert_eq!(parked.detail.as_deref(), Some(detail));
+        assert_eq!(r.fakes.write.calls().len(), 1);
+        assert_eq!(r.store.build_state(ITEM).unwrap().writer_runs, 1);
+    }
+}
+
+#[test]
 fn a_no_machine_park_during_the_checks_wakes_into_the_checks_and_the_writer_does_not_run_again() {
     let r = rig("park-checks");
     r.wrote("h1", false);

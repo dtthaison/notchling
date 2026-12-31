@@ -1,0 +1,23 @@
+(version 1)
+(deny default)
+(deny network*)
+(allow process-exec process-fork)
+(allow process-info* (target same-sandbox))
+(allow signal (target same-sandbox))
+(allow sysctl-read
+    (sysctl-name "hw.ncpu" "hw.activecpu" "hw.availcpu" "hw.logicalcpu" "hw.logicalcpu_max"
+        "hw.physicalcpu" "hw.physicalcpu_max" "hw.pagesize" "hw.pagesize32" "hw.pagesize_compat" "hw.memsize"
+        "hw.cachelinesize" "hw.l1dcachesize" "hw.l2cachesize" "hw.l3cachesize"
+        "hw.cputype" "hw.cpusubtype" "hw.cpu64bit_capable" "hw.machine" "hw.model" "hw.byteorder"
+        "hw.packages" "kern.osrelease" "kern.ostype" "kern.osversion" "kern.osproductversion" "kern.hostname"
+        "kern.version" "kern.argmax" "kern.maxfilesperproc" "sysctl.proc_translated")
+    (sysctl-name-prefix "hw.optional."))
+(allow file-read* (subpath "/bin") (subpath "/sbin") (subpath "/usr/bin") (subpath "/usr/sbin")
+    (subpath "/usr/lib") (subpath "/usr/libexec") (subpath "/usr/share") (subpath "/System/Library")
+    (subpath "/private/var/db/timezone") (literal "/private/etc/localtime") (literal "/private/etc/ssl/openssl.cnf")
+    (literal "/private/etc/ssl/cert.pem") (literal "/private/var/select/sh") (literal "/private/var/db/xcode_select_link")
+    (literal "/dev/urandom") (literal "/dev/random") (literal "/dev/zero") (literal "/"))
+(allow file-read-metadata (literal "/etc") (literal "/tmp") (literal "/var")
+    (literal "/private") (literal "/private/etc") (literal "/private/var") (literal "/usr")
+    (literal "/private/var/db") (literal "/private/var/select") (literal "/System") (literal "/dev"))
+(allow file-read* file-write* (literal "/dev/null") (regex #"^/dev/fd/"))

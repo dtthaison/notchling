@@ -4,7 +4,7 @@ use crate::bots_checks::NodeChecks;
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_work::bots::marks::{Mark, MarkKind};
 use notchling_work::bots::proof::CheckResult;
-use notchling_work::bots::{ItemEvent, WorkItem};
+use notchling_work::bots::WorkItem;
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -12,23 +12,30 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 #[path = "checks_here_run_tests.rs"]
 mod run_tests;
 
-type Seen = (Phase, Vec<String>, Vec<PathBuf>, Duration);
+type Seen = (Phase, PathBuf, Vec<String>, Vec<PathBuf>, Duration);
 type Hook = Box<dyn Fn(&HereRun<'_>) + Send + Sync>;
 
 #[derive(Default)]
 struct FakeSandbox {
     away: AtomicBool,
     runs: Mutex<Vec<Seen>>,
-    fails: Mutex<Vec<(Phase, Verdict)>>,
+    fails: Mutex<Vec<(Phase, Verdict, Option<i32>)>>,
     result: Mutex<Option<CheckResult>>,
+    excused: Mutex<Vec<String>>,
     hook: Mutex<Option<Hook>>,
+    left: AtomicUsize,
     busy: AtomicUsize,
     most: AtomicUsize,
 }
 
 impl Sandbox for FakeSandbox {
-    fn ready(&self) -> bool {
-        !self.away.load(Ordering::SeqCst)
+    fn missing(&self) -> Vec<&'static str> {
+        let away = self.away.load(Ordering::SeqCst);
+        away.then_some("cargo").into_iter().collect()
+    }
+
+    fn end_left(&self, _root: &Path) -> usize {
+        self.left.load(Ordering::SeqCst)
     }
 
     fn run(&self, run: &HereRun<'_>, stop: &dyn Fn() -> bool) -> StepResult {
@@ -36,6 +43,7 @@ impl Sandbox for FakeSandbox {
         self.most.fetch_max(now, Ordering::SeqCst);
         self.runs.lock().unwrap().push((
             run.phase,
+            run.folder.to_path_buf(),
             run.argv.clone(),
             run.writes.clone(),
             run.limit,
@@ -49,13 +57,13 @@ impl Sandbox for FakeSandbox {
             .lock()
             .unwrap()
             .iter()
-            .find(|(phase, _)| *phase == run.phase)
-            .map(|(_, verdict)| *verdict);
+            .find(|(phase, ..)| *phase == run.phase)
+            .map(|(_, verdict, exit)| (*verdict, *exit));
         let mut out = StepResult {
             id: "x".into(),
             layer: None,
-            verdict: failed.unwrap_or(Verdict::Pass),
-            exit: None,
+            verdict: failed.map_or(Verdict::Pass, |f| f.0),
+            exit: failed.and_then(|f| f.1),
             ms: 1,
             output: "why it failed".into(),
             output_cut: false,
@@ -74,7 +82,8 @@ impl Sandbox for FakeSandbox {
                 .map(|k| {
                     let log = format!("{}.log", k.as_str());
                     let _ = std::fs::write(run.folder.join("out").join(&log), "the log");
-                    json!({"name": k.as_str(), "result": result, "ms": 5, "log": log})
+                    let excused = self.excused.lock().unwrap().clone();
+                    json!({"name": k.as_str(), "result": result, "ms": 5, "log": log, "excused": excused})
                 })
                 .collect();
             let doc = json!({"job": manifest.job, "sha": manifest.sha, "steps": steps});
@@ -137,15 +146,17 @@ pub(crate) fn mac_checks(tag: &str, ready: bool) -> Arc<MacChecks> {
     r.here
 }
 
+pub(crate) fn preparing(tag: &str, item: &str) -> Arc<MacChecks> {
+    let here = rig(tag).here;
+    *here.preparing() = Some(item.to_string());
+    here
+}
+
 impl Rig {
     fn item(&self, id: &str) {
         self.store
             .insert_item(&WorkItem::new(id, "p", "bug", "t", 1))
             .unwrap();
-    }
-
-    fn close(&self, id: &str) {
-        self.store.apply(id, ItemEvent::Closed, 2, None).unwrap();
     }
 
     fn fleet(&self, marked: bool) -> (Arc<FakeFleet>, PlacedChecks) {
@@ -225,6 +236,41 @@ fn a_machine_with_the_runner_goes_first_and_this_mac_takes_what_none_can() {
 }
 
 #[test]
+fn an_item_is_prepared_until_its_check_starts() {
+    let r = rig("here-prepares");
+    r.item("w1");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (here, kept) = (Arc::downgrade(&r.here), seen.clone());
+    *r.sandbox.hook.lock().unwrap() = Some(Box::new(move |run| {
+        let here = here.upgrade().unwrap();
+        let row = (run.phase, here.prepares("w1"), here.prepares("w2"));
+        kept.lock().unwrap().push(row);
+    }));
+    let (_, placed) = r.fleet(false);
+    placed.check(request(vec![CheckKind::Full])).unwrap();
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            (Phase::Fetch, true, false),
+            (Phase::Warm, true, false),
+            (Phase::Check, false, false)
+        ]
+    );
+    assert!(!r.here.prepares("w1"));
+}
+
+#[test]
+fn a_pass_with_excused_tests_is_not_saved_as_a_plain_one() {
+    let r = rig("here-named");
+    r.item("w1");
+    *r.sandbox.excused.lock().unwrap() = vec!["net::port".into()];
+    let (_, placed) = r.fleet(false);
+    placed.check(request(vec![CheckKind::Full])).unwrap();
+    let rows = r.store.checks(PERSONAL_ID, "w1", None, None, 5).unwrap();
+    assert_eq!(rows[0].state, "passed_excused");
+}
+
+#[test]
 fn no_sandbox_or_a_phone_check_leaves_it_to_a_machine() {
     let r = rig("here-none");
     let (_, placed) = r.fleet(false);
@@ -254,51 +300,141 @@ fn the_check_runs_the_shared_runner_softly_with_half_the_cores() {
     let runs = r.sandbox.runs.lock().unwrap();
     assert_eq!(
         runs.iter().map(|r| r.0).collect::<Vec<_>>(),
-        [Phase::Fetch, Phase::Check]
+        [Phase::Fetch, Phase::Warm, Phase::Check]
     );
-    let (_, fetch, fetch_writes, _) = &runs[0];
-    let (_, check, writes, limit) = &runs[1];
-    assert!(fetch.contains(&"--fetch".to_string()));
-    assert!(!check.contains(&"--fetch".to_string()));
+    let (_, _, fetch, fetch_writes, _) = &runs[0];
+    let (_, job, check, writes, limit) = &runs[2];
+    assert_eq!(fetch[6], "fetch");
+    assert_eq!(check[6], "check");
+    assert_eq!(check[5], job.join(RUN_HERE_FILE).to_string_lossy());
     assert_eq!(check[..3], [NICE, "-n", "10"]);
     let at = check.iter().position(|a| a == "--jobs").unwrap();
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     assert_eq!(check[at + 1], (cores / 2).max(1).to_string());
     assert_eq!(fetch_writes, &[r.root.join("cache")]);
-    assert_eq!(writes, &[r.root.join("build/w1/target")]);
-    assert_eq!(*limit, Duration::from_secs(60 + 60));
-    assert!(RUNNER.contains("def run_here"));
+    assert!(writes.is_empty());
+    let most = 3 * (60 + STAGE_S) + STAGE_S + WAIT_GRACE_S;
+    assert_eq!(*limit, Duration::from_secs(most));
+    assert!(RUN_HERE.contains("class Box"));
 }
 
 #[test]
-fn nothing_of_a_check_stays_but_its_build_folder() {
+fn every_run_has_a_new_folder_that_nobody_can_name_before() {
     let r = rig("here-clean");
     r.item("w1");
-    r.here.check(request(vec![CheckKind::Full])).unwrap();
-    assert!(r.left("jobs").is_empty());
-    assert_eq!(r.left("build"), ["w1"]);
+    for attempt in 1..=2 {
+        let mut wanted = request(vec![CheckKind::Full]);
+        wanted.attempt = attempt;
+        r.here.check(wanted).unwrap();
+        assert!(r.left("jobs").is_empty());
+    }
+    let folders: std::collections::BTreeSet<PathBuf> = r
+        .sandbox
+        .runs
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|run| run.1.clone())
+        .collect();
+    assert_eq!(folders.len(), 2);
+    for folder in folders {
+        assert_eq!(folder.parent().unwrap(), r.root.join("jobs"));
+        assert!(named(&folder).len() >= 32);
+    }
     std::fs::create_dir_all(r.root.join("jobs/crashed/work/repo")).unwrap();
     r.here.tidy(1_000);
     assert!(r.left("jobs").is_empty());
 }
 
+#[cfg(unix)]
 #[test]
-fn a_build_folder_is_kept_between_attempts_until_its_item_ends_or_a_day_passes() {
-    let r = rig("here-build");
+fn a_link_a_run_left_behind_is_removed_and_what_it_points_to_stays() {
+    let r = rig("here-left-link");
     r.item("w1");
-    r.item("w2");
-    r.here.check(of("w1", "j1", vec![CheckKind::Full])).unwrap();
-    std::fs::write(r.root.join("build/w1/target/kept"), "x").unwrap();
-    r.here.check(of("w1", "j2", vec![CheckKind::Docs])).unwrap();
-    assert!(r.root.join("build/w1/target/kept").exists());
-    r.here.check(of("w2", "j3", vec![CheckKind::Full])).unwrap();
-    r.close("w1");
-    r.here.tidy(1_000);
-    assert_eq!(r.left("build"), ["w2"]);
-    r.here.tidy(1_000 + 86_400_000 - 1);
-    assert_eq!(r.left("build"), ["w2"]);
-    r.here.tidy(1_000 + 86_400_000);
-    assert!(r.left("build").is_empty());
+    let away = r.dir.join("away");
+    std::fs::create_dir_all(&away).unwrap();
+    std::fs::write(away.join("kept"), "x").unwrap();
+    let to = away.clone();
+    *r.sandbox.hook.lock().unwrap() = Some(Box::new(move |run| {
+        if run.phase == Phase::Check {
+            std::os::unix::fs::symlink(&to, run.folder.join("more")).unwrap();
+        }
+    }));
+    r.here.check(request(vec![CheckKind::Full])).unwrap();
+    assert!(r.left("jobs").is_empty());
+    assert!(away.join("kept").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn no_check_starts_while_a_folder_of_an_earlier_one_can_not_be_removed() {
+    use std::os::unix::fs::PermissionsExt;
+    let r = rig("here-stays");
+    r.item("w1");
+    let jobs = r.root.join("jobs");
+    std::fs::create_dir_all(jobs.join("old")).unwrap();
+    let mode = |bits| std::fs::set_permissions(&jobs, std::fs::Permissions::from_mode(bits));
+    mode(0o500).unwrap();
+    let failed = r.here.check(request(vec![CheckKind::Full])).unwrap_err();
+    assert_eq!(failed.reason, LEFTOVER);
+    assert!(r.sandbox.runs.lock().unwrap().is_empty());
+    mode(0o700).unwrap();
+    r.sandbox.left.store(1, Ordering::SeqCst);
+    let failed = r.here.check(request(vec![CheckKind::Full])).unwrap_err();
+    assert_eq!(failed.reason, LEFTOVER);
+    r.sandbox.left.store(0, Ordering::SeqCst);
+    r.here.check(request(vec![CheckKind::Full])).unwrap();
+}
+
+#[test]
+fn a_built_base_is_kept_for_seven_days_and_only_the_two_newest() {
+    let r = rig("here-warm");
+    let now = 100 * WARM_KEPT_MS;
+    let at = |ms: i64| std::time::UNIX_EPOCH + Duration::from_millis(ms as u64);
+    for (name, made) in [("a", now), ("b", now - 1), ("c", now - 2), (".cut", now)] {
+        let folder = r.root.join("warm").join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = std::fs::File::create(folder.join(WARM_FILE)).unwrap();
+        file.set_modified(at(made)).unwrap();
+    }
+    std::fs::create_dir_all(r.root.join("build/w1/target")).unwrap();
+    r.here.tidy(now);
+    let mut left = r.left("warm");
+    left.sort();
+    assert_eq!(left, ["a", "b"]);
+    assert!(!r.root.join("build").exists());
+    r.here.tidy(now - 1 + WARM_KEPT_MS);
+    assert_eq!(r.left("warm"), ["a"]);
+    r.here.tidy(now + WARM_KEPT_MS);
+    assert!(r.left("warm").is_empty());
+}
+
+#[test]
+fn a_built_base_goes_first_when_the_disk_is_full() {
+    struct Tight(PathBuf);
+    impl Room for Tight {
+        fn short(&self, _at: &Path) -> Option<Short> {
+            self.0.exists().then_some(Short::Disk)
+        }
+    }
+    let r = rig("here-tight");
+    r.item("w1");
+    let built = r.root.join("warm/one");
+    std::fs::create_dir_all(&built).unwrap();
+    std::fs::write(built.join(WARM_FILE), "{}").unwrap();
+    let here = MacChecks::new(HereParts {
+        store: r.store.clone(),
+        outputs: r.outputs.clone(),
+        bundler: Arc::new(FakeBundler),
+        sandbox: r.sandbox.clone(),
+        room: Arc::new(Tight(built.clone())),
+        root: r.root.clone(),
+        home: r.dir.join("home"),
+        now: Arc::new(|| 1_000),
+    });
+    let out = here.check(request(vec![CheckKind::Full])).unwrap();
+    assert_eq!(place_of(&out), "this Mac");
+    assert!(!built.exists());
 }
 
 #[test]
@@ -397,18 +533,35 @@ fn a_stopped_check_is_lost_and_leaves_nothing() {
 
 #[test]
 fn a_runner_that_ends_badly_or_late_is_a_failure_with_its_reason() {
-    for (verdict, reason, state) in [
-        (Verdict::Timeout, "check_timeout", "timeout"),
-        (Verdict::Fail, "runner_failed", "failed"),
-        (Verdict::Error, "runner_failed", "failed"),
+    for (phase, verdict, exit, reason, state) in [
+        (Phase::Check, Verdict::Timeout, None, SLOW_HERE, "timeout"),
+        (
+            Phase::Check,
+            Verdict::Fail,
+            Some(1),
+            "runner_failed",
+            "failed",
+        ),
+        (
+            Phase::Check,
+            Verdict::Error,
+            None,
+            "runner_failed",
+            "failed",
+        ),
+        (Phase::Warm, Verdict::Timeout, None, SLOW_HERE, "timeout"),
+        (Phase::Warm, Verdict::Fail, Some(LATE), SLOW_HERE, "timeout"),
+        (
+            Phase::Fetch,
+            Verdict::Fail,
+            Some(1),
+            NEEDS_NETWORK,
+            "failed",
+        ),
     ] {
         let r = rig("here-bad");
         r.item("w1");
-        r.sandbox
-            .fails
-            .lock()
-            .unwrap()
-            .push((Phase::Check, verdict));
+        r.sandbox.fails.lock().unwrap().push((phase, verdict, exit));
         let failed = r.here.check(request(vec![CheckKind::Full])).unwrap_err();
         assert_eq!(failed.reason, reason);
         let rows = r.store.checks(PERSONAL_ID, "w1", None, None, 5).unwrap();
@@ -418,24 +571,32 @@ fn a_runner_that_ends_badly_or_late_is_a_failure_with_its_reason() {
 }
 
 #[test]
-fn a_failed_fetch_tells_the_runner_why_and_the_runner_answers() {
-    let r = rig("here-fetch");
+fn a_check_that_runs_out_of_time_gets_one_longer_try() {
+    let r = rig("here-slow");
     r.item("w1");
-    r.sandbox
-        .fails
-        .lock()
-        .unwrap()
-        .push((Phase::Fetch, Verdict::Fail));
-    let told = Arc::new(Mutex::new(String::new()));
-    let seen = told.clone();
+    *r.sandbox.result.lock().unwrap() = Some(CheckResult::Timeout);
+    let times = Arc::new(Mutex::new(Vec::new()));
+    let seen = times.clone();
     *r.sandbox.hook.lock().unwrap() = Some(Box::new(move |run| {
         if run.phase == Phase::Check {
-            *seen.lock().unwrap() =
-                std::fs::read_to_string(run.folder.join("fetch.log")).unwrap_or_default();
+            let text = std::fs::read(run.folder.join("check.json")).unwrap();
+            let manifest: CheckV1 = serde_json::from_slice(&text).unwrap();
+            seen.lock().unwrap().push(manifest.timeout_s);
         }
     }));
-    r.here.check(request(vec![CheckKind::Full])).unwrap();
-    assert_eq!(*told.lock().unwrap(), "why it failed");
+    let failed = r.here.check(request(vec![CheckKind::Full])).unwrap_err();
+    assert_eq!(failed.reason, SLOW_HERE);
+    assert_eq!(*times.lock().unwrap(), [60, 60 * SLOW_TIMES]);
+}
+
+#[test]
+fn a_base_that_does_not_build_ahead_does_not_stop_the_check() {
+    let r = rig("here-cold");
+    r.item("w1");
+    let cold = (Phase::Warm, Verdict::Fail, Some(1));
+    r.sandbox.fails.lock().unwrap().push(cold);
+    let out = r.here.check(request(vec![CheckKind::Full])).unwrap();
+    assert_eq!(place_of(&out), "this Mac");
 }
 
 #[cfg(unix)]
@@ -473,7 +634,7 @@ fn the_fence_denies_the_home_but_for_the_toolchain() {
     std::fs::write(home.join(".cargo/credentials.toml"), "x").unwrap();
     let data = dir.join("data");
     let root = home.join("work/here");
-    let check = fence(&home, &data, &root, Phase::Check);
+    let fetch = fence(&home, &data, &root);
     for name in [
         ".ssh",
         ".aws",
@@ -483,17 +644,28 @@ fn the_fence_denies_the_home_but_for_the_toolchain() {
         ".gemini",
         "Library",
         ".cargo/credentials.toml",
-        ".cargo/registry",
     ] {
-        assert!(check.contains(&home.join(name)), "{name}");
+        assert!(fetch.contains(&home.join(name)), "{name}");
     }
-    assert!(check.contains(&data));
-    for name in [".cargo", ".cargo/bin", ".rustup", "work"] {
-        assert!(!check.contains(&home.join(name)), "{name}");
+    assert!(fetch.contains(&data));
+    for name in [".cargo", ".cargo/bin", ".cargo/registry", ".rustup", "work"] {
+        assert!(!fetch.contains(&home.join(name)), "{name}");
     }
-    let fetch = fence(&home, &data, &root, Phase::Fetch);
-    assert!(!fetch.contains(&home.join(".cargo/registry")));
-    assert!(fetch.contains(&home.join(".cargo/credentials.toml")));
+}
+
+#[test]
+fn what_this_mac_lacks_is_named() {
+    let dir = temp("here-lacks");
+    let (one, two) = (dir.join("one"), dir.join("two"));
+    std::fs::create_dir_all(one.join("bin/git")).unwrap();
+    std::fs::create_dir_all(two.join("bin")).unwrap();
+    std::fs::write(two.join("bin/cargo"), "").unwrap();
+    let roots = [one, two];
+    assert_eq!(
+        lacking(&["cargo", "git", "clang"], &roots),
+        ["git", "clang"]
+    );
+    assert_eq!(lacking(&["cargo"], &roots), Vec::<&str>::new());
 }
 
 #[test]

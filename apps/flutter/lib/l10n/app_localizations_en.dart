@@ -1853,6 +1853,9 @@ class AppL10nEn extends AppL10n {
   String get phoneBotsStepFixing => 'Fixing';
 
   @override
+  String get phoneBotsStepLeftover => 'An earlier check left files behind on the Mac';
+
+  @override
   String get phoneBotsStepLimit => 'Limit reached';
 
   @override
@@ -1869,6 +1872,9 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get phoneBotsStepOther => 'Something else happened';
+
+  @override
+  String get phoneBotsStepPreparing => 'Preparing the Mac';
 
   @override
   String get phoneBotsStepProtected => 'Protected files';
@@ -1910,6 +1916,9 @@ class AppL10nEn extends AppL10n {
   @override
   String get phoneBotsStepRoutineTimedOut =>
       'Routine took too long and was stopped';
+
+  @override
+  String get phoneBotsStepSlowHere => 'The checks take too long on the Mac';
 
   @override
   String get phoneBotsStepStepUp => 'Fixing with a stronger model';

@@ -41,6 +41,8 @@ fn proof() -> ProofV1 {
             result: CheckResult::Pass,
             ms: 1,
             log: String::new(),
+            excused: Vec::new(),
+            missing: Vec::new(),
         }],
         zone: ProofZone {
             result: CheckResult::Pass,

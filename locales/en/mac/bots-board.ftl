@@ -260,6 +260,8 @@ bots-board-step-writing = Writing
 bots-board-step-checking-repro = Checking the test
 # The step a Builder is on: the checks run on a machine.
 bots-board-step-checking = Checking
+# The step a Builder is on: this Mac first builds the project without the change, so its checks are fast.
+bots-board-step-preparing = Preparing this Mac
 # The step a Builder is on: it fixes what the checks, the review or CI found.
 bots-board-step-fixing = Fixing
 # The step a Builder is on: a stronger model fixes what the first one could not.
@@ -286,6 +288,10 @@ bots-board-step-no-machine = No machine free
 bots-board-step-low-disk = This Mac's disk is nearly full
 # Why an item is parked: this Mac would run its checks and has too little free memory.
 bots-board-step-low-memory = This Mac is short of memory
+# Why an item is parked: its checks ran on this Mac and were stopped twice because they took too long.
+bots-board-step-slow-here = The checks take too long on this Mac
+# Why an item is parked: files of an earlier check on this Mac cannot be removed, so no new check starts.
+bots-board-step-leftover = An earlier check left files behind
 # Why an item is parked: the vault is off, so the bots cannot use their key.
 bots-board-step-vault-off = Vault is off
 # Why an item is parked: the checks need a network that is not there.

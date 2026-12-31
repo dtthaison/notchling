@@ -35,7 +35,7 @@ pub struct BotRow {
     pub level: String,
     pub paused: bool,
     pub ends_ms: Option<i64>,
-    pub checks_run: Option<&'static str>,
+    pub checks_run: Option<String>,
     pub(super) schedule: Option<Vec<ScheduleRow>>,
 }
 
@@ -136,11 +136,17 @@ fn cards_of(raw: &Raw, now_ms: i64) -> Vec<ProjectCard> {
         .collect()
 }
 
-fn checks_run_line(builder: &Value) -> Option<&'static str> {
-    match builder["checksRun"]["at"].as_str()? {
-        "machine" => Some(t::bots::checks_run_machine()),
-        "this_mac" => Some(t::bots::checks_run_here()),
-        "none" => Some(t::bots::checks_no_machine()),
+fn checks_run_line(builder: &Value) -> Option<String> {
+    let run = &builder["checksRun"];
+    let missing: Vec<&str> = run["missing"]
+        .as_array()
+        .map(|all| all.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    match run["at"].as_str()? {
+        "machine" => Some(t::bots::checks_run_machine().to_string()),
+        "this_mac" => Some(t::bots::checks_run_here().to_string()),
+        "none" if missing.is_empty() => Some(t::bots::checks_no_machine().to_string()),
+        "none" => Some(t::bots::checks_here_lacks(&missing.join(", "))),
         _ => None,
     }
 }

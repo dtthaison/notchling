@@ -135,7 +135,7 @@ impl BotsView {
                 a,
             ));
         }
-        if let Some(place) = bot.checks_run {
+        if let Some(place) = &bot.checks_run {
             details = details.child(label(place, TypeRole::Meta, Ink::TextMuted, a));
         }
         if bot.paused {

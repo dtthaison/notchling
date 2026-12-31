@@ -88,6 +88,8 @@ fn request(head: &str, diff: &str, writer_model: &str) -> StepReviewRequest {
             result: CheckResult::Pass,
             ms: 5,
             log: "SECRET LOG TEXT".into(),
+            excused: Vec::new(),
+            missing: Vec::new(),
         }],
         writer: writer(writer_model),
     }
@@ -431,4 +433,12 @@ fn review_step_records_the_head_so_the_poller_can_skip_it() {
 fn review_step_checks_are_named_by_kind_result_and_node_only() {
     let text = checks_summary(&request("h", "d", "w").checks);
     assert_eq!(text, "full pass on m1");
+    let mut checks = request("h", "d", "w").checks;
+    checks[0].excused = vec!["net::port".into(), "net::other".into()];
+    checks[0].missing = vec!["cargo-deny".into()];
+    assert_eq!(
+        checks_summary(&checks),
+        "full pass on m1; also fail without the change: net::port, net::other; \
+         not on that machine, so not run: cargo-deny"
+    );
 }

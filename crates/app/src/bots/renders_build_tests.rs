@@ -40,9 +40,10 @@ fn the_board_lists_a_row_for_every_detail_and_names_the_step() {
             Shown::of_state(shown_of(detail).1).expect("shown")
         );
     }
-    assert_eq!(board.rows[3].step_line(), Some("Fixing"));
-    assert_eq!(board.rows[10].step_line(), None);
-    assert_eq!(board.rows[13].step_line(), Some("No machine free"));
+    assert_eq!(board.rows[3].step_line(), Some("Preparing this Mac"));
+    assert_eq!(board.rows[4].step_line(), Some("Fixing"));
+    assert_eq!(board.rows[11].step_line(), None);
+    assert_eq!(board.rows[14].step_line(), Some("No machine free"));
 }
 
 #[test]

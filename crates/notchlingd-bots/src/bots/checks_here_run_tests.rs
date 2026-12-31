@@ -3,19 +3,8 @@ use crate::bots_checks::tests::fixture_commit;
 use crate::bots_checks::GitBundler;
 use crate::cluster_workspace_testkit::{git_in, Isolated};
 use notchling_work::bots::outputs::OutputQuery;
+use notchling_work::checks::bot_box::boxed_in;
 use std::os::unix::fs::PermissionsExt;
-
-struct Open(MacSandbox);
-
-impl Sandbox for Open {
-    fn ready(&self) -> bool {
-        true
-    }
-
-    fn run(&self, run: &HereRun<'_>, stop: &dyn Fn() -> bool) -> StepResult {
-        self.0.start(run, false, stop)
-    }
-}
 
 struct Tiny {
     here: Arc<MacChecks>,
@@ -25,10 +14,14 @@ struct Tiny {
     repo: PathBuf,
     base: String,
     root: PathBuf,
-    dir: PathBuf,
 }
 
 const LIB: &str = "#[test]\nfn it() {\n    BODY\n}\n";
+const SCRIPT: &str =
+    "cargo test --offline --locked --workspace --no-fail-fast --lib -- --nocapture && exit 0
+printf '%s\\t%s\\n' '-p far --lib' port >> \"$NOTCHLING_CHECK_FAILED\"
+exit 3
+";
 
 fn wrapper(bin: &Path, name: &str) {
     let real = Path::new(env!("CARGO")).with_file_name(name);
@@ -41,40 +34,65 @@ fn wrapper(bin: &Path, name: &str) {
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-fn tiny(tag: &str, confined: bool) -> Tiny {
+fn package(name: &str) -> String {
+    format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+}
+
+fn locked(name: &str, needs: &str) -> String {
+    format!("\n[[package]]\nname = \"{name}\"\nversion = \"0.1.0\"\n{needs}")
+}
+
+fn tiny(tag: &str) -> Tiny {
     let dir = std::fs::canonicalize(temp(tag)).unwrap();
     let home = dir.join("home");
     let bin = home.join(".cargo/bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::create_dir_all(home.join(".rustup")).unwrap();
     std::fs::create_dir_all(home.join(".ssh")).unwrap();
     std::fs::write(home.join(".ssh/key"), "a fixture").unwrap();
+    let tools = Path::new(env!("CARGO")).ancestors().nth(2).unwrap();
+    std::os::unix::fs::symlink(tools, home.join(".rustup")).unwrap();
     for name in ["cargo", "rustc", "rustdoc"] {
         wrapper(&bin, name);
     }
     let repo = dir.join("repo");
     let init = ["init", "-q", "-b", "main", repo.to_str().unwrap()];
     git_in(&home, None, &init);
-    std::fs::create_dir_all(repo.join("src")).unwrap();
-    std::fs::create_dir_all(repo.join("tools")).unwrap();
+    let lock = [
+        "version = 4\n".to_string(),
+        locked("far", ""),
+        locked("near", ""),
+        locked("tiny", "dependencies = [\n \"near\",\n]\n"),
+    ]
+    .concat();
     let files = [
         (
             "Cargo.toml",
-            "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            "[workspace]\nmembers = [\"far\", \"near\", \"tiny\"]\nresolver = \"2\"\n".to_string(),
         ),
+        ("Cargo.lock", lock),
+        ("tools/check.sh", SCRIPT.to_string()),
+        ("far/Cargo.toml", package("far")),
         (
-            "Cargo.lock",
-            "version = 4\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n",
+            "far/src/lib.rs",
+            "#[test]\nfn place() {\n    println!(\"PLACE {}\", env!(\"CARGO_MANIFEST_DIR\"));\n}\n"
+                .to_string(),
         ),
+        ("near/Cargo.toml", package("near")),
+        ("near/src/lib.rs", "pub fn near() {}\n".to_string()),
         (
-            "tools/check.sh",
-            "set -e\ncargo test --offline --locked --lib\n",
+            "tiny/Cargo.toml",
+            format!(
+                "{}[dependencies]\nnear = {{ path = \"../near\" }}\n",
+                package("tiny")
+            ),
         ),
+        ("tiny/src/lib.rs", LIB.replace("BODY", "near::near();")),
     ];
     for (name, text) in files {
-        std::fs::write(repo.join(name), text).unwrap();
+        let file = repo.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
     }
-    std::fs::write(repo.join("src/lib.rs"), LIB.replace("BODY", "")).unwrap();
     git_in(&home, Some(&repo), &["add", "-A"]);
     let base = fixture_commit(&home, &repo, None);
     let store = Arc::new(BotStore::in_memory_for_tests());
@@ -83,7 +101,6 @@ fn tiny(tag: &str, confined: bool) -> Tiny {
         .unwrap();
     let outputs = Arc::new(OutputStore::new(&dir.join("data")));
     let root = dir.join("here");
-    let sandbox = MacSandbox::new(home.clone(), dir.join("data"), root.clone());
     let here = MacChecks::new(HereParts {
         store: store.clone(),
         outputs: outputs.clone(),
@@ -91,15 +108,15 @@ fn tiny(tag: &str, confined: bool) -> Tiny {
             Arc::new(Isolated::new(home.clone())),
             dir.join("work"),
         )),
-        sandbox: if confined {
-            Arc::new(sandbox)
-        } else {
-            Arc::new(Open(sandbox))
-        },
+        sandbox: Arc::new(MacSandbox::new(
+            home.clone(),
+            dir.join("data"),
+            root.clone(),
+        )),
         room: Arc::new(FakeRoom::default()),
         root: root.clone(),
         home: home.clone(),
-        now: Arc::new(|| 1_000),
+        now: Arc::new(crate::acting_ops::now_ms),
     });
     Tiny {
         here,
@@ -109,14 +126,17 @@ fn tiny(tag: &str, confined: bool) -> Tiny {
         repo,
         base,
         root,
-        dir,
     }
 }
 
 impl Tiny {
-    fn check(&self, attempt: u32, body: &str, limit_s: u64) -> (CheckResult, String) {
-        std::fs::write(self.repo.join("src/lib.rs"), LIB.replace("BODY", body)).unwrap();
+    fn save(&self, name: &str, text: &str) {
+        std::fs::write(self.repo.join(name), text).unwrap();
         git_in(&self.home, Some(&self.repo), &["add", "-A"]);
+    }
+
+    fn start(&self, attempt: u32, body: &str, limit_s: u64) -> Result<ChecksResult, BuildFailure> {
+        self.save("tiny/src/lib.rs", &LIB.replace("BODY", body));
         let head = fixture_commit(&self.home, &self.repo, Some(&self.base));
         let mut wanted = of("w1", &format!("job-{attempt}"), vec![CheckKind::Full]);
         wanted.clone = self.repo.clone();
@@ -124,7 +144,11 @@ impl Tiny {
         wanted.manifest.sha = head;
         wanted.manifest.base = self.base.clone();
         wanted.manifest.timeout_s = limit_s;
-        let out = self.here.check(wanted).unwrap();
+        self.here.check(wanted)
+    }
+
+    fn check(&self, attempt: u32, body: &str) -> (CheckResult, Vec<String>, String) {
+        let out = self.start(attempt, body, 120).unwrap();
         let ChecksResult::Completed {
             result, outputs, ..
         } = out
@@ -139,76 +163,110 @@ impl Tiny {
         let rows = self.store.outputs(&query).unwrap();
         let row = rows.iter().find(|row| row.id() == outputs[0]).unwrap();
         let log = self.outputs.read(&row.sha).unwrap();
-        assert!(!self
-            .root
-            .join("jobs")
-            .join(format!("job-{attempt}"))
-            .exists());
+        assert_eq!(
+            std::fs::read_dir(self.root.join("jobs")).unwrap().count(),
+            0
+        );
         (
             result.steps[0].result,
+            result.steps[0].excused.clone(),
             String::from_utf8_lossy(&log).into_owned(),
         )
     }
 }
 
-#[test]
-fn a_real_run_tells_a_good_commit_from_a_bad_one() {
-    let r = tiny("here-open", false);
-    let (result, log) = r.check(1, "", 120);
-    assert_eq!(result, CheckResult::Pass, "{log}");
-    let (result, log) = r.check(2, "panic!(\"broken here\");", 120);
-    assert_eq!(result, CheckResult::Fail, "{log}");
-    assert!(log.contains("broken here"), "{log}");
+fn builds(log: &str, name: &str) -> bool {
+    log.contains(&format!("Compiling {name} v"))
 }
 
 #[test]
-fn a_run_that_never_ends_is_stopped_with_all_it_started() {
-    let r = tiny("here-endless", sandbox_available());
-    let (result, log) = r.check(1, "loop { std::thread::yield_now(); }", 8);
-    assert_eq!(result, CheckResult::Timeout, "{log}");
-    assert_eq!(end_leftovers(&r.root), 0);
-}
-
-#[test]
-fn in_the_sandbox_a_commit_reaches_neither_the_network_nor_the_home_nor_other_folders() {
+fn a_second_attempt_builds_only_what_changed_and_knows_its_own_place() {
     if !sandbox_available() {
         return;
     }
-    let r = tiny("here-fenced", true);
-    let (result, log) = r.check(1, "", 120);
+    let r = tiny("here-warm-run");
+    let (result, _, log) = r.check(1, "near::near(); assert!(true);");
     assert_eq!(result, CheckResult::Pass, "{log}");
-    let (result, log) = r.check(2, "panic!(\"broken here\");", 120);
+    assert!(builds(&log, "tiny") && !builds(&log, "near"), "{log}");
+    assert_eq!(std::fs::read_dir(r.root.join("warm")).unwrap().count(), 1);
+    let place = |log: &str| {
+        let at = log.split("PLACE ").nth(1).unwrap_or_default();
+        at.split_whitespace().next().unwrap_or_default().to_string()
+    };
+    let first = place(&log);
+    assert!(first.contains("/rooms/"), "{log}");
+    let (result, _, log) = r.check(2, "panic!(\"broken here\");");
     assert_eq!(result, CheckResult::Fail, "{log}");
     assert!(log.contains("broken here"), "{log}");
+    assert!(builds(&log, "tiny") && !builds(&log, "near"), "{log}");
+    assert_ne!(place(&log), first);
+}
 
-    let denied = "std::io::ErrorKind::PermissionDenied";
-    let (result, log) = r.check(
-        3,
-        &format!(
-            "let e = std::net::TcpStream::connect((\"127.0.0.1\", 9)).unwrap_err();\n    assert_eq!(e.kind(), {denied});"
-        ),
-        120,
-    );
-    assert_eq!(result, CheckResult::Pass, "{log}");
+#[test]
+fn a_run_that_never_ends_is_tried_once_more_and_stopped_with_all_it_started() {
+    if !sandbox_available() {
+        return;
+    }
+    let r = tiny("here-endless");
+    let failed = r
+        .start(1, "loop { std::thread::yield_now(); }", 4)
+        .unwrap_err();
+    assert_eq!(failed.reason, SLOW_HERE);
+    assert!(boxed_in(&r.root).is_empty());
+}
 
-    let outside = r.dir.join("outside");
-    let (result, log) = r.check(
-        4,
-        &format!(
-            "let e = std::fs::write({outside:?}, \"x\").unwrap_err();\n    assert_eq!(e.kind(), {denied});"
-        ),
-        120,
-    );
-    assert_eq!(result, CheckResult::Pass, "{log}");
-    assert!(!outside.exists());
-
+#[test]
+fn a_hostile_test_reaches_nothing_outside() {
+    if !sandbox_available() {
+        return;
+    }
+    let r = tiny("here-fenced");
+    let mut victim = std::process::Command::new("/bin/cat")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let server = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = server.local_addr().unwrap().port();
+    let away = std::fs::canonicalize(temp("here-fenced-away")).unwrap();
+    std::fs::write(away.join("secret"), "a fixture").unwrap();
+    let (secret, written) = (away.join("secret"), away.join("written"));
     let key = r.home.join(".ssh/key");
-    let (result, log) = r.check(
-        5,
-        &format!(
-            "let e = std::fs::read({key:?}).unwrap_err();\n    assert_eq!(e.kind(), {denied});"
-        ),
-        120,
+    let warm = r.root.join("warm");
+    let planted = warm.join("planted");
+    let pid = victim.id();
+    let body = format!(
+        "let denied = |e: std::io::Error| assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied);
+    for path in [{secret:?}, {key:?}] {{ denied(std::fs::read(path).unwrap_err()); }}
+    for path in [{written:?}, {planted:?}] {{ denied(std::fs::write(path, \"x\").unwrap_err()); }}
+    denied(std::fs::read_dir({warm:?}).unwrap_err());
+    denied(std::net::TcpStream::connect((\"127.0.0.1\", {port})).unwrap_err());
+    let kill = std::process::Command::new(\"/bin/kill\").args([\"-9\", \"{pid}\"]).status().unwrap();
+    assert!(!kill.success());"
     );
+    let (result, _, log) = r.check(1, &body);
     assert_eq!(result, CheckResult::Pass, "{log}");
+    assert!(victim.try_wait().unwrap().is_none());
+    assert!(!written.exists());
+    drop(victim.stdin.take());
+    victim.wait().unwrap();
+}
+
+#[test]
+fn a_test_that_fails_on_the_base_too_is_excused_by_name_and_hides_nothing_else() {
+    if !sandbox_available() {
+        return;
+    }
+    let mut r = tiny("here-excused");
+    r.save(
+        "far/src/lib.rs",
+        "#[test]\nfn port() {\n    std::net::TcpListener::bind((\"127.0.0.1\", 0)).unwrap();\n}\n",
+    );
+    r.base = fixture_commit(&r.home, &r.repo, Some(&r.base));
+    let (result, excused, log) = r.check(1, "near::near();");
+    assert_eq!(result, CheckResult::Pass, "{log}");
+    assert_eq!(excused, ["port"]);
+    let (result, excused, log) = r.check(2, "panic!(\"broken here\");");
+    assert_eq!(result, CheckResult::Fail, "{log}");
+    assert!(excused.is_empty());
+    assert!(log.contains("did not pass on their own"), "{log}");
 }

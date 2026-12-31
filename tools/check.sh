@@ -101,6 +101,7 @@ STEP_STATUSES=()
 STEP_TIMES=()
 PASS_COUNT=0
 FAIL_COUNT=0
+ONLY_TESTS=1
 SUITE_START="$(date +%s)"
 
 record_step() {
@@ -147,6 +148,7 @@ run_step() {
     record_step "$name" "PASS" "$elapsed" "$log_file"
   else
     record_step "$name" "FAIL" "$elapsed" "$log_file"
+    ONLY_TESTS=0
     note_failed "-" "$name"
   fi
 }
@@ -305,6 +307,7 @@ run_cargo_test_step() {
   t1="$(date +%s)"
   elapsed=$((t1 - t0))
   record_step "$name" "FAIL" "$elapsed" "$log_file"
+  ONLY_TESTS=0
   note_failed "-" "$name"
 }
 
@@ -494,7 +497,9 @@ else
   if [[ -f tools/check-windows.sh ]]; then
     run_step "check-windows" "$CLIPPY_TIMEOUT" sh tools/check-windows.sh
   fi
-  run_step "rust-deny" "$FAST_TIMEOUT" cargo deny ${CARGO_DENY_FLAGS[@]+"${CARGO_DENY_FLAGS[@]}"} check
+  if [[ "${NOTCHLING_CHECK_DENY:-1}" == "1" ]]; then
+    run_step "rust-deny" "$FAST_TIMEOUT" cargo deny ${CARGO_DENY_FLAGS[@]+"${CARGO_DENY_FLAGS[@]}"} check
+  fi
   run_cargo_test_step "rust-test" "$WORKSPACE_TEST_TIMEOUT" \
     --workspace --locked --no-fail-fast
   run_step "strip-comments" "$FAST_TIMEOUT" python3 tools/strip_comments.py --check
@@ -529,6 +534,9 @@ done
 echo "$PASS_COUNT passed, $FAIL_COUNT failed (total ${SUITE_ELAPSED}s)"
 
 if [[ $FAIL_COUNT -gt 0 ]]; then
+  if [[ $ONLY_TESTS -eq 1 && -n "${NOTCHLING_CHECK_FAILED:-}" ]]; then
+    exit 3
+  fi
   exit 1
 fi
 exit 0

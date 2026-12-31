@@ -326,7 +326,7 @@ fn the_fetch_asks_per_project_and_survives_a_failed_side_read() {
 #[test]
 fn only_the_builder_says_where_its_checks_run() {
     let asked = std::cell::RefCell::new(Vec::<Value>::new());
-    let place = |at: &str| {
+    let place_of = |at: &str, missing: Value| {
         let raw = fetch(&|request: &Request| match request.op {
             "bots.list" => Ok(json!({"on": true, "bots": [
                 {"bot": "reviewer", "project": "a", "level": "active"},
@@ -334,7 +334,8 @@ fn only_the_builder_says_where_its_checks_run() {
             ]})),
             "bots.get" => {
                 asked.borrow_mut().push(request.args.clone());
-                Ok(json!({"bot": "builder", "checksRun": {"at": at, "text": "x"}}))
+                let run = json!({"at": at, "text": "x", "missing": missing.clone()});
+                Ok(json!({"bot": "builder", "checksRun": run}))
             }
             _ => Ok(json!({})),
         })
@@ -342,17 +343,23 @@ fn only_the_builder_says_where_its_checks_run() {
         let board = Board::from_raw(&raw, NOW_MS);
         let bots = &card(&board, "a").bots;
         assert_eq!(bots[0].checks_run, None);
-        bots[1].checks_run
+        bots[1].checks_run.clone()
     };
-    assert_eq!(place("this_mac"), Some("Its checks run on this Mac"));
+    let place = |at: &str| place_of(at, Value::Null);
+    let says = |text: &str| Some(text.to_string());
+    assert_eq!(place("this_mac"), says("Its checks run on this Mac"));
     assert_eq!(
         place("machine"),
-        Some("Its checks run on a machine marked for checks")
+        says("Its checks run on a machine marked for checks")
     );
-    assert_eq!(place("none"), Some("No machine can run these checks."));
+    assert_eq!(place("none"), says("No machine can run these checks."));
+    assert_eq!(
+        place_of("none", json!(["cargo", "git"])),
+        says("No machine can run these checks. Missing on this Mac: cargo, git")
+    );
     assert_eq!(place("somewhere_new"), None);
     let wanted = json!({"project": "a", "bot": "builder"});
-    assert_eq!(*asked.borrow(), vec![wanted; 4]);
+    assert_eq!(*asked.borrow(), vec![wanted; 5]);
 }
 
 #[test]

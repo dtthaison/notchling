@@ -4,6 +4,9 @@ pub use notchling_engine::checks::card;
 pub use notchling_engine::checks::catalogue;
 pub use notchling_engine::checks::ci;
 pub use notchling_engine::checks::config;
+pub mod bot_box;
+#[cfg(unix)]
+pub mod clear;
 pub mod corrections;
 pub mod detect;
 pub mod draft;

@@ -40,6 +40,10 @@ pub mod words {
         pub fn checks_run_here() -> &'static str {
             CHECKS_RUN_HERE.get()
         }
+
+        pub fn checks_here_lacks(tools: &str) -> String {
+            crate::format(Text(0xd27a0adf), &[Arg::Str(tools)])
+        }
     }
 }
 
@@ -51,6 +55,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-checks-this-mac", Body::Plain("this Mac")),
         ("bots-checks-run-machine", Body::Plain("Its checks run on a machine marked for checks")),
         ("bots-checks-run-here", Body::Plain("Its checks run on this Mac")),
+        ("bots-checks-here-lacks", Body::Parts(&[Part::Lit("No machine can run these checks. Missing on this Mac: "), Part::Str(0)])),
     ],
     translated: &[
     ],

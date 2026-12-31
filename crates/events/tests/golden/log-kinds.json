@@ -271,7 +271,7 @@
   ]},
   {"name":"bot.build","kv":1,"group":"agents","lock":"toggle","sinks":["activity","diagnostics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
     {"name":"item","type":"ref:item","optional":false,"list":false,"choices":[]},
-    {"name":"detail","type":"choice","optional":false,"list":false,"choices":["writing","checking_repro","checking","fixing","step_up","reviewing","re_reviewing","publishing","ci","ready","limit","budget","wip","no_machine","low_disk","low_memory","vault_off","needs_network","unsaved","ci_red","too_big","protected","repro_unclear","review_split","other"]},
+    {"name":"detail","type":"choice","optional":false,"list":false,"choices":["writing","checking_repro","checking","preparing","fixing","step_up","reviewing","re_reviewing","publishing","ci","ready","limit","budget","wip","no_machine","low_disk","low_memory","slow_here","leftover","vault_off","needs_network","unsaved","ci_red","too_big","protected","repro_unclear","review_split","other"]},
     {"name":"attempt","type":"count","optional":false,"list":false,"choices":[]}
   ]},
   {"name":"bot.publish","kv":1,"group":"agents","lock":"toggle","sinks":["activity","diagnostics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[

@@ -348,10 +348,13 @@ class FastLaneTests(unittest.TestCase):
             timeout=30,
             stdin=subprocess.DEVNULL,
         )
-        self.assertEqual(res.returncode, 1)
+        self.assertEqual(res.returncode, 3, res.stdout + res.stderr)
         self.assertNotIn("FLAKY", res.stdout)
         self.assertIn("FAIL test:notchling-alpha ", res.stdout)
         self.assertEqual((self.tmp / "failed.tsv").read_text(), "-p notchling-alpha --lib\tbroken_logic_test\n")
+        unlisted = subprocess.run([BASH, str(CHECK), "--changed"], cwd=repo, env=self.base_env(),
+                                  capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        self.assertEqual(unlisted.returncode, 1, unlisted.stdout + unlisted.stderr)
 
     def test_lane_dry_run_is_deterministic_and_writes_nothing(self) -> None:
         _, repo = self.init_origin_and_clone()

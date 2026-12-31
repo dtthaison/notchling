@@ -607,6 +607,12 @@ pub mod words {
             BOARD_STEP_CHECKING.get()
         }
 
+        pub const BOARD_STEP_PREPARING: Text = Text(0x7f619bfa);
+
+        pub fn board_step_preparing() -> &'static str {
+            BOARD_STEP_PREPARING.get()
+        }
+
         pub const BOARD_STEP_FIXING: Text = Text(0xeb0d407b);
 
         pub fn board_step_fixing() -> &'static str {
@@ -683,6 +689,18 @@ pub mod words {
 
         pub fn board_step_low_memory() -> &'static str {
             BOARD_STEP_LOW_MEMORY.get()
+        }
+
+        pub const BOARD_STEP_SLOW_HERE: Text = Text(0xa188724c);
+
+        pub fn board_step_slow_here() -> &'static str {
+            BOARD_STEP_SLOW_HERE.get()
+        }
+
+        pub const BOARD_STEP_LEFTOVER: Text = Text(0xb9df29b5);
+
+        pub fn board_step_leftover() -> &'static str {
+            BOARD_STEP_LEFTOVER.get()
         }
 
         pub const BOARD_STEP_VAULT_OFF: Text = Text(0x715a3a7e);
@@ -890,6 +908,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-board-step-writing", Body::Plain("Writing")),
         ("bots-board-step-checking-repro", Body::Plain("Checking the test")),
         ("bots-board-step-checking", Body::Plain("Checking")),
+        ("bots-board-step-preparing", Body::Plain("Preparing this Mac")),
         ("bots-board-step-fixing", Body::Plain("Fixing")),
         ("bots-board-step-step-up", Body::Plain("Fixing with a stronger model")),
         ("bots-board-step-reviewing", Body::Plain("Reviewing")),
@@ -903,6 +922,8 @@ pub(super) const MODULE: Module = Module {
         ("bots-board-step-no-machine", Body::Plain("No machine free")),
         ("bots-board-step-low-disk", Body::Plain("This Mac's disk is nearly full")),
         ("bots-board-step-low-memory", Body::Plain("This Mac is short of memory")),
+        ("bots-board-step-slow-here", Body::Plain("The checks take too long on this Mac")),
+        ("bots-board-step-leftover", Body::Plain("An earlier check left files behind")),
         ("bots-board-step-vault-off", Body::Plain("Vault is off")),
         ("bots-board-step-needs-network", Body::Plain("Needs the network")),
         ("bots-board-step-unsaved", Body::Plain("Couldn't save")),

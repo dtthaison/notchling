@@ -6,10 +6,11 @@ use crate::views::ViewSpec;
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 
-pub const STEPS: [&str; 24] = [
+pub const STEPS: [&str; 27] = [
     "writing",
     "checking_repro",
     "checking",
+    "preparing",
     "fixing",
     "step_up",
     "reviewing",
@@ -23,6 +24,8 @@ pub const STEPS: [&str; 24] = [
     "no_machine",
     "low_disk",
     "low_memory",
+    "slow_here",
+    "leftover",
     "vault_off",
     "needs_network",
     "unsaved",
@@ -44,7 +47,7 @@ macro_rules! step_view {
     };
 }
 
-pub const VIEWS: [ViewSpec; 26] = [
+pub const VIEWS: [ViewSpec; 29] = [
     ViewSpec {
         name: "bots-work-build",
         size: (960.0, 820.0),
@@ -58,6 +61,7 @@ pub const VIEWS: [ViewSpec; 26] = [
     step_view!("bots-step-writing"),
     step_view!("bots-step-checking-repro"),
     step_view!("bots-step-checking"),
+    step_view!("bots-step-preparing"),
     step_view!("bots-step-fixing"),
     step_view!("bots-step-step-up"),
     step_view!("bots-step-reviewing"),
@@ -71,6 +75,8 @@ pub const VIEWS: [ViewSpec; 26] = [
     step_view!("bots-step-no-machine"),
     step_view!("bots-step-low-disk"),
     step_view!("bots-step-low-memory"),
+    step_view!("bots-step-slow-here"),
+    step_view!("bots-step-leftover"),
     step_view!("bots-step-vault-off"),
     step_view!("bots-step-needs-network"),
     step_view!("bots-step-unsaved"),
@@ -101,7 +107,7 @@ pub fn page(name: &str) -> Option<Page> {
 
 pub fn shown_of(detail: &str) -> (&'static str, &'static str) {
     match detail {
-        "writing" | "checking_repro" | "checking" | "fixing" | "step_up" => {
+        "writing" | "checking_repro" | "checking" | "preparing" | "fixing" | "step_up" => {
             ("building", "building")
         }
         "reviewing" | "re_reviewing" | "publishing" | "ci" => ("review", "review"),
@@ -130,11 +136,11 @@ pub fn list_of(details: &[&str]) -> Value {
 }
 
 pub fn build_list() -> Value {
-    list_of(&STEPS[..9])
+    list_of(&STEPS[..10])
 }
 
 pub fn stuck_list() -> Value {
-    list_of(&STEPS[9..])
+    list_of(&STEPS[10..])
 }
 
 fn has_pr(detail: &str) -> bool {
@@ -150,7 +156,9 @@ fn has_proof(detail: &str) -> bool {
 
 pub fn progress_of(detail: &str) -> Value {
     let checks = match detail {
-        "writing" | "checking_repro" => json!({"passed": 0, "failed": 0, "running": 0}),
+        "writing" | "checking_repro" | "preparing" => {
+            json!({"passed": 0, "failed": 0, "running": 0})
+        }
         "checking" => json!({"passed": 2, "failed": 0, "running": 2}),
         "fixing" | "step_up" | "ci_red" => json!({"passed": 3, "failed": 1, "running": 0}),
         "ci" => json!({"passed": 3, "failed": 0, "running": 1}),
