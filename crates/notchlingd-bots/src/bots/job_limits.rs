@@ -61,11 +61,8 @@ pub fn job_reading_of(
     let hit = signed_in
         .iter()
         .any(|a| a.hits.iter().any(|h| h.expires_at > now));
-    if hit
-        && least
-            .used_for(Tool::Claude, model)
-            .is_none_or(|used| used < pool::BUSY_AT)
-    {
+    let unread = least.used_for(Tool::Claude, model).is_none();
+    if hit && (unread || Caps::BOTS.leave_room(least, Tool::Claude, model)) {
         return Err(NoAccount::Hit);
     }
     let next = taken_under(Caps::OWN).filter(|a| a.used_for(Tool::Claude, model).is_some());

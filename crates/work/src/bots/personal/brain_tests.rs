@@ -132,3 +132,13 @@ fn delegation_use_keeps_the_pool_and_an_override_only_narrows_it() {
     let missing = brain(BrainUse::Override, &[("agy", &[])]);
     assert!(narrow(&pool, &missing).is_empty());
 }
+
+#[test]
+fn an_account_the_owner_pins_is_claimed_by_name_where_the_pool_names_none() {
+    let pool = vec![c("claude", "auto"), c("codex", "a")];
+    let only = brain(BrainUse::Override, &[("claude", &["home", "work"])]);
+    assert_eq!(
+        narrow(&pool, &only),
+        vec![c("claude", "home"), c("claude", "work")]
+    );
+}

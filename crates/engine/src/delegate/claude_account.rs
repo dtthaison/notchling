@@ -218,11 +218,17 @@ pub fn pick_in(
                 return Err(Refusal::SignedOut(account.clone()));
             }
             let seat = seat_of(account, pool);
-            let (tool, model) = (Tool::Claude, asker.model);
-            if asker.caps.strict && !asker.caps.leave_room(&seat, tool, model) {
-                return Err(Refusal::NoRoomForBots(account.clone()));
+            if asker.caps.strict {
+                if seat.signed_out || seat.login_failed {
+                    return Err(Refusal::SignedOut(account.clone()));
+                }
+                let alone = std::slice::from_ref(&seat);
+                let ranking = pool::rank_main_last(Tool::Claude, alone, asker, now);
+                if is_out(&account.id) || ranking.best.is_none() {
+                    return Err(Refusal::NoRoomForBots(account.clone()));
+                }
             }
-            Ok((account.clone(), seat.usage_text(tool, model)))
+            Ok((account.clone(), seat.usage_text(Tool::Claude, asker.model)))
         }
         Request::Auto => {
             let turned_on = |a: &&Account| enabled.contains(&a.id) && !a.needs_login;
@@ -275,10 +281,13 @@ pub fn pick_in(
                         .all(|seat| seat.login_failed)
                         .then(earliest)
                         .flatten();
+                    let signed_out = if asker.caps.strict {
+                        on.iter().all(|account| seat_of(account, pool).login_failed)
+                    } else {
+                        earliest.is_none()
+                    };
                     match seats.iter().position(|seat| seat.login_failed) {
-                        Some(at) if earliest.is_none() => {
-                            Err(Refusal::SignedOut(ready[at].clone()))
-                        }
+                        Some(at) if signed_out => Err(Refusal::SignedOut(ready[at].clone())),
                         _ => Err(Refusal::AllOut { earliest, more }),
                     }
                 }

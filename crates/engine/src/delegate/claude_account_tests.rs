@@ -366,3 +366,70 @@ fn a_reset_time_is_given_only_when_no_ready_account_could_be_free_sooner() {
         }
     );
 }
+
+fn asked(request: Request, caps: Caps, pool: &[PoolAccount]) -> Result<String, Refusal> {
+    let on: Vec<String> = pool.iter().map(|row| row.id.clone()).collect();
+    let asker = Asker { caps, ..own(None) };
+    pick_in(&request, &all(), &on, asker, &[], pool, 1.0).map(|(account, _)| account.id)
+}
+
+#[test]
+fn a_failed_login_beside_a_full_account_is_no_room_for_a_bot_not_signed_out() {
+    let dead = |used| Refusal::SignedOut(account("b", Some(used)));
+    let full = Refusal::AllOut {
+        earliest: None,
+        more: true,
+    };
+    let beside_a_full_one = [failed("b"), seat("c", 61.0, 0)];
+    let bots = |pool: &[PoolAccount]| asked(Request::Auto, Caps::BOTS, pool);
+    assert_eq!(bots(&beside_a_full_one), Err(full.clone()));
+    assert_eq!(bots(&[failed("b"), failed("c")]), Err(dead(20.0)));
+    let hit = gone(&[("c", None)]);
+    let asker = Asker {
+        caps: Caps::BOTS,
+        ..own(None)
+    };
+    let beside_a_hit = pick_in(
+        &Request::Auto,
+        &all(),
+        &ids(&["b", "c"]),
+        asker,
+        &hit,
+        &[failed("b"), seat("c", 5.0, 0)],
+        1.0,
+    );
+    assert_eq!(beside_a_hit.unwrap_err(), full);
+    let own_job = [failed("b"), seat("c", 90.0, 0)];
+    assert_eq!(asked(Request::Auto, Caps::OWN, &own_job), Err(dead(20.0)));
+}
+
+#[test]
+fn an_account_a_bot_names_is_refused_with_a_failed_login_or_a_stored_hit() {
+    let hit = crate::delegate::quota::Detected {
+        label: "Week".into(),
+        resets_in: Some(60.0),
+    };
+    let limited = PoolAccount {
+        hits: vec![crate::delegate::quota_switch::ModelQuota::new(
+            Tool::Claude,
+            None,
+            &hit,
+            1.0,
+        )],
+        ..seat("c", 20.0, 0)
+    };
+    let signed_out = PoolAccount {
+        signed_out: true,
+        ..seat("a", 0.0, 0)
+    };
+    let pool = [signed_out, failed("b"), limited];
+    let named = |id: &str, caps| {
+        asked(Request::Named(id.into()), caps, &pool).map_err(|refusal| refusal.code())
+    };
+    assert_eq!(named("a", Caps::BOTS), Err("signed_out"));
+    assert_eq!(named("b", Caps::BOTS), Err("signed_out"));
+    assert_eq!(named("c", Caps::BOTS), Err("limit_reached"));
+    for id in ["b", "c"] {
+        assert_eq!(named(id, Caps::OWN).as_deref(), Ok(id));
+    }
+}

@@ -4,9 +4,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use notchling_engine::delegate::claude_account::AUTO;
 use notchling_engine::delegate::options::BOT_VARIABLE;
 use notchling_engine::delegate::quota;
 use notchling_engine::delegate::real::kill_group;
+use notchling_engine::delegate::target::claims_account;
 use notchling_work::bots::personal::brain::{Choice, Hold};
 use notchling_work::bots::personal::gateway;
 use notchling_work::bots::personal::turns::{BrainEvent, BrainRun, Spawner, TurnRequest};
@@ -19,6 +21,7 @@ pub const LOST_SESSION: &str = "no conversation found";
 pub const ACTIVE_ACCOUNT: &str = "active";
 pub const BUSY: &str = "brain_busy";
 pub const PROMPT_FILE: &str = "--prompt-file";
+const NO_ROOM: &str = "limit_reached";
 
 pub type Run =
     Arc<dyn Fn(&[String], &(dyn Fn(u32) + Sync)) -> Result<String, String> + Send + Sync>;
@@ -190,6 +193,9 @@ pub fn events_of(out: &str, resumed: bool, now_ms: i64) -> Vec<BrainEvent> {
             reason: "brain_output".into(),
         }];
     };
+    if v["error"]["reason"].as_str() == Some(NO_ROOM) {
+        return vec![BrainEvent::Limit { reset_at: None }];
+    }
     let mut events = Vec::new();
     let session = v["session"].as_str().map(str::to_string);
     let reply = v["reply"].as_str().unwrap_or("").to_string();
@@ -345,11 +351,7 @@ fn run_process(
         .unwrap_or_default())
 }
 
-pub fn choices_of(
-    picks: &Value,
-    claude: &[String],
-    window: &dyn Fn(&str, &str) -> Option<u64>,
-) -> Vec<Choice> {
+pub fn choices_of(picks: &Value, window: &dyn Fn(&str, &str) -> Option<u64>) -> Vec<Choice> {
     let mut out: Vec<Choice> = Vec::new();
     for p in picks["picks"].as_array().into_iter().flatten() {
         let tool = p["tool"].as_str().unwrap_or("").to_string();
@@ -357,31 +359,20 @@ pub fn choices_of(
         if tool.is_empty() || model.is_empty() {
             continue;
         }
-        let effort = p["effort"].as_str().unwrap_or("").to_string();
-        let first = p["account"].as_str().map(str::to_string);
-        let accounts: Vec<String> = if tool == "claude" {
-            let mut list: Vec<String> = first.iter().cloned().collect();
-            list.extend(
-                claude
-                    .iter()
-                    .filter(|a| Some(*a) != first.as_ref())
-                    .cloned(),
-            );
-            list
+        let account = if claims_account(&tool) {
+            AUTO
         } else {
-            vec![first.unwrap_or_else(|| ACTIVE_ACCOUNT.to_string())]
+            p["account"].as_str().unwrap_or(ACTIVE_ACCOUNT)
         };
-        for account in accounts {
-            let c = Choice {
-                tool: tool.clone(),
-                account,
-                model: model.clone(),
-                effort: effort.clone(),
-                window: window(&tool, &model),
-            };
-            if !out.iter().any(|x| x.key() == c.key()) {
-                out.push(c);
-            }
+        let c = Choice {
+            account: account.to_string(),
+            effort: p["effort"].as_str().unwrap_or("").to_string(),
+            window: window(&tool, &model),
+            tool,
+            model,
+        };
+        if !out.iter().any(|x| x.key() == c.key()) {
+            out.push(c);
         }
     }
     out

@@ -139,11 +139,10 @@ fn an_account_without_figures_is_not_a_usable_reading() {
     assert!(!reading.usable);
 }
 
-#[test]
-fn an_account_out_by_a_recorded_limit_is_not_read_by_its_low_figures() {
+fn hit(account: PoolAccount) -> PoolAccount {
     use notchling_engine::delegate::quota::Out;
     use notchling_engine::delegate::quota_switch::ModelQuota;
-    let out = PoolAccount {
+    PoolAccount {
         hits: vec![ModelQuota {
             out: Out {
                 pool: "Claude Code".to_string(),
@@ -154,12 +153,27 @@ fn an_account_out_by_a_recorded_limit_is_not_read_by_its_low_figures() {
             expires_at: 500.0,
             recorded_at: None,
         }],
-        ..account("a", true, 10.0)
-    };
+        ..account
+    }
+}
+
+#[test]
+fn an_account_out_by_a_recorded_limit_is_not_read_by_its_low_figures() {
     assert!(matches!(
-        job_reading_of(&[out], "", 0.0),
+        job_reading_of(&[hit(account("a", true, 10.0))], "", 0.0),
         Err(NoAccount::Hit)
     ));
+}
+
+#[test]
+fn a_full_account_without_a_hit_is_the_reason_and_not_the_hit_beside_it() {
+    let spent = hit(PoolAccount {
+        week: Some(100.0),
+        ..account("a", true, 10.0)
+    });
+    let busy = account("b", false, 65.0);
+    let reading = job_reading_of(&[spent, busy], "", 0.0).expect("a reading");
+    assert_eq!(reading.five_hour, Some(65.0));
 }
 
 const DAY_SECS: f64 = 86_400.0;

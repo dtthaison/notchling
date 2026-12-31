@@ -40,23 +40,6 @@ impl Caps {
             && session.is_none_or(|used| used < self.session)
             && week.is_none_or(|used| used < self.week)
     }
-
-    pub fn room_again(
-        self,
-        account: &PoolAccount,
-        tool: Tool,
-        model: &str,
-        now: f64,
-    ) -> Option<f64> {
-        let (session, week) = account.windows(tool, model);
-        let session = account
-            .resets_at
-            .filter(|at| *at > now && session.is_some_and(|used| used >= self.session));
-        let week = account
-            .week_reset(tool, model, now)
-            .filter(|_| week.is_some_and(|used| used >= self.week));
-        higher(session, week)
-    }
 }
 
 #[derive(Clone, Copy, Debug)]

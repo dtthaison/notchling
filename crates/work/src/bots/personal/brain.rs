@@ -1,3 +1,4 @@
+use notchling_engine::delegate::claude_account::AUTO;
 use serde::{Deserialize, Serialize};
 
 use super::def::{Brain, BrainUse};
@@ -91,11 +92,13 @@ pub fn narrow(pool: &[Choice], brain: &Brain) -> Vec<Choice> {
             continue;
         }
         for account in &tool.accounts {
-            if let Some(c) = pool
-                .iter()
-                .find(|c| c.tool == tool.name && &c.account == account)
-            {
-                out.push(c.clone());
+            let fits =
+                |c: &&Choice| c.tool == tool.name && (&c.account == account || c.account == AUTO);
+            if let Some(c) = pool.iter().find(fits) {
+                out.push(Choice {
+                    account: account.clone(),
+                    ..c.clone()
+                });
             }
         }
     }

@@ -1,21 +1,24 @@
 use super::*;
-use crate::bots_personal_wire::HoldSource;
+use crate::bots_personal_brain::Run;
+use crate::bots_personal_wire::pool_from;
 use crate::delegate_claude_ops::SETTINGS_FILE;
 use crate::limits_ops_tests::{rig, TempDir};
 use notchling_engine::limits::sources::{AccountInfo, ClaudeSource, LaneInfo};
 use notchling_engine::limits::usage::{AccountUsage, NamedWindow, UsageWindow};
 use notchling_engine::settings::Settings;
-use notchling_work::bots::personal::brain::{self, BrainPick, Choice};
+use notchling_local_api::wire::ops::DELEGATE_CLAUDE_ACCOUNT;
 use serde_json::json;
 
 const NOW: f64 = 1_800_000_000.0;
 const FIVE_HOURS: f64 = NOW + 3_600.0;
 const WEEK: f64 = NOW + 200_000.0;
+const DAY: f64 = 86_400.0;
 
 struct Used {
     id: &'static str,
     figures: Option<(f64, f64)>,
     opus: Option<f64>,
+    week_resets: f64,
 }
 
 fn used(id: &'static str, session: f64, week: f64) -> Used {
@@ -23,6 +26,7 @@ fn used(id: &'static str, session: f64, week: f64) -> Used {
         id,
         figures: Some((session, week)),
         opus: None,
+        week_resets: WEEK,
     }
 }
 
@@ -60,7 +64,7 @@ impl ClaudeSource for Accounts {
         });
         Some(AccountUsage {
             session: Some(window(session, FIVE_HOURS)),
-            week: Some(window(week, WEEK)),
+            week: Some(window(week, one.week_resets)),
             models: own.into_iter().collect(),
             fetched: NOW,
             ..AccountUsage::default()
@@ -68,7 +72,14 @@ impl ClaudeSource for Accounts {
     }
 
     fn lanes(&self) -> Vec<LaneInfo> {
-        Vec::new()
+        let lane = |one: &Used| LaneInfo {
+            name: one.id.into(),
+            path: format!("lanes/{}", one.id),
+            account_id: one.id.into(),
+            email: format!("{}@example.invalid", one.id),
+            temporary: false,
+        };
+        self.0.iter().skip(1).map(lane).collect()
     }
 
     fn switch_to(&self, _: &str) -> Result<(), String> {
@@ -124,63 +135,25 @@ fn a_bot_with_an_unread_account_reads_the_free_main_one() {
     assert_eq!(weekly, Some(12.0));
 }
 
-fn choice(account: &str, model: &str) -> Choice {
-    Choice {
-        tool: "claude".into(),
-        account: account.into(),
-        model: model.into(),
-        effort: String::new(),
-        window: None,
-    }
-}
-
 #[test]
-fn an_assistant_moves_past_an_account_over_the_bots_caps_and_back_at_its_reset() {
+fn an_assistant_whose_first_account_is_full_gets_the_one_that_resets_first() {
+    let resets_in = |id, days: f64| Used {
+        week_resets: NOW + days * DAY,
+        ..used(id, 5.0, 5.0)
+    };
     let (_tmp, limits) = limits_with(vec![
-        used("five", 65.0, 10.0),
-        used("week", 65.0, 72.0),
-        Used {
-            opus: Some(75.0),
-            ..used("own", 5.0, 5.0)
-        },
-        Used {
-            figures: None,
-            ..used("unread", 0.0, 0.0)
-        },
-        used("free", 5.0, 5.0),
+        used("main", 5.0, 5.0),
+        used("b", 65.0, 10.0),
+        resets_in("c", 6.0),
+        resets_in("d", 3.0),
     ]);
-    let source = HoldSource { limits };
-    let now_ms = (NOW * 1000.0) as i64;
-    let all = |model: &str| ["five", "week", "own", "unread", "free"].map(|a| choice(a, model));
-    let held = |model: &str| -> Vec<(String, i64)> {
-        let holds = source.past_caps(&all(model), now_ms).into_iter();
-        holds.map(|hold| (hold.account, hold.until)).collect()
-    };
-    let at = |secs: f64| (secs * 1000.0) as i64;
-    let (five, week) = (at(FIVE_HOURS), at(WEEK));
-    let opus = held("opus");
-    assert_eq!(opus[0], ("five".to_string(), five));
-    assert_eq!(opus[1], ("week".to_string(), week));
-    assert_eq!(opus[2], ("own".to_string(), week));
-    assert_eq!(opus[3].0, "unread");
-    assert!(opus[3].1 > now_ms && opus[3].1 < five, "{opus:?}");
-    assert_eq!(opus.len(), 4);
-    let sonnet: Vec<String> = held("sonnet").into_iter().map(|(id, _)| id).collect();
-    assert_eq!(sonnet, ["five", "week", "unread"]);
-    let holds = source.past_caps(&all("opus"), now_ms);
-    let BrainPick::Use { choice, .. } = brain::pick(&all("opus"), &holds, None, now_ms) else {
-        panic!("no account taken");
-    };
-    assert_eq!(choice.account, "free");
-}
-
-#[test]
-fn only_a_tool_that_claims_its_account_is_held_to_the_bots_caps() {
-    let (_tmp, limits) = limits_with(vec![used("full", 90.0, 90.0)]);
-    let source = HoldSource { limits };
-    let other = Choice {
-        tool: "codex".into(),
-        ..choice("full", "gpt")
-    };
-    assert!(source.past_caps(&[other], 0).is_empty());
+    let suggested = json!({"tool": "claude", "model": "opus", "account": "b"});
+    let picks = json!({ "picks": [suggested] }).to_string();
+    let run: Run = Arc::new(move |_, _| Ok(picks.clone()));
+    let choices = pool_from(&run, "judge", &|_, _| None).expect("the choices");
+    let accounts: Vec<&str> = choices.iter().map(|c| c.account.as_str()).collect();
+    assert_eq!(accounts, ["auto"]);
+    let claim = json!({"account": accounts[0], "model": "opus", "bot": true});
+    let taken = limits.claude_call(None, DELEGATE_CLAUDE_ACCOUNT, &claim);
+    assert_eq!(taken.expect("a claim")["id"], "d");
 }

@@ -36,6 +36,8 @@ fn only_a_claude_brain_gets_the_gateway_and_every_turn_is_reported() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+use notchling_engine::limits::report::UsageReport;
+use notchling_engine::limits::sources::{ProviderAccountInfo, ProviderSource};
 use notchling_work::bots::personal::brain::Choice;
 use notchling_work::bots::personal::turns::{BrainEvent, Spawner, TurnRequest};
 use serde_json::json;
@@ -65,21 +67,55 @@ fn a_test_daemon_can_name_its_brain_program() {
     }
 }
 
+struct NoAccounts;
+
+impl ProviderSource for NoAccounts {
+    fn sync_usage(&self) {}
+
+    fn accounts(&self) -> Vec<ProviderAccountInfo> {
+        Vec::new()
+    }
+
+    fn active_id(&self) -> Option<String> {
+        None
+    }
+
+    fn usage_report(&self, _: &str) -> Option<UsageReport> {
+        None
+    }
+
+    fn switch_to(&self, _: &str) -> Result<(), String> {
+        panic!("a switch was made");
+    }
+}
+
 #[test]
 fn a_limit_hit_mid_turn_becomes_a_hold_the_next_pick_sees() {
     let (_tmp, _flag, _room, limits) = crate::limits_ops_tests::rig();
+    limits.set_antigravity(Arc::new(NoAccounts), Box::new(|| true));
     let limits = Arc::new(limits);
     let now_ms = crate::cluster_invite::now_ms();
     let sink = hold_sink(limits.clone(), Arc::new(move || now_ms));
-    sink("claude:work", Some(now_ms + 3_600_000));
+    sink("agy:work", Some(now_ms + 3_600_000));
     sink("nothing:x", None);
     let holds = HoldSource { limits }.holds(now_ms as f64 / 1000.0);
     let keys: Vec<(String, String)> = holds
         .iter()
         .map(|h| (h.tool.clone(), h.account.clone()))
         .collect();
-    assert!(keys.contains(&("claude".to_string(), "work".to_string())));
+    assert_eq!(keys, vec![("agy".to_string(), "work".to_string())]);
     assert!(holds.iter().all(|h| h.until > now_ms));
+}
+
+#[test]
+fn a_turn_whose_claim_is_refused_leaves_no_hit_on_an_account() {
+    let (_tmp, _flag, _room, limits) = crate::limits_ops_tests::rig();
+    let limits = Arc::new(limits);
+    let now_ms = crate::cluster_invite::now_ms();
+    let sink = hold_sink(limits.clone(), Arc::new(move || now_ms));
+    sink("claude:auto", None);
+    sink("claude:work", None);
+    assert!(limits.claude_hits(now_ms as f64 / 1000.0).is_empty());
 }
 
 fn pick(tool: &str, account: &str) -> Choice {
@@ -164,6 +200,22 @@ fn the_delegate_result_becomes_turn_events() {
     ));
     assert!(matches!(
         events_of("not json", false, 0).as_slice(),
+        [BrainEvent::Failed { .. }]
+    ));
+}
+
+#[test]
+fn a_refused_claim_is_a_limit_to_wait_out_and_no_failed_turn() {
+    let refused = |reason: &str| {
+        let error = json!({"exit": 4, "code": "refused", "reason": reason, "message": "No."});
+        events_of(&json!({ "error": error }).to_string(), true, 1_000)
+    };
+    assert_eq!(
+        refused("limit_reached"),
+        vec![BrainEvent::Limit { reset_at: None }]
+    );
+    assert!(matches!(
+        refused("signed_out").as_slice(),
         [BrainEvent::Failed { .. }]
     ));
 }
@@ -300,7 +352,7 @@ fn stop_kills_the_whole_process_group() {
 }
 
 #[test]
-fn the_pool_comes_from_delegate_models_and_spreads_claude_over_its_accounts() {
+fn the_pool_comes_from_delegate_models_and_leaves_the_claude_account_to_the_claim() {
     let seen: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
     let keep = seen.clone();
     let run: Run = Arc::new(move |args: &[String], _: &(dyn Fn(u32) + Sync)| {
@@ -312,17 +364,17 @@ fn the_pool_comes_from_delegate_models_and_spreads_claude_over_its_accounts() {
         .to_string())
     });
     let window = |tool: &str, _model: &str| (tool == "claude").then_some(200_000);
-    let pool = pool_from(&run, "judge", &["a".into(), "b".into()], &window).expect("pool");
+    let pool = pool_from(&run, "judge", &window).expect("pool");
     let keys: Vec<String> = pool.iter().map(Choice::key).collect();
-    assert_eq!(keys, vec!["claude:b", "claude:a", "agy:active"]);
+    assert_eq!(keys, vec!["claude:auto", "agy:active"]);
     assert_eq!(pool[0].window, Some(200_000));
-    assert_eq!(pool[2].window, None);
+    assert_eq!(pool[1].window, None);
     assert_eq!(seen.lock().expect("seen")[0], pool_args("judge"));
-    assert!(choices_of(&json!({}), &[], &window).is_empty());
+    assert!(choices_of(&json!({}), &window).is_empty());
     assert_eq!(tool_of("agy").map(|t| t.raw()), Some("agy"));
     let failing: Run = Arc::new(|_: &[String], _: &(dyn Fn(u32) + Sync)| Err("gone".into()));
     assert_eq!(
-        pool_from(&failing, "judge", &[], &window).err().as_deref(),
+        pool_from(&failing, "judge", &window).err().as_deref(),
         Some("gone")
     );
 }

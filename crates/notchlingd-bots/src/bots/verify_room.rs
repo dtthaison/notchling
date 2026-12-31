@@ -213,16 +213,17 @@ impl Verifier {
             return failed(NO_PICK);
         };
         let prompt = classify_prompt(issue.title.expose(), issue.body.expose());
+        let unasked = |unasked: Unasked| match unasked {
+            Unasked::Why(why) => failed(why),
+            Unasked::Limit { answered } => self.limited(target, issue, &pick.0, answered),
+        };
         let classified = match self.ask(&pick, &prompt, &cancel, parse_classified) {
             Ok(found) => found,
-            Err(Unasked::Why(why)) => return failed(why),
-            Err(Unasked::Limit { answered }) => {
-                return self.limited(target, issue, &pick.0, answered)
-            }
+            Err(why) => return unasked(why),
         };
         let row = match classified.class {
             Class::Bug => match self.bug(target, issue, classified, others, &pick, &cancel) {
-                Err(_) => return self.limited(target, issue, &pick.0, true),
+                Err(why) => return unasked(why),
                 Ok(Some(row)) => row,
                 Ok(None) if self.writer_waits(target, issue) => return None,
                 Ok(None) => {
@@ -241,8 +242,8 @@ impl Verifier {
             },
             Class::Feature | Class::Enhancement => {
                 match self.fit(target, issue, classified.class, &pick, &cancel) {
-                    Some(row) => row,
-                    None => return self.limited(target, issue, &pick.0, true),
+                    Ok(row) => row,
+                    Err(why) => return unasked(why),
                 }
             }
             Class::Other => self.row(target, issue, Class::Other, Outcome::Other, ""),

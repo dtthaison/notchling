@@ -1,7 +1,11 @@
 use super::*;
+use crate::bots_review::MAX_WALLS;
 use crate::bots_review_ports::ReviewError;
 use crate::bots_verify::head::HeadVerdict;
-use crate::bots_verify::tests::{open_range, rig_with, Rig, NOW_MS, OTHER, PROJECT, REPO};
+use crate::bots_verify::tests::{
+    earlier, issue, open_range, rig_with, Rig, BUG, FEATURE, NOW_MS, OTHER, PROJECT, REPO,
+    SAME_TITLE,
+};
 use crate::bots_verify::AfterVerdict;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::github::{Api, Error, FakeGitHub, GraphQl, Repo};
@@ -367,5 +371,25 @@ fn a_verdict_asked_for_a_pull_request_is_busy_while_no_account_has_room() {
         let found = r.verifier.verify_head(&r.target(), 12);
         assert_eq!(found, HeadVerdict::Busy);
         assert!(r.stored(12).is_none());
+    }
+}
+
+#[test]
+fn a_claim_refused_after_a_first_answer_is_no_wall() {
+    let bug = issue(12, SAME_TITLE, "body");
+    let same = [earlier(3, SAME_TITLE)];
+    let feature = issue(12, "Add a theme", "body");
+    for (tag, first, asked, others) in [
+        ("turn-second-same", BUG, &bug, &same[..]),
+        ("turn-second-fit", FEATURE, &feature, &[]),
+        ("turn-second-try", "no verdict", &feature, &[]),
+    ] {
+        let r = rig_with(tag, "maintainer", false);
+        for _ in 0..=MAX_WALLS {
+            r.say(first);
+            r.judge.reply(no_room());
+            let found = r.verifier.verify_as(&r.target(), asked, others, false);
+            assert!(found.is_none(), "{tag}: {found:?}");
+        }
     }
 }
