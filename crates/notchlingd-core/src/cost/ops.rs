@@ -11,6 +11,7 @@ use notchling_local_api::ApiError;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub const MAX_ROWS: usize = 50;
@@ -130,6 +131,7 @@ pub fn reply(snapshot: &Snapshot, window: Window) -> Value {
 
 pub struct UnpricedLog {
     logged: Mutex<BTreeSet<String>>,
+    told_unread: AtomicBool,
     sink: Box<dyn Fn(&str) + Send + Sync>,
 }
 
@@ -141,7 +143,20 @@ impl UnpricedLog {
     pub fn with_sink(sink: Box<dyn Fn(&str) + Send + Sync>) -> UnpricedLog {
         UnpricedLog {
             logged: Mutex::new(BTreeSet::new()),
+            told_unread: AtomicBool::new(false),
             sink,
+        }
+    }
+
+    pub fn note_unread(&self, why: Option<&str>) {
+        let Some(why) = why else {
+            self.told_unread.store(false, Ordering::SeqCst);
+            return;
+        };
+        if !self.told_unread.swap(true, Ordering::SeqCst) {
+            (self.sink)(&format!(
+                "notchling: the saved usage count can't be read, so nothing new is counted and it isn't written over: {why}"
+            ));
         }
     }
 

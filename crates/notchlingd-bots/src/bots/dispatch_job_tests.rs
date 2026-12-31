@@ -140,7 +140,7 @@ fn an_account_without_figures_is_not_a_usable_reading() {
 }
 
 #[test]
-fn an_account_out_by_a_recorded_limit_reads_as_full_however_low_its_figures() {
+fn an_account_out_by_a_recorded_limit_is_not_read_by_its_low_figures() {
     use notchling_engine::delegate::quota::Out;
     use notchling_engine::delegate::quota_switch::ModelQuota;
     let out = PoolAccount {
@@ -156,9 +156,10 @@ fn an_account_out_by_a_recorded_limit_reads_as_full_however_low_its_figures() {
         }],
         ..account("a", true, 10.0)
     };
-    let reading = job_reading_of(&[out], "", 0.0).expect("an account");
-    assert!(reading.usable);
-    assert_eq!(reading.five_hour, Some(100.0));
+    assert!(matches!(
+        job_reading_of(&[out], "", 0.0),
+        Err(NoAccount::Hit)
+    ));
 }
 
 const DAY_SECS: f64 = 86_400.0;

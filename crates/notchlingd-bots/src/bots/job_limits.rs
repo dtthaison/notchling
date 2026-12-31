@@ -33,11 +33,17 @@ pub fn job_reading_of(
         .iter()
         .filter(|a| a.reachable && !a.signed_out && !a.off)
         .collect();
-    let least = on
+    let signed_in: Vec<&PoolAccount> = on.iter().copied().filter(|a| !a.login_failed).collect();
+    let none = if on.is_empty() {
+        NoAccount::Free
+    } else {
+        NoAccount::SignIn
+    };
+    let least = signed_in
         .iter()
         .copied()
         .min_by(|a, b| used(a).total_cmp(&used(b)))
-        .ok_or(NoAccount)?;
+        .ok_or(none)?;
     let caller = accounts.iter().find(|a| a.active).map(|a| a.id.as_str());
     let taken_under = |caps: Caps| {
         let asker = Asker {
@@ -51,6 +57,16 @@ pub fn job_reading_of(
     };
     if let Some(account) = taken_under(Caps::BOTS) {
         return Ok(reading_of(account, model));
+    }
+    let hit = signed_in
+        .iter()
+        .any(|a| a.hits.iter().any(|h| h.expires_at > now));
+    if hit
+        && least
+            .used_for(Tool::Claude, model)
+            .is_none_or(|used| used < pool::BUSY_AT)
+    {
+        return Err(NoAccount::Hit);
     }
     let next = taken_under(Caps::OWN).filter(|a| a.used_for(Tool::Claude, model).is_some());
     Ok(without_room(next.unwrap_or(least), model))

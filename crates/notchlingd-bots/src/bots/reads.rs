@@ -126,10 +126,13 @@ impl BotsOps {
         out["triggers"] = json!(triggers.len());
         if self.switch.is_on() && found.level != Level::Off && !paused {
             if let Some((at, reason)) = self.dispatcher().and_then(|d| {
+                let watched =
+                    (found.bot == crate::bots_verify::BOT).then(|| d.verifier_held(&found.project));
                 triggers
                     .iter()
                     .filter(|t| t.on)
                     .filter_map(|t| d.hold_of(t))
+                    .chain(watched.flatten())
                     .min_by_key(|(at, _)| *at)
             }) {
                 out["heldSinceMs"] = json!(at);

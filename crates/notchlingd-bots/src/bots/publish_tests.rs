@@ -227,3 +227,19 @@ fn key_failures_map_to_plain_reasons() {
     let other = ApiError::new(ErrorCode::Internal, "x");
     assert_eq!(key_failure(&other), Failure::Failed("key_unavailable"));
 }
+
+#[test]
+fn one_build_publishes_at_a_time_and_a_crash_does_not_block_the_next() {
+    let busy = Arc::new(Mutex::new(()));
+    let held = one_at_a_time(&busy).expect("free");
+    let refused = one_at_a_time(&busy).expect_err("held");
+    assert_eq!(refused.reason, "publisher_busy");
+    drop(held);
+    let inner = busy.clone();
+    let crashed = std::thread::spawn(move || {
+        let _one = inner.lock().expect("free");
+        panic!("crash while publishing");
+    });
+    assert!(crashed.join().is_err());
+    assert!(one_at_a_time(&busy).is_ok());
+}

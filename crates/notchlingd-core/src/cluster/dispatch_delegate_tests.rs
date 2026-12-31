@@ -459,3 +459,52 @@ fn a_bad_followup_on_another_machine_is_exit_two_before_any_call() {
         assert!(got.calls.is_empty(), "{rest:?}");
     }
 }
+
+#[test]
+fn the_runner_parses_a_record_once_and_sees_a_new_one_at_once() {
+    use crate::cluster_dispatch_delegate::{DelegateRunner, RealDelegate};
+    use crate::limits_ops_tests::TempDir;
+    use notchling_engine::delegate::options::{Options, Tool};
+    use notchling_engine::delegate::record::{self, Delegation};
+    use notchling_engine::delegate::record_cache;
+    use std::sync::Arc;
+
+    let tmp = TempDir::new("runner-records");
+    let folder = tmp.path("records");
+    let started = |session: &str| {
+        let options = Options {
+            tool: Tool::Codex,
+            prompt: "Fix it".into(),
+            model: None,
+            effort: None,
+            folder: "work".into(),
+            out: None,
+            write: false,
+            map: false,
+            session: None,
+            timeout: std::time::Duration::from_secs(60),
+            commands: Vec::new(),
+        };
+        let mut job = Delegation::new("parent", "work", &options, 10.0, 7);
+        job.session = Some(session.to_string());
+        record::write(&folder, &job).unwrap();
+    };
+    let parsed = || {
+        let cache = record_cache::shared().lock().unwrap();
+        cache.parsed_in(&folder)
+    };
+    let runner = RealDelegate::with_deps(
+        folder.clone(),
+        tmp.root().to_owned(),
+        Arc::new(|_| unreachable!("no job runs")),
+    );
+
+    started("one");
+    assert_eq!(runner.records().len(), 1);
+    assert_eq!(runner.records().len(), 1);
+    assert_eq!(parsed(), 1);
+
+    started("two");
+    assert_eq!(runner.records().len(), 2);
+    assert_eq!(parsed(), 2);
+}

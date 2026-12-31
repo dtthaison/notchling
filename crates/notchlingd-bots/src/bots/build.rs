@@ -5,13 +5,15 @@ use crate::bots_build_notices::{BuildNotices, Told};
 use crate::bots_build_ports::{
     Budget, BuildItem, Checks, ModelPick, ProofV1, Publish, StepReview, Write,
 };
-use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
+use crate::bots_dispatch::Why;
+use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, ReviewWait, RunCtx};
+use crate::bots_review::{QUOTA_KIND, REVIEW_DAILY_CAP};
 use notchling_work::bots::build_caps::BUILD_RUN_FAILURES;
 use notchling_work::bots::build_state::BuildState;
 use notchling_work::bots::grants;
 use notchling_work::bots::outputs::{sha_of, NewOutput, OutputQuery, OutputStore, Trust};
 use notchling_work::bots::proof::CheckTest;
-use notchling_work::bots::{Actor, Detail, ItemEvent, State, WorkItem};
+use notchling_work::bots::{Actor, BotStore, Detail, ItemEvent, State, WorkItem};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -107,6 +109,26 @@ impl Recipe for BuildRecipe {
         &self.parts.picks.writer.model
     }
 
+    fn review_wait(&self, store: &BotStore, item: &str, now: i64) -> Option<ReviewWait> {
+        let found = store.get_item(item).ok().flatten()?;
+        let detail = found.detail.as_deref().and_then(Detail::parse);
+        if found.state != State::Review {
+            return None;
+        }
+        if matches!(detail, Some(Detail::Publishing | Detail::Ci)) {
+            return Some(Ok(()));
+        }
+        if review_capped(store, &found.project, now) {
+            return Some(Err((Why::Capped, Why::Capped.plain().to_string())));
+        }
+        let writer = proof_of(store, &self.parts.outputs, item).map_or_else(
+            || self.parts.picks.writer.clone(),
+            |proof| writer_of(&proof),
+        );
+        let held = self.parts.review.held(&writer);
+        Some(held.map_or(Ok(()), |said| Err((Why::LimitReached, said))))
+    }
+
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
         let Some(id) = ctx.items().first().cloned() else {
             return RecipeOutcome::Pass;
@@ -116,6 +138,34 @@ impl Recipe for BuildRecipe {
             Err(outcome) => outcome,
         }
     }
+}
+
+fn proof_of(store: &BotStore, outputs: &OutputStore, item: &str) -> Option<ProofV1> {
+    let rows = store
+        .outputs(&OutputQuery {
+            item: Some(item.to_string()),
+            kinds: vec![PROOF_KIND.to_string()],
+            limit: 50,
+            ..OutputQuery::default()
+        })
+        .ok()?;
+    let row = rows.iter().max_by_key(|r| r.n)?;
+    let bytes = outputs.read(&row.sha).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn writer_of(proof: &ProofV1) -> ModelPick {
+    ModelPick {
+        tool: proof.writer.tool.clone(),
+        model: proof.writer.model.clone(),
+        effort: proof.writer.effort.clone(),
+    }
+}
+
+fn review_capped(store: &BotStore, project: &str, now: i64) -> bool {
+    let who = format!("project:{project}");
+    let used = store.quota_used(&who, QUOTA_KIND, now);
+    used.is_ok_and(|used| used >= REVIEW_DAILY_CAP)
 }
 
 pub(crate) enum Next {
@@ -273,19 +323,7 @@ impl Flow {
     }
 
     fn load_proof(&self) -> Option<ProofV1> {
-        let rows = self
-            .ctx
-            .store
-            .outputs(&OutputQuery {
-                item: Some(self.id.clone()),
-                kinds: vec![PROOF_KIND.to_string()],
-                limit: 50,
-                ..OutputQuery::default()
-            })
-            .ok()?;
-        let row = rows.iter().max_by_key(|r| r.n)?;
-        let bytes = self.parts.outputs.read(&row.sha).ok()?;
-        serde_json::from_slice(&bytes).ok()
+        proof_of(&self.ctx.store, &self.parts.outputs, &self.id)
     }
 
     fn load_resume(&self) -> Option<Resume> {

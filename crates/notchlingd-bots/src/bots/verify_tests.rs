@@ -1,6 +1,7 @@
 use super::*;
 use crate::bots_ops::tests::{rig as ops_rig, Rig as OpsRig};
 use crate::bots_review_ports::{FakeDelegate, ReviewError};
+use crate::bots_review_real::ROLE;
 use notchling_local_api::ops;
 use notchling_work::bots::review_state::ProjectRepo;
 use notchling_work::github::{FakeGitHub, Untrusted};

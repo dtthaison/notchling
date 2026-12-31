@@ -104,7 +104,8 @@ fn a_card_offers_the_checks_when_the_files_cannot_be_read() {
         return;
     }
     let applied = r.allow_parts(&id, json!(["checks"])).expect("apply");
-    assert_eq!(part_of(&applied["parts"], "checks")["state"], "done");
+    let checks = part_of(&applied["parts"], "checks");
+    assert_eq!(checks["state"], "done", "{checks}");
 
     for args in [json!({"withParts": true}), json!({"parts": [part(FMT)]})] {
         let err = r.request(args.clone()).expect_err("nothing to offer");

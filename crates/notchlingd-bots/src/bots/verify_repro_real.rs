@@ -1,5 +1,6 @@
+use crate::bots_ports::LimitsGate;
 use crate::bots_recipe::CancelToken;
-use crate::bots_review_real::{confine, reply_text, MakeDeps, RunDir, PICK_TTL};
+use crate::bots_review_real::{confine, reply_text, MakeDeps, Pick, RunDir, PICK_TTL};
 use crate::bots_tool_free::{self as tool_free, Kept, WRITER_ROLES};
 use crate::bots_verify::{ReproError, ReproRequest};
 use crate::bots_verify_repro::{ReproRun, ReproTrees, ReproWriter, TestRun};
@@ -8,6 +9,7 @@ use notchling_engine::delegate::command::{self, Context};
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::target::keeps_tools_off;
 use notchling_engine::machines::runner::{Call, Runner};
+use notchling_locale as t;
 use notchling_work::bots::review::fence_token;
 use notchling_work::checks::config::{ResolvedSet, Step};
 use notchling_work::checks::runner::{run_step_until, sandbox_available, RunPlan, Verdict};
@@ -585,7 +587,9 @@ pub struct DelegateWriter {
     make: MakeDeps,
     work_root: PathBuf,
     claude: Option<ClaudeCall>,
+    limits: Option<Arc<dyn LimitsGate>>,
     picks: Kept,
+    picked_under: Mutex<Option<String>>,
 }
 
 impl DelegateWriter {
@@ -606,14 +610,26 @@ impl DelegateWriter {
             make,
             work_root,
             claude,
+            limits: None,
             picks: Kept::default(),
+            picked_under: Mutex::default(),
         }
     }
 
-    fn picks(&self) -> Vec<(String, String, String)> {
+    pub fn with_limits(mut self, limits: Arc<dyn LimitsGate>) -> Self {
+        self.limits = Some(limits);
+        self
+    }
+
+    fn settings_file(&self) -> PathBuf {
+        self.folders.catalog_file.with_file_name("settings.json")
+    }
+
+    fn picks(&self) -> Vec<Pick> {
+        tool_free::drop_on_new_settings(&self.picks, &self.picked_under, &self.settings_file());
         self.picks.get(PICK_TTL, || {
             let deps = writer_deps((self.make)(Arc::new(AtomicBool::new(false))));
-            tool_free::picks(&WRITER_ROLES, &deps, keeps_tools_off)
+            tool_free::every_tool(&WRITER_ROLES, &deps, keeps_tools_off)
         })
     }
 }
@@ -780,6 +796,20 @@ impl ReproWriter for DelegateWriter {
         !self.picks().is_empty()
     }
 
+    fn held(&self) -> Option<String> {
+        let picks = self.picks();
+        if picks.is_empty() {
+            return None;
+        }
+        let cant = tool_free::CantDo {
+            confine: t::bots::verify_held_cant_confine(),
+            model: t::bots::verify_held_no_model(),
+        };
+        let allowed = |pick: &Pick| tool_free::start_check(self.limits.as_ref(), pick);
+        let file = self.settings_file();
+        tool_free::why_none_can(&file, &picks, keeps_tools_off, allowed, cant)
+    }
+
     fn write(
         &self,
         dir: &Path,
@@ -800,7 +830,12 @@ impl ReproWriter for DelegateWriter {
             .and_then(|mut file| file.write_all(brief.as_bytes()))
             .map_err(|_| ReproError::Failed)?;
         let started = std::time::Instant::now();
+        let mut refused = false;
         for pick in &picks {
+            if tool_free::start_check(self.limits.as_ref(), pick).is_err() {
+                refused = true;
+                continue;
+            }
             let left = budget.saturating_sub(started.elapsed());
             if left.is_zero() {
                 break;
@@ -852,7 +887,11 @@ impl ReproWriter for DelegateWriter {
                 .map_err(|_| ReproError::Failed)?;
             return install_test(dir, test, &reply);
         }
-        Err(ReproError::Failed)
+        Err(if refused {
+            ReproError::Unavailable
+        } else {
+            ReproError::Failed
+        })
     }
 }
 

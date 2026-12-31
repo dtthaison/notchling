@@ -481,13 +481,18 @@ fn ci_red_gives_one_fix_round_and_the_second_red_waits_for_you() {
     r.wrote("h2", false);
     r.full(None);
     r.reviewed(ReviewVerdict::Merge);
-    r.published(1);
+    r.published(2);
     r.ci.enqueue(Ok(Ci::Red(vec!["test".into()])));
     assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Blocked);
     let item = r.item();
     assert_eq!(item.state, State::WaitingForYou(Ask::Merge));
     assert_eq!(item.detail.as_deref(), Some("ci_red"));
-    assert_eq!(r.actions(), ["push", "draft_pr", "push"]);
+    assert_eq!(r.actions(), ["push", "draft_pr", "push", "draft_pr"]);
+    let told = r.fakes.publish.calls().remove(3);
+    let PublishAction::DraftPr { proof, .. } = told.action else {
+        panic!("not the pull request text")
+    };
+    assert_eq!(proof.head, "h2");
     assert_eq!(r.fakes.write.calls()[1].feedback, vec!["test".to_string()]);
     assert_eq!(r.fakes.review.calls().len(), 2);
     assert_eq!(r.ci.asked(), vec!["h1".to_string(), "h2".to_string()]);

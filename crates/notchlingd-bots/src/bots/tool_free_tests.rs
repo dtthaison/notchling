@@ -2,8 +2,10 @@ use super::*;
 use crate::bots_recipe::CancelToken;
 use crate::bots_review_ports::{Delegate, ReviewRequest, Reviewer};
 use crate::bots_review_real::{without_writer, MakeDeps, RealReviewer};
+use crate::bots_verify::ReproError;
 use crate::bots_verify_repro::agent::{AgentRun, AgentWriter};
 use crate::bots_verify_repro::real::DelegateWriter;
+use crate::bots_verify_repro::ReproWriter;
 use crate::delegate_claude_cli::KEY as CLAUDE_ACCOUNTS;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::real::{self, Folders};
@@ -253,23 +255,23 @@ fn a_refused_claim_starts_no_process_and_keeps_the_reason() {
     let limit =
         json!({"refused": {"code": "limit_reached", "message": "No room.", "resetsAt": at}});
     let off = json!({"refused": {"code": "switch_off", "message": "Claude Code is off."}});
-    for (reply, wanted, why) in [
-        (
-            limit,
-            ReviewError::Limit {
-                resets_at: at * 1000,
-            },
-            "No room.",
-        ),
-        (off, ReviewError::Failed, "Claude Code is off."),
+    for (reply, waits, why) in [
+        (limit, true, "No room."),
+        (off, false, "Claude Code is off."),
     ] {
         let spawner = Arc::new(FakeSpawner::new());
         let (call, _) = claiming(reply);
         let reviewer = reviewer(root.path(), spawner.clone(), call);
-        assert_eq!(
-            reviewer.review(&request(), &CancelToken::new()),
-            Err(wanted)
-        );
+        let before = crate::acting_ops::now_ms();
+        let got = reviewer.review(&request(), &CancelToken::new());
+        let soon = |resets_at| {
+            let after = crate::acting_ops::now_ms();
+            resets_at >= before + DEFAULT_WAIT_MS && resets_at <= after + DEFAULT_WAIT_MS
+        };
+        match got {
+            Err(ReviewError::Limit { resets_at }) => assert!(waits && soon(resets_at)),
+            other => assert!(!waits && other == Err(ReviewError::Failed), "{other:?}"),
+        }
         let note = reviewer.take_note().expect("a note");
         assert!(note.contains(why), "{note}");
         assert!(spawner.specs().is_empty());
@@ -400,4 +402,125 @@ fn an_unparsable_reply_on_the_first_pick_keeps_a_plain_reason_without_reply_text
     let note = reviewer.take_note().expect("unparsable note");
     assert!(!note.contains("secret prompt echo"), "{note}");
     assert!(note.contains("could not be read"), "{note}");
+}
+
+#[test]
+fn one_rebuild_of_the_list_asks_antigravity_for_its_models_once() {
+    let root = tempfile::tempdir().unwrap();
+    set_up(root.path(), &[Tool::Codex]);
+    let make = fakes(root.path(), Arc::new(FakeSpawner::new()));
+    let mut deps = make(Arc::new(AtomicBool::new(false)));
+    deps.agy_binary = Some(root.path().join("agy-bin").to_string_lossy().into_owned());
+    let asked = Arc::new(Mutex::new(0));
+    let seen = asked.clone();
+    deps.capture = Arc::new(move |_, args| {
+        if args == ["models"] {
+            *seen.lock().unwrap() += 1;
+        }
+        None
+    });
+    every_tool(&REVIEWER_ROLES, &deps, may_answer_outside_text);
+    assert_eq!(*asked.lock().unwrap(), 1);
+}
+
+#[test]
+fn the_final_review_picks_are_kept_until_a_setting_changes() {
+    let root = tempfile::tempdir().unwrap();
+    set_up(root.path(), &[Tool::Codex]);
+    let fake = fakes(root.path(), Arc::new(FakeSpawner::new()));
+    let asked = Arc::new(Mutex::new(0));
+    let seen = asked.clone();
+    let agy = root.path().join("agy-bin").to_string_lossy().into_owned();
+    let make: MakeDeps = Arc::new(move |stop| {
+        let mut deps = fake(stop);
+        deps.agy_binary = Some(agy.clone());
+        let seen = seen.clone();
+        deps.capture = Arc::new(move |_, _| {
+            *seen.lock().unwrap() += 1;
+            Some("gemini-4-argon-high\tA\n".to_string())
+        });
+        deps
+    });
+    let reviewer = RealReviewer::with_deps(folders(root.path()), make, root.path().join("work"));
+    let first = reviewer.kept_picks("review-final");
+    let once = *asked.lock().unwrap();
+    assert!(once > 0);
+    assert_eq!(reviewer.kept_picks("review-final"), first);
+    assert_eq!(*asked.lock().unwrap(), once);
+
+    set_up(root.path(), &[Tool::Codex, Tool::Claude]);
+    reviewer.kept_picks("review-final");
+    assert!(*asked.lock().unwrap() > once);
+}
+
+struct Fixed {
+    answer: Result<(), ReproError>,
+    calls: Mutex<u32>,
+}
+
+fn fixed(answer: Result<(), ReproError>) -> Arc<Fixed> {
+    Arc::new(Fixed {
+        answer,
+        calls: Mutex::new(0),
+    })
+}
+
+impl ReproWriter for Fixed {
+    fn enforced(&self) -> bool {
+        true
+    }
+
+    fn write(
+        &self,
+        _dir: &Path,
+        _test: &str,
+        _brief: &str,
+        _budget: Duration,
+        _cancel: &CancelToken,
+    ) -> Result<(), ReproError> {
+        *self.calls.lock().unwrap() += 1;
+        self.answer
+    }
+}
+
+fn written(first: &Arc<Fixed>, second: &Arc<Fixed>) -> Result<(), ReproError> {
+    let writers: Vec<Arc<dyn ReproWriter>> = vec![first.clone(), second.clone()];
+    let budget = Duration::from_secs(30);
+    FirstWriter::new(writers).write(
+        Path::new("tree"),
+        "t1",
+        "brief",
+        budget,
+        &CancelToken::new(),
+    )
+}
+
+#[test]
+fn a_writer_that_fails_gives_the_next_one_its_turn() {
+    let cases = [
+        (ReproError::Failed, Ok(()), Ok(())),
+        (ReproError::Unavailable, Ok(()), Ok(())),
+        (
+            ReproError::Failed,
+            Err(ReproError::Unavailable),
+            Err(ReproError::Failed),
+        ),
+        (
+            ReproError::Unavailable,
+            Err(ReproError::Unavailable),
+            Err(ReproError::Unavailable),
+        ),
+    ];
+    for (first, second, expected) in cases {
+        let (first, second) = (fixed(Err(first)), fixed(second));
+        assert_eq!(written(&first, &second), expected);
+        assert_eq!(*second.calls.lock().unwrap(), 1);
+    }
+}
+
+#[test]
+fn a_cancelled_write_is_not_handed_to_the_next_writer() {
+    let (first, second) = (fixed(Err(ReproError::Cancelled)), fixed(Ok(())));
+    assert_eq!(written(&first, &second), Err(ReproError::Cancelled));
+    assert_eq!(*second.calls.lock().unwrap(), 0);
 }

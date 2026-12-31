@@ -15,6 +15,7 @@ const BRANCH: &str = "agent/7-fix-it";
 #[derive(Default)]
 struct FakeGit {
     pushed: Mutex<Vec<(String, String)>>,
+    broken: std::sync::atomic::AtomicBool,
 }
 
 impl Push for FakeGit {
@@ -28,6 +29,9 @@ impl Push for FakeGit {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push((head.branch.into(), head.sha.into()));
+        if self.broken.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return Err(Failure::Failed("git_push"));
+        }
         Ok(())
     }
 }
@@ -526,6 +530,34 @@ fn a_push_runs_once_and_only_for_an_agent_branch() {
 }
 
 #[test]
+fn a_push_that_failed_runs_again_under_the_same_key() {
+    let rig = Rig::new();
+    let push = || {
+        Action::Push(Head {
+            issue: 7,
+            branch: BRANCH,
+            base: BASE,
+            sha: HEAD,
+        })
+    };
+    rig.git
+        .broken
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let failed = rig.run(None, push()).expect_err("failed");
+    assert_eq!(failed, Failure::Failed("git_push"));
+    let row = rig.run(None, push()).expect("pushed");
+    assert_eq!(row.state, "done");
+    assert_eq!(
+        rig.git
+            .pushed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len(),
+        2
+    );
+}
+
+#[test]
 fn private_key_prose_is_publishable_but_pem_headers_are_refused() {
     let rig = Rig::new();
     rig.run(
@@ -705,6 +737,36 @@ fn a_moved_pull_or_a_foreign_issue_is_not_taken_over() {
     )
     .expect("own issue");
     assert_eq!(rig.write.issues().len(), 2);
+}
+
+#[test]
+fn a_later_push_rewrites_the_proof_in_the_pull_request_text() {
+    const NEXT: &str = "dddddddddddddddddddddddddddddddddddddddd";
+    let rig = Rig::new();
+    let draft = |index, proof: &ProofV1| {
+        rig.run(
+            Some(index),
+            Action::Draft {
+                branch: BRANCH,
+                title: "Fix",
+                proof,
+                summary: None,
+            },
+        )
+    };
+    let made = draft(1, &proof()).expect("draft");
+    let mut second = proof();
+    second.head = NEXT.into();
+    let told = draft(2, &second).expect("told");
+    assert_eq!(told.number, made.number);
+    let pull = rig.write.pulls().remove(0);
+    let body = pull["body"].as_str().unwrap_or_default();
+    assert!(body.contains(&format!("\"head\": \"{NEXT}\"")), "{body}");
+
+    rig.write.set_pull_head(made.number.unwrap_or(0), NEXT);
+    let acts = rig.write.acts().len();
+    draft(3, &second).expect("nothing new to say");
+    assert_eq!(rig.write.acts().len(), acts);
 }
 
 #[test]

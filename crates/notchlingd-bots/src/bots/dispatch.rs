@@ -7,6 +7,7 @@ use crate::switches::Switches;
 use notchling_events::kinds::bots::{BotStep, BotWhy, BotsStep};
 use notchling_events::spec::Outcome as LogOutcome;
 use notchling_events::{Count, Event, Job, Ref};
+use notchling_locale as t;
 use notchling_work::bots::{
     due, BotStore, Decision, Due, EventKind, Instance, ItemEvent, Level, LogEvent, Outcome, Run,
     RunStart, Trigger,
@@ -44,6 +45,8 @@ pub enum Why {
     LimitReached,
     NoReading,
     NoAccount,
+    SignIn,
+    AccountHit,
     Sessions,
     SessionsInProject,
     Cards,
@@ -68,6 +71,8 @@ impl Why {
                 | Why::LimitReached
                 | Why::NoReading
                 | Why::NoAccount
+                | Why::SignIn
+                | Why::AccountHit
         )
     }
 
@@ -76,9 +81,9 @@ impl Why {
             Why::NoGrant => BotWhy::NoGrant,
             Why::FiveHour => BotWhy::FiveHour,
             Why::Weekly => BotWhy::Weekly,
-            Why::Unusable | Why::Stale | Why::LimitReached => BotWhy::Unusable,
+            Why::Unusable | Why::Stale | Why::LimitReached | Why::AccountHit => BotWhy::Unusable,
             Why::NoReading => BotWhy::NoReading,
-            Why::NoAccount => BotWhy::NoAccount,
+            Why::NoAccount | Why::SignIn => BotWhy::NoAccount,
             Why::Sessions => BotWhy::Sessions,
             Why::SessionsInProject => BotWhy::SessionsInProject,
             Why::Cards => BotWhy::Cards,
@@ -101,6 +106,8 @@ impl Why {
             Why::LimitReached => "The tool's usage limit is reached.",
             Why::NoReading => "Usage limits could not be read.",
             Why::NoAccount => "No free account is available.",
+            Why::SignIn => t::bots::review_held_sign_in(),
+            Why::AccountHit => t::bots::review_held_hit(),
             Why::Sessions => "Too many bot sessions are already running.",
             Why::SessionsInProject => "Too many bot sessions are already running in this project.",
             Why::Cards => "Too many bot cards are waiting in the Inbox.",
@@ -258,6 +265,11 @@ impl Dispatcher {
         let _ = self.verifier.set(Arc::downgrade(verifier));
     }
 
+    pub(crate) fn verifier_held(&self, project: &str) -> Option<(i64, String)> {
+        let verifier = self.verifier.get().and_then(std::sync::Weak::upgrade)?;
+        verifier.held(project)
+    }
+
     pub fn bind_session_stop(&self, stop: Arc<dyn SessionStop>) {
         let _ = self.session_stop.set(stop);
     }
@@ -341,13 +353,17 @@ impl Dispatcher {
     }
 
     fn log(&self, step: BotStep, why: Option<Why>, count: u64, run: Option<&str>) {
+        self.log_why(step, why.map(Why::event), count, run);
+    }
+
+    fn log_why(&self, step: BotStep, why: Option<BotWhy>, count: u64, run: Option<&str>) {
         let Some(events) = &self.parts.events else {
             return;
         };
         events.push(Event::new(
             &BotsStep {
                 step,
-                why: why.map(Why::event),
+                why,
                 count: Count(count),
                 run: run.map(Ref::<Job>::new),
             },
@@ -572,7 +588,11 @@ impl Dispatcher {
 pub fn check_reading(
     got: Result<Option<crate::bots_ports::ToolLimits>, crate::bots_ports::NoAccount>,
 ) -> Result<(), Why> {
-    let got = got.map_err(|_| Why::NoAccount)?;
+    let got = got.map_err(|none| match none {
+        crate::bots_ports::NoAccount::Free => Why::NoAccount,
+        crate::bots_ports::NoAccount::SignIn => Why::SignIn,
+        crate::bots_ports::NoAccount::Hit => Why::AccountHit,
+    })?;
     let Some(got) = got else {
         return Err(Why::NoReading);
     };
@@ -634,6 +654,17 @@ impl Dispatcher {
         items: &[String],
         now: i64,
     ) -> Result<(), Why> {
+        self.admit_on((autonomous, recipe.target()), instance, recipe, items, now)
+    }
+
+    fn admit_on(
+        &self,
+        (autonomous, (tool, model)): (bool, (String, String)),
+        instance: &Instance,
+        recipe: &dyn Recipe,
+        items: &[String],
+        now: i64,
+    ) -> Result<(), Why> {
         if self
             .bot_filter
             .get()
@@ -654,7 +685,6 @@ impl Dispatcher {
         } else {
             self.warn_budget(&instance.project, now);
         }
-        let (tool, model) = recipe.target();
         if tool != crate::bots_digest::TOOL {
             self.check_limits_for(&tool, &model, recipe.delegated(), now)?;
         }

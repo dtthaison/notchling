@@ -2,6 +2,7 @@ use super::deps::Deps;
 use super::options::Tool;
 use super::role_models::{find_with, Found};
 use super::switches;
+use super::target::claims_account;
 use crate::catalog::roles::Roles;
 
 pub fn of_tool(
@@ -22,7 +23,7 @@ pub fn of_tool(
             .collect()
     };
     let marked = own(find_with(role, roles, deps, &away, None));
-    if !marked.is_empty() {
+    if !marked.is_empty() || !claims_account(tool.raw()) {
         return marked;
     }
     own(find_with(role, roles, deps, &away, Some(&[])))

@@ -70,8 +70,13 @@ pub struct ToolLimits {
     pub known_hit: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NoAccount;
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoAccount {
+    #[default]
+    Free,
+    SignIn,
+    Hit,
+}
 
 pub trait LimitsGate: Send + Sync {
     fn reading(&self, tool: &str) -> Option<Reading>;

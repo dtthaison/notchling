@@ -34,6 +34,10 @@ log_choice! {
         Budget = "budget",
         NoRecipe = "no_recipe",
         Store = "store",
+        SwitchOff = "switch_off",
+        NoBot = "no_bot",
+        Paused = "paused",
+        NoTrigger = "no_trigger",
     }
 }
 
