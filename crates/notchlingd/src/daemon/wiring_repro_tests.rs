@@ -68,6 +68,10 @@ fn tiny_project(at: &Path) {
             "version = 3\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n",
         ),
         ("src/lib.rs", "pub fn two() -> u8 {\n    2\n}\n"),
+        (
+            "rust-toolchain.toml",
+            include_str!("../../../../rust-toolchain.toml"),
+        ),
     ] {
         let file = at.join(file);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();

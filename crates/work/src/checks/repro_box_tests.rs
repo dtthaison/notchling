@@ -48,6 +48,10 @@ fn a_tiny_crate_is_built_and_its_test_runs_in_a_reproductions_sandbox() {
         ),
         ("src/lib.rs", "pub fn two() -> u8 {\n    2\n}\n"),
         (
+            "rust-toolchain.toml",
+            include_str!("../../../../rust-toolchain.toml"),
+        ),
+        (
             "tests/repro_issue_1.rs",
             "#[test]\nfn repro_issue_1() {\n    assert_eq!(tiny::two(), 3);\n}\n",
         ),

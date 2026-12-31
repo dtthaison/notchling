@@ -30,6 +30,10 @@ fn tiny() -> tempfile::TempDir {
         ),
         ("src/lib.rs", "pub fn two() -> u8 {\n    2\n}\n"),
         (
+            "rust-toolchain.toml",
+            include_str!("../../../../rust-toolchain.toml"),
+        ),
+        (
             "tests/repro_issue_9.rs",
             "#[test]\nfn repro_issue_9() {\n    assert_eq!(tiny::two(), 3);\n}\n",
         ),
