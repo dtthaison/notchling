@@ -175,6 +175,9 @@ pub trait Worktrees: Send + Sync {
     fn holds_work(&self, _project: &Path, _branch: &str, _folder: &Path) -> bool {
         true
     }
+    fn carries(&self, _project: &Path, _branch: &str, _commit: &str) -> Result<bool, String> {
+        Ok(false)
+    }
 }
 
 pub struct GitTree {
@@ -564,6 +567,18 @@ impl Worktrees for GitWorktrees {
         let args: Vec<&std::ffi::OsStr> = args.into_iter().map(|a| a.as_ref()).collect();
         let at = if there { folder } else { project };
         !git_within(at, &args, GIT_SECS).is_ok_and(|count| count.trim() == "0")
+    }
+
+    fn carries(&self, project: &Path, branch: &str, commit: &str) -> Result<bool, String> {
+        let own = format!("refs/heads/{branch}");
+        if no_rev(project, &own)? || no_rev(project, &format!("{commit}^{{commit}}"))? {
+            return Ok(false);
+        }
+        let inside = |rev: &str| {
+            let args = ["rev-list", "--count", "--max-count=1", commit, "--not", rev];
+            git_words(project, &args).map(|count| count.trim() == "0")
+        };
+        Ok(inside(&own)? && !inside(BASE)?)
     }
 }
 

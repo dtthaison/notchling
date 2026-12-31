@@ -474,8 +474,16 @@ impl ChecksOps {
             let wait = |why: String, leftover: Option<String>| {
                 let _ = queue.put_back(project, &claimed, Some(why), leftover);
             };
-            if let Err(why) = rows {
-                wait(why, None);
+            let rows = match rows {
+                Ok(rows) => rows,
+                Err(why) => {
+                    wait(why, None);
+                    break;
+                }
+            };
+            let of_setup = |row: &Row| row.setup.as_deref() == Some(next.consent_id.as_str());
+            if rows.iter().any(|row| row.to_judge() && of_setup(row)) {
+                let _ = queue.reset_to_pending(project, &next.job);
                 break;
             }
             let now = (self.clock)();

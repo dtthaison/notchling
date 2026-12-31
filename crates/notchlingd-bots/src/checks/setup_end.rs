@@ -6,6 +6,7 @@ use notchling_engine::consent::{Consent, State as ConsentState, CHECKS_SETUP};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State, CHECKS_SETUP_ID_PREFIX};
 use notchling_locale as t;
 use notchling_work::bots::verify::plain;
+use notchling_work::checks::setup_branch::{also_holds, branch_row, ready_on, Base};
 use notchling_work::checks::upgrades::{branch_for, job, JobState, Row};
 use serde_json::{json, Value};
 use std::path::{Path, MAIN_SEPARATOR};
@@ -49,12 +50,13 @@ impl SetupJob {
         out
     }
 
-    fn line(&self) -> String {
+    fn line(&self, tip: Option<&Tip>) -> String {
         let said = |fallback: &str| self.error.clone().unwrap_or_else(|| fallback.to_string());
         let what = match self.state {
             "filled" | "landed" => self
                 .branch
                 .clone()
+                .filter(|_| !tip.is_some_and(|tip| tip.jobs.contains(&self.job)))
                 .unwrap_or_else(|| t::settings::checks_upgrades_filled().to_string()),
             "skipped" => said(t::inbox::checks_setup_skipped()),
             "replaced" => t::inbox::checks_setup_replaced().to_string(),
@@ -64,7 +66,28 @@ impl SetupJob {
             _ => said(t::settings::checks_upgrades_failed()),
         };
         let title = job(&self.job).map_or_else(|| self.job.clone(), job_title);
-        t::inbox::checks_setup_line(&title, &what)
+        let line = t::inbox::checks_setup_line(&title, &what);
+        match self.error.as_ref().filter(|_| self.ready()) {
+            Some(note) => format!("{line}\n{note}"),
+            None => line,
+        }
+    }
+}
+
+struct Tip {
+    branch: String,
+    pull: Option<u64>,
+    jobs: Vec<String>,
+}
+
+impl Tip {
+    fn of(rows: &[Row], project: &str, setup: &str) -> Option<Tip> {
+        let row = branch_row(rows, project, setup)?;
+        Some(Tip {
+            branch: row.builder.as_ref()?.branch.clone(),
+            pull: row.pull(),
+            jobs: ready_on(rows, row).iter().map(|r| r.job.clone()).collect(),
+        })
     }
 }
 
@@ -72,6 +95,7 @@ pub(crate) struct Setup {
     consent_id: String,
     project: String,
     jobs: Vec<SetupJob>,
+    tip: Option<Tip>,
 }
 
 impl Setup {
@@ -92,17 +116,26 @@ impl Setup {
 
     pub(crate) fn json(&self) -> Value {
         let jobs: Vec<Value> = self.jobs.iter().map(SetupJob::json).collect();
-        json!({
+        let mut out = json!({
             "consentId": self.consent_id,
             "project": self.project,
             "ended": self.ended(),
             "jobs": jobs,
-        })
+        });
+        if let Some(tip) = &self.tip {
+            out["branch"] = json!(tip.branch);
+            if let Some(pull) = tip.pull {
+                out["pull"] = json!(pull);
+            }
+        }
+        out
     }
 
     fn notice(&self, id: String, now_ms: i64) -> Item {
         let ready = self.jobs.iter().filter(|j| j.ready()).count();
-        let mut lines: Vec<String> = self.jobs.iter().map(SetupJob::line).collect();
+        let tip = self.tip.as_ref();
+        let mut lines: Vec<String> = self.jobs.iter().map(|j| j.line(tip)).collect();
+        lines.extend(tip.map(|tip| t::inbox::checks_setup_branch(&tip.branch)));
         lines.push(match ready {
             0 => t::inbox::checks_setup_see().to_string(),
             _ => t::inbox::checks_setup_open().to_string(),
@@ -315,13 +348,19 @@ impl ChecksOps {
                         home: self.sets.home.as_deref(),
                         branch: branch_for(id),
                     };
-                    standing(card, id, queued, row, &words)
+                    let mut job = standing(card, id, queued, row, &words);
+                    if let Some(row) = row.filter(|_| job.ready()) {
+                        let gone = row.base.as_ref().and_then(Base::note);
+                        job.error = also_holds(&rows, row).or(gone);
+                    }
+                    job
                 })
                 .collect();
             (!jobs.is_empty()).then(|| Setup {
                 consent_id: card.id.clone(),
                 project: project.to_string(),
                 jobs,
+                tip: Tip::of(&rows, project, &card.id),
             })
         };
         Ok(cards.iter().filter_map(setup).collect())

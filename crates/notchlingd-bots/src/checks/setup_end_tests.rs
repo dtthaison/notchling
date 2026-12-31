@@ -272,6 +272,7 @@ fn two_jobs_with_one_failing_give_one_notice_after_the_second() {
             "consentId": id,
             "project": r.path(),
             "ended": true,
+            "branch": "agent/checks-rust-cargo-deny",
             "jobs": [
                 {"job": FMT, "state": "failed", "branch": "agent/checks-rust-rustfmt", "error": "boom"},
                 {"job": POLICY, "state": "filled", "branch": "agent/checks-rust-cargo-deny"},

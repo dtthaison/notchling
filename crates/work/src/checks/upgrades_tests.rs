@@ -189,6 +189,7 @@ fn done_only_when_the_item_flips_with_a_fake_builder() {
             changed_sets: Vec::new(),
             unread: None,
             setup: None,
+            base: None,
             updated_ms: T0,
         };
         settle(
@@ -344,7 +345,7 @@ fn a_start_tells_a_refusal_from_a_store_that_failed() {
     let store = Jobs::new(&dir);
     let deny = job("rust.cargo-deny").unwrap_or_else(|| panic!("job"));
     let start = |put_off: bool| {
-        let plan = |_: &Row| builder("b");
+        let plan = |_: &mut Row| builder("b");
         store.start_with("/p", deny, ItemState::Missing, T0, |_| put_off, plan)
     };
     let refused = |got: Result<Row, NotStarted>| matches!(got, Err(NotStarted::Refused(_)));
@@ -363,7 +364,7 @@ fn a_start_is_undone_only_while_its_own_builder_runs() {
     let store = Jobs::new(&temp("undo-start"));
     let deny = job("rust.cargo-deny").unwrap_or_else(|| panic!("job"));
     let start = |branch: &str| {
-        let plan = |_: &Row| builder(branch);
+        let plan = |_: &mut Row| builder(branch);
         let started = store.start_with("p", deny, ItemState::Missing, T0, |_| false, plan);
         started.unwrap_or_else(|_| panic!("started"));
     };
@@ -588,6 +589,31 @@ fn a_restart_fails_running_jobs() {
     assert_eq!(row.state, JobState::Failed);
     assert!(store.ask("/p", deny, ItemState::Missing, T0).is_ok());
     assert!(store.decline("/p", deny, T0).is_ok());
+}
+
+#[test]
+fn a_job_stopped_by_a_restart_tells_that_and_not_what_it_started_from() {
+    let dir = temp("restart-gone");
+    let store = Jobs::new(&dir);
+    let deny = job("rust.cargo-deny").unwrap_or_else(|| panic!("job"));
+    let plan = |row: &mut Row| {
+        let base = Base {
+            gone: Some("agent/checks-gone".to_string()),
+            ..Base::default()
+        };
+        row.error = base.note();
+        row.base = Some(base);
+        builder("b")
+    };
+    let started = store
+        .start_with("p", deny, ItemState::Missing, T0, |_| false, plan)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(started.error.is_some());
+    assert_eq!(store.stop_running("restart"), Ok(1));
+    let row = store.get("p", &deny.id).unwrap_or_else(|| panic!("row"));
+    assert_eq!(row.error, None);
+    let built = row.builder.unwrap_or_else(|| panic!("builder"));
+    assert_eq!(built.error.as_deref(), Some("restart"));
 }
 
 #[test]

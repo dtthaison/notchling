@@ -2133,6 +2133,14 @@ settings-checks-upgrades-put-off = You chose Not Now for this job.
 settings-checks-upgrades-not-on-card = This job is not on the setup card you allowed.
 settings-checks-upgrades-yes-old = Your yes is over 7 days old; run setup again.
 settings-checks-upgrades-on-base = { $item } is already present on the main branch.
+# Why a job of a setup did not run: the jobs of one setup build on each other, and one before it did this job's work too. $item is the scorecard item, like Dependency policy.
+settings-checks-upgrades-in-setup = An earlier job of this setup already added this: { $item }.
+# Shown beside a job of a setup that could not build on the job before it. $branch is that earlier job's branch.
+settings-checks-upgrades-gone = The earlier branch { $branch } is gone or merged, so this job started from the main branch.
+# Shown beside a ready job, on its pull request card and in the pull request, when its branch was built on a job that was ready then and isn't now. $jobs names those jobs, separated by commas.
+settings-checks-upgrades-also-holds = { $branch } also holds work that is no longer ready: { $jobs }.
+# Why Open Pull Request was refused: one pull request holds all jobs of a setup.
+settings-checks-upgrades-setup-busy = Jobs of this setup still run or wait. Open the pull request when all of them have ended.
 settings-checks-upgrades-no-fit = { $job } does not fit this project.
 settings-checks-upgrades-no-data = Checks has no data folder.
 settings-checks-upgrades-no-builder = No builder on this daemon.

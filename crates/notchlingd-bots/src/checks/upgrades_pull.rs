@@ -5,14 +5,17 @@ use crate::checks_upgrades::row_json;
 use crate::delivery_ops::Projects;
 use crate::delivery_propose::{refused, Proposer};
 use crate::inbox_ops::{card_words, for_card, Responder, Why};
-use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
+use notchling_engine::inbox::{
+    Action, ActionId, Item, Kind, State as CardState, CHECKS_PULL_ID_PREFIX,
+};
 use notchling_local_api::ApiError;
 use notchling_locale as t;
 use notchling_work::checks::config::{sha256_hex, Loaded};
 use notchling_work::checks::item_title;
 use notchling_work::checks::ledger::Builder;
 use notchling_work::checks::repo::repo_of;
-use notchling_work::checks::upgrades::{job, pullable, Job, Jobs, Row, ASK_MS};
+use notchling_work::checks::setup_branch::{also_holds, pull_row, ready_on};
+use notchling_work::checks::upgrades::{job, pullable, Job, JobState, Jobs, Row, ASK_MS};
 use notchling_work::delivery::pull::{Failure, Opened};
 use notchling_work::delivery::pull_tree::{TreeFile, TreePull, MAX_BYTES, MAX_FILES};
 use notchling_work::github::Repo;
@@ -24,7 +27,6 @@ use std::sync::{Arc, MutexGuard, Weak};
 #[path = "upgrades_approval.rs"]
 mod approval;
 
-pub const PULL_PREFIX: &str = "checks-upgrade-pull:";
 const NO_FILE: &str = "0000000000000000000000000000000000000000";
 
 pub trait Pulls: Send + Sync {
@@ -205,7 +207,7 @@ pub fn git_changes(clone: &Path, head: &str) -> Result<(String, Vec<TreeFile>), 
 
 pub fn pull_card_id(project: &str, job: &str) -> String {
     let hash = sha256_hex(format!("{project}\u{1f}{job}\u{1f}pull").as_bytes());
-    format!("{PULL_PREFIX}{}", &hash[..16])
+    format!("{CHECKS_PULL_ID_PREFIX}{}", &hash[..16])
 }
 
 pub fn pull_card(job: &Job, project: &str, branch: &str, files: usize, now_ms: i64) -> Item {
@@ -237,6 +239,7 @@ struct PullAnswer {
     ops: Weak<ChecksOps>,
     root: String,
     job: String,
+    head: String,
     why: Why,
 }
 
@@ -249,7 +252,7 @@ impl Responder for PullAnswer {
             return self.why.refuse(t::inbox::refused_gone());
         };
         match action {
-            ActionId::Choice1 => match ops.open_pull(&self.root, job) {
+            ActionId::Choice1 => match ops.open_pull(&self.root, job, Some(&self.head)) {
                 Ok(_) => true,
                 Err(error) => self.why.refuse(card_words(&error)),
             },
@@ -291,6 +294,59 @@ struct Ready {
     branch: String,
     clone: std::path::PathBuf,
     pulls: Arc<dyn Pulls>,
+    lines: Vec<String>,
+    also: Option<String>,
+}
+
+impl Ready {
+    fn card(&self, job: &Job, root: &str, files: usize, now_ms: i64) -> Item {
+        let mut item = pull_card(job, root, &self.branch, files, now_ms);
+        if self.lines.len() > 1 {
+            item.title = t::inbox::upgrade_pull_setup_title(self.lines.len() as u64);
+            item.detail = format!("{}\n{}", item.detail, self.lines.join("\n"));
+        }
+        if let Some(also) = &self.also {
+            item.detail = format!("{}\n{also}", item.detail);
+        }
+        item
+    }
+
+    fn words(&self, job: &Job) -> (String, String) {
+        let (title, mut body) = match self.lines.len() {
+            0 | 1 => (
+                t::inbox::upgrade_pull_name(&job.id),
+                t::inbox::upgrade_pull_body(&job.id, item_title(&job.item).unwrap_or(&job.item)),
+            ),
+            jobs => (
+                t::inbox::upgrade_pull_setup_name(jobs as u64),
+                format!(
+                    "{}\n\n- {}",
+                    t::inbox::upgrade_pull_setup_body(),
+                    self.lines.join("\n- ")
+                ),
+            ),
+        };
+        if let Some(also) = &self.also {
+            body = format!("{body}\n\n{also}");
+        }
+        (title, body)
+    }
+}
+
+fn job_line(row: &Row) -> String {
+    t::inbox::checks_setup_line(&row.job, item_title(&row.item).unwrap_or(&row.item))
+}
+
+fn tip_of(rows: &[Row], pressed: &'static Job) -> &'static Job {
+    let row = rows.iter().find(|row| row.job == pressed.id);
+    let tip = row.and_then(|row| job(&pull_row(rows, row).job));
+    tip.unwrap_or(pressed)
+}
+
+fn open_already(rows: &[Row], jobs: [&Job; 2]) -> Option<Row> {
+    let open = |row: &&Row| row.setup.is_some() && row.ready() && row.pull().is_some();
+    let of = |job: &Job| rows.iter().filter(open).find(|row| row.job == job.id);
+    jobs.into_iter().find_map(of).cloned()
 }
 
 impl ChecksOps {
@@ -298,18 +354,57 @@ impl ChecksOps {
         let _ = self.upgrades.pulls.set(pulls);
     }
 
-    fn ready_for_pull(&self, root: &str, job: &Job) -> Result<Ready, ApiError> {
+    fn setup_ended(&self, root: &str, rows: &[Row], job: &Job) -> Result<(), ApiError> {
+        let row = rows.iter().find(|row| row.job == job.id);
+        let setup = row.and_then(|row| row.setup.clone());
+        let Some(setup) = setup.or_else(|| self.waits_in(root, &job.id)) else {
+            return Ok(());
+        };
+        let waiting = match &self.upgrades.setup_queue {
+            Some(queue) => queue.waiting(Some(root)).map_err(ApiError::internal)?,
+            None => Vec::new(),
+        };
+        let runs = |row: &Row| row.state == JobState::Running || row.to_judge();
+        let busy = waiting.iter().any(|row| row.consent_id == setup)
+            || rows
+                .iter()
+                .any(|row| row.setup.as_ref() == Some(&setup) && runs(row));
+        match busy {
+            true => Err(ApiError::bad_request(
+                t::settings::checks_upgrades_setup_busy(),
+            )),
+            false => Ok(()),
+        }
+    }
+
+    pub(super) fn close_pull_cards(&self, root: &str, job: &str, but: Option<&str>) {
+        let (Some(inbox), Ok(jobs)) = (self.gate.inbox.get(), self.upgrade_jobs()) else {
+            return;
+        };
+        let rows = jobs.rows(Some(root));
+        let setup = rows.iter().find(|r| r.job == job).map(|r| r.setup.clone());
+        let setup = setup.flatten();
+        let same = rows
+            .iter()
+            .filter(|r| setup.is_some() && r.setup == setup && r.job != job);
+        let ids = same.map(|r| r.job.as_str()).chain([job]);
+        for id in ids.filter(|id| but != Some(*id)) {
+            inbox.withdraw(&pull_card_id(root, id));
+        }
+    }
+
+    fn ready_for_pull(&self, root: &str, rows: &[Row], job: &Job) -> Result<Ready, ApiError> {
         let pulls = self
             .upgrades
             .pulls
             .get()
             .cloned()
             .ok_or_else(|| ApiError::internal(t::settings::checks_upgrades_no_pulls()))?;
-        let row = self
-            .upgrade_jobs()?
-            .get(root, &job.id)
+        let row = rows
+            .iter()
+            .find(|row| row.job == job.id)
             .ok_or_else(|| ApiError::bad_request(t::settings::checks_upgrades_not_filled()))?;
-        let head = pullable(&row).map_err(ApiError::bad_request)?;
+        let head = pullable(row).map_err(ApiError::bad_request)?;
         let branch = row
             .builder
             .as_ref()
@@ -324,19 +419,27 @@ impl ChecksOps {
             .ok_or_else(|| ApiError::bad_request(t::settings::checks_upgrades_no_remote()))?;
         Ok(Ready {
             repo,
-            row,
+            row: row.clone(),
             head,
             branch,
             clone,
             pulls,
+            lines: ready_on(rows, row).into_iter().map(job_line).collect(),
+            also: also_holds(rows, row),
         })
     }
 
     pub(crate) fn upgrades_pull(&self, args: &Value) -> Result<Value, ApiError> {
         let op = "checks.upgrades.pull";
         let root = crate::checks_upgrades::root_arg(args, op)?;
-        let job = crate::checks_upgrades::job_arg(args, op)?;
-        let ready = self.ready_for_pull(&root, job)?;
+        let pressed = crate::checks_upgrades::job_arg(args, op)?;
+        let rows = self.upgrade_jobs()?.rows(Some(&root));
+        let job = tip_of(&rows, pressed);
+        if let Some(row) = open_already(&rows, [pressed, job]) {
+            return Ok(json!({"upgrade": row_json(&row)}));
+        }
+        self.setup_ended(&root, &rows, pressed)?;
+        let ready = self.ready_for_pull(&root, &rows, job)?;
         let (_, files) = ready
             .pulls
             .changes(&ready.clone, &ready.head)
@@ -346,8 +449,9 @@ impl ChecksOps {
                 t::settings::checks_upgrades_no_changes(),
             ));
         }
-        let item = pull_card(job, &root, &ready.branch, files.len(), (self.clock)());
+        let item = ready.card(job, &root, files.len(), (self.clock)());
         let id = item.id.clone();
+        self.close_pull_cards(&root, &job.id, Some(&job.id));
         if let Some(inbox) = self.gate.inbox.get() {
             inbox.raise(
                 item,
@@ -355,6 +459,7 @@ impl ChecksOps {
                     ops: self.me.clone(),
                     root: root.clone(),
                     job: job.id.clone(),
+                    head: ready.head.clone(),
                     why: Why::default(),
                 })),
             );
@@ -386,16 +491,36 @@ impl ChecksOps {
         Ok(Some(row))
     }
 
-    pub(crate) fn open_pull(&self, root: &str, job: &'static Job) -> Result<Row, ApiError> {
-        if let Some(row) = self.record_again(root, job)? {
+    pub(crate) fn open_pull(
+        &self,
+        root: &str,
+        pressed: &'static Job,
+        shown: Option<&str>,
+    ) -> Result<Row, ApiError> {
+        let rows = self.upgrade_jobs()?.rows(Some(root));
+        let job = tip_of(&rows, pressed);
+        let of_pressed = |row: Row| {
+            let own = self.upgrade_jobs().ok()?.get(root, &pressed.id)?;
+            (own.pull() == row.pull()).then_some(own)
+        };
+        for unrecorded in [job, pressed] {
+            if let Some(row) = self.record_again(root, unrecorded)? {
+                return Ok(of_pressed(row.clone()).unwrap_or(row));
+            }
+        }
+        if let Some(row) = open_already(&rows, [pressed, job]) {
             return Ok(row);
         }
-        let ready = self.ready_for_pull(root, job)?;
+        self.setup_ended(root, &rows, pressed)?;
+        let ready = self.ready_for_pull(root, &rows, job)?;
+        if ready.row.setup.is_some() && shown.is_some_and(|head| head != ready.head) {
+            let words = t::inbox::refused_setup_changed();
+            return Err(for_card(ApiError::bad_request(words), words));
+        }
         let (parent, files) = ready
             .pulls
             .changes(&ready.clone, &ready.head)
             .map_err(ApiError::bad_request)?;
-        let title = t::inbox::upgrade_pull_name(&job.id);
         let config = |rev: &str| {
             ready
                 .pulls
@@ -404,8 +529,7 @@ impl ChecksOps {
         };
         let after = config(&ready.head)?;
         let names = approval::changed(&config(&parent)?, &after).map_err(ApiError::bad_request)?;
-        let mut body =
-            t::inbox::upgrade_pull_body(&job.id, item_title(&job.item).unwrap_or(&job.item));
+        let (title, mut body) = ready.words(job);
         if !names.is_empty() {
             body.push_str("\n\n");
             body.push_str(&t::inbox::upgrade_pull_sets(&names.join(", ")));
@@ -439,7 +563,7 @@ impl ChecksOps {
         match pull.record(self.upgrade_jobs()?, (self.clock)()) {
             Ok(row) => {
                 self.ask_changed_sets(&row, pull.after);
-                Ok(row)
+                Ok(of_pressed(row.clone()).unwrap_or(row))
             }
             Err(error) => {
                 self.unrecorded().push(pull);

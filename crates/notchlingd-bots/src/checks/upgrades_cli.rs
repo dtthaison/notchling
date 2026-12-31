@@ -113,10 +113,14 @@ fn setup_text(setup: &Value) -> String {
     let id = setup["consentId"].as_str().unwrap_or("?");
     let project = setup["project"].as_str().unwrap_or("?");
     let total = jobs.len() as u64;
-    match setup["ended"] == true {
+    let mut line = vec![match setup["ended"] == true {
         true => t::settings::checks_upgrades_setup_ended(total, id, project, &ready),
         false => t::settings::checks_upgrades_setup_working(total, id, project, &ready),
-    }
+    }];
+    line.extend(setup["branch"].as_str().map(str::to_string));
+    let pull = setup["pull"].as_u64().map(|number| number.to_string());
+    line.extend(pull.map(|number| t::settings::checks_upgrades_pull(&number)));
+    line.join("  ")
 }
 
 pub fn text_for(reply: &Value) -> String {

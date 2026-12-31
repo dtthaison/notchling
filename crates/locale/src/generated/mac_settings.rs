@@ -4247,6 +4247,24 @@ pub mod words {
             crate::format(Text(0x8b2b0ec8), &[Arg::Str(item)])
         }
 
+        pub fn checks_upgrades_in_setup(item: &str) -> String {
+            crate::format(Text(0x4159d87c), &[Arg::Str(item)])
+        }
+
+        pub fn checks_upgrades_gone(branch: &str) -> String {
+            crate::format(Text(0x595d54fc), &[Arg::Str(branch)])
+        }
+
+        pub fn checks_upgrades_also_holds(branch: &str, jobs: &str) -> String {
+            crate::format(Text(0xeca5e11b), &[Arg::Str(branch), Arg::Str(jobs)])
+        }
+
+        pub const CHECKS_UPGRADES_SETUP_BUSY: Text = Text(0x44e9bc9a);
+
+        pub fn checks_upgrades_setup_busy() -> &'static str {
+            CHECKS_UPGRADES_SETUP_BUSY.get()
+        }
+
         pub fn checks_upgrades_no_fit(job: &str) -> String {
             crate::format(Text(0x47e00f4a), &[Arg::Str(job)])
         }
@@ -5789,6 +5807,10 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-not-on-card", Body::Plain("This job is not on the setup card you allowed.")),
         ("settings-checks-upgrades-yes-old", Body::Plain("Your yes is over 7 days old; run setup again.")),
         ("settings-checks-upgrades-on-base", Body::Parts(&[Part::Str(0), Part::Lit(" is already present on the main branch.")])),
+        ("settings-checks-upgrades-in-setup", Body::Parts(&[Part::Lit("An earlier job of this setup already added this: "), Part::Str(0), Part::Lit(".")])),
+        ("settings-checks-upgrades-gone", Body::Parts(&[Part::Lit("The earlier branch "), Part::Str(0), Part::Lit(" is gone or merged, so this job started from the main branch.")])),
+        ("settings-checks-upgrades-also-holds", Body::Parts(&[Part::Str(0), Part::Lit(" also holds work that is no longer ready: "), Part::Str(1), Part::Lit(".")])),
+        ("settings-checks-upgrades-setup-busy", Body::Plain("Jobs of this setup still run or wait. Open the pull request when all of them have ended.")),
         ("settings-checks-upgrades-no-fit", Body::Parts(&[Part::Str(0), Part::Lit(" does not fit this project.")])),
         ("settings-checks-upgrades-no-data", Body::Plain("Checks has no data folder.")),
         ("settings-checks-upgrades-no-builder", Body::Plain("No builder on this daemon.")),

@@ -285,6 +285,7 @@ impl ChecksOps {
             }
         }
         for row in store.rows(None).into_iter().filter(Row::to_judge) {
+            let started_from = row.base.and_then(|base| base.commit);
             let (Some(unread), Some(builder), Some(job)) = (row.unread, row.builder, job(&row.job))
             else {
                 continue;
@@ -294,7 +295,7 @@ impl ChecksOps {
                 job,
                 branch: &builder.branch,
                 folder: Path::new(&builder.folder),
-                base: unread.base,
+                base: started_from.or(unread.base),
             };
             let mut outcome = built.judge(trees.as_ref(), 0, "");
             let now = (self.clock)();

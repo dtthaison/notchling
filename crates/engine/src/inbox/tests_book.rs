@@ -195,6 +195,22 @@ fn cuts_long_text() {
 }
 
 #[test]
+fn cards_that_list_jobs_keep_long_text() {
+    let lists = [
+        super::INSTALL_AUTO_ID_PREFIX,
+        super::CHECKS_SETUP_ID_PREFIX,
+        super::CHECKS_PULL_ID_PREFIX,
+    ];
+    for prefix in lists {
+        let mut book = Book::new();
+        let mut long = item(&format!("{prefix}1"), Kind::Notice, 1, &[]);
+        long.detail = "x".repeat(1000);
+        book.raise(long);
+        assert_eq!(book.items()[0].detail.len(), 1000, "{prefix}");
+    }
+}
+
+#[test]
 fn unread_counts_open_unseen_only() {
     let mut book = Book::new();
     book.raise(item("a", Kind::Notice, 1, &[ActionId::Done]));

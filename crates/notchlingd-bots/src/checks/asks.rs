@@ -83,6 +83,14 @@ mod setup_claude_tests;
 mod setup_commit_tests;
 
 #[cfg(all(test, unix))]
+#[path = "setup_branch_tests.rs"]
+mod setup_branch_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_pull_tests.rs"]
+mod setup_pull_tests;
+
+#[cfg(all(test, unix))]
 #[path = "setup_limit_tests.rs"]
 mod setup_limit_tests;
 

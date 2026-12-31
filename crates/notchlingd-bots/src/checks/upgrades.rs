@@ -14,6 +14,7 @@ use notchling_work::checks::ledger::{BuildState, Builder};
 use notchling_work::checks::model::Scorecard;
 use notchling_work::checks::repo::repo_of;
 use notchling_work::checks::reviewer::overlay;
+use notchling_work::checks::setup_branch::{also_holds, stood_on, to_build_on, Base};
 use notchling_work::checks::upgrades::{
     branch_for, brief, fits, fitting, item_state, job, job_json, packages_for, startable, Job,
     JobState, Jobs, NotStarted, Outcome, Row, Unread, ASK_MS,
@@ -271,9 +272,47 @@ pub fn committed(
     }
 }
 
-fn clear_attempt(trees: &dyn Worktrees, clone: &Path, old: &Builder) {
+fn runs_json(rows: &[Row]) -> Vec<Value> {
+    let run = |row: &Row| {
+        let mut out = row_json(row);
+        if let Some(also) = also_holds(rows, row) {
+            out["error"] = json!(also);
+        }
+        out
+    };
+    rows.iter().map(run).collect()
+}
+
+fn start_point(
+    trees: &dyn Worktrees,
+    clone: &Path,
+    rows: &[Row],
+    project: &str,
+    setup: Option<&str>,
+) -> Result<Base, String> {
+    let before = setup.and_then(|setup| to_build_on(rows, project, setup));
+    let Some((before, held)) = before.and_then(|row| Some((row, row.held()?))) else {
+        return Ok(Base::default());
+    };
+    let there =
+        before.state == JobState::Filled && trees.carries(clone, &held.branch, &held.head)?;
+    if !there {
+        return Ok(Base {
+            gone: Some(held.branch),
+            ..Base::default()
+        });
+    }
+    let mut holds = before.holds().to_vec();
+    holds.push(held);
+    Ok(Base {
+        holds,
+        ..Base::default()
+    })
+}
+
+fn clear_attempt(trees: &dyn Worktrees, clone: &Path, old: &Builder, rows: &[Row], root: &str) {
     let folder = Path::new(&old.folder);
-    if !trees.holds_work(clone, &old.branch, folder) {
+    if !stood_on(rows, root, &old.branch) && !trees.holds_work(clone, &old.branch, folder) {
         let _ = trees.remove(clone, &old.branch, folder);
     }
 }
@@ -363,7 +402,7 @@ impl ChecksOps {
     pub(crate) fn upgrades_list(&self, args: &Value) -> Result<Value, ApiError> {
         let store = self.upgrade_jobs()?;
         let Some(root) = project_path(args)? else {
-            let runs: Vec<Value> = store.rows(None).iter().map(row_json).collect();
+            let runs = runs_json(&store.rows(None));
             let waiting = self.waiting_rows(store, None)?;
             return Ok(self.with_setups(json!({"runs": runs, "waiting": waiting}), None));
         };
@@ -379,7 +418,7 @@ impl ChecksOps {
                 out
             })
             .collect();
-        let runs: Vec<Value> = store.rows(Some(&project)).iter().map(row_json).collect();
+        let runs = runs_json(&store.rows(Some(&project)));
         let waiting = self.waiting_rows(store, Some(&project))?;
         let reply = json!({"project": project, "jobs": fit, "runs": runs, "waiting": waiting});
         Ok(self.with_setups(reply, Some(&project)))
@@ -432,14 +471,14 @@ impl ChecksOps {
         let row = match answer {
             "start" => self.start_job(&root, job, text_arg(args, "tool")?)?,
             "not_now" | "not-now" => self.decline_job(&root, job)?,
-            "open" => self.open_pull(&root, job)?,
+            "open" => self.open_pull(&root, job, None)?,
             _ => return Err(ApiError::bad_request(t::settings::checks_upgrades_answer())),
         };
         if let Some(inbox) = self.gate.inbox.get() {
             inbox.withdraw(&card_id(&root, &job.id));
-            if answer == "open" {
-                inbox.withdraw(&pull::pull_card_id(&root, &job.id));
-            }
+        }
+        if answer == "open" {
+            self.close_pull_cards(&root, &job.id, None);
         }
         Ok(json!({"upgrade": row_json(&row)}))
     }
@@ -464,9 +503,10 @@ impl ChecksOps {
             .builder
             .as_ref()
             .zip(trees)
-            .zip(local_clone(Path::new(root)));
-        if let Some(((builder, trees), clone)) = made {
-            clear_attempt(trees.as_ref(), &clone, builder);
+            .zip(local_clone(Path::new(root)))
+            .zip(self.upgrade_jobs()?.read(Some(root)).ok());
+        if let Some((((builder, trees), clone), rows)) = made {
+            clear_attempt(trees.as_ref(), &clone, builder, &rows, root);
         }
         Ok(row)
     }
@@ -491,6 +531,13 @@ impl ChecksOps {
             .as_ref()
             .and_then(|queue| queue.queued_jobs(root).ok())
             .is_some_and(|waiting| !waiting.contains(job))
+    }
+
+    fn waits_in(&self, root: &str, job: &str) -> Option<String> {
+        let queue = self.upgrades.setup_queue.as_ref()?;
+        let mut waiting = queue.waiting(Some(root)).ok()?.into_iter();
+        let row = waiting.find(|row| row.job == job && !row.consent_id.is_empty())?;
+        Some(row.consent_id)
     }
 
     pub(crate) fn start_job(
@@ -531,11 +578,12 @@ impl ChecksOps {
             Some(_) => NoStart::Later { error, leftover },
             None => refuse(error),
         };
-        let previous = match store.read(Some(root)) {
-            Ok(rows) => rows.into_iter().find(|row| row.job == job.id),
+        let rows = match store.read(Some(root)) {
+            Ok(rows) => rows,
             Err(why) if queued.is_some() => return Err(later(why, None)),
-            Err(_) => None,
+            Err(_) => Vec::new(),
         };
+        let previous = rows.iter().find(|row| row.job == job.id).cloned();
         if let Some(previous) = &previous {
             startable(previous).map_err(|e| NoStart::Never(ApiError::bad_request(e)))?;
         }
@@ -560,13 +608,14 @@ impl ChecksOps {
         })?;
         let old = previous.as_ref().and_then(|r| r.builder.as_ref());
         if let Some(old) = old {
-            clear_attempt(worktrees.as_ref(), &clone, old);
+            clear_attempt(worktrees.as_ref(), &clone, old, &rows, root);
         }
         let place =
             |branch: &str| folder_for(&data_dir, &format!("{}-{branch}", project_key(root)));
         let leftover = queued
             .and_then(|q| q.leftover.as_deref())
-            .filter(|left| old.is_none_or(|b| b.branch != *left));
+            .filter(|left| old.is_none_or(|b| b.branch != *left))
+            .filter(|left| !stood_on(&rows, root, left));
         if let Some(left) = leftover {
             worktrees
                 .undo_add(&clone, left, &place(left))
@@ -575,6 +624,15 @@ impl ChecksOps {
                         .worded(t::inbox::refused_worktree(name))
                 })?;
         }
+        let setup = match queued {
+            Some(queued) => Some(queued.consent_id.clone()),
+            None => self
+                .waits_in(root, &job.id)
+                .or_else(|| previous.as_ref().and_then(|row| row.setup.clone())),
+        };
+        let start = start_point(worktrees.as_ref(), &clone, &rows, root, setup.as_deref())
+            .map_err(|why| later(why, None).worded(t::inbox::refused_worktree(name)))?;
+        let from = start.holds.last().map_or(BASE, |held| held.head.as_str());
         let mut branch = branch_for(&job.id);
         if old.is_some() || place(&branch).exists() || worktrees.branch_exists(&clone, &branch) {
             branch = format!("{branch}-{now}");
@@ -588,36 +646,44 @@ impl ChecksOps {
         if let Some(parent) = folder.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        worktrees.add(&clone, &branch, &folder, BASE).map_err(|e| {
+        worktrees.add(&clone, &branch, &folder, from).map_err(|e| {
             let stopped = match e.no_base {
                 true => refuse(e.why),
                 false => later(e.why, e.left.then(|| branch.clone())),
             };
             stopped.worded(t::inbox::refused_worktree(name))
         })?;
+        let undo = || {
+            let gone = worktrees.discard(&clone, &branch, &folder);
+            gone.is_err().then(|| branch.clone())
+        };
         let base = worktrees.head(&folder);
         let card = overlay(&scan_dir(&folder), &self.scan_inputs(Path::new(root)));
         let before = item_state(job, &card);
         if !fits(job, &card) {
-            let _ = worktrees.discard(&clone, &branch, &folder);
-            return Err(refuse(t::settings::checks_upgrades_on_base(
-                item_title(&job.item).unwrap_or(&job.item),
-            )));
+            undo();
+            let item = item_title(&job.item).unwrap_or(&job.item);
+            return Err(refuse(match start.holds.is_empty() {
+                true => t::settings::checks_upgrades_on_base(item),
+                false => t::settings::checks_upgrades_in_setup(item),
+            }));
         }
+        let shown = match queued.is_some() && !start.holds.is_empty() {
+            true => self
+                .base_card(Path::new(root))
+                .map_err(|why| later(why, undo()))?,
+            false => card,
+        };
         let map = crate::checks_mistakes::map_of(root);
-        let text = brief(job, root, &packages_for(job, &card), map.as_deref());
+        let text = brief(job, root, &packages_for(job, &shown), map.as_deref());
         if let Some(queued) = queued {
             if sha256_hex(text.as_bytes()) != queued.brief_hash {
-                let _ = worktrees.discard(&clone, &branch, &folder);
+                undo();
                 return Err(refuse(
                     "the job brief changed since the card was shown".to_string(),
                 ));
             }
         }
-        let undo = || {
-            let gone = worktrees.discard(&clone, &branch, &folder);
-            gone.is_err().then(|| branch.clone())
-        };
         if queued.is_some() && self.left_queue(root, &job.id) {
             undo();
             let error = ApiError::bad_request(t::settings::checks_upgrades_put_off());
@@ -631,17 +697,24 @@ impl ChecksOps {
             row.state == JobState::Declined && since
         };
         let row = store
-            .start_with(root, job, before, now, put_off, |_| Builder {
-                tool: pick.0.clone(),
-                folder: folder.display().to_string(),
-                branch: branch.clone(),
-                started_ms: now,
-                state: BuildState::Running,
-                model: Some(pick.1.clone()),
-                code: None,
-                error: None,
-                head: None,
-                pull: None,
+            .start_with(root, job, before, now, put_off, |row| {
+                row.error = start.note();
+                row.base = Some(Base {
+                    commit: base.clone(),
+                    ..start
+                });
+                Builder {
+                    tool: pick.0.clone(),
+                    folder: folder.display().to_string(),
+                    branch: branch.clone(),
+                    started_ms: now,
+                    state: BuildState::Running,
+                    model: Some(pick.1.clone()),
+                    code: None,
+                    error: None,
+                    head: None,
+                    pull: None,
+                }
             })
             .map_err(|e| match (undo(), e) {
                 (left, NotStarted::Store(why)) => {
