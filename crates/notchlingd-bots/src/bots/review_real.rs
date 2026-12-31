@@ -32,11 +32,6 @@ pub const PICK_TTL: Duration = Duration::from_secs(600);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 const MAX_NOTE: usize = 200;
 const MAX_REPLY_LIMIT_BYTES: usize = 300;
-const NO_PICK_NOTE: &str = "no model available to review with";
-const PROMPT_FAILED_NOTE: &str = "could not build the review prompt";
-const FOLDER_FAILED_NOTE: &str = "could not create the review folder";
-const PROMPT_WRITE_NOTE: &str = "could not write the review prompt";
-const CANCELLED_NOTE: &str = "cancelled";
 const EMPTY_FOLDER: &str = "empty";
 const PROMPT_FILE: &str = "prompt.txt";
 
@@ -181,8 +176,8 @@ pub fn falls_back(error: &ReviewError) -> bool {
 pub fn failure_of(out: &str) -> String {
     let why = match reply_of(out) {
         Some((_, Some(error))) => error,
-        Some((_, None)) => "its reply could not be read".to_string(),
-        None => "it did not start or gave no reply".to_string(),
+        Some((_, None)) => t::bots::review_note_tool_unreadable().to_string(),
+        None => t::bots::review_note_tool_silent().to_string(),
     };
     let why = crate::search_redact::mask(&why);
     why.chars().take(MAX_NOTE).collect()
@@ -202,9 +197,10 @@ pub fn fallback_note(tried: &[String], used: Option<&Pick>) -> Option<String> {
     if tried.is_empty() {
         return None;
     }
-    let used = used.map_or("no other tool worked".to_string(), |(tool, model, _)| {
-        format!("used {tool} {model}")
-    });
+    let used = used.map_or_else(
+        || t::bots::review_note_tool_nothing().to_string(),
+        |(tool, model, _)| t::bots::review_note_tool_used(tool, model),
+    );
     Some(format!("{}; {used}", tried.join("; ")))
 }
 
@@ -391,11 +387,18 @@ impl RealReviewer {
     ) -> Result<(String, String), (ReviewError, String)> {
         let stop = Arc::new(AtomicBool::new(false));
         let Some(dir) = self.run_dir() else {
-            return Err((ReviewError::Failed, FOLDER_FAILED_NOTE.to_string()));
+            return Err((
+                ReviewError::Failed,
+                t::bots::review_note_folder_failed().to_string(),
+            ));
         };
         let (empty, prompt_file) = (dir.empty(), dir.prompt());
-        std::fs::write(&prompt_file, prompt)
-            .map_err(|_| (ReviewError::Failed, PROMPT_WRITE_NOTE.to_string()))?;
+        std::fs::write(&prompt_file, prompt).map_err(|_| {
+            (
+                ReviewError::Failed,
+                t::bots::review_note_prompt_unwritten().to_string(),
+            )
+        })?;
         let args = delegate_args(pick, &empty, &prompt_file);
         let ctx = Context {
             cwd: &empty,
@@ -423,7 +426,10 @@ impl RealReviewer {
         });
         drop(dir);
         if cancel.is_cancelled() {
-            return Err((ReviewError::Cancelled, CANCELLED_NOTE.to_string()));
+            return Err((
+                ReviewError::Cancelled,
+                t::bots::review_note_tool_cancelled().to_string(),
+            ));
         }
         Ok((
             String::from_utf8_lossy(&out).into_owned(),
@@ -461,12 +467,23 @@ impl Delegate for RealReviewer {
     }
 
     fn refusals_of(&self, picks: &[Pick]) -> Option<String> {
+        self.refusals_resting(picks, &|_| None)
+    }
+
+    fn refusals_resting(
+        &self,
+        picks: &[Pick],
+        resting: &dyn Fn(&Pick) -> Option<String>,
+    ) -> Option<String> {
         let file = self.settings_file();
         let cant = tool_free::CantDo {
             confine: t::bots::review_held_cant_confine(),
             model: t::bots::review_held_no_model(),
         };
-        let allowed = |pick: &Pick| self.allowed(pick);
+        let allowed = |pick: &Pick| match resting(pick) {
+            Some(why) => Err(why),
+            None => self.allowed(pick),
+        };
         tool_free::why_none_can(&file, picks, may_answer_outside_text, allowed, cant)
     }
 
@@ -514,7 +531,7 @@ impl Reviewer for RealReviewer {
         let stop = Arc::new(AtomicBool::new(false));
         let picks = self.picks_in_order(&stop);
         if picks.is_empty() {
-            self.keep_note(Some(NO_PICK_NOTE.to_string()));
+            self.keep_note(Some(t::bots::review_note_tool_none().to_string()));
             return Err(ReviewError::NoPick);
         }
         let meta = Meta {
@@ -531,7 +548,7 @@ impl Reviewer for RealReviewer {
             request.rules.as_deref(),
             request.part.as_ref(),
         ) else {
-            self.keep_note(Some(PROMPT_FAILED_NOTE.to_string()));
+            self.keep_note(Some(t::bots::review_note_prompt_unbuilt().to_string()));
             return Err(ReviewError::Failed);
         };
         let mut tried: Vec<String> = Vec::new();
@@ -539,7 +556,7 @@ impl Reviewer for RealReviewer {
         let mut broke = false;
         for pick in &picks {
             if let Err(why) = self.allowed(pick) {
-                tried.push(format!("{} {} skipped: {why}", pick.0, pick.1));
+                tried.push(t::bots::review_note_tool_skipped(&pick.0, &pick.1, &why));
                 continue;
             }
             let record = self.begin_hit(&pick.0);
@@ -563,12 +580,13 @@ impl Reviewer for RealReviewer {
                     return Ok(done);
                 }
                 Err((e, why)) if falls_back(&e) => {
-                    tried.push(format!("{} {} failed: {why}", pick.0, pick.1));
+                    tried.push(t::bots::review_note_tool_failed(&pick.0, &pick.1, &why));
                     failed.push(e);
                 }
                 Err((e, why)) => {
-                    let note = fallback_note(&tried, None)
-                        .unwrap_or_else(|| format!("{} {} failed: {why}", pick.0, pick.1));
+                    let note = fallback_note(&tried, None).unwrap_or_else(|| {
+                        t::bots::review_note_tool_failed(&pick.0, &pick.1, &why)
+                    });
                     self.keep_note(Some(note));
                     return Err(e);
                 }

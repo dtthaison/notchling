@@ -992,7 +992,7 @@ mod secrets_ops;
 
 #[cfg(test)]
 #[path = "personal_ops_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "personal_chat_tests.rs"]

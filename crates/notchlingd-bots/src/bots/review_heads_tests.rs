@@ -253,3 +253,95 @@ fn review_one_reviews_a_wanted_pull_once_and_skips_one_no_one_trusted() {
     );
     assert!(unused.calls().is_empty());
 }
+
+#[test]
+fn a_bots_draft_asked_for_by_number_is_reviewed_and_a_strangers_is_not() {
+    use crate::bots_review::OneReview;
+    let rig = Rig::new();
+    let mut mapped = rig.store.project_repo("p1").unwrap().unwrap();
+    mapped.trusted = vec!["builder[bot]".into()];
+    rig.store.set_project_repo(&mapped).unwrap();
+    let draft = |author, sha| Spec {
+        author,
+        draft: true,
+        ..spec(7, sha)
+    };
+    one_pull(&rig, draft("builder[bot]", SHA_A));
+    let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
+    let recipe = rig.recipe(reviewer.clone());
+    let asked = recipe.review_one(&rig.ctx("one"), &CancelToken::new(), 7);
+    assert_eq!(asked, OneReview::Reviewed);
+    assert_eq!(reviewer.calls(), vec![(7, SHA_A.to_string())]);
+
+    let stranger = Rig::new();
+    one_pull(&stranger, draft("someone[bot]", SHA_B));
+    let unused = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
+    let recipe = stranger.recipe(unused.clone());
+    let asked = recipe.review_one(&stranger.ctx("one"), &CancelToken::new(), 7);
+    assert_eq!(asked, OneReview::NotWanted);
+    let note = stranger.store.run_note("one").ok().flatten();
+    assert!(unused.calls().is_empty(), "{note:?}");
+}
+
+fn saved_row(repo: &str, pull: u64, verdict: &str) -> ReviewRow {
+    ReviewRow {
+        project: "p1".into(),
+        repo: repo.into(),
+        pull,
+        head_sha: SHA_A.into(),
+        run: "r0".into(),
+        output: "o0".into(),
+        verdict: verdict.into(),
+        total: 0,
+        high: 0,
+        medium: 0,
+        low: 0,
+        too_large: verdict == "failed",
+        created_ms: 1,
+        model: None,
+    }
+}
+
+#[test]
+fn a_draft_the_builder_reviewed_before_its_push_is_still_reviewed_when_asked_for() {
+    use crate::bots_review::OneReview;
+    let rig = Rig::new();
+    let mut mapped = rig.store.project_repo("p1").unwrap().unwrap();
+    mapped.trusted = vec!["builder[bot]".into()];
+    rig.store.set_project_repo(&mapped).unwrap();
+    let step = saved_row("", 0, "merge");
+    assert!(rig.store.add_pipeline_review(&step).unwrap());
+    one_pull(
+        &rig,
+        Spec {
+            author: "builder[bot]",
+            draft: true,
+            ..spec(7, SHA_A)
+        },
+    );
+    let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[Severity::Low])]));
+    let recipe = rig.recipe(reviewer.clone());
+    let asked = recipe.review_one(&rig.ctx("one"), &CancelToken::new(), 7);
+    assert_eq!(asked, OneReview::Reviewed);
+    assert_eq!(reviewer.calls(), vec![(7, SHA_A.to_string())]);
+    assert_eq!(row_of(&rig, 7, SHA_A).low, 1);
+}
+
+#[test]
+fn a_review_that_failed_is_tried_again_when_asked_for() {
+    use crate::bots_review::OneReview;
+    let rig = Rig::new();
+    let failed = saved_row("octo/hello", 7, "failed");
+    assert!(rig.store.add_review(&failed).unwrap());
+    rig.store.mark_digested("p1", 2).unwrap();
+    one_pull(&rig, spec(7, SHA_A));
+    let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[Severity::Low])]));
+    let recipe = rig.recipe(reviewer.clone());
+    let asked = || recipe.review_one(&rig.ctx("one"), &CancelToken::new(), 7);
+    assert_eq!(asked(), OneReview::Reviewed);
+    let row = row_of(&rig, 7, SHA_A);
+    assert_eq!((row.verdict.as_str(), row.low), ("changes", 1));
+    assert!(!row.too_large);
+    assert_eq!(asked(), OneReview::AlreadyDone);
+    assert_eq!(reviewer.calls().len(), 1);
+}

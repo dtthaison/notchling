@@ -24,6 +24,8 @@ pub mod bots_build_gates;
 pub mod bots_build_grant;
 #[path = "build_notices.rs"]
 pub mod bots_build_notices;
+#[path = "build_outside.rs"]
+pub mod bots_build_outside;
 #[path = "build_ports.rs"]
 pub mod bots_build_ports;
 #[path = "build_reads.rs"]
@@ -162,3 +164,9 @@ pub mod bots_work_status;
 pub mod bots_worktrees;
 #[path = "writer.rs"]
 pub mod bots_writer;
+#[cfg(test)]
+#[path = "dry_run_tests.rs"]
+mod dry_run_tests;
+#[cfg(test)]
+#[path = "review_words_tests.rs"]
+mod review_words_tests;

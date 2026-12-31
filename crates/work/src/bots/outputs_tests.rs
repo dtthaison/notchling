@@ -248,6 +248,29 @@ fn file_names_that_start_like_a_github_token_stay() {
 }
 
 #[test]
+fn a_test_path_stays_unless_it_holds_a_known_token() {
+    for path in [
+        "token_shape::tests::old_shape",
+        "github::token_shape::tests::old_shape",
+        "secret_store::hides_the_value",
+    ] {
+        assert_eq!(scan::mask(path), (path.to_string(), 0));
+        let json = format!(r#"{{"filter":"{path}"}}"#);
+        assert_eq!(scan::mask_json(&json), (json.clone(), 0));
+    }
+    let token = format!("ghp_{}", "a1B2".repeat(9));
+    let key = format!("AKIA{}", "AB12".repeat(4));
+    for held in [token.clone(), format!("saw_{token}"), format!("x_{key}_y")] {
+        let (out, count) = scan::mask(&format!("token_shape::tests::{held}"));
+        assert!(count >= 1 && out.contains(MASK), "{out}");
+        assert!(!out.contains(&token) && !out.contains(&key), "{out}");
+    }
+    for assigned in ["token: hunter2::x9", "password:hunter2hunter2"] {
+        assert_eq!(scan::mask(assigned).1, 1, "{assigned}");
+    }
+}
+
+#[test]
 fn text_with_no_secret_is_stored_as_it_is_and_masks_nothing() {
     let (text, count) = scan::mask("max_tokens: 4096 and a plain line, token_count=1234");
     assert_eq!(count, 0);
@@ -273,6 +296,38 @@ fn masking_keeps_json_valid_when_the_value_is_quoted() {
     let blob = String::from_utf8(outputs.read(&saved.sha).unwrap()).unwrap();
     assert_eq!(blob, r#"{"api_key":"[masked]","size":"S"}"#);
     assert_eq!(saved.masked, 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn log_text_inside_json_is_masked_string_by_string_and_stays_json() {
+    let log =
+        "error: \"token: expired\"\nsaw \"token: abcdef123456\"\npassword = \"hunter2hunter2\"";
+    let value = serde_json::json!({
+        "feedback": [log],
+        "secret": "it\"s hidden",
+        "nested": {"apiToken": ["kept", FAKE_OLD_TOKEN]},
+        FAKE_OLD_TOKEN: 1,
+    });
+    let (store, outputs, dir) = rig();
+    let saved = outputs
+        .save(
+            &store,
+            &new("resume", JSON, "r1"),
+            &Extra::default(),
+            value.to_string().as_bytes(),
+        )
+        .unwrap();
+    let blob = String::from_utf8(outputs.read(&saved.sha).unwrap()).unwrap();
+    let back: serde_json::Value = serde_json::from_str(&blob).unwrap();
+    assert_eq!(
+        back["feedback"][0],
+        "error: \"token: expired\"\nsaw \"token: [masked]\"\npassword = \"[masked]\""
+    );
+    assert_eq!(back["secret"], MASK);
+    assert_eq!(back["nested"]["apiToken"][0], "kept");
+    assert!(!blob.contains(FAKE_OLD_TOKEN), "{blob}");
+    assert_eq!(saved.masked, 5);
     let _ = std::fs::remove_dir_all(dir);
 }
 

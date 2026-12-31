@@ -1,7 +1,9 @@
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 use super::build_caps::Load;
-use super::store::{BotStore, StoreError};
+use super::machine::{Detail, Event, State};
+use super::store::{Actor, BotStore, StoreError};
+use super::WorkItem;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BuildState {
@@ -18,6 +20,9 @@ pub struct BuildState {
     pub check_ms: u64,
     pub units: f64,
     pub week_share: Option<f64>,
+    pub limited: u32,
+    pub cut: u32,
+    pub slow: Option<u32>,
 }
 
 const BUILD_PREFIX: &str = "build:";
@@ -30,9 +35,11 @@ impl BotStore {
     pub fn build_attempts(&self, item: &str) -> Result<super::plan_runs::Attempts, StoreError> {
         let prefix = format!("{BUILD_PREFIX}{item}:");
         let (ended, failed): (i64, Option<i64>) = self.lock().query_row(
-            "SELECT COUNT(*), SUM(outcome = 'failed') FROM bot_runs
+            "SELECT COUNT(*), SUM(outcome = 'failed' AND started_ms >= COALESCE(
+                 (SELECT MAX(at_ms) FROM work_events WHERE item = ?2 AND to_state = 'queued'), 0))
+             FROM bot_runs
              WHERE substr(idem_key, 1, length(?1)) = ?1 AND ended_ms IS NOT NULL",
-            params![prefix],
+            params![prefix, item],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         Ok(super::plan_runs::Attempts {
@@ -49,7 +56,8 @@ impl BotStore {
                         COALESCE(writer_runs, 0), COALESCE(step_ups, 0),
                         COALESCE(fix_rounds, 0), COALESCE(review_rounds, 0),
                         COALESCE(ci_rounds, 0), COALESCE(check_ms, 0),
-                        COALESCE(units, 0), week_share
+                        COALESCE(units, 0), week_share,
+                        COALESCE(limited_runs, 0), COALESCE(cut_runs, 0), slow_round
                  FROM work_items WHERE id = ?1",
                 params![id],
                 |r| {
@@ -67,6 +75,9 @@ impl BotStore {
                         check_ms: r.get::<_, i64>(10)?.max(0) as u64,
                         units: r.get(11)?,
                         week_share: r.get(12)?,
+                        limited: r.get::<_, i64>(13)?.max(0) as u32,
+                        cut: r.get::<_, i64>(14)?.max(0) as u32,
+                        slow: r.get::<_, Option<i64>>(15)?.map(|n| n.max(0) as u32),
                     })
                 },
             )
@@ -78,7 +89,8 @@ impl BotStore {
         self.lock().execute(
             "UPDATE work_items SET branch = ?2, worktree = ?3, base_sha = ?4, head_sha = ?5,
                  pr = ?6, writer_runs = ?7, step_ups = ?8, fix_rounds = ?9, review_rounds = ?10,
-                 ci_rounds = ?11, check_ms = ?12, units = ?13, week_share = ?14
+                 ci_rounds = ?11, check_ms = ?12, units = ?13, week_share = ?14,
+                 limited_runs = ?15, cut_runs = ?16, slow_round = ?17
              WHERE id = ?1",
             params![
                 id,
@@ -95,8 +107,87 @@ impl BotStore {
                 s.check_ms as i64,
                 s.units,
                 s.week_share,
+                s.limited,
+                s.cut,
+                s.slow,
             ],
         )?;
+        Ok(())
+    }
+
+    pub fn times_queued_again(&self, item: &str) -> Result<u32, StoreError> {
+        Ok(self.lock().query_row(
+            "SELECT COUNT(*) FROM work_events
+             WHERE item = ?1 AND from_state = 'stuck' AND to_state = 'queued'",
+            params![item],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn branch_taken(&self, branch: &str, item: &str) -> Result<bool, StoreError> {
+        Ok(self.lock().query_row(
+            "SELECT EXISTS(SELECT 1 FROM work_items WHERE branch = ?1 AND id <> ?2)",
+            params![branch, item],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn queue_again(
+        &self,
+        id: &str,
+        pinned: &str,
+        now: i64,
+        run: Option<&str>,
+        actor: &Actor,
+    ) -> Result<bool, StoreError> {
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let kept: Option<(Option<String>, bool)> = tx
+            .query_row(
+                "SELECT park_step, branch IS NOT NULL FROM work_items
+                 WHERE id = ?1 AND state = 'stuck' AND pinned_sha = ?2
+                   AND spec IS NOT NULL AND worktree IS NOT NULL",
+                params![id, pinned],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((step, branched)) = kept else {
+            return Ok(false);
+        };
+        let step = step.as_deref().and_then(Detail::parse);
+        if step.is_none() && !branched {
+            return Ok(false);
+        }
+        let mut events = vec![Event::QueuedLabel, Event::PlanKept];
+        if step.is_some_and(|s| s.fits(State::Review)) {
+            events.push(Event::BuildPassed);
+        }
+        events.extend(step.map(Event::Step));
+        for event in events {
+            Self::apply_in(&tx, id, event, now, run, actor)?;
+        }
+        tx.execute(
+            "UPDATE work_items SET writer_runs = 0, step_ups = 0, fix_rounds = 0,
+                 review_rounds = 0, ci_rounds = 0, check_ms = 0 WHERE id = ?1",
+            params![id],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub fn replace_item(
+        &self,
+        old: &str,
+        new: &WorkItem,
+        run: Option<&str>,
+        actor: &Actor,
+    ) -> Result<(), StoreError> {
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        Self::apply_in(&tx, old, Event::Closed, new.created, run, actor)?;
+        Self::insert_in(&tx, new)?
+            .map_err(|id| StoreError::Db(format!("{id} holds the same issue")))?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -137,7 +228,7 @@ impl BotStore {
 mod tests {
     use super::*;
     use crate::bots::build_caps::{admit_new, Capped, DAY_MS};
-    use crate::bots::{Outcome, Run, State, WorkItem};
+    use crate::bots::{Outcome, Run, State};
 
     fn item(store: &BotStore, id: &str, state: State, writer_runs: u32, pr: Option<i64>) {
         let mut item = WorkItem::new(id, "p", "bug", "t", 1);
@@ -187,11 +278,38 @@ mod tests {
             check_ms: 5,
             units: 1.5,
             week_share: Some(0.2),
+            limited: 2,
+            cut: 1,
+            slow: Some(0),
             ..BuildState::default()
         };
         store.save_build_state("w-1", &s).unwrap();
         assert_eq!(store.build_state("w-1").unwrap(), s);
         assert_eq!(store.build_state("missing").unwrap(), BuildState::default());
+    }
+
+    #[test]
+    fn an_item_is_replaced_whole_or_not_at_all() {
+        let store = BotStore::in_memory_for_tests();
+        item(&store, "old", State::Stuck, 1, None);
+        let mut fresh = WorkItem::new("new", "p", "bug", "t", 9);
+        fresh.state = State::Queued;
+        fresh.dedupe_key = Some("issue:5".into());
+        let mut held = WorkItem::new("held", "p", "bug", "t", 1);
+        held.state = State::Building;
+        held.dedupe_key = Some("issue:5".into());
+        store.insert_item(&held).unwrap();
+        let by = Actor::code();
+        let state = |id: &str| store.get_item(id).unwrap().map(|i| i.state);
+        assert!(store.replace_item("old", &fresh, None, &by).is_err());
+        assert_eq!((state("old"), state("new")), (Some(State::Stuck), None));
+        store.apply_by("held", Event::Closed, 5, None, &by).unwrap();
+        store.replace_item("old", &fresh, None, &by).unwrap();
+        assert_eq!(
+            (state("old"), state("new")),
+            (Some(State::Closed), Some(State::Queued))
+        );
+        assert!(store.replace_item("old", &fresh, None, &by).is_err());
     }
 
     #[test]

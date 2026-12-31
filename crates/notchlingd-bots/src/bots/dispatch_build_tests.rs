@@ -198,3 +198,6 @@ fn a_grant_whose_writer_the_builder_cannot_run_is_no_grant() {
     assert_eq!(report.skipped(Why::NoGrant), 1);
     assert!(recipe.runs().is_empty());
 }
+
+#[path = "dispatch_leaving_tests.rs"]
+mod leaving;

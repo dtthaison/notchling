@@ -128,6 +128,332 @@ pub mod words {
         pub fn review_held_hit() -> &'static str {
             REVIEW_HELD_HIT.get()
         }
+
+        pub const REVIEW_NOTE_SAVED_UNREAD: Text = Text(0xf3eff03d);
+
+        pub fn review_note_saved_unread() -> &'static str {
+            REVIEW_NOTE_SAVED_UNREAD.get()
+        }
+
+        pub const REVIEW_NOTE_PULL_CAP: Text = Text(0x731152fa);
+
+        pub fn review_note_pull_cap() -> &'static str {
+            REVIEW_NOTE_PULL_CAP.get()
+        }
+
+        pub const REVIEW_NOTE_LIMIT_UNREAD: Text = Text(0xfb2a3a45);
+
+        pub fn review_note_limit_unread() -> &'static str {
+            REVIEW_NOTE_LIMIT_UNREAD.get()
+        }
+
+        pub const REVIEW_NOTE_LIMIT_UNRESERVED: Text = Text(0xfeb3497d);
+
+        pub fn review_note_limit_unreserved() -> &'static str {
+            REVIEW_NOTE_LIMIT_UNRESERVED.get()
+        }
+
+        pub const REVIEW_NOTE_REPORT_UNSAVED: Text = Text(0x96e0d4fd);
+
+        pub fn review_note_report_unsaved() -> &'static str {
+            REVIEW_NOTE_REPORT_UNSAVED.get()
+        }
+
+        pub const REVIEW_NOTE_ROW_UNSAVED: Text = Text(0xb26364eb);
+
+        pub fn review_note_row_unsaved() -> &'static str {
+            REVIEW_NOTE_ROW_UNSAVED.get()
+        }
+
+        pub const REVIEW_NOTE_PROJECT_UNREAD: Text = Text(0xa484229b);
+
+        pub fn review_note_project_unread() -> &'static str {
+            REVIEW_NOTE_PROJECT_UNREAD.get()
+        }
+
+        pub const REVIEW_NOTE_NO_REPO: Text = Text(0x3cce9456);
+
+        pub fn review_note_no_repo() -> &'static str {
+            REVIEW_NOTE_NO_REPO.get()
+        }
+
+        pub const REVIEW_NOTE_BAD_REPO: Text = Text(0xb619303a);
+
+        pub fn review_note_bad_repo() -> &'static str {
+            REVIEW_NOTE_BAD_REPO.get()
+        }
+
+        pub const REVIEW_NOTE_NO_MODEL: Text = Text(0xb744ca8f);
+
+        pub fn review_note_no_model() -> &'static str {
+            REVIEW_NOTE_NO_MODEL.get()
+        }
+
+        pub const REVIEW_NOTE_STATE_UNREAD: Text = Text(0x894615eb);
+
+        pub fn review_note_state_unread() -> &'static str {
+            REVIEW_NOTE_STATE_UNREAD.get()
+        }
+
+        pub const REVIEW_NOTE_UNCHANGED: Text = Text(0x0d7c219d);
+
+        pub fn review_note_unchanged() -> &'static str {
+            REVIEW_NOTE_UNCHANGED.get()
+        }
+
+        pub const REVIEW_NOTE_NO_GH: Text = Text(0x325d2e05);
+
+        pub fn review_note_no_gh() -> &'static str {
+            REVIEW_NOTE_NO_GH.get()
+        }
+
+        pub const REVIEW_NOTE_GH_SIGNED_OUT: Text = Text(0x619cc753);
+
+        pub fn review_note_gh_signed_out() -> &'static str {
+            REVIEW_NOTE_GH_SIGNED_OUT.get()
+        }
+
+        pub const REVIEW_NOTE_NO_LIST: Text = Text(0x9ac4578e);
+
+        pub fn review_note_no_list() -> &'static str {
+            REVIEW_NOTE_NO_LIST.get()
+        }
+
+        pub const REVIEW_NOTE_CANCELLED: Text = Text(0xaaf0cbe7);
+
+        pub fn review_note_cancelled() -> &'static str {
+            REVIEW_NOTE_CANCELLED.get()
+        }
+
+        pub const REVIEW_NOTE_UNFINISHED: Text = Text(0x6f272c29);
+
+        pub fn review_note_unfinished() -> &'static str {
+            REVIEW_NOTE_UNFINISHED.get()
+        }
+
+        pub const REVIEW_NOTE_PULL_UNREAD: Text = Text(0x9f574769);
+
+        pub fn review_note_pull_unread() -> &'static str {
+            REVIEW_NOTE_PULL_UNREAD.get()
+        }
+
+        pub const REVIEW_NOTE_PULL_CLOSED: Text = Text(0x46fb98a6);
+
+        pub fn review_note_pull_closed() -> &'static str {
+            REVIEW_NOTE_PULL_CLOSED.get()
+        }
+
+        pub const REVIEW_NOTE_UNTRUSTED: Text = Text(0x2b34ee82);
+
+        pub fn review_note_untrusted() -> &'static str {
+            REVIEW_NOTE_UNTRUSTED.get()
+        }
+
+        pub const REVIEW_NOTE_BUSY: Text = Text(0xe57d8a99);
+
+        pub fn review_note_busy() -> &'static str {
+            REVIEW_NOTE_BUSY.get()
+        }
+
+        pub const REVIEW_NOTE_HEAD_MOVED: Text = Text(0x764eb114);
+
+        pub fn review_note_head_moved() -> &'static str {
+            REVIEW_NOTE_HEAD_MOVED.get()
+        }
+
+        pub const REVIEW_NOTE_NO_DIFF: Text = Text(0x95d607a9);
+
+        pub fn review_note_no_diff() -> &'static str {
+            REVIEW_NOTE_NO_DIFF.get()
+        }
+
+        pub const REVIEW_NOTE_RATE: Text = Text(0xc6bb2d5e);
+
+        pub fn review_note_rate() -> &'static str {
+            REVIEW_NOTE_RATE.get()
+        }
+
+        pub const REVIEW_NOTE_USAGE_LIMIT: Text = Text(0x487921b9);
+
+        pub fn review_note_usage_limit() -> &'static str {
+            REVIEW_NOTE_USAGE_LIMIT.get()
+        }
+
+        pub const REVIEW_NOTE_UNREADABLE_REPLY: Text = Text(0x274c105a);
+
+        pub fn review_note_unreadable_reply() -> &'static str {
+            REVIEW_NOTE_UNREADABLE_REPLY.get()
+        }
+
+        pub const REVIEW_NOTE_REPOST_FAILED: Text = Text(0x5cff5c37);
+
+        pub fn review_note_repost_failed() -> &'static str {
+            REVIEW_NOTE_REPOST_FAILED.get()
+        }
+
+        pub fn review_note_repost_failed_why(why: &str) -> String {
+            crate::format(Text(0x0d1ab410), &[Arg::Str(why)])
+        }
+
+        pub const REVIEW_NOTE_USED_UP: Text = Text(0x61af60a1);
+
+        pub fn review_note_used_up() -> &'static str {
+            REVIEW_NOTE_USED_UP.get()
+        }
+
+        pub fn review_note_too_large_lines(pull: &str, lines: &str, limit: &str) -> String {
+            crate::format(Text(0x89a5e31a), &[Arg::Str(pull), Arg::Str(lines), Arg::Str(limit)])
+        }
+
+        pub fn review_note_too_large_unknown(pull: &str) -> String {
+            crate::format(Text(0x1e4241b7), &[Arg::Str(pull)])
+        }
+
+        pub const REVIEW_NOTE_NONE_OPEN: Text = Text(0x751bcd25);
+
+        pub fn review_note_none_open() -> &'static str {
+            REVIEW_NOTE_NONE_OPEN.get()
+        }
+
+        pub fn review_note_skipped(skipped: &str, why: &str) -> String {
+            crate::format(Text(0x8b9c9d80), &[Arg::Str(skipped), Arg::Str(why)])
+        }
+
+        pub fn review_note_skipped_label(skipped: &str) -> String {
+            crate::format(Text(0xb0d300af), &[Arg::Str(skipped)])
+        }
+
+        pub const REVIEW_NOTE_ALL_SEEN: Text = Text(0xdc39cef5);
+
+        pub fn review_note_all_seen() -> &'static str {
+            REVIEW_NOTE_ALL_SEEN.get()
+        }
+
+        pub fn review_note_waiting(open: &str) -> String {
+            crate::format(Text(0xe6c1f033), &[Arg::Str(open)])
+        }
+
+        pub const REVIEW_NOTE_ALL_CAPPED: Text = Text(0x0b4bb0a3);
+
+        pub fn review_note_all_capped() -> &'static str {
+            REVIEW_NOTE_ALL_CAPPED.get()
+        }
+
+        pub const REVIEW_NOTE_NOTHING: Text = Text(0xd42f1f59);
+
+        pub fn review_note_nothing() -> &'static str {
+            REVIEW_NOTE_NOTHING.get()
+        }
+
+        pub fn review_note_bot_drafts(count: impl Into<Num>) -> String {
+            crate::format(Text(0x6c85eb0c), &[Arg::Num(count.into())])
+        }
+
+        pub fn review_note_untrusted_authors(count: impl Into<Num>) -> String {
+            crate::format(Text(0x49b03e67), &[Arg::Num(count.into())])
+        }
+
+        pub fn review_note_open_pulls(count: impl Into<Num>) -> String {
+            crate::format(Text(0x8d06aefd), &[Arg::Num(count.into())])
+        }
+
+        pub const REVIEW_NOTE_GITHUB_LOGIN: Text = Text(0xc6239fff);
+
+        pub fn review_note_github_login() -> &'static str {
+            REVIEW_NOTE_GITHUB_LOGIN.get()
+        }
+
+        pub const REVIEW_NOTE_GITHUB_NO_REPO: Text = Text(0x70f504e8);
+
+        pub fn review_note_github_no_repo() -> &'static str {
+            REVIEW_NOTE_GITHUB_NO_REPO.get()
+        }
+
+        pub fn review_note_github_server(code: &str) -> String {
+            crate::format(Text(0xf2a1ec1d), &[Arg::Str(code)])
+        }
+
+        pub const REVIEW_NOTE_GITHUB_DOWN: Text = Text(0x8c0eb442);
+
+        pub fn review_note_github_down() -> &'static str {
+            REVIEW_NOTE_GITHUB_DOWN.get()
+        }
+
+        pub fn review_note_github_unreadable(why: &str) -> String {
+            crate::format(Text(0x55daaae9), &[Arg::Str(why)])
+        }
+
+        pub fn review_note_github_refused(why: &str) -> String {
+            crate::format(Text(0x8d92a282), &[Arg::Str(why)])
+        }
+
+        pub fn review_note_github_invalid(why: &str) -> String {
+            crate::format(Text(0xb1c7b7e1), &[Arg::Str(why)])
+        }
+
+        pub fn review_note_github_status(code: &str) -> String {
+            crate::format(Text(0x81063cf4), &[Arg::Str(code)])
+        }
+
+        pub const REVIEW_NOTE_TOOL_NONE: Text = Text(0x3398a377);
+
+        pub fn review_note_tool_none() -> &'static str {
+            REVIEW_NOTE_TOOL_NONE.get()
+        }
+
+        pub const REVIEW_NOTE_PROMPT_UNBUILT: Text = Text(0x3678f9a2);
+
+        pub fn review_note_prompt_unbuilt() -> &'static str {
+            REVIEW_NOTE_PROMPT_UNBUILT.get()
+        }
+
+        pub const REVIEW_NOTE_FOLDER_FAILED: Text = Text(0x554d5a9a);
+
+        pub fn review_note_folder_failed() -> &'static str {
+            REVIEW_NOTE_FOLDER_FAILED.get()
+        }
+
+        pub const REVIEW_NOTE_PROMPT_UNWRITTEN: Text = Text(0x50653681);
+
+        pub fn review_note_prompt_unwritten() -> &'static str {
+            REVIEW_NOTE_PROMPT_UNWRITTEN.get()
+        }
+
+        pub fn review_note_tool_skipped(tool: &str, model: &str, why: &str) -> String {
+            crate::format(Text(0x97f50c2b), &[Arg::Str(tool), Arg::Str(model), Arg::Str(why)])
+        }
+
+        pub fn review_note_tool_failed(tool: &str, model: &str, why: &str) -> String {
+            crate::format(Text(0x86819a80), &[Arg::Str(tool), Arg::Str(model), Arg::Str(why)])
+        }
+
+        pub fn review_note_tool_used(tool: &str, model: &str) -> String {
+            crate::format(Text(0x34a68484), &[Arg::Str(tool), Arg::Str(model)])
+        }
+
+        pub const REVIEW_NOTE_TOOL_NOTHING: Text = Text(0x329a08d6);
+
+        pub fn review_note_tool_nothing() -> &'static str {
+            REVIEW_NOTE_TOOL_NOTHING.get()
+        }
+
+        pub const REVIEW_NOTE_TOOL_UNREADABLE: Text = Text(0x2cbceea2);
+
+        pub fn review_note_tool_unreadable() -> &'static str {
+            REVIEW_NOTE_TOOL_UNREADABLE.get()
+        }
+
+        pub const REVIEW_NOTE_TOOL_CANCELLED: Text = Text(0x54aafea0);
+
+        pub fn review_note_tool_cancelled() -> &'static str {
+            REVIEW_NOTE_TOOL_CANCELLED.get()
+        }
+
+        pub const REVIEW_NOTE_TOOL_SILENT: Text = Text(0x70ef5bf0);
+
+        pub fn review_note_tool_silent() -> &'static str {
+            REVIEW_NOTE_TOOL_SILENT.get()
+        }
     }
 }
 
@@ -161,6 +487,66 @@ pub(super) const MODULE: Module = Module {
         ("bots-review-held-no-model", Body::Plain("No model or account is set up to review with it.")),
         ("bots-review-held-sign-in", Body::Plain("An account needs signing in again.")),
         ("bots-review-held-hit", Body::Plain("An account reached a usage limit that hasn't reset yet.")),
+        ("bots-review-note-saved-unread", Body::Plain("Could not check saved reviews.")),
+        ("bots-review-note-pull-cap", Body::Plain("Daily review limit reached for this pull request.")),
+        ("bots-review-note-limit-unread", Body::Plain("Could not check daily review limit.")),
+        ("bots-review-note-limit-unreserved", Body::Plain("Could not reserve daily review limit.")),
+        ("bots-review-note-report-unsaved", Body::Plain("Could not save the review report.")),
+        ("bots-review-note-row-unsaved", Body::Plain("Could not save the review row.")),
+        ("bots-review-note-project-unread", Body::Plain("Could not read the project repository.")),
+        ("bots-review-note-no-repo", Body::Plain("No repository is set up for this project.")),
+        ("bots-review-note-bad-repo", Body::Plain("The project repository name is invalid.")),
+        ("bots-review-note-no-model", Body::Plain("No model is available to review with.")),
+        ("bots-review-note-state-unread", Body::Plain("Could not read saved pull request state.")),
+        ("bots-review-note-unchanged", Body::Plain("Nothing changed on GitHub.")),
+        ("bots-review-note-no-gh", Body::Plain("The GitHub command line is not installed.")),
+        ("bots-review-note-gh-signed-out", Body::Plain("The GitHub command line is not signed in.")),
+        ("bots-review-note-no-list", Body::Plain("GitHub gave no pull request list.")),
+        ("bots-review-note-cancelled", Body::Plain("Cancelled.")),
+        ("bots-review-note-unfinished", Body::Plain("The review did not finish.")),
+        ("bots-review-note-pull-unread", Body::Plain("Could not read pull request from GitHub.")),
+        ("bots-review-note-pull-closed", Body::Plain("Pull request is closed.")),
+        ("bots-review-note-untrusted", Body::Plain("Pull request author or label is not trusted.")),
+        ("bots-review-note-busy", Body::Plain("This pull request is already being reviewed.")),
+        ("bots-review-note-head-moved", Body::Plain("The pull request head changed while reviewing.")),
+        ("bots-review-note-no-diff", Body::Plain("GitHub gave no diff.")),
+        ("bots-review-note-rate", Body::Plain("GitHub rate limit reached.")),
+        ("bots-review-note-usage-limit", Body::Plain("Usage limit reached.")),
+        ("bots-review-note-unreadable-reply", Body::Plain("The model reply could not be read.")),
+        ("bots-review-note-repost-failed", Body::Plain("Could not repost the saved review.")),
+        ("bots-review-note-repost-failed-why", Body::Parts(&[Part::Lit("Could not repost the saved review: "), Part::Str(0), Part::Lit(".")])),
+        ("bots-review-note-used-up", Body::Plain("Today's reviews are used up.")),
+        ("bots-review-note-too-large-lines", Body::Parts(&[Part::Lit("#"), Part::Str(0), Part::Lit(" is too large to review ("), Part::Str(1), Part::Lit(" changed lines, the limit is "), Part::Str(2), Part::Lit(").")])),
+        ("bots-review-note-too-large-unknown", Body::Parts(&[Part::Lit("#"), Part::Str(0), Part::Lit(" is too large to review (GitHub didn't give its whole diff).")])),
+        ("bots-review-note-none-open", Body::Plain("Nothing to review (no open pull requests).")),
+        ("bots-review-note-skipped", Body::Parts(&[Part::Lit("Nothing to review ("), Part::Str(0), Part::Lit(" skipped: "), Part::Str(1), Part::Lit(").")])),
+        ("bots-review-note-skipped-label", Body::Parts(&[Part::Lit("Nothing to review ("), Part::Str(0), Part::Lit(" skipped: label not trusted).")])),
+        ("bots-review-note-all-seen", Body::Plain("Nothing to review (all open pull requests already seen).")),
+        ("bots-review-note-waiting", Body::Parts(&[Part::Lit("Nothing to review ("), Part::Str(0), Part::Lit(" waiting to retry after failure).")])),
+        ("bots-review-note-all-capped", Body::Plain("Nothing to review (daily limit reached for open pull requests).")),
+        ("bots-review-note-nothing", Body::Plain("Nothing reviewed in this run.")),
+        ("bots-review-note-bot-drafts", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 bot draft")]), (Cat::Other, &[Part::Int(0), Part::Lit(" bot drafts")])])),
+        ("bots-review-note-untrusted-authors", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 untrusted author")]), (Cat::Other, &[Part::Int(0), Part::Lit(" untrusted authors")])])),
+        ("bots-review-note-open-pulls", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 open pull request")]), (Cat::Other, &[Part::Int(0), Part::Lit(" open pull requests")])])),
+        ("bots-review-note-github-login", Body::Plain("GitHub refused the App's login.")),
+        ("bots-review-note-github-no-repo", Body::Plain("GitHub could not find the repository.")),
+        ("bots-review-note-github-server", Body::Parts(&[Part::Lit("GitHub server error ("), Part::Str(0), Part::Lit(").")])),
+        ("bots-review-note-github-down", Body::Plain("GitHub can't be reached.")),
+        ("bots-review-note-github-unreadable", Body::Parts(&[Part::Lit("GitHub reply unreadable: "), Part::Str(0)])),
+        ("bots-review-note-github-refused", Body::Parts(&[Part::Lit("GitHub refused the request: "), Part::Str(0), Part::Lit(".")])),
+        ("bots-review-note-github-invalid", Body::Parts(&[Part::Lit("Invalid GitHub request: "), Part::Str(0), Part::Lit(".")])),
+        ("bots-review-note-github-status", Body::Parts(&[Part::Lit("GitHub answered "), Part::Str(0), Part::Lit(".")])),
+        ("bots-review-note-tool-none", Body::Plain("no model available to review with")),
+        ("bots-review-note-prompt-unbuilt", Body::Plain("could not build the review prompt")),
+        ("bots-review-note-folder-failed", Body::Plain("could not create the review folder")),
+        ("bots-review-note-prompt-unwritten", Body::Plain("could not write the review prompt")),
+        ("bots-review-note-tool-skipped", Body::Parts(&[Part::Str(0), Part::Lit(" "), Part::Str(1), Part::Lit(" skipped: "), Part::Str(2)])),
+        ("bots-review-note-tool-failed", Body::Parts(&[Part::Str(0), Part::Lit(" "), Part::Str(1), Part::Lit(" failed: "), Part::Str(2)])),
+        ("bots-review-note-tool-used", Body::Parts(&[Part::Lit("used "), Part::Str(0), Part::Lit(" "), Part::Str(1)])),
+        ("bots-review-note-tool-nothing", Body::Plain("no other tool worked")),
+        ("bots-review-note-tool-unreadable", Body::Plain("its reply could not be read")),
+        ("bots-review-note-tool-cancelled", Body::Plain("cancelled")),
+        ("bots-review-note-tool-silent", Body::Plain("it did not start or gave no reply")),
     ],
     translated: &[
     ],

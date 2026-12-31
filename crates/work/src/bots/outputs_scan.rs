@@ -1,5 +1,6 @@
 use notchling_engine::github::token_shape::NEW_SHAPE;
 use regex::{Captures, Regex};
+use serde_json::Value;
 use std::sync::OnceLock;
 
 pub const MASK: &str = "[masked]";
@@ -157,6 +158,7 @@ const ASSIGNED: &str = r#"(?i)(?P<name>"?[a-z0-9_-]*(?:api[_-]?key|secret|token|
 
 struct Table {
     tokens: Vec<Regex>,
+    inside: Vec<Regex>,
     bearer: Option<Regex>,
     assigned: Option<Regex>,
 }
@@ -165,6 +167,10 @@ fn table() -> &'static Table {
     static CELL: OnceLock<Table> = OnceLock::new();
     CELL.get_or_init(|| Table {
         tokens: TOKENS.iter().filter_map(|p| Regex::new(p).ok()).collect(),
+        inside: TOKENS
+            .iter()
+            .filter_map(|p| Regex::new(&p.replace(r"\b", "")).ok())
+            .collect(),
         bearer: Regex::new(BEARER).ok(),
         assigned: Regex::new(ASSIGNED).ok(),
     })
@@ -176,11 +182,22 @@ fn masked_already(value: &str) -> bool {
         .starts_with("[masked")
 }
 
+fn plain_path(name: &str, value: &str) -> bool {
+    let Some(rest) = value.strip_prefix(':').filter(|_| name.ends_with(':')) else {
+        return false;
+    };
+    let word = |part: &str| {
+        part.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    rest.split("::").all(word) && !table().inside.iter().any(|re| re.is_match(rest))
+}
+
 fn assigned_value(caps: &Captures<'_>, count: &mut u32) -> String {
     let whole = caps.get(0).map_or("", |m| m.as_str());
     let name = caps.name("name").map_or("", |m| m.as_str());
     let value = caps.name("value").map_or("", |m| m.as_str());
-    if masked_already(value) {
+    if masked_already(value) || plain_path(name, value) {
         return whole.to_string();
     }
     let quote = value.chars().next().filter(|c| *c == '"' || *c == '\'');
@@ -227,20 +244,85 @@ pub fn mask(text: &str) -> (String, u32) {
     (out, count)
 }
 
-pub fn secrets(text: &str) -> impl Iterator<Item = &str> {
+fn names_a_secret(key: &str) -> bool {
+    let probe = format!("\"{key}\":\"{MASK}\"");
+    let assigned = table().assigned.as_ref();
+    assigned.is_some_and(|re| re.is_match(&probe))
+}
+
+fn counted(text: &str, count: &mut u32) -> String {
+    let (text, found) = mask(text);
+    *count += found;
+    text
+}
+
+fn mask_value(value: Value, count: &mut u32) -> Value {
+    match value {
+        Value::String(text) => Value::String(counted(&text, count)),
+        Value::Array(items) => {
+            Value::Array(items.into_iter().map(|v| mask_value(v, count)).collect())
+        }
+        Value::Object(fields) => Value::Object(
+            fields
+                .into_iter()
+                .map(|(key, value)| {
+                    let hidden = names_a_secret(&key)
+                        && value
+                            .as_str()
+                            .is_some_and(|text| text.len() >= 4 && !masked_already(text));
+                    let value = if hidden {
+                        *count += 1;
+                        Value::from(MASK)
+                    } else {
+                        mask_value(value, count)
+                    };
+                    (counted(&key, count), value)
+                })
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+pub fn mask_json(text: &str) -> (String, u32) {
+    let Ok(value) = serde_json::from_str::<Value>(text) else {
+        return mask(text);
+    };
+    let mut count = 0;
+    let masked = mask_value(value, &mut count);
+    if count == 0 {
+        return (text.to_string(), 0);
+    }
+    (masked.to_string(), count)
+}
+
+fn spots(text: &str) -> impl Iterator<Item = (usize, &str)> {
     let table = table();
     let whole = table.tokens.iter().chain(&table.bearer);
     let assigned = table.assigned.iter();
     whole
         .flat_map(move |re| re.find_iter(text))
-        .map(|found| found.as_str())
+        .map(|found| (found.start(), found.as_str()))
         .chain(
             assigned
                 .flat_map(move |re| re.captures_iter(text))
-                .filter_map(|caps| caps.name("value").map(|value| value.as_str()))
-                .filter(|value| value.starts_with(['"', '\'']) && !masked_already(value))
-                .map(|value| value.trim_matches(['"', '\''])),
+                .filter_map(|caps| caps.name("value"))
+                .map(|found| (found.start(), found.as_str()))
+                .filter(|(_, value)| value.starts_with(['"', '\'']) && !masked_already(value))
+                .map(|(at, value)| (at, value.trim_matches(['"', '\'']))),
         )
+}
+
+pub fn secrets(text: &str) -> impl Iterator<Item = &str> {
+    spots(text).map(|(_, value)| value)
+}
+
+pub fn first_secret(text: &str) -> Option<usize> {
+    spots(text).map(|(at, _)| at).min()
+}
+
+pub fn known_token(text: &str) -> bool {
+    table().tokens.iter().any(|re| re.is_match(text))
 }
 
 pub fn has_secret(text: &str) -> bool {
@@ -271,5 +353,5 @@ pub fn shape_ok(kind: &str, text: &str) -> bool {
     if !JSON_KINDS.contains(&kind) {
         return true;
     }
-    serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| v.is_object())
+    serde_json::from_str::<Value>(text).is_ok_and(|v| v.is_object())
 }

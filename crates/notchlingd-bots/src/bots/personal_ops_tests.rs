@@ -41,7 +41,7 @@ fn agent() -> Caller {
 
 type Jobs = Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
 
-pub(super) fn held() -> (Spawn, Jobs) {
+pub(crate) fn held() -> (Spawn, Jobs) {
     let jobs: Jobs = Arc::new(Mutex::new(Vec::new()));
     let keep = jobs.clone();
     let spawn: Spawn = Arc::new(move |job| keep.lock().expect("jobs").push(job));
@@ -62,7 +62,7 @@ pub(super) fn reason(e: &ApiError) -> Option<&str> {
     e.data.as_ref().and_then(|d| d["reason"].as_str())
 }
 
-pub(super) fn installed(dir: &std::path::Path, spawn: Spawn) -> Arc<PersonalOps> {
+pub(crate) fn installed(dir: &std::path::Path, spawn: Spawn) -> Arc<PersonalOps> {
     let ops = ops_on(dir, true, spawn);
     ops.call(&app(), ops::BOTS_PERSONAL_INSTALL, &json!({}))
         .expect("install");

@@ -1017,6 +1017,24 @@ pub mod words {
             BOTS_PLAN_QUESTION_DETAIL.get()
         }
 
+        pub fn bots_plan_pull_open_title(project: &str) -> String {
+            crate::format(Text(0x111cde84), &[Arg::Str(project)])
+        }
+
+        pub fn bots_plan_pull_open_detail(number: &str) -> String {
+            crate::format(Text(0xd95cd553), &[Arg::Str(number)])
+        }
+
+        pub fn bots_plan_bad_title_title(project: &str) -> String {
+            crate::format(Text(0x4c3d4912), &[Arg::Str(project)])
+        }
+
+        pub const BOTS_PLAN_BAD_TITLE_DETAIL: Text = Text(0xb80936b5);
+
+        pub fn bots_plan_bad_title_detail() -> &'static str {
+            BOTS_PLAN_BAD_TITLE_DETAIL.get()
+        }
+
         pub fn github_watch_signed_out_title(repo: &str) -> String {
             crate::format(Text(0x8acc3ac8), &[Arg::Str(repo)])
         }
@@ -1528,6 +1546,10 @@ pub(super) const MODULE: Module = Module {
         ("inbox-bots-plan-settings-unsafe", Body::Parts(&[Part::Lit("The Planner cannot start because "), Part::Str(0), Part::Lit(" sets "), Part::Str(1), Part::Lit(".")])),
         ("inbox-bots-plan-question-title", Body::Parts(&[Part::Lit("The Planner has a question about an issue in "), Part::Str(0)])),
         ("inbox-bots-plan-question-detail", Body::Plain("Open the item in Bots, read the question and answer it with a note.")),
+        ("inbox-bots-plan-pull-open-title", Body::Parts(&[Part::Lit("An issue in "), Part::Str(0), Part::Lit(" waits for its old pull request")])),
+        ("inbox-bots-plan-pull-open-detail", Body::Parts(&[Part::Lit("The issue starts over, but pull request #"), Part::Str(0), Part::Lit(" is still open. Close it. The new work then starts by itself.")])),
+        ("inbox-bots-plan-bad-title-title", Body::Parts(&[Part::Lit("The title of an issue in "), Part::Str(0), Part::Lit(" can't be used")])),
+        ("inbox-bots-plan-bad-title-detail", Body::Plain("A pull request can't have it: it has hidden characters, such as those in a joined emoji, or text that looks like a key. Rename the issue, then remove and add notchling:queued.")),
         ("inbox-github-watch-signed-out-title", Body::Parts(&[Part::Lit("The bot can't sign in to GitHub for "), Part::Str(0)])),
         ("inbox-github-watch-signed-out-detail", Body::Plain("The bots stop reading this repository until the bot is checked again in Accounts.")),
         ("inbox-github-watch-slowed-title", Body::Parts(&[Part::Lit("GitHub is busy for "), Part::Str(0)])),

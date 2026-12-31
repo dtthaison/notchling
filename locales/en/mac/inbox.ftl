@@ -363,6 +363,14 @@ inbox-bots-plan-settings-unsafe = The Planner cannot start because { $file } set
 inbox-bots-plan-question-title = The Planner has a question about an issue in { $project }
 # The line under that title: what to do.
 inbox-bots-plan-question-detail = Open the item in Bots, read the question and answer it with a note.
+# Title of an Inbox notice: an issue was queued again, but the bot's earlier pull request for it is still open. $project is the project's name.
+inbox-bots-plan-pull-open-title = An issue in { $project } waits for its old pull request
+# The line under that title: what to do. $number is the number of the open pull request.
+inbox-bots-plan-pull-open-detail = The issue starts over, but pull request #{ $number } is still open. Close it. The new work then starts by itself.
+# Title of an Inbox notice: the title of an issue cannot be the title of a pull request, so the bots do not start on it. $project is the project's name.
+inbox-bots-plan-bad-title-title = The title of an issue in { $project } can't be used
+# The line under that title: why, and what to do.
+inbox-bots-plan-bad-title-detail = A pull request can't have it: it has hidden characters, such as those in a joined emoji, or text that looks like a key. Rename the issue, then remove and add notchling:queued.
 # Title of an Inbox notice: GitHub refused the bots' sign-in for a repository, so the bots stop reading it. $repo is owner/name.
 inbox-github-watch-signed-out-title = The bot can't sign in to GitHub for { $repo }
 # The line under that title: what to do.

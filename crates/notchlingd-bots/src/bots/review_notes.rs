@@ -9,21 +9,20 @@ use std::cell::{Cell, RefCell};
 pub const HEAD_BACKOFF_BASE_MS: i64 = 60 * 60_000;
 pub const HEAD_BACKOFF_MAX_MS: i64 = 24 * 60 * 60_000;
 pub const REPEAT_NOTICE_AT: u32 = 3;
-pub const DAILY_CAP_NOTE: &str = "Today's reviews are used up.";
 
 pub(super) fn pulls_error_note(error: &Error) -> String {
     match error {
         Error::Forbidden | Error::Status(401 | 403) => {
-            "GitHub refused the App's login.".to_string()
+            t::bots::review_note_github_login().to_string()
         }
-        Error::NotFound => "GitHub could not find the repository.".to_string(),
-        Error::RateLimited(_) | Error::Status(429) => "GitHub rate limit reached.".to_string(),
-        Error::Server(code) => format!("GitHub server error ({code})."),
-        Error::Timeout | Error::Unavailable(_) => "GitHub can't be reached.".to_string(),
-        Error::Unreadable(why) => format!("GitHub reply unreadable: {why}"),
-        Error::Refused(why) => format!("GitHub refused the request: {why}."),
-        Error::Invalid(why) => format!("Invalid GitHub request: {why}."),
-        Error::Status(code) => format!("GitHub answered {code}."),
+        Error::NotFound => t::bots::review_note_github_no_repo().to_string(),
+        Error::RateLimited(_) | Error::Status(429) => t::bots::review_note_rate().to_string(),
+        Error::Server(code) => t::bots::review_note_github_server(&code.to_string()),
+        Error::Timeout | Error::Unavailable(_) => t::bots::review_note_github_down().to_string(),
+        Error::Unreadable(why) => t::bots::review_note_github_unreadable(why),
+        Error::Refused(why) => t::bots::review_note_github_refused(why),
+        Error::Invalid(why) => t::bots::review_note_github_invalid(why),
+        Error::Status(code) => t::bots::review_note_github_status(&code.to_string()),
     }
 }
 
@@ -121,11 +120,14 @@ impl Reasons {
 }
 
 pub(super) fn too_large_note(pull: u64, lines: Option<usize>) -> String {
+    let pull = pull.to_string();
     match lines {
-        Some(n) => format!(
-            "#{pull} is too large to review ({n} changed lines, the limit is {MAX_CHANGED_LINES})."
+        Some(n) => t::bots::review_note_too_large_lines(
+            &pull,
+            &n.to_string(),
+            &MAX_CHANGED_LINES.to_string(),
         ),
-        None => format!("#{pull} is too large to review (GitHub didn't give its whole diff)."),
+        None => t::bots::review_note_too_large_unknown(&pull),
     }
 }
 
@@ -151,14 +153,6 @@ pub fn head_backoff_ms(failures: u32) -> i64 {
         .min(HEAD_BACKOFF_MAX_MS)
 }
 
-fn count_word(n: usize, one: &str, many: &str) -> String {
-    if n == 1 {
-        format!("1 {one}")
-    } else {
-        format!("{n} {many}")
-    }
-}
-
 pub(super) fn empty_pass_note(
     pulls: &[Pull],
     eligible: &[Pull],
@@ -168,7 +162,7 @@ pub(super) fn empty_pass_note(
     pull_capped: usize,
 ) -> String {
     if pulls.iter().all(|p| p.closed) {
-        return "Nothing to review (no open pull requests).".to_string();
+        return t::bots::review_note_none_open().to_string();
     }
     if eligible.is_empty() {
         let bot_drafts = pulls
@@ -181,41 +175,28 @@ pub(super) fn empty_pass_note(
             .count();
         let mut parts = Vec::new();
         if bot_drafts > 0 {
-            parts.push(count_word(bot_drafts, "bot draft", "bot drafts"));
+            parts.push(t::bots::review_note_bot_drafts(bot_drafts));
         }
         if untrusted > 0 {
-            parts.push(count_word(
-                untrusted,
-                "untrusted author",
-                "untrusted authors",
-            ));
+            parts.push(t::bots::review_note_untrusted_authors(untrusted));
         }
-        let open = bot_drafts + untrusted;
-        return format!(
-            "Nothing to review ({} skipped: {}).",
-            count_word(open, "open pull request", "open pull requests"),
-            parts.join(", ")
-        );
+        let open = t::bots::review_note_open_pulls(bot_drafts + untrusted);
+        return t::bots::review_note_skipped(&open, &parts.join(", "));
     }
     if fresh.is_empty() {
         if untrusted_labels > 0 {
-            return format!(
-                "Nothing to review ({} skipped: label not trusted).",
-                count_word(untrusted_labels, "open pull request", "open pull requests")
-            );
+            let open = t::bots::review_note_open_pulls(untrusted_labels);
+            return t::bots::review_note_skipped_label(&open);
         }
-        return "Nothing to review (all open pull requests already seen).".to_string();
+        return t::bots::review_note_all_seen().to_string();
     }
     if waiting > 0 {
-        return format!(
-            "Nothing to review ({} waiting to retry after failure).",
-            count_word(waiting, "open pull request", "open pull requests")
-        );
+        return t::bots::review_note_waiting(&t::bots::review_note_open_pulls(waiting));
     }
     if pull_capped > 0 {
-        return "Nothing to review (daily limit reached for open pull requests).".to_string();
+        return t::bots::review_note_all_capped().to_string();
     }
-    "Nothing reviewed in this run.".to_string()
+    t::bots::review_note_nothing().to_string()
 }
 
 #[cfg(test)]

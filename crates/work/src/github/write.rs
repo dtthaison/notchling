@@ -129,6 +129,7 @@ pub struct AppClient {
     transport: Arc<dyn WriteTransport>,
     cache: Cache,
     permissions: Value,
+    installed: Mutex<Value>,
     gate: Option<Arc<dyn Gate>>,
 }
 
@@ -164,6 +165,7 @@ impl AppClient {
             transport,
             cache: Mutex::default(),
             permissions: json!({"contents": "write", "pull_requests": "write", "issues": "write"}),
+            installed: Mutex::default(),
             gate: None,
         }
     }
@@ -176,6 +178,11 @@ impl AppClient {
     pub fn with_permissions(mut self, permissions: Value) -> Self {
         self.permissions = permissions;
         self
+    }
+
+    pub fn installed(&self) -> Value {
+        let installed = self.installed.lock();
+        installed.unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn forget(&self) {
@@ -236,6 +243,7 @@ impl AppClient {
             .as_u64()
             .filter(|id| *id != 0)
             .ok_or(Error::Unreadable("GitHub App installation"))?;
+        *self.installed.lock().unwrap_or_else(|e| e.into_inner()) = install["permissions"].clone();
         let request = json!({
             "repositories": [repo.name()],
             "permissions": self.permissions,

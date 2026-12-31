@@ -1,3 +1,4 @@
+use crate::bots_build_outside::unread;
 use crate::bots_build_ports::BuildFailure;
 use crate::bots_verify::post::queue::auto_queued;
 use notchling_work::bots::build_caps::{self, Scope};
@@ -68,6 +69,7 @@ impl Diffs for FakeDiffs {
 pub enum Gate0 {
     Ready,
     Refused(Reason),
+    Outside(&'static str),
     Failed,
 }
 
@@ -99,7 +101,7 @@ impl Preflights for GithubPreflight {
         match preflight::check_filed(&*self.0, &repo, number, pinned, &adders) {
             Preflight::Ready(_) => Gate0::Ready,
             Preflight::Refused(reason) => Gate0::Refused(reason),
-            Preflight::Failed(_) => Gate0::Failed,
+            Preflight::Failed(error) => unread(&error).map_or(Gate0::Failed, Gate0::Outside),
         }
     }
 }

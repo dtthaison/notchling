@@ -229,10 +229,14 @@ impl BotStore {
     pub fn add_review(&self, r: &ReviewRow) -> Result<bool, StoreError> {
         let db = self.lock();
         let added = db.execute(
-            "INSERT OR IGNORE INTO bot_reviews
+            "INSERT INTO bot_reviews
                  (project, repo, pull, head_sha, run, output, verdict, total, high, medium, low,
                   too_large, created_ms, model)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+             ON CONFLICT(project, repo, pull, head_sha) DO UPDATE SET
+                 run = ?5, output = ?6, verdict = ?7, total = ?8, high = ?9, medium = ?10,
+                 low = ?11, too_large = ?12, created_ms = ?13, model = ?14, digested_ms = NULL
+             WHERE bot_reviews.verdict = 'failed' AND excluded.verdict <> 'failed'",
             params![
                 r.project,
                 r.repo,

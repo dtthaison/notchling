@@ -1,27 +1,61 @@
 use super::*;
-use crate::github_app_wiring::AppRef;
-use notchling_work::bots::publish::Failure;
 use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::github::write::WriteResponse;
 use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 struct FakeKeys {
     asked: AtomicU32,
-    refuse: AtomicBool,
+    refuse: Mutex<Option<&'static str>>,
 }
 
 impl Keys for FakeKeys {
     fn jwt(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Zeroizing<String>, Failure> {
         self.asked.fetch_add(1, Ordering::SeqCst);
-        if self.refuse.load(Ordering::SeqCst) {
-            return Err(Failure::Refused("key_denied"));
+        if let Some(reason) = *self.refuse.lock().unwrap() {
+            return Err(Failure::Refused(reason));
         }
         Ok(Zeroizing::new(FAKE_JWT.to_string()))
     }
 }
 
+struct Asked {
+    write: Arc<FakeWrite>,
+    permissions: Mutex<Vec<serde_json::Value>>,
+    installed: Mutex<Option<serde_json::Value>>,
+}
+
+impl Asked {
+    fn permissions(&self) -> Vec<serde_json::Value> {
+        self.permissions.lock().unwrap().clone()
+    }
+}
+
+impl WriteTransport for Asked {
+    fn send(
+        &self,
+        method: &'static str,
+        path: &str,
+        body: Option<&serde_json::Value>,
+        bearer: &str,
+    ) -> Result<WriteResponse, Error> {
+        if let Some(body) = body.filter(|_| path.ends_with("/access_tokens")) {
+            let asked = body["permissions"].clone();
+            self.permissions.lock().unwrap().push(asked);
+        }
+        let mut answer = self.write.send(method, path, body, bearer)?;
+        let installed = self.installed.lock().unwrap().clone();
+        if let Some(permissions) = installed.filter(|_| path.ends_with("/installation")) {
+            let found = json!({"id": 42, "permissions": permissions});
+            answer.body = found.to_string().into_bytes();
+        }
+        Ok(answer)
+    }
+}
+
 struct Rig {
     tokens: AppReadTokens,
+    asked: Arc<Asked>,
     write: Arc<FakeWrite>,
     keys: Arc<FakeKeys>,
 }
@@ -39,7 +73,7 @@ fn rig() -> Rig {
     let write = Arc::new(FakeWrite::new("owner/name"));
     let keys = Arc::new(FakeKeys {
         asked: AtomicU32::new(0),
-        refuse: AtomicBool::new(false),
+        refuse: Mutex::new(None),
     });
     let app_ids: AppIds = Arc::new(|project| {
         (project == "p").then(|| AppRef {
@@ -47,9 +81,14 @@ fn rig() -> Rig {
             key: "k".into(),
         })
     });
-    let transport: Arc<dyn WriteTransport> = write.clone();
+    let asked = Arc::new(Asked {
+        write: write.clone(),
+        permissions: Mutex::default(),
+        installed: Mutex::default(),
+    });
     Rig {
-        tokens: AppReadTokens::new(store, app_ids, keys.clone(), transport),
+        tokens: AppReadTokens::new(store, app_ids, keys.clone(), asked.clone()),
+        asked,
         write,
         keys,
     }
@@ -81,18 +120,116 @@ fn a_repository_no_project_watches_falls_back_without_asking_for_a_key() {
 #[test]
 fn a_key_the_vault_does_not_release_stops_the_read() {
     let rig = rig();
-    rig.keys.refuse.store(true, Ordering::SeqCst);
-    let got = rig.tokens.token(&repo("owner/name")).unwrap();
-    assert_eq!(got, Err(Error::Unavailable("app key not released")));
+    for (reason, said) in [
+        ("key_not_released", KEY_HELD),
+        ("key_denied", KEY_DENIED),
+        ("key_invalid", KEY_INVALID),
+        ("no_app_id", NO_APP),
+        ("vault_off", VAULT_OFF),
+    ] {
+        *rig.keys.refuse.lock().unwrap() = Some(reason);
+        let got = rig.tokens.token(&repo("owner/name")).unwrap();
+        assert_eq!(got, Err(Error::Unavailable(said)), "{reason}");
+    }
     assert_eq!(rig.write.mints(), 0);
 }
 
 #[test]
 fn reads_ask_only_for_read_permissions() {
-    let perms = read_permissions();
+    let perms = read_permissions(&READS_OF_CI);
+    assert_eq!(perms.as_object().unwrap().len(), 7);
     for (_, level) in perms.as_object().unwrap() {
         assert_eq!(level, "read");
     }
+}
+
+#[test]
+fn a_read_asks_for_the_checks_only_as_far_as_the_installation_grants_them() {
+    let mut rig = rig();
+    let granted: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let saved = granted.clone();
+    rig.tokens = rig.tokens.with_grants(Arc::new(move |project| {
+        assert_eq!(project, "p");
+        saved.lock().unwrap().clone()
+    }));
+    let mint = |now: &[&'static str]| {
+        *granted.lock().unwrap() = now.to_vec();
+        rig.tokens.token(&repo("owner/name")).unwrap().unwrap();
+        rig.asked.permissions.lock().unwrap().last().cloned()
+    };
+    let plain = mint(&[]).unwrap();
+    for name in READS_OF_CI {
+        assert!(plain.get(name).is_none(), "{name}");
+    }
+    let asked = mint(&["checks", "statuses"]).unwrap();
+    assert_eq!(asked["checks"], "read");
+    assert_eq!(asked["statuses"], "read");
+    assert!(asked.get("actions").is_none());
+    assert_eq!(asked["contents"], "read");
+    mint(&["checks", "statuses"]);
+    assert_eq!(rig.write.mints(), 2);
+}
+
+fn granted_both() -> Rig {
+    let mut rig = rig();
+    rig.tokens = rig
+        .tokens
+        .with_grants(Arc::new(|_| vec!["checks", "statuses"]));
+    rig
+}
+
+#[test]
+fn a_permission_taken_back_leaves_the_other_reads_and_is_known_as_missing() {
+    let left = json!({"contents": "write", "metadata": "read", "statuses": "read"});
+    for (installed, still) in [(Some(left), &["statuses"][..]), (None, &[][..])] {
+        let rig = granted_both();
+        *rig.asked.installed.lock().unwrap() = installed;
+        rig.write.fail_next("POST", "/access_tokens", 422);
+        let read = || rig.tokens.token(&repo("owner/name")).unwrap();
+        assert_eq!(read().unwrap().as_str(), FAKE_TOKEN);
+        let asked = rig.asked.permissions();
+        let both = read_permissions(&["checks", "statuses"]);
+        assert_eq!(asked, [both.clone(), read_permissions(&[])], "{still:?}");
+
+        for _ in 0..2 {
+            assert_eq!(read().unwrap().as_str(), FAKE_TOKEN);
+        }
+        let asked = rig.asked.permissions();
+        assert_eq!(asked.last(), Some(&read_permissions(still)));
+        assert_eq!(asked.iter().filter(|p| **p == both).count(), 1);
+        assert_eq!(asked.len(), 2 + still.len());
+    }
+}
+
+#[test]
+fn a_permission_given_back_is_asked_for_again() {
+    let rig = granted_both();
+    rig.write.fail_next("POST", "/access_tokens", 422);
+    let read = || rig.tokens.token(&repo("owner/name")).unwrap().unwrap();
+    read();
+    for (_, until) in rig.tokens.missing.lock().unwrap().values_mut() {
+        *until = Instant::now();
+    }
+    read();
+    let both = read_permissions(&["checks", "statuses"]);
+    assert_eq!(rig.asked.permissions().last(), Some(&both));
+}
+
+#[test]
+fn only_a_refused_permission_is_asked_for_once_more_and_only_once() {
+    for (status, asks) in [(422, 2), (500, 1), (403, 1)] {
+        let rig = granted_both();
+        for _ in 0..2 {
+            rig.write.fail_next("POST", "/access_tokens", status);
+        }
+        let token = rig.tokens.token(&repo("owner/name")).unwrap();
+        assert!(token.is_err(), "{status}");
+        assert_eq!(rig.asked.permissions().len(), asks, "{status}");
+    }
+    let rig = rig();
+    rig.write.fail_next("POST", "/access_tokens", 422);
+    assert!(rig.tokens.token(&repo("owner/name")).unwrap().is_err());
+    assert_eq!(rig.asked.permissions().len(), 1);
 }
 
 #[test]
@@ -103,8 +240,14 @@ fn app_clients_do_not_cross_an_organization_or_key_change() {
         id: "1".into(),
         key: "k".into(),
     };
-    let first = r.tokens.client(&repo, "a", &app);
-    assert!(!Arc::ptr_eq(&first, &r.tokens.client(&repo, "b", &app)));
+    let first = r.tokens.client(&repo, "a", &app, &[]);
+    assert!(!Arc::ptr_eq(
+        &first,
+        &r.tokens.client(&repo, "b", &app, &[])
+    ));
     app.key.push('x');
-    assert!(!Arc::ptr_eq(&first, &r.tokens.client(&repo, "a", &app)));
+    assert!(!Arc::ptr_eq(
+        &first,
+        &r.tokens.client(&repo, "a", &app, &[])
+    ));
 }

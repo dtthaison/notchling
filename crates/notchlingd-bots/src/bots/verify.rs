@@ -31,6 +31,7 @@ const NO_PICK: &str = "no_model";
 const JUDGE_FAILED: &str = "judge_failed";
 const UNPARSABLE: &str = "unparsable";
 const REPRO_FAILED: &str = "reproducer_failed";
+const WRITER_LIMIT: &str = "writer_limit";
 const GITHUB_FAILED: &str = "github";
 const TRIES: usize = 3;
 
@@ -78,6 +79,7 @@ pub enum Repro {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReproError {
     Unavailable,
+    Limited,
     Failed,
     Cancelled,
 }
@@ -541,6 +543,7 @@ impl Verifier {
                 row.ran_on = Some(plain(&on, DETAIL_CHARS));
                 row
             }
+            Err(ReproError::Limited) => return self.writer_limited(target, issue),
             Err(ReproError::Unavailable) if self.reproducer.held().is_some() => return None,
             Err(ReproError::Unavailable) => {
                 self.row(target, issue, Class::Bug, Outcome::Unverified, "")

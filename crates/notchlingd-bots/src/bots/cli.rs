@@ -186,6 +186,15 @@ fn asked(scanned: &Scanned, op: &'static str, body: Value) -> Plan {
 }
 
 pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
+    let planned = routed(scanned)?;
+    let (Plan::Call(_, body) | Plan::Card(_, body)) = &planned;
+    if scanned.flags.dry_run && body.get("dryRun").and_then(Value::as_bool) != Some(true) {
+        return Err(format!("This command has no --dry-run.\n{USAGE}"));
+    }
+    Ok(planned)
+}
+
+fn routed(scanned: &Scanned) -> Result<Plan, String> {
     let words: Vec<&str> = scanned.words.iter().map(String::as_str).collect();
     let usage = || USAGE.to_string();
     match words.as_slice() {
