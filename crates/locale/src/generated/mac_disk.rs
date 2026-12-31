@@ -97,6 +97,12 @@ pub mod words {
             CLEAN_NOTHING.get()
         }
 
+        pub const CLEAN_NOTHING_NOW: Text = Text(0x60faf0d9);
+
+        pub fn clean_nothing_now() -> &'static str {
+            CLEAN_NOTHING_NOW.get()
+        }
+
         pub fn clean_done(count: &str, size: &str) -> String {
             crate::format(Text(0x00977f03), &[Arg::Str(count), Arg::Str(size)])
         }
@@ -183,6 +189,7 @@ pub(super) const MODULE: Module = Module {
         ("disk-clean-why-unknown", Body::Plain("its branch is unknown")),
         ("disk-clean-none", Body::Plain("No build folders recorded.")),
         ("disk-clean-nothing", Body::Plain("None of these can be deleted yet.")),
+        ("disk-clean-nothing-now", Body::Plain("No build folder can be deleted right now.")),
         ("disk-clean-done", Body::Parts(&[Part::Lit("Deleted "), Part::Str(0), Part::Lit(" build folders and freed "), Part::Str(1), Part::Lit(" GB.")])),
         ("disk-clean-asked", Body::Parts(&[Part::Lit("Asked to delete build folders ("), Part::Str(0), Part::Lit(" GB). Answer the card in Notchling.")])),
         ("disk-clean-would", Body::Parts(&[Part::Lit("Would delete build folders ("), Part::Str(0), Part::Lit(" GB).")])),

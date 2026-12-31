@@ -147,7 +147,10 @@ fn the_wait_line_follows_the_feature_not_the_text() {
         .expect("text");
     assert!(!text.contains("notchling wait"));
     let on = Options {
-        features: Features { wait: true },
+        features: Features {
+            wait: true,
+            ..Features::default()
+        },
         ..Options::default()
     };
     let text = planned(&rig, &on)
@@ -391,7 +394,10 @@ fn an_existing_orchestrator_is_managed_in_place_with_every_line_kept() {
     assert!(!after.contains("notchling wait"));
     assert!(!rig.agent("notchling-orchestrator.md").exists());
     let mut on = Options::consenting(&[CONSENT_ORCHESTRATOR]);
-    on.features = Features { wait: true };
+    on.features = Features {
+        wait: true,
+        ..Features::default()
+    };
     let after = planned(&rig, &on)
         .get("claude.orchestrator")
         .and_then(|a| a.after.clone())

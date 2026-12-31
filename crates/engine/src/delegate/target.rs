@@ -109,8 +109,20 @@ pub trait DelegateTarget: Sync {
         false
     }
 
+    fn takes_account(&self) -> bool {
+        self.claims_account()
+    }
+
     fn model_prefix(&self) -> Option<&'static str> {
         None
+    }
+
+    fn makes_model(&self, _model: &str) -> bool {
+        false
+    }
+
+    fn makes_images(&self) -> bool {
+        false
     }
 
     fn parse(&self, output: &str, job: &Job, deps: &Deps) -> Reply;
@@ -129,6 +141,10 @@ pub trait ToolTarget: DelegateTarget {
         false
     }
 
+    fn images_spend(&self) -> &'static str {
+        ""
+    }
+
     fn run(&self, options: &Options, deps: &Deps, err: &mut dyn Write) -> Outcome;
 }
 
@@ -140,6 +156,20 @@ pub fn of(tool: Tool) -> &'static dyn ToolTarget {
         .copied()
         .find(|target| target.tool() == tool)
         .unwrap_or(TOOLS[0])
+}
+
+pub fn spends(tool: Tool, model: &str) -> &str {
+    match model.is_empty() {
+        true => of(tool).images_spend(),
+        false => model,
+    }
+}
+
+pub fn of_catalog(tool: CatalogTool) -> Option<Tool> {
+    TOOLS
+        .iter()
+        .find(|target| target.catalog_tool() == tool)
+        .map(|target| target.tool())
 }
 
 pub fn is_agent(name: &str) -> bool {
@@ -163,6 +193,13 @@ pub fn may_answer_outside_text(name: &str) -> bool {
 
 pub fn claims_account(name: &str) -> bool {
     Tool::from_name(name).is_some_and(|tool| of(tool).claims_account())
+}
+
+pub fn maker_of(model: &str) -> Option<&'static str> {
+    TOOLS
+        .iter()
+        .find(|target| target.makes_model(model))
+        .map(|target| target.name())
 }
 
 pub fn bare_model(model: &str) -> &str {

@@ -82,6 +82,7 @@ fn unseated(refused: &Value) -> Unseated {
 pub struct Ask<'a> {
     pub model: Option<&'a str>,
     pub bot: bool,
+    pub role: Option<&'a str>,
 }
 
 pub fn claim(
@@ -96,6 +97,9 @@ pub fn claim(
     }
     if ask.bot {
         args["bot"] = json!(true);
+    }
+    if let Some(role) = ask.role {
+        args["role"] = json!(role);
     }
     let reply = call(DELEGATE_CLAUDE_ACCOUNT, &args).map_err(|e| Unseated::Refused(e.message))?;
     if let Some(refused) = reply.get("refused") {

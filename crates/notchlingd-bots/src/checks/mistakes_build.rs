@@ -584,6 +584,7 @@ pub fn local_clone(root: &Path) -> Option<PathBuf> {
 pub enum Unstarted {
     NoTool,
     NoWorktree,
+    Busy(usize),
     Other,
 }
 
@@ -751,7 +752,10 @@ impl Launcher {
             jobs.len()
         };
         if running >= MAX_JOBS {
-            return Err(other("too many builders running"));
+            return Err((
+                Unstarted::Busy(MAX_JOBS),
+                "too many builders running".to_string(),
+            ));
         }
         let root = local_clone(root).ok_or_else(|| worktree(no_clone(&row.project)))?;
         if let Some(parent) = folder.parent() {

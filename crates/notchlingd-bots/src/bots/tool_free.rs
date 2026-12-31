@@ -169,13 +169,14 @@ impl Kept {
 
 pub fn seat(
     call: Option<&ClaudeCall>,
-    (tool, model): (&str, &str),
+    (tool, model, role): (&str, &str, Option<&str>),
     deps: &mut Deps,
     timeout: Duration,
 ) -> Result<Option<Seat>, Unseated> {
     let ask = Ask {
         model: Some(model),
         bot: true,
+        role,
     };
     match call {
         Some(call) if claims_account(tool) => claim(call, deps, timeout, ask).map(Some),

@@ -1,0 +1,71 @@
+use super::*;
+
+fn both(tag: &str) -> Setup {
+    let s = setup(tag, vec![lane("a"), lane("b")], &["a", "b"]);
+    *s.fake.session_of_b.lock().unwrap() = 65.0;
+    s
+}
+
+#[test]
+fn the_second_claim_counts_the_job_the_first_one_took() {
+    let s = both("choice-two");
+    let asked = json!({"account": "auto", "model": "opus", "choice": "new", "write": true});
+    assert_eq!(s.account(asked.clone(), T0)["id"], "b");
+    assert_eq!(s.account(asked, T0 + 1.0)["id"], "a");
+}
+
+#[test]
+fn a_claim_without_the_new_choice_picks_as_before() {
+    let s = both("choice-off");
+    let asked = json!({"account": "auto", "model": "opus", "write": true, "urgent": true});
+    assert_eq!(s.account(asked.clone(), T0)["id"], "b");
+    assert_eq!(s.account(asked, T0 + 1.0)["id"], "b");
+}
+
+#[test]
+fn a_job_at_its_limit_moves_to_the_other_account_as_before() {
+    let s = both("choice-limit");
+    let asked = json!({"model": "opus", "choice": "new"});
+    let first = s.account(asked.clone(), T0);
+    assert_eq!(first["id"], "b");
+    let error = "Claude AI usage limit reached|1800086400";
+    let done = json!({"job": first["job"], "ok": false, "error": error});
+    s.ops.done(&done, Some(CLI), T0 + 5.0).unwrap();
+    assert_eq!(s.account(asked, T0 + 10.0)["id"], "a");
+}
+
+#[test]
+fn a_refused_claim_says_when_a_limit_starts_again() {
+    let s = setup("choice-reset", vec![lane("b")], &["b"]);
+    *s.fake.session_of_b.lock().unwrap() = 90.0;
+    let reply = s.account(json!({"choice": "new"}), T0);
+    assert_eq!(reply["refused"]["code"], "limit_reached", "{reply}");
+    assert_eq!(reply["refused"]["resetsAt"], json!(1_800_003_600.0));
+}
+
+#[test]
+fn the_only_account_is_not_given_to_a_second_job_it_has_no_room_for() {
+    let s = setup("choice-one", vec![lane("b")], &["b"]);
+    *s.fake.session_of_b.lock().unwrap() = 66.0;
+    let asked = json!({"account": "auto", "model": "opus", "choice": "new", "write": true});
+    assert_eq!(s.account(asked.clone(), T0)["id"], "b");
+    let second = s.account(asked, T0 + 1.0);
+    assert_eq!(second["refused"]["code"], "limit_reached", "{second}");
+}
+
+#[test]
+fn a_claim_passes_on_that_the_job_is_urgent_and_where_the_person_chats() {
+    let s = setup("choice-urgent", vec![lane("b")], &["b"]);
+    let mut fake = Fake::new(vec![lane("b")]);
+    fake.active = "b";
+    *fake.session_of_b.lock().unwrap() = 74.9;
+    s.ops.set_source(Arc::new(fake));
+    let plain = claimed(&s, json!({"choice": "new"}));
+    assert_eq!(plain["refused"]["code"], "limit_reached", "{plain}");
+    let urgent = claimed(&s, json!({"choice": "new", "urgent": true}));
+    assert_eq!(urgent["id"], "b", "{urgent}");
+    let review = claimed(&s, json!({"choice": "new", "role": "review"}));
+    assert_eq!(review["id"], "b", "{review}");
+    let elsewhere = claimed(&s, json!({"choice": "new", "chat": "codex"}));
+    assert_eq!(elsewhere["id"], "b", "{elsewhere}");
+}
