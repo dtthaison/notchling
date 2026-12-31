@@ -349,6 +349,49 @@ fn a_push_that_keeps_failing_ends_in_stuck_after_three_runs() {
 }
 
 #[test]
+fn a_paid_review_that_reads_like_a_limit_runs_three_times_and_then_goes_to_the_user() {
+    let b = built();
+    for _ in 0..6 {
+        let wall = "Individual quota reached. Resets in 2h";
+        b.w.claude.push(claude_reply(wall));
+    }
+    for hour in 0..6 {
+        b.tick(START + hour * 61 * MINUTE);
+    }
+    assert_eq!(b.w.claude.specs().len(), 3);
+    assert_eq!(b.item().state, State::WaitingForYou(Ask::Plan));
+    assert_eq!(b.item().detail.as_deref(), Some("review_split"));
+}
+
+#[test]
+fn a_publisher_busy_with_another_build_is_waited_for_and_never_ends_in_stuck() {
+    let b = built();
+    b.w.claude.push(claude_reply(MERGE));
+    let busy = || {
+        b.fakes.publish.enqueue(Err(BuildFailure {
+            reason: "publisher_busy",
+        }))
+    };
+    for minute in 0..5 {
+        busy();
+        assert_eq!(b.tick(START + minute * MINUTE), 1);
+        assert_eq!(b.item().state, State::Review);
+    }
+    b.published(2);
+    busy();
+    b.ci.enqueue(Ok(Ci::Green));
+    assert_eq!(b.tick(START + 5 * MINUTE), 1);
+    assert_eq!(b.item().state, State::Review);
+    assert_eq!(b.failed_runs(), 0);
+
+    b.published(5);
+    b.ci.enqueue(Ok(Ci::Green));
+    assert_eq!(b.tick(START + 6 * MINUTE), 1);
+    assert_eq!(b.item().state, State::WaitingForYou(Ask::Merge));
+    assert_eq!(b.w.claude.specs().len(), 1);
+}
+
+#[test]
 fn a_build_whose_review_tool_is_refused_waits_and_goes_on_when_there_is_one() {
     let b = built();
     b.w.daemon.accounts(Vec::new());

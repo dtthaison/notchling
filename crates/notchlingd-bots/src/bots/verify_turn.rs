@@ -96,7 +96,7 @@ impl Verifier {
             if !same {
                 self.follow_edit(target, queued, &issue);
             }
-            if self.no_room(target, &issue, false) {
+            if self.no_room(target, &issue, false, false) {
                 return HeadVerdict::Busy;
             }
             let row = self.judge_as(target, &issue, others, false);
@@ -113,8 +113,10 @@ impl Verifier {
             unused(HeadVerdict::Busy)
         };
         let allowed = grant.is_some() && same;
+        let asked = matches!(why, Why::Asked | Why::Approved(_));
         let at = self.now();
-        if self.no_room(target, &issue, allowed)
+        let rechecked = self.recheck_of(target, issue.number);
+        if self.no_room(target, &issue, allowed, asked)
             || !(0..TRIES).any(|_| self.admit(target, &issue, None, ticket).is_ok())
         {
             return waits();
@@ -122,6 +124,7 @@ impl Verifier {
         let Some(row) = self.judge_as(target, &issue, others, allowed) else {
             let who = verdicts_key(&target.project);
             let _ = self.store.give_quota(&who, "verdicts", at);
+            self.give_recheck_back(target, issue.number, rechecked);
             return waits();
         };
         let unavailable = row.outcome == Outcome::Unverified.as_str() && self.reproducer.ready();

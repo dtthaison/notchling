@@ -213,7 +213,9 @@ fn review_step_a_reply_that_cannot_be_read_is_asked_again_once_then_fails() {
     assert_eq!(rig.delegate.asked().len(), 2);
 
     let rig = Rig::standard();
-    rig.delegate.reply(Ok("sounds good".into()));
+    for _ in 0..3 {
+        rig.delegate.reply(Ok("sounds good".into()));
+    }
     rig.delegate
         .reply(Ok(r#"{"verdict":"not_right","findings":[]}"#.into()));
     let failure = rig
@@ -221,8 +223,70 @@ fn review_step_a_reply_that_cannot_be_read_is_asked_again_once_then_fails() {
         .review(request("h1", "+x\n", "gemini-w"))
         .unwrap_err();
     assert_eq!(failure.reason, "unparsable");
-    assert_eq!(rig.delegate.asked().len(), 2);
+    assert_eq!(rig.delegate.asked().len(), 4);
     assert!(!rig.store.has_head_review("p1", "h1").unwrap());
+}
+
+#[test]
+fn review_step_the_second_tool_has_its_turn_after_replies_nobody_can_read() {
+    let rig = Rig::standard();
+    rig.delegate.reply(Ok("sounds good".into()));
+    rig.delegate.reply(Ok("sounds good".into()));
+    rig.delegate.reply(Ok(MERGE.into()));
+    let done = rig
+        .reviewer
+        .review(request("h1", "+x\n", "gemini-w"))
+        .expect("reviewed");
+    assert_eq!(done.pick.model, "gemini-r");
+    assert_eq!(rig.delegate.asked().len(), 3);
+}
+
+#[test]
+fn review_step_an_unreadable_reply_is_never_left_to_wait_for_a_limit() {
+    let limit = ReviewError::Limit { resets_at: 9 };
+    let no = || Ok("no".into());
+    let cases = [
+        vec![no(), no(), Err(limit.clone())],
+        vec![no(), Err(limit.clone()), Err(limit)],
+    ];
+    for replies in cases {
+        let rig = Rig::standard();
+        for reply in replies {
+            rig.delegate.reply(reply);
+        }
+        let failure = rig
+            .reviewer
+            .review(request("h1", "+x\n", "gemini-w"))
+            .unwrap_err();
+        assert_eq!(failure.reason, "unparsable");
+        assert_eq!(rig.delegate.asked().len(), 3);
+    }
+}
+
+#[test]
+fn review_step_three_paid_replies_that_read_like_a_limit_end_the_head() {
+    let rig = Rig::standard();
+    let wall = ReviewError::ReplyLimit { resets_at: 9 };
+    for _ in 0..3 {
+        rig.delegate.reply(Err(wall.clone()));
+    }
+    let reason = |head: &str| {
+        let asked = rig.reviewer.review(request(head, "+x\n", "gemini-w"));
+        asked.unwrap_err().reason
+    };
+    assert_eq!(reason("h1"), "limit");
+    assert_eq!(reason("h1"), "walled");
+    assert_eq!(reason("h1"), "walled");
+    assert_eq!(rig.delegate.asked().len(), 3);
+    let used = rig.store.quota_used("project:p1", QUOTA_KIND, 1_000);
+    assert_eq!(used.unwrap(), 3);
+
+    rig.delegate.reply(Err(wall));
+    rig.delegate.reply(Ok(MERGE.into()));
+    assert!(rig
+        .reviewer
+        .review(request("h2", "+y\n", "gemini-w"))
+        .is_ok());
 }
 
 #[test]

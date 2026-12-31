@@ -447,7 +447,7 @@ impl Verifier {
         others: &[Candidate],
         pick: &Pick,
         cancel: &CancelToken,
-    ) -> Option<VerdictRow> {
+    ) -> Result<Option<VerdictRow>, Unasked> {
         let title = issue.title.expose();
         if let Some(of) = find_duplicate(issue.number, title, others) {
             let found = others.iter().find(|c| c.number == of);
@@ -455,16 +455,22 @@ impl Verifier {
             let now_secs = u64::try_from(self.now() / 1000).unwrap_or(0);
             let recent = found.is_some_and(|c| duplicate_recent(now_secs, c.at_secs));
             let prompt = same_prompt(title, issue.body.expose(), other);
+            let mut agrees = false;
+            if found.is_some_and(|c| !c.outside) {
+                match self.ask(pick, &prompt, cancel, parse_same) {
+                    Err(limit @ Unasked::Limit { .. }) => return Err(limit),
+                    said => agrees = said == Ok(true),
+                }
+            }
             let evidence = Evidence {
                 duplicate_by_code: true,
-                duplicate_model_agrees: found.is_some_and(|c| !c.outside)
-                    && self.ask(pick, &prompt, cancel, parse_same) == Ok(true),
+                duplicate_model_agrees: agrees,
                 duplicate_recent: recent,
                 ..Evidence::default()
             };
             let mut row = self.row(target, issue, Class::Bug, Outcome::Duplicate, "");
             row.duplicate_of = Some(of);
-            return Some(Self::rated(row, Outcome::Duplicate, &evidence));
+            return Ok(Some(Self::rated(row, Outcome::Duplicate, &evidence)));
         }
         if !classified.missing.is_empty() {
             let evidence = Evidence {
@@ -473,12 +479,13 @@ impl Verifier {
             };
             let mut row = self.row(target, issue, Class::Bug, Outcome::NeedsDetails, "");
             row.missing = classified.missing;
-            return Some(Self::rated(row, Outcome::NeedsDetails, &evidence));
+            return Ok(Some(Self::rated(row, Outcome::NeedsDetails, &evidence)));
         }
         if !self.reproducer.ready() {
-            return Some(self.row(target, issue, Class::Bug, Outcome::Unverified, ""));
+            let row = self.row(target, issue, Class::Bug, Outcome::Unverified, "");
+            return Ok(Some(row));
         }
-        None
+        Ok(None)
     }
 
     fn reproduce(

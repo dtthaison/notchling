@@ -17,6 +17,7 @@ const TITLE: &str = "Chat window crashes on paste";
 const NO_ACCOUNT: &str = "Claude: No free account is available.";
 const HIT: &str = "An account reached a usage limit that hasn't reset yet.";
 const WALL: &str = "Individual quota reached. Resets in 2h";
+const SAME: &str = r#"{"same":true}"#;
 
 #[derive(Default)]
 struct Writer {
@@ -52,9 +53,13 @@ fn judged(tag: &str) -> Judged {
 }
 
 fn judged_on(tag: &str, w: World) -> Judged {
+    judged_among(tag, w, &[(7, TITLE)])
+}
+
+fn judged_among(tag: &str, w: World, open: &[(u64, &str)]) -> Judged {
     let r = rig(tag);
     r.put(7, TITLE);
-    r.lists(&[(7, TITLE)], &[]);
+    r.lists(open, &[]);
     let writer = Arc::new(Writer::default());
     let now = Arc::new(AtomicI64::new(NOW_MS));
     let clock = now.clone();
@@ -179,17 +184,80 @@ fn a_limit_while_judging_waits_an_hour_instead_of_failing() {
     assert!(j.row().is_none());
     assert_eq!(j.held().as_deref(), Some(HIT));
 
-    j.w.daemon.accounts(claude_accounts());
-    j.w.claude.push(claude_reply(OTHER));
     j.at(30);
     j.look();
     assert!(j.row().is_none());
-    assert!(j.w.claude.specs().is_empty());
+    assert!(j.held().is_some());
 
+    j.w.daemon.accounts(claude_accounts());
+    j.w.claude.push(claude_reply(OTHER));
     j.at(61);
     j.look();
     assert_eq!(j.row().expect("a verdict").outcome, "other");
     assert_eq!(j.held(), None);
+}
+
+#[test]
+fn one_tools_limit_while_judging_leaves_the_next_tool_to_judge() {
+    let agy = helium_error("Individual quota reached. Resets in 5d");
+    let mut j = judged_on("verify-limit-one-tool", world_with(Vec::new(), agy));
+    j.w.daemon.accounts(Vec::new());
+    j.look();
+    assert!(j.row().is_none());
+
+    j.w.daemon.accounts(claude_accounts());
+    j.w.claude.push(claude_reply(OTHER));
+    j.at(1);
+    j.look();
+    assert_eq!(j.row().expect("a verdict").outcome, "other");
+    assert_eq!(j.held(), None);
+}
+
+#[test]
+fn a_person_who_asks_is_not_held_back_by_an_earlier_limit() {
+    let mut j = judged("verify-asked-after-limit");
+    j.w.claude.push(claude_reply(WALL));
+    j.look();
+    assert!(j.row().is_none());
+
+    j.at(1);
+    j.w.claude.push(claude_reply(OTHER));
+    j.verifier.start(&j.r.target(), 7).unwrap();
+    assert_eq!(j.row().expect("a verdict").outcome, "other");
+}
+
+#[test]
+fn a_limit_on_the_duplicate_question_is_waited_for_and_saves_no_doubt() {
+    let open = [(7, TITLE), (3, TITLE)];
+    let mut j = judged_among("verify-duplicate-limit", world(), &open);
+    j.w.claude.push(claude_reply(BUG));
+    j.w.claude.push(claude_reply(WALL));
+    j.look();
+    assert!(j.row().is_none());
+    assert_eq!(j.held().as_deref(), Some(HIT));
+
+    j.at(61);
+    j.w.claude.push(claude_reply(BUG));
+    j.w.claude.push(claude_reply(SAME));
+    j.look();
+    let row = j.row().expect("a verdict");
+    assert_eq!(row.outcome, "duplicate");
+    assert_eq!(row.confidence.as_deref(), Some("high"));
+}
+
+#[test]
+fn a_limit_gives_an_asked_recheck_and_its_gap_back() {
+    let j = judged("verify-recheck-back");
+    j.w.claude.push(claude_reply(OTHER));
+    j.verifier.start(&j.r.target(), 7).unwrap();
+    j.w.claude.push(claude_reply(WALL));
+    j.verifier.start(&j.r.target(), 7).unwrap();
+    let watch = j.r.ops.store.watch_state(REPO).unwrap().unwrap();
+    assert_eq!(RepoWatch::from_json(&watch).rechecks.get(&7), None);
+
+    j.w.claude.push(claude_reply(OTHER));
+    j.verifier.start(&j.r.target(), 7).unwrap();
+    assert_eq!(j.w.claude.specs().len(), 3);
 }
 
 #[test]

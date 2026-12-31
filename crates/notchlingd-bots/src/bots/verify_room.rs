@@ -1,5 +1,5 @@
 use super::{lock, revision, Candidate, Class, Outcome, Target, Trust, Verifier};
-use super::{JUDGE_FAILED, MAC, NO_PICK, REPRO_FAILED};
+use super::{JUDGE_FAILED, MAC, NO_PICK, REPRO_FAILED, TRIES};
 use crate::bots_review::MAX_WALLS;
 use crate::bots_review_ports::{held_reason, open_or_first, Pick};
 use crate::bots_review_real::{DEFAULT_WAIT_MS, ROLE};
@@ -7,6 +7,7 @@ use notchling_engine::delegate::target::may_answer_outside_text;
 use notchling_locale as t;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::{classify_prompt, parse_classified};
+use notchling_work::github::watch::{Rechecks, RepoWatch};
 use notchling_work::github::Issue;
 use std::collections::{HashMap, HashSet};
 
@@ -53,36 +54,59 @@ impl Verifier {
         true
     }
 
-    pub(super) fn no_room(&self, target: &Target, issue: &Issue, allowed: bool) -> bool {
+    pub(super) fn no_room(
+        &self,
+        target: &Target,
+        issue: &Issue,
+        allowed: bool,
+        asked: bool,
+    ) -> bool {
         if !allowed && self.trust(target, issue) == Trust::Stranger.as_str() {
             return false;
         }
+        let owed = lock(&self.waits)
+            .for_writer
+            .contains(&waiting(target, issue));
+        let writer = owed.then(|| self.reproducer.held()).flatten();
+        self.wait(&target.project, self.judge_held(asked).or(writer))
+    }
+
+    fn resting(&self, tool: &str) -> bool {
         let now = self.now();
         let waits = lock(&self.waits);
-        let until = waits.limited_until.get(&target.project);
-        let limited = until.is_some_and(|until| now < *until);
-        let owed = waits.for_writer.contains(&waiting(target, issue));
-        drop(waits);
-        if limited {
-            return self.wait(&target.project, Some(hit()));
-        }
-        let writer = owed.then(|| self.reproducer.held()).flatten();
-        self.wait(&target.project, self.judge_held().or(writer))
+        let until = waits.limited_until.get(tool);
+        until.is_some_and(|until| now < *until)
     }
 
-    fn judge_held(&self) -> Option<String> {
+    fn judge_held(&self, asked: bool) -> Option<String> {
         let picks = self.judge_picks();
-        if !picks.is_empty() {
-            return held_reason(self.judge.as_ref(), &picks);
+        if picks.is_empty() {
+            let why = self.judge.refusals_of(&picks);
+            return Some(why.unwrap_or_else(|| t::bots::review_held_no_model().to_string()));
         }
-        let why = self.judge.refusals_of(&picks);
-        Some(why.unwrap_or_else(|| t::bots::review_held_no_model().to_string()))
+        let awake: Vec<&Pick> = picks
+            .iter()
+            .filter(|(tool, _, _)| asked || !self.resting(tool))
+            .collect();
+        if awake.iter().any(|pick| self.judge.allowed(pick).is_ok()) {
+            return None;
+        }
+        if awake.len() < picks.len() {
+            return Some(hit());
+        }
+        held_reason(self.judge.as_ref(), &picks)
     }
 
-    fn limited(&self, target: &Target, issue: &Issue, answered: bool) -> Option<VerdictRow> {
+    fn limited(
+        &self,
+        target: &Target,
+        issue: &Issue,
+        tool: &str,
+        answered: bool,
+    ) -> Option<VerdictRow> {
         let until = self.now() + DEFAULT_WAIT_MS;
         let mut waits = lock(&self.waits);
-        waits.limited_until.insert(target.project.clone(), until);
+        waits.limited_until.insert(tool.to_string(), until);
         let mut spent = false;
         if answered {
             let walls = waits.walls.entry(waiting(target, issue)).or_default();
@@ -97,8 +121,36 @@ impl Verifier {
             self.free(&target.project);
             return Some(self.row(target, issue, Class::Other, Outcome::Failed, JUDGE_FAILED));
         }
-        self.wait(&target.project, Some(hit()));
+        self.wait(&target.project, self.judge_held(false));
         None
+    }
+
+    pub(super) fn recheck_of(&self, target: &Target, number: u64) -> Option<Rechecks> {
+        let saved = self.store.watch_state(&target.repo.full()).ok().flatten()?;
+        RepoWatch::from_json(&saved).rechecks.get(&number).cloned()
+    }
+
+    pub(super) fn give_recheck_back(&self, target: &Target, number: u64, was: Option<Rechecks>) {
+        let repo = target.repo.full();
+        for _ in 0..TRIES {
+            let Ok(Some(before)) = self.store.watch_state(&repo) else {
+                return;
+            };
+            let mut watch = RepoWatch::from_json(&before);
+            if watch.rechecks.get(&number) == was.as_ref() {
+                return;
+            }
+            match &was {
+                Some(was) => watch.rechecks.insert(number, was.clone()),
+                None => watch.rechecks.remove(&number),
+            };
+            let saved = self
+                .store
+                .save_watch(&repo, Some(&before), &watch.to_json(), None);
+            if saved.unwrap_or(false) {
+                return;
+            }
+        }
     }
 
     fn writer_waits(&self, target: &Target, issue: &Issue) -> bool {
@@ -133,7 +185,9 @@ impl Verifier {
     }
 
     pub(crate) fn judge_pick(&self) -> Option<Pick> {
-        open_or_first(self.judge.as_ref(), self.judge_picks())
+        let mut picks = self.judge_picks();
+        picks.sort_by_cached_key(|(tool, _, _)| self.resting(tool));
+        open_or_first(self.judge.as_ref(), picks)
     }
 
     pub(crate) fn judge_refusals(&self) -> Option<String> {
@@ -162,13 +216,16 @@ impl Verifier {
         let classified = match self.ask(&pick, &prompt, &cancel, parse_classified) {
             Ok(found) => found,
             Err(Unasked::Why(why)) => return failed(why),
-            Err(Unasked::Limit { answered }) => return self.limited(target, issue, answered),
+            Err(Unasked::Limit { answered }) => {
+                return self.limited(target, issue, &pick.0, answered)
+            }
         };
         let row = match classified.class {
             Class::Bug => match self.bug(target, issue, classified, others, &pick, &cancel) {
-                Some(row) => row,
-                None if self.writer_waits(target, issue) => return None,
-                None => {
+                Err(_) => return self.limited(target, issue, &pick.0, true),
+                Ok(Some(row)) => row,
+                Ok(None) if self.writer_waits(target, issue) => return None,
+                Ok(None) => {
                     let on = self
                         .store
                         .verify_settings(&target.project)
@@ -185,7 +242,7 @@ impl Verifier {
             Class::Feature | Class::Enhancement => {
                 match self.fit(target, issue, classified.class, &pick, &cancel) {
                     Some(row) => row,
-                    None => return self.limited(target, issue, true),
+                    None => return self.limited(target, issue, &pick.0, true),
                 }
             }
             Class::Other => self.row(target, issue, Class::Other, Outcome::Other, ""),

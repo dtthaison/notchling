@@ -166,7 +166,7 @@ fn a_fix_after_red_ci_is_reviewed_again_before_the_pull_request_is_ready() {
     r.wrote("h2", false);
     r.full(None);
     r.reviewed(ReviewVerdict::Merge);
-    r.published(4);
+    r.published(5);
     r.ci.enqueue(Ok(Ci::Green));
     assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Pass);
     let heads: Vec<String> = r
@@ -183,6 +183,7 @@ fn a_fix_after_red_ci_is_reviewed_again_before_the_pull_request_is_ready() {
             "push",
             "draft_pr",
             "push",
+            "draft_pr",
             "ready",
             "label:notchling:ready",
             "comment"

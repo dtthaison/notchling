@@ -740,6 +740,36 @@ fn a_moved_pull_or_a_foreign_issue_is_not_taken_over() {
 }
 
 #[test]
+fn a_later_push_rewrites_the_proof_in_the_pull_request_text() {
+    const NEXT: &str = "dddddddddddddddddddddddddddddddddddddddd";
+    let rig = Rig::new();
+    let draft = |index, proof: &ProofV1| {
+        rig.run(
+            Some(index),
+            Action::Draft {
+                branch: BRANCH,
+                title: "Fix",
+                proof,
+                summary: None,
+            },
+        )
+    };
+    let made = draft(1, &proof()).expect("draft");
+    let mut second = proof();
+    second.head = NEXT.into();
+    let told = draft(2, &second).expect("told");
+    assert_eq!(told.number, made.number);
+    let pull = rig.write.pulls().remove(0);
+    let body = pull["body"].as_str().unwrap_or_default();
+    assert!(body.contains(&format!("\"head\": \"{NEXT}\"")), "{body}");
+
+    rig.write.set_pull_head(made.number.unwrap_or(0), NEXT);
+    let acts = rig.write.acts().len();
+    draft(3, &second).expect("nothing new to say");
+    assert_eq!(rig.write.acts().len(), acts);
+}
+
+#[test]
 fn a_reused_key_for_another_target_is_refused() {
     let rig = Rig::new();
     rig.run(
