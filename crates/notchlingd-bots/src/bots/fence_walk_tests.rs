@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use super::*;
 use crate::bots_broker::tests::caller;
 use notchling_local_api::open_connection;

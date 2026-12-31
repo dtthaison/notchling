@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use super::*;
 use crate::bots_broker::tests::{caller, Tree};
 use crate::op_kinds::known_ops;

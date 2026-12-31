@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use super::*;
 use crate::bots_broker::tests::{rig, Fake, Tree};
 use crate::bots_broker::Broker;
