@@ -202,9 +202,9 @@ fn the_claude_pool_marks_the_accounts_turned_on_for_delegated_work() {
     assert_eq!(
         seen,
         vec![
-            ("a", true, false, false, Some(70.0)),
             ("b", false, true, false, Some(30.0)),
             ("c", false, false, true, Some(30.0)),
+            ("a", true, false, false, Some(70.0)),
         ]
     );
     assert_eq!(Tool::Claude.raw(), "claude");
@@ -543,15 +543,15 @@ fn an_agent_sees_only_the_claude_accounts_that_are_on_and_masked() {
     let ask = json!({"tool": "claude", "pool": true});
     let full = limits.call(DELEGATE_QUOTA_STATUS, &ask).unwrap();
     assert_eq!(full.as_array().unwrap().len(), 3);
-    assert_eq!(full[1]["id"], "b");
+    assert_eq!(full[0]["id"], "b");
     let reply = as_agent(&limits, DELEGATE_QUOTA_STATUS, ask);
     let rows = reply.as_array().unwrap();
     assert_eq!(rows.len(), 2, "{reply}");
     let id = rows[0]["id"].as_str().unwrap();
     assert!(id.starts_with("acct-"), "{id}");
-    assert_ne!(rows[0]["label"], full[1]["label"]);
+    assert_ne!(rows[0]["label"], full[0]["label"]);
     assert_eq!(rows[1]["id"], "unnamed");
-    let address = full[1]["label"].as_str().unwrap();
+    let address = full[0]["label"].as_str().unwrap();
     assert_eq!(limits.claude_named(address).as_deref(), Some(id));
     assert_eq!(limits.claude_named("b").as_deref(), Some(id));
     assert_eq!(limits.claude_named("a"), None);

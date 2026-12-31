@@ -1,4 +1,5 @@
 use super::*;
+use crate::bots_review_ports::ReviewError;
 use crate::bots_verify::head::HeadVerdict;
 use crate::bots_verify::tests::{open_range, rig_with, Rig, NOW_MS, OTHER, PROJECT, REPO};
 use crate::bots_verify::AfterVerdict;
@@ -333,4 +334,38 @@ fn an_asked_check_the_limit_refuses_at_its_turn_says_so() {
     assert_eq!(row.outcome, "failed");
     assert_eq!(row.detail, "limit_reached");
     assert_eq!(r.stored(13).unwrap().outcome, "reproduced");
+}
+
+fn no_room() -> Result<String, ReviewError> {
+    Err(ReviewError::Limit { resets_at: 9 })
+}
+
+#[test]
+fn an_asked_check_no_account_has_room_for_says_so_and_can_run_again() {
+    let r = rig_with("turn-no-account", "maintainer", true);
+    open_range(&r, &[12, 13]);
+    let target = r.target();
+    r.put_verdict(13, "reproduced", 5);
+    for number in [12, 13] {
+        r.judge.reply(no_room());
+        assert_eq!(r.verifier.start(&target, number), Ok(Place::Now));
+    }
+    r.run_jobs();
+    let row = r.stored(12).expect("a row that says why");
+    assert_eq!(row.outcome, "failed");
+    assert_eq!(row.detail, "limit_reached");
+    assert!(row.issue_hash.is_empty(), "it was not judged");
+    assert_eq!(r.stored(13).unwrap().outcome, "reproduced");
+}
+
+#[test]
+fn a_verdict_asked_for_a_pull_request_is_busy_while_no_account_has_room() {
+    for refused in [no_room(), Err(ReviewError::ReplyLimit { resets_at: 9 })] {
+        let r = rig_with("turn-head-no-account", "maintainer", false);
+        open_range(&r, &[12]);
+        r.judge.reply(refused);
+        let found = r.verifier.verify_head(&r.target(), 12);
+        assert_eq!(found, HeadVerdict::Busy);
+        assert!(r.stored(12).is_none());
+    }
 }

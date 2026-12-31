@@ -2,7 +2,7 @@ use crate::contract::{self, Failure};
 use crate::delegate_agent_view::from_session;
 use crate::delegate_claude_late::{self as claude_late, Late};
 use notchling_engine::delegate::deps::ClaudeTarget;
-use notchling_engine::delegate::options::Tool;
+use notchling_engine::delegate::options::{Tool, BOT_VARIABLE};
 use notchling_engine::delegate::outcome::Outcome;
 use notchling_engine::delegate::quota;
 use notchling_engine::delegate::switches;
@@ -215,25 +215,50 @@ fn until_heard(
     }
 }
 
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Asked {
+    pub config_dir: Option<String>,
+    pub model: Option<String>,
+    pub bot: bool,
+}
+
+impl Asked {
+    pub(crate) fn new(model: Option<String>, get: &dyn Fn(&str) -> Option<String>) -> Asked {
+        Asked {
+            config_dir: get(CONFIG_DIR),
+            model,
+            bot: get(BOT_VARIABLE).is_some_and(|set| !set.is_empty()),
+        }
+    }
+}
+
+fn claim_args(account: Option<&str>, asked: &Asked, timeout: Duration) -> Value {
+    let mut args = json!({"timeout_secs": timeout.as_secs().max(1)});
+    if let Some(account) = account {
+        args["account"] = json!(account);
+    }
+    if let Some(dir) = &asked.config_dir {
+        args["config_dir"] = json!(dir);
+    }
+    if let Some(model) = &asked.model {
+        args["model"] = json!(model);
+    }
+    if asked.bot {
+        args["bot"] = json!(true);
+    }
+    args
+}
+
 pub(crate) fn choose(
     socket: &Path,
     account: Option<&str>,
-    (config_dir, model): (Option<&str>, Option<&str>),
+    asked: &Asked,
     timeout: Duration,
 ) -> Result<ClaudeTarget, Failure> {
     let mut client =
         Client::connect_with_timeout(socket, ClientKind::Cli, env!("CARGO_PKG_VERSION"), CALL)
             .map_err(|e| Failure::from_client(Some(DELEGATE_CLAUDE_ACCOUNT), e))?;
-    let mut args = json!({"timeout_secs": timeout.as_secs().max(1)});
-    if let Some(account) = account {
-        args["account"] = json!(account);
-    }
-    if let Some(dir) = config_dir {
-        args["config_dir"] = json!(dir);
-    }
-    if let Some(model) = model {
-        args["model"] = json!(model);
-    }
+    let args = claim_args(account, asked, timeout);
     let reply = client
         .call(DELEGATE_CLAUDE_ACCOUNT, from_session(args))
         .map_err(|e| Failure::from_client(Some(DELEGATE_CLAUDE_ACCOUNT), e))?;

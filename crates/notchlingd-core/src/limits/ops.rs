@@ -295,14 +295,14 @@ impl LimitsOps {
         &self.cost
     }
 
-    #[cfg(test)]
-    pub(crate) fn with_delegate_in(mut self, data: &std::path::Path) -> LimitsOps {
+    #[cfg(any(test, feature = "testkit"))]
+    pub fn with_delegate_in(mut self, data: &std::path::Path) -> LimitsOps {
         self.delegate_claude = ClaudeDelegate::open(data.to_path_buf());
         self
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_claude_delegate(&self, source: Arc<dyn ClaudeSource>) {
+    #[cfg(any(test, feature = "testkit"))]
+    pub fn set_claude_delegate(&self, source: Arc<dyn ClaudeSource>) {
         self.delegate_claude.set_source(source);
     }
 

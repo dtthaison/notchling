@@ -182,3 +182,38 @@ fn a_bot_takes_a_free_account_when_the_first_to_reset_is_past_a_bot_cap() {
         assert_eq!(report.fired, 1, "{report:?}");
     }
 }
+
+#[test]
+fn a_bot_runs_on_the_free_main_account_while_a_helper_is_unread() {
+    let unread = || PoolAccount {
+        session: None,
+        week: None,
+        unread: true,
+        ..account("c", false, 0.0)
+    };
+    let (report, _) = tick_of(90.0, vec![account("a", true, 10.0), unread()], true);
+    assert_eq!(report.fired, 1, "{report:?}");
+    let past = resetting("b", 10.0, 72.0, 2.0);
+    let (report, _) = tick_of(90.0, vec![past, unread()], true);
+    assert_eq!(report.fired, 0, "{report:?}");
+}
+
+#[test]
+fn with_no_room_for_a_bot_the_reading_is_the_one_of_the_next_account_with_figures() {
+    let main = || account("a", true, 67.0);
+    let helper = resetting("b", 44.0, 72.0, 2.0);
+    let reading = job_reading_of(&[main(), helper], "", 0.0).expect("an account");
+    assert_eq!(
+        (reading.five_hour, reading.weekly),
+        (Some(44.0), Some(72.0))
+    );
+    let unread = PoolAccount {
+        session: None,
+        week: None,
+        unread: true,
+        ..account("c", false, 0.0)
+    };
+    let reading = job_reading_of(&[main(), unread], "", 0.0).expect("an account");
+    assert!(reading.usable);
+    assert_eq!(reading.five_hour, Some(67.0));
+}

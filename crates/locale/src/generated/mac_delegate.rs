@@ -115,6 +115,10 @@ pub mod words {
             crate::format(Text(0x8e762515), &[Arg::Str(account)])
         }
 
+        pub fn claude_account_bots_full(account: &str, session: &str, week: &str) -> String {
+            crate::format(Text(0x2096e9f0), &[Arg::Str(account), Arg::Str(session), Arg::Str(week)])
+        }
+
         pub fn claude_account_ask(account: &str) -> String {
             crate::format(Text(0xf855470d), &[Arg::Str(account)])
         }
@@ -751,6 +755,7 @@ pub(super) const MODULE: Module = Module {
         ("delegate-claude-none-on", Body::Plain("No Claude account is on for delegated work in Settings → Delegation.")),
         ("delegate-claude-account-unknown", Body::Parts(&[Part::Lit("No saved Claude account matches "), Part::Str(0), Part::Lit(".")])),
         ("delegate-claude-account-signed-out", Body::Parts(&[Part::Str(0), Part::Lit(" is signed out. Sign in to it again in Notchling.")])),
+        ("delegate-claude-account-bots-full", Body::Parts(&[Part::Str(0), Part::Lit(" has no room for a bot: bots stop at "), Part::Str(1), Part::Lit("% of an account's 5 hours or "), Part::Str(2), Part::Lit("% of its week, and wait while its use isn't known.")])),
         ("delegate-claude-account-ask", Body::Parts(&[Part::Lit("To use "), Part::Str(0), Part::Lit(" for delegated work, ask the user to turn on Use for delegated work for it in Settings → Delegation; only the user can.")])),
         ("delegate-claude-account-signed-out-ask", Body::Parts(&[Part::Lit("Ask the user to sign in to "), Part::Str(0), Part::Lit(" again in Notchling; only the user can.")])),
         ("delegate-claude-none-on-ask", Body::Plain("Ask the user to turn on Use for delegated work for a Claude account in Settings → Delegation; only the user can.")),

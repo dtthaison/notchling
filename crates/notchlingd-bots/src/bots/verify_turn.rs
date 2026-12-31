@@ -1,11 +1,9 @@
 use super::head::HeadVerdict;
 use super::stranger::Approval;
 use super::{key, lock, revision, Class, Hold, Outcome, Place, Refusal, Target, Verifier};
-use super::{GITHUB_FAILED, TRIES};
+use super::{Candidate, VerdictRow, GITHUB_FAILED, NO_ROOM, TRIES};
 use notchling_work::github::watch::RepoWatch;
 use notchling_work::github::Issue;
-
-const NO_ROOM: &str = "limit_reached";
 
 pub(super) enum Why {
     Asked,
@@ -90,23 +88,29 @@ impl Verifier {
                 return unused(HeadVerdict::Failed);
             }
         };
+        let no_room = || {
+            if matches!(why, Why::Asked | Why::Watched { .. }) && unseen() {
+                self.did_not_run(target, queued, NO_ROOM);
+            }
+            unused(HeadVerdict::Busy)
+        };
         let same = revision(&issue) == revision(queued);
         if matches!(why, Why::Watched { .. }) {
             if !same {
                 self.follow_edit(target, queued, &issue);
             }
-            return HeadVerdict::Row(Box::new(self.judge_as(target, &issue, others, false)));
+            let row = self.judge_as(target, &issue, others, false);
+            return row.map_or_else(no_room, |row| HeadVerdict::Row(Box::new(row)));
         }
         if grant.is_some_and(|g| same && !g.valid(self, target, &issue)) {
             return unused(HeadVerdict::Busy);
         }
         if !(0..TRIES).any(|_| self.admit(target, &issue, None, ticket).is_ok()) {
-            if matches!(why, Why::Asked) && unseen() {
-                self.did_not_run(target, queued, NO_ROOM);
-            }
-            return unused(HeadVerdict::Busy);
+            return no_room();
         }
-        let row = self.judge_as(target, &issue, others, grant.is_some() && same);
+        let Some(row) = self.judge_as(target, &issue, others, grant.is_some() && same) else {
+            return no_room();
+        };
         let unavailable = row.outcome == Outcome::Unverified.as_str() && self.reproducer.ready();
         let found = HeadVerdict::Row(Box::new(row));
         if same && unavailable {
@@ -114,6 +118,21 @@ impl Verifier {
         } else {
             found
         }
+    }
+
+    pub(super) fn judge_as(
+        &self,
+        target: &Target,
+        issue: &Issue,
+        others: Option<Vec<Candidate>>,
+        allowed: bool,
+    ) -> Option<VerdictRow> {
+        let row = match others {
+            Some(others) => self.verify_as(target, issue, &others, allowed),
+            None => self.row(target, issue, Class::Other, Outcome::Failed, GITHUB_FAILED),
+        };
+        let waits = row.outcome == Outcome::Failed.as_str() && row.detail == NO_ROOM;
+        (!waits).then(|| self.keep(target, row))
     }
 
     fn did_not_run(&self, target: &Target, queued: &Issue, why: &str) {

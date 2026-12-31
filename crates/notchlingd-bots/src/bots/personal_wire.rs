@@ -4,6 +4,8 @@ use std::sync::Arc;
 use notchling_engine::catalog::Tool as CatalogTool;
 use notchling_engine::delegate::claude_account;
 use notchling_engine::delegate::options::Tool;
+use notchling_engine::delegate::pool::{Caps, PoolAccount};
+use notchling_engine::delegate::target::claims_account;
 use notchling_work::bots::personal::brain::{Choice, Hold};
 use notchling_work::bots::personal::turns::Spawner;
 use serde_json::Value;
@@ -124,7 +126,7 @@ pub fn bind_brain(
         judge_run,
         run.clone(),
         settings.clone(),
-        catalog.clone(),
+        (catalog.clone(), limits.clone()),
     );
     personal.bind_holds(hold_sink(
         limits.clone(),
@@ -137,7 +139,9 @@ pub fn bind_brain(
             catalog_tool(tool).and_then(|t| catalog.context_window(t, model))
         };
         let choices = pool_from(&run, role, &claude, &window)?;
-        Ok((choices, holds_wired.holds(now_ms as f64 / 1000.0)))
+        let mut holds = holds_wired.holds(now_ms as f64 / 1000.0);
+        holds.extend(holds_wired.past_caps(&choices, now_ms));
+        Ok((choices, holds))
     }));
     Some(procs)
 }
@@ -148,20 +152,25 @@ fn bind_judge(
     judge_run: Run,
     pool_run: Run,
     settings: PathBuf,
-    catalog: Arc<crate::catalog_ops::CatalogService>,
+    (catalog, limits): (
+        Arc<crate::catalog_ops::CatalogService>,
+        Arc<crate::limits_ops::LimitsOps>,
+    ),
 ) {
+    let source = HoldSource { limits };
     let pool: crate::bots_personal_judge::Pool = Arc::new(move || {
         let claude = claude_account::enabled(Some(&settings));
         let window = |tool: &str, model: &str| {
             catalog_tool(tool).and_then(|t| catalog.context_window(t, model))
         };
-        pool_from(
+        let choices = pool_from(
             &pool_run,
             crate::bots_personal_judge::JUDGE_ROLE,
             &claude,
             &window,
         )
-        .unwrap_or_default()
+        .unwrap_or_default();
+        source.with_room(choices, crate::cluster_invite::now_ms())
     });
     personal.bind_judge(crate::bots_personal_judge::delegate_judge(
         judge_run,
@@ -194,6 +203,7 @@ pub fn hold_sink(
 }
 
 pub const HIT_LABEL: &str = "bot turn";
+const LOOK_AGAIN_SECS: f64 = 300.0;
 
 pub(crate) struct HoldSource {
     pub(crate) limits: Arc<crate::limits_ops::LimitsOps>,
@@ -230,6 +240,41 @@ impl HoldSource {
             );
         }
         holds
+    }
+
+    pub(crate) fn past_caps(&self, choices: &[Choice], now_ms: i64) -> Vec<Hold> {
+        let limits = &self.limits;
+        let named = |row: PoolAccount| (limits.claude_named(&row.id), row);
+        let rows: Vec<(Option<String>, PoolAccount)> =
+            limits.claude_job_pool().into_iter().map(named).collect();
+        let now = now_ms as f64 / 1000.0;
+        let held = |c: &Choice| {
+            let public = limits.claude_named(&c.account);
+            let same = |(name, row): &&(Option<String>, PoolAccount)| {
+                row.id == c.account || (name.is_some() && *name == public)
+            };
+            let (_, row) = rows.iter().find(same)?;
+            let (tool, caps) = (tool_of(&c.tool)?, Caps::BOTS);
+            if caps.leave_room(row, tool, &c.model) {
+                return None;
+            }
+            let until = caps
+                .room_again(row, tool, &c.model, now)
+                .unwrap_or(now + LOOK_AGAIN_SECS);
+            Some(hold_of(&c.tool, &c.account, Some(&c.model), until))
+        };
+        let claims = choices.iter().filter(|c| claims_account(&c.tool));
+        claims.filter_map(held).collect()
+    }
+
+    pub(crate) fn with_room(&self, choices: Vec<Choice>, now_ms: i64) -> Vec<Choice> {
+        let held = self.past_caps(&choices, now_ms);
+        let covers = |hold: &Hold, c: &Choice| {
+            (&hold.tool, &hold.account, hold.model.as_ref())
+                == (&c.tool, &c.account, Some(&c.model))
+        };
+        let free = |c: &Choice| !held.iter().any(|hold| covers(hold, c));
+        choices.into_iter().filter(free).collect()
     }
 }
 

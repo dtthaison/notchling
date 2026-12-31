@@ -559,5 +559,9 @@ impl Notices for InboxNotices {
 }
 
 #[cfg(test)]
+#[path = "real_claude_tests.rs"]
+mod claude_tests;
+
+#[cfg(test)]
 #[path = "real_tests.rs"]
 mod tests;

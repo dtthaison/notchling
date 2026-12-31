@@ -1,6 +1,6 @@
 pub use crate::bots_merge::{Clock, Spawn};
 use crate::bots_recipe::CancelToken;
-use crate::bots_review_ports::{Delegate, Pick};
+use crate::bots_review_ports::{Delegate, Pick, ReviewError};
 use crate::bots_review_real::ROLE;
 use line::Line;
 use notchling_engine::delegate::target::may_answer_outside_text;
@@ -30,6 +30,7 @@ const GOALS_FILE: &str = "docs/goals.md";
 const OFF: &str = "off";
 const NO_PICK: &str = "no_model";
 const JUDGE_FAILED: &str = "judge_failed";
+const NO_ROOM: &str = "limit_reached";
 const UNPARSABLE: &str = "unparsable";
 const REPRO_FAILED: &str = "reproducer_failed";
 const GITHUB_FAILED: &str = "github";
@@ -415,7 +416,10 @@ impl Verifier {
             let reply = self
                 .judge
                 .ask(pick, prompt, cancel)
-                .map_err(|_| JUDGE_FAILED)?;
+                .map_err(|why| match why {
+                    ReviewError::Limit { .. } | ReviewError::ReplyLimit { .. } => NO_ROOM,
+                    _ => JUDGE_FAILED,
+                })?;
             if let Ok(found) = parse(&reply) {
                 return Ok(found);
             }
@@ -666,20 +670,6 @@ impl Verifier {
         )
     }
 
-    fn judge_as(
-        &self,
-        target: &Target,
-        issue: &Issue,
-        others: Option<Vec<Candidate>>,
-        allowed: bool,
-    ) -> VerdictRow {
-        let row = match others {
-            Some(others) => self.verify_as(target, issue, &others, allowed),
-            None => self.row(target, issue, Class::Other, Outcome::Failed, GITHUB_FAILED),
-        };
-        self.keep(target, row)
-    }
-
     fn keep(&self, target: &Target, row: VerdictRow) -> VerdictRow {
         let before = self
             .store
@@ -700,7 +690,8 @@ impl Verifier {
 
     pub fn verify_one(&self, target: &Target, number: u64) -> Result<VerdictRow, Refusal> {
         let issue = self.fetch(target, number)?;
-        Ok(self.judge_as(target, &issue, self.others(target, number), false))
+        self.judge_as(target, &issue, self.others(target, number), false)
+            .ok_or(Refusal::Busy)
     }
 
     fn claim(&self, target: &Target, number: u64, asked: bool) -> bool {

@@ -887,3 +887,26 @@ fn a_restart_repeats_no_check_that_is_done_for_an_unchanged_issue() {
     assert_eq!(r.judge.asked().len(), 2);
     assert!(state(&r).pending.is_empty());
 }
+
+#[test]
+fn a_new_issue_no_account_has_room_for_waits_and_is_judged_later() {
+    use crate::bots_review_ports::ReviewError;
+    let r = rig("watch-no-room");
+    let (w, _) = watch(&r);
+    let found = issue(5, "2026-12-01T10:00:00Z", "MEMBER");
+    serve(&r, &found);
+    let list = Value::Array(vec![found]).to_string();
+    r.github.transport().ok(LIST, &list, None);
+    r.github.transport().ok(SINCE, &list, None);
+    r.lists(&[], &[]);
+    r.judge.reply(Err(ReviewError::Limit { resets_at: 9 }));
+    assert_eq!(w.tick(NOW_MS).started.len(), 1);
+    assert!(r.stored(5).is_none(), "nothing was judged");
+    r.say(OTHER);
+    let again = w.tick(NOW_MS + 300_000);
+    assert_eq!(again.started, [(REPO.to_string(), 5)]);
+    assert_eq!(r.stored(5).expect("a verdict").outcome, "other");
+    let who = verdicts_key(PROJECT);
+    let used = r.ops.store.quota_used(&who, VERDICTS, NOW_MS).unwrap();
+    assert_eq!(used, 1, "the second try is not counted again");
+}

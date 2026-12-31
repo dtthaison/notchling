@@ -19,21 +19,43 @@ const SPREAD: f64 = 10.0;
 pub struct Caps {
     pub session: f64,
     pub week: f64,
+    pub strict: bool,
 }
 
 impl Caps {
     pub const OWN: Caps = Caps {
         session: FULL_AT,
         week: FULL_AT,
+        strict: false,
     };
     pub const BOTS: Caps = Caps {
         session: BOT_FIVE_HOUR_UNDER,
         week: BOT_WEEK_UNDER,
+        strict: true,
     };
 
     pub fn leave_room(self, account: &PoolAccount, tool: Tool, model: &str) -> bool {
         let (session, week) = account.windows(tool, model);
-        session.is_none_or(|used| used < self.session) && week.is_none_or(|used| used < self.week)
+        (!self.strict || session.or(week).is_some())
+            && session.is_none_or(|used| used < self.session)
+            && week.is_none_or(|used| used < self.week)
+    }
+
+    pub fn room_again(
+        self,
+        account: &PoolAccount,
+        tool: Tool,
+        model: &str,
+        now: f64,
+    ) -> Option<f64> {
+        let (session, week) = account.windows(tool, model);
+        let session = account
+            .resets_at
+            .filter(|at| *at > now && session.is_some_and(|used| used >= self.session));
+        let week = account
+            .week_reset(tool, model, now)
+            .filter(|_| week.is_some_and(|used| used >= self.week));
+        higher(session, week)
     }
 }
 
@@ -120,7 +142,7 @@ impl PoolAccount {
         let family = crate::cost_profile::model::family_named(model);
         self.model_weeks
             .iter()
-            .filter(|own| family == Some(own.model.as_str()))
+            .filter(|own| family.is_none_or(|family| family == own.model))
             .map(|own| own.used)
             .chain(self.week)
             .reduce(f64::max)
@@ -227,18 +249,18 @@ impl PoolAccount {
             .max_by(f64::total_cmp)
     }
 
-    pub fn usage_text(&self) -> String {
-        let text = self.limits_text();
+    pub fn usage_text(&self, tool: Tool, model: &str) -> String {
+        let text = self.limits_text(tool, model);
         if self.jobs == 0 {
             return text;
         }
         crate::words::delegate::pool_reason_jobs(&text, &self.jobs.to_string())
     }
 
-    fn limits_text(&self) -> String {
+    fn limits_text(&self, tool: Tool, model: &str) -> String {
         let percent = |v: f64| format!("{}", v.round() as i64);
         let who = self.label.as_str();
-        match (self.session, self.week) {
+        match self.windows(tool, model) {
             (Some(s), Some(w)) => {
                 crate::words::delegate::pool_usage_both(who, &percent(s), &percent(w))
             }
@@ -410,8 +432,13 @@ fn in_turns<'a>(mut queue: Vec<Waiting<'a>>, tool: Tool, model: &str) -> Vec<Wai
     queue
 }
 
-fn why_taken(first: &Waiting<'_>, queue: &[Waiting<'_>], now: f64) -> String {
-    let usage = first.account.usage_text();
+fn why_taken(
+    first: &Waiting<'_>,
+    queue: &[Waiting<'_>],
+    (tool, model): (Tool, &str),
+    now: f64,
+) -> String {
+    let usage = first.account.usage_text(tool, model);
     let by_reset = queue
         .iter()
         .any(|other| other.tier == first.tier && other.turn != first.turn);
@@ -575,7 +602,7 @@ fn rank_within(
         id: first.account.id.clone(),
         label: first.account.label.clone(),
         active: first.account.active,
-        reason: why_taken(first, &queue, now),
+        reason: why_taken(first, &queue, (tool, model), now),
         skipped,
     });
     Ranking {
@@ -635,6 +662,10 @@ pub fn settle(
 #[cfg(test)]
 #[path = "pool_reset_tests.rs"]
 mod reset_tests;
+
+#[cfg(test)]
+#[path = "pool_room_tests.rs"]
+mod room_tests;
 
 #[cfg(test)]
 #[path = "pool_tests.rs"]

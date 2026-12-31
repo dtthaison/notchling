@@ -93,7 +93,9 @@ fn a_pool_for_an_agent_masks_the_names_and_leaves_out_what_is_off() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, "acct-ana");
     assert_eq!(rows[0].label, "a***@e***.com");
-    assert!(rows[0].usage_text().starts_with("a***@e***.com"));
+    assert!(rows[0]
+        .usage_text(notchling_engine::delegate::options::Tool::Claude, "")
+        .starts_with("a***@e***.com"));
 }
 
 #[test]

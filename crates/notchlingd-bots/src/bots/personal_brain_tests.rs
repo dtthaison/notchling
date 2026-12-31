@@ -262,6 +262,14 @@ fn one_turn_at_a_time_per_conversation_and_stop_frees_it() {
 
 #[cfg(unix)]
 #[test]
+fn what_the_assistant_starts_says_a_bot_asks() {
+    let run = process_run(std::path::PathBuf::from("sh"), 20);
+    let args = ["-c", "printf %s \"$NOTCHLING_DELEGATE_BOT\""].map(String::from);
+    assert_eq!(run(&args, &|_| {}).as_deref(), Ok("1"));
+}
+
+#[cfg(unix)]
+#[test]
 fn stop_kills_the_whole_process_group() {
     let procs = Procs::default();
     let key = "conv";

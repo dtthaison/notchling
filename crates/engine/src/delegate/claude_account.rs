@@ -49,13 +49,16 @@ pub enum Refusal {
     Off(Account),
     Unknown(String),
     SignedOut(Account),
+    NoRoomForBots(Account),
 }
 
 impl Refusal {
     pub fn code(&self) -> &'static str {
         match self {
             Refusal::NoneOn | Refusal::NoneOnMore | Refusal::Off(_) => "switch_off",
-            Refusal::AllOut { .. } | Refusal::Busy { .. } => "limit_reached",
+            Refusal::AllOut { .. } | Refusal::Busy { .. } | Refusal::NoRoomForBots(_) => {
+                "limit_reached"
+            }
             Refusal::Unknown(_) => "unknown_account",
             Refusal::SignedOut(_) => "signed_out",
         }
@@ -66,7 +69,7 @@ impl Refusal {
             Refusal::NoneOn | Refusal::NoneOnMore | Refusal::Unknown(_) => {
                 crate::words::delegate::claude_none_on_ask().to_string()
             }
-            Refusal::AllOut { .. } | Refusal::Busy { .. } => {
+            Refusal::AllOut { .. } | Refusal::Busy { .. } | Refusal::NoRoomForBots(_) => {
                 crate::words::delegate::claude_all_out_ask().to_string()
             }
             Refusal::Off(a) => crate::words::delegate::claude_account_ask(&a.email),
@@ -112,6 +115,11 @@ impl Refusal {
             Refusal::Off(a) => crate::words::delegate::claude_account_off(&a.email),
             Refusal::Unknown(name) => crate::words::delegate::claude_account_unknown(name),
             Refusal::SignedOut(a) => crate::words::delegate::claude_account_signed_out(&a.email),
+            Refusal::NoRoomForBots(a) => crate::words::delegate::claude_account_bots_full(
+                &a.email,
+                &Caps::BOTS.session.to_string(),
+                &Caps::BOTS.week.to_string(),
+            ),
         }
     }
 }
@@ -138,6 +146,18 @@ fn find<'a>(accounts: &'a [Account], name: &str) -> Option<&'a Account> {
         .iter()
         .find(|a| a.id == name)
         .or_else(|| accounts.iter().find(|a| a.email.eq_ignore_ascii_case(name)))
+}
+
+pub fn in_settings_order<T>(
+    mut rows: Vec<T>,
+    enabled: &[String],
+    id_of: impl Fn(&T) -> &str,
+) -> Vec<T> {
+    rows.sort_by_key(|row| {
+        let at = enabled.iter().position(|id| id == id_of(row));
+        at.unwrap_or(enabled.len())
+    });
+    rows
 }
 
 fn seat_of(account: &Account, pool: &[PoolAccount]) -> PoolAccount {
@@ -197,25 +217,25 @@ pub fn pick_in(
             if account.needs_login {
                 return Err(Refusal::SignedOut(account.clone()));
             }
-            Ok((account.clone(), seat_of(account, pool).usage_text()))
+            let seat = seat_of(account, pool);
+            let (tool, model) = (Tool::Claude, asker.model);
+            if asker.caps.strict && !asker.caps.leave_room(&seat, tool, model) {
+                return Err(Refusal::NoRoomForBots(account.clone()));
+            }
+            Ok((account.clone(), seat.usage_text(tool, model)))
         }
         Request::Auto => {
-            let on: Vec<(usize, &Account)> = enabled
-                .iter()
-                .enumerate()
-                .filter_map(|(order, id)| {
-                    accounts
-                        .iter()
-                        .find(|a| &a.id == id && !a.needs_login)
-                        .map(|a| (order, a))
-                })
-                .collect();
+            let turned_on = |a: &&Account| enabled.contains(&a.id) && !a.needs_login;
+            let on: Vec<&Account> =
+                in_settings_order(accounts.iter().filter(turned_on).collect(), enabled, |a| {
+                    a.id.as_str()
+                });
             let more = accounts
                 .iter()
                 .any(|a| !enabled.contains(&a.id) && !a.needs_login && !is_out(&a.id));
             let earliest = || {
                 on.iter()
-                    .filter_map(|(_, a)| {
+                    .filter_map(|a| {
                         out.iter()
                             .find(|(held, _)| *held == a.id)
                             .and_then(|(_, at)| *at)
@@ -229,26 +249,22 @@ pub fn pick_in(
                     Refusal::NoneOn
                 });
             }
-            let ready: Vec<(usize, &Account)> =
-                on.iter().filter(|(_, a)| !is_out(&a.id)).copied().collect();
+            let ready: Vec<&Account> = on.iter().filter(|a| !is_out(&a.id)).copied().collect();
             if ready.is_empty() {
                 return Err(Refusal::AllOut {
                     earliest: earliest(),
                     more,
                 });
             }
-            let seats: Vec<PoolAccount> = ready
-                .iter()
-                .map(|(_, account)| seat_of(account, pool))
-                .collect();
+            let seats: Vec<PoolAccount> =
+                ready.iter().map(|account| seat_of(account, pool)).collect();
             let ranking = pool::rank_main_last(Tool::Claude, &seats, asker, now);
             match ranking.best {
                 Some(best) => {
                     let account = ready
                         .iter()
-                        .map(|(_, account)| *account)
                         .find(|account| account.id == best.id)
-                        .cloned()
+                        .map(|account| (*account).clone())
                         .ok_or(Refusal::Busy { more })?;
                     Ok((account, best.reason))
                 }
@@ -261,7 +277,7 @@ pub fn pick_in(
                         .flatten();
                     match seats.iter().position(|seat| seat.login_failed) {
                         Some(at) if earliest.is_none() => {
-                            Err(Refusal::SignedOut(ready[at].1.clone()))
+                            Err(Refusal::SignedOut(ready[at].clone()))
                         }
                         _ => Err(Refusal::AllOut { earliest, more }),
                     }

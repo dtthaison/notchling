@@ -398,7 +398,7 @@ fn the_suggestion_leaves_out_the_account_that_asks_as_the_claim_does() {
 }
 
 #[test]
-fn a_models_own_week_keeps_out_only_a_job_with_that_model() {
+fn a_models_own_week_does_not_keep_out_a_job_with_another_model() {
     let first = PoolAccount {
         model_weeks: vec![ModelWeek {
             model: "opus".into(),
@@ -408,11 +408,11 @@ fn a_models_own_week_keeps_out_only_a_job_with_that_model() {
     };
     let accounts = [first, account("c", 5.0, 5.0, Some(6.0 * DAY))];
     let taken = |model| seat(Tool::Claude, model, &accounts);
-    assert_eq!(taken("claude-opus-5-6").map(|s| s.id).as_deref(), Some("c"));
-    for model in ["", "sonnet"] {
-        let found = taken(model).map(|s| (s.id, s.reason));
-        let (id, reason) = found.unwrap_or_default();
-        assert_eq!(id, "b", "{model}");
-        assert!(reason.contains("week 30%"), "{reason}");
+    for model in ["", "claude-opus-5-6"] {
+        assert_eq!(taken(model).map(|s| s.id).as_deref(), Some("c"), "{model}");
     }
+    let found = taken("sonnet").map(|s| (s.id, s.reason));
+    let (id, reason) = found.unwrap_or_default();
+    assert_eq!(id, "b");
+    assert!(reason.contains("week 30%"), "{reason}");
 }

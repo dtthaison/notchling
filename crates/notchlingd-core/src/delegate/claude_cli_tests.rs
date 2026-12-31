@@ -5,6 +5,22 @@ fn words(list: &[&str]) -> Vec<String> {
 }
 
 #[test]
+fn a_claim_from_the_command_line_says_when_a_bot_runs_it() {
+    let sent = |set: Option<&str>| {
+        let asked = Asked::new(Some("opus".into()), &|name| {
+            set.filter(|_| name == "NOTCHLING_DELEGATE_BOT")
+                .map(String::from)
+        });
+        claim_args(Some("b"), &asked, Duration::from_secs(9))
+    };
+    let own = json!({"timeout_secs": 9, "account": "b", "model": "opus"});
+    assert_eq!(sent(None), own);
+    assert_eq!(sent(Some("")), own);
+    let bot = json!({"timeout_secs": 9, "account": "b", "model": "opus", "bot": true});
+    assert_eq!(sent(Some("1")), bot);
+}
+
+#[test]
 fn only_the_claude_tool_asks_the_daemon_for_an_account() {
     assert!(wants_claude(&words(&["claude", "--", "hi"])));
     assert!(!wants_claude(&words(&["codex", "--", "hi"])));

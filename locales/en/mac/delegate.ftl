@@ -64,6 +64,9 @@ delegate-claude-account-unknown = No saved Claude account matches { $account }.
 # Refusal when the chosen Claude account needs a new login. { $account } is the account's email.
 delegate-claude-account-signed-out = { $account } is signed out. Sign in to it again in Notchling.
 
+# Refusal when a bot names a Claude account that is past the limits for bots, or whose use isn't known. { $account } is the account's email; { $session } and { $week } are percents.
+delegate-claude-account-bots-full = { $account } has no room for a bot: bots stop at { $session }% of an account's 5 hours or { $week }% of its week, and wait while its use isn't known.
+
 # Said with the refusal, to an agent whose delegated Claude job was refused. { $account } is the account's email.
 delegate-claude-account-ask = To use { $account } for delegated work, ask the user to turn on Use for delegated work for it in Settings → Delegation; only the user can.
 

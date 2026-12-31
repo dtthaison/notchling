@@ -187,6 +187,13 @@ impl Names<'_> {
         }
     }
 
+    fn masked(&self, account: Account) -> Account {
+        Account {
+            email: self.name(&account.id, &account.email),
+            ..account
+        }
+    }
+
     pub fn refusal(&self, refusal: Refusal) -> Refusal {
         if !self.agent {
             return refusal;
@@ -198,10 +205,8 @@ impl Names<'_> {
                 more: false,
             },
             Refusal::Busy { .. } => Refusal::Busy { more: false },
-            Refusal::SignedOut(account) => Refusal::SignedOut(Account {
-                email: self.name(&account.id, &account.email),
-                ..account
-            }),
+            Refusal::SignedOut(account) => Refusal::SignedOut(self.masked(account)),
+            Refusal::NoRoomForBots(account) => Refusal::NoRoomForBots(self.masked(account)),
             other => other,
         }
     }

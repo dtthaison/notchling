@@ -332,8 +332,7 @@ impl ClaudeDelegate {
         let jobs = self.live_jobs();
         let hits = self.quota.hits(now);
         let active = source.active_id();
-        source
-            .accounts()
+        claude_account::in_settings_order(source.accounts(), &enabled, |info| &info.id)
             .into_iter()
             .map(|info| {
                 let report = reading(source, &info.id, now);

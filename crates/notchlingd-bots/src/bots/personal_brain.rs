@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use notchling_engine::delegate::options::BOT_VARIABLE;
 use notchling_engine::delegate::quota;
 use notchling_engine::delegate::real::kill_group;
 use notchling_work::bots::personal::brain::{Choice, Hold};
@@ -304,6 +305,7 @@ fn run_process(
     let mut command = std::process::Command::new(exe);
     command
         .args(args)
+        .env(BOT_VARIABLE, "1")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());

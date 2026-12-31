@@ -295,6 +295,36 @@ fn auto_and_the_pool_pick_the_same_account() {
     assert_eq!(best.unwrap().id, picked.id);
 }
 
+#[test]
+fn a_named_account_is_held_to_the_bots_caps_only_when_a_bot_asks() {
+    let past_the_cap = PoolAccount {
+        week: Some(72.0),
+        ..seat("b", 5.0, 0)
+    };
+    let unread = PoolAccount {
+        session: None,
+        ..seat("c", 0.0, 0)
+    };
+    let pool = [seat("a", 10.0, 0), past_the_cap, unread];
+    let named = |id: &str, caps: Caps| {
+        let asker = Asker { caps, ..own(None) };
+        let request = Request::Named(id.into());
+        let on = ids(&["a", "b", "c"]);
+        pick_in(&request, &all(), &on, asker, &[], &pool, 1.0)
+            .map(|(account, _)| account.id)
+            .map_err(|refusal| (refusal.code(), refusal.message()))
+    };
+    for id in ["a", "b", "c"] {
+        assert_eq!(named(id, Caps::OWN).as_deref(), Ok(id));
+    }
+    assert_eq!(named("a", Caps::BOTS).as_deref(), Ok("a"));
+    for id in ["b", "c"] {
+        let (code, message) = named(id, Caps::BOTS).unwrap_err();
+        assert_eq!(code, "limit_reached", "{id}");
+        assert!(message.contains(&format!("{id}@example.com")), "{message}");
+    }
+}
+
 fn failed(id: &str) -> PoolAccount {
     PoolAccount {
         login_failed: true,

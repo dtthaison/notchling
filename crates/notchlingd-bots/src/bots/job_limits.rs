@@ -38,16 +38,20 @@ pub fn job_reading_of(
         .copied()
         .min_by(|a, b| used(a).total_cmp(&used(b)))
         .ok_or(NoAccount)?;
-    let asker = Asker {
-        caller: accounts.iter().find(|a| a.active).map(|a| a.id.as_str()),
-        model,
-        caps: Caps::BOTS,
+    let caller = accounts.iter().find(|a| a.active).map(|a| a.id.as_str());
+    let taken_under = |caps: Caps| {
+        let asker = Asker {
+            caller,
+            model,
+            caps,
+        };
+        pool::rank_main_last(Tool::Claude, accounts, asker, now)
+            .best
+            .and_then(|seat| on.iter().copied().find(|a| a.id == seat.id))
     };
-    let picked = pool::rank_main_last(Tool::Claude, accounts, asker, now)
-        .best
-        .and_then(|seat| on.iter().copied().find(|a| a.id == seat.id));
-    Ok(picked.map_or_else(
-        || without_room(least, model),
-        |account| reading_of(account, model),
-    ))
+    if let Some(account) = taken_under(Caps::BOTS) {
+        return Ok(reading_of(account, model));
+    }
+    let next = taken_under(Caps::OWN).filter(|a| a.used_for(Tool::Claude, model).is_some());
+    Ok(without_room(next.unwrap_or(least), model))
 }
