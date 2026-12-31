@@ -1,5 +1,5 @@
 use super::learn::{Learned, Special};
-use super::{choose, Amount, Decision, Host, Job, Seat, Window, Writer, DAY};
+use super::{choose, plain_usual, Amount, Decision, Host, Job, Seat, Window, Writer, DAY};
 use crate::delegate::options::Tool;
 use crate::delegate::pool::{settle, PoolAccount};
 use crate::delegate::quota::Verdict;
@@ -46,13 +46,12 @@ pub struct Score {
     pub reviews_elsewhere: u32,
     pub done: u32,
     pub open: u32,
-    pub cost: f64,
 }
 
-impl Score {
-    pub fn price(&self) -> f64 {
-        self.cost / f64::from(self.done.max(1))
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Worths {
+    Shipped,
+    Exact,
 }
 
 pub type Chooser<'a> = &'a dyn Fn(&Job, &mut [Seat], Host, f64) -> Option<(usize, usize)>;
@@ -106,19 +105,24 @@ impl Live {
         fits
     }
 
-    fn seat(&self, plan: &Plan, held: f64, running: u32) -> Seat {
+    fn seat(&self, plan: &Plan, left: f64, running: u32, worths: Worths) -> Seat {
         let window = |used: f64, whole: f64, resets_at: Option<f64>| {
             Some(Window {
                 used: used / whole * WHOLE,
                 resets_at,
-                worth: Some(whole / WHOLE),
+                worth: (worths == Worths::Exact).then_some(whole / WHOLE),
             })
+        };
+        let usual = plain_usual("").mark;
+        let held = |usual: Amount| match worths {
+            Worths::Shipped => usual.times(f64::from(running)),
+            Worths::Exact => Amount::work(left, 0.0),
         };
         Seat {
             session: window(self.session, plan.session_work, self.session_ends),
             week: window(self.week, plan.week_work, Some(self.week_ends)),
-            held_session: Amount::work(held, 0.0),
-            held_week: Amount::work(held, 0.0),
+            held_session: held(usual.in_session()),
+            held_week: held(usual.in_week()),
             running,
             ..plan.seat.clone()
         }
@@ -144,7 +148,13 @@ fn job_of(due: &Due) -> Job {
     }
 }
 
-pub fn replay(plans: &[Plan], due: &[Due], (from, to): (f64, f64), pick: Chooser<'_>) -> Score {
+pub fn replay(
+    plans: &[Plan],
+    due: &[Due],
+    (from, to): (f64, f64),
+    worths: Worths,
+    pick: Chooser<'_>,
+) -> Score {
     let mut score = Score::default();
     let mut live: Vec<Live> = plans.iter().map(Live::of).collect();
     let mut running: Vec<Running> = Vec::new();
@@ -172,7 +182,6 @@ pub fn replay(plans: &[Plan], due: &[Due], (from, to): (f64, f64), pick: Chooser
                 waiting.push(one.due);
                 continue;
             }
-            score.cost += work;
             one.left -= work;
             if one.left > f64::EPSILON {
                 still.push(one);
@@ -197,8 +206,8 @@ pub fn replay(plans: &[Plan], due: &[Due], (from, to): (f64, f64), pick: Chooser
                 .enumerate()
                 .map(|(seat, own)| {
                     let own_jobs = running.iter().filter(|one| one.seat == seat);
-                    let held = own_jobs.clone().map(|one| one.left).sum();
-                    own.seat(&plans[seat], held, own_jobs.count() as u32)
+                    let left = own_jobs.clone().map(|one| one.left).sum();
+                    own.seat(&plans[seat], left, own_jobs.count() as u32, worths)
                 })
                 .collect();
             let host = Host {
@@ -227,7 +236,7 @@ pub fn new_choice<'a>(
     main_maker: Option<&'a str>,
 ) -> impl Fn(&Job, &mut [Seat], Host, f64) -> Option<(usize, usize)> + 'a {
     move |job, seats, host, now| {
-        learned.fill(seats, kinds, main_maker);
+        learned.fill(seats, kinds, main_maker, now);
         let job = learned.job(job.clone(), seats);
         match choose(&job, seats, host, now).decision {
             Decision::Take { seat, offer, .. } => Some((seat, offer)),

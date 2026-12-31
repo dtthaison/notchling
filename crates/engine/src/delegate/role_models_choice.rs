@@ -1,25 +1,31 @@
 use super::*;
-use crate::delegate::choice::{self, Decision, Host, Job, Looked, Offer, Seat as Place, Writer};
+use crate::delegate::choice::{
+    self, Decision, Host, Job, Looked, Offer, Seat as Place, Wait, Writer,
+};
 use crate::words::delegate as words;
 
+#[path = "role_models_choice_claim.rs"]
+mod claim;
 #[path = "role_models_choice_log.rs"]
 mod log;
 #[path = "role_models_choice_say.rs"]
 mod say;
 #[path = "role_models_choice_seats.rs"]
 mod table;
+pub use claim::Claim;
 pub use say::why as why_chosen;
 pub(super) use say::{add_json, lines, Explained};
+pub(in crate::delegate) use table::chat_tool;
 use table::Table;
 
 pub const SWITCH: &str = "NOTCHLING_DELEGATE_CHOICE";
-const SWITCH_ON: &str = "new";
+pub const NEW_CHOICE: &str = "new";
 const REVIEW: &str = "review";
 const IMAGE: &str = "image";
 const WRITE: &str = "write";
 
 pub fn new_choice_is_on() -> bool {
-    std::env::var(SWITCH).is_ok_and(|value| value.trim() == SWITCH_ON)
+    std::env::var(SWITCH).is_ok_and(|value| value.trim() == NEW_CHOICE)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -81,12 +87,6 @@ fn needs_of(role: &str) -> Vec<String> {
     vec![need.to_string()]
 }
 
-fn code_model(maker: &str, deps: &Deps) -> Option<String> {
-    let tool = crate::delegate::target::of(Tool::from_name(maker)?).catalog_tool();
-    let profile = Profile::load(&deps.settings_file()?);
-    profile.cell(ProfileRole::Code, tool)?.model
-}
-
 fn writers(role: &str, ask: &Ask, deps: &Deps, table: &Table) -> Vec<Writer> {
     if !is_review(role) {
         return Vec::new();
@@ -100,15 +100,15 @@ fn writers(role: &str, ask: &Ask, deps: &Deps, table: &Table) -> Vec<Writer> {
     });
     let mut given: Vec<Writer> = named.chain(ask.written_by.iter().cloned()).collect();
     if given.is_empty() {
-        given.extend(deps.caller_tool.map(|tool| Writer {
+        given.extend(chat_tool(deps).map(|tool| Writer {
             maker: tool.raw().to_string(),
             model: None,
         }));
     }
     let mut writers: Vec<Writer> = Vec::new();
     for writer in given {
-        let model = writer.model.or_else(|| code_model(&writer.maker, deps));
-        let same: Vec<String> = model
+        let same: Vec<String> = writer
+            .model
             .iter()
             .flat_map(|author| table.models_like(author))
             .collect();
@@ -116,7 +116,7 @@ fn writers(role: &str, ask: &Ask, deps: &Deps, table: &Table) -> Vec<Writer> {
             maker: writer.maker.clone(),
             model: Some(model),
         }));
-        writers.push(Writer { model, ..writer });
+        writers.push(writer);
     }
     writers
 }
@@ -134,13 +134,10 @@ fn picks_wanted(role: &str, roles: &Roles) -> usize {
 
 fn no_room(role: &str, host: Host, decision: Decision, now: f64) -> String {
     match decision {
-        Decision::Wait {
-            host_full: true, ..
-        } => words::choice_wait_mac(&host.running.to_string()),
-        Decision::Wait {
-            until: Some(at), ..
-        } => words::choice_wait(role, &say::clock_at(at, now)),
-        Decision::Wait { until: None, .. } => words::choice_wait_job(role),
+        Decision::Wait(Wait::Host) => words::choice_wait_mac(&host.running.to_string()),
+        Decision::Wait(Wait::JobEnds) => words::choice_wait_job(role),
+        Decision::Wait(Wait::Reset(at)) => words::choice_wait(role, &say::clock_at(at, now)),
+        Decision::Wait(Wait::Unknown) => words::choice_wait_unknown(role),
         _ => format!("no model for {role}; run delegate-models"),
     }
 }
@@ -192,12 +189,17 @@ pub(super) fn find(
                 found.notes.push(words::choice_no_second(&role));
                 break;
             }
-            if let Decision::Wait { until: at, .. } = chosen.decision {
-                until = at;
+            if let Decision::Wait(Wait::Reset(at)) = chosen.decision {
+                until = Some(at);
             }
             let error = no_room(&role, host, chosen.decision, now);
-            found.room.refuse(error.clone());
+            if !chosen.looked.is_empty() {
+                found.room.refuse(error.clone());
+            }
             found.error = Some(error);
+            if choice::urgent_helps(&job, &table.places, host, now) {
+                found.notes.push(words::choice_urgent_hint().to_string());
+            }
             break;
         };
         let taken = chosen
@@ -256,3 +258,7 @@ pub(super) fn asked(role: &str, roles: &Roles, deps: &Deps, ask: &Ask) -> Found 
 #[cfg(test)]
 #[path = "role_models_choice_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "role_models_choice_table_tests.rs"]
+mod table_tests;

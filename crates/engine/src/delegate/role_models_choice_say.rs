@@ -1,4 +1,5 @@
 use super::*;
+use crate::accounts::mask_email;
 use crate::delegate::choice::{Room, Seen, Why, BUSY_AT, FULL_AT};
 use crate::limits::text::{clock, Zone};
 use crate::words::delegate as words;
@@ -47,8 +48,14 @@ pub fn why(why: Why, now: f64) -> String {
         Why::Cheaper => words::choice_why_cheaper().to_string(),
         Why::LeastUsed => words::choice_why_least_used().to_string(),
         Why::OtherMaker => words::choice_why_other_maker().to_string(),
+        Why::Marked => words::choice_why_marked().to_string(),
+        Why::Known => words::choice_why_known().to_string(),
+        Why::SparesMain => words::choice_why_spares_main().to_string(),
+        Why::Borrowed(taken) if taken.needed > 0.0 && taken.chat > 0.0 => {
+            words::choice_why_borrowed_both(&percent(taken.needed), &percent(taken.chat))
+        }
         Why::Borrowed(taken) if taken.chat > 0.0 => {
-            words::choice_why_borrowed_chat(&percent(taken.needed + taken.chat))
+            words::choice_why_borrowed_chat(&percent(taken.chat))
         }
         Why::Borrowed(taken) => words::choice_why_borrowed(&percent(taken.needed)),
     }
@@ -95,6 +102,21 @@ fn state(seen: Seen, now: f64) -> (&'static str, String, Option<f64>) {
     }
 }
 
+const SHOWN_ID: usize = 8;
+
+pub(super) fn shown_account(account: &PoolAccount) -> (String, String) {
+    let id = match account.id.contains('@') {
+        true => mask_email(&account.id),
+        false => account.id.chars().take(SHOWN_ID).collect(),
+    };
+    let label = match account.label.contains('@') {
+        true => mask_email(&account.label),
+        false if account.label == account.id => id.clone(),
+        false => account.label.clone(),
+    };
+    (id, label)
+}
+
 pub(super) fn explain(
     role: &str,
     table: &Table,
@@ -113,9 +135,7 @@ pub(super) fn explain(
                 tool: tool.raw().to_string(),
                 model: offer.model.clone(),
                 effort: offer.effort.clone(),
-                account: account
-                    .as_ref()
-                    .map(|account| (account.id.clone(), account.label.clone())),
+                account: account.as_ref().map(shown_account),
                 state,
                 reason,
                 until,

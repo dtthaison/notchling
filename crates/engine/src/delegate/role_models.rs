@@ -29,7 +29,8 @@ mod marks;
 pub use marks::{effort_lines, efforts_json, json_fields, suffix};
 #[path = "role_models_room.rs"]
 pub mod room;
-pub use chosen::{new_choice_is_on, why_chosen, Ask, SWITCH};
+pub(super) use chosen::chat_tool;
+pub use chosen::{new_choice_is_on, why_chosen, Ask, Claim, NEW_CHOICE, SWITCH};
 
 pub fn catalog_name(tool: Tool) -> &'static str {
     match tool {
@@ -337,6 +338,7 @@ struct Lives {
     quotas: Vec<(Tool, Option<AccountQuota>)>,
     pools: Vec<(Tool, Vec<PoolAccount>)>,
     off: Vec<Tool>,
+    as_marked: bool,
 }
 
 impl Lives {
@@ -899,7 +901,11 @@ pub fn models_asked(
         let _ = writeln!(out, "{}", lines.join("\n"));
         return code;
     }
-    let only_one = deps.new_choice || enabled_claude(deps).len() == 1;
+    let only_one = enabled_claude(deps).len() == 1;
+    let urgent = |tool: &str| match super::target::claims_account(tool) {
+        true if deps.new_choice && ask.urgent => " --urgent",
+        _ => "",
+    };
     let mut lines: Vec<String> = found
         .picks
         .iter()
@@ -914,7 +920,8 @@ pub fn models_asked(
                 ),
                 None => {
                     let account = account_in_line(&found, at, tool, (deps.new_choice, only_one));
-                    pick_line(tool, model, effort, account)
+                    let line = pick_line(tool, model, effort, account);
+                    format!("{line}{}", urgent(tool))
                 }
             },
         )
@@ -957,3 +964,7 @@ mod rule_tests;
 #[cfg(test)]
 #[path = "role_models_fallback_tests.rs"]
 mod fallback_tests;
+
+#[cfg(test)]
+#[path = "choice_off_tests.rs"]
+mod choice_off_tests;

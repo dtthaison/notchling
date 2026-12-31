@@ -141,6 +141,10 @@ pub trait ToolTarget: DelegateTarget {
         false
     }
 
+    fn images_spend(&self) -> &'static str {
+        ""
+    }
+
     fn run(&self, options: &Options, deps: &Deps, err: &mut dyn Write) -> Outcome;
 }
 
@@ -152,6 +156,13 @@ pub fn of(tool: Tool) -> &'static dyn ToolTarget {
         .copied()
         .find(|target| target.tool() == tool)
         .unwrap_or(TOOLS[0])
+}
+
+pub fn spends(tool: Tool, model: &str) -> &str {
+    match model.is_empty() {
+        true => of(tool).images_spend(),
+        false => model,
+    }
 }
 
 pub fn of_catalog(tool: CatalogTool) -> Option<Tool> {

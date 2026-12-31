@@ -85,6 +85,27 @@ pub fn deps(folders: &Folders, stop: Arc<AtomicBool>) -> Deps {
     }
 }
 
+pub fn deps_to_choose(catalog_file: &Path) -> Deps {
+    let nowhere = catalog_file.with_file_name("no-home");
+    let folders = Folders {
+        codex_home: nowhere.clone(),
+        antigravity: nowhere.clone(),
+        claude_json: nowhere.clone(),
+        home: nowhere,
+        path: String::new(),
+        network: false,
+        continue_after_network: false,
+        catalog_file: catalog_file.to_path_buf(),
+        quota_dir: None,
+    };
+    Deps {
+        capture: Arc::new(|_, _| None),
+        agy_binary: None,
+        new_choice: true,
+        ..deps(&folders, Arc::new(AtomicBool::new(false)))
+    }
+}
+
 pub const CAPTURE_LIMIT: usize = 4 * 1024 * 1024;
 
 const CAPTURE_GRACE: Duration = Duration::from_secs(2);

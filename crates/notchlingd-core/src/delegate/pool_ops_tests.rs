@@ -259,6 +259,9 @@ fn record_of(tool: &str, model: &str, account: &str, ended: bool, pid: u32) -> r
         branch: None,
         head: None,
         earlier: Default::default(),
+        image: false,
+        use_at_start: None,
+        use_at_end: None,
     }
 }
 

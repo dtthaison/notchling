@@ -37,6 +37,7 @@ fn offer(model: &str, roles: &[&str]) -> Offer {
         effort: String::new(),
         maker: model.split('-').next().unwrap().into(),
         roles: roles.iter().map(|r| r.to_string()).collect(),
+        ..Offer::default()
     }
 }
 
@@ -60,6 +61,7 @@ fn kinds() -> Vec<Special> {
     vec![Special {
         role: "review".into(),
         needs: Vec::new(),
+        by_another: true,
     }]
 }
 
@@ -160,7 +162,7 @@ fn a_new_user_keeps_thirty_percent_for_reviews_and_for_the_chat() {
     let mut seats = [seat("main", "red-1"), seat("other", "blue-1")];
     seats[0].main = true;
     let learned = learn(&Rows::default(), NOW);
-    learned.fill(&mut seats, &kinds(), Some("red"));
+    learned.fill(&mut seats, &kinds(), Some("red"), NOW);
     assert_eq!(seats[0].chat, Kept::Share(30.0));
     assert_eq!(seats[0].needed, Kept::Nothing);
     assert_eq!(seats[1].needed, Kept::Share(30.0));
@@ -170,7 +172,7 @@ fn a_new_user_keeps_thirty_percent_for_reviews_and_for_the_chat() {
         seat("other", "blue-1"),
         seat("third", "green-1"),
     ];
-    learned.fill(&mut three, &kinds(), Some("red"));
+    learned.fill(&mut three, &kinds(), Some("red"), NOW);
     assert_eq!(three[1].needed, Kept::Share(15.0));
     assert_eq!(three[2].needed, Kept::Share(15.0));
 }
@@ -194,7 +196,7 @@ fn reviews_are_forecast_per_day_and_shared_by_the_seats_that_can_do_them() {
     let rows = a_week_of_reviews();
     let learned = learn(&rows, NOW);
     let mut one = [seat("main", "red-1"), seat("other", "blue-1")];
-    learned.fill(&mut one, &kinds(), Some("red"));
+    learned.fill(&mut one, &kinds(), Some("red"), NOW);
     assert_eq!(one[0].needed, Kept::Nothing);
     let Kept::Daily { usual, busy } = one[1].needed else {
         panic!("{:?}", one[1].needed);
@@ -202,7 +204,7 @@ fn reviews_are_forecast_per_day_and_shared_by_the_seats_that_can_do_them() {
     assert_eq!(usual.work.map(f64::round), Some(12.0));
     assert!(busy.work >= usual.work);
     let mut two = [seat("other", "blue-1"), seat("more", "blue-1")];
-    learned.fill(&mut two, &kinds(), Some("red"));
+    learned.fill(&mut two, &kinds(), Some("red"), NOW);
     let Kept::Daily { usual: half, .. } = two[0].needed else {
         panic!("{:?}", two[0].needed);
     };
@@ -218,7 +220,7 @@ fn a_kind_of_work_the_log_never_saw_is_not_kept_for_after_a_week() {
     }
     let learned = learn(&rows, NOW);
     let mut seats = [seat("main", "red-1"), seat("other", "blue-1")];
-    learned.fill(&mut seats, &kinds(), Some("red"));
+    learned.fill(&mut seats, &kinds(), Some("red"), NOW);
     assert_eq!(seats[1].needed, Kept::Nothing);
 }
 
@@ -237,7 +239,7 @@ fn the_persons_chat_is_forecast_only_where_a_percent_has_a_known_worth() {
     let learned = learn(&rows, NOW);
     let mut seats = [seat("a", "red-1"), seat("b", "red-1")];
     seats[0].main = true;
-    learned.fill(&mut seats, &kinds(), Some("red"));
+    learned.fill(&mut seats, &kinds(), Some("red"), NOW);
     assert!(
         matches!(seats[0].chat, Kept::Daily { usual, .. } if usual.work.is_some_and(|w| w > 0.0)),
         "{:?}",
@@ -245,4 +247,25 @@ fn the_persons_chat_is_forecast_only_where_a_percent_has_a_known_worth() {
     );
     assert_eq!(seats[0].week.and_then(|week| week.worth), Some(4.0));
     assert_eq!(seats[1].chat, Kept::Nothing);
+}
+
+#[test]
+fn the_percent_a_job_takes_comes_from_the_readings_around_it() {
+    let mut rows = Rows::default();
+    for at in 0..6 {
+        let mut one = job(6.0 - f64::from(at), "code", "red-1", 0.0);
+        one.work = None;
+        rows.readings.push(reading(one.began, 10.0, 20.0));
+        rows.readings.push(reading(one.ended, 14.0, 20.5));
+        rows.jobs.push(one);
+    }
+    let usual = learn(&rows, NOW).usual("code", "red-1");
+    assert_eq!((usual.mark.session, usual.mark.week), (4.0, 0.5));
+    let mut beside = rows.jobs[0].clone();
+    beside.model = "red-2".into();
+    rows.jobs.push(beside);
+    rows.jobs.truncate(7);
+    rows.readings.truncate(10);
+    let usual = learn(&rows, NOW).usual("code", "red-1");
+    assert_eq!(usual, plain_usual("red-1"));
 }

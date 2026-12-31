@@ -18,11 +18,23 @@ delegate-choice-why-least-used = the least used
 # Why a model is picked for a review.
 delegate-choice-why-other-maker = from another provider than the writer
 
+# Why a model is picked: the user marked it for this kind of job, and the others only stand in for it.
+delegate-choice-why-marked = marked for this kind of job
+
+# Why a model is picked: how much the other accounts have used isn't known.
+delegate-choice-why-known = its use is known
+
+# Why a model is picked: the other one is on the account the person chats with.
+delegate-choice-why-spares-main = leaves your main account alone
+
 # Why a model is picked for an urgent job when no account has room to spare. { $percent } is a number of percent, like 3.
 delegate-choice-why-borrowed = urgent, so it takes { $percent }% of the week kept for reviews and images
 
 # Why a model is picked for an urgent job when only room kept for the person's own chat is left. { $percent } is a number of percent, like 3.
 delegate-choice-why-borrowed-chat = urgent, so it takes { $percent }% of the room kept for your own chat
+
+# Why a model is picked for an urgent job when it needs both kinds of kept room. { $percent } and { $chat } are numbers of percent, like 3.
+delegate-choice-why-borrowed-both = urgent, so it takes { $percent }% of the week kept for reviews and images and { $chat }% of the room kept for your own chat
 
 # Added to a reason when the time is known at which it ends. { $reason } is a reason below; { $when } is a time of day, or a weekday and a time.
 delegate-choice-until = { $reason }, resets { $when }
@@ -73,7 +85,13 @@ delegate-choice-week-short = has too little left of its week
 delegate-choice-kept = keeps { $needed }% for reviews and images and { $chat }% for your own chat
 
 # Said when no account has room for a job now. { $role } is a kind of job, like code; { $when } is a time of day, or a weekday and a time.
-delegate-choice-wait = no room for { $role } now; try again { $when }, or add --urgent
+delegate-choice-wait = no room for { $role } now; try again { $when }
+
+# Said when no account has room for a job and no time is known at which one gets room. { $role } is a kind of job, like code.
+delegate-choice-wait-unknown = no room for { $role } now, and it isn't known when there will be
+
+# Added when no account has room to spare for a job that isn't urgent, but an urgent one could start now. --urgent is typed as it is.
+delegate-choice-urgent-hint = if it can't wait, --urgent lets it use the room kept for other work
 
 # Said when no account has room for a job until a running job ends. { $role } is a kind of job, like code.
 delegate-choice-wait-job = no room for { $role } now; try again when a running job ends

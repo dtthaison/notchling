@@ -1,10 +1,12 @@
 use super::{Asker, PoolAccount, Ranking, Seat};
 use crate::delegate::choice::learn::UNKNOWN_KEPT;
 use crate::delegate::choice::{
-    choose, plain_usual, Closed, Decision, Host, Job, Kept, Offer, Seat as Place, Seen, Usual,
+    choose, plain_usual, Closed, Decision, Host, Job, Kept, Offer, Seat as Place, Seen, Usual, Wait,
 };
 use crate::delegate::options::Tool;
+use crate::delegate::record::PlanUse;
 use crate::delegate::role_models::why_chosen;
+use crate::delegate::target;
 
 const ANY: &str = "";
 
@@ -23,6 +25,18 @@ impl PoolAccount {
             .map(|at| Closed::Until(Some(at)))
     }
 
+    pub(in crate::delegate) fn plan_use(&self, tool: Tool, model: &str) -> Option<PlanUse> {
+        let model = target::spends(tool, model);
+        let [session, week] = self.both_windows(tool, model);
+        (session.is_some() || week.is_some()).then(|| PlanUse {
+            account: self.id.clone(),
+            pool: self.pool_of(tool, model),
+            session: session.map(|window| window.used),
+            week: week.map(|window| window.used),
+            chat: false,
+        })
+    }
+
     pub(in crate::delegate) fn place(
         &self,
         tool: Tool,
@@ -30,7 +44,7 @@ impl PoolAccount {
         usual: &Usual,
         now: f64,
     ) -> Place {
-        let model = offer.model.as_str();
+        let model = target::spends(tool, &offer.model);
         let [session, week] = self.both_windows(tool, model);
         let jobs = f64::from(self.jobs);
         Place {
@@ -95,7 +109,8 @@ pub(super) fn rank(tool: Tool, accounts: &[PoolAccount], asker: Asker<'_>, now: 
             };
             (Some(seat), None)
         }
-        Decision::Wait { until, .. } => (None, until),
+        Decision::Wait(Wait::Reset(at)) => (None, Some(at)),
+        Decision::Wait(_) => (None, None),
         Decision::Nobody => (None, None),
     };
     let count =

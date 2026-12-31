@@ -1,0 +1,177 @@
+$ delegate-models --for code
+agy --model gemini-4-hydrogen --effort high
+note: gemini-4-hydrogen: other-agy@example.com: 5h 24%, week 48%
+exit 0
+{
+  "role": "code",
+  "picks": [
+    {
+      "tool": "agy",
+      "model": "gemini-4-hydrogen",
+      "effort": "high",
+      "account": "other-agy",
+      "accountLabel": "other-agy@example.com",
+      "active": false,
+      "reason": "other-agy@example.com: 5h 24%, week 48%"
+    }
+  ],
+  "notes": []
+}
+exit 0
+$ delegate-models --for fix
+agy --model gemini-4-hydrogen --effort high
+note: gemini-4-hydrogen: other-agy@example.com: 5h 24%, week 48%
+exit 0
+{
+  "role": "fix",
+  "picks": [
+    {
+      "tool": "agy",
+      "model": "gemini-4-hydrogen",
+      "effort": "high",
+      "account": "other-agy",
+      "accountLabel": "other-agy@example.com",
+      "active": false,
+      "reason": "other-agy@example.com: 5h 24%, week 48%"
+    }
+  ],
+  "notes": []
+}
+exit 0
+$ delegate-models --for read
+claude --model haiku --effort medium --account auto
+note: haiku: other-claude@example.com: 5h 24%, week 48%
+exit 0
+{
+  "role": "read",
+  "picks": [
+    {
+      "tool": "claude",
+      "model": "haiku",
+      "effort": "medium",
+      "account": "other-claude",
+      "accountLabel": "other-claude@example.com",
+      "active": false,
+      "reason": "other-claude@example.com: 5h 24%, week 48%"
+    }
+  ],
+  "notes": []
+}
+exit 0
+$ delegate-models --for review
+agy --model gemini-4-hydrogen --effort high
+note: gemini-4-hydrogen: other-agy@example.com: 5h 24%, week 48%
+exit 0
+{
+  "role": "review",
+  "picks": [
+    {
+      "tool": "agy",
+      "model": "gemini-4-hydrogen",
+      "effort": "high",
+      "account": "other-agy",
+      "accountLabel": "other-agy@example.com",
+      "active": false,
+      "reason": "other-agy@example.com: 5h 24%, week 48%"
+    }
+  ],
+  "notes": []
+}
+exit 0
+$ delegate-models --for review-final
+agy --model gemini-4-hydrogen --effort high
+note: gemini-4-hydrogen: other-agy@example.com: 5h 24%, week 48%
+note: gpt-6-astra: no account has room
+exit 0
+{
+  "role": "review-final",
+  "picks": [
+    {
+      "tool": "agy",
+      "model": "gemini-4-hydrogen",
+      "effort": "high",
+      "account": "other-agy",
+      "accountLabel": "other-agy@example.com",
+      "active": false,
+      "reason": "other-agy@example.com: 5h 24%, week 48%"
+    }
+  ],
+  "notes": [
+    "gpt-6-astra: no account has room"
+  ]
+}
+exit 0
+$ delegate-models --for review-secrets
+agy --model gemini-4-hydrogen --effort high
+agy --model gemini-4-argon --effort high
+note: gemini-4-hydrogen: other-agy@example.com: 5h 24%, week 48%
+note: gemini-4-argon: other-agy@example.com: 5h 24%, week 48%
+note: gpt-6-astra: no account has room
+exit 0
+{
+  "role": "review-secrets",
+  "picks": [
+    {
+      "tool": "agy",
+      "model": "gemini-4-hydrogen",
+      "effort": "high",
+      "account": "other-agy",
+      "accountLabel": "other-agy@example.com",
+      "active": false,
+      "reason": "other-agy@example.com: 5h 24%, week 48%"
+    },
+    {
+      "tool": "agy",
+      "model": "gemini-4-argon",
+      "effort": "high",
+      "account": "other-agy",
+      "accountLabel": "other-agy@example.com",
+      "active": false,
+      "reason": "other-agy@example.com: 5h 24%, week 48%"
+    }
+  ],
+  "notes": [
+    "gpt-6-astra: no account has room"
+  ]
+}
+exit 0
+$ delegate-models --for spec-check
+agy --model gemini-4-argon --effort high
+note: gemini-4-argon: other-agy@example.com: 5h 24%, week 48%
+exit 0
+{
+  "role": "spec-check",
+  "picks": [
+    {
+      "tool": "agy",
+      "model": "gemini-4-argon",
+      "effort": "high",
+      "account": "other-agy",
+      "accountLabel": "other-agy@example.com",
+      "active": false,
+      "reason": "other-agy@example.com: 5h 24%, week 48%"
+    }
+  ],
+  "notes": []
+}
+exit 0
+$ delegate-models --for image
+no model marked for image; run delegate-models (roles in the catalog: review-final, review-secrets, review, spec-check)
+exit 1
+{
+  "role": "image",
+  "picks": [],
+  "notes": [],
+  "error": "no model marked for image; run delegate-models (roles in the catalog: review-final, review-secrets, review, spec-check)"
+}
+exit 1
+$ delegate-models --for nothing
+no model marked for nothing; run delegate-models (roles in the catalog: review-final, review-secrets, review, spec-check)
+exit 1
+{
+  "role": "nothing",
+  "picks": [],
+  "notes": [],
+  "error": "no model marked for nothing; run delegate-models (roles in the catalog: review-final, review-secrets, review, spec-check)"
+}
+exit 1

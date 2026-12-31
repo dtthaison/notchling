@@ -215,6 +215,7 @@ pub fn run(args: &[String]) -> i32 {
     deps.pool = Some(quota.clone());
     deps.quota_switch = Some(quota);
     let mut deps = checked(deps, &layout.socket);
+    deps.caller_tool = calling_tool(&layout, &folders);
     let reported = Arc::new(AtomicBool::new(false));
     let claimed = Arc::new(std::sync::Mutex::new(None));
     let last = Arc::new(std::sync::Mutex::new(None));
@@ -226,8 +227,13 @@ pub fn run(args: &[String]) -> i32 {
             let ready = std::path::Path::new(&parsed.options.folder).exists()
                 && notchling_engine::delegate::options::enter_depth(raw_depth.as_deref()).is_ok();
             if ready {
-                let asked = Asked::new(parsed.options.model.clone(), &|name| {
+                let mut asked = Asked::new(parsed.options.model.clone(), &|name| {
                     std::env::var(name).ok()
+                });
+                asked.choice = deps.new_choice.then_some(claude_delegate::ByRule {
+                    write: parsed.options.write,
+                    urgent: parsed.urgent,
+                    chat: deps.caller_tool,
                 });
                 if claude_delegate::is_auto(parsed.account.as_deref()) {
                     failover = Some((

@@ -501,6 +501,17 @@ fn main_last(
     rank_within(tool, accounts, asker, base_room, now)
 }
 
+pub(super) fn next_login(
+    tool: Tool,
+    model: &str,
+    accounts: &[PoolAccount],
+    base_room: bool,
+    now: f64,
+) -> Option<String> {
+    let best = suggestion(tool, model, accounts, base_room, now).best?;
+    Some(best.id)
+}
+
 fn suggestion(
     tool: Tool,
     model: &str,

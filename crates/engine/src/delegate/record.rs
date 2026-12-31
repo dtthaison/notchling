@@ -88,6 +88,26 @@ pub struct Delegation {
     pub head: Option<String>,
     #[serde(default, skip_serializing_if = "Earlier::is_empty")]
     pub earlier: Earlier,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub image: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_at_start: Option<PlanUse>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_at_end: Option<PlanUse>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PlanUse {
+    pub account: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub pool: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub week: Option<f64>,
+    #[serde(skip_serializing_if = "is_false")]
+    pub chat: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,6 +220,9 @@ impl Delegation {
             branch: None,
             head: None,
             earlier: Earlier::default(),
+            image: options.out.is_some(),
+            use_at_start: None,
+            use_at_end: None,
         }
     }
 
@@ -642,6 +665,17 @@ impl Recorder {
         });
     }
 
+    pub fn used_at_end(&self, read: impl FnOnce(&str, Option<&str>) -> Option<PlanUse>) {
+        let (model, account) = {
+            let record = self.record.lock().unwrap_or_else(|e| e.into_inner());
+            (record.model.clone(), record.account.clone())
+        };
+        let model = model.unwrap_or_default();
+        if let Some(seen) = read(&model, account.as_deref()) {
+            self.save(|r| r.use_at_end = Some(seen));
+        }
+    }
+
     pub fn finish(&self, outcome: &Outcome, stopped: bool, now: f64) {
         let end = end_of(outcome, stopped);
         let unnamed = outcome.model.as_deref().is_none_or(|m| m.trim().is_empty());
@@ -665,6 +699,7 @@ impl Recorder {
             if outcome.tool != super::options::Tool::Claude && outcome.account.is_some() {
                 r.account.clone_from(&outcome.account);
             }
+            r.image |= !r.write && !outcome.media.is_empty();
             r.needs_checks = end == End::Ok && outcome.needs_checks;
             r.review = outcome.review.as_ref().map(KeptReview::of);
             r.ended = Some(now);

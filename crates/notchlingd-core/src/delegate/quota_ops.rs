@@ -256,6 +256,10 @@ impl QuotaOps {
         self.rows(tool, accounts, config, None, now)
     }
 
+    pub(crate) fn codex_scope(&self) -> Option<&str> {
+        self.codex_scope.as_deref()
+    }
+
     fn scope_matches(&self, tool: Tool, scope: Option<&str>) -> bool {
         tool != Tool::Codex
             || self

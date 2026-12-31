@@ -73,6 +73,7 @@ pub struct Parsed {
     pub review_rounds: u32,
     pub stall: Option<Duration>,
     pub disk_wait: Duration,
+    pub urgent: bool,
 }
 
 pub const MAX_REVIEW_ROUNDS: u32 = 3;
@@ -96,7 +97,7 @@ fn fail<T>(message: impl Into<String>) -> Result<T, ParseError> {
     })
 }
 
-pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c|none>] [--session <id>] [--timeout <seconds>] [--stall <minutes>] [--disk-wait <seconds>] [--no-wait] [--account <id|auto>] [--reason <text>] [--no-checks] [--review-rounds <0-3>] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role> [--written-by <tool>[:<model>]] [--urgent] [--explain] [--json]";
+pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c|none>] [--session <id>] [--timeout <seconds>] [--stall <minutes>] [--disk-wait <seconds>] [--no-wait] [--account <id|auto>] [--urgent] [--reason <text>] [--no-checks] [--review-rounds <0-3>] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role> [--written-by <tool>[:<model>]] [--urgent] [--explain] [--json]";
 
 pub const MAX_REMOTE_TIMEOUT_SECS: u64 = 2_100;
 
@@ -179,6 +180,9 @@ pub fn to_args(parsed: &Parsed) -> Vec<String> {
     }
     if parsed.clean {
         list.push("--clean".to_string());
+    }
+    if parsed.urgent {
+        list.push("--urgent".to_string());
     }
     if parsed.disk_wait != Duration::from_secs(DEFAULT_DISK_WAIT_SECS) {
         list.push("--disk-wait".to_string());
@@ -276,6 +280,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
     let mut json = false;
     let mut no_checks = false;
     let mut clean = false;
+    let mut urgent = false;
     let mut commands_given = false;
     let mut review_rounds = MAX_REVIEW_ROUNDS;
     let mut account: Option<String> = None;
@@ -296,6 +301,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
             "--json" => json = true,
             "--no-checks" => no_checks = true,
             "--clean" => clean = true,
+            "--urgent" => urgent = true,
             "--no-wait" => disk_wait = Duration::ZERO,
             "--model" | "--effort" | "--folder" | "--out" | "--session" | "--timeout"
             | "--prompt-file" | "--account" | "--commands" | "--reason" | "--review-rounds"
@@ -391,6 +397,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         review_rounds,
         stall,
         disk_wait,
+        urgent,
     })
 }
 

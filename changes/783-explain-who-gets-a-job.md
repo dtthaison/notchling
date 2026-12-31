@@ -2,4 +2,4 @@
 kind: feature
 ---
 
-`notchling delegate-models --for <role> --explain` lists every model and account that could take a job, and why each was taken or left. `--written-by <tool>:<model>` names the model that wrote the code, so another one reviews it, and the skills and the cost rule no longer keep an order of tools: they ask Notchling before each job.
+`notchling delegate-models --for <role> --explain` lists every model and account that could take a job, and what a new way of choosing would say about each. The new choice itself is off: Notchling still picks as before, and the list only shows what it would do. `--written-by <tool>[:<model>]` and `--urgent` change only that list for now, and `notchling delegate --urgent` changes nothing yet. Notchling's own list of delegated jobs now also keeps how much of the plan was used before and after each job.

@@ -1,5 +1,5 @@
 use super::learn::{learn, End, JobRow, Learned, Rows, Special};
-use super::replay::{new_choice, old_choice, replay, Due, Plan, Score};
+use super::replay::{new_choice, old_choice, replay, Due, Plan, Score, Worths};
 use super::*;
 
 const START: f64 = 1_798_000_000.0;
@@ -31,6 +31,7 @@ fn offer(model: &str, maker: &str, roles: &[&str]) -> Offer {
         effort: "high".into(),
         maker: maker.into(),
         roles: roles.iter().map(|role| role.to_string()).collect(),
+        ..Offer::default()
     }
 }
 
@@ -138,32 +139,43 @@ fn learned() -> Learned {
     learn(&rows, START)
 }
 
-fn both() -> (Score, Score) {
+fn both(worths: Worths) -> (Score, Score) {
     let (plans, due) = (plans(), due());
     let span = (START, START + DAYS as f64 * DAY);
     let kinds = [Special {
         role: "review".into(),
         needs: Vec::new(),
+        by_another: true,
     }];
     let learned = learned();
-    let old = replay(&plans, &due, span, &old_choice(steps));
+    let old = replay(&plans, &due, span, worths, &old_choice(steps));
     let new = replay(
         &plans,
         &due,
         span,
+        worths,
         &new_choice(&learned, &kinds, Some("claude")),
     );
     (old, new)
 }
 
 #[test]
-fn the_new_choice_loses_less_meets_fewer_limits_and_reviews_elsewhere_more() {
-    let (old, new) = both();
+fn with_what_the_shipped_rule_knows_the_new_choice_does_better() {
+    let (old, new) = both(Worths::Shipped);
     let shown = format!("old {old:?}\nnew {new:?}");
     assert!(new.lost < old.lost, "{shown}");
     assert!(new.limits_met < old.limits_met, "{shown}");
     assert!(new.reviews_elsewhere > old.reviews_elsewhere, "{shown}");
-    assert!(new.price() <= old.price() * 1.001, "{shown}");
+    assert!(new.done >= old.done, "{shown}");
+}
+
+#[test]
+fn with_the_exact_worth_of_every_plan_the_new_choice_does_better() {
+    let (old, new) = both(Worths::Exact);
+    let shown = format!("old {old:?}\nnew {new:?}");
+    assert!(new.lost < old.lost, "{shown}");
+    assert!(new.limits_met < old.limits_met, "{shown}");
+    assert!(new.reviews_elsewhere > old.reviews_elsewhere, "{shown}");
     assert!(new.done >= old.done, "{shown}");
 }
 
@@ -186,9 +198,16 @@ fn a_replay_counts_what_a_weekly_reset_loses_and_what_a_limit_stops() {
     };
     let span = (START, START + 1.5 * DAY);
     let first = |_: &Job, _: &mut [Seat], host: Host, _: f64| (host.running == 0).then_some((0, 0));
-    let kept = replay(std::slice::from_ref(&one), &[job(5.0)], span, &first);
+    let shipped = Worths::Shipped;
+    let kept = replay(
+        std::slice::from_ref(&one),
+        &[job(5.0)],
+        span,
+        shipped,
+        &first,
+    );
     assert_eq!((kept.done, kept.limits_met, kept.lost), (1, 0, 55.0));
-    let stopped = replay(&[one], &[job(50.0)], span, &first);
+    let stopped = replay(&[one], &[job(50.0)], span, shipped, &first);
     assert_eq!(stopped.done, 0);
     assert!(stopped.limits_met > 0);
 }

@@ -658,12 +658,28 @@ pub mod delegate {
         text("delegate-choice-why-other-maker")
     }
 
+    pub fn choice_why_marked() -> &'static str {
+        text("delegate-choice-why-marked")
+    }
+
+    pub fn choice_why_known() -> &'static str {
+        text("delegate-choice-why-known")
+    }
+
+    pub fn choice_why_spares_main() -> &'static str {
+        text("delegate-choice-why-spares-main")
+    }
+
     pub fn choice_why_borrowed(percent: &str) -> String {
         say("delegate-choice-why-borrowed", &[Arg::Str(percent)])
     }
 
     pub fn choice_why_borrowed_chat(percent: &str) -> String {
         say("delegate-choice-why-borrowed-chat", &[Arg::Str(percent)])
+    }
+
+    pub fn choice_why_borrowed_both(percent: &str, chat: &str) -> String {
+        say("delegate-choice-why-borrowed-both", &[Arg::Str(percent), Arg::Str(chat)])
     }
 
     pub fn choice_until(reason: &str, when: &str) -> String {
@@ -732,6 +748,14 @@ pub mod delegate {
 
     pub fn choice_wait(role: &str, when: &str) -> String {
         say("delegate-choice-wait", &[Arg::Str(role), Arg::Str(when)])
+    }
+
+    pub fn choice_wait_unknown(role: &str) -> String {
+        say("delegate-choice-wait-unknown", &[Arg::Str(role)])
+    }
+
+    pub fn choice_urgent_hint() -> &'static str {
+        text("delegate-choice-urgent-hint")
     }
 
     pub fn choice_wait_job(role: &str) -> String {

@@ -77,6 +77,16 @@ impl fmt::Debug for Login {
     }
 }
 
+pub fn mask_email(email: &str) -> String {
+    let Some((local, domain)) = email.split_once('@') else {
+        return String::new();
+    };
+    let first: String = local.chars().take(1).collect();
+    let dom: String = domain.chars().take(1).collect();
+    let tld = domain.rsplit_once('.').map_or("", |(_, t)| t);
+    format!("{first}***@{dom}***.{tld}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

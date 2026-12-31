@@ -1,4 +1,5 @@
-use super::super::quota_tests::{codex, put, room, setup, NOW};
+pub(super) use super::super::quota_tests::NOW;
+use super::super::quota_tests::{codex, put, room, setup};
 use super::*;
 use crate::delegate::command::{models_listing, models_listing_json};
 use crate::delegate::pool::Pool;
@@ -6,7 +7,7 @@ use crate::delegate::record;
 use crate::delegate::test_support::Rig;
 use std::sync::Arc;
 
-const DAY: f64 = 86_400.0;
+pub(super) const DAY: f64 = 86_400.0;
 const PICKS: &str = "code.codex=gpt-6-sol high; code.agy=gemini-4-hydrogen high; \
                      code.claude=opus high";
 
@@ -22,7 +23,7 @@ impl Pool for Seats {
     }
 }
 
-fn account(id: &str, week: f64, resets_in_days: f64) -> PoolAccount {
+pub(super) fn account(id: &str, week: f64, resets_in_days: f64) -> PoolAccount {
     PoolAccount {
         id: id.into(),
         label: format!("{id}@example.com"),
@@ -35,7 +36,7 @@ fn account(id: &str, week: f64, resets_in_days: f64) -> PoolAccount {
     }
 }
 
-fn rig(seats: Vec<(Tool, PoolAccount)>) -> Rig {
+pub(super) fn rig(seats: Vec<(Tool, PoolAccount)>) -> Rig {
     let mut rig = setup();
     rig.deps.new_choice = true;
     rig.deps.agy_binary = Some("agy".into());
@@ -50,25 +51,27 @@ fn rig(seats: Vec<(Tool, PoolAccount)>) -> Rig {
     rig
 }
 
-fn three() -> Vec<(Tool, PoolAccount)> {
+pub(super) fn three() -> Vec<(Tool, PoolAccount)> {
     let mut main = account("main", 50.0, 1.0);
     main.active = true;
+    let mut codex = account("cx", 10.0, 5.0);
+    codex.active = true;
     vec![
         (Tool::Claude, main),
         (Tool::Claude, account("second", 10.0, 2.0)),
-        (Tool::Codex, account("cx", 10.0, 5.0)),
+        (Tool::Codex, codex),
         (Tool::Agy, account("ag", 10.0, 3.0)),
     ]
 }
 
-fn ask(rig: &Rig, args: &[&str]) -> (i32, Value) {
+pub(super) fn ask(rig: &Rig, args: &[&str]) -> (i32, Value) {
     let mut out = Vec::new();
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
     let code = models_listing_json(&args, &rig.deps, &mut out);
     (code, serde_json::from_slice(&out).unwrap_or_default())
 }
 
-fn text(rig: &Rig, args: &[&str]) -> (i32, String) {
+pub(super) fn text(rig: &Rig, args: &[&str]) -> (i32, String) {
     let mut out = Vec::new();
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
     let code = models_listing(&args, &rig.deps, &mut out);
@@ -102,13 +105,13 @@ fn code_goes_to_the_account_whose_week_is_lost_first() {
 }
 
 #[test]
-fn the_line_names_the_account_that_was_chosen() {
+fn the_line_leaves_the_claude_account_to_the_claim() {
     let mut seats = three();
     seats[0].1.week = Some(69.0);
     let (code, said) = text(&rig(seats), &["--for", "code"]);
     assert_eq!(code, 0);
     let first = said.lines().next().unwrap();
-    assert_eq!(first, "claude --model opus --effort high --account second");
+    assert_eq!(first, "claude --model opus --effort high --account auto");
     assert!(said.contains("its week resets first"), "{said}");
 }
 
@@ -117,7 +120,11 @@ fn the_line_names_another_login_only_where_a_job_can_be_given_one() {
     let first = |tool: Tool, active: bool| {
         let mut own = account("own", 10.0, 3.0);
         own.active = active;
-        let (code, said) = text(&rig(vec![(tool, own)]), &["--for", "code"]);
+        let mut out = account("out", 10.0, 3.0);
+        out.active = !active;
+        out.signed_out = true;
+        let seats = vec![(tool, out), (tool, own)];
+        let (code, said) = text(&rig(seats), &["--for", "code"]);
         assert_eq!(code, 0, "{said}");
         said.lines().next().unwrap_or_default().to_string()
     };
@@ -171,8 +178,8 @@ fn nothing_fits_says_when_to_try_again_and_an_urgent_job_borrows() {
     let mut seats = three();
     seats[0].1.week = Some(69.0);
     seats[1].1.week = Some(90.0);
-    seats[2].1.week = Some(84.0);
-    seats[3].1.week = Some(84.0);
+    seats[2].1.week = Some(75.0);
+    seats[3].1.week = Some(75.0);
     let rig = rig(seats);
     let (code, v) = ask(&rig, &["--for", "code"]);
     assert_eq!(code, 1, "{v}");
@@ -253,7 +260,12 @@ fn the_bots_get_the_same_choice_and_the_reason_when_nothing_has_room() {
     assert_eq!(full.len(), 1, "{full:?}");
 }
 
-fn job(started: f64, model: &str, write: bool, outcome: record::End) -> record::Delegation {
+pub(super) fn job(
+    started: f64,
+    model: &str,
+    write: bool,
+    outcome: record::End,
+) -> record::Delegation {
     let rig = setup();
     let mut options = rig.options(Tool::Codex, "work");
     options.write = write;

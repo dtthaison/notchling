@@ -115,6 +115,7 @@ pub fn run_with(
         Err(message) => return usage_error(err, &message),
     };
     deps.clean = parsed.clean;
+    let gauge = super::plan_use::Gauge::of(parsed.options.tool, &deps);
     if parsed
         .account
         .as_deref()
@@ -191,6 +192,8 @@ pub fn run_with(
         record.account_label = deps.claude_target.as_ref().and_then(|t| t.label());
         record.reason = reason.clone();
         record.commands_from = commands_from.clone();
+        let model = options.model.as_deref().unwrap_or_default();
+        record.use_at_start = gauge.read(model, record.account.as_deref());
         Arc::new(Recorder::start(to.dir, record, now_secs()))
     });
     deps.recorder = recorder.clone();
@@ -267,6 +270,9 @@ pub fn run_with(
             recorder.stamp(super::record::git_head(&options.folder));
         }
         recorder.finish(&outcome, stop.load(Ordering::SeqCst), now_secs());
+        if !stop.load(Ordering::SeqCst) && outcome.tool == options.tool {
+            recorder.used_at_end(|model, account| gauge.read(model, account));
+        }
     }
     if !stop.load(Ordering::SeqCst) {
         if let Some(to) = &ctx.record {

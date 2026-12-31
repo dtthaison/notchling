@@ -39,12 +39,34 @@ pub mod words {
             CHOICE_WHY_OTHER_MAKER.get()
         }
 
+        pub const CHOICE_WHY_MARKED: Text = Text(0x1a171a70);
+
+        pub fn choice_why_marked() -> &'static str {
+            CHOICE_WHY_MARKED.get()
+        }
+
+        pub const CHOICE_WHY_KNOWN: Text = Text(0x047cf2bf);
+
+        pub fn choice_why_known() -> &'static str {
+            CHOICE_WHY_KNOWN.get()
+        }
+
+        pub const CHOICE_WHY_SPARES_MAIN: Text = Text(0xdcf18e6e);
+
+        pub fn choice_why_spares_main() -> &'static str {
+            CHOICE_WHY_SPARES_MAIN.get()
+        }
+
         pub fn choice_why_borrowed(percent: &str) -> String {
             crate::format(Text(0x860bd850), &[Arg::Str(percent)])
         }
 
         pub fn choice_why_borrowed_chat(percent: &str) -> String {
             crate::format(Text(0x6e209b59), &[Arg::Str(percent)])
+        }
+
+        pub fn choice_why_borrowed_both(percent: &str, chat: &str) -> String {
+            crate::format(Text(0x220136ac), &[Arg::Str(percent), Arg::Str(chat)])
         }
 
         pub fn choice_until(reason: &str, when: &str) -> String {
@@ -139,6 +161,16 @@ pub mod words {
             crate::format(Text(0xb22d654c), &[Arg::Str(role), Arg::Str(when)])
         }
 
+        pub fn choice_wait_unknown(role: &str) -> String {
+            crate::format(Text(0xe905f2f3), &[Arg::Str(role)])
+        }
+
+        pub const CHOICE_URGENT_HINT: Text = Text(0x02e81d5a);
+
+        pub fn choice_urgent_hint() -> &'static str {
+            CHOICE_URGENT_HINT.get()
+        }
+
         pub fn choice_wait_job(role: &str) -> String {
             crate::format(Text(0xacbe605a), &[Arg::Str(role)])
         }
@@ -185,8 +217,12 @@ pub(super) const MODULE: Module = Module {
         ("delegate-choice-why-cheaper", Body::Plain("the lower price per finished job")),
         ("delegate-choice-why-least-used", Body::Plain("the least used")),
         ("delegate-choice-why-other-maker", Body::Plain("from another provider than the writer")),
+        ("delegate-choice-why-marked", Body::Plain("marked for this kind of job")),
+        ("delegate-choice-why-known", Body::Plain("its use is known")),
+        ("delegate-choice-why-spares-main", Body::Plain("leaves your main account alone")),
         ("delegate-choice-why-borrowed", Body::Parts(&[Part::Lit("urgent, so it takes "), Part::Str(0), Part::Lit("% of the week kept for reviews and images")])),
         ("delegate-choice-why-borrowed-chat", Body::Parts(&[Part::Lit("urgent, so it takes "), Part::Str(0), Part::Lit("% of the room kept for your own chat")])),
+        ("delegate-choice-why-borrowed-both", Body::Parts(&[Part::Lit("urgent, so it takes "), Part::Str(0), Part::Lit("% of the week kept for reviews and images and "), Part::Str(1), Part::Lit("% of the room kept for your own chat")])),
         ("delegate-choice-until", Body::Parts(&[Part::Str(0), Part::Lit(", resets "), Part::Str(1)])),
         ("delegate-choice-fits", Body::Plain("has room, but another goes first")),
         ("delegate-choice-cannot-do", Body::Plain("can't do this kind of job")),
@@ -203,7 +239,9 @@ pub(super) const MODULE: Module = Module {
         ("delegate-choice-session-short", Body::Plain("has too little left of its 5 hours")),
         ("delegate-choice-week-short", Body::Plain("has too little left of its week")),
         ("delegate-choice-kept", Body::Parts(&[Part::Lit("keeps "), Part::Str(0), Part::Lit("% for reviews and images and "), Part::Str(1), Part::Lit("% for your own chat")])),
-        ("delegate-choice-wait", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now; try again "), Part::Str(1), Part::Lit(", or add --urgent")])),
+        ("delegate-choice-wait", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now; try again "), Part::Str(1)])),
+        ("delegate-choice-wait-unknown", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now, and it isn't known when there will be")])),
+        ("delegate-choice-urgent-hint", Body::Plain("if it can't wait, --urgent lets it use the room kept for other work")),
         ("delegate-choice-wait-job", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now; try again when a running job ends")])),
         ("delegate-choice-wait-mac", Body::Parts(&[Part::Str(0), Part::Lit(" jobs already run on this Mac; try again when one ends")])),
         ("delegate-choice-no-second", Body::Parts(&[Part::Lit("no second model for "), Part::Str(0), Part::Lit(" has room")])),

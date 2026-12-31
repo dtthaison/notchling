@@ -1,6 +1,7 @@
 use super::room::{measure, used, week_reset};
 use super::{
-    Borrowed, Choice, Closed, Cost, Decision, Host, Job, Looked, Offer, Seat, Seen, Usual, Why,
+    Borrowed, Choice, Closed, Cost, Decision, Host, Job, Looked, Offer, Seat, Seen, Usual, Wait,
+    Why,
 };
 use crate::limits::logic::RESET_TIE;
 use std::cmp::Ordering;
@@ -9,10 +10,17 @@ pub const USUAL_SESSION: f64 = 10.0;
 pub const USUAL_WEEK: f64 = 2.0;
 const LEAST_SHARE: f64 = 0.05;
 
-struct Queued {
-    looked: usize,
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Tier {
+    unknown_main: bool,
+    stand_in: bool,
     own_maker: bool,
     unknown: bool,
+}
+
+struct Queued {
+    looked: usize,
+    tier: Tier,
     reset: Option<f64>,
     turn: usize,
     price: Option<f64>,
@@ -45,41 +53,71 @@ fn price(usual: &Usual) -> Option<f64> {
     Some(usual.middle.work? / usual.ends_well.max(LEAST_SHARE))
 }
 
-fn own_maker(job: &Job, offer: &Offer) -> bool {
-    job.written_by
-        .iter()
-        .any(|writer| writer.maker == offer.maker)
+fn made_by(maker: &str, seat: &Seat, offer: &Offer) -> bool {
+    offer.maker == maker || seat.tool == maker
 }
 
-fn wrote(job: &Job, offer: &Offer) -> Option<Seen> {
+fn tier(job: &Job, seat: &Seat, offer: &Offer) -> Tier {
+    let unknown = seat.session.is_none() && seat.week.is_none();
+    Tier {
+        unknown_main: unknown && seat.main,
+        stand_in: offer.stands_in.contains(&job.role),
+        own_maker: job
+            .written_by
+            .iter()
+            .any(|writer| writer.maker == offer.maker),
+        unknown,
+    }
+}
+
+fn wrote(job: &Job, seat: &Seat, offer: &Offer) -> Option<Seen> {
     let named = |name: &Option<String>| name.as_deref() == Some(offer.model.as_str());
     if job.written_by.iter().any(|writer| named(&writer.model)) {
         return Some(Seen::WroteIt);
     }
     job.written_by
         .iter()
-        .any(|writer| writer.model.is_none() && writer.maker == offer.maker)
+        .any(|writer| writer.model.is_none() && made_by(&writer.maker, seat, offer))
         .then_some(Seen::MayHaveWrittenIt)
 }
 
-fn closed(seat: &Seat, now: f64) -> Option<Seen> {
+pub(super) fn limit(seat: &Seat, now: f64) -> Option<Option<f64>> {
+    match seat.closed? {
+        Closed::Until(Some(at)) if at <= now => None,
+        Closed::Until(until) => Some(until),
+        Closed::Off | Closed::SignedOut => None,
+    }
+}
+
+fn shut(seat: &Seat) -> Option<Seen> {
     match seat.closed? {
         Closed::Off => Some(Seen::Off),
         Closed::SignedOut => Some(Seen::SignedOut),
-        Closed::Until(Some(at)) if at <= now => None,
-        Closed::Until(until) => Some(Seen::LimitHit(until)),
+        Closed::Until(_) => None,
+    }
+}
+
+fn behind_limit(seen: Seen, until: Option<f64>) -> Seen {
+    match (seen, seen.frees_at()) {
+        (Seen::TooBig, _) => seen,
+        (_, Some(at)) => Seen::LimitHit(until.zip(at).map(|(a, b)| a.max(b))),
+        (_, None) => Seen::LimitHit(until),
     }
 }
 
 fn look(job: &Job, seats: &[Seat], (seat, offer): (usize, usize), now: f64) -> Looked {
     let (at, taken) = (&seats[seat], &seats[seat].offers[offer]);
     let able = job.needs.iter().all(|need| at.abilities.contains(need));
-    let barred = closed(at, now)
+    let barred = shut(at)
         .or_else(|| (!able).then_some(Seen::CannotDo))
-        .or_else(|| wrote(job, taken));
+        .or_else(|| wrote(job, at, taken));
     let (seen, room) = match barred {
         Some(seen) => (seen, None),
         None => measure(job, at, &usual_of(job, &taken.model), now),
+    };
+    let (seen, room) = match limit(at, now) {
+        Some(until) if barred.is_none() => (behind_limit(seen, until), None),
+        _ => (seen, room),
     };
     Looked {
         seat,
@@ -91,18 +129,17 @@ fn look(job: &Job, seats: &[Seat], (seat, offer): (usize, usize), now: f64) -> L
 
 fn in_order(mut queue: Vec<Queued>) -> Vec<Queued> {
     let soonest = |at: Option<f64>| at.unwrap_or(f64::MAX);
-    let tier = |one: &Queued| (one.own_maker, one.unknown);
     queue.sort_by(|a, b| {
-        tier(a)
-            .cmp(&tier(b))
+        a.tier
+            .cmp(&b.tier)
             .then(soonest(a.reset).total_cmp(&soonest(b.reset)))
     });
-    let mut head: Option<((bool, bool), f64)> = None;
+    let mut head: Option<(Tier, f64)> = None;
     let mut turn = 0;
     for one in &mut queue {
         let own = soonest(one.reset);
-        if head.is_none_or(|(first, at)| first != tier(one) || own - at > RESET_TIE) {
-            head = Some((tier(one), own));
+        if head.is_none_or(|(first, at)| first != one.tier || own - at > RESET_TIE) {
+            head = Some((one.tier, own));
             turn += 1;
         }
         one.turn = turn;
@@ -133,8 +170,18 @@ fn why_first(queue: &[Queued]) -> Why {
     let Some(next) = rest.first() else {
         return Why::OnlyOne;
     };
-    if first.own_maker != next.own_maker {
+    let (own, other) = (first.tier, next.tier);
+    if own.unknown_main != other.unknown_main {
+        return Why::SparesMain;
+    }
+    if own.stand_in != other.stand_in {
+        return Why::Marked;
+    }
+    if own.own_maker != other.own_maker {
         return Why::OtherMaker;
+    }
+    if own.unknown != other.unknown {
+        return Why::Known;
     }
     if first.turn != next.turn {
         return first.reset.map_or(Why::LeastUsed, Why::ResetsFirst);
@@ -150,69 +197,78 @@ fn borrow(looked: &Looked) -> Option<Borrowed> {
         return None;
     }
     let room = looked.room?;
-    let cost = if room.week_left.is_some() {
-        room.week_cost
-    } else {
-        room.session_cost
+    let cost = match room.week_left {
+        Some(_) => room.week_cost,
+        None => room.session_cost,
     };
-    let short = (cost - room.spare?).max(0.0);
-    let needed = short.min(room.needed).min(cost);
+    let taken = (cost - room.spare?).clamp(0.0, cost);
+    let needed = taken.min(room.needed);
+    let of_session = room
+        .session_left
+        .filter(|_| room.week_left.is_some())
+        .map_or(0.0, |left| {
+            let after_chat = left - room.session_chat;
+            (room.session_cost - after_chat).clamp(0.0, room.session_cost)
+        });
     Some(Borrowed {
         needed,
-        chat: (short.min(cost) - needed).max(0.0),
+        chat: (taken - needed).max(of_session),
     })
 }
 
 fn least_taken(seats: &[Seat], looked: &[Looked], queue: &[Queued]) -> Option<(usize, Why)> {
-    let open: Vec<(usize, Borrowed, Option<f64>)> = queue
+    let open: Vec<(&Queued, Borrowed, Option<f64>)> = queue
         .iter()
         .filter_map(|one| {
             let borrowed = borrow(&looked[one.looked])?;
             let seat = &seats[looked[one.looked].seat];
             let worth = seat.week.or(seat.session).and_then(|window| window.worth);
-            Some((one.looked, borrowed, worth))
+            Some((one, borrowed, worth))
         })
         .collect();
     let in_work = open.iter().all(|(_, _, worth)| worth.is_some());
-    let size = |(_, borrowed, worth): &(usize, Borrowed, Option<f64>)| {
+    let size = |(_, borrowed, worth): &(&Queued, Borrowed, Option<f64>)| {
         let percent = borrowed.needed + borrowed.chat;
         worth
             .filter(|_| in_work)
             .map_or(percent, |worth| percent * worth)
     };
-    let from_session_chat = |(at, borrowed, _): &(usize, Borrowed, Option<f64>)| {
-        borrowed.chat > 0.0
-            || matches!(looked[*at].seen, Seen::KeptBack { needed, chat, .. }
-                if needed == 0.0 && chat > 0.0)
+    let last = |(one, borrowed, _): &(&Queued, Borrowed, Option<f64>)| {
+        (one.tier.stand_in, borrowed.chat > 0.0)
     };
     open.iter()
-        .min_by(|a, b| {
-            from_session_chat(a)
-                .cmp(&from_session_chat(b))
-                .then(size(a).total_cmp(&size(b)))
-        })
-        .map(|(at, borrowed, _)| (*at, Why::Borrowed(*borrowed)))
+        .min_by(|a, b| last(a).cmp(&last(b)).then(size(a).total_cmp(&size(b))))
+        .map(|(one, borrowed, _)| (one.looked, Why::Borrowed(*borrowed)))
 }
 
-fn next_try(looked: &[Looked]) -> Option<Option<f64>> {
-    let mut wait = false;
-    let mut soonest: Option<f64> = None;
-    for one in looked {
-        let until = match one.seen {
-            Seen::Busy | Seen::Crowded | Seen::NotKnown => None,
-            Seen::LimitHit(until)
-            | Seen::Full(until)
-            | Seen::SessionShort(until)
-            | Seen::WeekShort(until)
-            | Seen::KeptBack { until, .. } => until,
-            _ => continue,
-        };
-        wait = true;
-        if let Some(at) = until {
-            soonest = Some(soonest.map_or(at, |first| first.min(at)));
-        }
+fn next_try(looked: &[Looked]) -> Option<Wait> {
+    let after_a_job = |one: &Looked| matches!(one.seen, Seen::Busy | Seen::Crowded);
+    if looked.iter().any(after_a_job) {
+        return Some(Wait::JobEnds);
     }
-    wait.then_some(soonest)
+    let soonest = looked
+        .iter()
+        .filter_map(|one| one.seen.frees_at().flatten())
+        .reduce(f64::min);
+    if let Some(at) = soonest {
+        return Some(Wait::Reset(at));
+    }
+    looked
+        .iter()
+        .any(|one| one.seen == Seen::NotKnown || one.seen.frees_at().is_some())
+        .then_some(Wait::Unknown)
+}
+
+pub fn urgent_helps(job: &Job, seats: &[Seat], host: Host, now: f64) -> bool {
+    let takes = |job: &Job| {
+        let decision = choose(job, seats, host, now).decision;
+        matches!(decision, Decision::Take { .. })
+    };
+    let urgent = Job {
+        urgent: true,
+        ..job.clone()
+    };
+    !job.urgent && !takes(job) && takes(&urgent)
 }
 
 pub fn choose(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
@@ -239,8 +295,7 @@ pub fn choose(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
                     let offer = &seat.offers[one.offer];
                     Queued {
                         looked: at,
-                        own_maker: own_maker(job, offer),
-                        unknown: seat.session.is_none() && seat.week.is_none(),
+                        tier: tier(job, seat, offer),
                         reset: week_reset(seat, now),
                         turn: 0,
                         price: price(&usual_of(job, &offer.model)),
@@ -261,10 +316,7 @@ pub fn choose(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
     };
     if picked.is_some() && host.running >= host.most {
         return Choice {
-            decision: Decision::Wait {
-                until: None,
-                host_full: true,
-            },
+            decision: Decision::Wait(Wait::Host),
             looked,
         };
     }
@@ -277,13 +329,7 @@ pub fn choose(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
                 why,
             }
         }
-        None => match next_try(&looked) {
-            Some(until) => Decision::Wait {
-                until,
-                host_full: false,
-            },
-            None => Decision::Nobody,
-        },
+        None => next_try(&looked).map_or(Decision::Nobody, Decision::Wait),
     };
     Choice { decision, looked }
 }

@@ -3,7 +3,7 @@ mod order;
 pub mod replay;
 mod room;
 
-pub use order::{choose, plain_usual};
+pub use order::{choose, plain_usual, urgent_helps};
 pub use room::Room;
 
 pub const FULL_AT: f64 = super::pool::FULL_AT;
@@ -129,6 +129,7 @@ pub struct Offer {
     pub effort: String,
     pub maker: String,
     pub roles: Vec<String>,
+    pub stands_in: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -197,6 +198,9 @@ pub enum Why {
     Cheaper,
     LeastUsed,
     OtherMaker,
+    Marked,
+    Known,
+    SparesMain,
     Borrowed(Borrowed),
 }
 
@@ -224,6 +228,34 @@ pub enum Seen {
     },
 }
 
+impl Seen {
+    pub(super) fn frees_at(self) -> Option<Option<f64>> {
+        match self {
+            Seen::LimitHit(until)
+            | Seen::Full(until)
+            | Seen::SessionShort(until)
+            | Seen::WeekShort(until)
+            | Seen::KeptBack { until, .. } => Some(until),
+            _ => None,
+        }
+    }
+
+    fn until(self, at: Option<f64>) -> Seen {
+        match self {
+            Seen::LimitHit(_) => Seen::LimitHit(at),
+            Seen::Full(_) => Seen::Full(at),
+            Seen::SessionShort(_) => Seen::SessionShort(at),
+            Seen::WeekShort(_) => Seen::WeekShort(at),
+            Seen::KeptBack { needed, chat, .. } => Seen::KeptBack {
+                needed,
+                chat,
+                until: at,
+            },
+            other => other,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Looked {
     pub seat: usize,
@@ -233,9 +265,17 @@ pub struct Looked {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wait {
+    Host,
+    JobEnds,
+    Reset(f64),
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Decision {
     Take { seat: usize, offer: usize, why: Why },
-    Wait { until: Option<f64>, host_full: bool },
+    Wait(Wait),
     Nobody,
 }
 
@@ -248,6 +288,10 @@ pub struct Choice {
 #[cfg(test)]
 #[path = "order_tests.rs"]
 mod order_tests;
+
+#[cfg(test)]
+#[path = "rule_tests.rs"]
+mod rule_tests;
 
 #[cfg(test)]
 #[path = "learn_tests.rs"]

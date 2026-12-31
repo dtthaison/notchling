@@ -21,6 +21,20 @@ fn a_claim_from_the_command_line_says_when_a_bot_runs_it() {
 }
 
 #[test]
+fn a_claim_by_the_new_choice_says_what_the_rule_needs() {
+    let mut asked = Asked::new(None, &|_| None);
+    asked.choice = Some(ByRule {
+        write: true,
+        urgent: false,
+        chat: Some(Tool::Codex),
+    });
+    let sent = claim_args(Some("auto"), &asked, Duration::from_secs(9));
+    let wanted = json!({"timeout_secs": 9, "account": "auto", "choice": "new",
+                        "write": true, "urgent": false, "chat": "codex"});
+    assert_eq!(sent, wanted);
+}
+
+#[test]
 fn only_the_claude_tool_asks_the_daemon_for_an_account() {
     assert!(wants_claude(&words(&["claude", "--", "hi"])));
     assert!(!wants_claude(&words(&["codex", "--", "hi"])));

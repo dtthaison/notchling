@@ -34,6 +34,7 @@ fn offer(model: &str, maker: &str, roles: &[&str]) -> Offer {
         effort: "high".into(),
         maker: maker.into(),
         roles: roles.iter().map(|r| r.to_string()).collect(),
+        ..Offer::default()
     }
 }
 
@@ -184,10 +185,7 @@ fn the_model_that_wrote_the_code_never_reviews_it_even_when_only_it_is_left() {
         let choice = run(&job, &seats);
         assert_eq!(
             choice.decision,
-            Decision::Wait {
-                until: Some(NOW + 2.0 * DAY),
-                host_full: false
-            }
+            Decision::Wait(Wait::Reset(NOW + 2.0 * DAY))
         );
         assert_eq!(seen(&choice, 0), Seen::WroteIt);
         assert_eq!(seen(&choice, 1), Seen::Full(Some(NOW + 2.0 * DAY)));
@@ -246,25 +244,22 @@ fn a_job_that_can_wait_waits_for_the_next_reset_and_says_when() {
     let choice = run(&code(), &seats);
     assert_eq!(
         choice.decision,
-        Decision::Wait {
-            until: Some(NOW + 2.0 * HOUR),
-            host_full: false
-        }
+        Decision::Wait(Wait::Reset(NOW + 2.0 * HOUR))
     );
     assert_eq!(seen(&choice, 1), Seen::SessionShort(Some(NOW + 2.0 * HOUR)));
 }
 
 #[test]
 fn an_urgent_job_takes_from_the_seat_where_the_least_is_taken_away() {
-    let mut much = seat("much", "blue", 80.0, DAY);
+    let mut much = seat("much", "blue", 65.0, DAY);
     much.needed = daily(80.0, 80.0);
-    let mut little = seat("little", "green", 80.0, 5.0 * DAY);
+    let mut little = seat("little", "green", 65.0, 5.0 * DAY);
     little.needed = daily(15.0, 15.0);
-    let mut chat = seat("chat", "red", 80.0, 5.0 * DAY);
+    let mut chat = seat("chat", "red", 65.0, 5.0 * DAY);
     chat.chat = Kept::Share(18.6);
     let seats = [much, little, chat];
     let mut job = code();
-    assert!(matches!(run(&job, &seats).decision, Decision::Wait { .. }));
+    assert!(matches!(run(&job, &seats).decision, Decision::Wait(_)));
     job.urgent = true;
     let choice = run(&job, &seats);
     let (id, _, why) = taken(&choice, &seats).unwrap();
@@ -292,9 +287,9 @@ fn a_new_user_without_data_is_measured_in_percent() {
         week: plain(used, 3.0 * DAY),
         ..seat(id, maker, 0.0, DAY)
     };
-    let mut main = bare("main", "red", 65.0);
+    let mut main = bare("main", "red", 50.0);
     main.chat = Kept::Share(30.0);
-    let mut only_reviewer = bare("reviewer", "blue", 65.0);
+    let mut only_reviewer = bare("reviewer", "blue", 50.0);
     only_reviewer.needed = Kept::Share(30.0);
     let mut job = code();
     for usual in &mut job.usual {
@@ -304,13 +299,10 @@ fn a_new_user_without_data_is_measured_in_percent() {
     let mut seats = [main, only_reviewer];
     assert!(who(&job, &seats).is_some());
     for seat in &mut seats {
-        seat.week = plain(69.0, 3.0 * DAY);
+        seat.week = plain(54.0, 3.0 * DAY);
     }
     let choice = run(&job, &seats);
-    assert!(
-        matches!(choice.decision, Decision::Wait { .. }),
-        "{choice:?}"
-    );
+    assert!(matches!(choice.decision, Decision::Wait(_)), "{choice:?}");
     job.special = true;
     assert!(who(&job, &seats).is_some());
 }
@@ -321,7 +313,7 @@ fn two_jobs_started_together_see_each_other() {
         seat("first", "red", 60.0, DAY),
         seat("second", "blue", 10.0, 3.0 * DAY),
     ];
-    seats[0].session = window(65.0, 4.0 * HOUR, 0.2);
+    seats[0].session = window(68.0, 4.0 * HOUR, 1.0);
     let mut job = code();
     job.usual[0] = usual("red-1", 3.0);
     let one = run(&job, &seats);
@@ -383,13 +375,7 @@ fn the_guards_stay() {
         most: 5,
     };
     let choice = choose(&code(), &[seat("free", "red", 5.0, DAY)], host, NOW);
-    assert_eq!(
-        choice.decision,
-        Decision::Wait {
-            until: None,
-            host_full: true
-        }
-    );
+    assert_eq!(choice.decision, Decision::Wait(Wait::Host));
 }
 
 #[test]

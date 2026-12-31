@@ -1,3 +1,5 @@
+use super::order::limit;
+use super::room::is_full;
 use super::{plain_usual, Amount, Closed, Job, Kept, Seat, Usual, DAY};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -71,6 +73,7 @@ pub struct Rows {
 pub struct Special {
     pub role: String,
     pub needs: Vec<String>,
+    pub by_another: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -111,7 +114,34 @@ fn without_outliers<T>(mut samples: Vec<T>, value: impl Fn(&T) -> f64) -> Option
     Some(samples)
 }
 
-fn usual_of(model: &str, jobs: &[&JobRow]) -> Usual {
+fn rise_of(rows: &Rows, job: &JobRow) -> Option<(Option<f64>, Option<f64>)> {
+    let overlaps = |began: f64, ended: f64| began < job.ended && ended > job.began;
+    let others = rows
+        .jobs
+        .iter()
+        .filter(|other| other.account == job.account && overlaps(other.began, other.ended))
+        .count();
+    let chatted = rows
+        .chat
+        .iter()
+        .any(|chat| chat.account == job.account && overlaps(chat.began, chat.ended));
+    if others != 1 || chatted {
+        return None;
+    }
+    let read = |at: f64| {
+        rows.readings
+            .iter()
+            .find(|one| (one.at, &one.account, &one.pool) == (at, &job.account, &job.pool))
+    };
+    let (start, end) = (read(job.began)?, read(job.ended)?);
+    let rose = |start: Option<f64>, end: Option<f64>| {
+        let rose = end? - start?;
+        (rose > 0.0).then_some(rose)
+    };
+    Some((rose(start.session, end.session), rose(start.week, end.week)))
+}
+
+fn usual_of(model: &str, jobs: &[&JobRow], rows: &Rows) -> Usual {
     let mut usual = plain_usual(model);
     let works: Vec<f64> = jobs
         .iter()
@@ -121,6 +151,21 @@ fn usual_of(model: &str, jobs: &[&JobRow]) -> Usual {
     if let Some(kept) = without_outliers(works, |work| *work) {
         usual.middle.work = Some(mark(&kept, 0.5));
         usual.mark.work = Some(mark(&kept, BUSY_MARK));
+    }
+    let rises: Vec<(Option<f64>, Option<f64>)> = jobs
+        .iter()
+        .filter(|job| job.end == End::Well)
+        .filter_map(|job| rise_of(rows, job))
+        .collect();
+    let of_session = rises.iter().filter_map(|(session, _)| *session).collect();
+    if let Some(kept) = without_outliers(of_session, |rose| *rose) {
+        usual.middle.session = mark(&kept, 0.5);
+        usual.mark.session = mark(&kept, BUSY_MARK);
+    }
+    let of_week = rises.iter().filter_map(|(_, week)| *week).collect();
+    if let Some(kept) = without_outliers(of_week, |rose| *rose) {
+        usual.middle.week = mark(&kept, 0.5);
+        usual.mark.week = mark(&kept, BUSY_MARK);
     }
     let count = |end: End| jobs.iter().filter(|job| job.end == end).count();
     let (well, badly) = (count(End::Well), count(End::Badly));
@@ -269,7 +314,7 @@ pub fn learn(rows: &Rows, now: f64) -> Learned {
         usual: by_model
             .into_iter()
             .map(|(key, jobs)| {
-                let usual = usual_of(&key.1, &jobs);
+                let usual = usual_of(&key.1, &jobs, &rows);
                 (key, usual)
             })
             .collect(),
@@ -284,8 +329,10 @@ pub fn learn(rows: &Rows, now: f64) -> Learned {
     }
 }
 
-fn can_do(seat: &Seat, kind: &Special, writer: Option<&str>) -> Option<String> {
-    if matches!(seat.closed, Some(Closed::Off | Closed::SignedOut)) {
+fn can_do(seat: &Seat, kind: &Special, writer: Option<&str>, now: f64) -> Option<String> {
+    let writer = writer.filter(|_| kind.by_another);
+    let shut = matches!(seat.closed, Some(Closed::Off | Closed::SignedOut));
+    if shut || limit(seat, now).is_some() || is_full(seat, now) {
         return None;
     }
     if !kind.needs.iter().all(|need| seat.abilities.contains(need)) {
@@ -299,10 +346,14 @@ fn can_do(seat: &Seat, kind: &Special, writer: Option<&str>) -> Option<String> {
 
 impl Learned {
     pub fn usual(&self, role: &str, model: &str) -> Usual {
-        self.usual
-            .get(&(role.to_string(), model.to_string()))
-            .cloned()
-            .unwrap_or_else(|| plain_usual(model))
+        let known = |model: &str| self.usual.get(&(role.to_string(), model.to_string()));
+        known(model).or_else(|| known("")).map_or_else(
+            || plain_usual(model),
+            |usual| Usual {
+                model: model.to_string(),
+                ..usual.clone()
+            },
+        )
     }
 
     pub fn worth(&self, account: &str, pool: &str) -> (Option<f64>, Option<f64>) {
@@ -322,7 +373,7 @@ impl Learned {
         Job { usual, ..job }
     }
 
-    pub fn fill(&self, seats: &mut [Seat], kinds: &[Special], main_maker: Option<&str>) {
+    pub fn fill(&self, seats: &mut [Seat], kinds: &[Special], main_maker: Option<&str>, now: f64) {
         for seat in seats.iter_mut() {
             let (session, week) = self.worth(&seat.id, &seat.pool);
             if let Some(window) = &mut seat.session {
@@ -335,7 +386,7 @@ impl Learned {
         }
         let needed: Vec<Kept> = seats
             .iter()
-            .map(|seat| self.needed_of(seat, seats, kinds, main_maker))
+            .map(|seat| self.needed_of(seat, seats, kinds, main_maker, now))
             .collect();
         for (seat, needed) in seats.iter_mut().zip(needed) {
             seat.needed = needed;
@@ -365,31 +416,27 @@ impl Learned {
         seats: &[Seat],
         kinds: &[Special],
         main_maker: Option<&str>,
+        now: f64,
     ) -> Kept {
         let mut share = 0.0_f64;
         let mut daily: Option<(Amount, Amount)> = None;
+        let able = |kind: &Special, writer: Option<&str>| {
+            let able = |other: &&Seat| can_do(other, kind, writer, now).is_some();
+            seats.iter().filter(able).count().max(1) as f64
+        };
         for kind in kinds {
             let Some(rates) = self.special.get(&kind.role) else {
-                if !self.seen_enough && can_do(seat, kind, main_maker).is_some() {
-                    let tools: BTreeSet<&str> = seats
-                        .iter()
-                        .filter(|other| can_do(other, kind, main_maker).is_some())
-                        .map(|other| other.tool.as_str())
-                        .collect();
-                    share = share.max(UNKNOWN_KEPT / tools.len().max(1) as f64);
+                if !self.seen_enough && can_do(seat, kind, main_maker, now).is_some() {
+                    share = share.max(UNKNOWN_KEPT / able(kind, main_maker));
                 }
                 continue;
             };
             for (writer, rate) in rates {
                 let writer = writer.as_deref().or(main_maker);
-                let Some(model) = can_do(seat, kind, writer) else {
+                let Some(model) = can_do(seat, kind, writer, now) else {
                     continue;
                 };
-                let able = seats
-                    .iter()
-                    .filter(|other| can_do(other, kind, writer).is_some())
-                    .count()
-                    .max(1) as f64;
+                let able = able(kind, writer);
                 let one = self.usual(&kind.role, &model).middle.in_week();
                 let (usual, busy) = (one.times(rate.usual / able), one.times(rate.busy / able));
                 daily = Some(match daily {
