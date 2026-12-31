@@ -14,6 +14,10 @@ pub mod accounts {
         say("accounts-move-all-held", &[Arg::Str(lane), Arg::Str(names)])
     }
 
+    pub fn lane_login_kept(lane: &str) -> String {
+        say("accounts-lane-login-kept", &[Arg::Str(lane)])
+    }
+
     pub fn sessions_moving() -> &'static str {
         text("accounts-sessions-moving")
     }

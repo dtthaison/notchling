@@ -212,6 +212,9 @@ impl FakeBook {
 }
 
 impl Book for FakeBook {
+    fn main_holds(&self, raw: &str) -> bool {
+        self.with(|w| w.snap.active.as_deref() == Some(raw))
+    }
     fn signing_in(&self) -> bool {
         self.with(|w| w.signing_in)
     }

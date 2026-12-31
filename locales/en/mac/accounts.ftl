@@ -37,11 +37,82 @@ accounts-stats-paused-since = Limits not read since { $time } · { -brand-claude
 # Same as accounts-stats-paused-since, when the limits have not been read at all.
 accounts-stats-paused-unread = Limits not read yet · { -brand-claude-code } renews the login the next time it runs
 
+# Shown instead of accounts-stats-paused-since when the lane or main login of the row's account holds another account's login. /login is a { -brand-claude-code } command that signs in again; it is typed in the session's terminal and isn't translated. "Open a session" is the button accounts-open-session beside it.
+accounts-stats-paused-other = Another account is signed in there · open a session and sign in with /login in its terminal
+
 # Button beside a paused account's row: opens New Session on that account (in its lane), so Claude Code runs and renews the login. Nothing starts until the person starts it there.
 accounts-open-session = Open Session
 
-# Button in the details of a Claude Code account whose login ran out. Starts a { -brand-claude-code } session in that account's lane (or the main login) that runs /login, so the person signs in there.
+# Button in the details of a Claude Code account whose login ran out. { -brand-claude-code } renews the login; when it can't, a sign-in page opens in the browser.
 accounts-log-in = Log In
+
+## Log In
+
+# On a Claude Code account's row while Log In runs: Claude Code is asked to renew the login that ran out.
+accounts-login-working = { -brand-claude-code } is renewing the login…
+
+# On a Claude Code account's row while Log In waits for a sign-in in the browser.
+accounts-login-sign-in = Finish signing in in your browser.
+
+# What the answer to Log In says will happen next.
+accounts-login-next = { -brand-claude-code } renews the login first. A sign-in page opens only if it can't.
+
+# On a Claude Code account's row, and printed by the command line, once Log In worked.
+accounts-login-signed-in = Signed in.
+
+# Log In did not work. $why is one sentence with the reason.
+accounts-login-failed = Couldn't sign in. { $why }
+
+# The sign-in page of Log In was given up: another sign-in was started, or Accounts was turned off.
+accounts-login-cancelled = The sign-in was cancelled.
+
+# Log In ended without an answer, because something inside Notchling stopped.
+accounts-login-stopped = Log In stopped before it finished. Try again.
+
+# After a sign-in that went through, when the login still reads as run out.
+accounts-login-still-expired = The login still reads as expired. Try Log In again.
+
+# Log In needs the browser while another sign-in is already waiting there.
+accounts-login-busy = Another sign-in is open in the browser. Finish or cancel it first.
+
+# Log In was answered by another account than the row's. $got and $wanted are email addresses.
+accounts-login-wrong-account = You signed in as { $got }, but this row is { $wanted }. Nothing was changed.
+
+# Log In found another account's login in the row's lane or main login. $got and $wanted are email addresses.
+accounts-login-other-account = { $got } is signed in there, not { $wanted }. Nothing was changed.
+
+# What an agent that asked for Log In is told when another account turned up. It names nobody on purpose.
+accounts-login-other-private = It was another account. The account's row in Notchling says which.
+
+# What an agent that asked for Log In is told when the reason is only for the person at the Mac.
+accounts-login-see-row = The account's row in Notchling says why.
+
+# While Log In ran, the account was taken out of the lane or main login it was started for.
+accounts-login-moved = The account isn't in use there any more. Try again.
+
+# Log In read a working login, but the check of whose it is got no answer.
+accounts-login-owner-unknown = Couldn't check which account is signed in. Try again.
+
+# Log In needed the browser, and the Mac couldn't open the page.
+accounts-login-no-page = The sign-in page couldn't be opened. Try again.
+
+# Button on a Claude Code account's row while Log In waits for the browser: opens the same sign-in page once more.
+accounts-login-open-again = Open Page Again
+
+# Button on a Claude Code account's row while Log In waits for the browser: gives the sign-in up.
+accounts-login-cancel = Cancel Sign-In
+
+# On a Claude Code account's row whose weekly limit is used up. $when says when it resets, such as "in 2h 5m" or "Mon 3:05".
+accounts-used-up-week = Weekly limit used up · resets { $when }
+
+# Same as accounts-used-up-week, when the reset time is not known.
+accounts-used-up-week-unknown = Weekly limit used up
+
+# Same as accounts-used-up-week, for the 5-hour limit.
+accounts-used-up-session = 5-hour limit used up · resets { $when }
+
+# Same as accounts-used-up-session, when the reset time is not known.
+accounts-used-up-session-unknown = 5-hour limit used up
 
 ## Notchling Agent endpoints
 
@@ -331,6 +402,9 @@ accounts-move-all-restarted = The sessions it had stopped were started again in 
 
 # Follows the reason Move All did nothing, when a session it had stopped couldn't be started again. $names is a comma-separated list of session names.
 accounts-move-all-stay-stopped = These are stopped and couldn't be started again: { $names }. Resume them in Chat.
+
+# Why a Claude Code lane was not closed or given another account: the login in it couldn't be saved. $lane is the lane's name. "Log In" is the button on the account's row. /login is a { -brand-claude-code } command, typed in a session of that lane, and isn't translated.
+accounts-lane-login-kept = The { $lane } lane's login couldn't be saved (it may be signed in to another account), so the lane was left as it is. Use Log In on that account, or run /login in the lane.
 
 # Why a session move, Move All or removing a lane did not start: another one, or the restart of a session it would touch, is still running.
 accounts-sessions-moving = Another session move or restart is still running. Try again in a moment.

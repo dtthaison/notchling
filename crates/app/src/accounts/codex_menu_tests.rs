@@ -448,6 +448,7 @@ fn claude_menu_stays_unchanged() {
     let s = Snapshot {
         attached: true,
         claude: ClaudeList {
+            logins: Default::default(),
             on: true,
             active: Some("a1".into()),
             accounts: vec![

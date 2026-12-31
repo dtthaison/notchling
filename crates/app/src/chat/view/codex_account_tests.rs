@@ -94,6 +94,7 @@ fn snapshot(supported: bool, count: usize) -> Snapshot {
     Snapshot {
         attached: true,
         claude: ClaudeList {
+            logins: Default::default(),
             on: true,
             active: Some("c1".into()),
             accounts: vec![ClaudeAccount {

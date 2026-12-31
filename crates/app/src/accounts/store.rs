@@ -14,10 +14,10 @@ use super::agent::{parse_endpoints, parse_saved, Endpoint, Saved};
 use super::standing;
 use super::wire::{
     parse_add, parse_calm, parse_claude_list, parse_claude_usage, parse_cost, parse_errors,
-    parse_lanes, parse_lanes_reply, parse_limits, parse_move_plan, parse_move_result,
+    parse_lanes, parse_lanes_reply, parse_limits, parse_login, parse_move_plan, parse_move_result,
     parse_outcome, parse_providers, parse_usage, still_refreshing, working_ticket, AddProgress,
     Call, ClaudeList, ClaudeUsage, CodexLaneAccount, CodexSession, CostReply, Lane, LimitsStatus,
-    MovePlan, MoveResult, Outcome, ProviderList, Renewal,
+    Login, MovePlan, MoveResult, Outcome, ProviderList, Renewal,
 };
 use crate::actions::{Socket, Transport};
 use crate::chat::data::DataRoot;
@@ -402,6 +402,8 @@ impl Accounts {
                 }
             }
         }
+        let logging_in = claude.logins != self.snapshot().claude.logins
+            || claude.logins.values().any(Login::running);
         let renewing = self
             .snapshot()
             .claude_usage
@@ -409,7 +411,7 @@ impl Accounts {
             .values()
             .any(|r| *r == Renewal::Renewing);
         let claude_usage = match (sync, forced.claude.take()) {
-            (false, _) if !renewing => None,
+            (false, _) if !renewing && !logging_in => None,
             (true, Some(read)) => Some(read),
             _ => self
                 .call(&Call::limits_usage(false))
@@ -511,7 +513,23 @@ impl Accounts {
     }
 
     pub fn login_claude(&self, switches: &Switches, id: &str) -> Result<(), String> {
-        self.send(switches, &Call::accounts_login(id)).map(|_| ())
+        let reply = self.send(switches, &Call::accounts_login(id))?;
+        self.show_login(parse_login(&reply));
+        Ok(())
+    }
+
+    pub fn cancel_login_claude(&self, switches: &Switches, id: &str) -> Result<(), String> {
+        let reply = self.send(switches, &Call::accounts_login_cancel(id))?;
+        self.show_login(parse_login(&reply).filter(|(_, login)| !login.running()));
+        Ok(())
+    }
+
+    fn show_login(&self, login: Option<(String, Login)>) {
+        if let Some((account, login)) = login {
+            self.update(|s| {
+                s.claude.logins.insert(account, login);
+            });
+        }
     }
 
     pub fn remove_claude(&self, switches: &Switches, id: &str) -> Result<(), String> {

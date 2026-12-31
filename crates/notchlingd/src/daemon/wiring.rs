@@ -21,7 +21,9 @@ use crate::codex_children::CodexChildren;
 use crate::codex_ops::CodexOps;
 use crate::consent_ops::ConsentOps;
 use crate::daemon::{FirstScan, FIRST_LIST_WAIT};
-use crate::daemon_wiring_setup::{bridge_setup, outbox_ops, set_outbox_listed, shells_watch};
+use crate::daemon_wiring_setup::{
+    attach_logins, bridge_setup, outbox_ops, set_outbox_listed, shells_watch,
+};
 use crate::every_session::{EverySession, CLAUDE};
 use crate::identity::{Identifier, Launches};
 use crate::inbox_ops::InboxOps;
@@ -610,6 +612,14 @@ impl Wired {
             tapped.clone(),
         );
         providers.attach_recorder(recorder.clone());
+        attach_logins(
+            &acting,
+            &accounts,
+            claude_limits.clone(),
+            Arc::new(RealLauncher::with_claude(claude.clone())),
+            tapped.clone(),
+            layout,
+        );
         limits.set_claude(claude_limits, Arc::new(SessionJobs::new(acting.clone())));
         let codex_store = stores.codex.clone();
         limits.set_codex_store(stores.codex.clone());

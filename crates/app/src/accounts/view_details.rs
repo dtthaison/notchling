@@ -240,13 +240,20 @@ impl AccountsView {
                 .map(|g| g.0.acting(self.switches().attached))
                 .unwrap_or(crate::acting::Acting::On);
             let control = login_control(control, acting);
-            buttons = buttons.child(act(
-                "log-in",
-                t::accounts::log_in(),
-                control,
-                RowEvent::LogIn,
-                cx,
-            ));
+            let title = match row.at_page {
+                true => t::accounts::login_open_again(),
+                false => t::accounts::log_in(),
+            };
+            buttons = buttons.child(act("log-in", title, control, RowEvent::LogIn, cx));
+            if row.at_page {
+                buttons = buttons.child(act(
+                    "cancel-log-in",
+                    t::accounts::login_cancel(),
+                    control,
+                    RowEvent::CancelLogIn,
+                    cx,
+                ));
+            }
         }
         if row.paused {
             let control = Control {

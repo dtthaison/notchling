@@ -29,12 +29,12 @@ fn a_live_login_no_account_can_be_found_for_is_never_overwritten() {
 }
 
 #[derive(Default)]
-struct Stuck {
+pub(super) struct Stuck {
     call: std::sync::Mutex<Option<(&'static str, String)>>,
 }
 
 impl Stuck {
-    fn set(&self, call: Option<(&'static str, String)>) {
+    pub(super) fn set(&self, call: Option<(&'static str, String)>) {
         *self.call.lock().unwrap() = call;
     }
 }
@@ -63,7 +63,7 @@ impl crate::accounts::keychain::SecurityRunner for StuckRunner {
     }
 }
 
-fn stuck_world(tag: &str) -> (World, Arc<Stuck>) {
+pub(super) fn stuck_world(tag: &str) -> (World, Arc<Stuck>) {
     let stuck = Arc::new(Stuck::default());
     let held = stuck.clone();
     let w = World::over(tag, |chain| Arc::new(StuckRunner { chain, stuck: held }));

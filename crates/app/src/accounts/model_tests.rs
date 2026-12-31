@@ -486,3 +486,135 @@ fn a_provider_still_starting_or_ending_an_add_offers_no_switch_or_remove() {
     };
     assert!(!add.enabled);
 }
+
+fn notes_of(content: &RowContent) -> Vec<(String, bool)> {
+    match content {
+        RowContent::None => Vec::new(),
+        RowContent::Text { text, warning } => vec![(text.clone(), *warning)],
+        RowContent::Limits(groups) => groups
+            .iter()
+            .flat_map(|g| g.notes.iter().map(|n| (n.text.clone(), n.warning)))
+            .collect(),
+    }
+}
+
+fn logging_in(state: &str, message: &str) -> Snapshot {
+    let mut s = snapshot(Shown::Claude);
+    let reply = serde_json::json!({"account": "a2", "state": state, "message": message});
+    let (account, login) = crate::accounts::wire::parse_login(&reply).unwrap();
+    s.claude.logins.insert(account, login);
+    s
+}
+
+#[test]
+fn a_log_in_under_way_keeps_the_button_off_and_says_so() {
+    let s = logging_in("working", "Under way");
+    let p = page(CLAUDE_CODE, &s, &on(), false, NOW, Zone::UTC);
+    let row = &p.rows[1];
+    assert!(!row.login.as_ref().unwrap().enabled);
+    assert!(!row.at_page);
+    assert!(notes_of(&row.content).contains(&("Under way".to_owned(), false)));
+    assert!(p.rows[0].login.is_none());
+}
+
+#[test]
+fn a_log_in_waiting_for_the_browser_can_open_the_page_again_or_be_cancelled() {
+    let s = logging_in("sign_in", "Sign in there");
+    let p = page(CLAUDE_CODE, &s, &on(), false, NOW, Zone::UTC);
+    let row = &p.rows[1];
+    assert!(row.login.as_ref().unwrap().enabled);
+    assert!(row.at_page && !p.rows[0].at_page);
+    assert!(notes_of(&row.content).contains(&("Sign in there".to_owned(), false)));
+}
+
+#[test]
+fn an_old_sign_in_never_says_signed_in_on_a_row_that_is_paused_or_signed_out() {
+    let said = ("Signed in.".to_owned(), false);
+    let shows = |s: &Snapshot| {
+        let p = page(CLAUDE_CODE, s, &on(), false, NOW, Zone::UTC);
+        notes_of(&p.rows[1].content).contains(&said)
+    };
+    let s = logging_in("signed_in", "Signed in.");
+    assert!(shows(&s));
+    let mut paused = s.clone();
+    let expired = notchling_engine::limits::paused::Paused::login_expired(None);
+    paused.claude_usage.paused.insert("a2".into(), expired);
+    assert!(!shows(&paused));
+    let mut signed_out = s;
+    signed_out.claude.accounts[1].needs_login = true;
+    assert!(!shows(&signed_out));
+}
+
+#[test]
+fn a_log_in_that_ended_says_what_happened() {
+    let s = logging_in("signed_in", "Signed in.");
+    let p = page(CLAUDE_CODE, &s, &on(), false, NOW, Zone::UTC);
+    assert!(p.rows[1].login.is_none());
+    assert!(notes_of(&p.rows[1].content).contains(&("Signed in.".to_owned(), false)));
+
+    let mut s = logging_in("failed", "It did not work.");
+    let p = page(CLAUDE_CODE, &s, &on(), false, NOW, Zone::UTC);
+    let said = ("It did not work.".to_owned(), true);
+    assert!(
+        !notes_of(&p.rows[1].content).contains(&said),
+        "an old failure is not shown once the login is good"
+    );
+    s.claude.accounts[1].needs_login = true;
+    let p = page(CLAUDE_CODE, &s, &on(), false, NOW, Zone::UTC);
+    assert!(p.rows[1].login.as_ref().unwrap().enabled);
+    assert!(notes_of(&p.rows[1].content).contains(&said));
+}
+
+#[test]
+fn a_row_whose_place_holds_another_accounts_login_says_so_and_what_helps() {
+    let reason = "Another account is signed in there · open a session and sign in with /login in its terminal";
+    let paused = serde_json::json!({"reason": "login_expired", "fetched": NOW - 600.0,
+        "other_account": true});
+    let notes = |s: &Snapshot| {
+        let p = page(CLAUDE_CODE, s, &on(), false, NOW, Zone::UTC);
+        assert!(p.rows[1].paused && p.rows[1].login.is_some());
+        notes_of(&p.rows[1].content)
+    };
+    let who = "one@example.com is signed in there";
+    for renewal in [None, Some(crate::accounts::wire::Renewal::Failed)] {
+        for read in [true, false] {
+            let mut s = logging_in("failed", who);
+            let paused = serde_json::from_value(paused.clone()).unwrap();
+            s.claude_usage.paused.insert("a2".into(), paused);
+            if let Some(state) = renewal {
+                s.claude_usage.renewals.insert("a2".into(), state);
+            }
+            if !read {
+                s.claude_usage.reports.remove("a2");
+            }
+            assert!(notes(&s).contains(&(who.to_owned(), true)));
+            s.claude.logins.clear();
+            assert_eq!(notes(&s), [(reason.to_owned(), true)], "{renewal:?} {read}");
+        }
+    }
+}
+
+#[test]
+fn a_used_up_limit_says_when_it_resets() {
+    let mut s = snapshot(Shown::Claude);
+    let report = s.claude_usage.reports.get_mut("a2").unwrap();
+    let mut model = report.groups[0].bars[1].clone();
+    model.label = "Opus".into();
+    for bar in &mut report.groups[0].bars {
+        bar.percent = 100.0;
+        bar.resets_at = Some(NOW + 2.0 * 3600.0);
+    }
+    report.groups[0].bars.push(model);
+    let p = page(CLAUDE_CODE, &s, &on(), false, NOW, Zone::UTC);
+    let notes: Vec<String> = notes_of(&p.rows[1].content)
+        .into_iter()
+        .map(|n| n.0)
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            "Weekly limit used up · resets in 2h 0m",
+            "5-hour limit used up · resets in 2h 0m"
+        ]
+    );
+}

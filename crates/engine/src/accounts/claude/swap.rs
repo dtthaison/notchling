@@ -110,7 +110,7 @@ impl ClaudeAccounts {
         let profile = self.saved_profile(&heir)?;
         self.live_is_saved(&state)?;
         let old_profile = self.saved_profile(id)?;
-        self.return_login_verified(&lane)?;
+        self.return_login_verified(&state, &lane)?;
         let old_oauth = self
             .env
             .lanes

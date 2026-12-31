@@ -51,6 +51,12 @@ fn the_claude_list_and_lanes_are_read() {
     );
     assert_eq!(lanes[0].email.as_deref(), Some("ops@example.com"));
     assert_eq!(parse_claude_list(&Value::Null), ClaudeList::default());
+    assert!(list.logins.is_empty());
+    let under_way = parse_claude_list(&json!({"logins": {
+        "a1": {"state": "sign_in", "message": "Waiting"}, "a2": {"message": "no state"}}}));
+    assert_eq!(under_way.logins.len(), 1);
+    assert!(under_way.logins["a1"].running());
+    assert_eq!(under_way.logins["a1"].message, "Waiting");
 }
 
 #[test]
