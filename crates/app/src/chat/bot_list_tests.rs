@@ -105,6 +105,20 @@ fn each_conversation_row_shows_its_own_transcript() {
 }
 
 #[test]
+fn a_parked_message_says_which_account_needs_to_sign_in() {
+    let turn = serde_json::from_value(serde_json::json!({
+        "id": "t1", "text": "x", "sent": "x", "phase": "before-accept", "state": "parked",
+        "active": false, "started": 1, "configHash": "h", "soulVersion": 1,
+        "reason": "limit", "signedOut": ["home"]
+    }))
+    .expect("turn");
+    assert_eq!(
+        super::bot_list::notes(&turn, 0),
+        vec![t::delegate::seat_signed_out("home")]
+    );
+}
+
+#[test]
 fn a_brain_reads_as_its_tool_and_account() {
     use crate::bots::assistant_page::brain_label;
     assert_eq!(

@@ -8,7 +8,7 @@ pub const DEFAULT_SWITCH_AT: i64 = 95;
 pub const FRESH_FOR: f64 = 10.0 * 60.0;
 pub const IN_USE_FRESH_FOR: f64 = 15.0 * 60.0;
 pub const ROOM_BELOW: f64 = 80.0;
-const RESET_TIE: f64 = 3600.0;
+pub(crate) const RESET_TIE: f64 = 3600.0;
 pub const SWITCH_GAP: f64 = 30.0 * 60.0;
 pub const DEFAULT_BLOCK: f64 = 5.0 * 3600.0;
 

@@ -68,6 +68,7 @@ pub struct PersonalOps {
     sweep_errors: Mutex<Vec<String>>,
     skill_home: OnceLock<PathBuf>,
     notify: OnceLock<runner::Notify>,
+    closer: OnceLock<runner::Close>,
     fetched: OnceLock<runner::Fetched>,
     sender: OnceLock<Arc<dyn notchling_work::bots::personal::action_ledger::Sender>>,
     judge: OnceLock<actions_ops::Judge>,
@@ -156,6 +157,7 @@ impl PersonalOps {
             sweep_errors: Mutex::new(Vec::new()),
             skill_home: OnceLock::new(),
             notify: OnceLock::new(),
+            closer: OnceLock::new(),
             fetched: OnceLock::new(),
             broker: OnceLock::new(),
             reach: OnceLock::new(),
@@ -516,7 +518,7 @@ impl PersonalOps {
         let conv = self.conversation(&home)?;
         let now = (self.now)();
         let id = format!("t{now}-{}", st.soul_version());
-        let turn = {
+        let (turn, spare) = {
             let mut c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
             let day = now - now.rem_euclid(DAY_MS);
             if c.counted_since(day) >= def.caps.chat_turns_per_day as usize {
@@ -536,12 +538,13 @@ impl PersonalOps {
             let t = c
                 .begin_as(&id, text, &pins, now, initiator)
                 .map_err(|e| turn_refused(&e))?;
-            match picked {
+            let t = match picked.first {
                 Some((choice, moved)) => c
                     .set_brain(&t.id, &choice, turns::moved_of(&moved))
                     .map_err(|e| turn_refused(&e))?,
                 None => t,
-            }
+            };
+            (t, picked.spare)
         };
         let turn = self.with_media(&home, &conv, turn, &media)?;
         drop(held);
@@ -560,7 +563,7 @@ impl PersonalOps {
                 &job_conv,
                 spawner.as_ref(),
                 (&home, &bot),
-                &job_turn,
+                (&job_turn, &spare),
                 &clock,
                 &marks,
             );

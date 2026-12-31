@@ -1,7 +1,7 @@
 use crate::contract::{self, Failure};
 use crate::delegate_agent_view::from_session;
 use crate::delegate_agy_cli as agy_delegate;
-use crate::delegate_claude_cli as claude_delegate;
+use crate::delegate_claude_cli::{self as claude_delegate, Asked};
 use crate::delegate_claude_failover::{self as claude_failover, NoSeat};
 use crate::delegate_quota_cli::SocketQuota;
 use crate::layout::Layout;
@@ -10,6 +10,7 @@ use notchling_engine::delegate::deps::ClaudeTarget;
 use notchling_engine::delegate::followup;
 use notchling_engine::delegate::options::{Tool, DEPTH_VARIABLE};
 use notchling_engine::delegate::outcome::Outcome;
+use notchling_engine::delegate::plan_use::Plans;
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::record;
 use notchling_engine::delegate::switches;
@@ -213,31 +214,38 @@ pub fn run(args: &[String]) -> i32 {
     let mut deps = real::deps(&folders, stop.clone());
     let quota = quota_switch(&layout, &folders);
     deps.pool = Some(quota.clone());
+    deps.plans = Some(Plans::of(quota.clone()));
     deps.quota_switch = Some(quota);
     let mut deps = checked(deps, &layout.socket);
+    deps.caller_tool = calling_tool(&layout, &folders);
     let reported = Arc::new(AtomicBool::new(false));
     let claimed = Arc::new(std::sync::Mutex::new(None));
     let last = Arc::new(std::sync::Mutex::new(None));
     let started_at = std::time::Instant::now();
-    let mut failover: Option<(Vec<String>, Option<String>, Duration)> = None;
+    let mut failover: Option<(Vec<String>, Asked, Duration)> = None;
     if claude_delegate::wants_claude(args) {
         let parsed = notchling_engine::delegate::options::parse(args, &cwd, Some(&folders.home));
         if let Ok(parsed) = parsed {
             let ready = std::path::Path::new(&parsed.options.folder).exists()
                 && notchling_engine::delegate::options::enter_depth(raw_depth.as_deref()).is_ok();
             if ready {
-                let config_dir = std::env::var(claude_delegate::CONFIG_DIR).ok();
+                let mut asked = Asked::new(parsed.options.model.clone(), &|name| {
+                    std::env::var(name).ok()
+                });
+                asked.choice = deps
+                    .new_choice
+                    .then(|| claude_delegate::ByRule::of(&parsed, deps.caller_tool));
                 if claude_delegate::is_auto(parsed.account.as_deref()) {
                     failover = Some((
                         notchling_engine::delegate::options::to_args(&parsed),
-                        config_dir.clone(),
+                        asked.clone(),
                         parsed.options.timeout,
                     ));
                 }
                 match claude_delegate::choose(
                     &layout.socket,
                     parsed.account.as_deref(),
-                    config_dir.as_deref(),
+                    &asked,
                     parsed.options.timeout,
                 ) {
                     Ok(target) => {
@@ -324,23 +332,16 @@ pub fn run(args: &[String]) -> i32 {
         let last = agy_last.clone();
         let last_seen = move || last.lock().unwrap_or_else(|e| e.into_inner()).take();
         let left = || job.timeout.saturating_sub(started_at.elapsed());
-        let mut rerun =
-            |target: Option<&agy_delegate::AgyTarget>, remaining: Duration, stall: bool| {
-                let deps = agy_rerun_deps(
-                    (&layout, &folders),
-                    stop.clone(),
-                    &agy_last,
-                    target,
-                    &places,
-                )?;
-                out.clear();
-                err.clear();
-                let mut retry = claude_delegate::retry_args(&job.base, remaining);
-                if stall {
-                    retry = agy_delegate::without_session(&retry);
-                }
-                Ok(command::run(&retry, &ctx, deps, &mut out, &mut err))
-            };
+        let mut rerun = |seat: &agy_delegate::Seat, remaining: Duration, stall: bool| {
+            let deps = agy_rerun_deps((&layout, &folders), stop.clone(), &agy_last, seat, &places)?;
+            out.clear();
+            err.clear();
+            let mut retry = claude_delegate::retry_args(&job.base, remaining);
+            if stall {
+                retry = agy_delegate::without_session(&retry);
+            }
+            Ok(command::run(&retry, &ctx, deps, &mut out, &mut err))
+        };
         code = agy_delegate::follow_seat(
             &mut agy_call,
             job,
@@ -354,12 +355,12 @@ pub fn run(args: &[String]) -> i32 {
             &mut std::io::stderr(),
         );
     }
-    if let Some((base, config_dir, timeout)) = &failover {
+    if let Some((base, asked, timeout)) = &failover {
         let mut seats = CommandSeats {
             places: (&layout, &folders),
             ctx: &ctx,
             base,
-            config_dir: config_dir.as_deref(),
+            asked,
             stop: stop.clone(),
             claimed: claimed.clone(),
             reported: reported.clone(),
@@ -373,7 +374,7 @@ pub fn run(args: &[String]) -> i32 {
                 if let Some(recorded) = recorded {
                     crate::jobs_cli::delegate_end(recorded, failure.exit);
                 }
-                return failure.report(json);
+                return failure.report_with(json, &outcome_of(&text_of(out)));
             }
         }
     }
@@ -402,7 +403,7 @@ struct CommandSeats<'a> {
     places: (&'a Layout, &'a Folders),
     ctx: &'a Context<'a>,
     base: &'a [String],
-    config_dir: Option<&'a str>,
+    asked: &'a Asked,
     stop: Arc<AtomicBool>,
     claimed: Shared<ClaudeTarget>,
     reported: Arc<AtomicBool>,
@@ -422,7 +423,7 @@ impl claude_failover::Seats for CommandSeats<'_> {
 
     fn claim(&mut self, left: Duration) -> Result<ClaudeTarget, NoSeat<Failure>> {
         let socket = &self.places.0.socket;
-        claude_delegate::choose(socket, None, self.config_dir, left).map_err(|failure| {
+        claude_delegate::choose(socket, None, self.asked, left).map_err(|failure| {
             if failure.reason == "limit_reached" {
                 NoSeat::Full(failure)
             } else {
@@ -453,9 +454,7 @@ impl claude_failover::Seats for CommandSeats<'_> {
         );
         *self.claimed.lock().unwrap_or_else(|e| e.into_inner()) = Some(to.clone());
         self.reported.store(false, Ordering::SeqCst);
-        let mut deps = checked(real::deps(folders, self.stop.clone()), &layout.socket);
-        deps.quota_switch = Some(quota_switch(layout, folders));
-        deps.claude_target = Some(to);
+        let mut deps = claude_rerun_deps((layout, folders), self.stop.clone(), to);
         let socket = layout.socket.clone();
         let stopped = self.stop.clone();
         deps.claude_started = Some(Arc::new(move |target, pid| {
@@ -491,20 +490,30 @@ fn checked(
     deps
 }
 
+fn claude_rerun_deps(
+    (layout, folders): (&Layout, &Folders),
+    stop: Arc<AtomicBool>,
+    to: ClaudeTarget,
+) -> notchling_engine::delegate::deps::Deps {
+    let mut deps = checked(real::deps(folders, stop), &layout.socket);
+    let quota = quota_switch(layout, folders);
+    deps.plans = Some(Plans::of(quota.clone()));
+    deps.quota_switch = Some(quota);
+    deps.claude_target = Some(to);
+    deps
+}
+
 fn agy_rerun_deps(
     (layout, folders): (&Layout, &Folders),
     stop: Arc<AtomicBool>,
     last: &Arc<std::sync::Mutex<Option<notchling_engine::delegate::outcome::Outcome>>>,
-    target: Option<&agy_delegate::AgyTarget>,
+    seat: &agy_delegate::Seat,
     places: &agy_delegate::Places<'_>,
 ) -> Result<notchling_engine::delegate::deps::Deps, Failure> {
-    let deps = agy_delegate::rerun_deps(
-        real::deps(folders, stop),
-        quota_switch(layout, folders),
-        agy_seen(last),
-        target,
-        places,
-    )?;
+    let quota = quota_switch(layout, folders);
+    let mut fresh = real::deps(folders, stop);
+    fresh.plans = Some(Plans::of(quota.clone()));
+    let deps = agy_delegate::rerun_deps(fresh, quota, agy_seen(last), seat, places)?;
     Ok(checked(deps, &layout.socket))
 }
 
@@ -519,6 +528,10 @@ fn agy_seen(
 
 fn text_of(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
+}
+
+fn outcome_of(printed: &str) -> Value {
+    serde_json::from_str(printed.trim()).unwrap_or_else(|_| json!({"ok": false}))
 }
 
 fn contract_object(text: &str) -> bool {
@@ -637,8 +650,26 @@ pub fn models(args: &[String]) -> i32 {
     let Some((layout, folders)) = setup(json) else {
         return contract::FAILED;
     };
-    let deps = pool_deps(&layout, &folders, Arc::new(AtomicBool::new(false)));
+    let mut deps = pool_deps(&layout, &folders, Arc::new(AtomicBool::new(false)));
+    if notchling_engine::delegate::role_models::needs_the_caller(args, &deps) {
+        deps.caller_tool = calling_tool(&layout, &folders);
+    }
     listing(args, json, &deps)
+}
+
+fn calling_tool(
+    layout: &Layout,
+    folders: &Folders,
+) -> Option<notchling_engine::delegate::options::Tool> {
+    let agent_home = layout.agent_dir();
+    let claude_roots = layout.roots();
+    let caller = crate::caller_session::calling(&crate::caller_session::CallerRoots {
+        claude: &claude_roots,
+        codex_home: Some(&folders.codex_home),
+        agy_root: Some(&folders.antigravity),
+        agent_home: Some(&agent_home),
+    })?;
+    notchling_engine::delegate::target::of_catalog(caller.tool)
 }
 
 pub fn pool_deps(
@@ -725,6 +756,18 @@ mod tests {
     }
 
     #[test]
+    fn a_job_that_ran_before_no_account_was_left_keeps_its_outcome_beside_the_refusal() {
+        let mut full = Failure::new(contract::REFUSED, "limit_reached", "Every account is out.");
+        full.resets_at = Some(7_000.0);
+        let said = |printed: &str| full.to_value_with(outcome_of(printed));
+        let kept = said("{\"ok\": false, \"session\": \"s1\"}\n");
+        assert_eq!(kept["error"]["reason"], "limit_reached");
+        assert_eq!(kept["error"]["resetsAt"], 7_000.0);
+        assert_eq!(kept["result"]["session"], "s1");
+        assert_eq!(said("no JSON")["result"], json!({"ok": false}));
+    }
+
+    #[test]
     fn a_failed_role_lookup_says_no_model_is_picked() {
         for args in [
             words(&["--for", "review-final"]),
@@ -804,7 +847,10 @@ mod tests {
             (&layout, &f),
             Arc::new(AtomicBool::new(false)),
             &last,
-            None,
+            &agy_delegate::Seat::Active {
+                id: None,
+                email: String::new(),
+            },
             &places,
         ) else {
             panic!("the rerun deps were refused");
@@ -812,6 +858,18 @@ mod tests {
         assert!(deps.end_checks.is_some());
         assert!(deps.review_loop.is_some());
         assert!(deps.pool.is_none());
+        assert!(deps.plans.is_some_and(|plans| plans.account.is_none()));
+        let to = ClaudeTarget {
+            account: "acc-2".into(),
+            email: "two@example.com".into(),
+            masked: false,
+            config_dir: None,
+            job: "job-1".into(),
+            reason: None,
+        };
+        let deps = claude_rerun_deps((&layout, &f), Arc::default(), to);
+        assert!(deps.plans.is_some() && deps.claude_target.is_some());
+        assert!(deps.end_checks.is_some() && deps.quota_switch.is_some());
     }
 
     #[test]

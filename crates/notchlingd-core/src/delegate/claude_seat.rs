@@ -78,8 +78,29 @@ fn unseated(refused: &Value) -> Unseated {
     }
 }
 
-pub fn claim(call: &ClaudeCall, deps: &mut Deps, timeout: Duration) -> Result<Seat, Unseated> {
-    let args = json!({"account": "auto", "timeout_secs": timeout.as_secs().max(1)});
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Ask<'a> {
+    pub model: Option<&'a str>,
+    pub bot: bool,
+    pub role: Option<&'a str>,
+}
+
+pub fn claim(
+    call: &ClaudeCall,
+    deps: &mut Deps,
+    timeout: Duration,
+    ask: Ask<'_>,
+) -> Result<Seat, Unseated> {
+    let mut args = json!({"account": "auto", "timeout_secs": timeout.as_secs().max(1)});
+    if let Some(model) = ask.model.filter(|model| !model.is_empty()) {
+        args["model"] = json!(model);
+    }
+    if ask.bot {
+        args["bot"] = json!(true);
+    }
+    if let Some(role) = ask.role {
+        args["role"] = json!(role);
+    }
     let reply = call(DELEGATE_CLAUDE_ACCOUNT, &args).map_err(|e| Unseated::Refused(e.message))?;
     if let Some(refused) = reply.get("refused") {
         return Err(unseated(refused));

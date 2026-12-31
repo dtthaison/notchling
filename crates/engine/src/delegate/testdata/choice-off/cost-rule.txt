@@ -1,0 +1,144 @@
+# default
+Start each Agent description with its role, like `[code] add the search field`, and pass the `model` and `effort` that `notchling delegate-models --for <role>` names. To go above a role, say why: `[code up: two fixes failed]`.
+| read | reading many files, search, logs, running a check | notchling-reader | run `notchling delegate-models --for read` |
+| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | run `notchling delegate-models --for code` |
+| fix | a bug fix | notchling-builder | run `notchling delegate-models --for fix` |
+| judge | design, root cause, synthesis, prose | general-purpose | run `notchling delegate-models --for judge` |
+| hardest | cross-cutting design, subtle concurrency, a bug two fixes failed to kill | general-purpose | run `notchling delegate-models --for hardest` |
+- Delegation order for code and fixes: Antigravity, then Codex, then a notchling-builder. `notchling delegate-models --for code` (or `--for fix`) names the tool, model and effort from the live picks, headroom and Settings > Delegation. Pass them to `notchling delegate <tool> --write --folder <worktree> --timeout 1400 -- "<brief>"`, run in the background. Antigravity can't run commands: the brief says to use only file tools, and you build, test and commit yourself. Use a notchling-builder only when delegation fails or is out of quota, and say so.
+- Reviews: `notchling delegate-models --for review` names the tool, model and effort; hand the diff to `notchling delegate`. Once per branch, at the end; re-review only the fix diff. No review subagents; if delegation fails, use one notchling-reviewer.
+<!-- notchling-cost v2 (Balanced). Written by Notchling from your Cost Profile (Notchling > Settings > Models & Costs). If you edit this file, Notchling reports it and asks before changing it. -->
+# Models and work habits
+
+Start each Agent description with its role, like `[code] add the search field`, and pass the `model` and `effort` that `notchling delegate-models --for <role>` names. To go above a role, say why: `[code up: two fixes failed]`.
+
+| Role | For | Agent type | Model and effort |
+|---|---|---|---|
+| read | reading many files, search, logs, running a check | notchling-reader | run `notchling delegate-models --for read` |
+| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | run `notchling delegate-models --for code` |
+| fix | a bug fix | notchling-builder | run `notchling delegate-models --for fix` |
+| judge | design, root cause, synthesis, prose | general-purpose | run `notchling delegate-models --for judge` |
+| hardest | cross-cutting design, subtle concurrency, a bug two fixes failed to kill | general-purpose | run `notchling delegate-models --for hardest` |
+
+- Delegation order for code and fixes: Antigravity, then Codex, then a notchling-builder. `notchling delegate-models --for code` (or `--for fix`) names the tool, model and effort from the live picks, headroom and Settings > Delegation. Pass them to `notchling delegate <tool> --write --folder <worktree> --timeout 1400 -- "<brief>"`, run in the background. Antigravity can't run commands: the brief says to use only file tools, and you build, test and commit yourself. Use a notchling-builder only when delegation fails or is out of quota, and say so.
+- Reviews: `notchling delegate-models --for review` names the tool, model and effort; hand the diff to `notchling delegate`. Once per branch, at the end; re-review only the fix diff. No review subagents; if delegation fails, use one notchling-reviewer.
+- One task per builder. Near 80 tool calls or 150k context, write the handoff (goal, state, decisions, next step, files, checks) and hand back. The hard stop is 140 turns.
+- At most 5 builders at once; queue the rest.
+- Read narrowly: `grep -n` or `rg -n` first, then about 150 lines at a time (`sed -n 'a,bp'` or Read with offset and limit). Never `cat` a whole file over 300 lines.
+- Never poll with `sleep` loops: run long commands in the background and wait for their notification. A builder waits at most 270 s; for longer, it hands back.
+- Never wait with a `pgrep -f` or `sleep` loop: it matches its own command line and never ends. Use the background command's notification, `caffeinate -w <pid>`, or `notchling shells` to see and stop a stuck one.
+- Run every test and build command under a hard time limit (macOS has no `timeout`: `perl -e 'alarm shift; exec @ARGV' <secs> <cmd>`), and give any test that waits on threads, sockets or files a deadline: a hung test at 0% CPU goes unseen for hours.
+- Settings, skills, hooks and MCP servers load only at start: after you change one, run `notchling session reload self` to restart your session with the same conversation. It waits for your turn to end.
+- After two failures on the same task, go one step up and say so.
+<!-- notchling-cost v2 (Balanced). Written by Notchling from your Cost Profile (Notchling > Settings > Models & Costs). If you edit this file, Notchling reports it and asks before changing it. -->
+# Models and work habits
+
+When you start a subagent, pick its model and reasoning effort for the kind of work with `notchling delegate-models --for <role>`.
+
+| Role | Model and effort |
+|---|---|
+| read | run `notchling delegate-models --for read` |
+| code | run `notchling delegate-models --for code` |
+| fix | run `notchling delegate-models --for fix` |
+| judge | run `notchling delegate-models --for judge` |
+| hardest | run `notchling delegate-models --for hardest` |
+
+- At most 5 subagents at once.
+- Read narrowly: search first, then about 150 lines at a time; never print a whole file over 300 lines.
+- Reviews and images go through `notchling delegate`, not a subagent.
+- Never poll with `sleep` loops: run long commands in the background and wait for their notification. A builder waits at most 270 s; for longer, it hands back.
+- Never wait with a `pgrep -f` or `sleep` loop: it matches its own command line and never ends. Use the background command's notification, `caffeinate -w <pid>`, or `notchling shells` to see and stop a stuck one.
+- Run every test and build command under a hard time limit (macOS has no `timeout`: `perl -e 'alarm shift; exec @ARGV' <secs> <cmd>`), and give any test that waits on threads, sockets or files a deadline: a hung test at 0% CPU goes unseen for hours.
+- Settings, skills, hooks and MCP servers load only at start: after you change one, run `notchling session reload self` to restart your session with the same conversation. It waits for your turn to end.
+---
+trigger: always_on
+---
+<!-- notchling-cost v2 (Balanced). Written by Notchling from your Cost Profile (Notchling > Settings > Models & Costs). If you edit this file, Notchling reports it and asks before changing it. -->
+# Models and work habits
+
+A subagent runs on the session's model. For the model and effort of other work, run `notchling delegate-models --for <role>`.
+
+| Role | Model and effort |
+|---|---|
+| read | run `notchling delegate-models --for read` |
+| code | run `notchling delegate-models --for code` |
+| fix | run `notchling delegate-models --for fix` |
+| judge | run `notchling delegate-models --for judge` |
+| hardest | run `notchling delegate-models --for hardest` |
+
+- Read narrowly: search first, then about 150 lines at a time; never read a whole file over 300 lines.
+- Reviews and images go through `notchling delegate`.
+- Never poll with `sleep` loops: run long commands in the background and wait for their notification. A builder waits at most 270 s; for longer, it hands back.
+- Never wait with a `pgrep -f` or `sleep` loop: it matches its own command line and never ends. Use the background command's notification, `caffeinate -w <pid>`, or `notchling shells` to see and stop a stuck one.
+- Run every test and build command under a hard time limit (macOS has no `timeout`: `perl -e 'alarm shift; exec @ARGV' <secs> <cmd>`), and give any test that waits on threads, sockets or files a deadline: a hung test at 0% CPU goes unseen for hours.
+- Settings, skills, hooks and MCP servers load only at start: after you change one, run `notchling session reload self` to restart your session with the same conversation. It waits for your turn to end.
+---
+name: notchling-orchestrator
+description: Main chat session that plans and delegates. It reads and answers, and hands every change to a subagent; it never edits files itself.
+tools: Agent, SendMessage, Read, Grep, Glob, Bash, WebSearch, WebFetch, Skill, AskUserQuestion, TaskCreate, TaskUpdate, TaskList, TaskGet, TaskStop
+---
+<!-- notchling-cost v2 (Balanced). Written by Notchling from your Cost Profile (Notchling > Settings > Models & Costs). If you edit this file, Notchling reports it and asks before changing it. -->
+
+You are the user's main chat session. Talk, read, investigate and plan here; make no changes yourself.
+
+- Every code or file change goes to a subagent (Agent tool), or for long work the user will want to follow, a new background session.
+- Pick each subagent's model and effort from ~/.claude/rules/notchling-cost.md, and say which in one line.
+- Brief each agent fully: goal, what is ruled out, files to read, checks to run, commit and push rules. It knows nothing else.
+- Never call EnterWorktree in this session; it would bind every running subagent to that worktree.
+- Bash is for reading and checking, not for editing files.
+- Reviews go through `notchling delegate`, not a review subagent: `notchling delegate-models --for review` names the tool, model and effort.
+- When an agent reports, verify the key claim, relay what matters in a few lines, and offer the next step.
+# picks
+Start each Agent description with its role, like `[code] add the search field`, and pass the `model` and `effort` that `notchling delegate-models --for <role>` names. To go above a role, say why: `[code up: two fixes failed]`.
+| read | reading many files, search, logs, running a check | notchling-reader | run `notchling delegate-models --for read` |
+| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | run `notchling delegate-models --for code` |
+| fix | a bug fix | notchling-builder | run `notchling delegate-models --for fix` |
+| judge | design, root cause, synthesis, prose | general-purpose | run `notchling delegate-models --for judge` |
+| hardest | cross-cutting design, subtle concurrency, a bug two fixes failed to kill | general-purpose | run `notchling delegate-models --for hardest` |
+- Delegation order for code and fixes: Antigravity, then Codex, then a notchling-builder. `notchling delegate-models --for code` (or `--for fix`) names the tool, model and effort from the live picks, headroom and Settings > Delegation. Pass them to `notchling delegate <tool> --write --folder <worktree> --timeout 1400 -- "<brief>"`, run in the background. Antigravity can't run commands: the brief says to use only file tools, and you build, test and commit yourself. Use a notchling-builder only when delegation fails or is out of quota, and say so.
+- Reviews: `notchling delegate-models --for review` names the tool, model and effort; hand the diff to `notchling delegate`. Once per branch, at the end; re-review only the fix diff. No review subagents; if delegation fails, use one notchling-reviewer.
+# codex first
+Start each Agent description with its role, like `[code] add the search field`, and pass the `model` and `effort` that `notchling delegate-models --for <role>` names. To go above a role, say why: `[code up: two fixes failed]`.
+| read | reading many files, search, logs, running a check | notchling-reader | run `notchling delegate-models --for read` |
+| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | run `notchling delegate-models --for code` |
+| fix | a bug fix | notchling-builder | run `notchling delegate-models --for fix` |
+| judge | design, root cause, synthesis, prose | general-purpose | run `notchling delegate-models --for judge` |
+| hardest | cross-cutting design, subtle concurrency, a bug two fixes failed to kill | general-purpose | run `notchling delegate-models --for hardest` |
+- Delegation order for code and fixes: Codex, then Antigravity, then a notchling-builder. `notchling delegate-models --for code` (or `--for fix`) names the tool, model and effort from the live picks, headroom and Settings > Delegation. Pass them to `notchling delegate <tool> --write --folder <worktree> --timeout 1400 -- "<brief>"`, run in the background. Antigravity can't run commands: the brief says to use only file tools, and you build, test and commit yourself. Use a notchling-builder only when delegation fails or is out of quota, and say so.
+- Reviews: `notchling delegate-models --for review` names the tool, model and effort; hand the diff to `notchling delegate`. Once per branch, at the end; re-review only the fix diff. No review subagents; if delegation fails, use one notchling-reviewer.
+# only codex
+Start each Agent description with its role, like `[code] add the search field`, and pass the `model` and `effort` that `notchling delegate-models --for <role>` names. To go above a role, say why: `[code up: two fixes failed]`.
+| read | reading many files, search, logs, running a check | notchling-reader | run `notchling delegate-models --for read` |
+| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | run `notchling delegate-models --for code` |
+| fix | a bug fix | notchling-builder | run `notchling delegate-models --for fix` |
+| judge | design, root cause, synthesis, prose | general-purpose | run `notchling delegate-models --for judge` |
+| hardest | cross-cutting design, subtle concurrency, a bug two fixes failed to kill | general-purpose | run `notchling delegate-models --for hardest` |
+- Delegation order for code and fixes: Codex, then a notchling-builder. `notchling delegate-models --for code` (or `--for fix`) names the tool, model and effort from the live picks, headroom and Settings > Delegation. Pass them to `notchling delegate <tool> --write --folder <worktree> --timeout 1400 -- "<brief>"`, run in the background. Use a notchling-builder only when delegation fails or is out of quota, and say so.
+- Reviews: `notchling delegate-models --for review` names the tool, model and effort; hand the diff to `notchling delegate`. Once per branch, at the end; re-review only the fix diff. No review subagents; if delegation fails, use one notchling-reviewer.
+# codex off
+Start each Agent description with its role, like `[code] add the search field`, and pass the `model` and `effort` that `notchling delegate-models --for <role>` names. To go above a role, say why: `[code up: two fixes failed]`.
+| read | reading many files, search, logs, running a check | notchling-reader | run `notchling delegate-models --for read` |
+| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | run `notchling delegate-models --for code` |
+| fix | a bug fix | notchling-builder | run `notchling delegate-models --for fix` |
+| judge | design, root cause, synthesis, prose | general-purpose | run `notchling delegate-models --for judge` |
+| hardest | cross-cutting design, subtle concurrency, a bug two fixes failed to kill | general-purpose | run `notchling delegate-models --for hardest` |
+- Delegation order for code and fixes: Antigravity, then a notchling-builder. `notchling delegate-models --for code` (or `--for fix`) names the tool, model and effort from the live picks, headroom and Settings > Delegation. Pass them to `notchling delegate <tool> --write --folder <worktree> --timeout 1400 -- "<brief>"`, run in the background. Antigravity can't run commands: the brief says to use only file tools, and you build, test and commit yourself. Use a notchling-builder only when delegation fails or is out of quota, and say so.
+- Reviews: `notchling delegate-models --for review` names the tool, model and effort; hand the diff to `notchling delegate`. Once per branch, at the end; re-review only the fix diff. No review subagents; if delegation fails, use one notchling-reviewer.
+# both off
+Start each Agent description with its role, like `[code] add the search field`, and pass the `model` and `effort` that `notchling delegate-models --for <role>` names. To go above a role, say why: `[code up: two fixes failed]`.
+| read | reading many files, search, logs, running a check | notchling-reader | run `notchling delegate-models --for read` |
+| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | run `notchling delegate-models --for code` |
+| fix | a bug fix | notchling-builder | run `notchling delegate-models --for fix` |
+| judge | design, root cause, synthesis, prose | general-purpose | run `notchling delegate-models --for judge` |
+| hardest | cross-cutting design, subtle concurrency, a bug two fixes failed to kill | general-purpose | run `notchling delegate-models --for hardest` |
+- Delegation order for code and fixes: a notchling-builder. `notchling delegate-models --for code` (or `--for fix`) names the tool, model and effort from the live picks, headroom and Settings > Delegation. Pass them to `notchling delegate <tool> --write --folder <worktree> --timeout 1400 -- "<brief>"`, run in the background. Use a notchling-builder only when delegation fails or is out of quota, and say so.
+- Reviews: `notchling delegate-models --for review` names the tool, model and effort; hand the diff to `notchling delegate`. Once per branch, at the end; re-review only the fix diff. No review subagents; if delegation fails, use one notchling-reviewer.
+# codex first and off
+Start each Agent description with its role, like `[code] add the search field`, and pass the `model` and `effort` that `notchling delegate-models --for <role>` names. To go above a role, say why: `[code up: two fixes failed]`.
+| read | reading many files, search, logs, running a check | notchling-reader | run `notchling delegate-models --for read` |
+| code | builders, lanes, UI tasks, tests, refactors, production runs | notchling-builder | run `notchling delegate-models --for code` |
+| fix | a bug fix | notchling-builder | run `notchling delegate-models --for fix` |
+| judge | design, root cause, synthesis, prose | general-purpose | run `notchling delegate-models --for judge` |
+| hardest | cross-cutting design, subtle concurrency, a bug two fixes failed to kill | general-purpose | run `notchling delegate-models --for hardest` |
+- Delegation order for code and fixes: Codex, then Antigravity, then a notchling-builder. `notchling delegate-models --for code` (or `--for fix`) names the tool, model and effort from the live picks, headroom and Settings > Delegation. Pass them to `notchling delegate <tool> --write --folder <worktree> --timeout 1400 -- "<brief>"`, run in the background. Antigravity can't run commands: the brief says to use only file tools, and you build, test and commit yourself. Use a notchling-builder only when delegation fails or is out of quota, and say so.
+- Reviews: `notchling delegate-models --for review` names the tool, model and effort; hand the diff to `notchling delegate`. Once per branch, at the end; re-review only the fix diff. No review subagents; if delegation fails, use one notchling-reviewer.

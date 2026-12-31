@@ -38,6 +38,7 @@ fn log_row(path: &Path, routine: &str, fire_at: i64, now: i64, outcome: &str) ->
             fire_at,
             at: now,
             outcome: outcome.to_string(),
+            until: None,
         },
     )
 }
@@ -88,7 +89,9 @@ pub fn tick(
             label: String::new(),
         };
         match routines::decide(r, clock, now) {
-            RoutineDecision::Fire { fire_at, .. } => {
+            RoutineDecision::Fire { fire_at, .. }
+                if !routines::waiting(&log, &r.id, fire_at, now) =>
+            {
                 log_row(&log_path, &r.id, fire_at, now, OUTCOME_STARTED)?;
                 let _ = journal::append(home, &step(STEP_STARTED, fire_at));
                 out.fire.push((r.clone(), fire_at));
@@ -98,7 +101,8 @@ pub fn tick(
                 let _ = journal::append(home, &step(STEP_DROPPED, fire_at));
                 out.dropped.push((r.id.clone(), fire_at));
             }
-            RoutineDecision::Busy { .. } | RoutineDecision::Idle => {}
+            RoutineDecision::Fire { .. } | RoutineDecision::Busy { .. } | RoutineDecision::Idle => {
+            }
         }
     }
     let mut store = Reminders::open(reminders::path(data, org, bot));
@@ -120,9 +124,26 @@ pub fn tick(
     Ok(out)
 }
 
-pub fn retry(data: &Path, home: &BotHome, routine: &str, fire_at: i64, now: i64) -> io::Result<()> {
+pub fn retry(
+    data: &Path,
+    home: &BotHome,
+    routine: &str,
+    fire_at: i64,
+    now: i64,
+    until: Option<i64>,
+) -> io::Result<bool> {
     let log_path = routines::log_path(data, home.organization(), home.bot());
-    log_row(&log_path, routine, fire_at, now, OUTCOME_RETRY)?;
+    let first = routines::sent_back(&routines::read_log(&log_path), routine, fire_at).is_empty();
+    routines::append_log(
+        &log_path,
+        &Fired {
+            routine: routine.to_string(),
+            fire_at,
+            at: now,
+            outcome: OUTCOME_RETRY.to_string(),
+            until,
+        },
+    )?;
     let _ = journal::append(
         home,
         &Step {
@@ -133,7 +154,7 @@ pub fn retry(data: &Path, home: &BotHome, routine: &str, fire_at: i64, now: i64)
             label: String::new(),
         },
     );
-    Ok(())
+    Ok(first)
 }
 
 pub struct Finished<'a> {

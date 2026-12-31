@@ -8,9 +8,11 @@ impl Pool for SeparatePools {
         let mut rows = self.0.accounts(tool, deadline);
         for row in &mut rows {
             let pool = |name: &str, full: bool| PoolUse {
+                session_resets_at: None,
                 name: name.into(),
                 session: Some(if full { 100.0 } else { 7.0 }),
                 week: None,
+                week_resets_at: None,
             };
             row.pools = vec![
                 pool("Gemini Models", row.active),

@@ -8,9 +8,10 @@ use notchling_engine::delegate::claude_jobs::{self, Holder, Job, Pids, Proc, Sca
 use notchling_engine::delegate::claude_log;
 use notchling_engine::delegate::claude_run::asked_to_sign_in;
 use notchling_engine::delegate::options::{Tool, DEFAULT_TIMEOUT_SECS, MAX_CLAUDE_TIMEOUT_SECS};
-use notchling_engine::delegate::pool::PoolAccount;
+use notchling_engine::delegate::pool::{Asker, Caps, PoolAccount};
 use notchling_engine::delegate::quota;
 use notchling_engine::delegate::quota_switch::{Progress, Report};
+use notchling_engine::delegate::role_models::{self, Claim, NEW_CHOICE};
 use notchling_engine::delegate::switches;
 use notchling_engine::limits::delegate_quota::DelegateQuota;
 use notchling_engine::limits::logic::Candidate;
@@ -28,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 pub const SETTINGS_FILE: &str = "settings.json";
+const CATALOG_FILE: &str = "catalog.json";
 
 pub(crate) struct ClaudeDelegate {
     data_dir: Option<PathBuf>,
@@ -124,37 +126,47 @@ pub fn choose(
     config_dir: Option<&str>,
     out: &[(String, Option<f64>)],
 ) -> Result<Choice, String> {
-    choose_in(
-        source,
-        enabled,
-        request,
+    let wanted = Wanted {
         config_dir,
-        out,
-        &[],
-        now_of_clock(),
-    )
+        model: "",
+        caps: Caps::OWN,
+        claim: None,
+    };
+    choose_in(source, enabled, request, wanted, out, &[], now_of_clock())
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Wanted<'a> {
+    pub config_dir: Option<&'a str>,
+    pub model: &'a str,
+    pub caps: Caps,
+    pub claim: Option<&'a Claim<'a>>,
 }
 
 pub(crate) fn choose_in(
     source: &dyn ClaudeSource,
     enabled: &[String],
     request: &Request,
-    config_dir: Option<&str>,
+    wanted: Wanted<'_>,
     out: &[(String, Option<f64>)],
     pool: &[PoolAccount],
     now: f64,
 ) -> Result<Choice, String> {
     let accounts = accounts_of(source, now);
-    let caller = caller_account(source, config_dir);
-    let (account, reason) = match claude_account::pick_in(
-        request,
-        &accounts,
-        enabled,
-        caller.as_deref(),
-        out,
-        pool,
-        now,
-    ) {
+    let caller = caller_account(source, wanted.config_dir);
+    let asker = Asker {
+        caller: caller.as_deref(),
+        model: wanted.model,
+        caps: wanted.caps,
+    };
+    let known = (accounts.as_slice(), enabled, out, pool);
+    let by_rule = wanted.claim.map(|claim| {
+        move |seats: &[PoolAccount], asker: Asker<'_>| claim.rank(Tool::Claude, seats, asker, now)
+    });
+    let ranker = by_rule
+        .as_ref()
+        .map(|rank| rank as claude_account::Ranker<'_>);
+    let (account, reason) = match claude_account::pick_by(request, known, asker, ranker, now) {
         Ok(picked) => picked,
         Err(refusal) => return Ok(Choice::Refused(refusal)),
     };
@@ -269,6 +281,17 @@ impl ClaudeDelegate {
         self.pool_of(source.as_ref(), now)
     }
 
+    pub fn pool_asked_from(&self, config_dir: Option<&str>, now: f64) -> Vec<PoolAccount> {
+        let mut rows = self.pool(now);
+        if let Some(source) = self.source() {
+            let asking = caller_account(source.as_ref(), config_dir);
+            for row in &mut rows {
+                row.asking = asking.as_deref() == Some(row.id.as_str());
+            }
+        }
+        rows
+    }
+
     fn live_jobs(&self) -> HashMap<String, u32> {
         let mut counts = HashMap::new();
         let Some(file) = self.jobs_file() else {
@@ -319,8 +342,7 @@ impl ClaudeDelegate {
         let jobs = self.live_jobs();
         let hits = self.quota.hits(now);
         let active = source.active_id();
-        source
-            .accounts()
+        claude_account::in_settings_order(source.accounts(), &enabled, |info| &info.id)
             .into_iter()
             .map(|info| {
                 let report = reading(source, &info.id, now);
@@ -569,12 +591,24 @@ impl ClaudeDelegate {
         self.account_as(&names, args, caller, now)
     }
 
+    #[cfg(test)]
     pub(crate) fn account_as(
         &self,
         names: &Names<'_>,
         args: &Value,
         caller: Option<u32>,
         now: f64,
+    ) -> Result<Value, ApiError> {
+        self.account_beside(names, args, caller, now, &Vec::new)
+    }
+
+    pub(crate) fn account_beside(
+        &self,
+        names: &Names<'_>,
+        args: &Value,
+        caller: Option<u32>,
+        now: f64,
+        others: &dyn Fn() -> Vec<(Tool, Vec<PoolAccount>)>,
     ) -> Result<Value, ApiError> {
         let Some(source) = self.source() else {
             return Err(ApiError::internal(
@@ -591,7 +625,34 @@ impl ClaudeDelegate {
             ));
         }
         let request = Request::parse(args.get("account").and_then(Value::as_str));
-        let config_dir = args.get("config_dir").and_then(Value::as_str);
+        let says = |key: &str| args.get(key).and_then(Value::as_bool) == Some(true);
+        let for_bot = says("bot");
+        let catalog_file = self.data_dir.as_ref().map(|d| d.join(CATALOG_FILE));
+        let by_rule = args.get("choice").and_then(Value::as_str) == Some(NEW_CHOICE)
+            || role_models::new_choice_is_on();
+        let claim = catalog_file
+            .as_deref()
+            .filter(|_| by_rule)
+            .map(|file| Claim {
+                catalog_file: file,
+                role: args.get("role").and_then(Value::as_str),
+                write: says("write"),
+                urgent: says("urgent"),
+                chat: args
+                    .get("chat")
+                    .and_then(Value::as_str)
+                    .and_then(Tool::from_name),
+                others: others(),
+            });
+        let wanted = Wanted {
+            config_dir: args.get("config_dir").and_then(Value::as_str),
+            model: args
+                .get("model")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            caps: if for_bot { Caps::BOTS } else { Caps::OWN },
+            claim: claim.as_ref(),
+        };
         let timeout = args
             .get("timeout_secs")
             .and_then(Value::as_u64)
@@ -621,7 +682,7 @@ impl ClaudeDelegate {
                 source.as_ref(),
                 &enabled,
                 &request,
-                config_dir,
+                wanted,
                 &out,
                 &pool,
                 now,

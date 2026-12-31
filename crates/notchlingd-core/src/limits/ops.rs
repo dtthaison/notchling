@@ -295,14 +295,14 @@ impl LimitsOps {
         &self.cost
     }
 
-    #[cfg(test)]
-    pub(crate) fn with_delegate_in(mut self, data: &std::path::Path) -> LimitsOps {
+    #[cfg(any(test, feature = "testkit"))]
+    pub fn with_delegate_in(mut self, data: &std::path::Path) -> LimitsOps {
         self.delegate_claude = ClaudeDelegate::open(data.to_path_buf());
         self
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_claude_delegate(&self, source: Arc<dyn ClaudeSource>) {
+    #[cfg(any(test, feature = "testkit"))]
+    pub fn set_claude_delegate(&self, source: Arc<dyn ClaudeSource>) {
         self.delegate_claude.set_source(source);
     }
 
@@ -653,7 +653,9 @@ impl LimitsOps {
             ApiError::bad_request(notchling_locale::delegate::QUOTA_INVALID.get())
         })?;
         let accounts = match self.claude_for(tool) {
-            Some(claude) => claude.pool(now),
+            Some(claude) => {
+                claude.pool_asked_from(args.get("config_dir").and_then(Value::as_str), now)
+            }
             None => self.delegate_quota.pool(
                 tool,
                 &self.accounts,
@@ -754,8 +756,19 @@ impl LimitsOps {
         };
         match op {
             DELEGATE_CLAUDE_ACCOUNT => {
+                let now = (self.now)();
+                let others = || {
+                    [Tool::Codex, Tool::Agy]
+                        .map(|tool| {
+                            let quota = &self.delegate_quota;
+                            let own = quota.codex_scope();
+                            let rows = quota.pool(tool, &self.accounts, &self.config, own, now);
+                            (tool, rows)
+                        })
+                        .to_vec()
+                };
                 self.delegate_claude
-                    .account_as(&names, args, caller, (self.now)())
+                    .account_beside(&names, args, caller, now, &others)
             }
             DELEGATE_CLAUDE_STARTED => self.delegate_claude.started(args, caller),
             _ => self.claude_done(caller, args),

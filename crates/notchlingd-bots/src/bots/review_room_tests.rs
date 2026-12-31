@@ -79,7 +79,7 @@ impl LimitsGate for Daemon {
     ) -> Result<Option<ToolLimits>, NoAccount> {
         if notchling_engine::delegate::target::claims_account(tool) {
             let pool = self.claude.lock().unwrap().clone();
-            let reading = job_reading_of(&pool, now_secs())?;
+            let reading = job_reading_of(&pool, model, now_secs())?;
             return Ok(Some(ToolLimits {
                 reading,
                 stale: false,

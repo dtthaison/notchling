@@ -16,11 +16,21 @@ use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+#[path = "role_models_args.rs"]
+mod args;
+pub use args::{needs_the_caller, run_for, wants_for};
 #[path = "role_models_claude.rs"]
 mod claude_reviews;
 use claude_reviews::{claude_review, has_agent_pick, is_review, Reviewer};
+#[path = "role_models_choice.rs"]
+mod chosen;
+#[path = "role_models_marks.rs"]
+mod marks;
+pub use marks::{effort_lines, efforts_json, json_fields, suffix};
 #[path = "role_models_room.rs"]
 pub mod room;
+pub(super) use chosen::chat_tool;
+pub use chosen::{new_choice_is_on, why_chosen, Ask, Claim, NEW_CHOICE, SWITCH};
 
 pub fn catalog_name(tool: Tool) -> &'static str {
     match tool {
@@ -28,76 +38,6 @@ pub fn catalog_name(tool: Tool) -> &'static str {
         Tool::Agy => "antigravity",
         Tool::Claude => "claude",
     }
-}
-
-pub fn suffix(roles: &ToolRoles, model: &str) -> String {
-    let mut text = String::new();
-    let picks = roles.picks_of(model);
-    for pick in &picks {
-        text.push_str(&format!("  [{} at {}]", pick.roles.join(", "), pick.effort));
-    }
-    let not_for = roles.not_for(model);
-    if !not_for.is_empty() {
-        text.push_str(&format!("  [not for {}]", not_for.join(", ")));
-    }
-    if let Some(note) = picks
-        .iter()
-        .map(|p| p.note.as_str())
-        .find(|n| !n.is_empty())
-    {
-        text.push_str(&format!("\n    use: {note}"));
-    }
-    text
-}
-
-pub fn effort_lines(roles: &ToolRoles) -> Vec<String> {
-    roles
-        .not_for_efforts()
-        .into_iter()
-        .map(|(matching, effort, roles)| {
-            let of = matching.map(|m| format!("{m} at ")).unwrap_or_default();
-            format!("  not for {}: {of}effort {effort}", roles.join(", "))
-        })
-        .collect()
-}
-
-pub fn json_fields(roles: &ToolRoles, model: &str, into: &mut Value) {
-    let picks = roles.picks_of(model);
-    if !picks.is_empty() {
-        into["roles"] = picks
-            .iter()
-            .flat_map(|p| {
-                p.roles
-                    .iter()
-                    .map(|r| json!({"role": r, "effort": p.effort}))
-            })
-            .collect();
-        if let Some(note) = picks
-            .iter()
-            .map(|p| p.note.as_str())
-            .find(|n| !n.is_empty())
-        {
-            into["use"] = note.into();
-        }
-    }
-    let not_for = roles.not_for(model);
-    if !not_for.is_empty() {
-        into["notFor"] = not_for.into();
-    }
-}
-
-pub fn efforts_json(roles: &ToolRoles) -> Value {
-    roles
-        .not_for_efforts()
-        .into_iter()
-        .map(|(matching, effort, roles)| {
-            let mut v = json!({"effort": effort, "notFor": roles});
-            if let Some(m) = matching {
-                v["match"] = m.into();
-            }
-            v
-        })
-        .collect()
 }
 
 #[derive(Default)]
@@ -336,6 +276,7 @@ pub fn resolve(
     }
 }
 
+#[derive(Default)]
 pub struct Found {
     pub picks: Vec<(String, String, String)>,
     pub seats: Vec<Option<Seat>>,
@@ -344,6 +285,7 @@ pub struct Found {
     pub error: Option<String>,
     pub endpoint: Option<String>,
     room: room::Room,
+    explained: Option<chosen::Explained>,
 }
 
 fn agent_first(role: &str, deps: &Deps, found: &mut Found) -> Result<bool, String> {
@@ -396,6 +338,7 @@ struct Lives {
     quotas: Vec<(Tool, Option<AccountQuota>)>,
     pools: Vec<(Tool, Vec<PoolAccount>)>,
     off: Vec<Tool>,
+    as_marked: bool,
 }
 
 impl Lives {
@@ -499,6 +442,16 @@ fn ladder_of(
     steps
 }
 
+fn accepts(tool: Tool, model: &str, effort: &str, live: &Live) -> bool {
+    tool != Tool::Agy
+        || (agy_pick::accepted(model, Some(effort), &live.models)
+            && agy_pick::offers(model, effort, &live.efforts))
+}
+
+fn file_stops_all(tool: Tool, verdict: &Verdict) -> bool {
+    tool == Tool::Codex && matches!(verdict, Verdict::Out(_))
+}
+
 fn choose(
     role: &str,
     steps: Vec<(Tool, String, String)>,
@@ -545,10 +498,7 @@ fn choose(
                 .users_picks_for(role)
                 .iter()
                 .any(|p| p.model == marked);
-        if tool == Tool::Agy
-            && (!agy_pick::accepted(&model, Some(&effort), &live.models)
-                || !agy_pick::offers(&model, &effort, &live.efforts))
-        {
+        if !accepts(tool, &model, &effort, live) {
             continue;
         }
         let quota = source.and_then(|s| s.load(tool));
@@ -557,7 +507,7 @@ fn choose(
             .and_then(|a| a.blocked(tool, &model, now));
         let mut blocked_for_account = account_hit.is_some();
         let file_verdict = quota::verdict(quota.as_ref(), tool, &model, now);
-        let file_full = tool == Tool::Codex && matches!(file_verdict, Verdict::Out(_));
+        let file_full = file_stops_all(tool, &file_verdict);
         let base = account_hit.map_or(file_verdict, Verdict::Out);
         let accounts = lives.pool(tool, deps);
         let (verdict, seat) = if accounts.is_empty() || file_full {
@@ -695,16 +645,27 @@ pub(super) fn find_with(
     away: &[Tool],
     listed_for: Option<&[String]>,
 ) -> Found {
+    if deps.new_choice {
+        let ask = Ask::by(listed_for.unwrap_or_default());
+        return chosen::find(role, roles, deps, (away, listed_for.is_some()), &ask);
+    }
+    find_in_order(role, roles, deps, away, listed_for)
+}
+
+fn unmarked(role: &str, roles: &Roles) -> String {
+    let known = roles.all_roles().join(", ");
+    format!("no model marked for {role}; run delegate-models (roles in the catalog: {known})")
+}
+
+fn find_in_order(
+    role: &str,
+    roles: &Roles,
+    deps: &Deps,
+    away: &[Tool],
+    listed_for: Option<&[String]>,
+) -> Found {
     let role = role.to_lowercase();
-    let mut found = Found {
-        picks: Vec::new(),
-        seats: Vec::new(),
-        account: None,
-        notes: Vec::new(),
-        error: None,
-        endpoint: None,
-        room: room::Room::default(),
-    };
+    let mut found = Found::default();
     let mut marked = false;
     let mut seats = 0;
     let mut short = false;
@@ -805,10 +766,7 @@ pub(super) fn find_with(
         ));
     }
     if !marked {
-        let known = roles.all_roles().join(", ");
-        found.error = Some(format!(
-            "no model marked for {role}; run delegate-models (roles in the catalog: {known})"
-        ));
+        found.error = Some(unmarked(&role, roles));
     } else if found.picks.is_empty() {
         found.notes = passed_over;
         let mut error = format!("no model for {role}; run delegate-models");
@@ -844,15 +802,41 @@ fn account_of<'a>(found: &'a Found, at: usize, tool: &str) -> Option<&'a str> {
     })
 }
 
+fn account_to_run(own: &str, only_one: bool) -> &str {
+    if only_one {
+        own
+    } else {
+        super::claude_account::AUTO
+    }
+}
+
 fn pick_line(tool: &str, model: &str, effort: &str, account: Option<&str>) -> String {
-    let mut line = format!("{tool} --model {model}");
+    let mut line = tool.to_string();
+    if !model.is_empty() {
+        line.push_str(&format!(" --model {model}"));
+    }
     if !effort.is_empty() {
         line.push_str(&format!(" --effort {effort}"));
     }
-    if let (true, Some(account)) = (tool == Tool::Claude.raw(), account) {
+    if let Some(account) = account {
         line.push_str(&format!(" --account {account}"));
     }
     line
+}
+
+fn account_in_line<'a>(
+    found: &'a Found,
+    at: usize,
+    tool: &str,
+    (new_choice, only_one): (bool, bool),
+) -> Option<&'a str> {
+    let own = account_of(found, at, tool)?;
+    let target = super::target::of(Tool::from_name(tool)?);
+    if target.claims_account() {
+        return Some(account_to_run(own, only_one && !new_choice));
+    }
+    let active = matches!(found.seats.get(at), Some(Some(seat)) if seat.active);
+    (new_choice && target.takes_account() && !active).then_some(own)
 }
 
 pub fn models_for(
@@ -863,7 +847,18 @@ pub fn models_for(
     authors: &[String],
     out: &mut dyn Write,
 ) -> i32 {
-    let found = find_with(role, roles, deps, &[], Some(authors));
+    models_asked(role, json, roles, deps, &Ask::by(authors), out)
+}
+
+pub fn models_asked(
+    role: &str,
+    json: bool,
+    roles: &Roles,
+    deps: &Deps,
+    ask: &Ask,
+    out: &mut dyn Write,
+) -> i32 {
+    let found = chosen::asked(role, roles, deps, ask);
     let code = i32::from(found.error.is_some());
     if json {
         let mut v = json!({
@@ -891,6 +886,7 @@ pub fn models_for(
         if let Some(e) = &found.error {
             v["error"] = e.clone().into();
         }
+        chosen::add_json(&found, &mut v);
         let _ = writeln!(
             out,
             "{}",
@@ -898,12 +894,18 @@ pub fn models_for(
         );
         return code;
     }
-    if let Some(e) = found.error {
-        let mut lines = vec![e];
+    if let Some(e) = &found.error {
+        let mut lines = vec![e.clone()];
         lines.extend(found.notes.iter().map(|n| format!("note: {n}")));
+        lines.extend(chosen::lines(&found));
         let _ = writeln!(out, "{}", lines.join("\n"));
         return code;
     }
+    let only_one = enabled_claude(deps).len() == 1;
+    let told = |tool: &str| match super::target::claims_account(tool) {
+        true if deps.new_choice => chosen::told(role, ask.urgent),
+        _ => String::new(),
+    };
     let mut lines: Vec<String> = found
         .picks
         .iter()
@@ -916,7 +918,11 @@ pub fn models_for(
                     effort,
                     None,
                 ),
-                None => pick_line(tool, model, effort, account_of(&found, at, tool)),
+                None => {
+                    let account = account_in_line(&found, at, tool, (deps.new_choice, only_one));
+                    let line = pick_line(tool, model, effort, account);
+                    format!("{line}{}", told(tool))
+                }
             },
         )
         .collect();
@@ -930,47 +936,9 @@ pub fn models_for(
             }),
     );
     lines.extend(found.notes.iter().map(|n| format!("note: {n}")));
+    lines.extend(chosen::lines(&found));
     let _ = writeln!(out, "{}", lines.join("\n"));
     code
-}
-
-pub fn wants_for(args: &[String]) -> bool {
-    args.iter().any(|a| a == "--for" || a.starts_with("--for="))
-}
-
-pub fn run_for(args: &[String], json: bool, deps: &Deps, out: &mut dyn Write) -> i32 {
-    let roles = Roles::load(deps.catalog_file.as_deref());
-    let mut role: Option<String> = None;
-    let mut json = json;
-    let mut extra: Option<&String> = None;
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--for" {
-            role = Some(it.next().cloned().unwrap_or_default());
-        } else if let Some(r) = a.strip_prefix("--for=") {
-            role = Some(r.to_string());
-        } else if a == "--json" {
-            json = true;
-        } else {
-            extra.get_or_insert(a);
-        }
-    }
-    let role = role.map(|r| r.trim().to_string()).filter(|r| !r.is_empty());
-    let Some(role) = role else {
-        let _ = writeln!(out, "--for needs a role: {}", roles.all_roles().join(", "));
-        return 2;
-    };
-    if let Some(extra) = extra {
-        let _ = writeln!(out, "--for takes only a role, not {extra}");
-        return 2;
-    }
-    let not_by = std::env::var(review_loop::NOT_BY_ENV).unwrap_or_default();
-    let authors: Vec<String> = not_by
-        .split(',')
-        .filter(|author| !author.trim().is_empty())
-        .map(str::to_string)
-        .collect();
-    models_for(&role, json, &roles, deps, &authors, out)
 }
 
 #[cfg(test)]
@@ -996,3 +964,7 @@ mod rule_tests;
 #[cfg(test)]
 #[path = "role_models_fallback_tests.rs"]
 mod fallback_tests;
+
+#[cfg(test)]
+#[path = "choice_off_tests.rs"]
+mod choice_off_tests;

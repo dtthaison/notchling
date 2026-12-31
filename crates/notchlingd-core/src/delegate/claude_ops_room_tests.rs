@@ -1,5 +1,6 @@
 use super::*;
 use notchling_engine::delegate::pool;
+use notchling_engine::limits::usage::NamedWindow;
 
 const LIMIT: &str = "Claude AI usage limit reached|1800086400";
 
@@ -75,6 +76,9 @@ fn a_later_usage_reading_with_room_clears_the_hit() {
 
 #[path = "claude_late_tests.rs"]
 mod late;
+
+#[path = "claude_ops_choice_tests.rs"]
+mod choice;
 
 const AFTER_RESET: f64 = 1_800_007_200.0;
 
@@ -280,4 +284,91 @@ fn an_account_that_needs_a_sign_in_is_never_picked_even_when_paused() {
     let reply = s.account(json!({}), AFTER_RESET);
     assert_eq!(reply["id"], Value::Null, "{reply}");
     assert!(reply["refused"]["code"].is_string(), "{reply}");
+}
+
+impl Fake {
+    pub(super) fn models_of(&self, id: &str) -> Vec<NamedWindow> {
+        self.opus_of_b
+            .lock()
+            .unwrap()
+            .filter(|_| id == "b")
+            .and_then(window)
+            .map(|window| NamedWindow {
+                name: "Opus".into(),
+                window,
+            })
+            .into_iter()
+            .collect()
+    }
+}
+
+fn claimed(s: &Setup, args: Value) -> Value {
+    let reply = s.account(args, T0);
+    if let Some(job) = reply["job"].as_str() {
+        finish_with(s, job, "The job did not run.", T0 + 1.0);
+    }
+    reply
+}
+
+#[test]
+fn a_bot_claim_keeps_the_bot_caps_and_the_users_own_job_keeps_its_own() {
+    let s = setup("bot-caps", vec![lane("a"), lane("b")], &["a", "b"]);
+    *s.fake.session_of_b.lock().unwrap() = 65.0;
+    let own = claimed(&s, json!({}));
+    assert_eq!(own["id"], "b", "{own}");
+    let bot = claimed(&s, json!({"bot": true}));
+    assert_eq!(bot["id"], Value::Null, "{bot}");
+    assert_eq!(bot["refused"]["code"], "limit_reached", "{bot}");
+}
+
+#[test]
+fn a_bot_that_names_an_account_is_held_to_the_bot_caps_too() {
+    let s = setup("bot-named", vec![lane("a"), lane("b")], &["a", "b"]);
+    *s.fake.session_of_b.lock().unwrap() = 65.0;
+    let own = claimed(&s, json!({"account": "b"}));
+    assert_eq!(own["id"], "b", "{own}");
+    let bot = claimed(&s, json!({"account": "b", "bot": true}));
+    assert_eq!(bot["id"], Value::Null, "{bot}");
+    assert_eq!(bot["refused"]["code"], "limit_reached", "{bot}");
+}
+
+#[test]
+fn a_models_own_week_counts_for_that_model_and_for_a_job_that_names_none() {
+    let s = setup("model-week", vec![lane("a"), lane("b")], &["a", "b"]);
+    *s.fake.opus_of_b.lock().unwrap() = Some(90.0);
+    let other = claimed(&s, json!({"model": "sonnet"}));
+    assert_eq!(other["id"], "b", "{other}");
+    let unnamed = claimed(&s, json!({}));
+    assert_eq!(unnamed["id"], "a", "{unnamed}");
+    let own = claimed(&s, json!({"model": "claude-opus-5-6"}));
+    assert_eq!(own["id"], "a", "{own}");
+}
+
+#[test]
+fn a_tie_goes_to_the_same_account_in_the_suggestion_and_in_the_claim() {
+    for enabled in [["a", "b"], ["b", "a"]] {
+        let s = setup("tie", vec![lane("a"), lane("b")], &enabled);
+        let mut level = Fake::new(vec![lane("a"), lane("b")]);
+        level.active = "c";
+        *level.session_of_b.lock().unwrap() = 10.0;
+        *level.opus_of_b.lock().unwrap() = Some(70.0);
+        s.ops.set_source(Arc::new(level));
+        let rows = s.ops.pool_asked_from(None, T0);
+        let opus = "claude-opus-5-6";
+        let (_, said) = pool::settle(Tool::Claude, opus, &rows, quota::Verdict::Room, T0);
+        let claim = claimed(&s, json!({"model": opus}));
+        assert_eq!(claim["id"], enabled[0], "{claim}");
+        assert_eq!(said.map(|seat| seat.id).as_deref(), Some(enabled[0]));
+    }
+}
+
+#[test]
+fn the_pool_marks_the_row_of_the_account_that_asks() {
+    let s = setup("asking", vec![lane("a"), lane("b")], &["a", "b"]);
+    let asking = |dir: Option<&str>| -> Vec<String> {
+        let rows = s.ops.pool_asked_from(dir, T0).into_iter();
+        rows.filter(|row| row.asking).map(|row| row.id).collect()
+    };
+    assert_eq!(asking(Some(&lane("b").path)), ["b"]);
+    assert_eq!(asking(None), ["a"]);
 }

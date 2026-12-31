@@ -207,10 +207,10 @@ impl ToolSource for DelegateAdapter<'_> {
     }
 }
 
-pub(crate) fn delegate_parent_in(
+pub(crate) fn calling_in(
     roots: &CallerRoots<'_>,
     probe: &DelegateProbe<'_>,
-) -> Option<String> {
+) -> Option<caller::Caller> {
     let lanes: Vec<PathBuf> = config_dirs(roots.claude)
         .into_iter()
         .map(|l| l.dir)
@@ -271,17 +271,20 @@ pub(crate) fn delegate_parent_in(
         LINEAGE_DEPTH,
         &orphan,
     )
-    .map(|hit| hit.session)
 }
 
 pub fn delegate_parent(roots: &CallerRoots<'_>) -> Option<String> {
+    calling(roots).map(|hit| hit.session)
+}
+
+pub fn calling(roots: &CallerRoots<'_>) -> Option<caller::Caller> {
     let procs = crate::vault_caller::SystemProcesses;
     let cwd = std::env::current_dir().ok();
     let home = PathBuf::from(notchling_engine::control::session::home_of(roots.claude));
     let live_claude = |pid: u32| {
         notchling_engine::delegate::record::pid_alive(pid) && is_claude_binary(&procs, pid, &home)
     };
-    delegate_parent_in(
+    calling_in(
         roots,
         &DelegateProbe {
             pid: std::process::id(),

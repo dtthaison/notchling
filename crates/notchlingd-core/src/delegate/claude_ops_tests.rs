@@ -59,6 +59,7 @@ struct Fake {
     sink: MemorySink,
     fetched: Mutex<f64>,
     session_of_b: Mutex<f64>,
+    opus_of_b: Mutex<Option<f64>>,
     unread_b: AtomicBool,
     paused: Mutex<Vec<String>>,
     failed: Mutex<Vec<String>>,
@@ -98,6 +99,7 @@ impl Fake {
             sink: MemorySink::new(),
             fetched: Mutex::new(1_800_000_000.0),
             session_of_b: Mutex::new(30.0),
+            opus_of_b: Mutex::default(),
             unread_b: AtomicBool::new(false),
             paused: Mutex::new(Vec::new()),
             failed: Mutex::new(Vec::new()),
@@ -142,6 +144,7 @@ impl ClaudeSource for Fake {
             session: window(session),
             week: window(week),
             fetched: *self.fetched.lock().unwrap(),
+            models: self.models_of(id),
             ..AccountUsage::default()
         })
     }

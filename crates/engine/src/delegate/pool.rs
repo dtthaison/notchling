@@ -1,15 +1,65 @@
+use super::choice::Window;
 use super::options::Tool;
 use super::quota::{Out, Verdict};
 use super::quota_switch::ModelQuota;
+use crate::limits::logic::RESET_TIE;
+use crate::limits::text::{clock, Zone};
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
 pub const FULL_AT: f64 = 85.0;
 pub const BUSY_AT: f64 = 70.0;
+pub const BOT_FIVE_HOUR_UNDER: f64 = 60.0;
+pub const BOT_WEEK_UNDER: f64 = 70.0;
 pub const GEMINI_JOBS: u32 = 2;
 pub const UNNAMED: &str = "unnamed";
 const BAND: f64 = 10.0;
 const SPREAD: f64 = 10.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Caps {
+    pub session: f64,
+    pub week: f64,
+    pub strict: bool,
+}
+
+impl Caps {
+    pub const OWN: Caps = Caps {
+        session: FULL_AT,
+        week: FULL_AT,
+        strict: false,
+    };
+    pub const BOTS: Caps = Caps {
+        session: BOT_FIVE_HOUR_UNDER,
+        week: BOT_WEEK_UNDER,
+        strict: true,
+    };
+
+    pub fn leave_room(self, account: &PoolAccount, tool: Tool, model: &str) -> bool {
+        let (session, week) = account.windows(tool, model);
+        (!self.strict || session.or(week).is_some())
+            && session.is_none_or(|used| used < self.session)
+            && week.is_none_or(|used| used < self.week)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Asker<'a> {
+    pub caller: Option<&'a str>,
+    pub model: &'a str,
+    pub caps: Caps,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelWeek {
+    pub model: String,
+    pub used: f64,
+}
+
+fn higher(session: Option<f64>, week: Option<f64>) -> Option<f64> {
+    session.into_iter().chain(week).reduce(f64::max)
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +78,10 @@ pub struct PoolAccount {
     pub gemini_jobs: u32,
     #[serde(default)]
     pub resets_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub week_resets_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_resets_at: Option<f64>,
     #[serde(default)]
     pub off: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -38,6 +92,12 @@ pub struct PoolAccount {
     pub unread: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub login_failed: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_weeks: Vec<ModelWeek>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asking: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -46,14 +106,15 @@ pub struct PoolUse {
     pub name: String,
     pub session: Option<f64>,
     pub week: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub week_resets_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_resets_at: Option<f64>,
 }
 
 impl PoolUse {
     fn used(&self) -> Option<f64> {
-        match (self.session, self.week) {
-            (Some(session), Some(week)) => Some(session.max(week)),
-            (session, week) => session.or(week),
-        }
+        higher(self.session, self.week)
     }
 }
 
@@ -63,26 +124,93 @@ impl PoolAccount {
     }
 
     pub fn used_for(&self, tool: Tool, model: &str) -> Option<f64> {
+        let (session, week) = self.windows(tool, model);
+        higher(session, week)
+    }
+
+    pub fn week_for(&self, model: &str) -> Option<f64> {
+        let family = crate::cost_profile::model::family_named(model);
+        self.model_weeks
+            .iter()
+            .filter(|own| family.is_none_or(|family| family == own.model))
+            .map(|own| own.used)
+            .chain(self.week)
+            .reduce(f64::max)
+    }
+
+    fn windows(&self, tool: Tool, model: &str) -> (Option<f64>, Option<f64>) {
+        match self.own_pool(tool, model) {
+            Some(pool) => (pool.session, pool.week),
+            None => (self.session, self.week_for(model)),
+        }
+    }
+
+    fn own_pool(&self, tool: Tool, model: &str) -> Option<&PoolUse> {
         let wanted = (tool == Tool::Agy)
             .then(|| super::quota::pool_name(tool, model))
-            .flatten();
-        let own = wanted.and_then(|wanted| {
-            self.pools
-                .iter()
-                .find(|p| super::quota::pool_matches(wanted, &p.name))
-        });
-        match own {
-            Some(pool) => pool.used().or_else(|| self.used()),
-            None => self.used(),
+            .flatten()?;
+        self.pools
+            .iter()
+            .find(|p| super::quota::pool_matches(wanted, &p.name))
+            .filter(|p| p.used().is_some())
+    }
+
+    fn not_ready(&self, tool: Tool, model: &str) -> bool {
+        let session = self
+            .own_pool(tool, model)
+            .map_or(self.session, |pool| pool.session);
+        self.used_for(tool, model).is_none()
+            || session.unwrap_or(0.0) + SPREAD * f64::from(self.jobs) >= BUSY_AT
+    }
+
+    pub(super) fn pool_of(&self, tool: Tool, model: &str) -> String {
+        if let Some(pool) = self.own_pool(tool, model) {
+            return pool.name.clone();
         }
+        crate::cost_profile::model::family_named(model)
+            .filter(|family| self.model_weeks.iter().any(|own| own.model == *family))
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    fn both_windows(&self, tool: Tool, model: &str) -> [Option<Window>; 2] {
+        let (session, week) = self.windows(tool, model);
+        let (session_ends, week_ends) = match self.own_pool(tool, model) {
+            Some(pool) => (pool.session_resets_at, pool.week_resets_at),
+            None => (
+                self.session_resets_at.or(self.resets_at),
+                self.week_resets_at,
+            ),
+        };
+        let window = |used: Option<f64>, resets_at: Option<f64>| {
+            used.map(|used| Window {
+                used,
+                resets_at,
+                worth: None,
+            })
+        };
+        [window(session, session_ends), window(week, week_ends)]
+    }
+
+    fn most_jobs(&self, tool: Tool, model: &str) -> Option<u32> {
+        let left = self.gemini_jobs_left(tool, model)?;
+        Some(self.jobs + left)
+    }
+
+    fn gemini_jobs_left(&self, tool: Tool, model: &str) -> Option<u32> {
+        (tool == Tool::Agy && model.to_ascii_lowercase().starts_with("gemini"))
+            .then(|| GEMINI_JOBS.saturating_sub(self.gemini_jobs))
+    }
+
+    fn week_reset(&self, tool: Tool, model: &str, now: f64) -> Option<f64> {
+        self.own_pool(tool, model)
+            .map_or(self.week_resets_at, |pool| pool.week_resets_at)
+            .filter(|at| *at > now)
     }
 
     pub(super) fn capped(&self, tool: Tool, model: &str) -> Option<String> {
         let used = self.used_for(tool, model);
-        if tool == Tool::Agy
-            && model.to_ascii_lowercase().starts_with("gemini")
-            && self.gemini_jobs >= GEMINI_JOBS
-        {
+        if self.gemini_jobs_left(tool, model) == Some(0) {
             return Some(crate::words::delegate::pool_capped_gemini(
                 &self.label,
                 &self.gemini_jobs.to_string(),
@@ -106,10 +234,7 @@ impl PoolAccount {
     }
 
     pub fn used(&self) -> Option<f64> {
-        match (self.session, self.week) {
-            (Some(session), Some(week)) => Some(session.max(week)),
-            (session, week) => session.or(week),
-        }
+        higher(self.session, self.week)
     }
 
     fn used_in(&self, pool: &str) -> Option<f64> {
@@ -150,18 +275,18 @@ impl PoolAccount {
             .max_by(f64::total_cmp)
     }
 
-    pub fn usage_text(&self) -> String {
-        let text = self.limits_text();
+    pub fn usage_text(&self, tool: Tool, model: &str) -> String {
+        let text = self.limits_text(tool, model);
         if self.jobs == 0 {
             return text;
         }
         crate::words::delegate::pool_reason_jobs(&text, &self.jobs.to_string())
     }
 
-    fn limits_text(&self) -> String {
+    fn limits_text(&self, tool: Tool, model: &str) -> String {
         let percent = |v: f64| format!("{}", v.round() as i64);
         let who = self.label.as_str();
-        match (self.session, self.week) {
+        match self.windows(tool, model) {
             (Some(s), Some(w)) => {
                 crate::words::delegate::pool_usage_both(who, &percent(s), &percent(w))
             }
@@ -290,6 +415,129 @@ pub fn mark_all_out(
     }
 }
 
+type Tier = (u8, Option<i64>);
+
+struct Waiting<'a> {
+    tier: Tier,
+    reset: Option<f64>,
+    next: Option<f64>,
+    turn: usize,
+    order: usize,
+    account: &'a PoolAccount,
+}
+
+fn in_turns<'a>(mut queue: Vec<Waiting<'a>>, tool: Tool, model: &str) -> Vec<Waiting<'a>> {
+    let soonest = |at: Option<f64>| at.unwrap_or(f64::MAX);
+    queue.sort_by(|a, b| {
+        a.tier
+            .cmp(&b.tier)
+            .then(soonest(a.reset).total_cmp(&soonest(b.reset)))
+    });
+    let mut head: Option<(Tier, f64)> = None;
+    let mut turn = 0;
+    for waiting in &mut queue {
+        let own = soonest(waiting.reset);
+        if head.is_none_or(|(tier, first)| tier != waiting.tier || own - first > RESET_TIE) {
+            head = Some((waiting.tier, own));
+            turn += 1;
+        }
+        waiting.turn = turn;
+    }
+    queue.sort_by(|a, b| {
+        a.turn
+            .cmp(&b.turn)
+            .then(
+                a.account
+                    .band(tool, model)
+                    .cmp(&b.account.band(tool, model)),
+            )
+            .then(soonest(a.next).total_cmp(&soonest(b.next)))
+            .then(b.account.active.cmp(&a.account.active))
+            .then(a.order.cmp(&b.order))
+    });
+    queue
+}
+
+fn why_taken(
+    first: &Waiting<'_>,
+    queue: &[Waiting<'_>],
+    (tool, model): (Tool, &str),
+    now: f64,
+) -> String {
+    let usage = first.account.usage_text(tool, model);
+    let by_reset = queue
+        .iter()
+        .any(|other| other.tier == first.tier && other.turn != first.turn);
+    match first.reset.filter(|_| by_reset) {
+        Some(at) => crate::words::delegate::pool_reason_week(&usage, &clock(at, now, Zone::LOCAL)),
+        None => usage,
+    }
+}
+
+#[path = "pool_choice.rs"]
+mod by_choice;
+
+pub fn rank_main_last(tool: Tool, accounts: &[PoolAccount], asker: Asker<'_>, now: f64) -> Ranking {
+    if super::role_models::new_choice_is_on() {
+        return by_choice::rank(tool, accounts, asker, now);
+    }
+    main_last(tool, accounts, asker, true, now)
+}
+
+fn main_last(
+    tool: Tool,
+    accounts: &[PoolAccount],
+    asker: Asker<'_>,
+    base_room: bool,
+    now: f64,
+) -> Ranking {
+    let others: Vec<PoolAccount> = accounts
+        .iter()
+        .filter(|a| !a.active && asker.caller != Some(a.id.as_str()))
+        .cloned()
+        .collect();
+    let first = rank_within(tool, &others, asker, true, now);
+    if first.best.is_some() {
+        return first;
+    }
+    rank_within(tool, accounts, asker, base_room, now)
+}
+
+pub(super) fn next_login(
+    tool: Tool,
+    model: &str,
+    accounts: &[PoolAccount],
+    base_room: bool,
+    now: f64,
+) -> Option<String> {
+    let best = suggestion(tool, model, accounts, base_room, now).best?;
+    Some(best.id)
+}
+
+fn suggestion(
+    tool: Tool,
+    model: &str,
+    accounts: &[PoolAccount],
+    base_room: bool,
+    now: f64,
+) -> Ranking {
+    if !super::target::of(tool).uses_seats() {
+        let asker = Asker {
+            caller: accounts.iter().find(|a| a.asking).map(|a| a.id.as_str()),
+            model,
+            caps: Caps::OWN,
+        };
+        return main_last(tool, accounts, asker, base_room, now);
+    }
+    let mut ranking = rank(tool, model, accounts, None, base_room, now);
+    let active: Vec<PoolAccount> = accounts.iter().filter(|a| a.active).cloned().collect();
+    if let Some(stays) = rank(tool, model, &active, None, base_room, now).best {
+        let skipped = ranking.best.map(|best| best.skipped).unwrap_or_default();
+        ranking.best = Some(Seat { skipped, ..stays });
+    }
+    ranking
+}
+
 pub fn rank(
     tool: Tool,
     model: &str,
@@ -298,6 +546,26 @@ pub fn rank(
     base_room: bool,
     now: f64,
 ) -> Ranking {
+    let asker = Asker {
+        caller,
+        model,
+        caps: Caps::OWN,
+    };
+    rank_within(tool, accounts, asker, base_room, now)
+}
+
+fn rank_within(
+    tool: Tool,
+    accounts: &[PoolAccount],
+    asker: Asker<'_>,
+    base_room: bool,
+    now: f64,
+) -> Ranking {
+    let Asker {
+        caller,
+        model,
+        caps,
+    } = asker;
     if let Some(out) = all_out(tool, model, accounts, now) {
         return Ranking {
             best: None,
@@ -328,10 +596,7 @@ pub fn rank(
             next_reset = Some(next_reset.map_or(until, |at| at.min(until)));
             continue;
         }
-        if account
-            .used_for(tool, model)
-            .is_some_and(|used| used >= FULL_AT)
-        {
+        if !caps.leave_room(account, tool, model) {
             continue;
         }
         if let Some(why) = account.capped(tool, model) {
@@ -356,24 +621,31 @@ pub fn rank(
         x if x.used_for(tool, model).is_some() => 0,
         _ => 3,
     };
-    let reset_of = |x: &PoolAccount| {
-        x.resets_at
-            .filter(|at| *at > now)
-            .map_or(f64::MAX, |at| at - now)
-    };
-    ranked.sort_by(|(oa, a), (ob, b)| {
-        class(a)
-            .cmp(&class(b))
-            .then(a.band(tool, model).cmp(&b.band(tool, model)))
-            .then(reset_of(a).total_cmp(&reset_of(b)))
-            .then(b.active.cmp(&a.active))
-            .then(oa.cmp(ob))
-    });
-    let best = ranked.first().map(|(_, best)| Seat {
-        id: best.id.clone(),
-        label: best.label.clone(),
-        active: best.active,
-        reason: best.usage_text(),
+    let queue = in_turns(
+        ranked
+            .into_iter()
+            .map(|(order, account)| Waiting {
+                tier: (
+                    class(account),
+                    account
+                        .not_ready(tool, model)
+                        .then(|| account.band(tool, model)),
+                ),
+                reset: account.week_reset(tool, model, now),
+                next: account.resets_at.filter(|at| *at > now),
+                turn: 0,
+                order,
+                account,
+            })
+            .collect(),
+        tool,
+        model,
+    );
+    let best = queue.first().map(|first| Seat {
+        id: first.account.id.clone(),
+        label: first.account.label.clone(),
+        active: first.account.active,
+        reason: why_taken(first, &queue, (tool, model), now),
         skipped,
     });
     Ranking {
@@ -407,7 +679,7 @@ pub fn settle(
     now: f64,
 ) -> (Verdict, Option<Seat>) {
     let base_room = base == Verdict::Room;
-    let ranking = rank(tool, model, accounts, None, base_room, now);
+    let ranking = suggestion(tool, model, accounts, base_room, now);
     match ranking.best {
         Some(seat) => (Verdict::Room, Some(seat)),
         None => match base {
@@ -429,6 +701,14 @@ pub fn settle(
         },
     }
 }
+
+#[cfg(test)]
+#[path = "pool_reset_tests.rs"]
+mod reset_tests;
+
+#[cfg(test)]
+#[path = "pool_room_tests.rs"]
+mod room_tests;
 
 #[cfg(test)]
 #[path = "pool_tests.rs"]

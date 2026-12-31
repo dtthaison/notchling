@@ -60,6 +60,10 @@ impl DelegateTarget for ClaudeCli {
         Some("claude-")
     }
 
+    fn makes_model(&self, model: &str) -> bool {
+        crate::cost_profile::model::family_named(model).is_some()
+    }
+
     fn parse(&self, output: &str, _job: &Job, _deps: &Deps) -> Reply {
         let mut seen = Seen::default();
         for line in output.lines() {

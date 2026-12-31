@@ -12,6 +12,8 @@ use serde_json::Value;
 use std::io::Write;
 use std::path::PathBuf;
 
+const IMAGES_SPEND: &str = "gemini";
+
 pub struct AgyCli;
 
 fn lost(outcome: &Outcome) -> bool {
@@ -61,6 +63,18 @@ impl DelegateTarget for AgyCli {
     }
 
     fn stops_at_a_tool_call(&self) -> bool {
+        true
+    }
+
+    fn makes_model(&self, model: &str) -> bool {
+        model.starts_with("gemini-")
+    }
+
+    fn takes_account(&self) -> bool {
+        true
+    }
+
+    fn makes_images(&self) -> bool {
         true
     }
 
@@ -114,6 +128,10 @@ impl ToolTarget for AgyCli {
 
     fn allows_stale_limits(&self) -> bool {
         true
+    }
+
+    fn images_spend(&self) -> &'static str {
+        IMAGES_SPEND
     }
 
     fn run(&self, options: &Options, deps: &Deps, err: &mut dyn Write) -> Outcome {

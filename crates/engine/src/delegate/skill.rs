@@ -19,8 +19,8 @@ description: Use to hand a job to another AI tool on this Mac and get its result
 ```
 
 - `codex`: OpenAI Codex (GPT models). Its image tool makes images.
-- `agy`: Antigravity CLI (Gemini, also Claude and GPT-OSS models). Its image subagent makes images. A job, `--write` too, can run on another saved Antigravity login without switching: `delegate agy --account <id|auto>`; `auto` takes the login with the most room in the model's pool and moves to the next login with room when a run hits its limit. A named login that hits its limit exits 7 (`busy`); a login it can't use safely exits 4 (`refused`) with the reason.
-- `claude`: Claude Code on another Claude account, for a job that should not use the account you run on: `delegate claude --account <id|auto> [--model <m>] [--effort <e>] [--write] -- '<prompt>'`. `auto` (the default) takes the account turned on for delegated work with the most room left and skips your own unless it is the only one on. Only the user turns an account on (Settings → Delegation, Use for delegated work); a named account that is off exits 4 (`refused`) and `error.ask` says what to ask the user. Each job is written to Activity and the cost log under its account, and the Inbox shows one notice per account per day.
+- `agy`: Antigravity CLI (Gemini, also Claude and GPT-OSS models). Its image subagent makes images. A job, `--write` too, can run on another saved Antigravity login without switching. A run without `--account` stays on the active login while it has room. With `delegate agy --account <id|auto>`, `auto` takes, of all the logins with room in the model's pool, the one whose week resets first (the active login wins only a tie), passes over one near its 5-hour limit, and moves to the next login with room when a run hits its limit. A named login that hits its limit exits 7 (`busy`); a login it can't use safely exits 4 (`refused`) with the reason.
+- `claude`: Claude Code on another Claude account, for a job that should not use the account you run on: `delegate claude --account <id|auto> [--model <m>] [--effort <e>] [--write] -- '<prompt>'`. `auto` (the default) takes, of the accounts turned on for delegated work that have room, the one whose week resets first, and passes over one near its 5-hour limit. It takes the main login only when no other account has room, and your own only when no other, the main one included, has room. Only the user turns an account on (Settings → Delegation, Use for delegated work); a named account that is off exits 4 (`refused`) and `error.ask` says what to ask the user. Each job is written to Activity and the cost log under its account, and the Inbox shows one notice per account per day.
 - `--reason <text>`: why this tool, account and model (the `reason` from `delegate-models --for`); it is stored on the job and printed in the result (`reason` with `--json`). `delegate claude --account auto` writes its own.
 - `--model`, `--effort`: pick both. `'{binary}' delegate-models` lists each tool's models and efforts. For agy, each model offers its own efforts (`'{binary}' delegate-models agy` lists them; `xhigh` is accepted only where a model lists it, `max` is read as high), and `gemini-4-argon-high` is read as model plus effort. After a tool updates its models, `'{binary}' models update` refreshes Notchling's lists.
 - `--folder`: the workspace the other agent works in (default: the current folder). Name it for a review.
@@ -33,7 +33,7 @@ description: Use to hand a job to another AI tool on this Mac and get its result
 
 ## A Claude account for a job
 
-`delegate-models --for <role>` names `claude --model <m> --effort <e> --account <id>` only when a Claude pick is marked for the role and at least one account is on for delegated work. Run that line as printed. With no account on, `delegate claude` exits 4 and starts nothing; ask the user, never turn an account on yourself.
+`delegate-models --for <role>` names `claude --model <m> --effort <e> --account auto` only when a Claude pick is marked for the role and at least one account is on for delegated work; with only one account on, the line names its id. Run that line as printed: `auto` chooses the account when the job starts. The `note:` line (with `--json`, `account` and `reason`) says which one it would take now. With no account on, `delegate claude` exits 4 and starts nothing; ask the user, never turn an account on yourself.
 
 ## A tool the user turned off
 
@@ -48,7 +48,7 @@ It blocks until the other tool's turn ends; nothing polls. Run it in the backgro
 
 Output: a header line (tool, model, effort, time, tokens), `Session:`, `Generated:` and `Copied to:` file paths, any `Declined` permissions, then the other agent's reply. Read files it names before relying on them, and tell the user which tool and model did the work.
 
-## Which model for a review
+{own_choice}## Which model for a review
 
 Pick it from Notchling, not from memory: `'{binary}' delegate-models --for <role>` prints the tool, model and effort to use, one line per pick (`codex --model <m> --effort <e>`), and a `note:` when the marked model is gone or a newer one exists in its family.
 
@@ -93,6 +93,17 @@ When you are delegated to (Notchling adds this to the prompt of every job that m
 Write the prompt so the other agent needs nothing from this conversation: the goal, the files, what to return. It sees the folder, not your context.
 {tool_note}"#;
 
+pub const OWN_CHOICE: &str = r#"## Which tool for a job
+
+Don't choose the tool or the account yourself, and keep no order of tools: run `'{binary}' delegate-models --for <role>` right before each job and take the line it prints as it stands: its model, its effort and, where it has them, `--account` and `--urgent`. It knows the room every account has now.
+
+- `--written-by <tool>[:<model>]`: who wrote the code a review is for, so another model reviews it. Give the model when you know it: with the tool alone, every model of that tool counts as the writer.
+- `--urgent`: the job can't wait for the next reset.
+- `--explain`: every candidate and why it was taken or not.
+- No line and exit 1: nothing has room. When the text names a time (`tryAgainAt` with `--json`), ask again then, or do the job yourself.
+
+"#;
+
 impl SkillTool {
     pub fn wait_note(self) -> &'static str {
         match self {
@@ -112,7 +123,18 @@ impl SkillTool {
 }
 
 pub fn content(binary: &str, tool: SkillTool, codex_model: Option<&str>) -> String {
+    let own_choice = super::role_models::new_choice_is_on();
+    content_with(binary, tool, codex_model, own_choice)
+}
+
+pub fn content_with(
+    binary: &str,
+    tool: SkillTool,
+    codex_model: Option<&str>,
+    own_choice: bool,
+) -> String {
     TEMPLATE
+        .replace("{own_choice}", if own_choice { OWN_CHOICE } else { "" })
         .replace("{wait_note}", tool.wait_note())
         .replace("{tool_note}", tool.tool_note())
         .replace("{codex_model}", codex_model.unwrap_or("<model>"))
@@ -186,6 +208,19 @@ mod tests {
         }
         assert!(text.contains(".review/"));
         assert!(text.contains("check each finding against the code"));
+    }
+
+    #[test]
+    fn the_skill_leaves_the_choice_of_tool_and_account_to_delegate_models() {
+        for tool in [SkillTool::Claude, SkillTool::Codex, SkillTool::Antigravity] {
+            let text = content_with("/Apps/N", tool, None, true);
+            assert!(!content("/Apps/N", tool, None).contains("--written-by"));
+            assert!(text.contains("## Which tool for a job"));
+            assert!(text.contains("take the line it prints"));
+            for flag in ["--written-by <tool>[:<model>]", "--urgent", "--explain"] {
+                assert!(text.contains(flag), "{flag}");
+            }
+        }
     }
 
     #[test]

@@ -64,6 +64,9 @@ delegate-claude-account-unknown = No saved Claude account matches { $account }.
 # Refusal when the chosen Claude account needs a new login. { $account } is the account's email.
 delegate-claude-account-signed-out = { $account } is signed out. Sign in to it again in Notchling.
 
+# Refusal when a bot names a Claude account that is past the limits for bots, whose use isn't known, or that hit a limit which hasn't reset. { $account } is the account's email; { $session } and { $week } are percents.
+delegate-claude-account-bots-full = { $account } has no room for a bot: bots stop at { $session }% of an account's 5 hours or { $week }% of its week, and wait while its use isn't known or a limit it hit hasn't reset.
+
 # Said with the refusal, to an agent whose delegated Claude job was refused. { $account } is the account's email.
 delegate-claude-account-ask = To use { $account } for delegated work, ask the user to turn on Use for delegated work for it in Settings → Delegation; only the user can.
 
@@ -263,6 +266,9 @@ delegate-pool-every-account-out = every account is out of quota
 # Added to the reason an account is picked for a delegated job when it already has jobs running. { $reason } is the account and its limits; { $jobs } is a number of jobs.
 delegate-pool-reason-jobs = { $reason }, { $jobs } running
 
+# Added to the reason an account is picked for a delegated job when it was picked because its weekly limit resets before the others'. { $reason } is the account and its limits; { $when } is a time of day, or a weekday and a time, like Fri 9:00 PM.
+delegate-pool-reason-week = { $reason }, week resets { $when }
+
 # Why an Antigravity account is skipped for a Gemini job. { $account } is the account's email or name; { $jobs } is the number of Gemini jobs it already runs.
 delegate-pool-capped-gemini = { $account }: { $jobs } Gemini jobs running, the most one account takes
 
@@ -302,10 +308,10 @@ delegate-codex-session-not-copied = This run’s turns weren’t copied back to 
 # Why a delegated Codex or Antigravity run skipped an account: it has no room left. { $account } is the account's email or name.
 delegate-seat-full = { $account } has reached its usage limit.
 
-# Why a delegated Codex or Antigravity run skipped an account: it can't be used now (not reachable, or its login couldn't be prepared). { $account } is the account's email or name.
+# Why a delegated Codex or Antigravity run or an assistant skipped an account: it can't be used now (not reachable, off for delegated work, or its login couldn't be prepared). { $account } is the account's email or name.
 delegate-seat-unavailable = { $account } is unavailable for this run.
 
-# Why a delegated Codex or Antigravity run skipped an account: its login has expired. { $account } is the account's email or name.
+# Why a delegated Codex or Antigravity run or an assistant skipped an account: its login has expired. { $account } is the account's email or name.
 delegate-seat-signed-out = { $account } needs to sign in again.
 
 # Line in a delegated run's result listing the accounts it ran on, in order. { $accounts } is a comma-separated list of account emails or names.

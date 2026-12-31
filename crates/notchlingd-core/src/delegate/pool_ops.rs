@@ -1,8 +1,8 @@
 use notchling_engine::delegate::options::Tool;
-use notchling_engine::delegate::pool::{PoolAccount, PoolUse};
+use notchling_engine::delegate::pool::{ModelWeek, PoolAccount, PoolUse};
 use notchling_engine::delegate::quota_switch::ModelQuota;
-use notchling_engine::limits::logic::Candidate;
-use notchling_engine::limits::report::UsageReport;
+use notchling_engine::limits::logic::{watched_bars, Candidate};
+use notchling_engine::limits::report::{BarKind, UsageReport};
 
 pub(crate) struct Row<'a> {
     pub id: String,
@@ -30,15 +30,22 @@ pub(crate) fn account(row: Row<'_>) -> PoolAccount {
         reachable: row.reachable && !row.signed_out,
         signed_out: row.signed_out,
         session: candidate.session,
-        week: candidate.week,
+        week: row.report.and_then(|report| shared_week(report, None)),
+        model_weeks: row.report.map(model_weeks).unwrap_or_default(),
         hits: row.hits,
         jobs: row.jobs,
         gemini_jobs: row.gemini_jobs,
         resets_at: row.report.and_then(next_reset),
+        week_resets_at: row
+            .report
+            .and_then(|report| overall_week_reset(report, None)),
+        session_resets_at: row.report.and_then(|report| session_reset(report, None)),
         off: false,
         held: false,
         unread: false,
         login_failed: false,
+        asking: false,
+        read_at: row.report.map(|report| report.fetched),
     }
 }
 
@@ -55,10 +62,50 @@ pub(crate) fn pools_of(id: &str, report: &UsageReport, signed_out: bool) -> Vec<
             PoolUse {
                 name: name.to_string(),
                 session: own.session,
-                week: own.week,
+                week: shared_week(report, Some(name)),
+                week_resets_at: overall_week_reset(report, Some(name)),
+                session_resets_at: session_reset(report, Some(name)),
             }
         })
         .collect()
+}
+
+fn shared_week(report: &UsageReport, group: Option<&str>) -> Option<f64> {
+    watched_bars(report, group)
+        .into_iter()
+        .filter(|(_, bar)| bar.kind == BarKind::Week && bar.own_model().is_none())
+        .map(|(_, bar)| bar.percent)
+        .reduce(f64::max)
+}
+
+fn model_weeks(report: &UsageReport) -> Vec<ModelWeek> {
+    report
+        .bars()
+        .filter_map(|bar| {
+            Some(ModelWeek {
+                model: bar.own_model()?.to_string(),
+                used: bar.percent,
+            })
+        })
+        .collect()
+}
+
+fn overall_week_reset<'a>(report: &'a UsageReport, group: Option<&'a str>) -> Option<f64> {
+    let group = group.or_else(|| report.groups.first()?.name.as_deref());
+    watched_bars(report, group)
+        .into_iter()
+        .filter(|(_, bar)| bar.is_overall_week())
+        .filter_map(|(_, bar)| bar.resets_at)
+        .min_by(f64::total_cmp)
+}
+
+fn session_reset<'a>(report: &'a UsageReport, group: Option<&'a str>) -> Option<f64> {
+    let group = group.or_else(|| report.groups.first()?.name.as_deref());
+    watched_bars(report, group)
+        .into_iter()
+        .filter(|(_, bar)| bar.kind == BarKind::Session)
+        .filter_map(|(_, bar)| bar.resets_at)
+        .min_by(f64::total_cmp)
 }
 
 fn next_reset(report: &UsageReport) -> Option<f64> {

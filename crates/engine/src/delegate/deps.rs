@@ -113,6 +113,8 @@ pub struct Deps {
     pub quota: Option<super::quota::Source>,
     pub quota_switch: Option<Arc<dyn super::quota_switch::QuotaSwitch>>,
     pub pool: Option<Arc<dyn super::pool::Pool>>,
+    pub plans: Option<super::plan_use::Plans>,
+    pub meter: Option<Arc<super::plan_use::Meter>>,
     pub reply_limits: bool,
     pub tools_off: bool,
     pub confine: bool,
@@ -121,6 +123,8 @@ pub struct Deps {
     pub review_loop: Option<ReviewLoop>,
     pub escalated: Option<Escalated>,
     pub seat_shell: PathBuf,
+    pub new_choice: bool,
+    pub caller_tool: Option<super::options::Tool>,
 }
 
 impl Deps {

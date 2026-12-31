@@ -408,7 +408,8 @@ impl RealReviewer {
         };
         let mut deps = confine_for(&pick.0, (self.make)(stop.clone()));
         let timeout = Duration::from_secs(TIMEOUT_SECS);
-        let _seat = tool_free::seat(self.claude.as_ref(), &pick.0, &mut deps, timeout)
+        let asked = (pick.0.as_str(), pick.1.as_str(), Some("review"));
+        let _seat = tool_free::seat(self.claude.as_ref(), asked, &mut deps, timeout)
             .map_err(|unseated| tool_free::refusal(unseated, now_ms()))?;
         let done = AtomicBool::new(false);
         let (mut out, mut err) = (Vec::new(), Vec::new());
