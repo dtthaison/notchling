@@ -36,6 +36,8 @@ fn only_a_claude_brain_gets_the_gateway_and_every_turn_is_reported() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+use notchling_engine::limits::report::UsageReport;
+use notchling_engine::limits::sources::{ProviderAccountInfo, ProviderSource};
 use notchling_work::bots::personal::brain::Choice;
 use notchling_work::bots::personal::turns::{BrainEvent, Spawner, TurnRequest};
 use serde_json::json;
@@ -65,21 +67,55 @@ fn a_test_daemon_can_name_its_brain_program() {
     }
 }
 
+struct NoAccounts;
+
+impl ProviderSource for NoAccounts {
+    fn sync_usage(&self) {}
+
+    fn accounts(&self) -> Vec<ProviderAccountInfo> {
+        Vec::new()
+    }
+
+    fn active_id(&self) -> Option<String> {
+        None
+    }
+
+    fn usage_report(&self, _: &str) -> Option<UsageReport> {
+        None
+    }
+
+    fn switch_to(&self, _: &str) -> Result<(), String> {
+        panic!("a switch was made");
+    }
+}
+
 #[test]
 fn a_limit_hit_mid_turn_becomes_a_hold_the_next_pick_sees() {
     let (_tmp, _flag, _room, limits) = crate::limits_ops_tests::rig();
+    limits.set_antigravity(Arc::new(NoAccounts), Box::new(|| true));
     let limits = Arc::new(limits);
     let now_ms = crate::cluster_invite::now_ms();
     let sink = hold_sink(limits.clone(), Arc::new(move || now_ms));
-    sink("claude:work", Some(now_ms + 3_600_000));
+    sink("agy:work", Some(now_ms + 3_600_000));
     sink("nothing:x", None);
     let holds = HoldSource { limits }.holds(now_ms as f64 / 1000.0);
     let keys: Vec<(String, String)> = holds
         .iter()
         .map(|h| (h.tool.clone(), h.account.clone()))
         .collect();
-    assert!(keys.contains(&("claude".to_string(), "work".to_string())));
+    assert_eq!(keys, vec![("agy".to_string(), "work".to_string())]);
     assert!(holds.iter().all(|h| h.until > now_ms));
+}
+
+#[test]
+fn a_turn_whose_claim_is_refused_leaves_no_hit_on_an_account() {
+    let (_tmp, _flag, _room, limits) = crate::limits_ops_tests::rig();
+    let limits = Arc::new(limits);
+    let now_ms = crate::cluster_invite::now_ms();
+    let sink = hold_sink(limits.clone(), Arc::new(move || now_ms));
+    sink("claude:auto", None);
+    sink("claude:work", None);
+    assert!(limits.claude_hits(now_ms as f64 / 1000.0).is_empty());
 }
 
 fn pick(tool: &str, account: &str) -> Choice {
@@ -166,6 +202,74 @@ fn the_delegate_result_becomes_turn_events() {
         events_of("not json", false, 0).as_slice(),
         [BrainEvent::Failed { .. }]
     ));
+}
+
+fn failure(exit: i64, reason: &str) -> serde_json::Value {
+    json!({"error": {"exit": exit, "code": "forbidden", "reason": reason, "message": "No."}})
+}
+
+#[test]
+fn a_refused_claim_is_a_limit_to_wait_out_until_the_reset_it_names() {
+    let mut full = failure(4, "limit_reached");
+    let limit = |reset_at| BrainEvent::Limit { reset_at };
+    assert_eq!(events_of(&full.to_string(), true, 1_000), [limit(None)]);
+    full["error"]["resetsAt"] = json!(7_000.5);
+    assert_eq!(
+        events_of(&full.to_string(), true, 1_000),
+        [limit(Some(7_000_500))]
+    );
+    full["result"] = json!({"ok": false, "error": "usage limit reached"});
+    assert_eq!(
+        events_of(&full.to_string(), true, 1_000),
+        [
+            BrainEvent::Accepted { session: None },
+            limit(Some(7_000_500))
+        ]
+    );
+}
+
+#[test]
+fn a_turn_that_was_refused_or_failed_says_the_reason_the_command_line_gave() {
+    for reason in ["signed_out", "switch_off", "unknown_account"] {
+        let said = events_of(&failure(4, reason).to_string(), false, 0);
+        let reason = reason.to_string();
+        assert_eq!(said, [BrainEvent::Refused { reason }]);
+    }
+    for (exit, given, shown) in [
+        (3, "not_running", "not_running"),
+        (1, "failed", "brain_failed"),
+    ] {
+        let said = events_of(&failure(exit, given).to_string(), false, 0);
+        let reason = shown.to_string();
+        assert_eq!(said, [BrainEvent::Failed { reason }]);
+    }
+}
+
+#[test]
+fn only_a_refused_claim_on_a_named_account_is_known_to_have_run_nothing() {
+    let dir = temp("refused");
+    let refused = |account: &str, answer: serde_json::Value| {
+        let run: Run =
+            Arc::new(move |_: &[String], _: &(dyn Fn(u32) + Sync)| Ok(answer.to_string()));
+        let brain = DelegateBrain::new(run, Procs::default(), dir.join("prompts"));
+        let p = pick("claude", account);
+        let run = brain
+            .start(&req(Path::new("h"), None, Some(&p)))
+            .expect("start");
+        run.refused()
+    };
+    let full = failure(4, "limit_reached");
+    let limit = Some(BrainEvent::Limit { reset_at: None });
+    assert_eq!(refused("work", full.clone()), limit);
+    for account in ["auto", ACTIVE_ACCOUNT] {
+        assert_eq!(refused(account, full.clone()), None, "{account}");
+    }
+    let mut ran = full;
+    ran["result"] = json!({"ok": false});
+    assert_eq!(refused("work", ran), None);
+    assert_eq!(refused("work", failure(1, "failed")), None);
+    assert_eq!(refused("work", json!({"ok": true, "reply": "Hi."})), None);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -262,6 +366,14 @@ fn one_turn_at_a_time_per_conversation_and_stop_frees_it() {
 
 #[cfg(unix)]
 #[test]
+fn what_the_assistant_starts_says_a_bot_asks() {
+    let run = process_run(std::path::PathBuf::from("sh"), 20);
+    let args = ["-c", "printf %s \"$NOTCHLING_DELEGATE_BOT\""].map(String::from);
+    assert_eq!(run(&args, &|_| {}).as_deref(), Ok("1"));
+}
+
+#[cfg(unix)]
+#[test]
 fn stop_kills_the_whole_process_group() {
     let procs = Procs::default();
     let key = "conv";
@@ -292,7 +404,7 @@ fn stop_kills_the_whole_process_group() {
 }
 
 #[test]
-fn the_pool_comes_from_delegate_models_and_spreads_claude_over_its_accounts() {
+fn the_pool_comes_from_delegate_models_and_leaves_the_claude_account_to_the_claim() {
     let seen: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
     let keep = seen.clone();
     let run: Run = Arc::new(move |args: &[String], _: &(dyn Fn(u32) + Sync)| {
@@ -304,17 +416,17 @@ fn the_pool_comes_from_delegate_models_and_spreads_claude_over_its_accounts() {
         .to_string())
     });
     let window = |tool: &str, _model: &str| (tool == "claude").then_some(200_000);
-    let pool = pool_from(&run, "judge", &["a".into(), "b".into()], &window).expect("pool");
+    let pool = pool_from(&run, "judge", &window).expect("pool");
     let keys: Vec<String> = pool.iter().map(Choice::key).collect();
-    assert_eq!(keys, vec!["claude:b", "claude:a", "agy:active"]);
+    assert_eq!(keys, vec!["claude:auto", "agy:active"]);
     assert_eq!(pool[0].window, Some(200_000));
-    assert_eq!(pool[2].window, None);
+    assert_eq!(pool[1].window, None);
     assert_eq!(seen.lock().expect("seen")[0], pool_args("judge"));
-    assert!(choices_of(&json!({}), &[], &window).is_empty());
+    assert!(choices_of(&json!({}), &window).is_empty());
     assert_eq!(tool_of("agy").map(|t| t.raw()), Some("agy"));
     let failing: Run = Arc::new(|_: &[String], _: &(dyn Fn(u32) + Sync)| Err("gone".into()));
     assert_eq!(
-        pool_from(&failing, "judge", &[], &window).err().as_deref(),
+        pool_from(&failing, "judge", &window).err().as_deref(),
         Some("gone")
     );
 }

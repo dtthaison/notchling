@@ -11,6 +11,7 @@ impl Pool for SeparatePools {
                 name: name.into(),
                 session: Some(if full { 100.0 } else { 7.0 }),
                 week: None,
+                week_resets_at: None,
             };
             row.pools = vec![
                 pool("Gemini Models", row.active),

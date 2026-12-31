@@ -44,6 +44,7 @@ fn log(path: &std::path::Path, routine: &str, fire_at: i64, at: i64, outcome: &s
             fire_at,
             at,
             outcome: outcome.into(),
+            until: None,
         },
     )
     .expect("log");

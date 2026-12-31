@@ -156,6 +156,7 @@ fn turns_read_their_notes_and_the_current_conversation() {
         {"id": "t2", "state": "answered", "brain": "codex:a", "movedFrom": "claude:work", "movedUntil": 7_200_000},
         {"id": "t3", "state": "answered", "brain": "claude:work", "back": true},
         {"id": "t4", "state": "answered", "note": "renewed"},
+        {"id": "t5", "state": "parked", "reason": "limit", "signedOut": ["home", "spare"]},
     ]});
     let rows = turns(&v);
     let clock = |at: i64| format!("at {at}");
@@ -177,6 +178,13 @@ fn turns_read_their_notes_and_the_current_conversation() {
     assert_eq!(
         turn_lines(&rows[3], &clock),
         vec![t::bots::assistant_renewed().to_owned()]
+    );
+    assert_eq!(
+        turn_lines(&rows[4], &clock),
+        vec![
+            t::delegate::seat_signed_out("home"),
+            t::delegate::seat_signed_out("spare")
+        ]
     );
     assert!(turn_lines(&turn("answered"), &clock).is_empty());
     let page = Page {

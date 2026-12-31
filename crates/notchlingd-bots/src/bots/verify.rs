@@ -418,17 +418,15 @@ impl Verifier {
         cancel: &CancelToken,
         parse: impl Fn(&str) -> Result<T, ParseError>,
     ) -> Result<T, Unasked> {
-        let mut answered = false;
         for _ in 0..2 {
             let reply = match self.judge.ask(pick, prompt, cancel) {
                 Ok(reply) => reply,
-                Err(ReviewError::Limit { .. }) => return Err(Unasked::Limit { answered }),
+                Err(ReviewError::Limit { .. }) => return Err(Unasked::Limit { answered: false }),
                 Err(ReviewError::ReplyLimit { .. }) => {
                     return Err(Unasked::Limit { answered: true })
                 }
                 Err(_) => return Err(Unasked::Why(JUDGE_FAILED)),
             };
-            answered = true;
             if let Ok(found) = parse(&reply) {
                 return Ok(found);
             }
@@ -563,9 +561,9 @@ impl Verifier {
         class: Class,
         pick: &Pick,
         cancel: &CancelToken,
-    ) -> Option<VerdictRow> {
+    ) -> Result<VerdictRow, Unasked> {
         let Some(goals) = goals_of(&target.root) else {
-            return Some(self.row(target, issue, class, Outcome::Unverified, ""));
+            return Ok(self.row(target, issue, class, Outcome::Unverified, ""));
         };
         let (title, body) = (issue.title.expose(), issue.body.expose());
         let prompt = fit_prompt(title, body, &goals);
@@ -584,10 +582,10 @@ impl Verifier {
                     ..Evidence::default()
                 };
                 let row = self.row(target, issue, class, outcome, &fit.why);
-                Some(Self::rated(row, outcome, &evidence))
+                Ok(Self::rated(row, outcome, &evidence))
             }
-            Err(Unasked::Why(why)) => Some(self.row(target, issue, class, Outcome::Failed, why)),
-            Err(Unasked::Limit { .. }) => None,
+            Err(Unasked::Why(why)) => Ok(self.row(target, issue, class, Outcome::Failed, why)),
+            Err(limit) => Err(limit),
         }
     }
 

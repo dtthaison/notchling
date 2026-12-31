@@ -202,9 +202,9 @@ fn the_claude_pool_marks_the_accounts_turned_on_for_delegated_work() {
     assert_eq!(
         seen,
         vec![
-            ("a", true, false, false, Some(70.0)),
             ("b", false, true, false, Some(30.0)),
             ("c", false, false, true, Some(30.0)),
+            ("a", true, false, false, Some(70.0)),
         ]
     );
     assert_eq!(Tool::Claude.raw(), "claude");
@@ -543,16 +543,125 @@ fn an_agent_sees_only_the_claude_accounts_that_are_on_and_masked() {
     let ask = json!({"tool": "claude", "pool": true});
     let full = limits.call(DELEGATE_QUOTA_STATUS, &ask).unwrap();
     assert_eq!(full.as_array().unwrap().len(), 3);
-    assert_eq!(full[1]["id"], "b");
+    assert_eq!(full[0]["id"], "b");
     let reply = as_agent(&limits, DELEGATE_QUOTA_STATUS, ask);
     let rows = reply.as_array().unwrap();
     assert_eq!(rows.len(), 2, "{reply}");
     let id = rows[0]["id"].as_str().unwrap();
     assert!(id.starts_with("acct-"), "{id}");
-    assert_ne!(rows[0]["label"], full[1]["label"]);
+    assert_ne!(rows[0]["label"], full[0]["label"]);
     assert_eq!(rows[1]["id"], "unnamed");
-    let address = full[1]["label"].as_str().unwrap();
+    let address = full[0]["label"].as_str().unwrap();
     assert_eq!(limits.claude_named(address).as_deref(), Some(id));
     assert_eq!(limits.claude_named("b").as_deref(), Some(id));
     assert_eq!(limits.claude_named("a"), None);
+}
+
+#[test]
+fn a_seat_carries_its_weekly_reset_apart_from_the_next_reset() {
+    let bar = |label: &str, kind: BarKind, percent: f64, after: f64| Bar {
+        label: label.into(),
+        kind,
+        percent,
+        resets_at: Some(NOW + after),
+        projected: false,
+    };
+    let group = |name: &str, session: f64, week: f64| Group {
+        name: Some(name.into()),
+        bars: vec![
+            bar("5h", BarKind::Session, 10.0, session),
+            bar("Week", BarKind::Week, 10.0, week),
+            bar("Opus", BarKind::Week, 40.0, 40_000.0),
+        ],
+    };
+    let report = UsageReport {
+        groups: vec![
+            group("Gemini Models", 3600.0, 500_000.0),
+            group("Claude and GPT models", 7200.0, 90_000.0),
+        ],
+        fetched: NOW,
+    };
+    let seat = crate::delegate_pool_ops::account(crate::delegate_pool_ops::Row {
+        id: "a".into(),
+        label: "a",
+        active: false,
+        reachable: true,
+        signed_out: false,
+        report: Some(&report),
+        hits: Vec::new(),
+        jobs: 0,
+        gemini_jobs: 0,
+    });
+    assert_eq!(seat.resets_at, Some(NOW + 3600.0));
+    assert_eq!(seat.week_resets_at, Some(NOW + 500_000.0));
+    assert_eq!(seat.week, Some(10.0));
+    assert_eq!(seat.week_for("claude-opus-5-6"), Some(40.0));
+    let weekly: Vec<Option<f64>> = seat.pools.iter().map(|p| p.week_resets_at).collect();
+    assert_eq!(weekly, vec![Some(NOW + 500_000.0), Some(NOW + 90_000.0)]);
+}
+
+fn bar(label: &str, kind: BarKind, percent: f64, resets_at: f64) -> Bar {
+    Bar {
+        projected: false,
+        label: label.into(),
+        kind,
+        percent,
+        resets_at: Some(resets_at),
+    }
+}
+
+fn row_of(groups: Vec<Group>) -> notchling_engine::delegate::pool::PoolAccount {
+    let report = UsageReport {
+        groups,
+        fetched: NOW,
+    };
+    super::account(super::Row {
+        id: "one".into(),
+        label: "one@example.invalid",
+        active: false,
+        reachable: true,
+        signed_out: false,
+        report: Some(&report),
+        hits: Vec::new(),
+        jobs: 0,
+        gemini_jobs: 0,
+    })
+}
+
+#[test]
+fn a_models_own_week_is_not_the_week_of_the_whole_account() {
+    let row = row_of(vec![Group {
+        name: None,
+        bars: vec![
+            bar("Week", BarKind::Week, 30.0, NOW + 600.0),
+            bar("Opus", BarKind::Week, 90.0, NOW + 60.0),
+        ],
+    }]);
+    assert_eq!(row.week, Some(30.0));
+    assert_eq!(row.week_resets_at, Some(NOW + 600.0));
+}
+
+#[test]
+fn a_week_that_is_not_one_models_still_counts_for_every_job() {
+    let row = row_of(vec![Group {
+        name: None,
+        bars: vec![
+            bar("Week", BarKind::Week, 30.0, NOW + 600.0),
+            bar("Claude Code", BarKind::Week, 90.0, NOW + 60.0),
+        ],
+    }]);
+    assert_eq!(row.week, Some(90.0));
+}
+
+#[test]
+fn the_week_of_a_second_group_does_not_date_the_whole_seat() {
+    let week = |name: &str, resets_at: f64| Group {
+        name: Some(name.into()),
+        bars: vec![bar("Week", BarKind::Week, 20.0, resets_at)],
+    };
+    let row = row_of(vec![
+        week("Codex", NOW + 600.0),
+        week("Code Review", NOW + 60.0),
+    ]);
+    assert_eq!(row.week_resets_at, Some(NOW + 600.0));
 }

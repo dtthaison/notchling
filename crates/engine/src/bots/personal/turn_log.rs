@@ -97,6 +97,8 @@ pub struct Turn {
     pub context_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub media: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signed_out: Vec<String>,
 }
 
 impl Turn {

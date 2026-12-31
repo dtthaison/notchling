@@ -132,11 +132,9 @@ impl Pool for SocketQuota {
             return Vec::new();
         };
         client.set_timeout(left);
+        let query = pool_query(&|name| std::env::var(name).ok());
         client
-            .call(
-                DELEGATE_QUOTA_STATUS,
-                self.args(tool, json!({"pool": true})),
-            )
+            .call(DELEGATE_QUOTA_STATUS, self.args(tool, query))
             .ok()
             .and_then(|reply| serde_json::from_value(reply).ok())
             .unwrap_or_default()
@@ -157,3 +155,15 @@ fn remaining(deadline: Instant) -> Option<Duration> {
     let left = deadline.saturating_duration_since(Instant::now()).min(CALL);
     (!left.is_zero()).then_some(left)
 }
+
+fn pool_query(get: &dyn Fn(&str) -> Option<String>) -> Value {
+    let mut query = json!({"pool": true});
+    if let Some(dir) = get(crate::delegate_claude_cli::CONFIG_DIR) {
+        query["config_dir"] = json!(dir);
+    }
+    query
+}
+
+#[cfg(test)]
+#[path = "quota_cli_tests.rs"]
+mod tests;

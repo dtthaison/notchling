@@ -113,6 +113,10 @@ pub fn turn_json(t: &Turn) -> Value {
         ("movedUntil", t.moved_until.map(|u| json!(u))),
         ("back", t.back.then_some(json!(true))),
         ("media", (!t.media.is_empty()).then(|| json!(t.media))),
+        (
+            "signedOut",
+            (!t.signed_out.is_empty()).then(|| json!(t.signed_out)),
+        ),
     ];
     for (key, value) in optional {
         if let Some(value) = value {

@@ -1,7 +1,7 @@
 use crate::contract::{self, Failure};
 use crate::delegate_agent_view::from_session;
 use crate::delegate_agy_cli as agy_delegate;
-use crate::delegate_claude_cli as claude_delegate;
+use crate::delegate_claude_cli::{self as claude_delegate, Asked};
 use crate::delegate_claude_failover::{self as claude_failover, NoSeat};
 use crate::delegate_quota_cli::SocketQuota;
 use crate::layout::Layout;
@@ -219,25 +219,27 @@ pub fn run(args: &[String]) -> i32 {
     let claimed = Arc::new(std::sync::Mutex::new(None));
     let last = Arc::new(std::sync::Mutex::new(None));
     let started_at = std::time::Instant::now();
-    let mut failover: Option<(Vec<String>, Option<String>, Duration)> = None;
+    let mut failover: Option<(Vec<String>, Asked, Duration)> = None;
     if claude_delegate::wants_claude(args) {
         let parsed = notchling_engine::delegate::options::parse(args, &cwd, Some(&folders.home));
         if let Ok(parsed) = parsed {
             let ready = std::path::Path::new(&parsed.options.folder).exists()
                 && notchling_engine::delegate::options::enter_depth(raw_depth.as_deref()).is_ok();
             if ready {
-                let config_dir = std::env::var(claude_delegate::CONFIG_DIR).ok();
+                let asked = Asked::new(parsed.options.model.clone(), &|name| {
+                    std::env::var(name).ok()
+                });
                 if claude_delegate::is_auto(parsed.account.as_deref()) {
                     failover = Some((
                         notchling_engine::delegate::options::to_args(&parsed),
-                        config_dir.clone(),
+                        asked.clone(),
                         parsed.options.timeout,
                     ));
                 }
                 match claude_delegate::choose(
                     &layout.socket,
                     parsed.account.as_deref(),
-                    config_dir.as_deref(),
+                    &asked,
                     parsed.options.timeout,
                 ) {
                     Ok(target) => {
@@ -354,12 +356,12 @@ pub fn run(args: &[String]) -> i32 {
             &mut std::io::stderr(),
         );
     }
-    if let Some((base, config_dir, timeout)) = &failover {
+    if let Some((base, asked, timeout)) = &failover {
         let mut seats = CommandSeats {
             places: (&layout, &folders),
             ctx: &ctx,
             base,
-            config_dir: config_dir.as_deref(),
+            asked,
             stop: stop.clone(),
             claimed: claimed.clone(),
             reported: reported.clone(),
@@ -373,7 +375,7 @@ pub fn run(args: &[String]) -> i32 {
                 if let Some(recorded) = recorded {
                     crate::jobs_cli::delegate_end(recorded, failure.exit);
                 }
-                return failure.report(json);
+                return failure.report_with(json, &outcome_of(&text_of(out)));
             }
         }
     }
@@ -402,7 +404,7 @@ struct CommandSeats<'a> {
     places: (&'a Layout, &'a Folders),
     ctx: &'a Context<'a>,
     base: &'a [String],
-    config_dir: Option<&'a str>,
+    asked: &'a Asked,
     stop: Arc<AtomicBool>,
     claimed: Shared<ClaudeTarget>,
     reported: Arc<AtomicBool>,
@@ -422,7 +424,7 @@ impl claude_failover::Seats for CommandSeats<'_> {
 
     fn claim(&mut self, left: Duration) -> Result<ClaudeTarget, NoSeat<Failure>> {
         let socket = &self.places.0.socket;
-        claude_delegate::choose(socket, None, self.config_dir, left).map_err(|failure| {
+        claude_delegate::choose(socket, None, self.asked, left).map_err(|failure| {
             if failure.reason == "limit_reached" {
                 NoSeat::Full(failure)
             } else {
@@ -519,6 +521,10 @@ fn agy_seen(
 
 fn text_of(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
+}
+
+fn outcome_of(printed: &str) -> Value {
+    serde_json::from_str(printed.trim()).unwrap_or_else(|_| json!({"ok": false}))
 }
 
 fn contract_object(text: &str) -> bool {
@@ -722,6 +728,18 @@ mod tests {
         assert!(off_refusal(&words(&["unknown", "--", "hi"]), &none).is_none());
         let _ = std::fs::remove_dir_all(file.parent().unwrap());
         let _ = std::fs::remove_dir_all(none.parent().unwrap());
+    }
+
+    #[test]
+    fn a_job_that_ran_before_no_account_was_left_keeps_its_outcome_beside_the_refusal() {
+        let mut full = Failure::new(contract::REFUSED, "limit_reached", "Every account is out.");
+        full.resets_at = Some(7_000.0);
+        let said = |printed: &str| full.to_value_with(outcome_of(printed));
+        let kept = said("{\"ok\": false, \"session\": \"s1\"}\n");
+        assert_eq!(kept["error"]["reason"], "limit_reached");
+        assert_eq!(kept["error"]["resetsAt"], 7_000.0);
+        assert_eq!(kept["result"]["session"], "s1");
+        assert_eq!(said("no JSON")["result"], json!({"ok": false}));
     }
 
     #[test]

@@ -3,7 +3,7 @@ use crate::cluster_node::DELEGATE_WAIT;
 use crate::contract::{self, Failure};
 use crate::delegate_claude_cli::{is_auto, retry_args};
 use crate::delegate_claude_failover::{follow, NoSeat, Seats};
-use crate::delegate_claude_seat::{claim, ClaudeCall, Seat, Unseated};
+use crate::delegate_claude_seat::{claim, Ask, ClaudeCall, Seat, Unseated};
 use crate::delegate_cli;
 use crate::layout::Layout;
 use notchling_cluster::shell_job::CODEX_DELEGATE;
@@ -215,7 +215,11 @@ impl RealDelegate {
             return self.run_once(args, deps);
         };
         let started_at = Instant::now();
-        let seat = match claim(call, &mut deps, job.options.timeout) {
+        let ask = Ask {
+            model: job.options.model.as_deref(),
+            bot: false,
+        };
+        let seat = match claim(call, &mut deps, job.options.timeout, ask) {
             Ok(seat) => seat,
             Err(refused) => return unseated(&job, refused, Vec::new()),
         };
@@ -225,6 +229,7 @@ impl RealDelegate {
             real: self,
             call,
             base: to_args(&job),
+            model: job.options.model.clone(),
             stop,
             seat: Some(seat),
             next: None,
@@ -247,6 +252,7 @@ struct JobSeats<'a> {
     real: &'a RealDelegate,
     call: &'a ClaudeCall,
     base: Vec<String>,
+    model: Option<String>,
     stop: Arc<AtomicBool>,
     seat: Option<Seat>,
     next: Option<(Seat, Deps)>,
@@ -269,7 +275,11 @@ impl Seats for JobSeats<'_> {
     fn claim(&mut self, left: Duration) -> Result<ClaudeTarget, NoSeat<Unseated>> {
         let mut deps = (self.real.make)(self.stop.clone());
         deps.pool = None;
-        let seat = claim(self.call, &mut deps, left).map_err(|refused| match refused {
+        let ask = Ask {
+            model: self.model.as_deref(),
+            bot: false,
+        };
+        let seat = claim(self.call, &mut deps, left, ask).map_err(|refused| match refused {
             Unseated::Limit { .. } => NoSeat::Full(refused),
             Unseated::Refused(_) => NoSeat::Other,
         })?;

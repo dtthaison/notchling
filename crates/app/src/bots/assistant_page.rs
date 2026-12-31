@@ -180,6 +180,8 @@ pub fn turn_lines(turn: &TurnRow, clock: &dyn Fn(i64) -> String) -> Vec<String> 
     if turn.back && !turn.brain.is_empty() {
         lines.push(t::bots::assistant_back(&brain_label(&turn.brain)));
     }
+    let out = turn.signed_out.iter();
+    lines.extend(out.map(|account| t::delegate::seat_signed_out(account)));
     lines
 }
 

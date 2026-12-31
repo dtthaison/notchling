@@ -5,6 +5,22 @@ fn words(list: &[&str]) -> Vec<String> {
 }
 
 #[test]
+fn a_claim_from_the_command_line_says_when_a_bot_runs_it() {
+    let sent = |set: Option<&str>| {
+        let asked = Asked::new(Some("opus".into()), &|name| {
+            set.filter(|_| name == "NOTCHLING_DELEGATE_BOT")
+                .map(String::from)
+        });
+        claim_args(Some("b"), &asked, Duration::from_secs(9))
+    };
+    let own = json!({"timeout_secs": 9, "account": "b", "model": "opus"});
+    assert_eq!(sent(None), own);
+    assert_eq!(sent(Some("")), own);
+    let bot = json!({"timeout_secs": 9, "account": "b", "model": "opus", "bot": true});
+    assert_eq!(sent(Some("1")), bot);
+}
+
+#[test]
 fn only_the_claude_tool_asks_the_daemon_for_an_account() {
     assert!(wants_claude(&words(&["claude", "--", "hi"])));
     assert!(!wants_claude(&words(&["codex", "--", "hi"])));
@@ -27,6 +43,25 @@ fn an_account_refusal_names_the_setting_and_has_no_command() {
     assert_eq!(ask["text"], "Ask the user to turn it on.");
     assert!(ask.get("command").is_none());
     assert!(refusal_failure(&json!({"id": "a"})).is_none());
+}
+
+#[test]
+fn a_refusal_that_knows_the_reset_prints_it_and_another_prints_none() {
+    let refused = |resets_at: Option<f64>| {
+        let mut reply = json!({"refused": {
+            "code": "limit_reached",
+            "message": "Every account is at its limit.",
+            "ask": "Wait.",
+        }});
+        if let Some(at) = resets_at {
+            reply["refused"]["resetsAt"] = json!(at);
+        }
+        refusal_failure(&reply).unwrap().to_value()["error"].clone()
+    };
+    let known = refused(Some(1_800_000_000.0));
+    assert_eq!(known["reason"], "limit_reached");
+    assert_eq!(known["resetsAt"], 1_800_000_000.0);
+    assert!(refused(None).get("resetsAt").is_none());
 }
 
 #[test]
