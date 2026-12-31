@@ -12,6 +12,7 @@ use super::verdicts::{verdicts_of, Verdicts};
 pub const QUIET_MS: i64 = 24 * 60 * 60 * 1000;
 pub const POLL_MS: u64 = 4_000;
 pub const RUNS_SHOWN: usize = 5;
+pub const BUILDER: &str = "builder";
 const FAR_MS: i64 = 365 * 24 * 60 * 60 * 1000;
 
 #[derive(Clone, Debug, Default)]
@@ -19,6 +20,7 @@ pub struct Raw {
     pub on: bool,
     pub bots: Value,
     pub triggers: HashMap<(String, String), Value>,
+    pub builders: Vec<(String, Value)>,
     pub runs: Vec<(String, Value)>,
     pub items: Vec<(String, Value)>,
     pub details: Vec<(String, Value)>,
@@ -33,6 +35,7 @@ pub struct BotRow {
     pub level: String,
     pub paused: bool,
     pub ends_ms: Option<i64>,
+    pub checks_run: Option<&'static str>,
     pub(super) schedule: Option<Vec<ScheduleRow>>,
 }
 
@@ -133,6 +136,15 @@ fn cards_of(raw: &Raw, now_ms: i64) -> Vec<ProjectCard> {
         .collect()
 }
 
+fn checks_run_line(builder: &Value) -> Option<&'static str> {
+    match builder["checksRun"]["at"].as_str()? {
+        "machine" => Some(t::bots::checks_run_machine()),
+        "this_mac" => Some(t::bots::checks_run_here()),
+        "none" => Some(t::bots::checks_no_machine()),
+        _ => None,
+    }
+}
+
 fn card_of(raw: &Raw, name: String, now_ms: i64) -> ProjectCard {
     let mine = |b: &&Value| text(b, "project").as_deref() == Some(name.as_str());
     let bots: Vec<BotRow> = list(&raw.bots, "bots")
@@ -143,8 +155,12 @@ fn card_of(raw: &Raw, name: String, now_ms: i64) -> ProjectCard {
                 .triggers
                 .get(&(name.clone(), bot.clone()))
                 .map(|reply| rows_of(reply, now_ms));
+            let checks_run = named(&raw.builders, &name)
+                .filter(|_| bot == BUILDER)
+                .and_then(checks_run_line);
             Some(BotRow {
                 bot,
+                checks_run,
                 level: text(b, "level").unwrap_or_default(),
                 paused: b.get("paused").and_then(Value::as_bool) == Some(true),
                 ends_ms: b.get("grantEnds").and_then(Value::as_i64),

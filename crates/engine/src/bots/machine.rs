@@ -171,6 +171,8 @@ pub enum Detail {
     Budget,
     Wip,
     NoMachine,
+    LowDisk,
+    LowMemory,
     VaultOff,
     NeedsNetwork,
     CiRed,
@@ -197,6 +199,8 @@ impl Detail {
             Self::Budget => "budget",
             Self::Wip => "wip",
             Self::NoMachine => "no_machine",
+            Self::LowDisk => "low_disk",
+            Self::LowMemory => "low_memory",
             Self::VaultOff => "vault_off",
             Self::NeedsNetwork => "needs_network",
             Self::CiRed => "ci_red",
@@ -223,6 +227,8 @@ impl Detail {
             "budget" => Some(Self::Budget),
             "wip" => Some(Self::Wip),
             "no_machine" => Some(Self::NoMachine),
+            "low_disk" => Some(Self::LowDisk),
+            "low_memory" => Some(Self::LowMemory),
             "vault_off" => Some(Self::VaultOff),
             "needs_network" => Some(Self::NeedsNetwork),
             "ci_red" => Some(Self::CiRed),
@@ -257,6 +263,8 @@ impl Detail {
             | Self::Budget
             | Self::Wip
             | Self::NoMachine
+            | Self::LowDisk
+            | Self::LowMemory
             | Self::VaultOff
             | Self::NeedsNetwork => matches!(state, State::Parked(_)),
             Self::CiRed

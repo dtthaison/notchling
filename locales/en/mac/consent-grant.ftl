@@ -40,8 +40,8 @@ consent-grant-publish-label = set labels
 consent-grant-publish-unlabel = remove labels
 # One thing Notchling may do on GitHub: write the status comment on the issue.
 consent-grant-publish-comment = write a status comment
-# The checks of the bot's work run on a machine marked for them.
-consent-grant-checks = Its checks run on a machine marked for checks
+# The checks of the bot's work run on a machine marked for them, or on this Mac when there is none.
+consent-grant-checks = Its checks run on a machine marked for checks, else on this Mac
 # No checks run for the bot's work.
 consent-grant-no-checks = No checks run for it
 # The model that writes. $model, $tool and $effort name it.

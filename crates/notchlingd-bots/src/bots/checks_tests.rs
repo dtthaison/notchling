@@ -755,7 +755,7 @@ fn a_real_bundle_clones_with_the_head_and_base_branches_the_runner_expects() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-fn fixture_commit(home: &Path, repo: &Path, parent: Option<&str>) -> String {
+pub(crate) fn fixture_commit(home: &Path, repo: &Path, parent: Option<&str>) -> String {
     use crate::cluster_workspace_testkit::git_in;
     let tree = git_in(home, Some(repo), &["write-tree"]);
     let mut args = vec!["commit-tree", &tree, "-m", "fixture"];

@@ -302,7 +302,7 @@ class FastLaneTests(unittest.TestCase):
         res = subprocess.run(
             [BASH, str(CHECK), "--changed"],
             cwd=repo,
-            env=self.base_env(),
+            env=self.base_env(NOTCHLING_CHECK_FAILED=str(self.tmp / "failed.tsv")),
             capture_output=True,
             text=True,
             timeout=30,
@@ -316,6 +316,8 @@ class FastLaneTests(unittest.TestCase):
         self.assertNotIn("bad-line-10\n", res.stdout)
         self.assertIn("bad-line-11\n", res.stdout)
         self.assertIn("bad-line-50\n", res.stdout)
+        self.assertEqual((self.tmp / "failed.tsv").read_text(),
+                         "-\tstrip-comments\n-\ttest-python\n")
 
     def test_check_unlisted_test_failure_is_not_rescued(self) -> None:
         repo, _ = self._setup_check_repo()
@@ -340,7 +342,7 @@ class FastLaneTests(unittest.TestCase):
         res = subprocess.run(
             [BASH, str(CHECK), "--changed"],
             cwd=repo,
-            env=self.base_env(),
+            env=self.base_env(NOTCHLING_CHECK_FAILED=str(self.tmp / "failed.tsv")),
             capture_output=True,
             text=True,
             timeout=30,
@@ -349,6 +351,7 @@ class FastLaneTests(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertNotIn("FLAKY", res.stdout)
         self.assertIn("FAIL test:notchling-alpha ", res.stdout)
+        self.assertEqual((self.tmp / "failed.tsv").read_text(), "-p notchling-alpha --lib\tbroken_logic_test\n")
 
     def test_lane_dry_run_is_deterministic_and_writes_nothing(self) -> None:
         _, repo = self.init_origin_and_clone()

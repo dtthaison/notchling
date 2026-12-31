@@ -673,6 +673,18 @@ pub mod words {
             BOARD_STEP_NO_MACHINE.get()
         }
 
+        pub const BOARD_STEP_LOW_DISK: Text = Text(0x3c14e39e);
+
+        pub fn board_step_low_disk() -> &'static str {
+            BOARD_STEP_LOW_DISK.get()
+        }
+
+        pub const BOARD_STEP_LOW_MEMORY: Text = Text(0xfe9ea268);
+
+        pub fn board_step_low_memory() -> &'static str {
+            BOARD_STEP_LOW_MEMORY.get()
+        }
+
         pub const BOARD_STEP_VAULT_OFF: Text = Text(0x715a3a7e);
 
         pub fn board_step_vault_off() -> &'static str {
@@ -883,6 +895,8 @@ pub(super) const MODULE: Module = Module {
         ("bots-board-step-budget", Body::Plain("Budget used")),
         ("bots-board-step-wip", Body::Plain("Waiting for a free slot")),
         ("bots-board-step-no-machine", Body::Plain("No machine free")),
+        ("bots-board-step-low-disk", Body::Plain("This Mac's disk is nearly full")),
+        ("bots-board-step-low-memory", Body::Plain("This Mac is short of memory")),
         ("bots-board-step-vault-off", Body::Plain("Vault is off")),
         ("bots-board-step-needs-network", Body::Plain("Needs the network")),
         ("bots-board-step-ci-red", Body::Plain("CI failed")),

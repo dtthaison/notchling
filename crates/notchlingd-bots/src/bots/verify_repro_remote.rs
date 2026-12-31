@@ -144,7 +144,7 @@ pub fn outcome_of(
             node,
             outputs,
         }) => (result, node, outputs),
-        Ok(ChecksResult::Lost | ChecksResult::NoMachine) => return None,
+        Ok(ChecksResult::Lost | ChecksResult::NoMachine | ChecksResult::Short(_)) => return None,
         Err(_) => return Some((TestRun::Broken, machine.to_string())),
     };
     let Some(step) = result

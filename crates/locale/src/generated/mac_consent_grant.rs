@@ -206,7 +206,7 @@ pub(super) const MODULE: Module = Module {
         ("consent-grant-publish-label", Body::Plain("set labels")),
         ("consent-grant-publish-unlabel", Body::Plain("remove labels")),
         ("consent-grant-publish-comment", Body::Plain("write a status comment")),
-        ("consent-grant-checks", Body::Plain("Its checks run on a machine marked for checks")),
+        ("consent-grant-checks", Body::Plain("Its checks run on a machine marked for checks, else on this Mac")),
         ("consent-grant-no-checks", Body::Plain("No checks run for it")),
         ("consent-grant-writer", Body::Parts(&[Part::Lit("It writes with "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(" at "), Part::Str(2)])),
         ("consent-grant-step-up", Body::Parts(&[Part::Lit("When that fails, it steps up to "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(" at "), Part::Str(2)])),

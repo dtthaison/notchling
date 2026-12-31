@@ -57,6 +57,8 @@ log_choice! {
         Budget = "budget",
         Wip = "wip",
         NoMachine = "no_machine",
+        LowDisk = "low_disk",
+        LowMemory = "low_memory",
         VaultOff = "vault_off",
         NeedsNetwork = "needs_network",
         CiRed = "ci_red",

@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,12 +29,22 @@ MAX_FILE = 2 * 1024 * 1024
 MAX_OUTPUT = MAX_FILE - 1024
 MAX_TIMEOUT = 3600
 MAX_EVIDENCE = 64 * 1024
+SCRIPT = "check.sh"
+HELPER = "test-temp.sh"
+TARGET = re.compile(r"(?:-p [A-Za-z0-9_][\w.@-]* )?--(?:lib|(?:bin|test|example|bench) [A-Za-z0-9_][\w-]*)\Z")
+SOURCES = re.compile(rb"^\[source", re.MULTILINE)
+ON_BASE = "\nAlso fails without this change:\n"
 
 
 class Refused(Exception):
-    pass
+    def __init__(self, reason, output=b""):
+        super().__init__(reason)
+        self.output = output
 
 
+GIT = "/usr/bin/git"
+DEVELOPER = ("/var/db/xcode_select_link", "/Library/Developer/CommandLineTools",
+             "/Applications/Xcode.app/Contents/Developer")
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 BWRAP = "/usr/bin/bwrap"
 SYSTEM = ("/bin", "/usr/bin", "/usr/lib", "/usr/libexec", "/usr/share", "/lib", "/lib64",
@@ -75,6 +86,17 @@ class Stopped(Exception):
 
 def on_stop(signum, frame):
     raise Stopped()
+
+
+def follow(parent, every=1.0, alive=None):
+    alive = alive or (lambda: os.getppid() == parent)
+
+    def watch():
+        while alive():
+            time.sleep(every)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    threading.Thread(target=watch, daemon=True).start()
 
 
 @dataclass
@@ -122,8 +144,13 @@ def run_process(argv, cwd, env, deadline, max_output=MAX_OUTPUT):
         return Process(code, bytes(output))
 
 
+def own_git(folders=DEVELOPER):
+    found = (Path(folder) / "usr/bin/git" for folder in folders)
+    return next((str(git) for git in found if git.is_file()), GIT)
+
+
 def git_args(*args):
-    return ["/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+    return [GIT, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
             "-c", "protocol.file.allow=always", "-c", "protocol.allow=never", *args]
 
 
@@ -233,12 +260,16 @@ class Check:
         self.manifest = manifest
         self.cache = cache
         self.scratch = scratch
+        self.home = home
+        self.target = scratch / "target"
+        self.failed = scratch / "failed.tsv"
+        self.why = b""
         self.repo = scratch / "repo"
         self.env = base_env(home, scratch)
         self.process = process
         self.deadline = time.monotonic() + manifest["timeoutS"]
         self.steps = []
-        self.script = scratch / "check.sh"
+        self.script = scratch / SCRIPT
 
     def call(self, argv, cwd=None, deadline=None):
         return self.process(argv, cwd or self.repo, self.env,
@@ -325,12 +356,16 @@ class Check:
                                 symlinks=True, ignore=shutil.ignore_patterns("db.lock"))
         self.env.update({
             "CARGO_HOME": str(cargo_home), "CARGO_NET_OFFLINE": "true",
-            "RUSTUP_HOME": str(Path(self.env["HOME"]) / ".rustup"),
-            "PUB_CACHE": str(ready / "pub"), "CARGO_TARGET_DIR": str(self.scratch / "target"),
+            "RUSTUP_HOME": str(self.home / ".rustup"),
+            "PUB_CACHE": str(ready / "pub"), "CARGO_TARGET_DIR": str(self.target),
+            "NOTCHLING_CHECK_FAILED": str(self.failed),
             "NOTCHLING_CHECK_OFFLINE": "1",
             "NOTCHLING_CHECK_FLUTTER": "0" if "flutter" not in self.manifest["kinds"] else "1",
         })
-        self.script.write_bytes(self.git("show", f"{base}:tools/check.sh"))
+        self.script.write_bytes(self.git("show", f"{base}:tools/{SCRIPT}"))
+        helper = self.call(git_args("show", f"{base}:tools/{HELPER}"))
+        if helper.code == 0:
+            (self.scratch / HELPER).write_bytes(helper.output)
         self.checkout(sha)
 
     def checkout(self, revision):
@@ -352,13 +387,12 @@ class Check:
         return line[0]
 
     def confined(self, argv, cwd=None):
-        home = Path(self.env["HOME"])
+        home = self.home
         reads = [home / ".cargo/bin", home / ".rustup/toolchains", home / ".rustup/settings.toml",
                  Path(self.env["PUB_CACHE"]).parent, Path("/opt/notchling/flutter")]
         private = self.scratch / "home"
         temp = self.scratch / "tmp"
-        target = self.scratch / "target"
-        writes = [private, temp, target]
+        writes = [private, temp, self.target]
         phone = self.repo / "apps/flutter"
         if phone.is_dir():
             writes.extend([phone / ".dart_tool", phone / "build"])
@@ -427,11 +461,41 @@ class Check:
                     break
             self.step(kind, "pass" if outcome.code == 0 else "fail", bytes(combined), start)
             return
+        self.failed.unlink(missing_ok=True)
         if kind == "docs":
             outcome = self.call(["/bin/bash", str(self.script), "--changed", self.manifest["base"]])
         else:
             outcome = self.call(["/bin/bash", str(self.script), "--full"])
-        self.step(kind, "pass" if outcome.code == 0 else "fail", outcome.output, start)
+        clean, note = (True, b"") if outcome.code == 0 else self.also_on_base()
+        self.step(kind, "pass" if clean else "fail", outcome.output[:MAX_OUTPUT - len(note)] + note, start)
+
+    def also_on_base(self):
+        try:
+            lines = self.failed.read_text(encoding="utf-8").splitlines()
+        except (OSError, ValueError):
+            return False, b""
+        groups, others = {}, False
+        for target, _, name in (line.partition("\t") for line in lines):
+            if TARGET.fullmatch(target) and re.fullmatch(r"\w[\w:]*", name):
+                groups.setdefault(target, []).append(name)
+            else:
+                others = True
+        both = []
+        try:
+            if groups:
+                self.checkout(self.manifest["base"])
+            for target, names in groups.items():
+                outcome = self.call(["cargo", "test", "--offline", "--locked", *target.split(), "--",
+                                     "--exact", *names])
+                failed = {line[5:-11].decode("utf-8", "replace") for line in outcome.output.splitlines()
+                          if line.startswith(b"test ") and line.endswith(b" ... FAILED")}
+                both.extend(name for name in names if name in failed)
+        except (Deadline, Refused):
+            return False, b""
+        if not both:
+            return False, b""
+        clean = not others and len(both) == sum(len(names) for names in groups.values())
+        return clean, (ON_BASE + "\n".join(both) + "\n").encode()[:MAX_EVIDENCE]
 
     def execute(self):
         kind = self.manifest["kinds"][0]
@@ -452,7 +516,7 @@ class Check:
         except Deadline as late:
             self.step(kind, "timeout", late.output, start)
         except Refused as error:
-            self.step(str(error), "fail", b"", start)
+            self.step(str(error), "fail", self.why, start)
         except (OSError, ValueError, subprocess.SubprocessError):
             self.step("runner_error", "fail", b"", start)
         results = {s["name"]: s["result"] for s in self.steps}
@@ -461,6 +525,25 @@ class Check:
             content["repro"] = {"main": results["repro_main"], "branch": results["repro_branch"]}
         put(self.out, "result.json", json.dumps(content, separators=(",", ":")).encode())
         return content
+
+
+class Here(Check):
+    def __init__(self, folder, out, manifest, cache, build, jobs, home, process):
+        scratch = folder / "work"
+        super().__init__(manifest["job"], folder, out, manifest, cache, scratch, home, process)
+        self.target = build
+        private, temp = scratch / "home", scratch / "tmp"
+        for path in (private, temp):
+            path.mkdir(parents=True)
+        self.env.update({"HOME": str(private), "TMPDIR": str(temp), "CARGO_BUILD_JOBS": str(jobs),
+                         "RUST_TEST_THREADS": str(jobs)})
+        try:
+            self.why = (folder / "fetch.log").read_bytes()
+        except OSError:
+            pass
+
+    def confined(self, argv, cwd=None):
+        return self.call(argv, cwd)
 
 
 def flutter_tests(output, name):
@@ -504,7 +587,66 @@ def run_job(job, root, cache, home, process=run_process):
         os.close(job_fd)
 
 
-def prefetch(repo, cache, home, process=run_process):
+def said(argv, result):
+    return b"%s\n%s ended with %d\n" % (result.output, " ".join(argv[:3]).encode(), result.code)
+
+
+def open_job(folder):
+    return os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+
+def read_manifest(folder):
+    job = open_job(folder)
+    try:
+        manifest = json.loads(read_file(job, "check.json", 65536))
+    finally:
+        os.close(job)
+    validate(manifest, folder.name)
+    return manifest
+
+
+def run_here(folder, cache, build, jobs, home, process=run_process):
+    manifest = read_manifest(folder)
+    out = open_job(folder / "out")
+    try:
+        return Here(folder, out, manifest, cache, build, jobs, home, process).execute()
+    finally:
+        os.close(out)
+
+
+def fetch_here(folder, cache, home, process=run_process):
+    manifest = read_manifest(folder)
+    ready = cache / lock_key(manifest["lock"])
+    denies = shutil.which("cargo-deny", path=str(home / ".cargo/bin"))
+    if (ready / "locks.json").is_file():
+        if not denies or not manifest["lock"]["cargo"] or (ready / "cargo-home/advisory-dbs").is_dir():
+            return ready
+        shutil.rmtree(ready)
+    with tempfile.TemporaryDirectory(prefix=".clone-", dir=cache) as temp:
+        repo = Path(temp) / "repo"
+        env = dict(base_env(home, temp), HOME=temp)
+        cloned = process(git_args("clone", "--no-checkout", "--no-tags", "--", str(folder / "code.bundle"),
+                                  str(repo)), Path(temp), env, time.monotonic() + MAX_TIMEOUT)
+        if cloned.code:
+            raise Refused("prefetch_failed", said(["git", "clone"], cloned))
+        return prefetch(repo, cache, home, process, manifest["base"])
+
+
+def own_vendor(vendor, tree, env, home, deadline, process):
+    links = [(home / ".cargo" / name, Path(env["CARGO_HOME"]) / name) for name in ("registry", "git")]
+    links = [(source, link) for source, link in links if source.is_dir()]
+    for source, link in links:
+        link.symlink_to(source)
+    done = process(["cargo", "vendor", "--offline", "--locked", str(vendor)], tree, env, deadline)
+    for _, link in links:
+        link.unlink()
+    if done.code == 0:
+        return done.output
+    shutil.rmtree(vendor, ignore_errors=True)
+    return None
+
+
+def prefetch(repo, cache, home, process=run_process, base=None):
     deadline = time.monotonic() + MAX_TIMEOUT
     with tempfile.TemporaryDirectory(prefix=".prefetch-", dir=cache) as temp:
         staging = Path(temp)
@@ -514,17 +656,20 @@ def prefetch(repo, cache, home, process=run_process):
         def call(argv, cwd):
             result = process(argv, cwd, env, deadline)
             if result.code:
-                raise Refused("prefetch_failed")
+                raise Refused("prefetch_failed", said(argv, result))
             return result.output
 
-        main = call(git_args("rev-parse", "--verify", "refs/remotes/origin/main^{commit}"), repo)
+        if base:
+            env["HOME"] = str(staging)
+        wanted = base or "refs/remotes/origin/main"
+        main = call(git_args("rev-parse", "--verify", f"{wanted}^{{commit}}"), repo)
         revision = main.decode("ascii").strip()
         if not SHA.fullmatch(revision):
             raise Refused("prefetch_failed")
         locks = lock_hashes(repo, revision, env, deadline, process)
         destination = cache / lock_key(locks)
         cached = (destination / "locks.json").is_file()
-        flutter = locks["pub"] and shutil.which("flutter", path=env["PATH"])
+        flutter = locks["pub"] and not base and shutil.which("flutter", path=env["PATH"])
         if cached and (not flutter or (destination / "pub").is_dir()):
             return destination
         call(git_args("clone", "--shared", "--no-checkout", "--", str(repo.resolve()), str(tree)), staging)
@@ -537,10 +682,18 @@ def prefetch(repo, cache, home, process=run_process):
             env["CARGO_HOME"] = str(cargo_home)
             env["RUSTUP_HOME"] = str(home / ".rustup")
             vendor = prepared / "vendor"
-            config = call(["cargo", "vendor", "--locked", str(vendor)], tree).decode("utf-8")
+            config = own_vendor(vendor, tree, env, home, deadline, process) if base else None
+            if config is None:
+                config = call(["cargo", "vendor", "--locked", str(vendor)], tree)
+            sources = SOURCES.search(config)
+            config = config[sources.start():].decode("utf-8") if sources else ""
             (cargo_home / "config.toml").write_text(config.replace(str(prepared), str(destination)),
                                                      encoding="utf-8")
-            call(["cargo", "deny", "--locked", "fetch", "db"], tree)
+            advisories = ["cargo", "deny", "--locked", "fetch", "db"]
+            if base:
+                process(advisories, tree, env, deadline)
+            else:
+                call(advisories, tree)
         pub = prepared / "pub"
         if flutter:
             pub.mkdir()
@@ -571,11 +724,25 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("job", nargs="?")
     parser.add_argument("--prefetch", type=Path, metavar="TRUSTED_CHECKOUT")
+    parser.add_argument("--here", type=Path, metavar="JOB_FOLDER")
+    parser.add_argument("--fetch", action="store_true")
+    for option in ("--cache", "--build", "--home"):
+        parser.add_argument(option, type=Path)
+    for option in ("--jobs", "--parent"):
+        parser.add_argument(option, type=int)
     args = parser.parse_args(argv)
     name = pwd.getpwuid(os.geteuid()).pw_name
     home = Path(pwd.getpwuid(os.geteuid()).pw_dir)
     try:
-        if args.prefetch is not None and args.job is None and name != "notchling-agent" and os.geteuid() != 0:
+        user = name != "notchling-agent" and os.geteuid() != 0
+        if args.here is not None and args.job is None and args.prefetch is None and user:
+            signal.signal(signal.SIGTERM, on_stop)
+            follow(args.parent)
+            if args.fetch:
+                fetch_here(args.here, args.cache, args.home)
+            else:
+                print(json.dumps(run_here(args.here, args.cache, args.build, args.jobs, args.home)))
+        elif args.prefetch is not None and args.job is None and name != "notchling-agent" and os.geteuid() != 0:
             print(prefetch(args.prefetch, CACHE_ROOT, home))
         elif args.job is not None and args.prefetch is None and name == "notchling-agent":
             signal.signal(signal.SIGTERM, on_stop)
@@ -583,10 +750,14 @@ def main(argv=None):
         else:
             raise Refused("runner_error")
     except (Refused, Deadline, Stopped, OSError, ValueError, subprocess.SubprocessError) as error:
+        if isinstance(error, Refused) and error.output:
+            print(error.output[-4096:].decode("utf-8", "replace").rstrip(), file=sys.stderr)
         print(str(error) if isinstance(error, Refused) else "runner_error", file=sys.stderr)
         return 1
     return 0
 
 
 if __name__ == "__main__":
+    if "--here" in sys.argv:
+        GIT = own_git()
     sys.exit(main())

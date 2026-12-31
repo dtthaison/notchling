@@ -1536,7 +1536,7 @@ abstract class AppL10n {
   /// Line of a grant card.
   ///
   /// In en, this message translates to:
-  /// **'Its checks run on a machine marked for checks'**
+  /// **'Its checks run on a machine marked for checks, else on the Mac'**
   String get inboxGrantChecks;
 
   /// Line of a grant card. $commands is a list of commands.
@@ -3121,6 +3121,18 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Limit reached'**
   String get phoneBotsStepLimit;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'The Mac\'s disk is nearly full'**
+  String get phoneBotsStepLowDisk;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'The Mac is short of memory'**
+  String get phoneBotsStepLowMemory;
 
   /// The step a build item is at, on its row and in its room.
   ///

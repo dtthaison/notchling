@@ -282,6 +282,10 @@ bots-board-step-budget = Budget used
 bots-board-step-wip = Waiting for a free slot
 # Why an item is parked: no machine can run its checks.
 bots-board-step-no-machine = No machine free
+# Why an item is parked: this Mac would run its checks and has too little free disk space.
+bots-board-step-low-disk = This Mac's disk is nearly full
+# Why an item is parked: this Mac would run its checks and has too little free memory.
+bots-board-step-low-memory = This Mac is short of memory
 # Why an item is parked: the vault is off, so the bots cannot use their key.
 bots-board-step-vault-off = Vault is off
 # Why an item is parked: the checks need a network that is not there.

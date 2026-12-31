@@ -158,6 +158,48 @@ fn marks_and_placement_read_back_what_was_set() {
     assert_eq!(model["reason"], "no_machine");
 }
 
+fn checks_run(r: &Rig) -> Value {
+    let args = json!({"bot": "builder", "project": "p"});
+    r.app(ops::BOTS_GET, args).unwrap()["checksRun"].clone()
+}
+
+fn checks_step(r: &Rig) -> Value {
+    let placed = r.app(ops::BOTS_PLACEMENT, json!({})).unwrap();
+    let steps = placed["steps"].as_array().unwrap();
+    let step = steps.iter().find(|s| s["kind"] == "checks").unwrap();
+    step.clone()
+}
+
+#[test]
+fn the_builder_says_where_its_checks_run() {
+    use crate::bots_checks_here::tests::mac_checks;
+    let (r, _) = with_fleet("place-none", &[("w1", true)]);
+    r.install("maintainer", "p");
+    assert_eq!(checks_run(&r)["at"], "none");
+    assert_eq!(checks_run(&r)["text"], "No machine can run these checks.");
+    assert_eq!(checks_step(&r)["reason"], "no_machine");
+
+    let (r, _) = with_fleet("place-here", &[("w1", true)]);
+    r.install("maintainer", "p");
+    r.ops.bind_checks_here(mac_checks("place-here2", true));
+    assert_eq!(checks_run(&r)["at"], "this_mac");
+    assert_eq!(checks_run(&r)["text"], "Its checks run on this Mac");
+    assert_eq!(checks_step(&r), json!({"kind": "checks", "here": true}));
+
+    set(&r, "w1", "checks", true).unwrap();
+    assert_eq!(checks_run(&r)["at"], "machine", "a new mark shows at once");
+    assert_eq!(
+        checks_run(&r)["text"],
+        "Its checks run on a machine marked for checks"
+    );
+    assert_eq!(checks_step(&r)["node"], "w1");
+
+    let (r, _) = with_fleet("place-refused", &[]);
+    r.install("maintainer", "p");
+    r.ops.bind_checks_here(mac_checks("place-refused2", false));
+    assert_eq!(checks_run(&r)["at"], "none");
+}
+
 #[test]
 fn a_node_that_is_not_the_home_and_is_active_can_run_checks() {
     let status = crate::bots_checks::tests::status_of(&[("w1", true)]);

@@ -94,6 +94,7 @@ pub fn raw(which: Shown) -> Raw {
             bot("website", "reviewer", "review_only", true),
             bot("sandbox", "scout", "watch", false),
         ]}),
+        builders: vec![("notchling".into(), json!({"checksRun": {"at": "this_mac"}}))],
         triggers: [
             (
                 ("notchling".into(), "reviewer".into()),

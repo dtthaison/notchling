@@ -1,4 +1,5 @@
 use super::*;
+use crate::bots_build_ports::Short;
 use notchling_work::bots::outputs::OutputQuery;
 use notchling_work::bots::Outcome;
 
@@ -43,6 +44,23 @@ fn over_budget(r: &Rig) {
         bot_week_share: 0.0,
         resets_at: Some(2_000_000),
     }));
+}
+
+#[test]
+fn a_mac_short_of_disk_or_memory_parks_with_its_reason_and_tries_again() {
+    for (short, detail) in [(Short::Disk, "low_disk"), (Short::Memory, "low_memory")] {
+        let r = rig("park-short");
+        r.wrote("h1", false);
+        r.fakes.checks.enqueue(Ok(ChecksResult::Short(short)));
+        assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Pass);
+        let parked = r.item();
+        assert_eq!(parked.state, State::Parked(Resume::Building));
+        assert_eq!(parked.detail.as_deref(), Some(detail));
+
+        r.store.sweep(parked.until.unwrap() + 1).unwrap();
+        assert_eq!(r.item().state, State::Building);
+        assert_eq!(r.item().detail.as_deref(), Some("checking"));
+    }
 }
 
 #[test]

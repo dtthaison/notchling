@@ -12,6 +12,10 @@ bots-build-parked-vault = It needs its GitHub key. Turn on the Secret Vault and 
 bots-build-parked-network = GitHub cannot be reached now. It tries again by itself every few minutes.
 # The line under that title when no machine could run the checks.
 bots-build-parked-no-machine = No machine could run its checks. It tries again by itself.
+# The line under that title when the checks would run on this Mac and its disk is nearly full.
+bots-build-parked-low-disk = This Mac has less than 30 GB free, so its checks did not start. It tries again by itself.
+# The line under that title when the checks would run on this Mac and its memory is nearly full.
+bots-build-parked-low-memory = This Mac is short of memory, so its checks did not start. It tries again by itself.
 # Title of an Inbox notice: the Builder gave up on an item after its fix rounds. $project is the project's name.
 bots-build-stuck-title = The Builder is stuck on an item in { $project }
 # The line under that title: what to do.

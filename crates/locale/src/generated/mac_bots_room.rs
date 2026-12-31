@@ -329,6 +329,18 @@ pub mod words {
             ROOM_PARKED_NO_MACHINE.get()
         }
 
+        pub const ROOM_PARKED_LOW_DISK: Text = Text(0x4a4e2f08);
+
+        pub fn room_parked_low_disk() -> &'static str {
+            ROOM_PARKED_LOW_DISK.get()
+        }
+
+        pub const ROOM_PARKED_LOW_MEMORY: Text = Text(0x6b06d38a);
+
+        pub fn room_parked_low_memory() -> &'static str {
+            ROOM_PARKED_LOW_MEMORY.get()
+        }
+
         pub const ROOM_PARKED_VAULT_OFF: Text = Text(0x9e3ad9b4);
 
         pub fn room_parked_vault_off() -> &'static str {
@@ -618,6 +630,8 @@ pub(super) const MODULE: Module = Module {
         ("bots-room-parked-budget", Body::Plain("the budget for the week is used")),
         ("bots-room-parked-wip", Body::Plain("too many items run at once")),
         ("bots-room-parked-no-machine", Body::Plain("no machine can run its checks")),
+        ("bots-room-parked-low-disk", Body::Plain("this Mac has less than 30 GB free for its checks")),
+        ("bots-room-parked-low-memory", Body::Plain("this Mac is short of memory for its checks")),
         ("bots-room-parked-vault-off", Body::Plain("the vault is off or its key is not allowed yet")),
         ("bots-room-parked-needs-network", Body::Plain("GitHub cannot be reached now")),
         ("bots-room-wait-ci-red", Body::Plain("CI failed after the bot's fixes. Look at the checks, then retry or close the item.")),

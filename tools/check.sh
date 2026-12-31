@@ -123,6 +123,12 @@ record_step() {
   fi
 }
 
+note_failed() {
+  if [[ -n "${NOTCHLING_CHECK_FAILED:-}" ]]; then
+    printf '%s\t%s\n' "$1" "$2" >>"$NOTCHLING_CHECK_FAILED"
+  fi
+}
+
 run_step() {
   local name="$1"
   local limit="$2"
@@ -141,6 +147,7 @@ run_step() {
     record_step "$name" "PASS" "$elapsed" "$log_file"
   else
     record_step "$name" "FAIL" "$elapsed" "$log_file"
+    note_failed "-" "$name"
   fi
 }
 
@@ -246,8 +253,13 @@ run_cargo_test_step() {
       if [[ -z "$full_name" ]]; then
         continue
       fi
+      local noted="$target"
+      if [[ " $target " != *" -p "* && -n "$default_pkg" ]]; then
+        noted="-p $default_pkg $target"
+      fi
       if ! is_flaky_test "$full_name"; then
         all_rescued=0
+        note_failed "$noted" "$full_name"
         continue
       fi
       local target_words=()
@@ -275,6 +287,7 @@ run_cargo_test_step() {
       done
       if [[ $rescued_one -eq 0 ]]; then
         all_rescued=0
+        note_failed "$noted" "$full_name"
         cat "$rerun_log" >>"$log_file"
       fi
     done <"$retry_tsv"
@@ -292,6 +305,7 @@ run_cargo_test_step() {
   t1="$(date +%s)"
   elapsed=$((t1 - t0))
   record_step "$name" "FAIL" "$elapsed" "$log_file"
+  note_failed "-" "$name"
 }
 
 crate_pkg_name() {

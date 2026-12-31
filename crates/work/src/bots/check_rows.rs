@@ -34,9 +34,29 @@ impl BotStore {
         target: Option<(&str, &str)>,
         now: i64,
     ) -> Result<bool, StoreError> {
+        self.begin(key, target, true, now)
+    }
+
+    pub fn begin_checks_here(
+        &self,
+        key: CheckKey<'_>,
+        place: &str,
+        job: &str,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        self.begin(key, Some((place, job)), false, now)
+    }
+
+    fn begin(
+        &self,
+        key: CheckKey<'_>,
+        target: Option<(&str, &str)>,
+        marked: bool,
+        now: i64,
+    ) -> Result<bool, StoreError> {
         let mut db = self.lock();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some((node, _)) = target {
+        if let Some((node, _)) = target.filter(|_| marked) {
             let running = active_checks(&tx, node)? + held_checks(&tx, node, now)?;
             let available = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM bot_marks
@@ -315,6 +335,22 @@ mod tests {
         assert_eq!(store.busy_checks("worker", 500).unwrap(), 0);
         assert!(store
             .begin_checks(key("second"), Some(("worker", "two")), 500)
+            .unwrap());
+    }
+
+    #[test]
+    fn a_check_on_this_mac_needs_no_mark_but_never_takes_a_running_row() {
+        let store = BotStore::in_memory_for_tests();
+        store.begin_checks(key("first"), None, 10).unwrap();
+        assert!(store
+            .begin_checks_here(key("first"), "this Mac", "one", 11)
+            .unwrap());
+        let rows = store.checks("org", "first", None, None, 10).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|row| row.state == "queued"));
+        assert_eq!(rows[0].node.as_deref(), Some("this Mac"));
+        assert!(!store
+            .begin_checks_here(key("first"), "this Mac", "two", 12)
             .unwrap());
     }
 

@@ -196,6 +196,12 @@ phone-bots-step-wip = Waiting for a free slot
 phone-bots-step-no-machine = No machine free
 
 # The step a build item is at, on its row and in its room.
+phone-bots-step-low-disk = The Mac's disk is nearly full
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-low-memory = The Mac is short of memory
+
+# The step a build item is at, on its row and in its room.
 phone-bots-step-vault-off = Vault is off
 
 # The step a build item is at, on its row and in its room.

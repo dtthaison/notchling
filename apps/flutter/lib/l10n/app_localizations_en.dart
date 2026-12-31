@@ -833,7 +833,7 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get inboxGrantChecks =>
-      'Its checks run on a machine marked for checks';
+      'Its checks run on a machine marked for checks, else on the Mac';
 
   @override
   String inboxGrantCommands(String commands) {
@@ -1854,6 +1854,12 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get phoneBotsStepLimit => 'Limit reached';
+
+  @override
+  String get phoneBotsStepLowDisk => 'The Mac\'s disk is nearly full';
+
+  @override
+  String get phoneBotsStepLowMemory => 'The Mac is short of memory';
 
   @override
   String get phoneBotsStepNeedsNetwork => 'Needs the network';

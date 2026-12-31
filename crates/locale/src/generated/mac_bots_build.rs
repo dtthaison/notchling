@@ -35,6 +35,18 @@ pub mod words {
             BUILD_PARKED_NO_MACHINE.get()
         }
 
+        pub const BUILD_PARKED_LOW_DISK: Text = Text(0x8100d47f);
+
+        pub fn build_parked_low_disk() -> &'static str {
+            BUILD_PARKED_LOW_DISK.get()
+        }
+
+        pub const BUILD_PARKED_LOW_MEMORY: Text = Text(0xcbecd205);
+
+        pub fn build_parked_low_memory() -> &'static str {
+            BUILD_PARKED_LOW_MEMORY.get()
+        }
+
         pub fn build_stuck_title(project: &str) -> String {
             crate::format(Text(0x5896c310), &[Arg::Str(project)])
         }
@@ -136,6 +148,8 @@ pub(super) const MODULE: Module = Module {
         ("bots-build-parked-vault", Body::Plain("It needs its GitHub key. Turn on the Secret Vault and allow the key. It tries again by itself.")),
         ("bots-build-parked-network", Body::Plain("GitHub cannot be reached now. It tries again by itself every few minutes.")),
         ("bots-build-parked-no-machine", Body::Plain("No machine could run its checks. It tries again by itself.")),
+        ("bots-build-parked-low-disk", Body::Plain("This Mac has less than 30 GB free, so its checks did not start. It tries again by itself.")),
+        ("bots-build-parked-low-memory", Body::Plain("This Mac is short of memory, so its checks did not start. It tries again by itself.")),
         ("bots-build-stuck-title", Body::Parts(&[Part::Lit("The Builder is stuck on an item in "), Part::Str(0)])),
         ("bots-build-stuck-detail", Body::Plain("It could not finish after its tries. Read in Bots what failed. To try again, take the label notchling:stuck off the issue, then remove and add notchling:queued.")),
         ("bots-build-stuck-key", Body::Plain("It could not use its GitHub key after three tries. Allow the key in the Secret Vault, and check the App id and the key. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),

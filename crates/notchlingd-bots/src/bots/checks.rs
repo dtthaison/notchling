@@ -29,7 +29,7 @@ pub(crate) const BOT: &str = "builder";
 pub(crate) const LOG_KIND: &str = "check_log";
 const STATUS_FAILURES: u32 = 3;
 const FILES_PER_CALL: usize = 8;
-const WAIT_GRACE_S: u64 = 60;
+pub(crate) const WAIT_GRACE_S: u64 = 60;
 const STOP_WAIT_S: u64 = 60;
 const HOLD_GRACE_MS: i64 = 60_000;
 const ZERO_SHA: &str = "0000000000000000000000000000000000000000";
@@ -308,7 +308,7 @@ pub struct NodeChecks {
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
-fn failure(reason: &'static str) -> BuildFailure {
+pub(crate) fn failure(reason: &'static str) -> BuildFailure {
     BuildFailure { reason }
 }
 
@@ -318,6 +318,94 @@ fn state_of(result: CheckResult) -> &'static str {
         CheckResult::Timeout => "timeout",
         _ => "failed",
     }
+}
+
+pub(crate) fn logs_of(result: &ResultV1) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for step in &result.steps {
+        if out_name(&step.log) && !names.contains(&step.log) {
+            names.push(step.log.clone());
+        }
+    }
+    names
+}
+
+pub(crate) struct Kept<'a> {
+    pub store: &'a BotStore,
+    pub outputs: &'a OutputStore,
+    pub now: i64,
+}
+
+impl Kept<'_> {
+    pub fn logs(
+        &self,
+        request: &CheckRequest,
+        manifest: &CheckV1,
+        result: &ResultV1,
+        logs: Vec<(String, Vec<u8>)>,
+    ) -> Result<Vec<String>, &'static str> {
+        let item = &request.item;
+        let mut ids = Vec::new();
+        for (name, bytes) in logs {
+            let check_id = result
+                .steps
+                .iter()
+                .find(|step| step.log == name)
+                .filter(|step| manifest.kinds.iter().any(|k| k.as_str() == step.name))
+                .map(|step| {
+                    format!(
+                        "{}:{}:{}:{}",
+                        item.item, manifest.sha, step.name, request.attempt
+                    )
+                });
+            let saved = self
+                .outputs
+                .save(
+                    self.store,
+                    &NewOutput {
+                        kind: LOG_KIND,
+                        mime: "text/plain",
+                        run: item.run.as_deref().unwrap_or(&item.item),
+                        item: Some(&item.item),
+                        bot: BOT,
+                        project: &item.project,
+                        trust: Trust::Bot,
+                        created_ms: self.now,
+                    },
+                    &Extra {
+                        trigger: None,
+                        name: Some(&name),
+                        step: None,
+                        check_id: check_id.as_deref(),
+                        generated: false,
+                    },
+                    String::from_utf8_lossy(&bytes).as_bytes(),
+                )
+                .map_err(|_| "save_failed")?;
+            ids.push(saved.id());
+        }
+        Ok(ids)
+    }
+}
+
+pub(crate) fn keep_result(
+    store: &BotStore,
+    key: CheckKey<'_>,
+    job: &str,
+    result: &ResultV1,
+    ids: &[String],
+    now: i64,
+) -> Result<(), BuildFailure> {
+    let pass = |kind: CheckKind| {
+        result
+            .steps
+            .iter()
+            .find(|s| s.name == kind.as_str())
+            .map_or("failed", |s| state_of(s.result))
+    };
+    store
+        .finish_checks(key, job, pass, &result.steps, ids, now)
+        .map_err(|_| failure("store_failed"))
 }
 
 enum Waited {
@@ -563,54 +651,13 @@ impl NodeChecks {
         let (_, bytes) = first.pop().ok_or("bad_files")?;
         let result: ResultV1 = serde_json::from_slice(&bytes).map_err(|_| "bad_result")?;
         result.validate_for(manifest).map_err(|_| "bad_result")?;
-        let mut names: Vec<String> = Vec::new();
-        let mut owners: Vec<(String, String)> = Vec::new();
-        for step in &result.steps {
-            if out_name(&step.log) && !names.contains(&step.log) {
-                names.push(step.log.clone());
-                if manifest.kinds.iter().any(|k| k.as_str() == step.name) {
-                    let id = format!(
-                        "{}:{}:{}:{}",
-                        request.item.item, manifest.sha, step.name, request.attempt
-                    );
-                    owners.push((step.log.clone(), id));
-                }
-            }
+        let logs = self.fetch(node, job, &logs_of(&result))?;
+        let ids = Kept {
+            store: &self.store,
+            outputs: &self.outputs,
+            now: (self.now)(),
         }
-        let mut ids = Vec::new();
-        let run = request.item.run.as_deref().unwrap_or(&request.item.item);
-        for (name, bytes) in self.fetch(node, job, &names)? {
-            let text = String::from_utf8_lossy(&bytes);
-            let check_id = owners
-                .iter()
-                .find(|(log, _)| *log == name)
-                .map(|(_, id)| id.as_str());
-            let saved = self
-                .outputs
-                .save(
-                    &self.store,
-                    &NewOutput {
-                        kind: LOG_KIND,
-                        mime: "text/plain",
-                        run,
-                        item: Some(&request.item.item),
-                        bot: BOT,
-                        project: &request.item.project,
-                        trust: Trust::Bot,
-                        created_ms: (self.now)(),
-                    },
-                    &Extra {
-                        trigger: None,
-                        name: Some(&name),
-                        step: None,
-                        check_id,
-                        generated: false,
-                    },
-                    text.as_bytes(),
-                )
-                .map_err(|_| "save_failed")?;
-            ids.push(saved.id());
-        }
+        .logs(request, manifest, &result, logs)?;
         Ok((result, ids))
     }
 
@@ -715,16 +762,7 @@ impl NodeChecks {
             .call(&node, "workspace.remove", json!({"job": manifest.job}));
         match brought {
             Ok((result, ids)) => {
-                let pass = |kind: CheckKind| {
-                    result
-                        .steps
-                        .iter()
-                        .find(|s| s.name == kind.as_str())
-                        .map_or("failed", |s| state_of(s.result))
-                };
-                self.store
-                    .finish_checks(key, &manifest.job, pass, &result.steps, &ids, (self.now)())
-                    .map_err(|_| failure("store_failed"))?;
+                keep_result(&self.store, key, &manifest.job, &result, &ids, (self.now)())?;
                 Ok(ChecksResult::Completed {
                     node,
                     result,

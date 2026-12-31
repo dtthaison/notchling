@@ -56,7 +56,14 @@ fn only_a_parked_detail_has_a_parked_reason_and_only_a_waiting_one_a_note() {
         let step = step_of(detail);
         let parked = matches!(
             detail,
-            "limit" | "budget" | "wip" | "no_machine" | "vault_off" | "needs_network"
+            "limit"
+                | "budget"
+                | "wip"
+                | "no_machine"
+                | "low_disk"
+                | "low_memory"
+                | "vault_off"
+                | "needs_network"
         );
         let waits = matches!(
             detail,

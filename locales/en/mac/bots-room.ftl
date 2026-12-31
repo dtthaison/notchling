@@ -135,6 +135,10 @@ bots-room-parked-budget = the budget for the week is used
 bots-room-parked-wip = too many items run at once
 # Why an item is parked: no machine can run its checks.
 bots-room-parked-no-machine = no machine can run its checks
+# Why an item is parked: this Mac would run its checks and has too little free disk space.
+bots-room-parked-low-disk = this Mac has less than 30 GB free for its checks
+# Why an item is parked: this Mac would run its checks and has too little free memory.
+bots-room-parked-low-memory = this Mac is short of memory for its checks
 # Why an item is parked: the vault is off, or the key for GitHub was not allowed yet.
 bots-room-parked-vault-off = the vault is off or its key is not allowed yet
 # Why an item is parked: GitHub or the network cannot be reached now.

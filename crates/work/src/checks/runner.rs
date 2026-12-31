@@ -188,6 +188,17 @@ pub fn write_targets(
 }
 
 pub const REPRO_FETCH: &str = "repro-fetch";
+pub const BOT_CHECK: &str = "bot-check";
+
+pub fn end_leftovers(root: &Path) -> usize {
+    #[cfg(unix)]
+    return super::procs::sweep_with((0, 0), &[root], &|_| false);
+    #[cfg(not(unix))]
+    {
+        let _ = root;
+        0
+    }
+}
 
 fn is_repro(name: &str) -> bool {
     name == "repro" || name == REPRO_FETCH
@@ -783,7 +794,7 @@ pub fn run_step_until(
     #[cfg(unix)]
     let mut scanned = Instant::now();
     #[cfg(unix)]
-    let tracking = is_repro(&set.name);
+    let tracking = is_repro(&set.name) || set.name == BOT_CHECK;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),

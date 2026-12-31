@@ -2,6 +2,8 @@
 
 **Status** — untried.
 
+A machine is optional: without one the Builder's checks run in the sandbox on the Mac that runs Notchling, all but the phone app's.
+
 ## Maintainer steps
 
 2. **m1: the runner user and folders.** Do this after lane 0 merges `docs/agents/runner-setup.md`, as an admin on m1:

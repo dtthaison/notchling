@@ -5,7 +5,7 @@ use crate::bots_build_notices::Told;
 use crate::bots_build_outside::{lasting, CHECK_TIMEOUT};
 use crate::bots_build_ports::{
     BuildItem, CheckKind, CheckLock, CheckRequest, CheckResult, CheckTest, CheckV1, ChecksResult,
-    ModelPick, PublishAction, PublishRequest, PublishResult, StepReviewRequest, WriteCtl,
+    ModelPick, PublishAction, PublishRequest, PublishResult, Short, StepReviewRequest, WriteCtl,
     WriteRequest,
 };
 use crate::bots_checks::LOG_KIND;
@@ -377,6 +377,10 @@ impl Flow {
                     }
                 }
                 Ok(ChecksResult::NoMachine) => return Err(self.park_for(Detail::NoMachine)),
+                Ok(ChecksResult::Short(Short::Disk)) => return Err(self.park_for(Detail::LowDisk)),
+                Ok(ChecksResult::Short(Short::Memory)) => {
+                    return Err(self.park_for(Detail::LowMemory))
+                }
                 Err(failure) if failure.reason == CHECK_TIMEOUT => {
                     return Err(self.timed_out(JOB_STOPPED.to_string()))
                 }

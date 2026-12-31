@@ -1134,7 +1134,7 @@
       }
     }
   },
-  "inboxGrantChecks": "Its checks run on a machine marked for checks",
+  "inboxGrantChecks": "Its checks run on a machine marked for checks, else on the Mac",
   "@inboxGrantChecks": {
     "description": "Line of a grant card."
   },
@@ -2593,6 +2593,14 @@
   "phoneBotsStepLimit": "Limit reached",
   "@phoneBotsStepLimit": {
     "description": "The step of an item parked because its limit was reached."
+  },
+  "phoneBotsStepLowDisk": "The Mac's disk is nearly full",
+  "@phoneBotsStepLowDisk": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepLowMemory": "The Mac is short of memory",
+  "@phoneBotsStepLowMemory": {
+    "description": "The step a build item is at, on its row and in its room."
   },
   "phoneBotsStepNeedsNetwork": "Needs the network",
   "@phoneBotsStepNeedsNetwork": {
