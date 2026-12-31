@@ -2,6 +2,10 @@ use super::*;
 use notchling_engine::machines::process::ProcessRunner;
 use notchling_engine::machines::runner::{CommandResult, ScriptedRunner};
 
+fn no_one() -> Pids {
+    Pids::of(Vec::new)
+}
+
 fn request() -> ReproRequest {
     ReproRequest {
         pinned: false,
@@ -243,7 +247,12 @@ fn a_test_never_runs_without_a_sandbox_and_reads_are_fenced() {
     assert!(fence.contains(&PathBuf::from("/nl-fixture/data")));
     let runner = Arc::new(ScriptedRunner::new());
     runner.on(|_| true, CommandResult::ok(""));
-    let run = GitRun::new(runner, PathBuf::from("/nl-fixture/scratch"), fence.clone());
+    let run = GitRun::new(
+        runner,
+        PathBuf::from("/nl-fixture/scratch"),
+        fence.clone(),
+        no_one(),
+    );
     let plan = run.plan(
         Path::new("/nl-fixture/tree"),
         PathBuf::from("/nl-fixture/t"),
@@ -456,7 +465,7 @@ fn every_git_call_ignores_hooks_filters_global_config_and_the_daemons_environmen
     let _ = std::fs::remove_dir_all(&work);
     let trees = GitTrees::new(runner.clone(), work.clone());
     let dir = trees.make(&request()).unwrap();
-    let run = GitRun::new(runner.clone(), work.join("scratch"), Vec::new());
+    let run = GitRun::new(runner.clone(), work.join("scratch"), Vec::new(), no_one());
     run.changed(&dir);
     trees.remove(&request(), &dir);
     let calls = runner.calls();
@@ -622,6 +631,7 @@ fn a_filter_driver_in_the_repos_own_config_never_runs_when_the_tree_is_made_or_d
         Arc::new(ProcessRunner),
         work.path().join("scratch"),
         Vec::new(),
+        no_one(),
     );
     assert_eq!(
         run.changed(&tree),

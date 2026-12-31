@@ -86,6 +86,36 @@ fn a_base_that_fills_the_disk_or_never_ends_stops_the_check() {
 }
 
 #[test]
+fn a_base_this_mac_cant_prepare_is_rebuilt_once_and_never_checked_on() {
+    use Phase::{Fetch, Warm};
+    for (verdict, said) in [
+        (Verdict::Fail, "it stays\nrunner_error\n"),
+        (Verdict::Error, "no such program"),
+    ] {
+        let r = rig("here-unprepared");
+        r.item("w1");
+        let built = r.root.join("warm/one");
+        std::fs::create_dir_all(&built).unwrap();
+        std::fs::write(built.join(WARM_FILE), "{}").unwrap();
+        r.says(Warm, verdict, Some(1), said);
+        let failed = r.here.check(request(vec![CheckKind::Full])).unwrap_err();
+        assert_eq!(failed.reason, RUNNER_ERROR, "{said}");
+        assert_eq!(r.phases(), [Fetch, Warm, Fetch, Warm], "{said}");
+        assert!(!built.exists(), "{said}");
+        assert_eq!(r.logs(), [("warm.log".to_string(), said.to_string())]);
+    }
+}
+
+#[test]
+fn a_base_that_does_not_compile_still_lets_the_check_run() {
+    let r = rig("here-unbuilt");
+    r.item("w1");
+    r.says(Phase::Warm, Verdict::Fail, Some(1), "error\nbase_unbuilt\n");
+    r.here.check(request(vec![CheckKind::Full])).unwrap();
+    assert_eq!(r.phases(), [Phase::Fetch, Phase::Warm, Phase::Check]);
+}
+
+#[test]
 fn a_disk_that_fills_during_the_check_is_named() {
     let r = rig("here-filled");
     r.item("w1");

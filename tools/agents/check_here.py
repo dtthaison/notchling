@@ -35,6 +35,7 @@ LEAST_FREE = 15 * 1024**3
 MOST_GROWN = 25 * 1024**3
 MEASURE_S = 10
 MEASURE_SHARE = 20
+LOOK_EVERY = 1000
 REGISTRY = "index.crates.io"
 WARM_DAMAGED = "warm_damaged"
 NOFOLLOW = 1
@@ -109,18 +110,20 @@ def free_bytes(folder):
     return disk.f_bavail * disk.f_frsize
 
 
-def files_in(folder):
+def files_in(folder, each=lambda: None):
     for at, _, names in os.walk(folder):
+        each()
         for name in names:
+            each()
             try:
                 yield os.lstat(os.path.join(at, name))
             except OSError:
                 continue
 
 
-def size_of(folder):
+def size_of(folder, each=lambda: None):
     seen, size = set(), 0
-    for meta in files_in(folder):
+    for meta in files_in(folder, each):
         if meta.st_nlink > 1:
             if (meta.st_dev, meta.st_ino) in seen:
                 continue
@@ -136,18 +139,30 @@ class Disk:
         self.most = most
         self.clock = clock
         self.copied = 0
+        self.passed = 0
         self.next = clock()
 
     def forgive(self, folder):
         self.copied += size_of(folder)
 
+    def full(self):
+        return self.free(self.folders[0]) < LEAST_FREE
+
+    def each(self):
+        self.passed += 1
+        if self.passed % LOOK_EVERY == 0 and self.full():
+            raise Refused(DISK_FULL)
+
     def look(self):
-        if self.free(self.folders[0]) < LEAST_FREE:
+        if self.full():
             return DISK_FULL
         began = self.clock()
         if began < self.next:
             return None
-        grown = sum(size_of(folder) for folder in self.folders) - self.copied
+        try:
+            grown = sum(size_of(folder, self.each) for folder in self.folders) - self.copied
+        except Refused as error:
+            return str(error)
         ended = self.clock()
         self.next = ended + max(MEASURE_S, (ended - began) * MEASURE_SHARE)
         return TOO_BIG if grown > self.most else None
@@ -323,8 +338,14 @@ class Here(Check):
     def warmed(self):
         return self.warm if (self.warm / "made.json").is_file() else None
 
+    def own_room(self, revision):
+        warm = self.warmed()
+        if warm is None:
+            self.disk.most += MOST_GROWN
+        return self.room(revision, warm=warm)
+
     def checkout(self, revision):
-        self.at = self.room(revision, warm=self.warmed())
+        self.at = self.own_room(revision)
         return self.at
 
     def confined(self, argv, cwd=None):
@@ -351,7 +372,7 @@ class Here(Check):
         return runner.named_tests(self.change.note, self.change.listed.name)
 
     def on_base(self):
-        base = self.room(self.manifest["base"], warm=self.warmed())
+        base = self.own_room(self.manifest["base"])
         return lambda argv: self.inside(base, argv)
 
     def on_change(self):
@@ -399,6 +420,7 @@ def make_warm(here):
     if here.warmed() and whole(here.warm):
         return {"warm": here.warm.name, "made": False}
     if here.warm.exists():
+        (here.warm / "made.json").unlink(missing_ok=True)
         shutil.rmtree(here.warm)
     staging = here.options.warm / f".{secrets.token_hex(16)}"
     here.disk.folders.append(staging)

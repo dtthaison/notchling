@@ -584,15 +584,7 @@ fn go_command_sets_writable_gocache_in_sandbox_temp() {
         scripts: BTreeMap::new(),
         ci: BTreeMap::new(),
     };
-    let plan = super::runner::RunPlan {
-        project: dir.0.clone(),
-        temp: temp.clone(),
-        home: None,
-        sandbox: true,
-        deny: vec![],
-        build: None,
-        pids: Default::default(),
-    };
+    let plan = super::runner::RunPlan::new(dir.0.clone(), temp.clone());
     let cmd = super::runner::command(&set, &set.steps[0].run, &plan, &[], &|k| {
         (k == "PATH").then(|| "/usr/bin:/bin".to_string())
     });

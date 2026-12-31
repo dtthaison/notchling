@@ -71,6 +71,7 @@ use notchling_work::bots::cost::LedgerSource;
 use notchling_work::bots::outputs::OutputStore;
 use notchling_work::bots::publish::Failure;
 use notchling_work::bots::BotStore;
+use notchling_work::checks::pids::Pids;
 use notchling_work::github::write::{AppClient, Https};
 use notchling_work::github::{AppRead, GhCli, GitHub};
 use std::path::{Path, PathBuf};
@@ -148,6 +149,7 @@ fn build_verifier(
     reads: Arc<dyn GitHub>,
     checks: Option<&Arc<NodeChecks>>,
     limits_ops: &Arc<crate::limits_ops::LimitsOps>,
+    pids: Pids,
 ) -> Arc<Verifier> {
     let claude = crate::delegate_claude_seat::call_of(limits_ops.clone());
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
@@ -189,6 +191,7 @@ fn build_verifier(
             Arc::new(ProcessRunner),
             work.join("scratch"),
             fence,
+            pids,
         )),
         repro_remote(store, checks, &layout.data_dir),
     );
@@ -757,6 +760,7 @@ pub fn wire(
         reads.clone(),
         checks.as_ref(),
         &wired.limits,
+        wired.programs.get().cloned().unwrap_or_default(),
     );
     let (poster, broker) = verify_poster(&store, &verifier, wired, layout, reads.clone());
     verify_heads.bind(verifier.clone(), Arc::new(PosterForge::new(&poster)));

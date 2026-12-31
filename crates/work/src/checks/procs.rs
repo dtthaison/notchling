@@ -315,8 +315,7 @@ pub fn marked(pid: u32, mark: &Path, unmarked: &Path) -> bool {
 }
 
 pub fn our_sandbox(pid: u32, temp: &Path) -> bool {
-    let names = super::bot_box::mark_names();
-    marked(pid, &temp.join(&names.read), &temp.join(&names.refused))
+    marked(pid, temp, &temp.join(&super::bot_box::mark_names().refused))
 }
 
 pub fn sweep_orphans(since: (u64, u64), roots: &[&Path], temp: &Path, pids: &Pids) -> usize {

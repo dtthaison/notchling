@@ -5,7 +5,9 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::bot_box::mark_names;
-use super::config::{real_program, secret_env_name, writes_ok, ResolvedSet};
+use super::config::{
+    real_program, secret_env_name, writes_ok, ResolvedSet, BOT_CHECK, REPRO, REPRO_FETCH,
+};
 use super::pids::Pids;
 use notchling_engine::delegate::build_target;
 
@@ -57,7 +59,26 @@ pub struct RunPlan {
     pub sandbox: bool,
     pub deny: Vec<PathBuf>,
     pub build: Option<PathBuf>,
-    pub pids: Pids,
+    own: Option<Pids>,
+}
+
+impl RunPlan {
+    pub fn new(project: PathBuf, temp: PathBuf) -> RunPlan {
+        RunPlan {
+            project,
+            temp,
+            home: None,
+            sandbox: true,
+            deny: Vec::new(),
+            build: None,
+            own: None,
+        }
+    }
+
+    pub fn in_own_folders(self, pids: Pids) -> RunPlan {
+        let own = Some(pids);
+        RunPlan { own, ..self }
+    }
 }
 
 pub fn sandbox_available() -> bool {
@@ -190,13 +211,10 @@ pub fn write_targets(
     Ok(out)
 }
 
-const REFUSES_UNMARKED: &str =
-    "\n(deny file-read-data file-write* (subpath (param \"UNMARKED\")))\n";
-pub const REPRO_FETCH: &str = "repro-fetch";
-pub const BOT_CHECK: &str = "bot-check";
+const KEEPS_MARKS: &str = "\n(deny file-read-data file-write* (subpath (param \"UNMARKED\")))\n(deny file-write* (literal (param \"TEMP\")))\n";
 
 fn is_repro(name: &str) -> bool {
-    name == "repro" || name == REPRO_FETCH
+    name == REPRO || name == REPRO_FETCH
 }
 
 fn repro_profile(cmd: &mut Command, env: &dyn Fn(&str) -> Option<String>, caches: bool) -> String {
@@ -585,7 +603,7 @@ pub fn command(
         } else {
             net_profile(writes.len(), plan.deny.len(), Net::of(set))
         };
-        cmd.arg("-p").arg(policy + REFUSES_UNMARKED);
+        cmd.arg("-p").arg(policy + KEEPS_MARKS);
         cmd.args(argv);
         cmd
     } else {
@@ -781,8 +799,8 @@ pub fn run_step_until(
             }
         }
     }
-    let tracking = is_repro(&set.name) || set.name == BOT_CHECK;
-    if tracking && plan.sandbox && mark_names().make_in(&plan.temp).is_err() {
+    let refused = plan.temp.join(&mark_names().refused);
+    if plan.own.is_some() && plan.sandbox && std::fs::create_dir_all(refused).is_err() {
         return done(Verdict::Error, None, String::new(), false);
     }
     #[cfg(unix)]
@@ -813,8 +831,8 @@ pub fn run_step_until(
             Ok(Some(status)) => break Some(status),
             Ok(None) if started.elapsed() >= limit || stop() => {
                 #[cfg(unix)]
-                if tracking {
-                    seen.scan(pid, &plan.pids);
+                if let Some(pids) = &plan.own {
+                    seen.scan(pid, pids);
                     seen.kill();
                 }
                 kill_group(pid);
@@ -824,8 +842,12 @@ pub fn run_step_until(
             }
             Ok(None) => {
                 #[cfg(unix)]
-                if tracking && scanned.elapsed() >= SCAN_EVERY {
-                    seen.scan(pid, &plan.pids);
+                if let Some(pids) = plan
+                    .own
+                    .as_ref()
+                    .filter(|_| scanned.elapsed() >= SCAN_EVERY)
+                {
+                    seen.scan(pid, pids);
                     scanned = Instant::now();
                 }
                 std::thread::sleep(POLL)
@@ -841,13 +863,13 @@ pub fn run_step_until(
         kill_group(pid);
     }
     #[cfg(unix)]
-    if tracking {
+    if let Some(pids) = &plan.own {
         seen.kill();
         super::procs::sweep_orphans(
             since,
             &[plan.temp.as_path(), plan.project.as_path()],
             plan.temp.as_path(),
-            &plan.pids,
+            pids,
         );
     }
     let (output, cut) = tail(&mut log);

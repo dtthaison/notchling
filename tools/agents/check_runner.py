@@ -149,7 +149,8 @@ def limits_for(own):
 
 def end_group(child):
     try:
-        os.killpg(child.pid, signal.SIGKILL)
+        if child.returncode is None:
+            os.killpg(child.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass
     child.wait(timeout=5)

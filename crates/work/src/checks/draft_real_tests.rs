@@ -69,15 +69,11 @@ fn run_drafted(tag: &str, tool: &str, files: &[(&str, &str)]) -> Option<Verdict>
         std::fs::create_dir_all(&path).unwrap();
         std::fs::canonicalize(&path).unwrap_or(path)
     });
-    let plan = RunPlan {
-        project: std::fs::canonicalize(&project).unwrap_or(project),
-        temp: std::fs::canonicalize(&temp).unwrap_or(temp),
-        home: std::env::var_os("HOME").map(PathBuf::from),
-        sandbox: true,
-        deny: Vec::new(),
-        build: None,
-        pids: Default::default(),
-    };
+    let mut plan = RunPlan::new(
+        std::fs::canonicalize(&project).unwrap_or(project),
+        std::fs::canonicalize(&temp).unwrap_or(temp),
+    );
+    plan.home = std::env::var_os("HOME").map(PathBuf::from);
     let result = run_set(
         &set,
         &plan,

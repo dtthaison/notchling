@@ -12,7 +12,7 @@ use notchling_engine::delegate::target::keeps_tools_off;
 use notchling_engine::machines::runner::{Call, Runner};
 use notchling_locale as t;
 use notchling_work::bots::review::fence_token;
-use notchling_work::checks::config::{ResolvedSet, Step};
+use notchling_work::checks::config::{ResolvedSet, Step, REPRO, REPRO_FETCH};
 use notchling_work::checks::pids::Pids;
 use notchling_work::checks::runner::{run_step_until, sandbox_available, RunPlan, Verdict};
 use std::collections::BTreeMap;
@@ -159,16 +159,6 @@ pub struct GitTrees {
     work_root: PathBuf,
     swept: Once,
     gate: GitGate,
-}
-
-#[cfg(not(test))]
-pub(crate) fn programs() -> Pids {
-    Pids::everyone()
-}
-
-#[cfg(test)]
-pub(crate) fn programs() -> Pids {
-    Pids::started_here(Vec::new())
 }
 
 pub fn fence_for(home: &Path, data_dir: &Path) -> Vec<PathBuf> {
@@ -395,6 +385,7 @@ pub struct GitRun {
     runner: Arc<dyn Runner>,
     scratch: PathBuf,
     deny: Vec<PathBuf>,
+    pids: Pids,
     sandbox: bool,
 }
 
@@ -410,11 +401,17 @@ fn private_run(root: &Path) -> std::io::Result<tempfile::TempDir> {
 }
 
 impl GitRun {
-    pub fn new(runner: Arc<dyn Runner>, scratch: PathBuf, deny: Vec<PathBuf>) -> GitRun {
+    pub fn new(
+        runner: Arc<dyn Runner>,
+        scratch: PathBuf,
+        deny: Vec<PathBuf>,
+        pids: Pids,
+    ) -> GitRun {
         GitRun {
             runner,
             scratch,
             deny,
+            pids,
             sandbox: sandbox_available(),
         }
     }
@@ -425,15 +422,11 @@ impl GitRun {
     }
 
     pub fn plan(&self, dir: &Path, temp: PathBuf, home: PathBuf) -> RunPlan {
-        RunPlan {
-            project: dir.to_path_buf(),
-            temp,
-            home: Some(home),
-            sandbox: self.sandbox,
-            deny: self.deny.clone(),
-            build: None,
-            pids: programs(),
-        }
+        let mut plan = RunPlan::new(dir.to_path_buf(), temp).in_own_folders(self.pids.clone());
+        plan.home = Some(home);
+        plan.sandbox = self.sandbox;
+        plan.deny = self.deny.clone();
+        plan
     }
 }
 
@@ -482,7 +475,7 @@ impl GitRun {
             &copy.to_string_lossy(),
         ];
         let set = ResolvedSet {
-            name: notchling_work::checks::runner::REPRO_FETCH.into(),
+            name: REPRO_FETCH.into(),
             budget_seconds: limit.as_secs(),
             steps: vec![Step {
                 id: "vendor".into(),
@@ -566,7 +559,7 @@ impl ReproRun for GitRun {
             return TestRun::Broken;
         }
         let set = ResolvedSet {
-            name: "repro".into(),
+            name: REPRO.into(),
             budget_seconds: deadline.as_secs(),
             steps: vec![Step {
                 id: test.to_string(),

@@ -23,6 +23,10 @@ printf '%s\\t%s\\n' '-p far --lib' port >> \"$NOTCHLING_CHECK_FAILED\"
 exit 3
 ";
 
+fn own_programs() -> Pids {
+    Pids::started_here(Vec::new())
+}
+
 fn wrapper(bin: &Path, name: &str) {
     let real = Path::new(env!("CARGO")).with_file_name(name);
     let file = bin.join(name);
@@ -112,6 +116,7 @@ fn tiny(tag: &str) -> Tiny {
             home.clone(),
             dir.join("data"),
             root.clone(),
+            own_programs(),
         )),
         room: Arc::new(FakeRoom::default()),
         root: root.clone(),
@@ -212,7 +217,7 @@ fn a_run_that_never_ends_is_tried_once_more_and_stopped_with_all_it_started() {
         .start(1, "loop { std::thread::yield_now(); }", 4)
         .unwrap_err();
     assert_eq!(failed.reason, slow_here("full"));
-    assert!(boxed_in(&r.root, &programs()).is_empty());
+    assert!(boxed_in(&r.root, &own_programs()).is_empty());
 }
 
 #[test]

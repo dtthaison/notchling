@@ -112,6 +112,15 @@ fn cycles_chains_and_unknown_sets_are_errors() {
 }
 
 #[test]
+fn the_names_of_notchlings_own_runs_are_refused() {
+    for name in ["repro", "repro-fetch", "bot-check"] {
+        let error = parse(&GOOD.replace("\"full\"", &format!("{name:?}"))).unwrap_err();
+        assert!(error.contains(name), "{error}");
+    }
+    assert!(parse(&GOOD.replace("\"full\"", "\"repro-2\"")).is_ok());
+}
+
+#[test]
 fn version_must_be_one() {
     assert!(parse(r#"{"version":2,"sets":{}}"#).is_err());
     assert!(parse(r#"{"sets":{}}"#).is_err());

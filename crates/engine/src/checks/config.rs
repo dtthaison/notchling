@@ -350,6 +350,11 @@ fn valid_env_name(name: &str) -> bool {
         && !name.starts_with(|c: char| c.is_ascii_digit())
 }
 
+pub const REPRO: &str = "repro";
+pub const REPRO_FETCH: &str = "repro-fetch";
+pub const BOT_CHECK: &str = "bot-check";
+pub const RESERVED_SETS: [&str; 3] = [REPRO, REPRO_FETCH, BOT_CHECK];
+
 pub fn parse(text: &str) -> Result<ChecksFile, String> {
     let value: Value =
         serde_json::from_str(text).map_err(|e| format!("{CONFIG_PATH} is not JSON: {e}"))?;
@@ -368,6 +373,11 @@ pub fn parse(text: &str) -> Result<ChecksFile, String> {
     for (name, set) in sets {
         if name.is_empty() || name.len() > 64 {
             return Err("a set name must be 1 to 64 characters".to_string());
+        }
+        if RESERVED_SETS.contains(&name.as_str()) {
+            return Err(format!(
+                "sets.{name} needs another name: Notchling uses {name} for its own runs"
+            ));
         }
         let def = parse_set(name, set, &mut file.unknown)?;
         file.sets.insert(name.clone(), def);

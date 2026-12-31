@@ -1,7 +1,7 @@
 use super::{Flow, Next, CUT_RUNS_GIVEN_BACK};
 use crate::bots_build_budget::park;
 use crate::bots_build_outside::{most_parks, outside, PULL_CLOSED};
-use crate::bots_checks_here::TOO_BIG_HERE;
+use crate::bots_checks_here::{NEEDS_PACKAGES, TOO_BIG_HERE};
 use crate::bots_recipe::RecipeOutcome;
 use notchling_work::bots::publish::Failure;
 use notchling_work::bots::publish_text::valid_branch;
@@ -17,7 +17,8 @@ impl Flow {
         if reason == Failure::Busy.reason() || reason == "switch_off" {
             return Next::Done(RecipeOutcome::Pass);
         }
-        if reason == PULL_CLOSED || reason == TOO_BIG_HERE || self.parked_enough(reason) {
+        let final_now = [PULL_CLOSED, TOO_BIG_HERE, NEEDS_PACKAGES].contains(&reason);
+        if final_now || self.parked_enough(reason) {
             return self.stuck_for(reason);
         }
         let Some(cause) = outside(reason) else {

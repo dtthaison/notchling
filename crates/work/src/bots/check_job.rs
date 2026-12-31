@@ -117,11 +117,12 @@ pub fn runner_command(manifest: &CheckV1) -> Result<Command, &'static str> {
     ]))
 }
 
+pub const NEEDS_NETWORK: &str = "needs_network";
 pub const RUNNER_ERROR: &str = "runner_error";
 pub const DISK_FULL: &str = "disk_full";
 pub const WARM_DAMAGED: &str = "warm_damaged";
 pub const RUNNER_REASONS: [&str; 6] = [
-    "needs_network",
+    NEEDS_NETWORK,
     "repro_unclear",
     RUNNER_ERROR,
     "head_moved",

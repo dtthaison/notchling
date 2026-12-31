@@ -107,6 +107,7 @@ fn stuck_detail(why: Lasting) -> String {
         Lasting::Runner => t::bots::build_stuck_runner(),
         Lasting::Disk => t::bots::build_stuck_disk(),
         Lasting::Fetch => t::bots::build_stuck_fetch(),
+        Lasting::Packages => t::bots::build_stuck_packages(),
         Lasting::Key => t::bots::build_stuck_key(),
         Lasting::Access => t::bots::build_stuck_access(),
         Lasting::Closed => t::bots::build_stuck_closed(),
@@ -231,13 +232,14 @@ mod tests {
             Told::StuckOn(Lasting::Runner),
             Told::StuckOn(Lasting::Disk),
             Told::StuckOn(Lasting::Fetch),
+            Told::StuckOn(Lasting::Packages),
             Told::BadTitle,
             Told::Edited,
             Told::Blocked,
         ]
         .map(|told| notice_item(&item, told, 1).detail)
         .into();
-        assert_eq!(said.len(), 16, "{said:?}");
+        assert_eq!(said.len(), 17, "{said:?}");
         let steps: HashSet<String> = SLOW_STEPS
             .map(|(_, reason)| Told::StuckOn(Lasting::SlowHere(reason)))
             .map(|told| notice_item(&item, told, 1).detail)
@@ -250,6 +252,7 @@ mod tests {
             (Lasting::Checks, "Checks: read"),
             (Lasting::Statuses, "Commit statuses: read"),
             (Lasting::Large, "too large for one pull request"),
+            (Lasting::Packages, "Cargo.lock"),
         ] {
             let detail = notice_item(&item, Told::StuckOn(why), 1).detail;
             assert!(detail.contains(name), "{detail}");

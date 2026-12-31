@@ -9,7 +9,7 @@ use crate::bots_build_ports::{
     StepReviewRequest, WriteCtl, WriteRequest,
 };
 use crate::bots_checks::LOG_KIND;
-use crate::bots_checks_here::{DISK_FULL, RUNNER_ERROR};
+use crate::bots_checks_here::{DISK_FULL, NEEDS_PACKAGES, RUNNER_ERROR};
 use crate::bots_recipe::RecipeOutcome;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_work::bots::build_caps::{
@@ -39,6 +39,7 @@ fn own_trouble(result: &ResultV1) -> Option<&'static str> {
     let named = |step: &CheckStep| match step.name.as_str() {
         check_job::RUNNER_ERROR | check_job::WARM_DAMAGED => Some(RUNNER_ERROR),
         check_job::DISK_FULL => Some(DISK_FULL),
+        check_job::NEEDS_NETWORK => Some(NEEDS_PACKAGES),
         _ => None,
     };
     result.steps.iter().find_map(named)

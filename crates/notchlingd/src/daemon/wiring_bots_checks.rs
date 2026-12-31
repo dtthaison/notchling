@@ -64,6 +64,7 @@ impl BuilderChecks {
                 home.clone(),
                 layout.data_dir.clone(),
                 root.clone(),
+                wired.programs.get().cloned().unwrap_or_default(),
             )),
             room: Arc::new(MacRoom),
             root,

@@ -36,15 +36,9 @@ fn set(steps: &[(&str, &[&str], Option<u64>)], budget: u64, network: bool) -> Re
 }
 
 fn plan(dir: &Path, sandbox: bool) -> RunPlan {
-    RunPlan {
-        project: dir.join("project"),
-        temp: dir.join("tmp"),
-        home: None,
-        sandbox,
-        deny: Vec::new(),
-        build: None,
-        pids: Pids::default(),
-    }
+    let mut plan = RunPlan::new(dir.join("project"), dir.join("tmp"));
+    plan.sandbox = sandbox;
+    plan
 }
 
 fn ok() -> Result<(), String> {
@@ -576,10 +570,7 @@ fn end_held(notes: &[&Path]) {
 #[cfg(unix)]
 fn plan_seeing(dir: &Path, notes: &[&Path]) -> RunPlan {
     let notes = notes.iter().map(|note| note.to_path_buf()).collect();
-    RunPlan {
-        pids: Pids::started_here(notes),
-        ..plan(dir, false)
-    }
+    plan(dir, false).in_own_folders(Pids::started_here(notes))
 }
 
 #[cfg(unix)]
@@ -596,12 +587,11 @@ fn wait_gone(note: &Path) -> bool {
 #[cfg(unix)]
 #[test]
 fn the_tests_of_this_crate_never_see_the_other_programs_of_the_mac() {
-    let dir = temp("own-list");
     let mut child = std::process::Command::new("/bin/sleep")
         .arg("30")
         .spawn()
         .unwrap();
-    let seen = plan(&dir, true).pids.list();
+    let seen = Pids::default().list();
     let (own, parent) = (child.id(), std::os::unix::process::parent_id());
     let ident = super::super::procs::ident_of(own).unwrap().0;
     super::super::procs::kill_if_same(own, ident);
@@ -829,8 +819,8 @@ fn only_an_orphan_under_our_sandbox_is_swept_wherever_it_runs() {
             &script(to),
         ]));
     };
-    mark_names().make_in(&home).unwrap();
     let unmarked = home.join(&mark_names().refused);
+    std::fs::create_dir_all(&unmarked).unwrap();
     under(
         &format!(
             "(version 1)(allow default)(deny network*)(deny file-read-data (subpath \"{}\"))",
@@ -921,3 +911,7 @@ fn a_step_cannot_redirect_a_later_output_file() {
     assert_ne!(result.verdict, Verdict::Fail);
     assert_eq!(std::fs::read_to_string(target).unwrap(), "unchanged");
 }
+
+#[cfg(unix)]
+#[path = "runner_sweep_tests.rs"]
+mod runner_sweep_tests;

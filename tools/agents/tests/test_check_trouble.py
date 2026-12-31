@@ -120,6 +120,13 @@ class TroubleTests(unittest.TestCase):
 
 
 class EndTests(unittest.TestCase):
+    def test_the_number_of_a_child_that_was_waited_for_is_never_signalled(self):
+        for code, ended in ((None, [mock.call(4_000_000, runner.signal.SIGKILL)]), (0, []), (-9, [])):
+            child = mock.Mock(pid=4_000_000, returncode=code)
+            with mock.patch.object(runner.os, "killpg") as killed:
+                runner.end_group(child)
+            self.assertEqual(killed.call_args_list, ended)
+
     def test_a_group_that_is_gone_already_is_still_a_timeout(self):
         with tempfile.TemporaryDirectory() as tmp:
             wait = Path(tmp) / "wait"

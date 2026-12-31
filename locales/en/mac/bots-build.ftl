@@ -62,6 +62,8 @@ bots-build-stuck-runner = Its checks could not run: the program that runs them f
 bots-build-stuck-disk = The disk was too full for its checks each time. Free some space: a check needs 30 GB. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # The line under that title when the packages the project uses could not be downloaded, three times, although the network worked. Bots is the name of a view.
 bots-build-stuck-fetch = The packages its checks need could not be downloaded after three tries. Read in Bots what the download said. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+# The line under that title when the change needs packages the checks don't have. Cargo.lock is a file name.
+bots-build-stuck-packages = Its checks need packages that aren't here, for example because the change edits Cargo.lock. Checks run without the network, so they can't get them. Add the packages to the main branch yourself. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # Title of an Inbox notice: a Builder item needs a decision. $project is the project's name.
 bots-build-waiting-title = The Builder needs you on an item in { $project }
 # The line under that title when the issue's title or text changed after it was queued, so the Builder stopped.

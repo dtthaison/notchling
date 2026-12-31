@@ -113,6 +113,14 @@ fn a_project_too_big_for_this_mac_ends_at_once() {
 }
 
 #[test]
+fn a_change_whose_packages_are_not_here_ends_at_once_and_pays_nothing() {
+    let r = rig("here-packages");
+    r.wrote("h1", false);
+    let answers: [fn() -> _; 1] = [|| ended_with("needs_network")];
+    parks_until_stuck(&r, &answers, "", Lasting::Packages);
+}
+
+#[test]
 fn parks_for_one_reason_do_not_use_up_those_of_another() {
     let r = rig("here-mixed");
     r.wrote("h1", false);

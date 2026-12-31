@@ -48,7 +48,6 @@ impl Pids {
     }
 }
 
-#[cfg(test)]
 impl Default for Pids {
     fn default() -> Pids {
         Pids::started_here(Vec::new())

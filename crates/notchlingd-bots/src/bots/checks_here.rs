@@ -11,17 +11,17 @@ use notchling_work::bots::outputs::OutputStore;
 use notchling_work::bots::proof::{CheckKind, CheckResult, CheckStep, CheckV1, ResultV1};
 use notchling_work::bots::BotStore;
 use notchling_work::checks::bot_box::{end_boxed, make_marks, mark_of, rules};
-use notchling_work::checks::config::{ResolvedSet, Step};
+use notchling_work::checks::config::{ResolvedSet, Step, BOT_CHECK};
 use notchling_work::checks::pids::Pids;
 use notchling_work::checks::runner::{
-    run_step_until, sandbox_available, RunPlan, StepResult, Verdict, BOT_CHECK,
+    run_step_until, sandbox_available, RunPlan, StepResult, Verdict,
 };
 
 use crate::bots_build_ports::{BuildFailure, CheckRequest, Checks, ChecksResult, Short};
 use crate::bots_checks::{failure, keep_result, logs_of, Bundler, Kept, WAIT_GRACE_S};
 use crate::bots_loop::Sweep;
 use crate::bots_recipe::CancelToken;
-use crate::bots_verify_repro::real::{fence_for, programs};
+use crate::bots_verify_repro::real::fence_for;
 use crate::disk::{FreeSpace, Space, Statvfs, GB};
 
 const RUNNER: &str = include_str!("../../../../tools/agents/check_runner.py");
@@ -64,6 +64,7 @@ pub const FETCH_FAILED: &str = "check_fetch_failed";
 pub const RUNNER_ERROR: &str = "check_runner_error";
 pub const DISK_FULL: &str = "check_disk_full";
 pub const TOO_BIG_HERE: &str = "check_too_big_here";
+pub const NEEDS_PACKAGES: &str = "check_needs_packages";
 const OFFLINE: &str = "offline";
 const TOO_BIG: &str = "too_big";
 const OWN_FOLDERS: [&str; 3] = ["jobs", "warm", "cache"];
@@ -191,6 +192,8 @@ fn warm_trouble(ran: &StepResult) -> Option<&'static str> {
     match last_line(&ran.output) {
         _ if ran.verdict == Verdict::Pass => None,
         _ if ran.verdict == Verdict::Timeout || ran.exit == Some(LATE) => Some(slow_here("base")),
+        _ if ran.verdict == Verdict::Error => Some(RUNNER_ERROR),
+        check_job::RUNNER_ERROR => Some(RUNNER_ERROR),
         check_job::DISK_FULL => Some(DISK_FULL),
         TOO_BIG => Some(TOO_BIG_HERE),
         _ => None,
@@ -230,12 +233,12 @@ pub struct MacSandbox {
 }
 
 impl MacSandbox {
-    pub fn new(home: PathBuf, data: PathBuf, root: PathBuf) -> MacSandbox {
+    pub fn new(home: PathBuf, data: PathBuf, root: PathBuf, pids: Pids) -> MacSandbox {
         MacSandbox {
             home,
             data,
             root,
-            pids: programs(),
+            pids,
         }
     }
 
@@ -259,15 +262,10 @@ impl MacSandbox {
             ci: Default::default(),
         };
         let root = std::fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone());
-        let plan = RunPlan {
-            project: run.folder.to_path_buf(),
-            temp: run.folder.join("tmp"),
-            home: None,
-            sandbox: fetches,
-            deny: fence(&self.home, &self.data, &root),
-            build: None,
-            pids: self.pids.clone(),
-        };
+        let mut plan = RunPlan::new(run.folder.to_path_buf(), run.folder.join("tmp"))
+            .in_own_folders(self.pids.clone());
+        plan.sandbox = fetches;
+        plan.deny = fence(&self.home, &self.data, &root);
         let done = run_step_until(&set, 0, &plan, &run.writes, run.limit, &|_| None, stop);
         if !fetches {
             end_boxed(&root, &self.pids);
@@ -581,7 +579,11 @@ impl MacChecks {
         }
         let warmed = self.step(Phase::Warm, job, root, WARM_S + 2 * STAGE_S, cancel);
         match warm_trouble(&warmed) {
-            Some(reason) => Err(Trouble::of(reason, Phase::Warm, warmed)),
+            Some(reason) => {
+                let mut failed = Trouble::of(reason, Phase::Warm, warmed);
+                failed.again = (reason == RUNNER_ERROR).then_some(Again::Rebuilt);
+                Err(failed)
+            }
             None => Ok(()),
         }
     }

@@ -247,6 +247,7 @@ fn daemon_options() -> daemon::DaemonOptions {
         replaced: daemon::replaced_pid(std::env::var_os(notchling_local_api::REPLACED_ENV)),
         disk: crate::disk::env_probe(),
         running: Some(&notchling_engine::vault::exec::RUNNING),
+        pids: notchling_work::checks::pids::Pids::everyone(),
         ..daemon::DaemonOptions::default()
     }
 }

@@ -1,7 +1,7 @@
 use crate::bots_build_budget::BUDGET_PARK_MS;
 use crate::bots_checks_here::{
-    DISK_FULL, FETCH_FAILED, LEFTOVER, NEEDS_NETWORK, RUNNER_ERROR, SLOW_HERE, SLOW_STEPS,
-    TOO_BIG_HERE,
+    DISK_FULL, FETCH_FAILED, LEFTOVER, NEEDS_NETWORK, NEEDS_PACKAGES, RUNNER_ERROR, SLOW_HERE,
+    SLOW_STEPS, TOO_BIG_HERE,
 };
 use crate::github_watch::read::{KEY_DENIED, KEY_HELD, KEY_INVALID, NO_APP, VAULT_OFF};
 use notchling_work::bots::Detail;
@@ -65,6 +65,7 @@ pub enum Lasting {
     Runner,
     Disk,
     Fetch,
+    Packages,
 }
 
 pub fn lasting(reason: &str) -> Option<Lasting> {
@@ -82,6 +83,7 @@ pub fn lasting(reason: &str) -> Option<Lasting> {
         RUNNER_ERROR => Some(Lasting::Runner),
         DISK_FULL => Some(Lasting::Disk),
         FETCH_FAILED => Some(Lasting::Fetch),
+        NEEDS_PACKAGES => Some(Lasting::Packages),
         slow => SLOW_STEPS
             .iter()
             .find(|(_, known)| *known == slow)
@@ -177,6 +179,8 @@ mod tests {
         }
         assert_eq!(lasting(TOO_BIG_HERE), Some(Lasting::TooBigHere));
         assert_eq!(outside(TOO_BIG_HERE), None);
+        assert_eq!(lasting(NEEDS_PACKAGES), Some(Lasting::Packages));
+        assert_eq!(outside(NEEDS_PACKAGES), None);
         for step in ["base", "repro_main", "repro_branch", "full", "docs"] {
             assert_eq!(most_parks(slow_here(step)).map(|m| m.0), Some(SLOW_HERE));
             assert_ne!(slow_here(step), SLOW_HERE, "{step}");

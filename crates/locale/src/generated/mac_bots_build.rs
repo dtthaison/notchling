@@ -181,6 +181,12 @@ pub mod words {
             BUILD_STUCK_FETCH.get()
         }
 
+        pub const BUILD_STUCK_PACKAGES: Text = Text(0x8a469baf);
+
+        pub fn build_stuck_packages() -> &'static str {
+            BUILD_STUCK_PACKAGES.get()
+        }
+
         pub fn build_waiting_title(project: &str) -> String {
             crate::format(Text(0x42780163), &[Arg::Str(project)])
         }
@@ -273,6 +279,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-build-stuck-runner", Body::Plain("Its checks could not run: the program that runs them failed each time. Its change is not at fault. Read in Bots what it said. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-stuck-disk", Body::Plain("The disk was too full for its checks each time. Free some space: a check needs 30 GB. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-stuck-fetch", Body::Plain("The packages its checks need could not be downloaded after three tries. Read in Bots what the download said. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
+        ("bots-build-stuck-packages", Body::Plain("Its checks need packages that aren't here, for example because the change edits Cargo.lock. Checks run without the network, so they can't get them. Add the packages to the main branch yourself. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-waiting-title", Body::Parts(&[Part::Lit("The Builder needs you on an item in "), Part::Str(0)])),
         ("bots-build-waiting-edited", Body::Plain("The issue was changed after it was queued. Read the new text. To build it, close the Builder's pull request if there is one, then remove and add the label notchling:queued.")),
         ("bots-build-waiting-blocked", Body::Plain("The issue can't be built as it is. Read in Bots why. To start over, take the labels notchling:queued and notchling:stuck off the issue, wait until Bots shows the item as closed, then add notchling:queued again.")),

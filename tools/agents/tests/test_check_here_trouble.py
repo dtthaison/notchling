@@ -104,6 +104,31 @@ class DiskTests(unittest.TestCase):
         for free, found in ((15 * GB - 1, runner.DISK_FULL), (15 * GB, None)):
             self.assertEqual(here.Disk([folder], free=lambda _, free=free: free).look(), found)
 
+    def test_a_disk_that_fills_during_a_long_measure_ends_the_check(self):
+        for tiny in (lambda path: path.write_bytes(b"x"), lambda path: path.mkdir()):
+            folder = self.folder()
+            for name in range(9):
+                tiny(folder / str(name))
+            left = iter([100 * GB, 100 * GB])
+            with mock.patch.object(here, "LOOK_EVERY", 3, create=True):
+                found = here.Disk([folder], free=lambda _, left=left: next(left, GB)).look()
+            self.assertEqual(found, runner.DISK_FULL)
+
+    def test_a_whole_build_without_a_base_is_not_counted_as_the_changes_own(self):
+        for based, most in ((True, 1), (False, 2)):
+            rig = Here(self).ready()
+            if based:
+                rig.warm(Shell(code=0))
+            disks, real = [], here.Disk
+
+            def noted(*args, disks=disks, real=real):
+                disks.append(real(*args))
+                return disks[-1]
+
+            with mock.patch.object(here, "Disk", noted):
+                rig.here()
+            self.assertEqual([disk.most for disk in disks], [most * here.MOST_GROWN])
+
     def test_only_what_the_check_wrote_itself_counts(self):
         folder = self.folder()
         now = [0]
@@ -172,6 +197,24 @@ class WarmTroubleTests(unittest.TestCase):
             self.assertEqual(again, {"warm": made["warm"], "made": True})
             self.assertEqual((kept / "target/built").read_text(), "base")
             self.assertFalse(rig.warm(process)[0]["made"])
+
+    def test_a_damaged_base_that_cant_be_thrown_away_is_never_built_on(self):
+        rig = Here(self).ready()
+        made, _ = rig.warm(Shell(code=0))
+        kept = rig.options.warm / made["warm"]
+        (kept / "target/more").write_text("damage")
+        real = shutil.rmtree
+
+        def stays(path, *args, **more):
+            if Path(path) == kept:
+                raise PermissionError(errno.EPERM, "stays")
+            return real(path, *args, **more)
+
+        with mock.patch.object(here.shutil, "rmtree", stays), self.assertRaises(PermissionError):
+            rig.warm(Shell(code=0))
+        with mock.patch.object(here.Here, "copy_warm", side_effect=AssertionError("built on it")):
+            content, _ = rig.here(Shell(code=0))
+        self.assertEqual([(s["name"], s["result"]) for s in content["steps"]], [("full", "pass")])
 
     def test_a_base_that_breaks_under_a_check_is_not_the_changes_fault(self):
         def without_repo(kept):

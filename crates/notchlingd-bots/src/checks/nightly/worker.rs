@@ -266,15 +266,8 @@ fn approved(root: &Path, task: &Task, os: &str) -> Option<ResolvedSet> {
 
 fn execute(task: &Task, data: &Path) -> Result<Finished, &'static str> {
     let scratch = tempfile::tempdir().map_err(|_| "scratch")?;
-    let mut plan = RunPlan {
-        project: scratch.path().join("tree"),
-        temp: scratch.path().join("tmp"),
-        home: std::env::var_os("HOME").map(PathBuf::from),
-        sandbox: false,
-        deny: vec![],
-        build: None,
-        pids: crate::bots_verify_repro::real::programs(),
-    };
+    let mut plan = RunPlan::new(scratch.path().join("tree"), scratch.path().join("tmp"));
+    plan.home = std::env::var_os("HOME").map(PathBuf::from);
     for path in [&plan.project, &plan.temp] {
         std::fs::create_dir(path).map_err(|_| "scratch")?;
     }
