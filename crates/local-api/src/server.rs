@@ -100,6 +100,9 @@ pub struct Caller {
 pub trait Handler: Send + Sync + 'static {
     fn spec(&self, op: &str) -> Option<OpSpec>;
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError>;
+    fn may_call(&self, _caller: &Caller, _op: &str) -> Result<(), ApiError> {
+        Ok(())
+    }
     fn loud(&self, _op: &str, _args: &Value) -> bool {
         false
     }

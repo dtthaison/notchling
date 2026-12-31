@@ -21,6 +21,10 @@ pub(super) fn with_marks(caller: &Caller, mut out: Value, marks: RunMarks) -> Va
     out
 }
 
+pub(super) fn noted(marks: Option<&[String]>) -> RunMarks {
+    marks.map_or(RunMarks::GUARDED, RunMarks::from_marks)
+}
+
 fn named(list: &[Value]) -> RunMarks {
     let names: Vec<String> = list
         .iter()
@@ -51,10 +55,14 @@ fn row(e: &Entry) -> Value {
 
 impl PersonalOps {
     pub(super) fn text_given(&self, caller: &Caller, out: Value) -> Result<Value, ApiError> {
-        let marks = marks_in(&out);
+        self.marks_given(caller, marks_in(&out))?;
+        Ok(out)
+    }
+
+    pub(super) fn marks_given(&self, caller: &Caller, marks: RunMarks) -> Result<(), ApiError> {
         let reader = self.reader(caller).filter(|_| !marks.is_clean());
         let Some((organization, bot)) = reader else {
-            return Ok(out);
+            return Ok(());
         };
         let marked = match self.broker.get() {
             Some(broker) => broker
@@ -67,8 +75,7 @@ impl PersonalOps {
                 .then_some(())
                 .ok_or(GUARD_UNSAVED)
         });
-        noted.map_err(crate::bots_gateway::withheld)?;
-        Ok(out)
+        noted.map_err(crate::bots_gateway::withheld)
     }
 
     pub(super) fn is_private(&self, home: &BotHome, c: &Conversation, now: i64) -> bool {
@@ -123,12 +130,13 @@ impl PersonalOps {
         self.sweep(&mut mem)?;
         let foreign = mem.reconcile().map_err(|e| mem_refused(&e))?;
         let entries: Vec<Value> = mem.store.entries.iter().map(row).collect();
-        let staged: Vec<Value> = mem.store.staged.iter().map(row).collect();
-        let marks = if staged.is_empty() && foreign.is_empty() {
-            RunMarks::default()
-        } else {
-            RunMarks::GUARDED
+        let waiting = |e: &Entry| with_marks(caller, row(e), noted(e.marks.as_deref()));
+        let staged: Vec<Value> = mem.store.staged.iter().map(waiting).collect();
+        let unknown = match foreign.is_empty() {
+            true => RunMarks::default(),
+            false => RunMarks::GUARDED,
         };
+        let marks = staged.iter().map(marks_in).fold(unknown, RunMarks::and);
         let out =
             json!({"bot": home.bot(), "entries": entries, "staged": staged, "foreign": foreign});
         Ok(with_marks(caller, out, marks))

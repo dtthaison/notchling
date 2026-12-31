@@ -1,6 +1,6 @@
 use notchling_work::bots::personal::brain::Choice;
 use notchling_work::bots::personal::gateway::has_gate;
-use notchling_work::bots::personal::reach::told_marks;
+use notchling_work::bots::personal::reach::{event_json, told_marks};
 use notchling_work::bots::personal::taint::RunMarks;
 use notchling_work::bots::personal::turns::{BrainEvent, TurnRequest};
 use serde_json::{json, Value};
@@ -10,7 +10,9 @@ use crate::cluster_workspace::NODE_BOT_STATUS;
 
 pub(crate) const MARKS_UNKNOWN: &str = "marks_unknown";
 pub(super) const TIMED_OUT: &str = "brain_timeout";
-const AFTER_THE_RUN: [&str; 3] = [TIMED_OUT, "brain_failed", "brain_output"];
+const CRASHED: &str = "crashed";
+const NOT_ASKED: &str = "not_asked";
+const AFTER_THE_RUN: [&str; 4] = [TIMED_OUT, CRASHED, "brain_failed", "brain_output"];
 
 fn gated(pick: Option<&Choice>) -> bool {
     pick.is_none_or(|pick| has_gate(&pick.tool))
@@ -26,7 +28,7 @@ pub(super) fn known_by(fleet: &dyn Fleet, node: &str, req: &TurnRequest<'_>) -> 
         Err(e) => match e.data.as_ref().and_then(|d| d["reason"].as_str()) {
             Some("bad_job") => MARKS_UNKNOWN.to_string(),
             Some(reason) => reason.to_string(),
-            None => "unreachable".to_string(),
+            None => NOT_ASKED.to_string(),
         },
     };
     Err(known)
@@ -38,6 +40,13 @@ pub(super) fn sent_with(args: &Value, pick: Option<&Choice>) -> RunMarks {
         None if pick.is_some_and(|pick| has_gate(&pick.tool)) => RunMarks::GUARDED,
         None => RunMarks::default(),
     }
+}
+
+pub(super) fn crashed(sent: RunMarks) -> [Value; 2] {
+    let failed = BrainEvent::Failed {
+        reason: CRASHED.to_string(),
+    };
+    [BrainEvent::Marks(sent.and(RunMarks::OUTSIDE)), failed].map(|event| event_json(&event))
 }
 
 fn may_have_read(event: &BrainEvent) -> bool {

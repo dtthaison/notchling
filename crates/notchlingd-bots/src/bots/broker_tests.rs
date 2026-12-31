@@ -482,7 +482,7 @@ fn a_bot_run_cannot_call_any_vault_op() {
         }
         assert!(fence.check(&caller(50, Tier::Agent), op).is_ok());
     }
-    assert!(fence.check(&caller(42, Tier::Agent), "bots.list").is_ok());
+    assert!(fence.check(&caller(42, Tier::Agent), "bots.turns").is_ok());
     assert!(fence.check(&caller(42, Tier::App), "vault.list").is_ok());
 }
 

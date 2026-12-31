@@ -99,6 +99,8 @@ bots-assistant-guard-unset = Couldn't set up this bot's web check, so it didn't 
 bots-assistant-guard-no-tool = This chat read private text, and the bot's brain can open web pages Notchling can't check. Give the bot a Claude Code brain, or start a New Chat.
 # What a bot is told when it asked for text from outside (a mail, a web page) and Notchling could not write down that it read it, so the text was kept back.
 bots-assistant-guard-text-withheld = Couldn't note that this run read outside text, so the text was kept back.
+# What a bot is told when it calls a Notchling command that isn't open to bots, such as reading the user's other sessions.
+bots-assistant-run-op-refused = A bot can't use this command.
 # Words for a turn's state, beside its dot.
 bots-assistant-turn-running = Running
 bots-assistant-turn-answered = Answered

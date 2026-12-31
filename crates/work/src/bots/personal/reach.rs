@@ -127,6 +127,8 @@ pub struct Kept {
     pub sha256: String,
     pub size: u64,
     pub kept_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private: Option<bool>,
 }
 
 pub struct Outbox {
@@ -163,6 +165,7 @@ impl Outbox {
             sha256: hex(&Sha256::digest(bytes)),
             size: bytes.len() as u64,
             kept_ms: now,
+            private: None,
         };
         let meta = serde_json::to_vec(&kept).map_err(|_| "write_failed")?;
         write_atomic(&dir.join(format!("{}.bin", kept.sha256)), bytes)
@@ -178,6 +181,7 @@ impl Outbox {
         name: &str,
         src: &Path,
         now: i64,
+        private: bool,
     ) -> Result<Kept, &'static str> {
         let dir = self.dir(run)?;
         if !valid_name(name) {
@@ -207,6 +211,7 @@ impl Outbox {
             sha256: sha,
             size,
             kept_ms: now,
+            private: Some(private),
         };
         let meta = serde_json::to_vec(&kept).map_err(|_| "write_failed")?;
         fs::rename(&tmp, dir.join(format!("{}.bin", kept.sha256))).map_err(|_| {

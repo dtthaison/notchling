@@ -111,7 +111,7 @@ impl Placed {
     }
 }
 
-const NO_ANSWER: [&str; 2] = ["unreachable", "no_job"];
+const NO_ANSWER: &str = "unreachable";
 
 const NOTICE_REASONS: [&str; 5] = [
     "bots_off",
@@ -184,9 +184,7 @@ impl Spawner for Placing {
             Err(reason) => reason,
         };
         match turn {
-            Some(turn) if NO_ANSWER.contains(&reason.as_str()) => {
-                self.guard.is_lost(turn, req.resume);
-            }
+            Some(turn) if reason == NO_ANSWER => self.guard.is_lost(turn, req.resume),
             Some(turn) => self.guard.is_back(turn, req.resume),
             None => {}
         }

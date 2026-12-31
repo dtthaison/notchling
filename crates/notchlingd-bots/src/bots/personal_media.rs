@@ -17,7 +17,7 @@ use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::given_ops::with_marks;
+use super::given_ops::{noted, with_marks};
 use super::PersonalOps;
 use crate::bots_ops::{bad, text_of};
 use crate::setup_cards::shown;
@@ -603,12 +603,12 @@ impl PersonalOps {
             home.organization(),
             home.bot(),
         ));
-        let marks = match pages.rows() {
-            [] => RunMarks::default(),
-            _ => RunMarks::GUARDED,
+        let marked = |row: &pages::PageRow| {
+            let marks = noted(row.marks.as_deref());
+            with_marks(caller, json!(row), marks)
         };
-        let out = json!({"bot": home.bot(), "pages": pages.rows()});
-        Ok(with_marks(caller, out, marks))
+        let rows: Vec<Value> = pages.rows().iter().map(marked).collect();
+        Ok(json!({"bot": home.bot(), "pages": rows}))
     }
 
     fn page_make(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -655,6 +655,7 @@ impl PersonalOps {
                     media: &media,
                     source_output: text_of(args, "output"),
                     now: (self.now)(),
+                    marks: self.written_with(caller, &home),
                 },
                 &labels,
             )

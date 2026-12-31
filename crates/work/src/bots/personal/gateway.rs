@@ -32,7 +32,8 @@ const HOOKS_OFF_KEY: &str = "disableAllHooks";
 const LOCAL_SETTINGS_FILE: &str = ".claude/settings.local.json";
 const PERMISSIONS_KEY: &str = "permissions";
 const DENY_KEY: &str = "deny";
-const MARKED_TEXTS: [&str; 3] = [
+const MARKED_TEXTS: [&str; 2] = ["Read(./media/**)", "Read(./memory/**)"];
+const EARLIER_TEXTS: [&str; 3] = [
     "Read(./memory/episodes/**)",
     "Read(./memory/threads/**)",
     "Read(./memory/recall/**)",
@@ -87,7 +88,11 @@ fn with_texts_withheld(config: &mut serde_json::Map<String, Value>, on: bool) ->
         Some(_) => return None,
     };
     let had = deny.len();
-    deny.retain(|rule| !rule.as_str().is_some_and(|r| MARKED_TEXTS.contains(&r)));
+    deny.retain(|rule| {
+        !rule
+            .as_str()
+            .is_some_and(|r| MARKED_TEXTS.contains(&r) || EARLIER_TEXTS.contains(&r))
+    });
     let ours = had > deny.len();
     if on {
         deny.extend(MARKED_TEXTS.map(|rule| json!(rule)));

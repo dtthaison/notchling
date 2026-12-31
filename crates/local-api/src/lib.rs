@@ -37,6 +37,8 @@ mod server_limits_tests;
 #[cfg(test)]
 mod server_long_list_tests;
 #[cfg(test)]
+mod server_may_call_tests;
+#[cfg(test)]
 mod server_scoped_tests;
 #[cfg(test)]
 mod server_slots_tests;

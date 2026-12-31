@@ -147,11 +147,7 @@ fn a_bot_can_not_open_its_marked_texts_as_files() {
     let read = |text: Option<String>| -> Value {
         serde_json::from_str(&text.expect("settings")).expect("json")
     };
-    let kept = json!([
-        "Read(./memory/episodes/**)",
-        "Read(./memory/threads/**)",
-        "Read(./memory/recall/**)"
-    ]);
+    let kept = json!(["Read(./media/**)", "Read(./memory/**)"]);
     let first = settings_with(None, hook);
     assert_eq!(read(first.clone())["permissions"]["deny"], kept);
     assert_eq!(settings_with(first.as_deref(), hook), first);
@@ -159,11 +155,15 @@ fn a_bot_can_not_open_its_marked_texts_as_files() {
     let mine = r#"{"permissions": {"allow": ["Read"], "deny": ["Read(./work/**)"]}}"#;
     let on = settings_with(Some(mine), hook);
     let deny = read(on.clone())["permissions"]["deny"].clone();
-    assert_eq!(deny.as_array().map(Vec::len), Some(4));
+    assert_eq!(deny.as_array().map(Vec::len), Some(3));
     assert_eq!(deny[0], "Read(./work/**)");
     let off = read(settings_with(on.as_deref(), None));
     let before: Value = serde_json::from_str(mine).expect("json");
     assert_eq!(off, before);
+    let earlier = r#"{"permissions": {"deny": ["Read(./memory/episodes/**)",
+        "Read(./memory/threads/**)", "Read(./memory/recall/**)"]}}"#;
+    assert_eq!(read(settings_with(Some(earlier), hook)), read(first));
+    assert_eq!(read(settings_with(Some(earlier), None)), json!({}));
     for odd in [
         r#"{"permissions": []}"#,
         r#"{"permissions": {"deny": "x"}}"#,

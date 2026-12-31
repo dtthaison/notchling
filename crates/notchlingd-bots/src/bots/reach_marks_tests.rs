@@ -1,4 +1,4 @@
-use super::tests::{dir, link_with, open_gate, within, Dir};
+use super::tests::{coming, dir, link_with, maker, open_gate, within, Crash, Dir, Script};
 use super::*;
 use crate::bots_broker::tests::rig;
 use crate::bots_personal_brain::{DelegateBrain, Procs, Run};
@@ -140,8 +140,9 @@ fn an_answer_from_a_machine_that_tells_no_marks_has_what_was_sent_and_may_have_r
     after.insert(0, read.clone());
     assert_eq!(told(answer(), "claude"), after);
     assert_eq!(told(answer(), "codex"), answer());
-    let late = failed("brain_timeout");
-    assert_eq!(told(vec![late.clone()], "claude"), [read, late]);
+    for late in [failed("brain_timeout"), failed("crashed")] {
+        assert_eq!(told(vec![late.clone()], "claude"), [read.clone(), late]);
+    }
     for clean in [refused, failed("no_brain")] {
         assert_eq!(told(vec![clean.clone()], "claude"), [clean]);
     }
@@ -190,6 +191,93 @@ fn a_run_that_ran_out_of_time_on_another_machine_may_have_read_a_page() {
         reason: "brain_timeout".into(),
     };
     assert_eq!(events, [BrainEvent::Marks(RunMarks::OUTSIDE), late]);
+}
+
+const PRIVATE: RunMarks = RunMarks {
+    private: true,
+    tainted: false,
+};
+
+#[test]
+fn a_run_that_crashed_on_another_machine_may_have_read_a_page() {
+    for (sent, after) in [
+        (RunMarks::default(), RunMarks::OUTSIDE),
+        (PRIVATE, RunMarks::GUARDED),
+    ] {
+        let d = dir();
+        let fleet = link_with(&d.0, Arc::new(Crash));
+        let events = far(&d, fleet, "claude", sent).expect("start");
+        let crashed = BrainEvent::Failed {
+            reason: "crashed".into(),
+        };
+        let at = events.len().checked_sub(2).expect("marks and the end");
+        assert_eq!(events[at..], [BrainEvent::Marks(after), crashed]);
+    }
+}
+
+#[test]
+fn a_machine_that_was_only_asked_whether_it_knows_marks_never_ran_the_chat() {
+    let d = dir();
+    let fleet = link_with(&d.0, Arc::new(Late(Mutex::default())));
+    lock(&fleet.fail).insert(NODE_BOT_STATUS.to_string());
+    let sent = far(&d, fleet.clone(), "claude", PRIVATE);
+    assert_eq!(sent.err().as_deref(), Some("not_asked"));
+    assert_eq!(fleet.member.jobs(), 0);
+    lock(&fleet.fail).clear();
+    lock(&fleet.fail).insert(NODE_BOT_START.to_string());
+    let sent = far(&d, fleet, "claude", PRIVATE);
+    assert_eq!(sent.err().as_deref(), Some("unreachable"));
+}
+
+struct ReadsMail;
+
+impl Spawner for ReadsMail {
+    fn start(&self, req: &TurnRequest<'_>) -> Result<Box<dyn BrainRun>, String> {
+        maker().start(req)?;
+        let events = [BrainEvent::Marks(PRIVATE), BrainEvent::Done];
+        Ok(Box::new(Script(VecDeque::from(events))))
+    }
+}
+
+#[test]
+fn a_file_that_comes_home_has_the_marks_of_the_run_that_made_it() {
+    let plain: Arc<dyn Spawner> = maker();
+    for (brain, sent, private) in [
+        (plain.clone(), RunMarks::default(), false),
+        (plain, PRIVATE, true),
+        (Arc::new(ReadsMail), RunMarks::default(), true),
+    ] {
+        let d = dir();
+        let fleet = link_with(&d.0, brain);
+        far(&d, fleet.clone(), "claude", sent).expect("start");
+        let data = d.0.join("data");
+        let home = BotHome::new(&data, "personal", "assistant").expect("home");
+        let brought = coming(&fleet, &data).bring(&home, "homecoming", 5);
+        let ids = brought.expect("home").ids;
+        let store = MediaStore::for_bot(&data, &home, None);
+        let item = store.get(&ids[0]).expect("item");
+        assert_eq!((item.private, item.trust), (private, Trust::Bot));
+    }
+}
+
+#[test]
+fn a_file_from_a_machine_that_tells_no_marks_comes_home_private() {
+    let d = dir();
+    let fleet = link_with(&d.0, maker());
+    let member = d.0.join("member").join("outbox");
+    let run = notchling_work::bots::personal::reach::bucket("personal", "assistant");
+    let outbox = Outbox::new(member.clone());
+    let kept = outbox.keep(&run, "old.txt", b"old", 0).expect("keep");
+    let row = member.join(&run).join(format!("{}.json", kept.sha256));
+    let old = json!({"name": "old.txt", "sha256": kept.sha256, "size": 3, "keptMs": now_ms()});
+    std::fs::write(row, old.to_string()).expect("a row from before");
+    let data = d.0.join("data");
+    let home = BotHome::new(&data, "personal", "assistant").expect("home");
+    home.lay_out().expect("lay out");
+    let brought = coming(&fleet, &data).bring(&home, "homecoming", 5);
+    let ids = brought.expect("home").ids;
+    let store = MediaStore::for_bot(&data, &home, None);
+    assert!(store.get(&ids[0]).expect("item").private);
 }
 
 #[test]

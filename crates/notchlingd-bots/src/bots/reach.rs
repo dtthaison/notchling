@@ -578,6 +578,7 @@ impl Homecoming {
                 let mut store = MediaStore::for_bot(&self.data, home, self.max_gb);
                 let mut put = Put::new(&bytes, Origin::Made, Trust::Bot, now);
                 put.name = Some(&kept.name);
+                put.private = kept.private.unwrap_or(true);
                 put.provenance.run = Some(run.to_string());
                 put.provenance.tool = Some(format!("machine:{}", self.node));
                 store.put(put)
@@ -641,6 +642,10 @@ pub struct MemberRuns {
 
 const MAX_STOPPED_EARLY: usize = 256;
 
+pub(crate) fn member_homes(root: &Path) -> PathBuf {
+    root.join("homes")
+}
+
 static SWEPT_HOMES: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
 fn sweep_homes_once(root: &Path) {
@@ -648,7 +653,7 @@ fn sweep_homes_once(root: &Path) {
         .get_or_insert_with(HashSet::new)
         .insert(root.to_path_buf());
     if first {
-        let _ = std::fs::remove_dir_all(root.join("homes"));
+        let _ = std::fs::remove_dir_all(member_homes(root));
     }
 }
 
@@ -656,6 +661,7 @@ struct Finish {
     jobs: Jobs,
     id: String,
     home: PathBuf,
+    marks: RunMarks,
     last: Option<Value>,
     ended: bool,
 }
@@ -663,12 +669,9 @@ struct Finish {
 impl Drop for Finish {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.home);
-        let last = if self.ended {
-            self.last.take()
-        } else {
-            Some(event_json(&BrainEvent::Failed {
-                reason: "crashed".into(),
-            }))
+        let last: Vec<Value> = match self.ended {
+            true => self.last.take().into_iter().collect(),
+            false => marks::crashed(self.marks).into(),
         };
         if let Some(entry) = lock(&self.jobs).get_mut(&self.id) {
             entry.events.extend(last);
@@ -871,7 +874,7 @@ impl MemberRuns {
             Some(_) => return Err(bad("bad_job")),
             None => format!("b{now}-{}", self.next.fetch_add(1, Ordering::Relaxed)),
         };
-        let home = self.root.join("homes").join(&job);
+        let home = member_homes(&self.root).join(&job);
         let out = home.join("work").join("out");
         let stopped = Arc::new(AtomicBool::new(false));
         {
@@ -907,9 +910,11 @@ impl MemberRuns {
                 jobs: jobs.clone(),
                 id: id.clone(),
                 home: home.clone(),
+                marks,
                 last: None,
                 ended: false,
             };
+            let mut private = marks.private;
             let push = |event: Value| {
                 if let Some(entry) = lock(&jobs).get_mut(&id) {
                     entry.events.push(event);
@@ -937,6 +942,7 @@ impl MemberRuns {
                         brain.stop(&home);
                     }
                     while let Some(event) = run.next() {
+                        private |= matches!(&event, BrainEvent::Marks(read) if read.private);
                         if ends(&event) {
                             finish.last = Some(event_json(&event));
                             break;
@@ -954,7 +960,7 @@ impl MemberRuns {
             }
             if !stopped.load(Ordering::SeqCst) {
                 for made in made_files(&out) {
-                    let _ = outbox.keep_file(&bucket, &made.name, &made.path, now_ms());
+                    let _ = outbox.keep_file(&bucket, &made.name, &made.path, now_ms(), private);
                 }
             }
             finish.ended = true;

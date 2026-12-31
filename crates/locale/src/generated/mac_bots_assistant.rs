@@ -279,6 +279,12 @@ pub mod words {
             ASSISTANT_GUARD_TEXT_WITHHELD.get()
         }
 
+        pub const ASSISTANT_RUN_OP_REFUSED: Text = Text(0xa5324523);
+
+        pub fn assistant_run_op_refused() -> &'static str {
+            ASSISTANT_RUN_OP_REFUSED.get()
+        }
+
         pub const ASSISTANT_TURN_RUNNING: Text = Text(0xc0a6b67c);
 
         pub fn assistant_turn_running() -> &'static str {
@@ -1173,6 +1179,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-assistant-guard-unset", Body::Plain("Couldn't set up this bot's web check, so it didn't start. Check your free disk space and the bot's .claude/settings.json, then try again.")),
         ("bots-assistant-guard-no-tool", Body::Plain("This chat read private text, and the bot's brain can open web pages Notchling can't check. Give the bot a Claude Code brain, or start a New Chat.")),
         ("bots-assistant-guard-text-withheld", Body::Plain("Couldn't note that this run read outside text, so the text was kept back.")),
+        ("bots-assistant-run-op-refused", Body::Plain("A bot can't use this command.")),
         ("bots-assistant-turn-running", Body::Plain("Running")),
         ("bots-assistant-turn-answered", Body::Plain("Answered")),
         ("bots-assistant-turn-refused", Body::Plain("Refused")),

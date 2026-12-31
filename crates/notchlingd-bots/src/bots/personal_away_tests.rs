@@ -146,6 +146,8 @@ fn a_far_turn_that_was_stopped_or_lost_stays_marked() {
 fn a_machine_that_refuses_a_turn_leaves_it_clean_and_one_that_says_nothing_does_not() {
     for (why, after) in [
         ("bots_off", RunMarks::default()),
+        ("no_job", RunMarks::default()),
+        ("not_asked", RunMarks::default()),
         ("unreachable", RunMarks::OUTSIDE),
     ] {
         let m = machine();
@@ -154,6 +156,19 @@ fn a_machine_that_refuses_a_turn_leaves_it_clean_and_one_that_says_nothing_does_
         assert_eq!(turn["state"], "answered", "{turn}");
         assert_eq!(m.of_session("s-work"), after, "{why}");
     }
+}
+
+#[test]
+fn a_far_turn_that_crashed_keeps_what_it_may_have_read() {
+    let m = machine();
+    m.turn(&m.daemon(), full(), answered("s-work"));
+    let crashed = BrainEvent::Failed {
+        reason: "crashed".into(),
+    };
+    let told = vec![BrainEvent::Marks(RunMarks::OUTSIDE), crashed];
+    let (turn, _) = away_turn(&m, |_| {}, Ok(told));
+    assert_eq!(turn["reason"], "crashed", "{turn}");
+    assert_eq!(m.of_session("s-work"), RunMarks::OUTSIDE);
 }
 
 #[test]

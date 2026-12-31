@@ -259,6 +259,7 @@ impl PersonalOps {
         }
         let embed = self.recall_embed();
         let found = Recall::search_in(self.recall_view(&home), query, since, embed.as_deref());
+        self.marks_given(caller, RunMarks::from_marks(&found.marks))?;
         for run in &runs {
             r.note_read(run, &found.marks, (self.now)())
                 .map_err(|e| recall_refused(&e))?;

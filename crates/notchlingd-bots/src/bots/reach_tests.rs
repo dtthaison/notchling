@@ -27,7 +27,7 @@ pub(crate) struct Maker {
     pub(crate) picks: Mutex<Vec<String>>,
 }
 
-struct Script(VecDeque<BrainEvent>);
+pub(super) struct Script(pub(super) VecDeque<BrainEvent>);
 
 impl BrainRun for Script {
     fn next(&mut self) -> Option<BrainEvent> {
@@ -409,7 +409,7 @@ pub(crate) fn slow() -> Arc<Slow> {
     })
 }
 
-struct Crash;
+pub(super) struct Crash;
 
 struct CrashRun;
 
@@ -618,12 +618,11 @@ fn a_member_job_that_panics_reports_a_failure() {
     let fleet = link_with(&d.0, Arc::new(Crash));
     let spawner =
         NodeSpawner::new(fleet.clone(), "m1", "personal", data).with_poll(Duration::from_millis(5));
-    assert_eq!(
-        ran(spawner, &home, None),
-        vec![BrainEvent::Failed {
-            reason: "crashed".into()
-        }]
-    );
+    let read = BrainEvent::Marks(RunMarks::OUTSIDE);
+    let failed = BrainEvent::Failed {
+        reason: "crashed".into(),
+    };
+    assert_eq!(ran(spawner, &home, None), [read, failed]);
     assert_eq!(homes_left(&d), 0);
 }
 

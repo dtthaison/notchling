@@ -69,6 +69,8 @@ pub struct Entry {
     pub at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marks: Option<Vec<String>>,
 }
 
 impl Entry {
@@ -323,6 +325,7 @@ impl Memory {
             from,
             at: now,
             card: None,
+            marks: None,
         };
         if outside {
             self.store.staged.push(entry);
@@ -534,6 +537,15 @@ impl Memory {
             return Ok(false);
         };
         e.card = Some(card.to_string());
+        self.save()?;
+        Ok(true)
+    }
+
+    pub fn mark_staged(&mut self, entry: &str, marks: Vec<String>) -> Result<bool, MemError> {
+        let Some(e) = self.store.staged.iter_mut().find(|e| e.id == entry) else {
+            return Ok(false);
+        };
+        e.marks = Some(marks);
         self.save()?;
         Ok(true)
     }

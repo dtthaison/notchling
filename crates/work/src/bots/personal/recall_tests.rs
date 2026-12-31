@@ -226,6 +226,7 @@ fn core_entries_and_archive_are_indexed() {
         from: Source::Owner,
         at: 5,
         card: None,
+        marks: None,
     };
     let store = Store {
         entries: vec![entry("m1", "Likes green tea")],
