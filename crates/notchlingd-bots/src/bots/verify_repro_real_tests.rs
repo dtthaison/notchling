@@ -194,20 +194,21 @@ fn a_start_the_sandbox_refused_is_told_from_a_broken_test_in_both_steps() {
         output: output.into(),
         output_cut: false,
     };
+    let made = Path::new("vendor");
     let refused = step(Verdict::Error, None, refusal_text());
-    assert_eq!(fetched(&refused, ""), Err(TestRun::Refused));
+    assert_eq!(fetched(&refused, "", made), Err(TestRun::Refused));
     assert_eq!(judged("repro_issue_9", &refused), TestRun::Refused);
     for other in [
         step(Verdict::Error, None, "couldn't run: cargo is gone"),
         step(Verdict::Fail, None, ""),
         step(Verdict::Fail, Some(101), refusal_text()),
     ] {
-        assert_eq!(fetched(&other, ""), Err(TestRun::Broken));
+        assert_eq!(fetched(&other, "", made), Err(TestRun::Broken));
         assert_eq!(judged("repro_issue_9", &other), TestRun::Broken);
     }
     let config = "[source.vendored-sources]\ndirectory = \"vendor\"\n";
     let done = step(Verdict::Pass, Some(0), "");
-    assert_eq!(fetched(&done, config), Ok(Some(config.to_string())));
+    assert_eq!(fetched(&done, config, made), Ok(Some(config.to_string())));
 }
 
 #[test]
@@ -673,16 +674,16 @@ fn a_filter_driver_in_the_repos_own_config_never_runs_when_the_tree_is_made_or_d
 
 #[test]
 fn only_cargos_own_source_replacement_is_kept_from_the_vendor_output() {
-    let good = "warning: x\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.\"git+https://example.invalid/a\"]\ngit = \"https://example.invalid/a\"\nrev = \"abc\"\nreplace-with = \"vendored-sources\"\n\n[source.vendored-sources]\ndirectory = \"/t/vendor\"\n";
-    let kept = vendored_config(good).unwrap();
+    let good = "warning: x\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.\"git+https://example.invalid/a\"]\ngit = \"https://example.invalid/a\"\nrev = \"abc\"\nreplace-with = \"vendored-sources\"\n\n[source.vendored-sources]\ndirectory = \"t/vendor\"\n";
+    let kept = vendored_config(good, Path::new("t/vendor")).unwrap();
     assert!(kept.starts_with("[source.crates-io]") && !kept.contains("warning"));
     for bad in [
-        "[source.vendored-sources]\ndirectory = \"/t\"\n[build]\nrustc-wrapper = \"/x\"\n",
-        "[source.vendored-sources]\ndirectory = \"/t\"\nlinker = \"/x\"\n",
+        "[source.vendored-sources]\ndirectory = \"t\"\n[build]\nrustc-wrapper = \"/x\"\n",
+        "[source.vendored-sources]\ndirectory = \"t\"\nlinker = \"/x\"\n",
         "[source.crates-io]\nreplace-with = \"other\"\n",
         "no config at all",
     ] {
-        assert_eq!(vendored_config(bad), None, "{bad}");
+        assert_eq!(vendored_config(bad, Path::new("t")), None, "{bad}");
     }
 }
 

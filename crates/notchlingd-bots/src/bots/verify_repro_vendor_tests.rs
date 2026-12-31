@@ -4,8 +4,8 @@ use notchling_engine::machines::process::ProcessRunner;
 const TEST: &str = "repro_issue_9";
 const CONFIG: &str = "[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.vendored-sources]\ndirectory = \"vendor\"\n";
 const NOTES: &str = "   Vendoring a v1.0.0 to vendor/a\nTo use vendored sources, add this to your .cargo/config.toml for this project:\n\n";
-const FAILED: &str =
-    "test repro_issue_9 ... FAILED\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored\n";
+const COPY: &str = "directory = \"vendor\"";
+const FAILED: &str = "test repro_issue_9 ... FAILED\n\nfailures:\n\n---- repro_issue_9 stdout ----\n\nthread 'repro_issue_9' (12) panicked at tests/repro_issue_9.rs:3:5:\nassertion `left == right` failed\n  left: 2\n right: 3\nnote: run with\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored\n";
 
 #[derive(Debug)]
 struct Saw {
@@ -46,6 +46,10 @@ fn runs(dir: &Path, pids: Pids) -> GitRun {
     GitRun::new(Arc::new(ProcessRunner), scratch, Vec::new(), pids)
 }
 
+fn directory(at: &str) -> String {
+    format!("directory = \"{at}\"")
+}
+
 fn made_up(dir: &Path, prints: &'static str) -> (GitRun, Seen) {
     let seen = Seen::default();
     let (kept, scratch) = (seen.clone(), dir.canonicalize().unwrap().join("scratch"));
@@ -55,9 +59,10 @@ fn made_up(dir: &Path, prints: &'static str) -> (GitRun, Seen) {
         let fetches = set.name == REPRO_FETCH;
         let mut output = if fetches { NOTES } else { FAILED }.to_string();
         if fetches && !argv.iter().any(|a| a == "--quiet") {
+            let prints = prints.replace(COPY, &directory(argv.last().unwrap()));
             match plan.stdout.as_deref() {
                 Some(mut apart) => apart.write_all(prints.as_bytes()).unwrap(),
-                None => output.push_str(prints),
+                None => output.push_str(&prints),
             }
         }
         kept.lock().unwrap().push(Saw {
@@ -98,7 +103,62 @@ fn what_cargo_vendor_prints_is_where_the_test_finds_its_packages() {
     assert!(matches!(ran, TestRun::Failed { .. }), "{ran:?} {seen:?}");
     assert_eq!(seen[0].argv[..2], ["cargo", "vendor"]);
     assert_eq!(seen[1].argv[..2], ["cargo", "test"]);
-    assert_eq!(seen[1].config.as_deref(), Some(CONFIG));
+    let made = directory(seen[0].argv.last().unwrap());
+    assert_eq!(seen[1].config, Some(CONFIG.replace(COPY, &made)));
+}
+
+#[test]
+fn packages_from_a_folder_that_vendor_did_not_make_are_refused() {
+    for prints in [
+        "[source.vendored-sources]\ndirectory = \"elsewhere\"\n",
+        "[source.vendored-sources]\ndirectory = \"vendor/a\"\n",
+        "[source.vendored-sources]\ndirectory-more = \"vendor\"\n",
+        "[source.vendored-sources]\ndirectory = \"vendor\"\ndirectory = \"elsewhere\"\n",
+    ] {
+        let dir = tiny();
+        let (run, seen) = made_up(dir.path(), prints);
+        assert_eq!(tried(&run, dir.path()), TestRun::Broken, "{prints}");
+        assert_eq!(seen.lock().unwrap().len(), 1, "{prints}");
+    }
+}
+
+#[test]
+fn a_test_that_fails_while_it_sets_up_reproduces_nothing() {
+    for source in [
+        "fn set_up() {\n\n    assert!(ready());\n}\n\n#[test]\nfn repro_issue_9() {\n    set_up();\n}\n",
+        "#[test]\nfn repro_issue_9() { let got: Option<u8> = None; got\n   .unwrap();\n}\n",
+        "",
+    ] {
+        let dir = tiny();
+        let test = dir.path().join("project/tests/repro_issue_9.rs");
+        std::fs::write(test, source).unwrap();
+        let (run, _) = made_up(dir.path(), "");
+        assert_eq!(tried(&run, dir.path()), TestRun::Broken, "{source}");
+    }
+}
+
+#[test]
+fn the_folders_of_a_daemon_that_is_gone_are_removed_at_the_next_start() {
+    let dir = tiny();
+    let (run, _) = made_up(dir.path(), "");
+    let (root, project) = (run.scratch.clone(), dir.path().join("project"));
+    make_marks(&root).unwrap();
+    for folder in ["run-old/vendor/a", "run-older", "keep"] {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+        std::fs::write(root.join(folder).join("lib.rs"), "x").unwrap();
+    }
+    std::fs::write(root.join("run-file"), "x").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&project, root.join("run-link")).unwrap();
+    run.sweep();
+    let there = |name: &str| root.join(name).symlink_metadata().is_ok();
+    assert!(!there("run-old") && !there("run-older"));
+    assert!(there("keep") && there("run-file") && there("marks.json"));
+    assert!(project.join("Cargo.toml").is_file());
+
+    std::fs::create_dir_all(root.join("run-now")).unwrap();
+    run.sweep();
+    assert!(there("run-now"), "only the first start clears");
 }
 
 #[test]
@@ -136,7 +196,8 @@ fn a_registry_other_than_crates_io_is_vendored_too() {
     ] {
         let lines = format!("registry = \"{value}\"\nreplace-with = \"vendored-sources\"");
         let text = with_a_registry(&lines);
-        assert_eq!(vendored_config(&text), Some(text.clone()), "{value}");
+        let kept = vendored_config(&text, Path::new("vendor"));
+        assert_eq!(kept, Some(text.clone()), "{value}");
     }
 }
 
@@ -156,7 +217,7 @@ fn a_registry_that_is_no_plain_value_or_a_source_that_isnt_vendored_is_refused()
         (plain, ""),
     ] {
         let text = with_a_registry(&format!("registry = {value}\n{rest}"));
-        assert_eq!(vendored_config(&text), None, "{text}");
+        assert_eq!(vendored_config(&text, Path::new("vendor")), None, "{text}");
     }
 }
 

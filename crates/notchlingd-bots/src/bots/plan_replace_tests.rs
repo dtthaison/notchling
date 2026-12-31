@@ -155,3 +155,6 @@ fn a_blocked_item_whose_text_is_still_the_same_is_left_alone() {
         assert!(fresh(&r).is_empty(), "{detail}");
     }
 }
+
+#[path = "plan_closed_tests.rs"]
+mod closed;

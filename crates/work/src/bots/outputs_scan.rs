@@ -155,10 +155,11 @@ const TOKENS: [&str; 12] = [
 
 const RANDOM_PART: usize = 16;
 const JSON_DEPTH: usize = 128;
+const VIEWS: usize = 8;
 
 const BEARER: &str = r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{20,}";
 
-const ASSIGNED: &str = r#"(?i)(?P<name>"?[a-z0-9_-]*(?:api[_-]?key|secret|token|passw(?:or)?d|credential|private[_-]?key)[a-z0-9_-]*"?\s*[:=]\s*)(?P<value>"[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;{}\[\]]{8,})"#;
+const ASSIGNED: &str = r#"(?i)(?P<name>"?[a-z0-9_-]*(?:api[_-]?key|secret|token|passw(?:or)?d|credential|private[_-]?key)[a-z0-9_-]*"?\s*[:=]\s*)(?P<value>"(?:\\.|[^"\\\n]){4,}"|"[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;{}\[\]]{8,})"#;
 
 struct Table {
     tokens: Vec<Regex>,
@@ -227,7 +228,75 @@ fn assigned_value(caps: &Captures<'_>, count: &mut u32) -> String {
     }
 }
 
+fn hex_unit(text: &str) -> Option<u32> {
+    let digits = text.strip_prefix('u')?.get(..4)?;
+    let hex = digits.bytes().all(|b| b.is_ascii_hexdigit());
+    u32::from_str_radix(digits, 16).ok().filter(|_| hex)
+}
+
+fn escaped(text: &str) -> Option<(char, &str)> {
+    let first = text.chars().next()?;
+    let plain = match first {
+        '"' | '/' => first,
+        'b' => '\u{8}',
+        'f' => '\u{c}',
+        'n' => '\n',
+        'r' => '\r',
+        't' => '\t',
+        _ => {
+            let (high, rest) = (hex_unit(text)?, &text[5..]);
+            let next = rest.trim_start_matches('\\');
+            let low = hex_unit(next).filter(|_| next.len() < rest.len());
+            if let (0xd800..=0xdbff, Some(low @ 0xdc00..=0xdfff)) = (high, low) {
+                let both = 0x10000 + ((high - 0xd800) << 10) + (low - 0xdc00);
+                return Some((char::from_u32(both)?, &next[5..]));
+            }
+            return Some((char::from_u32(high).unwrap_or('\u{fffd}'), rest));
+        }
+    };
+    Some((plain, &text[1..]))
+}
+
+fn unescaped(text: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('\\') {
+        out.push_str(before);
+        rest = after.trim_start_matches('\\');
+        match escaped(rest) {
+            Some((c, left)) => {
+                out.push(c);
+                rest = left;
+            }
+            None => out.push('\\'),
+        }
+    }
+    out.push_str(rest);
+    (out != text).then_some(out)
+}
+
+pub fn mask_text(text: &str) -> Option<(String, u32)> {
+    let (mut kept, mut count) = mask_view(text);
+    let mut next = unescaped(&kept);
+    for _ in 0..VIEWS {
+        let Some(view) = next else {
+            return Some((kept, count));
+        };
+        let (masked, found) = mask_view(&view);
+        next = unescaped(&masked);
+        if found > 0 {
+            kept = masked;
+            count += found;
+        }
+    }
+    next.is_none().then_some((kept, count))
+}
+
 pub fn mask(text: &str) -> (String, u32) {
+    mask_text(text).unwrap_or_else(|| (MASK.to_string(), 1))
+}
+
+fn mask_view(text: &str) -> (String, u32) {
     let table = table();
     let mut out = text.to_string();
     let mut count = 0u32;
@@ -312,7 +381,7 @@ fn mask_raw(raw: &str, depth: usize, count: &mut u32) -> Option<String> {
     match raw.as_bytes().first()? {
         b'"' => {
             let held: String = serde_json::from_str(raw).ok()?;
-            let (masked, found) = mask(&held);
+            let (masked, found) = mask_text(&held)?;
             *count += found;
             if found == 0 {
                 return Some(raw.to_string());
@@ -339,13 +408,13 @@ fn mask_raw(raw: &str, depth: usize, count: &mut u32) -> Option<String> {
     }
 }
 
-pub fn mask_json(text: &str) -> (String, u32) {
+pub fn mask_json(text: &str) -> Option<(String, u32)> {
     let mut count = 0;
     let whole = serde_json::from_str::<&RawValue>(text).ok();
     match whole.and_then(|raw| mask_raw(raw.get(), JSON_DEPTH, &mut count)) {
-        Some(_) if count == 0 => (text.to_string(), 0),
-        Some(masked) => (masked, count),
-        None => mask(text),
+        Some(_) if count == 0 => Some((text.to_string(), 0)),
+        Some(masked) => Some((masked, count)),
+        None => mask_text(text),
     }
 }
 

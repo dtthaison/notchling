@@ -88,6 +88,24 @@ fn the_share_is_the_bot_runs_cost_over_the_weeks_total() {
 }
 
 #[test]
+fn a_store_that_cannot_be_read_is_said_as_that() {
+    let dir = std::env::temp_dir().join(format!("nl-week-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = Arc::new(BotStore::open(&dir).unwrap());
+    let db = rusqlite::Connection::open(dir.join(notchling_engine::store::DB_NAME)).unwrap();
+    db.execute_batch("ALTER TABLE bot_runs RENAME TO away")
+        .unwrap();
+    let said = usage(store, 2.0, 8.0).share_of_week(10 * WEEK_MS);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        said,
+        Err(BuildFailure {
+            reason: "store_unread"
+        })
+    );
+}
+
+#[test]
 fn a_run_older_than_a_week_and_an_empty_week_count_nothing() {
     let now = 10 * WEEK_MS;
     let old = usage(store_with_run(now - WEEK_MS - 1), 2.0, 8.0);

@@ -7,8 +7,9 @@ use notchling_work::bots::verify::{issue_hash, Outcome};
 use notchling_work::bots::verify_post::{auto_queue, small_issue, Card};
 use notchling_work::bots::verify_settings::VerifySettings;
 use notchling_work::bots::verify_trust::{Confidence, Trust};
-use notchling_work::bots::BotStore;
+use notchling_work::bots::{BotStore, StoreError};
 use notchling_work::github::Repo;
+use std::cell::Cell;
 
 pub const ADDED: &str = "added";
 pub const HELD: &str = "held";
@@ -112,22 +113,38 @@ impl Poster {
     }
 }
 
-pub fn auto_queued(store: &BotStore, project: &str, repo: &Repo, actor: &str, number: u64) -> bool {
+#[derive(Default)]
+pub struct Unread(Cell<bool>);
+
+impl Unread {
+    pub fn or_false(&self, read: Result<bool, StoreError>) -> bool {
+        self.0.set(self.0.get() || read.is_err());
+        read.unwrap_or(false)
+    }
+
+    pub fn seen(&self) -> bool {
+        self.0.get()
+    }
+}
+
+pub fn auto_queued(
+    store: &BotStore,
+    project: &str,
+    repo: &Repo,
+    actor: &str,
+    number: u64,
+) -> Result<bool, StoreError> {
     let full = repo.full();
-    let Ok(Some(row)) = store.verdict(&full, number) else {
-        return false;
+    let Some(row) = store.verdict(&full, number)? else {
+        return Ok(false);
     };
-    row.project == project
+    Ok(row.project == project
         && row.posting.label.as_deref() == Some(ADDED)
         && row
             .posting
             .label_by
             .as_deref()
             .is_some_and(|login| same_app(login, actor))
-        && store
-            .verify_settings(project)
-            .is_ok_and(|settings| settings.auto_queue)
-        && store
-            .label_added(&full, number, &row.issue_hash, &row.outcome)
-            .unwrap_or(false)
+        && store.verify_settings(project)?.auto_queue
+        && store.label_added(&full, number, &row.issue_hash, &row.outcome)?)
 }

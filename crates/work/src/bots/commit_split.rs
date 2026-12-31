@@ -74,6 +74,15 @@ pub fn branch_ok(branch: &str) -> bool {
         && !slug.contains("--")
 }
 
+fn next_number_of(old: &str, new: &str) -> bool {
+    let stem = |branch: &str| {
+        let (stem, number) = branch.rsplit_once('-')?;
+        let digits = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
+        digits.then(|| stem.to_string())
+    };
+    stem(new).is_some_and(|new| new == old || stem(old) == Some(new))
+}
+
 fn one_line(text: &str, max: usize) -> String {
     let flat: String = text
         .chars()
@@ -289,10 +298,12 @@ impl Worktrees {
             .ok_or(CommitError::Git)?;
         let root = tree.root.as_path();
         let run = |args: &[&str]| git.run(root, args, GIT_TIMEOUT).ok_or(CommitError::Git);
-        match git.local(root, &["symbolic-ref", "-q", "--short", "HEAD"]) {
-            Some(out) if out.output.trim_end_matches(['\r', '\n']) == req.branch => {}
-            Some(_) => return Err(CommitError::Branch),
-            None => {
+        let head = git.local(root, &["symbolic-ref", "-q", "--short", "HEAD"]);
+        let on = head.map(|out| out.output.trim_end_matches(['\r', '\n']).to_string());
+        match on.as_deref() {
+            Some(on) if on == req.branch => {}
+            Some(on) if !next_number_of(on, req.branch) => return Err(CommitError::Branch),
+            _ => {
                 run(&["switch", "--create", req.branch, "--no-guess"])?;
             }
         }

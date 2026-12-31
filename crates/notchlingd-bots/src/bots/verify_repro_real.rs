@@ -30,6 +30,7 @@ use std::time::Duration;
 const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 const CONFIG_MAX: u64 = 1 << 20;
+const COPY: &str = "vendor";
 
 const SAFE_GIT: [&str; 14] = [
     "/usr/bin/env",
@@ -381,7 +382,7 @@ fn judged(test: &str, step: &StepResult) -> TestRun {
     classify(test, step.verdict, step.exit, &step.output)
 }
 
-fn fetched(step: &StepResult, printed: &str) -> Result<Option<String>, TestRun> {
+fn fetched(step: &StepResult, printed: &str, made: &Path) -> Result<Option<String>, TestRun> {
     if sandbox_refused(step) {
         return Err(TestRun::Refused);
     }
@@ -391,7 +392,7 @@ fn fetched(step: &StepResult, printed: &str) -> Result<Option<String>, TestRun> 
     if printed.trim().is_empty() {
         return Ok(None);
     }
-    let config = vendored_config(printed).ok_or(TestRun::Broken)?;
+    let config = vendored_config(printed, made).ok_or(TestRun::Broken)?;
     Ok(Some(config))
 }
 
@@ -430,7 +431,7 @@ fn private_run(root: &Path) -> std::io::Result<tempfile::TempDir> {
         use std::os::unix::fs::PermissionsExt;
         builder.permissions(std::fs::Permissions::from_mode(0o700));
     }
-    builder.prefix("run-").tempdir_in(root)
+    builder.prefix(RUN_PREFIX).tempdir_in(root)
 }
 
 impl GitRun {
@@ -455,7 +456,9 @@ impl GitRun {
 
     pub fn sweep(&self) {
         self.swept.call_once(|| {
-            end_boxed(&self.scratch, &self.pids);
+            if end_boxed(&self.scratch, &self.pids) == 0 {
+                clear_runs(&self.scratch);
+            }
         });
     }
 
@@ -472,47 +475,6 @@ impl GitRun {
         plan.marks = Some(self.scratch.clone());
         plan
     }
-}
-
-const VENDORED: &str = "[source.vendored-sources]";
-const TO_VENDORED: &str = "replace-with = \"vendored-sources\"";
-
-fn plain_registry(line: &str) -> bool {
-    let value = line.strip_prefix("registry = \"");
-    let value = value.and_then(|rest| rest.strip_suffix('"'));
-    let plain = |c: char| c.is_ascii_graphic() && c != '"' && c != '\\';
-    value.is_some_and(|value| !value.is_empty() && value.chars().all(plain))
-}
-
-fn all_vendored(text: &str) -> bool {
-    let mut sources: Vec<(&str, usize)> = Vec::new();
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            sources.push((line, 0));
-        } else if let Some((_, found)) = sources.last_mut() {
-            *found += usize::from(line == TO_VENDORED);
-        }
-    }
-    let vendored = |(head, found): &(&str, usize)| *found == usize::from(*head != VENDORED);
-    sources.iter().all(vendored)
-}
-
-pub fn vendored_config(output: &str) -> Option<String> {
-    let at = output.find("[source.")?;
-    let text = &output[at..];
-    let clean = text.lines().all(|line| {
-        let line = line.trim();
-        line.is_empty()
-            || line.starts_with("[source")
-            || line == TO_VENDORED
-            || plain_registry(line)
-            || line.starts_with("directory")
-            || line.starts_with("git =")
-            || line.starts_with("branch =")
-            || line.starts_with("tag =")
-            || line.starts_with("rev =")
-    });
-    (clean && text.contains(VENDORED) && all_vendored(text)).then(|| text.to_string())
 }
 
 impl GitRun {
@@ -533,7 +495,7 @@ impl GitRun {
                 std::os::unix::fs::symlink(source, cargo.join(cache)).ok()?;
             }
         }
-        let copy = plan.temp.join("vendor");
+        let copy = plan.temp.join(COPY);
         let argv = [
             "cargo",
             "vendor",
@@ -624,7 +586,7 @@ impl ReproRun for GitRun {
         let Some((step, printed)) = self.vendor(&plan, deadline / 2, &env, &stop) else {
             return TestRun::Broken;
         };
-        let vendored = match fetched(&step, &printed) {
+        let vendored = match fetched(&step, &printed, &temp.join(COPY)) {
             Ok(vendored) => vendored,
             Err(run) => return run,
         };
@@ -649,8 +611,10 @@ impl ReproRun for GitRun {
             scripts: BTreeMap::new(),
             ci: BTreeMap::new(),
         };
+        let source = source_of(dir, test);
         let left = deadline.saturating_sub(started.elapsed());
-        judged(test, &(self.step)(&set, &plan, left, &env, &stop))
+        let step = (self.step)(&set, &plan, left, &env, &stop);
+        super::past_set_up(test, &source, &step.output, judged(test, &step))
     }
 }
 
@@ -834,6 +798,14 @@ fn installed_in(dir: &Path, test: &str) -> Option<String> {
         .and_then(|at| name_of(&at))
 }
 
+fn source_of(dir: &Path, test: &str) -> String {
+    let file = Path::new("tests").join(format!("{test}.rs"));
+    std::iter::once(dir.to_path_buf())
+        .chain(member_dirs(dir))
+        .find_map(|at| std::fs::read_to_string(at.join(&file)).ok())
+        .unwrap_or_default()
+}
+
 pub fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproError> {
     let TestFile { source, package } =
         serde_json::from_str(reply).map_err(|_| ReproError::Failed)?;
@@ -982,6 +954,10 @@ pub fn writer_deps(
     deps.network = false;
     deps
 }
+
+#[path = "verify_repro_scratch.rs"]
+mod scratch;
+use scratch::{clear_runs, vendored_config, RUN_PREFIX};
 
 #[cfg(test)]
 #[path = "verify_repro_real_tests.rs"]

@@ -1,4 +1,4 @@
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::build_caps::Load;
 use super::machine::{Detail, Event, State};
@@ -26,6 +26,20 @@ pub struct BuildState {
 }
 
 const BUILD_PREFIX: &str = "build:";
+
+fn branch_taken(db: &Connection, repo: &str, branch: &str, item: &str) -> Result<bool, StoreError> {
+    Ok(db.query_row(
+        "SELECT EXISTS(
+             SELECT 1 FROM work_items w LEFT JOIN bot_projects p ON p.project = w.project
+             WHERE w.branch = ?1 AND w.id <> ?2
+               AND (p.project IS NULL OR lower(p.repo) = lower(?3)))
+         OR EXISTS(
+             SELECT 1 FROM bot_publishes
+             WHERE action = 'push' AND target = lower(?3) || ':' || ?1)",
+        params![branch, item, repo],
+        |r| r.get(0),
+    )?)
+}
 
 pub fn build_run_key(item: &str, attempt: i64) -> String {
     format!("{BUILD_PREFIX}{item}:{attempt}")
@@ -147,20 +161,58 @@ impl BotStore {
         )?)
     }
 
-    pub fn branch_taken(&self, repo: &str, branch: &str, item: &str) -> Result<bool, StoreError> {
-        Ok(self.lock().query_row(
-            "SELECT EXISTS(
-                 SELECT 1 FROM work_items w JOIN bot_projects p ON p.project = w.project
-                 WHERE w.branch = ?1 AND w.id <> ?2 AND lower(p.repo) = lower(?3))",
-            params![branch, item, repo],
-            |r| r.get(0),
-        )?)
+    pub fn claim_branch(
+        &self,
+        repo: &str,
+        wanted: &str,
+        most: u32,
+        item: &str,
+    ) -> Result<Option<String>, StoreError> {
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let numbered = (2..=most).map(|n| format!("{wanted}-{n}"));
+        for branch in std::iter::once(wanted.to_string()).chain(numbered) {
+            if branch_taken(&tx, repo, &branch, item)? {
+                continue;
+            }
+            let saved = tx.execute(
+                "UPDATE work_items SET branch = ?2 WHERE id = ?1",
+                params![item, branch],
+            )?;
+            if saved != 1 {
+                return Err(StoreError::Missing);
+            }
+            tx.commit()?;
+            return Ok(Some(branch));
+        }
+        Ok(None)
     }
 
     pub fn queue_again(
         &self,
         id: &str,
         pinned: &str,
+        now: i64,
+        run: Option<&str>,
+        actor: &Actor,
+    ) -> Result<bool, StoreError> {
+        self.queue_as((id, pinned, false), now, run, actor)
+    }
+
+    pub fn queue_on_a_new_branch(
+        &self,
+        id: &str,
+        pinned: &str,
+        now: i64,
+        run: Option<&str>,
+        actor: &Actor,
+    ) -> Result<bool, StoreError> {
+        self.queue_as((id, pinned, true), now, run, actor)
+    }
+
+    fn queue_as(
+        &self,
+        (id, pinned, new_branch): (&str, &str, bool),
         now: i64,
         run: Option<&str>,
         actor: &Actor,
@@ -179,7 +231,10 @@ impl BotStore {
         let Some((step, branched)) = kept else {
             return Ok(false);
         };
-        let step = step.as_deref().and_then(Detail::parse);
+        let step = match step.as_deref().and_then(Detail::parse) {
+            Some(Detail::Ci) if new_branch => Some(Detail::Publishing),
+            step => step,
+        };
         if step.is_none() && !branched {
             return Ok(false);
         }
@@ -194,8 +249,11 @@ impl BotStore {
         tx.execute(
             "UPDATE work_items SET writer_runs = 0, step_ups = 0, fix_rounds = 0,
                  review_rounds = 0, ci_rounds = 0, check_ms = 0, limited_runs = 0,
-                 cut_runs = 0, told_cause = NULL WHERE id = ?1",
-            params![id],
+                 cut_runs = 0, told_cause = NULL,
+                 branch = CASE WHEN ?2 THEN NULL ELSE branch END,
+                 pr = CASE WHEN ?2 THEN NULL ELSE pr END
+             WHERE id = ?1",
+            params![id, new_branch],
         )?;
         tx.commit()?;
         Ok(true)

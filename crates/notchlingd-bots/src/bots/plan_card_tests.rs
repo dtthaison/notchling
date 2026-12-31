@@ -36,13 +36,17 @@ fn serve(github: &FakeGitHub, body: &str) {
 }
 
 fn serve_labelled(github: &FakeGitHub, body: &str, labels: &[&str]) {
+    serve_from("dtthaison", github, body, labels);
+}
+
+fn serve_from(actor: &str, github: &FakeGitHub, body: &str, labels: &[&str]) {
     let labels: Vec<Value> = labels.iter().map(|l| json!({"name": l})).collect();
     let issue = json!({"number": 5, "state": "open", "updated_at": "2026-11-08T12:00:00Z",
         "labels": labels, "title": TITLE, "body": body,
         "user": {"login": "reporter"}});
     let queued = json!([{"event": "labeled", "created_at": "2026-11-08T10:00:00Z",
         "label": {"name": QUEUED, "color": "ededed"},
-        "actor": {"login": "dtthaison", "type": "User"}}]);
+        "actor": {"login": actor, "type": "User"}}]);
     let edits = json!({"data": {"repository": {"issue": {"lastEditedAt": null,
         "userContentEdits": {"nodes": [], "pageInfo": {"hasNextPage": false}}}}}});
     let t = github.transport();
@@ -544,6 +548,27 @@ fn an_unreadable_issue_at_approve_leaves_the_item_waiting_and_the_next_open_make
     let second = r.cards.reopen(&item(&r)).unwrap();
     assert_ne!(second, first);
     assert_eq!(state_of(&r, &second), "waiting");
+}
+
+#[test]
+fn a_store_that_cannot_be_read_at_approve_refuses_nothing() {
+    let r = rig("store-unread", BODY);
+    let card = open(&r, spec_of(Vec::new()));
+    let row = r.consent.get_row(&card).unwrap();
+    let dir = r.tmp.path("db");
+    let store = Arc::new(BotStore::open(&dir).unwrap());
+    let repo = r.store.project_repo("p").unwrap().unwrap();
+    store.set_project_repo(&repo).unwrap();
+    store.insert_item(&item(&r)).unwrap();
+    let db = rusqlite::Connection::open(dir.join(notchling_engine::store::DB_NAME)).unwrap();
+    db.execute_batch("ALTER TABLE bot_verdicts RENAME TO away")
+        .unwrap();
+    let github = Arc::new(FakeGitHub::fake());
+    serve_from("helper", &github, BODY, &[QUEUED]);
+    let handler = PlanApply::new(store.clone(), github, Arc::new(|| 1_000_001));
+    assert_eq!(handler.recheck(&row), Err("unreadable".to_string()));
+    let kept = store.get_item(ITEM).unwrap().unwrap();
+    assert_eq!(kept.state, State::WaitingForYou(Ask::Plan));
 }
 
 fn put_output(r: &Rig, kind: &str, run: &str, bytes: &[u8]) {

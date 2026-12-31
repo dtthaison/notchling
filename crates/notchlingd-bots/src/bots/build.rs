@@ -2,6 +2,7 @@ use crate::bots_build_budget::{gate, Gated};
 use crate::bots_build_ci::CiRead;
 use crate::bots_build_gates::{Diffs, Gate0, Preflights, SpecView};
 use crate::bots_build_notices::{BuildNotices, Told};
+use crate::bots_build_outside::STORE_UNREAD;
 use crate::bots_build_ports::{
     Budget, BuildItem, Checks, ModelPick, ProofV1, Publish, StepReview, Write,
 };
@@ -13,7 +14,7 @@ use notchling_work::bots::build_state::BuildState;
 use notchling_work::bots::grants;
 use notchling_work::bots::outputs::{sha_of, NewOutput, OutputQuery, OutputStore, Trust};
 use notchling_work::bots::proof::{CheckTest, ProofReview};
-use notchling_work::bots::{Actor, BotStore, Detail, ItemEvent, State, WorkItem};
+use notchling_work::bots::{Actor, BotStore, Detail, ItemEvent, State, StoreError, WorkItem};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -130,7 +131,11 @@ impl Recipe for BuildRecipe {
     }
 
     fn review_wait(&self, store: &BotStore, item: &str, now: i64) -> Option<ReviewWait> {
-        let found = store.get_item(item).ok().flatten()?;
+        let unread = || Some(Err((Why::Store, Why::Store.plain().to_string())));
+        let Ok(found) = store.get_item(item) else {
+            return unread();
+        };
+        let found = found?;
         let detail = found.detail.as_deref().and_then(Detail::parse);
         if found.state != State::Review {
             return None;
@@ -138,10 +143,15 @@ impl Recipe for BuildRecipe {
         if matches!(detail, Some(Detail::Publishing | Detail::Ci)) {
             return Some(Ok(()));
         }
-        if review_capped(store, &found.project, now) {
+        let capped = review_capped(store, &found.project, now);
+        let proof = saved_of::<ProofV1>(store, &self.parts.outputs, item, PROOF_KIND);
+        let (Ok(capped), Ok(proof)) = (capped, proof) else {
+            return unread();
+        };
+        if capped {
             return Some(Err((Why::Capped, Why::Capped.plain().to_string())));
         }
-        let writer = proof_of(store, &self.parts.outputs, item).map_or_else(
+        let writer = proof.map_or_else(
             || self.parts.picks.writer.clone(),
             |proof| writer_of(&proof),
         );
@@ -160,18 +170,30 @@ impl Recipe for BuildRecipe {
     }
 }
 
-fn proof_of(store: &BotStore, outputs: &OutputStore, item: &str) -> Option<ProofV1> {
-    let rows = store
-        .outputs(&OutputQuery {
-            item: Some(item.to_string()),
-            kinds: vec![PROOF_KIND.to_string()],
-            limit: 50,
-            ..OutputQuery::default()
-        })
-        .ok()?;
-    let row = rows.iter().max_by_key(|r| r.n)?;
-    let bytes = outputs.read(&row.sha).ok()?;
-    serde_json::from_slice(&bytes).ok()
+struct Known {
+    picks: Option<BuildPicks>,
+    repo: Option<String>,
+    bs: BuildState,
+    round: u32,
+    proof: Option<ProofV1>,
+    resume: Option<Resume>,
+}
+
+fn saved_of<T: serde::de::DeserializeOwned>(
+    store: &BotStore,
+    outputs: &OutputStore,
+    item: &str,
+    kind: &str,
+) -> Result<Option<T>, StoreError> {
+    let rows = store.outputs(&OutputQuery {
+        item: Some(item.to_string()),
+        kinds: vec![kind.to_string()],
+        limit: 50,
+        ..OutputQuery::default()
+    })?;
+    let row = rows.iter().max_by_key(|r| r.n);
+    let bytes = row.and_then(|row| outputs.read(&row.sha).ok());
+    Ok(bytes.and_then(|bytes| serde_json::from_slice(&bytes).ok()))
 }
 
 fn writer_of(proof: &ProofV1) -> ModelPick {
@@ -182,10 +204,9 @@ fn writer_of(proof: &ProofV1) -> ModelPick {
     }
 }
 
-fn review_capped(store: &BotStore, project: &str, now: i64) -> bool {
+fn review_capped(store: &BotStore, project: &str, now: i64) -> Result<bool, StoreError> {
     let who = format!("project:{project}");
-    let used = store.quota_used(&who, QUOTA_KIND, now);
-    used.is_ok_and(|used| used >= REVIEW_DAILY_CAP)
+    Ok(store.quota_used(&who, QUOTA_KIND, now)? >= REVIEW_DAILY_CAP)
 }
 
 pub(crate) enum Next {
@@ -264,13 +285,20 @@ impl Flow {
         cancel: CancelToken,
         id: &str,
     ) -> Result<Flow, RecipeOutcome> {
-        let Some(item) = ctx.store.get_item(id).ok().flatten() else {
+        let Ok(found) = ctx.store.get_item(id) else {
+            ctx.keep_reason(STORE_UNREAD);
+            return Err(RecipeOutcome::Offline);
+        };
+        let Some(item) = found else {
             return Err(RecipeOutcome::Pass);
         };
-        let Some(picks) = Flow::picks_of(&ctx, &parts) else {
+        let Ok(known) = Flow::known(&ctx, &parts, &item) else {
+            return Err(park::unread(&ctx, &cancel, &item, &*parts.notices));
+        };
+        let Some(picks) = known.picks else {
             return Err(RecipeOutcome::Pass);
         };
-        let (repo, issue, spec, spec_text) = match Flow::facts(&ctx, &item) {
+        let (repo, issue, spec, spec_text) = match Flow::facts(known.repo, &item) {
             Ok(facts) => facts,
             Err(reason) => {
                 let asked = ctx.store.apply_by(
@@ -287,10 +315,6 @@ impl Flow {
             }
         };
         let spec_sha = sha_of(spec_text.as_bytes());
-        let (Ok(bs), Ok(round)) = (ctx.store.build_state(id), ctx.store.times_queued_again(id))
-        else {
-            return Err(RecipeOutcome::Failed);
-        };
         let mut flow = Flow {
             flavor,
             parts,
@@ -301,8 +325,10 @@ impl Flow {
             repo,
             issue,
             spec,
-            bs,
-            proof: empty_proof(id, issue, &spec_sha),
+            bs: known.bs,
+            proof: known
+                .proof
+                .unwrap_or_else(|| empty_proof(id, issue, &spec_sha)),
             test: None,
             feedback: Vec::new(),
             waits: None,
@@ -310,13 +336,10 @@ impl Flow {
             reviewed: None,
             saves: 0,
             large: None,
-            round,
+            round: known.round,
             lost: 0,
         };
-        if let Some(saved) = flow.load_proof() {
-            flow.proof = saved;
-        }
-        if let Some(saved) = flow.load_resume() {
+        if let Some(saved) = known.resume {
             flow.feedback = saved.feedback;
             flow.test = saved.test;
             if saved.round == flow.round {
@@ -334,17 +357,23 @@ impl Flow {
         Ok(flow)
     }
 
+    fn known(ctx: &RunCtx, parts: &BuildParts, item: &WorkItem) -> Result<Known, StoreError> {
+        let (store, id) = (&ctx.store, item.id.as_str());
+        Ok(Known {
+            picks: Flow::picks_of(ctx, parts)?,
+            repo: store.project_repo(&item.project)?.map(|found| found.repo),
+            bs: store.build_state(id)?,
+            round: store.times_queued_again(id)?,
+            proof: saved_of(store, &parts.outputs, id, PROOF_KIND)?,
+            resume: saved_of(store, &parts.outputs, id, RESUME_KIND)?,
+        })
+    }
+
     fn facts(
-        ctx: &RunCtx,
+        repo: Option<String>,
         item: &WorkItem,
     ) -> Result<(String, u64, SpecView, String), &'static str> {
-        let repo = ctx
-            .store
-            .project_repo(&item.project)
-            .ok()
-            .flatten()
-            .ok_or("no_repo")?
-            .repo;
+        let repo = repo.ok_or("no_repo")?;
         let issue = item
             .issue
             .and_then(|n| u64::try_from(n).ok())
@@ -354,39 +383,19 @@ impl Flow {
         Ok((repo, issue, spec, text))
     }
 
-    fn picks_of(ctx: &RunCtx, parts: &BuildParts) -> Option<BuildPicks> {
-        let found = ctx
-            .store
-            .grant_powers(&ctx.instance.bot, &ctx.instance.project, ctx.clock.now_ms())
-            .ok()?;
+    fn picks_of(ctx: &RunCtx, parts: &BuildParts) -> Result<Option<BuildPicks>, StoreError> {
+        let found =
+            ctx.store
+                .grant_powers(&ctx.instance.bot, &ctx.instance.project, ctx.clock.now_ms())?;
         let Some(found) = found else {
-            return Some(parts.picks.clone());
+            return Ok(Some(parts.picks.clone()));
         };
         let powers = found.powers;
-        (grants::covers(&powers) && grants::runnable(&powers)).then_some(BuildPicks {
+        let runs = grants::covers(&powers) && grants::runnable(&powers);
+        Ok(runs.then_some(BuildPicks {
             writer: powers.writer,
             step_up: powers.step_up,
-        })
-    }
-
-    fn load_proof(&self) -> Option<ProofV1> {
-        proof_of(&self.ctx.store, &self.parts.outputs, &self.id)
-    }
-
-    fn load_resume(&self) -> Option<Resume> {
-        let rows = self
-            .ctx
-            .store
-            .outputs(&OutputQuery {
-                item: Some(self.id.clone()),
-                kinds: vec![RESUME_KIND.to_string()],
-                limit: 50,
-                ..OutputQuery::default()
-            })
-            .ok()?;
-        let row = rows.iter().max_by_key(|r| r.n)?;
-        let bytes = self.parts.outputs.read(&row.sha).ok()?;
-        serde_json::from_slice(&bytes).ok()
+        }))
     }
 
     pub(crate) fn save_resume(&mut self) -> bool {
@@ -475,6 +484,13 @@ impl Flow {
         self.ctx.store.get_item(&self.id).ok().flatten()
     }
 
+    fn read_item(&self) -> Result<Option<WorkItem>, RecipeOutcome> {
+        self.ctx.store.get_item(&self.id).map_err(|_| {
+            self.ctx.keep_reason(STORE_UNREAD);
+            RecipeOutcome::Offline
+        })
+    }
+
     pub(crate) fn apply(&self, event: ItemEvent) -> bool {
         self.apply_as(event, &Actor::by(&self.ctx.instance.bot))
     }
@@ -541,16 +557,19 @@ impl Flow {
     }
 
     pub(crate) fn drive(&mut self) -> RecipeOutcome {
-        let Some(first) = self.item() else {
-            return RecipeOutcome::Pass;
+        let first = match self.read_item() {
+            Ok(Some(first)) => first,
+            Ok(None) => return RecipeOutcome::Pass,
+            Err(unread) => return unread,
         };
         if matches!(first.state, State::Building | State::Review) {
-            let failed = self
-                .ctx
-                .store
-                .build_attempts(&self.id)
-                .map_or(0, |a| a.failed);
-            if failed >= BUILD_RUN_FAILURES {
+            let Ok(attempts) = self.ctx.store.build_attempts(&self.id) else {
+                return match self.not_done(STORE_UNREAD) {
+                    Next::Done(out) => out,
+                    Next::Continue => RecipeOutcome::Offline,
+                };
+            };
+            if attempts.failed >= BUILD_RUN_FAILURES {
                 return match self.stuck() {
                     Next::Done(out) => out,
                     Next::Continue => RecipeOutcome::Blocked,
@@ -564,8 +583,10 @@ impl Flow {
             if self.cancel.is_cancelled() {
                 return RecipeOutcome::Failed;
             }
-            let Some(item) = self.item() else {
-                return RecipeOutcome::Failed;
+            let item = match self.read_item() {
+                Ok(Some(item)) => item,
+                Ok(None) => return RecipeOutcome::Failed,
+                Err(unread) => return unread,
             };
             let next = match item.state {
                 State::Building => self.building(&item),
@@ -605,6 +626,7 @@ impl Flow {
                 self.remember(Detail::Budget);
                 Some(Next::Done(RecipeOutcome::Pass))
             }
+            Gated::Unread => Some(self.not_done(STORE_UNREAD)),
             Gated::Failed => Some(Next::Done(RecipeOutcome::Failed)),
         }
     }

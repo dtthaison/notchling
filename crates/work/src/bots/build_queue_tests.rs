@@ -161,58 +161,147 @@ fn maps(store: &BotStore, project: &str, repo: &str) {
         .unwrap();
 }
 
+fn another(store: &BotStore, id: &str, project: &str) {
+    let mut item = WorkItem::new(id, project, "bug", "t", 1);
+    item.state = State::Building;
+    store.insert_item(&item).unwrap();
+}
+
+fn claims(store: &BotStore, repo: &str, item: &str) -> Option<String> {
+    let claimed = store.claim_branch(repo, "agent/7-x", 3, item).unwrap();
+    let saved = store.build_state(item).unwrap().branch;
+    assert!(
+        claimed.is_none() || claimed == saved,
+        "{claimed:?} {saved:?}"
+    );
+    claimed
+}
+
 #[test]
 fn a_branch_belongs_to_the_item_that_made_it() {
     let store = BotStore::in_memory_for_tests();
     maps(&store, "p", "o/r");
     built(&store, "w");
-    let taken = |branch: &str, item: &str| store.branch_taken("o/r", branch, item).unwrap();
-    assert!(!taken("agent/7-x", "w"));
-    assert!(taken("agent/7-x", "other"));
-    assert!(!taken("agent/7-y", "other"));
+    assert_eq!(claims(&store, "o/r", "w").as_deref(), Some("agent/7-x"));
+    another(&store, "v", "p");
+    assert_eq!(claims(&store, "o/r", "v").as_deref(), Some("agent/7-x-2"));
+    assert!(store.claim_branch("o/r", "agent/7-y", 3, "gone").is_err());
 }
 
 #[test]
 fn a_branch_of_another_repository_is_not_taken() {
+    for (repo, branch) in [
+        ("o/r", "agent/7-x-2"),
+        ("O/R", "agent/7-x-2"),
+        ("o/far", "agent/7-x"),
+    ] {
+        let store = BotStore::in_memory_for_tests();
+        maps(&store, "p", "o/r");
+        maps(&store, "other", repo);
+        built(&store, "w");
+        another(&store, "v", "other");
+        assert_eq!(claims(&store, repo, "v").as_deref(), Some(branch), "{repo}");
+    }
+}
+
+#[test]
+fn a_branch_whose_project_has_no_repository_any_more_is_taken() {
     let store = BotStore::in_memory_for_tests();
-    maps(&store, "p", "o/r");
-    maps(&store, "same", "O/R");
-    maps(&store, "far", "o/far");
+    maps(&store, "other", "o/r");
     built(&store, "w");
-    let taken = |repo: &str| store.branch_taken(repo, "agent/7-x", "other").unwrap();
-    assert!(taken("o/r"));
-    assert!(taken("O/R"));
-    assert!(!taken("o/far"));
+    another(&store, "v", "other");
+    assert_eq!(claims(&store, "o/r", "v").as_deref(), Some("agent/7-x-2"));
+}
+
+#[test]
+fn two_projects_of_one_repository_never_get_the_same_branch() {
+    let store = BotStore::in_memory_for_tests();
+    let ids: Vec<String> = (0..4).map(|n| format!("w-{n}")).collect();
+    for id in &ids {
+        maps(&store, id, "o/r");
+        another(&store, id, id);
+    }
+    let gate = std::sync::Barrier::new(ids.len());
+    let mut got: Vec<Option<String>> = std::thread::scope(|scope| {
+        let claim = |id: &String| {
+            gate.wait();
+            store.claim_branch("o/r", "agent/7-x", 3, id).unwrap()
+        };
+        let runs: Vec<_> = ids
+            .iter()
+            .map(|id| scope.spawn(move || claim(id)))
+            .collect();
+        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    });
+    got.sort();
+    let names = [
+        None,
+        Some("agent/7-x"),
+        Some("agent/7-x-2"),
+        Some("agent/7-x-3"),
+    ];
+    assert_eq!(got.iter().map(Option::as_deref).collect::<Vec<_>>(), names);
+}
+
+fn pushed(store: &BotStore, key: &str, item: &str, target: &str, sha: &str, at: (i64, &str)) {
+    let scope = Scope {
+        organization: "o",
+        project: "p",
+        item,
+        state: "review",
+        attempt: 1,
+        step: "publishing",
+        index: None,
+        run: None,
+    };
+    let row = store
+        .publish_intent(Intent {
+            key,
+            scope,
+            action: "push",
+            target,
+            sha: Some(sha),
+            now: at.0,
+        })
+        .unwrap()
+        .unwrap();
+    store
+        .publish_finish(&row, at.0, at.1, &ResultRef::default(), None)
+        .unwrap();
+}
+
+#[test]
+fn an_item_whose_pull_request_was_closed_starts_on_a_new_branch() {
+    for step in [Detail::Publishing, Detail::Ci] {
+        let store = BotStore::in_memory_for_tests();
+        maps(&store, "p", "O/R");
+        built(&store, "w");
+        pushed(&store, "a", "w", TARGET, "one", (1, "done"));
+        store.apply("w", ItemEvent::BuildPassed, 5, None).unwrap();
+        store.apply("w", ItemEvent::Step(step), 6, None).unwrap();
+        store.apply("w", ItemEvent::Stop, 20, None).unwrap();
+        let by = Actor::code();
+        assert!(!store
+            .queue_on_a_new_branch("w", "pin-2", 30, None, &by)
+            .unwrap());
+        assert!(store
+            .queue_on_a_new_branch("w", PIN, 30, None, &by)
+            .unwrap());
+        let item = store.get_item("w").unwrap().unwrap();
+        assert_eq!(item.state, State::Review, "{step:?}");
+        assert_eq!(item.detail.as_deref(), Some("publishing"), "{step:?}");
+        let kept = store.build_state("w").unwrap();
+        assert_eq!((kept.branch, kept.pr), (None, None));
+        assert_eq!(kept.head_sha.as_deref(), Some("head"));
+        assert_eq!(claims(&store, "O/R", "w").as_deref(), Some("agent/7-x-2"));
+    }
 }
 
 #[test]
 fn the_pushed_shas_of_one_branch_come_newest_first() {
     let store = BotStore::in_memory_for_tests();
     let push = |key: &str, item: &str, target: &str, sha: &str, now: i64, state: &str| {
-        let scope = Scope {
-            organization: "o",
-            project: "p",
-            item,
-            state: "review",
-            attempt: 1,
-            step: "publishing",
-            index: None,
-            run: None,
-        };
-        let row = store
-            .publish_intent(Intent {
-                key,
-                scope,
-                action: "push",
-                target,
-                sha: Some(sha),
-                now,
-            })
-            .unwrap()
-            .unwrap();
-        store
-            .publish_finish(&row, now, state, &ResultRef::default(), None)
-            .unwrap();
+        pushed(&store, key, item, target, sha, (now, state));
     };
     push("a", "w", TARGET, "one", 1, "done");
     push("b", "w", TARGET, "two", 2, "done");

@@ -1,4 +1,5 @@
 use crate::bots_build_notices::{BuildNotices, Told};
+use crate::bots_build_outside::STORE_UNREAD;
 use crate::bots_build_ports::{Budget, BudgetRequest, BuildItem, ModelPick};
 use crate::bots_checks_here::OLD_CACHE;
 use crate::bots_recipe::{CancelToken, RunCtx};
@@ -11,6 +12,7 @@ pub const BUDGET_PARK_MS: i64 = 60 * 60_000;
 pub enum Gated {
     Go { week_share: f64 },
     Parked,
+    Unread,
     Failed,
 }
 
@@ -68,8 +70,10 @@ pub fn gate(
         pick: pick.clone(),
         now_ms: now,
     };
-    let Ok(read) = budget.budget(request) else {
-        return Gated::Failed;
+    let read = match budget.budget(request) {
+        Ok(read) => read,
+        Err(failure) if failure.reason == STORE_UNREAD => return Gated::Unread,
+        Err(_) => return Gated::Failed,
     };
     let verdict = judge(&Reading {
         five_hour_share: read.five_hour_share,

@@ -256,7 +256,7 @@ fn a_test_path_stays_unless_it_holds_a_known_token() {
     ] {
         assert_eq!(scan::mask(path), (path.to_string(), 0));
         let json = format!(r#"{{"filter":"{path}"}}"#);
-        assert_eq!(scan::mask_json(&json), (json.clone(), 0));
+        assert_eq!(scan::mask_json(&json), Some((json.clone(), 0)));
     }
     let token = format!("ghp_{}", "a1B2".repeat(9));
     let key = format!("AKIA{}", "AB12".repeat(4));
@@ -360,7 +360,7 @@ fn a_repeated_key_hides_no_secret_behind_its_last_value() {
         r#"{"password":"hunter2","password":""}"#.to_string(),
         r#"{"note":"\u0070assword = \"hunter2\"","note":"fine"}"#.to_string(),
     ] {
-        let (out, count) = scan::mask_json(&held);
+        let (out, count) = scan::mask_json(&held).unwrap();
         assert_eq!(count, 1, "{held}");
         assert!(out.contains(MASK) && !out.contains("hunter2"), "{out}");
         assert!(!out.contains(FAKE_TOKEN) && !out.contains(FAKE_OLD_TOKEN));
@@ -368,19 +368,20 @@ fn a_repeated_key_hides_no_secret_behind_its_last_value() {
     }
     assert_eq!(
         scan::mask_json(r#"{"token":"hunter2","n":1,"token":"abcd","n":2}"#),
-        (
+        Some((
             r#"{"token":"[masked]","n":1,"token":"[masked]","n":2}"#.to_string(),
             2
-        )
+        ))
     );
     let plain = r#"{ "n": 1, "n": [2, null], "note": "fine" }"#;
-    assert_eq!(scan::mask_json(plain), (plain.to_string(), 0));
+    assert_eq!(scan::mask_json(plain), Some((plain.to_string(), 0)));
 }
 
 #[test]
 fn masking_json_leaves_every_other_value_as_it_was_written() {
     let numbers = r#"[123456789012345678901234567890,1.50,-0.0,1e2,true,null,"\u00e9"]"#;
-    let (out, count) = scan::mask_json(&format!(r#"{{"secret":"hunter2","kept":{numbers}}}"#));
+    let (out, count) =
+        scan::mask_json(&format!(r#"{{"secret":"hunter2","kept":{numbers}}}"#)).unwrap();
     let want = format!(r#"{{"secret":"[masked]","kept":{numbers}}}"#);
     assert_eq!((out, count), (want, 1));
 }
@@ -397,10 +398,122 @@ fn json_that_cannot_be_read_whole_is_masked_as_plain_text() {
         format!(r#"{{"a":"{FAKE_TOKEN}","b":"\ud800"}}"#),
         format!(r#"{{"a":"{FAKE_TOKEN}""#),
     ] {
-        let (out, count) = scan::mask_json(&held);
+        let (out, count) = scan::mask_json(&held).unwrap();
         assert_eq!((out, count), scan::mask(&held));
         assert_eq!(count, 1);
     }
+}
+
+const ESCAPES: [&str; 5] = [r"\n", r"\t", r"\u000a", r"\\n", r"\\\\\n"];
+
+#[test]
+fn a_token_after_an_escape_is_masked_in_json_nobody_can_walk() {
+    for escape in ESCAPES {
+        for held in [
+            format!(r#"{{"a":"x{escape}{FAKE_OLD_TOKEN}"}} tail"#),
+            format!("\u{feff}{{\"a\":\"x{escape}{FAKE_OLD_TOKEN}\"}}"),
+            format!(r#"{{"a":"x{escape}{FAKE_OLD_TOKEN}","b":"\ud800"}}"#),
+            format!(
+                r#"{{"a":{}"x{escape}{FAKE_OLD_TOKEN}"{}}}"#,
+                "[".repeat(200),
+                "]".repeat(200)
+            ),
+        ] {
+            let (out, count) = scan::mask_json(&held).unwrap();
+            assert_eq!(count, 1, "{held}");
+            assert!(out.contains(MASK), "{out}");
+            assert!(!out.contains(FAKE_OLD_TOKEN), "{out}");
+        }
+    }
+}
+
+#[test]
+fn every_kind_of_output_hides_a_token_behind_an_escape() {
+    let (store, outputs, dir) = rig();
+    let mut n = 0;
+    for escape in ESCAPES {
+        let walked = format!(r#"{{"a":"x{escape}{FAKE_OLD_TOKEN}"}}"#);
+        let bare = format!("left: \"x{escape}{FAKE_OLD_TOKEN}\"");
+        for (kind, mime, text) in [
+            ("spec", JSON, walked.clone()),
+            ("review_report", JSON, format!("{walked} tail")),
+            ("report", "text/markdown", bare.clone()),
+            ("log", "text/plain", walked.clone()),
+            ("log", "text/plain", format!("{walked}\n{walked}")),
+            ("log", "text/plain", bare),
+        ] {
+            n += 1;
+            let run = format!("r{n}");
+            let saved = outputs
+                .save(
+                    &store,
+                    &new(kind, mime, &run),
+                    &Extra::default(),
+                    text.as_bytes(),
+                )
+                .unwrap();
+            let blob = String::from_utf8(outputs.read(&saved.sha).unwrap()).unwrap();
+            assert!(saved.masked >= 1, "{kind} {text}");
+            assert!(!blob.contains(FAKE_OLD_TOKEN), "{kind} {blob}");
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&blob).is_ok(),
+                text == walked
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_named_value_behind_escaped_quotes_is_masked_whole() {
+    for held in [
+        r#"said: {\"password\":\"hunter2hunter2\"}"#,
+        r#"{"note":"password = \"hunter2hunter2\""} tail"#,
+        r#"{"password":"abcd\"hunter2hunter2"} tail"#,
+        r#"{"note":"Bearer\thunter2hunter2hunter2hunter2"} tail"#,
+    ] {
+        let (out, count) = scan::mask(held);
+        assert_eq!(count, 1, "{held}");
+        assert!(out.contains(MASK) && !out.contains("hunter2"), "{out}");
+    }
+}
+
+#[test]
+fn text_with_escapes_and_no_secret_stays_as_it_was_written() {
+    for plain in [
+        r"C:\new\table and \d+ and \\server\share",
+        r#"left: "a\nb\u000ac", right: \"[masked]\""#,
+        r#"{\"token\": \"[masked]\"} \ud83d\ude00 \ud800 \u12"#,
+        "a line that ends in \\",
+    ] {
+        assert_eq!(scan::mask(plain), (plain.to_string(), 0));
+    }
+}
+
+#[test]
+fn text_with_escapes_too_deep_to_read_is_refused_and_never_kept() {
+    let deep = format!("\\{}n{FAKE_OLD_TOKEN}", "u005c".repeat(40));
+    assert_eq!(scan::mask(&deep), (MASK.to_string(), 1));
+    let (store, outputs, dir) = rig();
+    for (kind, mime) in [
+        ("log", "text/plain"),
+        ("report", "text/markdown"),
+        ("review_report", JSON),
+    ] {
+        let new = new(kind, mime, "r1");
+        let saved = outputs.save(&store, &new, &Extra::default(), deep.as_bytes());
+        assert_eq!(saved, Err(OutputError::Shape), "{kind}");
+    }
+    let held = serde_json::json!({ "note": deep }).to_string();
+    let saved = outputs.save(
+        &store,
+        &new("spec", JSON, "r1"),
+        &Extra::default(),
+        held.as_bytes(),
+    );
+    assert_eq!(saved, Err(OutputError::Shape));
+    assert_eq!(blobs(&outputs), 0);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

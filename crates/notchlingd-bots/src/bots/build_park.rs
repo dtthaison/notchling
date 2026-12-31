@@ -1,14 +1,34 @@
 use super::{Flow, Next, CUT_RUNS_GIVEN_BACK};
-use crate::bots_build_budget::park;
-use crate::bots_build_notices::Told;
+use crate::bots_build_budget::{park, BUDGET_PARK_MS};
+use crate::bots_build_notices::{BuildNotices, Told};
 use crate::bots_build_outside::{most_parks, outside, PULL_CLOSED, STORE_UNREAD};
 use crate::bots_checks_here::{NEEDS_PACKAGES, OLD_CACHE, TOO_BIG_HERE};
-use crate::bots_recipe::RecipeOutcome;
+use crate::bots_recipe::{CancelToken, RecipeOutcome, RunCtx};
 use notchling_work::bots::publish::Failure;
 use notchling_work::bots::publish_text::valid_branch;
 use notchling_work::bots::{Detail, WorkItem};
 
 const MOST_BRANCHES: u32 = 99;
+
+pub(super) fn unread(
+    ctx: &RunCtx,
+    cancel: &CancelToken,
+    item: &WorkItem,
+    notices: &dyn BuildNotices,
+) -> RecipeOutcome {
+    if cancel.is_cancelled() {
+        return RecipeOutcome::Failed;
+    }
+    ctx.keep_reason(STORE_UNREAD);
+    let until = ctx.clock.now_ms() + BUDGET_PARK_MS;
+    let wait = (Detail::Unsaved, until, true);
+    let tells = (Told::Parked(Detail::Unsaved), notices);
+    if park(ctx, cancel, item, wait, tells) {
+        RecipeOutcome::Pass
+    } else {
+        RecipeOutcome::Offline
+    }
+}
 
 impl Flow {
     pub(super) fn not_done(&mut self, reason: &str) -> Next {
@@ -29,8 +49,10 @@ impl Flow {
             return Next::Done(self.ctx.failed(reason));
         };
         self.ctx.keep_reason(reason);
-        let Some(item) = self.item() else {
-            return Next::Done(RecipeOutcome::Failed);
+        let item = match self.read_item() {
+            Ok(Some(item)) => item,
+            Ok(None) => return Next::Done(RecipeOutcome::Failed),
+            Err(unread) => return Next::Done(unread),
         };
         let until = self.ctx.clock.now_ms() + cause.wait_ms;
         let told = match reason {
@@ -104,7 +126,7 @@ impl Flow {
     }
 
     pub(super) fn own_branch(
-        &self,
+        &mut self,
         item: &WorkItem,
         wanted: String,
     ) -> Result<String, &'static str> {
@@ -112,14 +134,10 @@ impl Flow {
         if let Some(branch) = saved.filter(|b| valid_branch(b, self.issue)) {
             return Ok(branch.clone());
         }
-        let numbered = (2..=MOST_BRANCHES).map(|n| format!("{wanted}-{n}"));
-        for branch in std::iter::once(wanted.clone()).chain(numbered) {
-            match self.ctx.store.branch_taken(&self.repo, &branch, &item.id) {
-                Ok(false) => return Ok(branch),
-                Ok(true) => {}
-                Err(_) => return Err(STORE_UNREAD),
-            }
-        }
-        Err("no_branch")
+        let store = &self.ctx.store;
+        let claimed = store.claim_branch(&self.repo, &wanted, MOST_BRANCHES, &item.id);
+        let branch = claimed.map_err(|_| STORE_UNREAD)?.ok_or("no_branch")?;
+        self.bs.branch = Some(branch.clone());
+        Ok(branch)
     }
 }

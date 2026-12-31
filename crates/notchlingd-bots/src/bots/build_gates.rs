@@ -1,9 +1,9 @@
-use crate::bots_build_outside::unread;
+use crate::bots_build_outside::{unread, STORE_UNREAD};
 use crate::bots_build_ports::BuildFailure;
-use crate::bots_verify::post::queue::auto_queued;
+use crate::bots_verify::post::queue::{auto_queued, Unread};
 use notchling_work::bots::build_caps::{self, Scope};
 use notchling_work::bots::preflight::{self, Preflight, Reason};
-use notchling_work::bots::{BotStore, Detail};
+use notchling_work::bots::{BotStore, Detail, StoreError};
 use notchling_work::github::{GitHub, Repo};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -84,14 +84,17 @@ impl Preflights for GithubPreflight {
         let Ok(repo) = Repo::parse(repo) else {
             return Gate0::Failed;
         };
-        let store = self.1.as_deref();
+        let missed = Unread::default();
         let auto_queued = |actor: &str, n: u64| {
-            store.is_some_and(|s| {
-                s.projects_for_repo(&repo.full())
-                    .unwrap_or_default()
-                    .iter()
-                    .any(|project| auto_queued(s, project, &repo, actor, n))
-            })
+            let Some(store) = self.1.as_deref() else {
+                return false;
+            };
+            let Ok(projects) = store.projects_for_repo(&repo.full()) else {
+                return missed.or_false(Err(StoreError::Missing));
+            };
+            projects
+                .iter()
+                .any(|p| missed.or_false(auto_queued(store, p, &repo, actor, n)))
         };
         let adders = preflight::Adders {
             filed: &|_| false,
@@ -100,6 +103,7 @@ impl Preflights for GithubPreflight {
         };
         match preflight::check_filed(&*self.0, &repo, number, pinned, &adders) {
             Preflight::Ready(_) => Gate0::Ready,
+            Preflight::Refused(_) if missed.seen() => Gate0::Outside(STORE_UNREAD),
             Preflight::Refused(reason) => Gate0::Refused(reason),
             Preflight::Failed(error) => unread(&error).map_or(Gate0::Failed, Gate0::Outside),
         }

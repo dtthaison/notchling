@@ -2,7 +2,7 @@ use super::{Flavor, Flow, Next, CUT_RUNS_GIVEN_BACK};
 use crate::bots_build_ci::{wait_ci, with_log, CiWait, LOG_UNREAD};
 use crate::bots_build_gates::{scope_gate, Gate0};
 use crate::bots_build_notices::Told;
-use crate::bots_build_outside::{lasting, CHECK_TIMEOUT, TOO_LARGE, UNSAVED};
+use crate::bots_build_outside::{lasting, CHECK_TIMEOUT, STORE_UNREAD, TOO_LARGE, UNSAVED};
 use crate::bots_build_ports::{
     BuildItem, CheckKind, CheckLock, CheckRequest, CheckResult, CheckStep, CheckTest, CheckV1,
     ChecksResult, ModelPick, PublishAction, PublishRequest, PublishResult, Short,
@@ -89,7 +89,7 @@ fn check_manifest(
 }
 
 impl Flow {
-    fn branch_of(&self, item: &WorkItem) -> Result<String, &'static str> {
+    fn branch_of(&mut self, item: &WorkItem) -> Result<String, &'static str> {
         self.own_branch(item, branch_name(self.issue, &item.title))
     }
 
@@ -235,13 +235,14 @@ impl Flow {
         if spent {
             return self.stuck_for("writer_runs");
         }
+        let wanted = branch_name(self.issue, &item.title);
+        if check_names(&wanted, self.issue, &item.title).is_err() {
+            return self.unnamed(item);
+        }
         let branch = match self.branch_of(item) {
             Ok(branch) => branch,
             Err(reason) => return self.not_done(reason),
         };
-        if check_names(&branch, self.issue, &item.title).is_err() {
-            return self.unnamed(item);
-        }
         let pick = self.pick_for(mode);
         if let Some(next) = self.gated(item, &pick) {
             return next;
@@ -251,7 +252,6 @@ impl Flow {
         } else {
             self.bs.writer_runs += 1;
         }
-        self.bs.branch = Some(branch.clone());
         self.writing = Some(step_up);
         if !self.save() {
             self.writing = None;
@@ -340,6 +340,10 @@ impl Flow {
                     self.save();
                 }
                 self.park_for(Detail::Limit)
+            }
+            STORE_UNREAD => {
+                self.give_back(step_up);
+                self.not_done(STORE_UNREAD)
             }
             TOO_LARGE if self.large == Some(self.round) => self.stuck_for(TOO_LARGE),
             _ => {
@@ -669,7 +673,7 @@ impl Flow {
 
     fn review_waits(&self) -> bool {
         let now = self.ctx.clock.now_ms();
-        super::review_capped(&self.ctx.store, &self.ctx.instance.project, now)
+        super::review_capped(&self.ctx.store, &self.ctx.instance.project, now).unwrap_or(false)
             || self
                 .parts
                 .review
