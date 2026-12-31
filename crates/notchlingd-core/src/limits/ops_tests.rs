@@ -2,7 +2,9 @@ use crate::acting_ops_tests::FakeRoom;
 use crate::cost_ops::CostSetup;
 use crate::limits_ops::*;
 use crate::switches::{SwitchFlag, ACCOUNTS, ACCOUNTS_OFF};
+use notchling_engine::cost::cache::CACHE_DOC;
 use notchling_engine::cost::tracker::{Root, CLAUDE_CODE};
+use notchling_engine::cost::CostService;
 use notchling_engine::limits::mode::{LimitConfig, LimitMode, ANTIGRAVITY, CLAUDE};
 use notchling_engine::limits::report::{Bar, BarKind, Group, UsageReport};
 use notchling_engine::limits::sources::{
@@ -574,4 +576,93 @@ fn a_job_that_died_is_closed_while_accounts_are_off() {
     let logged = std::fs::read_to_string(log).unwrap();
     let line: serde_json::Value = serde_json::from_str(logged.trim()).unwrap();
     assert_eq!(line["unknown"], true, "{logged}");
+}
+
+fn counting_in(tmp: &TempDir) -> Arc<CostService> {
+    let project = tmp.path("claude/projects/-w");
+    std::fs::create_dir_all(&project).unwrap();
+    let line = json!({
+        "type": "assistant", "timestamp": "2027-01-10T00:00:00Z", "requestId": "r",
+        "message": {"id": "m", "model": "claude-opus-5-5", "usage": {"output_tokens": 1}},
+    });
+    std::fs::write(project.join("a.jsonl"), format!("{line}\n")).unwrap();
+    CostSetup {
+        roots: vec![Root {
+            dir: tmp.path("claude/projects"),
+            channel: CLAUDE_CODE,
+        }],
+        cache_data: Some(tmp.path("data")),
+        account_log: tmp.path("account-log.json"),
+        catalog: Arc::new(notchling_engine::catalog::Catalog::built_in()),
+    }
+    .service()
+}
+
+fn ticking(cost: Arc<CostService>) -> LimitsOps {
+    LimitsOps::new(
+        SwitchFlag::off(ACCOUNTS, ACCOUNTS_OFF),
+        Arc::new(LimitConfig::in_memory()),
+        cost,
+        Arc::new(FakeRoom::default()),
+    )
+    .with_clock(Arc::new(|| NOW))
+}
+
+#[test]
+fn a_tick_ten_minutes_after_the_last_summary_lets_the_usage_count_go() {
+    let tmp = TempDir::new("limits-cost-release");
+    let ops = ticking(counting_in(&tmp));
+
+    ops.cost().refresh(NOW);
+    ops.call(COST_SUMMARY, &json!({})).unwrap();
+    ops.tick_at(NOW + 599.0);
+    assert_eq!(ops.cost().keys_held(), 1);
+
+    ops.tick_at(NOW + 600.0);
+    assert_eq!(ops.cost().keys_held(), 0);
+}
+
+#[test]
+fn a_saved_count_that_cannot_be_read_is_said_once_not_at_every_scan() {
+    let tmp = TempDir::new("limits-cost-unread");
+    let said = Arc::new(Mutex::new(Vec::<String>::new()));
+    let lines = said.clone();
+    let ops = ticking(counting_in(&tmp)).with_unpriced_sink(Box::new(move |line| {
+        lines.lock().unwrap().push(line.to_string())
+    }));
+    let count = || {
+        let unread = said
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|line| line.contains("usage count"))
+            .count();
+        unread
+    };
+    let sql = |statement: String| {
+        notchling_engine::store::open(&tmp.path("data"))
+            .unwrap()
+            .execute_batch(&statement)
+            .unwrap();
+    };
+    let broken = format!("INSERT OR REPLACE INTO docs VALUES ('{CACHE_DOC}', x'ff00')");
+
+    sql(broken.clone());
+    ops.tick_at(NOW);
+    assert_eq!(count(), 0);
+    for scan in [10.0, 30.0] {
+        ops.cost().refresh(NOW + scan);
+        ops.tick_at(NOW + scan);
+    }
+    assert_eq!(count(), 1);
+
+    sql(format!("DELETE FROM docs WHERE name = '{CACHE_DOC}'"));
+    ops.cost().refresh(NOW + 50.0);
+    ops.call(COST_SUMMARY, &json!({})).unwrap();
+    ops.tick_at(NOW + 600.0);
+    assert_eq!(ops.cost().keys_held(), 0);
+    sql(broken);
+    ops.cost().refresh(NOW + 700.0);
+    ops.tick_at(NOW + 700.0);
+    assert_eq!(count(), 2);
 }

@@ -31,7 +31,8 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         crate::diagnostics::serve::DiagnosticsOps::new(
             layout.data_dir.clone(),
             std::sync::Arc::new(crate::diagnostics::procs::System),
-        ),
+        )
+        .with_cost(wired.limits.cost().clone()),
     ))
     .with_group(std::sync::Arc::new(
         crate::disk::serve::DiskOps::new(

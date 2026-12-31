@@ -252,3 +252,28 @@ fn status_lists_a_job_waiting_for_disk_with_the_free_and_needed_gb() {
     let person = call(&group, ops::DELEGATE_STATUS, json!({"needsPerson": true})).unwrap();
     assert!(person["jobs"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn records_are_parsed_once_and_a_new_one_is_seen_at_once() {
+    let (group, _, tmp) = rig("escalate-cache");
+    let folder = tmp.path("records");
+    let parsed = || {
+        let cache = notchling_engine::delegate::record_cache::shared();
+        let cache = cache.lock().unwrap();
+        cache.parsed_in(&folder)
+    };
+    let listed = || {
+        let reply = call(&group, ops::DELEGATE_STATUS, json!({})).unwrap();
+        reply["jobs"].as_array().map(Vec::len)
+    };
+    kept("j-1", stuck(), &tmp);
+    assert_eq!(listed(), Some(1));
+    assert_eq!(listed(), Some(1));
+    let worked_in = record::read_all(&folder).remove(0).folder.unwrap();
+    assert!(group.stuck_record(&worked_in).is_some());
+    assert_eq!(parsed(), 1);
+
+    kept("j-2", stuck(), &tmp);
+    assert_eq!(listed(), Some(2));
+    assert_eq!(parsed(), 2);
+}

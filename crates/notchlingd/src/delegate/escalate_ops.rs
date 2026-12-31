@@ -3,6 +3,7 @@ use crate::inbox_ops::InboxOps;
 use crate::layout::Layout;
 use crate::op_group::OpGroup;
 use notchling_engine::delegate::record::{self, Delegation};
+use notchling_engine::delegate::record_cache;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use notchling_locale as t;
@@ -90,11 +91,13 @@ impl DelegateEscalate {
     }
 
     fn stuck_record(&self, folder: &str) -> Option<Delegation> {
-        record::read_all(&self.records)
-            .into_iter()
+        record_cache::read_now(&self.records)
+            .list
+            .iter()
             .filter(|d| d.folder.as_deref() == Some(folder))
             .filter(|d| d.review.as_ref().is_some_and(|r| r.needs_person))
             .max_by(|a, b| a.started.total_cmp(&b.started))
+            .cloned()
     }
 
     fn status(&self, args: &Value) -> Result<Value, ApiError> {
@@ -103,7 +106,8 @@ impl DelegateEscalate {
             .get("needsPerson")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let mut jobs: Vec<Value> = record::read_all(&self.records)
+        let mut jobs: Vec<Value> = record_cache::read_now(&self.records)
+            .list
             .iter()
             .filter(|d| job.is_none_or(|j| d.session.as_deref() == Some(j)))
             .filter(|d| !only_person || d.review.as_ref().is_some_and(|r| r.needs_person))

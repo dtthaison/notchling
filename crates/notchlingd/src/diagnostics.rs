@@ -221,6 +221,12 @@ pub fn lines(report: &Value) -> Vec<String> {
             &one(size),
         ));
     }
+    if let Some(keys) = report["counters"]["usageKeys"].as_u64() {
+        lines.push(words::usage_keys(&keys.to_string()));
+    }
+    if let Some(records) = report["counters"]["recordsParsed"].as_u64() {
+        lines.push(words::records_parsed(&records.to_string()));
+    }
     if let Some(check) = report.get("check") {
         lines.extend(check_lines(check));
     }

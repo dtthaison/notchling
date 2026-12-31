@@ -518,8 +518,8 @@ impl DelegateRunner for Remembers {
         (0, "done\n".to_string(), String::new())
     }
 
-    fn records(&self) -> Vec<notchling_engine::delegate::record::Delegation> {
-        self.records.clone()
+    fn records(&self) -> Arc<Vec<notchling_engine::delegate::record::Delegation>> {
+        Arc::new(self.records.clone())
     }
 }
 

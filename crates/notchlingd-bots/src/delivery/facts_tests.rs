@@ -1,4 +1,4 @@
-use super::{gate_facts, is_trusted, trusted_of, Runs, Standing, Stores, Unread};
+use super::{gate_facts, is_trusted, records_here, trusted_of, Runs, Standing, Stores, Unread};
 use notchling_engine::delegate::options::{Options, Tool};
 use notchling_engine::delegate::record::{Delegation, Records, KEEP_SECS};
 use notchling_work::bots::review_state::ReviewRow;
@@ -382,6 +382,35 @@ fn a_running_job_is_found_on_the_branch_its_folder_is_on_now() {
     let facts = facts_with(&moved, &config(), "maint", &[]);
     assert!(!facts.no_delegate_record && facts.author_model.is_none());
     assert!(missing(&facts).contains(&Item::OtherReviewer));
+}
+
+#[test]
+fn the_gate_takes_only_the_records_that_can_count_for_a_pull() {
+    let made = |name: &str| {
+        let mut record = wrote("o/n", name);
+        record.branch = Some("main".into());
+        record
+    };
+    let on_branch = wrote("o/n", "on-branch");
+    let mut on_head = made("on-head");
+    on_head.head = Some("abc".into());
+    let mut running = made("running");
+    running.ended = None;
+    let mut reading = made("running-reader");
+    reading.ended = None;
+    reading.write = false;
+    let fake = Fake {
+        records: vec![on_branch, on_head, running, made("ended"), reading],
+        ..Fake::quiet()
+    };
+    let repo = Repo::parse("o/n").expect("a repository");
+    let here = records_here(&fake, &repo, "agent/x", "abc");
+    let taken: Vec<&str> = here
+        .records
+        .iter()
+        .filter_map(|r| r.model.as_deref())
+        .collect();
+    assert_eq!(taken, ["on-branch", "on-head", "running"]);
 }
 
 #[test]
