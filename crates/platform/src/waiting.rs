@@ -15,6 +15,9 @@ pub enum For {
 pub trait Socket {
     fn number(&self) -> Option<i32>;
     fn far_end(&self) -> Option<SocketAddr>;
+    fn near_end(&self) -> Option<SocketAddr> {
+        None
+    }
     fn set_nonblocking(&self, on: bool) -> io::Result<()>;
     fn set_timeout(&self, what: For, within: Duration) -> io::Result<()>;
 }
@@ -26,6 +29,10 @@ impl<S: Socket> Socket for &S {
 
     fn far_end(&self) -> Option<SocketAddr> {
         (**self).far_end()
+    }
+
+    fn near_end(&self) -> Option<SocketAddr> {
+        (**self).near_end()
     }
 
     fn set_nonblocking(&self, on: bool) -> io::Result<()> {
@@ -51,6 +58,10 @@ impl Socket for TcpStream {
 
     fn far_end(&self) -> Option<SocketAddr> {
         self.peer_addr().ok()
+    }
+
+    fn near_end(&self) -> Option<SocketAddr> {
+        self.local_addr().ok()
     }
 
     fn set_nonblocking(&self, on: bool) -> io::Result<()> {
@@ -97,6 +108,10 @@ impl<S: Socket> Socket for Arc<S> {
         (**self).far_end()
     }
 
+    fn near_end(&self) -> Option<SocketAddr> {
+        (**self).near_end()
+    }
+
     fn set_nonblocking(&self, on: bool) -> io::Result<()> {
         (**self).set_nonblocking(on)
     }
@@ -128,6 +143,10 @@ impl Socket for TcpListener {
     #[cfg(not(unix))]
     fn far_end(&self) -> Option<SocketAddr> {
         None
+    }
+
+    fn near_end(&self) -> Option<SocketAddr> {
+        self.local_addr().ok()
     }
 
     fn set_nonblocking(&self, on: bool) -> io::Result<()> {
@@ -163,6 +182,7 @@ impl Socket for std::os::unix::net::UnixListener {
 pub struct Born {
     socket: Option<(u64, u64)>,
     far_end: Option<SocketAddr>,
+    near_end: Option<SocketAddr>,
 }
 
 impl Born {
@@ -170,6 +190,7 @@ impl Born {
         Born {
             socket: stream.number().and_then(socket_at),
             far_end: stream.far_end(),
+            near_end: stream.near_end(),
         }
     }
 
@@ -182,7 +203,9 @@ impl Born {
         }
         match (self.far_end, stream.far_end()) {
             (then, Some(now)) => then == Some(now),
-            (_, None) => true,
+            (_, None) => stream
+                .near_end()
+                .is_none_or(|now| self.near_end == Some(now)),
         }
     }
 }

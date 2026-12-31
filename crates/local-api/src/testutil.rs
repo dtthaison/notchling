@@ -78,5 +78,5 @@ pub fn accepted(socket: &Path) -> Vec<i32> {
 
 #[cfg(target_os = "macos")]
 pub fn listening(socket: &Path) -> Option<i32> {
-    (3..512).find(|fd| bound_to(*fd, socket) && !connected(*fd))
+    notchling_platform::draining::listener(notchling_platform::draining::At::Path(socket))
 }

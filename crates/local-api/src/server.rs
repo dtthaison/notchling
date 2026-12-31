@@ -346,7 +346,7 @@ impl Server {
                 notchling_platform::files::ensure_private_dir(parent).map_err(io::Error::other)?;
             }
         }
-        let lock = InstanceLock::try_acquire(&lock_path_for(&socket))?
+        let lock = InstanceLock::acquire_to_start(&lock_path_for(&socket))?
             .ok_or_else(|| already_running(&socket))?;
         match transport::is_socket(&socket) {
             Ok(true) => std::fs::remove_file(&socket)?,

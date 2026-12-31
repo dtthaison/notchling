@@ -56,6 +56,8 @@ fn a_link_to_nothing_is_replaced() {
     std::os::unix::fs::symlink(scratch.path("gone"), &path).expect("a link");
     let server = server_at(&scratch, &path);
     server.start().expect("starts over the link");
+    let kind = std::fs::symlink_metadata(&path).expect("there").file_type();
+    assert!(!kind.is_symlink(), "no longer a link");
     UnixStream::connect(&path).expect("connects");
     server.stop();
 }
