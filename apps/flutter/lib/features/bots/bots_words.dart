@@ -66,6 +66,7 @@ String? botStepWord(AppL10n l10n, String? detail) => switch (detail) {
   'no_machine' => l10n.phoneBotsStepNoMachine,
   'low_disk' => l10n.phoneBotsStepLowDisk,
   'low_memory' => l10n.phoneBotsStepLowMemory,
+  'unsaved' => l10n.phoneBotsStepUnsaved,
   'vault_off' => l10n.phoneBotsStepVaultOff,
   'needs_network' => l10n.phoneBotsStepNeedsNetwork,
   'ci_red' => l10n.phoneBotsStepCiRed,

@@ -64,6 +64,8 @@ struct Resume {
     slow: Option<u32>,
     #[serde(default)]
     large: Option<u32>,
+    #[serde(default)]
+    round: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -317,10 +319,12 @@ impl Flow {
         if let Some(saved) = flow.load_resume() {
             flow.feedback = saved.feedback;
             flow.test = saved.test;
-            flow.waits = saved.waits;
-            flow.writing = saved.writing;
-            flow.bs.cut = flow.bs.cut.max(saved.cut);
-            flow.bs.limited = flow.bs.limited.max(saved.limited);
+            if saved.round == flow.round {
+                flow.writing = saved.writing;
+                flow.waits = saved.waits;
+                flow.bs.cut = flow.bs.cut.max(saved.cut);
+                flow.bs.limited = flow.bs.limited.max(saved.limited);
+            }
             flow.reviewed = saved.reviewed;
             flow.saves = saved.saves;
             flow.bs.slow = flow.bs.slow.max(saved.slow);
@@ -401,6 +405,7 @@ impl Flow {
             saves: self.saves,
             slow: self.bs.slow,
             large: self.large,
+            round: self.round,
         };
         let Ok(bytes) = serde_json::to_vec(&resume) else {
             return false;
@@ -453,7 +458,8 @@ impl Flow {
         if saved.is_err() {
             self.ctx.keep_reason("state_save");
         }
-        self.save_resume() || saved.is_ok()
+        self.save_resume();
+        saved.is_ok()
     }
 
     pub(crate) fn build_item(&self) -> BuildItem {
@@ -485,7 +491,7 @@ impl Flow {
     }
 
     pub(crate) fn step(&mut self, detail: Detail) {
-        self.waits = None;
+        self.succeeded();
         self.save_resume();
         self.apply(ItemEvent::Step(detail));
     }
@@ -583,18 +589,22 @@ impl Flow {
     }
 
     pub(crate) fn gated(&mut self, item: &WorkItem, pick: &ModelPick) -> Option<Next> {
+        let told = (self.knows(Detail::Budget), &*self.parts.notices);
         match gate(
             (&self.ctx, &self.cancel),
             item,
             &*self.parts.budget,
             pick,
-            &*self.parts.notices,
+            told,
         ) {
             Gated::Go { week_share } => {
                 self.bs.week_share = Some(week_share);
                 None
             }
-            Gated::Parked => Some(Next::Done(RecipeOutcome::Pass)),
+            Gated::Parked => {
+                self.remember(Detail::Budget);
+                Some(Next::Done(RecipeOutcome::Pass))
+            }
             Gated::Failed => Some(Next::Done(RecipeOutcome::Failed)),
         }
     }

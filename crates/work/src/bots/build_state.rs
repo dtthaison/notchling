@@ -124,6 +124,15 @@ impl BotStore {
         )?)
     }
 
+    pub fn queued_again_in(&self, project: &str) -> Result<u32, StoreError> {
+        Ok(self.lock().query_row(
+            "SELECT COUNT(*) FROM work_events e JOIN work_items w ON w.id = e.item
+             WHERE w.project = ?1 AND e.from_state = 'stuck' AND e.to_state = 'queued'",
+            params![project],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn branch_taken(&self, branch: &str, item: &str) -> Result<bool, StoreError> {
         Ok(self.lock().query_row(
             "SELECT EXISTS(SELECT 1 FROM work_items WHERE branch = ?1 AND id <> ?2)",
@@ -168,7 +177,8 @@ impl BotStore {
         }
         tx.execute(
             "UPDATE work_items SET writer_runs = 0, step_ups = 0, fix_rounds = 0,
-                 review_rounds = 0, ci_rounds = 0, check_ms = 0 WHERE id = ?1",
+                 review_rounds = 0, ci_rounds = 0, check_ms = 0, limited_runs = 0,
+                 cut_runs = 0, told_cause = NULL WHERE id = ?1",
             params![id],
         )?;
         tx.commit()?;

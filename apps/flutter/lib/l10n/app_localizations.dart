@@ -3245,6 +3245,12 @@ abstract class AppL10n {
   /// The step a build item is at, on its row and in its room.
   ///
   /// In en, this message translates to:
+  /// **'Couldn\'t save'**
+  String get phoneBotsStepUnsaved;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
   /// **'Vault is off'**
   String get phoneBotsStepVaultOff;
 

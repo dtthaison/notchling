@@ -271,6 +271,27 @@ fn a_test_path_stays_unless_it_holds_a_known_token() {
 }
 
 #[test]
+fn a_long_part_of_letters_and_digits_is_not_a_test_name() {
+    let mixed = "a1B2".repeat(4);
+    for held in [
+        format!("secret_store::{mixed}"),
+        format!("secret_store::{mixed}::reads"),
+        format!("token_shape::tests::{mixed}{mixed}"),
+    ] {
+        let (out, count) = scan::mask(&held);
+        assert!(count == 1 && !out.contains(&mixed), "{held} {out}");
+    }
+    for name in [
+        format!("secret_store::{}", &mixed[..15]),
+        "secret_store::reads_the_sha256_of_a_file".to_string(),
+        "secret_store::hides_a_value_of_2_lines".to_string(),
+        "token_shape::AnOldShapeWithNoDigits".to_string(),
+    ] {
+        assert_eq!(scan::mask(&name), (name.clone(), 0));
+    }
+}
+
+#[test]
 fn text_with_no_secret_is_stored_as_it_is_and_masks_nothing() {
     let (text, count) = scan::mask("max_tokens: 4096 and a plain line, token_count=1234");
     assert_eq!(count, 0);

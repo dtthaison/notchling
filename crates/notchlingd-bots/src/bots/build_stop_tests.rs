@@ -11,6 +11,16 @@ impl Rig {
         std::fs::write(self.dir.join("data/bots"), "in the way").unwrap();
     }
 
+    fn on_disk(&mut self) -> rusqlite::Connection {
+        let (item, dir) = (self.item(), self.dir.join("db"));
+        let store = BotStore::open(&dir).unwrap();
+        let repo = self.store.project_repo("proj").unwrap().unwrap();
+        store.set_project_repo(&repo).unwrap();
+        store.insert_item(&item).unwrap();
+        self.store = Arc::new(store);
+        rusqlite::Connection::open(dir.join(notchling_engine::store::DB_NAME)).unwrap()
+    }
+
     fn counted(&self, change: impl FnOnce(&mut BuildState)) {
         let mut state = self.store.build_state(ITEM).unwrap();
         change(&mut state);
@@ -185,13 +195,7 @@ fn a_cut_run_is_counted_in_the_row_too() {
 fn a_build_that_can_save_nothing_waits_and_starts_no_run() {
     let mut r = rig("unsaved");
     r.no_notes();
-    let (item, dir) = (r.item(), r.dir.join("db"));
-    let store = BotStore::open(&dir).unwrap();
-    let repo = r.store.project_repo("proj").unwrap().unwrap();
-    store.set_project_repo(&repo).unwrap();
-    store.insert_item(&item).unwrap();
-    r.store = Arc::new(store);
-    let db = rusqlite::Connection::open(dir.join(notchling_engine::store::DB_NAME)).unwrap();
+    let db = r.on_disk();
     db.execute_batch(
         "CREATE TRIGGER no_room BEFORE UPDATE OF writer_runs ON work_items
          BEGIN SELECT RAISE(FAIL, 'no room'); END;",
@@ -469,3 +473,6 @@ fn a_build_that_was_stopped_is_not_handed_over() {
         assert_eq!(r.told().len(), handed as usize, "{stopped}");
     }
 }
+
+#[path = "build_told_tests.rs"]
+mod told_tests;

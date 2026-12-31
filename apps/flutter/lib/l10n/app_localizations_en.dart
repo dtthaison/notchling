@@ -1918,6 +1918,9 @@ class AppL10nEn extends AppL10n {
   String get phoneBotsStepTooBig => 'Change too big';
 
   @override
+  String get phoneBotsStepUnsaved => 'Couldn\'t save';
+
+  @override
   String get phoneBotsStepVaultOff => 'Vault is off';
 
   @override

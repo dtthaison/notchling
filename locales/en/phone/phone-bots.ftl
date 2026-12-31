@@ -202,6 +202,9 @@ phone-bots-step-low-disk = The Mac's disk is nearly full
 phone-bots-step-low-memory = The Mac is short of memory
 
 # The step a build item is at, on its row and in its room.
+phone-bots-step-unsaved = Couldn't save
+
+# The step a build item is at, on its row and in its room.
 phone-bots-step-vault-off = Vault is off
 
 # The step a build item is at, on its row and in its room.

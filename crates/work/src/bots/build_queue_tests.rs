@@ -28,6 +28,8 @@ fn built(store: &BotStore, id: &str) {
                 check_ms: 9,
                 units: 1.5,
                 week_share: Some(0.2),
+                limited: 3,
+                cut: 2,
                 ..BuildState::default()
             },
         )
@@ -121,6 +123,31 @@ fn a_changed_issue_or_an_item_that_never_built_is_not_taken_up_again() {
     store.apply("plan", ItemEvent::Stop, 20, None).unwrap();
     assert!(!again(&store, "plan", PIN, 30), "no plan yet");
     assert_eq!(store.get_item("plan").unwrap().unwrap().state, State::Stuck);
+}
+
+#[test]
+fn an_item_queued_again_is_told_its_cause_again() {
+    let store = BotStore::in_memory_for_tests();
+    built(&store, "w");
+    let told = |at: i64, cause: &str| {
+        store.apply("w", ItemEvent::Park, at, None).unwrap();
+        let told = store.claim_park_cause("w", cause, at).unwrap();
+        assert!(!store.claim_park_cause("w", cause, at).unwrap());
+        store
+            .apply("w", ItemEvent::LimitReset, at + 1, None)
+            .unwrap();
+        told
+    };
+    assert!(told(10, "no_machine"));
+    assert!(!told(20, "no_machine"));
+    assert!(told(30, "low_disk"));
+    assert!(told(40, "no_machine"));
+    store.forget_park_cause("w").unwrap();
+    assert!(told(50, "no_machine"));
+
+    store.apply("w", ItemEvent::Stop, 60, None).unwrap();
+    assert!(again(&store, "w", PIN, 70));
+    assert!(told(80, "no_machine"));
 }
 
 #[test]

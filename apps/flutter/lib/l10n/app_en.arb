@@ -2659,6 +2659,10 @@
   "@phoneBotsStepTooBig": {
     "description": "The step a build item is at, on its row and in its room."
   },
+  "phoneBotsStepUnsaved": "Couldn't save",
+  "@phoneBotsStepUnsaved": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
   "phoneBotsStepVaultOff": "Vault is off",
   "@phoneBotsStepVaultOff": {
     "description": "The step a build item is at, on its row and in its room."

@@ -17,7 +17,7 @@ pub fn park(
     ctx: &RunCtx,
     cancel: &CancelToken,
     item: &WorkItem,
-    (detail, until): (Detail, i64),
+    (detail, until, known): (Detail, i64, bool),
     notices: &dyn BuildNotices,
 ) -> bool {
     if cancel.is_cancelled() {
@@ -36,7 +36,8 @@ pub fn park(
     if parked.is_err() {
         return false;
     }
-    if ctx.store.claim_park_notice(&item.id, now).unwrap_or(false) {
+    let claimed = ctx.store.claim_park_cause(&item.id, detail.as_str(), now);
+    if claimed.unwrap_or(!known) {
         if let Ok(Some(fresh)) = ctx.store.get_item(&item.id) {
             notices.told(&fresh, Told::Parked(detail));
         }
@@ -49,7 +50,7 @@ pub fn gate(
     item: &WorkItem,
     budget: &dyn Budget,
     pick: &ModelPick,
-    notices: &dyn BuildNotices,
+    (known, notices): (bool, &dyn BuildNotices),
 ) -> Gated {
     let now = ctx.clock.now_ms();
     let request = BudgetRequest {
@@ -77,7 +78,7 @@ pub fn gate(
         },
         Verdict::Wait { resets_at, .. } => {
             let until = resets_at.unwrap_or(now + BUDGET_PARK_MS);
-            if park(ctx, cancel, item, (Detail::Budget, until), notices) {
+            if park(ctx, cancel, item, (Detail::Budget, until, known), notices) {
                 Gated::Parked
             } else {
                 Gated::Failed

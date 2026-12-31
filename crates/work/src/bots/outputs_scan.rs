@@ -152,6 +152,8 @@ const TOKENS: [&str; 12] = [
     r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}",
 ];
 
+const RANDOM_PART: usize = 16;
+
 const BEARER: &str = r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{20,}";
 
 const ASSIGNED: &str = r#"(?i)(?P<name>"?[a-z0-9_-]*(?:api[_-]?key|secret|token|passw(?:or)?d|credential|private[_-]?key)[a-z0-9_-]*"?\s*[:=]\s*)(?P<value>"[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;{}\[\]]{8,})"#;
@@ -190,7 +192,14 @@ fn plain_path(name: &str, value: &str) -> bool {
         part.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
             && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     };
-    rest.split("::").all(word) && !table().inside.iter().any(|re| re.is_match(rest))
+    let random = |part: &str| {
+        part.len() >= RANDOM_PART
+            && !part.contains('_')
+            && part.chars().any(|c| c.is_ascii_alphabetic())
+            && part.chars().any(|c| c.is_ascii_digit())
+    };
+    rest.split("::").all(|part| word(part) && !random(part))
+        && !table().inside.iter().any(|re| re.is_match(rest))
 }
 
 fn assigned_value(caps: &Captures<'_>, count: &mut u32) -> String {

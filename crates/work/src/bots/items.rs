@@ -182,6 +182,36 @@ impl BotStore {
         Ok(changed == 1)
     }
 
+    pub fn claim_park_cause(&self, id: &str, cause: &str, now: i64) -> Result<bool, StoreError> {
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let told: Option<Option<String>> = tx
+            .query_row(
+                "SELECT told_cause FROM work_items
+                 WHERE id = ?1 AND state LIKE 'parked:%' AND notice_ms IS NULL",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(told) = told else {
+            return Ok(false);
+        };
+        tx.execute(
+            "UPDATE work_items SET notice_ms = ?2, told_cause = ?3 WHERE id = ?1",
+            params![id, now, cause],
+        )?;
+        tx.commit()?;
+        Ok(told.as_deref() != Some(cause))
+    }
+
+    pub fn forget_park_cause(&self, id: &str) -> Result<(), StoreError> {
+        self.lock().execute(
+            "UPDATE work_items SET told_cause = NULL WHERE id = ?1",
+            params![id],
+        )?;
+        Ok(())
+    }
+
     pub fn sweep(&self, now: i64) -> Result<Swept, StoreError> {
         let mut out = Swept::default();
         let stale = now - STALE_DAYS * DAY_MS;

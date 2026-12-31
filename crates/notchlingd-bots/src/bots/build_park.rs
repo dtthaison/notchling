@@ -1,6 +1,5 @@
 use super::{Flow, Next, CUT_RUNS_GIVEN_BACK};
 use crate::bots_build_budget::park;
-use crate::bots_build_notices::{BuildNotices, NoBuildNotices};
 use crate::bots_build_outside::{outside, PULL_CLOSED};
 use crate::bots_recipe::RecipeOutcome;
 use notchling_work::bots::publish::Failure;
@@ -21,6 +20,7 @@ impl Flow {
             return self.stuck_for(reason);
         }
         let Some(cause) = outside(reason) else {
+            let _ = self.ctx.store.forget_park_cause(&self.id);
             self.waits = Some(reason.to_string());
             self.save_resume();
             return Next::Done(self.ctx.failed(reason));
@@ -29,33 +29,37 @@ impl Flow {
         let Some(item) = self.item() else {
             return Next::Done(RecipeOutcome::Failed);
         };
-        let known = self.waits.as_deref() == Some(cause.detail.as_str());
-        let notices: &dyn BuildNotices = if known {
-            &NoBuildNotices
-        } else {
-            &*self.parts.notices
-        };
         let until = self.ctx.clock.now_ms() + cause.wait_ms;
-        if !self.park_until(&item, cause.detail, until, notices) {
+        if !self.park_until(&item, cause.detail, until) {
             return Next::Done(RecipeOutcome::Failed);
         }
-        if !known {
-            self.waits = Some(cause.detail.as_str().to_string());
-            if !self.save_resume() {
-                self.ctx.keep_reason(reason);
-            }
-        }
+        self.ctx.keep_reason(reason);
         Next::Done(RecipeOutcome::Pass)
     }
 
-    pub(super) fn park_until(
-        &self,
-        item: &WorkItem,
-        detail: Detail,
-        until: i64,
-        notices: &dyn BuildNotices,
-    ) -> bool {
-        park(&self.ctx, &self.cancel, item, (detail, until), notices)
+    pub(super) fn park_until(&mut self, item: &WorkItem, detail: Detail, until: i64) -> bool {
+        let wait = (detail, until, self.knows(detail));
+        let parked = park(&self.ctx, &self.cancel, item, wait, &*self.parts.notices);
+        if parked {
+            self.remember(detail);
+        }
+        parked
+    }
+
+    pub(super) fn knows(&self, detail: Detail) -> bool {
+        self.waits.as_deref() == Some(detail.as_str())
+    }
+
+    pub(super) fn remember(&mut self, detail: Detail) {
+        if !self.knows(detail) {
+            self.waits = Some(detail.as_str().to_string());
+            self.save_resume();
+        }
+    }
+
+    pub(super) fn succeeded(&mut self) {
+        self.waits = None;
+        let _ = self.ctx.store.forget_park_cause(&self.id);
     }
 
     pub(super) fn take_back_a_cut_run(&mut self) {

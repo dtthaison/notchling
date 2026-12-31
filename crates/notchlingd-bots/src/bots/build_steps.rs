@@ -239,6 +239,7 @@ impl Flow {
         self.writing = Some(step_up);
         if !self.save() {
             self.writing = None;
+            self.save_resume();
             return self.not_done(UNSAVED);
         }
         let step = if mode == Detail::Writing {
@@ -394,10 +395,10 @@ impl Flow {
         }
     }
 
-    fn park_for(&self, detail: Detail) -> Next {
+    fn park_for(&mut self, detail: Detail) -> Next {
         if let Some(item) = self.item() {
             let until = self.ctx.clock.now_ms() + crate::bots_build_budget::BUDGET_PARK_MS;
-            self.park_until(&item, detail, until, &*self.parts.notices);
+            self.park_until(&item, detail, until);
         }
         Next::Done(RecipeOutcome::Pass)
     }
@@ -603,6 +604,7 @@ impl Flow {
             Ok(done) => done,
             Err(failure) => return self.review_failed(item, failure.reason),
         };
+        self.succeeded();
         let changes = reviewed.verdict == ReviewVerdict::Changes;
         self.proof.review = ProofReview {
             head,
@@ -653,7 +655,7 @@ impl Flow {
             }
             "limit" | "capped" | "no_pick" => {
                 let until = self.ctx.clock.now_ms() + crate::bots_build_budget::BUDGET_PARK_MS;
-                self.park_until(item, Detail::Budget, until, &*self.parts.notices);
+                self.park_until(item, Detail::Budget, until);
                 Next::Done(RecipeOutcome::Pass)
             }
             "unparsable" | "walled" => self.needs_you(Detail::ReviewSplit),
