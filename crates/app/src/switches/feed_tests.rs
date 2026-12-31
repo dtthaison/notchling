@@ -274,7 +274,7 @@ struct Up(Arc<AtomicBool>);
 impl Transport for Up {
     fn call(&self, op: &str, _: Value) -> Result<Value, ClientError> {
         if !self.0.load(Ordering::SeqCst) {
-            return Err(ClientError::Closed);
+            return Err(ClientError::NotRunning(std::io::ErrorKind::NotFound.into()));
         }
         Ok(match op {
             "daemon.status" => json!({"acting": true}),

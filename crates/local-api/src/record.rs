@@ -6,10 +6,10 @@ use notchling_events::kinds::agents::AgentCalled;
 use notchling_events::kinds::choices::{AgentResult, CallerTier, FailWhy, SwitchName};
 use notchling_events::kinds::diagnostics::{CallResult, OpCalled, OpFailed};
 use notchling_events::kinds::security::{
-    ApiRefused, ApiUnknownPeer, ApiUnserved, PeerWhy, RefusedWhy, UnservedWhy,
+    ApiDescriptorLost, ApiRefused, ApiUnknownPeer, ApiUnserved, PeerWhy, RefusedWhy, UnservedWhy,
 };
 use notchling_events::spec::Outcome;
-use notchling_events::{Count, Event, Exe, Hex, Kind, Millis, Op, Ref};
+use notchling_events::{Count, Event, Exe, Hex, Kind, Listing, Millis, Op, Ref};
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -29,6 +29,10 @@ pub(crate) fn caller_tier(tier: Tier) -> CallerTier {
 
 fn exe_of(peer: Option<&Path>) -> Option<Exe> {
     peer.map(Exe::from_path)
+}
+
+fn code_of(code: Option<i32>) -> Option<Count> {
+    code.and_then(|code| u64::try_from(code).ok()).map(Count)
 }
 
 fn millis(elapsed: Duration) -> Millis {
@@ -110,12 +114,28 @@ impl Shared {
             &ApiUnserved {
                 why: tell.why,
                 closed: Count(tell.closed),
-                os_error: tell
-                    .os_error
-                    .and_then(|code| u64::try_from(code).ok())
-                    .map(Count),
+                os_error: code_of(tell.os_error),
                 open: Count(seats.open),
                 limit: Count(seats.limit),
+            },
+            Outcome::Failed,
+        );
+    }
+
+    pub(crate) fn descriptor_lost(&self, number: i32, error: &std::io::Error, still_ours: bool) {
+        if !self.unserved.lost(Instant::now()) {
+            return;
+        }
+        let table = crate::trace::table();
+        let threads = crate::trace::threads();
+        self.push_event(
+            &ApiDescriptorLost {
+                descriptor: Count(u64::try_from(number).unwrap_or(0)),
+                os_error: code_of(error.raw_os_error()),
+                still_ours,
+                open: table.open.map(Count),
+                free: Listing::of_numbers(&table.free),
+                threads: Listing::of_names(threads.iter().map(String::as_str)),
             },
             Outcome::Failed,
         );

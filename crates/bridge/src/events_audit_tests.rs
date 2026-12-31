@@ -109,6 +109,23 @@ fn every_event_has_the_phone_as_its_actor() {
 }
 
 #[test]
+fn a_link_the_system_broke_is_recorded_as_the_daemons_own() {
+    let (catch, audit) = rig();
+    audit.link_broke(Break {
+        count: 3,
+        os_error: Some(9),
+    });
+    let seen = catch.seen.lock().unwrap();
+    let (event, scope) = &seen[0];
+    assert_eq!(event.spec.name, "link.broken");
+    assert_eq!(text(event, "with").as_deref(), Some("phone"));
+    assert_eq!(text(event, "count").as_deref(), Some("3"));
+    assert_eq!(text(event, "os_error").as_deref(), Some("9"));
+    assert_eq!(event.outcome.name(), "failed");
+    assert!(scope.actor.is_none(), "no phone did this");
+}
+
+#[test]
 fn phone_message_text_never_written() {
     let (catch, audit) = rig();
     audit.append(entry("message"));

@@ -1,10 +1,11 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use notchling_engine::sessions::Agent;
 use notchling_local_api::{ops, topics, Client, ClientError, ClientKind, ConnectOptions};
 use serde_json::Value;
 
 use super::others::{self, FirstList, Others};
+use super::recovery::Recovery;
 use super::{held_change, now_ms, remote_codex, remote_shells, split_remote, SourceConfig};
 use crate::chat::asks::{self, AskFeed};
 use crate::chat::outbox::OutboxFeed;
@@ -51,9 +52,16 @@ pub(super) fn list(client: &mut Client) -> Result<Option<Rows>, ClientError> {
     }))
 }
 
+fn not_started(error: ClientError) -> ClientError {
+    match error {
+        ClientError::Timeout => ClientError::NotRunning(std::io::ErrorKind::TimedOut.into()),
+        other => other,
+    }
+}
+
 pub(super) fn connect(
     config: &SourceConfig,
-    last_start: &mut Option<Instant>,
+    recovery: &mut Recovery,
 ) -> Result<Connected, ClientError> {
     let options = ConnectOptions {
         check_server: config.check_server,
@@ -61,12 +69,11 @@ pub(super) fn connect(
     };
     let open = || Client::connect_with(&config.socket, ClientKind::App, &config.version, &options);
     let mut client = match open() {
-        Err(ClientError::NotRunning(_))
-            if config.start.is_some() && config.backoff.may_start(*last_start) =>
-        {
-            *last_start = Some(Instant::now());
+        Err(ClientError::NotRunning(_)) if recovery.may_start(config) => {
             if let Some(start) = &config.start {
-                start(&config.socket)?;
+                let made = start(&config.socket);
+                recovery.started(&made);
+                made.map_err(not_started)?;
             }
             open()?
         }

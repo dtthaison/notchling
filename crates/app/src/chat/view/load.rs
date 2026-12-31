@@ -640,6 +640,12 @@ impl ChatView {
             self.phone_dot = dot;
             self.redraw_chrome(cx);
         }
+        let acts = self.acts_in(cx);
+        let acting = (acts.acting(), acts.slow());
+        if acting != self.acting_shown {
+            self.acting_shown = acting;
+            self.redraw_chrome(cx);
+        }
         if let Some((_, batches)) = &self.watch {
             while batches.try_recv().is_ok() {
                 self.gate.changed();

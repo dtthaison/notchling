@@ -23,6 +23,8 @@ const HELLO: &[u8] =
 const FOLLOW: &[u8] =
     b"{\"id\":2,\"op\":\"events.subscribe\",\"args\":{\"topics\":[\"sessions\"]}}\n";
 
+const PANIC: &[u8] = b"{\"id\":3,\"op\":\"panic\",\"args\":{}}\n";
+
 type Step = fn(&mut UnixStream);
 
 const HALF_A_MINUTE: Duration = Duration::from_millis(600);
@@ -435,6 +437,25 @@ fn a_daemon_that_closes_every_connection_serves_nobody_until_one_is_served() {
 }
 
 #[test]
+fn a_daemon_that_answers_hello_and_nothing_else_serves_nobody() {
+    let run = start();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !run.handle.serves_nobody() {
+        assert!(Instant::now() < deadline, "{} closed", run.unserved());
+        let mut stream = run.raw();
+        say(&mut stream, HELLO);
+        hear(&mut stream);
+        say(&mut stream, PANIC);
+        hear(&mut stream);
+        run.wait_for_seats(0);
+        std::thread::sleep(HALF_A_MINUTE / 20);
+    }
+    assert_eq!(run.told(), ["failed"]);
+    run.still_serves("a request is answered");
+    assert!(!run.handle.serves_nobody());
+}
+
+#[test]
 fn full_slots_are_told_and_a_daemon_full_of_live_clients_goes_on() {
     let run = start_with(4, 1);
     let mut held = Vec::new();
@@ -508,14 +529,16 @@ fn a_server_that_stops_tells_every_close_it_had_not_told_yet() {
 }
 
 #[test]
-fn a_panic_before_the_first_reply_is_told_and_one_after_it_is_not() {
+fn a_panic_is_told_until_a_request_after_hello_was_answered() {
     let run = start();
     let mut stream = run.raw();
     say(&mut stream, HELLO);
     hear(&mut stream);
-    say(&mut stream, b"{\"id\":3,\"op\":\"panic\",\"args\":{}}\n");
+    say(&mut stream, FOLLOW);
     hear(&mut stream);
-    run.all_given_back("a panic after the first reply");
+    say(&mut stream, PANIC);
+    hear(&mut stream);
+    run.all_given_back("a panic after a request was answered");
     assert_eq!(run.unserved(), 0);
     run.handler.panics_at_hello.store(true, Ordering::SeqCst);
     assert!(run.closed_at_once());

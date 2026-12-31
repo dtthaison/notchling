@@ -77,6 +77,7 @@ impl Driver {
         }
         let events = Arc::new(Events {
             tx: self.tx.clone(),
+            breaks: self.breaks.clone(),
         });
         match self.net.transport.listen(self.setup.port, events) {
             Ok(listener) => {
@@ -108,7 +109,10 @@ impl Driver {
         }
         let transport = self.net.transport.clone();
         let tx = self.tx.clone();
-        let events = Arc::new(Events { tx: tx.clone() });
+        let events = Arc::new(Events {
+            tx: tx.clone(),
+            breaks: self.breaks.clone(),
+        });
         let spawned = std::thread::Builder::new()
             .name("cluster-dial".into())
             .spawn(move || {

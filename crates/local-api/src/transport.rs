@@ -52,6 +52,17 @@ pub fn connect_at_once(path: &Path) -> io::Result<Stream> {
 }
 
 #[cfg(unix)]
+pub(crate) fn number(listener: &Listener) -> i32 {
+    use std::os::fd::AsRawFd;
+    listener.as_raw_fd()
+}
+
+#[cfg(not(unix))]
+pub(crate) fn number(listener: &Listener) -> i32 {
+    match *listener {}
+}
+
+#[cfg(unix)]
 pub fn is_socket(path: &Path) -> io::Result<bool> {
     use std::os::unix::fs::FileTypeExt;
     Ok(std::fs::symlink_metadata(path)?.file_type().is_socket())
@@ -87,6 +98,21 @@ mod pipe {
             match *self {}
         }
         pub fn shutdown(&self, _: std::net::Shutdown) -> io::Result<()> {
+            match *self {}
+        }
+    }
+
+    impl notchling_platform::waiting::Socket for Stream {
+        fn number(&self) -> Option<i32> {
+            match *self {}
+        }
+        fn far_end(&self) -> Option<std::net::SocketAddr> {
+            match *self {}
+        }
+        fn set_nonblocking(&self, _: bool) -> io::Result<()> {
+            match *self {}
+        }
+        fn set_timeout(&self, _: notchling_platform::waiting::For, _: Duration) -> io::Result<()> {
             match *self {}
         }
     }

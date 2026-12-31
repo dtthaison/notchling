@@ -31,5 +31,6 @@ libc.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 libc.workspace = true
 notchling-engine = { path = "../engine", features = ["testkit", "test-words"] }
+notchling-platform = { path = "../platform", features = ["testkit"] }
 rcgen.workspace = true
 tungstenite = { version = "0.27", default-features = false, features = ["handshake"] }

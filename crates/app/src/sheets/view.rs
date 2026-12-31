@@ -66,11 +66,15 @@ pub struct Acts {
 
 impl Acts {
     pub fn acting(&self) -> Acting {
-        let attached = self
-            .sessions
-            .as_ref()
-            .is_some_and(|s| s.view().link == Link::Daemon);
-        self.actions.acting(attached)
+        self.actions.acting_over(self.link())
+    }
+
+    pub fn slow(&self) -> bool {
+        self.actions.slow_over(self.link())
+    }
+
+    fn link(&self) -> Option<Link> {
+        self.sessions.as_ref().map(|s| s.link())
     }
 }
 

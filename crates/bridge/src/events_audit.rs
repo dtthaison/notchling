@@ -5,9 +5,11 @@ use notchling_events::kinds::choices::ItemAction;
 use notchling_events::kinds::phone::{
     PairAction, PhoneActed, PhoneAnswerResult, PhoneAnswered, PhoneOp, PhonePaired,
 };
+use notchling_events::kinds::security::{LinkBroken, LinkWith};
 use notchling_events::scope::{self, Scope};
 use notchling_events::spec::Outcome;
 use notchling_events::{Count, Device, Emit, Event, Ref};
+use notchling_platform::waiting::Break;
 use std::sync::Arc;
 
 pub struct EventsAudit {
@@ -113,6 +115,21 @@ impl Audit for EventsAudit {
             }),
         };
         scope.run(|| self.emit.push(event));
+    }
+
+    fn link_broke(&self, broke: Break) {
+        self.emit.push(Event::new(
+            &LinkBroken {
+                with: LinkWith::Phone,
+                count: Count(broke.count),
+                os_error: broke
+                    .os_error
+                    .and_then(|n| u64::try_from(n).ok())
+                    .map(Count),
+            },
+            Outcome::Failed,
+            (self.now)(),
+        ));
     }
 }
 

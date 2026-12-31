@@ -1,5 +1,6 @@
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub(crate) mod sealed {
@@ -8,6 +9,7 @@ pub(crate) mod sealed {
 
 pub const UNKNOWN: &str = "unknown";
 pub const LIST_MAX: usize = 16;
+pub const LISTING_MAX: usize = 1_500;
 pub const ERROR_CODES: [&str; 8] = [
     "bad_request",
     "unknown_op",
@@ -170,6 +172,7 @@ token_type! {
     CodeLoc = "code_loc";
     Seal = "seal";
     Hex = "hex";
+    Listing = "listing";
 }
 
 impl Version {
@@ -258,6 +261,50 @@ impl Hex {
             text.push('0');
         }
         Hex(text.into())
+    }
+}
+
+impl Listing {
+    fn joined(parts: impl Iterator<Item = String>) -> Listing {
+        let mut text = String::new();
+        for part in parts {
+            if text.len() + part.len() + 1 > LISTING_MAX {
+                break;
+            }
+            if !text.is_empty() {
+                text.push(',');
+            }
+            text.push_str(&part);
+        }
+        Listing(text.into())
+    }
+
+    pub fn of_numbers(numbers: &[u64]) -> Listing {
+        let mut runs: Vec<(u64, u64)> = Vec::new();
+        for n in numbers.iter().copied().collect::<BTreeSet<u64>>() {
+            match runs.last_mut() {
+                Some((_, last)) if last.checked_add(1) == Some(n) => *last = n,
+                _ => runs.push((n, n)),
+            }
+        }
+        Listing::joined(runs.into_iter().map(|(first, last)| match first == last {
+            true => first.to_string(),
+            false => format!("{first}-{last}"),
+        }))
+    }
+
+    pub fn of_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Listing {
+        let mut counts: BTreeMap<Box<str>, u64> = BTreeMap::new();
+        for name in names {
+            let name = token(name, 64, |c| {
+                c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')
+            });
+            *counts.entry(name).or_default() += 1;
+        }
+        Listing::joined(counts.into_iter().map(|(name, count)| match count {
+            1 => name.into(),
+            _ => format!("{name}:{count}"),
+        }))
     }
 }
 

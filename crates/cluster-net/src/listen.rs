@@ -1,7 +1,8 @@
-use crate::link::{await_ack, handshake, send_ack, start, Open};
+use crate::link::{await_ack, handshake, line, send_ack, start, Open};
 use crate::tls::SERVER_NAME;
 use crate::{allowed, client_config, server_config, Conn, Error, Identity, LinkEvents, Listener};
 use crate::{Pins, Transport};
+use notchling_platform::ours::{Listening, Ours};
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -79,7 +80,7 @@ impl Transport for TcpTls {
             }
             let mut stream =
                 match TcpStream::connect_timeout(&SocketAddr::new(ip, port), CONNECT_WAIT) {
-                    Ok(stream) => stream,
+                    Ok(stream) => line(Ours::new(stream), events.as_ref())?,
                     Err(e) => {
                         last = Error::Io(e);
                         continue;
@@ -124,9 +125,9 @@ impl Transport for TcpTls {
         let mut bound = Vec::new();
         let mut threads = Vec::new();
         for ip in self.bind_ips() {
-            let listener = TcpListener::bind(SocketAddr::new(ip, port))?;
-            listener.set_nonblocking(true)?;
-            bound.push(listener.local_addr()?);
+            let listener = bind(SocketAddr::new(ip, port))?;
+            let at = listener.local_addr()?;
+            bound.push(at);
             let accept = Accept {
                 config: config.clone(),
                 pins: self.pins.clone(),
@@ -138,7 +139,7 @@ impl Transport for TcpTls {
             threads.push(
                 std::thread::Builder::new()
                     .name("cluster-accept".into())
-                    .spawn(move || accept.run(listener, &stop))?,
+                    .spawn(move || accept.run(listener, at, &stop))?,
             );
         }
         Ok(Listener::new(
@@ -153,6 +154,12 @@ impl Transport for TcpTls {
     }
 }
 
+fn bind(at: SocketAddr) -> std::io::Result<TcpListener> {
+    let listener = TcpListener::bind(at)?;
+    listener.set_nonblocking(true)?;
+    Ok(listener)
+}
+
 struct Accept {
     config: Arc<rustls::ServerConfig>,
     pins: Pins,
@@ -162,15 +169,19 @@ struct Accept {
 }
 
 impl Accept {
-    fn run(self, listener: TcpListener, stop: &AtomicBool) {
+    fn run(self, listener: TcpListener, at: SocketAddr, stop: &AtomicBool) {
+        let mut listening = Listening::new(listener);
         while !stop.load(Ordering::SeqCst) {
-            let (stream, peer) = match listener.accept() {
-                Ok(pair) => pair,
+            let (stream, peer) = match listening.accept(|l| l.accept(), || bind(at)) {
+                Ok((stream, peer)) => (Ours::new(stream), peer),
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
                     std::thread::sleep(ACCEPT_POLL);
                     continue;
                 }
-                Err(_) => {
+                Err(e) => {
+                    if let Some(breaks) = self.events.breaks() {
+                        breaks.note(&e);
+                    }
                     std::thread::sleep(ACCEPT_POLL * 4);
                     continue;
                 }
@@ -196,12 +207,12 @@ impl Accept {
 }
 
 fn serve_one(
-    mut stream: TcpStream,
+    stream: Ours<TcpStream>,
     config: Arc<rustls::ServerConfig>,
     pins: Pins,
     events: Arc<dyn LinkEvents>,
 ) -> Result<(), Error> {
-    stream.set_nonblocking(false)?;
+    let mut stream = line(stream, events.as_ref())?;
     let mut conn: rustls::Connection = rustls::ServerConnection::new(config)?.into();
     let peer_fp = handshake(&mut conn, &mut stream)?;
     let Some(slot) = pins.admit(&peer_fp) else {

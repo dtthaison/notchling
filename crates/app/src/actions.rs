@@ -1,6 +1,6 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use notchling_engine::cost_profile::probe;
 use notchling_engine::tools::agy_sidecar::deliver::START_CALL_WITHIN;
@@ -11,7 +11,9 @@ use serde_json::{json, Value};
 
 use crate::acting::{self, ops, Acting, AskAnswer, Request};
 use crate::chat::data::DataRoot;
+use crate::session_source::Link;
 use crate::switches::restart::{Area, RestartNotice, Said};
+use crate::unanswered::Unanswered;
 
 pub trait Transport: Send + Sync {
     fn call(&self, op: &str, args: Value) -> Result<Value, ClientError>;
@@ -179,6 +181,7 @@ impl SendFailure {
 pub struct Actions {
     transport: Option<Box<dyn Transport>>,
     said: Mutex<Acting>,
+    unanswered: Mutex<Unanswered>,
     restart: Option<Arc<RestartNotice>>,
 }
 
@@ -187,6 +190,7 @@ impl Actions {
         Actions {
             transport: Some(transport),
             said: Mutex::new(Acting::Off),
+            unanswered: Mutex::default(),
             restart: None,
         }
     }
@@ -200,6 +204,7 @@ impl Actions {
         Actions {
             transport: None,
             said: Mutex::new(acting),
+            unanswered: Mutex::default(),
             restart: None,
         }
     }
@@ -229,20 +234,59 @@ impl Actions {
         }
     }
 
+    pub fn acting_over(&self, link: Option<Link>) -> Acting {
+        let attached = link.is_some_and(Link::attached);
+        let broke = attached && self.unanswered().restarting(Instant::now());
+        match self.transport {
+            Some(_) if broke || link == Some(Link::Restarting) => Acting::Restarting,
+            _ => self.acting(attached),
+        }
+    }
+
+    pub fn slow_over(&self, link: Option<Link>) -> bool {
+        let slow = match link {
+            Some(Link::Slow) => !self.unanswered().broke(),
+            Some(Link::Daemon) => self.unanswered().slow(),
+            _ => false,
+        };
+        slow && self.transport.is_some()
+    }
+
+    pub fn asks_again(&self) -> bool {
+        let turned_off = self.transport.is_some() && self.said() == Acting::Detached;
+        turned_off || self.unanswered().asks_again(Instant::now())
+    }
+
+    fn after(&self, error: &ClientError) -> Option<Acting> {
+        let closed = acting::is_closed(error) || acting::is_refused(error);
+        let only_once = closed && !self.unanswered().broke();
+        acting::after_error(error).filter(|_| !only_once)
+    }
+
+    fn unanswered(&self) -> MutexGuard<'_, Unanswered> {
+        self.unanswered.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn call(&self, transport: &dyn Transport, op: &str, args: Value) -> Result<Value, ClientError> {
+        let answer = transport.call(op, args);
+        self.unanswered().note(&answer, Instant::now());
+        answer
+    }
+
     pub fn refresh(&self) -> Acting {
         let Some(transport) = &self.transport else {
             return self.said();
         };
-        let now = match transport.call(ops::DAEMON_STATUS, json!({})) {
+        let now = match self.call(transport.as_ref(), ops::DAEMON_STATUS, json!({})) {
             Ok(status) => acting::from_status(&status),
-            Err(e) => acting::after_error(&e).unwrap_or_else(|| self.said()),
+            Err(e) => self.after(&e).unwrap_or_else(|| self.said()),
         };
         self.set(now);
         if let Some(notice) = &self.restart {
             let said = match now {
                 Acting::On => Said::On,
                 Acting::Off => Said::Off,
-                Acting::Detached => Said::Detached,
+                Acting::Detached | Acting::Restarting => Said::Detached,
             };
             notice.observe(Area::Acting, said);
         }
@@ -262,7 +306,7 @@ impl Actions {
         } else {
             json!({ "on": on })
         };
-        match transport.call(ops::SETTINGS_SET_ACTING, args) {
+        match self.call(transport.as_ref(), ops::SETTINGS_SET_ACTING, args) {
             Ok(reply) => {
                 let now = acting::from_status(&reply);
                 self.set(now);
@@ -272,7 +316,7 @@ impl Actions {
                 Ok(now)
             }
             Err(e) => {
-                if let Some(acting) = acting::after_error(&e) {
+                if let Some(acting) = self.after(&e) {
                     self.set(acting);
                 }
                 Err(acting::failure_message(e))
@@ -294,10 +338,9 @@ impl Actions {
         if let Some(message) = said.message() {
             return Err(SendFailure::said(message));
         }
-        transport
-            .call(request.op, request.args.clone())
+        self.call(transport.as_ref(), request.op, request.args.clone())
             .map_err(|e| {
-                if let Some(acting) = acting::after_error(&e) {
+                if let Some(acting) = self.after(&e) {
                     self.set(acting);
                 }
                 match e {
@@ -324,15 +367,14 @@ impl Actions {
                 Acting::Detached.message().unwrap_or_default(),
             ));
         };
-        transport
-            .call(request.op, request.args.clone())
+        self.call(transport.as_ref(), request.op, request.args.clone())
             .map_err(|e| match e {
                 ClientError::Api(api) => SendFailure {
                     message: api.message,
                     data: api.data,
                 },
                 other => {
-                    if let Some(Acting::Detached) = acting::after_error(&other) {
+                    if let Some(Acting::Detached) = self.after(&other) {
                         self.set(Acting::Detached);
                     }
                     SendFailure::said(&acting::failure_message(other))
@@ -344,10 +386,9 @@ impl Actions {
         let Some(transport) = &self.transport else {
             return Err(Acting::Detached.message().unwrap_or_default().to_owned());
         };
-        transport
-            .call(request.op, request.args.clone())
+        self.call(transport.as_ref(), request.op, request.args.clone())
             .map_err(|e| {
-                if let Some(Acting::Detached) = acting::after_error(&e) {
+                if let Some(Acting::Detached) = self.after(&e) {
                     self.set(Acting::Detached);
                 }
                 acting::failure_message(e)
@@ -358,8 +399,7 @@ impl Actions {
         let Some(transport) = &self.transport else {
             return Err(CommandsError::Unavailable);
         };
-        transport
-            .call(request.op, request.args.clone())
+        self.call(transport.as_ref(), request.op, request.args.clone())
             .map_err(|error| match error {
                 ClientError::Api(api) if api.code == notchling_local_api::ErrorCode::UnknownOp => {
                     CommandsError::Unsupported
@@ -375,7 +415,7 @@ impl Actions {
                     CommandsError::NotLoaded
                 }
                 other => {
-                    if let Some(Acting::Detached) = acting::after_error(&other) {
+                    if let Some(Acting::Detached) = self.after(&other) {
                         self.set(Acting::Detached);
                     }
                     CommandsError::Unavailable
@@ -788,7 +828,8 @@ mod tests {
 
     #[test]
     fn a_daemon_that_went_away_detaches() {
-        let (actions, _) = fake(|_| Err(ClientError::Closed));
+        let (actions, _) =
+            fake(|_| Err(ClientError::NotRunning(std::io::ErrorKind::NotFound.into())));
         assert_eq!(actions.refresh(), Acting::Detached);
         assert!(actions.send(&Request::stop("s1")).is_err());
     }
@@ -814,6 +855,7 @@ mod tests {
         assert_eq!(actions.acting(true), Acting::Off);
         let (gone, _) = fake(|_| Err(ClientError::Closed));
         assert!(gone.read(&read).is_err());
+        assert!(gone.read(&read).is_err());
         assert_eq!(gone.acting(true), Acting::Detached);
         assert!(Actions::fixed(Acting::On).read(&read).is_err());
     }
@@ -837,3 +879,7 @@ mod tests {
 #[cfg(test)]
 #[path = "actions_busy_tests.rs"]
 mod busy_tests;
+
+#[cfg(test)]
+#[path = "actions_restarting_tests.rs"]
+mod restarting_tests;
