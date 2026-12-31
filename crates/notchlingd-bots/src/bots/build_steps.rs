@@ -59,7 +59,21 @@ fn clipped(text: &str) -> String {
     text.chars().take(FEEDBACK_MAX).collect()
 }
 
-fn check_manifest(
+pub(crate) fn main_check(flavor: Flavor) -> CheckKind {
+    match flavor {
+        Flavor::Docs => CheckKind::Docs,
+        Flavor::Bug | Flavor::Feature => CheckKind::Full,
+    }
+}
+
+pub(crate) fn checks_for(kind: CheckKind, paths: &[String]) -> Vec<CheckKind> {
+    let phone = paths.iter().any(|p| p.starts_with("apps/flutter/"));
+    let mut kinds = vec![kind];
+    kinds.extend(phone.then_some(CheckKind::Flutter));
+    kinds
+}
+
+pub(crate) fn check_manifest(
     item: &BuildItem,
     state: &BuildState,
     attempt: u32,
@@ -542,16 +556,8 @@ impl Flow {
         };
         let skip = self.flavor == Flavor::Docs && docs_only(&stat.paths);
         if !skip {
-            let kind = if self.flavor == Flavor::Docs {
-                CheckKind::Docs
-            } else {
-                CheckKind::Full
-            };
-            let mut kinds = vec![kind];
-            if stat.paths.iter().any(|p| p.starts_with("apps/flutter/")) {
-                kinds.push(CheckKind::Flutter);
-            }
-            let (node, result) = match self.run_checks(kinds) {
+            let kind = main_check(self.flavor);
+            let (node, result) = match self.run_checks(checks_for(kind, &stat.paths)) {
                 Ok(done) => done,
                 Err(next) => return next,
             };
@@ -792,6 +798,20 @@ impl Flow {
 mod tests {
     use super::*;
     use crate::bots_build_ports::TestKind;
+
+    #[test]
+    fn a_change_asks_for_the_full_check_and_a_phone_change_for_the_phones_too() {
+        let paths = |path: &str| vec!["docs/a.md".to_string(), path.to_string()];
+        let asked = |flavor, path| checks_for(main_check(flavor), &paths(path));
+        let of_a_crate = "crates/locale/Cargo.toml";
+        assert_eq!(asked(Flavor::Bug, of_a_crate), [CheckKind::Full]);
+        assert_eq!(asked(Flavor::Feature, of_a_crate), [CheckKind::Full]);
+        assert_eq!(asked(Flavor::Docs, of_a_crate), [CheckKind::Docs]);
+        assert_eq!(
+            asked(Flavor::Feature, "apps/flutter/lib/main.dart"),
+            [CheckKind::Full, CheckKind::Flutter]
+        );
+    }
 
     #[test]
     fn repro_and_full_checks_have_distinct_safe_jobs_and_valid_manifests() {

@@ -6,13 +6,13 @@ use notchling_work::bots::outputs::OutputQuery;
 use notchling_work::checks::bot_box::boxed_in;
 use std::os::unix::fs::PermissionsExt;
 
-struct Tiny {
+pub(super) struct Tiny {
     here: Arc<MacChecks>,
     store: Arc<BotStore>,
     outputs: Arc<OutputStore>,
-    home: PathBuf,
-    repo: PathBuf,
-    base: String,
+    pub(super) home: PathBuf,
+    pub(super) repo: PathBuf,
+    pub(super) base: String,
     root: PathBuf,
 }
 
@@ -46,7 +46,7 @@ fn locked(name: &str, needs: &str) -> String {
     format!("\n[[package]]\nname = \"{name}\"\nversion = \"0.1.0\"\n{needs}")
 }
 
-fn tiny(tag: &str) -> Tiny {
+pub(super) fn tiny(tag: &str) -> Tiny {
     let dir = std::fs::canonicalize(temp(tag)).unwrap();
     let home = dir.join("home");
     let bin = home.join(".cargo/bin");

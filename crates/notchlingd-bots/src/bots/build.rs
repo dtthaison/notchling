@@ -656,6 +656,8 @@ impl Flow {
 mod park;
 #[path = "build_steps.rs"]
 mod steps;
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) use steps::{check_manifest, checks_for, main_check};
 
 #[cfg(test)]
 #[path = "build_tests.rs"]

@@ -12,6 +12,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 #[path = "checks_here_run_tests.rs"]
 mod run_tests;
 
+#[cfg(target_os = "macos")]
+#[path = "checks_here_try_tests.rs"]
+mod try_tests;
+
 #[path = "checks_here_trouble_tests.rs"]
 mod trouble_tests;
 
