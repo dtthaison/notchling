@@ -82,6 +82,13 @@ impl ClaudeAccounts {
         Ok(live.and_then(|l| l.object("claudeAiOauth")))
     }
 
+    pub fn main_emptied(&self, id: &str) -> bool {
+        self.main_holds(id)
+            && self
+                .live_login()
+                .is_ok_and(|login| !login.as_ref().is_some_and(holds_token))
+    }
+
     pub(super) fn signed_in_as(&self, oauth: &Login) -> Result<SignedInAs, AccountError> {
         let unreadable = || err("Signed in, but couldn't read the account's profile. Try again.");
         let access = access_token(oauth).ok_or_else(unreadable)?;

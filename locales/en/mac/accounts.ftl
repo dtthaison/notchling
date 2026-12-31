@@ -403,6 +403,9 @@ accounts-move-all-restarted = The sessions it had stopped were started again in 
 # Follows the reason Move All did nothing, when a session it had stopped couldn't be started again. $names is a comma-separated list of session names.
 accounts-move-all-stay-stopped = These are stopped and couldn't be started again: { $names }. Resume them in Chat.
 
+# Why a Claude Code lane was not closed or given another account: the login in it couldn't be saved. $lane is the lane's name. "Log In" is the button on the account's row. /login is a { -brand-claude-code } command, typed in a session of that lane, and isn't translated.
+accounts-lane-login-kept = The { $lane } lane's login couldn't be saved (it may be signed in to another account), so the lane was left as it is. Use Log In on that account, or run /login in the lane.
+
 # Why a session move, Move All or removing a lane did not start: another one, or the restart of a session it would touch, is still running.
 accounts-sessions-moving = Another session move or restart is still running. Try again in a moment.
 

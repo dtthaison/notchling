@@ -45,6 +45,7 @@ pub struct ClaudeLimits {
     errors: Mutex<HashMap<String, String>>,
     expired: Mutex<HashMap<String, bool>>,
     unknown: Mutex<BTreeSet<String>>,
+    reads_fine: Mutex<BTreeSet<String>>,
     renewal: Mutex<HashMap<String, (RenewState, f64)>>,
     asked_sign_in: Mutex<HashMap<String, f64>>,
     rechecks: Mutex<HashMap<String, Recheck>>,
@@ -117,6 +118,7 @@ impl ClaudeLimits {
             errors: Mutex::new(HashMap::new()),
             expired: Mutex::new(HashMap::new()),
             unknown: Mutex::new(BTreeSet::new()),
+            reads_fine: Mutex::new(BTreeSet::new()),
             renewal: Mutex::new(HashMap::new()),
             asked_sign_in: Mutex::new(HashMap::new()),
             rechecks: Mutex::new(HashMap::new()),
@@ -148,6 +150,11 @@ impl ClaudeLimits {
 
     fn in_use(&self, id: &str) -> bool {
         self.store.main_holds(id) || self.store.lanes().iter().any(|l| l.account_id == id)
+    }
+
+    fn held_by_emptied_main(&self, id: &str) -> bool {
+        let paused = lock(&self.expired).contains_key(id);
+        paused && self.store.main_emptied(id)
     }
 
     fn expired_failure(in_place: bool) -> Failure {
@@ -246,14 +253,20 @@ impl ClaudeLimits {
         match result {
             Ok(usage) => {
                 lock(&self.usage).insert(id.to_string(), usage);
-                lock(&self.errors).remove(id);
-                lock(&self.expired).remove(id);
                 lock(&self.unknown).remove(id);
-                lock(&self.renewal).remove(id);
-                lock(&self.asked_sign_in).remove(id);
                 lock(&self.rechecks).remove(id);
+                if self.held_by_emptied_main(id) {
+                    lock(&self.reads_fine).insert(id.to_string());
+                } else {
+                    lock(&self.reads_fine).remove(id);
+                    lock(&self.errors).remove(id);
+                    lock(&self.expired).remove(id);
+                    lock(&self.renewal).remove(id);
+                    lock(&self.asked_sign_in).remove(id);
+                }
             }
             Err(failure) => {
+                lock(&self.reads_fine).remove(id);
                 lock(&self.errors).insert(id.to_string(), failure.why);
                 let mut expired = lock(&self.expired);
                 if failure.expired_in_use {
@@ -395,7 +408,8 @@ impl ClaudeLimits {
         let Some(renewer) = self.renewer.as_deref() else {
             return;
         };
-        let expired: BTreeSet<String> = lock(&self.expired).keys().cloned().collect();
+        let mut expired: BTreeSet<String> = lock(&self.expired).keys().cloned().collect();
+        expired.retain(|id| !lock(&self.reads_fine).contains(id));
         let picked: Vec<(Seat, Claim)> =
             renew::targets(&self.seats(), &expired, |dir| self.idle(dir).is_none())
                 .into_iter()
@@ -446,6 +460,9 @@ impl ClaudeLimits {
         let mut asked: BTreeSet<String> = lock(&self.expired).keys().cloned().collect();
         asked.extend(lock(&self.unknown).iter().cloned());
         for id in asked {
+            if self.held_by_emptied_main(&id) {
+                continue;
+            }
             let in_place = self.in_use(&id);
             let token = self.store.usage_token(&id);
             let now = (self.now)();

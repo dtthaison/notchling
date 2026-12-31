@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 
 const NOT_SAVED: &str = "login couldn't be saved (it may be signed in to another account)";
+const WAY_OUT: &str = "Use Log In on that account, or run /login in the lane.";
 
 fn world(tag: &str) -> World {
     let w = World::new(tag);
@@ -344,8 +345,9 @@ fn a_lanes_own_newer_login_under_an_old_name_is_neither_saved_nor_dropped_until_
         let store = w.restarted();
         let places = || [w.live_item(), w.saved_item(2), w.saved_item(3)];
         let before = places();
-        let refused = leave(&store, &two.name).map_err(|e| e.0);
-        assert!(refused.unwrap_err().contains(NOT_SAVED), "{way}");
+        let refused = leave(&store, &two.name).map_err(|e| e.0).unwrap_err();
+        assert!(refused.contains(NOT_SAVED), "{way}");
+        assert!(refused.ends_with(WAY_OUT), "{way}: {refused}");
         assert_eq!(refresh_in(&w, &service), "test-refresh-2-7", "{way}");
         assert_eq!(places(), before, "{way}");
         assert_eq!(store.lanes()[0].account_id, id(2), "{way}");

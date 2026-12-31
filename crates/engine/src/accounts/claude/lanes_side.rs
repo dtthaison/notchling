@@ -393,10 +393,7 @@ impl ClaudeAccounts {
                 lane.name
             )));
         }
-        Err(err(format!(
-            "The {} lane's login couldn't be saved (it may be signed in to another account), so the lane was left as it is.",
-            lane.name
-        )))
+        Err(err(words::lane_login_kept(&lane.name)))
     }
 
     pub(super) fn return_login(&self, state: &State, lane: &Lane) -> Result<bool, AccountError> {

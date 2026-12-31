@@ -337,7 +337,8 @@ fn a_lane_folder_that_is_the_home_folder_is_not_used() {
 #[test]
 fn the_main_login_signs_in_from_a_trusted_project_or_its_own_folder() {
     let r = rig("login-main", true, None);
-    r.ops.attach_main_holds(Arc::new(|id| id == "acc-main"));
+    r.ops
+        .attach_main_holds(Arc::new(|id| id == "acc-main"), Arc::new(|_| false));
     let reply = login(&r, "acc-main").unwrap();
     let own = r.dir.path("data").join("login-sessions").join("main");
     assert_eq!(reply["folder"], json!(own));
@@ -351,7 +352,8 @@ fn a_login_for_an_account_nothing_holds_is_refused_and_starts_nothing() {
     let r = rig("login-nobody", true, None);
     for attached in [false, true] {
         if attached {
-            r.ops.attach_main_holds(Arc::new(|id| id == "acc-main"));
+            r.ops
+                .attach_main_holds(Arc::new(|id| id == "acc-main"), Arc::new(|_| false));
         }
         let e = login(&r, "acc-other").unwrap_err();
         assert_eq!(e.message, crate::account_asks::LOGIN_NOT_IN_USE);
@@ -587,9 +589,9 @@ fn a_run_goes_on_when_the_main_login_is_lost_under_it() {
     let r = rig("login-main-lost", true, None);
     let holds = Arc::new(AtomicBool::new(true));
     let held = holds.clone();
-    r.ops.attach_main_holds(Arc::new(move |id| {
-        id == "acc-main" && held.load(Ordering::SeqCst)
-    }));
+    let holds_main = move |id: &str| id == "acc-main" && held.load(Ordering::SeqCst);
+    r.ops
+        .attach_main_holds(Arc::new(holds_main), Arc::new(|_| false));
     let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
     let again = |acting: std::sync::Weak<ActingOps>, seen: Arc<Mutex<Vec<Value>>>| {
         move || {
@@ -621,7 +623,8 @@ fn an_account_in_main_and_a_lane_is_looked_at_in_both() {
         ("work", vec![None], "main"),
     ] {
         let r = rig(&format!("login-both-{good}"), true, None);
-        r.ops.attach_main_holds(Arc::new(|id| id == "acc-w"));
+        r.ops
+            .attach_main_holds(Arc::new(|id| id == "acc-w"), Arc::new(|_| false));
         *r.desk.good.lock().unwrap() = Some(good.to_string());
         let reply = login(&r, "acc-w").unwrap();
         let checked = r.desk.checked.lock().unwrap().clone();
@@ -630,4 +633,15 @@ fn an_account_in_main_and_a_lane_is_looked_at_in_both() {
         let own = r.dir.path("data").join("login-sessions").join(signed_in);
         assert_eq!(reply["folder"], json!(own));
     }
+}
+
+#[test]
+fn a_lane_is_looked_at_before_a_main_login_claude_code_emptied() {
+    let r = rig("login-main-emptied", true, None);
+    let both = |id: &str| id == "acc-w";
+    r.ops.attach_main_holds(Arc::new(both), Arc::new(both));
+    let reply = login(&r, "acc-w").unwrap();
+    let checked = r.desk.checked.lock().unwrap().clone();
+    assert_eq!(checked.first(), Some(&Some("work".to_string())));
+    assert_eq!(reply["lane"], "work", "{reply}");
 }

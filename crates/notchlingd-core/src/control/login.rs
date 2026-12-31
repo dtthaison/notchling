@@ -85,12 +85,24 @@ impl ActingOps {
         let _ = self.logins.set(logins);
     }
 
-    pub fn attach_main_holds(&self, holds: crate::acting_ops::Holds) {
-        let _ = self.main_holds.set(holds);
+    pub fn attach_main_holds(
+        &self,
+        holds: crate::acting_ops::Holds,
+        emptied: crate::acting_ops::Holds,
+    ) {
+        let _ = self.main_holds.set((holds, emptied));
     }
 
     fn main_holds(&self, account: &str) -> bool {
-        self.main_holds.get().is_some_and(|holds| holds(account))
+        self.main_holds
+            .get()
+            .is_some_and(|(holds, _)| holds(account))
+    }
+
+    fn main_emptied(&self, account: &str) -> bool {
+        self.main_holds
+            .get()
+            .is_some_and(|(_, emptied)| emptied(account))
     }
 
     pub(super) fn login_session(&self, args: &Value) -> Result<Value, ApiError> {
@@ -120,7 +132,11 @@ impl ActingOps {
         let lane = lane
             .map(|lane| self.login_place(account, Some(lane)))
             .transpose()?;
-        let mut held = main.into_iter().chain(lane);
+        let mut held: Vec<Place> = main.into_iter().chain(lane).collect();
+        if self.main_emptied(account) {
+            held.reverse();
+        }
+        let mut held = held.into_iter();
         let Some(first) = held.next() else {
             return Err(bad(crate::account_asks::LOGIN_NOT_IN_USE).with_reason("not_in_use"));
         };

@@ -701,6 +701,10 @@ pub mod words {
             crate::format(Text(0x3e3a0cb3), &[Arg::Str(names)])
         }
 
+        pub fn lane_login_kept(lane: &str) -> String {
+            crate::format(Text(0x5b531ee9), &[Arg::Str(lane)])
+        }
+
         pub const SESSIONS_MOVING: Text = Text(0xd2b588d6);
 
         pub fn sessions_moving() -> &'static str {
@@ -867,6 +871,7 @@ pub(super) const MODULE: Module = Module {
         ("accounts-move-all-closed-not-switched", Body::Parts(&[Part::Lit("The main login couldn't be switched and keeps the account it had. The "), Part::Str(0), Part::Lit(" lane is closed, so its sessions now use the main login. "), Part::Str(1)])),
         ("accounts-move-all-restarted", Body::Plain("The sessions it had stopped were started again in their lanes.")),
         ("accounts-move-all-stay-stopped", Body::Parts(&[Part::Lit("These are stopped and couldn't be started again: "), Part::Str(0), Part::Lit(". Resume them in Chat.")])),
+        ("accounts-lane-login-kept", Body::Parts(&[Part::Lit("The "), Part::Str(0), Part::Lit(" lane's login couldn't be saved (it may be signed in to another account), so the lane was left as it is. Use Log In on that account, or run /login in the lane.")])),
         ("accounts-sessions-moving", Body::Plain("Another session move or restart is still running. Try again in a moment.")),
         ("accounts-move-all-not-back", Body::Parts(&[Part::Lit("Stopped, but couldn't start it again in its lane: "), Part::Str(0)])),
         ("accounts-lane-folder-stays", Body::Parts(&[Part::Lit("The "), Part::Str(0), Part::Lit(" lane is removed, but its folder stays on disk at "), Part::Str(1), Part::Lit(". "), Part::Str(2)])),

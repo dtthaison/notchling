@@ -213,6 +213,8 @@ fn a_main_login_claude_code_lost_is_signed_out_and_gets_the_new_login() {
         assert_eq!(w.store.snapshot().active, None);
         assert!(w.store.main_holds(&id(1)), "its config still names it");
         assert!(!w.store.main_holds(&id(2)));
+        assert!(w.store.main_emptied(&id(1)));
+        assert!(!w.store.main_emptied(&id(2)));
         w.answers_profile(1);
         assert_eq!(w.store.seat_token(&id(1), &LoginSeat::Main).unwrap(), None);
         w.store
@@ -223,6 +225,7 @@ fn a_main_login_claude_code_lost_is_signed_out_and_gets_the_new_login() {
         assert_eq!(live["mcpOAuth"], json!({"m": 2}));
         assert_eq!(w.store.snapshot().active, Some(id(1)));
         assert!(w.store.main_holds(&id(1)));
+        assert!(!w.store.main_emptied(&id(1)));
     }
     assert_eq!(switched(&w.sink).len(), before);
 }

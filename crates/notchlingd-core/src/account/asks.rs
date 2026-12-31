@@ -54,6 +54,7 @@ pub const ACCOUNT_MOVING_BUSY: &str = "turn_running";
 
 pub trait Book: Send + Sync {
     fn claude(&self) -> Snapshot;
+    fn main_holds(&self, raw: &str) -> bool;
     fn signing_in(&self) -> bool;
     fn lanes(&self) -> Vec<Lane>;
     fn providers(&self) -> Vec<(String, ProviderState)>;

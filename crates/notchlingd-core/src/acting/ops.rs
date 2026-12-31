@@ -187,7 +187,7 @@ pub struct ActingOps {
     chrome: OnceLock<Arc<crate::chrome_ops::ChromeOps>>,
     reload: OnceLock<Arc<crate::reload_ops::ReloadOps>>,
     pub(crate) login: OnceLock<Arc<dyn crate::cluster_logins::LoginEnv>>,
-    pub(crate) main_holds: OnceLock<Holds>,
+    pub(crate) main_holds: OnceLock<(Holds, Holds)>,
     pub(crate) logins: OnceLock<Arc<crate::accounts_login::Logins>>,
     pub(crate) agent_data: Option<PathBuf>,
     screen_file: Option<PathBuf>,

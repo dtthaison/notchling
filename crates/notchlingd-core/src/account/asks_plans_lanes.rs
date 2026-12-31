@@ -388,10 +388,7 @@ impl AccountAsks {
         self.owners(&[Owned::Account(acct.kind, acct.raw.clone())], mine)?;
         self.gate(true)?;
         let in_lane = seen.lanes.iter().any(|l| l.account_id == acct.raw);
-        let in_main = self
-            .main_account(seen)
-            .is_some_and(|main| main.raw == acct.raw);
-        if !in_lane && !in_main {
+        if !in_lane && !self.book.main_holds(&acct.raw) {
             return Err(bad_why(LOGIN_NOT_IN_USE, "not_in_use"));
         }
         let shown = masked(&acct.email, &acct.id);

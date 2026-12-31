@@ -425,7 +425,14 @@ impl Table {
 
     fn log_in(&self, lane: bool) -> Option<(State, Option<String>)> {
         let main = self.store.main_holds(ID2).then(|| self.place(false));
-        let mut held = main.into_iter().chain(lane.then(|| self.place(true)));
+        let mut held: Vec<Place> = main
+            .into_iter()
+            .chain(lane.then(|| self.place(true)))
+            .collect();
+        if self.store.main_emptied(ID2) {
+            held.reverse();
+        }
+        let mut held = held.into_iter();
         let end = self.logins.start(held.next()?, held.next());
         Some((end.state, end.lane))
     }
@@ -492,7 +499,8 @@ fn try_places(main: Option<Has>, lane: Option<Has>) {
         assert!(in_main.is_none() && lane.is_none(), "{at}");
         return;
     };
-    let fix_main = in_main.is_some_and(Has::is_broken);
+    let lane_first = in_main == Some(Has::Nothing) && lane.is_some_and(Has::is_broken);
+    let fix_main = !lane_first && in_main.is_some_and(Has::is_broken);
     let fix_lane = !fix_main && lane.is_some_and(Has::is_broken);
     let held = || in_main.into_iter().chain(lane);
     let good = fix_main || fix_lane || held().all(|has| has == Has::Works);
@@ -543,6 +551,12 @@ fn try_places(main: Option<Has>, lane: Option<Has>) {
         let last = t.logins_now();
         assert_eq!(last[0], after[0], "{at}: main keeps its new login");
         assert_eq!(last[1]["refreshToken"], "r-signed-2", "{at}");
+    }
+    if lane_first {
+        assert_eq!(t.log_in(true), Some((State::SignedIn, None)), "{at}");
+        let last = t.logins_now();
+        assert_eq!(last[1], after[1], "{at}: the lane keeps its new login");
+        assert!(last[0]["refreshToken"].is_string(), "{at}");
     }
 }
 
@@ -633,5 +647,37 @@ fn a_main_login_lost_while_log_in_ran_keeps_its_reason_and_log_in_when_the_sign_
         assert_eq!(t.log_in(false), Some((State::SignedIn, None)));
         assert_eq!(t.limits.paused(ID2), None);
         assert_eq!(t.logins_now()[0]["refreshToken"], "r-signed-2");
+    }
+}
+
+#[test]
+fn an_emptied_main_login_keeps_the_pause_although_another_copy_still_works() {
+    for lane in [None, Some(Has::Works)] {
+        let tag = format!("lost-works-{}", lane.is_some());
+        let t = Table::new(&tag, Some(Has::Expired), lane);
+        t.limits.sync_usage();
+        assert!(t.limits.paused(ID2).is_some());
+        t.chain.put(LIVE_SERVICE, "me", r#"{"mcpOAuth":{"m":1}}"#);
+        let saved = slot(ID2, "two@example.com", "2");
+        t.chain.put(SAVED_SERVICE, ID2, &saved);
+        t.limits.sign_in_failed(ID2);
+        t.limits.sync_usage_now();
+        let read = t.limits.usage(ID2).is_some();
+        assert!(read, "{lane:?}: the copy that works is still read");
+        let renewed = t.renewer.calls();
+        assert!(renewed.is_empty(), "{lane:?}: it works: {renewed:?}");
+        let asked = usage_reads(&t.http);
+        for _ in 0..3 {
+            t.limits.recheck_logins();
+        }
+        assert_eq!(usage_reads(&t.http), asked, "{lane:?}: not on every tick");
+        assert!(t.limits.paused(ID2).is_some(), "{lane:?}");
+        assert_eq!(t.limits.renewal(ID2), Some(RenewState::Failed), "{lane:?}");
+        let why = t.limits.usage_error(ID2).unwrap_or_default();
+        assert!(why.starts_with("Its login has expired."), "{lane:?}: {why}");
+
+        assert_eq!(t.log_in(false), Some((State::SignedIn, None)));
+        assert_eq!(t.limits.paused(ID2), None, "{lane:?}");
+        assert_eq!(t.limits.usage_error(ID2), None, "{lane:?}");
     }
 }

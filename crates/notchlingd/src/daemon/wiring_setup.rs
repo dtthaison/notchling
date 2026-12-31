@@ -281,8 +281,11 @@ pub(crate) fn account_asks(
     layout: &Layout,
 ) -> Arc<crate::account_asks::AccountAsks> {
     let held = wired.accounts.store();
-    let main_holds = move |id: &str| held.main_holds(id);
-    wired.acting.attach_main_holds(Arc::new(main_holds));
+    let emptied = held.clone();
+    wired.acting.attach_main_holds(
+        Arc::new(move |id: &str| held.main_holds(id)),
+        Arc::new(move |id: &str| emptied.main_emptied(id)),
+    );
     let book = crate::account_asks_live::LiveBook::new(
         &wired.accounts,
         wired.providers.clone(),
