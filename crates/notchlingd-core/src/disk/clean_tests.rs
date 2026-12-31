@@ -217,7 +217,7 @@ fn the_clean_button_says_there_is_nothing_left_to_clean() {
     assert!(!button.answered(&Item::default(), ActionId::Discard));
     assert_eq!(
         button.refusal_note().as_deref(),
-        Some(notchling_locale::disk::clean_none())
+        Some(notchling_locale::disk::clean_nothing_now())
     );
     assert!(!r.cards().contains("disk_clean"));
 }
