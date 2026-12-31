@@ -26,8 +26,8 @@ pub struct TurnMark {
     pub confined: bool,
     pub brain: Option<u32>,
     pub marks: RunMarks,
-    turn: Option<String>,
-    resume: Option<String>,
+    pub(crate) turn: Option<String>,
+    pub(crate) resume: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -76,9 +76,13 @@ impl Broker {
             resume: start.resume.map(String::from),
         };
         let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
-        if marks.is_clean() {
+        if marks.is_clean() && !mark.confined {
             self.drop_gate(&organization, &bot);
-        } else if self.write_gate(&organization, &bot, marks).is_err() {
+        } else if self
+            .write_gate(&organization, &bot, (&mark, marks))
+            .and_then(|_| self.forget_web(&organization, &bot))
+            .is_err()
+        {
             drop(turns);
             return Err(self.guard_unsaved(GuardStep::StartRefused));
         }
@@ -110,6 +114,14 @@ impl Broker {
         runs.retain(|_, run| run.token != token || run.organization != key.0 || run.bot != key.1);
     }
 
+    pub(crate) fn marks_read(&self, home: &Path, token: u64) -> RunMarks {
+        bot_of_home(home)
+            .and_then(|(organization, bot)| self.turn_of(&organization, &bot))
+            .filter(|turn| turn.token == token)
+            .map(|turn| turn.marks)
+            .unwrap_or_default()
+    }
+
     pub(crate) fn turn_marks(&self, organization: &str, bot: &str) -> RunMarks {
         self.turn_of(organization, bot)
             .map(|turn| turn.marks)
@@ -128,16 +140,17 @@ impl Broker {
         let Some(turn) = turns.get_mut(&key).filter(|t| t.token == token) else {
             return Err(BrokerError::of(NOT_A_BOT_RUN));
         };
-        let all = turn.marks.and(marks);
+        let web = self.web_marks(organization, bot);
+        let all = turn.marks.and(marks).and(web);
         if all == turn.marks {
             if !all.is_clean() {
-                let _ = self.write_gate(organization, bot, all);
+                let _ = self.write_gate(organization, bot, (turn, all));
             }
             return Ok(());
         }
         let saved = self
             .save_marks(organization, bot, turn, all)
-            .and_then(|_| self.write_gate(organization, bot, all));
+            .and_then(|_| self.write_gate(organization, bot, (turn, all)));
         if saved.is_err() {
             drop(turns);
             return Err(self.guard_unsaved(GuardStep::TextWithheld));
@@ -160,11 +173,27 @@ impl Broker {
         SessionMarks::new(bots, organization, bot).start(id, turn.resume.as_deref(), marks)
     }
 
+    pub(crate) fn text_given(
+        &self,
+        organization: &str,
+        bot: &str,
+        marks: RunMarks,
+    ) -> Result<(), BrokerError> {
+        match self.turn_of(organization, bot) {
+            Some(turn) if !marks.is_clean() => {
+                self.keep_marks(organization, bot, turn.token, marks)
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn turn_of(&self, organization: &str, bot: &str) -> Option<TurnMark> {
         let turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
-        turns
+        let mut turn = turns
             .get(&(organization.to_string(), bot.to_string()))
-            .cloned()
+            .cloned()?;
+        turn.marks = turn.marks.and(self.web_marks(organization, bot));
+        Some(turn)
     }
 
     pub fn granted_of(&self, organization: &str, bot: &str) -> Vec<String> {
@@ -298,13 +327,15 @@ pub fn call_op(broker: &Broker, caller: &Caller, args: &Value) -> Result<Value, 
     broker
         .gateway_call(pid, &organization, &bot, connector, tool, arguments)
         .map(|result| json!({"result": result}))
-        .map_err(|e| {
-            let text = match e.code {
-                GUARD_UNSAVED => notchling_locale::bots::assistant_guard_text_withheld(),
-                _ => "The connector call was refused.",
-            };
-            ApiError::new(ErrorCode::Forbidden, text).with_reason(e.code)
-        })
+        .map_err(|e| withheld(&e))
+}
+
+pub(crate) fn withheld(e: &BrokerError) -> ApiError {
+    let text = match e.code {
+        GUARD_UNSAVED => notchling_locale::bots::assistant_guard_text_withheld(),
+        _ => "The connector call was refused.",
+    };
+    ApiError::new(ErrorCode::Forbidden, text).with_reason(e.code)
 }
 
 struct Daemon;

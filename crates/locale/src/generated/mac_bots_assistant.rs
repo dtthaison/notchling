@@ -257,6 +257,18 @@ pub mod words {
             ASSISTANT_GUARD_UNSAVED.get()
         }
 
+        pub const ASSISTANT_GUARD_UNSET: Text = Text(0xdd8901e6);
+
+        pub fn assistant_guard_unset() -> &'static str {
+            ASSISTANT_GUARD_UNSET.get()
+        }
+
+        pub const ASSISTANT_GUARD_NO_TOOL: Text = Text(0x7652dc8b);
+
+        pub fn assistant_guard_no_tool() -> &'static str {
+            ASSISTANT_GUARD_NO_TOOL.get()
+        }
+
         pub const ASSISTANT_GUARD_TEXT_WITHHELD: Text = Text(0x1c99879a);
 
         pub fn assistant_guard_text_withheld() -> &'static str {
@@ -1041,6 +1053,12 @@ pub mod words {
             ASSISTANT_REACH_REFUSED_TOO_BIG.get()
         }
 
+        pub const ASSISTANT_REACH_REFUSED_MARKS: Text = Text(0xc1f4dade);
+
+        pub fn assistant_reach_refused_marks() -> &'static str {
+            ASSISTANT_REACH_REFUSED_MARKS.get()
+        }
+
         pub fn assistant_eval_unknown_bot(bot: &str, known: &str) -> String {
             crate::format(Text(0xc118df10), &[Arg::Str(bot), Arg::Str(known)])
         }
@@ -1147,6 +1165,8 @@ pub(super) const MODULE: Module = Module {
         ("bots-assistant-no-brain", Body::Plain("This bot has no brain on in Delegation.")),
         ("bots-assistant-brain-unavailable", Body::Plain("Couldn't reach the bot's brains. Try again.")),
         ("bots-assistant-guard-unsaved", Body::Plain("Couldn't note that this chat read outside text, so the bot didn't start. Check your free disk space, then try again.")),
+        ("bots-assistant-guard-unset", Body::Plain("Couldn't set up this bot's web check, so it didn't start. Check your free disk space and the bot's .claude/settings.json, then try again.")),
+        ("bots-assistant-guard-no-tool", Body::Plain("This chat read private text, and the bot's brain can open web pages Notchling can't check. Give the bot a Claude Code brain, or start a New Chat.")),
         ("bots-assistant-guard-text-withheld", Body::Plain("Couldn't note that this run read outside text, so the text was kept back.")),
         ("bots-assistant-turn-running", Body::Plain("Running")),
         ("bots-assistant-turn-answered", Body::Plain("Answered")),
@@ -1290,6 +1310,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-assistant-reach-refused-not-member", Body::Plain("That machine doesn't see this Mac in its cluster for this organization. Check the cluster, or unpin the bot.")),
         ("bots-assistant-reach-refused-symlink", Body::Plain("The bot's folder has a symbolic link, which isn't sent to other machines. Remove the link, or unpin the bot.")),
         ("bots-assistant-reach-refused-too-big", Body::Plain("The bot's folder is too large to send to another machine. Make it smaller, or unpin the bot.")),
+        ("bots-assistant-reach-refused-marks", Body::Plain("This chat read private or outside text, and that machine's Notchling is too old to guard it. Update Notchling there, or unpin the bot.")),
         ("bots-assistant-eval-unknown-bot", Body::Parts(&[Part::Lit("No replay set for "), Part::Str(0), Part::Lit(". Bots with one: "), Part::Str(1)])),
         ("bots-assistant-eval-unknown-skill", Body::Parts(&[Part::Lit("No replay set for the skill "), Part::Str(0), Part::Lit(".")])),
         ("bots-assistant-eval-live-user-only", Body::Plain("Live runs aren't available yet, and an agent can't start one: they spend model turns.")),

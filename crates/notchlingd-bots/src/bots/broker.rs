@@ -268,7 +268,7 @@ impl Broker {
         &self,
         organization: &str,
         bot: &str,
-        marks: RunMarks,
+        (turn, marks): (&crate::bots_gateway::TurnMark, RunMarks),
     ) -> std::io::Result<()> {
         let path = self
             .gate_path(organization, bot)
@@ -287,6 +287,8 @@ impl Broker {
             private: marks.private,
             tainted: marks.tainted,
             listed,
+            turn: turn.turn.clone(),
+            resume: turn.resume.clone(),
         };
         write_atomic(&path, &serde_json::to_vec(&gate)?)
     }
@@ -294,6 +296,23 @@ impl Broker {
     pub(crate) fn drop_gate(&self, organization: &str, bot: &str) {
         if let Some(path) = self.gate_path(organization, bot) {
             let _ = std::fs::remove_file(path);
+        }
+        let _ = self.forget_web(organization, bot);
+    }
+
+    pub(crate) fn forget_web(&self, organization: &str, bot: &str) -> std::io::Result<()> {
+        let bots = self.book.parent().ok_or(std::io::ErrorKind::NotFound)?;
+        match std::fs::remove_file(crate::hook_bots::web_flag_path(bots, organization, bot)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    pub(crate) fn web_marks(&self, organization: &str, bot: &str) -> RunMarks {
+        let read = |bots| crate::hook_bots::web_read(bots, organization, bot);
+        RunMarks {
+            private: false,
+            tainted: self.book.parent().is_none_or(read),
         }
     }
 

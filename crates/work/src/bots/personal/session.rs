@@ -140,6 +140,10 @@ impl Conversation {
         }
     }
 
+    pub fn plan_afresh(&self, turn: &Turn, window: Option<u64>) -> SessionPlan {
+        rebuild(self.prior(turn), turn, budget_of(window), REBUILT_NOTE)
+    }
+
     pub fn plan(&self, turn: &Turn, budget: usize) -> SessionPlan {
         let prior = self.prior(turn);
         if prior.is_empty() {
@@ -258,7 +262,7 @@ impl Conversation {
             Some((_, None)) => t.back = true,
             None => {}
         }
-        self.save(t.clone())?;
+        self.note(t.clone());
         Ok(t)
     }
 
@@ -268,7 +272,7 @@ impl Conversation {
         t.pick = Some(pick.clone());
         t.back = false;
         t.note = None;
-        self.save(t.clone())?;
+        self.note(t.clone());
         Ok(t)
     }
 

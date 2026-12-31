@@ -6,7 +6,7 @@ use notchling_work::bots::personal::episodes::Episodes;
 use notchling_work::bots::personal::journal;
 use notchling_work::bots::personal::session::SessionPlan;
 use notchling_work::bots::personal::session_marks::MarkKey;
-use notchling_work::bots::personal::taint::GUARD_UNSAVED;
+use notchling_work::bots::personal::taint::{RunMarks, GUARD_UNSAVED, GUARD_UNSET};
 use notchling_work::bots::personal::turns::{
     BrainEvent, RunGuard, Spawner, Turn, TurnRequest, TurnState,
 };
@@ -16,6 +16,7 @@ use serde_json::json;
 use self::guard::Guard;
 use super::{HoldSink, PersonalOps, Pooled, Shared};
 use crate::bots_ops::Clock;
+use crate::bots_reach::MARKS_UNKNOWN;
 use crate::reads_ops::mask_email;
 
 const SIGNED_OUT: &str = "signed_out";
@@ -121,7 +122,7 @@ fn notes(
     home: &BotHome,
     c: &notchling_work::bots::personal::turns::Conversation,
     turn: &Turn,
-) -> String {
+) -> (String, RunMarks) {
     let chat = c.chat_of(turn);
     let threads = notchling_work::bots::personal::threads::Threads::new(home);
     let marks = threads.marks(&chat);
@@ -130,38 +131,46 @@ fn notes(
         &marks,
         turn.started,
     );
-    threads.frame(&chat)
+    (threads.frame(&chat), RunMarks::from_marks(&marks))
 }
 
 struct Asked {
     prompt: String,
     resume: Option<String>,
     from: Vec<MarkKey>,
+    notes: RunMarks,
 }
 
-fn asked(conv: &Shared, home: &BotHome, turn: &Turn) -> Option<Asked> {
+fn asked(conv: &Shared, home: &BotHome, turn: &Turn, afresh: bool) -> Option<Asked> {
     let mut c = conv.lock().ok()?;
     c.get(&turn.id).filter(|t| t.state == TurnState::Running)?;
     let window = turn.pick.as_ref().and_then(|p| p.window);
-    Some(match c.plan_in(turn, window) {
-        SessionPlan::Resume(s) => Asked {
-            prompt: turn.sent.clone(),
-            from: c.carried(turn, Some(&s)),
-            resume: Some(s),
-        },
-        SessionPlan::Fresh => Asked {
-            prompt: format!("{}{}", notes(home, &c, turn), turn.sent),
-            resume: None,
-            from: Vec::new(),
-        },
+    let plan = if afresh {
+        c.plan_afresh(turn, window)
+    } else {
+        c.plan_in(turn, window)
+    };
+    let prompt = match plan {
+        SessionPlan::Resume(s) => {
+            return Some(Asked {
+                prompt: turn.sent.clone(),
+                from: c.carried(turn, Some(&s)),
+                resume: Some(s),
+                notes: RunMarks::default(),
+            })
+        }
+        SessionPlan::Fresh => turn.sent.clone(),
         SessionPlan::Rebuild { prompt, note, .. } => {
             let _ = c.mark(&turn.id, note);
-            Asked {
-                prompt: format!("{}{prompt}", notes(home, &c, turn)),
-                resume: None,
-                from: c.carried(turn, None),
-            }
+            prompt
         }
+    };
+    let (text, marks) = notes(home, &c, turn);
+    Some(Asked {
+        prompt: format!("{text}{prompt}"),
+        resume: None,
+        from: c.carried(turn, None),
+        notes: marks,
     })
 }
 
@@ -179,16 +188,19 @@ fn run_turn(
     clock: &Clock,
 ) {
     let mut turn = turn.clone();
-    let log = conv.lock().map(|c| c.logged()).unwrap_or_default();
-    guard.tidy(&log, &turn.id);
+    let log = conv.lock().ok().map(|c| c.logged(&turn.id));
+    if let Some(log) = log {
+        guard.tidy(&log, &turn.id);
+    }
     let mut spare = spare.iter();
     let mut refused: Vec<(Choice, BrainEvent)> = Vec::new();
-    let mut run = loop {
-        let Some(asked) = asked(conv, home, &turn) else {
+    let mut afresh = false;
+    let (mut run, resumed) = loop {
+        let Some(asked) = asked(conv, home, &turn, afresh) else {
             return;
         };
         let resume = asked.resume.as_deref();
-        let Ok(marks) = guard.start(&turn, &asked.from, resume) else {
+        let Ok(marks) = guard.start(&turn, (&asked.from, asked.notes), resume) else {
             return fail(conv, &turn, GUARD_UNSAVED, clock());
         };
         let req = TurnRequest {
@@ -204,15 +216,19 @@ fn run_turn(
                 marks,
             },
         };
-        let run = match spawner.start(&req) {
+        let run = match guard::begin(spawner, &req) {
             Ok(r) => r,
-            Err(why) if why == GUARD_UNSAVED => {
-                return fail(conv, &turn, GUARD_UNSAVED, clock());
+            Err(why) if why == MARKS_UNKNOWN && !afresh => {
+                afresh = true;
+                continue;
+            }
+            Err(why) if why == GUARD_UNSAVED || why == GUARD_UNSET => {
+                return fail(conv, &turn, &why, clock());
             }
             Err(_) => return fail(conv, &turn, "brain_unavailable", clock()),
         };
         let (Some(pick), Some(end)) = (turn.pick.clone(), run.refused()) else {
-            break run;
+            break (run, asked.resume);
         };
         refused.push((pick, end));
         let Ok(mut c) = conv.lock() else {
@@ -238,6 +254,12 @@ fn run_turn(
         return;
     };
     while let Some(event) = run.next() {
+        if let BrainEvent::Marks(marks) = event {
+            if guard.told(&turn, resumed.as_deref(), marks).is_err() {
+                return fail(conv, &turn, GUARD_UNSAVED, clock());
+            }
+            continue;
+        }
         if let BrainEvent::Accepted { session: Some(s) } = &event {
             guard.opened(&turn.id, s);
         }

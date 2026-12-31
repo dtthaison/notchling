@@ -13,6 +13,10 @@ pub const GATEWAY_TOOL: &str = "claude";
 pub const SEPARATOR: &str = "__";
 pub const PROTOCOL: &str = "2025-06-18";
 
+pub fn has_gate(tool: &str) -> bool {
+    tool == GATEWAY_TOOL
+}
+
 pub fn mcp_config(exe: &str) -> String {
     let config = json!({"mcpServers": {SERVER: {"command": exe, "args": COMMAND}}});
     format!(

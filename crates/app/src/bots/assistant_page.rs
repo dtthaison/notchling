@@ -202,6 +202,8 @@ pub fn brain_label(key: &str) -> String {
 pub fn reason_words(reason: &str) -> &str {
     match reason {
         "guard_unsaved" => t::bots::assistant_guard_unsaved(),
+        "guard_unset" => t::bots::assistant_guard_unset(),
+        "guard_no_tool" => t::bots::assistant_guard_no_tool(),
         other => other,
     }
 }

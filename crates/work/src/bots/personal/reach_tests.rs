@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use super::reach::*;
+use super::taint::RunMarks;
 
 fn soon() -> Instant {
     Instant::now() + Duration::from_secs(30)
@@ -173,8 +174,16 @@ fn brain_events_cross_the_node_link_unchanged() {
         E::Lost,
         E::Done,
         E::Failed { reason: "f".into() },
+        E::Marks(RunMarks::default()),
+        E::Marks(RunMarks::OUTSIDE),
     ] {
         assert_eq!(event_of(&event_json(&event)), Some(event));
+    }
+    for odd in [
+        serde_json::json!({"kind": "marks"}),
+        serde_json::json!({"kind": "marks", "marks": "odd"}),
+    ] {
+        assert_eq!(event_of(&odd), Some(E::Marks(RunMarks::GUARDED)));
     }
     assert_eq!(event_of(&serde_json::json!({"kind": "other"})), None);
     assert!(ends(&E::Done) && !ends(&E::Activity));

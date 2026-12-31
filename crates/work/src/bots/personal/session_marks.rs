@@ -1,16 +1,19 @@
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use notchling_engine::bridge::net::crypto::sha256_hex;
 
-use super::home::write_atomic;
+use super::home::write_synced;
 use super::taint::RunMarks;
 use super::turns::{Conversation, Turn};
 
 pub const MAX_MARKS: usize = 256;
 pub const MARKS_DIR: &str = "session-marks";
 pub const OLD_MARKS_DIR: &str = "tainted";
+const LOCK_WITHIN: Duration = Duration::from_secs(3);
+const LOCK_POLL: Duration = Duration::from_millis(10);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MarkKey {
@@ -32,6 +35,7 @@ impl MarkKey {
 pub struct LoggedTurn {
     pub turn: String,
     pub session: Option<String>,
+    pub open: bool,
 }
 
 impl LoggedTurn {
@@ -39,6 +43,7 @@ impl LoggedTurn {
         LoggedTurn {
             turn: t.id.clone(),
             session: t.session.clone(),
+            open: false,
         }
     }
 
@@ -58,8 +63,15 @@ fn keys_of(turns: &[Turn]) -> Vec<MarkKey> {
 }
 
 impl Conversation {
-    pub fn logged(&self) -> Vec<LoggedTurn> {
-        self.turns.iter().map(LoggedTurn::of).collect()
+    pub fn logged(&self, running: &str) -> Vec<LoggedTurn> {
+        let chat = self.get(running).map_or(&[] as &[Turn], |t| self.prior(t));
+        self.turns
+            .iter()
+            .map(|t| LoggedTurn {
+                open: chat.iter().any(|open| open.id == t.id),
+                ..LoggedTurn::of(t)
+            })
+            .collect()
     }
 
     pub fn carried(&self, turn: &Turn, resume: Option<&str>) -> Vec<MarkKey> {
@@ -85,6 +97,7 @@ enum Old {
 
 pub struct SessionMarks {
     dir: PathBuf,
+    lock: PathBuf,
     old: PathBuf,
 }
 
@@ -97,9 +110,31 @@ fn gone_is_fine(done: io::Result<()>) -> io::Result<()> {
 
 impl SessionMarks {
     pub fn new(bots: &Path, organization: &str, bot: &str) -> SessionMarks {
+        let marks = bots.join(MARKS_DIR).join(organization);
         SessionMarks {
-            dir: bots.join(MARKS_DIR).join(organization).join(bot),
+            dir: marks.join(bot),
+            lock: marks.join(format!("{bot}.lock")),
             old: bots.join(OLD_MARKS_DIR).join(organization).join(bot),
+        }
+    }
+
+    fn hold(&self) -> io::Result<std::fs::File> {
+        if let Some(folder) = self.lock.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.lock)?;
+        let until = Instant::now() + LOCK_WITHIN;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(file),
+                Err(std::fs::TryLockError::WouldBlock) if Instant::now() < until => {
+                    std::thread::sleep(LOCK_POLL);
+                }
+                Err(e) => return Err(e.into()),
+            }
         }
     }
 
@@ -144,6 +179,7 @@ impl SessionMarks {
 
     pub fn add(&self, key: &MarkKey, marks: RunMarks) -> io::Result<()> {
         let name = key.name();
+        let _held = self.hold()?;
         let saved = self.saved(&name);
         let known = saved
             .as_ref()
@@ -152,7 +188,7 @@ impl SessionMarks {
         if saved.is_ok() && all == known {
             return Ok(());
         }
-        write_atomic(&self.dir.join(name), &serde_json::to_vec(&all)?)
+        write_synced(&self.dir.join(name), &serde_json::to_vec(&all)?)
     }
 
     pub fn start(&self, turn: &str, resume: Option<&str>, marks: RunMarks) -> io::Result<()> {
@@ -184,19 +220,27 @@ impl SessionMarks {
     }
 
     fn kept(&self, log: &[LoggedTurn], files: &HashSet<String>) -> HashSet<String> {
+        let mut keys: Vec<(&LoggedTurn, MarkKey)> = log
+            .iter()
+            .rev()
+            .flat_map(|t| t.keys().map(move |key| (t, key)))
+            .collect();
+        keys.sort_by_key(|(t, key)| match key {
+            MarkKey::Session(_) if t.open => 0,
+            _ if t.open => 1,
+            _ => 2,
+        });
         let mut kept = HashSet::new();
-        for t in log.iter().rev() {
-            for key in t.keys() {
-                let name = key.name();
-                if kept.len() == MAX_MARKS {
-                    return kept;
-                }
-                if !files.contains(&name) {
-                    continue;
-                }
-                if matches!(key, MarkKey::Session(_)) || !self.covered(t, &name) {
-                    kept.insert(name);
-                }
+        for (t, key) in keys {
+            let name = key.name();
+            if kept.len() == MAX_MARKS {
+                return kept;
+            }
+            if !files.contains(&name) {
+                continue;
+            }
+            if matches!(key, MarkKey::Session(_)) || !self.covered(t, &name) {
+                kept.insert(name);
             }
         }
         kept
@@ -223,7 +267,7 @@ impl SessionMarks {
         if listed.is_some_and(|l| l.len() == names.len()) {
             return Ok(());
         }
-        write_atomic(&self.old, &serde_json::to_vec(&names)?)
+        write_synced(&self.old, &serde_json::to_vec(&names)?)
     }
 
     pub fn tidy(&self, log: &[LoggedTurn], running: &str) -> io::Result<()> {

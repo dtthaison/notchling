@@ -66,13 +66,18 @@ fn a_turn_whose_guard_cannot_be_kept_never_reaches_the_brain() {
     *kept.lock().expect("kept") = true;
     assert!(brain.start(&req(&home, None, Some(&claude))).is_ok());
     assert_eq!(*ran.lock().expect("ran"), 1);
+    let mut marked = req(&home, None, Some(&claude));
+    marked.guard.marks = RunMarks::OUTSIDE;
+    let refused = brain.start(&marked);
+    assert_eq!(refused.err().as_deref(), Some(GUARD_UNSET));
+    assert_eq!(*ran.lock().expect("ran"), 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 use notchling_engine::limits::report::UsageReport;
 use notchling_engine::limits::sources::{ProviderAccountInfo, ProviderSource};
 use notchling_work::bots::personal::brain::Choice;
-use notchling_work::bots::personal::taint::GUARD_UNSAVED;
+use notchling_work::bots::personal::taint::{RunMarks, GUARD_UNSAVED, GUARD_UNSET};
 use notchling_work::bots::personal::turns::{BrainEvent, Spawner, TurnRequest};
 use serde_json::json;
 

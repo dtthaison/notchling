@@ -80,6 +80,10 @@ pub fn turn_sink(broker: Arc<crate::bots_broker::Broker>) -> TurnSink {
             broker.brain_started(home, token, pid);
             Ok(())
         }
+        TurnEdge::Read { home, token, marks } => {
+            *marks = marks.and(broker.marks_read(home, token));
+            Ok(())
+        }
         TurnEdge::End { home, token } => {
             broker.end_turn(home, token);
             Ok(())

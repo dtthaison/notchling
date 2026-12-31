@@ -20,7 +20,7 @@ use super::runner::{BotNotice, Notify};
 use super::PersonalOps;
 use crate::bots_ops::Clock;
 use crate::bots_ops::{bad, refuse};
-use crate::bots_reach::{Homecoming, Reach, FILE_WITHIN};
+use crate::bots_reach::{Homecoming, Reach, FILE_WITHIN, MARKS_UNKNOWN};
 use crate::setup_cards::shown;
 
 const PIN_USAGE: &str =
@@ -109,13 +109,20 @@ impl Placed {
     }
 }
 
-const NOTICE_REASONS: [&str; 4] = ["bots_off", "not_member", "symlink", "too_big"];
+const NOTICE_REASONS: [&str; 5] = [
+    "bots_off",
+    "not_member",
+    "symlink",
+    "too_big",
+    MARKS_UNKNOWN,
+];
 
 fn refused_detail(reason: &str) -> &'static str {
     match reason {
         "bots_off" => t::bots::assistant_reach_refused_bots_off(),
         "not_member" => t::bots::assistant_reach_refused_not_member(),
         "symlink" => t::bots::assistant_reach_refused_symlink(),
+        MARKS_UNKNOWN => t::bots::assistant_reach_refused_marks(),
         _ => t::bots::assistant_reach_refused_too_big(),
     }
 }
@@ -164,6 +171,7 @@ impl Spawner for Placing {
                 self.note(None);
                 Ok(run)
             }
+            Err(reason) if reason == MARKS_UNKNOWN && req.resume.is_some() => Err(reason),
             Err(reason) => {
                 let at = (self.now)();
                 self.tell_refused(&reason, at);

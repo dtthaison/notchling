@@ -33,6 +33,14 @@ fn logged(id: &str, session: Option<&str>) -> LoggedTurn {
     LoggedTurn {
         turn: id.into(),
         session: session.map(String::from),
+        open: false,
+    }
+}
+
+fn open(id: &str, session: Option<&str>) -> LoggedTurn {
+    LoggedTurn {
+        open: true,
+        ..logged(id, session)
     }
 }
 
@@ -168,6 +176,62 @@ fn only_the_newest_few_hundred_marks_are_kept() {
 }
 
 #[test]
+fn the_sessions_the_chat_can_resume_are_the_last_to_lose_their_mark() {
+    let (bots, marks) = store();
+    let mut log = vec![logged("gone", Some("closed")), open("first", Some("used"))];
+    marks.add(&session("closed"), MAIL).expect("add");
+    marks.add(&session("used"), MAIL).expect("add");
+    for n in 0..MAX_MARKS {
+        let id = format!("full{n}");
+        marks.add(&turn(&id), MAIL).expect("add");
+        log.push(open(&id, None));
+    }
+    marks.tidy(&log, "now").expect("tidy");
+    assert_eq!(files(&bots), MAX_MARKS);
+    assert_eq!(marks.of(&[session("used")]), MAIL);
+    assert_eq!(marks.of(&[session("closed"), turn("full0")]), CLEAN);
+    let id = "a-new-chat";
+    marks.add(&session(id), MAIL).expect("add");
+    for t in &mut log {
+        t.open = false;
+    }
+    log.insert(0, open(id, Some(id)));
+    marks.tidy(&log, "now").expect("tidy");
+    assert_eq!(marks.of(&[session(id)]), MAIL);
+}
+
+#[test]
+fn a_mark_waits_for_the_one_another_process_is_writing() {
+    let (bots, marks) = store();
+    marks.add(&session("a"), PAGE).expect("add");
+    let path = bots.join(MARKS_DIR).join("personal").join("assistant.lock");
+    let held = std::fs::File::open(path).expect("lock file");
+    held.lock().expect("lock");
+    let (told, done) = std::sync::mpsc::channel();
+    let other = SessionMarks::new(&bots, "personal", "assistant");
+    let adds = std::thread::spawn(move || {
+        other.add(&session("a"), MAIL).expect("add");
+        told.send(()).expect("told");
+    });
+    let early = done.recv_timeout(std::time::Duration::from_millis(200));
+    held.unlock().expect("unlock");
+    let late = done.recv_timeout(std::time::Duration::from_secs(20));
+    adds.join().expect("join");
+    assert!(early.is_err(), "it wrote while another held the marks");
+    assert_eq!(late, Ok(()));
+    assert_eq!(marks.of(&[session("a")]), MAIL);
+    held.lock().expect("lock again");
+    let (told, done) = std::sync::mpsc::channel();
+    let other = SessionMarks::new(&bots, "personal", "assistant");
+    std::thread::spawn(move || {
+        let _ = told.send(other.add(&session("b"), MAIL).is_err());
+    });
+    let given_up = done.recv_timeout(std::time::Duration::from_secs(20));
+    held.unlock().expect("unlock");
+    assert_eq!(given_up, Ok(true), "it waited without end");
+}
+
+#[test]
 fn an_old_mark_covers_what_existed_then_until_the_last_of_it_is_gone() {
     let (bots, marks) = store();
     let old = old_mark(&bots);
@@ -237,8 +301,16 @@ fn a_rebuilt_prompt_names_every_earlier_turn_and_a_resumed_one_its_own() {
     ];
     assert_eq!(c.carried(&now, None), all);
     assert_eq!(c.carried(&now, Some("b")), [session("b"), turn("t3")]);
-    assert_eq!(c.logged().len(), 5);
-    assert_eq!(c.logged()[0], logged("t0", Some("before")));
+    assert_eq!(
+        c.logged("t4"),
+        [
+            logged("t0", Some("before")),
+            open("t1", Some("a")),
+            open("t2", None),
+            open("t3", Some("b")),
+            logged("t4", None),
+        ]
+    );
     let mut keys = all.to_vec();
     keys.push(turn("t4"));
     assert_eq!(c.current_keys(21), keys);

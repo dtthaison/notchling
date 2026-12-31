@@ -11,6 +11,7 @@ use notchling_engine::delegate::real::kill_group;
 use notchling_engine::delegate::target::claims_account;
 use notchling_work::bots::personal::brain::{Choice, Hold};
 use notchling_work::bots::personal::gateway;
+use notchling_work::bots::personal::taint::{RunMarks, GUARD_UNSET};
 use notchling_work::bots::personal::turns::{BrainEvent, BrainRun, Spawner, TurnRequest};
 use serde_json::Value;
 
@@ -126,6 +127,11 @@ pub enum TurnEdge<'a> {
         token: u64,
         pid: u32,
     },
+    Read {
+        home: &'a Path,
+        token: u64,
+        marks: &'a mut RunMarks,
+    },
     End {
         home: &'a Path,
         token: u64,
@@ -153,6 +159,18 @@ impl DelegateBrain {
     pub fn with_gateway(mut self, exe: Option<PathBuf>) -> DelegateBrain {
         self.gateway = exe;
         self
+    }
+
+    fn marks_read(&self, req: &TurnRequest<'_>, token: u64) -> RunMarks {
+        let mut marks = req.guard.marks;
+        if let Some(sink) = &self.turns {
+            let _ = sink(TurnEdge::Read {
+                home: req.home,
+                token,
+                marks: &mut marks,
+            });
+        }
+        marks
     }
 }
 
@@ -300,11 +318,16 @@ impl Spawner for DelegateBrain {
                 },
             })?;
         }
-        match self.gateway.as_ref() {
-            Some(exe) if pick.tool == gateway::GATEWAY_TOOL => {
-                let _ = gateway::write_mcp(req.home, &exe.to_string_lossy());
+        let gated = gateway::has_gate(&pick.tool);
+        let guarded = match self.gateway.as_ref() {
+            Some(exe) if gated => gateway::write_mcp(req.home, &exe.to_string_lossy()).is_ok(),
+            _ => {
+                gateway::remove_mcp(req.home);
+                !gated || req.guard.marks.is_clean()
             }
-            _ => gateway::remove_mcp(req.home),
+        };
+        if !guarded {
+            return Err(GUARD_UNSET.to_string());
         }
         let prompt = self
             .prompts
@@ -329,8 +352,13 @@ impl Spawner for DelegateBrain {
         let _ = std::fs::remove_file(&prompt);
         let out = out?;
         let now = crate::acting_ops::now_ms();
+        let mut events = events_of(&out, req.resume.is_some(), now);
+        let marks = self.marks_read(req, token);
+        if !marks.is_clean() {
+            events.insert(0, BrainEvent::Marks(marks));
+        }
         Ok(Box::new(Events {
-            all: events_of(&out, req.resume.is_some(), now).into_iter(),
+            all: events.into_iter(),
             refused: refused_claim(&out, pick),
         }))
     }

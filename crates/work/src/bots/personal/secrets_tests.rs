@@ -333,6 +333,7 @@ fn a_web_fetch_after_private_and_outside_text_goes_only_to_listed_hosts() {
         private: true,
         tainted: true,
         listed: vec!["api.notion.com".into()],
+        ..FetchGate::default()
     };
     assert_eq!(
         fetch_verdict(Some(&both), &fetch("https://evil.example/x?q=1")),

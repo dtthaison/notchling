@@ -8,6 +8,7 @@ use notchling_work::bots::personal::recall::{
     self, core_docs, episode_doc, framed, render_auto, Chunk, Recall, RecallEmbed, RecallError,
     SourceDoc,
 };
+use notchling_work::bots::personal::taint::RunMarks;
 use notchling_work::bots::personal::threads::{self, ThreadError, Threads};
 use notchling_work::bots::personal::turns::Turn;
 use notchling_work::bots::personal::BotHome;
@@ -206,6 +207,21 @@ impl PersonalOps {
             .ok_or_else(|| bad("This bot has no conversation now.").with_reason("chat_not_found"))
     }
 
+    fn text_given(
+        &self,
+        caller: &Caller,
+        home: &BotHome,
+        marks: &[String],
+    ) -> Result<(), ApiError> {
+        let Some(broker) = self.broker.get().filter(|_| caller.tier != Tier::App) else {
+            return Ok(());
+        };
+        let marks = RunMarks::from_marks(marks);
+        broker
+            .text_given(home.organization(), home.bot(), marks)
+            .map_err(|e| crate::bots_gateway::withheld(&e))
+    }
+
     fn memory_search(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let (home, _) = self.open(caller, args)?;
         let query = text_of(args, "query").ok_or_else(|| bad(SEARCH_USAGE))?;
@@ -231,6 +247,7 @@ impl PersonalOps {
         }
         let embed = self.recall_embed();
         let found = Recall::search_in(self.recall_view(&home), query, since, embed.as_deref());
+        self.text_given(caller, &home, &found.marks)?;
         for run in &runs {
             r.note_read(run, &found.marks, (self.now)())
                 .map_err(|e| recall_refused(&e))?;
@@ -278,6 +295,7 @@ impl PersonalOps {
         let threads = Threads::new(&home);
         let text = threads.get(&chat);
         let marks = threads.marks(&chat);
+        self.text_given(caller, &home, &marks)?;
         let r = Recall::new(&home);
         for run in self.live_runs(&home) {
             r.note_read(&run, &marks, (self.now)())

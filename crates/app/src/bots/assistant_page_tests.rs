@@ -151,11 +151,14 @@ fn the_day_picker_steps_through_the_days_kept() {
 }
 
 #[test]
-fn a_turn_stopped_by_an_unsaved_guard_says_so_in_words() {
-    assert_eq!(
-        reason_words("guard_unsaved"),
-        t::bots::assistant_guard_unsaved()
-    );
+fn a_turn_stopped_by_its_guard_says_so_in_words() {
+    for (reason, words) in [
+        ("guard_unsaved", t::bots::assistant_guard_unsaved()),
+        ("guard_unset", t::bots::assistant_guard_unset()),
+        ("guard_no_tool", t::bots::assistant_guard_no_tool()),
+    ] {
+        assert_eq!(reason_words(reason), words);
+    }
     assert_eq!(reason_words("limit"), "limit");
 }
 

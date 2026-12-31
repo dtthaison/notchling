@@ -1,6 +1,10 @@
 use crate::hook_fence::{read_fence, Seen};
 use crate::layout::Layout;
-use notchling_work::bots::personal::taint::{fetch_verdict, FetchGate, Gate};
+use notchling_work::bots::personal::home::write_atomic;
+use notchling_work::bots::personal::session_marks::SessionMarks;
+use notchling_work::bots::personal::taint::{
+    fetch_verdict, is_fetch, FetchGate, Gate, RunMarks, GUARD_UNSAVED,
+};
 use notchling_work::bots::plan_fence::{
     decide, file_name, BotFence, Verdict, ALLOWED, BAD_INPUT, FENCE_DIR, NO_FENCE,
 };
@@ -116,10 +120,32 @@ pub fn fetch_gate_path(bots: &Path, organization: &str, bot: &str) -> PathBuf {
         .join(format!("{bot}.json"))
 }
 
+pub fn web_flag_path(bots: &Path, organization: &str, bot: &str) -> PathBuf {
+    bots.join("fetch")
+        .join(organization)
+        .join(format!("{bot}.web"))
+}
+
+pub fn web_read(bots: &Path, organization: &str, bot: &str) -> bool {
+    std::fs::metadata(web_flag_path(bots, organization, bot))
+        .map_or_else(|e| e.kind() != std::io::ErrorKind::NotFound, |_| true)
+}
+
+fn note_web(bots: &Path, organization: &str, bot: &str, gate: &FetchGate) -> std::io::Result<()> {
+    if let Some(turn) = &gate.turn {
+        SessionMarks::new(bots, organization, bot).start(
+            turn,
+            gate.resume.as_deref(),
+            RunMarks::OUTSIDE,
+        )?;
+    }
+    write_atomic(&web_flag_path(bots, organization, bot), b"")
+}
+
 pub fn fetch_answer(bots: &Path, key: &str, event: Option<&Value>) -> Option<Value> {
     let event = event?;
     let (organization, bot) = key.split_once('/')?;
-    let gate = match std::fs::read(fetch_gate_path(bots, organization, bot)) {
+    let mut gate = match std::fs::read(fetch_gate_path(bots, organization, bot)) {
         Ok(bytes) => match serde_json::from_slice::<FetchGate>(&bytes) {
             Ok(g) => Some(g),
             Err(_) => return Some(deny_value(GATE_UNREADABLE)),
@@ -127,10 +153,16 @@ pub fn fetch_answer(bots: &Path, key: &str, event: Option<&Value>) -> Option<Val
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return Some(deny_value(GATE_UNREADABLE)),
     };
-    match fetch_verdict(gate.as_ref(), event) {
-        Gate::Deny(reason) => Some(deny_value(reason)),
-        _ => None,
+    if let Some(gate) = &mut gate {
+        gate.tainted |= web_read(bots, organization, bot);
     }
+    if let Gate::Deny(reason) = fetch_verdict(gate.as_ref(), event) {
+        return Some(deny_value(reason));
+    }
+    let unmarked = gate.filter(|g| is_fetch(event) && !g.tainted)?;
+    note_web(bots, organization, bot, &unmarked)
+        .is_err()
+        .then(|| deny_value(GUARD_UNSAVED))
 }
 
 fn answer_stdin(answer: impl Fn(Option<&Value>) -> Option<Value>) -> i32 {

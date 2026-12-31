@@ -5,6 +5,8 @@ use super::connectors::{Connector, ToolClass};
 use super::episodes::{MARK_PRIVATE, MARK_TAINTED};
 
 pub const GUARD_UNSAVED: &str = "guard_unsaved";
+pub const GUARD_UNSET: &str = "guard_unset";
+pub const GUARD_NO_TOOL: &str = "guard_no_tool";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunMarks {
@@ -22,6 +24,10 @@ pub enum Gate {
 impl RunMarks {
     pub const GUARDED: RunMarks = RunMarks {
         private: true,
+        tainted: true,
+    };
+    pub const OUTSIDE: RunMarks = RunMarks {
+        private: false,
         tainted: true,
     };
 
@@ -115,6 +121,14 @@ pub struct FetchGate {
     pub private: bool,
     pub tainted: bool,
     pub listed: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<String>,
+}
+
+pub fn is_fetch(event: &Value) -> bool {
+    event.get("tool_name").and_then(Value::as_str) == Some(FETCH_TOOL)
 }
 
 pub fn host_of(url: &str) -> String {
@@ -129,7 +143,7 @@ pub fn host_of(url: &str) -> String {
 }
 
 pub fn fetch_verdict(gate: Option<&FetchGate>, event: &Value) -> Gate {
-    if event.get("tool_name").and_then(Value::as_str) != Some(FETCH_TOOL) {
+    if !is_fetch(event) {
         return Gate::Allow;
     }
     let Some(gate) = gate else {

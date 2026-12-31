@@ -20,6 +20,7 @@ pub enum BrainEvent {
     Lost,
     Done,
     Failed { reason: String },
+    Marks(super::taint::RunMarks),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -177,6 +178,11 @@ impl Conversation {
         Ok(())
     }
 
+    pub(super) fn note(&mut self, t: Turn) {
+        let _ = self.append(&t);
+        self.keep(t);
+    }
+
     fn keep(&mut self, t: Turn) {
         match self.turns.iter_mut().find(|x| x.id == t.id) {
             Some(slot) => *slot = t,
@@ -308,9 +314,10 @@ impl Conversation {
                 t.state = TurnState::Answered;
                 t.ended = Some(now);
             }
+            BrainEvent::Marks(_) => {}
         }
         if before != (t.phase, t.state, t.active, t.session.clone()) || t.ended.is_some() {
-            self.save(t.clone())?;
+            self.note(t.clone());
         } else {
             self.keep(t.clone());
         }
@@ -323,7 +330,7 @@ impl Conversation {
             t.state = TurnState::Interrupted;
             t.reason = Some("stopped".into());
             t.ended = Some(now);
-            self.save(t.clone())?;
+            self.note(t.clone());
         }
         Ok(t)
     }

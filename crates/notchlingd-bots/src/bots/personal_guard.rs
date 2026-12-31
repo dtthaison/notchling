@@ -2,16 +2,46 @@ use std::path::Path;
 use std::sync::Arc;
 
 use notchling_events::kinds::bots::GuardStep;
+use notchling_work::bots::personal::brain::Choice;
+use notchling_work::bots::personal::gateway;
 use notchling_work::bots::personal::recall::Recall;
 use notchling_work::bots::personal::session_marks::{LoggedTurn, MarkKey, SessionMarks};
-use notchling_work::bots::personal::taint::RunMarks;
-use notchling_work::bots::personal::turns::Turn;
+use notchling_work::bots::personal::taint::{RunMarks, GUARD_NO_TOOL};
+use notchling_work::bots::personal::turns::{BrainEvent, BrainRun, Spawner, Turn, TurnRequest};
 use notchling_work::bots::personal::BotHome;
 
 use super::super::PersonalOps;
 use crate::bots_broker::Broker;
 
 pub(crate) struct Unsaved;
+
+struct NoGate;
+
+impl BrainRun for NoGate {
+    fn next(&mut self) -> Option<BrainEvent> {
+        None
+    }
+
+    fn refused(&self) -> Option<BrainEvent> {
+        Some(BrainEvent::Refused {
+            reason: GUARD_NO_TOOL.to_string(),
+        })
+    }
+}
+
+fn has_no_gate(pick: Option<&Choice>) -> bool {
+    pick.is_some_and(|pick| !gateway::has_gate(&pick.tool))
+}
+
+pub(super) fn begin(
+    spawner: &dyn Spawner,
+    req: &TurnRequest<'_>,
+) -> Result<Box<dyn BrainRun>, String> {
+    if req.guard.marks.private && has_no_gate(req.pick) {
+        return Ok(Box::new(NoGate));
+    }
+    spawner.start(req)
+}
 
 pub(crate) struct Guard {
     home: BotHome,
@@ -43,20 +73,48 @@ impl Guard {
     pub(super) fn start(
         &self,
         turn: &Turn,
-        from: &[MarkKey],
+        (from, notes): (&[MarkKey], RunMarks),
         resume: Option<&str>,
     ) -> Result<RunMarks, Unsaved> {
-        let marks = self.marks.of(from);
-        let outside = RunMarks {
-            private: false,
-            ..marks
+        let marks = self.marks.of(from).and(notes);
+        let saved = if has_no_gate(turn.pick.as_ref()) {
+            marks.and(RunMarks::OUTSIDE)
+        } else {
+            marks
         };
-        let read = || Recall::new(&self.home).note_read(&turn.id, &outside.marks(), turn.started);
-        if self.marks.start(&turn.id, resume, marks).is_ok() && read().is_ok() {
+        let kept = self.marks.start(&turn.id, resume, saved).is_ok();
+        if kept && self.note_read(turn, marks) {
             return Ok(marks);
         }
         self.log(GuardStep::StartRefused);
         Err(Unsaved)
+    }
+
+    pub(super) fn told(
+        &self,
+        turn: &Turn,
+        resume: Option<&str>,
+        marks: RunMarks,
+    ) -> Result<(), Unsaved> {
+        if marks.is_clean() {
+            return Ok(());
+        }
+        let kept = self.marks.start(&turn.id, resume, marks).is_ok();
+        if kept && self.note_read(turn, marks) {
+            return Ok(());
+        }
+        self.log(GuardStep::TextWithheld);
+        Err(Unsaved)
+    }
+
+    fn note_read(&self, turn: &Turn, marks: RunMarks) -> bool {
+        let outside = RunMarks {
+            private: false,
+            ..marks
+        };
+        Recall::new(&self.home)
+            .note_read(&turn.id, &outside.marks(), turn.started)
+            .is_ok()
     }
 
     pub(super) fn opened(&self, turn: &str, session: &str) {

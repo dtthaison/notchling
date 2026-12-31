@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::home::{hex, write_atomic};
+use super::taint::RunMarks;
 
 pub const KEEP_MS: i64 = 86_400_000;
 pub const MAX_RETURN: u64 = 200 * 1024 * 1024;
@@ -517,7 +518,12 @@ pub fn event_json(event: &super::turns::BrainEvent) -> serde_json::Value {
         E::Lost => json!({"kind": "lost"}),
         E::Done => json!({"kind": "done"}),
         E::Failed { reason } => json!({"kind": "failed", "reason": reason}),
+        E::Marks(marks) => json!({"kind": "marks", "marks": marks}),
     }
+}
+
+pub fn told_marks(marks: &serde_json::Value) -> RunMarks {
+    serde_json::from_value(marks.clone()).unwrap_or(RunMarks::GUARDED)
 }
 
 pub fn event_of(value: &serde_json::Value) -> Option<super::turns::BrainEvent> {
@@ -543,6 +549,7 @@ pub fn event_of(value: &serde_json::Value) -> Option<super::turns::BrainEvent> {
         "failed" => E::Failed {
             reason: text("reason")?,
         },
+        "marks" => E::Marks(told_marks(&value["marks"])),
         _ => return None,
     })
 }

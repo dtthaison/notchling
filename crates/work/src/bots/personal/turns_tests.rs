@@ -1,3 +1,4 @@
+use super::brain::Choice;
 use super::home_tests::{installed, load, store, temp_dir};
 use super::turns::{
     conversation_path, BrainEvent, Conversation, FakeSpawner, Phase, TurnError, TurnState,
@@ -303,4 +304,48 @@ fn text_events_stay_in_memory_and_the_log_is_outside_the_home() {
     let t = again.get("t1").expect("turn");
     assert_eq!(t.reply, "abbbbb");
     assert_eq!(t.initiator.as_deref(), Some("agent"));
+}
+
+fn pick(account: &str) -> Choice {
+    Choice {
+        tool: "claude".into(),
+        account: account.into(),
+        model: "m".into(),
+        effort: "high".into(),
+        window: None,
+    }
+}
+
+#[test]
+fn a_turn_ends_in_memory_when_its_log_cannot_be_written() {
+    let (data, home, pins) = rig();
+    let path = conversation_path(&data, &home);
+    let mut c = Conversation::open(path.clone(), 1).expect("open");
+    for (id, now) in [("t1", 1), ("t2", 10), ("t3", 20)] {
+        c.begin(id, "x", &pins, now).expect("begin");
+        std::fs::rename(&path, path.with_extension("kept")).expect("move the log");
+        std::fs::create_dir(&path).expect("a folder where the log goes");
+        c.set_brain(id, &pick("home"), None).expect("a brain");
+        let passed = c.pass_on(id, &pick("work")).expect("the next brain");
+        assert_eq!(passed.brain.as_deref(), Some("claude:work"));
+        let session = Some("s".to_string());
+        c.feed(id, BrainEvent::Accepted { session }, now + 1)
+            .expect("a session");
+        let ended = match id {
+            "t1" => c.fail(id, "guard_unsaved", now + 2),
+            "t2" => c.stop(id, now + 2),
+            _ => c.feed(id, BrainEvent::Done, now + 2),
+        };
+        let ended = ended.expect("ended all the same");
+        assert_ne!(ended.state, TurnState::Running);
+        assert_eq!(ended.session.as_deref(), Some("s"));
+        assert_eq!(c.get(id), Some(&ended));
+        assert!(c.running().is_none(), "{id}");
+        std::fs::remove_dir(&path).expect("remove the folder");
+        std::fs::rename(path.with_extension("kept"), &path).expect("log back");
+    }
+    assert_eq!(
+        c.get("t1").and_then(|t| t.reason.as_deref()),
+        Some("guard_unsaved")
+    );
 }

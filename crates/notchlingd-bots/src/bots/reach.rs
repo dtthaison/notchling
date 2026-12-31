@@ -36,6 +36,11 @@ const LOST_AFTER: u32 = 20;
 const MAX_DROPPED: usize = 32;
 pub(crate) const FILE_WITHIN: Duration = Duration::from_secs(600);
 
+#[path = "reach_marks.rs"]
+mod marks;
+pub(crate) use marks::MARKS_UNKNOWN;
+use marks::{Teller, Told, TIMED_OUT};
+
 static MEMBER_BRAIN: Mutex<Option<Weak<dyn Spawner>>> = Mutex::new(None);
 static MEMBER_GATE: Mutex<Option<Arc<dyn MemberGate>>> = Mutex::new(None);
 
@@ -329,6 +334,9 @@ fn plain_pick(pick: Option<&Choice>) -> Option<Choice> {
 
 impl Spawner for NodeSpawner {
     fn start(&self, req: &TurnRequest<'_>) -> Result<Box<dyn BrainRun>, String> {
+        if !req.guard.marks.is_clean() {
+            marks::known_by(self.fleet.as_ref(), &self.node)?;
+        }
         let home = BotHome::new(&self.data, &self.organization, req.bot)
             .map_err(|_| "bad_bot".to_string())?;
         let files: Vec<Value> = to_stage(home.pinned().map_err(|e| e.to_string())?)
@@ -369,6 +377,7 @@ impl Spawner for NodeSpawner {
             job,
             from: 0,
             queue: VecDeque::new(),
+            teller: Teller::new(req.pick),
             done: false,
             misses: 0,
             poll: self.poll,
@@ -395,6 +404,7 @@ struct RemoteRun {
     job: String,
     from: usize,
     queue: VecDeque<BrainEvent>,
+    teller: Teller,
     done: bool,
     misses: u32,
     poll: Duration,
@@ -417,6 +427,14 @@ impl BrainRun for RemoteRun {
     fn next(&mut self) -> Option<BrainEvent> {
         loop {
             if let Some(event) = self.queue.pop_front() {
+                match self.teller.hear(&event) {
+                    Told::Pass => {}
+                    Told::Skip => continue,
+                    Told::First(marks) => {
+                        self.queue.push_front(event);
+                        return Some(BrainEvent::Marks(marks));
+                    }
+                }
                 if ends(&event) {
                     self.end();
                     self.queue.clear();
@@ -731,6 +749,7 @@ impl MemberRuns {
         self.prune(now_ms());
         match op {
             NODE_BOT_START => self.start(args, caller),
+            NODE_BOT_STATUS if args["marks"] == json!(true) => Ok(json!({"marks": true})),
             NODE_BOT_STATUS => {
                 let job = args["job"].as_str().ok_or_else(|| bad("bad_job"))?;
                 let from = args["from"].as_u64().unwrap_or(0) as usize;
@@ -842,9 +861,7 @@ impl MemberRuns {
             .ok()
             .and_then(|c| plain_pick(Some(&c)));
         let owner = args["owner"] == json!(true);
-        let marks = args.get("marks").map_or_else(RunMarks::default, |marks| {
-            serde_json::from_value(marks.clone()).unwrap_or(RunMarks::GUARDED)
-        });
+        let marks = marks::sent_with(args, pick.as_ref());
         let files = args["files"].as_array().cloned().unwrap_or_default();
         let brain = (self.brain)().ok_or_else(|| {
             ApiError::new(ErrorCode::Unavailable, "This machine has no bot brain.")
@@ -910,6 +927,7 @@ impl MemberRuns {
                 owner,
                 guard: RunGuard { turn: None, marks },
             };
+            push(event_json(&BrainEvent::Marks(marks)));
             let started = if stopped.load(Ordering::SeqCst) {
                 Err("stopped".to_string())
             } else {
@@ -928,7 +946,13 @@ impl MemberRuns {
                         push(event_json(&event));
                     }
                 }
-                Err(reason) => finish.last = Some(event_json(&BrainEvent::Failed { reason })),
+                Err(reason) => {
+                    if reason == TIMED_OUT {
+                        let read = marks.and(RunMarks::OUTSIDE);
+                        push(event_json(&BrainEvent::Marks(read)));
+                    }
+                    finish.last = Some(event_json(&BrainEvent::Failed { reason }));
+                }
             }
             if !stopped.load(Ordering::SeqCst) {
                 for made in made_files(&out) {
@@ -954,3 +978,7 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "reach_gone_tests.rs"]
 mod gone_tests;
+
+#[cfg(all(test, unix))]
+#[path = "reach_marks_tests.rs"]
+pub(crate) mod marks_tests;

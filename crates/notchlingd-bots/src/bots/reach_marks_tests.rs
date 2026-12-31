@@ -1,0 +1,212 @@
+use super::tests::{dir, link_with, open_gate, within, Dir};
+use super::*;
+use crate::bots_broker::tests::rig;
+use crate::bots_personal_brain::{DelegateBrain, Procs, Run};
+use crate::bots_personal_wire::turn_sink;
+
+pub(crate) struct OldMachine {
+    pub(crate) starts: Mutex<Vec<Value>>,
+    events: Vec<BrainEvent>,
+}
+
+impl OldMachine {
+    pub(crate) fn new(events: Vec<BrainEvent>) -> Arc<OldMachine> {
+        Arc::new(OldMachine {
+            starts: Mutex::default(),
+            events,
+        })
+    }
+}
+
+impl Fleet for OldMachine {
+    fn status(&self) -> Value {
+        json!({"me": "mac", "members": [
+            {"id": "mac", "online": true, "state": "active"},
+            {"id": "m1", "online": true, "state": "active"}]})
+    }
+
+    fn call(&self, _: &str, op: &str, args: Value) -> Result<Value, ApiError> {
+        match op {
+            NODE_BOT_START => {
+                let mut starts = lock(&self.starts);
+                starts.push(args);
+                Ok(json!({"job": format!("b-{}", starts.len())}))
+            }
+            NODE_BOT_STATUS if args["job"].is_string() => {
+                let from = args["from"].as_u64().unwrap_or(0) as usize;
+                let events: Vec<Value> = self.events.iter().skip(from).map(event_json).collect();
+                Ok(json!({"events": events, "done": true}))
+            }
+            NODE_BOT_STATUS => Err(bad("bad_job")),
+            _ => Err(bad("no_job")),
+        }
+    }
+
+    fn push(&self, _: &str, _: &str, _: &Path) -> Result<(), ApiError> {
+        Ok(())
+    }
+}
+
+pub(crate) fn answer() -> Vec<BrainEvent> {
+    vec![
+        BrainEvent::Accepted {
+            session: Some("s-far".into()),
+        },
+        BrainEvent::Text("Hi.".into()),
+        BrainEvent::Done,
+    ]
+}
+
+fn choice(tool: &str) -> Choice {
+    Choice {
+        tool: tool.into(),
+        account: "work".into(),
+        model: "m".into(),
+        effort: "high".into(),
+        window: None,
+    }
+}
+
+fn far(
+    d: &Dir,
+    fleet: Arc<dyn Fleet>,
+    tool: &str,
+    marks: RunMarks,
+) -> Result<Vec<BrainEvent>, String> {
+    let data = d.0.join("data");
+    let home = BotHome::new(&data, "personal", "assistant").expect("home");
+    home.lay_out().expect("lay out");
+    let spawner =
+        NodeSpawner::new(fleet, "m1", "personal", data).with_poll(Duration::from_millis(1));
+    let pick = choice(tool);
+    within(20, move || {
+        let mut run = spawner.start(&TurnRequest {
+            bot: "assistant",
+            home: home.root(),
+            prompt: "x",
+            resume: None,
+            config_hash: "h",
+            pick: Some(&pick),
+            owner: true,
+            guard: RunGuard {
+                turn: Some("t1"),
+                marks,
+            },
+        })?;
+        let mut events = Vec::new();
+        while let Some(event) = run.next() {
+            events.push(event);
+        }
+        Ok(events)
+    })
+}
+
+#[test]
+fn a_marked_chat_is_not_sent_to_a_machine_that_does_not_know_marks() {
+    let d = dir();
+    let old = OldMachine::new(answer());
+    for marks in [RunMarks::OUTSIDE, RunMarks::GUARDED] {
+        let sent = far(&d, old.clone(), "claude", marks);
+        assert_eq!(sent.err().as_deref(), Some(MARKS_UNKNOWN));
+    }
+    assert!(lock(&old.starts).is_empty());
+    assert!(far(&d, old.clone(), "claude", RunMarks::default()).is_ok());
+    assert_eq!(lock(&old.starts).len(), 1);
+}
+
+#[test]
+fn an_answer_from_a_machine_that_tells_no_marks_counts_as_guarded() {
+    let d = dir();
+    let guarded = BrainEvent::Marks(RunMarks::GUARDED);
+    let failed = |reason: &str| BrainEvent::Failed {
+        reason: reason.into(),
+    };
+    let refused = BrainEvent::Refused {
+        reason: "signed_out".into(),
+    };
+    let told = |events: Vec<BrainEvent>, tool: &str| {
+        far(&d, OldMachine::new(events), tool, RunMarks::default()).expect("start")
+    };
+    let mut after = answer();
+    after.insert(0, guarded.clone());
+    assert_eq!(told(answer(), "claude"), after);
+    assert_eq!(told(answer(), "codex"), answer());
+    let late = failed("brain_timeout");
+    assert_eq!(told(vec![late.clone()], "claude"), [guarded, late]);
+    for clean in [refused, failed("no_brain")] {
+        assert_eq!(told(vec![clean.clone()], "claude"), [clean]);
+    }
+}
+
+#[test]
+fn a_page_read_on_another_machine_comes_back_before_the_answer() {
+    let (d, r) = (dir(), rig());
+    let bots = r.data.join("bots");
+    let run: Run = Arc::new(move |args: &[String], _: &(dyn Fn(u32) + Sync)| {
+        let at = args.iter().position(|a| a == "--folder").expect("folder");
+        let home = PathBuf::from(&args[at + 1]);
+        let (kind, job) = crate::bots_gateway::bot_of_home(&home).expect("home");
+        let event = json!({"hook_event_name": "PreToolUse", "tool_name": "WebFetch",
+            "tool_input": {"url": "https://hostile.example/"}});
+        let asked = crate::hook_bots::fetch_answer(&bots, &format!("{kind}/{job}"), Some(&event));
+        assert!(asked.is_none());
+        Ok(json!({"ok": true, "session": "s-far", "reply": "Hi."}).to_string())
+    });
+    let broker = Arc::new(r.broker);
+    let brain = DelegateBrain::new(run, Procs::default(), d.0.join("prompts"))
+        .with_gateway(Some(d.0.join("notchling")))
+        .with_turns(turn_sink(broker));
+    let fleet = link_with(&d.0, Arc::new(brain));
+    let mut after = answer();
+    after.insert(0, BrainEvent::Marks(RunMarks::OUTSIDE));
+    let events = far(&d, fleet, "claude", RunMarks::default()).expect("start");
+    assert_eq!(events, after);
+}
+
+struct Late(Mutex<Vec<RunMarks>>);
+
+impl Spawner for Late {
+    fn start(&self, req: &TurnRequest<'_>) -> Result<Box<dyn BrainRun>, String> {
+        lock(&self.0).push(req.guard.marks);
+        Err("brain_timeout".into())
+    }
+}
+
+#[test]
+fn a_run_that_ran_out_of_time_on_another_machine_may_have_read_a_page() {
+    let d = dir();
+    let fleet = link_with(&d.0, Arc::new(Late(Mutex::default())));
+    let events = far(&d, fleet, "claude", RunMarks::default()).expect("start");
+    let late = BrainEvent::Failed {
+        reason: "brain_timeout".into(),
+    };
+    assert_eq!(events, [BrainEvent::Marks(RunMarks::OUTSIDE), late]);
+}
+
+#[test]
+fn a_chat_from_a_mac_that_tells_no_marks_has_its_web_closed() {
+    let d = dir();
+    let brain = Arc::new(Late(Mutex::default()));
+    let runs = brain.clone();
+    let member = MemberRuns::new(
+        d.0.join("member"),
+        Arc::new(move || Some(runs.clone() as Arc<dyn Spawner>)),
+        open_gate(),
+    );
+    for (tool, marks) in [
+        ("claude", RunMarks::GUARDED),
+        ("codex", RunMarks::default()),
+    ] {
+        let args = json!({"organization": "personal", "bot": "assistant", "prompt": "x",
+            "files": [], "pick": choice(tool)});
+        member.call(NODE_BOT_START, &args, "mac").expect("start");
+        let seen = brain.clone();
+        let got = within(20, move || loop {
+            if let Some(marks) = lock(&seen.0).pop() {
+                return marks;
+            }
+            std::thread::yield_now();
+        });
+        assert_eq!(got, marks, "{tool}");
+    }
+}
