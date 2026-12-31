@@ -1,5 +1,6 @@
 use super::*;
 use notchling_engine::delegate::pool;
+use notchling_engine::limits::usage::NamedWindow;
 
 const LIMIT: &str = "Claude AI usage limit reached|1800086400";
 
@@ -280,4 +281,62 @@ fn an_account_that_needs_a_sign_in_is_never_picked_even_when_paused() {
     let reply = s.account(json!({}), AFTER_RESET);
     assert_eq!(reply["id"], Value::Null, "{reply}");
     assert!(reply["refused"]["code"].is_string(), "{reply}");
+}
+
+impl Fake {
+    pub(super) fn models_of(&self, id: &str) -> Vec<NamedWindow> {
+        self.opus_of_b
+            .lock()
+            .unwrap()
+            .filter(|_| id == "b")
+            .and_then(window)
+            .map(|window| NamedWindow {
+                name: "Opus".into(),
+                window,
+            })
+            .into_iter()
+            .collect()
+    }
+}
+
+fn claimed(s: &Setup, args: Value) -> Value {
+    let reply = s.account(args, T0);
+    if let Some(job) = reply["job"].as_str() {
+        finish_with(s, job, "The job did not run.", T0 + 1.0);
+    }
+    reply
+}
+
+#[test]
+fn a_bot_claim_keeps_the_bot_caps_and_the_users_own_job_keeps_its_own() {
+    let s = setup("bot-caps", vec![lane("a"), lane("b")], &["a", "b"]);
+    *s.fake.session_of_b.lock().unwrap() = 65.0;
+    let own = claimed(&s, json!({}));
+    assert_eq!(own["id"], "b", "{own}");
+    let bot = claimed(&s, json!({"bot": true}));
+    assert_eq!(bot["id"], Value::Null, "{bot}");
+    assert_eq!(bot["refused"]["code"], "limit_reached", "{bot}");
+}
+
+#[test]
+fn a_models_own_week_counts_only_for_a_job_with_that_model() {
+    let s = setup("model-week", vec![lane("a"), lane("b")], &["a", "b"]);
+    *s.fake.opus_of_b.lock().unwrap() = Some(90.0);
+    let other = claimed(&s, json!({"model": "sonnet"}));
+    assert_eq!(other["id"], "b", "{other}");
+    let unnamed = claimed(&s, json!({}));
+    assert_eq!(unnamed["id"], "b", "{unnamed}");
+    let own = claimed(&s, json!({"model": "claude-opus-5-6"}));
+    assert_eq!(own["id"], "a", "{own}");
+}
+
+#[test]
+fn the_pool_marks_the_row_of_the_account_that_asks() {
+    let s = setup("asking", vec![lane("a"), lane("b")], &["a", "b"]);
+    let asking = |dir: Option<&str>| -> Vec<String> {
+        let rows = s.ops.pool_asked_from(dir, T0).into_iter();
+        rows.filter(|row| row.asking).map(|row| row.id).collect()
+    };
+    assert_eq!(asking(Some(&lane("b").path)), ["b"]);
+    assert_eq!(asking(None), ["a"]);
 }

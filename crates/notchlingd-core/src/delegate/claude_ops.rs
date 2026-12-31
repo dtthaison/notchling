@@ -8,7 +8,7 @@ use notchling_engine::delegate::claude_jobs::{self, Holder, Job, Pids, Proc, Sca
 use notchling_engine::delegate::claude_log;
 use notchling_engine::delegate::claude_run::asked_to_sign_in;
 use notchling_engine::delegate::options::{Tool, DEFAULT_TIMEOUT_SECS, MAX_CLAUDE_TIMEOUT_SECS};
-use notchling_engine::delegate::pool::PoolAccount;
+use notchling_engine::delegate::pool::{Asker, Caps, PoolAccount};
 use notchling_engine::delegate::quota;
 use notchling_engine::delegate::quota_switch::{Progress, Report};
 use notchling_engine::delegate::switches;
@@ -124,40 +124,42 @@ pub fn choose(
     config_dir: Option<&str>,
     out: &[(String, Option<f64>)],
 ) -> Result<Choice, String> {
-    choose_in(
-        source,
-        enabled,
-        request,
+    let wanted = Wanted {
         config_dir,
-        out,
-        &[],
-        now_of_clock(),
-    )
+        model: "",
+        caps: Caps::OWN,
+    };
+    choose_in(source, enabled, request, wanted, out, &[], now_of_clock())
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Wanted<'a> {
+    pub config_dir: Option<&'a str>,
+    pub model: &'a str,
+    pub caps: Caps,
 }
 
 pub(crate) fn choose_in(
     source: &dyn ClaudeSource,
     enabled: &[String],
     request: &Request,
-    config_dir: Option<&str>,
+    wanted: Wanted<'_>,
     out: &[(String, Option<f64>)],
     pool: &[PoolAccount],
     now: f64,
 ) -> Result<Choice, String> {
     let accounts = accounts_of(source, now);
-    let caller = caller_account(source, config_dir);
-    let (account, reason) = match claude_account::pick_in(
-        request,
-        &accounts,
-        enabled,
-        caller.as_deref(),
-        out,
-        pool,
-        now,
-    ) {
-        Ok(picked) => picked,
-        Err(refusal) => return Ok(Choice::Refused(refusal)),
+    let caller = caller_account(source, wanted.config_dir);
+    let asker = Asker {
+        caller: caller.as_deref(),
+        model: wanted.model,
+        caps: wanted.caps,
     };
+    let (account, reason) =
+        match claude_account::pick_in(request, &accounts, enabled, asker, out, pool, now) {
+            Ok(picked) => picked,
+            Err(refusal) => return Ok(Choice::Refused(refusal)),
+        };
     let lane = source
         .lanes()
         .into_iter()
@@ -267,6 +269,17 @@ impl ClaudeDelegate {
         let _flow = self.flow();
         self.out_accounts(source.as_ref(), now);
         self.pool_of(source.as_ref(), now)
+    }
+
+    pub fn pool_asked_from(&self, config_dir: Option<&str>, now: f64) -> Vec<PoolAccount> {
+        let mut rows = self.pool(now);
+        if let Some(source) = self.source() {
+            let asking = caller_account(source.as_ref(), config_dir);
+            for row in &mut rows {
+                row.asking = asking.as_deref() == Some(row.id.as_str());
+            }
+        }
+        rows
     }
 
     fn live_jobs(&self) -> HashMap<String, u32> {
@@ -591,7 +604,15 @@ impl ClaudeDelegate {
             ));
         }
         let request = Request::parse(args.get("account").and_then(Value::as_str));
-        let config_dir = args.get("config_dir").and_then(Value::as_str);
+        let for_bot = args.get("bot").and_then(Value::as_bool) == Some(true);
+        let wanted = Wanted {
+            config_dir: args.get("config_dir").and_then(Value::as_str),
+            model: args
+                .get("model")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            caps: if for_bot { Caps::BOTS } else { Caps::OWN },
+        };
         let timeout = args
             .get("timeout_secs")
             .and_then(Value::as_u64)
@@ -621,7 +642,7 @@ impl ClaudeDelegate {
                 source.as_ref(),
                 &enabled,
                 &request,
-                config_dir,
+                wanted,
                 &out,
                 &pool,
                 now,

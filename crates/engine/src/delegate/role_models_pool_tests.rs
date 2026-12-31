@@ -198,6 +198,25 @@ fn the_only_account_turned_on_is_named_in_the_line_to_run() {
     );
 }
 
+#[test]
+fn the_only_account_turned_on_is_named_by_the_id_the_pool_shows() {
+    let rig = setup(vec![(
+        Tool::Claude,
+        vec![account("acct-4f2a", Some(10.0), Some(10.0))],
+    )]);
+    let file = rig.deps.settings_file().unwrap();
+    crate::settings::Settings::open(&file)
+        .unwrap()
+        .set("delegateClaudeAccounts", json!(["raw-uuid:raw-org"]))
+        .unwrap();
+    let text = printed(&rig);
+    assert!(
+        text.starts_with("claude --model opus --effort high --account acct-4f2a\n"),
+        "{text}"
+    );
+    assert!(!text.contains("raw-uuid"), "{text}");
+}
+
 fn full_file_rig(second: PoolAccount) -> Rig {
     use super::quota_tests::{card, codex, put, set, setup as quota_setup};
     use crate::providers::usage::Reached;

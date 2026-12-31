@@ -14,6 +14,14 @@ fn ids(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
 
+fn own(caller: Option<&str>) -> Asker<'_> {
+    Asker {
+        caller,
+        model: "",
+        caps: Caps::OWN,
+    }
+}
+
 fn all() -> Vec<Account> {
     vec![
         account("a", Some(80.0)),
@@ -229,7 +237,7 @@ fn auto_spreads_over_the_accounts_by_their_live_jobs_and_says_why() {
         &Request::Auto,
         &accounts,
         &ids(&["a", "b"]),
-        None,
+        own(None),
         &[],
         &pool,
         1.0,
@@ -247,7 +255,7 @@ fn auto_refuses_when_every_account_is_at_its_job_limit() {
         &Request::Auto,
         &accounts,
         &ids(&["a"]),
-        None,
+        own(None),
         &[],
         &pool,
         1.0,
@@ -271,7 +279,7 @@ fn auto_and_the_pool_pick_the_same_account() {
         &Request::Auto,
         &accounts,
         &ids(&["a", "b", "c"]),
-        None,
+        own(None),
         &[],
         &pool,
         1.0,
@@ -296,7 +304,7 @@ fn failed(id: &str) -> PoolAccount {
 
 fn refusal_of(on: &[&str], out: &[(&str, Option<f64>)], pool: &[PoolAccount]) -> Refusal {
     let out = gone(out);
-    pick_in(&Request::Auto, &all(), &ids(on), None, &out, pool, 1.0).unwrap_err()
+    pick_in(&Request::Auto, &all(), &ids(on), own(None), &out, pool, 1.0).unwrap_err()
 }
 
 #[test]

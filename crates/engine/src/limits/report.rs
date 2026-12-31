@@ -36,6 +36,12 @@ impl Bar {
     pub fn is_overall_week(&self) -> bool {
         self.kind == BarKind::Week && self.label == "Week"
     }
+
+    pub fn own_model(&self) -> Option<&'static str> {
+        (self.kind == BarKind::Week)
+            .then(|| crate::cost_profile::model::family_named(&self.label))
+            .flatten()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -651,7 +651,9 @@ impl LimitsOps {
             ApiError::bad_request(notchling_locale::delegate::QUOTA_INVALID.get())
         })?;
         let accounts = match self.claude_for(tool) {
-            Some(claude) => claude.pool(now),
+            Some(claude) => {
+                claude.pool_asked_from(args.get("config_dir").and_then(Value::as_str), now)
+            }
             None => self.delegate_quota.pool(
                 tool,
                 &self.accounts,

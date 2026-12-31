@@ -219,25 +219,28 @@ pub fn run(args: &[String]) -> i32 {
     let claimed = Arc::new(std::sync::Mutex::new(None));
     let last = Arc::new(std::sync::Mutex::new(None));
     let started_at = std::time::Instant::now();
-    let mut failover: Option<(Vec<String>, Option<String>, Duration)> = None;
+    let mut failover: Option<(Vec<String>, Ran, Duration)> = None;
     if claude_delegate::wants_claude(args) {
         let parsed = notchling_engine::delegate::options::parse(args, &cwd, Some(&folders.home));
         if let Ok(parsed) = parsed {
             let ready = std::path::Path::new(&parsed.options.folder).exists()
                 && notchling_engine::delegate::options::enter_depth(raw_depth.as_deref()).is_ok();
             if ready {
-                let config_dir = std::env::var(claude_delegate::CONFIG_DIR).ok();
+                let ran = Ran {
+                    config_dir: std::env::var(claude_delegate::CONFIG_DIR).ok(),
+                    model: parsed.options.model.clone(),
+                };
                 if claude_delegate::is_auto(parsed.account.as_deref()) {
                     failover = Some((
                         notchling_engine::delegate::options::to_args(&parsed),
-                        config_dir.clone(),
+                        ran.clone(),
                         parsed.options.timeout,
                     ));
                 }
                 match claude_delegate::choose(
                     &layout.socket,
                     parsed.account.as_deref(),
-                    config_dir.as_deref(),
+                    ran.asked(),
                     parsed.options.timeout,
                 ) {
                     Ok(target) => {
@@ -354,12 +357,12 @@ pub fn run(args: &[String]) -> i32 {
             &mut std::io::stderr(),
         );
     }
-    if let Some((base, config_dir, timeout)) = &failover {
+    if let Some((base, ran, timeout)) = &failover {
         let mut seats = CommandSeats {
             places: (&layout, &folders),
             ctx: &ctx,
             base,
-            config_dir: config_dir.as_deref(),
+            ran,
             stop: stop.clone(),
             claimed: claimed.clone(),
             reported: reported.clone(),
@@ -398,11 +401,23 @@ pub fn run(args: &[String]) -> i32 {
 
 type Shared<T> = Arc<std::sync::Mutex<Option<T>>>;
 
+#[derive(Clone)]
+struct Ran {
+    config_dir: Option<String>,
+    model: Option<String>,
+}
+
+impl Ran {
+    fn asked(&self) -> (Option<&str>, Option<&str>) {
+        (self.config_dir.as_deref(), self.model.as_deref())
+    }
+}
+
 struct CommandSeats<'a> {
     places: (&'a Layout, &'a Folders),
     ctx: &'a Context<'a>,
     base: &'a [String],
-    config_dir: Option<&'a str>,
+    ran: &'a Ran,
     stop: Arc<AtomicBool>,
     claimed: Shared<ClaudeTarget>,
     reported: Arc<AtomicBool>,
@@ -422,7 +437,7 @@ impl claude_failover::Seats for CommandSeats<'_> {
 
     fn claim(&mut self, left: Duration) -> Result<ClaudeTarget, NoSeat<Failure>> {
         let socket = &self.places.0.socket;
-        claude_delegate::choose(socket, None, self.config_dir, left).map_err(|failure| {
+        claude_delegate::choose(socket, None, self.ran.asked(), left).map_err(|failure| {
             if failure.reason == "limit_reached" {
                 NoSeat::Full(failure)
             } else {

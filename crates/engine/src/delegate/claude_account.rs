@@ -1,5 +1,5 @@
 use super::options::Tool;
-use super::pool::{self, PoolAccount};
+use super::pool::{self, Asker, Caps, PoolAccount};
 use crate::settings::keys::DELEGATE_CLAUDE_ACCOUNTS;
 use crate::settings::Settings;
 use serde::{Deserialize, Serialize};
@@ -166,7 +166,12 @@ pub fn pick(
     caller: Option<&str>,
     out: &[(String, Option<f64>)],
 ) -> Result<Account, Refusal> {
-    pick_in(request, accounts, enabled, caller, out, &[], now_secs()).map(|(account, _)| account)
+    let asker = Asker {
+        caller,
+        model: "",
+        caps: Caps::OWN,
+    };
+    pick_in(request, accounts, enabled, asker, out, &[], now_secs()).map(|(account, _)| account)
 }
 
 fn now_secs() -> f64 {
@@ -177,7 +182,7 @@ pub fn pick_in(
     request: &Request,
     accounts: &[Account],
     enabled: &[String],
-    caller: Option<&str>,
+    asker: Asker<'_>,
     out: &[(String, Option<f64>)],
     pool: &[PoolAccount],
     now: f64,
@@ -236,7 +241,7 @@ pub fn pick_in(
                 .iter()
                 .map(|(_, account)| seat_of(account, pool))
                 .collect();
-            let ranking = pool::rank_main_last(Tool::Claude, "", &seats, caller, now);
+            let ranking = pool::rank_main_last(Tool::Claude, &seats, asker, now);
             match ranking.best {
                 Some(best) => {
                     let account = ready

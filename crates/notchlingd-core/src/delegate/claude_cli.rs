@@ -218,7 +218,7 @@ fn until_heard(
 pub(crate) fn choose(
     socket: &Path,
     account: Option<&str>,
-    config_dir: Option<&str>,
+    (config_dir, model): (Option<&str>, Option<&str>),
     timeout: Duration,
 ) -> Result<ClaudeTarget, Failure> {
     let mut client =
@@ -230,6 +230,9 @@ pub(crate) fn choose(
     }
     if let Some(dir) = config_dir {
         args["config_dir"] = json!(dir);
+    }
+    if let Some(model) = model {
+        args["model"] = json!(model);
     }
     let reply = client
         .call(DELEGATE_CLAUDE_ACCOUNT, from_session(args))

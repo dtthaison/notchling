@@ -174,7 +174,7 @@ impl LimitsGate for RealLimits {
             return Ok(self.reading(tool));
         }
         let now = now_ms() as f64 / 1000.0;
-        job_reading_of(&self.limits.claude_job_pool(), now).map(Some)
+        job_reading_of(&self.limits.claude_job_pool(), "", now).map(Some)
     }
 
     fn reading_for(
@@ -184,7 +184,9 @@ impl LimitsGate for RealLimits {
         delegated: bool,
     ) -> Result<Option<ToolLimits>, NoAccount> {
         if delegated && claims_account(tool) {
-            return Ok(self.job_reading(tool)?.map(|reading| ToolLimits {
+            let now = now_ms() as f64 / 1000.0;
+            let reading = job_reading_of(&self.limits.claude_job_pool(), model, now)?;
+            return Ok(Some(ToolLimits {
                 reading,
                 stale: false,
                 may_run_stale: false,

@@ -847,10 +847,11 @@ fn account_of<'a>(found: &'a Found, at: usize, tool: &str) -> Option<&'a str> {
     })
 }
 
-fn account_to_run(deps: &Deps) -> String {
-    match enabled_claude(deps).as_slice() {
-        [only] => only.clone(),
-        _ => super::claude_account::AUTO.to_string(),
+fn account_to_run(own: &str, only_one: bool) -> &str {
+    if only_one {
+        own
+    } else {
+        super::claude_account::AUTO
     }
 }
 
@@ -914,7 +915,7 @@ pub fn models_for(
         let _ = writeln!(out, "{}", lines.join("\n"));
         return code;
     }
-    let run_as = account_to_run(deps);
+    let only_one = enabled_claude(deps).len() == 1;
     let mut lines: Vec<String> = found
         .picks
         .iter()
@@ -928,7 +929,8 @@ pub fn models_for(
                     None,
                 ),
                 None => {
-                    let account = account_of(&found, at, tool).map(|_| run_as.as_str());
+                    let account =
+                        account_of(&found, at, tool).map(|own| account_to_run(own, only_one));
                     pick_line(tool, model, effort, account)
                 }
             },

@@ -314,8 +314,16 @@ fn a_row_without_the_week_reset_still_reads_and_writes_as_before() {
     assert_eq!(new.matches("weekResetsAt").count(), 3, "{new}");
 }
 
+fn asked_by(caller: Option<&str>) -> Asker<'_> {
+    Asker {
+        caller,
+        model: "",
+        caps: Caps::OWN,
+    }
+}
+
 fn main_last(accounts: &[PoolAccount]) -> String {
-    rank_main_last(Tool::Claude, "", accounts, None, NOW)
+    rank_main_last(Tool::Claude, accounts, asked_by(None), NOW)
         .best
         .map(|s| s.id)
         .unwrap_or_default()
@@ -344,7 +352,7 @@ fn a_helper_that_asks_is_not_given_its_own_job_while_another_has_room() {
     let asks = account("asks", 5.0, 5.0, Some(DAY));
     let other = account("other", 60.0, 60.0, Some(6.0 * DAY));
     let pick = |accounts: &[PoolAccount]| {
-        rank_main_last(Tool::Claude, "", accounts, Some("asks"), NOW)
+        rank_main_last(Tool::Claude, accounts, asked_by(Some("asks")), NOW)
             .best
             .map(|s| s.id)
             .unwrap_or_default()
@@ -352,4 +360,59 @@ fn a_helper_that_asks_is_not_given_its_own_job_while_another_has_room() {
     assert_eq!(pick(&[main.clone(), asks.clone(), other]), "other");
     assert_eq!(pick(&[main, asks.clone()]), "main");
     assert_eq!(pick(&[asks]), "asks");
+}
+
+#[test]
+fn bot_caps_leave_an_account_out_before_the_order_is_applied() {
+    for past in [
+        account("b", 10.0, 72.0, Some(2.0 * DAY)),
+        account("b", 65.0, 20.0, Some(2.0 * DAY)),
+    ] {
+        let accounts = [past, account("c", 5.0, 5.0, Some(6.0 * DAY))];
+        let taken = |caps| {
+            let asker = Asker {
+                caps,
+                ..asked_by(None)
+            };
+            rank_main_last(Tool::Claude, &accounts, asker, NOW)
+                .best
+                .map(|s| s.id)
+                .unwrap_or_default()
+        };
+        assert_eq!(taken(Caps::OWN), "b");
+        assert_eq!(taken(Caps::BOTS), "c");
+    }
+}
+
+#[test]
+fn the_suggestion_leaves_out_the_account_that_asks_as_the_claim_does() {
+    let asks = PoolAccount {
+        asking: true,
+        ..account("b", 5.0, 5.0, Some(DAY))
+    };
+    let other = account("c", 5.0, 5.0, Some(6.0 * DAY));
+    assert_eq!(suggested(Tool::Claude, &[asks.clone(), other.clone()]), "c");
+    assert_eq!(suggested(Tool::Claude, std::slice::from_ref(&asks)), "b");
+    let claimed = rank_main_last(Tool::Claude, &[asks, other], asked_by(Some("b")), NOW);
+    assert_eq!(claimed.best.map(|s| s.id).as_deref(), Some("c"));
+}
+
+#[test]
+fn a_models_own_week_keeps_out_only_a_job_with_that_model() {
+    let first = PoolAccount {
+        model_weeks: vec![ModelWeek {
+            model: "opus".into(),
+            used: 90.0,
+        }],
+        ..account("b", 5.0, 30.0, Some(DAY))
+    };
+    let accounts = [first, account("c", 5.0, 5.0, Some(6.0 * DAY))];
+    let taken = |model| seat(Tool::Claude, model, &accounts);
+    assert_eq!(taken("claude-opus-5-6").map(|s| s.id).as_deref(), Some("c"));
+    for model in ["", "sonnet"] {
+        let found = taken(model).map(|s| (s.id, s.reason));
+        let (id, reason) = found.unwrap_or_default();
+        assert_eq!(id, "b", "{model}");
+        assert!(reason.contains("week 30%"), "{reason}");
+    }
 }

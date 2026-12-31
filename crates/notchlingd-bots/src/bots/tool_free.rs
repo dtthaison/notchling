@@ -3,7 +3,7 @@ use crate::bots_review_ports::{Pick, ReviewError};
 use crate::bots_review_real::{DEFAULT_WAIT_MS, MAX_WAIT_MS};
 use crate::bots_verify::ReproError;
 use crate::bots_verify_repro::ReproWriter;
-use crate::delegate_claude_seat::{claim, ClaudeCall, Seat, Unseated};
+use crate::delegate_claude_seat::{claim, Ask, ClaudeCall, Seat, Unseated};
 use notchling_engine::catalog::roles::Roles;
 use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::role_models;
@@ -55,12 +55,16 @@ impl Kept {
 
 pub fn seat(
     call: Option<&ClaudeCall>,
-    tool: &str,
+    (tool, model): (&str, &str),
     deps: &mut Deps,
     timeout: Duration,
 ) -> Result<Option<Seat>, Unseated> {
+    let ask = Ask {
+        model: Some(model),
+        bot: true,
+    };
     match call {
-        Some(call) if claims_account(tool) => claim(call, deps, timeout).map(Some),
+        Some(call) if claims_account(tool) => claim(call, deps, timeout, ask).map(Some),
         _ => Ok(None),
     }
 }

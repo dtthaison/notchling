@@ -8,10 +8,52 @@ use std::time::Instant;
 
 pub const FULL_AT: f64 = 85.0;
 pub const BUSY_AT: f64 = 70.0;
+pub const BOT_FIVE_HOUR_UNDER: f64 = 60.0;
+pub const BOT_WEEK_UNDER: f64 = 70.0;
 pub const GEMINI_JOBS: u32 = 2;
 pub const UNNAMED: &str = "unnamed";
 const BAND: f64 = 10.0;
 const SPREAD: f64 = 10.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Caps {
+    pub session: f64,
+    pub week: f64,
+}
+
+impl Caps {
+    pub const OWN: Caps = Caps {
+        session: FULL_AT,
+        week: FULL_AT,
+    };
+    pub const BOTS: Caps = Caps {
+        session: BOT_FIVE_HOUR_UNDER,
+        week: BOT_WEEK_UNDER,
+    };
+
+    pub fn leave_room(self, account: &PoolAccount, tool: Tool, model: &str) -> bool {
+        let (session, week) = account.windows(tool, model);
+        session.is_none_or(|used| used < self.session) && week.is_none_or(|used| used < self.week)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Asker<'a> {
+    pub caller: Option<&'a str>,
+    pub model: &'a str,
+    pub caps: Caps,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelWeek {
+    pub model: String,
+    pub used: f64,
+}
+
+fn higher(session: Option<f64>, week: Option<f64>) -> Option<f64> {
+    session.into_iter().chain(week).reduce(f64::max)
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +84,10 @@ pub struct PoolAccount {
     pub unread: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub login_failed: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_weeks: Vec<ModelWeek>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asking: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -56,10 +102,7 @@ pub struct PoolUse {
 
 impl PoolUse {
     fn used(&self) -> Option<f64> {
-        match (self.session, self.week) {
-            (Some(session), Some(week)) => Some(session.max(week)),
-            (session, week) => session.or(week),
-        }
+        higher(self.session, self.week)
     }
 }
 
@@ -69,8 +112,25 @@ impl PoolAccount {
     }
 
     pub fn used_for(&self, tool: Tool, model: &str) -> Option<f64> {
-        self.own_pool(tool, model)
-            .map_or_else(|| self.used(), PoolUse::used)
+        let (session, week) = self.windows(tool, model);
+        higher(session, week)
+    }
+
+    pub fn week_for(&self, model: &str) -> Option<f64> {
+        let family = crate::cost_profile::model::family_named(model);
+        self.model_weeks
+            .iter()
+            .filter(|own| family == Some(own.model.as_str()))
+            .map(|own| own.used)
+            .chain(self.week)
+            .reduce(f64::max)
+    }
+
+    fn windows(&self, tool: Tool, model: &str) -> (Option<f64>, Option<f64>) {
+        match self.own_pool(tool, model) {
+            Some(pool) => (pool.session, pool.week),
+            None => (self.session, self.week_for(model)),
+        }
     }
 
     fn own_pool(&self, tool: Tool, model: &str) -> Option<&PoolUse> {
@@ -126,10 +186,7 @@ impl PoolAccount {
     }
 
     pub fn used(&self) -> Option<f64> {
-        match (self.session, self.week) {
-            (Some(session), Some(week)) => Some(session.max(week)),
-            (session, week) => session.or(week),
-        }
+        higher(self.session, self.week)
     }
 
     fn used_in(&self, pool: &str) -> Option<f64> {
@@ -364,34 +421,27 @@ fn why_taken(first: &Waiting<'_>, queue: &[Waiting<'_>], now: f64) -> String {
     }
 }
 
-pub fn rank_main_last(
-    tool: Tool,
-    model: &str,
-    accounts: &[PoolAccount],
-    caller: Option<&str>,
-    now: f64,
-) -> Ranking {
-    main_last(tool, model, accounts, caller, true, now)
+pub fn rank_main_last(tool: Tool, accounts: &[PoolAccount], asker: Asker<'_>, now: f64) -> Ranking {
+    main_last(tool, accounts, asker, true, now)
 }
 
 fn main_last(
     tool: Tool,
-    model: &str,
     accounts: &[PoolAccount],
-    caller: Option<&str>,
+    asker: Asker<'_>,
     base_room: bool,
     now: f64,
 ) -> Ranking {
     let others: Vec<PoolAccount> = accounts
         .iter()
-        .filter(|a| !a.active && caller != Some(a.id.as_str()))
+        .filter(|a| !a.active && asker.caller != Some(a.id.as_str()))
         .cloned()
         .collect();
-    let first = rank(tool, model, &others, caller, true, now);
+    let first = rank_within(tool, &others, asker, true, now);
     if first.best.is_some() {
         return first;
     }
-    rank(tool, model, accounts, caller, base_room, now)
+    rank_within(tool, accounts, asker, base_room, now)
 }
 
 fn suggestion(
@@ -402,7 +452,12 @@ fn suggestion(
     now: f64,
 ) -> Ranking {
     if !super::target::of(tool).uses_seats() {
-        return main_last(tool, model, accounts, None, base_room, now);
+        let asker = Asker {
+            caller: accounts.iter().find(|a| a.asking).map(|a| a.id.as_str()),
+            model,
+            caps: Caps::OWN,
+        };
+        return main_last(tool, accounts, asker, base_room, now);
     }
     let mut ranking = rank(tool, model, accounts, None, base_room, now);
     let active: Vec<PoolAccount> = accounts.iter().filter(|a| a.active).cloned().collect();
@@ -421,6 +476,26 @@ pub fn rank(
     base_room: bool,
     now: f64,
 ) -> Ranking {
+    let asker = Asker {
+        caller,
+        model,
+        caps: Caps::OWN,
+    };
+    rank_within(tool, accounts, asker, base_room, now)
+}
+
+fn rank_within(
+    tool: Tool,
+    accounts: &[PoolAccount],
+    asker: Asker<'_>,
+    base_room: bool,
+    now: f64,
+) -> Ranking {
+    let Asker {
+        caller,
+        model,
+        caps,
+    } = asker;
     if let Some(out) = all_out(tool, model, accounts, now) {
         return Ranking {
             best: None,
@@ -451,10 +526,7 @@ pub fn rank(
             next_reset = Some(next_reset.map_or(until, |at| at.min(until)));
             continue;
         }
-        if account
-            .used_for(tool, model)
-            .is_some_and(|used| used >= FULL_AT)
-        {
+        if !caps.leave_room(account, tool, model) {
             continue;
         }
         if let Some(why) = account.capped(tool, model) {

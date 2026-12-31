@@ -222,6 +222,30 @@ fn a_review_runs_on_the_claimed_account() {
 }
 
 #[test]
+fn a_bot_claim_says_it_is_a_bot_and_which_model_it_runs() {
+    let root = tempfile::tempdir().unwrap();
+    set_up(root.path(), &[Tool::Codex, Tool::Agy]);
+    let spawner = Arc::new(FakeSpawner::new());
+    spawner.push(answered(r#"{"verdict":"merge","findings":[]}"#));
+    let asked: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let seen = asked.clone();
+    let call: ClaudeCall = Arc::new(move |op, args| {
+        Ok::<_, ApiError>(if op == "delegate.claude_account" {
+            seen.lock().unwrap().push(args.clone());
+            picked()
+        } else {
+            json!({"ok": true})
+        })
+    });
+    let reviewer = reviewer(root.path(), spawner, call);
+    let done = reviewer.review(&request(), &CancelToken::new());
+    assert!(done.is_ok(), "{done:?} {:?}", reviewer.take_note());
+    let args = asked.lock().unwrap().remove(0);
+    assert_eq!(args["bot"], true, "{args}");
+    assert_eq!(args["model"], "fable", "{args}");
+}
+
+#[test]
 fn a_refused_claim_starts_no_process_and_keeps_the_reason() {
     let root = tempfile::tempdir().unwrap();
     set_up(root.path(), &[Tool::Codex, Tool::Agy]);

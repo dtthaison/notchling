@@ -38,7 +38,7 @@ impl LimitsGate for Pooled {
     }
 
     fn job_reading(&self, _tool: &str) -> Result<Option<Reading>, NoAccount> {
-        job_reading_of(&self.pool, 0.0).map(Some)
+        job_reading_of(&self.pool, "", 0.0).map(Some)
     }
 }
 
@@ -122,9 +122,9 @@ fn with_no_account_switched_on_a_job_says_so_and_raises_no_reading_notice() {
 #[test]
 fn a_job_reading_is_the_one_of_the_account_a_claim_would_take() {
     let pool = [account("a", true, 10.0), account("b", false, 30.0)];
-    let reading = job_reading_of(&pool, 0.0).expect("an account");
+    let reading = job_reading_of(&pool, "", 0.0).expect("an account");
     assert_eq!(reading.five_hour, Some(30.0));
-    let alone = job_reading_of(&pool[..1], 0.0).expect("an account");
+    let alone = job_reading_of(&pool[..1], "", 0.0).expect("an account");
     assert_eq!(alone.five_hour, Some(10.0));
 }
 
@@ -135,7 +135,7 @@ fn an_account_without_figures_is_not_a_usable_reading() {
         week: None,
         ..account("a", true, 0.0)
     };
-    let reading = job_reading_of(&[unknown], 0.0).expect("an account");
+    let reading = job_reading_of(&[unknown], "", 0.0).expect("an account");
     assert!(!reading.usable);
 }
 
@@ -156,7 +156,29 @@ fn an_account_out_by_a_recorded_limit_reads_as_full_however_low_its_figures() {
         }],
         ..account("a", true, 10.0)
     };
-    let reading = job_reading_of(&[out], 0.0).expect("an account");
+    let reading = job_reading_of(&[out], "", 0.0).expect("an account");
     assert!(reading.usable);
     assert_eq!(reading.five_hour, Some(100.0));
+}
+
+const DAY_SECS: f64 = 86_400.0;
+
+fn resetting(id: &str, five_hour: f64, week: f64, days: f64) -> PoolAccount {
+    PoolAccount {
+        week: Some(week),
+        week_resets_at: Some(days * DAY_SECS),
+        ..account(id, false, five_hour)
+    }
+}
+
+#[test]
+fn a_bot_takes_a_free_account_when_the_first_to_reset_is_past_a_bot_cap() {
+    let free = || resetting("c", 5.0, 5.0, 6.0);
+    for past in [
+        resetting("b", 10.0, 72.0, 2.0),
+        resetting("b", 65.0, 20.0, 2.0),
+    ] {
+        let (report, _) = tick_of(90.0, vec![past, free()], true);
+        assert_eq!(report.fired, 1, "{report:?}");
+    }
 }
