@@ -15,7 +15,7 @@ use notchling_work::delivery::train::gates::{
 use notchling_work::delivery::train::github::{GithubHost, Jwt, READS_OF_RESULTS};
 use notchling_work::delivery::train::host::{Host, HostError};
 use notchling_work::github::write::WriteTransport;
-use notchling_work::github::{installs, ReadTokens, Repo};
+use notchling_work::github::{ReadTokens, Repo};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -45,20 +45,6 @@ pub struct LastPass {
     pub at: u64,
     pub complete: bool,
     pub error: Option<String>,
-}
-
-pub fn results_granted(rows: &[installs::Row], owner: &str) -> Vec<&'static str> {
-    let ours: Vec<&installs::Row> = rows
-        .iter()
-        .filter(|row| !row.suspended && row.account.eq_ignore_ascii_case(owner))
-        .collect();
-    READS_OF_RESULTS
-        .into_iter()
-        .filter(|name| {
-            ours.iter()
-                .any(|row| matches!(row.permissions[*name].as_str(), Some("read" | "write")))
-        })
-        .collect()
 }
 
 pub fn vault_signers(vault: Arc<VaultOps>) -> Signers {

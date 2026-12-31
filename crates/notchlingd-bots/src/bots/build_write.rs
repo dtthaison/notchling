@@ -1,3 +1,4 @@
+use crate::bots_build_outside::TOO_LARGE;
 use crate::bots_build_ports::{BuildFailure, Write, WriteCtl, WriteRequest, WriteResult};
 use crate::bots_commit::BotCommits;
 use crate::bots_plan_session::{begin, FenceDir, Opened, PlanError, PlanSession};
@@ -5,7 +6,8 @@ use crate::bots_ports::Clock;
 use crate::bots_recipe::CancelToken;
 use crate::bots_worktrees::BotWorktrees;
 use crate::bots_writer::{fenced_start, WriterRun};
-use notchling_work::bots::commit_split::{Author, CommitError, CommitRequest};
+use notchling_work::bots::commit_split::{Author, CommitError, CommitRequest, Refusal, Refused};
+use notchling_work::bots::diff_scan::{Reason, MAX_FILES, MAX_LINES};
 use notchling_work::bots::machine::Detail;
 use notchling_work::bots::outputs::sha_of;
 use notchling_work::bots::proof::{CheckTest, CommitRole, TestKind};
@@ -20,7 +22,7 @@ pub const AUTHOR_NAME: &str = "notchling-agents[bot]";
 pub const AUTHOR_EMAIL: &str = "notchling-agents[bot]@users.noreply.github.com";
 const GRACE_MS: i64 = 10 * 60_000;
 const POLL: Duration = Duration::from_secs(2);
-const FEEDBACK_ITEM_MAX: usize = 2_000;
+const FEEDBACK_ITEM_MAX: usize = 6_000;
 const TOKEN_TRIES: usize = 4;
 
 pub trait BuildTrees: Send + Sync {
@@ -236,6 +238,7 @@ impl FencedWriter {
         request: &WriteRequest,
         tree: &Worktree,
         issue: u64,
+        refused: &dyn Fn(String),
     ) -> Result<notchling_work::bots::commit_split::Committed, BuildFailure> {
         let zones = ZoneSet::load(&tree.root);
         let named = named_of(&request.spec);
@@ -260,12 +263,66 @@ impl FencedWriter {
         );
         match done {
             Ok(done) => Ok(done),
-            Err(CommitError::Refused(_)) => Err(fail("refused")),
+            Err(CommitError::Refused(refusal)) => {
+                refused_lines(&refusal).into_iter().for_each(refused);
+                Err(fail(refused_as(&refusal)))
+            }
             Err(CommitError::Branch) => Err(fail("branch")),
             Err(CommitError::Author) => Err(fail("author")),
             Err(CommitError::Git) => Err(fail("git")),
         }
     }
+}
+
+fn refused_as(refusal: &Refusal) -> &'static str {
+    if refusal.found.iter().any(|f| f.reason.is_size()) {
+        TOO_LARGE
+    } else {
+        "refused"
+    }
+}
+
+fn refused_lines(refusal: &Refusal) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for found in &refusal.found {
+        let line = refused_line(found, refusal);
+        if !lines.contains(&line) {
+            lines.push(line);
+        }
+    }
+    lines
+}
+
+fn refused_line(found: &Refused, whole: &Refusal) -> String {
+    let path = found.path.as_deref().unwrap_or("the change");
+    let why = match found.reason {
+        Reason::TooManyFiles | Reason::TooManyLines => {
+            return format!(
+                "too_large: the change is {} files and {} lines, and one pull request takes at most {MAX_FILES} files and {MAX_LINES} lines. Nothing was put back of what these numbers count: make the change smaller.",
+                whole.files, whole.lines
+            )
+        }
+        Reason::Secret if !found.put_back => {
+            let at = found.line.map(|n| format!(" line {n}"));
+            let at = at.unwrap_or_default();
+            return format!(
+                "secret {path}{at}: this looks like a key or a password. The file was left as you wrote it: change that text."
+            );
+        }
+        Reason::Secret => "it held a key or a token, which never goes into a file",
+        Reason::Protected => "the Builder may not change this file",
+        Reason::Lockfile => "the Builder may not change a lock file",
+        Reason::Binary => "a binary file cannot be part of the change",
+        Reason::Link => "a symbolic link cannot be part of the change",
+        Reason::ModeChange => "the mode of a file cannot change",
+        Reason::Submodule => "a submodule cannot be part of the change",
+    };
+    let next = if found.put_back {
+        "The file was put back: leave it alone."
+    } else {
+        "The file could not be put back: undo your change to it."
+    };
+    format!("{} {path}: {why}. {next}", found.reason.code())
 }
 
 impl Write for FencedWriter {
@@ -277,6 +334,7 @@ impl Write for FencedWriter {
             &WriteCtl {
                 cancel: &cancel,
                 bind: &bind,
+                refused: &|_| {},
             },
         )
     }
@@ -353,7 +411,7 @@ impl Write for FencedWriter {
             Waited::Gone => return Err(fail("gone")),
             Waited::Timeout => return Err(fail("timeout")),
         };
-        let done = self.commit(&request, &tree, issue)?;
+        let done = self.commit(&request, &tree, issue, ctl.refused)?;
         if done.commits.is_empty() {
             return Err(fail("no_change"));
         }

@@ -173,6 +173,7 @@ pub enum Detail {
     NoMachine,
     VaultOff,
     NeedsNetwork,
+    Unsaved,
     CiRed,
     TooBig,
     Protected,
@@ -199,6 +200,7 @@ impl Detail {
             Self::NoMachine => "no_machine",
             Self::VaultOff => "vault_off",
             Self::NeedsNetwork => "needs_network",
+            Self::Unsaved => "unsaved",
             Self::CiRed => "ci_red",
             Self::TooBig => "too_big",
             Self::Protected => "protected",
@@ -225,6 +227,7 @@ impl Detail {
             "no_machine" => Some(Self::NoMachine),
             "vault_off" => Some(Self::VaultOff),
             "needs_network" => Some(Self::NeedsNetwork),
+            "unsaved" => Some(Self::Unsaved),
             "ci_red" => Some(Self::CiRed),
             "too_big" => Some(Self::TooBig),
             "protected" => Some(Self::Protected),
@@ -258,7 +261,8 @@ impl Detail {
             | Self::Wip
             | Self::NoMachine
             | Self::VaultOff
-            | Self::NeedsNetwork => matches!(state, State::Parked(_)),
+            | Self::NeedsNetwork
+            | Self::Unsaved => matches!(state, State::Parked(_)),
             Self::CiRed
             | Self::TooBig
             | Self::Protected
@@ -293,6 +297,7 @@ pub enum Event {
     ChildrenDone,
     Refused,
     Park,
+    PlanKept,
 }
 
 impl Event {
@@ -321,6 +326,7 @@ impl Event {
             Event::ChildrenDone => "children_done",
             Event::Refused => "refused",
             Event::Park => "park",
+            Event::PlanKept => "plan_kept",
         }
     }
 }
@@ -350,6 +356,7 @@ pub fn transition(state: State, event: Event) -> Result<State, Refusal> {
             State::Queued
         }
         (State::Queued, Event::Started) => State::Planning,
+        (State::Queued, Event::PlanKept) => State::Building,
         (State::Planning, Event::PlanReady) => State::WaitingForYou(Ask::Plan),
         (State::WaitingForYou(Ask::Plan), Event::PlanApproved) => State::Building,
         (State::Building, Event::BuildPassed) => State::Review,

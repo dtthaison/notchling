@@ -190,6 +190,15 @@ impl FakeWrite {
         }
     }
 
+    pub fn close_pull(&self, number: u64) {
+        for pull in &mut lock(&self.state).pulls {
+            if pull["number"] == number {
+                pull["state"] = json!("closed");
+                pull["merged_at"] = Value::Null;
+            }
+        }
+    }
+
     pub fn seen_anywhere(&self, text: &str) -> bool {
         let state = lock(&self.state);
         state

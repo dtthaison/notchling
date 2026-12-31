@@ -1,6 +1,9 @@
 use super::*;
+use crate::github_watch::read::READS_OF_CI;
 use crate::limits_ops_tests::TempDir;
 use notchling_engine::organizations::PERSONAL_ID;
+use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::github::manifest::Installation;
 
 fn setup(tag: &str) -> (TempDir, Organizations, String) {
     let dir = TempDir::new(tag);
@@ -80,6 +83,38 @@ fn a_forgotten_app_is_not_migrated_again_nor_used_from_the_file() {
     assert!(migrate(&orgs, dir.root(), &projects, &|_| true, 9).is_empty());
     assert!(app(&orgs).is_none());
     assert!(app_for(&orgs, dir.root(), Path::new(&root), "octo/notchling").is_none());
+}
+
+#[test]
+fn the_saved_grant_of_the_installation_says_what_a_project_may_read() {
+    let (dir, _, root) = setup("gh-grants");
+    let data = dir.path("notchling");
+    let store = Arc::new(BotStore::in_memory_for_tests());
+    store
+        .set_project_repo(&ProjectRepo {
+            project: "p".into(),
+            repo: "octo/notchling".into(),
+            root,
+            trusted: vec![],
+        })
+        .unwrap();
+    let grants = saved_grants(store, &data, dir.root().to_path_buf(), &READS_OF_CI);
+    assert!(grants("p").is_empty());
+    let found = Installation {
+        id: 7,
+        account: "Octo".into(),
+        account_kind: None,
+        all_repos: true,
+        permissions: serde_json::json!({
+            "checks": "read",
+            "statuses": "read",
+            "contents": "write"
+        }),
+        suspended: false,
+    };
+    installs::refresh(&data, PERSONAL_ID, &[found], &[], 1).unwrap();
+    assert_eq!(grants("p"), ["checks", "statuses"]);
+    assert!(grants("other").is_empty());
 }
 
 #[test]

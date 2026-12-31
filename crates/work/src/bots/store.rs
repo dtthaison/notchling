@@ -135,20 +135,21 @@ fn park_step(
     tx: &Connection,
     id: &str,
     event: Event,
+    to: State,
 ) -> Result<(Option<String>, Option<String>), StoreError> {
     let (detail, saved): (Option<String>, Option<String>) = tx.query_row(
         "SELECT detail, park_step FROM work_items WHERE id = ?1",
         params![id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    let step = detail
+        .as_deref()
+        .and_then(Detail::parse)
+        .filter(|d| d.fits(State::Building) || d.fits(State::Review))
+        .map(|d| d.as_str().to_string());
     Ok(match event {
-        Event::LimitHit { .. } | Event::Park => {
-            let step = detail
-                .as_deref()
-                .and_then(Detail::parse)
-                .filter(|d| d.fits(State::Building) || d.fits(State::Review));
-            (step.map(|d| d.as_str().to_string()), None)
-        }
+        Event::LimitHit { .. } | Event::Park => (step, None),
+        _ if to == State::Stuck => (step.or(saved), None),
         Event::LimitReset => (None, saved),
         _ => (None, None),
     })
@@ -900,7 +901,7 @@ impl BotStore {
             )?;
             EventKind::Step(detail)
         } else {
-            let (kept, resumed) = park_step(tx, id, event)?;
+            let (kept, resumed) = park_step(tx, id, event, to)?;
             let detail = resumed.or_else(|| {
                 actor
                     .detail

@@ -292,6 +292,15 @@ pub(super) fn summary(raw: RawRuns) -> CheckSummary {
     summary
 }
 
+pub(super) fn failed_jobs(raw: RawRuns, most: usize) -> Vec<(u64, String)> {
+    let runs = raw.check_runs;
+    runs.iter()
+        .filter(|run| run.id > 0 && run.state() == RunState::Failed && !run.replaced_in(&runs))
+        .take(most)
+        .map(|run| (run.id, cut(&run.name, NAME_CUT)))
+        .collect()
+}
+
 pub fn checks(text: &str) -> Result<CheckSummary, Error> {
     check_page(text).map(summary)
 }

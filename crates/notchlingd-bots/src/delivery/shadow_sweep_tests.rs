@@ -1,4 +1,4 @@
-use super::{results_granted, ShadowApp, ShadowSweep, EVERY_SECS, MAX_PULLS};
+use super::{ShadowApp, ShadowSweep, EVERY_SECS, MAX_PULLS};
 use crate::bots_loop::Sweep;
 use crate::delivery_facts::{LiveStores, Stores};
 use crate::delivery_host::WOULD_ASK_TOLD;
@@ -8,7 +8,7 @@ use crate::switches::SwitchFlag;
 use notchling_locale::delivery as words;
 use notchling_work::delivery::config::Config;
 use notchling_work::delivery::shadow::{self, End};
-use notchling_work::delivery::train::github::Jwt;
+use notchling_work::delivery::train::github::{Jwt, READS_OF_RESULTS};
 use notchling_work::delivery::train::history::Event;
 use notchling_work::delivery::train::host::HostError;
 use notchling_work::github::write::{WriteResponse, WriteTransport};
@@ -543,7 +543,7 @@ fn results_count_as_granted_only_when_the_installation_row_has_them() {
         permissions,
         ..Default::default()
     };
-    let granted = |row: installs::Row| results_granted(&[row], "octo");
+    let granted = |row: installs::Row| installs::reads_granted(&[row], "octo", &READS_OF_RESULTS);
     assert_eq!(granted(row("Octo", json!({"checks": "read"}))), ["checks"]);
     assert_eq!(
         granted(row("octo", json!({"checks": "write", "statuses": "read"}))),

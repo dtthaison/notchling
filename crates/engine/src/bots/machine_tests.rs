@@ -52,7 +52,17 @@ fn all_events() -> Vec<Event> {
         Event::ChildrenDone,
         Event::Refused,
         Event::Park,
+        Event::PlanKept,
     ]
+}
+
+#[test]
+fn only_a_queued_item_goes_on_with_the_plan_it_has() {
+    for state in all_states() {
+        let next = transition(state, Event::PlanKept).ok();
+        let expected = (state == State::Queued).then_some(State::Building);
+        assert_eq!(next, expected, "{state:?}");
+    }
 }
 
 #[test]
@@ -71,6 +81,7 @@ fn legal_transitions() {
         ),
         (State::Stuck, Event::QueuedLabel, State::Queued),
         (State::Queued, Event::Started, State::Planning),
+        (State::Queued, Event::PlanKept, State::Building),
         (
             State::Planning,
             Event::PlanReady,
@@ -181,7 +192,7 @@ fn legal_transitions() {
     assert_eq!(ok, OK_PAIRS);
 }
 
-const OK_PAIRS: usize = 73;
+const OK_PAIRS: usize = 74;
 
 #[test]
 fn split_and_park_refusals() {
@@ -297,7 +308,7 @@ fn two_failed_fixes_leave_one_step_up() {
 #[test]
 fn detail_ownership_and_step_permissions() {
     type DetailCase = (Detail, &'static str, fn(State) -> bool);
-    let cases: [DetailCase; 21] = [
+    let cases: [DetailCase; 22] = [
         (Detail::Writing, "writing", |s| matches!(s, State::Building)),
         (Detail::CheckingRepro, "checking_repro", |s| {
             matches!(s, State::Building)
@@ -330,6 +341,9 @@ fn detail_ownership_and_step_permissions() {
             matches!(s, State::Parked(_))
         }),
         (Detail::NeedsNetwork, "needs_network", |s| {
+            matches!(s, State::Parked(_))
+        }),
+        (Detail::Unsaved, "unsaved", |s| {
             matches!(s, State::Parked(_))
         }),
         (Detail::CiRed, "ci_red", |s| {

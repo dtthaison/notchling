@@ -73,6 +73,10 @@ fn rig_with(name: &str, spec: &str) -> Rig {
 }
 
 fn rig_issue(name: &str, spec: &str, issue: Option<i64>) -> Rig {
+    rig_titled(name, spec, issue, "Fix the count")
+}
+
+fn rig_titled(name: &str, spec: &str, issue: Option<i64>, title: &str) -> Rig {
     let dir = std::env::temp_dir().join(format!("nl-build-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -85,7 +89,7 @@ fn rig_issue(name: &str, spec: &str, issue: Option<i64>) -> Rig {
             trusted: vec![],
         })
         .unwrap();
-    let mut item = WorkItem::new(ITEM, "proj", "bug", "Fix the count", 1);
+    let mut item = WorkItem::new(ITEM, "proj", "bug", title, 1);
     item.state = State::Building;
     item.organization = "org".into();
     item.issue = issue;
@@ -132,6 +136,10 @@ impl Rig {
     }
 
     fn run_with(&self, flavor: Flavor, publish: Option<Arc<dyn Publish>>) -> RecipeOutcome {
+        self.run_on(flavor, self.parts(publish), CancelToken::new())
+    }
+
+    fn run_on(&self, flavor: Flavor, parts: Arc<BuildParts>, cancel: CancelToken) -> RecipeOutcome {
         let n = {
             let mut runs = self.runs.lock().unwrap();
             *runs += 1;
@@ -178,7 +186,7 @@ impl Rig {
             held: Arc::new(Mutex::new(vec![ITEM.to_string()])),
             bound: Bindings::default(),
         };
-        BuildRecipe::new(flavor, self.parts(publish)).run(ctx, CancelToken::new())
+        BuildRecipe::new(flavor, parts).run(ctx, cancel)
     }
 
     fn run(&self, flavor: Flavor) -> RecipeOutcome {
@@ -750,3 +758,9 @@ fn any_other_review_failure_fails_the_run() {
 
 #[path = "build_fix_tests.rs"]
 mod fix_tests;
+
+#[path = "build_park_tests.rs"]
+mod park_tests;
+
+#[path = "build_guard_tests.rs"]
+mod guard_tests;

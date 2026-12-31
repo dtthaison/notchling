@@ -1,5 +1,5 @@
+use super::{key, JUDGE_FAILED, MAC, NO_PICK, REPRO_FAILED, TRIES, WRITER_LIMIT};
 use super::{lock, revision, Candidate, Class, Outcome, Target, Trust, Verifier};
-use super::{JUDGE_FAILED, MAC, NO_PICK, REPRO_FAILED, TRIES};
 use crate::bots_review::MAX_WALLS;
 use crate::bots_review_ports::{held_reason, open_or_first, Pick};
 use crate::bots_review_real::{DEFAULT_WAIT_MS, ROLE};
@@ -16,6 +16,7 @@ pub(super) struct Waits {
     since: HashMap<String, (i64, String)>,
     for_writer: HashSet<(String, u64, String)>,
     limited_until: HashMap<String, i64>,
+    writer_until: i64,
     walls: HashMap<(String, u64, String), u32>,
 }
 
@@ -67,7 +68,7 @@ impl Verifier {
         let owed = lock(&self.waits)
             .for_writer
             .contains(&waiting(target, issue));
-        let writer = owed.then(|| self.reproducer.held()).flatten();
+        let writer = owed.then(|| self.writer_held(asked)).flatten();
         self.wait(&target.project, self.judge_held(asked).or(writer))
     }
 
@@ -91,10 +92,12 @@ impl Verifier {
         if awake.iter().any(|pick| self.judge.allowed(pick).is_ok()) {
             return None;
         }
-        if awake.len() < picks.len() {
-            return Some(hit());
+        if awake.len() == picks.len() {
+            return held_reason(self.judge.as_ref(), &picks);
         }
-        held_reason(self.judge.as_ref(), &picks)
+        let rests = |pick: &Pick| self.resting(&pick.0).then(hit);
+        let each = self.judge.refusals_resting(&picks, &rests);
+        each.or_else(|| Some(hit()))
     }
 
     fn limited(
@@ -105,19 +108,10 @@ impl Verifier {
         answered: bool,
     ) -> Option<VerdictRow> {
         let until = self.now() + DEFAULT_WAIT_MS;
-        let mut waits = lock(&self.waits);
-        waits.limited_until.insert(tool.to_string(), until);
-        let mut spent = false;
-        if answered {
-            let walls = waits.walls.entry(waiting(target, issue)).or_default();
-            *walls += 1;
-            spent = *walls >= MAX_WALLS;
-        }
-        if spent {
-            waits.walls.remove(&waiting(target, issue));
-        }
-        drop(waits);
-        if spent {
+        lock(&self.waits)
+            .limited_until
+            .insert(tool.to_string(), until);
+        if answered && self.walled(target, issue) {
             self.free(&target.project);
             return Some(self.row(target, issue, Class::Other, Outcome::Failed, JUDGE_FAILED));
         }
@@ -153,8 +147,44 @@ impl Verifier {
         }
     }
 
-    fn writer_waits(&self, target: &Target, issue: &Issue) -> bool {
-        let why = self.reproducer.held();
+    fn walled(&self, target: &Target, issue: &Issue) -> bool {
+        let owed = waiting(target, issue);
+        let mut waits = lock(&self.waits);
+        let walls = waits.walls.entry(owed.clone()).or_default();
+        *walls += 1;
+        let spent = *walls >= MAX_WALLS;
+        if spent {
+            waits.walls.remove(&owed);
+        }
+        spent
+    }
+
+    pub(super) fn writer_limited(&self, target: &Target, issue: &Issue) -> Option<VerdictRow> {
+        if self.walled(target, issue) {
+            return Some(self.row(target, issue, Class::Bug, Outcome::Failed, WRITER_LIMIT));
+        }
+        if self.reproducer.held().is_none() {
+            let until = self.now() + DEFAULT_WAIT_MS;
+            lock(&self.waits).writer_until = until;
+        }
+        None
+    }
+
+    fn writer_held(&self, asked: bool) -> Option<String> {
+        self.reproducer.held().or_else(|| {
+            let until = lock(&self.waits).writer_until;
+            (!asked && self.now() < until).then(hit)
+        })
+    }
+
+    fn asked_for(&self, target: &Target, issue: &Issue) -> bool {
+        let flying = lock(&self.flying);
+        let flight = flying.get(&key(&target.repo, issue.number));
+        flight.is_some_and(|flight| flight.asked)
+    }
+
+    fn writer_waits(&self, target: &Target, issue: &Issue, asked: bool) -> bool {
+        let why = self.writer_held(asked);
         let owed = waiting(target, issue);
         if why.is_some() {
             lock(&self.waits).for_writer.insert(owed);
@@ -224,7 +254,9 @@ impl Verifier {
             Class::Bug => match self.bug(target, issue, classified, others, &pick, &cancel) {
                 Err(_) => return self.limited(target, issue, &pick.0, true),
                 Ok(Some(row)) => row,
-                Ok(None) if self.writer_waits(target, issue) => return None,
+                Ok(None) if self.writer_waits(target, issue, self.asked_for(target, issue)) => {
+                    return None
+                }
                 Ok(None) => {
                     let on = self
                         .store
@@ -233,7 +265,7 @@ impl Verifier {
                     match self.reproduce(target, issue, on, allowed, &cancel) {
                         Some(row) => row,
                         None => {
-                            self.writer_waits(target, issue);
+                            self.writer_waits(target, issue, false);
                             return None;
                         }
                     }

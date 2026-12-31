@@ -1,6 +1,7 @@
 use super::{read_rules, Key, OneReview, ReviewHeads, MAX_PER_RUN};
 use crate::bots_recipe::RunCtx;
 use crate::bots_review_post::{backoff_ms, Done, FAILED, RETRY_MAX};
+use notchling_locale as t;
 use notchling_work::bots::review::Findings;
 use notchling_work::bots::review_parts::{left_files, left_unread};
 use notchling_work::bots::review_post::PostRecord;
@@ -248,15 +249,15 @@ impl ReviewHeads {
             Repost::Done(out) if out.posted() => OneReview::Reviewed,
             Repost::Done(out) => {
                 let why = out.reason.as_deref().unwrap_or("unknown");
-                ctx.keep_reason(&format!("Could not repost the saved review: {why}."));
+                ctx.keep_reason(&t::bots::review_note_repost_failed_why(why));
                 OneReview::Skipped
             }
             Repost::Busy => {
-                ctx.keep_reason("This pull request is already being reviewed.");
+                ctx.keep_reason(t::bots::review_note_busy());
                 OneReview::Skipped
             }
             Repost::Unavailable => {
-                ctx.keep_reason("Could not repost the saved review.");
+                ctx.keep_reason(t::bots::review_note_repost_failed());
                 OneReview::Skipped
             }
         }

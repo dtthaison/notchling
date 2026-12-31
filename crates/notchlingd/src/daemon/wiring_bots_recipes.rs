@@ -58,20 +58,22 @@ pub fn recipes(
         layout.claude_dir.clone(),
         layout.data_dir.join("bots").join("plan-runs"),
     ));
+    let plan_notices = Arc::new(InboxPlanNotices::new(wired.inbox.clone()));
     let plan = PlanRecipe::new(PlanParts {
         github: github.clone(),
         session: session.clone(),
         fences: fences.clone(),
         outputs: Arc::new(OutputStore::new(&layout.data_dir)),
         cards,
-        notices: Arc::new(InboxPlanNotices::new(wired.inbox.clone())),
+        notices: plan_notices.clone(),
         worktrees: worktrees.clone(),
         hook_command: hook_command(),
     });
+    let queue = PlanQueue::new(github.clone()).with_notices(plan_notices);
     let recipes = Recipes::new()
         .with(heads)
         .with(Arc::new(digest))
-        .with(Arc::new(PlanQueue::new(github.clone())))
+        .with(Arc::new(queue))
         .with(Arc::new(plan));
     let Some(edges) = builders else {
         return recipes;

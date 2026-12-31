@@ -1,5 +1,6 @@
 use crate::bots_ports::LimitsGate;
 use crate::bots_recipe::CancelToken;
+use crate::bots_review_ports::ReviewError;
 use crate::bots_review_real::{confine, reply_text, MakeDeps, Pick, RunDir, PICK_TTL};
 use crate::bots_tool_free::{self as tool_free, Kept, WRITER_ROLES};
 use crate::bots_verify::{ReproError, ReproRequest};
@@ -830,7 +831,7 @@ impl ReproWriter for DelegateWriter {
             .and_then(|mut file| file.write_all(brief.as_bytes()))
             .map_err(|_| ReproError::Failed)?;
         let started = std::time::Instant::now();
-        let mut refused = false;
+        let (mut refused, mut hit, mut ran) = (false, false, false);
         for pick in &picks {
             if tool_free::start_check(self.limits.as_ref(), pick).is_err() {
                 refused = true;
@@ -879,17 +880,25 @@ impl ReproWriter for DelegateWriter {
             if over.load(Ordering::SeqCst) {
                 return Err(ReproError::Failed);
             }
+            let reply = reply_text(&String::from_utf8_lossy(&out), crate::acting_ops::now_ms());
+            if matches!(
+                reply,
+                Err(ReviewError::Limit { .. } | ReviewError::ReplyLimit { .. })
+            ) {
+                hit = true;
+                continue;
+            }
+            ran = true;
             if code != 0 {
                 continue;
             }
-            let reply = reply_text(&String::from_utf8_lossy(&out), crate::acting_ops::now_ms())
-                .map_err(|_| ReproError::Failed)?;
+            let reply = reply.map_err(|_| ReproError::Failed)?;
             return install_test(dir, test, &reply);
         }
-        Err(if refused {
-            ReproError::Unavailable
-        } else {
-            ReproError::Failed
+        Err(match (ran, hit, refused) {
+            (false, true, _) => ReproError::Limited,
+            (false, false, true) => ReproError::Unavailable,
+            _ => ReproError::Failed,
         })
     }
 }
