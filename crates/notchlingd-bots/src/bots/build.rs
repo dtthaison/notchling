@@ -112,8 +112,11 @@ impl Recipe for BuildRecipe {
     fn review_wait(&self, store: &BotStore, item: &str, now: i64) -> Option<ReviewWait> {
         let found = store.get_item(item).ok().flatten()?;
         let detail = found.detail.as_deref().and_then(Detail::parse);
-        if found.state != State::Review || matches!(detail, Some(Detail::Publishing | Detail::Ci)) {
+        if found.state != State::Review {
             return None;
+        }
+        if matches!(detail, Some(Detail::Publishing | Detail::Ci)) {
+            return Some(Ok(()));
         }
         if review_capped(store, &found.project, now) {
             return Some(Err((Why::Capped, Why::Capped.plain().to_string())));

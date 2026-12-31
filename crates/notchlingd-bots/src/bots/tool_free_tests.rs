@@ -2,8 +2,10 @@ use super::*;
 use crate::bots_recipe::CancelToken;
 use crate::bots_review_ports::{Delegate, ReviewRequest, Reviewer};
 use crate::bots_review_real::{without_writer, MakeDeps, RealReviewer};
+use crate::bots_verify::ReproError;
 use crate::bots_verify_repro::agent::{AgentRun, AgentWriter};
 use crate::bots_verify_repro::real::DelegateWriter;
+use crate::bots_verify_repro::ReproWriter;
 use crate::delegate_claude_cli::KEY as CLAUDE_ACCOUNTS;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::real::{self, Folders};
@@ -425,4 +427,76 @@ fn the_final_review_picks_are_kept_until_a_setting_changes() {
     set_up(root.path(), &[Tool::Codex, Tool::Claude]);
     reviewer.kept_picks("review-final");
     assert!(*asked.lock().unwrap() > once);
+}
+
+struct Fixed {
+    answer: Result<(), ReproError>,
+    calls: Mutex<u32>,
+}
+
+fn fixed(answer: Result<(), ReproError>) -> Arc<Fixed> {
+    Arc::new(Fixed {
+        answer,
+        calls: Mutex::new(0),
+    })
+}
+
+impl ReproWriter for Fixed {
+    fn enforced(&self) -> bool {
+        true
+    }
+
+    fn write(
+        &self,
+        _dir: &Path,
+        _test: &str,
+        _brief: &str,
+        _budget: Duration,
+        _cancel: &CancelToken,
+    ) -> Result<(), ReproError> {
+        *self.calls.lock().unwrap() += 1;
+        self.answer
+    }
+}
+
+fn written(first: &Arc<Fixed>, second: &Arc<Fixed>) -> Result<(), ReproError> {
+    let writers: Vec<Arc<dyn ReproWriter>> = vec![first.clone(), second.clone()];
+    let budget = Duration::from_secs(30);
+    FirstWriter::new(writers).write(
+        Path::new("tree"),
+        "t1",
+        "brief",
+        budget,
+        &CancelToken::new(),
+    )
+}
+
+#[test]
+fn a_writer_that_fails_gives_the_next_one_its_turn() {
+    let cases = [
+        (ReproError::Failed, Ok(()), Ok(())),
+        (ReproError::Unavailable, Ok(()), Ok(())),
+        (
+            ReproError::Failed,
+            Err(ReproError::Unavailable),
+            Err(ReproError::Failed),
+        ),
+        (
+            ReproError::Unavailable,
+            Err(ReproError::Unavailable),
+            Err(ReproError::Unavailable),
+        ),
+    ];
+    for (first, second, expected) in cases {
+        let (first, second) = (fixed(Err(first)), fixed(second));
+        assert_eq!(written(&first, &second), expected);
+        assert_eq!(*second.calls.lock().unwrap(), 1);
+    }
+}
+
+#[test]
+fn a_cancelled_write_is_not_handed_to_the_next_writer() {
+    let (first, second) = (fixed(Err(ReproError::Cancelled)), fixed(Ok(())));
+    assert_eq!(written(&first, &second), Err(ReproError::Cancelled));
+    assert_eq!(*second.calls.lock().unwrap(), 0);
 }

@@ -15,6 +15,7 @@ const BRANCH: &str = "agent/7-fix-it";
 #[derive(Default)]
 struct FakeGit {
     pushed: Mutex<Vec<(String, String)>>,
+    broken: std::sync::atomic::AtomicBool,
 }
 
 impl Push for FakeGit {
@@ -28,6 +29,9 @@ impl Push for FakeGit {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push((head.branch.into(), head.sha.into()));
+        if self.broken.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return Err(Failure::Failed("git_push"));
+        }
         Ok(())
     }
 }
@@ -522,6 +526,34 @@ fn a_push_runs_once_and_only_for_an_agent_branch() {
             .unwrap_or_else(|e| e.into_inner())
             .len(),
         1
+    );
+}
+
+#[test]
+fn a_push_that_failed_runs_again_under_the_same_key() {
+    let rig = Rig::new();
+    let push = || {
+        Action::Push(Head {
+            issue: 7,
+            branch: BRANCH,
+            base: BASE,
+            sha: HEAD,
+        })
+    };
+    rig.git
+        .broken
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let failed = rig.run(None, push()).expect_err("failed");
+    assert_eq!(failed, Failure::Failed("git_push"));
+    let row = rig.run(None, push()).expect("pushed");
+    assert_eq!(row.state, "done");
+    assert_eq!(
+        rig.git
+            .pushed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len(),
+        2
     );
 }
 

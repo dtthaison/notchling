@@ -5,18 +5,23 @@ use crate::bots_verify::{Ran, ReproError, ReproRequest, Reproducer, Verifier};
 use crate::bots_verify_heads::{bug_repro_of_folder, VerifyHeads};
 use crate::bots_verify_repro::real::DelegateWriter;
 use crate::bots_verify_repro::ReproWriter;
+use crate::github_watch::verdicts_key;
 use notchling_engine::forge::FakeForge;
 use notchling_work::bots::templates::VERIFY_HEADS_RECIPE;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::github::watch::{Event, EventKind, RepoWatch};
+use std::sync::atomic::AtomicI64;
 
 const BUG: &str = r#"{"class":"bug","missing":[]}"#;
 const TITLE: &str = "Chat window crashes on paste";
 const NO_ACCOUNT: &str = "Claude: No free account is available.";
+const HIT: &str = "An account reached a usage limit that hasn't reset yet.";
+const WALL: &str = "Individual quota reached. Resets in 2h";
 
 #[derive(Default)]
 struct Writer {
     held: Mutex<Option<String>>,
+    refuses: AtomicBool,
 }
 
 impl Reproducer for Writer {
@@ -25,6 +30,10 @@ impl Reproducer for Writer {
     }
 
     fn reproduce(&self, _request: &ReproRequest, _cancel: &CancelToken) -> Result<Ran, ReproError> {
+        if self.refuses.load(Ordering::SeqCst) {
+            *self.held.lock().unwrap() = Some("Claude: no room to write.".into());
+            return Err(ReproError::Unavailable);
+        }
         Err(ReproError::Failed)
     }
 }
@@ -35,21 +44,27 @@ struct Judged {
     writer: Arc<Writer>,
     verifier: Arc<Verifier>,
     watch: RepoWatch,
+    now: Arc<AtomicI64>,
 }
 
 fn judged(tag: &str) -> Judged {
-    let w = world();
+    judged_on(tag, world())
+}
+
+fn judged_on(tag: &str, w: World) -> Judged {
     let r = rig(tag);
     r.put(7, TITLE);
     r.lists(&[(7, TITLE)], &[]);
     let writer = Arc::new(Writer::default());
+    let now = Arc::new(AtomicI64::new(NOW_MS));
+    let clock = now.clone();
     let verifier = Verifier::new(
         r.ops.store.clone(),
         r.github.clone(),
         w.reviewer.clone(),
         writer.clone(),
         Arc::new(|job| job()),
-        Arc::new(|| NOW_MS),
+        Arc::new(move || clock.load(Ordering::SeqCst)),
     );
     w.dispatcher.bind_verifier(&verifier);
     let mut watch = RepoWatch::default();
@@ -67,6 +82,7 @@ fn judged(tag: &str) -> Judged {
         writer,
         verifier,
         watch,
+        now,
     }
 }
 
@@ -86,6 +102,17 @@ impl Judged {
     fn held(&self) -> Option<String> {
         let held = self.w.dispatcher.verifier_held(PROJECT);
         held.map(|(_, why)| why)
+    }
+
+    fn at(&self, minutes: i64) {
+        let at = NOW_MS + minutes * MINUTE;
+        self.now.store(at, Ordering::SeqCst);
+    }
+
+    fn verdicts_used(&self) -> u32 {
+        let who = verdicts_key(PROJECT);
+        let used = self.r.ops.store.quota_used(&who, "verdicts", NOW_MS);
+        used.unwrap()
     }
 }
 
@@ -141,6 +168,87 @@ fn a_bug_waits_for_a_test_writer_with_room_and_is_not_judged_again_meanwhile() {
     j.look();
     assert_eq!(j.row().expect("a verdict").outcome, "failed");
     assert_eq!(j.held(), None);
+}
+
+#[test]
+fn a_limit_while_judging_waits_an_hour_instead_of_failing() {
+    let agy = helium_error("Individual quota reached. Resets in 5d");
+    let mut j = judged_on("verify-limit", world_with(Vec::new(), agy));
+    j.w.daemon.accounts(Vec::new());
+    j.look();
+    assert!(j.row().is_none());
+    assert_eq!(j.held().as_deref(), Some(HIT));
+
+    j.w.daemon.accounts(claude_accounts());
+    j.w.claude.push(claude_reply(OTHER));
+    j.at(30);
+    j.look();
+    assert!(j.row().is_none());
+    assert!(j.w.claude.specs().is_empty());
+
+    j.at(61);
+    j.look();
+    assert_eq!(j.row().expect("a verdict").outcome, "other");
+    assert_eq!(j.held(), None);
+}
+
+#[test]
+fn a_reply_that_reads_like_a_limit_is_asked_three_times_and_then_given_up() {
+    let mut j = judged("verify-walls");
+    for hour in 0..3 {
+        assert!(j.row().is_none(), "try {hour}");
+        j.w.claude.push(claude_reply(WALL));
+        j.at(hour * 61);
+        j.look();
+    }
+    assert_eq!(j.w.claude.specs().len(), 3);
+    assert_eq!(j.row().expect("a row").detail, "judge_failed");
+}
+
+#[test]
+fn an_asked_check_that_waits_for_a_test_writer_gives_its_verdict_back() {
+    let j = judged("verify-give-back");
+    *j.writer.held.lock().unwrap() = Some("Claude: no room to write.".into());
+    j.w.claude.push(claude_reply(BUG));
+    j.verifier.start(&j.r.target(), 7).unwrap();
+    assert_eq!(j.w.claude.specs().len(), 1);
+    assert_eq!(j.verdicts_used(), 0);
+}
+
+#[test]
+fn a_verifier_with_every_tool_off_waits_instead_of_failing_the_issue() {
+    let mut j = judged("verify-no-judge");
+    delegation(&j.w.root, "delegateClaude", json!(false));
+    delegation(&j.w.root, "delegateAgy", json!(false));
+    j.look();
+    assert!(j.row().is_none());
+    let off = "Turned off in Settings → Delegation.";
+    let said = format!("Codex: {off} Antigravity: {off} Claude: {off}");
+    assert_eq!(j.held(), Some(said));
+
+    delegation(&j.w.root, "delegateClaude", json!(true));
+    j.w.claude.push(claude_reply(OTHER));
+    j.look();
+    assert_eq!(j.row().expect("a verdict").outcome, "other");
+}
+
+#[test]
+fn a_person_who_asks_with_every_tool_off_is_told_there_is_no_model() {
+    let j = judged("verify-asked-no-judge");
+    delegation(&j.w.root, "delegateClaude", json!(false));
+    delegation(&j.w.root, "delegateAgy", json!(false));
+    j.verifier.start(&j.r.target(), 7).unwrap();
+    assert_eq!(j.row().expect("a row").detail, "no_model");
+}
+
+#[test]
+fn a_writer_refused_between_the_check_and_the_write_is_waited_for() {
+    let mut j = judged("verify-writer-refused");
+    j.writer.refuses.store(true, Ordering::SeqCst);
+    j.w.claude.push(claude_reply(BUG));
+    j.look();
+    assert!(j.row().is_none());
+    assert_eq!(j.held().as_deref(), Some("Claude: no room to write."));
 }
 
 #[test]

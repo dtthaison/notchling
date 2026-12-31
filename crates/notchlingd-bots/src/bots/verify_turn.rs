@@ -1,7 +1,8 @@
 use super::head::HeadVerdict;
 use super::stranger::Approval;
 use super::{key, lock, revision, Class, Hold, Outcome, Place, Refusal, Target, Verifier};
-use super::{GITHUB_FAILED, TRIES};
+use super::{GITHUB_FAILED, NO_PICK, TRIES};
+use crate::github_watch::verdicts_key;
 use notchling_work::github::watch::RepoWatch;
 use notchling_work::github::Issue;
 
@@ -106,17 +107,21 @@ impl Verifier {
         }
         let waits = || {
             if matches!(why, Why::Asked) && unseen() {
-                self.did_not_run(target, queued, NO_ROOM);
+                let none = self.judge_pick().is_none();
+                self.did_not_run(target, queued, if none { NO_PICK } else { NO_ROOM });
             }
             unused(HeadVerdict::Busy)
         };
         let allowed = grant.is_some() && same;
+        let at = self.now();
         if self.no_room(target, &issue, allowed)
             || !(0..TRIES).any(|_| self.admit(target, &issue, None, ticket).is_ok())
         {
             return waits();
         }
         let Some(row) = self.judge_as(target, &issue, others, allowed) else {
+            let who = verdicts_key(&target.project);
+            let _ = self.store.give_quota(&who, "verdicts", at);
             return waits();
         };
         let unavailable = row.outcome == Outcome::Unverified.as_str() && self.reproducer.ready();

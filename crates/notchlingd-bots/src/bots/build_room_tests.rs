@@ -1,6 +1,6 @@
 use super::*;
 use crate::bots_build::{BuildParts, BuildPicks, BuildRecipe, BuildTiming, Flavor};
-use crate::bots_build_ci::FakeCi;
+use crate::bots_build_ci::{Ci, FakeCi};
 use crate::bots_build_fakes::BuildFakes;
 use crate::bots_build_gates::{DiffStat, FakeDiffs, FakePreflight};
 use crate::bots_build_notices::FakeBuildNotices;
@@ -8,7 +8,7 @@ use crate::bots_build_ports::*;
 use crate::bots_review_step::StepReviewer;
 use notchling_work::bots::grants::{default_powers, step_up_pick, writer_pick};
 use notchling_work::bots::proof::{CheckResult, CommitRole, ProofCommit, ResultV1};
-use notchling_work::bots::{templates, State, WorkItem};
+use notchling_work::bots::{templates, Ask, State, WorkItem};
 
 const SPEC: &str = r#"{"goal":"Add it","kind":"feature","where":["crates/engine/"],"adds":["changes/7.md"],"size":"S","protected":[]}"#;
 const ITEM: &str = "w-1";
@@ -25,6 +25,8 @@ struct Built {
     w: World,
     dispatcher: Arc<Dispatcher>,
     trigger: Trigger,
+    fakes: Arc<BuildFakes>,
+    ci: Arc<FakeCi>,
 }
 
 fn pick(model: &str) -> ModelPick {
@@ -36,7 +38,10 @@ fn pick(model: &str) -> ModelPick {
 }
 
 fn built() -> Built {
-    let w = world();
+    built_on(world())
+}
+
+fn built_on(w: World) -> Built {
     let mut item = WorkItem::new(ITEM, "p1", "feature", "Add the count", 1);
     item.state = State::Building;
     item.organization = "personal".into();
@@ -134,6 +139,7 @@ fn built() -> Built {
         w.clock.clone(),
         CancelToken::new(),
     ));
+    let ci = FakeCi::new();
     let parts = Arc::new(BuildParts {
         publish: fakes.clone(),
         checks: fakes.clone(),
@@ -142,7 +148,7 @@ fn built() -> Built {
         budget: fakes.clone(),
         preflight: FakePreflight::new(),
         diffs,
-        ci: FakeCi::new(),
+        ci: ci.clone(),
         notices: FakeBuildNotices::new(),
         outputs,
         picks: BuildPicks {
@@ -173,6 +179,8 @@ fn built() -> Built {
         w,
         dispatcher,
         trigger,
+        fakes,
+        ci,
     }
 }
 
@@ -197,6 +205,147 @@ impl Built {
     fn held(&self) -> Option<String> {
         self.dispatcher.hold_of(&self.trigger).map(|(_, why)| why)
     }
+
+    fn published(&self, times: usize) {
+        for _ in 0..times {
+            self.fakes.publish.enqueue(Ok(PublishResult {
+                number: Some(5),
+                ..PublishResult::default()
+            }));
+        }
+    }
+
+    fn failed_runs(&self) -> i64 {
+        self.w.store.build_attempts(ITEM).unwrap().failed
+    }
+}
+
+fn codex_on_with_room(w: &World) {
+    std::fs::create_dir_all(w.root.join("codex")).unwrap();
+    let listed = json!({"models": [{
+        "slug": "gpt-6.3-astra",
+        "visibility": "list",
+        "supported_reasoning_levels": [{"effort": "high"}, {"effort": "xhigh"}],
+    }]});
+    std::fs::write(
+        w.root.join("codex").join("models_cache.json"),
+        listed.to_string(),
+    )
+    .unwrap();
+    std::fs::write(w.root.join("fake-codex"), "").unwrap();
+    delegation(&w.root, "delegateCodex", json!(true));
+    let week = Window {
+        label: "Week".into(),
+        percent: 5.0,
+        resets_at: None,
+        projected: false,
+    };
+    quota::save(
+        &w.root.join("quota"),
+        "codex",
+        &Quota {
+            fetched: now_secs(),
+            signed_in: true,
+            reached: None,
+            pools: vec![Pool {
+                name: "Codex".into(),
+                windows: vec![week],
+            }],
+        },
+    );
+}
+
+#[test]
+fn codex_cannot_review_a_build_so_the_build_waits_for_a_tool_that_can() {
+    let b = built();
+    codex_on_with_room(&b.w);
+    b.w.daemon.accounts(Vec::new());
+    assert_eq!(b.tick(START), 1);
+    assert_eq!(b.item().state, State::Review);
+    for minute in 1..4 {
+        assert_eq!(b.tick(START + minute * MINUTE), 0);
+    }
+    assert_eq!(b.item().state, State::Review);
+    assert_eq!(b.failed_runs(), 0);
+    let said = b.held().expect("held");
+    let codex = "Codex: It can't review without running commands.";
+    assert!(said.contains(codex), "{said}");
+
+    b.w.daemon.accounts(claude_accounts());
+    b.w.claude.push(claude_reply(MERGE));
+    assert_eq!(b.tick(START + 5 * MINUTE), 1);
+    assert_eq!(b.w.claude.specs().len(), 1);
+}
+
+fn finishes_on_the_second_tool(agy: Arc<FakeAcpSpawner>) {
+    let b = built_on(world_with(Vec::new(), agy));
+    b.w.claude.push(claude_reply(MERGE));
+    b.published(5);
+    b.ci.enqueue(Ok(Ci::Green));
+    assert_eq!(b.tick(START), 1);
+    assert_eq!(b.item().state, State::WaitingForYou(Ask::Merge));
+    assert_eq!(b.failed_runs(), 0);
+    assert_eq!(b.w.claude.specs().len(), 1);
+}
+
+#[test]
+fn a_broken_first_review_tool_gives_the_second_its_turn_in_the_same_run() {
+    finishes_on_the_second_tool(helium_error("the server closed"));
+}
+
+#[test]
+fn a_first_review_tool_at_its_limit_gives_the_second_its_turn_in_the_same_run() {
+    finishes_on_the_second_tool(helium_error("Individual quota reached. Resets in 5d"));
+}
+
+#[test]
+fn a_push_that_failed_once_is_tried_again_and_the_build_finishes() {
+    let b = built();
+    b.w.claude.push(claude_reply(MERGE));
+    b.fakes.publish.enqueue(Err(BuildFailure {
+        reason: "push_failed",
+    }));
+    assert_eq!(b.tick(START), 1);
+    assert_eq!(b.item().state, State::Review);
+    assert_eq!(b.failed_runs(), 1);
+
+    b.published(5);
+    b.ci.enqueue(Ok(Ci::Green));
+    assert_eq!(b.tick(START + MINUTE), 1);
+    assert_eq!(b.item().state, State::WaitingForYou(Ask::Merge));
+    assert_eq!(b.w.claude.specs().len(), 1);
+}
+
+#[test]
+fn a_build_whose_checks_on_github_could_not_be_read_is_picked_up_again() {
+    let b = built();
+    b.w.claude.push(claude_reply(MERGE));
+    b.published(2);
+    b.ci.enqueue(Err(BuildFailure { reason: "ci_read" }));
+    assert_eq!(b.tick(START), 1);
+    assert_eq!(b.item().state, State::Review);
+    assert_eq!(b.failed_runs(), 1);
+
+    b.published(3);
+    b.ci.enqueue(Ok(Ci::Green));
+    assert_eq!(b.tick(START + MINUTE), 1);
+    assert_eq!(b.item().state, State::WaitingForYou(Ask::Merge));
+    assert_eq!(b.ci.asked().len(), 2);
+}
+
+#[test]
+fn a_push_that_keeps_failing_ends_in_stuck_after_three_runs() {
+    let b = built();
+    b.w.claude.push(claude_reply(MERGE));
+    for minute in 0..3 {
+        assert_eq!(b.tick(START + minute * MINUTE), 1);
+        assert_eq!(b.item().state, State::Review);
+        assert_eq!(b.failed_runs(), minute + 1);
+    }
+    assert_eq!(b.tick(START + 3 * MINUTE), 1);
+    assert_eq!(b.item().state, State::Stuck);
+    assert_eq!(b.tick(START + 4 * MINUTE), 0);
+    assert_eq!(b.w.claude.specs().len(), 1);
 }
 
 #[test]

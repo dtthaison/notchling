@@ -217,9 +217,12 @@ fn world_logging(hits: Vec<Entry>, agy: Arc<FakeAcpSpawner>, events: Option<Even
     let claude_bin = root.join("fake-claude");
     let listed = agy_models();
     let spawner = claude.clone();
+    let codex_bin = root.join("fake-codex");
+    let codex = Arc::new(FakeClaudeSpawner::new());
     let make: MakeDeps = Arc::new(move |stop| {
         let mut deps = real::deps(&made, stop);
-        deps.codex_binary = None;
+        deps.codex_binary = codex_bin.is_file().then(|| codex_bin.clone());
+        deps.codex = codex.clone();
         deps.agy_binary = Some(agy_bin.clone());
         deps.agy = agy.clone();
         deps.claude_binary = Some(claude_bin.clone());
@@ -343,6 +346,13 @@ impl World {
     }
 }
 
+fn helium_error(message: &'static str) -> Arc<FakeAcpSpawner> {
+    agy_spawner_offering("gemini-helium", move |h, m| {
+        h.push(&json!({"jsonrpc": "2.0", "id": m["id"],
+            "error": {"code": -32000, "message": message}}));
+    })
+}
+
 #[test]
 fn the_reviewer_starts_on_a_claude_helper_when_the_antigravity_account_in_use_is_out() {
     let w = world();
@@ -452,6 +462,19 @@ fn claude_failures_beside_a_skipped_tool_do_not_give_up_the_pull_request() {
     w.claude.push(claude_reply(MERGE));
     w.release(now_ms() + 6 * DEFAULT_WAIT_MS);
     assert!(w.reviewed());
+}
+
+#[test]
+fn a_review_that_keeps_failing_beside_a_skipped_tool_is_given_up_after_three_tries() {
+    let w = world_with(Vec::new(), helium_error("the server closed"));
+    w.daemon.accounts(Vec::new());
+    w.tick(START);
+    w.release(now_ms() + 2 * DEFAULT_WAIT_MS);
+    assert!(!w.store.has_head_review("p1", SHA_A).unwrap());
+
+    w.release(now_ms() + 4 * DEFAULT_WAIT_MS);
+    assert!(w.store.has_head_review("p1", SHA_A).unwrap());
+    assert!(w.claude.specs().is_empty());
 }
 
 #[test]

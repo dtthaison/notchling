@@ -332,7 +332,7 @@ fn build() -> Flow {
     let machine = Arc::new(Machine::default());
     let delegate = Arc::new(FakeDelegate::default().with_picks(
         "review-final",
-        &[("codex".into(), "gpt-x".into(), "high".into())],
+        &[("claude".into(), "opus-x".into(), "high".into())],
     ));
     delegate.reply(Ok(MERGE.into()));
     let clock = FakeClock::at(1_000_000);

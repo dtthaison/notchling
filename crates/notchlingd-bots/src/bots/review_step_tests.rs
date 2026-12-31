@@ -58,7 +58,7 @@ impl Rig {
     fn standard() -> Rig {
         Rig::new(
             FakeDelegate::default()
-                .with_picks("review-final", &[pick("codex", "gpt-x")])
+                .with_picks("review-final", &[pick("claude", "opus-x")])
                 .with_picks("review", &[pick("agy", "gemini-r")]),
         )
     }
@@ -94,16 +94,28 @@ fn request(head: &str, diff: &str, writer_model: &str) -> StepReviewRequest {
 }
 
 #[test]
-fn review_step_takes_review_final_first_and_codex_is_allowed() {
+fn review_step_takes_review_final_first() {
     let rig = Rig::standard();
     rig.delegate.reply(Ok(MERGE.into()));
     let done = rig
         .reviewer
         .review(request("h1", "+x\n", "gemini-w"))
         .expect("reviewed");
-    assert_eq!(done.pick.tool, "codex");
-    assert_eq!(done.pick.model, "gpt-x");
-    assert_eq!(rig.delegate.asked()[0].0, pick("codex", "gpt-x"));
+    assert_eq!(done.pick.tool, "claude");
+    assert_eq!(done.pick.model, "opus-x");
+    assert_eq!(rig.delegate.asked()[0].0, pick("claude", "opus-x"));
+}
+
+#[test]
+fn review_step_never_offers_a_tool_that_cannot_review_without_running_commands() {
+    let rig =
+        Rig::new(FakeDelegate::default().with_picks("review-final", &[pick("codex", "gpt-x")]));
+    let failure = rig
+        .reviewer
+        .review(request("h1", "+x\n", "gemini-w"))
+        .unwrap_err();
+    assert_eq!(failure.reason, "no_pick");
+    assert!(rig.delegate.asked().is_empty());
 }
 
 #[test]
@@ -112,10 +124,10 @@ fn review_step_never_uses_the_writers_model_and_falls_back_to_the_review_role() 
     rig.delegate.reply(Ok(MERGE.into()));
     let done = rig
         .reviewer
-        .review(request("h1", "+x\n", "GPT-X"))
+        .review(request("h1", "+x\n", "OPUS-X"))
         .expect("reviewed");
     assert_eq!(done.pick.model, "gemini-r");
-    assert!(rig.delegate.asked().iter().all(|(p, _)| p.1 != "gpt-x"));
+    assert!(rig.delegate.asked().iter().all(|(p, _)| p.1 != "opus-x"));
 }
 
 #[test]
@@ -215,35 +227,73 @@ fn review_step_a_reply_that_cannot_be_read_is_asked_again_once_then_fails() {
 
 #[test]
 fn review_step_a_limit_or_a_stop_or_a_failure_ends_the_step_with_its_reason() {
+    let limit = ReviewError::Limit { resets_at: 9 };
+    let wall = ReviewError::ReplyLimit { resets_at: 9 };
     let cases = [
-        (ReviewError::Limit { resets_at: 9 }, "limit"),
-        (ReviewError::ReplyLimit { resets_at: 9 }, "limit"),
-        (ReviewError::Cancelled, "cancelled"),
-        (ReviewError::Failed, "failed"),
+        (vec![limit.clone(), limit.clone()], "limit"),
+        (vec![wall.clone(), wall], "limit"),
+        (vec![ReviewError::Cancelled], "cancelled"),
+        (vec![ReviewError::Failed, ReviewError::Failed], "failed"),
+        (vec![ReviewError::Failed, limit.clone()], "failed"),
+        (vec![limit, ReviewError::Failed], "failed"),
     ];
-    for (error, reason) in cases {
+    for (errors, reason) in cases {
         let rig = Rig::standard();
-        rig.delegate.reply(Err(error));
+        let asked = errors.len();
+        for error in errors {
+            rig.delegate.reply(Err(error));
+        }
         let failure = rig
             .reviewer
             .review(request("h1", "+x\n", "gemini-w"))
             .unwrap_err();
         assert_eq!(failure.reason, reason);
-        assert_eq!(rig.delegate.asked().len(), 1);
+        assert_eq!(rig.delegate.asked().len(), asked);
     }
+}
+
+#[test]
+fn review_step_the_second_tool_reviews_when_the_first_fails() {
+    let rig = Rig::standard();
+    rig.delegate.reply(Err(ReviewError::Failed));
+    rig.delegate.reply(Ok(MERGE.into()));
+    let done = rig
+        .reviewer
+        .review(request("h1", "+x\n", "gemini-w"))
+        .expect("reviewed");
+    assert_eq!(done.pick.model, "gemini-r");
+    assert_eq!(rig.delegate.asked().len(), 2);
+}
+
+#[test]
+fn review_step_a_failure_before_the_daily_cap_still_counts_as_a_failure() {
+    let rig = Rig::standard();
+    for _ in 0..REVIEW_DAILY_CAP - 1 {
+        rig.store
+            .take_quota("project:p1", QUOTA_KIND, REVIEW_DAILY_CAP, 1_000)
+            .unwrap();
+    }
+    rig.delegate.reply(Err(ReviewError::Failed));
+    let failure = rig
+        .reviewer
+        .review(request("h1", "+x\n", "gemini-w"))
+        .unwrap_err();
+    assert_eq!(failure.reason, "failed");
+    assert_eq!(rig.delegate.asked().len(), 1);
 }
 
 #[test]
 fn review_step_a_wall_in_the_reply_text_is_a_limit_not_a_parse_failure() {
     let rig = Rig::standard();
-    rig.delegate
-        .reply(Ok("Individual quota reached. Resets in 134h".into()));
+    let wall = "Individual quota reached. Resets in 134h";
+    rig.delegate.reply(Ok(wall.into()));
+    rig.delegate.reply(Ok(wall.into()));
     let failure = rig
         .reviewer
         .review(request("h1", "+x\n", "gemini-w"))
         .unwrap_err();
     assert_eq!(failure.reason, "limit");
-    assert_eq!(rig.delegate.asked().len(), 1);
+    assert_eq!(rig.delegate.asked().len(), 2);
 }
 
 #[test]

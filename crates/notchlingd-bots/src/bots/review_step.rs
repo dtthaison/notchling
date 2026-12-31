@@ -4,9 +4,10 @@ use crate::bots_build_ports::{
 use crate::bots_ports::Clock;
 use crate::bots_recipe::CancelToken;
 use crate::bots_review::{QUOTA_KIND, REVIEW_DAILY_CAP};
-use crate::bots_review_ports::{held_reason, open_or_first, Delegate, Pick, ReviewError};
+use crate::bots_review_ports::{held_reason, Delegate, Pick, ReviewError};
 use crate::bots_review_real::reply_limit;
 use notchling_engine::delegate::review_loop::same_model;
+use notchling_engine::delegate::target::may_answer_outside_text;
 use notchling_locale as t;
 use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_work::bots::proof::{FindingCounts, ProofCheck, ReviewVerdict};
@@ -82,15 +83,14 @@ impl StepReviewer {
     fn candidates(&self, writer: &ModelPick) -> Vec<Pick> {
         let mut found: Vec<Pick> = Vec::new();
         for pick in ROLES.iter().flat_map(|role| self.delegate.kept_picks(role)) {
-            if !same_model(&pick.1, &writer.model) && !found.contains(&pick) {
+            if may_answer_outside_text(&pick.0)
+                && !same_model(&pick.1, &writer.model)
+                && !found.contains(&pick)
+            {
                 found.push(pick);
             }
         }
         found
-    }
-
-    pub fn pick_for(&self, writer: &ModelPick) -> Option<Pick> {
-        open_or_first(self.delegate.as_ref(), self.candidates(writer))
     }
 
     fn take(&self, project: &str) -> Result<(), BuildFailure> {
@@ -124,6 +124,58 @@ impl StepReviewer {
             }
             Err(_) => Err(Failed::Unparsable),
         }
+    }
+
+    fn turn(
+        &self,
+        project: &str,
+        pick: &Pick,
+        prompt: &str,
+        cancel: &CancelToken,
+    ) -> Result<Findings, &'static str> {
+        let mut tries = 0;
+        loop {
+            if cancel.is_cancelled() {
+                return Err("cancelled");
+            }
+            self.take(project).map_err(|failure| failure.reason)?;
+            tries += 1;
+            match self.once(pick, prompt, cancel) {
+                Ok(found) => return Ok(found),
+                Err(Failed::Unparsable) if tries < PARSE_TRIES => {}
+                Err(Failed::Unparsable) => return Err("unparsable"),
+                Err(Failed::Other(ReviewError::Limit { .. } | ReviewError::ReplyLimit { .. })) => {
+                    self.give_back(project);
+                    return Err("limit");
+                }
+                Err(Failed::Other(ReviewError::Cancelled)) => return Err("cancelled"),
+                Err(Failed::Other(ReviewError::NoPick)) => return Err("no_pick"),
+                Err(Failed::Other(_)) => return Err("failed"),
+            }
+        }
+    }
+
+    fn first_reviewed(
+        &self,
+        project: &str,
+        picks: Vec<Pick>,
+        prompt: &str,
+        cancel: &CancelToken,
+    ) -> Result<(Pick, Findings), &'static str> {
+        let mut broke = false;
+        for pick in picks {
+            if self.delegate.allowed(&pick).is_err() {
+                continue;
+            }
+            match self.turn(project, &pick, prompt, cancel) {
+                Ok(found) => return Ok((pick, found)),
+                Err("failed") => broke = true,
+                Err("limit" | "no_pick") => {}
+                Err("capped" | "store") if broke => return Err("failed"),
+                Err(reason) => return Err(reason),
+            }
+        }
+        Err(if broke { "failed" } else { "limit" })
     }
 
     fn save(&self, request: &StepReviewRequest, pick: &Pick, found: &Findings) -> Option<String> {
@@ -210,11 +262,9 @@ impl StepReview for StepReviewer {
         request: StepReviewRequest,
         cancel: &CancelToken,
     ) -> Result<StepReviewResult, BuildFailure> {
-        let Some(pick) = self.pick_for(&request.writer) else {
+        let picks = self.candidates(&request.writer);
+        if picks.is_empty() {
             return Err(fail("no_pick"));
-        };
-        if self.delegate.allowed(&pick).is_err() {
-            return Err(fail("limit"));
         }
         let checks = checks_summary(&request.checks);
         let meta = LocalMeta {
@@ -227,26 +277,9 @@ impl StepReview for StepReviewer {
         let Some(prompt) = local_prompt(&meta, &request.diff) else {
             return Err(fail("failed"));
         };
-        let mut tries = 0;
-        let found = loop {
-            if cancel.is_cancelled() {
-                return Err(fail("cancelled"));
-            }
-            self.take(&request.item.project)?;
-            tries += 1;
-            match self.once(&pick, &prompt, cancel) {
-                Ok(found) => break found,
-                Err(Failed::Unparsable) if tries < PARSE_TRIES => {}
-                Err(Failed::Unparsable) => return Err(fail("unparsable")),
-                Err(Failed::Other(ReviewError::Limit { .. } | ReviewError::ReplyLimit { .. })) => {
-                    self.give_back(&request.item.project);
-                    return Err(fail("limit"));
-                }
-                Err(Failed::Other(ReviewError::Cancelled)) => return Err(fail("cancelled")),
-                Err(Failed::Other(ReviewError::NoPick)) => return Err(fail("no_pick")),
-                Err(Failed::Other(_)) => return Err(fail("failed")),
-            }
-        };
+        let (pick, found) = self
+            .first_reviewed(&request.item.project, picks, &prompt, cancel)
+            .map_err(fail)?;
         let output = self.save(&request, &pick, &found);
         self.record(&request, &pick, &found, &output)?;
         if let Some(data_dir) = &self.mistakes {

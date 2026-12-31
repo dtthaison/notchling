@@ -1,6 +1,6 @@
 pub use crate::bots_merge::{Clock, Spawn};
 use crate::bots_recipe::CancelToken;
-use crate::bots_review_ports::{Delegate, Pick};
+use crate::bots_review_ports::{Delegate, Pick, ReviewError};
 use line::Line;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::{
@@ -15,6 +15,7 @@ use notchling_work::bots::verify_trust::{
 use notchling_work::bots::BotStore;
 use notchling_work::github::watch::RepoWatch;
 use notchling_work::github::{timestamp, Error, GitHub, Issue, Repo};
+use room::Unasked;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -414,17 +415,23 @@ impl Verifier {
         prompt: &str,
         cancel: &CancelToken,
         parse: impl Fn(&str) -> Result<T, ParseError>,
-    ) -> Result<T, &'static str> {
+    ) -> Result<T, Unasked> {
+        let mut answered = false;
         for _ in 0..2 {
-            let reply = self
-                .judge
-                .ask(pick, prompt, cancel)
-                .map_err(|_| JUDGE_FAILED)?;
+            let reply = match self.judge.ask(pick, prompt, cancel) {
+                Ok(reply) => reply,
+                Err(ReviewError::Limit { .. }) => return Err(Unasked::Limit { answered }),
+                Err(ReviewError::ReplyLimit { .. }) => {
+                    return Err(Unasked::Limit { answered: true })
+                }
+                Err(_) => return Err(Unasked::Why(JUDGE_FAILED)),
+            };
+            answered = true;
             if let Ok(found) = parse(&reply) {
                 return Ok(found);
             }
         }
-        Err(UNPARSABLE)
+        Err(Unasked::Why(UNPARSABLE))
     }
 
     pub fn verify_issue(&self, target: &Target, issue: &Issue, others: &[Candidate]) -> VerdictRow {
@@ -481,7 +488,7 @@ impl Verifier {
         on: String,
         pinned: bool,
         cancel: &CancelToken,
-    ) -> VerdictRow {
+    ) -> Option<VerdictRow> {
         let title = issue.title.expose();
         let request = ReproRequest {
             pinned,
@@ -494,9 +501,9 @@ impl Verifier {
             on,
         };
         if cancel.is_cancelled() {
-            return self.row(target, issue, Class::Bug, Outcome::Failed, REPRO_FAILED);
+            return Some(self.row(target, issue, Class::Bug, Outcome::Failed, REPRO_FAILED));
         }
-        match self.reproducer.reproduce(&request, cancel) {
+        Some(match self.reproducer.reproduce(&request, cancel) {
             Ok(Ran {
                 base,
                 repro: Repro::Reproduced { test, how },
@@ -529,13 +536,14 @@ impl Verifier {
                 row.ran_on = Some(plain(&on, DETAIL_CHARS));
                 row
             }
+            Err(ReproError::Unavailable) if self.reproducer.held().is_some() => return None,
             Err(ReproError::Unavailable) => {
                 self.row(target, issue, Class::Bug, Outcome::Unverified, "")
             }
             Err(ReproError::Failed | ReproError::Cancelled) => {
                 self.row(target, issue, Class::Bug, Outcome::Failed, REPRO_FAILED)
             }
-        }
+        })
     }
 
     fn fit(
@@ -545,9 +553,9 @@ impl Verifier {
         class: Class,
         pick: &Pick,
         cancel: &CancelToken,
-    ) -> VerdictRow {
+    ) -> Option<VerdictRow> {
         let Some(goals) = goals_of(&target.root) else {
-            return self.row(target, issue, class, Outcome::Unverified, "");
+            return Some(self.row(target, issue, class, Outcome::Unverified, ""));
         };
         let (title, body) = (issue.title.expose(), issue.body.expose());
         let prompt = fit_prompt(title, body, &goals);
@@ -566,9 +574,10 @@ impl Verifier {
                     ..Evidence::default()
                 };
                 let row = self.row(target, issue, class, outcome, &fit.why);
-                Self::rated(row, outcome, &evidence)
+                Some(Self::rated(row, outcome, &evidence))
             }
-            Err(why) => self.row(target, issue, class, Outcome::Failed, why),
+            Err(Unasked::Why(why)) => Some(self.row(target, issue, class, Outcome::Failed, why)),
+            Err(Unasked::Limit { .. }) => None,
         }
     }
 

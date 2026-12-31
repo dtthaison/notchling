@@ -1,8 +1,10 @@
 use super::{lock, revision, Candidate, Class, Outcome, Target, Trust, Verifier};
-use super::{MAC, NO_PICK, REPRO_FAILED};
+use super::{JUDGE_FAILED, MAC, NO_PICK, REPRO_FAILED};
+use crate::bots_review::MAX_WALLS;
 use crate::bots_review_ports::{held_reason, open_or_first, Pick};
-use crate::bots_review_real::ROLE;
+use crate::bots_review_real::{DEFAULT_WAIT_MS, ROLE};
 use notchling_engine::delegate::target::may_answer_outside_text;
+use notchling_locale as t;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::bots::verify::{classify_prompt, parse_classified};
 use notchling_work::github::Issue;
@@ -12,10 +14,22 @@ use std::collections::{HashMap, HashSet};
 pub(super) struct Waits {
     since: HashMap<String, (i64, String)>,
     for_writer: HashSet<(String, u64, String)>,
+    limited_until: HashMap<String, i64>,
+    walls: HashMap<(String, u64, String), u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Unasked {
+    Limit { answered: bool },
+    Why(&'static str),
 }
 
 fn waiting(target: &Target, issue: &Issue) -> (String, u64, String) {
     (target.repo.full(), issue.number, revision(issue))
+}
+
+fn hit() -> String {
+    t::bots::review_held_hit().to_string()
 }
 
 impl Verifier {
@@ -43,12 +57,48 @@ impl Verifier {
         if !allowed && self.trust(target, issue) == Trust::Stranger.as_str() {
             return false;
         }
-        let owed = lock(&self.waits)
-            .for_writer
-            .contains(&waiting(target, issue));
+        let now = self.now();
+        let waits = lock(&self.waits);
+        let until = waits.limited_until.get(&target.project);
+        let limited = until.is_some_and(|until| now < *until);
+        let owed = waits.for_writer.contains(&waiting(target, issue));
+        drop(waits);
+        if limited {
+            return self.wait(&target.project, Some(hit()));
+        }
         let writer = owed.then(|| self.reproducer.held()).flatten();
-        let judge = held_reason(self.judge.as_ref(), &self.judge_picks());
-        self.wait(&target.project, judge.or(writer))
+        self.wait(&target.project, self.judge_held().or(writer))
+    }
+
+    fn judge_held(&self) -> Option<String> {
+        let picks = self.judge_picks();
+        if !picks.is_empty() {
+            return held_reason(self.judge.as_ref(), &picks);
+        }
+        let why = self.judge.refusals_of(&picks);
+        Some(why.unwrap_or_else(|| t::bots::review_held_no_model().to_string()))
+    }
+
+    fn limited(&self, target: &Target, issue: &Issue, answered: bool) -> Option<VerdictRow> {
+        let until = self.now() + DEFAULT_WAIT_MS;
+        let mut waits = lock(&self.waits);
+        waits.limited_until.insert(target.project.clone(), until);
+        let mut spent = false;
+        if answered {
+            let walls = waits.walls.entry(waiting(target, issue)).or_default();
+            *walls += 1;
+            spent = *walls >= MAX_WALLS;
+        }
+        if spent {
+            waits.walls.remove(&waiting(target, issue));
+        }
+        drop(waits);
+        if spent {
+            self.free(&target.project);
+            return Some(self.row(target, issue, Class::Other, Outcome::Failed, JUDGE_FAILED));
+        }
+        self.wait(&target.project, Some(hit()));
+        None
     }
 
     fn writer_waits(&self, target: &Target, issue: &Issue) -> bool {
@@ -111,7 +161,8 @@ impl Verifier {
         let prompt = classify_prompt(issue.title.expose(), issue.body.expose());
         let classified = match self.ask(&pick, &prompt, &cancel, parse_classified) {
             Ok(found) => found,
-            Err(why) => return failed(why),
+            Err(Unasked::Why(why)) => return failed(why),
+            Err(Unasked::Limit { answered }) => return self.limited(target, issue, answered),
         };
         let row = match classified.class {
             Class::Bug => match self.bug(target, issue, classified, others, &pick, &cancel) {
@@ -122,11 +173,20 @@ impl Verifier {
                         .store
                         .verify_settings(&target.project)
                         .map_or_else(|_| MAC.to_string(), |s| s.reproduce_on);
-                    self.reproduce(target, issue, on, allowed, &cancel)
+                    match self.reproduce(target, issue, on, allowed, &cancel) {
+                        Some(row) => row,
+                        None => {
+                            self.writer_waits(target, issue);
+                            return None;
+                        }
+                    }
                 }
             },
             Class::Feature | Class::Enhancement => {
-                self.fit(target, issue, classified.class, &pick, &cancel)
+                match self.fit(target, issue, classified.class, &pick, &cancel) {
+                    Some(row) => row,
+                    None => return self.limited(target, issue, true),
+                }
             }
             Class::Other => self.row(target, issue, Class::Other, Outcome::Other, ""),
         };

@@ -672,8 +672,50 @@ fn a_failed_run_beside_a_refused_tool_waits_for_that_tool() {
     let before = now_ms();
     let result = r.review(&request(), &CancelToken::new());
     assert!(
-        matches!(result, Err(ReviewError::Limit { resets_at })
+        matches!(result, Err(ReviewError::ReplyLimit { resets_at })
             if resets_at >= before + DEFAULT_WAIT_MS && resets_at <= now_ms() + DEFAULT_WAIT_MS),
+        "{result:?}"
+    );
+    assert!(claude.specs().is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_failed_run_is_counted_even_when_the_other_tool_hit_its_limit() {
+    let root = temp_dir();
+    let claude = Arc::new(FakeClaudeSpawner::new());
+    claude.push(FakeRun::ok(&[]).exiting(1));
+    let agy = agy_error("Individual quota reached. Resets in 5d");
+    let r = two_pick_reviewer(&root, agy, claude.clone());
+    let result = r.review(&request(), &CancelToken::new());
+    assert!(
+        matches!(result, Err(ReviewError::ReplyLimit { .. })),
+        "{result:?}"
+    );
+    assert_eq!(claude.specs().len(), 1);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_tool_that_never_started_is_not_counted_as_a_failed_review() {
+    let root = temp_dir();
+    let claude = Arc::new(FakeClaudeSpawner::new());
+    let gate = GateByTool::new([
+        ("agy", Ok(Some(over_limits()))),
+        ("claude", Ok(Some(room_limits()))),
+    ]);
+    let refused: ClaudeCall = Arc::new(|_, _| {
+        Err(notchling_local_api::ApiError::new(
+            notchling_local_api::ErrorCode::Failed,
+            "No free account.",
+        ))
+    });
+    let r = two_pick_reviewer(&root, agy_reply(""), claude.clone())
+        .with_account(refused)
+        .with_limits(gate);
+    let result = r.review(&request(), &CancelToken::new());
+    assert!(
+        matches!(result, Err(ReviewError::Limit { .. })),
         "{result:?}"
     );
     assert!(claude.specs().is_empty());
@@ -872,7 +914,7 @@ fn review_tool_error_wait_is_bounded_and_falls_back_to_quota_file_without_record
     .with_hits(recording_sink(seen.clone()));
     let result = r.review(&request(), &CancelToken::new());
     assert!(
-        matches!(result, Err(ReviewError::Limit { .. })),
+        matches!(result, Err(ReviewError::ReplyLimit { .. })),
         "{result:?}"
     );
     let hits = seen.lock().unwrap().clone();

@@ -536,6 +536,7 @@ impl Reviewer for RealReviewer {
         };
         let mut tried: Vec<String> = Vec::new();
         let mut failed: Vec<ReviewError> = Vec::new();
+        let mut broke = false;
         for pick in &picks {
             if let Err(why) = self.allowed(pick) {
                 tried.push(format!("{} {} skipped: {why}", pick.0, pick.1));
@@ -551,6 +552,7 @@ impl Reviewer for RealReviewer {
                     ) {
                         self.note_limit(pick, &out, record);
                     }
+                    broke |= matches!(parsed, Err(ReviewError::Failed));
                     parsed.map_err(|e| (e, failure_of_output(&out, &err)))
                 }
                 Err(failed) => Err(failed),
@@ -574,11 +576,16 @@ impl Reviewer for RealReviewer {
         }
         self.keep_note(fallback_note(&tried, None));
         let skipped = tried.len() > failed.len();
-        Err(match final_error(&failed) {
+        let now = now_ms();
+        let error = match final_error(&failed) {
             ReviewError::Failed if skipped => ReviewError::Limit {
-                resets_at: now_ms() + DEFAULT_WAIT_MS,
+                resets_at: now + DEFAULT_WAIT_MS,
             },
-            error => sooner_tool_first(error, now_ms()),
+            error => sooner_tool_first(error, now),
+        };
+        Err(match error {
+            ReviewError::Limit { resets_at } if broke => ReviewError::ReplyLimit { resets_at },
+            error => error,
         })
     }
 }

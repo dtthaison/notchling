@@ -226,10 +226,26 @@ impl ReproWriter for FirstWriter {
         budget: Duration,
         cancel: &CancelToken,
     ) -> Result<(), ReproError> {
-        let Some(writer) = self.first() else {
-            return Err(ReproError::Unavailable);
-        };
-        writer.write(dir, test, brief, budget, cancel)
+        let mut open: Vec<_> = self.writers.iter().collect();
+        open.retain(|writer| writer.enforced() && writer.held().is_none());
+        if open.is_empty() {
+            open.extend(self.first());
+        }
+        let started = Instant::now();
+        let mut failed = ReproError::Unavailable;
+        for writer in open {
+            let left = budget.saturating_sub(started.elapsed());
+            if left.is_zero() {
+                return Err(ReproError::Failed);
+            }
+            match writer.write(dir, test, brief, left, cancel) {
+                Ok(()) => return Ok(()),
+                Err(ReproError::Cancelled) => return Err(ReproError::Cancelled),
+                Err(ReproError::Unavailable) => {}
+                Err(error) => failed = error,
+            }
+        }
+        Err(failed)
     }
 }
 
