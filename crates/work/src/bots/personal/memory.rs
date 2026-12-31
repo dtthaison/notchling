@@ -386,7 +386,9 @@ impl Memory {
             .position(|e| e.id == entry)
             .ok_or(MemError::NoChange)?;
         let e = self.store.staged[pos].clone();
-        let written = self.write_as(e.core, &e.text, (e.from, e.marks), false, now)?;
+        let unnoted = || (e.from != Source::Owner).then(RunMarks::unnoted);
+        let marks = e.marks.clone().or_else(unnoted);
+        let written = self.write_as(e.core, &e.text, (e.from, marks), false, now)?;
         if let Some(pos) = self.store.staged.iter().position(|s| s.id == entry) {
             self.store.staged.remove(pos);
         }

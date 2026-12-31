@@ -90,6 +90,14 @@ impl Guard {
         Err(Unsaved)
     }
 
+    pub(super) fn not_taken(&self, turn: &str) {
+        let unmarked = self.marks.start(turn, None, RunMarks::default()).is_ok();
+        let unread = Recall::new(&self.home).forget_reads(&[turn]).is_ok();
+        if !(unmarked && unread) {
+            self.log(GuardStep::CleanUpFailed);
+        }
+    }
+
     pub(super) fn told(
         &self,
         turn: &Turn,

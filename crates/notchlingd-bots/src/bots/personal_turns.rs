@@ -264,6 +264,7 @@ fn run_turn(
         let (Some(pick), Some(end)) = (turn.pick.clone(), run.refused()) else {
             break (run, asked.resume);
         };
+        guard.not_taken(&turn.id);
         refused.push((pick, end));
         let Ok(mut c) = conv.lock() else {
             return;

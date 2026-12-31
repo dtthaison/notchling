@@ -282,9 +282,14 @@ pub(crate) fn with_media_lock<T>(f: impl FnOnce() -> T) -> T {
 pub(super) fn turn_files(
     data: &std::path::Path,
     home: &BotHome,
+    conv: &std::sync::Mutex<Conversation>,
     turn: &Turn,
 ) -> Result<TurnFiles, MediaError> {
     with_media_lock(|| {
+        let runs = |c: &Conversation| c.running().is_some_and(|t| t.id == turn.id);
+        if !conv.lock().is_ok_and(|c| runs(&c)) {
+            return Ok(TurnFiles::default());
+        }
         let store = MediaStore::for_bot(data, home, None);
         TurnFiles::lay_out(&store, home, (&turn.id, &turn.media))
     })

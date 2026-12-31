@@ -552,7 +552,8 @@ impl Recall {
 
     pub fn auto_in(chunks: Vec<Chunk>, query: &str, embed: Option<&dyn RecallEmbed>) -> Vec<Hit> {
         let (ranked, _) = Self::ranked(chunks, query, None, embed);
-        let clean: Vec<Chunk> = ranked.into_iter().filter(|c| c.marks.is_empty()).collect();
+        let other = |c: &Chunk| c.kind != KIND_CORE && c.marks.is_empty();
+        let clean: Vec<Chunk> = ranked.into_iter().filter(other).collect();
         Self::take(clean, AUTO_HITS, AUTO_CHARS)
     }
 

@@ -568,7 +568,7 @@ impl PersonalOps {
                 home: &home,
                 guard: &guard,
                 notes: &notes,
-                files: media_ops::turn_files(&data, &home, &job_turn),
+                files: media_ops::turn_files(&data, &home, &job_conv, &job_turn),
             };
             turns::drive(
                 &job_conv,

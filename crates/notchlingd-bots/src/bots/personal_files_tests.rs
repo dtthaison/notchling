@@ -1,5 +1,5 @@
 use super::*;
-use crate::bots_personal_ops::tests::{app, held, installed, ops_on, root, Root};
+use crate::bots_personal_ops::tests::{app, held, installed, ops_on, root, Jobs, Root};
 use crate::bots_reach::marks_tests::{answer, OldMachine};
 use crate::op_group::OpGroup;
 use notchling_engine::organizations::PERSONAL_ID;
@@ -19,6 +19,7 @@ struct Shown {
 #[derive(Default)]
 struct Looking {
     runs: Mutex<Vec<Shown>>,
+    first: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 struct Said(std::vec::IntoIter<BrainEvent>);
@@ -46,6 +47,10 @@ fn files_in(dir: &std::path::Path, root: &std::path::Path) -> Vec<(String, Vec<u
 
 impl Spawner for Looking {
     fn start(&self, req: &TurnRequest<'_>) -> Result<Box<dyn BrainRun>, String> {
+        let late = self.first.lock().expect("first").take();
+        if let Some(job) = late {
+            job();
+        }
         self.runs.lock().expect("runs").push(Shown {
             tool: req.pick.map(|p| p.tool.clone()).unwrap_or_default(),
             prompt: req.prompt.to_string(),
@@ -58,13 +63,15 @@ impl Spawner for Looking {
 
 struct Rig {
     root: Root,
+    jobs: Jobs,
     ops: Arc<PersonalOps>,
     seen: Arc<Looking>,
 }
 
 fn rig(tools: &[&str]) -> Rig {
     let root = root();
-    let ops = installed(&root.0, held().0);
+    let (spawn, jobs) = held();
+    let ops = installed(&root.0, spawn);
     let seen: Arc<Looking> = Arc::default();
     ops.bind_spawner(seen.clone());
     let picks: Vec<Choice> = tools
@@ -80,7 +87,12 @@ fn rig(tools: &[&str]) -> Rig {
     ops.bind_pool(Arc::new(move |_: &str, _: i64| {
         Ok((picks.clone(), Vec::new()))
     }));
-    Rig { root, ops, seen }
+    Rig {
+        root,
+        jobs,
+        ops,
+        seen,
+    }
 }
 
 impl Rig {
@@ -132,6 +144,25 @@ fn a_run_sees_the_pictures_of_its_own_message_and_no_others() {
     r.say(&[]);
     let shown = r.shown();
     assert!(shown.files.is_empty() && !shown.prompt.contains("given/"));
+}
+
+#[test]
+fn a_late_job_of_a_stopped_turn_leaves_the_next_turns_picture_alone() {
+    let r = rig(&["claude"]);
+    let (id, bytes) = r.put(b"one", false);
+    let args = json!({"bot": "assistant", "text": "Wait"});
+    r.ops.call(&app(), ops::BOTS_SAY, &args).expect("say");
+    let stop = json!({"bot": "assistant"});
+    r.ops
+        .call(&app(), ops::BOTS_PERSONAL_STOP, &stop)
+        .expect("stop");
+    let late = r.jobs.lock().expect("jobs").remove(0);
+    *r.seen.first.lock().expect("first") = Some(late);
+    let turn = r.say(&[&id]);
+    let turn = turn["id"].as_str().expect("id");
+    let path = format!("given/{turn}/{id}.png");
+    assert_eq!(r.shown().files, [(path, bytes)]);
+    assert_eq!(r.left(), 0);
 }
 
 #[test]

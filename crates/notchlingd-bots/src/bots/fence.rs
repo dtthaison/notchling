@@ -124,11 +124,10 @@ impl Homes {
     fn paths(&self, processes: &dyn Processes) -> Vec<PathBuf> {
         let stamp = Stamp::of(&self.dir);
         let known = self.known().clone();
-        let known = known.filter(|(at, _)| Some(*at) == stamp);
         let real = match known {
-            Some((_, real)) => Some(real),
-            None if holds_nothing(&self.dir) => return Vec::new(),
-            None => {
+            Some((at, real)) if Some(at) == stamp => Some(real),
+            last if holds_nothing(&self.dir) => last.map(|(_, real)| real),
+            _ => {
                 let real = processes.resolve(&self.dir);
                 *self.known() = stamp.zip(real.clone());
                 real

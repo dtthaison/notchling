@@ -136,19 +136,45 @@ fn the_homes_are_resolved_again_only_when_the_list_of_bots_changes() {
 }
 
 #[test]
-fn without_a_bot_nothing_is_looked_up_and_the_first_one_is_seen_at_once() {
+fn without_a_bot_no_folder_is_resolved_and_the_first_one_is_seen_at_once() {
     let r = Rig::new();
-    let nothing = (Vec::new(), Vec::new(), Vec::new());
-    assert!(r.may_list(CHILD) && r.may_list(OWN_SESSION));
-    assert_eq!(r.looked.taken(), nothing);
+    assert!(r.may_list(OWN_SESSION));
+    assert_eq!(r.looked.taken().2, Vec::<PathBuf>::new());
     std::fs::create_dir_all(r.homes()).expect("an empty folder");
-    assert!(r.may_list(CHILD));
-    assert_eq!(r.fence.bot_of(CHILD), None);
-    assert_eq!(r.looked.taken(), nothing);
+    assert!(r.may_list(OWN_SESSION));
+    assert_eq!(r.fence.bot_of(OWN_SESSION), None);
+    assert_eq!(r.looked.taken().2, Vec::<PathBuf>::new());
     r.install("personal");
     assert!(!r.may_list(CHILD));
     let bot = ("personal".to_string(), "assistant".to_string());
     assert_eq!(r.fence.bot_of(CHILD), Some(bot));
+}
+
+#[test]
+fn a_run_stays_a_bots_run_when_the_last_home_is_gone() {
+    let r = Rig::new();
+    r.install("personal");
+    let connection = open_connection();
+    assert!(!r.may_list(CHILD));
+    std::fs::remove_dir_all(r.homes().join("personal")).expect("the run ends");
+    assert!(!r.may_list(CHILD), "on the same connection");
+    drop(connection);
+    assert!(!r.may_list(RUN), "and for a new one");
+    assert!(r.may_list(OWN_SESSION));
+}
+
+#[test]
+fn a_run_on_a_member_machine_stays_one_when_its_folder_is_gone() {
+    let r = Rig::new();
+    let data = std::fs::canonicalize(r.root.path())
+        .expect("real")
+        .join("data");
+    let home = member_homes(&member_root(&data)).join("b1");
+    r.looked.cwd.lock().expect("cwd").insert(RUN, home);
+    let fence = BotRunFence::of(&data, r.looked.clone());
+    let ask = caller(CHILD, Tier::Agent);
+    assert!(fence.check(&ask, ops::SESSIONS_LIST).is_err());
+    assert_eq!(r.looked.taken().2, Vec::<PathBuf>::new());
 }
 
 #[test]

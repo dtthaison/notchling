@@ -206,6 +206,22 @@ fn search_is_capped_in_hits_and_characters() {
 }
 
 #[test]
+fn automatic_recall_leaves_out_core_notes_and_search_keeps_them() {
+    let data = temp_dir();
+    let h = home(&data, "assistant");
+    let r = Recall::new(&h);
+    let docs = vec![
+        doc(KIND_CORE, "m1", 11, &[], "Owner plays piano on Sundays"),
+        doc(KIND_EPISODE, "e1", 10, &[], "Talked about the piano lesson"),
+    ];
+    r.sync(&docs, None).expect("sync");
+    let auto = r.auto("piano", None);
+    let found: Vec<&str> = auto.iter().map(|h| h.source.as_str()).collect();
+    assert_eq!(found, ["e1"]);
+    assert_eq!(r.search("piano", None, None).hits.len(), 2);
+}
+
+#[test]
 fn indexed_text_is_masked() {
     let data = temp_dir();
     let h = home(&data, "assistant");

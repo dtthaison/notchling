@@ -16,6 +16,7 @@ const PRIVATE: RunMarks = RunMarks {
 };
 
 struct Ask {
+    tool: String,
     prompt: String,
     resume: Option<String>,
     marks: RunMarks,
@@ -24,6 +25,7 @@ struct Ask {
 #[derive(Default)]
 struct Seen {
     lost: AtomicBool,
+    full: Mutex<Option<String>>,
     asked: Mutex<Vec<Ask>>,
 }
 
@@ -35,14 +37,31 @@ impl BrainRun for Said {
     }
 }
 
+struct Full;
+
+impl BrainRun for Full {
+    fn next(&mut self) -> Option<BrainEvent> {
+        None
+    }
+
+    fn refused(&self) -> Option<BrainEvent> {
+        Some(BrainEvent::Limit { reset_at: None })
+    }
+}
+
 impl Spawner for Seen {
     fn start(&self, req: &TurnRequest<'_>) -> Result<Box<dyn BrainRun>, String> {
         let mut asked = self.asked.lock().expect("asked");
+        let tool = req.pick.map(|p| p.tool.clone()).unwrap_or_default();
         asked.push(Ask {
+            tool: tool.clone(),
             prompt: req.prompt.to_string(),
             resume: req.resume.map(str::to_string),
             marks: req.guard.marks,
         });
+        if *self.full.lock().expect("full") == Some(tool) {
+            return Ok(Box::new(Full));
+        }
         let events = match self.lost.swap(false, Ordering::SeqCst) {
             true => vec![BrainEvent::Lost],
             false => vec![
@@ -65,20 +84,27 @@ struct Rig {
 }
 
 fn rig(tool: &str) -> Rig {
+    rig_of(&[tool])
+}
+
+fn rig_of(tools: &[&str]) -> Rig {
     let root = root();
     let (spawn, jobs) = held();
     let ops = installed(&root.0, spawn);
     let seen: Arc<Seen> = Arc::default();
     ops.bind_spawner(seen.clone());
-    let pick = Choice {
-        tool: tool.into(),
-        account: "work".into(),
-        model: "m".into(),
-        effort: "high".into(),
-        window: None,
-    };
+    let picks: Vec<Choice> = tools
+        .iter()
+        .map(|tool| Choice {
+            tool: tool.to_string(),
+            account: "work".into(),
+            model: "m".into(),
+            effort: "high".into(),
+            window: None,
+        })
+        .collect();
     ops.bind_pool(Arc::new(move |_: &str, _: i64| {
-        Ok((vec![pick.clone()], Vec::new()))
+        Ok((picks.clone(), Vec::new()))
     }));
     Rig {
         root,
@@ -199,6 +225,27 @@ fn a_private_note_marks_the_chat_and_is_kept_from_a_tool_without_a_gate() {
     let first = r.say();
     assert!(first.prompt.contains(TEA) && !first.prompt.contains(RENT));
     assert!(!first.marks.private);
+}
+
+#[test]
+fn a_refused_pick_leaves_no_mark_of_a_note_it_never_got() {
+    let r = rig_of(&["claude", "codex"]);
+    r.approved(RENT, PRIVATE);
+    *r.seen.full.lock().expect("full") = Some("claude".into());
+    let answered = r.say();
+    assert_eq!(answered.tool, "codex");
+    assert!(!answered.prompt.contains(RENT));
+    assert!(!answered.marks.private);
+    let again = r.say();
+    assert_eq!(
+        (again.tool.as_str(), again.resume.is_some()),
+        ("codex", true)
+    );
+    assert!(!again.marks.private, "no session kept the mark");
+    r.call(ops::BOTS_CHAT_NEW, json!({"bot": "assistant"}));
+    let kept = notchling_work::bots::personal::episodes::Episodes::new(&r.home()).list();
+    assert_eq!(kept.len(), 1);
+    assert!(!RunMarks::from_marks(&kept[0].marks).private);
 }
 
 #[test]

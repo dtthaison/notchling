@@ -98,7 +98,7 @@ fn an_approved_note_keeps_the_marks_of_its_writer() {
 }
 
 #[test]
-fn an_approved_note_with_no_known_writer_counts_as_clean() {
+fn an_approved_note_with_no_known_writer_counts_as_both() {
     let mut mem = memory(MemoryCaps::default());
     let written = mem.write(Core::Memory, "Shop opens at nine", Source::Bot, true, 1);
     let Written::Staged { entry } = written.expect("write") else {
@@ -106,7 +106,23 @@ fn an_approved_note_with_no_known_writer_counts_as_clean() {
     };
     mem.approve(&entry, 2).expect("approve");
     let (text, marks) = mem.core_notes().given(false);
+    assert!(!text.contains("Shop opens at nine"));
+    assert!(marks.is_clean());
+    let (text, marks) = mem.core_notes().given(true);
     assert!(text.contains("Shop opens at nine"));
+    assert_eq!(marks, RunMarks::GUARDED);
+}
+
+#[test]
+fn a_waiting_line_of_the_owner_with_no_marks_stays_clean() {
+    let mut mem = memory(MemoryCaps::default());
+    let written = mem.write(Core::Memory, "Gym on Friday", Source::Owner, true, 1);
+    let Written::Staged { entry } = written.expect("write") else {
+        panic!("not staged");
+    };
+    mem.approve(&entry, 2).expect("approve");
+    let (text, marks) = mem.core_notes().given(false);
+    assert!(text.contains("Gym on Friday"));
     assert!(marks.is_clean());
 }
 
