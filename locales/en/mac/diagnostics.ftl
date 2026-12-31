@@ -25,6 +25,12 @@ diagnostics-helpers-none = No helper programs are running
 # Line of notchling diagnostics: one cache or index kept on disk. { $name } is a path inside the data folder; { $size } is a number of megabytes, like 12.
 diagnostics-cache = Cache { $name }: { $size } MB
 
+# Line of notchling diagnostics: how many message keys the daemon's usage count holds now. { $keys } is a number, 0 when the count isn't loaded.
+diagnostics-usage-keys = Usage count keys held: { $keys }
+
+# Line of notchling diagnostics: how many delegation record files the daemon has parsed since it started. { $records } is a number.
+diagnostics-records-parsed = Delegation records parsed: { $records }
+
 # Line of notchling diagnostics --check when every budget that could be measured is kept.
 diagnostics-check-ok = Within every budget that could be measured.
 

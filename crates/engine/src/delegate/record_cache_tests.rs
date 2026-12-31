@@ -292,3 +292,94 @@ fn threads_reading_two_folders_each_see_all_their_records() {
         assert!(handle.join().unwrap());
     }
 }
+
+#[test]
+fn the_cache_holds_no_second_copy_of_the_list() {
+    let dir = scratch("cache-one-copy");
+    write(&dir, &job(1)).unwrap();
+    write(&dir, &job(2)).unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    let first = read_cached_at(&cache, &dir, later());
+    assert_eq!(Arc::strong_count(&first), 2);
+    drop(first);
+    write(&dir, &job(3)).unwrap();
+    let grown = read_listed(&cache, &dir);
+    assert_eq!(grown.list.len(), 3);
+    assert_eq!(Arc::strong_count(&grown.list), 2);
+    assert_eq!(locked(&cache).parsed_in(&dir), 3);
+}
+
+#[test]
+fn a_list_still_held_is_left_as_it_was_when_the_folder_changes() {
+    let dir = scratch("cache-held-list");
+    write(&dir, &job(1)).unwrap();
+    write(&dir, &job(2)).unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    let first = read_listed(&cache, &dir).list;
+    std::fs::remove_file(dir.join(job(1).file_name())).unwrap();
+    write(&dir, &job(3)).unwrap();
+    let second = read_listed(&cache, &dir).list;
+    let sessions = |list: &[Delegation]| {
+        list.iter()
+            .filter_map(|r| r.session.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sessions(&first), ["s00001", "s00002"]);
+    assert_eq!(sessions(&second), ["s00002", "s00003"]);
+    assert_eq!(locked(&cache).parsed_in(&dir), 3);
+}
+
+#[test]
+fn a_listed_read_sees_a_record_rewritten_in_place_in_a_settled_folder() {
+    let dir = scratch("cache-in-place");
+    write(&dir, &job(1)).unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    assert_eq!(read_cached_at(&cache, &dir, later())[0].outcome, None);
+    let mut done = job(1);
+    done.ended = Some(2_000.0);
+    done.outcome = Some(End::Ok);
+    let text = serde_json::to_vec(&done).unwrap();
+    std::fs::write(dir.join(done.file_name()), text).unwrap();
+
+    let listed = read_listed(&cache, &dir);
+    assert_eq!(listed.list[0].outcome, Some(End::Ok));
+    assert!(!listed.unread);
+    let again = read_listed(&cache, &dir);
+    assert!(Arc::ptr_eq(&listed.list, &again.list));
+    assert_eq!(locked(&cache).parsed_in(&dir), 2);
+}
+
+#[test]
+fn a_listed_read_says_when_a_record_cannot_be_read() {
+    let dir = scratch("cache-unread");
+    let cache = Mutex::new(RecordCache::default());
+    assert!(!read_listed(&cache, &dir.join("missing")).unread);
+    write(&dir, &job(1)).unwrap();
+    assert!(!read_listed(&cache, &dir).unread);
+
+    std::fs::write(dir.join("torn.json"), "{").unwrap();
+    for _ in 0..2 {
+        let listed = read_listed(&cache, &dir);
+        assert!(listed.unread);
+        assert_eq!(listed.list.len(), 1);
+    }
+    std::fs::remove_file(dir.join("torn.json")).unwrap();
+    assert!(!read_listed(&cache, &dir).unread);
+
+    let mut newer = job(2);
+    newer.version = Delegation::VERSION + 1;
+    write(&dir, &newer).unwrap();
+    assert!(read_listed(&cache, &dir).unread);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_listed_read_says_when_a_link_leads_nowhere() {
+    let dir = scratch("cache-dangling");
+    write(&dir, &job(1)).unwrap();
+    std::os::unix::fs::symlink(dir.join("gone"), dir.join("lost.json")).unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    let listed = read_listed(&cache, &dir);
+    assert!(listed.unread);
+    assert_eq!(listed.list.len(), 1);
+}

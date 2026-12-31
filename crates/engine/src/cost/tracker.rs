@@ -89,10 +89,12 @@ pub struct Tracker {
     zone: ZoneFn,
     catalog: Arc<Catalog>,
     cache: Option<Cache>,
-    seen: HashSet<u64>,
+    seen: Option<HashSet<u64>>,
     log: Vec<Entry>,
     unsaved: bool,
     last_persist: Option<f64>,
+    save_failed: Option<f64>,
+    unread: Option<String>,
     recount: Option<Recount>,
 }
 
@@ -111,10 +113,12 @@ impl Tracker {
             zone: local_offset_secs,
             catalog,
             cache: None,
-            seen: HashSet::new(),
+            seen: None,
             log: Vec::new(),
             unsaved: false,
             last_persist: None,
+            save_failed: None,
+            unread: None,
             recount: None,
         }
     }
@@ -133,15 +137,55 @@ impl Tracker {
         if self.cache.is_some() {
             return;
         }
-        let cache = match self.cache_data.as_deref() {
-            Some(data) => Cache::load(data, &self.catalog),
+        let read = self
+            .cache_data
+            .as_deref()
+            .map(|data| Cache::try_load(data, &self.catalog));
+        let cache = match read {
+            Some(Ok(cache)) => cache,
+            Some(Err(why)) => {
+                self.unread = Some(why);
+                return;
+            }
             None => Cache::empty(),
         };
-        self.seen = cache.seen_set();
+        self.unread = None;
         self.cache = Some(cache);
         if self.reprice() {
             self.unsaved = true;
         }
+    }
+
+    pub fn loaded(&self) -> bool {
+        self.cache.is_some()
+    }
+
+    pub fn keys_held(&self) -> usize {
+        self.cache.as_ref().map_or(0, Cache::keys)
+    }
+
+    pub fn unread(&self) -> Option<&str> {
+        self.unread.as_deref()
+    }
+
+    pub fn release(&mut self, now: f64) -> bool {
+        if self.cache.is_none() || self.cache_data.is_none() {
+            return false;
+        }
+        if self.unsaved {
+            if self.save_failed.is_some_and(|t| now - t < PERSIST_EVERY) {
+                return false;
+            }
+            self.persist(now);
+            if self.unsaved {
+                return false;
+            }
+        }
+        self.cache = None;
+        self.seen = None;
+        self.recount = None;
+        self.log = Vec::new();
+        true
     }
 
     pub fn day_number(&self, ts: f64) -> i64 {
@@ -163,7 +207,11 @@ impl Tracker {
             None => file,
         };
         self.load();
+        if !self.loaded() {
+            return false;
+        }
         let dirty = self.scan_all();
+        self.seen = None;
         self.prune(now);
         if dirty {
             self.unsaved = true;
@@ -188,24 +236,17 @@ impl Tracker {
         if cache.save(data).is_ok() {
             self.unsaved = false;
             self.last_persist = Some(now);
+            self.save_failed = None;
+        } else {
+            self.save_failed = Some(now);
         }
     }
 
     fn prune(&mut self, now: f64) {
         let cutoff = day_key(self.day_number(now) - KEEP_DAYS);
-        let Some(cache) = self.cache.as_mut() else {
-            return;
-        };
-        let old: Vec<u64> = cache
-            .seen
-            .iter()
-            .filter(|(d, _)| d.as_str() < cutoff.as_str())
-            .flat_map(|(_, h)| h.iter().copied())
-            .collect();
-        for h in old {
-            self.seen.remove(&h);
+        if let Some(cache) = self.cache.as_mut() {
+            cache.prune_before(&cutoff);
         }
-        cache.prune_before(&cutoff);
     }
 
     pub fn ranged(&self, now: f64) -> Ranged {
@@ -532,8 +573,13 @@ impl Tracker {
         }
     }
 
+    fn counted(&mut self) -> &mut HashSet<u64> {
+        self.seen
+            .get_or_insert_with(|| self.cache.as_ref().map(Cache::seen_set).unwrap_or_default())
+    }
+
     fn first_time(&mut self, key: u64, day: &str) -> bool {
-        if !self.seen.insert(key) {
+        if !self.counted().insert(key) {
             return false;
         }
         if let Some(cache) = self.cache.as_mut() {
@@ -686,8 +732,9 @@ impl Tracker {
 
     fn take(&mut self, r: Request) {
         let tool = tool_of(r.channel);
-        if let Some(recount) = self.recount.as_mut() {
-            recount.add(&self.seen, tool, &r);
+        if let Some(mut recount) = self.recount.take() {
+            recount.add(self.counted(), tool, &r);
+            self.recount = Some(recount);
             return;
         }
         if !self.first_time(r.key, &r.day) || r.tokens.iter().all(|t| *t == 0.0) {

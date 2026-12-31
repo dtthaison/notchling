@@ -6,6 +6,7 @@ use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::pool::PoolAccount;
 use notchling_engine::delegate::quota_switch::{Progress, Report};
 use notchling_engine::delegate::record;
+use notchling_engine::delegate::record_cache;
 use notchling_engine::limits::delegate_quota::DelegateQuota;
 use notchling_engine::limits::mode::{LimitConfig, LimitMode, ANTIGRAVITY, CODEX};
 use notchling_engine::limits::sources::ProviderSource;
@@ -321,8 +322,9 @@ impl QuotaOps {
         let Some(dir) = &self.data_dir else {
             return Vec::new();
         };
-        record::read_all(&dir.join(record::FOLDER))
-            .into_iter()
+        record_cache::read_now(&dir.join(record::FOLDER))
+            .list
+            .iter()
             .filter(|job| job.tool == tool.raw() && job.machine.is_none())
             .filter(|job| job.state(now, &record::pid_alive) == record::State::Running)
             .filter_map(|job| {
@@ -331,7 +333,7 @@ impl QuotaOps {
                         .model
                         .as_deref()
                         .is_none_or(|m| m.to_ascii_lowercase().starts_with("gemini"));
-                job.account.map(|account| (account, gemini))
+                job.account.clone().map(|account| (account, gemini))
             })
             .collect()
     }
