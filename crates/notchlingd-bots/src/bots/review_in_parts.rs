@@ -235,11 +235,11 @@ impl Pass<'_> {
         let note = note.as_deref();
         match error {
             ReviewError::Limit { resets_at } => {
-                self.say(note.unwrap_or("Usage limit reached."));
+                self.say(note.unwrap_or(t::bots::review_note_usage_limit()));
                 Step::Limit { resets_at }
             }
             ReviewError::ReplyLimit { resets_at } => {
-                let why = note.unwrap_or("Usage limit reached.");
+                let why = note.unwrap_or(t::bots::review_note_usage_limit());
                 if self.recipe.failed_once(key) < MAX_WALLS {
                     self.say(why);
                     Step::Limit { resets_at }
@@ -248,26 +248,26 @@ impl Pass<'_> {
                 }
             }
             ReviewError::Cancelled => {
-                self.say(note.unwrap_or("Cancelled."));
+                self.say(note.unwrap_or(t::bots::review_note_cancelled()));
                 Step::Stopped
             }
             ReviewError::NoPick => {
                 self.recipe.back_off(key, self.ctx.clock.now_ms());
-                self.skip(note.unwrap_or("No model is available to review with."))
+                self.skip(note.unwrap_or(t::bots::review_note_no_model()))
             }
             ReviewError::Unparsable => self.give_up(
                 key,
                 pull,
                 repo,
                 true,
-                note.unwrap_or("The model reply could not be read."),
+                note.unwrap_or(t::bots::review_note_unreadable_reply()),
             ),
             ReviewError::Failed => self.give_up(
                 key,
                 pull,
                 repo,
                 false,
-                note.unwrap_or("The review did not finish."),
+                note.unwrap_or(t::bots::review_note_unfinished()),
             ),
         }
     }
@@ -321,7 +321,7 @@ impl Pass<'_> {
                     .store
                     .quota_used(&reserved.project, QUOTA_KIND, reserved.at);
                 if used.is_ok_and(|used| used >= REVIEW_DAILY_CAP) {
-                    self.say(notes::DAILY_CAP_NOTE);
+                    self.say(t::bots::review_note_used_up());
                     return Err(Step::Capped);
                 }
                 self.say(&t::bots::review_run_no_room(
@@ -330,7 +330,7 @@ impl Pass<'_> {
                 ));
                 Err(Step::Short)
             }
-            Err(_) => Err(self.skip("Could not reserve daily review limit.")),
+            Err(_) => Err(self.skip(t::bots::review_note_limit_unreserved())),
         }
     }
 
@@ -376,7 +376,7 @@ impl Pass<'_> {
             return self.save(pull, repo, &bytes, None, Outcome::TooLarge);
         }
         if self.cancel.is_cancelled() {
-            self.say("Cancelled.");
+            self.say(t::bots::review_note_cancelled());
             return Step::Stopped;
         }
         let settings = self
@@ -418,7 +418,7 @@ impl Pass<'_> {
             }
             if self.cancel.is_cancelled() {
                 self.give_back(&reserved, wanted - calls);
-                self.say("Cancelled.");
+                self.say(t::bots::review_note_cancelled());
                 return Step::Stopped;
             }
             if calls > 0 && self.moved(pull) {
@@ -449,7 +449,7 @@ impl Pass<'_> {
             }
             if matches!(result, Err(ReviewError::Unparsable)) && self.cancel.is_cancelled() {
                 self.give_back(&reserved, wanted - calls);
-                self.say("Cancelled.");
+                self.say(t::bots::review_note_cancelled());
                 return Step::Stopped;
             }
             match result {

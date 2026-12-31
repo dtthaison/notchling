@@ -426,6 +426,18 @@ impl Call<'_> {
         let body = text::draft_body(proof, summary)?;
         self.safe(&body)?;
 
+        let target = format!(
+            "{}:{branch}",
+            self.publisher.repo.full().to_ascii_lowercase()
+        );
+        let before = self
+            .publisher
+            .store
+            .pushed(self.scope.organization, self.scope.item, &target)
+            .map_err(ledger_error)?
+            .landed
+            .into_iter()
+            .find(|sha| *sha != proof.head);
         let head = component(&format!("{}:{branch}", self.publisher.repo.owner()));
         let mut found = None;
         self.pages(&format!("/pulls?head={head}&state=all"), |row| {
@@ -433,7 +445,9 @@ impl Call<'_> {
                 return Err(Failure::Refused("pull_moved"));
             }
             let stale = row["state"].as_str() == Some("open") && row["body"] != body.as_str();
-            let lagging = row["head"]["sha"].as_str().filter(|_| stale);
+            let lagging = before
+                .as_deref()
+                .filter(|sha| stale && row["head"]["sha"].as_str() == Some(*sha));
             let pull = self.matching_pull(row, lagging.unwrap_or(&proof.head))?;
             found = Some((pull, stale));
             Ok(())

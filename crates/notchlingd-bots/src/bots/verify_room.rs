@@ -91,10 +91,12 @@ impl Verifier {
         if awake.iter().any(|pick| self.judge.allowed(pick).is_ok()) {
             return None;
         }
-        if awake.len() < picks.len() {
-            return Some(hit());
+        if awake.len() == picks.len() {
+            return held_reason(self.judge.as_ref(), &picks);
         }
-        held_reason(self.judge.as_ref(), &picks)
+        let rests = |pick: &Pick| self.resting(&pick.0).then(hit);
+        let each = self.judge.refusals_resting(&picks, &rests);
+        each.or_else(|| Some(hit()))
     }
 
     fn limited(

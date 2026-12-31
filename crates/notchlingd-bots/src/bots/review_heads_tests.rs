@@ -253,3 +253,32 @@ fn review_one_reviews_a_wanted_pull_once_and_skips_one_no_one_trusted() {
     );
     assert!(unused.calls().is_empty());
 }
+
+#[test]
+fn a_bots_draft_asked_for_by_number_is_reviewed_and_a_strangers_is_not() {
+    use crate::bots_review::OneReview;
+    let rig = Rig::new();
+    let mut mapped = rig.store.project_repo("p1").unwrap().unwrap();
+    mapped.trusted = vec!["builder[bot]".into()];
+    rig.store.set_project_repo(&mapped).unwrap();
+    let draft = |author, sha| Spec {
+        author,
+        draft: true,
+        ..spec(7, sha)
+    };
+    one_pull(&rig, draft("builder[bot]", SHA_A));
+    let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
+    let recipe = rig.recipe(reviewer.clone());
+    let asked = recipe.review_one(&rig.ctx("one"), &CancelToken::new(), 7);
+    assert_eq!(asked, OneReview::Reviewed);
+    assert_eq!(reviewer.calls(), vec![(7, SHA_A.to_string())]);
+
+    let stranger = Rig::new();
+    one_pull(&stranger, draft("someone[bot]", SHA_B));
+    let unused = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
+    let recipe = stranger.recipe(unused.clone());
+    let asked = recipe.review_one(&stranger.ctx("one"), &CancelToken::new(), 7);
+    assert_eq!(asked, OneReview::NotWanted);
+    let note = stranger.store.run_note("one").ok().flatten();
+    assert!(unused.calls().is_empty(), "{note:?}");
+}

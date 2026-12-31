@@ -186,13 +186,11 @@ pub fn wait_ci(
             return CiWait::Green;
         }
         let left = deadline.saturating_duration_since(Instant::now());
-        if greens > 0 {
-            cancel.wait(poll);
-        } else if left.is_zero() {
+        if greens == 0 && left.is_zero() {
             return late;
-        } else {
-            cancel.wait(poll.min(left));
         }
+        let at_least = if greens > 0 { poll } else { Duration::ZERO };
+        cancel.wait(left.clamp(at_least, poll));
     }
 }
 

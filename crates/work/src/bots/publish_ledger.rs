@@ -27,7 +27,7 @@ pub struct ResultRef {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Pushed {
     pub all: Vec<String>,
-    pub last: Option<String>,
+    pub landed: Vec<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -160,8 +160,8 @@ impl BotStore {
         let mut found = Pushed::default();
         for row in rows {
             let (sha, state) = row?;
-            if found.last.is_none() && state == "done" {
-                found.last = Some(sha.clone());
+            if state == "done" {
+                found.landed.push(sha.clone());
             }
             found.all.push(sha);
         }

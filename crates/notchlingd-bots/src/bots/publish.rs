@@ -199,7 +199,9 @@ impl RealPublish {
         self.store
             .pushed(&item.organization, &item.item, &draft.target)
             .map_err(|_| Failure::Failed("publish_ledger"))?
-            .last
+            .landed
+            .into_iter()
+            .next()
             .or(draft.sha)
             .ok_or(Failure::Refused("no_draft_pr"))
     }

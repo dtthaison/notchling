@@ -167,7 +167,7 @@ fn the_pushed_shas_of_one_branch_come_newest_first() {
     push("e", "v", TARGET, "five", 5, "done");
     let got = store.pushed("o", "w", TARGET).unwrap();
     assert_eq!(got.all, ["three", "two", "one"]);
-    assert_eq!(got.last.as_deref(), Some("two"));
+    assert_eq!(got.landed, ["two", "one"]);
     let none = store.pushed("o", "x", TARGET).unwrap();
-    assert!(none.all.is_empty() && none.last.is_none());
+    assert!(none.all.is_empty() && none.landed.is_empty());
 }

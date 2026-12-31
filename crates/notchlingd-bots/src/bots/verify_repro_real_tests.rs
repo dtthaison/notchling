@@ -710,3 +710,75 @@ fn only_a_good_git_answer_is_kept_and_a_bad_one_is_asked_again() {
     assert!(gate.allows(runner.as_ref()));
     assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 2);
 }
+
+struct OneOut;
+
+impl LimitsGate for OneOut {
+    fn reading(&self, _tool: &str) -> Option<crate::bots_ports::Reading> {
+        Some(crate::bots_ports::Reading::room())
+    }
+
+    fn reading_for(
+        &self,
+        _tool: &str,
+        model: &str,
+        _delegated: bool,
+    ) -> Result<Option<crate::bots_ports::ToolLimits>, crate::bots_ports::NoAccount> {
+        if model == "out" {
+            return Err(crate::bots_ports::NoAccount::Free);
+        }
+        Ok(Some(crate::bots_ports::ToolLimits {
+            reading: crate::bots_ports::Reading::room(),
+            stale: false,
+            may_run_stale: false,
+            known_hit: false,
+        }))
+    }
+}
+
+#[test]
+fn a_writer_that_ran_and_failed_counts_even_when_another_was_refused() {
+    use notchling_engine::tools::codex::fake::FakeSpawner;
+    let root = tempfile::tempdir().unwrap();
+    let at = |name: &str| root.path().join(name);
+    let folders = || Folders {
+        home: at("home"),
+        codex_home: at("codex"),
+        antigravity: at("agy"),
+        claude_json: at("claude.json"),
+        path: String::new(),
+        network: false,
+        continue_after_network: false,
+        catalog_file: at("catalog.json"),
+        quota_dir: None,
+    };
+    let claude = Arc::new(FakeSpawner::new());
+    claude.push_error("the fake could not start");
+    let started = Arc::new(AtomicBool::new(false));
+    let seen = started.clone();
+    claude.on_spawn(Box::new(move || seen.store(true, Ordering::SeqCst)));
+    let (made, spawner, binary) = (folders(), claude.clone(), at("fake-claude"));
+    let make: MakeDeps = Arc::new(move |stop| {
+        let mut deps = real::deps(&made, stop);
+        deps.claude_binary = Some(binary.clone());
+        deps.claude = spawner.clone();
+        deps.claude_target = Some(notchling_engine::delegate::deps::ClaudeTarget {
+            account: "acct-1".into(),
+            email: "b@example.com".into(),
+            masked: false,
+            config_dir: Some(made.home.join("lane").display().to_string()),
+            job: "job-1".into(),
+            reason: None,
+        });
+        deps
+    });
+    let writer =
+        DelegateWriter::with_deps(folders(), make, at("work"), None).with_limits(Arc::new(OneOut));
+    let pick = |model: &str| ("claude".to_string(), model.to_string(), "high".to_string());
+    let kept = Some((std::time::Instant::now(), vec![pick("out"), pick("opus")]));
+    *writer.picks.0.lock().unwrap() = kept;
+    let budget = Duration::from_secs(30);
+    let wrote = writer.write(root.path(), "t1", "brief", budget, &CancelToken::new());
+    assert!(started.load(Ordering::SeqCst), "the second pick never ran");
+    assert_eq!(wrote, Err(ReproError::Failed));
+}

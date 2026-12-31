@@ -499,6 +499,7 @@ impl Flow {
     }
 
     pub(crate) fn needs_you(&self, detail: Detail) -> Next {
+        self.parts.review.handed_over(&self.build_item());
         if self.apply(ItemEvent::NeedsYou(detail)) {
             if let Some(item) = self.item() {
                 self.parts.notices.told(&item, Told::Waiting(detail));

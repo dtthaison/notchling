@@ -194,6 +194,8 @@ pub trait StepReview: Send + Sync {
     fn held(&self, _writer: &ModelPick) -> Option<String> {
         None
     }
+
+    fn handed_over(&self, _item: &BuildItem) {}
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

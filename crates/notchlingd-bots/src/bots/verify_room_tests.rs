@@ -182,7 +182,8 @@ fn a_limit_while_judging_waits_an_hour_instead_of_failing() {
     j.w.daemon.accounts(Vec::new());
     j.look();
     assert!(j.row().is_none());
-    assert_eq!(j.held().as_deref(), Some(HIT));
+    let each = format!("Antigravity: {HIT} {NO_ACCOUNT} {OFF_CODEX}");
+    assert_eq!(j.held(), Some(each));
 
     j.at(30);
     j.look();
@@ -234,7 +235,8 @@ fn a_limit_on_the_duplicate_question_is_waited_for_and_saves_no_doubt() {
     j.w.claude.push(claude_reply(WALL));
     j.look();
     assert!(j.row().is_none());
-    assert_eq!(j.held().as_deref(), Some(HIT));
+    let each = format!("{AGY_OUT} Claude: {HIT} {OFF_CODEX}");
+    assert_eq!(j.held(), Some(each));
 
     j.at(61);
     j.w.claude.push(claude_reply(BUG));

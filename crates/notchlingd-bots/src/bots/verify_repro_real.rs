@@ -830,7 +830,7 @@ impl ReproWriter for DelegateWriter {
             .and_then(|mut file| file.write_all(brief.as_bytes()))
             .map_err(|_| ReproError::Failed)?;
         let started = std::time::Instant::now();
-        let mut refused = false;
+        let (mut refused, mut ran) = (false, false);
         for pick in &picks {
             if tool_free::start_check(self.limits.as_ref(), pick).is_err() {
                 refused = true;
@@ -852,6 +852,7 @@ impl ReproWriter for DelegateWriter {
                 depth: None,
                 record: None,
             };
+            ran = true;
             let done = AtomicBool::new(false);
             let over = AtomicBool::new(false);
             let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -886,7 +887,7 @@ impl ReproWriter for DelegateWriter {
                 .map_err(|_| ReproError::Failed)?;
             return install_test(dir, test, &reply);
         }
-        Err(if refused {
+        Err(if refused && !ran {
             ReproError::Unavailable
         } else {
             ReproError::Failed

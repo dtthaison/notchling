@@ -2,7 +2,7 @@ use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_review_ports::{NoSetupNotices, Reviewed, Reviewer, Setup, SetupNotices};
 use crate::bots_review_post::AfterReview;
 use in_parts::{part_verdict, Whole};
-use notchling_engine::forge::github::{CLI_NOT_INSTALLED, CLI_SIGNED_OUT};
+use notchling_locale as t;
 use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_work::bots::review::{
     changed_lines, failed_report, report, too_large_report, ReportInput, Severity,
@@ -275,17 +275,14 @@ fn is_bot(login: &str) -> bool {
 }
 
 pub fn wanted(pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
-    if pull.closed {
-        return false;
-    }
-    if pull.is_draft && is_bot(&pull.author) {
-        return false;
-    }
-    if pull.has_label(REVIEW_LABEL) {
-        return true;
-    }
-    pull.author.eq_ignore_ascii_case(repo.owner())
-        || trusted.iter().any(|t| t.eq_ignore_ascii_case(&pull.author))
+    !(pull.is_draft && is_bot(&pull.author)) && asked_for(pull, repo, trusted)
+}
+
+fn asked_for(pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
+    !pull.closed
+        && (pull.has_label(REVIEW_LABEL)
+            || pull.author.eq_ignore_ascii_case(repo.owner())
+            || trusted.iter().any(|t| t.eq_ignore_ascii_case(&pull.author)))
 }
 
 fn label_only(pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
@@ -419,7 +416,7 @@ impl Pass<'_> {
                 }
             }
             Ok(false) => {}
-            Err(()) => return self.skip("Could not check saved reviews."),
+            Err(()) => return self.skip(t::bots::review_note_saved_unread()),
         }
         let Some(_claim) = self.recipe.claim(&key) else {
             return Step::Busy;
@@ -432,7 +429,7 @@ impl Pass<'_> {
                 }
             }
             Ok(false) => {}
-            Err(()) => return self.skip("Could not check saved reviews."),
+            Err(()) => return self.skip(t::bots::review_note_saved_unread()),
         }
         let pull_who = pull_quota_who(&self.instance().project, &repo, pull.number);
         match self
@@ -441,16 +438,18 @@ impl Pass<'_> {
             .quota_used(&pull_who, PULL_QUOTA_KIND, self.ctx.clock.now_ms())
         {
             Ok(used) if used >= PULL_DAILY_CAP && !self.recipe.has_kept(&key) => {
-                self.say("Daily review limit reached for this pull request.");
+                self.say(t::bots::review_note_pull_cap());
                 return Step::PullCapped;
             }
             Ok(_) => {}
-            Err(_) => return self.skip("Could not check daily review limit."),
+            Err(_) => return self.skip(t::bots::review_note_limit_unread()),
         }
         let diff = match self.recipe.github.review_diff(&self.repo, pull.number) {
             Ok(page) => match page.fresh() {
                 Some(diff) => diff,
-                None => return self.give_up(&key, pull, &repo, false, "GitHub gave no diff."),
+                None => {
+                    return self.give_up(&key, pull, &repo, false, t::bots::review_note_no_diff())
+                }
             },
             Err(error) if permanent(&error) => {
                 let why = notes::too_large_note(pull.number, None);
@@ -460,7 +459,7 @@ impl Pass<'_> {
             }
             Err(Error::RateLimited(_)) => {
                 self.recipe.back_off(&key, self.ctx.clock.now_ms());
-                return self.skip("GitHub rate limit reached.");
+                return self.skip(t::bots::review_note_rate());
             }
             Err(error) => return self.give_up(&key, pull, &repo, false, &error.to_string()),
         };
@@ -473,7 +472,7 @@ impl Pass<'_> {
             return self.in_parts(&key, pull, &repo, &diff, lines);
         }
         if self.cancel.is_cancelled() {
-            self.say("Cancelled.");
+            self.say(t::bots::review_note_cancelled());
             return Step::Stopped;
         }
         let settings = self
@@ -496,14 +495,14 @@ impl Pass<'_> {
         match self.ctx.store.take_quotas(&wants, self.ctx.clock.now_ms()) {
             Ok(None) => {}
             Ok(Some(0)) => {
-                self.say(notes::DAILY_CAP_NOTE);
+                self.say(t::bots::review_note_used_up());
                 return Step::Capped;
             }
             Ok(Some(_)) => {
-                self.say("Daily review limit reached for this pull request.");
+                self.say(t::bots::review_note_pull_cap());
                 return Step::PullCapped;
             }
-            Err(_) => return self.skip("Could not reserve daily review limit."),
+            Err(_) => return self.skip(t::bots::review_note_limit_unreserved()),
         }
         let request = self.request(pull, &repo, text, diff.truncated, rules, None);
         let result = self.recipe.reviewer.review(&request, self.cancel);
@@ -565,7 +564,7 @@ impl Pass<'_> {
                 pull.head_sha.clone(),
             );
             self.recipe.back_off(&key, now);
-            return self.skip("Could not save the review report.");
+            return self.skip(t::bots::review_note_report_unsaved());
         };
         let found = done.map(|done| &done.findings);
         let count = |severity| found.map_or(0, |f| f.count(severity));
@@ -620,7 +619,7 @@ impl Pass<'_> {
                     pull.head_sha.clone(),
                 );
                 self.recipe.back_off(&key, now);
-                self.skip("Could not save the review row.")
+                self.skip(t::bots::review_note_row_unsaved())
             }
         }
     }
@@ -654,27 +653,27 @@ impl Recipe for ReviewHeads {
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
         let project = ctx.instance.project.clone();
         let Ok(mapped) = ctx.store.project_repo(&project) else {
-            ctx.keep_reason("Could not read the project repository.");
+            ctx.keep_reason(t::bots::review_note_project_unread());
             return RecipeOutcome::Blocked;
         };
         let Some(mapped) = mapped else {
             self.missing(Setup::NoRepo, ctx.clock.now_ms());
-            ctx.keep_reason("No repository is set up for this project.");
+            ctx.keep_reason(t::bots::review_note_no_repo());
             return RecipeOutcome::Blocked;
         };
         let Ok(repo) = Repo::parse(&mapped.repo) else {
             self.missing(Setup::NoRepo, ctx.clock.now_ms());
-            ctx.keep_reason("The project repository name is invalid.");
+            ctx.keep_reason(t::bots::review_note_bad_repo());
             return RecipeOutcome::Blocked;
         };
         self.retry_posts(&ctx, &repo, &mapped.root);
         if !self.reviewer.ready() {
             self.missing(Setup::NoPick, ctx.clock.now_ms());
-            ctx.keep_reason("No model is available to review with.");
+            ctx.keep_reason(t::bots::review_note_no_model());
             return RecipeOutcome::Blocked;
         }
         let Ok(saved) = ctx.store.poll(BOT, &project) else {
-            let reason = "Could not read saved pull request state.";
+            let reason = t::bots::review_note_state_unread();
             self.note_failure(&project, FailureKind::List, reason);
             return ctx.failed(reason);
         };
@@ -682,18 +681,18 @@ impl Recipe for ReviewHeads {
         let page = match self.github.open_pulls(&repo, sent.as_ref()) {
             Ok(Page::NotModified { .. }) => {
                 self.clear_failures(&project, FailureKind::List);
-                ctx.keep_reason("Nothing changed on GitHub.");
+                ctx.keep_reason(t::bots::review_note_unchanged());
                 return RecipeOutcome::Pass;
             }
             Ok(page) => page,
             Err(Error::Unavailable(GH_NOT_FOUND)) => {
                 self.missing(Setup::NoGh, ctx.clock.now_ms());
-                ctx.keep_reason(CLI_NOT_INSTALLED);
+                ctx.keep_reason(t::bots::review_note_no_gh());
                 return RecipeOutcome::Blocked;
             }
             Err(Error::Unavailable(GH_SIGNED_OUT)) => {
                 self.missing(Setup::NoAuth, ctx.clock.now_ms());
-                ctx.keep_reason(CLI_SIGNED_OUT);
+                ctx.keep_reason(t::bots::review_note_gh_signed_out());
                 return RecipeOutcome::Blocked;
             }
             Err(error) => {
@@ -704,7 +703,7 @@ impl Recipe for ReviewHeads {
         };
         let fresh_etag = page.etag().map(|e| e.as_str().to_string());
         let Some(pulls) = page.fresh() else {
-            let reason = "GitHub gave no pull request list.";
+            let reason = t::bots::review_note_no_list();
             self.note_failure(&project, FailureKind::List, reason);
             return ctx.failed(reason);
         };
@@ -762,7 +761,7 @@ impl Recipe for ReviewHeads {
             if cancel.is_cancelled() {
                 persist(&state, saved.etag.clone());
                 pass.said.on(None);
-                pass.say("Cancelled.");
+                pass.say(t::bots::review_note_cancelled());
                 return RecipeOutcome::Failed;
             }
             let step = pass.step(pull);
@@ -817,7 +816,8 @@ impl Recipe for ReviewHeads {
         };
         persist(&state, etag);
         if skipped && !saved_any {
-            let reason = last_reason.unwrap_or_else(|| "The review did not finish.".to_string());
+            let reason =
+                last_reason.unwrap_or_else(|| t::bots::review_note_unfinished().to_string());
             self.note_failure(&project, FailureKind::Review, &reason);
             return RecipeOutcome::Failed;
         }
@@ -847,11 +847,11 @@ impl ReviewHeads {
     pub fn review_one(&self, ctx: &RunCtx, cancel: &CancelToken, number: u64) -> OneReview {
         let project = &ctx.instance.project;
         let Ok(Some(mapped)) = ctx.store.project_repo(project) else {
-            ctx.keep_reason("No repository is set up for this project.");
+            ctx.keep_reason(t::bots::review_note_no_repo());
             return OneReview::NotWanted;
         };
         let Ok(repo) = Repo::parse(&mapped.repo) else {
-            ctx.keep_reason("The project repository name is invalid.");
+            ctx.keep_reason(t::bots::review_note_bad_repo());
             return OneReview::NotWanted;
         };
         let Some(pull) = self
@@ -860,23 +860,18 @@ impl ReviewHeads {
             .ok()
             .and_then(|page| page.fresh())
         else {
-            ctx.keep_reason("Could not read pull request from GitHub.");
+            ctx.keep_reason(t::bots::review_note_pull_unread());
             return OneReview::Skipped;
         };
         if pull.closed {
             self.settle_closed(ctx, &repo, &pull);
-            ctx.keep_reason("Pull request is closed.");
+            ctx.keep_reason(t::bots::review_note_pull_closed());
             return OneReview::NotWanted;
         }
         let trusted = authors::OwnAuthors::new(self.github.as_ref(), &repo, &mapped.trusted)
             .trusted_for(&pull);
-        if !wanted(&pull, &repo, &trusted) || !self.label_ok(project, &pull, &repo, &trusted) {
-            let why = if pull.is_draft && is_bot(&pull.author) {
-                "Bot draft pull request is skipped."
-            } else {
-                "Pull request author or label is not trusted."
-            };
-            ctx.keep_reason(why);
+        if !asked_for(&pull, &repo, &trusted) || !self.label_ok(project, &pull, &repo, &trusted) {
+            ctx.keep_reason(t::bots::review_note_untrusted());
             return OneReview::NotWanted;
         }
         let pass = Pass {
@@ -891,7 +886,7 @@ impl ReviewHeads {
             Ok(true) => return self.post_again(ctx, &pass.repo, &mapped.root, &pull),
             Ok(false) => {}
             Err(()) => {
-                ctx.keep_reason("Could not check saved reviews.");
+                ctx.keep_reason(t::bots::review_note_saved_unread());
                 return OneReview::Skipped;
             }
         }
@@ -899,11 +894,11 @@ impl ReviewHeads {
             Step::Saved { .. } => OneReview::Reviewed,
             Step::Skipped { .. } => OneReview::Skipped,
             Step::Busy => {
-                ctx.keep_reason("This pull request is already being reviewed.");
+                ctx.keep_reason(t::bots::review_note_busy());
                 OneReview::Skipped
             }
             Step::Moved => {
-                ctx.keep_reason("The pull request head changed while reviewing.");
+                ctx.keep_reason(t::bots::review_note_head_moved());
                 OneReview::Skipped
             }
             Step::Capped | Step::PullCapped | Step::Short => OneReview::Capped,

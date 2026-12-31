@@ -1,10 +1,11 @@
 use super::{refusal, VerifyOps};
+use crate::bots_acts::change_asks::{would_apply, would_ask};
 use crate::bots_asks::apply_card;
 use crate::bots_ops::{bad, refuse, store_error, text_of};
 use crate::bots_verify_repro::remote::{machine_refusal, project_organization};
 use crate::cited::Cited;
 use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
-use crate::setup_cards::{fact, session_of, shown};
+use crate::setup_cards::{dry_run, fact, session_of, shown};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, BOT_CHANGE};
 use notchling_local_api::{ops, ApiError, Caller};
@@ -147,6 +148,9 @@ impl VerifyOps {
         }
         let repo = target.repo.full();
         if after == before || after.narrower_than(&before) {
+            if dry_run(args) {
+                return Ok(would_apply(ops::BOTS_VERIFY_SETTINGS_REQUEST));
+            }
             store
                 .put_verify_settings(&target.project, &after)
                 .map_err(store_error)?;
@@ -160,26 +164,27 @@ impl VerifyOps {
         let apply_args = json!({"project": target.project, "settings": after, "was": before});
         let digest = sha256_hex(apply_args.to_string().as_bytes());
         let (reason, expires_in_ms, key) = options(args);
-        let opened = consent.open(
-            caller,
-            Opening {
-                kind: BOT_CHANGE,
-                target: format!("verify-settings:{}", target.project),
-                change: json!({"action": BotChangeAction::VerifySettings,
-                    "apply": {"op": ops::BOTS_VERIFY_SETTINGS_APPLY, "args": apply_args}}),
-                facts: json!([fact(
-                    BotChangeAction::VerifySettings.line(),
-                    json!({"project": target.project, "text": difference(&before, &after)})
-                )]),
-                request: json!({"op": ops::BOTS_VERIFY_SETTINGS_REQUEST,
-                    "action": BotChangeAction::VerifySettings, "digest": digest}),
-                parts: None,
-                reason,
-                expires_in_ms,
-                key,
-                retry_of: retry_of(args),
-            },
-        )?;
+        let opening = Opening {
+            kind: BOT_CHANGE,
+            target: format!("verify-settings:{}", target.project),
+            change: json!({"action": BotChangeAction::VerifySettings,
+                "apply": {"op": ops::BOTS_VERIFY_SETTINGS_APPLY, "args": apply_args}}),
+            facts: json!([fact(
+                BotChangeAction::VerifySettings.line(),
+                json!({"project": target.project, "text": difference(&before, &after)})
+            )]),
+            request: json!({"op": ops::BOTS_VERIFY_SETTINGS_REQUEST,
+                "action": BotChangeAction::VerifySettings, "digest": digest}),
+            parts: None,
+            reason,
+            expires_in_ms,
+            key,
+            retry_of: retry_of(args),
+        };
+        if dry_run(args) {
+            return would_ask(consent, ops::BOTS_VERIFY_SETTINGS_REQUEST, &opening);
+        }
+        let opened = consent.open(caller, opening)?;
         Ok(shown(consent, opened.row()))
     }
 
