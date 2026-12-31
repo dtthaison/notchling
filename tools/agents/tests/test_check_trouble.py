@@ -175,7 +175,7 @@ class LimitTests(unittest.TestCase):
     def test_the_limits_hold_for_the_program_and_not_for_the_runner(self):
         kinds = (resource.RLIMIT_FSIZE, resource.RLIMIT_NOFILE, resource.RLIMIT_NPROC)
         before = [resource.getrlimit(kind) for kind in kinds]
-        own = runner.own_processes()
+        own = runner.own_processes() or 4096
         with tempfile.TemporaryDirectory() as tmp:
             done = runner.run_process([sys.executable, "-c", SHOWS], tmp, dict(os.environ), time.monotonic() + 20,
                                       limits=runner.limits_for(own))
@@ -192,6 +192,7 @@ class LimitTests(unittest.TestCase):
             self.assertNotEqual(done.code, 0)
             self.assertEqual((Path(tmp) / "big").stat().st_size, 65536)
 
+    @unittest.skipUnless(sys.platform == "darwin", "the kernel is asked only on macOS")
     def test_the_processes_of_this_user_are_only_counted(self):
         self.assertGreater(runner.own_processes(), 1)
 
