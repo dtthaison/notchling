@@ -274,6 +274,21 @@ fn a_reply_that_reads_like_a_limit_is_asked_three_times_and_then_given_up() {
 }
 
 #[test]
+fn a_good_verdict_starts_the_count_of_limits_again() {
+    let mut j = judged("verify-walls-again");
+    for (hour, reply) in [WALL, WALL, OTHER].into_iter().enumerate() {
+        j.w.claude.push(claude_reply(reply));
+        j.at(hour as i64 * 61);
+        j.look();
+    }
+    assert_eq!(j.row().expect("a verdict").outcome, "other");
+    j.w.claude.push(claude_reply(WALL));
+    j.verifier.start(&j.r.target(), 7).unwrap();
+    assert_eq!(j.w.claude.specs().len(), 4);
+    assert_eq!(j.row().expect("the verdict stays").outcome, "other");
+}
+
+#[test]
 fn an_asked_check_that_waits_for_a_test_writer_gives_its_verdict_back() {
     let j = judged("verify-give-back");
     *j.writer.held.lock().unwrap() = Some("Claude: no room to write.".into());

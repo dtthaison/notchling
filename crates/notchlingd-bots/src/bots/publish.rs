@@ -15,7 +15,7 @@ use notchling_work::github::write::{AppClient, Token};
 use notchling_work::github::Repo;
 use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -413,9 +413,7 @@ impl ProbePort for RealPublish {
         issue: u64,
         ordinal: u32,
     ) -> Result<ProbePush, BuildFailure> {
-        let _one = self.busy.try_lock().map_err(|_| BuildFailure {
-            reason: "publisher_busy",
-        })?;
+        let _one = one_at_a_time(&self.busy)?;
         self.probe_push_run(item, repo_text, issue, ordinal)
             .map_err(|failure| BuildFailure {
                 reason: failure.reason(),
@@ -423,11 +421,19 @@ impl ProbePort for RealPublish {
     }
 }
 
+fn one_at_a_time(busy: &Mutex<()>) -> Result<MutexGuard<'_, ()>, BuildFailure> {
+    match busy.try_lock() {
+        Ok(one) => Ok(one),
+        Err(TryLockError::Poisoned(broken)) => Ok(broken.into_inner()),
+        Err(TryLockError::WouldBlock) => Err(BuildFailure {
+            reason: "publisher_busy",
+        }),
+    }
+}
+
 impl Publish for RealPublish {
     fn publish(&self, request: PublishRequest) -> Result<PublishResult, BuildFailure> {
-        let _one = self.busy.try_lock().map_err(|_| BuildFailure {
-            reason: "publisher_busy",
-        })?;
+        let _one = one_at_a_time(&self.busy)?;
         self.run(request).map_err(|failure| BuildFailure {
             reason: failure.reason(),
         })
