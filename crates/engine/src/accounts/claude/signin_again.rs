@@ -2,9 +2,10 @@ use super::profile::{
     access_token, account_id_from_profile, is_expired, oauth_account_from_profile, plan_name,
     valid_id,
 };
+use super::proof::{refresh_token, sharing, Owner, Whose};
 use super::{
-    err, token_key, upsert, AccountError, ClaudeAccount, ClaudeAccounts, Owner, State, SwitchWhy,
-    UsageToken, LIVE_SERVICE,
+    err, token_key, upsert, AccountError, ClaudeAccount, ClaudeAccounts, State, SwitchWhy,
+    UsageToken,
 };
 use crate::accounts::{Login, Secret};
 use crate::lanes::Lane;
@@ -25,6 +26,14 @@ pub enum SeatLogin {
     Other { got: String, wanted: String },
     Unknown,
     Moved,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeatState {
+    Works,
+    Expired,
+    Refused,
+    Others,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,22 +67,12 @@ impl SignedInAs {
     }
 }
 
-fn holds_token(oauth: &Login) -> bool {
-    let has = |key: &str| oauth.str(key).is_some_and(|token| !token.is_empty());
-    has("accessToken") || has("refreshToken")
-}
-
 impl ClaudeAccounts {
     fn email_of(&self, id: &str) -> String {
         self.saved_list()
             .into_iter()
             .find(|a| a.id == id)
             .map_or_else(|| id.to_string(), |a| a.email)
-    }
-
-    fn live_login(&self) -> Result<Option<Login>, AccountError> {
-        let live = self.env.keys.read_json(LIVE_SERVICE, &self.env.keys.user)?;
-        Ok(live.and_then(|l| l.object("claudeAiOauth")))
     }
 
     pub(super) fn signed_in_as(&self, oauth: &Login) -> Result<SignedInAs, AccountError> {
@@ -98,7 +97,11 @@ impl ClaudeAccounts {
         Ok(SignedInAs { id, login, info })
     }
 
-    pub(super) fn keep_signed_in(&self, fresh: &SignedInAs) -> Result<ClaudeAccount, AccountError> {
+    pub(super) fn keep_signed_in(
+        &self,
+        state: &mut State,
+        fresh: &SignedInAs,
+    ) -> Result<ClaudeAccount, AccountError> {
         let mut slot = Login::default();
         slot.0
             .insert("claudeAiOauth".into(), fresh.login.clone().into_value());
@@ -108,7 +111,16 @@ impl ClaudeAccounts {
             return Err(e);
         }
         self.push_login(&fresh.id, LoginAction::Added, DoneOrFailed::Done);
-        Ok(fresh.account())
+        self.tidy_aside(&fresh.id, &fresh.login);
+        let account = fresh.account();
+        if let Some(token) = access_token(&fresh.login) {
+            let owner = Owner {
+                id: account.id.clone(),
+                email: account.email.clone(),
+            };
+            state.proven.insert(token_key(&token), owner);
+        }
+        Ok(account)
     }
 
     pub fn sign_in_again(
@@ -129,19 +141,22 @@ impl ClaudeAccounts {
         }
         let mut state = self.lock();
         let mut list = self.saved_list();
-        self.capture(&mut state, &mut list)?;
+        let captured = self.capture(&mut state, &mut list);
+        if *seat == LoginSeat::Main {
+            captured?;
+        }
         let lane = match seat {
             LoginSeat::Lane(name) => self.lane_named(id, name),
             LoginSeat::Main => None,
         };
         let main = *seat == LoginSeat::Main && state.active.as_deref().is_none_or(|a| a == id);
         if let Some(lane) = &lane {
-            self.return_login_verified(lane)?;
+            self.return_login_verified(&mut state, lane)?;
         }
-        if main && self.live_login()?.as_ref().is_some_and(holds_token) {
-            self.live_is_saved(&state)?;
+        if main {
+            self.live_is_saved(&mut state)?;
         }
-        let account = self.keep_signed_in(&fresh)?;
+        let account = self.keep_signed_in(&mut state, &fresh)?;
         if let Some(lane) = &lane {
             self.env
                 .lanes
@@ -179,7 +194,7 @@ impl ClaudeAccounts {
         };
         let whose = self.whose_locked(&mut state, id, &access);
         if whose == SeatLogin::Own {
-            let _ = self.keep_proven(id, oauth);
+            let _ = self.keep_proven(&mut state, id, &oauth);
         }
         Ok(whose)
     }
@@ -222,35 +237,107 @@ impl ClaudeAccounts {
         self.whose_locked(&mut state, id, token)
     }
 
-    fn whose_locked(&self, state: &mut State, id: &str, token: &Secret) -> SeatLogin {
-        let key = token_key(token);
-        let owner = match state.proven.get(&key) {
-            Some(owner) => owner.clone(),
-            None => {
-                let Some(owner) = self.profile(token).as_ref().and_then(Owner::of) else {
-                    return SeatLogin::Unknown;
-                };
-                state.proven.insert(key, owner.clone());
-                owner
+    pub fn whose_saved(&self, id: &str, token: &Secret) -> SeatLogin {
+        let mut state = self.lock();
+        let whose = self.whose_locked(&mut state, id, token);
+        if matches!(whose, SeatLogin::Other { .. }) {
+            let mut list = self.saved_list();
+            let entry = list.iter_mut().find(|a| a.id == id && !a.needs_login);
+            if let Some(entry) = entry {
+                entry.needs_login = true;
+                let _ = self.save_list(&list);
             }
-        };
-        if owner.id == id {
-            return SeatLogin::Own;
         }
-        SeatLogin::Other {
-            got: owner.email,
-            wanted: self.email_of(id),
+        whose
+    }
+
+    fn whose_locked(&self, state: &mut State, id: &str, token: &Secret) -> SeatLogin {
+        match self.whose_token(state, token).0 {
+            Whose::Proven(owner) if owner.id == id => SeatLogin::Own,
+            Whose::Proven(owner) => SeatLogin::Other {
+                got: owner.email,
+                wanted: self.email_of(id),
+            },
+            Whose::Dead | Whose::NotKnown => SeatLogin::Unknown,
         }
     }
 
-    fn keep_proven(&self, id: &str, oauth: Login) -> Result<(), AccountError> {
-        let Some(mut saved) = self.saved_login(id)? else {
-            return Ok(());
-        };
-        if saved.object("claudeAiOauth").as_ref() != Some(&oauth) {
-            saved.0.insert("claudeAiOauth".into(), oauth.into_value());
-            self.write_saved(id, &saved)?;
+    pub fn token_answered(&self, token: &Secret, taken: bool) {
+        let mut state = self.lock();
+        let key = token_key(token);
+        if taken {
+            state.refused.remove(&key);
+        } else {
+            state.refused.insert(key);
         }
+    }
+
+    pub fn seat_state(
+        &self,
+        id: &str,
+        seat: &LoginSeat,
+    ) -> Result<Option<SeatState>, AccountError> {
+        let state = self.lock();
+        let Some(login) = self.login_in(id, seat)? else {
+            return Ok(None);
+        };
+        let Some(oauth) = login.filter(|oauth| !is_expired(oauth, self.now())) else {
+            return Ok(Some(SeatState::Expired));
+        };
+        let Some(access) = access_token(&oauth) else {
+            return Ok(Some(SeatState::Expired));
+        };
+        Ok(Some(if state.refused.contains(&token_key(&access)) {
+            SeatState::Refused
+        } else if self.is_others(&state, id, &oauth) {
+            SeatState::Others
+        } else {
+            SeatState::Works
+        }))
+    }
+
+    pub fn refuse_seat(&self, id: &str, seat: &LoginSeat) -> Result<(), AccountError> {
+        let mut state = self.lock();
+        let login = self.login_in(id, seat)?.flatten();
+        if let Some(access) = login.as_ref().and_then(access_token) {
+            state.refused.insert(token_key(&access));
+        }
+        Ok(())
+    }
+
+    pub fn refused_somewhere(&self, id: &str) -> Result<bool, AccountError> {
+        let state = self.lock();
+        if state.refused.is_empty() {
+            return Ok(false);
+        }
+        let refused = |login: &Login| {
+            access_token(login).is_some_and(|token| state.refused.contains(&token_key(&token)))
+        };
+        let places = self.places(&state, Some(id))?;
+        Ok(places.iter().any(|(_, login)| refused(login)))
+    }
+
+    pub fn login_shared(&self, config_dir: Option<&str>) -> Result<bool, AccountError> {
+        let state = self.lock();
+        let login = match config_dir {
+            None => self.live_login()?,
+            Some(path) => match self.env.lanes.all().iter().find(|l| l.path == path) {
+                Some(lane) => self.env.lanes.login(&self.env.keys, lane)?,
+                None => None,
+            },
+        };
+        let Some(login) = login.filter(|login| refresh_token(login).is_some()) else {
+            return Ok(false);
+        };
+        Ok(sharing(&self.places(&state, None)?, &login) > 1)
+    }
+
+    fn keep_proven(&self, state: &mut State, id: &str, oauth: &Login) -> Result<(), AccountError> {
+        if self.saved_login(id)?.is_none() {
+            return Ok(());
+        }
+        let whose = self.whose_login(state, oauth).0;
+        self.keep(state, id, oauth, &whose, None)?;
         let mut list = self.saved_list();
         let mut marked = false;
         for account in list.iter_mut().filter(|a| a.id == id && a.needs_login) {

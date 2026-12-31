@@ -31,17 +31,16 @@ impl RenewState {
 
 pub fn targets(
     seats: &[Seat],
-    expired: &BTreeSet<String>,
+    broken: impl Fn(&Seat) -> bool,
     busy: impl Fn(Option<&str>) -> bool,
 ) -> Vec<Seat> {
-    let mut seen = BTreeSet::new();
-    seats
-        .iter()
-        .filter(|s| expired.contains(&s.account))
-        .filter(|s| seen.insert(s.account.clone()))
-        .filter(|s| !busy(s.config_dir.as_deref()))
-        .cloned()
-        .collect()
+    let mut picked: Vec<Seat> = Vec::new();
+    for seat in seats {
+        if !picked.contains(seat) && broken(seat) && !busy(seat.config_dir.as_deref()) {
+            picked.push(seat.clone());
+        }
+    }
+    picked
 }
 
 pub fn renew_command(config_dir: Option<&str>) -> Command {

@@ -2,6 +2,10 @@ pub mod accounts {
     #[allow(unused_imports)]
     use crate::words::{say, text, Arg, Num};
 
+    pub fn login_owner_unknown() -> &'static str {
+        text("accounts-login-owner-unknown")
+    }
+
     pub fn lane_holds_sessions(lane: &str, names: &str) -> String {
         say("accounts-lane-holds-sessions", &[Arg::Str(lane), Arg::Str(names)])
     }

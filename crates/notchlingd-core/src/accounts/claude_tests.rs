@@ -200,6 +200,8 @@ fn the_state_names_every_account_and_one_in_a_lane_cannot_be_switched_to() {
 fn one_refresh_sends_one_usage_request_per_account_and_the_report_has_its_bars() {
     let r = signed_in("usage");
     assert_eq!(r.provider.usage_report(ID1), None);
+    let two = profile(ID2, "two@example.com");
+    r.http.always(PROFILE_URL, "test-access-2", 200, &two);
     r.http.answer(USAGE_URL, 200, USAGE);
     r.http.answer(USAGE_URL, 200, USAGE);
     r.provider.sync(true);

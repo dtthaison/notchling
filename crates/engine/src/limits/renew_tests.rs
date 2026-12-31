@@ -4,7 +4,6 @@ use super::renew::{
 use crate::control::{Call, FakeLauncher, LaunchError, LaunchOutput};
 use crate::sessions::testutil::TempDir;
 use crate::sessions::Roots;
-use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,8 +14,8 @@ fn seat(account: &str, dir: Option<&str>) -> Seat {
     }
 }
 
-fn set(ids: &[&str]) -> BTreeSet<String> {
-    ids.iter().map(|s| (*s).to_string()).collect()
+fn broken(ids: &'static [&'static str]) -> impl Fn(&Seat) -> bool {
+    move |seat| ids.contains(&seat.account.as_str())
 }
 
 #[test]
@@ -27,7 +26,7 @@ fn only_expired_accounts_in_an_idle_place_are_renewed() {
         seat("b", Some("/lanes/b")),
         seat("c", Some("/lanes/c")),
     ];
-    let picked = targets(&seats, &set(&["main", "a", "b"]), |dir| {
+    let picked = targets(&seats, broken(&["main", "a", "b"]), |dir| {
         dir == Some("/lanes/b")
     });
     assert_eq!(
@@ -39,15 +38,25 @@ fn only_expired_accounts_in_an_idle_place_are_renewed() {
 #[test]
 fn a_busy_main_login_is_left_to_the_session_using_it() {
     let seats = [seat("main", None), seat("a", Some("/lanes/a"))];
-    let picked = targets(&seats, &set(&["main", "a"]), |dir| dir.is_none());
+    let picked = targets(&seats, broken(&["main", "a"]), |dir| dir.is_none());
     assert_eq!(picked, vec![seat("a", Some("/lanes/a"))]);
 }
 
 #[test]
-fn nothing_expired_renews_nothing_and_an_account_is_never_listed_twice() {
-    let seats = [seat("a", Some("/lanes/a")), seat("a", Some("/lanes/a"))];
-    assert!(targets(&seats, &set(&[]), |_| false).is_empty());
-    assert_eq!(targets(&seats, &set(&["a"]), |_| false).len(), 1);
+fn nothing_expired_renews_nothing_and_a_place_is_never_listed_twice() {
+    let seats = [
+        seat("a", None),
+        seat("a", Some("/lanes/a")),
+        seat("a", Some("/lanes/a")),
+    ];
+    assert!(targets(&seats, broken(&[]), |_| false).is_empty());
+    assert_eq!(
+        targets(&seats, broken(&["a"]), |_| false),
+        seats[..2],
+        "each place of the account that is broken"
+    );
+    let main_only = |seat: &Seat| seat.config_dir.is_none();
+    assert_eq!(targets(&seats, main_only, |_| false), seats[..1]);
 }
 
 #[test]

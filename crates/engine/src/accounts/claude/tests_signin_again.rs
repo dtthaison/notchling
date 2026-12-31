@@ -412,14 +412,14 @@ fn a_run_for_one_lane_never_writes_the_lane_its_account_moved_to() {
         "me",
         &json!({"claudeAiOauth": oauth(2, 1, LATER)}).to_string(),
     );
-    w.answers_profile(2);
-    w.answers_profile(2);
+    for token in ["test-access-2-1", "test-access-2-9"] {
+        w.http.always(PROFILE_URL, token, 200, &profile_body(2));
+    }
     w.store.switch_lane(&first.name, &id(3)).unwrap();
     let second = w.store.open_lane(&id(2)).unwrap();
     assert_ne!(second.name, first.name);
     let services = [&first, &second].map(|lane| service_for(&lane.path).unwrap());
     let before = services.clone().map(|service| item(&w, &service));
-    w.answers_profile(2);
     w.store
         .sign_in_again(&id(2), &LoginSeat::Lane(first.name.clone()), &fresh(2, 9))
         .unwrap();

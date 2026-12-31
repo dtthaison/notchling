@@ -142,7 +142,6 @@ fn log_in_reads_the_place_it_runs_for_when_main_and_a_lane_hold_one_account() {
         source.read_login(ID2, &LoginSeat::Lane("two".into())),
         Check::Good
     );
-    source.sync_usage_now();
     source.recheck_logins();
     assert_eq!(source.paused(ID2), None, "the lane's login still reads");
     assert_eq!(source.usage_error(ID2), None);

@@ -4,7 +4,7 @@ use crate::limits_ops::SYNC_EVERY;
 use crate::providers_record::Recorder;
 use crate::switches::SwitchFlag;
 use notchling_engine::accounts::claude::{
-    ClaudeAccounts, LoginSeat, SeatLogin, SwitchWhy, UsageToken,
+    ClaudeAccounts, LoginSeat, SeatLogin, SeatState, SwitchWhy, UsageToken,
 };
 use notchling_engine::accounts::http::{HttpRequest, USAGE_URL};
 use notchling_engine::accounts::Secret;
@@ -25,7 +25,7 @@ use notchling_engine::reply::plan as reply_plan;
 use notchling_engine::sessions::AgentTarget;
 use notchling_locale::accounts as words;
 use serde_json::Value;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
@@ -44,6 +44,7 @@ pub struct ClaudeLimits {
     usage: Mutex<HashMap<String, AccountUsage>>,
     errors: Mutex<HashMap<String, String>>,
     expired: Mutex<BTreeSet<String>>,
+    unknown: Mutex<BTreeSet<String>>,
     renewal: Mutex<HashMap<String, (RenewState, f64)>>,
     asked_sign_in: Mutex<HashMap<String, f64>>,
     rechecks: Mutex<HashMap<String, Recheck>>,
@@ -61,6 +62,7 @@ struct Failure {
     expired: bool,
     expired_in_use: bool,
     transient: bool,
+    unknown: bool,
     token: Option<u64>,
     other: Option<Why>,
 }
@@ -68,7 +70,7 @@ struct Failure {
 type Read = Result<Option<UsageToken>, notchling_engine::accounts::claude::AccountError>;
 
 struct Recheck {
-    hash: u64,
+    hash: Option<u64>,
     wait: f64,
     next: f64,
 }
@@ -91,8 +93,17 @@ impl Failure {
             expired: false,
             expired_in_use: false,
             transient: false,
+            unknown: false,
             token: None,
             other: None,
+        }
+    }
+
+    fn not_known(why: &str) -> Failure {
+        Failure {
+            transient: true,
+            unknown: true,
+            ..Failure::new(why)
         }
     }
 }
@@ -105,6 +116,7 @@ impl ClaudeLimits {
             usage: Mutex::new(HashMap::new()),
             errors: Mutex::new(HashMap::new()),
             expired: Mutex::new(BTreeSet::new()),
+            unknown: Mutex::new(BTreeSet::new()),
             renewal: Mutex::new(HashMap::new()),
             asked_sign_in: Mutex::new(HashMap::new()),
             rechecks: Mutex::new(HashMap::new()),
@@ -164,23 +176,26 @@ impl ClaudeLimits {
         let token = match token {
             Ok(Some(token)) => token,
             Ok(None) => return Err(self.expired_failure(id)),
-            Err(_) => return Err(Failure::new("The login couldn't be read.")),
+            Err(_) => return Err(Failure::not_known("The login couldn't be read.")),
         };
         self.call(id, &token, now)
     }
 
     fn call(&self, id: &str, token: &UsageToken, now: f64) -> Result<AccountUsage, Failure> {
         let usage = self.ask(id, &token.secret, now)?;
-        if token.in_seat {
-            self.prove(id, &token.secret)?;
-        }
+        self.prove(id, token)?;
         Ok(usage)
     }
 
-    fn prove(&self, id: &str, token: &Secret) -> Result<(), Failure> {
-        let hash = Some(token_hash(token.expose()));
-        match self.store.whose(id, token) {
+    fn prove(&self, id: &str, token: &UsageToken) -> Result<(), Failure> {
+        let hash = Some(token_hash(token.secret.expose()));
+        let whose = match token.in_seat {
+            true => self.store.whose(id, &token.secret),
+            false => self.store.whose_saved(id, &token.secret),
+        };
+        match whose {
             SeatLogin::Own => Ok(()),
+            SeatLogin::Other { .. } if !token.in_seat => Err(self.expired_failure(id)),
             SeatLogin::Other { got, wanted } => {
                 let why = words::login_other_account(&got, &wanted);
                 Err(Failure {
@@ -191,9 +206,8 @@ impl ClaudeLimits {
                 })
             }
             _ => Err(Failure {
-                transient: true,
                 token: hash,
-                ..Failure::new(words::login_owner_unknown())
+                ..Failure::not_known(words::login_owner_unknown())
             }),
         }
     }
@@ -204,13 +218,17 @@ impl ClaudeLimits {
             .env()
             .http
             .send(&HttpRequest::get(USAGE_URL, token));
+        let turned_down = matches!(reply.status, 401 | 403);
+        if turned_down || reply.status == 200 {
+            self.store.token_answered(token, !turned_down);
+        }
         match reply.json_ok() {
             Some(json) => Ok(parse_usage(&Value::Object(json), now)),
             None if reply.status == 0 => Err(Failure {
                 transient: true,
                 ..Failure::new("No answer from Anthropic. Try Refresh again.")
             }),
-            None if matches!(reply.status, 401 | 403) => Err(Failure {
+            None if turned_down => Err(Failure {
                 token: Some(token_hash(token.expose())),
                 ..self.expired_failure(id)
             }),
@@ -234,10 +252,10 @@ impl ClaudeLimits {
             Ok(usage) => {
                 lock(&self.usage).insert(id.to_string(), usage);
                 lock(&self.errors).remove(id);
-                lock(&self.expired).remove(id);
-                lock(&self.renewal).remove(id);
+                lock(&self.unknown).remove(id);
                 lock(&self.asked_sign_in).remove(id);
                 lock(&self.rechecks).remove(id);
+                self.pause_for_places(id);
             }
             Err(failure) => {
                 lock(&self.errors).insert(id.to_string(), failure.why);
@@ -248,18 +266,36 @@ impl ClaudeLimits {
                     expired.remove(id);
                 }
                 drop(expired);
+                if failure.unknown {
+                    lock(&self.unknown).insert(id.to_string());
+                } else {
+                    lock(&self.unknown).remove(id);
+                }
                 match failure.token {
-                    Some(hash) => self.back_off(id, hash, now),
+                    hash if hash.is_some() || failure.unknown => self.back_off(id, hash, now),
                     None if !failure.transient => {
                         lock(&self.rechecks).remove(id);
                     }
-                    None => {}
+                    _ => {}
                 }
             }
         }
     }
 
-    fn back_off(&self, id: &str, hash: u64, now: f64) {
+    fn pause_for_places(&self, id: &str) {
+        match self.store.refused_somewhere(id) {
+            Ok(true) => {
+                lock(&self.expired).insert(id.to_string());
+            }
+            Ok(false) => {
+                lock(&self.expired).remove(id);
+                lock(&self.renewal).remove(id);
+            }
+            Err(_) => {}
+        }
+    }
+
+    fn back_off(&self, id: &str, hash: Option<u64>, now: f64) {
         let mut rechecks = lock(&self.rechecks);
         let wait = match rechecks.get(id) {
             Some(last) if last.hash == hash => (last.wait * 2.0).min(RECHECK_MAX),
@@ -278,7 +314,13 @@ impl ClaudeLimits {
     fn due(&self, id: &str, hash: u64, now: f64) -> bool {
         lock(&self.rechecks)
             .get(id)
-            .is_none_or(|last| last.hash != hash || now >= last.next)
+            .is_none_or(|last| last.hash != Some(hash) || now >= last.next)
+    }
+
+    fn unread_waits(&self, id: &str, now: f64) -> bool {
+        lock(&self.rechecks)
+            .get(id)
+            .is_some_and(|last| last.hash.is_none() && now < last.next)
     }
 
     pub fn read_login(&self, id: &str, seat: &LoginSeat) -> Check {
@@ -345,6 +387,7 @@ impl ClaudeLimits {
         self.renewer
             .as_deref()
             .is_none_or(|renewer| renewer.busy(config_dir))
+            || self.store.login_shared(config_dir).unwrap_or(true)
     }
 
     pub fn renew_seat(&self, config_dir: Option<&str>) {
@@ -365,49 +408,82 @@ impl ClaudeLimits {
         main.into_iter().chain(lanes).collect()
     }
 
+    fn seat_state(&self, seat: &Seat) -> Option<SeatState> {
+        let place = self.login_seat(seat)?;
+        self.store.seat_state(&seat.account, &place).ok().flatten()
+    }
+
+    fn login_seat(&self, seat: &Seat) -> Option<LoginSeat> {
+        let Some(path) = &seat.config_dir else {
+            return Some(LoginSeat::Main);
+        };
+        let lanes = self.store.lanes();
+        let lane = lanes.into_iter().find(|lane| lane.path == *path)?;
+        Some(LoginSeat::Lane(lane.name))
+    }
+
     fn renew_expired(&self) {
         let Some(renewer) = self.renewer.as_deref() else {
             return;
         };
         let expired = lock(&self.expired).clone();
-        let picked: Vec<(Seat, Claim)> =
-            renew::targets(&self.seats(), &expired, |dir| renewer.busy(dir))
-                .into_iter()
-                .filter_map(|seat| {
-                    let claim = self.claim(seat.config_dir.as_deref())?;
-                    let free = !renewer.busy(seat.config_dir.as_deref());
-                    free.then_some((seat, claim))
-                })
-                .collect();
+        let broken = |seat: &Seat| match self.seat_state(seat) {
+            Some(SeatState::Expired | SeatState::Refused) => true,
+            Some(SeatState::Others) => expired.contains(&seat.account),
+            Some(SeatState::Works) | None => false,
+        };
+        let mut picked: BTreeMap<String, Vec<(Seat, Claim)>> = BTreeMap::new();
+        for seat in renew::targets(&self.seats(), broken, |dir| self.seat_busy(dir)) {
+            let dir = seat.config_dir.as_deref();
+            let Some(claim) = self.claim(dir) else {
+                continue;
+            };
+            if !self.seat_busy(dir) {
+                let account = seat.account.clone();
+                picked.entry(account).or_default().push((seat, claim));
+            }
+        }
         if picked.is_empty() {
             return;
         }
         lock(&self.renewal).extend(
             picked
-                .iter()
-                .map(|(s, _)| (s.account.clone(), (RenewState::Renewing, 0.0))),
+                .keys()
+                .map(|account| (account.clone(), (RenewState::Renewing, 0.0))),
         );
         std::thread::scope(|scope| {
-            for (seat, claim) in picked {
-                scope.spawn(move || {
-                    let _claim = claim;
-                    self.renew_one(renewer, &seat);
-                });
+            for (account, seats) in picked {
+                scope.spawn(move || self.renew_places(renewer, &account, &seats));
             }
         });
     }
 
-    fn renew_one(&self, renewer: &dyn LoginRenewer, seat: &Seat) {
-        let ran = renewer.renew(seat.config_dir.as_deref());
-        self.read(&seat.account, (self.now)());
+    fn renew_places(&self, renewer: &dyn LoginRenewer, account: &str, seats: &[(Seat, Claim)]) {
+        let mut ran = true;
+        for (seat, _) in seats {
+            ran &= renewer.renew(seat.config_dir.as_deref()).is_ok();
+        }
+        self.read(account, (self.now)());
+        let read_failed = lock(&self.errors).contains_key(account);
+        let mut stuck = false;
+        for (seat, _) in seats.iter().filter(|_| !read_failed) {
+            if self.seat_state(seat) != Some(SeatState::Expired) {
+                continue;
+            }
+            if let Some(place) = self.login_seat(seat) {
+                stuck |= self.store.refuse_seat(account, &place).is_ok();
+            }
+        }
+        if stuck {
+            self.pause_for_places(account);
+        }
         let at = (self.now)();
+        let still_expired = lock(&self.expired).contains(account);
         let mut renewal = lock(&self.renewal);
-        let read_failed = lock(&self.errors).contains_key(&seat.account);
-        let still_expired = lock(&self.expired).contains(&seat.account);
-        if read_failed && (ran.is_err() || still_expired) {
-            renewal.insert(seat.account.clone(), (RenewState::Failed, at));
+        if stuck || (read_failed && (!ran || still_expired)) {
+            renewal.insert(account.to_string(), (RenewState::Failed, at));
         } else {
-            renewal.remove(&seat.account);
+            renewal.remove(account);
         }
     }
 
@@ -416,16 +492,33 @@ impl ClaudeLimits {
             return;
         }
         let expired = lock(&self.expired).clone();
-        for id in expired {
-            let Ok(Some(token)) = self.store.usage_token(&id) else {
-                continue;
-            };
+        let mut unknown = lock(&self.unknown).clone();
+        if !unknown.is_empty() {
+            let listed: BTreeSet<String> =
+                self.store.saved_list().into_iter().map(|a| a.id).collect();
+            unknown.retain(|id| listed.contains(id));
+        }
+        for id in expired.union(&unknown) {
             let now = (self.now)();
-            if !self.due(&id, token_hash(token.secret.expose()), now) {
+            let asked = unknown.contains(id);
+            if !asked && !lock(&self.errors).contains_key(id) {
+                self.pause_for_places(id);
                 continue;
             }
-            let result = self.call(&id, &token, now);
-            self.settle(&id, now, result);
+            if self.unread_waits(id, now) {
+                continue;
+            }
+            match self.store.usage_token(id) {
+                Ok(None) if !asked => continue,
+                Ok(Some(token)) if !self.due(id, token_hash(token.secret.expose()), now) => {
+                    continue
+                }
+                _ => {}
+            }
+            if asked {
+                let _ = self.store.sync();
+            }
+            self.read(id, now);
         }
     }
 
@@ -446,6 +539,7 @@ impl ClaudeLimits {
                 lock(&self.usage).remove(&account.id);
                 lock(&self.errors).remove(&account.id);
                 lock(&self.expired).remove(&account.id);
+                lock(&self.unknown).remove(&account.id);
                 lock(&self.renewal).remove(&account.id);
                 lock(&self.asked_sign_in).remove(&account.id);
                 continue;
@@ -863,6 +957,9 @@ impl StoppedJobs for SessionJobs {
 #[cfg(test)]
 #[path = "owner_tests.rs"]
 mod owner_tests;
+#[cfg(test)]
+#[path = "places_tests.rs"]
+mod places_tests;
 #[cfg(test)]
 #[path = "renew_tests.rs"]
 mod renew_tests;

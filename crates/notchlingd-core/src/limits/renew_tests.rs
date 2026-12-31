@@ -3,6 +3,7 @@ use crate::accounts_ops_tests::{profile, slot, world, World, ID1, ID2};
 use notchling_engine::accounts::claude::{LIVE_SERVICE, SAVED_SERVICE};
 use notchling_engine::accounts::fake::{MemoryKeychain, ScriptedHttp};
 use notchling_engine::accounts::http::{PROFILE_URL, TOKEN_URL};
+use notchling_engine::accounts::keychain::SecurityRunner;
 use notchling_engine::lanes::service_for;
 
 pub(super) const USAGE: &str = r#"{"five_hour":{"utilization":42.0,"resets_at":"2027-01-15T10:00:00Z"},"seven_day":{"utilization":10.0}}"#;
@@ -61,9 +62,16 @@ impl LoginRenewer for FakeRenewer {
 pub(super) const LANE: &str = "/lanes/two";
 
 pub(super) fn expired_world(tag: &str) -> (World, Arc<MemoryKeychain>, Arc<ScriptedHttp>) {
+    expired_over(tag, |chain| chain)
+}
+
+pub(super) fn expired_over(
+    tag: &str,
+    wrap: impl FnOnce(Arc<MemoryKeychain>) -> Arc<dyn SecurityRunner>,
+) -> (World, Arc<MemoryKeychain>, Arc<ScriptedHttp>) {
     let chain = Arc::new(MemoryKeychain::new());
     let http = Arc::new(ScriptedHttp::new());
-    let w = world(tag, true, chain.clone(), http.clone());
+    let w = world(tag, true, wrap(chain.clone()), http.clone());
     std::fs::write(
         w.d.0.join("home/.claude.json"),
         "{\"oauthAccount\": {\"accountUuid\": \"a1a1\", \"organizationUuid\": \"0101\", \"emailAddress\": \"one@example.com\"}}",

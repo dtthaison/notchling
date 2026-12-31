@@ -36,6 +36,8 @@ type OnRun = Box<dyn Fn(&str, &Command) + Send + Sync>;
 struct Desk {
     at_page: Mutex<Option<AtPage>>,
     log: Mutex<Vec<&'static str>>,
+    checked: Mutex<Vec<Option<String>>>,
+    good: Mutex<Option<String>>,
 }
 
 impl Desk {
@@ -46,8 +48,13 @@ impl Desk {
 }
 
 impl LoginDesk for Desk {
-    fn check(&self, _place: &Place) -> Check {
-        Check::Expired
+    fn check(&self, place: &Place) -> Check {
+        self.checked.lock().unwrap().push(place.lane.clone());
+        let good = self.good.lock().unwrap();
+        match good.as_deref() == Some(place.lane.as_deref().unwrap_or("main")) {
+            true => Check::Good,
+            false => Check::Expired,
+        }
     }
 
     fn changed(&self) {}
@@ -605,4 +612,22 @@ fn a_run_goes_on_when_the_main_login_is_lost_under_it() {
     assert_eq!(*seen.lock().unwrap(), ["working", "sign_in"]);
     assert_eq!(r.desk.count("open"), 2, "the waiting page opens again");
     assert!(login(&r, "acc-main").is_err(), "a new run is refused");
+}
+
+#[test]
+fn an_account_in_main_and_a_lane_is_looked_at_in_both() {
+    for (good, first, signed_in) in [
+        ("main", vec![None, Some("work".to_string())], "work"),
+        ("work", vec![None], "main"),
+    ] {
+        let r = rig(&format!("login-both-{good}"), true, None);
+        r.ops.attach_main_holds(Arc::new(|id| id == "acc-w"));
+        *r.desk.good.lock().unwrap() = Some(good.to_string());
+        let reply = login(&r, "acc-w").unwrap();
+        let checked = r.desk.checked.lock().unwrap().clone();
+        assert_eq!(checked[..first.len()], first, "{good}");
+        assert_eq!(reply["lane"].as_str().unwrap_or("main"), signed_in);
+        let own = r.dir.path("data").join("login-sessions").join(signed_in);
+        assert_eq!(reply["folder"], json!(own));
+    }
 }

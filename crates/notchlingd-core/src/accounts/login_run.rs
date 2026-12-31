@@ -79,6 +79,17 @@ pub enum Check {
     Unreadable(Why),
 }
 
+impl Check {
+    fn rank(&self) -> u8 {
+        match self {
+            Check::Good => 0,
+            Check::Unreadable(_) => 1,
+            Check::NotHere(_) => 2,
+            Check::Expired => 3,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SignedIn {
     Yes,
@@ -266,8 +277,9 @@ impl Logins {
         self
     }
 
-    pub fn start(self: &Arc<Self>, place: Place) -> Progress {
+    pub fn start(self: &Arc<Self>, place: Place, also: Option<Place>) -> Progress {
         let account = place.account.clone();
+        let id = account.clone();
         let progress = {
             let mut runs = lock(&self.runs);
             if let Some(run) = runs.get(&account).filter(|r| r.running()) {
@@ -289,10 +301,11 @@ impl Logins {
         };
         self.desk.changed();
         let (logins, run) = (self.clone(), progress.run);
-        if !(self.spawn)(Box::new(move || logins.drive(&place, run))) {
-            self.finish(&account, State::Failed, stopped_short());
+        let places: Vec<Place> = std::iter::once(place).chain(also).collect();
+        if !(self.spawn)(Box::new(move || logins.drive(&account, &places, run))) {
+            self.finish(&id, State::Failed, stopped_short());
         }
-        self.progress(&account).unwrap_or(progress)
+        self.progress(&id).unwrap_or(progress)
     }
 
     pub fn open_again(&self, account: &str) -> Option<Result<Progress, String>> {
@@ -382,16 +395,23 @@ impl Logins {
             .publish(topics::ACCOUNTS, topics::ACCOUNTS_LOGIN_ENDED, &data);
     }
 
-    fn drive(&self, place: &Place, run: u64) {
+    fn drive(&self, account: &str, places: &[Place], run: u64) {
         let _stopped = Stopped {
             logins: self,
-            account: &place.account,
+            account,
             run,
         };
-        let (state, why) = self.run(place);
-        self.finish(&place.account, state, why);
+        let Some((place, seen)) = self.worst_of(places) else {
+            return;
+        };
+        self.update(account, |run| {
+            run.lane = place.lane.clone();
+            run.folder = place.folder.clone();
+        });
+        let (state, why) = self.run(place, seen);
+        self.finish(account, state, why);
         let removed = self.clean_place(place, CLEAN_CHECKS);
-        self.update(&place.account, |last| {
+        self.update(account, |last| {
             if last.run == run && removed.contains(&last.job) {
                 last.job = None;
             }
@@ -404,9 +424,25 @@ impl Logins {
         left.into_iter().map(|l| l.job).collect()
     }
 
-    fn run(&self, place: &Place) -> Ended {
-        self.clean_place(place, 1);
-        let seen = match self.desk.check(place) {
+    fn worst_of<'a>(&self, places: &'a [Place]) -> Option<(&'a Place, Check)> {
+        for place in places {
+            self.clean_place(place, 1);
+        }
+        let mut worst: Option<(&Place, Check)> = None;
+        for place in places {
+            let seen = self.desk.check(place);
+            if seen == Check::Expired {
+                return Some((place, seen));
+            }
+            if worst.as_ref().is_none_or(|(_, w)| w.rank() < seen.rank()) {
+                worst = Some((place, seen));
+            }
+        }
+        worst
+    }
+
+    fn run(&self, place: &Place, seen: Check) -> Ended {
+        let seen = match seen {
             Check::Expired => self.renewed(place),
             seen => seen,
         };

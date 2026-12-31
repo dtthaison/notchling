@@ -113,18 +113,29 @@ impl ActingOps {
         let lane = read_lanes(&self.roots.lanes_file)
             .into_iter()
             .find(|lane| lane.account_id == account);
-        if lane.is_none() && !self.main_holds(account) {
+        let main = self
+            .main_holds(account)
+            .then(|| self.login_place(account, None))
+            .transpose()?;
+        let lane = lane
+            .map(|lane| self.login_place(account, Some(lane)))
+            .transpose()?;
+        let mut held = main.into_iter().chain(lane);
+        let Some(first) = held.next() else {
             return Err(bad(crate::account_asks::LOGIN_NOT_IN_USE).with_reason("not_in_use"));
-        }
+        };
+        Ok(logins.start(first, held.next()).to_json())
+    }
+
+    fn login_place(&self, account: &str, lane: Option<Lane>) -> Result<Place, ApiError> {
         let config_dir = lane.as_ref().map(|lane| lane.path.clone());
         let folder = self.login_folder(lane.as_ref(), config_dir.as_deref())?;
-        let progress = logins.start(Place {
+        Ok(Place {
             account: account.to_string(),
             lane: lane.map(|l| l.name),
             config_dir,
             folder,
-        });
-        Ok(progress.to_json())
+        })
     }
 
     fn login_folder(

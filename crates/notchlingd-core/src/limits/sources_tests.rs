@@ -58,7 +58,12 @@ fn claude_on_reads_each_accounts_usage_with_its_own_token_and_renews_nothing() {
         format!(r#"[{{"id":"{ID2}","email":"two@example.com","plan":"Pro"}}]"#),
     )
     .unwrap();
-    http.answer(PROFILE_URL, 200, &profile(ID1, "one@example.com"));
+    for (token, id, email) in [
+        ("test-access-1", ID1, "one@example.com"),
+        ("test-access-2", ID2, "two@example.com"),
+    ] {
+        http.always(PROFILE_URL, token, 200, &profile(id, email));
+    }
     http.answer(USAGE_URL, 200, USAGE);
     http.answer(USAGE_URL, 200, USAGE);
 
@@ -124,7 +129,12 @@ fn claude_forced_sync_reads_every_account_again_and_keeps_why_a_read_failed() {
         format!(r#"[{{"id":"{ID2}","email":"two@example.com","plan":"Pro"}}]"#),
     )
     .unwrap();
-    http.answer(PROFILE_URL, 200, &profile(ID1, "one@example.com"));
+    for (token, id, email) in [
+        ("test-access-1", ID1, "one@example.com"),
+        ("test-access-2", ID2, "two@example.com"),
+    ] {
+        http.always(PROFILE_URL, token, 200, &profile(id, email));
+    }
     http.answer(USAGE_URL, 200, USAGE);
     http.answer(USAGE_URL, 200, USAGE);
     let source =

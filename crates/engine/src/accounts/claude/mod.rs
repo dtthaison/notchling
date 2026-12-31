@@ -2,6 +2,7 @@ mod config;
 mod events;
 mod lanes_side;
 pub mod profile;
+mod proof;
 pub mod signin;
 mod signin_again;
 mod swap;
@@ -9,13 +10,13 @@ mod tokens;
 
 pub use crate::providers::SwitchWhy;
 pub use lanes_side::MoveAllAccounts;
-pub use signin_again::{LoginSeat, SeatLogin, SignInError};
+pub use signin_again::{LoginSeat, SeatLogin, SeatState, SignInError};
 pub use swap::{lane_heir, LaneMove, LaneSwap, Switched};
 pub use tokens::{Renewal, UsageToken};
 
 use crate::accounts::http::{HttpClient, HttpRequest, PROFILE_URL};
 use crate::accounts::json_splice::set_top_level;
-use crate::accounts::keychain::{KeychainError, Keys};
+use crate::accounts::keychain::Keys;
 use crate::accounts::{Login, Secret};
 use crate::cost::account_log::AccountSwitches;
 use crate::docfile::DocFile;
@@ -25,14 +26,16 @@ use notchling_events::kinds::accounts::{AccountCause, LoginAction};
 use notchling_events::kinds::choices::DoneOrFailed;
 use notchling_events::Emit;
 use profile::{
-    access_token, account_id_from_config, account_id_from_profile, is_expired,
-    oauth_account_from_profile, plan_name, valid_id,
+    access_token, account_id_from_config, account_id_from_profile, oauth_account_from_profile,
+    plan_name, valid_id,
 };
+use proof::{holds_token, Owner, Whose};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use serde_json::json;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -101,28 +104,13 @@ fn token_key(token: &Secret) -> TokenKey {
     Sha256::digest(token.expose().as_bytes()).into()
 }
 
-#[derive(Clone)]
-struct Owner {
-    id: String,
-    email: String,
-}
-
-impl Owner {
-    fn of(profile: &Login) -> Option<Owner> {
-        let account = profile.object("account").unwrap_or_default();
-        Some(Owner {
-            id: account_id_from_profile(profile)?,
-            email: account.str("email").unwrap_or("Unknown").to_string(),
-        })
-    }
-}
-
 #[derive(Default)]
 struct State {
     active: Option<String>,
     logged: Option<String>,
     known: HashMap<TokenKey, String>,
     proven: HashMap<TokenKey, Owner>,
+    refused: HashSet<TokenKey>,
 }
 
 pub struct ClaudeAccounts {
@@ -270,9 +258,9 @@ impl ClaudeAccounts {
 
     pub fn add(&self, oauth: &Login) -> Result<ClaudeAccount, AccountError> {
         let fresh = self.signed_in_as(oauth)?;
-        let _state = self.lock();
+        let mut state = self.lock();
         let mut list = self.saved_list();
-        let account = self.keep_signed_in(&fresh)?;
+        let account = self.keep_signed_in(&mut state, &fresh)?;
         upsert(&mut list, account.clone());
         self.save_list(&list)?;
         Ok(account)
@@ -289,7 +277,8 @@ impl ClaudeAccounts {
                 lane.email, lane.name
             )));
         }
-        if let Err(e) = self.env.keys.delete(SAVED_SERVICE, id) {
+        let gone = self.drop_aside(id);
+        if let Err(e) = gone.and_then(|()| self.env.keys.delete(SAVED_SERVICE, id)) {
             self.push_login(id, LoginAction::Removed, DoneOrFailed::Failed);
             return Err(e.into());
         }
@@ -310,92 +299,77 @@ impl ClaudeAccounts {
         state: &mut State,
         list: &mut Vec<ClaudeAccount>,
     ) -> Result<(), AccountError> {
-        let live = self.env.keys.read_json(LIVE_SERVICE, &self.env.keys.user)?;
-        let Some(oauth) = live.and_then(|l| l.object("claudeAiOauth")) else {
-            state.active = None;
-            return Ok(());
-        };
-        let Some(access) = access_token(&oauth) else {
+        let Some((oauth, access)) = self
+            .live_login()?
+            .and_then(|oauth| access_token(&oauth).map(|access| (oauth, access)))
+        else {
             state.active = None;
             return Ok(());
         };
         let config = config::oauth_account(&self.env.config_file);
         let key = token_key(&access);
-        let proven = state.proven.get(&key).map(|owner| owner.id.clone());
-        let mut id = proven.or_else(|| state.known.get(&key).cloned());
-        let mut profile = None;
-        if id.is_none() && !is_expired(&oauth, self.now()) {
-            profile = self.profile(&access);
-            if let Some(owner) = profile.as_ref().and_then(Owner::of) {
-                id = Some(owner.id.clone());
-                state.proven.insert(key, owner);
-            }
-        }
-        if id.is_none() {
-            id = config.as_ref().and_then(account_id_from_config);
-        }
+        let (whose, profile) = self.whose_login(state, &oauth);
+        let id = match &whose {
+            Whose::Proven(owner) => Some(owner.id.clone()),
+            _ => config
+                .as_ref()
+                .and_then(account_id_from_config)
+                .or_else(|| state.known.get(&key).cloned()),
+        };
         let Some(id) = id.filter(|id| valid_id(id)) else {
             return Ok(());
         };
         state.known.insert(key, id.clone());
         state.active = Some(id.clone());
         self.note_active(state, &SwitchWhy::OTHER);
-        let account = match profile {
-            Some(p) => Some(oauth_account_from_profile(&p)),
+        let info = match profile {
+            Some(profile) => Some(oauth_account_from_profile(&profile)),
             None => config
                 .filter(|c| account_id_from_config(c).as_deref() == Some(id.as_str()))
                 .map(Login::into_value),
         };
-        let existing = match self.env.keys.read_json(SAVED_SERVICE, &id) {
-            Err(KeychainError::Damaged) => None,
-            read => read?,
+        let info = match self.saved_slot(&id)? {
+            Some(slot) => info.or_else(|| slot.get("oauthAccount").cloned()),
+            None => info.or_else(|| self.info_of(state, &id, &oauth, &access)),
         };
-        let account = account.or_else(|| {
-            (existing.is_none() && !is_expired(&oauth, self.now()))
-                .then(|| self.profile(&access))
-                .flatten()
-                .filter(|p| account_id_from_profile(p).as_deref() == Some(id.as_str()))
-                .map(|p| oauth_account_from_profile(&p))
-        });
-        let mut saved = existing.clone().unwrap_or_default();
-        saved
-            .0
-            .insert("claudeAiOauth".into(), oauth.clone().into_value());
-        if let Some(account) = account {
-            saved.0.insert("oauthAccount".into(), account);
-        }
-        let Some(info) = saved.object("oauthAccount") else {
+        self.keep(state, &id, &oauth, &whose, info.clone())?;
+        let Some(Value::Object(info)) = info else {
             return Ok(());
         };
-        if existing.as_ref() != Some(&saved) {
-            self.write_saved(&id, &saved)?;
-        }
+        let info = Login(info);
+        let works = whose.is(&id) && !self.is_dead(state, &oauth);
+        let marked = list.iter().any(|a| a.id == id && a.needs_login);
         upsert(
             list,
             ClaudeAccount {
                 id,
                 email: info.str("emailAddress").unwrap_or("Unknown").to_string(),
                 plan: plan_name(&info, &oauth),
-                needs_login: false,
+                needs_login: marked && !works,
                 organization: None,
             },
         );
         Ok(())
     }
 
-    fn live_is_saved(&self, state: &State) -> Result<(), AccountError> {
-        let live = self.env.keys.read_json(LIVE_SERVICE, &self.env.keys.user)?;
-        let Some(oauth) = live.and_then(|l| l.object("claudeAiOauth")) else {
+    fn info_of(&self, state: &State, id: &str, oauth: &Login, access: &Secret) -> Option<Value> {
+        if self.is_dead(state, oauth) {
+            return None;
+        }
+        let profile = self.profile(access)?;
+        let own = account_id_from_profile(&profile).as_deref() == Some(id);
+        own.then(|| oauth_account_from_profile(&profile))
+    }
+
+    fn live_is_saved(&self, state: &mut State) -> Result<(), AccountError> {
+        let Some(oauth) = self.live_login()?.filter(holds_token) else {
             return Ok(());
         };
-        let saved = match &state.active {
-            Some(active) => self
-                .saved_login(active)?
-                .and_then(|s| s.object("claudeAiOauth")),
-            None => None,
-        };
-        if saved.as_ref() == Some(&oauth) {
-            return Ok(());
+        if let Some(active) = state.active.clone() {
+            let whose = self.whose_login(state, &oauth).0;
+            if self.keep(state, &active, &oauth, &whose, None)?.is_safe() {
+                return Ok(());
+            }
         }
         Err(err(
             "Claude Code's current login couldn't be saved (Notchling can't tell which account it is), so the account wasn't changed. Run claude once so it names the account, then try again.",
@@ -404,8 +378,13 @@ impl ClaudeAccounts {
 
     fn activate(&self, id: &str) -> Result<(), AccountError> {
         let saved = self.saved_login(id)?;
+        self.activate_login(id, saved.and_then(|s| s.object("claudeAiOauth")))
+    }
+
+    fn activate_login(&self, id: &str, oauth: Option<Login>) -> Result<(), AccountError> {
+        let saved = self.saved_login(id)?;
         let (Some(oauth), Some(account)) = (
-            saved.as_ref().and_then(|s| s.object("claudeAiOauth")),
+            oauth,
             saved.as_ref().and_then(|s| s.get("oauthAccount").cloned()),
         ) else {
             return Err(err(
@@ -461,6 +440,11 @@ impl ClaudeAccounts {
             .map(Login)
     }
 
+    fn live_login(&self) -> Result<Option<Login>, AccountError> {
+        let live = self.env.keys.read_json(LIVE_SERVICE, &self.env.keys.user)?;
+        Ok(live.and_then(|l| l.object("claudeAiOauth")))
+    }
+
     fn config_account(&self) -> Option<String> {
         config::oauth_account(&self.env.config_file)
             .as_ref()
@@ -491,6 +475,8 @@ mod tests;
 mod tests_lanes;
 #[cfg(test)]
 mod tests_log;
+#[cfg(test)]
+mod tests_owner;
 #[cfg(test)]
 mod tests_preserve;
 #[cfg(test)]

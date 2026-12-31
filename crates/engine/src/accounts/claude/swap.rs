@@ -1,3 +1,4 @@
+use super::lanes_side::signed_in_as_another;
 use super::profile::valid_id;
 use super::{err, AccountError, ClaudeAccount, ClaudeAccounts, Snapshot, State, SwitchWhy};
 use crate::accounts::Login;
@@ -101,21 +102,22 @@ impl ClaudeAccounts {
             .map(|a| a.email.clone())
             .unwrap_or_default();
         let oauth = if state.active.as_deref() == Some(heir.as_str()) {
-            self.saved_login(&heir)?
-                .and_then(|s| s.object("claudeAiOauth"))
+            self.best_login(&state, &heir, self.live_login()?)?
                 .ok_or_else(|| err("Notchling has no saved login for the main account."))?
         } else {
             self.login_for_lane(&mut state, &mut list, &heir)?
         };
         let profile = self.saved_profile(&heir)?;
-        self.live_is_saved(&state)?;
+        self.live_is_saved(&mut state)?;
         let old_profile = self.saved_profile(id)?;
-        self.return_login_verified(&lane)?;
+        self.return_login_verified(&mut state, &lane)?;
         let old_oauth = self
             .env
             .lanes
             .login(&self.env.keys, &lane)?
             .unwrap_or(old_oauth);
+        let held = Some(old_oauth.clone()).filter(|_| !signed_in_as_another(&lane));
+        let mains = self.best_login(&state, id, held)?;
         self.env
             .lanes
             .set_login(&self.env.keys, &lane, &oauth)
@@ -137,7 +139,7 @@ impl ClaudeAccounts {
             let undone = self.put_lane_back(&lane, Some(&old_oauth), &old_profile, false);
             return Err(joined(e.to_string(), undone));
         }
-        if let Err(e) = self.activate(id) {
+        if let Err(e) = self.activate_login(id, mains) {
             let undone = self.put_lane_back(&lane, Some(&old_oauth), &old_profile, true);
             return Err(joined(e.0, undone));
         }
@@ -176,6 +178,7 @@ impl ClaudeAccounts {
                 )));
             }
             self.live_is_saved(state)?;
+            self.saved_may_move(state, &mut list, id)?;
             self.activate(id)?;
             state.active = Some(id.to_string());
             self.note_active(state, why);
