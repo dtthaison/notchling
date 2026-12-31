@@ -330,3 +330,114 @@ fn a_turn_that_panics_leaves_no_remote_behind() {
     drop(placed);
     assert_eq!(ops.remote.count(), 0);
 }
+
+#[cfg(unix)]
+pub(crate) struct OldReach(
+    pub(crate) Arc<crate::bots_reach::marks_tests::OldMachine>,
+    pub(crate) std::path::PathBuf,
+);
+
+#[cfg(unix)]
+impl crate::bots_reach::Reach for OldReach {
+    fn members(&self, _: &str) -> Vec<notchling_work::bots::personal::reach::Member> {
+        let status = crate::bots_checks::Fleet::status(self.0.as_ref());
+        crate::bots_reach::members_of(&status, &["m1".to_string()])
+    }
+
+    fn spawner(&self, org: &str, node: &str, limit: std::time::Duration) -> Arc<dyn Spawner> {
+        let far = crate::bots_reach::NodeSpawner::new(self.0.clone(), node, org, self.1.clone());
+        Arc::new(
+            far.with_poll(std::time::Duration::from_millis(1))
+                .with_limit(limit),
+        )
+    }
+
+    fn fleet(&self) -> Arc<dyn crate::bots_checks::Fleet> {
+        self.0.clone()
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_chat_an_older_machine_can_not_guard_goes_on_here_from_its_log_and_says_so() {
+    use crate::bots_reach::marks_tests::{answer, OldMachine};
+    let d = dir();
+    let (spawn, _) = held();
+    let ops = installed(&d.0, spawn);
+    let old = OldMachine::new(answer());
+    ops.bind_reach(Arc::new(OldReach(old.clone(), d.0.clone())));
+    let answer_here = vec![
+        BrainEvent::Accepted {
+            session: Some("s-here".into()),
+        },
+        BrainEvent::Text("Here.".into()),
+        BrainEvent::Done,
+    ];
+    let here = Arc::new(FakeSpawner::new(vec![answer_here; 4]));
+    ops.bind_spawner(here.clone());
+    let told: Arc<Mutex<Vec<runner::BotNotice>>> = Arc::default();
+    let sink = told.clone();
+    ops.bind_notify(Arc::new(move |n| sink.lock().expect("told").push(n)));
+    pin(&ops);
+    let say = |text: &'static str| {
+        let ops = ops.clone();
+        let args = json!({"bot": "assistant", "text": text, "wait": true});
+        within(20, move || ops.call(&app(), ops::BOTS_SAY, &args)).expect("say")
+    };
+    assert_eq!(say("one")["turn"]["reply"], "Hi.");
+    assert!(told.lock().expect("told").is_empty());
+    let next = say("two");
+    assert_eq!(next["turn"]["state"], "answered", "{next}");
+    assert_eq!(next["turn"]["reply"], "Here.");
+    assert_eq!(old.starts.lock().expect("starts").len(), 1);
+    let prompts = here.sent();
+    assert_eq!(prompts.len(), 1);
+    assert!(prompts[0].0.contains("Hi."), "{}", prompts[0].0);
+    assert_eq!(prompts[0].1, None);
+    let notices = || -> Vec<String> {
+        let told = told.lock().expect("told");
+        told.iter().map(|n| n.id.clone()).collect()
+    };
+    let notice = "bot-reach:personal/assistant:marks_unknown";
+    assert_eq!(notices(), [notice]);
+    for text in ["three", "four"] {
+        assert_eq!(say(text)["turn"]["reply"], "Here.");
+    }
+    let resumed: Vec<Option<String>> = here.sent().into_iter().map(|(_, s)| s).collect();
+    let known = Some("s-here".to_string());
+    assert_eq!(resumed, [None, known.clone(), known]);
+    assert_eq!(notices(), [notice], "once per chat");
+    let bot = Value::from_iter([("bot", "assistant")]);
+    ops.call(&app(), ops::BOTS_CHAT_NEW, &bot)
+        .expect("new chat");
+    assert_eq!(say("five")["turn"]["reply"], "Hi.");
+    assert_eq!(say("six")["turn"]["reply"], "Here.");
+    assert_eq!(notices(), [notice, notice], "again in the next chat");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_chat_on_a_member_machine_and_its_rebuild_here_get_the_owners_notes() {
+    use crate::bots_reach::marks_tests::{answer, OldMachine};
+    let d = dir();
+    let (spawn, _) = held();
+    let ops = installed(&d.0, spawn);
+    let old = OldMachine::new(answer());
+    ops.bind_reach(Arc::new(OldReach(old.clone(), d.0.clone())));
+    let here = Arc::new(FakeSpawner::new(vec![answer(); 2]));
+    ops.bind_spawner(here.clone());
+    ops.bind_notify(Arc::new(|_| {}));
+    pin(&ops);
+    let note = json!({"bot": "assistant", "text": "Drinks green tea", "core": "user"});
+    ops.call(&app(), ops::BOTS_MEMORY_APPLY, &note)
+        .expect("a note");
+    for text in ["one", "two"] {
+        let ops = ops.clone();
+        let args = json!({"bot": "assistant", "text": text, "wait": true});
+        within(20, move || ops.call(&app(), ops::BOTS_SAY, &args)).expect("say");
+    }
+    let far = old.starts.lock().expect("starts")[0]["prompt"].to_string();
+    assert!(far.contains("Drinks green tea"), "{far}");
+    let rebuilt = here.sent().remove(0).0;
+    assert!(rebuilt.contains("Drinks green tea"), "{rebuilt}");
+}

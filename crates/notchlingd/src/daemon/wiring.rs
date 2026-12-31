@@ -236,6 +236,10 @@ impl Ops {
 }
 
 impl Handler for Ops {
+    fn may_call(&self, caller: &Caller, op: &str) -> Result<(), ApiError> {
+        crate::bots_fence::check(caller, op)
+    }
+
     fn call_with_extras(
         &self,
         caller: &Caller,

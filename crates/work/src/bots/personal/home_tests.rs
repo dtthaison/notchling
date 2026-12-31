@@ -552,3 +552,22 @@ fn a_home_takes_only_an_organization_id() {
         Err(PersonalError::Home)
     );
 }
+
+#[test]
+fn a_synced_file_takes_the_place_of_the_old_one_only_once_it_is_on_the_disk() {
+    use super::home::{replace, write_synced};
+    let dir = temp_dir();
+    let path = dir.join("mark");
+    write_synced(&path, b"old").expect("write");
+    let full = replace(&path, b"newer", &|file| {
+        assert_eq!(file.metadata()?.len(), 5);
+        assert_eq!(std::fs::read(&path)?, b"old");
+        Err(std::io::ErrorKind::StorageFull.into())
+    });
+    assert_eq!(
+        full.expect_err("not on the disk").kind(),
+        std::io::ErrorKind::StorageFull
+    );
+    assert_eq!(std::fs::read(&path).expect("read"), b"old");
+    assert_eq!(std::fs::read_dir(&dir).expect("dir").count(), 1);
+}

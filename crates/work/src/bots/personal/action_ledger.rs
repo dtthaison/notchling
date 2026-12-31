@@ -721,7 +721,7 @@ pub fn decide_begin(
         Answer::AllowChat => {
             let chat = a.chat.clone().ok_or(ActionError::NoChat)?;
             let until = now.saturating_add(DAY_MS);
-            let g = new_grant(
+            let mut g = new_grant(
                 grant_id,
                 &a.tool,
                 a.class,
@@ -730,11 +730,12 @@ pub fn decide_begin(
                 Some(&chat),
                 now,
             )?;
+            g.marks = Some(a.marks().marks());
             grants.add(g.clone(), now)?;
             made = Some(g);
         }
         Answer::Always { target, until } => {
-            let g = new_grant(grant_id, &a.tool, a.class, target, *until, None, now)?;
+            let mut g = new_grant(grant_id, &a.tool, a.class, target, *until, None, now)?;
             let recipients = a.payload.recipients();
             if !super::actions::pattern_matches(&g.target, &a.target)
                 || !recipients
@@ -743,6 +744,7 @@ pub fn decide_begin(
             {
                 return Err(ActionError::Target);
             }
+            g.marks = Some(a.marks().marks());
             grants.add(g.clone(), now)?;
             made = Some(g);
         }

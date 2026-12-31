@@ -14,7 +14,7 @@ The owner asks about one thing only: answer that. The owner asks you to act: a b
 
 ## How
 
-1. Read the core notes and what the owner said in this conversation.
+1. Use the notes about the owner you were given at the start and what the owner said in this conversation.
 2. Pick at most five items that need the owner today, most urgent first.
 3. One line each: what it is, why today, what the owner might do.
 4. End with anything still open from earlier.

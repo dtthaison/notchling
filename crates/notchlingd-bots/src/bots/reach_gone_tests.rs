@@ -1,4 +1,4 @@
-use super::tests::{dir, gate_over, maker, open_gate, why, within};
+use super::tests::{dir, gate_over, link_with, maker, open_gate, why, within};
 use super::*;
 
 #[test]
@@ -37,6 +37,78 @@ fn a_member_run_with_a_dead_brain_answers_no_brain() {
         )
         .expect_err("dead brain");
     assert_eq!(why(&e), Some("no_brain"));
+}
+
+#[derive(Default)]
+struct Marked(Mutex<Vec<RunMarks>>);
+
+impl Spawner for Marked {
+    fn start(&self, req: &TurnRequest<'_>) -> Result<Box<dyn BrainRun>, String> {
+        lock(&self.0).push(req.guard.marks);
+        Err("seen".into())
+    }
+}
+
+#[test]
+fn a_run_on_another_machine_takes_its_sessions_mark_along() {
+    let d = dir();
+    let data = d.0.join("data");
+    let home = BotHome::new(&data, "personal", "assistant").expect("home");
+    home.lay_out().expect("lay out");
+    let brain = Arc::new(Marked::default());
+    let fleet = link_with(&d.0, brain.clone());
+    let spawner =
+        NodeSpawner::new(fleet.clone(), "m1", "personal", data).with_poll(Duration::from_millis(1));
+    let run = |marks: RunMarks| {
+        let guard = RunGuard {
+            turn: Some("t1"),
+            marks,
+        };
+        let mut run = spawner
+            .start(&TurnRequest {
+                bot: "assistant",
+                home: home.root(),
+                prompt: "x",
+                resume: Some("s1"),
+                config_hash: "h",
+                pick: None,
+                owner: true,
+                guard,
+            })
+            .expect("start");
+        while run.next().is_some() {}
+    };
+    let page = RunMarks {
+        private: false,
+        tainted: true,
+    };
+    for marks in [RunMarks::default(), page, RunMarks::GUARDED] {
+        run(marks);
+    }
+    let mut args =
+        json!({"organization": "personal", "bot": "assistant", "prompt": "x", "files": []});
+    for (job, marks) in [("b-1", None), ("b-2", Some(json!("odd")))] {
+        args["job"] = json!(job);
+        if let Some(marks) = marks {
+            args["marks"] = marks;
+        }
+        fleet
+            .member
+            .call(NODE_BOT_START, &args, "mac")
+            .expect("start");
+    }
+    let (clean, guarded) = (RunMarks::default(), RunMarks::GUARDED);
+    let seen = within(20, move || loop {
+        let seen = lock(&brain.0).clone();
+        if seen.len() == 5 {
+            return seen;
+        }
+        std::thread::yield_now();
+    });
+    assert_eq!(seen[..3], [clean, page, guarded]);
+    let mut last = seen[3..].to_vec();
+    last.sort_by_key(|marks| marks.tainted);
+    assert_eq!(last, [clean, guarded]);
 }
 
 #[test]

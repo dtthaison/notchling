@@ -5,8 +5,10 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use super::core_notes::CoreNotes;
 use super::def::MemoryCaps;
 use super::home::{hex, write_atomic, BotHome};
+use super::taint::RunMarks;
 
 pub const MAX_ENTRY_CHARS: usize = 300;
 pub const MEMORY_DIR: &str = "memory";
@@ -69,11 +71,17 @@ pub struct Entry {
     pub at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marks: Option<Vec<String>>,
 }
 
 impl Entry {
-    fn line(&self) -> String {
+    pub(super) fn line(&self) -> String {
         format!("- {} (from: {})", self.text, self.from.as_str())
+    }
+
+    pub fn approved_marks(&self) -> RunMarks {
+        RunMarks::from_marks(self.marks.as_deref().unwrap_or_default())
     }
 }
 
@@ -292,14 +300,14 @@ impl Memory {
         now: i64,
     ) -> Result<Written, MemError> {
         let outside = tainted || matches!(from, Source::Connector | Source::Channel);
-        self.write_as(core, text, from, outside, now)
+        self.write_as(core, text, (from, None), outside, now)
     }
 
     fn write_as(
         &mut self,
         core: Core,
         text: &str,
-        from: Source,
+        (from, marks): (Source, Option<Vec<String>>),
         outside: bool,
         now: i64,
     ) -> Result<Written, MemError> {
@@ -323,6 +331,7 @@ impl Memory {
             from,
             at: now,
             card: None,
+            marks,
         };
         if outside {
             self.store.staged.push(entry);
@@ -377,7 +386,9 @@ impl Memory {
             .position(|e| e.id == entry)
             .ok_or(MemError::NoChange)?;
         let e = self.store.staged[pos].clone();
-        let written = self.write_as(e.core, &e.text, e.from, false, now)?;
+        let unnoted = || (e.from != Source::Owner).then(RunMarks::unnoted);
+        let marks = e.marks.clone().or_else(unnoted);
+        let written = self.write_as(e.core, &e.text, (e.from, marks), false, now)?;
         if let Some(pos) = self.store.staged.iter().position(|s| s.id == entry) {
             self.store.staged.remove(pos);
         }
@@ -538,6 +549,15 @@ impl Memory {
         Ok(true)
     }
 
+    pub fn mark_staged(&mut self, entry: &str, marks: Vec<String>) -> Result<bool, MemError> {
+        let Some(e) = self.store.staged.iter_mut().find(|e| e.id == entry) else {
+            return Ok(false);
+        };
+        e.marks = Some(marks);
+        self.save()?;
+        Ok(true)
+    }
+
     pub fn sweep_staged(&mut self, live: impl Fn(&str) -> bool) -> Result<Vec<String>, MemError> {
         let gone: Vec<String> = self
             .store
@@ -605,12 +625,18 @@ impl Memory {
         Ok(n)
     }
 
-    pub fn snapshot(&mut self) -> Result<String, MemError> {
-        self.reconcile()?;
-        Ok(format!(
-            "## Notes about the owner\n{}\n## Notes\n{}",
-            self.render(Core::User),
-            self.render(Core::Memory)
-        ))
+    pub fn core_notes(&self) -> CoreNotes {
+        let mut given = Vec::new();
+        for core in [Core::User, Core::Memory] {
+            let mut left = core.cap(&self.caps);
+            let of_core = self.store.entries.iter().filter(|e| e.core == core);
+            let newest = of_core.rev().map_while(|e| {
+                left = left.checked_sub(e.text.chars().count())?;
+                Some(e.clone())
+            });
+            let newest: Vec<Entry> = newest.collect();
+            given.extend(newest.into_iter().rev());
+        }
+        CoreNotes::new(given)
     }
 }

@@ -27,7 +27,7 @@ pub(crate) struct Maker {
     pub(crate) picks: Mutex<Vec<String>>,
 }
 
-struct Script(VecDeque<BrainEvent>);
+pub(super) struct Script(pub(super) VecDeque<BrainEvent>);
 
 impl BrainRun for Script {
     fn next(&mut self) -> Option<BrainEvent> {
@@ -184,6 +184,7 @@ fn ran(spawner: NodeSpawner, home: &BotHome, pick: Option<Choice>) -> Vec<BrainE
                 config_hash: "h",
                 pick: pick.as_ref(),
                 owner: true,
+                guard: Default::default(),
             })
             .expect("start");
         drain(run)
@@ -293,6 +294,7 @@ fn a_member_that_drops_off_mid_run_ends_the_turn_as_lost() {
             config_hash: "h",
             pick: None,
             owner: false,
+            guard: Default::default(),
         })
         .expect("start");
     fleet.down.store(true, Ordering::SeqCst);
@@ -407,7 +409,7 @@ pub(crate) fn slow() -> Arc<Slow> {
     })
 }
 
-struct Crash;
+pub(super) struct Crash;
 
 struct CrashRun;
 
@@ -432,6 +434,7 @@ fn turn<'a>(home: &'a BotHome, pick: Option<&'a Choice>) -> TurnRequest<'a> {
         config_hash: "h",
         pick,
         owner: true,
+        guard: Default::default(),
     }
 }
 
@@ -615,12 +618,11 @@ fn a_member_job_that_panics_reports_a_failure() {
     let fleet = link_with(&d.0, Arc::new(Crash));
     let spawner =
         NodeSpawner::new(fleet.clone(), "m1", "personal", data).with_poll(Duration::from_millis(5));
-    assert_eq!(
-        ran(spawner, &home, None),
-        vec![BrainEvent::Failed {
-            reason: "crashed".into()
-        }]
-    );
+    let read = BrainEvent::Marks(RunMarks::OUTSIDE);
+    let failed = BrainEvent::Failed {
+        reason: "crashed".into(),
+    };
+    assert_eq!(ran(spawner, &home, None), [read, failed]);
     assert_eq!(homes_left(&d), 0);
 }
 

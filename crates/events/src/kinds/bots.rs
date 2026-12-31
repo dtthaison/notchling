@@ -118,6 +118,15 @@ log_choice! {
     }
 }
 
+log_choice! {
+    pub enum GuardStep {
+        StartRefused = "start_refused",
+        TextWithheld = "text_withheld",
+        SessionUnmarked = "session_unmarked",
+        CleanUpFailed = "clean_up_failed",
+    }
+}
+
 kinds! {
     group: Group::Agents,
     BotsStep = "bots.step", kv 1 {
@@ -193,6 +202,22 @@ kinds! {
             kind: CheckKind,
             state: CheckState,
             attempt: Count,
+        }
+    }
+    BotGuard = "bot.guard", kv 1 {
+        title: "Assistant Guard Errors",
+        records: "Records that the mark of an assistant's session could not be saved or cleaned up, and what Notchling did instead. No text and no name is recorded.",
+        why: "Shows why an assistant's turn or read was refused when Notchling could not write its data folder.",
+        default: On,
+        lock: Lock::Toggle,
+        sinks: ACTIVITY | DIAG,
+        durability: Durability::Push,
+        level: Level::Warn,
+        emitters: &[Proc::Daemon],
+        agents_read: AgentsRead::No,
+        keep_days: 30,
+        fields {
+            step: GuardStep,
         }
     }
 }

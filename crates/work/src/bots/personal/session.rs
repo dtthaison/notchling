@@ -54,7 +54,7 @@ impl Conversation {
             .iter()
             .map(|t| t.id.clone())
             .collect();
-        let text = std::fs::read_to_string(&self.path).unwrap_or_default();
+        let text = super::turns::read_log(&self.path).unwrap_or_default();
         let mut kept = String::new();
         for line in text.lines() {
             let gone = serde_json::from_str::<serde_json::Value>(line)
@@ -107,7 +107,7 @@ impl Conversation {
         (start, last_end)
     }
 
-    fn prior(&self, turn: &Turn) -> &[Turn] {
+    pub(super) fn prior(&self, turn: &Turn) -> &[Turn] {
         let idx = self
             .turns
             .iter()
@@ -138,6 +138,10 @@ impl Conversation {
             }
             _ => plan,
         }
+    }
+
+    pub fn plan_afresh(&self, turn: &Turn, window: Option<u64>) -> SessionPlan {
+        rebuild(self.prior(turn), turn, budget_of(window), REBUILT_NOTE)
     }
 
     pub fn plan(&self, turn: &Turn, budget: usize) -> SessionPlan {
@@ -193,7 +197,7 @@ impl Conversation {
         if plain.is_empty() {
             return Ok(gone);
         }
-        let text = std::fs::read_to_string(&self.path).unwrap_or_default();
+        let text = super::turns::read_log(&self.path).unwrap_or_default();
         let mut kept = String::new();
         let mut done: std::collections::HashSet<String> = std::collections::HashSet::new();
         for line in text.lines() {
@@ -237,7 +241,7 @@ impl Conversation {
         let mut t = self.get(id).cloned().ok_or(TurnError::NotFound)?;
         t.media = media.to_vec();
         t.sent = super::media::with_markers(&t.sent, bot, media);
-        self.save(t.clone())?;
+        self.note(t.clone());
         Ok(t)
     }
 
@@ -258,7 +262,7 @@ impl Conversation {
             Some((_, None)) => t.back = true,
             None => {}
         }
-        self.save(t.clone())?;
+        self.note(t.clone());
         Ok(t)
     }
 
@@ -268,7 +272,7 @@ impl Conversation {
         t.pick = Some(pick.clone());
         t.back = false;
         t.note = None;
-        self.save(t.clone())?;
+        self.note(t.clone());
         Ok(t)
     }
 

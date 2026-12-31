@@ -14,7 +14,7 @@ The owner is writing to you: answer them, and use the brief skill if they ask fo
 
 ## How
 
-1. Read the core notes for the owner's city, work and the topics they follow.
+1. Take the owner's city, work and the topics they follow from the notes you were given at the start.
 2. Search the web for today's weather where the owner is and for news on those topics. Use only what you fetched.
 3. Pick at most five items, most useful first. One line each, with the link you read it at.
 4. End with one line on anything from the notes that is due today.

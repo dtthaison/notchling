@@ -1,12 +1,15 @@
 use crate::bots_broker::{Broker, BrokerError, RunCtx};
 use crate::contract;
+use notchling_events::kinds::bots::GuardStep;
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode};
 use notchling_work::bots::personal::gateway::{self, Upstream};
 use notchling_work::bots::personal::secrets::Initiator;
-use notchling_work::bots::personal::taint::RunMarks;
+use notchling_work::bots::personal::session_marks::SessionMarks;
+use notchling_work::bots::personal::taint::{RunMarks, GUARD_NO_TOOL, GUARD_UNSAVED};
+use notchling_work::bots::personal::turns::RunGuard;
 use serde_json::{json, Value};
-use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::io::{self, BufRead, Write};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -16,35 +19,27 @@ pub const GATEWAY_TIMEOUT: Duration = Duration::from_secs(90);
 pub const BRAIN_UNSUPPORTED: &str = "connector_brain_unsupported";
 pub use notchling_work::bots::personal::gateway::GATEWAY_TOOL;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TurnMark {
+    pub token: u64,
     pub initiator: Initiator,
     pub confined: bool,
     pub brain: Option<u32>,
     pub marks: RunMarks,
-    pub fresh: bool,
+    pub(crate) turn: Option<String>,
+    pub(crate) resume: Option<String>,
 }
 
-impl Default for TurnMark {
-    fn default() -> TurnMark {
-        TurnMark {
-            initiator: Initiator::Routine,
-            confined: false,
-            brain: None,
-            marks: RunMarks::default(),
-            fresh: false,
-        }
-    }
+#[derive(Clone, Copy, Debug)]
+pub struct TurnStart<'a> {
+    pub token: u64,
+    pub owner: bool,
+    pub tool: &'a str,
+    pub resume: Option<&'a str>,
+    pub guard: RunGuard<'a>,
 }
 
-fn merged(a: RunMarks, b: RunMarks) -> RunMarks {
-    RunMarks {
-        private: a.private || b.private,
-        tainted: a.tainted || b.tainted,
-    }
-}
-
-pub fn bot_of_home(home: &std::path::Path) -> Option<(String, String)> {
+pub fn bot_of_home(home: &Path) -> Option<(String, String)> {
     let bot = home.file_name()?.to_str()?.to_string();
     let organization = home.parent()?.file_name()?.to_str()?.to_string();
     Some((organization, bot))
@@ -59,120 +54,150 @@ fn not_a_bot_run() -> ApiError {
 }
 
 impl Broker {
-    pub fn begin_turn(&self, home: &std::path::Path, owner: bool, tool: &str, resumed: bool) {
-        let Some(key) = bot_of_home(home) else {
-            return;
+    pub fn begin_turn(&self, home: &Path, start: TurnStart<'_>) -> Result<(), BrokerError> {
+        let marks = start.guard.marks;
+        let Some((organization, bot)) = bot_of_home(home) else {
+            if marks.is_clean() {
+                return Ok(());
+            }
+            return Err(self.guard_unsaved(GuardStep::StartRefused));
         };
         let mark = TurnMark {
-            initiator: if owner {
+            token: start.token,
+            initiator: if start.owner {
                 Initiator::Owner
             } else {
                 Initiator::Routine
             },
-            confined: tool == GATEWAY_TOOL,
+            confined: start.tool == GATEWAY_TOOL,
             brain: None,
-            marks: RunMarks::default(),
-            fresh: !resumed,
+            marks,
+            turn: start.guard.turn.map(String::from),
+            resume: start.resume.map(String::from),
         };
         let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
-        turns.insert(key, mark);
+        if marks.is_clean() && !mark.confined {
+            self.drop_gate(&organization, &bot);
+        } else if self
+            .write_gate(&organization, &bot, (&mark, marks))
+            .and_then(|_| self.forget_web(&organization, &bot))
+            .is_err()
+        {
+            drop(turns);
+            return Err(self.guard_unsaved(GuardStep::StartRefused));
+        }
+        turns.insert((organization, bot), mark);
+        Ok(())
     }
 
-    pub fn brain_started(&self, home: &std::path::Path, pid: u32) {
+    pub fn brain_started(&self, home: &Path, token: u64, pid: u32) {
         let Some(key) = bot_of_home(home) else {
             return;
         };
         let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(mark) = turns.get_mut(&key) {
+        if let Some(mark) = turns.get_mut(&key).filter(|t| t.token == token) {
             mark.brain = Some(pid);
         }
     }
 
-    pub fn end_turn(&self, home: &std::path::Path, opened: bool) {
-        let Some((organization, bot)) = bot_of_home(home) else {
+    pub fn end_turn(&self, home: &Path, token: u64) {
+        let Some(key) = bot_of_home(home) else {
             return;
         };
-        let key = (organization.clone(), bot.clone());
         let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
-        let ended = turns.remove(&key);
-        self.drop_gate(&organization, &bot);
-        if ended.is_some_and(|t| t.fresh && opened && !t.marks.tainted) {
-            self.forget_taint(&organization, &bot);
+        if turns.get(&key).is_some_and(|t| t.token == token) {
+            turns.remove(&key);
+            self.drop_gate(&key.0, &key.1);
         }
         drop(turns);
         let mut runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
-        runs.retain(|_, run| run.organization != organization || run.bot != bot);
+        runs.retain(|_, run| run.token != token || run.organization != key.0 || run.bot != key.1);
+    }
+
+    pub(crate) fn marks_read(&self, home: &Path, token: u64) -> RunMarks {
+        bot_of_home(home)
+            .and_then(|(organization, bot)| self.turn_of(&organization, &bot))
+            .filter(|turn| turn.token == token)
+            .map(|turn| turn.marks)
+            .unwrap_or_default()
     }
 
     pub(crate) fn turn_marks(&self, organization: &str, bot: &str) -> RunMarks {
-        let turn = self.turn_of(organization, bot).unwrap_or_default();
-        self.marks_in(&turn, organization, bot)
+        self.turn_of(organization, bot)
+            .map(|turn| turn.marks)
+            .unwrap_or_default()
     }
 
-    fn marks_in(&self, turn: &TurnMark, organization: &str, bot: &str) -> RunMarks {
-        let carried = !turn.fresh && self.carried_taint(organization, bot);
-        RunMarks {
-            tainted: turn.marks.tainted || carried,
-            ..turn.marks
-        }
-    }
-
-    fn keep_marks(&self, organization: &str, bot: &str, marks: RunMarks) {
+    fn keep_marks(
+        &self,
+        organization: &str,
+        bot: &str,
+        token: u64,
+        marks: RunMarks,
+    ) -> Result<(), BrokerError> {
         let key = (organization.to_string(), bot.to_string());
         let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(turn) = turns.get_mut(&key) {
-            turn.marks = merged(turn.marks, marks);
-            let gate = self.marks_in(turn, organization, bot);
-            self.write_gate(organization, bot, gate);
-        }
-        drop(turns);
-        if marks.tainted {
-            self.keep_taint(organization, bot);
-        }
-    }
-
-    fn taint_path(&self, organization: &str, bot: &str) -> Option<PathBuf> {
-        let bots = self.book_path().parent()?;
-        Some(bots.join("tainted").join(organization).join(bot))
-    }
-
-    fn keep_taint(&self, organization: &str, bot: &str) {
-        let mut carried = self.carried.lock().unwrap_or_else(|e| e.into_inner());
-        carried.insert((organization.to_string(), bot.to_string()));
-        drop(carried);
-        let Some(path) = self.taint_path(organization, bot) else {
-            return;
+        let Some(turn) = turns.get_mut(&key).filter(|t| t.token == token) else {
+            return Err(BrokerError::of(NOT_A_BOT_RUN));
         };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        let web = self.web_marks(organization, bot);
+        let all = turn.marks.and(marks).and(web);
+        if all == turn.marks {
+            if !all.is_clean() {
+                let _ = self.write_gate(organization, bot, (turn, all));
+            }
+            return Ok(());
         }
-        let _ = std::fs::write(path, "");
+        let saved = self
+            .save_marks(organization, bot, turn, all)
+            .and_then(|_| self.write_gate(organization, bot, (turn, all)));
+        if saved.is_err() {
+            drop(turns);
+            return Err(self.guard_unsaved(GuardStep::TextWithheld));
+        }
+        turn.marks = all;
+        Ok(())
     }
 
-    fn forget_taint(&self, organization: &str, bot: &str) {
-        let mut carried = self.carried.lock().unwrap_or_else(|e| e.into_inner());
-        carried.remove(&(organization.to_string(), bot.to_string()));
-        drop(carried);
-        if let Some(path) = self.taint_path(organization, bot) {
-            let _ = std::fs::remove_file(path);
+    fn save_marks(
+        &self,
+        organization: &str,
+        bot: &str,
+        turn: &TurnMark,
+        marks: RunMarks,
+    ) -> io::Result<()> {
+        let Some(id) = &turn.turn else {
+            return Ok(());
+        };
+        let bots = self.book_path().parent().ok_or(io::ErrorKind::NotFound)?;
+        SessionMarks::new(bots, organization, bot).start(id, turn.resume.as_deref(), marks)
+    }
+
+    pub(crate) fn text_given(
+        &self,
+        organization: &str,
+        bot: &str,
+        marks: RunMarks,
+    ) -> Result<(), BrokerError> {
+        if marks.is_clean() {
+            return Ok(());
         }
+        let Some(turn) = self.turn_of(organization, bot) else {
+            return Err(self.guard_unsaved(GuardStep::TextWithheld));
+        };
+        if marks.private && !turn.confined {
+            return Err(BrokerError::of(GUARD_NO_TOOL));
+        }
+        self.keep_marks(organization, bot, turn.token, marks)
     }
 
     pub fn turn_of(&self, organization: &str, bot: &str) -> Option<TurnMark> {
         let turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
-        turns
+        let mut turn = turns
             .get(&(organization.to_string(), bot.to_string()))
-            .copied()
-    }
-
-    pub fn carried_taint(&self, organization: &str, bot: &str) -> bool {
-        let carried = self.carried.lock().unwrap_or_else(|e| e.into_inner());
-        if carried.contains(&(organization.to_string(), bot.to_string())) {
-            return true;
-        }
-        drop(carried);
-        self.taint_path(organization, bot)
-            .is_some_and(|path| path.try_exists().unwrap_or(true))
+            .cloned()?;
+        turn.marks = turn.marks.and(self.web_marks(organization, bot));
+        Some(turn)
     }
 
     pub fn granted_of(&self, organization: &str, bot: &str) -> Vec<String> {
@@ -201,25 +226,30 @@ impl Broker {
         arguments: Value,
     ) -> Result<Value, BrokerError> {
         self.settle_own(organization, bot);
-        let turn = self.turn_of(organization, bot).ok_or(BrokerError {
-            code: NOT_A_BOT_RUN,
-        })?;
+        let turn = self
+            .turn_of(organization, bot)
+            .ok_or(BrokerError::of(NOT_A_BOT_RUN))?;
         if !turn.confined {
-            return Err(BrokerError {
-                code: BRAIN_UNSUPPORTED,
-            });
+            return Err(BrokerError::of(BRAIN_UNSUPPORTED));
         }
         let granted = self.granted_of(organization, bot);
-        let run = self.run_for(pid, organization, bot, turn.initiator, &granted);
+        let run = self.run_for(pid, organization, bot, &turn, &granted);
         let mut ctx = run.ctx.lock().unwrap_or_else(|e| e.into_inner());
         ctx.granted = granted;
-        ctx.marks = merged(ctx.marks, self.turn_marks(organization, bot));
+        let known = ctx.marks.and(self.turn_marks(organization, bot));
+        ctx.marks = known;
         let before = ctx.hits.clone();
-        let out = self.call(&mut ctx, connector, tool, arguments);
+        let out = self
+            .call(&mut ctx, connector, tool, arguments)
+            .and_then(|text| {
+                self.keep_marks(organization, bot, turn.token, ctx.marks)?;
+                Ok(text)
+            });
+        if out.is_err() {
+            ctx.marks = known;
+        }
         let fresh: Vec<String> = ctx.hits.difference(&before).cloned().collect();
-        let marks = ctx.marks;
         drop(ctx);
-        self.keep_marks(organization, bot, marks);
         if !fresh.is_empty() {
             self.tell_leaks(bot, connector, &fresh);
         }
@@ -231,11 +261,11 @@ impl Broker {
         pid: u32,
         organization: &str,
         bot: &str,
-        initiator: Initiator,
+        turn: &TurnMark,
         granted: &[String],
     ) -> Arc<GatewayRun> {
         let same = |r: &GatewayRun| {
-            r.organization == organization && r.bot == bot && r.initiator == initiator
+            r.organization == organization && r.bot == bot && r.token == turn.token
         };
         {
             let runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
@@ -247,13 +277,13 @@ impl Broker {
             &format!("gateway-{pid}"),
             organization,
             bot,
-            initiator,
+            turn.initiator,
             granted.to_vec(),
         );
         let opened = Arc::new(GatewayRun {
             organization: organization.to_string(),
             bot: bot.to_string(),
-            initiator,
+            token: turn.token,
             opened: ctx.opened,
             ctx: Mutex::new(ctx),
         });
@@ -275,7 +305,7 @@ impl Broker {
 pub struct GatewayRun {
     pub organization: String,
     pub bot: String,
-    pub initiator: Initiator,
+    pub token: u64,
     pub opened: u64,
     pub ctx: Mutex<RunCtx>,
 }
@@ -301,10 +331,15 @@ pub fn call_op(broker: &Broker, caller: &Caller, args: &Value) -> Result<Value, 
     broker
         .gateway_call(pid, &organization, &bot, connector, tool, arguments)
         .map(|result| json!({"result": result}))
-        .map_err(|e| {
-            ApiError::new(ErrorCode::Forbidden, "The connector call was refused.")
-                .with_reason(e.code)
-        })
+        .map_err(|e| withheld(e.code))
+}
+
+pub(crate) fn withheld(code: &'static str) -> ApiError {
+    let text = match code {
+        GUARD_UNSAVED => notchling_locale::bots::assistant_guard_text_withheld(),
+        _ => "The connector call was refused.",
+    };
+    ApiError::new(ErrorCode::Forbidden, text).with_reason(code)
 }
 
 struct Daemon;
