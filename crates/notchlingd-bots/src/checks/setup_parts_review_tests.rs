@@ -617,9 +617,14 @@ fn restart_with_started_row_and_no_job_row_recovers_with_and_without_branch() {
         args["consentId"] = json!(id);
         args["parts"] = json!(["job:rust.rustfmt"]);
         r.acting.store(false, Ordering::SeqCst);
-        r.asks
-            .call(&app_caller(), ops::CHECKS_SETUP_APPLY, &args)
-            .expect("apply");
+        crate::cited::Cited::apply(
+            &*r.asks,
+            &app_caller(),
+            ops::CHECKS_SETUP_APPLY,
+            &args,
+            &|_| panic!("the card itself applies"),
+        )
+        .expect("apply");
         assert_eq!(builder.gate.entered(), 0);
 
         let queue_file = r.data.join("checks/setup_queue.json");
