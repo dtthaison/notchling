@@ -232,12 +232,12 @@ impl ChecksOps {
                 None => return self.wait_again(store, trees, ended),
             }
         }
-        let (refused, queued) = (ended.refused, ended.queued);
+        let refused = ended.refused;
         let _ = self.save_end(store, trees, ended);
-        if !refused {
-            self.after_job_ended(&project, &job.id, queued);
-        } else if queued {
+        if refused {
             self.note_job_setup(&project, &job.id);
+        } else {
+            self.after_job_ended(&project, &job.id);
         }
     }
 
@@ -268,6 +268,7 @@ impl ChecksOps {
     pub fn sweep_upgrades(&self) {
         caught(|| self.judge_again());
         caught(|| self.resume_setup_queues());
+        caught(|| self.note_setup_ends());
     }
 
     fn judge_again(&self) {

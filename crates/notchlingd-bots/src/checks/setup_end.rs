@@ -3,11 +3,12 @@ use super::setup_queue::QueuedJob;
 use crate::checks_mistakes::short_name;
 use crate::checks_ops::ChecksOps;
 use notchling_engine::consent::{Consent, State as ConsentState, CHECKS_SETUP};
-use notchling_engine::inbox::{Action, ActionId, Item, Kind, CHECKS_SETUP_ID_PREFIX};
+use notchling_engine::inbox::{Action, ActionId, Item, Kind, State, CHECKS_SETUP_ID_PREFIX};
 use notchling_locale as t;
 use notchling_work::bots::verify::plain;
-use notchling_work::checks::upgrades::{job, JobState, Row};
+use notchling_work::checks::upgrades::{branch_for, job, JobState, Row};
 use serde_json::{json, Value};
+use std::path::{Path, MAIN_SEPARATOR};
 use std::sync::Weak;
 
 const REASON_CHARS: usize = 200;
@@ -91,7 +92,12 @@ impl Setup {
 
     pub(crate) fn json(&self) -> Value {
         let jobs: Vec<Value> = self.jobs.iter().map(SetupJob::json).collect();
-        json!({"consentId": self.consent_id, "ended": self.ended(), "jobs": jobs})
+        json!({
+            "consentId": self.consent_id,
+            "project": self.project,
+            "ended": self.ended(),
+            "jobs": jobs,
+        })
     }
 
     fn notice(&self, id: String, now_ms: i64) -> Item {
@@ -116,7 +122,7 @@ impl Setup {
                 label: t::inbox::decided_done().to_string(),
                 primary: false,
             }],
-            needs_you: self.needs_user().then_some(true),
+            needs_you: Some(self.needs_user()),
             ..Default::default()
         }
     }
@@ -137,9 +143,57 @@ fn ticked(card: &Consent) -> Vec<&str> {
         .collect()
 }
 
-fn reason(text: &str) -> Option<String> {
-    let last = text.lines().rev().find(|line| !line.trim().is_empty())?;
-    Some(plain(&crate::search_redact::mask(last), REASON_CHARS)).filter(|s| !s.is_empty())
+fn named_shortly(text: &str, folder: &str, name: &str) -> String {
+    let folder = folder.trim_end_matches(MAIN_SEPARATOR);
+    if folder.is_empty() {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(folder) {
+        let after = &rest[at + folder.len()..];
+        let longer = after.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-'));
+        out.push_str(&rest[..at]);
+        out.push_str(if longer { folder } else { name });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn masked_around(text: &str, branch: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(branch) {
+        let mut end = at + branch.len();
+        if let Some(stamp) = rest[end..].strip_prefix('-') {
+            let digits = stamp.bytes().take_while(u8::is_ascii_digit).count();
+            end += if digits > 0 { digits + 1 } else { 0 };
+        }
+        out.push_str(&crate::search_redact::mask(&rest[..at]));
+        out.push_str(&rest[at..end]);
+        rest = &rest[end..];
+    }
+    out.push_str(&crate::search_redact::mask(rest));
+    out
+}
+
+struct Words<'a> {
+    project: &'a str,
+    home: Option<&'a Path>,
+    branch: String,
+}
+
+impl Words<'_> {
+    fn reason(&self, text: &str) -> Option<String> {
+        let last = text.lines().rev().find(|line| !line.trim().is_empty())?;
+        let mut short = named_shortly(last, self.project, short_name(self.project));
+        if let Some(home) = self.home {
+            short = named_shortly(&short, &home.display().to_string(), "~");
+        }
+        let masked = masked_around(&short, &self.branch);
+        Some(plain(&masked, REASON_CHARS)).filter(|s| !s.is_empty())
+    }
 }
 
 fn refused_on_card<'a>(card: &'a Consent, job_id: &str) -> Option<(&'static str, &'a Value)> {
@@ -154,11 +208,36 @@ fn refused_on_card<'a>(card: &'a Consent, job_id: &str) -> Option<(&'static str,
         })
 }
 
+fn ran_as(job_id: &str, row: &Row, words: &Words) -> SetupJob {
+    let refused = row.state == JobState::Failed && row.unread.is_none() && row.error.is_some();
+    let put_aside = matches!(row.state, JobState::Asked | JobState::Declined);
+    let built = row.builder.as_ref().filter(|_| !refused && !put_aside);
+    let why = built.and_then(|b| b.error.as_deref());
+    let error = match row.state {
+        JobState::Failed => row.error.as_deref().or(why),
+        JobState::Unfilled => why,
+        _ => None,
+    };
+    SetupJob {
+        over: row.state != JobState::Running && !row.to_judge(),
+        ran: built.is_some(),
+        branch: built.map(|b| b.branch.clone()),
+        error: error.and_then(|e| words.reason(e)),
+        ..SetupJob::unbuilt(job_id, row.state.as_str())
+    }
+}
+
+fn unmarked_run_since(row: &Row, used_ms: Option<i64>) -> bool {
+    let run = row.builder.as_ref().zip(used_ms);
+    row.setup.is_none() && run.is_some_and(|(builder, used)| builder.started_ms >= used)
+}
+
 fn standing(
     card: &Consent,
     job_id: &str,
     queued: Option<&QueuedJob>,
     row: Option<&Row>,
+    words: &Words,
 ) -> SetupJob {
     if let Some(queued) = queued {
         let running = row.filter(|r| r.state == JobState::Running);
@@ -171,31 +250,16 @@ fn standing(
             over: false,
             ran: branch.is_some(),
             branch,
-            error: queued.error.as_deref().and_then(reason),
+            error: queued.error.as_deref().and_then(|e| words.reason(e)),
             ..SetupJob::unbuilt(job_id, state)
         };
     }
     if let Some(row) = row.filter(|r| r.setup.as_deref() == Some(card.id.as_str())) {
-        let refused = row.state == JobState::Failed && row.unread.is_none() && row.error.is_some();
-        let put_aside = matches!(row.state, JobState::Asked | JobState::Declined);
-        let built = row.builder.as_ref().filter(|_| !refused && !put_aside);
-        let why = built.and_then(|b| b.error.as_deref());
-        let error = match row.state {
-            JobState::Failed => row.error.as_deref().or(why),
-            JobState::Unfilled => why,
-            _ => None,
-        };
-        return SetupJob {
-            over: row.state != JobState::Running && !row.to_judge(),
-            ran: built.is_some(),
-            branch: built.map(|b| b.branch.clone()),
-            error: error.and_then(reason),
-            ..SetupJob::unbuilt(job_id, row.state.as_str())
-        };
+        return ran_as(job_id, row, words);
     }
     if let Some((state, part)) = refused_on_card(card, job_id) {
         return SetupJob {
-            error: part["error"].as_str().and_then(reason),
+            error: part["error"].as_str().and_then(|e| words.reason(e)),
             ..SetupJob::unbuilt(job_id, state)
         };
     }
@@ -203,6 +267,12 @@ fn standing(
         return SetupJob {
             over: false,
             ..SetupJob::unbuilt(job_id, "waiting")
+        };
+    }
+    if let Some(row) = row.filter(|r| unmarked_run_since(r, card.used_ms)) {
+        return SetupJob {
+            ran: false,
+            ..ran_as(job_id, row, words)
         };
     }
     match row.and_then(|r| r.setup.as_ref()) {
@@ -240,7 +310,12 @@ impl ChecksOps {
                         .iter()
                         .find(|q| q.project == project && q.job == id && q.consent_id == card.id);
                     let row = rows.iter().find(|r| r.project == project && r.job == id);
-                    standing(card, id, queued, row)
+                    let words = Words {
+                        project,
+                        home: self.sets.home.as_deref(),
+                        branch: branch_for(id),
+                    };
+                    standing(card, id, queued, row, &words)
                 })
                 .collect();
             (!jobs.is_empty()).then(|| Setup {
@@ -253,23 +328,45 @@ impl ChecksOps {
     }
 
     pub(crate) fn note_setup_end(&self, consent_id: &str) {
-        let Some(inbox) = self.gate.inbox.get() else {
-            return;
-        };
-        let id = format!("{CHECKS_SETUP_ID_PREFIX}{consent_id}");
-        if inbox.own_item(&id).is_some() {
-            return;
-        }
         let Ok(setups) = self.setups(None) else {
             return;
         };
-        let ended = setups
-            .into_iter()
-            .find(|s| s.consent_id == consent_id)
-            .filter(|s| s.ended() && s.jobs.iter().any(|j| j.ran));
-        if let Some(setup) = ended {
-            inbox.raise(setup.notice(id, (self.clock)()), None);
+        if let Some(setup) = setups.iter().find(|s| s.consent_id == consent_id) {
+            self.tell_setup(setup);
         }
+    }
+
+    pub(crate) fn note_setup_ends(&self) {
+        for setup in self.setups(None).unwrap_or_default() {
+            self.tell_setup(&setup);
+        }
+    }
+
+    fn tell_setup(&self, setup: &Setup) {
+        let Some(inbox) = self.gate.inbox.get() else {
+            return;
+        };
+        if !setup.ended() {
+            return;
+        }
+        let id = format!("{CHECKS_SETUP_ID_PREFIX}{}", setup.consent_id);
+        let told = inbox.own_item(&id);
+        let mut notice = setup.notice(id, (self.clock)());
+        match told {
+            None if !setup.jobs.iter().any(|j| j.ran) => return,
+            None => {}
+            Some(told) => {
+                let same = told.title == notice.title
+                    && told.detail == notice.detail
+                    && told.needs_you == notice.needs_you;
+                if told.state != State::Open || same {
+                    return;
+                }
+                notice.created_ms = told.created_ms;
+                notice.seen = told.seen;
+            }
+        }
+        inbox.raise(notice, None);
     }
 
     pub(crate) fn note_job_setup(&self, project: &str, job_id: &str) {

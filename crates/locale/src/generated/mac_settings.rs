@@ -4367,12 +4367,12 @@ pub mod words {
             crate::format(Text(0x730d1f59), &[Arg::Str(card)])
         }
 
-        pub fn checks_upgrades_setup_ended(jobs: impl Into<Num>, id: &str, ready: &str) -> String {
-            crate::format(Text(0x7517c795), &[Arg::Num(jobs.into()), Arg::Str(id), Arg::Str(ready)])
+        pub fn checks_upgrades_setup_ended(jobs: impl Into<Num>, id: &str, project: &str, ready: &str) -> String {
+            crate::format(Text(0x7517c795), &[Arg::Num(jobs.into()), Arg::Str(id), Arg::Str(project), Arg::Str(ready)])
         }
 
-        pub fn checks_upgrades_setup_working(jobs: impl Into<Num>, id: &str, ready: &str) -> String {
-            crate::format(Text(0x70ecd59e), &[Arg::Num(jobs.into()), Arg::Str(id), Arg::Str(ready)])
+        pub fn checks_upgrades_setup_working(jobs: impl Into<Num>, id: &str, project: &str, ready: &str) -> String {
+            crate::format(Text(0x70ecd59e), &[Arg::Num(jobs.into()), Arg::Str(id), Arg::Str(project), Arg::Str(ready)])
         }
 
         pub const CHECKS_SETS_NONE: Text = Text(0xdd156425);
@@ -5813,8 +5813,8 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-pull", Body::Parts(&[Part::Lit("Pull request #"), Part::Str(0)])),
         ("settings-checks-upgrades-open-pull", Body::Plain("Open Pull Request")),
         ("settings-checks-upgrades-card", Body::Parts(&[Part::Lit("Card: "), Part::Str(0)])),
-        ("settings-checks-upgrades-setup-ended", Body::Plural(0, &[(Cat::One, &[Part::Lit("Setup "), Part::Str(1), Part::Lit(": finished, "), Part::Str(2), Part::Lit(" of "), Part::Int(0), Part::Lit(" job ready")]), (Cat::Other, &[Part::Lit("Setup "), Part::Str(1), Part::Lit(": finished, "), Part::Str(2), Part::Lit(" of "), Part::Int(0), Part::Lit(" jobs ready")])])),
-        ("settings-checks-upgrades-setup-working", Body::Plural(0, &[(Cat::One, &[Part::Lit("Setup "), Part::Str(1), Part::Lit(": not finished, "), Part::Str(2), Part::Lit(" of "), Part::Int(0), Part::Lit(" job ready")]), (Cat::Other, &[Part::Lit("Setup "), Part::Str(1), Part::Lit(": not finished, "), Part::Str(2), Part::Lit(" of "), Part::Int(0), Part::Lit(" jobs ready")])])),
+        ("settings-checks-upgrades-setup-ended", Body::Plural(0, &[(Cat::One, &[Part::Lit("Setup "), Part::Str(1), Part::Lit(" ("), Part::Str(2), Part::Lit("): finished, "), Part::Str(3), Part::Lit(" of "), Part::Int(0), Part::Lit(" job ready")]), (Cat::Other, &[Part::Lit("Setup "), Part::Str(1), Part::Lit(" ("), Part::Str(2), Part::Lit("): finished, "), Part::Str(3), Part::Lit(" of "), Part::Int(0), Part::Lit(" jobs ready")])])),
+        ("settings-checks-upgrades-setup-working", Body::Plural(0, &[(Cat::One, &[Part::Lit("Setup "), Part::Str(1), Part::Lit(" ("), Part::Str(2), Part::Lit("): not finished, "), Part::Str(3), Part::Lit(" of "), Part::Int(0), Part::Lit(" job ready")]), (Cat::Other, &[Part::Lit("Setup "), Part::Str(1), Part::Lit(" ("), Part::Str(2), Part::Lit("): not finished, "), Part::Str(3), Part::Lit(" of "), Part::Int(0), Part::Lit(" jobs ready")])])),
         ("settings-checks-sets-none", Body::Plain("This project has no .notchling/checks.json yet.")),
         ("settings-checks-set-up", Body::Plain("Set Up")),
         ("settings-checks-setup-opened", Body::Plain("Opened a setup card in the Inbox.")),

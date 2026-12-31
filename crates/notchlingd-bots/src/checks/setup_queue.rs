@@ -574,7 +574,7 @@ impl ChecksOps {
                 break;
             }
             match self.begin_job(project, spec, None, Some(&next)) {
-                Ok(row) if row.state == JobState::Running => {
+                Ok(_) => {
                     outcomes.push(QueueOutcome {
                         job: next.job,
                         state: "started",
@@ -582,15 +582,6 @@ impl ChecksOps {
                         error: None,
                     });
                     break;
-                }
-                Ok(row) => {
-                    self.drop_waiting(&queue, &next, &mut left);
-                    outcomes.push(QueueOutcome {
-                        job: next.job,
-                        state: "failed",
-                        reason: None,
-                        error: row.error,
-                    });
                 }
                 Err(NoStart::Later { error, leftover }) => {
                     wait(error, leftover);
@@ -613,7 +604,7 @@ impl ChecksOps {
         outcomes
     }
 
-    pub(crate) fn after_job_ended(&self, project: &str, job_id: &str, queued: bool) {
+    pub(crate) fn after_job_ended(&self, project: &str, job_id: &str) {
         let waited = self
             .upgrades
             .setup_queue
@@ -622,9 +613,7 @@ impl ChecksOps {
         if let Some(waited) = &waited {
             self.claim_for_setup(waited);
         }
-        if queued || waited.is_some() {
-            self.note_job_setup(project, job_id);
-        }
+        self.note_job_setup(project, job_id);
         let _ = self.pump_setup_queue(project);
     }
 
@@ -649,14 +638,14 @@ impl ChecksOps {
     }
 
     fn resume_once(&self, queue: &SetupQueue) {
-        if !self.acting_on() {
-            return;
-        }
         let Ok(started) = queue.started_rows() else {
             return;
         };
         for row in started {
             self.recover_started_row(queue, &row);
+        }
+        if !self.acting_on() {
+            return;
         }
         let Ok(projects) = queue.pending_projects() else {
             return;

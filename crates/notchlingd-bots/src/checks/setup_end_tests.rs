@@ -24,6 +24,9 @@ const POLICY: &str = "rust.cargo-deny";
 const PREFIX: &str = "checks-setup:";
 const WITHIN: Duration = Duration::from_secs(15);
 
+#[path = "setup_end_late_tests.rs"]
+mod late;
+
 struct Split {
     started: Sender<String>,
     go: Mutex<Receiver<()>>,
@@ -261,11 +264,13 @@ fn two_jobs_with_one_failing_give_one_notice_after_the_second() {
     assert_eq!(notice.actions.len(), 1);
     assert_eq!(notice.actions[0].id, ActionId::Done);
     assert!(!notice.needs_user(), "one job is ready");
+    assert_eq!(notice.needs_you, Some(false), "older versions read this");
 
     assert_eq!(
         setups(&r),
         json!([{
             "consentId": id,
+            "project": r.path(),
             "ended": true,
             "jobs": [
                 {"job": FMT, "state": "failed", "branch": "agent/checks-rust-rustfmt", "error": "boom"},

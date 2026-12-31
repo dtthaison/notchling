@@ -1,15 +1,17 @@
 import os
 
 import tools
+import world
 from claude import SETTLE
 
 NAME = "setup-ends"
 ISSUE = "#738"
-SEES = "Set Up shows a card with jobs to tick, and when the job ends the Inbox says the setup is finished"
-CHECKS = "a second press returns the same card, one notice after the ticked job, none again after a restart"
+SEES = "Set Up shows a card with jobs to tick, and when they end the Inbox says once that the setup is finished"
+CHECKS = "a second press returns the same card, one notice and no badge after a restart during a job, none once dismissed"
 STAND_INS = ("Codex",)
 SECONDS = 150
 NOTICE = "checks-setup:"
+PICKED = ["job:rust.rustfmt", "job:rust.cargo-deny"]
 FILES = {
     "Cargo.toml": '[package]\nname = "shop-web"\nversion = "0.1.0"\n',
     "Cargo.lock": "version = 3\n",
@@ -19,19 +21,30 @@ FILES = {
 
 def run(at):
     tools.codex(at)
+    world.write_json(at.path("codex-writes.json"), {"deny.toml": "[bans]\n"})
+    with open(at.path("hold-codex"), "w"):
+        pass
     project = repository(at)
     at.start()
     press = {"path": project, "ask": True, "reason": "Settings > Checks"}
     card = at.call("checks.setup.request", press)["request"]
     at.check(card["kind"] == "checks_setup", "Set Up opened a %s card" % card["kind"])
     jobs = [part["id"] for part in card["parts"] if part["kind"] == "job" and part["ticked"]]
-    at.check(jobs, "the card ticks no job: %s" % [part["id"] for part in card["parts"]])
+    at.check(set(PICKED) <= set(jobs), "the card doesn't tick %s: %s" % (PICKED, jobs))
     again = at.call("checks.setup.request", press)["request"]
     at.check(again["id"] == card["id"], "a second press opened another card")
-    answer = dict(card["change"]["apply"]["args"], consentId=card["id"], parts=jobs[:1])
+    answer = dict(card["change"]["apply"]["args"], consentId=card["id"], parts=PICKED)
     at.call("checks.setup.apply", answer)
+    at.wait("the first job's builder", lambda: os.path.exists(at.path("codex-holding")), 60)
+    at.check(not notices(at), "the notice came while a job ran")
+    at.restart(crash=True)
+    tools.let_go(at)
     found = at.wait("the notice that the setup is finished", lambda: notices(at), 60)
+    at.check(len(found) == 1, "%d notices for one setup" % len(found))
     at.check(found[0]["id"] == NOTICE + card["id"], "the notice is %s" % found[0]["id"])
+    at.check("1 of 2 jobs are ready" in found[0]["title"], "the title is %s" % found[0]["title"])
+    at.check("restarted" in found[0]["detail"], "the stopped job is not told: %s" % found[0]["detail"])
+    at.check(found[0].get("needs_you") is False, "a ready job still counts in the badge")
     setups = at.call("checks.upgrades.list", {"path": project})["setups"]
     at.check(setups[0]["ended"], "the list says the setup has not ended: %s" % setups)
     at.call("inbox.answer", {"id": found[0]["id"], "action": "done"})

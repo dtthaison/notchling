@@ -204,6 +204,9 @@ impl ChecksAsks {
         let mut facts = Vec::new();
         let mut apply_args = json!({"path": project});
         let mut change = json!({"action": "setup_parts", "project": project});
+        if filter.is_some() || no_jobs {
+            change["narrowed"] = json!(true);
+        }
         let mut request =
             json!({"op": ops::CHECKS_SETUP_REQUEST, "project": project, "withParts": true});
 

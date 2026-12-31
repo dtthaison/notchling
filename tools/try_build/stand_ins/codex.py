@@ -50,6 +50,16 @@ def say(event):
     print(json.dumps(event), flush=True)
 
 
+def write_listed(folder):
+    listed = os.path.join(HOME, "codex-writes.json")
+    if not os.path.exists(listed):
+        return
+    with open(listed) as files:
+        for name, text in json.load(files).items():
+            with open(os.path.join(folder, name), "w") as out:
+                out.write(text)
+
+
 def turn(options, words):
     resumed = words[0] == "resume"
     if resumed:
@@ -77,8 +87,12 @@ def turn(options, words):
         write("turn_context", {"turn_id": number, "cwd": folder, "approval_policy": "never", "model": options.get("-m") or "gpt-5.1"})
         write("event_msg", {"type": "user_message", "message": text})
         say({"type": "turn.started"})
-        while "SLOWTURN" in text and not os.path.exists(os.path.join(HOME, "let-go")):
+        held = os.path.exists(os.path.join(HOME, "hold-codex"))
+        if held:
+            open(os.path.join(HOME, "codex-holding"), "w").close()
+        while (held or "SLOWTURN" in text) and not os.path.exists(os.path.join(HOME, "let-go")):
             time.sleep(0.1)
+        write_listed(folder)
         write("event_msg", {"type": "agent_message", "message": "Fake answer."})
         say({"type": "item.completed", "item": {"id": "item_0", "type": "agent_message", "text": "Fake answer."}})
         write("event_msg", {"type": "task_complete", "turn_id": number, "last_agent_message": "Fake answer."})

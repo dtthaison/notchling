@@ -203,9 +203,9 @@ pub fn working_folders(agents: &[Agent]) -> Vec<PathBuf> {
 
 pub fn offer_item(project_name: &str, mark: &Mark) -> Item {
     let detail = if mark.draft {
-        t::inbox::checks_offer_detail_draft()
+        t::inbox::checks_offer_detail_draft_jobs()
     } else {
-        t::inbox::checks_offer_detail()
+        t::inbox::checks_offer_detail_jobs()
     };
     Item {
         id: mark.item.clone(),
@@ -288,7 +288,7 @@ impl ChecksAsks {
             .collect()
     }
 
-    fn open_setup(&self, project: &str) -> Option<Consent> {
+    fn open_setup(&self, project: &str, fits: fn(&Consent) -> bool) -> Option<Consent> {
         let target = format!("{project}#setup");
         let now = self.consent.now();
         self.consent
@@ -301,6 +301,7 @@ impl ChecksAsks {
                     && r.target == target
                     && r.state.open()
                     && r.expires_ms > now
+                    && fits(r)
             })
     }
 
@@ -398,7 +399,7 @@ impl ChecksAsks {
         if self.checks.pending_setup(root).is_some() {
             return None;
         }
-        if self.open_setup(&project).is_some() {
+        if self.open_setup(&project, |_| true).is_some() {
             return None;
         }
         if let Some(old) = earlier.filter(|m| state(m) == Some(State::Open)) {
@@ -516,7 +517,9 @@ impl ChecksAsks {
 
     pub(crate) fn offer_set_up(&self, root: &Path) -> Result<Value, ApiError> {
         let project = root.display().to_string();
-        if let Some(row) = self.open_setup(&project) {
+        let whole =
+            |row: &Consent| row.change["action"] == "setup_parts" && row.change["narrowed"] != true;
+        if let Some(row) = self.open_setup(&project, whole) {
             return Ok(shown(&self.consent, &row));
         }
         let target = format!("{project}#setup");

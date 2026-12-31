@@ -169,10 +169,10 @@ inbox-checks-gate-slow-title = Fast checks too slow · { $project }
 inbox-checks-gate-slow-detail = The fast set ran past { $seconds } s three times in a row, so agents ended their turns before it finished. Move the slowest step to the full set.
 # Title of an Inbox card: an agent is working in a project that has check sets, and checks are not fully set up there. $project is the project's folder name.
 inbox-checks-offer-title = Set up checks for { $project }?
-# Detail of that card: what Set Up does.
-inbox-checks-offer-detail = An agent is working here. Set Up shows one card to approve its check sets, turn on Gate on Stop and add the Stop hook, as needed.
-# Detail of that card when the project has no .notchling/checks.json yet and Notchling drafted one.
-inbox-checks-offer-detail-draft = An agent is working here. Set Up shows one card to write .notchling/checks.json, approve and run its checks, and turn on Gate on Stop.
+# Detail of that card: what Set Up does. An upgrade job is a small task an agent does to fill a missing check; a ticked one is selected on the setup card.
+inbox-checks-offer-detail-jobs = An agent is working here. Set Up shows one card to approve its check sets, turn on Gate on Stop and add the Stop hook, as needed. It also lists upgrade jobs: up to three small ones are ticked, and each one left ticked starts an agent.
+# Detail of that card when the project has no .notchling/checks.json yet and Notchling drafted one. It ends with the same two facts about upgrade jobs.
+inbox-checks-offer-detail-draft-jobs = An agent is working here. Set Up shows one card to write .notchling/checks.json, approve and run its checks, and turn on Gate on Stop. It also lists upgrade jobs: up to three small ones are ticked, and each one left ticked starts an agent.
 # Button on that card: show the setup card.
 inbox-checks-offer-set-up = Set Up
 # Button on that card: don't offer again until the project's checks file changes.

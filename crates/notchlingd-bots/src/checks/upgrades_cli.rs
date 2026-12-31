@@ -111,10 +111,11 @@ fn setup_text(setup: &Value) -> String {
         .count()
         .to_string();
     let id = setup["consentId"].as_str().unwrap_or("?");
+    let project = setup["project"].as_str().unwrap_or("?");
     let total = jobs.len() as u64;
     match setup["ended"] == true {
-        true => t::settings::checks_upgrades_setup_ended(total, id, &ready),
-        false => t::settings::checks_upgrades_setup_working(total, id, &ready),
+        true => t::settings::checks_upgrades_setup_ended(total, id, project, &ready),
+        false => t::settings::checks_upgrades_setup_working(total, id, project, &ready),
     }
 }
 
@@ -269,11 +270,13 @@ mod tests {
     fn each_setup_gets_one_line() {
         let job = |state: &str| json!({"job": "rust.x", "state": state});
         let reply = json!({"runs": [], "waiting": [], "setups": [
-            {"consentId": "c2", "ended": false, "jobs": [job("waiting")]},
-            {"consentId": "c1", "ended": true, "jobs": [job("filled"), job("failed"), job("landed")]},
+            {"consentId": "c2", "project": "web", "ended": false, "jobs": [job("waiting")]},
+            {"consentId": "c1", "project": "api", "ended": true, "jobs": [job("filled"), job("failed"), job("landed")]},
         ]});
-        let working = t::settings::checks_upgrades_setup_working(1u64, "c2", "0");
-        let ended = t::settings::checks_upgrades_setup_ended(3u64, "c1", "2");
+        let working = t::settings::checks_upgrades_setup_working(1u64, "c2", "web", "0");
+        let ended = t::settings::checks_upgrades_setup_ended(3u64, "c1", "api", "2");
+        assert!(working.contains("web"), "{working}");
+        assert!(ended.contains("api"), "{ended}");
         assert_eq!(text_for(&reply), format!("{working}\n{ended}"));
         let mut listed = reply.clone();
         listed["jobs"] = json!([]);

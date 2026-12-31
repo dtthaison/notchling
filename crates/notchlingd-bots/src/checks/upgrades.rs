@@ -352,12 +352,12 @@ impl ChecksOps {
             .collect())
     }
 
-    fn with_setups(&self, mut reply: Value, project: Option<&str>) -> Result<Value, ApiError> {
-        let setups = self.setups(project).map_err(ApiError::internal)?;
+    fn with_setups(&self, mut reply: Value, project: Option<&str>) -> Value {
+        let setups = self.setups(project).unwrap_or_default();
         if !setups.is_empty() {
             reply["setups"] = setups.iter().map(|setup| setup.json()).collect();
         }
-        Ok(reply)
+        reply
     }
 
     pub(crate) fn upgrades_list(&self, args: &Value) -> Result<Value, ApiError> {
@@ -365,7 +365,7 @@ impl ChecksOps {
         let Some(root) = project_path(args)? else {
             let runs: Vec<Value> = store.rows(None).iter().map(row_json).collect();
             let waiting = self.waiting_rows(store, None)?;
-            return self.with_setups(json!({"runs": runs, "waiting": waiting}), None);
+            return Ok(self.with_setups(json!({"runs": runs, "waiting": waiting}), None));
         };
         let project = root.display().to_string();
         let _ = store.expire_asked((self.clock)());
@@ -382,7 +382,7 @@ impl ChecksOps {
         let runs: Vec<Value> = store.rows(Some(&project)).iter().map(row_json).collect();
         let waiting = self.waiting_rows(store, Some(&project))?;
         let reply = json!({"project": project, "jobs": fit, "runs": runs, "waiting": waiting});
-        self.with_setups(reply, Some(&project))
+        Ok(self.with_setups(reply, Some(&project)))
     }
 
     pub(crate) fn upgrades_start(&self, args: &Value) -> Result<Value, ApiError> {
@@ -445,10 +445,6 @@ impl ChecksOps {
     }
 
     pub(crate) fn decline_job(&self, root: &str, job: &'static Job) -> Result<Row, ApiError> {
-        let jobs = self.upgrades.jobs.as_ref();
-        let unread = jobs
-            .and_then(|jobs| jobs.get(root, &job.id))
-            .is_some_and(|row| row.to_judge());
         let waited = match &self.upgrades.setup_queue {
             Some(queue) => queue.take(root, &job.id).map_err(ApiError::internal)?,
             None => None,
@@ -458,9 +454,7 @@ impl ChecksOps {
             self.claim_for_setup(waited);
         }
         let row = declined.map_err(ApiError::bad_request)?;
-        if waited.is_some() || unread {
-            self.note_job_setup(root, &job.id);
-        }
+        self.note_job_setup(root, &job.id);
         let trees = self
             .mistakes
             .launcher
