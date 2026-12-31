@@ -16,6 +16,26 @@ pub const GIT_BUDGET: Duration = Duration::from_secs(330);
 const GIT_TIMEOUT: Duration = Duration::from_secs(300);
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(20);
 const OUTPUT_MAX: u64 = 4 * 1024 * 1024;
+const SAID_MAX: u64 = 64 * 1024;
+const TOO_LATE: Failure = Failure::Failed("publish_git_timeout");
+const SAYS: [&str; 3] = ["fatal:", "error:", "remote:"];
+const DENIED: &[&str] = &[
+    "authentication failed",
+    "could not read username",
+    "write access to repository not granted",
+    "permission to ",
+];
+const AWAY: &[&str] = &[
+    "unable to access ",
+    "could not read from remote repository",
+    "could not resolve ",
+    "failed to connect ",
+    "timed out",
+    "hung up",
+    "early eof",
+    "rpc failed",
+    "unexpected disconnect",
+];
 
 fn failed() -> Failure {
     Failure::Failed("publish_git")
@@ -23,6 +43,38 @@ fn failed() -> Failure {
 
 fn unreached() -> Failure {
     Failure::Failed("git_offline")
+}
+
+fn cause_of(said: &str) -> Failure {
+    let said: Vec<String> = said
+        .lines()
+        .map(|line| line.trim_start().to_ascii_lowercase())
+        .filter(|line| SAYS.iter().any(|who| line.starts_with(who)))
+        .collect();
+    let has = |words: &[&str]| {
+        said.iter()
+            .any(|line| words.iter().any(|w| line.contains(w)))
+    };
+    let code = said.iter().find_map(|line| {
+        let (_, code) = line.split_once("returned error: ")?;
+        code.get(..3)?.parse::<u16>().ok()
+    });
+    match code {
+        Some(401 | 403) => return Failure::Failed("git_denied"),
+        Some(301 | 302 | 307 | 308 | 404 | 410) => return Failure::Failed("git_no_repo"),
+        Some(_) => return unreached(),
+        None => {}
+    }
+    if has(&["repository not found", "' not found"]) {
+        return Failure::Failed("git_no_repo");
+    }
+    if has(DENIED) {
+        return Failure::Failed("git_denied");
+    }
+    if has(AWAY) {
+        return unreached();
+    }
+    failed()
 }
 
 fn objects_bad() -> Failure {
@@ -178,6 +230,20 @@ impl Scratch {
         run(self.command(args, token), deadline)
     }
 
+    fn reach(&self, mut command: Command, deadline: Duration) -> Result<Vec<u8>, Failure> {
+        let path = self.space.path().join("git-said");
+        command.stderr(fs::File::create(&path).map_err(|_| failed())?);
+        run(command, deadline).map_err(|failure| {
+            if failure == TOO_LATE {
+                return unreached();
+            }
+            let mut said = Vec::new();
+            let read =
+                fs::File::open(&path).and_then(|file| file.take(SAID_MAX).read_to_end(&mut said));
+            read.map_or(failure, |_| cause_of(&String::from_utf8_lossy(&said)))
+        })
+    }
+
     pub fn local(&self, args: &[&str]) -> Result<Vec<u8>, Failure> {
         self.run(args, None, LOCAL_TIMEOUT)
     }
@@ -274,7 +340,7 @@ impl Scratch {
     }
 
     pub fn fetch_base(&self, base: &str, token: &Token) -> Result<String, Failure> {
-        run(self.fetch_command(base, token)?, GIT_TIMEOUT).map_err(|_| unreached())?;
+        self.reach(self.fetch_command(base, token)?, GIT_TIMEOUT)?;
         self.local_sha(&["rev-parse", "--verify", "refs/heads/probe-base^{commit}"])
     }
 
@@ -337,13 +403,11 @@ impl Scratch {
     }
 
     fn remote_sha(&self, reference: &str, token: &Token) -> Result<Option<String>, Failure> {
-        let value = self
-            .run(
-                &["ls-remote", "--refs", &self.remote, reference],
-                Some(token),
-                LOCAL_TIMEOUT,
-            )
-            .map_err(|_| unreached())?;
+        let asked = self.command(
+            &["ls-remote", "--refs", &self.remote, reference],
+            Some(token),
+        );
+        let value = self.reach(asked, LOCAL_TIMEOUT)?;
         if value.is_empty() {
             return Ok(None);
         }
@@ -381,22 +445,19 @@ impl Push for Scratch {
         let expected = was.as_deref().unwrap_or_default();
         let lease = format!("--force-with-lease={reference}:{expected}");
         let spec = format!("{}:{reference}", head.sha);
-        if self
-            .run(
-                &["push", "--no-verify", &lease, &self.remote, &spec],
-                Some(token),
-                GIT_TIMEOUT,
-            )
-            .is_ok()
-        {
+        let push = self.command(
+            &["push", "--no-verify", &lease, &self.remote, &spec],
+            Some(token),
+        );
+        let Err(cause) = self.reach(push, GIT_TIMEOUT) else {
             return Ok(());
-        }
+        };
         gate()?;
         let now = self.remote_sha(&reference, token)?;
         match now.as_deref() {
             Some(sha) if sha == head.sha => Ok(()),
             Some(_) if now != was => Err(Failure::Refused("branch_moved")),
-            _ => Err(failed()),
+            _ => Err(cause),
         }
     }
 }
@@ -464,7 +525,7 @@ fn run(mut command: Command, timeout: Duration) -> Result<Vec<u8>, Failure> {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             kill(&mut child);
-            return Err(Failure::Failed("publish_git_timeout"));
+            return Err(TOO_LATE);
         }
         std::thread::park_timeout(left.min(Duration::from_millis(20)));
     };

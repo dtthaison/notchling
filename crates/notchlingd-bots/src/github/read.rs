@@ -15,6 +15,9 @@ type ClientKey = (String, String, String, String);
 
 pub const VAULT_OFF: &str = "the vault is off";
 pub const KEY_HELD: &str = "app key not released";
+pub const KEY_DENIED: &str = "app key denied";
+pub const KEY_INVALID: &str = "app key not valid";
+pub const NO_APP: &str = "no app id";
 
 pub struct AppReadTokens {
     store: Arc<BotStore>,
@@ -85,6 +88,9 @@ impl ReadTokens for AppReadTokens {
                     .map_err(|failure| {
                         Error::Unavailable(match failure {
                             Failure::Refused("vault_off") => VAULT_OFF,
+                            Failure::Refused("key_denied") => KEY_DENIED,
+                            Failure::Refused("key_invalid") => KEY_INVALID,
+                            Failure::Refused("no_app_id") => NO_APP,
                             _ => KEY_HELD,
                         })
                     })

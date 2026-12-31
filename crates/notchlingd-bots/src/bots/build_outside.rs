@@ -1,5 +1,5 @@
 use crate::bots_build_budget::BUDGET_PARK_MS;
-use crate::github_watch::read::{KEY_HELD, VAULT_OFF};
+use crate::github_watch::read::{KEY_DENIED, KEY_HELD, KEY_INVALID, NO_APP, VAULT_OFF};
 use notchling_work::bots::Detail;
 use notchling_work::github::{passes, Error};
 
@@ -25,10 +25,29 @@ pub fn outside(reason: &str) -> Option<Outside> {
     Some(Outside { detail, wait_ms })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lasting {
+    Key,
+    Access,
+}
+
+pub fn lasting(reason: &str) -> Option<Lasting> {
+    match reason {
+        "key_denied" | "key_invalid" | "no_app_id" | "github_auth" => Some(Lasting::Key),
+        "git_denied" | "git_no_repo" | "github_forbidden" | "github_not_found" => {
+            Some(Lasting::Access)
+        }
+        _ => None,
+    }
+}
+
 pub fn unread(error: &Error) -> Option<&'static str> {
     match error {
         Error::Unavailable(VAULT_OFF) => Some("vault_off"),
         Error::Unavailable(KEY_HELD) => Some("key_not_released"),
+        Error::Unavailable(KEY_DENIED) => Some("key_denied"),
+        Error::Unavailable(KEY_INVALID) => Some("key_invalid"),
+        Error::Unavailable(NO_APP) => Some("no_app_id"),
         Error::RateLimited(_) | Error::Status(429) => Some("github_rate"),
         error if passes(error) => Some(GITHUB_DOWN),
         _ => None,
@@ -67,10 +86,31 @@ mod tests {
     }
 
     #[test]
+    fn what_waiting_does_not_change_is_never_an_outside_cause() {
+        for (reason, why) in [
+            ("key_denied", Lasting::Key),
+            ("key_invalid", Lasting::Key),
+            ("no_app_id", Lasting::Key),
+            ("github_auth", Lasting::Key),
+            ("git_denied", Lasting::Access),
+            ("git_no_repo", Lasting::Access),
+            ("github_forbidden", Lasting::Access),
+            ("github_not_found", Lasting::Access),
+        ] {
+            assert_eq!(lasting(reason), Some(why), "{reason}");
+            assert_eq!(outside(reason), None, "{reason}");
+        }
+        assert_eq!(lasting("branch_moved"), None);
+    }
+
+    #[test]
     fn a_read_that_failed_names_its_cause() {
         for (error, reason) in [
             (Error::Unavailable(VAULT_OFF), Some("vault_off")),
             (Error::Unavailable(KEY_HELD), Some("key_not_released")),
+            (Error::Unavailable(KEY_DENIED), Some("key_denied")),
+            (Error::Unavailable(KEY_INVALID), Some("key_invalid")),
+            (Error::Unavailable(NO_APP), Some("no_app_id")),
             (Error::Unavailable("gh"), Some("github_down")),
             (Error::Server(502), Some("github_down")),
             (Error::Timeout, Some("github_down")),

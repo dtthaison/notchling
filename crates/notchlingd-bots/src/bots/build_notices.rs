@@ -1,4 +1,5 @@
 use crate::acting_ops::now_ms;
+use crate::bots_build_outside::Lasting;
 use crate::inbox_ops::InboxOps;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
@@ -12,6 +13,8 @@ const NOTICE_DAYS_MS: i64 = 7 * 86_400_000;
 pub enum Told {
     Parked(Detail),
     Stuck,
+    StuckOn(Lasting),
+    BadTitle,
     Waiting(Detail),
 }
 
@@ -19,7 +22,8 @@ impl Told {
     fn name(self) -> String {
         match self {
             Told::Parked(d) => format!("parked-{}", d.as_str()),
-            Told::Stuck => "stuck".to_string(),
+            Told::Stuck | Told::StuckOn(_) => "stuck".to_string(),
+            Told::BadTitle => "bad-title".to_string(),
             Told::Waiting(d) => format!("waiting-{}", d.as_str()),
         }
     }
@@ -79,6 +83,13 @@ fn waiting_detail(detail: Detail) -> &'static str {
     }
 }
 
+fn stuck_detail(why: Lasting) -> &'static str {
+    match why {
+        Lasting::Key => t::bots::build_stuck_key(),
+        Lasting::Access => t::bots::build_stuck_access(),
+    }
+}
+
 fn parked_detail(detail: Detail) -> &'static str {
     match detail {
         Detail::VaultOff => t::bots::build_parked_vault(),
@@ -98,6 +109,14 @@ pub fn notice_item(item: &WorkItem, what: Told, created_ms: i64) -> Item {
         Told::Stuck => (
             t::bots::build_stuck_title(&item.project),
             t::bots::build_stuck_detail().to_string(),
+        ),
+        Told::StuckOn(why) => (
+            t::bots::build_stuck_title(&item.project),
+            stuck_detail(why).to_string(),
+        ),
+        Told::BadTitle => (
+            t::inbox::bots_plan_bad_title_title(&item.project),
+            t::inbox::bots_plan_bad_title_detail().to_string(),
         ),
         Told::Waiting(d) => (
             t::bots::build_waiting_title(&item.project),
@@ -147,6 +166,20 @@ mod tests {
             Detail::NoMachine,
         ]
         .map(|d| notice_item(&item, Told::Parked(d), 1).detail)
+        .into();
+        assert_eq!(said.len(), 4, "{said:?}");
+    }
+
+    #[test]
+    fn a_stuck_item_says_what_the_user_has_to_change() {
+        let item = WorkItem::new("w", "p", "bug", "t", 1);
+        let said: HashSet<String> = [
+            Told::Stuck,
+            Told::StuckOn(Lasting::Key),
+            Told::StuckOn(Lasting::Access),
+            Told::BadTitle,
+        ]
+        .map(|told| notice_item(&item, told, 1).detail)
         .into();
         assert_eq!(said.len(), 4, "{said:?}");
     }

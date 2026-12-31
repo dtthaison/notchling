@@ -23,7 +23,7 @@ use notchling_work::bots::{
 };
 use notchling_work::github::write::{AppClient, WriteTransport};
 use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT};
-use notchling_work::github::{FakeGitHub, Repo};
+use notchling_work::github::{FakeGitHub, Repo, STATUS_ROUTE};
 use serde_json::json;
 use std::path::Path;
 use std::process::Command;
@@ -254,6 +254,7 @@ fn serve_github(gh: &FakeGitHub, checks: &[&str]) {
     for body in checks {
         t.ok("repos/owner/repo/commits/", body, None);
     }
+    t.ok(STATUS_ROUTE, r#"{"statuses":[]}"#, None);
 }
 
 fn build() -> Flow {

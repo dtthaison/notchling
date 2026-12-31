@@ -945,3 +945,37 @@ fn the_ledger_pages_and_finds_filed_issues() {
         .expect("rows");
     assert!(none.is_empty());
 }
+
+#[test]
+fn every_issue_gets_a_branch_that_can_be_published() {
+    for (title, branch) in [
+        ("Fix the count", "agent/7-fix-the-count"),
+        (
+            "The notch shows an old count when a Mac wakes",
+            "agent/7-the-notch-shows-an-old-count-when-a-mac",
+        ),
+        ("  [notch] -- Two   dashes!", "agent/7-notch-two-dashes"),
+        ("\u{6570}\u{304c}\u{53e4}\u{3044}", "agent/7-issue"),
+        ("", "agent/7-issue"),
+    ] {
+        let named = text::branch_name(7, title);
+        assert_eq!(named, branch, "{title}");
+        assert!(text::valid_branch(&named, 7), "{title}");
+        assert!(crate::bots::commit_split::branch_ok(&named), "{title}");
+    }
+}
+
+#[test]
+fn a_title_or_branch_no_pull_request_can_have_is_named() {
+    let bad_title = Err(Failure::Refused("bad_title"));
+    let good = "agent/7-fix";
+    assert_eq!(text::check_names(good, 7, "Fix it"), Ok(()));
+    assert_eq!(text::check_names(good, 7, "Fix\u{200b} it"), bad_title);
+    assert_eq!(text::check_names(good, 7, " "), bad_title);
+    for branch in ["agent/7-fix-", "agent/7-", "agent/8-fix"] {
+        assert_eq!(
+            text::check_names(branch, 7, "Fix it"),
+            Err(Failure::Refused("bad_branch"))
+        );
+    }
+}

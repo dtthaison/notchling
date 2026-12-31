@@ -4,16 +4,22 @@ use crate::bots_build_notices::{BuildNotices, NoBuildNotices};
 use crate::bots_build_outside::outside;
 use crate::bots_recipe::RecipeOutcome;
 use notchling_work::bots::publish::Failure;
-use notchling_work::bots::WorkItem;
+use notchling_work::bots::publish_text::valid_branch;
+use notchling_work::bots::{Detail, WorkItem};
 
 const MOST_BRANCHES: u32 = 99;
 
 impl Flow {
     pub(super) fn not_done(&mut self, reason: &str) -> Next {
+        if self.cancel.is_cancelled() {
+            return Next::Done(RecipeOutcome::Failed);
+        }
         if reason == Failure::Busy.reason() || reason == "switch_off" {
             return Next::Done(RecipeOutcome::Pass);
         }
         let Some(cause) = outside(reason) else {
+            self.waits = Some(reason.to_string());
+            self.save_resume();
             return Next::Done(self.ctx.failed(reason));
         };
         self.ctx.keep_reason(reason);
@@ -27,7 +33,7 @@ impl Flow {
             &*self.parts.notices
         };
         let until = self.ctx.clock.now_ms() + cause.wait_ms;
-        if !park(&self.ctx, &item, cause.detail, until, notices) {
+        if !self.park_until(&item, cause.detail, until, notices) {
             return Next::Done(RecipeOutcome::Failed);
         }
         if !known {
@@ -35,6 +41,16 @@ impl Flow {
             self.save_resume();
         }
         Next::Done(RecipeOutcome::Pass)
+    }
+
+    pub(super) fn park_until(
+        &self,
+        item: &WorkItem,
+        detail: Detail,
+        until: i64,
+        notices: &dyn BuildNotices,
+    ) -> bool {
+        park(&self.ctx, &self.cancel, item, (detail, until), notices)
     }
 
     pub(super) fn take_back_a_cut_run(&mut self) {
@@ -59,7 +75,8 @@ impl Flow {
     }
 
     pub(super) fn own_branch(&self, item: &WorkItem, wanted: String) -> String {
-        if let Some(branch) = &self.bs.branch {
+        let saved = self.bs.branch.as_ref();
+        if let Some(branch) = saved.filter(|b| valid_branch(b, self.issue)) {
             return branch.clone();
         }
         let taken = |branch: &str| {

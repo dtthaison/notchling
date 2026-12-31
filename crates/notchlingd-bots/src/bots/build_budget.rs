@@ -1,6 +1,6 @@
 use crate::bots_build_notices::{BuildNotices, Told};
 use crate::bots_build_ports::{Budget, BudgetRequest, BuildItem, ModelPick};
-use crate::bots_recipe::RunCtx;
+use crate::bots_recipe::{CancelToken, RunCtx};
 use notchling_work::bots::budget::{judge, Reading, Verdict};
 use notchling_work::bots::{Actor, Detail, ItemEvent, WorkItem};
 
@@ -15,11 +15,14 @@ pub enum Gated {
 
 pub fn park(
     ctx: &RunCtx,
+    cancel: &CancelToken,
     item: &WorkItem,
-    detail: Detail,
-    until: i64,
+    (detail, until): (Detail, i64),
     notices: &dyn BuildNotices,
 ) -> bool {
+    if cancel.is_cancelled() {
+        return false;
+    }
     let now = ctx.clock.now_ms();
     let parked = ctx.store.apply_by(
         &item.id,
@@ -42,7 +45,7 @@ pub fn park(
 }
 
 pub fn gate(
-    ctx: &RunCtx,
+    (ctx, cancel): (&RunCtx, &CancelToken),
     item: &WorkItem,
     budget: &dyn Budget,
     pick: &ModelPick,
@@ -74,7 +77,7 @@ pub fn gate(
         },
         Verdict::Wait { resets_at, .. } => {
             let until = resets_at.unwrap_or(now + BUDGET_PARK_MS);
-            if park(ctx, item, Detail::Budget, until, notices) {
+            if park(ctx, cancel, item, (Detail::Budget, until), notices) {
                 Gated::Parked
             } else {
                 Gated::Failed

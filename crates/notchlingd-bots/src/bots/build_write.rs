@@ -20,7 +20,7 @@ pub const AUTHOR_NAME: &str = "notchling-agents[bot]";
 pub const AUTHOR_EMAIL: &str = "notchling-agents[bot]@users.noreply.github.com";
 const GRACE_MS: i64 = 10 * 60_000;
 const POLL: Duration = Duration::from_secs(2);
-const FEEDBACK_ITEM_MAX: usize = 2_000;
+const FEEDBACK_ITEM_MAX: usize = 6_000;
 const TOKEN_TRIES: usize = 4;
 
 pub trait BuildTrees: Send + Sync {

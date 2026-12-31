@@ -84,6 +84,14 @@ pub trait GitHub: Send + Sync {
     fn commit_statuses(&self, _repo: &Repo, _sha: &str) -> Result<Vec<(String, RunState)>, Error> {
         Err(Error::Unavailable("commit_statuses"))
     }
+    fn failed_logs(
+        &self,
+        _repo: &Repo,
+        _sha: &str,
+        _most: usize,
+    ) -> Result<Vec<(String, String)>, Error> {
+        Err(Error::Unavailable("failed_logs"))
+    }
 }
 
 pub struct Api<T: Transport> {
@@ -237,6 +245,31 @@ impl<T: Transport> GitHub for Api<T> {
     fn commit_statuses(&self, repo: &Repo, sha: &str) -> Result<Vec<(String, RunState)>, Error> {
         valid_sha(sha)?;
         self.statuses_on(repo, sha)
+    }
+
+    fn failed_logs(
+        &self,
+        repo: &Repo,
+        sha: &str,
+        most: usize,
+    ) -> Result<Vec<(String, String)>, Error> {
+        valid_sha(sha)?;
+        let request = Request::new(repo.path(&format!("commits/{sha}/check-runs")), JSON)
+            .query("per_page", PER_PAGE);
+        let Page::Fresh { value: runs, .. } = self.fetch(request, |r| wire::check_page(&r.body))?
+        else {
+            return Err(Error::Unreadable("check runs"));
+        };
+        Ok(wire::failed_jobs(runs, most)
+            .into_iter()
+            .filter_map(|(job, name)| {
+                let logs = Request::new(repo.path(&format!("actions/jobs/{job}/logs")), JSON);
+                match self.fetch(logs, |r| Ok(r.body.clone())) {
+                    Ok(Page::Fresh { value, .. }) => Some((name, value)),
+                    _ => None,
+                }
+            })
+            .collect())
     }
 
     fn open_pulls(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Pull>>, Error> {

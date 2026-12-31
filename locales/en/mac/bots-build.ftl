@@ -16,6 +16,10 @@ bots-build-parked-no-machine = No machine could run its checks. It tries again b
 bots-build-stuck-title = The Builder is stuck on an item in { $project }
 # The line under that title: what to do.
 bots-build-stuck-detail = It could not finish after its tries. Read in Bots what failed. To try again, take the label notchling:stuck off the issue, then remove and add notchling:queued.
+# The line under that title when the bot's GitHub key was refused or does not work, three times.
+bots-build-stuck-key = It could not use its GitHub key after three tries. Allow the key in the Secret Vault, and check the App id and the key. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+# The line under that title when GitHub refused the repository to the bot, three times.
+bots-build-stuck-access = GitHub refused the repository after three tries. Check that the GitHub App may write to it and that its name is still the same. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # Title of an Inbox notice: a Builder item needs a decision. $project is the project's name.
 bots-build-waiting-title = The Builder needs you on an item in { $project }
 # The line under that title when the pull request is too big for one change.

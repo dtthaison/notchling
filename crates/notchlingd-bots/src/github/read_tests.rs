@@ -2,22 +2,18 @@ use super::*;
 use crate::github_app_wiring::AppRef;
 use notchling_work::bots::review_state::ProjectRepo;
 use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 struct FakeKeys {
     asked: AtomicU32,
-    refuse: AtomicBool,
-    off: AtomicBool,
+    refuse: Mutex<Option<&'static str>>,
 }
 
 impl Keys for FakeKeys {
     fn jwt(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Zeroizing<String>, Failure> {
         self.asked.fetch_add(1, Ordering::SeqCst);
-        if self.off.load(Ordering::SeqCst) {
-            return Err(Failure::Refused("vault_off"));
-        }
-        if self.refuse.load(Ordering::SeqCst) {
-            return Err(Failure::Refused("key_denied"));
+        if let Some(reason) = *self.refuse.lock().unwrap() {
+            return Err(Failure::Refused(reason));
         }
         Ok(Zeroizing::new(FAKE_JWT.to_string()))
     }
@@ -42,8 +38,7 @@ fn rig() -> Rig {
     let write = Arc::new(FakeWrite::new("owner/name"));
     let keys = Arc::new(FakeKeys {
         asked: AtomicU32::new(0),
-        refuse: AtomicBool::new(false),
-        off: AtomicBool::new(false),
+        refuse: Mutex::new(None),
     });
     let app_ids: AppIds = Arc::new(|project| {
         (project == "p").then(|| AppRef {
@@ -85,14 +80,18 @@ fn a_repository_no_project_watches_falls_back_without_asking_for_a_key() {
 #[test]
 fn a_key_the_vault_does_not_release_stops_the_read() {
     let rig = rig();
-    rig.keys.refuse.store(true, Ordering::SeqCst);
-    let got = rig.tokens.token(&repo("owner/name")).unwrap();
-    assert_eq!(got, Err(Error::Unavailable("app key not released")));
+    for (reason, said) in [
+        ("key_not_released", KEY_HELD),
+        ("key_denied", KEY_DENIED),
+        ("key_invalid", KEY_INVALID),
+        ("no_app_id", NO_APP),
+        ("vault_off", VAULT_OFF),
+    ] {
+        *rig.keys.refuse.lock().unwrap() = Some(reason);
+        let got = rig.tokens.token(&repo("owner/name")).unwrap();
+        assert_eq!(got, Err(Error::Unavailable(said)), "{reason}");
+    }
     assert_eq!(rig.write.mints(), 0);
-
-    rig.keys.off.store(true, Ordering::SeqCst);
-    let got = rig.tokens.token(&repo("owner/name")).unwrap();
-    assert_eq!(got, Err(Error::Unavailable("the vault is off")));
 }
 
 #[test]

@@ -1,6 +1,9 @@
 use super::*;
 use crate::github_watch::read::VAULT_OFF;
-use notchling_work::github::{Error, FakeGitHub};
+use notchling_work::github::{Error, FakeGitHub, STATUS_ROUTE};
+
+#[path = "build_ci_status_tests.rs"]
+mod status;
 
 const ROUTE: &str = "repos/owner/repo/commits/";
 const GATE_WAITS: &str = r#"{"total_count":2,"check_runs":[
@@ -8,6 +11,8 @@ const GATE_WAITS: &str = r#"{"total_count":2,"check_runs":[
     {"name":"delivery-gate","status":"in_progress","conclusion":null}]}"#;
 const GATE_ALONE: &str = r#"{"total_count":1,"check_runs":[
     {"name":"delivery-gate","status":"in_progress","conclusion":null}]}"#;
+
+const NO_STATUS: &str = r#"{"statuses":[]}"#;
 
 const POLL: Duration = Duration::from_millis(1);
 
@@ -70,7 +75,9 @@ fn read(github: FakeGitHub) -> Result<Ci, BuildFailure> {
 fn a_check_that_waits_for_the_approval_does_not_hold_the_build() {
     for (body, want) in [(GATE_WAITS, Ci::Green), (GATE_ALONE, Ci::Pending)] {
         let github = FakeGitHub::fake();
-        github.transport().ok(ROUTE, body, None);
+        let t = github.transport();
+        t.ok(ROUTE, body, None);
+        t.ok(STATUS_ROUTE, NO_STATUS, None);
         assert_eq!(read(github), Ok(want));
     }
 }
@@ -90,7 +97,7 @@ fn a_failed_read_names_its_cause() {
 
 #[test]
 fn a_key_that_is_not_there_ends_the_wait_at_once() {
-    for reason in ["vault_off", "key_not_released"] {
+    for reason in ["vault_off", "key_not_released", "key_denied", "no_app_id"] {
         let end = waited(vec![failed(reason)], Duration::from_secs(5));
         assert_eq!(end, (CiWait::Unread(reason), 1));
     }

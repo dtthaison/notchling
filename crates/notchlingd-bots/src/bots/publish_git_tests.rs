@@ -311,6 +311,51 @@ fn a_remote_that_does_not_answer_is_told_apart_from_a_refused_push() {
 }
 
 #[test]
+fn what_git_says_names_the_cause() {
+    let http = |code: u16| {
+        format!(
+            "fatal: unable to access 'https://github.com/o/r.git/': \
+             The requested URL returned error: {code}"
+        )
+    };
+    for (said, reason) in [
+        (http(401), "git_denied"),
+        (http(403), "git_denied"),
+        (
+            format!("remote: Permission to o/r.git denied to a[bot].\n{}", http(403)),
+            "git_denied",
+        ),
+        (
+            "fatal: could not read Username for 'https://github.com': terminal prompts disabled".into(),
+            "git_denied",
+        ),
+        (http(301), "git_no_repo"),
+        (http(404), "git_no_repo"),
+        (
+            "remote: Repository not found.\nfatal: repository 'https://github.com/o/r.git/' not found".into(),
+            "git_no_repo",
+        ),
+        (http(429), "git_offline"),
+        (http(503), "git_offline"),
+        (
+            "fatal: unable to access 'https://github.com/o/r.git/': Could not resolve host: github.com".into(),
+            "git_offline",
+        ),
+        (
+            "fatal: the remote end hung up unexpectedly".into(),
+            "git_offline",
+        ),
+        (
+            " ! [remote rejected] x -> agent/7-timed out (hook declined)\nerror: failed to push some refs to 'r'".into(),
+            "publish_git",
+        ),
+        (String::new(), "publish_git"),
+    ] {
+        assert_eq!(cause_of(&said), Failure::Failed(reason), "{said}");
+    }
+}
+
+#[test]
 fn a_change_under_github_is_refused_before_anything_is_sent() {
     for path in [
         ".github/workflows/ci.yml",

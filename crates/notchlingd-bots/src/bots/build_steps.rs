@@ -1,12 +1,14 @@
-use super::{Flavor, Flow, Next};
-use crate::bots_build_ci::{wait_ci, CiWait};
-use crate::bots_build_gates::scope_gate;
+use super::{Flavor, Flow, Next, CUT_RUNS_GIVEN_BACK};
+use crate::bots_build_ci::{wait_ci, with_log, CiWait};
+use crate::bots_build_gates::{scope_gate, Gate0};
 use crate::bots_build_notices::Told;
+use crate::bots_build_outside::lasting;
 use crate::bots_build_ports::{
     BuildItem, CheckKind, CheckLock, CheckRequest, CheckResult, CheckTest, CheckV1, ChecksResult,
     ModelPick, PublishAction, PublishRequest, PublishResult, StepReviewRequest, WriteCtl,
     WriteRequest,
 };
+use crate::bots_checks::LOG_KIND;
 use crate::bots_recipe::RecipeOutcome;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_work::bots::build_caps::{
@@ -16,26 +18,16 @@ use notchling_work::bots::build_caps::{
 use notchling_work::bots::build_state::BuildState;
 use notchling_work::bots::check_job::MAX_FIRST_JOB;
 use notchling_work::bots::machine::{FIX_ATTEMPTS, STEP_UPS};
+use notchling_work::bots::outputs::OutputQuery;
 use notchling_work::bots::preflight::STUCK;
 use notchling_work::bots::proof::{ProofCheck, ProofRepro, ProofReview, Repro, ReviewVerdict};
-use notchling_work::bots::{Detail, ItemEvent, State, WorkItem};
+use notchling_work::bots::publish_text::{branch_name, check_names};
+use notchling_work::bots::{Actor, Detail, ItemEvent, State, WorkItem};
 use std::path::PathBuf;
 
 pub const READY_LABEL: &str = "notchling:ready";
 const CHECK_TIMEOUT_S: u64 = 900;
 const FEEDBACK_MAX: usize = 2_000;
-
-fn slug(title: &str) -> String {
-    let mut out = String::new();
-    for c in title.chars() {
-        if c.is_ascii_alphanumeric() {
-            out.push(c.to_ascii_lowercase());
-        } else if !out.ends_with('-') && !out.is_empty() {
-            out.push('-');
-        }
-    }
-    out.trim_matches('-').chars().take(40).collect()
-}
 
 fn clipped(text: &str) -> String {
     text.chars().take(FEEDBACK_MAX).collect()
@@ -72,7 +64,7 @@ fn check_manifest(
 
 impl Flow {
     fn branch_of(&self, item: &WorkItem) -> String {
-        self.own_branch(item, format!("agent/{}-{}", self.issue, slug(&item.title)))
+        self.own_branch(item, branch_name(self.issue, &item.title))
     }
 
     fn pick_for(&self, mode: Detail) -> ModelPick {
@@ -93,23 +85,55 @@ impl Flow {
             ItemEvent::Stop
         };
         if self.apply(event) {
-            let _ = self.send(PublishAction::Label {
-                number: self.issue,
-                label: STUCK.to_string(),
-            });
             if let Some(item) = self.item() {
-                self.parts.notices.told(&item, Told::Stuck);
+                let wanted = self.asked(&item) == Gate0::Ready;
+                if wanted && !self.cancel.is_cancelled() {
+                    let _ = self.send_as(
+                        State::Review,
+                        Detail::Publishing,
+                        PublishAction::Label {
+                            number: self.issue,
+                            label: STUCK.to_string(),
+                        },
+                    );
+                }
+                let why = self.waits.as_deref().and_then(lasting);
+                let told = why.map_or(Told::Stuck, Told::StuckOn);
+                self.parts.notices.told(&item, told);
             }
         }
         Next::Done(RecipeOutcome::Blocked)
     }
 
-    fn send(&self, action: PublishAction) -> Result<PublishResult, &'static str> {
-        let (state, step) = match self.item() {
-            Some(i) if i.state == State::Building => (State::Building, Detail::Fixing),
-            _ => (State::Review, Detail::Publishing),
+    fn unnamed(&self, item: &WorkItem) -> Next {
+        let by = Actor::by(&self.ctx.instance.bot).detail("bad_title");
+        if self.apply_as(ItemEvent::Question, &by) {
+            self.parts.notices.told(item, Told::BadTitle);
+        }
+        Next::Done(RecipeOutcome::Blocked)
+    }
+
+    fn may_publish(&mut self) -> Option<Next> {
+        let stopped = Next::Done(RecipeOutcome::Failed);
+        let Some(item) = self.item().filter(|i| i.state == State::Review) else {
+            return Some(stopped);
         };
-        self.send_as(state, step, action)
+        if self.cancel.is_cancelled() {
+            return Some(stopped);
+        }
+        let refused = self.g0(&item);
+        if self.cancel.is_cancelled() {
+            return Some(stopped);
+        }
+        refused
+    }
+
+    fn publish_as(&mut self, step: Detail, action: PublishAction) -> Result<PublishResult, Next> {
+        if let Some(next) = self.may_publish() {
+            return Err(next);
+        }
+        self.send_as(State::Review, step, action)
+            .map_err(|reason| self.not_done(reason))
     }
 
     fn send_as(
@@ -137,12 +161,12 @@ impl Flow {
             FixStep::Fix => {
                 self.bs.fix_rounds += 1;
                 self.save();
-                self.feedback = vec![clipped(failing)];
+                self.feedback = vec![failing.to_string()];
                 self.step(Detail::Fixing);
                 Next::Continue
             }
             FixStep::StepUp => {
-                self.feedback = vec![clipped(failing)];
+                self.feedback = vec![failing.to_string()];
                 self.step(Detail::StepUp);
                 Next::Continue
             }
@@ -155,8 +179,17 @@ impl Flow {
 
     pub(super) fn write_round(&mut self, item: &WorkItem, mode: Detail) -> Next {
         let step_up = mode == Detail::StepUp;
-        if !step_up && !may_write(self.bs.writer_runs) {
+        let spent = if step_up {
+            self.bs.step_ups >= STEP_UPS
+        } else {
+            !may_write(self.bs.writer_runs)
+        };
+        if spent {
             return self.stuck();
+        }
+        let branch = self.branch_of(item);
+        if check_names(&branch, self.issue, &item.title).is_err() {
+            return self.unnamed(item);
         }
         let pick = self.pick_for(mode);
         if let Some(next) = self.gated(item, &pick) {
@@ -167,7 +200,6 @@ impl Flow {
         } else {
             self.bs.writer_runs += 1;
         }
-        let branch = self.branch_of(item);
         self.bs.branch = Some(branch.clone());
         self.writing = Some(step_up);
         self.save();
@@ -198,6 +230,9 @@ impl Flow {
             bind: &bind,
         };
         let run = self.parts.write.write_run(request, &ctl);
+        if self.cancel.is_cancelled() {
+            return Next::Done(RecipeOutcome::Failed);
+        }
         self.writing = None;
         let wrote = match run {
             Ok(wrote) => wrote,
@@ -239,7 +274,12 @@ impl Flow {
                 Next::Done(RecipeOutcome::Failed)
             }
             "limit" => {
-                self.give_back(step_up);
+                if self.limited < CUT_RUNS_GIVEN_BACK {
+                    self.limited += 1;
+                    self.give_back(step_up);
+                } else {
+                    self.save();
+                }
                 self.park_for(Detail::Limit)
             }
             _ => self.fail_round("writer", None),
@@ -274,7 +314,11 @@ impl Flow {
                 manifest,
                 only: None,
             };
-            match self.parts.checks.check(request) {
+            let checked = self.parts.checks.check_until(request, &self.cancel);
+            if self.cancel.is_cancelled() {
+                return Err(Next::Done(RecipeOutcome::Failed));
+            }
+            match checked {
                 Ok(ChecksResult::Completed { node, result, .. }) => {
                     let ms: u64 = result.steps.iter().map(|s| s.ms).sum();
                     self.bs.check_ms = self.bs.check_ms.saturating_add(ms);
@@ -296,9 +340,28 @@ impl Flow {
     fn park_for(&self, detail: Detail) -> Next {
         if let Some(item) = self.item() {
             let until = self.ctx.clock.now_ms() + crate::bots_build_budget::BUDGET_PARK_MS;
-            crate::bots_build_budget::park(&self.ctx, &item, detail, until, &*self.parts.notices);
+            self.park_until(&item, detail, until, &*self.parts.notices);
         }
         Next::Done(RecipeOutcome::Pass)
+    }
+
+    fn noted(&self, name: &str, log: &str) -> String {
+        let query = OutputQuery {
+            item: Some(self.id.clone()),
+            run: Some(self.ctx.run.id.clone()),
+            kinds: vec![LOG_KIND.to_string()],
+            limit: 50,
+            ..OutputQuery::default()
+        };
+        let rows = self.ctx.store.outputs(&query).unwrap_or_default();
+        rows.iter()
+            .filter(|row| row.name.as_deref() == Some(log))
+            .max_by_key(|row| row.n)
+            .and_then(|row| self.parts.outputs.read(&row.sha).ok())
+            .map_or_else(
+                || name.to_string(),
+                |bytes| with_log(name, &String::from_utf8_lossy(&bytes)),
+            )
     }
 
     pub(super) fn check_repro(&mut self) -> Next {
@@ -352,7 +415,8 @@ impl Flow {
             return self.fail_round("repro_unclear", Some(Detail::ReproUnclear));
         }
         if repro.branch != CheckResult::Pass {
-            return self.fail_round("repro_branch", None);
+            let failing = self.noted("repro_branch", &log_of("repro_branch"));
+            return self.fail_round(&failing, None);
         }
         self.step(Detail::Checking);
         Next::Continue
@@ -416,8 +480,8 @@ impl Flow {
             });
             self.save_proof();
             if let Some(step) = failing {
-                let name = step.name.clone();
-                return self.fail_round(&name, None);
+                let failing = self.noted(&step.name, &step.log);
+                return self.fail_round(&failing, None);
             }
         }
         if !self.apply(ItemEvent::BuildPassed) {
@@ -520,13 +584,7 @@ impl Flow {
             }
             "limit" | "capped" | "no_pick" => {
                 let until = self.ctx.clock.now_ms() + crate::bots_build_budget::BUDGET_PARK_MS;
-                crate::bots_build_budget::park(
-                    &self.ctx,
-                    item,
-                    Detail::Budget,
-                    until,
-                    &*self.parts.notices,
-                );
+                self.park_until(item, Detail::Budget, until, &*self.parts.notices);
                 Next::Done(RecipeOutcome::Pass)
             }
             "unparsable" | "walled" => self.needs_you(Detail::ReviewSplit),
@@ -537,30 +595,22 @@ impl Flow {
     fn publish_step(&mut self, item: &WorkItem) -> Next {
         let head = self.bs.head_sha.clone().unwrap_or_default();
         let branch = self.branch_of(item);
-        let pushed = self.send_as(
-            State::Review,
-            Detail::Publishing,
-            PublishAction::Push {
-                clone: self.clone_path(),
-                branch: branch.clone(),
-                sha: head,
-            },
-        );
-        if let Err(reason) = pushed {
-            return self.not_done(reason);
+        let push = PublishAction::Push {
+            clone: self.clone_path(),
+            branch: branch.clone(),
+            sha: head,
+        };
+        if let Err(next) = self.publish_as(Detail::Publishing, push) {
+            return next;
         }
-        let opened = self.send_as(
-            State::Review,
-            Detail::Publishing,
-            PublishAction::DraftPr {
-                branch,
-                title: item.title.clone(),
-                proof: Box::new(self.proof.clone()),
-            },
-        );
-        let opened = match opened {
+        let draft = PublishAction::DraftPr {
+            branch,
+            title: item.title.clone(),
+            proof: Box::new(self.proof.clone()),
+        };
+        let opened = match self.publish_as(Detail::Publishing, draft) {
             Ok(opened) => opened,
-            Err(reason) => return self.not_done(reason),
+            Err(next) => return next,
         };
         if self.bs.pr.is_none() {
             let Some(number) = opened.number.and_then(|n| i64::try_from(n).ok()) else {
@@ -589,7 +639,7 @@ impl Flow {
                 if self.bs.ci_rounds >= CI_FIX_ROUNDS {
                     return self.needs_you(Detail::CiRed);
                 }
-                self.feedback = names.iter().map(|n| clipped(n)).collect();
+                self.feedback = names;
                 self.save_resume();
                 self.apply(ItemEvent::ReviewChanges);
                 self.bs.ci_rounds += 1;
@@ -619,8 +669,8 @@ impl Flow {
             },
         ];
         for action in sent {
-            if let Err(reason) = self.send_as(State::Review, Detail::Ci, action) {
-                return self.not_done(reason);
+            if let Err(next) = self.publish_as(Detail::Ci, action) {
+                return next;
             }
         }
         self.apply(ItemEvent::ReviewMerge);

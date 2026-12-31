@@ -92,3 +92,6 @@ fn a_stuck_issue_stays_stuck_until_it_is_queued_after_it_stopped() {
     queue(&r, Arc::new(listed(&[])));
     assert_eq!(items(&r), [("w-1".to_string(), State::Stuck)]);
 }
+
+#[path = "plan_replace_tests.rs"]
+mod replace;

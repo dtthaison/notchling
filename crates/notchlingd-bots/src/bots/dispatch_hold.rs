@@ -368,7 +368,13 @@ impl Dispatcher {
     pub fn stop_all(&self) {
         self.stop_verifier(None);
         self.generation.fetch_add(1, Ordering::SeqCst);
-        let stopped: Vec<(String, Live)> = self.lock().live.drain().collect();
+        let stopped: Vec<(String, Live)> = {
+            let mut inner = self.lock();
+            let ids: Vec<String> = inner.live.keys().cloned().collect();
+            ids.into_iter()
+                .filter_map(|id| inner.take_out(&id).map(|l| (id, l)))
+                .collect()
+        };
         self.end_stopped(stopped);
     }
 
@@ -388,7 +394,7 @@ impl Dispatcher {
                 .map(|(id, _)| id.clone())
                 .collect();
             ids.into_iter()
-                .filter_map(|id| inner.live.remove(&id).map(|l| (id, l)))
+                .filter_map(|id| inner.take_out(&id).map(|l| (id, l)))
                 .collect()
         };
         let any = !stopped.is_empty();
@@ -406,7 +412,7 @@ impl Dispatcher {
                 .map(|(id, _)| id.clone())
                 .collect();
             ids.into_iter()
-                .filter_map(|id| inner.live.remove(&id).map(|l| (id, l)))
+                .filter_map(|id| inner.take_out(&id).map(|l| (id, l)))
                 .collect()
         };
         let count = stopped.len() + self.stop_verifier(Some(project));

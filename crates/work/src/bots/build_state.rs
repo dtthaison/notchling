@@ -3,6 +3,7 @@ use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use super::build_caps::Load;
 use super::machine::{Detail, Event, State};
 use super::store::{Actor, BotStore, StoreError};
+use super::WorkItem;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BuildState {
@@ -163,6 +164,22 @@ impl BotStore {
         Ok(true)
     }
 
+    pub fn replace_item(
+        &self,
+        old: &str,
+        new: &WorkItem,
+        run: Option<&str>,
+        actor: &Actor,
+    ) -> Result<(), StoreError> {
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        Self::apply_in(&tx, old, Event::Closed, new.created, run, actor)?;
+        Self::insert_in(&tx, new)?
+            .map_err(|id| StoreError::Db(format!("{id} holds the same issue")))?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn build_load(&self, project: &str, now: i64, day_ms: i64) -> Result<Load, StoreError> {
         let db = self.lock();
         let owner = format!("{project}:");
@@ -200,7 +217,7 @@ impl BotStore {
 mod tests {
     use super::*;
     use crate::bots::build_caps::{admit_new, Capped, DAY_MS};
-    use crate::bots::{Outcome, Run, State, WorkItem};
+    use crate::bots::{Outcome, Run, State};
 
     fn item(store: &BotStore, id: &str, state: State, writer_runs: u32, pr: Option<i64>) {
         let mut item = WorkItem::new(id, "p", "bug", "t", 1);
@@ -255,6 +272,30 @@ mod tests {
         store.save_build_state("w-1", &s).unwrap();
         assert_eq!(store.build_state("w-1").unwrap(), s);
         assert_eq!(store.build_state("missing").unwrap(), BuildState::default());
+    }
+
+    #[test]
+    fn an_item_is_replaced_whole_or_not_at_all() {
+        let store = BotStore::in_memory_for_tests();
+        item(&store, "old", State::Stuck, 1, None);
+        let mut fresh = WorkItem::new("new", "p", "bug", "t", 9);
+        fresh.state = State::Queued;
+        fresh.dedupe_key = Some("issue:5".into());
+        let mut held = WorkItem::new("held", "p", "bug", "t", 1);
+        held.state = State::Building;
+        held.dedupe_key = Some("issue:5".into());
+        store.insert_item(&held).unwrap();
+        let by = Actor::code();
+        let state = |id: &str| store.get_item(id).unwrap().map(|i| i.state);
+        assert!(store.replace_item("old", &fresh, None, &by).is_err());
+        assert_eq!((state("old"), state("new")), (Some(State::Stuck), None));
+        store.apply_by("held", Event::Closed, 5, None, &by).unwrap();
+        store.replace_item("old", &fresh, None, &by).unwrap();
+        assert_eq!(
+            (state("old"), state("new")),
+            (Some(State::Closed), Some(State::Queued))
+        );
+        assert!(store.replace_item("old", &fresh, None, &by).is_err());
     }
 
     #[test]

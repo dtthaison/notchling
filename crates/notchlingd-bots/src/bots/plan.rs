@@ -1,5 +1,5 @@
 use crate::bots_plan_card_port::{PlanCardInput, PlanCards};
-use crate::bots_plan_notices::{Blocked, PlanNotices};
+use crate::bots_plan_notices::{Blocked, NoPlanNotices, PlanNotices};
 use crate::bots_plan_session::{begin, FenceDir, Opened, PlanError, PlanSession, PlanStart};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_verify::post::queue::auto_queued;
@@ -9,12 +9,13 @@ use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_work::bots::plan_brief::{brief, BriefInput};
 use notchling_work::bots::plan_reader::{commands_of, fence_tools, Grant};
 use notchling_work::bots::preflight::{self, Preflight, Reason, QUEUED, STUCK};
+use notchling_work::bots::publish_text::{branch_name, check_names};
 use notchling_work::bots::reports::Report;
 use notchling_work::bots::spec::{Plan as Planned, PlanInput, Spec, Tracked};
 use notchling_work::bots::templates::{self, PLAN_QUEUE_RECIPE, PLAN_RECIPE};
 use notchling_work::bots::worktrees::Worktree;
 use notchling_work::bots::zone::{ZoneSet, ZONES_FILE};
-use notchling_work::bots::{Actor, ItemEvent, State, StoreError, WorkItem};
+use notchling_work::bots::{Actor, ItemEvent, State, WorkItem};
 use notchling_work::github::{Error, GitHub, Page, Repo};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -29,6 +30,8 @@ pub const POLL: Duration = Duration::from_secs(2);
 pub const FAILS_BEFORE_BLOCK: i64 = 2;
 const MAX_NEW: usize = 20;
 const GRACE_MS: i64 = 10 * 60_000;
+const BAD_TITLE: &str = "bad_title";
+const UNREAD: &str = "github_read";
 const SPEC_KIND: &str = "spec";
 const REPORT_KIND: &str = "report";
 const REPORT_MIME: &str = "text/markdown";
@@ -44,30 +47,74 @@ fn kind_of(labels: &[String]) -> &'static str {
     }
 }
 
+fn waits_for_new_text(item: &WorkItem) -> bool {
+    matches!(item.state, State::Blocked(_))
+        && matches!(
+            item.detail.as_deref(),
+            Some("edited" | "renamed" | "text_changed" | BAD_TITLE)
+        )
+}
+
+fn has_new_text(item: &WorkItem, text_sha: &str) -> bool {
+    item.detail.as_deref() != Some(BAD_TITLE) || item.pinned_sha.as_deref() != Some(text_sha)
+}
+
 pub struct PlanQueue {
     github: Arc<dyn GitHub>,
+    notices: Arc<dyn PlanNotices>,
 }
 
 impl PlanQueue {
     pub fn new(github: Arc<dyn GitHub>) -> PlanQueue {
-        PlanQueue { github }
+        PlanQueue {
+            github,
+            notices: Arc::new(NoPlanNotices),
+        }
     }
 
-    fn take_up(
+    pub fn with_notices(mut self, notices: Arc<dyn PlanNotices>) -> PlanQueue {
+        self.notices = notices;
+        self
+    }
+
+    fn open_pull<'a>(
         &self,
         ctx: &RunCtx,
-        item: &WorkItem,
-        text_sha: &str,
-        now: i64,
-    ) -> Result<bool, StoreError> {
-        let (run, by) = (Some(ctx.run.id.as_str()), Actor::code());
-        if ctx.store.queue_again(&item.id, text_sha, now, run, &by)? {
-            return Ok(true);
+        repo: &Repo,
+        earlier: &[&'a WorkItem],
+    ) -> Result<Option<(&'a WorkItem, u64)>, String> {
+        let mut branches = Vec::new();
+        for &item in earlier {
+            let built = ctx.store.build_state(&item.id).map_err(|e| e.to_string())?;
+            let Some(number) = built.pr.and_then(|n| u64::try_from(n).ok()) else {
+                branches.extend(built.branch.map(|branch| (branch, item)));
+                continue;
+            };
+            match self.github.pull(repo, number, None) {
+                Ok(Page::Fresh { value, .. }) if value.closed => {}
+                Ok(Page::Fresh { .. }) => return Ok(Some((item, number))),
+                Ok(_) => return Err(UNREAD.to_string()),
+                Err(Error::NotFound) => {}
+                Err(error) => return Err(error.to_string()),
+            }
         }
-        let by = by.detail("unqueued");
-        ctx.store
-            .apply_by(&item.id, ItemEvent::Closed, now, run, &by)?;
-        Ok(false)
+        if branches.is_empty() {
+            return Ok(None);
+        }
+        let pulls = match self.github.open_pulls(repo, None) {
+            Ok(Page::Fresh { value, .. }) => value,
+            Ok(_) => return Err(UNREAD.to_string()),
+            Err(error) => return Err(error.to_string()),
+        };
+        let own = repo.full();
+        let ours = |full: &String| full.eq_ignore_ascii_case(&own);
+        Ok(pulls
+            .iter()
+            .filter(|p| p.head_repo.as_ref().is_none_or(ours))
+            .find_map(|p| {
+                let (_, item) = branches.iter().find(|(branch, _)| *branch == p.head_ref)?;
+                Some((*item, p.number))
+            }))
     }
 
     fn close_gone(&self, ctx: &RunCtx, repo: &Repo, items: &[WorkItem], queued: &HashSet<u64>) {
@@ -139,14 +186,15 @@ impl Recipe for PlanQueue {
         self.close_gone(&ctx, &repo, &items, &queued);
         let known: HashSet<i64> = items
             .iter()
-            .filter(|i| !i.state.is_terminal() && i.state != State::Stuck)
+            .filter(|i| !i.state.is_terminal() && i.state != State::Stuck && !waits_for_new_text(i))
             .filter_map(|i| i.issue)
             .collect();
-        let stuck: HashMap<i64, &WorkItem> = items
-            .iter()
-            .filter(|i| i.state == State::Stuck)
-            .filter_map(|i| i.issue.map(|n| (n, i)))
-            .collect();
+        let mut earlier: HashMap<i64, Vec<&WorkItem>> = HashMap::new();
+        for item in &items {
+            if let Some(number) = item.issue {
+                earlier.entry(number).or_default().push(item);
+            }
+        }
         let mut last_closed: HashMap<i64, i64> = HashMap::new();
         for item in items.iter().filter(|i| i.state.is_terminal()) {
             if let Some(number) = item.issue {
@@ -168,8 +216,11 @@ impl Recipe for PlanQueue {
             if number.is_some_and(|n| known.contains(&n)) {
                 continue;
             }
-            let stuck = number.and_then(|n| stuck.get(&n).copied());
-            if stuck.is_some() && issue.has_label(STUCK) {
+            let earlier = number
+                .and_then(|n| earlier.get(&n))
+                .map_or(&[][..], Vec::as_slice);
+            let old = earlier.iter().find(|i| !i.state.is_terminal()).copied();
+            if old.is_some() && issue.has_label(STUCK) {
                 continue;
             }
             let filed = |n: u64| {
@@ -203,11 +254,21 @@ impl Recipe for PlanQueue {
                         continue;
                     }
                     let now = ctx.clock.now_ms();
-                    if let Some(item) = stuck {
-                        if labeled_ms <= item.since {
+                    let run = Some(ctx.run.id.as_str());
+                    if let Some(item) = old {
+                        let again = if item.state == State::Stuck {
+                            labeled_ms > item.since
+                        } else {
+                            has_new_text(item, &checked.sha256)
+                        };
+                        if !again {
                             continue;
                         }
-                        match self.take_up(&ctx, item, &checked.sha256, now) {
+                        let by = Actor::code();
+                        match ctx
+                            .store
+                            .queue_again(&item.id, &checked.sha256, now, run, &by)
+                        {
                             Ok(true) => {
                                 made += 1;
                                 continue;
@@ -217,6 +278,18 @@ impl Recipe for PlanQueue {
                                 failed = true;
                                 continue;
                             }
+                        }
+                    }
+                    match self.open_pull(&ctx, &repo, earlier) {
+                        Ok(None) => {}
+                        Ok(Some((item, number))) => {
+                            self.notices.blocked(item, Blocked::PullOpen(number));
+                            continue;
+                        }
+                        Err(reason) => {
+                            ctx.keep_reason(&reason);
+                            failed = true;
+                            continue;
                         }
                     }
                     let key = format!("issue:{}", issue.number);
@@ -234,9 +307,18 @@ impl Recipe for PlanQueue {
                     item.issue = i64::try_from(issue.number).ok();
                     item.pinned_sha = Some(checked.sha256.clone());
                     item.dedupe_key = Some(key);
-                    match ctx.store.insert_item(&item) {
-                        Ok(inserted) if inserted.fresh => made += 1,
-                        Ok(_) => {}
+                    let started = match old {
+                        Some(old) => {
+                            let by = Actor::code().detail("unqueued");
+                            ctx.store
+                                .replace_item(&old.id, &item, run, &by)
+                                .map(|()| true)
+                        }
+                        None => ctx.store.insert_item(&item).map(|i| i.fresh),
+                    };
+                    match started {
+                        Ok(true) => made += 1,
+                        Ok(false) => {}
                         Err(_) => failed = true,
                     }
                 }
@@ -322,7 +404,13 @@ impl PlanRecipe {
         RecipeOutcome::Blocked
     }
 
-    fn no_issue(&self, ctx: &RunCtx, item: &WorkItem) -> RecipeOutcome {
+    fn ask(
+        &self,
+        ctx: &RunCtx,
+        item: &WorkItem,
+        detail: &'static str,
+        told: Blocked,
+    ) -> RecipeOutcome {
         let now = ctx.clock.now_ms();
         let by = Actor::by(&ctx.instance.bot);
         if item.state == State::Queued {
@@ -335,10 +423,10 @@ impl PlanRecipe {
             ItemEvent::Question,
             now,
             Some(&ctx.run.id),
-            &by.detail("no_issue"),
+            &by.detail(detail),
         );
         if blocked.is_ok() {
-            self.parts.notices.blocked(item, Blocked::Question);
+            self.parts.notices.blocked(item, told);
         }
         RecipeOutcome::Blocked
     }
@@ -599,7 +687,7 @@ impl Recipe for PlanRecipe {
             return RecipeOutcome::Pass;
         }
         let Some(number) = item.issue.and_then(|n| u64::try_from(n).ok()) else {
-            return self.no_issue(&ctx, &item);
+            return self.ask(&ctx, &item, "no_issue", Blocked::Question);
         };
         let Ok(Some(mapped)) = ctx.store.project_repo(&item.project) else {
             return RecipeOutcome::Blocked;
@@ -640,6 +728,10 @@ impl Recipe for PlanRecipe {
                 return self.failed(&ctx, &item);
             }
         };
+        let title = checked.title.expose();
+        if check_names(&branch_name(number, title), number, title).is_err() {
+            return self.ask(&ctx, &item, BAD_TITLE, Blocked::Title);
+        }
         let by = Actor::by(&ctx.instance.bot);
         if item.state == State::Queued {
             let started = ctx.store.apply_by(
