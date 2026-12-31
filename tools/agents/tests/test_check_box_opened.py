@@ -172,6 +172,23 @@ class XcodeTests(Rooms, unittest.TestCase):
         self.assertIn("git version", done.stdout)
         self.assertIn("not permitted", self.denied(["/bin/ls", "/private/var/select/."], box=box))
 
+    def test_a_linked_git_finds_its_own_parts_and_starts_no_other_program(self):
+        developer = here.developer_folder()
+        if developer is None:
+            self.skipTest("no developer tools")
+        programs = self.tmp / "programs"
+        programs.mkdir()
+        (programs / "git").symlink_to(f"{developer}/usr/bin/git")
+        box = here.Box(RULES.read_text(encoding="utf-8"), self.home, developer=developer)
+        box.reads.append(programs)
+        steps = ["command -v git", "git init -q one", "cd one", "git commit -q --allow-empty -m first", "cd ..",
+                 "git clone -q --no-local one two", "git -C two submodule status", "git -C two log --format=%s"]
+        who = {f"GIT_{role}_{part}": "t" for role in ("AUTHOR", "COMMITTER") for part in ("NAME", "EMAIL")}
+        done = self.run_in(["/usr/bin/env", "-u", "TMPDIR", "/bin/sh", "-ec", "\n".join(steps)], box=box,
+                           PATH=f"{programs}:/usr/bin:/bin", GIT_CONFIG_NOSYSTEM="1", **who)
+        self.assertEqual((done.returncode, done.stdout), (0, f"{programs}/git\nfirst\n"), done.stderr)
+        self.assertNotIn("xcodebuild", done.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

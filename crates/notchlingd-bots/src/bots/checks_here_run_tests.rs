@@ -23,6 +23,10 @@ printf '%s\\t%s\\n' '-p far --lib' port >> \"$NOTCHLING_CHECK_FAILED\"
 exit 3
 ";
 
+const NARROW: &str = "cargo test --offline --locked --workspace --no-fail-fast --lib \
+    --config \"$NOTCHLING_CHECK_TESTS\" -- --nocapture\n";
+const SCOPE: &str = include_str!("../../../../tools/ci/scope.py");
+
 fn own_programs() -> Pids {
     Pids::started_here(Vec::new())
 }
@@ -71,26 +75,29 @@ pub(super) fn tiny(tag: &str) -> Tiny {
     let files = [
         (
             "Cargo.toml",
-            "[workspace]\nmembers = [\"far\", \"near\", \"tiny\"]\nresolver = \"2\"\n".to_string(),
+            "[workspace]\nmembers = [\"crates/*\"]\nresolver = \"2\"\n".to_string(),
         ),
         ("Cargo.lock", lock),
         ("tools/check.sh", SCRIPT.to_string()),
-        ("far/Cargo.toml", package("far")),
+        ("crates/far/Cargo.toml", package("far")),
         (
-            "far/src/lib.rs",
+            "crates/far/src/lib.rs",
             "#[test]\nfn place() {\n    println!(\"PLACE {}\", env!(\"CARGO_MANIFEST_DIR\"));\n}\n"
                 .to_string(),
         ),
-        ("near/Cargo.toml", package("near")),
-        ("near/src/lib.rs", "pub fn near() {}\n".to_string()),
+        ("crates/near/Cargo.toml", package("near")),
+        ("crates/near/src/lib.rs", "pub fn near() {}\n".to_string()),
         (
-            "tiny/Cargo.toml",
+            "crates/tiny/Cargo.toml",
             format!(
                 "{}[dependencies]\nnear = {{ path = \"../near\" }}\n",
                 package("tiny")
             ),
         ),
-        ("tiny/src/lib.rs", LIB.replace("BODY", "near::near();")),
+        (
+            "crates/tiny/src/lib.rs",
+            LIB.replace("BODY", "near::near();"),
+        ),
     ];
     for (name, text) in files {
         let file = repo.join(name);
@@ -142,7 +149,7 @@ impl Tiny {
     }
 
     fn start(&self, attempt: u32, body: &str, limit_s: u64) -> Result<ChecksResult, BuildFailure> {
-        self.save("tiny/src/lib.rs", &LIB.replace("BODY", body));
+        self.save("crates/tiny/src/lib.rs", &LIB.replace("BODY", body));
         let head = fixture_commit(&self.home, &self.repo, Some(&self.base));
         let mut wanted = of("w1", &format!("job-{attempt}"), vec![CheckKind::Full]);
         wanted.clone = self.repo.clone();
@@ -214,9 +221,13 @@ fn a_run_that_never_ends_is_tried_once_more_and_stopped_with_all_it_started() {
         return;
     }
     let r = tiny("here-endless");
-    let failed = r
-        .start(1, "loop { std::thread::yield_now(); }", 4)
-        .unwrap_err();
+    let leaves = "use POSIX; exit 0 if fork; setsid; exec '/usr/bin/tail', '-f', '/dev/null'";
+    let body = format!(
+        "let left = std::process::Command::new(\"/usr/bin/perl\").args([\"-e\", {leaves:?}]).status();
+    assert!(left.unwrap().success());
+    loop {{ std::thread::yield_now(); }}"
+    );
+    let failed = r.start(1, &body, 4).unwrap_err();
     assert_eq!(failed.reason, slow_here("full"));
     assert!(boxed_in(&r.root, &own_programs()).is_empty());
 }
@@ -301,13 +312,36 @@ fn a_test_has_a_short_folder_for_its_sockets_and_nothing_of_it_stays() {
 }
 
 #[test]
+fn only_the_tests_the_change_can_reach_run_and_the_result_says_so() {
+    if !sandbox_available() {
+        return;
+    }
+    let mut r = tiny("here-narrow");
+    std::fs::create_dir_all(r.repo.join("tools/ci")).unwrap();
+    r.save("tools/ci/scope.py", SCOPE);
+    r.save("tools/check.sh", NARROW);
+    r.base = fixture_commit(&r.home, &r.repo, Some(&r.base));
+    let out = r.start(1, "println!(\"THIS ONE RAN\");", 120).unwrap();
+    let ChecksResult::Completed { result, .. } = &out else {
+        panic!("{out:?}")
+    };
+    let part = result.steps[0].part.as_ref().unwrap();
+    assert_eq!(part.crates, ["tiny"]);
+    assert!(!part.wide);
+    let (_, _, log) = r.check(2, "println!(\"THIS ONE RAN\"); assert!(true);");
+    assert!(log.contains("THIS ONE RAN"), "{log}");
+    assert!(!log.contains("PLACE "), "{log}");
+    assert!(!builds(&log, "near"), "{log}");
+}
+
+#[test]
 fn a_test_that_fails_on_the_base_too_is_excused_by_name_and_hides_nothing_else() {
     if !sandbox_available() {
         return;
     }
     let mut r = tiny("here-excused");
     r.save(
-        "far/src/lib.rs",
+        "crates/far/src/lib.rs",
         "#[test]\nfn port() {\n    std::net::TcpListener::bind((\"127.0.0.1\", 0)).unwrap();\n}\n",
     );
     r.base = fixture_commit(&r.home, &r.repo, Some(&r.base));

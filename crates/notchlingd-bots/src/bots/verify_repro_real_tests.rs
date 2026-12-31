@@ -555,8 +555,8 @@ fn a_filter_name_with_an_equals_sign_is_overridden_through_the_environment() {
 
 #[cfg(unix)]
 fn plain_git(dir: &Path, args: &[&str]) {
-    let ran = std::process::Command::new("/usr/bin/git")
-        .env_clear()
+    let mut git = std::process::Command::new("/usr/bin/git");
+    let ran = notchling_platform::caller_env::pass_places(git.env_clear())
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", "/var/empty")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")

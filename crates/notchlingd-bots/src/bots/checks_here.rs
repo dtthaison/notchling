@@ -5,7 +5,7 @@ use std::time::Duration;
 use notchling_engine::text::safe_name;
 use notchling_locale as t;
 use notchling_platform::load::{Load, LoadSampler};
-use notchling_work::bots::check_job::{self, MAX_FILE, MAX_TIMEOUT_S};
+use notchling_work::bots::check_job::{self, MAX_FILE, MAX_TIMEOUT_S, RESULT_FILE};
 use notchling_work::bots::check_rows::CheckKey;
 use notchling_work::bots::outputs::OutputStore;
 use notchling_work::bots::proof::{CheckKind, CheckResult, CheckStep, CheckV1, ResultV1, TestKind};
@@ -75,7 +75,7 @@ pub const OLD_CACHE: &str = "check_old_cache";
 const OFFLINE: &str = "offline";
 const TOO_BIG: &str = "too_big";
 const SHORT_NOTES: &str = "short";
-const OWN_FOLDERS: [&str; 4] = ["jobs", "warm", "cache", SHORT_NOTES];
+const OWN_FOLDERS: [&str; 5] = ["jobs", "warm", "cache", "known", SHORT_NOTES];
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
@@ -539,6 +539,7 @@ impl MacChecks {
             ("--job", job.clone()),
             ("--cache", root.join("cache")),
             ("--warm", root.join("warm")),
+            ("--known", root.join("known")),
             ("--home", self.parts.home.clone()),
             ("--box", job.join(RULES_FILE)),
             ("--mark", mark_of(root)),
@@ -675,11 +676,8 @@ impl MacChecks {
             }
             _ => return Err(Trouble::of(RUNNER_ERROR, Phase::Check, ran)),
         }
-        let result: ResultV1 = ran
-            .output
-            .lines()
-            .last()
-            .and_then(|line| serde_json::from_str(line).ok())
+        let result: ResultV1 = read_out(&job.0.join("out"), RESULT_FILE)
+            .and_then(|text| serde_json::from_slice(&text).ok())
             .ok_or(failure("bad_result"))?;
         result
             .validate_for(&manifest)

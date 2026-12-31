@@ -16,8 +16,8 @@ struct World {
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("/usr/bin/git")
-        .env_clear()
+    let mut command = Command::new("/usr/bin/git");
+    let out = caller_env::pass_places(command.env_clear())
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", dir)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -493,6 +493,11 @@ fn the_token_is_only_in_the_environment_never_in_the_arguments() {
     assert!(!bare
         .get_envs()
         .any(|(k, _)| k.to_string_lossy().starts_with("GIT_CONFIG_KEY_")));
+    for name in ["TMPDIR", "DEVELOPER_DIR"] {
+        let passed = bare.get_envs().find(|(k, _)| *k == name);
+        let passed = passed.and_then(|(_, v)| v.map(|v| v.to_owned()));
+        assert_eq!(passed, std::env::var_os(name), "{name}");
+    }
 }
 
 #[test]

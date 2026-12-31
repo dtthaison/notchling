@@ -18,7 +18,10 @@ const REPO: &str = "NOTCHLING_TRY_REPO";
 const COMMIT: &str = "NOTCHLING_TRY_COMMIT";
 const DATA: &str = "NOTCHLING_TRY_DATA";
 const CHANGED: &str = "NOTCHLING_TRY_CHANGED";
-const USUAL_CHANGE: &str = "crates/locale/Cargo.toml";
+const USUAL_CHANGE: &str =
+    "crates/work/src/bots/progress.rs,crates/notchlingd-bots/src/bots/checks_here_short.rs";
+const RUST_CHANGE: &str = "const _: () = ();\n\n";
+const NAMED: usize = 10;
 const WHOLE: Duration = Duration::from_secs(3 * 3_600);
 const SETTLE: Duration = Duration::from_secs(10);
 const LOOK: Duration = Duration::from_millis(100);
@@ -144,6 +147,7 @@ struct Part {
     name: String,
     seconds: u64,
     result: CheckResult,
+    tests: Option<String>,
     said: String,
 }
 
@@ -171,8 +175,13 @@ fn parts_of(log: &str) -> Vec<Part> {
                 } else {
                     CheckResult::Fail
                 },
+                tests: None,
                 said: String::new(),
             });
+        } else if let ["PASSED:", count, "tests", "of", name] = words[..] {
+            let of = parts.iter_mut().rfind(|part| part.name == name);
+            of.into_iter()
+                .for_each(|part| part.tests = Some(count.into()));
         } else if let Some(part) = parts.last_mut().filter(|p| p.result != CheckResult::Pass) {
             part.said.push_str(line);
             part.said.push('\n');
@@ -184,18 +193,26 @@ fn parts_of(log: &str) -> Vec<Part> {
 fn step_lines(step: &CheckStep, log: &str) -> Vec<String> {
     let mut lines = vec![row(&format!("check/{}", step.name), step.ms, step.result)];
     let facts = [
-        ("fails on the base too", &step.excused),
+        ("excused, they fail on the base too", &step.excused),
         ("not on this Mac", &step.missing),
     ];
     for (fact, names) in facts.iter().filter(|(_, names)| !names.is_empty()) {
-        lines.push(format!("  {fact}: {}", names.join(", ")));
+        let first = names[..names.len().min(NAMED)].join(", ");
+        lines.push(format!("  {} {fact}: {first}", names.len()));
     }
+    lines.extend(step.part.iter().map(|part| {
+        let wide = if part.wide { ", and more could be" } else { "" };
+        let crates = part.crates.join(", ");
+        format!("  tests of {} crates{wide}: {crates}", part.crates.len())
+    }));
     if step.result != CheckResult::Pass {
         lines.extend(end_of(log));
     }
     for part in parts_of(log) {
         let name = format!("check/{}/{}", step.name, part.name);
         lines.push(row(&name, part.seconds * 1_000, part.result));
+        let tests = part.tests.iter();
+        lines.extend(tests.map(|count| format!("  {count} tests passed")));
         lines.extend(end_of(&part.said));
     }
     lines
@@ -206,11 +223,11 @@ fn phase_lines(run: &HereRun<'_>, ran: &StepResult) -> Vec<String> {
     if ran.verdict != Verdict::Pass {
         lines.extend(end_of(&ran.output));
     }
-    let last = ran.output.lines().last().unwrap_or_default();
-    let result = serde_json::from_str::<ResultV1>(last).ok();
-    let checked = result.filter(|_| run.phase == Phase::Check);
+    let out = run.folder.join("out");
+    let result = read_out(&out, RESULT_FILE).filter(|_| run.phase == Phase::Check);
+    let checked = result.and_then(|text| serde_json::from_slice::<ResultV1>(&text).ok());
     for step in checked.iter().flat_map(|result| &result.steps) {
-        let log = read_out(&run.folder.join("out"), &step.log).unwrap_or_default();
+        let log = read_out(&out, &step.log).unwrap_or_default();
         lines.extend(step_lines(step, &String::from_utf8_lossy(&log)));
     }
     lines
@@ -411,7 +428,7 @@ struct Change {
     head: String,
 }
 
-fn change_one_file(git: &OwnGit, repo: &Path, commit: &str, path: &str, data: &Path) -> Change {
+fn change_files(git: &OwnGit, repo: &Path, commit: &str, paths: &str, data: &Path) -> Change {
     let clone = data.join("clone.git");
     let (from, to) = (repo.to_str().unwrap(), clone.to_str().unwrap());
     let quiet = ["clone", "-q", "--bare", "--shared", "--no-tags", "--"];
@@ -420,31 +437,31 @@ fn change_one_file(git: &OwnGit, repo: &Path, commit: &str, path: &str, data: &P
     let wanted = format!("{commit}^{{commit}}");
     let base = git.said(Some(repo), &["rev-parse", "--verify", &wanted]);
     let base = base.trim_end().to_string();
-    let entry = at(&["ls-tree", &base, "--", path]);
-    let found = entry.split_once(" blob ");
-    let (mode, _) = found.unwrap_or_else(|| panic!("{path} isn't a file of {commit}"));
-    assert!(
-        !path.ends_with(".rs"),
-        "cargo fmt refuses an empty line there"
-    );
-    let object = format!("{base}:{path}");
-    let text = git.said(Some(&clone), &["cat-file", "blob", &object]);
-    let file = data.join("tmp").join("changed");
-    std::fs::write(&file, format!("{text}\n")).unwrap();
-    let file = file.to_str().unwrap();
-    let blob = at(&["hash-object", "-w", "--no-filters", "--", file]);
     at(&["read-tree", &base]);
-    at(&[
-        "update-index",
-        "--cacheinfo",
-        &format!("{mode},{blob},{path}"),
-    ]);
+    for path in paths.split(',') {
+        let entry = at(&["ls-tree", &base, "--", path]);
+        let found = entry.split_once(" blob ");
+        let (mode, _) = found.unwrap_or_else(|| panic!("{path} isn't a file of {commit}"));
+        let object = format!("{base}:{path}");
+        let text = git.said(Some(&clone), &["cat-file", "blob", &object]);
+        let text = if path.ends_with(".rs") {
+            format!("{RUST_CHANGE}{text}")
+        } else {
+            format!("{text}\n")
+        };
+        let file = data.join("tmp").join("changed");
+        std::fs::write(&file, text).unwrap();
+        let file = file.to_str().unwrap();
+        let blob = at(&["hash-object", "-w", "--no-filters", "--", file]);
+        let entry = format!("{mode},{blob},{path}");
+        at(&["update-index", "--cacheinfo", &entry]);
+    }
     let tree = at(&["write-tree"]);
     let head = at(&["commit-tree", &tree, "-p", &base, "-m", "Try the check"]);
     Change { clone, base, head }
 }
 
-fn as_the_builder_asks(change: Change, path: &str) -> CheckRequest {
+fn as_the_builder_asks(change: Change, paths: &str) -> CheckRequest {
     let item = BuildItem {
         organization: PERSONAL_ID.into(),
         project: "p".into(),
@@ -456,7 +473,8 @@ fn as_the_builder_asks(change: Change, path: &str) -> CheckRequest {
         head_sha: Some(change.head),
         ..BuildState::default()
     };
-    let kinds = checks_for(main_check(Flavor::Feature), &[path.to_string()]);
+    let paths: Vec<String> = paths.split(',').map(str::to_string).collect();
+    let kinds = checks_for(main_check(Flavor::Feature), &paths);
     let manifest = check_manifest(&item, &state, 1, kinds, None);
     CheckRequest {
         item,
@@ -511,14 +529,14 @@ fn the_full_check_of_a_real_commit_passes_in_the_closed_sandbox() {
     let home = notchling_platform::paths::home().unwrap();
     let repo = std::fs::canonicalize(asked(REPO)).unwrap();
     let data = own_folder(&asked(DATA), &repo, &home);
-    let path = std::env::var(CHANGED).unwrap_or_else(|_| USUAL_CHANGE.into());
+    let paths = std::env::var(CHANGED).unwrap_or_else(|_| USUAL_CHANGE.into());
     let git = OwnGit::new(&data);
     tempfile::env::override_temp_dir(&data.join("tmp")).unwrap();
-    let change = change_one_file(&git, &repo, &asked(COMMIT), &path, &data);
+    let change = change_files(&git, &repo, &asked(COMMIT), &paths, &data);
     println!("checks {} on {}", change.head, change.base);
     let say = Arc::new(|line| println!("{line}"));
     let trial = real_trial(git, data, home, end, say);
-    assert!(trial.run(as_the_builder_asks(change, &path)));
+    assert!(trial.run(as_the_builder_asks(change, &paths)));
 }
 
 #[test]
@@ -528,8 +546,11 @@ fn a_tiny_project_goes_the_same_way_through_the_real_sandbox() {
     }
     let r = run_tests::tiny("try-tiny");
     let data = std::fs::canonicalize(temp("try-tiny-data")).unwrap();
-    let (git, path) = (OwnGit::new(&data), "near/Cargo.toml");
-    let change = change_one_file(&git, &r.repo, &r.base, path, &data);
+    let (git, paths) = (
+        OwnGit::new(&data),
+        "crates/near/src/lib.rs,crates/tiny/src/lib.rs",
+    );
+    let change = change_files(&git, &r.repo, &r.base, paths, &data);
     let lines = Arc::new(Mutex::new(Vec::new()));
     let kept = lines.clone();
     let say = Arc::new(move |line| kept.lock().unwrap().push(line));
@@ -541,7 +562,7 @@ fn a_tiny_project_goes_the_same_way_through_the_real_sandbox() {
         let boxed = boxed_in(&root, &pids);
         boxed.into_iter().map(|(pid, _)| pid).collect()
     });
-    let passed = trial.run(as_the_builder_asks(change, path));
+    let passed = trial.run(as_the_builder_asks(change, paths));
     let lines = lines.lock().unwrap();
     assert!(passed, "{lines:#?}");
     let steps = lines.iter().filter(|line| line.ends_with(" s, pass"));
@@ -581,7 +602,7 @@ fn a_program_whose_parent_ended_stays_listed_and_no_program_of_others_ever_is() 
 }
 
 #[test]
-fn the_change_is_one_empty_line_in_the_named_file_and_the_checkout_stays_as_it_was() {
+fn the_change_is_a_line_in_each_named_file_and_the_checkout_stays_as_it_was() {
     let data = std::fs::canonicalize(temp("try-change")).unwrap();
     let (first, repo) = (data.join("first"), data.join("repo"));
     let git = OwnGit::new(&data);
@@ -589,6 +610,7 @@ fn the_change_is_one_empty_line_in_the_named_file_and_the_checkout_stays_as_it_w
     git.said(Some(&first), &["init", "-q", "-b", "main"]);
     std::fs::write(first.join("near/Cargo.toml"), "[package]\n").unwrap();
     std::fs::write(first.join("Cargo.lock"), "version = 4\n").unwrap();
+    std::fs::write(first.join("near/lib.rs"), "use a::b;\n").unwrap();
     git.said(Some(&first), &["add", "-A"]);
     git.said(Some(&first), &["commit", "-q", "-m", "fixture"]);
     let linked = [
@@ -602,13 +624,15 @@ fn the_change_is_one_empty_line_in_the_named_file_and_the_checkout_stays_as_it_w
     git.said(Some(&first), &linked);
     let state = || git.said(Some(&repo), &["show-ref", "--head"]);
     let before = state();
-    let change = change_one_file(&git, &repo, "side", "near/Cargo.toml", &data);
+    let paths = "near/Cargo.toml,near/lib.rs";
+    let change = change_files(&git, &repo, "side", paths, &data);
     let at = Some(change.clone.as_path());
     let range = format!("{}..{}", change.base, change.head);
     let stat = git.said(at, &["diff", "--numstat", &range]);
-    assert_eq!(stat, "1\t0\tnear/Cargo.toml\n");
-    let text = git.said(at, &["show", &format!("{}:near/Cargo.toml", change.head)]);
-    assert_eq!(text, "[package]\n\n");
+    assert_eq!(stat, "1\t0\tnear/Cargo.toml\n2\t0\tnear/lib.rs\n");
+    let text = |path| git.said(at, &["show", &format!("{}:{path}", change.head)]);
+    assert_eq!(text("near/Cargo.toml"), "[package]\n\n");
+    assert_eq!(text("near/lib.rs"), "const _: () = ();\n\nuse a::b;\n");
     let above = git.said(at, &["rev-parse", &format!("{}^", change.head)]);
     assert_eq!(above.trim(), change.base);
     assert_eq!(state(), before);
@@ -682,7 +706,7 @@ fn that_says(result: &'static str, log: String) -> Arc<FakeSandbox> {
         std::fs::write(run.folder.join("out").join("full.log"), &log).unwrap();
         Some(json!({"job": manifest.job, "sha": manifest.sha, "steps": [
             {"name": "full", "result": result, "ms": 815_500, "log": "full.log",
-             "missing": ["cargo-deny"]}
+             "missing": ["cargo-deny"], "part": {"crates": ["work", "bots"], "wide": false}}
         ]}))
     }));
     Arc::new(sandbox)
@@ -692,7 +716,8 @@ const HOUR: Duration = Duration::from_secs(3_600);
 
 #[test]
 fn a_passed_check_names_every_step_with_its_seconds() {
-    let log = "PASS cargo-fmt 3s\nPASS rust-test 812s\n\nSummary:\nPASS 3s cargo-fmt\n";
+    let log = "PASS cargo-fmt 3s\nPASS rust-test 812s\nPASSED: 5120 tests of rust-test\n\n\
+               Summary:\nPASS 3s cargo-fmt\n";
     let r = tried("try-pass", that_says("pass", log.into()), HOUR, &[]);
     assert!(r.passed, "{:?}", r.lines);
     for line in [
@@ -700,9 +725,11 @@ fn a_passed_check_names_every_step_with_its_seconds() {
         "warm: 0.0 s, pass",
         "check: 0.0 s, pass",
         "check/full: 815.5 s, pass",
-        "  not on this Mac: cargo-deny",
+        "  1 not on this Mac: cargo-deny",
+        "  tests of 2 crates: work, bots",
         "check/full/cargo-fmt: 3.0 s, pass",
         "check/full/rust-test: 812.0 s, pass",
+        "  5120 tests passed",
         "result: the check passed",
         "programs left over: 0 {}",
     ] {

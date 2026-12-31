@@ -354,6 +354,20 @@ fn repro_line(proof: &Value, out: &mut Vec<ProofLine>) {
     });
 }
 
+fn part_lines(part: Option<&Value>, out: &mut Vec<ProofLine>) {
+    let list = part.and_then(|part| part.get("crates")?.as_array());
+    let (Some(part), Some(crates)) = (part, list) else {
+        return;
+    };
+    out.push(muted(match crates.len() {
+        0 => t::bots::publish_part_none().to_string(),
+        count => t::bots::publish_part(count),
+    }));
+    if part.get("wide").and_then(Value::as_bool) == Some(true) {
+        out.push(muted(t::bots::publish_part_wide().to_string()));
+    }
+}
+
 fn check_lines(proof: &Value, out: &mut Vec<ProofLine>) {
     for check in proof
         .get("checks")
@@ -372,12 +386,15 @@ fn check_lines(proof: &Value, out: &mut Vec<ProofLine>) {
             ),
             ink: result_ink(&result),
         });
+        part_lines(check.get("part"), out);
         let named = |key: &str| -> Vec<&str> {
             let all = check.get(key).and_then(Value::as_array).into_iter();
-            all.flatten()
-                .filter_map(Value::as_str)
-                .take(EXCUSED_SHOWN)
-                .collect()
+            let mut names: Vec<_> = all.flatten().filter_map(Value::as_str).collect();
+            if names.len() > EXCUSED_SHOWN {
+                names.truncate(EXCUSED_SHOWN);
+                names.push("…");
+            }
+            names
         };
         let (excused, missing) = (named("excused"), named("missing"));
         if !excused.is_empty() {

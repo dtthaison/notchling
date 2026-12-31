@@ -1,4 +1,4 @@
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::process::Command;
 
 pub const SESSION_VARIABLES: [&str; 18] = [
@@ -23,6 +23,7 @@ pub const SESSION_VARIABLES: [&str; 18] = [
 ];
 
 const CLAUDE_CODE_PREFIX: &str = "CLAUDE_CODE_";
+const PLACES: [&str; 2] = ["TMPDIR", "DEVELOPER_DIR"];
 
 pub fn is_session(name: impl AsRef<OsStr>) -> bool {
     SESSION_VARIABLES
@@ -39,6 +40,14 @@ pub fn drop_from(command: &mut Command) -> &mut Command {
         command.env_remove(name);
     }
     command
+}
+
+pub fn pass_places(command: &mut Command) -> &mut Command {
+    pass_places_of(command, |name| std::env::var_os(name))
+}
+
+fn pass_places_of(command: &mut Command, place: impl Fn(&str) -> Option<OsString>) -> &mut Command {
+    command.envs(PLACES.iter().filter_map(|name| Some((name, place(name)?))))
 }
 
 pub fn drop_own() {

@@ -71,6 +71,13 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/tmp/nl-target-$BRANCH_SAFE}"
 export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
 CARGO_DENY_FLAGS=()
 FLUTTER_PUB_FLAGS=()
+TESTS="${NOTCHLING_CHECK_TESTS:-1}"
+ONLY=()
+if [[ "$TESTS" != "0" && "$TESTS" != "1" ]]; then
+  ONLY=(--config "$TESTS")
+fi
+SUITES=()
+read -r -a SUITES <<< "${NOTCHLING_CHECK_SUITES:-}"
 if [[ "${NOTCHLING_CHECK_OFFLINE:-0}" == "1" ]]; then
   export CARGO_NET_OFFLINE=true
   CARGO_DENY_FLAGS=(--locked --offline)
@@ -104,6 +111,17 @@ FAIL_COUNT=0
 ONLY_TESTS=1
 SUITE_START="$(date +%s)"
 
+count_passed() {
+  if [[ -f "$2" ]]; then
+    awk -v name="$1" '
+      /^test result: / { passed += $4 }
+      /^Ran [0-9]+ tests? in / { passed += $2 }
+      /^(OK|FAILED) \(/ { n = split($0, facts, "="); for (i = 2; i <= n; i++) passed -= facts[i] }
+      END { if (passed > 0) print "PASSED: " passed " tests of " name }
+    ' "$2"
+  fi
+}
+
 record_step() {
   local name="$1"
   local status="$2"
@@ -115,6 +133,7 @@ record_step() {
   if [[ "$status" == "PASS" ]]; then
     PASS_COUNT=$((PASS_COUNT + 1))
     echo "PASS $name ${elapsed}s"
+    count_passed "$name" "$log_file"
     if [[ -f "$log_file" ]]; then
       awk -F'skipped=' -v name="$name" '
         /^OK \(/ && NF > 1 { left += $2 }
@@ -124,6 +143,7 @@ record_step() {
   else
     FAIL_COUNT=$((FAIL_COUNT + 1))
     echo "FAIL $name ${elapsed}s"
+    count_passed "$name" "$log_file"
     if [[ -f "$log_file" ]]; then
       tail -n 40 "$log_file"
     fi
@@ -273,7 +293,10 @@ run_cargo_test_step() {
       local target_words=()
       read -r -a target_words <<< "$target"
       local rerun_args=()
-      if [[ " $target " != *" -p "* && -n "$default_pkg" ]]; then
+      if [[ ${#ONLY[@]} -gt 0 && "${target_words[0]:-}" == "-p" ]]; then
+        rerun_args=("${ONLY[@]}" --workspace)
+        target_words=("${target_words[@]:2}")
+      elif [[ " $target " != *" -p "* && -n "$default_pkg" ]]; then
         rerun_args+=("-p" "$default_pkg")
       fi
       if [[ ${#target_words[@]} -gt 0 ]]; then
@@ -511,10 +534,14 @@ else
     run_step "rust-deny" "$FAST_TIMEOUT" cargo deny ${CARGO_DENY_FLAGS[@]+"${CARGO_DENY_FLAGS[@]}"} \
       check ${DENY_PARTS[@]+"${DENY_PARTS[@]}"}
   fi
-  run_cargo_test_step "rust-test" "$WORKSPACE_TEST_TIMEOUT" \
-    --workspace --locked --no-fail-fast
+  if [[ "$TESTS" != "0" ]]; then
+    run_cargo_test_step "rust-test" "$WORKSPACE_TEST_TIMEOUT" \
+      ${ONLY[@]+"${ONLY[@]}"} --workspace --locked --no-fail-fast
+  fi
   run_step "strip-comments" "$FAST_TIMEOUT" python3 tools/strip_comments.py --check
-  run_step "test-python" "$PYTHON_TIMEOUT" sh tools/test-python.sh
+  if [[ "${SUITES[*]-}" != "0" ]]; then
+    run_step "test-python" "$PYTHON_TIMEOUT" sh tools/test-python.sh ${SUITES[@]+"${SUITES[@]}"}
+  fi
   run_step "guard-lint" "$GUARD_TIMEOUT" env PYTHONPATH=tools/guard python3 -m guard lint
   run_step "guard-rules" "$GUARD_TIMEOUT" env PYTHONPATH=tools/guard python3 -m guard rules
   run_step "guard-pins" "$GUARD_TIMEOUT" env PYTHONPATH=tools/guard python3 -m guard pins

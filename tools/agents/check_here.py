@@ -48,6 +48,7 @@ LOOK_EVERY = 1000
 REGISTRY = "index.crates.io"
 WARM_DAMAGED = "warm_damaged"
 NOFOLLOW = 1
+MOST_KNOWN = 20
 BAKED = b"# env-dep:"
 LEFT_OUT = b"The advisory database could not be fetched, so cargo deny left the advisories out:\n"
 
@@ -277,8 +278,11 @@ class Here(Check):
         self.rooms = place / "rooms"
         self.scripts = place / "scripts"
         self.script = self.scripts / runner.SCRIPT
-        for path in (place, scratch, scratch / "home", scratch / "tmp", self.rooms, self.scripts):
+        programs = self.scripts / "bin"
+        for path in (place, scratch, scratch / "home", scratch / "tmp", self.rooms, self.scripts, programs):
             path.mkdir()
+        if developer:
+            (programs / "git").symlink_to(f"{developer}/usr/bin/git")
         self.disk = Disk([place, self.short])
         self.raw = process or self.watched
         self.process = self.git_box
@@ -287,7 +291,7 @@ class Here(Check):
         self.at = None
         self.change = None
         self.env.update({"HOME": str(scratch / "home"), "TMPDIR": str(scratch / "tmp"),
-                         "PATH": tool_path(options.home, developer),
+                         "PATH": f"{programs}:{tool_path(options.home, developer)}",
                          "RUSTUP_HOME": str(options.home / ".rustup"),
                          "CARGO_BUILD_JOBS": str(options.jobs), "RUST_TEST_THREADS": str(options.jobs)})
         sdk = sdk_of(developer)
@@ -302,7 +306,7 @@ class Here(Check):
                                   limits=runner.limits_for(runner.own_processes()))
 
     def git_box(self, argv, cwd, env, deadline):
-        argv = self.box.fence(argv, [self.scratch], [self.folder / "code.bundle"])
+        argv = self.box.fence(argv, [self.scratch], [self.folder / "code.bundle", self.scripts])
         return self.raw(argv, cwd, env, deadline)
 
     def inside(self, room, argv, cwd=None):
@@ -407,6 +411,7 @@ class Here(Check):
         missing = self.missing(kind)
         self.env.update({SKIPS[lacked]: "0" for lacked in missing})
         start = time.monotonic()
+        self.narrow(kind, lambda argv: self.inside(self.change, argv))
         ran = self.inside(self.change, self.script_for(kind))
         if ADVISORIES in missing:
             ran.output = LEFT_OUT + self.unadvised() + b"\n" + ran.output
@@ -429,10 +434,44 @@ class Here(Check):
         self.deadline = time.monotonic() + self.manifest["timeoutS"]
         return lambda argv: self.inside(self.change, argv)
 
+    def answer(self, wanted):
+        files = (runner.__file__, __file__, self.options.box)
+        version = [hashlib.sha256(Path(file).read_bytes()).hexdigest() for file in files]
+        tests = sorted((target, sorted(names)) for target, names in wanted.items())
+        key = json.dumps([self.manifest["base"], self.warm.name, tests, version])
+        return f"{hashlib.sha256(key.encode()).hexdigest()}.json"
+
+    def known(self, wanted):
+        try:
+            folder = runner.open_job(self.options.known)
+            try:
+                found = json.loads(runner.read_file(folder, self.answer(wanted)))
+            finally:
+                os.close(folder)
+        except (OSError, ValueError, Refused):
+            return None
+        good = isinstance(found, dict) and found.keys() == wanted.keys() and all(
+            isinstance(names, list) and all(name in wanted[target] for name in names)
+            for target, names in found.items())
+        return found if good else None
+
+    def know(self, wanted, found):
+        folder = self.options.known
+        fresh = folder / f".{secrets.token_hex(8)}"
+        try:
+            folder.mkdir(mode=0o700, exist_ok=True)
+            fresh.write_text(json.dumps(found), encoding="utf-8")
+            fresh.replace(folder / self.answer(wanted))
+            kept = sorted(folder.iterdir(), key=lambda file: file.lstat().st_mtime, reverse=True)
+            for old in kept[MOST_KNOWN:]:
+                old.unlink()
+        except OSError:
+            fresh.unlink(missing_ok=True)
+
 
 def options_of(args):
     return argparse.Namespace(cache=args.cache, warm=args.warm, home=args.home, jobs=args.jobs, box=args.box,
-                              mark=args.mark, short=args.short)
+                              mark=args.mark, short=args.short, known=args.known)
 
 
 def read_manifest(folder):
@@ -542,7 +581,7 @@ def fetch_advisories(repo, fetched, ready, base, env, process):
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("step", choices=("fetch", "warm", "check"))
-    for option in ("--job", "--cache", "--warm", "--home", "--box", "--mark", "--short"):
+    for option in ("--job", "--cache", "--warm", "--home", "--box", "--mark", "--short", "--known"):
         parser.add_argument(option, type=Path, required=True)
     for option in ("--jobs", "--parent"):
         parser.add_argument(option, type=int, required=True)

@@ -101,7 +101,9 @@ impl Sandbox for FakeSandbox {
             let doc = own.unwrap_or_else(
                 || json!({"job": manifest.job, "sha": manifest.sha, "steps": steps}),
             );
-            out.output = format!("noise\n{doc}\n");
+            let whole = run.folder.join("out").join(RESULT_FILE);
+            std::fs::write(whole, doc.to_string()).unwrap();
+            out.output = "only the end of it".into();
         }
         out
     }
@@ -288,6 +290,39 @@ fn a_pass_with_excused_tests_is_not_saved_as_a_plain_one() {
     assert_eq!(rows[0].state, "passed_excused");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_result_far_longer_than_the_kept_output_is_read_whole() {
+    let r = rig("here-long-result");
+    r.item("w1");
+    let names: Vec<String> = (0..2_000)
+        .map(|n| format!("t{n:04}::{}", "p".repeat(80)))
+        .collect();
+    *r.sandbox.excused.lock().unwrap() = names.clone();
+    let out = r.here.check(request(vec![CheckKind::Full])).unwrap();
+    let ChecksResult::Completed { result, .. } = out else {
+        panic!("{out:?}")
+    };
+    assert_eq!(result.steps[0].excused, names);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_result_that_points_elsewhere_is_never_read() {
+    let r = rig("here-link-result");
+    r.item("w1");
+    let away = r.dir.join("result");
+    *r.sandbox.hook.lock().unwrap() = Some(Box::new(move |run| {
+        if run.phase == Phase::Check {
+            std::fs::write(&away, "").unwrap();
+            let result = run.folder.join("out").join(RESULT_FILE);
+            std::os::unix::fs::symlink(&away, result).unwrap();
+        }
+    }));
+    let failed = r.here.check(request(vec![CheckKind::Full])).unwrap_err();
+    assert_eq!(failed.reason, "bad_result");
+}
+
 #[test]
 fn no_sandbox_or_a_phone_check_leaves_it_to_a_machine() {
     let r = rig("here-none");
@@ -330,6 +365,9 @@ fn the_check_runs_the_shared_runner_softly_with_half_the_cores() {
     let at = check.iter().position(|a| a == "--jobs").unwrap();
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     assert_eq!(check[at + 1], (cores / 2).max(1).to_string());
+    let at = check.iter().position(|a| a == "--known").unwrap();
+    assert_eq!(check[at + 1], r.root.join("known").to_string_lossy());
+    assert!(OWN_FOLDERS.contains(&"known"));
     assert_eq!(fetch_writes, &[r.root.join("cache")]);
     assert!(writes.is_empty());
     let most = 3 * (60 + STAGE_S) + STAGE_S + WAIT_GRACE_S;

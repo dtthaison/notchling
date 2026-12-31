@@ -53,6 +53,7 @@ mod tests {
             log: "full.log".into(),
             excused: Vec::new(),
             missing: Vec::new(),
+            part: None,
         }
     }
 

@@ -514,6 +514,7 @@ impl Flow {
             log: log_of("repro_branch"),
             excused: Vec::new(),
             missing: Vec::new(),
+            part: None,
         });
         self.save_proof();
         if repro.main != CheckResult::Fail {
@@ -567,6 +568,7 @@ impl Flow {
                 .find(|s| matches!(s.result, CheckResult::Fail | CheckResult::Timeout));
             for earlier in &mut self.proof.checks {
                 earlier.excused.clear();
+                earlier.part = None;
             }
             let all = |names: fn(&CheckStep) -> &Vec<String>| {
                 result.steps.iter().flat_map(names).cloned().collect()
@@ -582,6 +584,7 @@ impl Flow {
                     .unwrap_or_default(),
                 excused: all(|step| &step.excused),
                 missing: all(|step| &step.missing),
+                part: result.steps.iter().find_map(|step| step.part.clone()),
             });
             self.save_proof();
             if let Some(step) = failing {

@@ -34,6 +34,10 @@ MAX_TIMEOUT = 3600
 MAX_EVIDENCE = 64 * 1024
 SCRIPT = "check.sh"
 HELPER = "test-temp.sh"
+SCOPE = "scope.py"
+ONLY_FILE = "only.sh"
+TESTS = "NOTCHLING_CHECK_TESTS"
+SUITES = "NOTCHLING_CHECK_SUITES"
 TARGET = re.compile(r"(?:-p [A-Za-z0-9_][\w.@-]* )?--(?:lib|(?:bin|test|example|bench) [A-Za-z0-9_][\w-]*)\Z")
 SOURCES = re.compile(rb"^\[source", re.MULTILINE)
 ON_BASE = "\nAlso fails without this change:\n"
@@ -42,8 +46,9 @@ NAME = re.compile(r"\w[\w:]*")
 CRATE = re.compile(r"[A-Za-z0-9_][\w-]*")
 PACKAGE = re.compile(r'^\[package\]$(?:\n(?!\[).*)*?\nname[ \t]*=[ \t]*"([^"\n]*)"', re.MULTILINE)
 LIB = re.compile(r"^\[lib\]", re.MULTILINE)
-MOST_NAMED = 400
-MOST_NAMED_BYTES = 24_000
+MOST_NAMED = 2000
+MOST_NAMED_BYTES = 200_000
+MOST_CRATES = 400
 MOST_FILE_BYTES = 4 * 1024**3
 MOST_OPEN = 4096
 MORE_PROCESSES = 1024
@@ -52,6 +57,19 @@ DISK_FULL = "disk_full"
 TOO_BIG = "too_big"
 NOT_ALONE = b"\nThe other tests did not pass on their own:\n"
 GREW = b"\nThe check wrote more than 25 GB and was stopped.\n"
+ONLY = """#!/bin/sh
+chosen=
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = -- ]; then
+        shift
+        break
+    fi
+    [ "$1" != "${CARGO_PKG_NAME:-}" ] || chosen=1
+    shift
+done
+[ -n "$chosen" ] || exit 0
+exec "$@"
+"""
 
 
 class Refused(Exception):
@@ -240,6 +258,27 @@ def named_tests(directory, name):
     return {target: list(tests) for target, tests in groups.items()}
 
 
+def part_of(said):
+    try:
+        found = json.loads(b"".join(said.splitlines()[-1:]))
+    except ValueError:
+        return None
+    if not isinstance(found, dict) or type(found.get("wide")) is not bool:
+        return None
+    lists = [found.get(key) for key in ("crates", "suites")]
+    good = all(isinstance(names, list) and len(names) <= MOST_CRATES
+               and all(isinstance(name, str) and CRATE.fullmatch(name) for name in names) for names in lists)
+    return found if good else None
+
+
+def told(part):
+    crates = part["crates"]
+    count = f"The tests of {len(crates)} crate{'s' if len(crates) > 1 else ''}" if crates else "No crate's tests"
+    names = f": {', '.join(crates)}" if crates else ""
+    wide = "This change can affect every crate: only GitHub tests the others.\n" if part["wide"] else ""
+    return f"{count} ran here{names}. GitHub runs the whole suite.\n{wide}".encode()
+
+
 def crate_targets(crate, manifest, changed, files):
     package = PACKAGE.search(manifest)
     if package is None or not CRATE.fullmatch(package.group(1)):
@@ -387,6 +426,7 @@ class Check:
         self.deadline = time.monotonic() + manifest["timeoutS"]
         self.steps = []
         self.script = scratch / SCRIPT
+        self.part = None
 
     def call(self, argv, cwd=None, deadline=None):
         return self.process(argv, cwd or self.repo, self.env,
@@ -482,9 +522,10 @@ class Check:
     def save_scripts(self):
         base = self.manifest["base"]
         self.script.write_bytes(self.git("show", f"{base}:tools/{SCRIPT}"))
-        helper = self.call(git_args("show", f"{base}:tools/{HELPER}"))
-        if helper.code == 0:
-            (self.script.parent / HELPER).write_bytes(helper.output)
+        for path in (HELPER, f"ci/{SCOPE}"):
+            helper = self.call(git_args("show", f"{base}:tools/{path}"))
+            if helper.code == 0:
+                (self.script.parent / Path(path).name).write_bytes(helper.output)
 
     def prepare(self):
         self.take()
@@ -593,7 +634,25 @@ class Check:
             self.step(kind, "pass" if outcome.code == 0 else "fail", bytes(combined), start)
             return
         self.failed.unlink(missing_ok=True)
+        self.narrow(kind, self.call)
         self.judge(kind, self.call(self.script_for(kind)), start)
+
+    def narrow(self, kind, run):
+        scope = self.script.parent / SCOPE
+        if kind != "full" or not scope.is_file() or TESTS.encode() not in self.script.read_bytes():
+            return
+        ran = run([sys.executable, "-I", str(scope), "--check", "--base", self.manifest["base"]])
+        part = part_of(ran.output) if ran.code == 0 else None
+        if part is None:
+            return
+        (self.script.parent / ONLY_FILE).write_text(ONLY, encoding="utf-8")
+        self.part = {name: part[name] for name in ("crates", "wide")}
+        self.env[TESTS] = self.only(part["crates"])[1] if part["crates"] else "0"
+        self.env[SUITES] = " ".join(part["suites"]) or "0"
+
+    def only(self, crates):
+        run = ["/bin/sh", str(self.script.parent / ONLY_FILE), *crates, "--"]
+        return ["--config", f"target.'cfg(all())'.runner={json.dumps(run, ensure_ascii=False)}"]
 
     def script_for(self, kind):
         mode = ["--changed", self.manifest["base"]] if kind == "docs" else ["--full"]
@@ -608,8 +667,11 @@ class Check:
                 late.output = output
                 raise
             output = output[:MAX_OUTPUT - len(note)] + note
+        part = self.part if kind == "full" else None
+        if part is not None:
+            output = told(part) + output
         self.step(kind, "pass" if clean else "fail", output, start)
-        facts = {"excused": excused if clean else [], "missing": list(missing)}
+        facts = {"excused": excused if clean else [], "missing": list(missing), "part": part}
         self.steps[-1].update({name: found for name, found in facts.items() if found})
 
     def listed(self):
@@ -631,26 +693,48 @@ class Check:
         wanted = self.listed()
         if wanted is None:
             return False, [], b""
-        run = self.on_base()
-        both, all_fail = [], True
-        for target, names in wanted.items():
-            outcome = run(["cargo", "test", "--offline", "--locked", *target.split(), "--", "--exact", *names])
-            failed = {line[5:-11].decode("utf-8", "replace") for line in outcome.output.splitlines()
-                      if line.startswith(b"test ") and line.endswith(b" ... FAILED")}
-            found = [name for name in names if name in failed] if outcome.code == 101 else []
-            both.extend(found)
-            all_fail &= len(found) == len(names)
+        found = self.known(wanted)
+        if found is None:
+            found = self.failing(wanted)
+        both = [name for target, names in wanted.items() for name in names if name in set(found[target])]
         if not both:
             return False, [], b""
-        note = (ON_BASE + "\n".join(both) + "\n").encode()[:MAX_EVIDENCE]
-        if not all_fail:
+        note = (ON_BASE + "\n".join(both) + "\n").encode()
+        if len(both) < sum(map(len, wanted.values())):
             return False, both, note
         clean, said = self.rest_passes(self.on_change(), self.tested(kind), wanted)
-        return clean, both, (note + said)[:MAX_EVIDENCE * 2]
+        return clean, both, note + said
+
+    def failing(self, wanted):
+        run, found, clear = self.on_base(), {}, True
+        for target, names in wanted.items():
+            outcome = run(["cargo", "test", "--offline", "--locked", *self.target_words(target), "--", "--exact",
+                           *names])
+            failed = {line[5:-11].decode("utf-8", "replace") for line in outcome.output.splitlines()
+                      if line.startswith(b"test ") and line.endswith(b" ... FAILED")}
+            found[target] = [name for name in names if name in failed] if outcome.code == 101 else []
+            clear &= outcome.code == 0 or bool(found[target])
+        if clear:
+            self.know(wanted, found)
+        return found
+
+    def known(self, wanted):
+        return None
+
+    def know(self, wanted, found):
+        pass
+
+    def target_words(self, target):
+        words = target.split()
+        if self.part is None or words[0] != "-p":
+            return words
+        return [*self.only(words[1:2]), "--workspace", *words[2:]]
 
     def tested(self, kind):
         if kind != "docs":
-            return [["--workspace"]]
+            if self.part is None:
+                return [["--workspace"]]
+            return [[*self.only(self.part["crates"]), "--workspace"]] if self.part["crates"] else []
         base, sha = self.manifest["base"], self.manifest["sha"]
 
         def names(*args):

@@ -76,7 +76,8 @@ class Here(Rig):
         for name in ("warm", "mark", "short"):
             (self.tmp / name).mkdir()
         self.options = SimpleNamespace(cache=self.cache, warm=self.tmp / "warm", home=self.home, jobs=3,
-                                       box=self.box, mark=self.tmp / "mark", short=self.tmp / "short")
+                                       box=self.box, mark=self.tmp / "mark", short=self.tmp / "short",
+                                       known=self.tmp / "known")
 
     def has_deny(self):
         tool = self.home / ".cargo/bin/cargo-deny"
@@ -114,7 +115,7 @@ class RunHereTests(unittest.TestCase):
             self.assertEqual(env[name], str(room / part))
         self.assertEqual(env["TMPDIR"], str(rig.options.short / "0"))
         self.assertEqual(env["RUSTUP_HOME"], str(rig.home / ".rustup"))
-        self.assertTrue(env["PATH"].startswith(str(rig.home / ".cargo/bin")))
+        self.assertIn(str(rig.home / ".cargo/bin"), env["PATH"].split(":")[:2])
         self.assertEqual((env["CARGO_BUILD_JOBS"], env["RUST_TEST_THREADS"]), ("3", "3"))
         self.assertTrue((rig.root / "job-1/out/full.log").is_file())
 
@@ -253,7 +254,7 @@ class BaseTests(unittest.TestCase):
         self.assertNotIn("\nnew", log)
 
     def test_a_list_too_long_for_a_pull_request_excuses_nothing(self):
-        names = ["t" * 200 + str(n) for n in range(130)]
+        names = ["t" * 200 + str(n) for n in range(1000)]
         shell = Shell([("-p a --lib", name) for name in names], on_base=names)
         step, _, _ = self.check(shell)
         self.assertEqual(step["result"], "fail")
@@ -519,7 +520,7 @@ class MainHereTests(unittest.TestCase):
         entry = SimpleNamespace(pw_name=user, pw_dir="home")
         out = io.StringIO()
         argv = [step, "--job", "folder", "--cache", "cache", "--warm", "warm", "--jobs", "2", "--home", "h",
-                "--parent", "7", "--box", "b", "--mark", "m", "--short", "s"]
+                "--parent", "7", "--box", "b", "--mark", "m", "--short", "s", "--known", "k"]
         with mock.patch.object(here.pwd, "getpwuid", return_value=entry), \
                 mock.patch.object(here.os, "geteuid", return_value=uid), \
                 mock.patch.object(runner, "follow") as follow, \

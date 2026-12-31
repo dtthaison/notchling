@@ -246,7 +246,7 @@ class ReasonTests(unittest.TestCase):
         entry = SimpleNamespace(pw_name="someone", pw_dir="home")
         said = io.StringIO()
         argv = [step, "--job", "folder", "--cache", "cache", "--warm", "warm", "--jobs", "2", "--home", "h",
-                "--parent", "7", "--box", "b", "--mark", "m", "--short", "s"]
+                "--parent", "7", "--box", "b", "--mark", "m", "--short", "s", "--known", "k"]
         with mock.patch.object(here.pwd, "getpwuid", return_value=entry), \
                 mock.patch.object(here.os, "geteuid", return_value=501), \
                 mock.patch.object(runner, "follow"), mock.patch.object(here.signal, "signal"), \

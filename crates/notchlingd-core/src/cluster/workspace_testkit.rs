@@ -135,9 +135,8 @@ pub fn git_in(home: &Path, dir: Option<&Path>, args: &[&str]) -> String {
     if let Some(dir) = dir {
         command.arg("-C").arg(dir);
     }
-    let out = command
+    let out = notchling_platform::caller_env::pass_places(command.env_clear())
         .args(args)
-        .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", home)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")

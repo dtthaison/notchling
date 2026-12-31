@@ -13,6 +13,26 @@ pub mod words {
             PUBLISH_PROOF.get()
         }
 
+        pub fn publish_part(count: impl Into<Num>) -> String {
+            crate::format(Text(0x49f0ede5), &[Arg::Num(count.into())])
+        }
+
+        pub const PUBLISH_PART_NONE: Text = Text(0xc66e713a);
+
+        pub fn publish_part_none() -> &'static str {
+            PUBLISH_PART_NONE.get()
+        }
+
+        pub const PUBLISH_PART_WIDE: Text = Text(0x5a41f857);
+
+        pub fn publish_part_wide() -> &'static str {
+            PUBLISH_PART_WIDE.get()
+        }
+
+        pub fn publish_excused(count: impl Into<Num>, names: &str) -> String {
+            crate::format(Text(0x50d402e3), &[Arg::Num(count.into()), Arg::Str(names)])
+        }
+
         pub const PUBLISH_SUMMARY: Text = Text(0x1649a868);
 
         pub fn publish_summary() -> &'static str {
@@ -66,6 +86,10 @@ pub mod words {
 pub(super) const MODULE: Module = Module {
     words: &[
         ("bots-publish-proof", Body::Plain("## Proof")),
+        ("bots-publish-part", Body::Plural(0, &[(Cat::One, &[Part::Lit("The tests of 1 crate ran here; GitHub runs the whole suite.")]), (Cat::Other, &[Part::Lit("The tests of "), Part::Int(0), Part::Lit(" crates ran here; GitHub runs the whole suite.")])])),
+        ("bots-publish-part-none", Body::Plain("No crate's tests ran here; GitHub runs the whole suite.")),
+        ("bots-publish-part-wide", Body::Plain("This change can affect every crate, and only GitHub tests the others.")),
+        ("bots-publish-excused", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 test also fails without this change, so it did not count here: "), Part::Str(1), Part::Lit(". GitHub runs it.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" tests also fail without this change, so they did not count here: "), Part::Str(1), Part::Lit(". GitHub runs them.")])])),
         ("bots-publish-summary", Body::Plain("## Writer summary")),
         ("bots-publish-issue", Body::Plain("Review this proposal")),
         ("bots-publish-error", Body::Plain("The publisher could not finish this action.")),

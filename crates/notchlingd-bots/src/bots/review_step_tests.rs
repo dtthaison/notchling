@@ -1,7 +1,7 @@
 use super::*;
 use crate::bots_ports::FakeClock;
 use crate::bots_review_ports::FakeDelegate;
-use notchling_work::bots::proof::{CheckKind, CheckResult};
+use notchling_work::bots::proof::{CheckKind, CheckPart, CheckResult};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -90,6 +90,7 @@ fn request(head: &str, diff: &str, writer_model: &str) -> StepReviewRequest {
             log: "SECRET LOG TEXT".into(),
             excused: Vec::new(),
             missing: Vec::new(),
+            part: None,
         }],
         writer: writer(writer_model),
     }
@@ -438,7 +439,18 @@ fn review_step_checks_are_named_by_kind_result_and_node_only() {
     checks[0].missing = vec!["cargo-deny".into()];
     assert_eq!(
         checks_summary(&checks),
-        "full pass on m1; also fail without the change: net::port, net::other; \
+        "full pass on m1; 2 tests also fail without this change, so they did not count here: \
+         net::port, net::other. GitHub runs them; \
          not on that machine, so not run: cargo-deny"
     );
+    checks[0].missing = Vec::new();
+    checks[0].excused = (0..2_000).map(|n| format!("t{n:04}")).collect();
+    checks[0].part = Some(CheckPart {
+        crates: vec!["a".into(), "b".into()],
+        wide: false,
+    });
+    let text = checks_summary(&checks);
+    assert!(text.contains("The tests of 2 crates ran here"), "{text}");
+    assert!(text.contains("2,000 tests also fail") && text.contains("t0009, …"));
+    assert!(!text.contains("t0010"), "{text}");
 }

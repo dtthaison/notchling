@@ -48,6 +48,29 @@ fn the_wide_test_takes_every_claude_code_variable_and_leaves_the_folder() {
 }
 
 #[test]
+fn a_cleared_command_gets_the_two_places_that_are_set_and_nothing_else() {
+    let passed = |set: &[&str]| -> Vec<(String, String)> {
+        let mut command = Command::new("x");
+        let place = |name: &str| set.contains(&name).then(|| format!("of {name}").into());
+        pass_places_of(command.env_clear().env("KEPT", "1"), place);
+        let text = |of: &OsStr| of.to_string_lossy().into_owned();
+        let all = command.get_envs();
+        all.map(|(name, value)| (text(name), value.map(text).unwrap_or_default()))
+            .collect()
+    };
+    let own = |name: &str, value: &str| (name.to_string(), value.to_string());
+    assert_eq!(
+        passed(&["TMPDIR", "DEVELOPER_DIR", "CLAUDE_PID", "PATH", "SDKROOT"]),
+        [
+            own("DEVELOPER_DIR", "of DEVELOPER_DIR"),
+            own("KEPT", "1"),
+            own("TMPDIR", "of TMPDIR"),
+        ]
+    );
+    assert_eq!(passed(&[]), [own("KEPT", "1")]);
+}
+
+#[test]
 fn a_command_drops_the_session_and_what_is_set_afterwards_wins() {
     let mut command = Command::new("x");
     command.env("CLAUDE_PID", "1").env("KEPT", "1");

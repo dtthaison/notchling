@@ -190,6 +190,34 @@ fn a_proof_names_the_tests_that_were_excused_and_what_the_mac_lacks() {
 }
 
 #[test]
+fn a_proof_says_which_tests_ran_and_that_a_long_list_goes_on() {
+    let under_the_check = |part: serde_json::Value, excused: usize| -> Vec<String> {
+        let mut proof = proof_of("ready").expect("proof");
+        proof["checks"][0]["part"] = part;
+        let names: Vec<String> = (0..excused).map(|n| format!("t{n}")).collect();
+        proof["checks"][0]["excused"] = json!(names);
+        let proof = Proof::from_reply(&proof).expect("proof");
+        let lines = proof.lines.iter().map(|l| l.text.clone());
+        lines
+            .skip_while(|text| !text.starts_with("full on"))
+            .skip(1)
+            .collect()
+    };
+    let lines = under_the_check(json!({"crates": ["a", "b", "c"], "wide": false}), 21);
+    let part = "The tests of 3 crates ran here; GitHub runs the whole suite.";
+    assert_eq!(lines[0], part);
+    assert!(lines[1].starts_with("Also fail without this change: t0, "));
+    assert!(lines[1].ends_with(", t19, …"), "{}", lines[1]);
+    let lines = under_the_check(json!({"crates": [], "wide": true}), 0);
+    let none = "No crate's tests ran here; GitHub runs the whole suite.";
+    assert_eq!(lines[0], none);
+    let wide = "This change can affect every crate, and only GitHub tests the others.";
+    assert_eq!(lines[1], wide);
+    let lines = under_the_check(json!("odd"), 20);
+    assert!(lines[0].ends_with(", t19"), "{}", lines[0]);
+}
+
+#[test]
 fn a_test_that_passes_on_main_is_shown_as_a_problem() {
     let mut proof = proof_of("ready").expect("proof");
     proof["repro"]["main"]["result"] = json!("pass");

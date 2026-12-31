@@ -1,7 +1,7 @@
 use notchling_engine::control::plan::Command;
 use notchling_engine::text::safe_name;
 
-use super::proof::{CheckKind, CheckResult, CheckStep, CheckV1, ResultV1};
+use super::proof::{CheckKind, CheckPart, CheckResult, CheckStep, CheckV1, ResultV1};
 
 pub const DROP_ROOT: &str = "/Users/Shared/notchling-checks";
 pub const RUNNER: &str = "/opt/notchling/runner/notchling-check";
@@ -130,8 +130,9 @@ pub const RUNNER_REASONS: [&str; 6] = [
     WARM_DAMAGED,
 ];
 
-const MOST_EXCUSED: usize = 400;
-const MOST_EXCUSED_BYTES: usize = 24_000;
+const MOST_EXCUSED: usize = 2_000;
+const MOST_EXCUSED_BYTES: usize = 200_000;
+const MOST_CRATES: usize = 400;
 
 impl CheckStep {
     fn excused_well(&self) -> bool {
@@ -153,6 +154,19 @@ impl CheckStep {
     }
 }
 
+impl CheckPart {
+    fn well(&self) -> bool {
+        let named = |name: &String| {
+            name.len() <= 64
+                && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+        };
+        self.crates.len() <= MOST_CRATES && self.crates.iter().all(named)
+    }
+}
+
 impl ResultV1 {
     pub fn validate_for(&self, manifest: &CheckV1) -> Result<(), &'static str> {
         if self.job != manifest.job
@@ -164,6 +178,7 @@ impl ResultV1 {
                     || !step.log.ends_with(".log")
                     || step.ms > 86_400_000
                     || !step.excused_well()
+                    || !step.part.as_ref().is_none_or(CheckPart::well)
                     || self.steps[..i].iter().any(|s| s.name == step.name)
                     || (!manifest.kinds.iter().any(|kind| kind.as_str() == step.name)
                         && !RUNNER_REASONS.contains(&step.name.as_str()))
@@ -222,6 +237,7 @@ mod tests {
                 log: "full.log".into(),
                 excused,
                 missing,
+                part: None,
             };
             let result = ResultV1 {
                 job: "check-123".into(),
@@ -243,13 +259,32 @@ mod tests {
             assert!(!valid(CheckResult::Pass, one(odd), Vec::new()), "{odd:?}");
         }
         let many = |n: usize, name: &str| vec![name.to_string(); n];
-        assert!(valid(CheckResult::Pass, many(400, "port"), Vec::new()));
-        assert!(!valid(CheckResult::Pass, many(401, "port"), Vec::new()));
-        assert!(!valid(
-            CheckResult::Pass,
-            many(121, &"p".repeat(200)),
-            Vec::new()
-        ));
+        assert!(valid(CheckResult::Pass, many(2_000, "port"), Vec::new()));
+        assert!(!valid(CheckResult::Pass, many(2_001, "port"), Vec::new()));
+        let long = "p".repeat(200);
+        assert!(valid(CheckResult::Pass, many(1_000, &long), Vec::new()));
+        assert!(!valid(CheckResult::Pass, many(1_001, &long), Vec::new()));
+    }
+
+    #[test]
+    fn the_part_of_the_tests_that_ran_holds_plain_crate_names_only() {
+        let valid = |part: serde_json::Value| {
+            let step = serde_json::json!({"name": "full", "result": "pass", "ms": 1,
+                "log": "full.log", "part": part});
+            let doc = serde_json::json!({"job": "check-123", "sha": "a".repeat(40),
+                "steps": [step]});
+            let result: ResultV1 = serde_json::from_value(doc).unwrap();
+            assert!(result.steps[0].part.is_some());
+            result.validate_for(&manifest()).is_ok()
+        };
+        let part = |crates: &[&str]| serde_json::json!({"crates": crates, "wide": true});
+        assert!(valid(part(&["notchling-work", "notchlingd_bots"])));
+        assert!(valid(part(&[])));
+        for odd in ["", "a b", "a`b", "@someone", "-a", &"a".repeat(65)] {
+            assert!(!valid(part(&[odd])), "{odd:?}");
+        }
+        assert!(valid(part(&["a"; 400])));
+        assert!(!valid(part(&["a"; 401])));
     }
 
     #[test]
