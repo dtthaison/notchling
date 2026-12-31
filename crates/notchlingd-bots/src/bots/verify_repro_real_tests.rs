@@ -249,7 +249,7 @@ fn a_test_never_runs_without_a_sandbox_and_reads_are_fenced() {
     runner.on(|_| true, CommandResult::ok(""));
     let run = GitRun::new(
         runner,
-        PathBuf::from("/nl-fixture/scratch"),
+        std::env::temp_dir().join("nl-fixture-scratch"),
         fence.clone(),
         no_one(),
     );
