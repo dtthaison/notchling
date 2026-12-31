@@ -169,7 +169,7 @@ impl SessionMarks {
     fn saved(&self, name: &str) -> io::Result<Option<Saved>> {
         match std::fs::read(self.dir.join(name)) {
             Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !self.dir.is_file() => Ok(None),
             Err(e) => Err(e),
         }
     }
