@@ -198,6 +198,8 @@ fn now_secs() -> f64 {
     crate::transcript::util::now_secs()
 }
 
+pub type Ranker<'a> = &'a dyn Fn(&[PoolAccount], Asker<'_>) -> pool::Ranking;
+
 pub fn pick_in(
     request: &Request,
     accounts: &[Account],
@@ -207,6 +209,28 @@ pub fn pick_in(
     pool: &[PoolAccount],
     now: f64,
 ) -> Result<(Account, String), Refusal> {
+    let known = (accounts, enabled, out, pool);
+    pick_by(request, known, asker, None, now)
+}
+
+type Known<'a> = (
+    &'a [Account],
+    &'a [String],
+    &'a [(String, Option<f64>)],
+    &'a [PoolAccount],
+);
+
+pub fn pick_by(
+    request: &Request,
+    (accounts, enabled, out, pool): Known<'_>,
+    asker: Asker<'_>,
+    ranker: Option<Ranker<'_>>,
+    now: f64,
+) -> Result<(Account, String), Refusal> {
+    let rank = |seats: &[PoolAccount]| match ranker {
+        Some(rank) => rank(seats, asker),
+        None => pool::rank_main_last(Tool::Claude, seats, asker, now),
+    };
     let is_out = |id: &str| out.iter().any(|(held, _)| held == id);
     match request {
         Request::Named(name) => {
@@ -223,7 +247,7 @@ pub fn pick_in(
                     return Err(Refusal::SignedOut(account.clone()));
                 }
                 let alone = std::slice::from_ref(&seat);
-                let ranking = pool::rank_main_last(Tool::Claude, alone, asker, now);
+                let ranking = rank(alone);
                 if is_out(&account.id) || ranking.best.is_none() {
                     return Err(Refusal::NoRoomForBots(account.clone()));
                 }
@@ -264,7 +288,7 @@ pub fn pick_in(
             }
             let seats: Vec<PoolAccount> =
                 ready.iter().map(|account| seat_of(account, pool)).collect();
-            let ranking = pool::rank_main_last(Tool::Claude, &seats, asker, now);
+            let ranking = rank(&seats);
             match ranking.best {
                 Some(best) => {
                     let account = ready
@@ -288,7 +312,11 @@ pub fn pick_in(
                     };
                     match seats.iter().position(|seat| seat.login_failed) {
                         Some(at) if signed_out => Err(Refusal::SignedOut(ready[at].clone())),
-                        _ => Err(Refusal::AllOut { earliest, more }),
+                        _ => {
+                            let next = ranking.next_reset.filter(|_| ranker.is_some());
+                            let earliest = earliest.or(next);
+                            Err(Refusal::AllOut { earliest, more })
+                        }
                     }
                 }
             }

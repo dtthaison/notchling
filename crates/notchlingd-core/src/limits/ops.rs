@@ -756,8 +756,19 @@ impl LimitsOps {
         };
         match op {
             DELEGATE_CLAUDE_ACCOUNT => {
+                let now = (self.now)();
+                let others = || {
+                    [Tool::Codex, Tool::Agy]
+                        .map(|tool| {
+                            let quota = &self.delegate_quota;
+                            let own = quota.codex_scope();
+                            let rows = quota.pool(tool, &self.accounts, &self.config, own, now);
+                            (tool, rows)
+                        })
+                        .to_vec()
+                };
                 self.delegate_claude
-                    .account_as(&names, args, caller, (self.now)())
+                    .account_beside(&names, args, caller, now, &others)
             }
             DELEGATE_CLAUDE_STARTED => self.delegate_claude.started(args, caller),
             _ => self.claude_done(caller, args),

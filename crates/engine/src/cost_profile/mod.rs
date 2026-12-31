@@ -37,6 +37,8 @@ pub use undo::{undo, undo_only, Outcome, UndoResult};
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_choice_off;
+#[cfg(test)]
 mod tests_delegated;
 #[cfg(test)]
 mod tests_names_no_model;

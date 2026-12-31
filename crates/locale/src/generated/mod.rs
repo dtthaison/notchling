@@ -38,6 +38,7 @@ mod mac_consent_work;
 mod mac_cost_report;
 mod mac_costs;
 mod mac_delegate;
+mod mac_delegate_choice;
 mod mac_delivery;
 mod mac_diagnostics;
 mod mac_disk;
@@ -99,7 +100,10 @@ pub mod words {
     }
     pub use super::mac_cost_report::words::cost;
     pub use super::mac_costs::words::costs;
-    pub use super::mac_delegate::words::delegate;
+    pub mod delegate {
+        pub use super::super::mac_delegate::words::delegate::*;
+        pub use super::super::mac_delegate_choice::words::delegate::*;
+    }
     pub use super::mac_delivery::words::delivery;
     pub use super::mac_diagnostics::words::diagnostics;
     pub use super::mac_disk::words::disk;
@@ -161,6 +165,7 @@ pub(crate) const SOURCE: Source = Source {
         mac_cost_report::MODULE,
         mac_costs::MODULE,
         mac_delegate::MODULE,
+        mac_delegate_choice::MODULE,
         mac_delivery::MODULE,
         mac_diagnostics::MODULE,
         mac_disk::MODULE,

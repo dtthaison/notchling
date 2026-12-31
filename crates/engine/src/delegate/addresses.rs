@@ -1,6 +1,7 @@
 use super::record::Delegation;
 use crate::accounts::claude::{ClaudeAccount, LIST_DOC};
-use crate::accounts::ids::AccountIds;
+use crate::accounts::ids::{is_hex_id, AccountIds};
+use crate::contract::accounts::provider_of;
 use crate::docfile::DocFile;
 use crate::providers::ProviderId;
 use std::collections::HashMap;
@@ -40,6 +41,49 @@ fn known(data_dir: &Path) -> Option<HashMap<String, String>> {
             .filter_map(|a| Some((ids.id(ProviderId::CLAUDE_CODE, &a.id)?, a.email)))
             .collect(),
     )
+}
+
+#[derive(Default)]
+pub(super) struct Keys {
+    ids: Option<AccountIds>,
+    emails: HashMap<String, Option<String>>,
+}
+
+impl Keys {
+    pub(super) fn of(data_dir: &Path) -> Keys {
+        Keys {
+            ids: AccountIds::kept_in(&data_dir.join("daemon")),
+            emails: HashMap::new(),
+        }
+    }
+
+    pub(super) fn with_emails(data_dir: &Path) -> Keys {
+        let mut emails: HashMap<String, Option<String>> = HashMap::new();
+        for (id, email) in known(data_dir).unwrap_or_default() {
+            emails
+                .entry(email)
+                .and_modify(|id| *id = None)
+                .or_insert(Some(id));
+        }
+        Keys {
+            emails,
+            ..Keys::of(data_dir)
+        }
+    }
+
+    pub(super) fn of_account(&self, tool: &str, name: &str) -> String {
+        if name.is_empty() || is_hex_id(name, "acct-") {
+            return name.to_string();
+        }
+        let provider = provider_of(tool);
+        let of_email = self.emails.get(name);
+        if let Some(id) = of_email.filter(|_| provider == Some(ProviderId::CLAUDE_CODE)) {
+            return id.clone().unwrap_or_default();
+        }
+        provider
+            .and_then(|provider| self.ids.as_ref()?.id(provider, name))
+            .unwrap_or_else(|| name.to_string())
+    }
 }
 
 pub fn in_full(data_dir: &Path, records: Arc<Vec<Delegation>>) -> Arc<Vec<Delegation>> {

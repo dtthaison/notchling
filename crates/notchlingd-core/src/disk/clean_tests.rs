@@ -210,6 +210,19 @@ fn the_clean_button_opens_the_same_card() {
 }
 
 #[test]
+fn the_clean_button_says_there_is_nothing_left_to_clean() {
+    let r = rig(&[]);
+    r.add("open", "agent/open", 1, true);
+    let button = CleanButton::new(r.cleaner.clone());
+    assert!(!button.answered(&Item::default(), ActionId::Discard));
+    assert_eq!(
+        button.refusal_note().as_deref(),
+        Some(notchling_locale::disk::clean_nothing_now())
+    );
+    assert!(!r.cards().contains("disk_clean"));
+}
+
+#[test]
 fn the_overview_lists_the_biggest_first_and_says_whether_anything_can_go() {
     let r = rig(&["agent/done"]);
     r.add("a", "agent/open", 1, true);

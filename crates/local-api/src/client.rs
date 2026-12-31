@@ -52,11 +52,19 @@ impl fmt::Display for ClientError {
 
 impl std::error::Error for ClientError {}
 
+fn peer_reset(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe
+    )
+}
+
 impl From<FrameError> for ClientError {
     fn from(e: FrameError) -> Self {
         match e {
             FrameError::TooLong => ClientError::Protocol("a line over the size cap".into()),
             FrameError::PartialAtEof => ClientError::Closed,
+            FrameError::Io(e) if peer_reset(&e) => ClientError::Closed,
             FrameError::Io(e) => ClientError::Io(e),
         }
     }
@@ -368,6 +376,16 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_reset_reads_as_closed_and_any_other_error_stays_itself() {
+        let read = |kind: io::ErrorKind| ClientError::from(FrameError::Io(kind.into()));
+        for kind in [io::ErrorKind::ConnectionReset, io::ErrorKind::BrokenPipe] {
+            assert!(matches!(read(kind), ClientError::Closed), "{kind:?}");
+        }
+        let other = read(io::ErrorKind::PermissionDenied);
+        assert!(matches!(other, ClientError::Io(_)), "{other:?}");
     }
 
     #[cfg(unix)]

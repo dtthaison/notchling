@@ -103,6 +103,8 @@ pub fn rig(agy: AcpFake) -> Rig {
         quota: None,
         quota_switch: None,
         pool: None,
+        plans: None,
+        meter: None,
         reply_limits: true,
         confine: false,
         clean: false,
@@ -111,6 +113,8 @@ pub fn rig(agy: AcpFake) -> Rig {
         escalated: None,
         seat_shell: PathBuf::from(super::seat_supervisor::SHELL),
         tools_off: false,
+        new_choice: false,
+        caller_tool: None,
     };
     Rig {
         deps,
@@ -144,4 +148,17 @@ impl ToolSpawner for ShScript {
             keep_fd: spec.keep_fd,
         })
     }
+}
+
+pub fn same_as_golden(folder: &str, name: &str, now: &str) {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join(folder)
+        .join(format!("{name}.txt"));
+    if !file.exists() {
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("golden folder");
+        std::fs::write(&file, now).expect("golden file");
+        panic!("{name} was missing and is written now: read it, then run again");
+    }
+    let kept = std::fs::read_to_string(&file).expect("golden file");
+    assert_eq!(kept, now, "{name}");
 }

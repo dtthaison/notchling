@@ -843,7 +843,7 @@ impl ReproWriter for DelegateWriter {
             }
             let stop = Arc::new(AtomicBool::new(false));
             let mut deps = writer_deps((self.make)(stop.clone()));
-            let named = (pick.0.as_str(), pick.1.as_str());
+            let named = (pick.0.as_str(), pick.1.as_str(), None);
             let Ok(_seat) = tool_free::seat(self.claude.as_ref(), named, &mut deps, left) else {
                 continue;
             };

@@ -433,6 +433,7 @@ fn the_disk_wait_defaults_to_ten_minutes_and_is_not_the_timeout() {
     let p = parse_in(&["codex", "--write", "--timeout", "90", "--", "go"]).unwrap();
     assert_eq!(p.disk_wait, Duration::from_secs(600));
     assert!(!to_args(&p).iter().any(|a| a == "--disk-wait"));
+    assert!(p.role.is_none() && !to_args(&p).iter().any(|a| a == "--for"));
 }
 
 #[test]
@@ -447,4 +448,13 @@ fn a_disk_wait_flag_and_no_wait_set_the_limit_and_travel_with_the_job() {
     assert_eq!(zero.disk_wait, Duration::ZERO);
     let err = parse_in(&["codex", "--disk-wait", "soon", "--", "go"]).unwrap_err();
     assert!(err.message.contains("--disk-wait"), "{}", err.message);
+}
+
+#[test]
+fn a_job_says_which_role_it_was_asked_for() {
+    let p = parse_in(&["claude", "--for", "review", "--", "go"]).unwrap();
+    assert_eq!(p.role.as_deref(), Some("review"));
+    let again = parse_in(&to_args(&p).iter().map(String::as_str).collect::<Vec<_>>()).unwrap();
+    assert_eq!(again, p);
+    assert!(parse_in(&["claude", "--for", "--", "go"]).is_err());
 }

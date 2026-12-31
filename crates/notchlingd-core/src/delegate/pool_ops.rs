@@ -39,11 +39,13 @@ pub(crate) fn account(row: Row<'_>) -> PoolAccount {
         week_resets_at: row
             .report
             .and_then(|report| overall_week_reset(report, None)),
+        session_resets_at: row.report.and_then(|report| session_reset(report, None)),
         off: false,
         held: false,
         unread: false,
         login_failed: false,
         asking: false,
+        read_at: row.report.map(|report| report.fetched),
     }
 }
 
@@ -62,6 +64,7 @@ pub(crate) fn pools_of(id: &str, report: &UsageReport, signed_out: bool) -> Vec<
                 session: own.session,
                 week: shared_week(report, Some(name)),
                 week_resets_at: overall_week_reset(report, Some(name)),
+                session_resets_at: session_reset(report, Some(name)),
             }
         })
         .collect()
@@ -92,6 +95,15 @@ fn overall_week_reset<'a>(report: &'a UsageReport, group: Option<&'a str>) -> Op
     watched_bars(report, group)
         .into_iter()
         .filter(|(_, bar)| bar.is_overall_week())
+        .filter_map(|(_, bar)| bar.resets_at)
+        .min_by(f64::total_cmp)
+}
+
+fn session_reset<'a>(report: &'a UsageReport, group: Option<&'a str>) -> Option<f64> {
+    let group = group.or_else(|| report.groups.first()?.name.as_deref());
+    watched_bars(report, group)
+        .into_iter()
+        .filter(|(_, bar)| bar.kind == BarKind::Session)
         .filter_map(|(_, bar)| bar.resets_at)
         .min_by(f64::total_cmp)
 }

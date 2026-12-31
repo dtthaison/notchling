@@ -3,6 +3,7 @@ use super::agy_trust::{self, Trusted};
 use super::deps::{Deps, Ended, GateAsk};
 use super::options::{self, Tool};
 use super::outcome::{render, to_json, Outcome, NO_ROOM};
+use super::plan_use::{Gauge, Meter};
 use super::record::{Delegation, Recorder};
 use super::watchdog::Watch;
 use super::{
@@ -115,6 +116,7 @@ pub fn run_with(
         Err(message) => return usage_error(err, &message),
     };
     deps.clean = parsed.clean;
+    let gauge = Gauge::of(&deps);
     if parsed
         .account
         .as_deref()
@@ -187,13 +189,16 @@ pub fn run_with(
             .claude_target
             .as_ref()
             .map(|t| t.named())
-            .or_else(|| prepared.account_id());
+            .or_else(|| prepared.account_id())
+            .or_else(|| gauge.account(options.tool));
         record.account_label = deps.claude_target.as_ref().and_then(|t| t.label());
         record.reason = reason.clone();
         record.commands_from = commands_from.clone();
         Arc::new(Recorder::start(to.dir, record, now_secs()))
     });
     deps.recorder = recorder.clone();
+    let meter = |recorder| Arc::new(Meter::open(gauge, recorder, options.tool));
+    deps.meter = recorder.clone().map(meter);
     let stop = deps.stop.clone();
     let watch = Watch {
         stall: parsed.stall,
@@ -267,6 +272,9 @@ pub fn run_with(
             recorder.stamp(super::record::git_head(&options.folder));
         }
         recorder.finish(&outcome, stop.load(Ordering::SeqCst), now_secs());
+    }
+    if let Some(meter) = deps.meter.as_ref().filter(|_| !stop.load(Ordering::SeqCst)) {
+        meter.close();
     }
     if !stop.load(Ordering::SeqCst) {
         if let Some(to) = &ctx.record {

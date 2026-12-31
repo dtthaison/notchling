@@ -1,0 +1,193 @@
+$ delegate-models --for code
+codex --model gpt-6-sol --effort high
+note: gpt-6-sol: codex@example.com: 5h 5%, week 10%
+note: Antigravity is off for delegated work in Settings → Delegation, so it is not picked.
+exit 0
+{
+  "role": "code",
+  "picks": [
+    {
+      "tool": "codex",
+      "model": "gpt-6-sol",
+      "effort": "high",
+      "account": "codex",
+      "accountLabel": "codex@example.com",
+      "active": true,
+      "reason": "codex@example.com: 5h 5%, week 10%"
+    }
+  ],
+  "notes": [
+    "Antigravity is off for delegated work in Settings → Delegation, so it is not picked."
+  ]
+}
+exit 0
+$ delegate-models --for fix
+codex --model gpt-6-sol --effort high
+note: gpt-6-sol: codex@example.com: 5h 5%, week 10%
+note: Antigravity is off for delegated work in Settings → Delegation, so it is not picked.
+exit 0
+{
+  "role": "fix",
+  "picks": [
+    {
+      "tool": "codex",
+      "model": "gpt-6-sol",
+      "effort": "high",
+      "account": "codex",
+      "accountLabel": "codex@example.com",
+      "active": true,
+      "reason": "codex@example.com: 5h 5%, week 10%"
+    }
+  ],
+  "notes": [
+    "Antigravity is off for delegated work in Settings → Delegation, so it is not picked."
+  ]
+}
+exit 0
+$ delegate-models --for read
+claude --model haiku --effort medium --account auto
+note: haiku: other-claude@example.com: 5h 3%, week 5%
+note: Antigravity is off for delegated work in Settings → Delegation, so it is not picked.
+exit 0
+{
+  "role": "read",
+  "picks": [
+    {
+      "tool": "claude",
+      "model": "haiku",
+      "effort": "medium",
+      "account": "other-claude",
+      "accountLabel": "other-claude@example.com",
+      "active": false,
+      "reason": "other-claude@example.com: 5h 3%, week 5%"
+    }
+  ],
+  "notes": [
+    "Antigravity is off for delegated work in Settings → Delegation, so it is not picked."
+  ]
+}
+exit 0
+$ delegate-models --for review
+codex --model gpt-6-sol --effort high
+note: gpt-6-sol: codex@example.com: 5h 5%, week 10%
+note: Antigravity is off for delegated work in Settings → Delegation, so it is not picked.
+exit 0
+{
+  "role": "review",
+  "picks": [
+    {
+      "tool": "codex",
+      "model": "gpt-6-sol",
+      "effort": "high",
+      "account": "codex",
+      "accountLabel": "codex@example.com",
+      "active": true,
+      "reason": "codex@example.com: 5h 5%, week 10%"
+    }
+  ],
+  "notes": [
+    "Antigravity is off for delegated work in Settings → Delegation, so it is not picked."
+  ]
+}
+exit 0
+$ delegate-models --for review-final
+codex --model gpt-6-astra --effort xhigh
+note: gpt-6-astra: codex@example.com: 5h 5%, week 10%
+note: gpt-6.3-astra is not listed by this Codex yet; using gpt-6-astra (same family)
+note: Antigravity is off for delegated work in Settings → Delegation, so it is not picked.
+exit 0
+{
+  "role": "review-final",
+  "picks": [
+    {
+      "tool": "codex",
+      "model": "gpt-6-astra",
+      "effort": "xhigh",
+      "account": "codex",
+      "accountLabel": "codex@example.com",
+      "active": true,
+      "reason": "codex@example.com: 5h 5%, week 10%"
+    }
+  ],
+  "notes": [
+    "gpt-6.3-astra is not listed by this Codex yet; using gpt-6-astra (same family)",
+    "Antigravity is off for delegated work in Settings → Delegation, so it is not picked."
+  ]
+}
+exit 0
+$ delegate-models --for review-secrets
+codex --model gpt-6-astra --effort xhigh
+note: gpt-6-astra: codex@example.com: 5h 5%, week 10%
+note: gpt-6.3-astra is not listed by this Codex yet; using gpt-6-astra (same family)
+note: Antigravity is off for delegated work in Settings → Delegation, so it is not picked.
+exit 0
+{
+  "role": "review-secrets",
+  "picks": [
+    {
+      "tool": "codex",
+      "model": "gpt-6-astra",
+      "effort": "xhigh",
+      "account": "codex",
+      "accountLabel": "codex@example.com",
+      "active": true,
+      "reason": "codex@example.com: 5h 5%, week 10%"
+    }
+  ],
+  "notes": [
+    "gpt-6.3-astra is not listed by this Codex yet; using gpt-6-astra (same family)",
+    "Antigravity is off for delegated work in Settings → Delegation, so it is not picked."
+  ]
+}
+exit 0
+$ delegate-models --for spec-check
+claude --model sonnet --effort high --account auto
+note: sonnet: other-claude@example.com: 5h 3%, week 5%
+note: Claude reviews because the other tools can't. Code written by Sonnet goes to Opus instead.
+note: Antigravity is off for delegated work in Settings → Delegation, so it is not picked.
+exit 0
+{
+  "role": "spec-check",
+  "picks": [
+    {
+      "tool": "claude",
+      "model": "sonnet",
+      "effort": "high",
+      "account": "other-claude",
+      "accountLabel": "other-claude@example.com",
+      "active": false,
+      "reason": "other-claude@example.com: 5h 3%, week 5%"
+    }
+  ],
+  "notes": [
+    "Claude reviews because the other tools can't. Code written by Sonnet goes to Opus instead.",
+    "Antigravity is off for delegated work in Settings → Delegation, so it is not picked."
+  ]
+}
+exit 0
+$ delegate-models --for image
+no model marked for image; run delegate-models (roles in the catalog: review-final, review-secrets, review, spec-check)
+note: Antigravity is off for delegated work in Settings → Delegation, so it is not picked.
+exit 1
+{
+  "role": "image",
+  "picks": [],
+  "notes": [
+    "Antigravity is off for delegated work in Settings → Delegation, so it is not picked."
+  ],
+  "error": "no model marked for image; run delegate-models (roles in the catalog: review-final, review-secrets, review, spec-check)"
+}
+exit 1
+$ delegate-models --for nothing
+no model marked for nothing; run delegate-models (roles in the catalog: review-final, review-secrets, review, spec-check)
+note: Antigravity is off for delegated work in Settings → Delegation, so it is not picked.
+exit 1
+{
+  "role": "nothing",
+  "picks": [],
+  "notes": [
+    "Antigravity is off for delegated work in Settings → Delegation, so it is not picked."
+  ],
+  "error": "no model marked for nothing; run delegate-models (roles in the catalog: review-final, review-secrets, review, spec-check)"
+}
+exit 1

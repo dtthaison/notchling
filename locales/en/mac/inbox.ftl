@@ -422,6 +422,8 @@ inbox-refused-settled = This was already decided.
 inbox-refused-gone = Notchling no longer keeps what this card is about.
 # Shown when no tool is able or allowed to build what the card asks for.
 inbox-refused-no-tool = No tool can build this right now. Check Settings > Delegation and your limits.
+# Shown when as many builders are at work as may run at once. $limit is that number, like 16.
+inbox-refused-builders = The limit of { NUMBER($limit) } builders is reached. Try again when one finishes.
 # Shown when git could not make a separate copy of a project to work in. $project is its folder name.
 inbox-refused-worktree = A git worktree couldn't be made in { $project }.
 # Shown when the instructions for a builder could not be written to disk.
@@ -462,6 +464,9 @@ inbox-refused-allow-on-mac = Open this card on your Mac to allow it.
 inbox-refused-clean = The cleanup couldn't start. Try again later.
 # Shown on the card about low disk space once it has asked to free space.
 inbox-disk-clean-asked = The cleanup has its own card.
+
+## Nightly checks.
+
 inbox-nightly-title = Nightly checks · { $organization }
 inbox-nightly-summary = { $repo } · Jobs { NUMBER($jobs) } · Failed { NUMBER($failed) } · Surviving mutants { NUMBER($missed) } · Fuzz crashes { NUMBER($crashes) }
 inbox-nightly-window-title = Change the Nightly Window?
@@ -473,6 +478,8 @@ inbox-nightly-run-detail = An agent asks to run the approved nightly checks for 
 inbox-nightly-run = Run Now
 inbox-nightly-run-none = Nothing started: no machine in this organization is idle and on power right now. Try again later.
 inbox-nightly-scope = { $project } · { $org } · { $repo } · nightly on cluster machines from the default branch
+
+## Delegated jobs and token budgets.
 
 # Title of the Inbox card for a delegated job that a person has to take over.
 inbox-delegate-stuck-title = A delegated job needs you
