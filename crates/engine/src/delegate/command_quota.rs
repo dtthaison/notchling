@@ -243,6 +243,10 @@ pub(super) fn run(
         } else {
             Progress::Ignored
         };
+        if outcome.error.is_some() || outcome.timed_out {
+            let spent = limit_used_up(&options, &outcome, deps, prior_account.as_ref(), &progress);
+            outcome.limit_used_up |= spent;
+        }
         if progress == Progress::Ignored
             && target::of(options.tool).uses_seats()
             && outcome.error.is_none()
@@ -551,6 +555,26 @@ fn other_seat(
         },
         gate,
     })
+}
+
+fn limit_used_up(
+    options: &Options,
+    outcome: &Outcome,
+    deps: &Deps,
+    account: Option<&AccountQuota>,
+    progress: &Progress,
+) -> bool {
+    let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
+    let model = outcome.model.as_deref().or(options.model.as_deref());
+    let model = model.unwrap_or_default();
+    matches!(
+        progress,
+        Progress::Switched { .. } | Progress::NoRoom { .. }
+    ) || outcome.code.as_deref() == Some(NO_ROOM)
+        || account.is_some_and(|a| a.blocked(options.tool, model, now).is_some())
+        || deps.quota.as_ref().is_some_and(|source| {
+            quota::used_up(source.load(options.tool).as_ref(), options.tool, model, now)
+        })
 }
 
 fn report_hit(

@@ -134,7 +134,7 @@ pub(crate) const ROWS: &[Row] = &[
     row(
         "inbox",
         "notchling inbox [--json] [--socket <path>]",
-        "this session's own items in full, with blocking, waitingSince, waiter, outcome and place; others of its organization by kind, state and title; other organizations as a count",
+        "this session's own items in full, with blocking, waitingSince, waiter, outcome, place and the note that says why a press was refused; others of its organization by kind, state and title, plus that note on a card no session raised; other organizations as a count",
         &[read("inbox.mine")],
         "none",
         true,

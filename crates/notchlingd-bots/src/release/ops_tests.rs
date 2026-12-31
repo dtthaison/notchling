@@ -646,3 +646,27 @@ fn a_landing_survives_a_restart_and_is_offered_once() {
         .unwrap();
     assert_eq!(twice["offered"], false);
 }
+
+#[test]
+fn a_refused_release_press_says_why() {
+    let tmp = TempDir::new("release-refused");
+    let inbox = InboxOps::new(tmp.path("inbox"), Arc::new(FakeRoom::default()));
+    let item = Item {
+        id: "release-refused".to_string(),
+        actions: vec![notchling_engine::inbox::Action {
+            id: ActionId::Continue,
+            label: "Cut".to_string(),
+            primary: true,
+        }],
+        ..Default::default()
+    };
+    crate::release_ops::InboxCards::new(inbox.clone()).offer(item, Arc::new(|| false));
+    let press = |by: &str| {
+        let out = inbox.decide("release-refused", ActionId::Continue, by);
+        assert!(!out.unwrap().answered);
+        let card = inbox.own_item("release-refused").unwrap();
+        card.note.unwrap_or_default()
+    };
+    assert_eq!(press("phone"), notchling_locale::inbox::refused_mac_only());
+    assert_eq!(press("mac"), notchling_locale::inbox::refused_release());
+}

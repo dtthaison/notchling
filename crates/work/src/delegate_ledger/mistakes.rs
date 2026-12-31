@@ -85,7 +85,7 @@ pub fn note(data_dir: &Path, outcome: &Outcome, folder: &str, job: &str, at_ms: 
     let Some(what) = what_of(outcome) else {
         return false;
     };
-    if !RulesStore::at(data_dir).logs(&project) {
+    if outcome.limit_used_up || !RulesStore::at(data_dir).logs(&project) {
         return false;
     }
     let print = print_of(what, outcome.tool.raw());

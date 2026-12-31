@@ -1,9 +1,9 @@
 use super::{error, store::Run};
 use crate::checks_ops::ChecksOps;
 use crate::checks_sets::required_path;
-use crate::inbox_ops::Responder;
+use crate::inbox_ops::{Responder, Why};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State};
-use notchling_local_api::{ApiError, Caller, Tier};
+use notchling_local_api::{ApiError, Caller, ErrorCode, Tier};
 use notchling_locale::inbox as t;
 use notchling_work::checks::config::sha256_hex;
 use notchling_work::checks::ledger::DAY_MS;
@@ -19,6 +19,7 @@ struct Change {
     org: String,
     previous: Window,
     window: Window,
+    why: Why,
 }
 
 impl Responder for Change {
@@ -27,17 +28,26 @@ impl Responder for Change {
             return action == ActionId::Choice2;
         }
         let Some(checks) = self.checks.upgrade() else {
-            return false;
+            return self.why.refuse(t::refused_stopping());
         };
         let Some(store) = &checks.nightly.store else {
-            return false;
+            return self.why.refuse(t::refused_not_saved());
         };
         let root = Path::new(&self.project);
-        checks.nightly.org(root).is_ok_and(|org| org == self.org)
-            && store.window(&self.project, &self.org).ok() == Some(self.previous)
-            && store
-                .set_window(&self.project, &self.org, self.window)
-                .is_ok()
+        if !checks.nightly.org(root).is_ok_and(|org| org == self.org) {
+            return self.why.refuse(t::refused_organization());
+        }
+        if store.window(&self.project, &self.org).ok() != Some(self.previous) {
+            return self.why.refuse(t::refused_hours());
+        }
+        let saved = store
+            .set_window(&self.project, &self.org, self.window)
+            .is_ok();
+        self.why.done_or(saved, t::refused_not_saved())
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -97,6 +107,7 @@ impl ChecksOps {
             org,
             previous,
             window,
+            why: Why::default(),
         };
         let card = inbox.raise(item, Some(Arc::new(responder)));
         Ok(json!({"card":card,"pending":true,"window":previous.times(),"requested":window.times()}))
@@ -177,6 +188,7 @@ impl ChecksOps {
             checks: self.me.clone(),
             project: project.clone(),
             org,
+            why: Why::default(),
         };
         let card = inbox.raise(item, Some(Arc::new(responder)));
         Ok(json!({"card":card,"pending":true,"project":project}))
@@ -187,6 +199,19 @@ struct RunNow {
     checks: Weak<ChecksOps>,
     project: String,
     org: String,
+    why: Why,
+}
+
+fn not_run(error: &ApiError) -> &'static str {
+    if error.code == ErrorCode::NeedsApproval {
+        return t::refused_run_approve();
+    }
+    let reason = error.data.as_ref().and_then(|d| d["reason"].as_str());
+    match reason {
+        Some("busy" | "cooldown") => t::refused_run_recent(),
+        Some("cluster_off") => t::refused_cluster_off(),
+        _ => t::refused_not_started(),
+    }
 }
 
 impl Responder for RunNow {
@@ -195,16 +220,17 @@ impl Responder for RunNow {
             return action == ActionId::Choice2;
         }
         let Some(checks) = self.checks.upgrade() else {
-            return false;
+            return self.why.refuse(t::refused_stopping());
         };
         let root = Path::new(&self.project);
         if !checks.nightly.org(root).is_ok_and(|org| org == self.org) {
-            return false;
+            return self.why.refuse(t::refused_organization());
         }
-        let sent = checks
-            .schedule(root, true)
-            .is_ok_and(|v| v["jobs"].as_array().is_some_and(|j| !j.is_empty()));
-        if sent {
+        let jobs = match checks.schedule(root, true) {
+            Ok(sent) => sent["jobs"].as_array().is_some_and(|j| !j.is_empty()),
+            Err(error) => return self.why.refuse(not_run(&error)),
+        };
+        if jobs {
             return true;
         }
         let mut card = item.clone();
@@ -213,6 +239,7 @@ impl Responder for RunNow {
             checks: self.checks.clone(),
             project: self.project.clone(),
             org: self.org.clone(),
+            why: Why::default(),
         });
         if let Some(inbox) = checks.gate.inbox.get().cloned() {
             let _ = std::thread::Builder::new()
@@ -222,6 +249,10 @@ impl Responder for RunNow {
                 });
         }
         false
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 

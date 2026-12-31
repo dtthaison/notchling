@@ -1,7 +1,7 @@
-use crate::checks_mistakes::ledger_key;
+use crate::checks_mistakes::{ledger_key, short_name};
 use crate::checks_mistakes_build::{local_clone, no_clone, pick_of, Pick, ROLE};
 use crate::checks_ops::{project_path, ChecksOps};
-use crate::inbox_ops::Responder;
+use crate::inbox_ops::{card_words_or, for_card, Responder, Why};
 use notchling_engine::delegate::second_opinion::Answer;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
 use notchling_local_api::{ApiError, Caller, ErrorCode, Tier};
@@ -168,15 +168,21 @@ pub fn card_item(eval: &EvalDef, run: &EvalRun, now_ms: i64) -> Item {
 struct CardAnswer {
     ops: Weak<ChecksOps>,
     run: String,
+    why: Why,
 }
 
 impl Responder for CardAnswer {
     fn answered(&self, _item: &Item, action: ActionId) -> bool {
         let Some(ops) = self.ops.upgrade() else {
-            return false;
+            return self.why.refuse(t::inbox::refused_stopping());
         };
         match action {
-            ActionId::Choice1 => ops.start_eval(&self.run).is_ok(),
+            ActionId::Choice1 => match ops.start_eval(&self.run) {
+                Ok(()) => true,
+                Err(error) => self
+                    .why
+                    .refuse(card_words_or(&error, t::inbox::refused_not_started())),
+            },
             ActionId::Choice2 => {
                 let mut declined = false;
                 let ok = ops
@@ -192,10 +198,17 @@ impl Responder for CardAnswer {
                         .map_err(ApiError::internal)
                     })
                     .is_ok();
-                ok && declined
+                if !ok {
+                    return self.why.refuse(t::inbox::refused_not_saved());
+                }
+                self.why.done_or(declined, t::inbox::refused_settled())
             }
             _ => false,
         }
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -592,6 +605,7 @@ impl ChecksOps {
                     Some(Arc::new(CardAnswer {
                         ops: self.me.clone(),
                         run: run.run.clone(),
+                        why: Why::default(),
                     })),
                 );
             }
@@ -618,7 +632,8 @@ impl ChecksOps {
         let startable = |state: RunState| matches!(state, RunState::Asked | RunState::Declined);
         let not_startable = |state: RunState| format!("eval run {run_id} is {}", state.as_str());
         if !startable(run.state) {
-            return Err(ApiError::bad_request(not_startable(run.state)));
+            let error = ApiError::bad_request(not_startable(run.state));
+            return Err(for_card(error, t::inbox::refused_settled()));
         }
         let root = PathBuf::from(&run.project);
         let eval = evals::find(&root, &run.eval).map_err(ApiError::bad_request)?;
@@ -635,12 +650,14 @@ impl ChecksOps {
                 }
                 Ok(())
             });
-            return Err(ApiError::bad_request(changed));
+            let error = ApiError::bad_request(changed);
+            return Err(for_card(error, t::inbox::refused_eval_changed()));
         }
         if let Some(set) = &eval.grade_set {
             self.grader().ready(&root, set).map_err(|e| {
-                ApiError::new(ErrorCode::NeedsApproval, e)
-                    .with_data(json!({"reason": "not_approved", "set": set}))
+                let error = ApiError::new(ErrorCode::NeedsApproval, e)
+                    .with_data(json!({"reason": "not_approved", "set": set}));
+                for_card(error, t::inbox::refused_eval_approve())
             })?;
         }
         let launcher = self
@@ -648,21 +665,29 @@ impl ChecksOps {
             .launcher
             .clone()
             .ok_or_else(|| ApiError::internal("no delegate on this daemon"))?;
-        let runner =
-            launcher.runner.get().cloned().ok_or_else(|| {
-                ApiError::new(ErrorCode::Unavailable, "no delegate on this daemon")
-            })?;
-        let worktrees =
-            launcher.worktrees.get().cloned().ok_or_else(|| {
-                ApiError::new(ErrorCode::Unavailable, "no worktrees on this daemon")
-            })?;
+        let none = |what: &str| {
+            let error = ApiError::new(ErrorCode::Unavailable, what);
+            for_card(error, t::inbox::refused_no_tool())
+        };
+        let runner = launcher
+            .runner
+            .get()
+            .cloned()
+            .ok_or_else(|| none("no delegate on this daemon"))?;
+        let worktrees = launcher
+            .worktrees
+            .get()
+            .cloned()
+            .ok_or_else(|| none("no worktrees on this daemon"))?;
         let data_dir = self
             .evals
             .data_dir
             .clone()
             .ok_or_else(|| ApiError::internal("checks has no data folder"))?;
-        let clone =
-            local_clone(&root).ok_or_else(|| ApiError::bad_request(no_clone(&run.project)))?;
+        let clone = local_clone(&root).ok_or_else(|| {
+            let words = t::inbox::refused_no_clone(short_name(&run.project));
+            for_card(ApiError::bad_request(no_clone(&run.project)), words)
+        })?;
         let prompt = tasks_file(&data_dir, &run, &eval).map_err(ApiError::internal)?;
         let me = self
             .me

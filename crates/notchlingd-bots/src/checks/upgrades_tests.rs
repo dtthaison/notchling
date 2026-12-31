@@ -583,6 +583,11 @@ fn a_card_start_that_fails_says_why_on_the_row() {
     let run = r.run();
     assert_eq!(run["state"], "failed");
     assert!(run["error"].as_str().is_some_and(|e| !e.is_empty()));
+    let card = r.inbox.items().into_iter().find(|i| i.id == id).unwrap();
+    assert_eq!(
+        card.note,
+        Some(notchling_locale::inbox::refused_no_clone("project"))
+    );
 }
 
 #[test]

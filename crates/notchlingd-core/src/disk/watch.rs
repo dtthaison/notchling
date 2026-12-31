@@ -3,11 +3,12 @@ use crate::disk::folders::{size_text, Entry};
 use crate::disk::pause::{Pause, Step};
 use crate::disk::reserve::Reserve;
 use crate::disk::{whole_gb, FreeSpace, Space, Thresholds};
-use crate::inbox_ops::{InboxOps, Responder};
+use crate::inbox_ops::{InboxOps, Responder, Why};
 use notchling_engine::inbox::{
     Action, ActionId, Item, Kind, State, DISK_LOW_ID_PREFIX, DISK_PAUSED_ID_PREFIX,
 };
 use notchling_locale::disk as words;
+use notchling_locale::inbox as inbox_words;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -72,6 +73,7 @@ fn clean_action(primary: bool) -> Action {
 struct PausedButtons {
     pause: Arc<Pause>,
     clean: Option<Arc<Cleaner>>,
+    why: Why,
 }
 
 impl Responder for PausedButtons {
@@ -82,13 +84,21 @@ impl Responder for PausedButtons {
                 true
             }
             ActionId::Discard => {
-                if let Some(cleaner) = &self.clean {
-                    let _ = cleaner.ask_for_user();
+                let Some(cleaner) = &self.clean else {
+                    return false;
+                };
+                match cleaner.ask_for_user() {
+                    Ok(reply) if reply["free"] == true => self.why.refuse(words::clean_none()),
+                    Ok(_) => self.why.refuse(inbox_words::disk_clean_asked()),
+                    Err(_) => self.why.refuse(inbox_words::refused_clean()),
                 }
-                false
             }
             _ => false,
         }
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -195,7 +205,7 @@ impl DiskWatch {
             if can {
                 next.actions.push(clean_action(true));
             }
-            Arc::new(CleanButton(cleaner.clone())) as Arc<dyn Responder>
+            Arc::new(CleanButton::new(cleaner.clone())) as Arc<dyn Responder>
         });
         if let Some(shown) = self.shown(&id) {
             next.seen = shown.seen;
@@ -262,6 +272,7 @@ impl DiskWatch {
         let responder = Arc::new(PausedButtons {
             pause: pause.clone(),
             clean,
+            why: Why::default(),
         });
         self.notices.raise_acting(card, responder);
     }

@@ -1,7 +1,7 @@
 use super::vault_events::device_now;
 use super::*;
 use crate::acting_ops::now_ms;
-use crate::inbox_ops::{InboxOps, Responder};
+use crate::inbox_ops::{InboxOps, Responder, Why};
 use crate::presence::{Presence, PresenceGuard};
 use notchling_engine::inbox::{
     Action, ActionId, AlertAction, Item, Kind as ItemKind, Live, Place, Source, State, Waiter,
@@ -18,6 +18,7 @@ fn answerer(by: &str) -> Answerer {
 struct ApprovalResponder {
     approvals: Arc<Waiters<Answered<Decision>>>,
     ticket: String,
+    why: Why,
 }
 
 impl ApprovalResponder {
@@ -33,7 +34,7 @@ impl ApprovalResponder {
             ActionId::Deny => Decision::Deny,
             _ => return false,
         };
-        self.approvals.answer(
+        let taken = self.approvals.answer(
             &self.ticket,
             Answered {
                 value,
@@ -41,7 +42,9 @@ impl ApprovalResponder {
                 device,
                 note: note.map(str::to_string),
             },
-        )
+        );
+        self.why
+            .done_or(taken, notchling_locale::inbox::banner_already_ended())
     }
 }
 
@@ -56,6 +59,10 @@ impl Responder for ApprovalResponder {
 
     fn answered_with(&self, _item: &Item, action: ActionId, by: &str, note: Option<&str>) -> bool {
         self.give(action, answerer(by), device_now(), note)
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -201,6 +208,7 @@ impl VaultOps {
         let responder = ApprovalResponder {
             approvals: self.approvals.clone(),
             ticket: ticket.to_string(),
+            why: Why::default(),
         };
         let created = raised.created_ms;
         raised.blocking = Some(true);
@@ -239,3 +247,7 @@ impl VaultOps {
 fn wait_ms(wait: Duration) -> i64 {
     i64::try_from(wait.as_millis()).unwrap_or(i64::MAX)
 }
+
+#[cfg(test)]
+#[path = "inbox_why_tests.rs"]
+mod why_tests;

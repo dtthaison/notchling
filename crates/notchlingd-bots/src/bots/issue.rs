@@ -2,7 +2,7 @@ use crate::bots_build_ports::{BuildItem, PublishAction, PublishRequest};
 use crate::bots_loop::Sweep;
 use crate::bots_ops::{bad, refuse, store_error, text_of, BotsOps, UNVERIFIED};
 use crate::bots_replay::Spawn;
-use crate::inbox_ops::Responder;
+use crate::inbox_ops::{Responder, Why};
 use crate::op_group::OpGroup;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::forge::links;
@@ -48,6 +48,7 @@ struct Answer {
     cards: Weak<BotsIssue>,
     repo: String,
     number: u64,
+    why: Why,
 }
 
 impl Responder for Answer {
@@ -56,11 +57,20 @@ impl Responder for Answer {
     }
 
     fn answered_by(&self, _item: &Item, action: ActionId, by: &str) -> bool {
-        matches!(by, "mac" | "phone")
-            && self
-                .cards
-                .upgrade()
-                .is_some_and(|cards| cards.answer(&self.repo, self.number, action))
+        if !matches!(by, "mac" | "phone") {
+            return self.why.refuse(t::inbox::refused_mac_only());
+        }
+        let Some(cards) = self.cards.upgrade() else {
+            return self.why.refuse(t::inbox::refused_stopping());
+        };
+        self.why.done_or(
+            cards.answer(&self.repo, self.number, action),
+            t::inbox::refused_settled(),
+        )
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -206,6 +216,7 @@ impl BotsIssue {
             cards: self.me.clone(),
             repo: row.repo.clone(),
             number: row.number,
+            why: Why::default(),
         });
         inbox.raise(item, Some(responder));
     }

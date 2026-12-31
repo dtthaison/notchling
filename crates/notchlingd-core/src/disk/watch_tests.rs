@@ -245,6 +245,38 @@ fn with_cleaner(data: &tempfile::TempDir, root: &tempfile::TempDir) -> (Arc<Book
 }
 
 #[test]
+fn clean_on_the_paused_card_says_what_happened() {
+    let dir = tempfile::tempdir().unwrap();
+    let press = |name: Option<&str>| {
+        let data = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        if let Some(name) = name {
+            recorded(data.path(), root.path(), name, 10_000, 1);
+        }
+        let buttons = PausedButtons {
+            pause: Pause::new(dir.path().to_path_buf(), Arc::new(Calls::default())),
+            clean: Some(Cleaner::new(
+                data.path().to_path_buf(),
+                root.path().to_path_buf(),
+                Arc::new(AllMerged),
+                Arc::new(NoJobs),
+            )),
+            why: Default::default(),
+        };
+        assert!(!buttons.answered(&Item::default(), ActionId::Discard));
+        buttons.refusal_note()
+    };
+    assert_eq!(
+        press(Some("a")).as_deref(),
+        Some(notchling_locale::inbox::refused_clean())
+    );
+    assert_eq!(
+        press(None).as_deref(),
+        Some(notchling_locale::disk::clean_none())
+    );
+}
+
+#[test]
 fn the_warning_names_the_three_biggest_folders_and_offers_clean() {
     let data = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();

@@ -245,6 +245,7 @@ pub(super) fn rig_with(
     let n = now.clone();
     let clock: crate::checks_ops::Clock = Arc::new(move || n.load(Ordering::SeqCst));
     let checks = ChecksOps::with_data(clock.clone(), Some(&dir.join("data")), None);
+    checks.offers.set_temp_roots(Vec::new());
     let inbox = InboxOps::with_clock(dir.join("inbox"), Arc::new(FakeRoom::default()), clock);
     checks.link_inbox(inbox.clone());
     let brain = Arc::new(FakeBrain::default());
@@ -541,6 +542,11 @@ fn run_it_refuses_a_changed_eval() {
     let row = run_row(&r, &run);
     assert_eq!(row["state"], "failed");
     assert!(row["error"].as_str().unwrap().contains("changed"));
+    let card = r.inbox.own_item(&card_id(&run)).unwrap();
+    assert_eq!(
+        card.note.as_deref(),
+        Some(notchling_locale::inbox::refused_eval_changed())
+    );
 }
 
 #[test]

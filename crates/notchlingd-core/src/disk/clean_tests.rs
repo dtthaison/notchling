@@ -192,9 +192,21 @@ fn the_clean_button_opens_the_same_card() {
     let r = rig(&["agent/done"]);
     r.add("done", "agent/done", 1, true);
     let item = Item::default();
-    assert!(CleanButton(r.cleaner.clone()).answered(&item, ActionId::Discard));
+    assert!(CleanButton::new(r.cleaner.clone()).answered(&item, ActionId::Discard));
     assert!(r.cards().contains("disk_clean"));
-    assert!(!CleanButton(r.cleaner.clone()).answered(&item, ActionId::Continue));
+    assert!(!CleanButton::new(r.cleaner.clone()).answered(&item, ActionId::Continue));
+    let bare = Cleaner::new(
+        r.data.path().to_path_buf(),
+        r.root.path().to_path_buf(),
+        Arc::new(Branches(["agent/done"].into_iter().collect())),
+        Arc::new(Alive),
+    );
+    let button = CleanButton::new(bare);
+    assert!(!button.answered(&item, ActionId::Discard));
+    assert_eq!(
+        button.refusal_note().as_deref(),
+        Some(notchling_locale::inbox::refused_clean())
+    );
 }
 
 #[test]

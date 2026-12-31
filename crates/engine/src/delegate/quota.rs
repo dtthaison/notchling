@@ -291,6 +291,14 @@ fn unknown_stale(quota: &Quota, now: f64) -> Ready {
     }
 }
 
+pub fn used_up(quota: Option<&Quota>, tool: Tool, model: &str, now: f64) -> bool {
+    matches!(verdict(quota, tool, model, now), Verdict::Out(_))
+        || matches!(
+            readiness(quota, tool, now).reason,
+            Some("limit_reached" | "credits_out" | "pool_full")
+        )
+}
+
 pub fn readiness(quota: Option<&Quota>, tool: Tool, now: f64) -> Ready {
     let Some(quota) = quota else {
         return Ready {

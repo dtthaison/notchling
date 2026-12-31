@@ -1,9 +1,10 @@
+use crate::checks_mistakes::short_name;
 use crate::checks_mistakes_build::{local_clone, no_clone, BASE, GIT_SECS};
 use crate::checks_ops::ChecksOps;
 use crate::checks_upgrades::row_json;
 use crate::delivery_ops::Projects;
 use crate::delivery_propose::{refused, Proposer};
-use crate::inbox_ops::Responder;
+use crate::inbox_ops::{card_words, for_card, Responder, Why};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
 use notchling_local_api::ApiError;
 use notchling_locale as t;
@@ -17,7 +18,7 @@ use notchling_work::github::Repo;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Weak};
 
 #[path = "upgrades_approval.rs"]
 mod approval;
@@ -235,21 +236,21 @@ struct PullAnswer {
     ops: Weak<ChecksOps>,
     root: String,
     job: String,
-    why: Mutex<Option<String>>,
+    why: Why,
 }
 
 impl Responder for PullAnswer {
     fn answered(&self, _item: &Item, action: ActionId) -> bool {
-        let (Some(ops), Some(job)) = (self.ops.upgrade(), job(&self.job)) else {
-            return false;
+        let Some(ops) = self.ops.upgrade() else {
+            return self.why.refuse(t::inbox::refused_stopping());
+        };
+        let Some(job) = job(&self.job) else {
+            return self.why.refuse(t::inbox::refused_gone());
         };
         match action {
             ActionId::Choice1 => match ops.open_pull(&self.root, job) {
                 Ok(_) => true,
-                Err(error) => {
-                    *self.why.lock().unwrap_or_else(|e| e.into_inner()) = Some(error.message);
-                    false
-                }
+                Err(error) => self.why.refuse(card_words(&error)),
             },
             ActionId::Choice2 => true,
             _ => false,
@@ -257,7 +258,7 @@ impl Responder for PullAnswer {
     }
 
     fn refusal_note(&self) -> Option<String> {
-        self.why.lock().unwrap_or_else(|e| e.into_inner()).take()
+        self.why.take()
     }
 }
 
@@ -292,8 +293,10 @@ impl ChecksOps {
             .as_ref()
             .map(|b| b.branch.clone())
             .unwrap_or_default();
-        let clone =
-            local_clone(Path::new(root)).ok_or_else(|| ApiError::bad_request(no_clone(root)))?;
+        let clone = local_clone(Path::new(root)).ok_or_else(|| {
+            let words = t::inbox::refused_no_clone(short_name(root));
+            for_card(ApiError::bad_request(no_clone(root)), words)
+        })?;
         let repo = repo_of(Path::new(root))
             .and_then(|text| Repo::parse(&text).ok())
             .ok_or_else(|| ApiError::bad_request(t::settings::checks_upgrades_no_remote()))?;
@@ -330,7 +333,7 @@ impl ChecksOps {
                     ops: self.me.clone(),
                     root: root.clone(),
                     job: job.id.clone(),
-                    why: Mutex::default(),
+                    why: Why::default(),
                 })),
             );
         }
@@ -386,7 +389,7 @@ impl ChecksOps {
                 names,
                 (self.clock)(),
             )
-            .map_err(ApiError::bad_request)?;
+            .map_err(|e| for_card(ApiError::bad_request(e), t::inbox::refused_not_saved()))?;
         self.ask_changed_sets(&row, after);
         Ok(row)
     }

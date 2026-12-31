@@ -1,6 +1,6 @@
 use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
 use crate::disk::folders::{self as folders, Entry, GitMerged, Merged, Procs, SystemProcs};
-use crate::inbox_ops::Responder;
+use crate::inbox_ops::{Responder, Why};
 use crate::setup_cards::{dry_run, fact, shown};
 use notchling_engine::consent::{Consent, DISK_CLEAN};
 use notchling_engine::delegate::build_target;
@@ -212,17 +212,33 @@ impl Handler for Apply {
     }
 }
 
-pub struct CleanButton(pub Arc<Cleaner>);
+pub struct CleanButton {
+    cleaner: Arc<Cleaner>,
+    why: Why,
+}
+
+impl CleanButton {
+    pub fn new(cleaner: Arc<Cleaner>) -> CleanButton {
+        CleanButton {
+            cleaner,
+            why: Why::default(),
+        }
+    }
+}
 
 impl Responder for CleanButton {
     fn answered(&self, _item: &Item, action: ActionId) -> bool {
         match action {
-            ActionId::Discard => {
-                let _ = self.0.ask_for_user();
-                true
-            }
+            ActionId::Discard => self.why.done_or(
+                self.cleaner.ask_for_user().is_ok(),
+                notchling_locale::inbox::refused_clean(),
+            ),
             _ => false,
         }
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 

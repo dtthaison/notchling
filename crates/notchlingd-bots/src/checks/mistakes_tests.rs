@@ -30,6 +30,7 @@ fn temp(name: &str) -> PathBuf {
     std::fs::create_dir_all(dir.join("project")).ok();
     std::fs::create_dir_all(dir.join("data")).ok();
     std::fs::create_dir_all(dir.join("inbox")).ok();
+    std::fs::create_dir_all(dir.join("project").join(".git")).ok();
     std::fs::canonicalize(&dir).unwrap_or(dir)
 }
 
@@ -64,6 +65,7 @@ fn rig(name: &str) -> Rig {
     let n = now.clone();
     let clock: crate::checks_ops::Clock = Arc::new(move || n.load(Ordering::SeqCst));
     let checks = ChecksOps::with_data(clock.clone(), Some(&dir.join("data")), None);
+    checks.offers.set_temp_roots(Vec::new());
     let inbox = InboxOps::with_clock(dir.join("inbox"), Arc::new(FakeRoom::default()), clock);
     checks.link_inbox(inbox.clone());
     Rig {
@@ -419,6 +421,11 @@ fn a_failed_gate_run_feeds_the_ledger() {
 fn train_ejections_raise_the_card_on_the_next_sweep() {
     let r = rig("train");
     let data = r.dir.join("data");
+    std::fs::write(
+        r.dir.join("project").join(".git").join("config"),
+        "[remote \"origin\"]\n\turl = git@github.com:me/app.git\n",
+    )
+    .unwrap();
     for pr in [1, 2, 3] {
         crate::checks_mistakes::note_ejected(
             &data,
@@ -439,7 +446,7 @@ fn train_ejections_raise_the_card_on_the_next_sweep() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|m| m["project"] == "me/app")
+        .find(|m| m["repo"] == "me/app")
         .unwrap()
         .clone();
     assert_eq!(row["state"], "proposed");
@@ -776,3 +783,6 @@ fn guard_rows_from_a_worktree_land_on_the_main_project() {
     assert_eq!(rows[0]["total"], 2);
     assert_eq!(rows[0]["sessions"], 2);
 }
+
+#[path = "mistakes_card_tests.rs"]
+mod cards;

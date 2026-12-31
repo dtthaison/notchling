@@ -1,9 +1,10 @@
 use crate::checks_asks::setup_queue::{QueuedJob, SetupQueue};
+use crate::checks_mistakes::short_name;
 use crate::checks_mistakes_build::{
     delegate_args_for, folder_for, local_clone, no_clone, Worktrees, BASE,
 };
 use crate::checks_ops::{project_path, ChecksOps};
-use crate::inbox_ops::Responder;
+use crate::inbox_ops::{card_words, for_card, Responder, Why};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
 use notchling_local_api::ApiError;
 use notchling_locale as t;
@@ -62,6 +63,15 @@ pub(crate) enum NoStart {
         leftover: Option<String>,
     },
     Never(ApiError),
+}
+
+impl NoStart {
+    fn worded(self, words: impl Into<String>) -> NoStart {
+        match self {
+            NoStart::Never(error) => NoStart::Never(for_card(error, words)),
+            later => later,
+        }
+    }
 }
 
 impl From<NoStart> for ApiError {
@@ -147,21 +157,33 @@ struct CardAnswer {
     ops: Weak<ChecksOps>,
     root: String,
     job: String,
+    why: Why,
 }
 
 impl Responder for CardAnswer {
     fn answered(&self, _item: &Item, action: ActionId) -> bool {
         let Some(ops) = self.ops.upgrade() else {
-            return false;
+            return self.why.refuse(t::inbox::refused_stopping());
         };
         let Some(job) = job(&self.job) else {
-            return false;
+            return self.why.refuse(t::inbox::refused_gone());
         };
-        match action {
-            ActionId::Choice1 => ops.start_job(&self.root, job, None).is_ok(),
-            ActionId::Choice2 => ops.decline_job(&self.root, job).is_ok(),
-            _ => false,
+        let done = match action {
+            ActionId::Choice1 => ops.start_job(&self.root, job, None).map(drop),
+            ActionId::Choice2 => ops
+                .decline_job(&self.root, job)
+                .map(drop)
+                .map_err(|e| for_card(e, t::inbox::refused_not_saved())),
+            _ => return false,
+        };
+        match done {
+            Ok(()) => true,
+            Err(error) => self.why.refuse(card_words(&error)),
         }
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -383,6 +405,7 @@ impl ChecksOps {
                     ops: self.me.clone(),
                     root: root.clone(),
                     job: job.id.clone(),
+                    why: Why::default(),
                 })),
             );
         }
@@ -500,13 +523,16 @@ impl ChecksOps {
                 None,
             ));
         };
-        let clone = local_clone(Path::new(root)).ok_or_else(|| refuse(no_clone(root)))?;
-        let pick = launcher
-            .pick_with_room(tool)
-            .map_err(|why| match launcher.turned_off() {
+        let name = short_name(root);
+        let clone = local_clone(Path::new(root))
+            .ok_or_else(|| refuse(no_clone(root)).worded(t::inbox::refused_no_clone(name)))?;
+        let pick = launcher.pick_with_room(tool).map_err(|why| {
+            let stopped = match launcher.turned_off() {
                 true => refuse(why),
                 false => later(why, None),
-            })?;
+            };
+            stopped.worded(t::inbox::refused_no_tool())
+        })?;
         let old = previous.as_ref().and_then(|r| r.builder.as_ref());
         if let Some(old) = old {
             clear_attempt(worktrees.as_ref(), &clone, old);
@@ -519,7 +545,10 @@ impl ChecksOps {
         if let Some(left) = leftover {
             worktrees
                 .undo_add(&clone, left, &place(left))
-                .map_err(|e| later(format!("git worktree remove {left} failed: {e}"), None))?;
+                .map_err(|e| {
+                    later(format!("git worktree remove {left} failed: {e}"), None)
+                        .worded(t::inbox::refused_worktree(name))
+                })?;
         }
         let mut branch = branch_for(&job.id);
         if old.is_some() || place(&branch).exists() || worktrees.branch_exists(&clone, &branch) {
@@ -529,17 +558,18 @@ impl ChecksOps {
         if let (Some(_), Some(queue)) = (queued, &self.upgrades.setup_queue) {
             queue
                 .set_branch(root, &job.id, &branch)
-                .map_err(|e| later(e, None))?;
+                .map_err(|e| later(e, None).worded(t::inbox::refused_not_saved()))?;
         }
         if let Some(parent) = folder.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        worktrees
-            .add(&clone, &branch, &folder, BASE)
-            .map_err(|e| match e.no_base {
+        worktrees.add(&clone, &branch, &folder, BASE).map_err(|e| {
+            let stopped = match e.no_base {
                 true => refuse(e.why),
                 false => later(e.why, e.left.then(|| branch.clone())),
-            })?;
+            };
+            stopped.worded(t::inbox::refused_worktree(name))
+        })?;
         let base = worktrees.head(&folder);
         let card = overlay(&scan_dir(&folder), &self.scan_inputs(Path::new(root)));
         let before = item_state(job, &card);
@@ -568,7 +598,8 @@ impl ChecksOps {
             let error = ApiError::bad_request(t::settings::checks_upgrades_put_off());
             return Err(NoStart::Never(error));
         }
-        let saved = save_brief(&data_dir, root, job, &text).map_err(|e| later(e, undo()))?;
+        let saved = save_brief(&data_dir, root, job, &text)
+            .map_err(|e| later(e, undo()).worded(t::inbox::refused_brief()))?;
         let marks = judge::marks(&folder);
         let put_off = |row: &Row| {
             let since = previous.as_ref() != Some(row);
@@ -588,7 +619,9 @@ impl ChecksOps {
                 pull: None,
             })
             .map_err(|e| match (undo(), e) {
-                (left, NotStarted::Store(why)) => later(why, left),
+                (left, NotStarted::Store(why)) => {
+                    later(why, left).worded(t::inbox::refused_not_saved())
+                }
                 (_, NotStarted::Refused(why)) => NoStart::Never(ApiError::bad_request(why)),
             })?;
         let mut args = delegate_args_for(&pick, &folder, &saved, judge::reason_for(job));
