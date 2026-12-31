@@ -14,7 +14,7 @@ fn pair() -> (UnixStream, UnixStream) {
 }
 
 fn waiting(stream: &UnixStream, read: Duration, write: Duration) -> Waiting<&UnixStream> {
-    Waiting::new(stream, Born::of(stream), read, write)
+    Waiting::new(Ours::new(stream), read, write)
 }
 
 fn give_the_number_of(ours: &UnixStream, to: &UnixStream) {
@@ -76,6 +76,17 @@ fn a_long_write_waits_for_room_and_gives_up_on_a_reader_that_stopped() {
     drop(theirs);
     let error = waiting.write_all(&vec![7u8; LONG]).unwrap_err();
     assert_ne!(error.kind(), ErrorKind::WouldBlock);
+}
+
+#[test]
+fn a_write_of_several_pieces_goes_out_in_one() {
+    let (ours, mut theirs) = pair();
+    let mut waiting = waiting(&ours, Duration::ZERO, WAIT);
+    let pieces = [io::IoSlice::new(b"head "), io::IoSlice::new(b"and body")];
+    assert_eq!(waiting.write_vectored(&pieces).unwrap(), 13);
+    let mut all = [0u8; 13];
+    theirs.read_exact(&mut all).unwrap();
+    assert_eq!(&all, b"head and body");
 }
 
 #[test]
@@ -186,4 +197,69 @@ fn a_lost_connection_tells_of_itself_and_a_quiet_one_does_not() {
     assert!(line.read(&mut some).is_err());
     assert_eq!(*told.lock().unwrap(), [Some(libc::EBADF)]);
     drop(theirs);
+}
+
+struct Checked {
+    stream: UnixStream,
+    checks: std::cell::Cell<u32>,
+}
+
+impl Socket for Checked {
+    fn number(&self) -> Option<i32> {
+        self.stream.number()
+    }
+
+    fn far_end(&self) -> Option<SocketAddr> {
+        self.checks.set(self.checks.get() + 1);
+        None
+    }
+
+    fn set_nonblocking(&self, on: bool) -> io::Result<()> {
+        Socket::set_nonblocking(&self.stream, on)
+    }
+
+    fn set_timeout(&self, what: For, within: Duration) -> io::Result<()> {
+        self.stream.set_timeout(what, within)
+    }
+}
+
+impl Read for Checked {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.stream.read(buf)
+    }
+}
+
+#[test]
+fn a_look_for_data_that_finds_none_checks_nothing_and_a_read_does() {
+    let (stream, mut theirs) = pair();
+    let checks = std::cell::Cell::new(0);
+    let checked = Ours::new(Checked { stream, checks });
+    let mut line = Waiting::new(checked, Duration::from_millis(5), WAIT);
+    let at_first = line.stream().checks.get();
+    for _ in 0..3 {
+        assert!(!line.has_data().unwrap());
+    }
+    assert_eq!(line.stream().checks.get(), at_first);
+    theirs.write_all(b"abc").unwrap();
+    assert!(line.has_data().unwrap());
+    let mut some = [0u8; 8];
+    assert_eq!(line.read(&mut some).unwrap(), 3);
+    assert_eq!(line.stream().checks.get(), at_first + 1);
+}
+
+#[test]
+fn a_look_for_data_on_a_number_that_is_a_file_now_lets_the_read_tell() {
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let breaks = {
+        let told = told.clone();
+        Breaks::new(move |b| told.lock().unwrap().push(b.os_error))
+    };
+    let (ours, _theirs) = pair();
+    let file = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
+    let mut line = waiting(&ours, WAIT, WAIT).telling(breaks);
+    let got = unsafe { libc::dup2(file.as_raw_fd(), ours.as_raw_fd()) };
+    assert_eq!(got, ours.as_raw_fd());
+    assert!(line.has_data().unwrap(), "a file is always ready");
+    assert!(line.read(&mut [0u8; 8]).is_err());
+    assert_eq!(*told.lock().unwrap(), [Some(libc::EBADF)]);
 }

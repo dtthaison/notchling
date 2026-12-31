@@ -17,6 +17,7 @@ pub mod locale;
 pub mod net_if;
 pub mod notify;
 pub mod os_version;
+pub mod ours;
 pub mod paths;
 pub mod power;
 #[cfg(target_os = "macos")]

@@ -253,7 +253,8 @@ impl Actions {
     }
 
     pub fn asks_again(&self) -> bool {
-        self.unanswered().asks_again(Instant::now())
+        let turned_off = self.transport.is_some() && self.said() == Acting::Detached;
+        turned_off || self.unanswered().asks_again(Instant::now())
     }
 
     fn after(&self, error: &ClientError) -> Option<Acting> {

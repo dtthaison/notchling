@@ -2,15 +2,16 @@ use crate::server::Shared;
 use crate::still_there::peer_there;
 use crate::transport::Stream;
 use notchling_events::kinds::security::UnservedWhy;
-use notchling_platform::waiting::{closed_behind_us, Born, Waiting};
+pub(crate) use notchling_platform::ours::is_lost as lost;
+use notchling_platform::ours::Ours;
+use notchling_platform::waiting::{closed_behind_us, Waiting};
 use std::io;
 use std::net::Shutdown;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 pub(crate) struct Own {
-    stream: Arc<Stream>,
-    born: Born,
+    stream: Ours<Stream>,
     counted: AtomicBool,
     shared: Arc<Shared>,
 }
@@ -18,8 +19,7 @@ pub(crate) struct Own {
 impl Own {
     pub(crate) fn new(stream: Stream, shared: Arc<Shared>) -> Own {
         Own {
-            born: Born::of(&stream),
-            stream: Arc::new(stream),
+            stream: Ours::new(stream),
             counted: AtomicBool::new(false),
             shared,
         }
@@ -31,11 +31,11 @@ impl Own {
 
     pub(crate) fn waiting(&self) -> Waiting<&Stream> {
         let limits = &self.shared.limits;
-        Waiting::new(self.stream(), self.born, limits.tick, limits.write_within)
+        Waiting::new(self.stream.lent(), limits.tick, limits.write_within)
     }
 
     pub(crate) fn is_ours(&self) -> bool {
-        self.born.is_still(self.stream())
+        self.stream.is_ours()
     }
 
     pub(crate) fn shut(&self) {
@@ -70,25 +70,10 @@ impl Own {
 
 impl Drop for Own {
     fn drop(&mut self) {
-        if self.is_ours() {
-            return;
+        if !self.is_ours() {
+            self.lost(&closed_behind_us());
         }
-        self.lost(&closed_behind_us());
-        std::mem::forget(self.stream.clone());
     }
-}
-
-#[cfg(unix)]
-pub(crate) fn lost(error: &io::Error) -> bool {
-    matches!(
-        error.raw_os_error(),
-        Some(libc::EBADF) | Some(libc::ENOTSOCK)
-    )
-}
-
-#[cfg(not(unix))]
-pub(crate) fn lost(_: &io::Error) -> bool {
-    false
 }
 
 #[cfg(unix)]

@@ -4,7 +4,7 @@ use super::tests::{
 use super::*;
 use crate::backend::{Audit, AuditEntry};
 use crate::net::frame::masked;
-use notchling_platform::draining::{accepted, drain, listener, take_away, At};
+use notchling_platform::draining::{accepted, drain, is_taken, listener, take_away, At};
 use notchling_platform::waiting::Break;
 use std::io::Write;
 
@@ -71,4 +71,39 @@ fn greeted(phone: &mut TcpStream, token: &str) -> serde_json::Value {
     let sent = masked(frame::TEXT, hello.as_bytes(), true);
     phone.write_all(&sent).unwrap();
     serde_json::from_str(&read_text(phone)).unwrap()
+}
+
+#[test]
+fn a_link_that_lost_its_number_leaves_it_to_the_new_owner() {
+    let far = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let phone = TcpStream::connect(far.local_addr().unwrap()).unwrap();
+    let (stream, _) = far.accept().unwrap();
+    let number = std::os::fd::AsRawFd::as_raw_fd(&stream);
+    let breaks = notchling_platform::waiting::Breaks::new(|_| {});
+    let line = Line::new(Ours::new(stream), Duration::from_secs(1), breaks).unwrap();
+    take_away(number).unwrap();
+    drop(line);
+    assert!(is_taken(number), "it closed a file of someone else");
+    drop(phone);
+}
+
+#[test]
+fn listeners_the_system_took_away_are_back_at_their_ports() {
+    let heard = Arc::new(Heard::default());
+    let rig = Rig::audited(limits(), Arc::default(), Some(heard.clone()));
+    let mut before = rig.tunnel_client("203.0.113.60");
+    assert_eq!(rig.hello(&mut before, IPHONE_TOKEN)["ok"], true);
+    for port in [rig.tunnel.port(), rig.lan.port()] {
+        let number = listener(At::Port(port)).unwrap();
+        take_away(number).unwrap();
+        let back = || listener(At::Port(port)).is_some();
+        assert!(wait_for(back), "nobody listens at {port}");
+        assert!(is_taken(number), "the new owner keeps the number");
+    }
+    assert_eq!(*heard.0.lock().unwrap(), [(1, Some(libc::ENOTSOCK))]);
+    assert_eq!(ping(&mut before, 2)["ok"], true, "its phones stay");
+    let mut far = rig.tunnel_client("203.0.113.61");
+    assert_eq!(rig.hello(&mut far, IPHONE_TOKEN)["ok"], true);
+    let mut near = tls_phone(&rig, &rig.fingerprint).unwrap();
+    assert_eq!(ws_hello(&mut near, PIXEL_TOKEN)["ok"], true);
 }

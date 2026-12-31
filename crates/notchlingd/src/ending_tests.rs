@@ -1,5 +1,7 @@
 use super::daemon::DaemonError;
-use super::{ending, rest_until_it_may_end, service, Clocks, Ending};
+use super::{another_daemon_holds, ending, rest_until_it_may_end, service, Clocks, Ending, Rested};
+use crate::layout::Layout;
+use notchling_local_api::lock::{lock_path_for, InstanceLock};
 use notchling_local_api::restarts::{last_end, Restarts, MOST, WITHIN_MS};
 use notchling_platform::paths::Os;
 use std::cell::Cell;
@@ -77,15 +79,26 @@ impl Drop for Dir {
 }
 
 fn rested(socket: &Path, asked: impl Fn(i64) -> bool) -> i64 {
+    let (until, how) = rested_beside(socket, asked, |_| false);
+    assert_eq!(how, Rested::Over);
+    until
+}
+
+fn rested_beside(
+    socket: &Path,
+    asked: impl Fn(i64) -> bool,
+    taken: impl Fn(i64) -> bool,
+) -> (i64, Rested) {
     let now = Cell::new(NOW + 10 * STEP_MS);
     let clocks = Clocks {
         now: &|| now.get(),
         up: &|| Duration::ZERO,
         asked: &|| asked(now.get()),
+        taken: &|| taken(now.get()),
         rest: &|| now.set(now.get() + STEP_MS),
     };
-    rest_until_it_may_end(&mut Restarts::beside(socket), &clocks);
-    now.get()
+    let how = rest_until_it_may_end(&mut Restarts::beside(socket), &clocks);
+    (now.get(), how)
 }
 
 #[test]
@@ -102,4 +115,65 @@ fn a_stop_ends_the_rest_at_once_and_counts_for_nothing() {
     let stop = NOW + 20 * STEP_MS;
     assert_eq!(rested(&socket, |now| now >= stop), stop);
     assert_eq!(last_end(&socket), before);
+}
+
+#[test]
+fn a_rest_ends_and_counts_for_nothing_once_another_daemon_holds_the_lock() {
+    let (_dir, socket) = Dir::full("taken");
+    let before = last_end(&socket);
+    let came = NOW + 20 * STEP_MS;
+    let (until, how) = rested_beside(&socket, |_| false, |now| now >= came);
+    assert_eq!((until, how), (came, Rested::Taken));
+    assert_eq!(last_end(&socket), before);
+    let late = NOW + WITHIN_MS;
+    let (until, how) = rested_beside(&socket, |_| false, |now| now >= late);
+    assert_eq!((until, how), (late, Rested::Taken), "nor when it may end");
+    assert_eq!(last_end(&socket), before);
+}
+
+#[cfg(unix)]
+fn soon<T>(what: &str, got: impl Fn() -> Option<T>) -> T {
+    let began = std::time::Instant::now();
+    loop {
+        if let Some(got) = got() {
+            return got;
+        }
+        assert!(began.elapsed() < Duration::from_secs(10), "{what}");
+        std::thread::yield_now();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn another_daemon_is_seen_by_the_lock_it_holds_and_not_by_what_an_old_one_left() {
+    let (dir, _) = Dir::full("locks");
+    let (home, data) = (dir.0.join("home"), dir.0.join("data"));
+    std::fs::create_dir_all(&data).unwrap();
+    let own = |socket: Option<&Path>| {
+        Layout::resolve(socket, None, || Some((home.clone(), data.clone()))).unwrap()
+    };
+    let usual = own(None);
+    let elsewhere = own(Some(&dir.0.join("b.sock")));
+    let take = |lock: &Path| {
+        let free = || InstanceLock::try_acquire(lock).unwrap();
+        soon("the lock is free", free)
+    };
+    let none = |layout: &Layout, what: &str| {
+        soon(what, || (!another_daemon_holds(layout)).then_some(()));
+    };
+    for layout in [&usual, &elsewhere] {
+        none(layout, "nobody ran");
+        std::fs::write(&layout.socket, b"").unwrap();
+        none(layout, "a daemon that is gone left its socket");
+        let lock = take(&lock_path_for(&layout.socket));
+        assert!(another_daemon_holds(layout));
+        std::fs::remove_file(&layout.socket).unwrap();
+        none(layout, "it only starts or ends");
+        drop(lock);
+    }
+    let _lock = take(&elsewhere.data_lock().unwrap());
+    assert!(
+        another_daemon_holds(&elsewhere),
+        "over the same data folder"
+    );
 }

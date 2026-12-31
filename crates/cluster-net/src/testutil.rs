@@ -34,6 +34,7 @@ pub enum Ev {
     Opened(Arc<dyn Conn>),
     Line(String, Vec<u8>),
     Closed(String),
+    #[cfg(target_os = "macos")]
     Broke(u64, Option<i32>),
 }
 
@@ -45,10 +46,15 @@ pub struct Rec {
 impl Rec {
     pub fn new() -> (Arc<Rec>, Receiver<Ev>) {
         let (tx, rx) = channel();
-        let told = tx.clone();
-        let breaks = Breaks::new(move |broke| {
-            let _ = told.send(Ev::Broke(broke.count, broke.os_error));
-        });
+        #[cfg(target_os = "macos")]
+        let breaks = {
+            let told = tx.clone();
+            Breaks::new(move |broke| {
+                let _ = told.send(Ev::Broke(broke.count, broke.os_error));
+            })
+        };
+        #[cfg(not(target_os = "macos"))]
+        let breaks = Breaks::new(|_| {});
         let tx = Mutex::new(tx);
         (Arc::new(Rec { tx, breaks }), rx)
     }

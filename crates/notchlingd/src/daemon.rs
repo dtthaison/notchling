@@ -437,7 +437,7 @@ pub fn run(
             wall_ms(),
         ));
     }
-    if let Some(probe) = options.disk.clone() {
+    let disk_watching = options.disk.clone().map(|probe| {
         Arc::new(
             crate::disk::watch::DiskWatch::new(layout.data_dir.clone(), probe, wired.inbox.clone())
                 .with_cleaner(crate::disk::cleaner_for(&layout.data_dir, &wired.consent))
@@ -447,8 +447,8 @@ pub fn run(
                 ))
                 .with_reserve(crate::disk::reserve::Reserve::new(&layout.data_dir)),
         )
-        .spawn(Arc::new(wall_ms));
-    }
+        .spawn(Arc::new(wall_ms))
+    });
     eprintln!(
         "notchling daemon {} serving {}",
         env!("CARGO_PKG_VERSION"),
@@ -516,6 +516,10 @@ pub fn run(
     }
     if let Some(running) = options.running {
         running.end_all();
+    }
+    match disk_watching {
+        Some(watching) if thread.is_finished() => watching.finish(),
+        watching => drop(watching),
     }
     first_scan.finish();
     wired.close();

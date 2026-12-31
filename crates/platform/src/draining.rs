@@ -112,6 +112,13 @@ pub fn take_away(number: i32) -> std::io::Result<()> {
     }
 }
 
+pub fn is_taken(number: i32) -> bool {
+    let other = std::env::current_exe().and_then(std::fs::metadata);
+    let mut now: libc::stat = unsafe { std::mem::zeroed() };
+    let got = unsafe { libc::fstat(number, &mut now) };
+    got == 0 && other.is_ok_and(|other| std::os::unix::fs::MetadataExt::ino(&other) == now.st_ino)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -2,7 +2,8 @@ use crate::client::HostClient;
 use crate::host::{HostEvent, SessionHost};
 use crate::wire::{self, int, Frame, FrameReader, SessionId};
 use crate::HostError;
-use notchling_platform::waiting::{waits_by_poll, Born, Breaks, Waiting};
+use notchling_platform::ours::{Listening, Ours};
+use notchling_platform::waiting::{waits_by_poll, Breaks, Waiting};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
@@ -17,6 +18,8 @@ use std::time::Duration;
 
 pub const PROTOCOL_VERSION: i64 = 1;
 const STEP: Duration = Duration::from_secs(1);
+const LOOK: Duration = Duration::from_millis(200);
+const BACK_OFF: Duration = Duration::from_millis(100);
 
 pub type Authorize = Arc<dyn Fn(u32) -> bool + Send + Sync>;
 
@@ -37,7 +40,7 @@ struct Connections {
 }
 
 struct RunningListener {
-    listener: Arc<UnixListener>,
+    listener: Option<Arc<UnixListener>>,
     wake: UnixStream,
     thread: JoinHandle<()>,
 }
@@ -49,6 +52,7 @@ pub struct HostServer {
     breaks: Arc<Breaks>,
     connections: Arc<Mutex<Connections>>,
     listener: Mutex<Option<RunningListener>>,
+    deaf: AtomicBool,
     next: AtomicU64,
     this: Weak<HostServer>,
 }
@@ -85,6 +89,7 @@ impl HostServer {
             breaks,
             connections: Arc::default(),
             listener: Mutex::new(None),
+            deaf: AtomicBool::new(false),
             next: AtomicU64::new(1),
             this: this.clone(),
         });
@@ -116,6 +121,31 @@ impl HostServer {
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
             .map_err(|e| HostError::socket(&e))?;
 
+        let listener = self.bind()?;
+        self.deaf.store(false, Ordering::SeqCst);
+        let (wake_read, wake_write) = UnixStream::pair().map_err(|e| HostError::socket(&e))?;
+        wake_read
+            .set_nonblocking(true)
+            .map_err(|e| HostError::socket(&e))?;
+        wake_write
+            .set_nonblocking(true)
+            .map_err(|e| HostError::socket(&e))?;
+        set_no_sigpipe(&wake_write);
+        lock(&self.connections).running = true;
+        let this = self.this.clone();
+        let listener = Arc::new(listener);
+        let listening = Listening::new(listener.clone());
+        let thread = std::thread::spawn(move || accept_loop(&this, listening, &wake_read));
+        *slot = Some(RunningListener {
+            listener: Some(listener),
+            wake: wake_write,
+            thread,
+        });
+        Ok(())
+    }
+
+    fn bind(&self) -> Result<UnixListener, HostError> {
+        let path = &self.socket_path;
         if path.exists() || path.symlink_metadata().is_ok() {
             if let Ok(existing) = HostClient::connect(path, Duration::from_millis(500)) {
                 existing.close();
@@ -129,25 +159,28 @@ impl HostServer {
         listener
             .set_nonblocking(true)
             .map_err(|e| HostError::socket(&e))?;
-        let (wake_read, wake_write) = UnixStream::pair().map_err(|e| HostError::socket(&e))?;
-        wake_read
-            .set_nonblocking(true)
-            .map_err(|e| HostError::socket(&e))?;
-        wake_write
-            .set_nonblocking(true)
-            .map_err(|e| HostError::socket(&e))?;
-        set_no_sigpipe(&wake_write);
-        let listener = Arc::new(listener);
-        lock(&self.connections).running = true;
-        let this = self.this.clone();
-        let for_accept = listener.clone();
-        let thread = std::thread::spawn(move || accept_loop(&this, &for_accept, &wake_read));
-        *slot = Some(RunningListener {
-            listener,
-            wake: wake_write,
-            thread,
-        });
-        Ok(())
+        Ok(listener)
+    }
+
+    fn bind_again(&self) -> io::Result<Arc<UnixListener>> {
+        let mut slot = lock(&self.listener);
+        let Some(running) = slot.as_mut() else {
+            return Err(io::Error::other("the server stops"));
+        };
+        running.listener = None;
+        let bound = self.bind().map(Arc::new);
+        running.listener = bound.as_ref().ok().cloned();
+        let was_deaf = self.deaf.swap(bound.is_err(), Ordering::SeqCst);
+        match &bound {
+            Ok(_) => say("listening again; the system took its socket"),
+            Err(error) if !was_deaf => say(&format!("cannot listen again: {error}")),
+            Err(_) => {}
+        }
+        bound.map_err(io::Error::other)
+    }
+
+    pub fn has_no_use(&self) -> bool {
+        self.deaf.load(Ordering::SeqCst) && self.host.running_count() == 0
     }
 
     pub fn stop(&self) {
@@ -164,14 +197,18 @@ impl HostServer {
             if !was_running && taken.is_none() {
                 return;
             }
-            let _ = std::fs::remove_file(&self.socket_path);
+            if !self.deaf.load(Ordering::SeqCst) {
+                let _ = std::fs::remove_file(&self.socket_path);
+            }
             (taken, open)
         };
         for connection in open {
             connection.close();
         }
         if let Some(mut running) = running_listener {
-            drain_listener(&running.listener);
+            if let Some(listener) = &running.listener {
+                drain_listener(listener);
+            }
             let _ = running.wake.write_all(&[1]);
             let _ = running.wake.shutdown(std::net::Shutdown::Both);
             drop(running.wake);
@@ -186,7 +223,7 @@ impl HostServer {
         lock(&self.connections).running
     }
 
-    fn accepted(&self, stream: UnixStream) {
+    fn accepted(&self, stream: Ours<UnixStream>) {
         if !self.is_running() {
             let _ = stream.shutdown(std::net::Shutdown::Both);
             return;
@@ -200,9 +237,9 @@ impl HostServer {
             let _ = stream.shutdown(std::net::Shutdown::Both);
             return;
         }
-        let both = waits_by_poll(&stream).and_then(|()| stream.try_clone());
+        let both = waits_by_poll(&*stream).and_then(|()| stream.try_clone());
         let writer = match both {
-            Ok(writer) => self.waiting(writer),
+            Ok(writer) => self.waiting(Ours::new(writer)),
             Err(error) => {
                 self.breaks.note(&error);
                 let _ = stream.shutdown(std::net::Shutdown::Both);
@@ -240,63 +277,59 @@ impl HostServer {
         std::thread::spawn(move || connection.read_loop(stream));
     }
 
-    fn waiting(&self, stream: UnixStream) -> Waiting<UnixStream> {
-        let born = Born::of(&stream);
-        Waiting::new(stream, born, STEP, STEP).telling(self.breaks.clone())
+    fn waiting(&self, stream: Ours<UnixStream>) -> Waiting<UnixStream> {
+        Waiting::new(stream, STEP, STEP).telling(self.breaks.clone())
     }
 }
 
-fn accept_loop(server: &Weak<HostServer>, listener: &UnixListener, wake: &UnixStream) {
-    loop {
-        let Some(server) = server.upgrade() else {
-            drain_listener(listener);
-            return;
-        };
-        if !server.is_running() {
-            drain_listener(listener);
-            return;
+fn look(listener: Option<&Arc<UnixListener>>, wake: &UnixStream, within: Duration) -> (bool, bool) {
+    let watched = |fd| libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let mut pfds = [
+        watched(listener.map_or(-1, |listener| listener.as_raw_fd())),
+        watched(wake.as_raw_fd()),
+    ];
+    let wait = libc::c_int::try_from(within.as_millis()).unwrap_or(libc::c_int::MAX);
+    // SAFETY: pfds is a valid array of two pollfds.
+    let ready = unsafe { libc::poll(pfds.as_mut_ptr(), 2, wait) };
+    let came = |at: usize| ready > 0 && pfds[at].revents != 0;
+    (came(0), came(1))
+}
+
+fn accept_loop(
+    server: &Weak<HostServer>,
+    mut listening: Listening<Arc<UnixListener>>,
+    wake: &UnixStream,
+) {
+    while let Some(server) = server.upgrade().filter(|server| server.is_running()) {
+        let (somebody, woken) = look(listening.listener(), wake, LOOK);
+        if woken {
+            break;
         }
-        let mut pfds = [
-            libc::pollfd {
-                fd: listener.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            },
-            libc::pollfd {
-                fd: wake.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            },
-        ];
-        // SAFETY: pfds is a valid array of two pollfds.
-        let ready = unsafe { libc::poll(pfds.as_mut_ptr(), 2, 200) };
-        if ready <= 0 {
+        if !somebody && listening.listener().is_some() {
             continue;
         }
-        if pfds[1].revents != 0 {
-            drain_listener(listener);
-            return;
-        }
-        if pfds[0].revents == 0 {
-            continue;
-        }
-        loop {
-            if !server.is_running() {
-                drain_listener(listener);
-                return;
-            }
-            match listener.accept() {
+        while server.is_running() {
+            match listening.accept(|l| l.accept(), || server.bind_again()) {
                 Ok((stream, _)) => {
                     set_no_sigpipe(&stream);
-                    server.accepted(stream);
+                    server.accepted(Ours::new(stream));
                 }
-                Err(error) if retry_accept(&error) => continue,
+                Err(error) if retry_accept(&error) => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
                 Err(error) => {
                     server.breaks.note(&error);
+                    look(None, wake, BACK_OFF);
                     break;
                 }
             }
         }
+    }
+    if let Some(listener) = listening.listener() {
+        drain_listener(listener);
     }
 }
 

@@ -10,7 +10,9 @@ use notchling_engine::inbox::{
 use notchling_locale::disk as words;
 use notchling_locale::inbox as inbox_words;
 use std::path::PathBuf;
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 pub(crate) const ID_PREFIX: &str = DISK_LOW_ID_PREFIX;
@@ -337,13 +339,34 @@ impl DiskWatch {
             .find(|item| item.id == id)
     }
 
-    pub fn spawn(self: Arc<Self>, clock: Arc<dyn Fn() -> i64 + Send + Sync>) {
-        let _ = std::thread::Builder::new()
+    pub fn spawn(self: Arc<Self>, clock: Arc<dyn Fn() -> i64 + Send + Sync>) -> DiskWatching {
+        let (stop, stopped) = channel::<()>();
+        let thread = std::thread::Builder::new()
             .name("notchling-disk-watch".into())
             .spawn(move || loop {
                 self.tick(clock());
-                std::thread::sleep(EVERY);
+                if stopped.recv_timeout(EVERY) != Err(RecvTimeoutError::Timeout) {
+                    return;
+                }
             });
+        DiskWatching {
+            stop,
+            thread: thread.ok(),
+        }
+    }
+}
+
+pub struct DiskWatching {
+    stop: Sender<()>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl DiskWatching {
+    pub fn finish(self) {
+        drop(self.stop);
+        if let Some(thread) = self.thread {
+            let _ = thread.join();
+        }
     }
 }
 

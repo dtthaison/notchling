@@ -1,4 +1,5 @@
-use notchling_platform::waiting::{waits_by_poll, Born, Breaks, Waiting};
+use notchling_platform::ours::Ours;
+use notchling_platform::waiting::{waits_by_poll, Breaks, Waiting};
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,18 +14,20 @@ pub(crate) trait Wire: Send + Sync {
 }
 
 pub(crate) struct Line {
-    socket: TcpStream,
-    born: Born,
+    socket: Ours<TcpStream>,
     read_ms: AtomicU64,
     write_within: Duration,
     breaks: Arc<Breaks>,
 }
 
 impl Line {
-    pub fn new(socket: TcpStream, write_within: Duration, breaks: Arc<Breaks>) -> io::Result<Line> {
-        waits_by_poll(&socket)?;
+    pub fn new(
+        socket: Ours<TcpStream>,
+        write_within: Duration,
+        breaks: Arc<Breaks>,
+    ) -> io::Result<Line> {
+        waits_by_poll(&*socket)?;
         Ok(Line {
-            born: Born::of(&socket),
             socket,
             read_ms: AtomicU64::new(0),
             write_within,
@@ -34,8 +37,7 @@ impl Line {
 
     fn waiting(&self, write_within: Duration) -> Waiting<&TcpStream> {
         let read_within = Duration::from_millis(self.read_ms.load(Ordering::SeqCst));
-        Waiting::new(&self.socket, self.born, read_within, write_within)
-            .telling(self.breaks.clone())
+        Waiting::new(self.socket.lent(), read_within, write_within).telling(self.breaks.clone())
     }
 
     fn stream(&self) -> Waiting<&TcpStream> {
@@ -52,7 +54,7 @@ impl Line {
     }
 
     fn shutdown(&self) {
-        if self.born.is_still(&self.socket) {
+        if self.socket.is_ours() {
             let _ = self.socket.shutdown(Shutdown::Both);
         }
     }

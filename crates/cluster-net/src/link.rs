@@ -1,7 +1,8 @@
 use crate::frame::{LineReader, Outbox, MAX_LINE, OUTBOX};
 use crate::pin::Admit;
 use crate::{fingerprint, Error};
-use notchling_platform::waiting::{waits_by_poll, Born, Breaks, Waiting};
+use notchling_platform::ours::Ours;
+use notchling_platform::waiting::{waits_by_poll, Breaks, Waiting};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -128,16 +129,15 @@ impl Conn for TlsConn {
 
 pub(crate) type Line = Waiting<TcpStream>;
 
-pub(crate) fn line(stream: TcpStream, events: &dyn LinkEvents) -> std::io::Result<Line> {
+pub(crate) fn line(stream: Ours<TcpStream>, events: &dyn LinkEvents) -> std::io::Result<Line> {
     let breaks = events.breaks();
-    if let Err(e) = waits_by_poll(&stream) {
+    if let Err(e) = waits_by_poll(&*stream) {
         if let Some(breaks) = &breaks {
             breaks.note(&e);
         }
         return Err(e);
     }
-    let born = Born::of(&stream);
-    let line = Waiting::new(stream, born, HANDSHAKE_POLL, WRITE_WAIT);
+    let line = Waiting::new(stream, HANDSHAKE_POLL, WRITE_WAIT);
     Ok(match breaks {
         Some(breaks) => line.telling(breaks),
         None => line,
@@ -179,6 +179,9 @@ fn read_some(
     stream: &mut Line,
     plain: &mut Vec<u8>,
 ) -> Result<bool, Error> {
+    if !stream.has_data()? {
+        return Ok(false);
+    }
     match conn.read_tls(stream) {
         Ok(0) => return Err(Error::Closed),
         Ok(_) => {}

@@ -162,6 +162,7 @@ mod whats_new_cli_tests;
 use cli::Command;
 pub use layout::LOG_NAME;
 use layout::{client_layout, with_env_layout, Layout};
+use notchling_local_api::lock::{lock_path_for, InstanceLock};
 use notchling_local_api::restarts::Restarts;
 use std::ffi::OsStr;
 use std::path::Path;
@@ -260,8 +261,7 @@ fn run_daemon(socket: Option<&Path>) -> i32 {
     };
     signals::install();
     let began = Instant::now();
-    let beside = layout.socket.clone();
-    let ran = daemon::run(layout, daemon_options(), &signals::stop_requested);
+    let ran = daemon::run(layout.clone(), daemon_options(), &signals::stop_requested);
     if let Err(e) = &ran {
         eprintln!("notchling: {e}");
     }
@@ -272,9 +272,13 @@ fn run_daemon(socket: Option<&Path>) -> i32 {
             now: &log_bus::wall_ms,
             up: &|| began.elapsed(),
             asked: &signals::stop_requested,
+            taken: &|| another_daemon_holds(&layout),
             rest: &|| std::thread::sleep(REST),
         };
-        rest_until_it_may_end(&mut Restarts::beside(&beside), &clocks);
+        let mut restarts = Restarts::beside(&layout.socket);
+        if rest_until_it_may_end(&mut restarts, &clocks) == Rested::Taken {
+            return 0;
+        }
     }
     match ends() {
         Ending::Exit(code) => code,
@@ -286,16 +290,36 @@ struct Clocks<'a> {
     now: &'a dyn Fn() -> i64,
     up: &'a dyn Fn() -> Duration,
     asked: &'a dyn Fn() -> bool,
+    taken: &'a dyn Fn() -> bool,
     rest: &'a dyn Fn(),
 }
 
 const REST: Duration = Duration::from_millis(500);
 
-fn rest_until_it_may_end(restarts: &mut Restarts, clocks: &Clocks) {
-    while !(clocks.asked)() && !restarts.may_end((clocks.now)(), (clocks.up)()) {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Rested {
+    Over,
+    Taken,
+}
+
+fn rest_until_it_may_end(restarts: &mut Restarts, clocks: &Clocks) -> Rested {
+    while !(clocks.asked)() {
+        if (clocks.taken)() {
+            return Rested::Taken;
+        }
+        if restarts.may_end((clocks.now)(), (clocks.up)()) {
+            break;
+        }
         (clocks.rest)();
     }
     restarts.ended();
+    Rested::Over
+}
+
+fn another_daemon_holds(layout: &Layout) -> bool {
+    let held = |lock: &Path| matches!(InstanceLock::try_acquire(lock), Ok(None));
+    let serves = layout.socket.exists() && held(&lock_path_for(&layout.socket));
+    serves || layout.data_lock().is_some_and(|lock| held(&lock))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

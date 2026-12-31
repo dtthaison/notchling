@@ -1,5 +1,6 @@
-use std::io::{self, ErrorKind, Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use crate::ours::Ours;
+use std::io::{self, ErrorKind, IoSlice, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -87,6 +88,77 @@ impl Socket for std::os::unix::net::UnixStream {
     }
 }
 
+impl<S: Socket> Socket for Arc<S> {
+    fn number(&self) -> Option<i32> {
+        (**self).number()
+    }
+
+    fn far_end(&self) -> Option<SocketAddr> {
+        (**self).far_end()
+    }
+
+    fn set_nonblocking(&self, on: bool) -> io::Result<()> {
+        (**self).set_nonblocking(on)
+    }
+
+    fn set_timeout(&self, what: For, within: Duration) -> io::Result<()> {
+        (**self).set_timeout(what, within)
+    }
+}
+
+impl Socket for TcpListener {
+    #[cfg(unix)]
+    fn number(&self) -> Option<i32> {
+        use std::os::fd::AsRawFd;
+        Some(self.as_raw_fd())
+    }
+
+    #[cfg(not(unix))]
+    fn number(&self) -> Option<i32> {
+        None
+    }
+
+    #[cfg(unix)]
+    fn far_end(&self) -> Option<SocketAddr> {
+        use std::os::fd::{AsRawFd, FromRawFd};
+        let as_stream = unsafe { TcpStream::from_raw_fd(self.as_raw_fd()) };
+        std::mem::ManuallyDrop::new(as_stream).peer_addr().ok()
+    }
+
+    #[cfg(not(unix))]
+    fn far_end(&self) -> Option<SocketAddr> {
+        None
+    }
+
+    fn set_nonblocking(&self, on: bool) -> io::Result<()> {
+        TcpListener::set_nonblocking(self, on)
+    }
+
+    fn set_timeout(&self, _: For, _: Duration) -> io::Result<()> {
+        Err(ErrorKind::Unsupported.into())
+    }
+}
+
+#[cfg(unix)]
+impl Socket for std::os::unix::net::UnixListener {
+    fn number(&self) -> Option<i32> {
+        use std::os::fd::AsRawFd;
+        Some(self.as_raw_fd())
+    }
+
+    fn far_end(&self) -> Option<SocketAddr> {
+        None
+    }
+
+    fn set_nonblocking(&self, on: bool) -> io::Result<()> {
+        std::os::unix::net::UnixListener::set_nonblocking(self, on)
+    }
+
+    fn set_timeout(&self, _: For, _: Duration) -> io::Result<()> {
+        Err(ErrorKind::Unsupported.into())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Born {
     socket: Option<(u64, u64)>,
@@ -109,8 +181,8 @@ impl Born {
             return false;
         }
         match (self.far_end, stream.far_end()) {
-            (Some(then), Some(now)) => then == now,
-            _ => true,
+            (then, Some(now)) => then == Some(now),
+            (_, None) => true,
         }
     }
 }
@@ -206,19 +278,17 @@ pub fn waits_by_poll(stream: &impl Socket) -> io::Result<()> {
     stream.set_nonblocking(stream.number().is_some())
 }
 
-pub struct Waiting<S> {
-    stream: S,
-    born: Born,
+pub struct Waiting<S: Socket> {
+    stream: Ours<S>,
     read_within: Duration,
     write_within: Duration,
     breaks: Option<Arc<Breaks>>,
 }
 
 impl<S: Socket> Waiting<S> {
-    pub fn new(stream: S, born: Born, read_within: Duration, write_within: Duration) -> Waiting<S> {
+    pub fn new(stream: Ours<S>, read_within: Duration, write_within: Duration) -> Waiting<S> {
         Waiting {
             stream,
-            born,
             read_within,
             write_within,
             breaks: None,
@@ -235,7 +305,18 @@ impl<S: Socket> Waiting<S> {
     }
 
     pub fn is_ours(&self) -> bool {
-        self.born.is_still(&self.stream)
+        self.stream.is_ours()
+    }
+
+    pub fn has_data(&self) -> io::Result<bool> {
+        if self.stream.number().is_none() {
+            return Ok(true);
+        }
+        let came = ready(&*self.stream, For::Data, self.read_within);
+        if let (Err(e), Some(breaks)) = (&came, &self.breaks) {
+            breaks.note(e);
+        }
+        came
     }
 
     pub fn read_within(&mut self, within: Duration) {
@@ -252,9 +333,10 @@ impl<S: Socket> Waiting<S> {
             For::Data => self.read_within,
             For::Room => self.write_within,
         };
+        let born = self.stream.born();
         let done = match self.stream.number() {
-            Some(_) => retried(&mut self.stream, &self.born, within, act, ready),
-            None => blocking(&mut self.stream, what, within, act),
+            Some(_) => retried(&mut *self.stream, &born, within, act, ready),
+            None => blocking(&mut *self.stream, what, within, act),
         };
         if let (Err(e), Some(breaks)) = (&done, &self.breaks) {
             breaks.note(e);
@@ -309,6 +391,11 @@ impl<S: Socket + Write> Write for Waiting<S> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let ready = |stream: &S, left| ready(stream, For::Room, left);
         self.done(For::Room, |stream| stream.write(buf), ready)
+    }
+
+    fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> io::Result<usize> {
+        let ready = |stream: &S, left| ready(stream, For::Room, left);
+        self.done(For::Room, |stream| stream.write_vectored(bufs), ready)
     }
 
     fn flush(&mut self) -> io::Result<()> {

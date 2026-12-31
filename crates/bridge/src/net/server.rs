@@ -5,6 +5,7 @@ use super::http::{self, HeadParse, HeadReader, Upgrade};
 use super::limiter;
 use super::wire::{Line, PlainWire, TlsWire, Wire};
 use crate::{Connection, ConnectionIo};
+use notchling_platform::ours::{Listening, Ours};
 use std::collections::HashMap;
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -175,9 +176,9 @@ impl Listener {
         limits: Limits,
         open: Arc<AtomicUsize>,
     ) -> io::Result<Listener> {
-        let listener = TcpListener::bind(addr)?;
-        listener.set_nonblocking(true)?;
-        let port = listener.local_addr()?.port();
+        let listener = bind(addr)?;
+        let at = listener.local_addr()?;
+        let port = at.port();
         let held = Held::new(open);
         let stop = Arc::new(AtomicBool::new(false));
         let registry = Arc::new(Registry::default());
@@ -187,7 +188,7 @@ impl Listener {
                 .name(format!("bridge-accept-{port}"))
                 .spawn(move || {
                     let _held = held;
-                    accept_loop(listener, kind, core, limits, stop, registry)
+                    accept_loop((listener, at), kind, core, limits, stop, registry)
                 })?
         };
         let mut listener = Listener {
@@ -236,17 +237,24 @@ impl Drop for Listener {
     }
 }
 
+fn bind(addr: SocketAddr) -> io::Result<TcpListener> {
+    let listener = TcpListener::bind(addr)?;
+    listener.set_nonblocking(true)?;
+    Ok(listener)
+}
+
 fn accept_loop(
-    listener: TcpListener,
+    (listener, at): (TcpListener, SocketAddr),
     kind: Kind,
     core: Arc<Core>,
     limits: Limits,
     stop: Arc<AtomicBool>,
     registry: Arc<Registry>,
 ) {
+    let mut listening = Listening::new(listener);
     while !stop.load(Ordering::SeqCst) {
-        let (stream, peer) = match listener.accept() {
-            Ok(pair) => pair,
+        let (stream, peer) = match listening.accept(|l| l.accept(), || bind(at)) {
+            Ok((stream, peer)) => (Ours::new(stream), peer),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                 std::thread::sleep(Duration::from_millis(25));
                 continue;
@@ -293,7 +301,7 @@ fn watch_loop(limits: Limits, stop: Arc<AtomicBool>, registry: Arc<Registry>) {
 }
 
 fn serve(
-    stream: TcpStream,
+    stream: Ours<TcpStream>,
     peer: SocketAddr,
     kind: Kind,
     core: Arc<Core>,

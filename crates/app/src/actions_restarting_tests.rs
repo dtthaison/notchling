@@ -50,6 +50,22 @@ fn calls_closed_while_the_list_still_comes_read_as_a_restart_until_one_is_answer
 }
 
 #[test]
+fn a_box_that_two_closed_calls_turned_off_is_asked_about_until_it_is_on() {
+    let actions = answers(vec![None, closed(), closed(), None, slow(), None]);
+    assert_eq!(actions.refresh(), Acting::On);
+    actions.refresh();
+    actions.refresh();
+    assert!(actions.read(&Request::question("s1")).is_ok());
+    assert_eq!(actions.acting_over(FED), Acting::Detached);
+    assert!(actions.asks_again(), "the daemon answers, so ask it");
+    actions.refresh();
+    assert!(actions.asks_again(), "a slow answer says nothing");
+    assert_eq!(actions.refresh(), Acting::On);
+    assert!(!actions.asks_again());
+    assert!(!Actions::fixed(Acting::Detached).asks_again());
+}
+
+#[test]
 fn one_closed_call_keeps_the_reply_box_on_whichever_call_it_was() {
     let calls: [fn(&Actions); 5] = [
         |actions| {

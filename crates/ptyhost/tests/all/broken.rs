@@ -1,13 +1,13 @@
 #![cfg(target_os = "macos")]
 
 use crate::common::*;
-use notchling_platform::draining::{accepted, drain, listener, take_away, At};
+use notchling_platform::draining::{accepted, drain, is_taken, listener, take_away, At};
 use notchling_platform::waiting::Breaks;
 use notchling_ptyhost::client::HostClient;
 use notchling_ptyhost::server::{same_user, HostServer};
 use serde_json::Map;
 use std::sync::mpsc::channel;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -64,4 +64,64 @@ fn a_connection_the_system_took_away_is_told_and_closed_and_the_next_is_served()
     let next = HostClient::connect(&path, WAIT).expect("connects");
     next.request("hello", Map::new(), WAIT).expect("hello");
     server.stop();
+}
+
+fn served_again(path: &std::path::Path) -> bool {
+    let began = Instant::now();
+    while began.elapsed() < WAIT {
+        let hello = HostClient::connect(path, WAIT)
+            .and_then(|client| client.request("hello", Map::new(), WAIT));
+        if hello.is_ok() {
+            return true;
+        }
+        std::thread::yield_now();
+    }
+    false
+}
+
+#[test]
+fn a_listener_the_system_took_away_is_back_at_its_path_and_its_connections_stay() {
+    let scratch = Scratch::new();
+    let path = scratch.path("h.sock");
+    let (host, _) = make_host(&scratch, FakeSpawner::new(), never_alive, nothing_found);
+    let (tell, told) = channel();
+    let breaks = Breaks::new(move |broke| {
+        let _ = tell.send((broke.count, broke.os_error));
+    });
+    let server = HostServer::telling(host, &path, same_user(), breaks);
+    server.start().expect("the server starts");
+    let before = HostClient::connect(&path, WAIT).expect("connects");
+    before.request("hello", Map::new(), WAIT).expect("hello");
+    let number = listener(At::Path(&path)).expect("the listener");
+    take_away(number).expect("taken");
+    assert!(served_again(&path), "nobody listens");
+    assert_eq!(told.try_recv(), Ok((1, Some(libc::ENOTSOCK))));
+    before.request("hello", Map::new(), WAIT).expect("hello");
+    assert!(is_taken(number), "the new owner keeps the number");
+    server.stop();
+    assert!(!path.exists());
+}
+
+#[test]
+fn a_host_that_cannot_listen_again_has_no_use_once_nothing_runs_and_leaves_the_path() {
+    let scratch = Scratch::new();
+    let path = scratch.path("h.sock");
+    let spawner = FakeSpawner::new();
+    let (host, _) = make_host(&scratch, spawner.clone(), never_alive, nothing_found);
+    let server = HostServer::new(host.clone(), &path, same_user());
+    server.start().expect("the server starts");
+    assert!(!server.has_no_use());
+    let number = listener(At::Path(&path)).expect("the listener");
+    std::fs::remove_file(&path).expect("removed");
+    let _other = std::os::unix::net::UnixListener::bind(&path).expect("another host");
+    take_away(number).expect("taken");
+    wait_until(|| server.has_no_use());
+    host.spawn_claude(std::path::Path::new("nowhere"), None)
+        .expect("spawned");
+    assert!(!server.has_no_use(), "a session is running");
+    spawner.handle(0).finish();
+    wait_until(|| server.has_no_use());
+    server.stop();
+    assert!(path.exists(), "the socket is the other host's");
+    assert!(is_taken(number), "the new owner keeps the number");
 }
