@@ -113,9 +113,9 @@ bots-review-note-state-unread = Could not read saved pull request state.
 # No pull request was opened or changed since the last look.
 bots-review-note-unchanged = Nothing changed on GitHub.
 # The GitHub command line tool, gh, is missing. Keep "gh" as written.
-bots-review-note-no-gh = gh is not installed.
+bots-review-note-no-gh = The GitHub command line is not installed.
 # The GitHub command line tool, gh, has no login. Keep "gh" as written.
-bots-review-note-gh-signed-out = gh is not signed in.
+bots-review-note-gh-signed-out = The GitHub command line is not signed in.
 # GitHub answered without the list of pull requests.
 bots-review-note-no-list = GitHub gave no pull request list.
 # The run was stopped before it finished.
