@@ -34,6 +34,10 @@ pub struct TurnRequest<'a> {
 
 pub trait BrainRun {
     fn next(&mut self) -> Option<BrainEvent>;
+
+    fn refused(&self) -> Option<BrainEvent> {
+        None
+    }
 }
 
 pub trait Spawner: Send + Sync {
@@ -75,6 +79,11 @@ pub struct Conversation {
     pub(super) path: PathBuf,
     pub(super) turns: Vec<Turn>,
     pub(super) cut: Option<usize>,
+}
+
+fn ran_nothing(t: &Turn) -> bool {
+    t.state == TurnState::Refused
+        || (t.state == TurnState::Parked && t.phase == Phase::BeforeAccept)
 }
 
 pub fn conversation_path(data: &Path, home: &BotHome) -> PathBuf {
@@ -128,7 +137,7 @@ impl Conversation {
     pub fn counted_since(&self, since: i64) -> usize {
         self.turns
             .iter()
-            .filter(|t| t.started >= since && t.state != TurnState::Refused)
+            .filter(|t| t.started >= since && !ran_nothing(t))
             .count()
     }
 
@@ -223,6 +232,7 @@ impl Conversation {
             pick: None,
             context_tokens: None,
             media: Vec::new(),
+            signed_out: Vec::new(),
         };
         self.save(t.clone())?;
         Ok(t)

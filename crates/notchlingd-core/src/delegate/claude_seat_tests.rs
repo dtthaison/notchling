@@ -91,7 +91,8 @@ fn a_run_that_ends_well_reports_started_and_done_once() {
     spawner.push(run);
     let root = tempfile::tempdir().unwrap();
     let mut deps = deps(root.path(), spawner);
-    let seat = claim(&call, &mut deps, Duration::from_secs(900)).expect("an account");
+    let seat =
+        claim(&call, &mut deps, Duration::from_secs(900), Ask::default()).expect("an account");
     let outcome = claude_run::run(&options(), &deps);
     drop(seat);
     assert_eq!(outcome.error, None);
@@ -117,7 +118,8 @@ fn a_run_that_never_starts_closes_the_claim() {
     let root = tempfile::tempdir().unwrap();
     let mut deps = deps(root.path(), spawner.clone());
     deps.claude_binary = None;
-    let seat = claim(&call, &mut deps, Duration::from_secs(900)).expect("an account");
+    let seat =
+        claim(&call, &mut deps, Duration::from_secs(900), Ask::default()).expect("an account");
     claude_run::run(&options(), &deps);
     assert_eq!(ops(&calls), [DELEGATE_CLAUDE_ACCOUNT]);
     drop(seat);
@@ -166,7 +168,7 @@ fn a_refused_claim_keeps_its_code_and_fills_nothing() {
         let (call, calls) = answering(reply);
         let root = tempfile::tempdir().unwrap();
         let mut deps = deps(root.path(), Arc::new(FakeSpawner::new()));
-        let refused = claim(&call, &mut deps, Duration::from_secs(900)).err();
+        let refused = claim(&call, &mut deps, Duration::from_secs(900), Ask::default()).err();
         assert_eq!(refused, Some(wanted));
         assert!(deps.claude_target.is_none());
         assert_eq!(ops(&calls), [DELEGATE_CLAUDE_ACCOUNT]);

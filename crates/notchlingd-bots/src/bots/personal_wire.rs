@@ -2,14 +2,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use notchling_engine::catalog::Tool as CatalogTool;
-use notchling_engine::delegate::claude_account;
 use notchling_engine::delegate::options::Tool;
+use notchling_engine::delegate::target::claims_account;
 use notchling_work::bots::personal::brain::{Choice, Hold};
 use notchling_work::bots::personal::turns::Spawner;
 use serde_json::Value;
 
 use crate::bots_personal_brain::{
-    choices_of, hold_of, key_of, process_run, DelegateBrain, Procs, Run, TurnEdge,
+    choices_of, hold_of, key_of, process_run, DelegateBrain, Procs, Run, TurnEdge, TurnSink,
     POOL_TIMEOUT_SECS, TURN_TIMEOUT_SECS,
 };
 use crate::bots_personal_ops::HoldSink;
@@ -47,12 +47,11 @@ pub fn pool_args(role: &str) -> Vec<String> {
 pub fn pool_from(
     run: &Run,
     role: &str,
-    claude: &[String],
     window: &dyn Fn(&str, &str) -> Option<u64>,
 ) -> Result<Vec<Choice>, String> {
     let out = run(&pool_args(role), &|_| {})?;
     let picks: Value = serde_json::from_str(out.trim()).unwrap_or(Value::Null);
-    Ok(choices_of(&picks, claude, window))
+    Ok(choices_of(&picks, window))
 }
 
 pub const BRAIN_ENV: &str = "NOTCHLING_BOT_BRAIN";
@@ -68,6 +67,19 @@ pub fn brain_exe(set: Option<std::ffi::OsString>) -> Option<PathBuf> {
 #[cfg(not(debug_assertions))]
 pub fn brain_exe(_set: Option<std::ffi::OsString>) -> Option<PathBuf> {
     own_exe()
+}
+
+pub fn turn_sink(broker: Arc<crate::bots_broker::Broker>) -> TurnSink {
+    Arc::new(move |edge: TurnEdge<'_>| match edge {
+        TurnEdge::Begin {
+            home,
+            owner,
+            tool,
+            resumed,
+        } => broker.begin_turn(home, owner, tool, resumed),
+        TurnEdge::Brain { home, pid } => broker.brain_started(home, pid),
+        TurnEdge::End { home, opened } => broker.end_turn(home, opened),
+    })
 }
 
 pub fn bind_brain(
@@ -95,16 +107,7 @@ pub fn bind_brain(
             prompts,
         )
         .with_gateway(own_exe())
-        .with_turns(Arc::new(move |edge: TurnEdge<'_>| match edge {
-            TurnEdge::Begin {
-                home,
-                owner,
-                tool,
-                resumed,
-            } => broker.begin_turn(home, owner, tool, resumed),
-            TurnEdge::Brain { home, pid } => broker.brain_started(home, pid),
-            TurnEdge::End { home } => broker.end_turn(home),
-        })),
+        .with_turns(turn_sink(broker)),
     );
     crate::bots_reach::set_member_brain(Some(Arc::downgrade(&brain)));
     personal.bind_spawner(brain);
@@ -117,26 +120,17 @@ pub fn bind_brain(
         crate::bots_personal_judge::JUDGE_TIMEOUT_SECS + 60,
     );
     let run = process_run(exe, POOL_TIMEOUT_SECS);
-    let settings: PathBuf = layout.data_dir.join("settings.json");
-    bind_judge(
-        personal,
-        layout,
-        judge_run,
-        run.clone(),
-        settings.clone(),
-        catalog.clone(),
-    );
+    bind_judge(personal, layout, judge_run, run.clone(), catalog.clone());
     personal.bind_holds(hold_sink(
         limits.clone(),
         Arc::new(crate::cluster_invite::now_ms),
     ));
     let holds_wired = HoldSource { limits };
     personal.bind_pool(Arc::new(move |role: &str, now_ms: i64| {
-        let claude = claude_account::enabled(Some(&settings));
         let window = |tool: &str, model: &str| {
             catalog_tool(tool).and_then(|t| catalog.context_window(t, model))
         };
-        let choices = pool_from(&run, role, &claude, &window)?;
+        let choices = pool_from(&run, role, &window)?;
         Ok((choices, holds_wired.holds(now_ms as f64 / 1000.0)))
     }));
     Some(procs)
@@ -147,21 +141,13 @@ fn bind_judge(
     layout: &Layout,
     judge_run: Run,
     pool_run: Run,
-    settings: PathBuf,
     catalog: Arc<crate::catalog_ops::CatalogService>,
 ) {
     let pool: crate::bots_personal_judge::Pool = Arc::new(move || {
-        let claude = claude_account::enabled(Some(&settings));
         let window = |tool: &str, model: &str| {
             catalog_tool(tool).and_then(|t| catalog.context_window(t, model))
         };
-        pool_from(
-            &pool_run,
-            crate::bots_personal_judge::JUDGE_ROLE,
-            &claude,
-            &window,
-        )
-        .unwrap_or_default()
+        pool_from(&pool_run, crate::bots_personal_judge::JUDGE_ROLE, &window).unwrap_or_default()
     });
     personal.bind_judge(crate::bots_personal_judge::delegate_judge(
         judge_run,
@@ -176,7 +162,7 @@ pub fn hold_sink(
 ) -> HoldSink {
     Arc::new(move |brain: &str, until: Option<i64>| {
         let (tool, account) = brain.split_once(':').unwrap_or((brain, ""));
-        let Some(tool) = tool_of(tool) else {
+        let Some(tool) = tool_of(tool).filter(|tool| !claims_account(tool.raw())) else {
             return;
         };
         let now = clock();
@@ -275,6 +261,13 @@ pub fn notice_item(
     }
 }
 
+pub fn close_open(inbox: &crate::inbox_ops::InboxOps, id: &str) {
+    let open = notchling_engine::inbox::State::Open;
+    if inbox.own_item(id).is_some_and(|item| item.state == open) {
+        inbox.remove(id);
+    }
+}
+
 pub fn action_bot(id: &str) -> Option<&str> {
     let rest = id.strip_prefix(crate::bots_personal_ops::ACTION_NOTICE)?;
     let (place, _) = rest.rsplit_once(':')?;
@@ -308,9 +301,11 @@ pub fn bind_routines(personal: &Arc<PersonalOps>, layout: &Layout, parts: Routin
     }
     personal.bind_fetched(fetched_reader(layout.claude_dir.join("projects")));
     let inbox = parts.inbox;
+    let raised = inbox.clone();
     personal.bind_notify(Arc::new(move |n| {
-        inbox.raise(notice_item(&n), None);
+        raised.raise(notice_item(&n), None);
     }));
+    personal.bind_close(Arc::new(move |id: &str| close_open(&inbox, id)));
     personal.recover_actions(crate::acting_ops::now_ms());
     let scheduled = personal.clone();
     parts.awake.bind_scheduled(Box::new(move || {

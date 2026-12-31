@@ -6,6 +6,7 @@ use notchling_work::bots::personal::secrets::Initiator;
 use notchling_work::bots::personal::taint::RunMarks;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,6 +22,7 @@ pub struct TurnMark {
     pub confined: bool,
     pub brain: Option<u32>,
     pub marks: RunMarks,
+    pub fresh: bool,
 }
 
 impl Default for TurnMark {
@@ -30,6 +32,7 @@ impl Default for TurnMark {
             confined: false,
             brain: None,
             marks: RunMarks::default(),
+            fresh: false,
         }
     }
 }
@@ -69,11 +72,8 @@ impl Broker {
             confined: tool == GATEWAY_TOOL,
             brain: None,
             marks: RunMarks::default(),
+            fresh: !resumed,
         };
-        if !resumed {
-            let mut carried = self.carried.lock().unwrap_or_else(|e| e.into_inner());
-            carried.remove(&key);
-        }
         let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
         turns.insert(key, mark);
     }
@@ -88,7 +88,7 @@ impl Broker {
         }
     }
 
-    pub fn end_turn(&self, home: &std::path::Path) {
+    pub fn end_turn(&self, home: &std::path::Path, opened: bool) {
         let Some((organization, bot)) = bot_of_home(home) else {
             return;
         };
@@ -96,24 +96,24 @@ impl Broker {
         let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
         let ended = turns.remove(&key);
         self.drop_gate(&organization, &bot);
+        if ended.is_some_and(|t| t.fresh && opened && !t.marks.tainted) {
+            self.forget_taint(&organization, &bot);
+        }
         drop(turns);
         let mut runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
         runs.retain(|_, run| run.organization != organization || run.bot != bot);
-        drop(runs);
-        if ended.is_some_and(|t| t.marks.tainted) {
-            let mut carried = self.carried.lock().unwrap_or_else(|e| e.into_inner());
-            carried.insert(key);
-        }
     }
 
     pub(crate) fn turn_marks(&self, organization: &str, bot: &str) -> RunMarks {
-        let turn = self
-            .turn_of(organization, bot)
-            .map(|t| t.marks)
-            .unwrap_or_default();
+        let turn = self.turn_of(organization, bot).unwrap_or_default();
+        self.marks_in(&turn, organization, bot)
+    }
+
+    fn marks_in(&self, turn: &TurnMark, organization: &str, bot: &str) -> RunMarks {
+        let carried = !turn.fresh && self.carried_taint(organization, bot);
         RunMarks {
-            tainted: turn.tainted || self.carried_taint(organization, bot),
-            ..turn
+            tainted: turn.marks.tainted || carried,
+            ..turn.marks
         }
     }
 
@@ -122,17 +122,39 @@ impl Broker {
         let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(turn) = turns.get_mut(&key) {
             turn.marks = merged(turn.marks, marks);
-            let gate = RunMarks {
-                tainted: turn.marks.tainted || self.carried_taint(organization, bot),
-                ..turn.marks
-            };
+            let gate = self.marks_in(turn, organization, bot);
             self.write_gate(organization, bot, gate);
-            return;
         }
         drop(turns);
         if marks.tainted {
-            let mut carried = self.carried.lock().unwrap_or_else(|e| e.into_inner());
-            carried.insert(key);
+            self.keep_taint(organization, bot);
+        }
+    }
+
+    fn taint_path(&self, organization: &str, bot: &str) -> Option<PathBuf> {
+        let bots = self.book_path().parent()?;
+        Some(bots.join("tainted").join(organization).join(bot))
+    }
+
+    fn keep_taint(&self, organization: &str, bot: &str) {
+        let mut carried = self.carried.lock().unwrap_or_else(|e| e.into_inner());
+        carried.insert((organization.to_string(), bot.to_string()));
+        drop(carried);
+        let Some(path) = self.taint_path(organization, bot) else {
+            return;
+        };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, "");
+    }
+
+    fn forget_taint(&self, organization: &str, bot: &str) {
+        let mut carried = self.carried.lock().unwrap_or_else(|e| e.into_inner());
+        carried.remove(&(organization.to_string(), bot.to_string()));
+        drop(carried);
+        if let Some(path) = self.taint_path(organization, bot) {
+            let _ = std::fs::remove_file(path);
         }
     }
 
@@ -145,7 +167,12 @@ impl Broker {
 
     pub fn carried_taint(&self, organization: &str, bot: &str) -> bool {
         let carried = self.carried.lock().unwrap_or_else(|e| e.into_inner());
-        carried.contains(&(organization.to_string(), bot.to_string()))
+        if carried.contains(&(organization.to_string(), bot.to_string())) {
+            return true;
+        }
+        drop(carried);
+        self.taint_path(organization, bot)
+            .is_some_and(|path| path.try_exists().unwrap_or(true))
     }
 
     pub fn granted_of(&self, organization: &str, bot: &str) -> Vec<String> {

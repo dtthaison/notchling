@@ -8,7 +8,7 @@ use notchling_work::bots::personal::episodes::MARK_TAINTED;
 use notchling_work::bots::personal::turns::Turn;
 
 use notchling_locale as t;
-use notchling_work::bots::personal::brain::Choice;
+use notchling_work::bots::personal::brain::{self, Choice};
 use notchling_work::bots::personal::check_kit::{self, Ending};
 use notchling_work::bots::personal::def::Definition;
 use notchling_work::bots::personal::digest;
@@ -35,6 +35,10 @@ pub struct BotNotice {
 
 pub type Notify = Arc<dyn Fn(BotNotice) + Send + Sync>;
 
+pub type Close = Arc<dyn Fn(&str) + Send + Sync>;
+
+type Brains = Result<(String, Vec<Choice>), String>;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoutinePass {
     pub fired: usize,
@@ -60,6 +64,7 @@ pub type Fetched = Arc<dyn Fn(&Path, &str) -> Option<Vec<String>> + Send + Sync>
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ran {
+    pub pick: Option<Choice>,
     pub reply: String,
     pub issues: Vec<check_kit::CheckIssue>,
     pub limit: Option<Option<i64>>,
@@ -67,6 +72,7 @@ pub struct Ran {
     pub unknown: bool,
     pub links_known: bool,
     pub timed_out: bool,
+    pub refused: Vec<String>,
 }
 
 impl Ran {
@@ -75,27 +81,38 @@ impl Ran {
     }
 }
 
+#[derive(Default)]
 struct Once {
+    pick: Option<Choice>,
     text: String,
     session: Option<String>,
     limit: Option<Option<i64>>,
     timed_out: bool,
+    refused: Vec<String>,
+}
+
+impl Once {
+    fn settle(&mut self, refused: &[(Choice, BrainEvent)]) {
+        let Some((choice, end)) = brain::settled(refused) else {
+            return;
+        };
+        self.pick = Some(choice.clone());
+        match end {
+            BrainEvent::Limit { reset_at } => self.limit = Some(*reset_at),
+            _ => self.refused = refused.iter().map(super::turns::refusal_line).collect(),
+        }
+    }
 }
 
 fn run_once(
     spawner: &dyn Spawner,
     home: &BotHome,
     req_prompt: &str,
-    (hash, pick): (&str, Option<&Choice>),
+    (hash, picks): (&str, &[Choice]),
     within: Duration,
 ) -> Once {
-    let mut once = Once {
-        text: String::new(),
-        session: None,
-        limit: None,
-        timed_out: false,
-    };
-    let req = TurnRequest {
+    let mut once = Once::default();
+    let req = |pick| TurnRequest {
         bot: home.bot(),
         home: home.root(),
         prompt: req_prompt,
@@ -114,7 +131,26 @@ fn run_once(
                 spawner.stop(home.root());
             }
         });
-        if let Ok(mut run) = spawner.start(&req) {
+        let mut picks = picks.iter();
+        let mut pick = picks.next();
+        let mut refused: Vec<(Choice, BrainEvent)> = Vec::new();
+        loop {
+            let Ok(mut run) = spawner.start(&req(pick)) else {
+                if fired.load(Ordering::SeqCst) {
+                    refused.clear();
+                }
+                break;
+            };
+            once.pick = pick.cloned();
+            if let (Some(choice), Some(end)) = (pick, run.refused()) {
+                refused.push((choice.clone(), end));
+                pick = picks.next();
+                if pick.is_some() && !fired.load(Ordering::SeqCst) {
+                    continue;
+                }
+                break;
+            }
+            refused.clear();
             while let Some(event) = run.next() {
                 if fired.load(Ordering::SeqCst) {
                     break;
@@ -133,7 +169,9 @@ fn run_once(
                     _ => {}
                 }
             }
+            break;
         }
+        once.settle(&refused);
         let _ = done.send(());
     });
     once.timed_out = fired.load(Ordering::SeqCst);
@@ -145,11 +183,11 @@ pub fn run_routine(
     home: &BotHome,
     routine: &Routine,
     hash: &str,
-    pick: Option<&Choice>,
+    picks: &[Choice],
     fetched: Option<&Fetched>,
 ) -> Ran {
     let within = Duration::from_millis(routines::RUN_DEADLINE_MS as u64);
-    run_routine_within(spawner, home, routine, (hash, pick), fetched, within)
+    run_routine_within(spawner, home, routine, (hash, picks), fetched, within)
 }
 
 impl check_kit::Attempt for Ran {
@@ -166,7 +204,7 @@ impl check_kit::Attempt for Ran {
     }
 
     fn stopped(&self) -> bool {
-        self.timed_out || self.limit.is_some()
+        self.timed_out || self.limit.is_some() || !self.refused.is_empty()
     }
 }
 
@@ -174,7 +212,7 @@ pub fn run_routine_within(
     spawner: &dyn Spawner,
     home: &BotHome,
     routine: &Routine,
-    brain: (&str, Option<&Choice>),
+    brain: (&str, &[Choice]),
     fetched: Option<&Fetched>,
     within: Duration,
 ) -> Ran {
@@ -189,12 +227,14 @@ pub fn run_routine_within(
             };
             let unknown = fetched.is_some() && read.is_none();
             Ran {
+                pick: once.pick,
                 reply: once.text,
                 limit: once.limit,
                 read: read.unwrap_or_default(),
                 unknown,
                 links_known: fetched.is_some() && !unknown,
                 timed_out: once.timed_out,
+                refused: once.refused,
                 issues: Vec::new(),
             }
         },
@@ -296,6 +336,10 @@ fn clip(s: &str) -> String {
 impl PersonalOps {
     pub fn bind_notify(&self, notify: Notify) {
         let _ = self.notify.set(notify);
+    }
+
+    pub fn bind_close(&self, close: Close) {
+        let _ = self.closer.set(close);
     }
 
     pub(crate) fn tell(&self, n: BotNotice) {
@@ -438,11 +482,42 @@ impl PersonalOps {
         })
     }
 
+    fn send_back(
+        &self,
+        home: &BotHome,
+        routine: &str,
+        (fire_at, now): (i64, i64),
+        until: Option<i64>,
+        detail: String,
+    ) {
+        let first = routine_tick::retry(&self.data, home, routine, fire_at, now, until);
+        if first.unwrap_or(true) {
+            self.tell(BotNotice {
+                id: routine_tick::run_id(routine, fire_at),
+                title: t::bots::assistant_routine_title(home.bot(), routine),
+                detail,
+                at: now,
+            });
+        }
+    }
+
+    fn close_earlier(&self, home: &BotHome, routine: &str, fire_at: i64) {
+        let Some(close) = self.closer.get() else {
+            return;
+        };
+        let path = routines::log_path(&self.data, home.organization(), home.bot());
+        for at in routines::unrun(&routines::read_log(&path), routine) {
+            if at != fire_at {
+                close(&routine_tick::run_id(routine, at));
+            }
+        }
+    }
+
     pub(super) fn settle(
         &self,
         home: &BotHome,
         routine: &Routine,
-        (fire_at, started): (i64, i64),
+        (fire_at, started, reset): (i64, i64, Option<i64>),
         pick: Option<&Choice>,
         ran: Ran,
     ) {
@@ -450,17 +525,19 @@ impl PersonalOps {
         let title = t::bots::assistant_routine_title(home.bot(), &routine.id);
         let id = routine_tick::run_id(&routine.id, fire_at);
         let read = self.end_routine_run(home, &id);
-        if let Some(reset) = ran.limit {
+        if let Some(limit) = ran.limit {
             if let (Some(choice), Some(sink)) = (pick, self.holds.get()) {
-                sink(&choice.key(), reset);
+                sink(&choice.key(), limit);
             }
-            let _ = routine_tick::retry(&self.data, home, &routine.id, fire_at, now);
-            self.tell(BotNotice {
-                id,
-                title,
-                detail: t::bots::assistant_routine_limit().to_string(),
-                at: now,
-            });
+            let until = [limit, reset].into_iter().flatten().min();
+            let detail = t::bots::assistant_routine_limit().to_string();
+            self.send_back(home, &routine.id, (fire_at, now), until, detail);
+            return;
+        }
+        if !ran.refused.is_empty() && !ran.timed_out {
+            let why = ran.refused.join("\n");
+            let detail = format!("{}\n{why}", t::bots::assistant_routine_retry());
+            self.send_back(home, &routine.id, (fire_at, now), reset, detail);
             return;
         }
         let mut detail = if ran.timed_out {
@@ -481,6 +558,7 @@ impl PersonalOps {
                 lines.join("\n")
             );
         }
+        self.close_earlier(home, &routine.id, fire_at);
         self.tell(BotNotice {
             id,
             title,
@@ -521,15 +599,25 @@ impl PersonalOps {
         st: &personal::BotState,
         def: &Definition,
         now: i64,
-    ) -> Result<(String, Option<Choice>), String> {
-        let (model, effort) = super::pick_of(def);
-        let pins = personal::check_run(home, st, &model, &effort)
-            .map_err(|e| super::refused(&e).message)?;
-        let pooled = self.pool_for(def, now).map_err(|e| e.message)?;
-        let picked = self
-            .brain_for(def, pooled.as_ref(), None, now)
-            .map_err(|e| e.message)?;
-        Ok((pins.config_hash, picked.map(|(choice, _)| choice)))
+    ) -> (Brains, Option<i64>) {
+        let mut reset = None;
+        let mut brain = || {
+            let (model, effort) = super::pick_of(def);
+            let pins = personal::check_run(home, st, &model, &effort)
+                .map_err(|e| super::refused(&e).message)?;
+            let pooled = self.pool_for(def, now).map_err(|e| e.message)?;
+            reset = pooled.as_ref().and_then(|(all, holds)| {
+                brain::soonest(&brain::narrow(all, &def.brain), holds, now)
+            });
+            let picked = self
+                .brain_for(def, pooled.as_ref(), None, now)
+                .map_err(|e| e.message)?;
+            let first = picked.first.map(|(choice, _)| choice);
+            let picks = first.into_iter().chain(picked.spare).collect();
+            Ok((pins.config_hash, picks))
+        };
+        let found = brain();
+        (found, reset)
     }
 
     fn start_routine(
@@ -541,20 +629,12 @@ impl PersonalOps {
         fire_at: i64,
         started: i64,
     ) {
-        let notice = |detail: String, at: i64| BotNotice {
-            id: routine_tick::run_id(&routine.id, fire_at),
-            title: t::bots::assistant_routine_title(home.bot(), &routine.id),
-            detail,
-            at,
-        };
-        let (hash, pick) = match self.routine_brain(&home, st, def, started) {
+        let (found, reset) = self.routine_brain(&home, st, def, started);
+        let (hash, picks) = match found {
             Ok(brain) => brain,
             Err(why) => {
-                let _ = routine_tick::retry(&self.data, &home, &routine.id, fire_at, started);
-                self.tell(notice(
-                    format!("{}\n{why}", t::bots::assistant_routine_retry()),
-                    started,
-                ));
+                let detail = format!("{}\n{why}", t::bots::assistant_routine_retry());
+                self.send_back(&home, &routine.id, (fire_at, started), reset, detail);
                 return;
             }
         };
@@ -568,7 +648,7 @@ impl PersonalOps {
                 &home,
                 &routine,
                 &hash,
-                pick.as_ref(),
+                &picks,
                 me.fetched.get(),
             );
             placed.done(
@@ -576,7 +656,9 @@ impl PersonalOps {
                 &routine_tick::run_id(&routine.id, fire_at),
                 (me.now)(),
             );
-            me.settle(&home, &routine, (fire_at, started), pick.as_ref(), ran);
+            let pick = ran.pick.clone();
+            let times = (fire_at, started, reset);
+            me.settle(&home, &routine, times, pick.as_ref(), ran);
         };
         (self.spawn)(Box::new(job));
     }
@@ -585,3 +667,7 @@ impl PersonalOps {
 #[cfg(test)]
 #[path = "personal_runner_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "personal_runner_retry_tests.rs"]
+mod retry_tests;

@@ -14,6 +14,13 @@ pub const DELEGATION_TOOLS: [Tool; 2] = [Tool::Antigravity, Tool::Codex];
 pub const CLAUDE_FAMILIES: [&str; 4] = ["haiku", "sonnet", "opus", "fable"];
 pub const CLAUDE_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
+pub fn family_named(text: &str) -> Option<&'static str> {
+    let text = text.to_ascii_lowercase();
+    CLAUDE_FAMILIES
+        .into_iter()
+        .find(|family| text.contains(family))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Role {
     Read,

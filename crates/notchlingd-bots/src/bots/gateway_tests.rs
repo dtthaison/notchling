@@ -220,7 +220,7 @@ fn an_owner_only_secret_works_in_the_owner_chat_and_not_in_a_routine() {
     assert_eq!(search(&r, 900), Err(NOT_A_BOT_RUN));
     r.broker.begin_turn(&home, true, "claude", false);
     assert!(search(&r, 900).is_ok());
-    r.broker.end_turn(&home);
+    r.broker.end_turn(&home, true);
     assert_eq!(search(&r, 900), Err(NOT_A_BOT_RUN));
     r.broker.begin_turn(&home, false, "claude", false);
     assert_eq!(search(&r, 900), Err("secret_owner_turns_only"));
@@ -295,12 +295,12 @@ fn a_run_that_read_outside_text_stays_marked_in_the_resumed_conversation() {
         *told.lock().expect("told"),
         vec![("Personal".to_string(), "assistant".to_string())]
     );
-    r.broker.end_turn(&home);
+    r.broker.end_turn(&home, true);
     assert_eq!(run_of(&r, 960), None);
     turn(&r, "assistant", true, true);
     search(&r, 961).expect("search");
     assert_eq!(run_of(&r, 961).map(|(t, _)| t), Some(true));
-    r.broker.end_turn(&home);
+    r.broker.end_turn(&home, true);
     turn(&r, "assistant", true, false);
     search(&r, 962).expect("search");
     assert_eq!(run_of(&r, 962).map(|(t, _)| t), Some(false));
@@ -367,7 +367,7 @@ fn a_web_fetch_after_private_mail_goes_only_to_listed_hosts_until_the_turn_ends(
         "{denied}"
     );
     assert!(fetch("https://gmail.googleapis.com/x").is_none());
-    r.broker.end_turn(&home);
+    r.broker.end_turn(&home, true);
     assert!(fetch("https://evil.example/").is_none());
 }
 
@@ -456,7 +456,7 @@ fn a_slow_call_holds_up_no_other_call_and_no_turn_end() {
         )
         .expect("read mail");
     r.broker
-        .end_turn(&PathBuf::from("/data/bots/homes/Personal/assistant"));
+        .end_turn(&PathBuf::from("/data/bots/homes/Personal/assistant"), true);
     assert!(
         started.elapsed() < std::time::Duration::from_secs(2),
         "{:?}",
@@ -570,7 +570,7 @@ fn a_call_that_ends_after_the_turn_leaves_no_gate() {
     });
     std::thread::sleep(std::time::Duration::from_millis(200));
     r.broker
-        .end_turn(&PathBuf::from("/data/bots/homes/Personal/assistant"));
+        .end_turn(&PathBuf::from("/data/bots/homes/Personal/assistant"), true);
     let _ = late.join().expect("join");
     assert!(fetch_of(&r, "https://evil.example/").is_none());
     r.broker.stop_bot("Personal", "assistant");

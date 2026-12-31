@@ -286,6 +286,10 @@ pub mod delegate {
         say("delegate-claude-account-signed-out", &[Arg::Str(account)])
     }
 
+    pub fn claude_account_bots_full(account: &str, session: &str, week: &str) -> String {
+        say("delegate-claude-account-bots-full", &[Arg::Str(account), Arg::Str(session), Arg::Str(week)])
+    }
+
     pub fn claude_account_ask(account: &str) -> String {
         say("delegate-claude-account-ask", &[Arg::Str(account)])
     }
@@ -456,6 +460,10 @@ pub mod delegate {
 
     pub fn pool_reason_jobs(reason: &str, jobs: &str) -> String {
         say("delegate-pool-reason-jobs", &[Arg::Str(reason), Arg::Str(jobs)])
+    }
+
+    pub fn pool_reason_week(reason: &str, when: &str) -> String {
+        say("delegate-pool-reason-week", &[Arg::Str(reason), Arg::Str(when)])
     }
 
     pub fn pool_capped_gemini(account: &str, jobs: &str) -> String {

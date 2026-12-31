@@ -1,6 +1,11 @@
 use super::*;
+use crate::bots_review::MAX_WALLS;
+use crate::bots_review_ports::ReviewError;
 use crate::bots_verify::head::HeadVerdict;
-use crate::bots_verify::tests::{open_range, rig_with, Rig, NOW_MS, OTHER, PROJECT, REPO};
+use crate::bots_verify::tests::{
+    earlier, issue, open_range, rig_with, Rig, BUG, FEATURE, NOW_MS, OTHER, PROJECT, REPO,
+    SAME_TITLE,
+};
 use crate::bots_verify::AfterVerdict;
 use notchling_work::bots::verdict_state::VerdictRow;
 use notchling_work::github::{Api, Error, FakeGitHub, GraphQl, Repo};
@@ -333,4 +338,58 @@ fn an_asked_check_the_limit_refuses_at_its_turn_says_so() {
     assert_eq!(row.outcome, "failed");
     assert_eq!(row.detail, "limit_reached");
     assert_eq!(r.stored(13).unwrap().outcome, "reproduced");
+}
+
+fn no_room() -> Result<String, ReviewError> {
+    Err(ReviewError::Limit { resets_at: 9 })
+}
+
+#[test]
+fn an_asked_check_no_account_has_room_for_says_so_and_can_run_again() {
+    let r = rig_with("turn-no-account", "maintainer", true);
+    open_range(&r, &[12, 13]);
+    let target = r.target();
+    r.put_verdict(13, "reproduced", 5);
+    for number in [12, 13] {
+        r.judge.reply(no_room());
+        assert_eq!(r.verifier.start(&target, number), Ok(Place::Now));
+    }
+    r.run_jobs();
+    let row = r.stored(12).expect("a row that says why");
+    assert_eq!(row.outcome, "failed");
+    assert_eq!(row.detail, "limit_reached");
+    assert!(row.issue_hash.is_empty(), "it was not judged");
+    assert_eq!(r.stored(13).unwrap().outcome, "reproduced");
+}
+
+#[test]
+fn a_verdict_asked_for_a_pull_request_is_busy_while_no_account_has_room() {
+    for refused in [no_room(), Err(ReviewError::ReplyLimit { resets_at: 9 })] {
+        let r = rig_with("turn-head-no-account", "maintainer", false);
+        open_range(&r, &[12]);
+        r.judge.reply(refused);
+        let found = r.verifier.verify_head(&r.target(), 12);
+        assert_eq!(found, HeadVerdict::Busy);
+        assert!(r.stored(12).is_none());
+    }
+}
+
+#[test]
+fn a_claim_refused_after_a_first_answer_is_no_wall() {
+    let bug = issue(12, SAME_TITLE, "body");
+    let same = [earlier(3, SAME_TITLE)];
+    let feature = issue(12, "Add a theme", "body");
+    for (tag, first, asked, others) in [
+        ("turn-second-same", BUG, &bug, &same[..]),
+        ("turn-second-fit", FEATURE, &feature, &[]),
+        ("turn-second-try", "no verdict", &feature, &[]),
+    ] {
+        let r = rig_with(tag, "maintainer", false);
+        for _ in 0..=MAX_WALLS {
+            r.say(first);
+            r.judge.reply(no_room());
+            let found = r.verifier.verify_as(&r.target(), asked, others, false);
+            assert!(found.is_none(), "{tag}: {found:?}");
+        }
+    }
 }

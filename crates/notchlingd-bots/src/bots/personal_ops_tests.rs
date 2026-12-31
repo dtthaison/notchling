@@ -48,7 +48,7 @@ pub(crate) fn held() -> (Spawn, Jobs) {
     (spawn, jobs)
 }
 
-fn ops_on(dir: &std::path::Path, on: bool, spawn: Spawn) -> Arc<PersonalOps> {
+pub(super) fn ops_on(dir: &std::path::Path, on: bool, spawn: Spawn) -> Arc<PersonalOps> {
     PersonalOps::new(
         dir.to_path_buf(),
         Arc::new(BotStore::open(dir).expect("store")),

@@ -231,6 +231,7 @@ pub struct Failure {
     pub phase: Option<u64>,
     pub worktree: Option<String>,
     pub why: Option<String>,
+    pub resets_at: Option<f64>,
 }
 
 fn code_for(exit: i32, wire: &str) -> String {
@@ -270,6 +271,7 @@ impl Failure {
             phase: None,
             worktree: None,
             why: None,
+            resets_at: None,
         }
     }
 
@@ -377,6 +379,9 @@ impl Failure {
         }
         if let Some(why) = &self.why {
             body.insert("why".into(), json!(why));
+        }
+        if let Some(resets_at) = &self.resets_at {
+            body.insert("resetsAt".into(), json!(resets_at));
         }
         json!({ "error": Value::Object(body) })
     }

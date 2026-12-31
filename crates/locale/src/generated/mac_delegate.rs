@@ -115,6 +115,10 @@ pub mod words {
             crate::format(Text(0x8e762515), &[Arg::Str(account)])
         }
 
+        pub fn claude_account_bots_full(account: &str, session: &str, week: &str) -> String {
+            crate::format(Text(0x2096e9f0), &[Arg::Str(account), Arg::Str(session), Arg::Str(week)])
+        }
+
         pub fn claude_account_ask(account: &str) -> String {
             crate::format(Text(0xf855470d), &[Arg::Str(account)])
         }
@@ -443,6 +447,10 @@ pub mod words {
             crate::format(Text(0xc407a089), &[Arg::Str(reason), Arg::Str(jobs)])
         }
 
+        pub fn pool_reason_week(reason: &str, when: &str) -> String {
+            crate::format(Text(0xe7bbb6a9), &[Arg::Str(reason), Arg::Str(when)])
+        }
+
         pub fn pool_capped_gemini(account: &str, jobs: &str) -> String {
             crate::format(Text(0xf93b41cd), &[Arg::Str(account), Arg::Str(jobs)])
         }
@@ -747,6 +755,7 @@ pub(super) const MODULE: Module = Module {
         ("delegate-claude-none-on", Body::Plain("No Claude account is on for delegated work in Settings → Delegation.")),
         ("delegate-claude-account-unknown", Body::Parts(&[Part::Lit("No saved Claude account matches "), Part::Str(0), Part::Lit(".")])),
         ("delegate-claude-account-signed-out", Body::Parts(&[Part::Str(0), Part::Lit(" is signed out. Sign in to it again in Notchling.")])),
+        ("delegate-claude-account-bots-full", Body::Parts(&[Part::Str(0), Part::Lit(" has no room for a bot: bots stop at "), Part::Str(1), Part::Lit("% of an account's 5 hours or "), Part::Str(2), Part::Lit("% of its week, and wait while its use isn't known or a limit it hit hasn't reset.")])),
         ("delegate-claude-account-ask", Body::Parts(&[Part::Lit("To use "), Part::Str(0), Part::Lit(" for delegated work, ask the user to turn on Use for delegated work for it in Settings → Delegation; only the user can.")])),
         ("delegate-claude-account-signed-out-ask", Body::Parts(&[Part::Lit("Ask the user to sign in to "), Part::Str(0), Part::Lit(" again in Notchling; only the user can.")])),
         ("delegate-claude-none-on-ask", Body::Plain("Ask the user to turn on Use for delegated work for a Claude account in Settings → Delegation; only the user can.")),
@@ -813,6 +822,7 @@ pub(super) const MODULE: Module = Module {
         ("delegate-pool-none-has-room", Body::Plain("no account has room")),
         ("delegate-pool-every-account-out", Body::Plain("every account is out of quota")),
         ("delegate-pool-reason-jobs", Body::Parts(&[Part::Str(0), Part::Lit(", "), Part::Str(1), Part::Lit(" running")])),
+        ("delegate-pool-reason-week", Body::Parts(&[Part::Str(0), Part::Lit(", week resets "), Part::Str(1)])),
         ("delegate-pool-capped-gemini", Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit(" Gemini jobs running, the most one account takes")])),
         ("delegate-pool-capped-busy", Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1), Part::Lit("% used with "), Part::Str(2), Part::Lit(" running, so it takes no more")])),
         ("delegate-pool-all-busy", Body::Plain("every account with room is at its job limit")),

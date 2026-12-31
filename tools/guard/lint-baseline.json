@@ -842,7 +842,6 @@
   "GUARD-TOOL-BRANCH|crates/notchlingd-core/src/agent/named.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/notchlingd-core/src/ask/events.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/notchlingd-core/src/ask/events.rs|branch on a tool name",
-  "GUARD-TOOL-BRANCH|crates/notchlingd-bots/src/bots/personal_brain.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/notchlingd-bots/src/bots/personal_judge.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/notchlingd-bots/src/bots/personal_judge.rs|branch on a tool name",
   "GUARD-TOOL-BRANCH|crates/notchlingd-bots/src/bots/personal_judge.rs|branch on a tool name",
