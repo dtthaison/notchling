@@ -262,7 +262,12 @@ impl Dispatcher {
             return true;
         };
         if let Err(why) = self.admit(&hold.instance, recipe.as_ref(), &hold.items, now) {
-            self.record_hold(&hold.trigger.id, hold.since, why);
+            self.record_hold(
+                &hold.trigger.id,
+                hold.since,
+                why,
+                said_of(why, recipe.as_ref()),
+            );
             report.skip(why);
             return false;
         }
@@ -312,7 +317,7 @@ impl Dispatcher {
                     self.clear_hold(&hold.trigger.id);
                     report.resumed += 1;
                 } else {
-                    self.record_hold(&hold.trigger.id, now, Why::Lease);
+                    self.record_hold(&hold.trigger.id, now, Why::Lease, None);
                     report.skip(Why::Lease);
                 }
                 true
