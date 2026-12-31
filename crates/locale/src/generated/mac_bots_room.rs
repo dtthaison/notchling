@@ -341,6 +341,18 @@ pub mod words {
             ROOM_PARKED_LOW_MEMORY.get()
         }
 
+        pub const ROOM_PARKED_SLOW_HERE: Text = Text(0x0f5163f2);
+
+        pub fn room_parked_slow_here() -> &'static str {
+            ROOM_PARKED_SLOW_HERE.get()
+        }
+
+        pub const ROOM_PARKED_LEFTOVER: Text = Text(0x19ac488f);
+
+        pub fn room_parked_leftover() -> &'static str {
+            ROOM_PARKED_LEFTOVER.get()
+        }
+
         pub const ROOM_PARKED_VAULT_OFF: Text = Text(0x9e3ad9b4);
 
         pub fn room_parked_vault_off() -> &'static str {
@@ -493,6 +505,14 @@ pub mod words {
             crate::format(Text(0xaa8c2b73), &[Arg::Str(kind), Arg::Str(node), Arg::Str(time)])
         }
 
+        pub fn room_proof_excused(tests: &str) -> String {
+            crate::format(Text(0x26ca5e88), &[Arg::Str(tests)])
+        }
+
+        pub fn room_proof_missing(tools: &str) -> String {
+            crate::format(Text(0x902e9563), &[Arg::Str(tools)])
+        }
+
         pub fn room_proof_zone(result: &str) -> String {
             crate::format(Text(0xeaacf43b), &[Arg::Str(result)])
         }
@@ -638,6 +658,8 @@ pub(super) const MODULE: Module = Module {
         ("bots-room-parked-no-machine", Body::Plain("no machine can run its checks")),
         ("bots-room-parked-low-disk", Body::Plain("this Mac has less than 30 GB free for its checks")),
         ("bots-room-parked-low-memory", Body::Plain("this Mac is short of memory for its checks")),
+        ("bots-room-parked-slow-here", Body::Plain("its checks take too long on this Mac")),
+        ("bots-room-parked-leftover", Body::Plain("files of an earlier check on this Mac can't be removed")),
         ("bots-room-parked-vault-off", Body::Plain("the vault is off or its key is not allowed yet")),
         ("bots-room-parked-needs-network", Body::Plain("GitHub cannot be reached now")),
         ("bots-room-parked-unsaved", Body::Plain("the bot couldn't save its progress")),
@@ -668,6 +690,8 @@ pub(super) const MODULE: Module = Module {
         ("bots-room-proof-role-ci-fix", Body::Plain("CI fix")),
         ("bots-room-proof-repro", Body::Parts(&[Part::Lit("The test on main: "), Part::Str(0), Part::Lit(". On the branch: "), Part::Str(1), Part::Lit(".")])),
         ("bots-room-proof-check", Body::Parts(&[Part::Str(0), Part::Lit(" on "), Part::Str(1), Part::Lit(", "), Part::Str(2)])),
+        ("bots-room-proof-excused", Body::Parts(&[Part::Lit("Also fail without this change: "), Part::Str(0)])),
+        ("bots-room-proof-missing", Body::Parts(&[Part::Lit("Ran without "), Part::Str(0)])),
         ("bots-room-proof-zone", Body::Parts(&[Part::Lit("Zone: "), Part::Str(0)])),
         ("bots-room-proof-protected", Body::Parts(&[Part::Lit("Protected: "), Part::Str(0)])),
         ("bots-room-proof-scope", Body::Parts(&[Part::Str(0), Part::Lit(" files, "), Part::Str(1), Part::Lit(" lines")])),

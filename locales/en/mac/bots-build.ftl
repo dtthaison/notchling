@@ -16,6 +16,10 @@ bots-build-parked-no-machine = No machine could run its checks. It tries again b
 bots-build-parked-low-disk = This Mac has less than 30 GB free, so its checks did not start. It tries again by itself.
 # The line under that title when the checks would run on this Mac and its memory is nearly full.
 bots-build-parked-low-memory = This Mac is short of memory, so its checks did not start. It tries again by itself.
+# The line under that title when the checks ran on this Mac and were stopped twice because they took too long.
+bots-build-parked-slow-here = Its checks took too long on this Mac and were stopped. It tries again by itself. A machine marked for checks is faster.
+# The line under that title when files of an earlier check on this Mac cannot be removed.
+bots-build-parked-leftover = Files of an earlier check on this Mac can't be removed, so no new check starts. It tries again by itself.
 # The line under that title when the Builder could not save how far it got on this Mac, so it started no new run.
 bots-build-parked-unsaved = It couldn't save its progress, so it started no new run. Free some disk space. It tries again by itself.
 # Title of an Inbox notice: the Builder gave up on an item after its fix rounds. $project is the project's name.

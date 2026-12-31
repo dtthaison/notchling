@@ -805,14 +805,16 @@ fn only_an_orphan_under_our_sandbox_is_swept_wherever_it_runs() {
             &script(to),
         ]));
     };
-    under("(version 1)(allow default)(deny network*)", &ours);
+    let unmarked = home.join(UNMARKED);
+    std::fs::create_dir(&unmarked).unwrap();
     under(
         &format!(
             "(version 1)(allow default)(deny network*)(deny file-read-data (subpath \"{}\"))",
-            home.display()
+            unmarked.display()
         ),
-        &app,
+        &ours,
     );
+    under("(version 1)(allow default)(deny network*)", &app);
     quiet(std::process::Command::new("/bin/sh").args(["-c", &script(&free)]));
     let (ours, app, free) = (pid_in(&ours), pid_in(&app), pid_in(&free));
     super::super::procs::sweep_orphans(since, &[Path::new("/nl-nowhere")], &home);
@@ -830,7 +832,7 @@ fn only_an_orphan_under_our_sandbox_is_swept_wherever_it_runs() {
     );
     assert!(
         app_kept,
-        "a sandboxed app that cannot read the step's temp folder was killed"
+        "another program's sandbox without network was killed"
     );
     assert!(
         free_kept,

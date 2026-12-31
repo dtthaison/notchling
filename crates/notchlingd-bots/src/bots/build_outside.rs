@@ -1,9 +1,11 @@
 use crate::bots_build_budget::BUDGET_PARK_MS;
+use crate::bots_checks_here::{LEFTOVER, NEEDS_NETWORK, SLOW_HERE};
 use crate::github_watch::read::{KEY_DENIED, KEY_HELD, KEY_INVALID, NO_APP, VAULT_OFF};
 use notchling_work::bots::Detail;
 use notchling_work::github::{passes, Error};
 
 pub const OUTSIDE_PARK_MS: i64 = 5 * 60_000;
+pub const SLOW_PARK_MS: i64 = 6 * 60 * 60_000;
 pub const GITHUB_DOWN: &str = "github_down";
 pub const PULL_CLOSED: &str = "pull_closed";
 pub const CHECK_TIMEOUT: &str = "check_timeout";
@@ -26,6 +28,9 @@ pub fn outside(reason: &str) -> Option<Outside> {
         "key_not_released" => (Detail::VaultOff, BUDGET_PARK_MS),
         GITHUB_DOWN | "github_rate" | "git_offline" => (Detail::NeedsNetwork, OUTSIDE_PARK_MS),
         UNSAVED => (Detail::Unsaved, BUDGET_PARK_MS),
+        NEEDS_NETWORK => (Detail::NeedsNetwork, OUTSIDE_PARK_MS),
+        SLOW_HERE => (Detail::SlowHere, SLOW_PARK_MS),
+        LEFTOVER => (Detail::Leftover, BUDGET_PARK_MS),
         "worker_unconfirmed" => (Detail::NoMachine, OUTSIDE_PARK_MS),
         _ => return None,
     };

@@ -7,3 +7,5 @@ bots-checks-this-mac = this Mac
 bots-checks-run-machine = Its checks run on a machine marked for checks
 # Where the Builder's checks will run: no machine is marked and free, so they run on this Mac.
 bots-checks-run-here = Its checks run on this Mac
+# No machine is marked and free, and this Mac can't run the checks either. $tools: the programs it lacks, such as "cargo, git".
+bots-checks-here-lacks = No machine can run these checks. Missing on this Mac: { $tools }

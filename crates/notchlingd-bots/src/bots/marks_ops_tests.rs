@@ -197,7 +197,43 @@ fn the_builder_says_where_its_checks_run() {
     let (r, _) = with_fleet("place-refused", &[]);
     r.install("maintainer", "p");
     r.ops.bind_checks_here(mac_checks("place-refused2", false));
-    assert_eq!(checks_run(&r)["at"], "none");
+    let run = checks_run(&r);
+    assert_eq!(
+        (&run["at"], &run["missing"]),
+        (&json!("none"), &json!(["cargo"]))
+    );
+    assert_eq!(
+        run["text"],
+        "No machine can run these checks. Missing on this Mac: cargo"
+    );
+}
+
+#[test]
+fn an_item_shows_that_this_mac_is_prepared_only_while_it_checks() {
+    use notchling_work::bots::build_state::BuildState;
+    use notchling_work::bots::machine::State;
+    let (r, _) = with_fleet("place-prepares", &[]);
+    r.ops
+        .bind_checks_here(crate::bots_checks_here::tests::preparing(
+            "place-prepares2",
+            "w1",
+        ));
+    let shown = |id: &str, detail: &str| {
+        let mut item = notchling_work::bots::WorkItem::new(id, "p", "bug", "t", 1);
+        item.state = State::Building;
+        item.detail = Some(detail.into());
+        let _ = r.store.insert_item(&item);
+        let build = BuildState {
+            writer_runs: 1,
+            ..BuildState::default()
+        };
+        r.store.save_build_state(id, &build).unwrap();
+        r.ops.progress_json(&item).unwrap().unwrap()["detail"].clone()
+    };
+    assert_eq!(shown("w1", "checking"), "preparing");
+    assert_eq!(shown("w1", "checking_repro"), "preparing");
+    assert_eq!(shown("w1", "fixing"), "fixing");
+    assert_eq!(shown("w2", "checking"), "checking");
 }
 
 #[test]

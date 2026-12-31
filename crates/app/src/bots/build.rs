@@ -8,6 +8,7 @@ use super::reviews::plain;
 
 pub const COMMITS_SHOWN: usize = 12;
 pub const CHECKS_SHOWN: usize = 12;
+const EXCUSED_SHOWN: usize = 20;
 pub const PROTECTED_SHOWN: usize = 10;
 const HEAD_CHARS: usize = 10;
 const SPEC_CHARS: usize = 12;
@@ -21,6 +22,7 @@ pub fn step_word(step: Detail) -> &'static str {
         Detail::Writing => t::bots::board_step_writing(),
         Detail::CheckingRepro => t::bots::board_step_checking_repro(),
         Detail::Checking => t::bots::board_step_checking(),
+        Detail::Preparing => t::bots::board_step_preparing(),
         Detail::Fixing => t::bots::board_step_fixing(),
         Detail::StepUp => t::bots::board_step_step_up(),
         Detail::Reviewing => t::bots::board_step_reviewing(),
@@ -34,6 +36,8 @@ pub fn step_word(step: Detail) -> &'static str {
         Detail::NoMachine => t::bots::board_step_no_machine(),
         Detail::LowDisk => t::bots::board_step_low_disk(),
         Detail::LowMemory => t::bots::board_step_low_memory(),
+        Detail::SlowHere => t::bots::board_step_slow_here(),
+        Detail::Leftover => t::bots::board_step_leftover(),
         Detail::VaultOff => t::bots::board_step_vault_off(),
         Detail::NeedsNetwork => t::bots::board_step_needs_network(),
         Detail::Unsaved => t::bots::board_step_unsaved(),
@@ -69,6 +73,8 @@ pub fn parked_reason(step: Option<Detail>) -> Option<&'static str> {
         Detail::NoMachine => t::bots::room_parked_no_machine(),
         Detail::LowDisk => t::bots::room_parked_low_disk(),
         Detail::LowMemory => t::bots::room_parked_low_memory(),
+        Detail::SlowHere => t::bots::room_parked_slow_here(),
+        Detail::Leftover => t::bots::room_parked_leftover(),
         Detail::VaultOff => t::bots::room_parked_vault_off(),
         Detail::NeedsNetwork => t::bots::room_parked_needs_network(),
         Detail::Unsaved => t::bots::room_parked_unsaved(),
@@ -366,6 +372,20 @@ fn check_lines(proof: &Value, out: &mut Vec<ProofLine>) {
             ),
             ink: result_ink(&result),
         });
+        let named = |key: &str| -> Vec<&str> {
+            let all = check.get(key).and_then(Value::as_array).into_iter();
+            all.flatten()
+                .filter_map(Value::as_str)
+                .take(EXCUSED_SHOWN)
+                .collect()
+        };
+        let (excused, missing) = (named("excused"), named("missing"));
+        if !excused.is_empty() {
+            out.push(muted(t::bots::room_proof_excused(&excused.join(", "))));
+        }
+        if !missing.is_empty() {
+            out.push(muted(t::bots::room_proof_missing(&missing.join(", "))));
+        }
     }
 }
 

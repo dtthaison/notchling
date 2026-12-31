@@ -5,14 +5,15 @@ use std::time::Duration;
 use notchling_engine::text::safe_name;
 use notchling_locale as t;
 use notchling_platform::load::{Load, LoadSampler};
-use notchling_work::bots::check_job::MAX_FILE;
+use notchling_work::bots::check_job::{MAX_FILE, MAX_TIMEOUT_S};
 use notchling_work::bots::check_rows::CheckKey;
 use notchling_work::bots::outputs::OutputStore;
-use notchling_work::bots::proof::{CheckKind, CheckV1, ResultV1};
-use notchling_work::bots::{BotStore, State};
+use notchling_work::bots::proof::{CheckKind, CheckResult, CheckV1, ResultV1};
+use notchling_work::bots::BotStore;
+use notchling_work::checks::bot_box::{end_boxed, make_marks, mark_of, rules};
 use notchling_work::checks::config::{ResolvedSet, Step};
 use notchling_work::checks::runner::{
-    end_leftovers, run_step_until, sandbox_available, RunPlan, StepResult, Verdict, BOT_CHECK,
+    run_step_until, sandbox_available, RunPlan, StepResult, Verdict, BOT_CHECK,
 };
 
 use crate::bots_build_ports::{BuildFailure, CheckRequest, Checks, ChecksResult, Short};
@@ -23,22 +24,52 @@ use crate::bots_verify_repro::real::fence_for;
 use crate::disk::{FreeSpace, Space, Statvfs, GB};
 
 const RUNNER: &str = include_str!("../../../../tools/agents/check_runner.py");
+const RUN_HERE: &str = include_str!("../../../../tools/agents/check_here.py");
+const RUN_HERE_FILE: &str = "check_here.py";
+const RULES_FILE: &str = "box.sb";
 const NICE: &str = "/usr/bin/nice";
 const PYTHON: &str = "/usr/bin/python3";
+const DEVELOPER: [&str; 2] = [
+    "/Applications/Xcode.app/Contents/Developer",
+    "/Library/Developer/CommandLineTools",
+];
+const PREFIXES: [&str; 2] = ["/opt/homebrew", "/usr/local"];
+const MADE_WITH: [&str; 3] = ["git", "python3", "clang"];
 const MIN_FREE_GB: u64 = 30;
 const MEMORY_FULL_PCT: u64 = 85;
-const DAY_MS: i64 = 86_400_000;
+const WARM_KEPT_MS: i64 = 7 * 86_400_000;
+const WARM_KEPT: usize = 2;
+const FETCH_S: u64 = 1_800;
+const WARM_S: u64 = 3_600;
+const STAGE_S: u64 = 600;
+const SLOW_TIMES: u64 = 3;
+const LATE: i32 = 3;
 const TIDY_EVERY_MS: i64 = 10 * 60_000;
 const SLOT_POLL: Duration = Duration::from_millis(250);
 const LOCKS_KEPT: usize = 2;
-const SINCE: &str = "since";
+const WARM_FILE: &str = "made.json";
+pub const NEEDS_NETWORK: &str = "needs_network";
+pub const SLOW_HERE: &str = "check_slow_here";
+pub const LEFTOVER: &str = "check_leftover";
+const TIMED_OUT: &str = "check_timeout";
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     Fetch,
+    Warm,
     Check,
+}
+
+impl Phase {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Fetch => "fetch",
+            Self::Warm => "warm",
+            Self::Check => "check",
+        }
+    }
 }
 
 pub struct HereRun<'a> {
@@ -50,8 +81,9 @@ pub struct HereRun<'a> {
 }
 
 pub trait Sandbox: Send + Sync {
-    fn ready(&self) -> bool;
+    fn missing(&self) -> Vec<&'static str>;
     fn run(&self, run: &HereRun<'_>, stop: &dyn Fn() -> bool) -> StepResult;
+    fn end_left(&self, root: &Path) -> usize;
 }
 
 pub trait Room: Send + Sync {
@@ -86,11 +118,7 @@ fn named(path: &Path) -> &str {
     path.file_name().and_then(|n| n.to_str()).unwrap_or("")
 }
 
-pub(crate) fn fence(home: &Path, data: &Path, root: &Path, phase: Phase) -> Vec<PathBuf> {
-    let tools: &[&str] = match phase {
-        Phase::Fetch => &["bin", "registry", "git"],
-        Phase::Check => &["bin"],
-    };
+pub(crate) fn fence(home: &Path, data: &Path, root: &Path) -> Vec<PathBuf> {
     let shut = |dir: &Path, open: &[&str]| -> Vec<PathBuf> {
         entries(dir)
             .into_iter()
@@ -99,10 +127,15 @@ pub(crate) fn fence(home: &Path, data: &Path, root: &Path, phase: Phase) -> Vec<
     };
     let mut deny = fence_for(home, data);
     deny.extend(shut(home, &[".cargo", ".rustup"]));
-    deny.extend(shut(&home.join(".cargo"), tools));
+    deny.extend(shut(&home.join(".cargo"), &["bin", "registry", "git"]));
     deny.sort();
     deny.dedup();
     deny
+}
+
+pub(crate) fn lacking(programs: &[&'static str], roots: &[PathBuf]) -> Vec<&'static str> {
+    let there = |program: &str| roots.iter().any(|r| r.join("bin").join(program).is_file());
+    programs.iter().filter(|p| !there(p)).copied().collect()
 }
 
 pub struct MacSandbox {
@@ -116,7 +149,8 @@ impl MacSandbox {
         MacSandbox { home, data, root }
     }
 
-    fn start(&self, run: &HereRun<'_>, sandbox: bool, stop: &dyn Fn() -> bool) -> StepResult {
+    fn start(&self, run: &HereRun<'_>, stop: &dyn Fn() -> bool) -> StepResult {
+        let fetches = run.phase == Phase::Fetch;
         let set = ResolvedSet {
             name: BOT_CHECK.into(),
             budget_seconds: run.limit.as_secs(),
@@ -128,7 +162,7 @@ impl MacSandbox {
                 machines: None,
             }],
             env_pass: Vec::new(),
-            network: run.phase == Phase::Fetch,
+            network: fetches,
             loopback: false,
             writes: Vec::new(),
             scripts: Default::default(),
@@ -139,21 +173,37 @@ impl MacSandbox {
             project: run.folder.to_path_buf(),
             temp: run.folder.join("tmp"),
             home: None,
-            sandbox,
-            deny: fence(&self.home, &self.data, &root, run.phase),
+            sandbox: fetches,
+            deny: fence(&self.home, &self.data, &root),
             build: None,
         };
-        run_step_until(&set, 0, &plan, &run.writes, run.limit, &|_| None, stop)
+        let done = run_step_until(&set, 0, &plan, &run.writes, run.limit, &|_| None, stop);
+        if !fetches {
+            end_boxed(&root);
+        }
+        done
     }
 }
 
 impl Sandbox for MacSandbox {
-    fn ready(&self) -> bool {
-        sandbox_available() && Path::new(PYTHON).is_file()
+    fn missing(&self) -> Vec<&'static str> {
+        let developer = DEVELOPER.map(|d| Path::new(d).join("usr"));
+        let mut cargo = vec![self.home.join(".cargo")];
+        cargo.extend(PREFIXES.map(PathBuf::from));
+        let mut missing = lacking(&["cargo"], &cargo);
+        missing.extend(lacking(&MADE_WITH, &developer));
+        if !sandbox_available() {
+            missing.push("sandbox-exec");
+        }
+        missing
     }
 
     fn run(&self, run: &HereRun<'_>, stop: &dyn Fn() -> bool) -> StepResult {
-        self.start(run, true, stop)
+        self.start(run, stop)
+    }
+
+    fn end_left(&self, root: &Path) -> usize {
+        end_boxed(root)
     }
 }
 
@@ -172,6 +222,7 @@ pub struct MacChecks {
     parts: HereParts,
     busy: Mutex<bool>,
     freed: Condvar,
+    preparing: Mutex<Option<String>>,
 }
 
 struct Slot<'a>(&'a MacChecks);
@@ -185,10 +236,51 @@ impl Drop for Slot<'_> {
 
 struct Job(PathBuf);
 
+impl Job {
+    fn new(root: &Path) -> Result<Job, BuildFailure> {
+        let jobs = root.join("jobs");
+        std::fs::create_dir_all(&jobs).map_err(scratch)?;
+        let name = notchling_engine::bridge::net::crypto::uuid_v4().map_err(scratch)?;
+        let folder = jobs.join(name);
+        std::fs::create_dir(&folder).map_err(scratch)?;
+        Ok(Job(folder))
+    }
+}
+
 impl Drop for Job {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = remove_tree(&self.0);
     }
+}
+
+#[cfg(unix)]
+fn remove_tree(path: &Path) -> std::io::Result<()> {
+    notchling_work::checks::clear::remove_tree(path)
+}
+
+#[cfg(not(unix))]
+fn remove_tree(path: &Path) -> std::io::Result<()> {
+    std::fs::remove_dir_all(path)
+}
+
+fn made_ms(file: &Path) -> Option<i64> {
+    let made = std::fs::symlink_metadata(file).ok()?.modified().ok()?;
+    let since = made.duration_since(std::time::UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_millis()).ok()
+}
+
+fn keep_newest(folder: &Path, file: &str, most: usize, oldest: i64) -> bool {
+    let (mut whole, mut drop) = (Vec::new(), Vec::new());
+    for dir in entries(folder) {
+        match made_ms(&dir.join(file)) {
+            Some(made) if made > oldest && !named(&dir).starts_with('.') => whole.push((made, dir)),
+            _ => drop.push(dir),
+        }
+    }
+    whole.sort_by_key(|(made, _)| std::cmp::Reverse(*made));
+    drop.extend(whole.into_iter().skip(most).map(|(_, dir)| dir));
+    let failed = drop.iter().filter(|dir| remove_tree(dir).is_err());
+    failed.count() == 0
 }
 
 fn scratch<E>(_: E) -> BuildFailure {
@@ -228,11 +320,24 @@ impl MacChecks {
             parts,
             busy: Mutex::new(false),
             freed: Condvar::new(),
+            preparing: Mutex::new(None),
         })
     }
 
     pub fn ready(&self) -> bool {
-        self.parts.sandbox.ready()
+        self.missing().is_empty()
+    }
+
+    pub fn missing(&self) -> Vec<&'static str> {
+        self.parts.sandbox.missing()
+    }
+
+    pub(crate) fn prepares(&self, item: &str) -> bool {
+        self.preparing().as_deref() == Some(item)
+    }
+
+    fn preparing(&self) -> MutexGuard<'_, Option<String>> {
+        self.preparing.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn busy(&self) -> MutexGuard<'_, bool> {
@@ -267,68 +372,57 @@ impl MacChecks {
         self.clean(now);
     }
 
-    fn ended(&self, item: &str) -> bool {
-        match self.parts.store.get_item(item) {
-            Ok(Some(item)) => matches!(item.state, State::Done | State::Closed | State::Stuck),
-            Ok(None) => true,
-            Err(_) => false,
-        }
-    }
-
-    fn clean(&self, now: i64) {
+    fn clean(&self, now: i64) -> bool {
         let root = &self.parts.root;
         if !root.is_dir() {
-            return;
+            return true;
         }
-        end_leftovers(root);
-        for job in entries(&root.join("jobs")) {
-            let _ = std::fs::remove_dir_all(job);
+        let mut gone = self.parts.sandbox.end_left(root) == 0;
+        let old_build = root.join("build");
+        for left in entries(&root.join("jobs")).into_iter().chain([old_build]) {
+            gone &= remove_tree(&left).is_ok();
         }
-        for build in entries(&root.join("build")) {
-            let since = std::fs::read_to_string(build.join(SINCE))
-                .ok()
-                .and_then(|text| text.trim().parse::<i64>().ok());
-            let old = since.is_none_or(|at| now.saturating_sub(at) >= DAY_MS);
-            if old || self.ended(named(&build)) {
-                let _ = std::fs::remove_dir_all(build);
-            }
-        }
-        let mut locks: Vec<_> = entries(&root.join("cache"))
-            .into_iter()
-            .map(|dir| {
-                let made = std::fs::metadata(dir.join("locks.json")).and_then(|m| m.modified());
-                (made.ok(), dir)
-            })
-            .collect();
-        locks.sort_by_key(|(made, _)| std::cmp::Reverse(*made));
-        for (n, (made, dir)) in locks.into_iter().enumerate() {
-            if n >= LOCKS_KEPT || made.is_none() {
-                let _ = std::fs::remove_dir_all(dir);
-            }
-        }
+        gone &= keep_newest(
+            &root.join("warm"),
+            WARM_FILE,
+            WARM_KEPT,
+            now.saturating_sub(WARM_KEPT_MS),
+        );
+        gone & keep_newest(&root.join("cache"), "locks.json", LOCKS_KEPT, i64::MIN)
     }
 
-    fn argv(&self, folder: &Path, cache: &Path, build: &Path, phase: Phase) -> Vec<String> {
+    fn short(&self, root: &Path) -> Option<Short> {
+        let short = self.parts.room.short(root)?;
+        let warm = root.join("warm");
+        if short != Short::Disk || entries(&warm).is_empty() {
+            return Some(short);
+        }
+        for built in entries(&warm) {
+            let _ = remove_tree(&built);
+        }
+        self.parts.room.short(root)
+    }
+
+    fn argv(&self, job: &Path, root: &Path, phase: Phase) -> Vec<String> {
         let half = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1));
         let mut argv: Vec<String> = [NICE, "-n", "10", PYTHON, "-I"]
             .iter()
             .map(|a| a.to_string())
             .collect();
-        let home = &self.parts.home;
-        argv.push(folder.join("runner.py").to_string_lossy().into_owned());
+        argv.push(job.join(RUN_HERE_FILE).to_string_lossy().into_owned());
+        argv.push(phase.word().to_string());
         for (flag, path) in [
-            ("--here", folder),
-            ("--cache", cache),
-            ("--build", build),
-            ("--home", home),
+            ("--job", job.to_path_buf()),
+            ("--cache", root.join("cache")),
+            ("--warm", root.join("warm")),
+            ("--home", self.parts.home.clone()),
+            ("--box", job.join(RULES_FILE)),
+            ("--mark", mark_of(root)),
         ] {
             argv.extend([flag.to_string(), path.to_string_lossy().into_owned()]);
         }
         argv.extend(["--jobs".into(), half.to_string()]);
         argv.extend(["--parent".into(), std::process::id().to_string()]);
-        if phase == Phase::Fetch {
-            argv.push("--fetch".into());
-        }
         argv
     }
 
@@ -339,11 +433,13 @@ impl MacChecks {
         job: &Path,
     ) -> Result<(), BuildFailure> {
         for made in ["out", "tmp"] {
-            std::fs::create_dir_all(job.join(made)).map_err(scratch)?;
+            std::fs::create_dir(job.join(made)).map_err(scratch)?;
         }
         let text = serde_json::to_vec(manifest).map_err(scratch)?;
         std::fs::write(job.join("check.json"), text).map_err(scratch)?;
-        std::fs::write(job.join("runner.py"), RUNNER).map_err(scratch)?;
+        std::fs::write(job.join("check_runner.py"), RUNNER).map_err(scratch)?;
+        std::fs::write(job.join(RUN_HERE_FILE), RUN_HERE).map_err(scratch)?;
+        std::fs::write(job.join(RULES_FILE), rules()).map_err(scratch)?;
         self.parts
             .bundler
             .bundle(
@@ -356,60 +452,75 @@ impl MacChecks {
             .map_err(failure)
     }
 
-    fn build_folder(&self, root: &Path, item: &str) -> std::io::Result<PathBuf> {
-        let own = root.join("build").join(item);
-        let build = own.join("target");
-        std::fs::create_dir_all(&build)?;
-        if !own.join(SINCE).exists() {
-            std::fs::write(own.join(SINCE), (self.parts.now)().to_string())?;
+    fn step(
+        &self,
+        phase: Phase,
+        job: &Job,
+        root: &Path,
+        limit_s: u64,
+        cancel: &CancelToken,
+    ) -> StepResult {
+        let run = HereRun {
+            phase,
+            folder: &job.0,
+            argv: self.argv(&job.0, root, phase),
+            writes: match phase {
+                Phase::Fetch => vec![root.join("cache")],
+                Phase::Warm | Phase::Check => Vec::new(),
+            },
+            limit: Duration::from_secs(limit_s + WAIT_GRACE_S),
+        };
+        self.parts.sandbox.run(&run, &|| cancel.is_cancelled())
+    }
+
+    fn prepare(&self, job: &Job, root: &Path, cancel: &CancelToken) -> Result<(), BuildFailure> {
+        let fetched = self.step(Phase::Fetch, job, root, FETCH_S, cancel);
+        if fetched.verdict != Verdict::Pass {
+            return Err(failure(NEEDS_NETWORK));
         }
-        Ok(build)
+        let warmed = self.step(Phase::Warm, job, root, WARM_S + 2 * STAGE_S, cancel);
+        if warmed.verdict == Verdict::Timeout || warmed.exit == Some(LATE) {
+            return Err(failure(SLOW_HERE));
+        }
+        Ok(())
     }
 
     fn run_in(
         &self,
         request: &CheckRequest,
         root: &Path,
+        timeout_s: u64,
         cancel: &CancelToken,
     ) -> Result<Option<(ResultV1, Vec<String>)>, BuildFailure> {
         let mut manifest = request.manifest.clone();
+        manifest.timeout_s = timeout_s;
         manifest.lock = self
             .parts
             .bundler
             .locks(&request.clone, &manifest.sha)
             .map_err(failure)?;
-        let job = Job(root.join("jobs").join(&manifest.job));
+        for made in ["cache", "warm"] {
+            std::fs::create_dir_all(root.join(made)).map_err(scratch)?;
+        }
+        make_marks(root).map_err(scratch)?;
+        let job = Job::new(root)?;
         self.stage(request, &manifest, &job.0)?;
-        let build = self
-            .build_folder(root, &request.item.item)
-            .map_err(scratch)?;
-        let cache = root.join("cache");
-        std::fs::create_dir_all(&cache).map_err(scratch)?;
-        let stop = || cancel.is_cancelled();
-        let step = |phase, writes: &Path, limit| {
-            let run = HereRun {
-                phase,
-                folder: &job.0,
-                argv: self.argv(&job.0, &cache, &build, phase),
-                writes: vec![writes.to_path_buf()],
-                limit: Duration::from_secs(limit),
-            };
-            self.parts.sandbox.run(&run, &stop)
-        };
-        let fetched = step(Phase::Fetch, &cache, manifest.timeout_s);
+        *self.preparing() = Some(request.item.item.clone());
+        let prepared = self.prepare(&job, root, cancel);
+        *self.preparing() = None;
         if cancel.is_cancelled() {
             return Ok(None);
         }
-        if fetched.verdict != Verdict::Pass {
-            std::fs::write(job.0.join("fetch.log"), &fetched.output).map_err(scratch)?;
-        }
-        let ran = step(Phase::Check, &build, manifest.timeout_s + WAIT_GRACE_S);
+        prepared?;
+        let kinds = manifest.kinds.len() as u64;
+        let most = (kinds + 2) * (timeout_s + STAGE_S) + STAGE_S;
+        let ran = self.step(Phase::Check, &job, root, most, cancel);
         if cancel.is_cancelled() {
             return Ok(None);
         }
         match ran.verdict {
             Verdict::Pass => {}
-            Verdict::Timeout => return Err(failure("check_timeout")),
+            Verdict::Timeout => return Err(failure(TIMED_OUT)),
             _ => return Err(failure("runner_failed")),
         }
         let result: ResultV1 = ran
@@ -421,6 +532,13 @@ impl MacChecks {
         result
             .validate_for(&manifest)
             .map_err(|_| failure("bad_result"))?;
+        if result
+            .steps
+            .iter()
+            .any(|step| step.result == CheckResult::Timeout)
+        {
+            return Err(failure(TIMED_OUT));
+        }
         let logs = logs_of(&result)
             .into_iter()
             .map(|name| read_out(&job.0.join("out"), &name).map(|bytes| (name, bytes)))
@@ -434,6 +552,27 @@ impl MacChecks {
         .logs(request, &manifest, &result, logs)
         .map_err(|_| failure("check_failed"))?;
         Ok(Some((result, ids)))
+    }
+
+    fn run_twice(
+        &self,
+        request: &CheckRequest,
+        root: &Path,
+        cancel: &CancelToken,
+    ) -> Result<Option<(ResultV1, Vec<String>)>, BuildFailure> {
+        let first = self.run_in(request, root, request.manifest.timeout_s, cancel);
+        match first {
+            Err(late) if late.reason == TIMED_OUT => {}
+            done => return done,
+        }
+        if !self.clean((self.parts.now)()) {
+            return Err(failure(LEFTOVER));
+        }
+        let longer = (request.manifest.timeout_s * SLOW_TIMES).min(MAX_TIMEOUT_S);
+        match self.run_in(request, root, longer, cancel) {
+            Err(late) if late.reason == TIMED_OUT => Err(failure(SLOW_HERE)),
+            done => done,
+        }
     }
 
     fn run_check(
@@ -454,9 +593,14 @@ impl MacChecks {
             return Ok(ChecksResult::Lost);
         };
         std::fs::create_dir_all(&self.parts.root).map_err(scratch)?;
-        self.clean((self.parts.now)());
+        if self.parts.root.is_symlink() {
+            return Err(failure("scratch_failed"));
+        }
+        if !self.clean((self.parts.now)()) {
+            return Err(failure(LEFTOVER));
+        }
         let root = std::fs::canonicalize(&self.parts.root).map_err(scratch)?;
-        if let Some(short) = self.parts.room.short(&root) {
+        if let Some(short) = self.short(&root) {
             return Ok(ChecksResult::Short(short));
         }
         let place = t::bots::checks_this_mac();
@@ -478,7 +622,7 @@ impl MacChecks {
             return Ok(ChecksResult::NoMachine);
         }
         let _ = store.set_checks_running(key.organization, &manifest.job);
-        let ran = self.run_in(request, &root, cancel);
+        let ran = self.run_twice(request, &root, cancel);
         let now = (self.parts.now)();
         let ended = |state: &'static str| {
             store
@@ -499,7 +643,7 @@ impl MacChecks {
                 Ok(ChecksResult::Lost)
             }
             Err(failed) => {
-                ended(if failed.reason == "check_timeout" {
+                ended(if failed.reason == SLOW_HERE {
                     "timeout"
                 } else {
                     "failed"

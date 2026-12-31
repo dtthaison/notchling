@@ -20,11 +20,12 @@ pub(crate) enum ChecksAt {
 }
 
 impl ChecksAt {
-    pub fn words(self) -> &'static str {
+    pub fn words(self, missing: &[&str]) -> String {
         match self {
-            Self::Machine => t::bots::checks_run_machine(),
-            Self::ThisMac => t::bots::checks_run_here(),
-            Self::None => t::bots::checks_no_machine(),
+            Self::Machine => t::bots::checks_run_machine().to_string(),
+            Self::ThisMac => t::bots::checks_run_here().to_string(),
+            Self::None if missing.is_empty() => t::bots::checks_no_machine().to_string(),
+            Self::None => t::bots::checks_here_lacks(&missing.join(", ")),
         }
     }
 }
@@ -48,6 +49,16 @@ impl BotsOps {
 
     pub(crate) fn checks_run_here(&self) -> bool {
         self.place.here.get().is_some_and(|here| here.ready())
+    }
+
+    pub(crate) fn prepares_here(&self, item: &str) -> bool {
+        let here = self.place.here.get();
+        here.is_some_and(|here| here.prepares(item))
+    }
+
+    pub(crate) fn checks_lack(&self, at: ChecksAt) -> Vec<&'static str> {
+        let here = self.place.here.get().filter(|_| at == ChecksAt::None);
+        here.map(|here| here.missing()).unwrap_or_default()
     }
 
     pub(crate) fn checks_at(&self, organization: &str) -> Result<ChecksAt, ApiError> {

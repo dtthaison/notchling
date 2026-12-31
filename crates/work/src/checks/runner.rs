@@ -187,18 +187,11 @@ pub fn write_targets(
     Ok(out)
 }
 
+pub const UNMARKED: &str = ".notchling-unmarked";
+const REFUSES_UNMARKED: &str =
+    "\n(deny file-read-data file-write* (subpath (param \"UNMARKED\")))\n";
 pub const REPRO_FETCH: &str = "repro-fetch";
 pub const BOT_CHECK: &str = "bot-check";
-
-pub fn end_leftovers(root: &Path) -> usize {
-    #[cfg(unix)]
-    return super::procs::sweep_with((0, 0), &[root], &|_| false);
-    #[cfg(not(unix))]
-    {
-        let _ = root;
-        0
-    }
-}
 
 fn is_repro(name: &str) -> bool {
     name == "repro" || name == REPRO_FETCH
@@ -568,6 +561,8 @@ pub fn command(
             .arg("-D")
             .arg(format!("TEMP={}", temp.display()))
             .arg("-D")
+            .arg(format!("UNMARKED={}", temp.join(UNMARKED).display()))
+            .arg("-D")
             .arg(format!("GIT={}", project.join(".git").display()))
             .arg("-D")
             .arg(format!(
@@ -585,7 +580,7 @@ pub fn command(
         } else {
             net_profile(writes.len(), plan.deny.len(), Net::of(set))
         };
-        cmd.arg("-p").arg(policy);
+        cmd.arg("-p").arg(policy + REFUSES_UNMARKED);
         cmd.args(argv);
         cmd
     } else {
@@ -770,6 +765,10 @@ pub fn run_step_until(
             }
         }
     }
+    let tracking = is_repro(&set.name) || set.name == BOT_CHECK;
+    if tracking && plan.sandbox && std::fs::create_dir_all(plan.temp.join(UNMARKED)).is_err() {
+        return done(Verdict::Error, None, String::new(), false);
+    }
     #[cfg(unix)]
     let since = super::procs::now();
     let mut child = match cmd.spawn() {
@@ -793,8 +792,6 @@ pub fn run_step_until(
     let mut seen = super::procs::Tracker::default();
     #[cfg(unix)]
     let mut scanned = Instant::now();
-    #[cfg(unix)]
-    let tracking = is_repro(&set.name) || set.name == BOT_CHECK;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),

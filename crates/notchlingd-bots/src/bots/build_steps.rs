@@ -4,9 +4,9 @@ use crate::bots_build_gates::{scope_gate, Gate0};
 use crate::bots_build_notices::Told;
 use crate::bots_build_outside::{lasting, CHECK_TIMEOUT, TOO_LARGE, UNSAVED};
 use crate::bots_build_ports::{
-    BuildItem, CheckKind, CheckLock, CheckRequest, CheckResult, CheckTest, CheckV1, ChecksResult,
-    ModelPick, PublishAction, PublishRequest, PublishResult, Short, StepReviewRequest, WriteCtl,
-    WriteRequest,
+    BuildItem, CheckKind, CheckLock, CheckRequest, CheckResult, CheckStep, CheckTest, CheckV1,
+    ChecksResult, ModelPick, PublishAction, PublishRequest, PublishResult, Short,
+    StepReviewRequest, WriteCtl, WriteRequest,
 };
 use crate::bots_checks::LOG_KIND;
 use crate::bots_recipe::RecipeOutcome;
@@ -475,6 +475,8 @@ impl Flow {
             },
             ms: result.steps.iter().map(|s| s.ms).sum(),
             log: log_of("repro_branch"),
+            excused: Vec::new(),
+            missing: Vec::new(),
         });
         self.save_proof();
         if repro.main != CheckResult::Fail {
@@ -534,6 +536,12 @@ impl Flow {
                 .steps
                 .iter()
                 .find(|s| matches!(s.result, CheckResult::Fail | CheckResult::Timeout));
+            for earlier in &mut self.proof.checks {
+                earlier.excused.clear();
+            }
+            let all = |names: fn(&CheckStep) -> &Vec<String>| {
+                result.steps.iter().flat_map(names).cloned().collect()
+            };
             self.proof.checks.push(ProofCheck {
                 kind,
                 node,
@@ -543,6 +551,8 @@ impl Flow {
                     .or(result.steps.last())
                     .map(|s| s.log.clone())
                     .unwrap_or_default(),
+                excused: all(|step| &step.excused),
+                missing: all(|step| &step.missing),
             });
             self.save_proof();
             if let Some(step) = failing {

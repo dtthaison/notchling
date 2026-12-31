@@ -51,7 +51,18 @@ fn word<T: serde::Serialize>(value: &T) -> String {
 pub fn checks_summary(checks: &[ProofCheck]) -> String {
     checks
         .iter()
-        .map(|c| format!("{} {} on {}", word(&c.kind), word(&c.result), c.node))
+        .map(|c| {
+            let mut line = format!("{} {} on {}", word(&c.kind), word(&c.result), c.node);
+            for (names, says) in [
+                (&c.excused, "also fail without the change"),
+                (&c.missing, "not on that machine, so not run"),
+            ] {
+                if !names.is_empty() {
+                    line.push_str(&format!("; {says}: {}", names.join(", ")));
+                }
+            }
+            line
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }

@@ -312,6 +312,8 @@ pub(crate) fn failure(reason: &'static str) -> BuildFailure {
     BuildFailure { reason }
 }
 
+const EXCUSED: &str = "passed_excused";
+
 fn state_of(result: CheckResult) -> &'static str {
     match result {
         CheckResult::Pass => "passed",
@@ -401,7 +403,10 @@ pub(crate) fn keep_result(
             .steps
             .iter()
             .find(|s| s.name == kind.as_str())
-            .map_or("failed", |s| state_of(s.result))
+            .map_or("failed", |s| match state_of(s.result) {
+                "passed" if !s.excused.is_empty() => EXCUSED,
+                state => state,
+            })
     };
     store
         .finish_checks(key, job, pass, &result.steps, ids, now)

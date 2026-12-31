@@ -4,7 +4,7 @@ use crate::bots_build_gates::SpecView;
 use crate::bots_ops::{bad, store_error, BotsOps};
 use notchling_engine::forge::links;
 use notchling_local_api::{ApiError, Caller};
-use notchling_work::bots::machine::{Ask, State};
+use notchling_work::bots::machine::{Ask, Detail, State};
 use notchling_work::bots::outputs::OutputQuery;
 use notchling_work::bots::progress::progress_of;
 use notchling_work::bots::proof::{ProofV1, PullRequest};
@@ -63,7 +63,14 @@ impl BotsOps {
             _ => None,
         };
         let checks = proof.map(|p| p.checks).unwrap_or_default();
-        let progress = progress_of(item, &build, pr, &checks);
+        let mut progress = progress_of(item, &build, pr, &checks);
+        let checking = matches!(
+            progress.detail,
+            Some(Detail::Checking | Detail::CheckingRepro)
+        );
+        if checking && self.prepares_here(&item.id) {
+            progress.detail = Some(Detail::Preparing);
+        }
         Ok(serde_json::to_value(progress).ok())
     }
 }

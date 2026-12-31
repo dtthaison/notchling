@@ -106,6 +106,8 @@ fn parked_detail(detail: Detail) -> &'static str {
         Detail::NoMachine => t::bots::build_parked_no_machine(),
         Detail::LowDisk => t::bots::build_parked_low_disk(),
         Detail::LowMemory => t::bots::build_parked_low_memory(),
+        Detail::SlowHere => t::bots::build_parked_slow_here(),
+        Detail::Leftover => t::bots::build_parked_leftover(),
         Detail::Unsaved => t::bots::build_parked_unsaved(),
         _ => t::bots::build_parked_detail(),
     }
@@ -186,11 +188,13 @@ mod tests {
             Detail::NoMachine,
             Detail::LowDisk,
             Detail::LowMemory,
+            Detail::SlowHere,
+            Detail::Leftover,
             Detail::Unsaved,
         ]
         .map(|d| notice_item(&item, Told::Parked(d), 1).detail)
         .into();
-        assert_eq!(said.len(), 7, "{said:?}");
+        assert_eq!(said.len(), 9, "{said:?}");
     }
 
     #[test]

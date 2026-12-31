@@ -3116,6 +3116,12 @@ abstract class AppL10n {
   /// **'Fixing'**
   String get phoneBotsStepFixing;
 
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'An earlier check left files behind on the Mac'**
+  String get phoneBotsStepLeftover;
+
   /// The step of an item parked because its limit was reached.
   ///
   /// In en, this message translates to:
@@ -3151,6 +3157,12 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Something else happened'**
   String get phoneBotsStepOther;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing the Mac'**
+  String get phoneBotsStepPreparing;
 
   /// The step a build item is at, on its row and in its room.
   ///
@@ -3229,6 +3241,12 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Routine took too long and was stopped'**
   String get phoneBotsStepRoutineTimedOut;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'The checks take too long on the Mac'**
+  String get phoneBotsStepSlowHere;
 
   /// The step a build item is at, on its row and in its room.
   ///

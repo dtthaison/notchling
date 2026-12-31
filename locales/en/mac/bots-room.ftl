@@ -139,6 +139,10 @@ bots-room-parked-no-machine = no machine can run its checks
 bots-room-parked-low-disk = this Mac has less than 30 GB free for its checks
 # Why an item is parked: this Mac would run its checks and has too little free memory.
 bots-room-parked-low-memory = this Mac is short of memory for its checks
+# Why an item is parked: its checks ran on this Mac and were stopped twice because they took too long.
+bots-room-parked-slow-here = its checks take too long on this Mac
+# Why an item is parked: files of an earlier check on this Mac cannot be removed, so no new check starts.
+bots-room-parked-leftover = files of an earlier check on this Mac can't be removed
 # Why an item is parked: the vault is off, or the key for GitHub was not allowed yet.
 bots-room-parked-vault-off = the vault is off or its key is not allowed yet
 # Why an item is parked: GitHub or the network cannot be reached now.
@@ -208,6 +212,10 @@ bots-room-proof-role-ci-fix = CI fix
 bots-room-proof-repro = The test on main: { $main }. On the branch: { $branch }.
 # A check's result line. $kind is the kind of check, $node is the machine, $time is a short time.
 bots-room-proof-check = { $kind } on { $node }, { $time }
+# Under a check's result line: tests that fail the same way on main, so they did not fail the check. $tests is a list of test names.
+bots-room-proof-excused = Also fail without this change: { $tests }
+# Under a check's result line: a tool the machine does not have, so its part of the check did not run. $tools is a list of tool names.
+bots-room-proof-missing = Ran without { $tools }
 # The zone check of a change. $result is its result.
 bots-room-proof-zone = Zone: { $result }
 # The protected files a change touches. $files is a list of paths.

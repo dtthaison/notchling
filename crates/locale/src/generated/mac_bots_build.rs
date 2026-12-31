@@ -47,6 +47,18 @@ pub mod words {
             BUILD_PARKED_LOW_MEMORY.get()
         }
 
+        pub const BUILD_PARKED_SLOW_HERE: Text = Text(0x310f45d3);
+
+        pub fn build_parked_slow_here() -> &'static str {
+            BUILD_PARKED_SLOW_HERE.get()
+        }
+
+        pub const BUILD_PARKED_LEFTOVER: Text = Text(0x45349b78);
+
+        pub fn build_parked_leftover() -> &'static str {
+            BUILD_PARKED_LEFTOVER.get()
+        }
+
         pub const BUILD_PARKED_UNSAVED: Text = Text(0x77af197f);
 
         pub fn build_parked_unsaved() -> &'static str {
@@ -174,6 +186,8 @@ pub(super) const MODULE: Module = Module {
         ("bots-build-parked-no-machine", Body::Plain("No machine could run its checks. It tries again by itself.")),
         ("bots-build-parked-low-disk", Body::Plain("This Mac has less than 30 GB free, so its checks did not start. It tries again by itself.")),
         ("bots-build-parked-low-memory", Body::Plain("This Mac is short of memory, so its checks did not start. It tries again by itself.")),
+        ("bots-build-parked-slow-here", Body::Plain("Its checks took too long on this Mac and were stopped. It tries again by itself. A machine marked for checks is faster.")),
+        ("bots-build-parked-leftover", Body::Plain("Files of an earlier check on this Mac can't be removed, so no new check starts. It tries again by itself.")),
         ("bots-build-parked-unsaved", Body::Plain("It couldn't save its progress, so it started no new run. Free some disk space. It tries again by itself.")),
         ("bots-build-stuck-title", Body::Parts(&[Part::Lit("The Builder is stuck on an item in "), Part::Str(0)])),
         ("bots-build-stuck-detail", Body::Plain("It could not finish after its tries. Read in Bots what failed. To try again, take the label notchling:stuck off the issue, then remove and add notchling:queued.")),

@@ -1,5 +1,20 @@
 use super::*;
 
+#[test]
+fn the_pull_request_text_names_the_excused_tests_and_has_room_for_the_most() {
+    let mut proof = proof();
+    let mut check = serde_json::json!({"kind": "full", "node": "this Mac", "result": "pass",
+        "ms": 1, "log": "x", "excused": ["net::port"], "missing": ["cargo-deny"]});
+    proof.checks = vec![serde_json::from_value(check.clone()).expect("check")];
+    let body = text::draft_body(&proof, None).expect("body");
+    for part in ["excused", "net::port", "cargo-deny"] {
+        assert!(body.contains(part), "{part}");
+    }
+    check["excused"] = serde_json::json!(vec!["p".repeat(60); 400]);
+    proof.checks = vec![serde_json::from_value(check).expect("check")];
+    assert!(text::draft_body(&proof, None).is_ok());
+}
+
 fn push_of(rig: &Rig, index: u32, sha: &'static str) {
     rig.run(Some(index), Action::Push(Head { sha, ..head() }))
         .expect("pushed");

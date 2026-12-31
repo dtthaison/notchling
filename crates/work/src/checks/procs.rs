@@ -17,6 +17,10 @@ pub fn now() -> (u64, u64) {
     (since.as_secs(), u64::from(since.subsec_micros()))
 }
 
+pub fn ours(ident: Ident) -> bool {
+    ident.uid == mine()
+}
+
 fn mine() -> u32 {
     unsafe { libc::geteuid() }
 }
@@ -256,17 +260,20 @@ pub fn sandbox_denies_network(pid: u32) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-pub fn sandbox_reads(pid: u32, folder: &Path) -> bool {
-    let Ok(path) = std::ffi::CString::new(folder.as_os_str().as_encoded_bytes()) else {
-        return false;
-    };
-    unsafe {
+fn may_read(pid: u32, folder: &Path) -> Option<bool> {
+    let path = std::ffi::CString::new(folder.as_os_str().as_encoded_bytes()).ok()?;
+    let answer = unsafe {
         sandbox_check(
             pid as libc::pid_t,
             c"file-read-data".as_ptr(),
             FILTER_PATH,
             path.as_ptr(),
-        ) == 0
+        )
+    };
+    match answer {
+        0 => Some(true),
+        1 => Some(false),
+        _ => None,
     }
 }
 
@@ -276,12 +283,25 @@ pub fn sandbox_denies_network(_pid: u32) -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn sandbox_reads(_pid: u32, _folder: &Path) -> bool {
-    false
+fn may_read(_pid: u32, _folder: &Path) -> Option<bool> {
+    None
+}
+
+pub fn marked(pid: u32, mark: &Path, unmarked: &Path) -> bool {
+    let real = |folder: &Path| {
+        std::fs::symlink_metadata(folder).is_ok_and(|m| m.is_dir())
+            && may_read(std::process::id(), folder) == Some(true)
+    };
+    let can_tell = || real(mark) && real(unmarked);
+    sandbox_denies_network(pid)
+        && can_tell()
+        && may_read(pid, mark) == Some(true)
+        && may_read(pid, unmarked) == Some(false)
+        && can_tell()
 }
 
 pub fn our_sandbox(pid: u32, temp: &Path) -> bool {
-    sandbox_denies_network(pid) && sandbox_reads(pid, temp)
+    marked(pid, temp, &temp.join(super::runner::UNMARKED))
 }
 
 pub fn sweep_orphans(since: (u64, u64), roots: &[&Path], temp: &Path) -> usize {
