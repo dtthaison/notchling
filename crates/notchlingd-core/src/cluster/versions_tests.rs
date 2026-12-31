@@ -7,7 +7,8 @@ struct Home(PathBuf);
 
 impl Home {
     fn new(tag: &str) -> Home {
-        let path = PathBuf::from(format!("/tmp/nl-cv-{tag}-{}", std::process::id()));
+        let path = notchling_engine::test_tmp::short_temp()
+            .join(format!("nl-cv-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
         Home(path)

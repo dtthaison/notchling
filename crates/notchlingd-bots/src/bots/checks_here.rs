@@ -24,6 +24,12 @@ use crate::bots_recipe::CancelToken;
 use crate::bots_verify_repro::real::fence_for;
 use crate::disk::{FreeSpace, Space, Statvfs, GB};
 
+#[path = "checks_here_short.rs"]
+mod short;
+
+pub use short::short_root;
+use short::{remove_left, ShortFolder};
+
 const RUNNER: &str = include_str!("../../../../tools/agents/check_runner.py");
 const RUN_HERE: &str = include_str!("../../../../tools/agents/check_here.py");
 const RUN_HERE_FILE: &str = "check_here.py";
@@ -68,7 +74,8 @@ pub const NEEDS_PACKAGES: &str = "check_needs_packages";
 pub const OLD_CACHE: &str = "check_old_cache";
 const OFFLINE: &str = "offline";
 const TOO_BIG: &str = "too_big";
-const OWN_FOLDERS: [&str; 3] = ["jobs", "warm", "cache"];
+const SHORT_NOTES: &str = "short";
+const OWN_FOLDERS: [&str; 4] = ["jobs", "warm", "cache", SHORT_NOTES];
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
@@ -304,6 +311,7 @@ pub struct HereParts {
     pub sandbox: Arc<dyn Sandbox>,
     pub room: Arc<dyn Room>,
     pub root: PathBuf,
+    pub short: PathBuf,
     pub home: PathBuf,
     pub now: Clock,
 }
@@ -324,17 +332,18 @@ impl Drop for Slot<'_> {
     }
 }
 
-struct Job(PathBuf);
+struct Job(PathBuf, ShortFolder);
 
 impl Job {
-    fn new(root: &Path) -> Result<Job, BuildFailure> {
+    fn new(root: &Path, parent: &Path) -> Result<Job, BuildFailure> {
+        let short = ShortFolder::new(&root.join(SHORT_NOTES), parent).map_err(scratch)?;
         let jobs = root.join("jobs");
         std::fs::create_dir_all(&jobs).map_err(scratch)?;
         let name = notchling_engine::bridge::net::crypto::uuid_v4()
             .map_err(|_| failure("scratch_failed"))?;
         let folder = jobs.join(name);
         std::fs::create_dir(&folder).map_err(scratch)?;
-        Ok(Job(folder))
+        Ok(Job(folder, short))
     }
 }
 
@@ -492,6 +501,7 @@ impl MacChecks {
         for own in OWN_FOLDERS.map(|name| root.join(name)) {
             gone &= !own.is_symlink() || remove_tree(&own).is_ok();
         }
+        gone &= remove_left(&root.join(SHORT_NOTES), &self.parts.short);
         let old_build = root.join("build");
         for left in entries(&root.join("jobs")).into_iter().chain([old_build]) {
             gone &= remove_tree(&left).is_ok();
@@ -517,7 +527,7 @@ impl MacChecks {
         self.parts.room.short(root)
     }
 
-    fn argv(&self, job: &Path, root: &Path, phase: Phase) -> Vec<String> {
+    fn argv(&self, Job(job, short): &Job, root: &Path, phase: Phase) -> Vec<String> {
         let half = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1));
         let mut argv: Vec<String> = [NICE, "-n", "10", PYTHON, "-I"]
             .iter()
@@ -526,12 +536,13 @@ impl MacChecks {
         argv.push(job.join(RUN_HERE_FILE).to_string_lossy().into_owned());
         argv.push(phase.word().to_string());
         for (flag, path) in [
-            ("--job", job.to_path_buf()),
+            ("--job", job.clone()),
             ("--cache", root.join("cache")),
             ("--warm", root.join("warm")),
             ("--home", self.parts.home.clone()),
             ("--box", job.join(RULES_FILE)),
             ("--mark", mark_of(root)),
+            ("--short", short.at.clone()),
         ] {
             argv.extend([flag.to_string(), path.to_string_lossy().into_owned()]);
         }
@@ -577,7 +588,7 @@ impl MacChecks {
         let run = HereRun {
             phase,
             folder: &job.0,
-            argv: self.argv(&job.0, root, phase),
+            argv: self.argv(job, root, phase),
             writes: match phase {
                 Phase::Fetch => vec![root.join("cache")],
                 Phase::Warm | Phase::Check => Vec::new(),
@@ -636,7 +647,7 @@ impl MacChecks {
             std::fs::create_dir_all(root.join(made)).map_err(scratch)?;
         }
         make_marks(root).map_err(scratch)?;
-        let job = Job::new(root)?;
+        let job = Job::new(root, &self.parts.short)?;
         self.stage(request, &manifest, &job.0)?;
         *self.preparing() = Some(request.item.item.clone());
         let prepared = self.prepare(&job, root, cancel);

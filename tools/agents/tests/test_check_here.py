@@ -27,6 +27,14 @@ def grants(argv, tag):
     return [Path(a.split("=", 1)[1]) for a in argv if a.startswith(tag) and "=" in a and a[1:].split("=")[0].isdigit()]
 
 
+def advise(ready):
+    note = ready / "cargo-home/advisory-dbs/db-0/note"
+    note.parent.mkdir(parents=True)
+    note.write_text("old")
+    (ready / here.ADVISED).touch()
+    return ready / here.ADVISED
+
+
 class Shell(Fakes):
     def __init__(self, failed=(), on_base=(), code=runner.ONLY_TESTS, rest=0, listed=None):
         super().__init__({"bash": code})
@@ -65,10 +73,16 @@ class Here(Rig):
         self.root, self.cache, self.home = (self.tmp / n for n in ("drop", "cache", "home"))
         self.box = self.tmp / "box.sb"
         self.box.write_text(RULES)
-        for name in ("warm", "mark"):
+        for name in ("warm", "mark", "short"):
             (self.tmp / name).mkdir()
         self.options = SimpleNamespace(cache=self.cache, warm=self.tmp / "warm", home=self.home, jobs=3,
-                                       box=self.box, mark=self.tmp / "mark")
+                                       box=self.box, mark=self.tmp / "mark", short=self.tmp / "short")
+
+    def has_deny(self):
+        tool = self.home / ".cargo/bin/cargo-deny"
+        tool.parent.mkdir(parents=True)
+        tool.write_text("")
+        tool.chmod(0o755)
 
     def here(self, process=None, job="job-1"):
         process = process or Shell(code=0)
@@ -84,7 +98,7 @@ class Here(Rig):
 
     def ready(self, manifest=FULL):
         self.drop(manifest=manifest)
-        self.warm_cache(self.locks())
+        advise(self.warm_cache(self.locks()))
         return self
 
 
@@ -96,8 +110,9 @@ class RunHereTests(unittest.TestCase):
         env = fakes.envs[[c[0] for c in fakes.calls].index("/bin/bash")]
         room = Path(env["HOME"]).parent
         self.assertEqual((room.parent.name, room.parent.parent.parent), ("rooms", rig.root / "job-1"))
-        for name, part in (("TMPDIR", "tmp"), ("CARGO_TARGET_DIR", "target"), ("CARGO_HOME", "cargo")):
+        for name, part in (("CARGO_TARGET_DIR", "target"), ("CARGO_HOME", "cargo")):
             self.assertEqual(env[name], str(room / part))
+        self.assertEqual(env["TMPDIR"], str(rig.options.short / "0"))
         self.assertEqual(env["RUSTUP_HOME"], str(rig.home / ".rustup"))
         self.assertTrue(env["PATH"].startswith(str(rig.home / ".cargo/bin")))
         self.assertEqual((env["CARGO_BUILD_JOBS"], env["RUST_TEST_THREADS"]), ("3", "3"))
@@ -109,7 +124,8 @@ class RunHereTests(unittest.TestCase):
         self.assertTrue(all(argv[0] == runner.SANDBOX_EXEC for argv in fakes.boxes))
         for argv in fakes.boxes:
             for path in grants(argv, "W"):
-                self.assertTrue(path.name == "own" or path.parent.parent.name == "rooms", path)
+                own = path.name == "own" or path.parent == rig.options.short
+                self.assertTrue(own or path.parent.parent.name == "rooms", path)
         shell = next(argv for argv in fakes.boxes if unboxed(argv)[0] == "/bin/bash")
         scripts = Path(unboxed(shell)[1]).parent
         self.assertIn(scripts, grants(shell, "R"))
@@ -175,10 +191,7 @@ class RunHereTests(unittest.TestCase):
         for there, missing, wanted in ((False, ["cargo-deny"], "0"), (True, None, None)):
             rig = Here(self).ready()
             if there:
-                tool = rig.home / ".cargo/bin/cargo-deny"
-                tool.parent.mkdir(parents=True)
-                tool.write_text("")
-                tool.chmod(0o755)
+                rig.has_deny()
             with mock.patch.object(here, "PREFIXES", ()):
                 content, fakes = rig.here()
             env = fakes.envs[[c[0] for c in fakes.calls].index("/bin/bash")]
@@ -438,7 +451,7 @@ class FetchHereTests(unittest.TestCase):
 
     def test_a_kept_lock_is_not_fetched_again(self):
         rig = self.rig()
-        (rig.warm_cache(rig.locks()) / "cargo-home/advisory-dbs").mkdir()
+        advise(rig.warm_cache(rig.locks()))
         _, fakes = rig.fetch()
         self.assertEqual(fakes.calls, [])
 
@@ -494,7 +507,10 @@ class ParentTests(unittest.TestCase):
         done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=15,
                               env={**os.environ, "PYTHONPATH": str(Path(runner.__file__).parent)})
         self.assertEqual(done.stdout.strip(), "stopped", done.stderr)
-        listed = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True, timeout=10)
+        try:
+            listed = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True, timeout=10)
+        except PermissionError:
+            self.skipTest("the running programs can't be listed here")
         self.assertNotIn(marker, listed.stdout)
 
 
@@ -503,7 +519,7 @@ class MainHereTests(unittest.TestCase):
         entry = SimpleNamespace(pw_name=user, pw_dir="home")
         out = io.StringIO()
         argv = [step, "--job", "folder", "--cache", "cache", "--warm", "warm", "--jobs", "2", "--home", "h",
-                "--parent", "7", "--box", "b", "--mark", "m"]
+                "--parent", "7", "--box", "b", "--mark", "m", "--short", "s"]
         with mock.patch.object(here.pwd, "getpwuid", return_value=entry), \
                 mock.patch.object(here.os, "geteuid", return_value=uid), \
                 mock.patch.object(runner, "follow") as follow, \

@@ -635,7 +635,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_second_daemon_on_another_socket_over_the_same_data_folder_is_refused() {
-        let root = PathBuf::from(format!("/tmp/nl-datalock-{}", std::process::id()));
+        let root = notchling_platform::files::short_temp()
+            .join(format!("nl-datalock-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("data")).unwrap();
         let layout = Layout {

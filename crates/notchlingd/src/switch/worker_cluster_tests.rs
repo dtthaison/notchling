@@ -445,7 +445,7 @@ fn switch_request_and_switch_off_each_record_agent_called_body() {
     };
     let s = side(None, Place::Mac);
     s.on.lock().unwrap().insert("install".into(), true);
-    let dir = std::path::PathBuf::from(format!("/tmp/nl-sw-{}", std::process::id()));
+    let dir = notchling_platform::files::short_temp().join(format!("nl-sw-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let socket = dir.join("s.sock");
     let events = Arc::new(MemorySink::new());

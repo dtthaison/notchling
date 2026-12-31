@@ -213,8 +213,8 @@ impl Drop for Home {
 
 fn short_home() -> Home {
     static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let dir = std::path::PathBuf::from(format!(
-        "/tmp/nlsk-{}-{}",
+    let dir = notchling_engine::test_tmp::short_temp().join(format!(
+        "nlsk-{}-{}",
         std::process::id(),
         COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     ));

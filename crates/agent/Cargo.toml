@@ -23,7 +23,7 @@ url = "2"
 toml.workspace = true
 
 [dev-dependencies]
-notchling-engine = { path = "../engine", features = ["test-words"] }
+notchling-engine = { path = "../engine", features = ["testkit", "test-words"] }
 tempfile.workspace = true
 
 [[bin]]

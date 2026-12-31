@@ -115,6 +115,12 @@ record_step() {
   if [[ "$status" == "PASS" ]]; then
     PASS_COUNT=$((PASS_COUNT + 1))
     echo "PASS $name ${elapsed}s"
+    if [[ -f "$log_file" ]]; then
+      awk -F'skipped=' -v name="$name" '
+        /^OK \(/ && NF > 1 { left += $2 }
+        END { if (left) print "NOT RUN: " left " tests of " name " can\047t run here" }
+      ' "$log_file"
+    fi
   else
     FAIL_COUNT=$((FAIL_COUNT + 1))
     echo "FAIL $name ${elapsed}s"
@@ -498,7 +504,12 @@ else
     run_step "check-windows" "$CLIPPY_TIMEOUT" sh tools/check-windows.sh
   fi
   if [[ "${NOTCHLING_CHECK_DENY:-1}" == "1" ]]; then
-    run_step "rust-deny" "$FAST_TIMEOUT" cargo deny ${CARGO_DENY_FLAGS[@]+"${CARGO_DENY_FLAGS[@]}"} check
+    DENY_PARTS=()
+    if [[ "${NOTCHLING_CHECK_ADVISORIES:-1}" != "1" ]]; then
+      DENY_PARTS=(bans licenses sources)
+    fi
+    run_step "rust-deny" "$FAST_TIMEOUT" cargo deny ${CARGO_DENY_FLAGS[@]+"${CARGO_DENY_FLAGS[@]}"} \
+      check ${DENY_PARTS[@]+"${DENY_PARTS[@]}"}
   fi
   run_cargo_test_step "rust-test" "$WORKSPACE_TEST_TIMEOUT" \
     --workspace --locked --no-fail-fast

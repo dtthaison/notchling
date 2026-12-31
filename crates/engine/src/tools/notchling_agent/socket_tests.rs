@@ -5,7 +5,7 @@ use std::os::unix::net::UnixListener;
 use std::time::Duration;
 
 fn temp(name: &str) -> std::path::PathBuf {
-    let dir = std::path::PathBuf::from(format!("/tmp/nlse-{name}-{}", std::process::id()));
+    let dir = crate::test_tmp::short_temp().join(format!("nlse-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("run")).unwrap();
     dir

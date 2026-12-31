@@ -25,12 +25,21 @@ XCODE_LINK = "/var/db/xcode_select_link"
 PREFIXES = ("/opt/homebrew", "/usr/local")
 PROGRAMS = ("bin", "Cellar", "opt", "lib")
 DENY_TOOL = "cargo-deny"
+ADVISORIES = "advisory-db"
+DATABASES = "cargo-home/advisory-dbs"
+ADVISED = "advisories.ok"
+UNADVISED = "advisories.log"
+FRESH_S = 86400
+ADVISORY_S = 300
 TOOLCHAIN = "Toolchains/XcodeDefault.xctoolchain/usr/bin"
-ROOM_PARTS = ("repo", "target", "home", "tmp", "cargo", "note")
+OPENED = ("/dev/fd", "/private/var/select/developer_dir")
+APP_PARTS = ("SharedFrameworks", "Frameworks", "Info.plist")
+ROOM_PARTS = ("repo", "target", "home", "cargo", "note")
 STAGE_S = 600
 WARM_S = 3600
 WINDOWS = "x86_64-pc-windows-msvc"
-SKIPS = {DENY_TOOL: "NOTCHLING_CHECK_DENY", WINDOWS: "NOTCHLING_CHECK_WINDOWS"}
+SKIPS = {DENY_TOOL: "NOTCHLING_CHECK_DENY", ADVISORIES: "NOTCHLING_CHECK_ADVISORIES",
+         WINDOWS: "NOTCHLING_CHECK_WINDOWS"}
 LEAST_FREE = 15 * 1024**3
 MOST_GROWN = 25 * 1024**3
 MEASURE_S = 10
@@ -40,6 +49,7 @@ REGISTRY = "index.crates.io"
 WARM_DAMAGED = "warm_damaged"
 NOFOLLOW = 1
 BAKED = b"# env-dep:"
+LEFT_OUT = b"The advisory database could not be fetched, so cargo deny left the advisories out:\n"
 
 
 def developer_folder(link=XCODE_LINK, known=runner.DEVELOPER[1:]):
@@ -59,6 +69,14 @@ def sdk_of(developer):
     return next((str(Path(developer) / sdk) for sdk in inside if (Path(developer) / sdk).exists()), None)
 
 
+def app_reads(developer):
+    inside = Path(developer or "")
+    contents = inside.parent
+    if (contents.name, inside.name) != ("Contents", "Developer") or contents.parent.suffix != ".app":
+        return []
+    return [contents / part for part in APP_PARTS]
+
+
 def tool_path(home, developer):
     folders = [str(home / ".cargo/bin"), *(f"{prefix}/bin" for prefix in PREFIXES)]
     if developer:
@@ -67,15 +85,15 @@ def tool_path(home, developer):
 
 
 class Box:
-    def __init__(self, text, home, mark=None):
+    def __init__(self, text, home, mark=None, developer=None):
         self.text = text
-        wanted = [*runner.DEVELOPER[1:], home / ".cargo/bin", home / ".rustup",
+        wanted = [*runner.DEVELOPER[1:], *app_reads(developer), home / ".cargo/bin", home / ".rustup",
                   *(f"{prefix}/{part}" for prefix in PREFIXES for part in PROGRAMS)]
         self.reads = [Path(path) for path in wanted if os.path.exists(path)]
         if mark is not None:
             self.reads.append(mark)
 
-    def fence(self, argv, writes, reads=()):
+    def fence(self, argv, writes, reads=(), sockets=()):
         args, rules, above = [runner.SANDBOX_EXEC], [self.text], set()
         for i, path in enumerate([*self.reads, *reads]):
             real = path.resolve()
@@ -90,7 +108,14 @@ class Box:
         for i, path in enumerate(sorted(above)):
             args.extend(["-D", f"A{i}={path}"])
             rules.append(f'(allow file-read-metadata (literal (param "A{i}")))')
-        rules.append("(deny file-write-flags file-write-acl file-write-setugid)")
+        rules.extend(f'(allow file-read* (literal "{path}"))' for path in OPENED)
+        if sockets:
+            rules.append("(allow system-socket (socket-domain AF_UNIX))")
+        for i, path in enumerate(sockets):
+            args.extend(["-D", f"S{i}={path}"])
+            rules.append(f'(allow network-bind (local unix-socket (subpath (param "S{i}"))))')
+            rules.append(f'(allow network-outbound (remote unix-socket (subpath (param "S{i}"))))')
+        rules.append("(deny file-write-acl file-write-setugid)")
         return [*args, "-p", "\n".join(rules), *argv]
 
 
@@ -218,14 +243,23 @@ def forget_old_place(target, at):
                     shutil.rmtree(prints)
 
 
+def advised(ready, since=0):
+    try:
+        return (ready / ADVISED).stat().st_mtime >= since and any((ready / DATABASES).iterdir())
+    except OSError:
+        return False
+
+
 class Room:
-    def __init__(self, folder):
+    def __init__(self, folder, tmp):
         folder.mkdir()
+        tmp.mkdir(mode=0o700)
         self.folder = folder = folder.resolve()
         for part in ROOM_PARTS[2:]:
             (folder / part).mkdir()
-        self.repo, self.target, self.home, self.tmp, self.cargo, note = (folder / p for p in ROOM_PARTS)
-        self.writes = [folder / part for part in ROOM_PARTS]
+        self.tmp = tmp.resolve()
+        self.repo, self.target, self.home, self.cargo, note = (folder / p for p in ROOM_PARTS)
+        self.writes = [*(folder / part for part in ROOM_PARTS), self.tmp]
         self.listed = note / "failed.tsv"
         self.note = runner.open_job(note)
 
@@ -237,20 +271,21 @@ class Here(Check):
         scratch = place / "own"
         super().__init__(manifest["job"], folder, out, manifest, options.cache, scratch, options.home, process)
         self.options = options
-        self.box = Box(options.box.read_text(encoding="utf-8"), options.home, options.mark)
+        developer = developer_folder()
+        self.box = Box(options.box.read_text(encoding="utf-8"), options.home, options.mark, developer)
+        self.short = options.short.resolve()
         self.rooms = place / "rooms"
         self.scripts = place / "scripts"
         self.script = self.scripts / runner.SCRIPT
         for path in (place, scratch, scratch / "home", scratch / "tmp", self.rooms, self.scripts):
             path.mkdir()
-        self.disk = Disk([place])
+        self.disk = Disk([place, self.short])
         self.raw = process or self.watched
         self.process = self.git_box
         self.deadline = time.monotonic() + STAGE_S
         self.count = 0
         self.at = None
         self.change = None
-        developer = developer_folder()
         self.env.update({"HOME": str(scratch / "home"), "TMPDIR": str(scratch / "tmp"),
                          "PATH": tool_path(options.home, developer),
                          "RUSTUP_HOME": str(options.home / ".rustup"),
@@ -274,7 +309,8 @@ class Here(Check):
         env = {**self.env, "HOME": str(room.home), "TMPDIR": str(room.tmp), "CARGO_HOME": str(room.cargo),
                "CARGO_TARGET_DIR": str(room.target), "NOTCHLING_CHECK_FAILED": str(room.listed)}
         reads = [self.repo, self.scripts, self.ready]
-        return self.raw(self.box.fence(argv, room.writes, reads), cwd or room.repo, env, self.deadline)
+        fenced = self.box.fence(argv, room.writes, reads, sockets=room.writes)
+        return self.raw(fenced, cwd or room.repo, env, self.deadline)
 
     def prepare(self):
         self.take()
@@ -299,7 +335,8 @@ class Here(Check):
     def room(self, revision, folder=None, warm=None):
         self.deadline = time.monotonic() + STAGE_S
         self.count += 1
-        room = Room(folder or self.rooms / f"{self.count}-{secrets.token_hex(8)}")
+        room = Room(folder or self.rooms / f"{self.count}-{secrets.token_hex(8)}",
+                    self.short / str(len(os.listdir(self.short))))
         self.cargo_folder(room.cargo)
 
         def git(*args, cwd=None):
@@ -355,7 +392,11 @@ class Here(Check):
         docs = kind == "docs"
         if not self.manifest["lock"]["cargo"] or docs and not self.tested(kind):
             return []
-        lacks = [] if docs or shutil.which(DENY_TOOL, path=self.env["PATH"]) else [DENY_TOOL]
+        lacks = []
+        if not docs and not shutil.which(DENY_TOOL, path=self.env["PATH"]):
+            lacks.append(DENY_TOOL)
+        elif not docs and not advised(self.ready):
+            lacks.append(ADVISORIES)
         targets = self.inside(self.change, ["rustup", "target", "list", "--installed"])
         if targets.code or WINDOWS.encode() not in targets.output.split():
             lacks.append(WINDOWS)
@@ -366,7 +407,16 @@ class Here(Check):
         missing = self.missing(kind)
         self.env.update({SKIPS[lacked]: "0" for lacked in missing})
         start = time.monotonic()
-        self.judge(kind, self.inside(self.change, self.script_for(kind)), start, missing)
+        ran = self.inside(self.change, self.script_for(kind))
+        if ADVISORIES in missing:
+            ran.output = LEFT_OUT + self.unadvised() + b"\n" + ran.output
+        self.judge(kind, ran, start, missing)
+
+    def unadvised(self):
+        try:
+            return (self.ready / UNADVISED).read_bytes()[-runner.MAX_EVIDENCE:]
+        except OSError:
+            return b""
 
     def listed(self):
         return runner.named_tests(self.change.note, self.change.listed.name)
@@ -382,7 +432,7 @@ class Here(Check):
 
 def options_of(args):
     return argparse.Namespace(cache=args.cache, warm=args.warm, home=args.home, jobs=args.jobs, box=args.box,
-                              mark=args.mark)
+                              mark=args.mark, short=args.short)
 
 
 def read_manifest(folder):
@@ -431,8 +481,8 @@ def make_warm(here):
         done = here.inside(room, command)
         if done.code and command[1] == "test":
             raise Refused("base_unbuilt", runner.said(command, done))
-    for part in ("home", "tmp", "cargo", "note"):
-        shutil.rmtree(staging / part, ignore_errors=True)
+    for left in (*(staging / part for part in ROOM_PARTS[2:]), room.tmp):
+        shutil.rmtree(left, ignore_errors=True)
     seal(staging, str(staging.resolve()))
     staging.rename(here.warm)
     return {"warm": here.warm.name, "made": True}
@@ -442,11 +492,11 @@ def fetch_here(folder, cache, home, process=None):
     process = process or functools.partial(runner.run_process, watch=Disk([cache]).look)
     manifest = read_manifest(folder)
     ready = cache / runner.lock_key(manifest["lock"])
-    denies = shutil.which(DENY_TOOL, path=tool_path(home, None))
-    if (ready / "locks.json").is_file():
-        if not denies or not manifest["lock"]["cargo"] or (ready / "cargo-home/advisory-dbs").is_dir():
-            return ready
-        shutil.rmtree(ready)
+    kept = (ready / "locks.json").is_file()
+    denies = manifest["lock"]["cargo"] and shutil.which(DENY_TOOL, path=tool_path(home, None))
+    asks = denies and not advised(ready, time.time() - FRESH_S)
+    if kept and not asks:
+        return ready
     with tempfile.TemporaryDirectory(prefix=".clone-", dir=cache) as temp:
         repo = Path(temp) / "repo"
         env = dict(runner.base_env(home, temp), HOME=temp)
@@ -454,13 +504,45 @@ def fetch_here(folder, cache, home, process=None):
                                   str(repo)), Path(temp), env, time.monotonic() + runner.MAX_TIMEOUT)
         if cloned.code:
             raise Refused("prefetch_failed", runner.said(["git", "clone"], cloned))
-        return runner.prefetch(repo, cache, home, process, manifest["base"])
+        if not kept:
+            ready = runner.prefetch(repo, cache, home, process, manifest["base"])
+        if asks:
+            env["RUSTUP_HOME"] = str(home / ".rustup")
+            fetch_advisories(repo, Path(temp) / "fetched", ready, manifest["base"], env, process)
+    return ready
+
+
+def fetch_advisories(repo, fetched, ready, base, env, process):
+    cargo_home = fetched / "cargo-home"
+    cargo_home.mkdir(parents=True)
+    env, deadline, why = {**env, "CARGO_HOME": str(cargo_home)}, time.monotonic() + ADVISORY_S, b""
+    try:
+        for argv in (git_args("checkout", "--force", "--detach", base), ["cargo", "deny", "--locked", "fetch", "db"]):
+            done = process(argv, repo, env, deadline)
+            if done.code:
+                why = runner.said(argv, done)
+                break
+    except Deadline as late:
+        why = late.output + b"cargo deny took too long\n"
+    found, kept = fetched / DATABASES, ready / DATABASES
+    if not why and not (found.is_dir() and any(found.iterdir())):
+        why = b"cargo deny left no database\n"
+    if why and advised(ready):
+        return
+    (ready / ADVISED).unlink(missing_ok=True)
+    shutil.rmtree(kept, ignore_errors=True)
+    if why:
+        (ready / UNADVISED).write_bytes(why)
+        return
+    found.rename(kept)
+    (ready / UNADVISED).unlink(missing_ok=True)
+    (ready / ADVISED).touch()
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("step", choices=("fetch", "warm", "check"))
-    for option in ("--job", "--cache", "--warm", "--home", "--box", "--mark"):
+    for option in ("--job", "--cache", "--warm", "--home", "--box", "--mark", "--short"):
         parser.add_argument(option, type=Path, required=True)
     for option in ("--jobs", "--parent"):
         parser.add_argument(option, type=int, required=True)

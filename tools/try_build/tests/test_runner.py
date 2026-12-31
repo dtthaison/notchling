@@ -16,6 +16,7 @@ import leftovers
 import procs
 import runner
 import world
+from .places import need_the_programs, short_folder
 
 TOP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -188,7 +189,8 @@ class Refusals(Folder):
 
 class CutOff(unittest.TestCase):
     def setUp(self):
-        self.base = os.path.realpath(tempfile.mkdtemp(dir="/tmp"))
+        need_the_programs()
+        self.base = short_folder()
         self.addCleanup(shutil.rmtree, self.base, True)
         world.script(os.path.join(self.base, "build", "notchling"), "#!/bin/sh\nexit 0\n")
 

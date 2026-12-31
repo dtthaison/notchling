@@ -120,6 +120,7 @@ pub(super) fn tiny(tag: &str) -> Tiny {
         )),
         room: Arc::new(FakeRoom::default()),
         root: root.clone(),
+        short: short_root(),
         home: home.clone(),
         now: Arc::new(crate::acting_ops::now_ms),
     });
@@ -254,6 +255,49 @@ fn a_hostile_test_reaches_nothing_outside() {
     assert!(!written.exists());
     drop(victim.stdin.take());
     victim.wait().unwrap();
+}
+
+#[test]
+fn a_test_has_a_short_folder_for_its_sockets_and_nothing_of_it_stays() {
+    use std::os::unix::net::UnixListener;
+    if !sandbox_available() {
+        return;
+    }
+    let r = tiny("here-short");
+    let beside = short_root().join(format!("nl-beside-{}", std::process::id()));
+    let _ = std::fs::remove_file(&beside);
+    let outside = UnixListener::bind(&beside).unwrap();
+    outside.set_nonblocking(true).unwrap();
+    let body = format!(
+        "use std::os::unix::net::{{UnixListener, UnixStream}};
+    let temp = std::env::temp_dir();
+    println!(\"SHORT {{}}\", temp.display());
+    let server = UnixListener::bind(temp.join(\"s\")).unwrap();
+    let client = UnixStream::connect(temp.join(\"s\")).unwrap();
+    server.accept().unwrap();
+    UnixStream::pair().unwrap();
+    drop(client);
+    let denied = |e: std::io::Error| assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied);
+    denied(UnixStream::connect({beside:?}).unwrap_err());
+    denied(std::fs::read_dir(temp.parent().unwrap()).unwrap_err());
+    std::fs::write(temp.join(\"stays\"), \"x\").unwrap();
+    let locked = std::process::Command::new(\"/usr/bin/chflags\").arg(\"uchg\").arg(temp.join(\"stays\")).status();
+    assert!(locked.unwrap().success());"
+    );
+    let ran = r.check(1, &body);
+    let reached = outside.accept().is_ok();
+    std::fs::remove_file(&beside).unwrap();
+    let (result, _, log) = ran;
+    assert_eq!(result, CheckResult::Pass, "{log}");
+    assert!(!reached);
+    let short = log.split("SHORT ").nth(1).unwrap_or_default();
+    let short = Path::new(short.split_whitespace().next().unwrap_or_default());
+    assert!(short.starts_with(short_root()), "{log}");
+    let own = short
+        .ancestors()
+        .find(|up| up.parent() == Some(&short_root()));
+    assert!(!own.unwrap().exists(), "{own:?}");
+    assert_eq!(std::fs::read_dir(r.root.join("short")).unwrap().count(), 0);
 }
 
 #[test]

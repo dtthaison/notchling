@@ -19,7 +19,8 @@ static COUNTER: AtomicU64 = AtomicU64::new(0);
 impl Scratch {
     pub fn new() -> Scratch {
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let dir = PathBuf::from(format!("/tmp/ph-{}-{n}", std::process::id()));
+        let dir =
+            notchling_platform::files::short_temp().join(format!("ph-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("scratch dir");
         Scratch { dir }
     }

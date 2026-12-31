@@ -319,6 +319,19 @@ class FastLaneTests(unittest.TestCase):
         self.assertEqual((self.tmp / "failed.tsv").read_text(),
                          "-\tstrip-comments\n-\ttest-python\n")
 
+    def test_a_step_that_passed_says_how_many_of_its_tests_did_not_run(self) -> None:
+        repo, _ = self._setup_check_repo()
+        self.git(repo, "checkout", "-b", "agent/skips")
+        make_executable(repo / "tools/test-python.sh",
+                        "echo 'OK (skipped=14)'; echo OK; echo 'OK (skipped=2, expected failures=1)'\n")
+        write_text(repo / "tools/new.py", "x = 1\n")
+        make_executable(self.stubs / "cargo", "#!/bin/sh\nexit 0\n")
+        res = subprocess.run([BASH, str(CHECK), "--changed"], cwd=repo, env=self.base_env(), capture_output=True,
+                             text=True, timeout=30, stdin=subprocess.DEVNULL)
+        lines = res.stdout.splitlines()
+        self.assertIn("NOT RUN: 16 tests of test-python can't run here", lines, res.stdout + res.stderr)
+        self.assertEqual(sum(line.startswith("NOT RUN") for line in lines), 1)
+
     def test_check_unlisted_test_failure_is_not_rescued(self) -> None:
         repo, _ = self._setup_check_repo()
         self.git(repo, "checkout", "-b", "agent/real-fail")

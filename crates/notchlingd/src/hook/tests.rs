@@ -40,7 +40,8 @@ fn scratch(tag: &str) -> Dir {
     use std::sync::atomic::{AtomicU32, Ordering};
     static N: AtomicU32 = AtomicU32::new(0);
     let n = N.fetch_add(1, Ordering::SeqCst);
-    let dir = PathBuf::from(format!("/tmp/nl-hk-{tag}-{}-{n}", std::process::id()));
+    let dir = notchling_platform::files::short_temp()
+        .join(format!("nl-hk-{tag}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     Dir(dir)

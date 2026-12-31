@@ -50,7 +50,7 @@ class Fakes:
         self.calls.append(list(argv))
         self.envs.append(dict(env))
         if argv[0] == "/usr/bin/git":
-            return runner.run_process(argv, cwd, {**env, "PATH": os.environ["PATH"]}, deadline)
+            return runner.run_process([runner.own_git(), *argv[1:]], cwd, {**env, "PATH": os.environ["PATH"]}, deadline)
         key = Path(argv[0]).name
         if key == "cargo" and argv[1] == "vendor":
             vendor = argv[-1]

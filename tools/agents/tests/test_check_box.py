@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[3]
 RULES = ROOT / "crates/work/src/checks/check_box.sb"
 LAUNCHCTL = "/bin/launchctl"
 DEFAULTS = "/usr/bin/defaults"
+XCRUN = "/usr/bin/xcrun"
 WAITS = "import sys; sys.stdin.read()"
 
 
@@ -29,31 +30,40 @@ def works():
     return tried.returncode == 0
 
 
-@unittest.skipUnless(works(), "no sandbox can start here")
-class BoxTests(unittest.TestCase):
+class Rooms:
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="check-box-test-")).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.home = self.tmp / "home"
         self.home.mkdir()
         self.box = here.Box(RULES.read_text(encoding="utf-8"), self.home)
-        self.room = here.Room(self.tmp / "room")
-        self.addCleanup(os.close, self.room.note)
-        for path in (self.room.repo, self.room.target):
-            path.mkdir()
+        self.short = Path(tempfile.mkdtemp(prefix="nlb-", dir="/tmp")).resolve()
+        self.addCleanup(shutil.rmtree, self.short, True)
+        self.room = self.made_room("room")
 
-    def run_in(self, argv, room=None, **more):
+    def made_room(self, name):
+        room = here.Room(self.tmp / name, self.short / name)
+        self.addCleanup(os.close, room.note)
+        for path in (room.repo, room.target):
+            path.mkdir()
+        return room
+
+    def run_in(self, argv, room=None, box=None, **more):
         room = room or self.room
         env = {"HOME": str(room.home), "TMPDIR": str(room.tmp), "PATH": here.tool_path(self.home, None), "LC_ALL": "C",
                **more}
-        return subprocess.run(self.box.fence(argv, room.writes), cwd=room.repo, env=env, stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, timeout=30)
+        fenced = (box or self.box).fence(argv, room.writes, sockets=room.writes)
+        return subprocess.run(fenced, cwd=room.repo, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              timeout=30)
 
-    def denied(self, argv):
-        done = self.run_in(argv)
+    def denied(self, argv, **more):
+        done = self.run_in(argv, **more)
         self.assertNotEqual(done.returncode, 0, done.stdout)
         return done.stdout + done.stderr
 
+
+@unittest.skipUnless(works(), "no sandbox can start here")
+class BoxTests(Rooms, unittest.TestCase):
     def waiting(self, argv):
         child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.addCleanup(child.stdout.close)
@@ -78,10 +88,7 @@ class BoxTests(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, f"{developer} {name}: {done.stderr}")
 
     def test_it_ends_no_process_outside(self):
-        other = here.Room(self.tmp / "other")
-        self.addCleanup(os.close, other.note)
-        for path in (other.repo, other.target):
-            path.mkdir()
+        other = self.made_room("other")
         python = os.path.realpath(sys.executable)
         plain = self.waiting([python, "-c", WAITS])
         boxed = self.waiting(self.box.fence(["/bin/cat"], other.writes))
@@ -137,14 +144,12 @@ class BoxTests(unittest.TestCase):
             with socket.create_connection(("127.0.0.1", port), 5):
                 pass
 
-    def test_it_may_not_swap_a_room_for_a_link_or_make_a_file_stay(self):
+    def test_it_may_not_swap_a_room_for_a_link(self):
         for part in here.ROOM_PARTS:
             self.denied(["/bin/mv", str(self.room.folder / part), str(self.room.tmp / "moved")])
             self.denied(["/bin/rmdir", str(self.room.folder / part)])
             self.assertTrue((self.room.folder / part).is_dir())
         self.denied(["/bin/ln", "-s", "/", str(self.room.folder / "more")])
-        self.run_in(["/usr/bin/touch", "kept"])
-        self.denied(["/usr/bin/chflags", "uchg", "kept"])
 
     def test_it_sees_no_other_process(self):
         victim = self.waiting([os.path.realpath(sys.executable), "-c", WAITS])

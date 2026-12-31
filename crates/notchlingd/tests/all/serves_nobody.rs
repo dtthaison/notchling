@@ -78,10 +78,9 @@ fn a_daemon_that_serves_nobody_ends_itself_and_the_next_one_serves() {
     if std::env::var_os(CHILD).is_none() {
         return in_its_own_process();
     }
-    let root = Root(PathBuf::from(format!(
-        "/tmp/nl-nobody-{}",
-        std::process::id()
-    )));
+    let root = Root(
+        notchling_platform::files::short_temp().join(format!("nl-nobody-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&root.0);
     std::fs::create_dir_all(root.0.join("s")).unwrap();
     let socket = root.0.join("s/notchlingd.sock");

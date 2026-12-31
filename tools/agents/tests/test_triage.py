@@ -14,6 +14,7 @@ ROOT = AGENTS.parent.parent
 sys.path.insert(0, str(AGENTS))
 
 import triage  # noqa: E402
+from .ports import serving  # noqa: E402
 
 BEGIN = triage.BEGIN
 END = triage.END
@@ -57,7 +58,7 @@ class FakeServer:
 
             do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = handle_any
 
-        self.httpd = QuickHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd = serving(QuickHTTPServer, Handler)
         self.url = "http://127.0.0.1:%d" % self.httpd.server_address[1]
         self.thread = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
 

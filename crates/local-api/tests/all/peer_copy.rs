@@ -67,10 +67,9 @@ impl Drop for Dir {
 
 #[test]
 fn a_copy_is_the_agent_tier_and_a_symlink_is_the_app() {
-    let dir = Dir(PathBuf::from(format!(
-        "/tmp/nl-peer-{}",
-        std::process::id()
-    )));
+    let dir = Dir(
+        notchling_platform::files::short_temp().join(format!("nl-peer-{}", std::process::id()))
+    );
     let _ = std::fs::remove_dir_all(&dir.0);
     std::fs::create_dir_all(&dir.0).unwrap();
     let me = std::env::current_exe().unwrap();

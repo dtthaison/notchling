@@ -1,12 +1,12 @@
 import json
 import os
 import shutil
-import tempfile
 import unittest
 from unittest import mock
 
 import leftovers
 import procs
+from .places import need_the_programs, short_folder
 
 EARLY, LATE = "Mon Dec 28 08:00:00 2026", "Mon Dec 28 09:00:00 2026"
 OWNER = {"pid": 70, "started": EARLY}
@@ -14,7 +14,7 @@ OWNER = {"pid": 70, "started": EARLY}
 
 class Leftovers(unittest.TestCase):
     def setUp(self):
-        self.base = os.path.realpath(tempfile.mkdtemp(dir="/tmp"))
+        self.base = short_folder()
         self.addCleanup(shutil.rmtree, self.base, True)
 
     def folder(self, name, mark=OWNER, mode=0o700):
@@ -45,6 +45,7 @@ class Leftovers(unittest.TestCase):
         self.assertEqual(self.abandoned(rows), ["nltry-gone", "nltry-reused"])
 
     def test_a_folder_of_this_run_is_not_left_behind(self):
+        need_the_programs()
         leftovers.claim(self.folder("nltry-mine", None))
         self.assertEqual(self.abandoned(procs.table()), [])
 

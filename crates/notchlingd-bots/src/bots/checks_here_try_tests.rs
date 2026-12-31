@@ -303,6 +303,7 @@ impl Trial {
             }),
             room: self.room.clone(),
             root: self.data.join("checks"),
+            short: short_root(),
             home: self.home.clone(),
             now: Arc::new(crate::acting_ops::now_ms),
         });

@@ -10,6 +10,7 @@ from unittest import mock
 from urllib.parse import urlsplit
 
 import preflight
+from .ports import serving
 
 LABEL = "notchling:queued"
 T0 = "2026-11-08T09:00:00Z"
@@ -90,7 +91,7 @@ class FakeGitHub:
             def do_POST(self):
                 self._serve("POST")
 
-        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.server = serving(HTTPServer, Handler)
         self.url = "http://127.0.0.1:%d" % self.server.server_port
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         self.thread.start()

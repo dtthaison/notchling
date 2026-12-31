@@ -140,6 +140,7 @@ fn rig(tag: &str) -> Rig {
         sandbox: sandbox.clone(),
         room: room.clone(),
         root: root.clone(),
+        short: dir.clone(),
         home: dir.join("home"),
         now: Arc::new(|| 1_000),
     });
@@ -365,6 +366,38 @@ fn every_run_has_a_new_folder_that_nobody_can_name_before() {
     assert!(r.left("jobs").is_empty());
 }
 
+#[test]
+fn every_run_has_a_short_folder_of_its_own_and_a_crash_leaves_none() {
+    let r = rig("here-short-own");
+    r.item("w1");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    *r.sandbox.hook.lock().unwrap() = Some(Box::new(move |run| {
+        let at = run.argv.iter().position(|a| a == "--short").unwrap();
+        let short = PathBuf::from(&run.argv[at + 1]);
+        assert!(short.is_dir());
+        kept.lock().unwrap().push(short);
+    }));
+    for attempt in 1..=2 {
+        let mut wanted = request(vec![CheckKind::Full]);
+        wanted.attempt = attempt;
+        r.here.check(wanted).unwrap();
+    }
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 6);
+    assert!(seen[0] == seen[2] && seen[3] == seen[5] && seen[2] != seen[3]);
+    assert!(seen.iter().all(|short| !short.exists()));
+    assert!(r.left("short").is_empty());
+    let (left, other) = (r.dir.join("nl-0123456789ab"), r.dir.join("nl-ba9876543210"));
+    for folder in [&left, &other] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    std::fs::write(r.root.join("short/nl-0123456789ab"), "").unwrap();
+    r.here.tidy(1_000);
+    assert!(!left.exists() && other.exists());
+    assert!(r.left("short").is_empty());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_link_a_run_left_behind_is_removed_and_what_it_points_to_stays() {
@@ -449,6 +482,7 @@ fn a_built_base_goes_first_when_the_disk_is_full() {
         sandbox: r.sandbox.clone(),
         room: Arc::new(Tight(built.clone())),
         root: r.root.clone(),
+        short: r.dir.clone(),
         home: r.dir.join("home"),
         now: Arc::new(|| 1_000),
     });

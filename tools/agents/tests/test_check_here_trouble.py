@@ -26,10 +26,7 @@ class MissingTests(unittest.TestCase):
         if files:
             rig.head = commit(rig.repo, files, "more")
         rig.ready(manifest)
-        tool = rig.home / ".cargo/bin/cargo-deny"
-        tool.parent.mkdir(parents=True)
-        tool.write_text("")
-        tool.chmod(0o755)
+        rig.has_deny()
         shell = Shell(code=0)
 
         def process(argv, cwd, env, deadline):
@@ -171,7 +168,9 @@ class DiskTests(unittest.TestCase):
         def process(argv, cwd, env, deadline, watch=None, limits=None):
             seen.append((watch is not None, limits is not None))
             inner = unboxed(argv)
-            return (real if inner[0] == runner.GIT else shell)(inner, cwd, env, deadline)
+            if inner[0] == runner.GIT:
+                return real([runner.own_git(), *inner[1:]], cwd, env, deadline)
+            return shell(inner, cwd, env, deadline)
 
         with mock.patch.object(runner, "run_process", process):
             here.check_here(rig.root / "job-1", rig.options)
@@ -247,7 +246,7 @@ class ReasonTests(unittest.TestCase):
         entry = SimpleNamespace(pw_name="someone", pw_dir="home")
         said = io.StringIO()
         argv = [step, "--job", "folder", "--cache", "cache", "--warm", "warm", "--jobs", "2", "--home", "h",
-                "--parent", "7", "--box", "b", "--mark", "m"]
+                "--parent", "7", "--box", "b", "--mark", "m", "--short", "s"]
         with mock.patch.object(here.pwd, "getpwuid", return_value=entry), \
                 mock.patch.object(here.os, "geteuid", return_value=501), \
                 mock.patch.object(runner, "follow"), mock.patch.object(here.signal, "signal"), \

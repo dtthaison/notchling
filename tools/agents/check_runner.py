@@ -825,11 +825,8 @@ def prefetch(repo, cache, home, process=run_process, base=None):
             config = config[sources.start():].decode("utf-8") if sources else ""
             (cargo_home / "config.toml").write_text(config.replace(str(prepared), str(destination)),
                                                      encoding="utf-8")
-            advisories = ["cargo", "deny", "--locked", "fetch", "db"]
-            if base:
-                process(advisories, tree, env, deadline)
-            else:
-                call(advisories, tree)
+            if not base:
+                call(["cargo", "deny", "--locked", "fetch", "db"], tree)
         pub = prepared / "pub"
         if flutter:
             pub.mkdir()

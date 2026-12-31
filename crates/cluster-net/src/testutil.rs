@@ -13,7 +13,8 @@ pub struct Scratch(PathBuf);
 impl Scratch {
     pub fn new() -> Scratch {
         let n = NEXT.fetch_add(1, Ordering::SeqCst);
-        let path = PathBuf::from(format!("/tmp/nlcn-{}-{n}", std::process::id()));
+        let path = notchling_platform::files::short_temp()
+            .join(format!("nlcn-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
         Scratch(path)

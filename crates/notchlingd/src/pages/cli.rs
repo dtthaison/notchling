@@ -294,7 +294,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_failed_lookup_names_the_op_of_the_command() {
-        let root = std::path::PathBuf::from(format!("/tmp/nlp-op-{}", std::process::id()));
+        let root =
+            notchling_platform::files::short_temp().join(format!("nlp-op-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("notchling")).unwrap();
         let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
