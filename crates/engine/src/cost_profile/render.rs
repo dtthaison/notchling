@@ -16,11 +16,15 @@ pub const DELEGATE_TIMEOUT_SECS: u64 = 1400;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Features {
     pub wait: bool,
+    pub own_choice: bool,
 }
 
 impl Default for Features {
     fn default() -> Features {
-        Features { wait: WAIT_SHIPS }
+        Features {
+            wait: WAIT_SHIPS,
+            own_choice: crate::delegate::role_models::new_choice_is_on(),
+        }
     }
 }
 
@@ -106,17 +110,28 @@ fn delegation_order(profile: &Profile, avail: &Available) -> Vec<Tool> {
     order
 }
 
-fn delegation_bullet(profile: &Profile, avail: &Available) -> String {
+fn delegation_bullet(profile: &Profile, avail: &Available, features: Features) -> String {
     let order = delegation_order(profile, avail);
-    let mut names: Vec<String> = order.iter().map(|t| tool_label(*t).to_string()).collect();
-    names.push(format!("a {BUILDER}"));
-    let list = names.join(", then ");
     let agy_note = if order.contains(&Tool::Antigravity) {
         " Antigravity can't run commands: the brief says to use only file tools, and you build, test and commit yourself."
     } else {
         ""
     };
+    if features.own_choice {
+        return format!("- Code and fixes: run `notchling delegate-models --for code` (or `--for fix`) and take what it names. It knows the live picks, the room each account has and Settings > Delegation, so don't choose a tool yourself. Pass the line as it stands, with its tool, model, effort and, where it has one, account, to `notchling delegate <tool> --write --folder <worktree> --timeout {DELEGATE_TIMEOUT_SECS} -- \"<brief>\"`, run in the background.{agy_note} Use a {BUILDER} only when delegation fails or is out of quota, and say so.\n");
+    }
+    let mut names: Vec<String> = order.iter().map(|t| tool_label(*t).to_string()).collect();
+    names.push(format!("a {BUILDER}"));
+    let list = names.join(", then ");
     format!("- Delegation order for code and fixes: {list}. `notchling delegate-models --for code` (or `--for fix`) names the tool, model and effort from the live picks, headroom and Settings > Delegation. Pass them to `notchling delegate <tool> --write --folder <worktree> --timeout {DELEGATE_TIMEOUT_SECS} -- \"<brief>\"`, run in the background.{agy_note} Use a {BUILDER} only when delegation fails or is out of quota, and say so.\n")
+}
+
+fn review_bullet(features: Features) -> &'static str {
+    if features.own_choice {
+        "- Reviews: `notchling delegate-models --for review --written-by <tool>[:<model>]` names the tool, model and effort for a review by another model than the one that wrote the code: say who wrote it, with the model when you know it; hand the diff to `notchling delegate`. Once per branch, at the end; re-review only the fix diff. No review subagents; if delegation fails, use one notchling-reviewer.\n"
+    } else {
+        "- Reviews: `notchling delegate-models --for review` names the tool, model and effort; hand the diff to `notchling delegate`. Once per branch, at the end; re-review only the fix diff. No review subagents; if delegation fails, use one notchling-reviewer.\n"
+    }
 }
 
 fn kept_section(profile: &Profile) -> String {
@@ -169,8 +184,8 @@ pub fn claude_rule(profile: &Profile, avail: &Available, features: Features) -> 
         out.push_str(&line);
     }
     out.push('\n');
-    out.push_str(&delegation_bullet(profile, avail));
-    out.push_str("- Reviews: `notchling delegate-models --for review` names the tool, model and effort; hand the diff to `notchling delegate`. Once per branch, at the end; re-review only the fix diff. No review subagents; if delegation fails, use one notchling-reviewer.\n");
+    out.push_str(&delegation_bullet(profile, avail, features));
+    out.push_str(review_bullet(features));
     out.push_str(&format!(
         "- One task per builder. Near {} tool calls or {}k context, write the handoff (goal, state, decisions, next step, files, checks) and hand back. The hard stop is {} turns.\n",
         habits.hand_back_turns,

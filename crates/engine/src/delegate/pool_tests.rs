@@ -263,12 +263,14 @@ fn agy_account(id: &str, gemini: f64, third_party: f64) -> PoolAccount {
     PoolAccount {
         pools: vec![
             PoolUse {
+                session_resets_at: None,
                 name: "Gemini Models".into(),
                 session: Some(gemini),
                 week: None,
                 week_resets_at: None,
             },
             PoolUse {
+                session_resets_at: None,
                 name: "Claude and GPT models".into(),
                 session: None,
                 week: Some(third_party),
@@ -423,6 +425,7 @@ fn the_reading_of_an_antigravity_pool_every_account_is_out_of_is_not_usable() {
 fn an_account_whose_pool_has_no_reading_falls_back_to_its_overall_use() {
     let a = PoolAccount {
         pools: vec![PoolUse {
+            session_resets_at: None,
             name: "Gemini Models".into(),
             session: None,
             week: None,

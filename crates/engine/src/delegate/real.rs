@@ -71,6 +71,8 @@ pub fn deps(folders: &Folders, stop: Arc<AtomicBool>) -> Deps {
             clock: crate::transcript::util::now_secs,
         }),
         pool: None,
+        plans: None,
+        meter: None,
         reply_limits: true,
         quota_switch: None,
         confine: false,
@@ -80,6 +82,29 @@ pub fn deps(folders: &Folders, stop: Arc<AtomicBool>) -> Deps {
         escalated: None,
         seat_shell: PathBuf::from(super::seat_supervisor::SHELL),
         tools_off: false,
+        new_choice: super::role_models::new_choice_is_on(),
+        caller_tool: None,
+    }
+}
+
+pub fn deps_to_choose(catalog_file: &Path) -> Deps {
+    let nowhere = catalog_file.with_file_name("no-home");
+    let folders = Folders {
+        codex_home: nowhere.clone(),
+        antigravity: nowhere.clone(),
+        claude_json: nowhere.clone(),
+        home: nowhere,
+        path: String::new(),
+        network: false,
+        continue_after_network: false,
+        catalog_file: catalog_file.to_path_buf(),
+        quota_dir: None,
+    };
+    Deps {
+        capture: Arc::new(|_, _| None),
+        agy_binary: None,
+        new_choice: true,
+        ..deps(&folders, Arc::new(AtomicBool::new(false)))
     }
 }
 

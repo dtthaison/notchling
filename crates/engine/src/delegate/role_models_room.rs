@@ -9,6 +9,14 @@ pub(super) struct Room {
 }
 
 impl Room {
+    pub(super) fn offer(&mut self, pick: (String, String, String)) {
+        self.open.push(pick);
+    }
+
+    pub(super) fn refuse(&mut self, why: String) {
+        self.full.push(why);
+    }
+
     pub(super) fn note(&mut self, chosen: Chosen) -> Chosen {
         let notes = match &chosen {
             Ok((cand, _)) if cand.verdict == Verdict::Room => {

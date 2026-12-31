@@ -77,6 +77,9 @@ fn a_later_usage_reading_with_room_clears_the_hit() {
 #[path = "claude_late_tests.rs"]
 mod late;
 
+#[path = "claude_ops_choice_tests.rs"]
+mod choice;
+
 const AFTER_RESET: f64 = 1_800_007_200.0;
 
 fn paused_b(tag: &str, enabled: &[&str]) -> Setup {
