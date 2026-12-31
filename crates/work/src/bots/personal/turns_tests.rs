@@ -112,6 +112,28 @@ fn an_accepted_prompt_is_never_sent_twice_over_a_fake_driver() {
 }
 
 #[test]
+fn a_turn_nothing_accepted_is_not_counted_and_one_that_ran_is() {
+    let (data, home, pins) = rig();
+    let limit = || BrainEvent::Limit { reset_at: None };
+    let refused = BrainEvent::Refused {
+        reason: "signed_out".into(),
+    };
+    let fake = FakeSpawner::new(vec![
+        vec![limit()],
+        vec![refused],
+        vec![BrainEvent::Accepted { session: None }, limit()],
+        vec![BrainEvent::Failed { reason: "x".into() }],
+    ]);
+    let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
+    for (id, counted) in [("t1", 0), ("t2", 0), ("t3", 1), ("t4", 2)] {
+        let t = c.begin(id, "x", &pins, 1).expect("begin");
+        c.drive(&fake, &home, "assistant", &t, &clock)
+            .expect("drive");
+        assert_eq!(c.counted_since(0), counted, "{id}");
+    }
+}
+
+#[test]
 fn an_unknown_state_is_not_replayed() {
     let (data, home, pins) = rig();
     let fake = FakeSpawner::new(vec![vec![

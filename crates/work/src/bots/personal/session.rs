@@ -262,6 +262,16 @@ impl Conversation {
         Ok(t)
     }
 
+    pub fn pass_on(&mut self, id: &str, pick: &Choice) -> Result<Turn, TurnError> {
+        let mut t = self.get(id).cloned().ok_or(TurnError::NotFound)?;
+        t.brain = Some(pick.key());
+        t.pick = Some(pick.clone());
+        t.back = false;
+        t.note = None;
+        self.save(t.clone())?;
+        Ok(t)
+    }
+
     pub fn moved_brain(&self, now: i64) -> Option<&str> {
         let shown: Vec<&Turn> = self
             .current(now)

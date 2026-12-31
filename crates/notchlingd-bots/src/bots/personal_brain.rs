@@ -14,6 +14,8 @@ use notchling_work::bots::personal::gateway;
 use notchling_work::bots::personal::turns::{BrainEvent, BrainRun, Spawner, TurnRequest};
 use serde_json::Value;
 
+use crate::contract::REFUSED;
+
 pub const TURN_TIMEOUT_SECS: u64 = 1800;
 pub const POOL_TIMEOUT_SECS: u64 = 20;
 pub const OUTPUT_WAIT_SECS: u64 = 10;
@@ -22,6 +24,7 @@ pub const ACTIVE_ACCOUNT: &str = "active";
 pub const BUSY: &str = "brain_busy";
 pub const PROMPT_FILE: &str = "--prompt-file";
 const NO_ROOM: &str = "limit_reached";
+const JOB_FAILED: &str = "failed";
 
 pub type Run =
     Arc<dyn Fn(&[String], &(dyn Fn(u32) + Sync)) -> Result<String, String> + Send + Sync>;
@@ -187,16 +190,40 @@ pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     file.write_all(text.as_bytes())
 }
 
+fn refusal_of(v: &Value) -> Option<BrainEvent> {
+    let error = &v["error"];
+    let reason = error["reason"].as_str()?;
+    if reason == NO_ROOM {
+        let reset_at = error["resetsAt"].as_f64().map(|at| (at * 1000.0) as i64);
+        return Some(BrainEvent::Limit { reset_at });
+    }
+    (error["exit"].as_i64() == Some(REFUSED.into())).then(|| BrainEvent::Refused {
+        reason: reason.to_string(),
+    })
+}
+
+fn refused_claim(out: &str, pick: &Choice) -> Option<BrainEvent> {
+    if [AUTO, ACTIVE_ACCOUNT].contains(&pick.account.as_str()) {
+        return None;
+    }
+    let v: Value = serde_json::from_str(out.trim()).ok()?;
+    refusal_of(&v).filter(|_| v["result"].is_null())
+}
+
 pub fn events_of(out: &str, resumed: bool, now_ms: i64) -> Vec<BrainEvent> {
     let Ok(v) = serde_json::from_str::<Value>(out.trim()) else {
         return vec![BrainEvent::Failed {
             reason: "brain_output".into(),
         }];
     };
-    if v["error"]["reason"].as_str() == Some(NO_ROOM) {
-        return vec![BrainEvent::Limit { reset_at: None }];
-    }
     let mut events = Vec::new();
+    if let Some(refusal) = refusal_of(&v) {
+        if !v["result"].is_null() {
+            events.push(BrainEvent::Accepted { session: None });
+        }
+        events.push(refusal);
+        return events;
+    }
     let session = v["session"].as_str().map(str::to_string);
     let reply = v["reply"].as_str().unwrap_or("").to_string();
     let ok = v["ok"].as_bool() == Some(true);
@@ -223,16 +250,24 @@ pub fn events_of(out: &str, resumed: bool, now_ms: i64) -> Vec<BrainEvent> {
         events.push(BrainEvent::Lost);
         return events;
     }
-    let reason = v["code"].as_str().unwrap_or("brain_failed").to_string();
+    let reason = v["error"]["reason"].as_str().filter(|r| *r != JOB_FAILED);
+    let reason = reason.unwrap_or("brain_failed").to_string();
     events.push(BrainEvent::Failed { reason });
     events
 }
 
-struct Events(std::vec::IntoIter<BrainEvent>);
+struct Events {
+    all: std::vec::IntoIter<BrainEvent>,
+    refused: Option<BrainEvent>,
+}
 
 impl BrainRun for Events {
     fn next(&mut self) -> Option<BrainEvent> {
-        self.0.next()
+        self.all.next()
+    }
+
+    fn refused(&self) -> Option<BrainEvent> {
+        self.refused.clone()
     }
 }
 
@@ -286,9 +321,10 @@ impl Spawner for DelegateBrain {
         drop(_guard);
         let out = out?;
         let now = crate::acting_ops::now_ms();
-        Ok(Box::new(Events(
-            events_of(&out, req.resume.is_some(), now).into_iter(),
-        )))
+        Ok(Box::new(Events {
+            all: events_of(&out, req.resume.is_some(), now).into_iter(),
+            refused: refused_claim(&out, pick),
+        }))
     }
 
     fn stop(&self, home: &Path) -> bool {

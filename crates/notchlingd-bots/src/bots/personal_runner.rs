@@ -8,7 +8,7 @@ use notchling_work::bots::personal::episodes::MARK_TAINTED;
 use notchling_work::bots::personal::turns::Turn;
 
 use notchling_locale as t;
-use notchling_work::bots::personal::brain::Choice;
+use notchling_work::bots::personal::brain::{self, Choice};
 use notchling_work::bots::personal::check_kit::{self, Ending};
 use notchling_work::bots::personal::def::Definition;
 use notchling_work::bots::personal::digest;
@@ -60,6 +60,7 @@ pub type Fetched = Arc<dyn Fn(&Path, &str) -> Option<Vec<String>> + Send + Sync>
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ran {
+    pub pick: Option<Choice>,
     pub reply: String,
     pub issues: Vec<check_kit::CheckIssue>,
     pub limit: Option<Option<i64>>,
@@ -75,7 +76,9 @@ impl Ran {
     }
 }
 
+#[derive(Default)]
 struct Once {
+    pick: Option<Choice>,
     text: String,
     session: Option<String>,
     limit: Option<Option<i64>>,
@@ -86,16 +89,11 @@ fn run_once(
     spawner: &dyn Spawner,
     home: &BotHome,
     req_prompt: &str,
-    (hash, pick): (&str, Option<&Choice>),
+    (hash, picks): (&str, &[Choice]),
     within: Duration,
 ) -> Once {
-    let mut once = Once {
-        text: String::new(),
-        session: None,
-        limit: None,
-        timed_out: false,
-    };
-    let req = TurnRequest {
+    let mut once = Once::default();
+    let req = |pick| TurnRequest {
         bot: home.bot(),
         home: home.root(),
         prompt: req_prompt,
@@ -114,7 +112,25 @@ fn run_once(
                 spawner.stop(home.root());
             }
         });
-        if let Ok(mut run) = spawner.start(&req) {
+        let mut picks = picks.iter();
+        let mut pick = picks.next();
+        let mut refused: Vec<(Choice, BrainEvent)> = Vec::new();
+        while let Ok(mut run) = spawner.start(&req(pick)) {
+            once.pick = pick.cloned();
+            if let (Some(choice), Some(end)) = (pick, run.refused()) {
+                refused.push((choice.clone(), end));
+                pick = picks.next();
+                if pick.is_some() && !fired.load(Ordering::SeqCst) {
+                    continue;
+                }
+                if let Some((choice, end)) = brain::settled(&refused) {
+                    once.pick = Some(choice.clone());
+                    if let BrainEvent::Limit { reset_at } = end {
+                        once.limit = Some(*reset_at);
+                    }
+                }
+                break;
+            }
             while let Some(event) = run.next() {
                 if fired.load(Ordering::SeqCst) {
                     break;
@@ -133,6 +149,7 @@ fn run_once(
                     _ => {}
                 }
             }
+            break;
         }
         let _ = done.send(());
     });
@@ -145,11 +162,11 @@ pub fn run_routine(
     home: &BotHome,
     routine: &Routine,
     hash: &str,
-    pick: Option<&Choice>,
+    picks: &[Choice],
     fetched: Option<&Fetched>,
 ) -> Ran {
     let within = Duration::from_millis(routines::RUN_DEADLINE_MS as u64);
-    run_routine_within(spawner, home, routine, (hash, pick), fetched, within)
+    run_routine_within(spawner, home, routine, (hash, picks), fetched, within)
 }
 
 impl check_kit::Attempt for Ran {
@@ -174,7 +191,7 @@ pub fn run_routine_within(
     spawner: &dyn Spawner,
     home: &BotHome,
     routine: &Routine,
-    brain: (&str, Option<&Choice>),
+    brain: (&str, &[Choice]),
     fetched: Option<&Fetched>,
     within: Duration,
 ) -> Ran {
@@ -189,6 +206,7 @@ pub fn run_routine_within(
             };
             let unknown = fetched.is_some() && read.is_none();
             Ran {
+                pick: once.pick,
                 reply: once.text,
                 limit: once.limit,
                 read: read.unwrap_or_default(),
@@ -521,7 +539,7 @@ impl PersonalOps {
         st: &personal::BotState,
         def: &Definition,
         now: i64,
-    ) -> Result<(String, Option<Choice>), String> {
+    ) -> Result<(String, Vec<Choice>), String> {
         let (model, effort) = super::pick_of(def);
         let pins = personal::check_run(home, st, &model, &effort)
             .map_err(|e| super::refused(&e).message)?;
@@ -529,7 +547,9 @@ impl PersonalOps {
         let picked = self
             .brain_for(def, pooled.as_ref(), None, now)
             .map_err(|e| e.message)?;
-        Ok((pins.config_hash, picked.map(|(choice, _)| choice)))
+        let first = picked.first.map(|(choice, _)| choice);
+        let picks = first.into_iter().chain(picked.spare).collect();
+        Ok((pins.config_hash, picks))
     }
 
     fn start_routine(
@@ -547,7 +567,7 @@ impl PersonalOps {
             detail,
             at,
         };
-        let (hash, pick) = match self.routine_brain(&home, st, def, started) {
+        let (hash, picks) = match self.routine_brain(&home, st, def, started) {
             Ok(brain) => brain,
             Err(why) => {
                 let _ = routine_tick::retry(&self.data, &home, &routine.id, fire_at, started);
@@ -568,7 +588,7 @@ impl PersonalOps {
                 &home,
                 &routine,
                 &hash,
-                pick.as_ref(),
+                &picks,
                 me.fetched.get(),
             );
             placed.done(
@@ -576,6 +596,7 @@ impl PersonalOps {
                 &routine_tick::run_id(&routine.id, fire_at),
                 (me.now)(),
             );
+            let pick = ran.pick.clone();
             me.settle(&home, &routine, (fire_at, started), pick.as_ref(), ran);
         };
         (self.spawn)(Box::new(job));

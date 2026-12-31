@@ -375,7 +375,7 @@ pub fn run(args: &[String]) -> i32 {
                 if let Some(recorded) = recorded {
                     crate::jobs_cli::delegate_end(recorded, failure.exit);
                 }
-                return failure.report(json);
+                return failure.report_with(json, &outcome_of(&text_of(out)));
             }
         }
     }
@@ -521,6 +521,10 @@ fn agy_seen(
 
 fn text_of(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
+}
+
+fn outcome_of(printed: &str) -> Value {
+    serde_json::from_str(printed.trim()).unwrap_or_else(|_| json!({"ok": false}))
 }
 
 fn contract_object(text: &str) -> bool {
@@ -724,6 +728,18 @@ mod tests {
         assert!(off_refusal(&words(&["unknown", "--", "hi"]), &none).is_none());
         let _ = std::fs::remove_dir_all(file.parent().unwrap());
         let _ = std::fs::remove_dir_all(none.parent().unwrap());
+    }
+
+    #[test]
+    fn a_job_that_ran_before_no_account_was_left_keeps_its_outcome_beside_the_refusal() {
+        let mut full = Failure::new(contract::REFUSED, "limit_reached", "Every account is out.");
+        full.resets_at = Some(7_000.0);
+        let said = |printed: &str| full.to_value_with(outcome_of(printed));
+        let kept = said("{\"ok\": false, \"session\": \"s1\"}\n");
+        assert_eq!(kept["error"]["reason"], "limit_reached");
+        assert_eq!(kept["error"]["resetsAt"], 7_000.0);
+        assert_eq!(kept["result"]["session"], "s1");
+        assert_eq!(said("no JSON")["result"], json!({"ok": false}));
     }
 
     #[test]

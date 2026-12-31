@@ -204,20 +204,72 @@ fn the_delegate_result_becomes_turn_events() {
     ));
 }
 
+fn failure(exit: i64, reason: &str) -> serde_json::Value {
+    json!({"error": {"exit": exit, "code": "forbidden", "reason": reason, "message": "No."}})
+}
+
 #[test]
-fn a_refused_claim_is_a_limit_to_wait_out_and_no_failed_turn() {
-    let refused = |reason: &str| {
-        let error = json!({"exit": 4, "code": "refused", "reason": reason, "message": "No."});
-        events_of(&json!({ "error": error }).to_string(), true, 1_000)
-    };
+fn a_refused_claim_is_a_limit_to_wait_out_until_the_reset_it_names() {
+    let mut full = failure(4, "limit_reached");
+    let limit = |reset_at| BrainEvent::Limit { reset_at };
+    assert_eq!(events_of(&full.to_string(), true, 1_000), [limit(None)]);
+    full["error"]["resetsAt"] = json!(7_000.5);
     assert_eq!(
-        refused("limit_reached"),
-        vec![BrainEvent::Limit { reset_at: None }]
+        events_of(&full.to_string(), true, 1_000),
+        [limit(Some(7_000_500))]
     );
-    assert!(matches!(
-        refused("signed_out").as_slice(),
-        [BrainEvent::Failed { .. }]
-    ));
+    full["result"] = json!({"ok": false, "error": "usage limit reached"});
+    assert_eq!(
+        events_of(&full.to_string(), true, 1_000),
+        [
+            BrainEvent::Accepted { session: None },
+            limit(Some(7_000_500))
+        ]
+    );
+}
+
+#[test]
+fn a_turn_that_was_refused_or_failed_says_the_reason_the_command_line_gave() {
+    for reason in ["signed_out", "switch_off", "unknown_account"] {
+        let said = events_of(&failure(4, reason).to_string(), false, 0);
+        let reason = reason.to_string();
+        assert_eq!(said, [BrainEvent::Refused { reason }]);
+    }
+    for (exit, given, shown) in [
+        (3, "not_running", "not_running"),
+        (1, "failed", "brain_failed"),
+    ] {
+        let said = events_of(&failure(exit, given).to_string(), false, 0);
+        let reason = shown.to_string();
+        assert_eq!(said, [BrainEvent::Failed { reason }]);
+    }
+}
+
+#[test]
+fn only_a_refused_claim_on_a_named_account_is_known_to_have_run_nothing() {
+    let dir = temp("refused");
+    let refused = |account: &str, answer: serde_json::Value| {
+        let run: Run =
+            Arc::new(move |_: &[String], _: &(dyn Fn(u32) + Sync)| Ok(answer.to_string()));
+        let brain = DelegateBrain::new(run, Procs::default(), dir.join("prompts"));
+        let p = pick("claude", account);
+        let run = brain
+            .start(&req(Path::new("h"), None, Some(&p)))
+            .expect("start");
+        run.refused()
+    };
+    let full = failure(4, "limit_reached");
+    let limit = Some(BrainEvent::Limit { reset_at: None });
+    assert_eq!(refused("work", full.clone()), limit);
+    for account in ["auto", ACTIVE_ACCOUNT] {
+        assert_eq!(refused(account, full.clone()), None, "{account}");
+    }
+    let mut ran = full;
+    ran["result"] = json!({"ok": false});
+    assert_eq!(refused("work", ran), None);
+    assert_eq!(refused("work", failure(1, "failed")), None);
+    assert_eq!(refused("work", json!({"ok": true, "reply": "Hi."})), None);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

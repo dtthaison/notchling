@@ -2,6 +2,7 @@ use notchling_engine::delegate::claude_account::AUTO;
 use serde::{Deserialize, Serialize};
 
 use super::def::{Brain, BrainUse};
+use super::turns::BrainEvent;
 
 pub use super::turn_log::Choice;
 
@@ -79,6 +80,28 @@ pub fn pick(candidates: &[Choice], holds: &[Hold], last: Option<&str>, now: i64)
         choice: Box::new(choice.clone()),
         moved: Box::new(moved),
     }
+}
+
+pub fn spare(candidates: &[Choice], holds: &[Hold], first: &Choice, now: i64) -> Vec<Choice> {
+    candidates
+        .iter()
+        .skip_while(|c| *c != first)
+        .skip(1)
+        .filter(|c| !holds.iter().any(|h| h.covers(c, now)))
+        .cloned()
+        .collect()
+}
+
+pub fn settled(refused: &[(Choice, BrainEvent)]) -> Option<&(Choice, BrainEvent)> {
+    refused
+        .iter()
+        .filter_map(|end| match end.1 {
+            BrainEvent::Limit { reset_at } => Some((reset_at, end)),
+            _ => None,
+        })
+        .min_by_key(|(reset_at, _)| (reset_at.is_none(), *reset_at))
+        .map(|(_, end)| end)
+        .or_else(|| refused.first())
 }
 
 pub fn narrow(pool: &[Choice], brain: &Brain) -> Vec<Choice> {

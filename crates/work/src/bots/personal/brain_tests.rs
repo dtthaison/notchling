@@ -1,5 +1,6 @@
-use super::brain::{narrow, pick, BrainPick, Choice, Hold, Move};
+use super::brain::{narrow, pick, settled, spare, BrainPick, Choice, Hold, Move};
 use super::def::{Brain, BrainTool, BrainUse};
+use super::turns::BrainEvent;
 
 fn c(tool: &str, account: &str) -> Choice {
     Choice {
@@ -141,4 +142,47 @@ fn an_account_the_owner_pins_is_claimed_by_name_where_the_pool_names_none() {
         narrow(&pool, &only),
         vec![c("claude", "home"), c("claude", "work")]
     );
+}
+
+#[test]
+fn the_spare_pins_are_the_ones_after_the_pick_that_are_not_held() {
+    let pins = [
+        c("claude", "home"),
+        c("claude", "work"),
+        c("codex", "a"),
+        c("claude", "last"),
+    ];
+    let holds = [hold("codex", "a", 100)];
+    let after = |first: &Choice, now: i64| spare(&pins, &holds, first, now);
+    assert_eq!(
+        after(&pins[0], 10),
+        vec![c("claude", "work"), c("claude", "last")]
+    );
+    assert_eq!(
+        after(&pins[1], 100),
+        vec![c("codex", "a"), c("claude", "last")]
+    );
+    assert!(after(&pins[3], 10).is_empty());
+}
+
+#[test]
+fn refusals_settle_as_the_limit_that_resets_first_or_else_as_the_first_one() {
+    let limit = |account: &str, reset_at: Option<i64>| {
+        (c("claude", account), BrainEvent::Limit { reset_at })
+    };
+    let signed_out = |account: &str| {
+        let reason = "signed_out".to_string();
+        (c("claude", account), BrainEvent::Refused { reason })
+    };
+    let ends = [
+        signed_out("a"),
+        limit("b", None),
+        limit("c", Some(9)),
+        limit("d", Some(7)),
+    ];
+    assert_eq!(settled(&ends), Some(&ends[3]));
+    assert_eq!(settled(&ends[..2]), Some(&ends[1]));
+    let out = [signed_out("a"), signed_out("b")];
+    assert_eq!(settled(&out), Some(&out[0]));
+    assert_eq!(settled(&[]), None);
 }
