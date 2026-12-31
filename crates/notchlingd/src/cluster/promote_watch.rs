@@ -1,12 +1,13 @@
 use crate::cluster_move::lock;
 use crate::cluster_promote::Promoter;
 use crate::cluster_promote_items::{action, open_item, Items};
-use crate::inbox_ops::Responder;
+use crate::inbox_ops::{Responder, Why};
 use notchling_cluster::failover::REACH_MS;
 use notchling_cluster::NodeId;
 use notchling_engine::inbox::{ActionId, Item, Kind, State};
 use notchling_engine::pages::clock::{civil_at, local_offset_secs};
 use notchling_engine::text::{plain, NAME_MAX};
+use notchling_locale::inbox as words;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -125,6 +126,7 @@ struct Moving {
     outage: Outage,
     me_name: String,
     confirmed: bool,
+    why: Why,
 }
 
 impl Responder for Moving {
@@ -133,15 +135,23 @@ impl Responder for Moving {
             true => ActionId::MoveAnyway,
             false => ActionId::MoveHere,
         };
-        if answered != own || !self.items.acting.is_on() {
+        if answered != own {
             return false;
+        }
+        if !self.items.acting.is_on() {
+            return self.why.refuse(words::refused_acting_off());
         }
         let (promoter, items) = (self.promoter.clone(), self.items.clone());
         let (outage, name, confirmed) = (self.outage, self.me_name.clone(), self.confirmed);
-        std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("cluster-promote-answer".into())
             .spawn(move || report(&promoter, &items, (outage, &name), confirmed))
-            .is_ok()
+            .is_ok();
+        self.why.done_or(spawned, words::refused_not_started())
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -186,6 +196,7 @@ fn raise_confirm(
         outage,
         me_name: name.to_string(),
         confirmed: true,
+        why: Why::default(),
     });
     items.inbox.raise(item, Some(responder));
 }
@@ -322,6 +333,7 @@ impl Watcher {
             outage,
             me_name: view.me_name.clone(),
             confirmed: false,
+            why: Why::default(),
         });
         items.inbox.raise(item, Some(responder));
     }

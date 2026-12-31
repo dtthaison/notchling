@@ -781,6 +781,10 @@ pub mod words {
             UPGRADE_PULL_OPEN.get()
         }
 
+        pub fn upgrade_pull_unsaved(url: &str) -> String {
+            crate::format(Text(0xee9897ad), &[Arg::Str(url)])
+        }
+
         pub fn upgrade_pull_name(job: &str) -> String {
             crate::format(Text(0x7f513792), &[Arg::Str(job)])
         }
@@ -1099,6 +1103,184 @@ pub mod words {
             GITHUB_VERIFY_STRANGER_UNAVAILABLE.get()
         }
 
+        pub const REFUSED_ACTING_OFF: Text = Text(0xb57bd025);
+
+        pub fn refused_acting_off() -> &'static str {
+            REFUSED_ACTING_OFF.get()
+        }
+
+        pub const REFUSED_MAC_ONLY: Text = Text(0x8be0b541);
+
+        pub fn refused_mac_only() -> &'static str {
+            REFUSED_MAC_ONLY.get()
+        }
+
+        pub const REFUSED_STOPPING: Text = Text(0x41f3c6c9);
+
+        pub fn refused_stopping() -> &'static str {
+            REFUSED_STOPPING.get()
+        }
+
+        pub const REFUSED_NOT_STARTED: Text = Text(0x3e3e4dde);
+
+        pub fn refused_not_started() -> &'static str {
+            REFUSED_NOT_STARTED.get()
+        }
+
+        pub const REFUSED_NOT_SAVED: Text = Text(0x33645284);
+
+        pub fn refused_not_saved() -> &'static str {
+            REFUSED_NOT_SAVED.get()
+        }
+
+        pub fn refused_no_clone(project: &str) -> String {
+            crate::format(Text(0x2c88e3b2), &[Arg::Str(project)])
+        }
+
+        pub fn refused_not_buildable(project: &str) -> String {
+            crate::format(Text(0x838d901f), &[Arg::Str(project)])
+        }
+
+        pub const REFUSED_BUILDING: Text = Text(0x9060cf95);
+
+        pub fn refused_building() -> &'static str {
+            REFUSED_BUILDING.get()
+        }
+
+        pub const REFUSED_SETTLED: Text = Text(0x545375da);
+
+        pub fn refused_settled() -> &'static str {
+            REFUSED_SETTLED.get()
+        }
+
+        pub const REFUSED_GONE: Text = Text(0x12f706ce);
+
+        pub fn refused_gone() -> &'static str {
+            REFUSED_GONE.get()
+        }
+
+        pub const REFUSED_NO_TOOL: Text = Text(0x79e8cc77);
+
+        pub fn refused_no_tool() -> &'static str {
+            REFUSED_NO_TOOL.get()
+        }
+
+        pub fn refused_worktree(project: &str) -> String {
+            crate::format(Text(0x31bf0f28), &[Arg::Str(project)])
+        }
+
+        pub const REFUSED_BRIEF: Text = Text(0x6095ac3f);
+
+        pub fn refused_brief() -> &'static str {
+            REFUSED_BRIEF.get()
+        }
+
+        pub const REFUSED_EVAL_CHANGED: Text = Text(0x1f3eea42);
+
+        pub fn refused_eval_changed() -> &'static str {
+            REFUSED_EVAL_CHANGED.get()
+        }
+
+        pub const REFUSED_EVAL_APPROVE: Text = Text(0xa0ea934f);
+
+        pub fn refused_eval_approve() -> &'static str {
+            REFUSED_EVAL_APPROVE.get()
+        }
+
+        pub const REFUSED_ORGANIZATION: Text = Text(0xa7cbf30a);
+
+        pub fn refused_organization() -> &'static str {
+            REFUSED_ORGANIZATION.get()
+        }
+
+        pub const REFUSED_HOURS: Text = Text(0x580611d4);
+
+        pub fn refused_hours() -> &'static str {
+            REFUSED_HOURS.get()
+        }
+
+        pub const REFUSED_RUN_RECENT: Text = Text(0x908862de);
+
+        pub fn refused_run_recent() -> &'static str {
+            REFUSED_RUN_RECENT.get()
+        }
+
+        pub const REFUSED_CLUSTER_OFF: Text = Text(0x3e64de25);
+
+        pub fn refused_cluster_off() -> &'static str {
+            REFUSED_CLUSTER_OFF.get()
+        }
+
+        pub const REFUSED_RUN_APPROVE: Text = Text(0x48dd77ba);
+
+        pub fn refused_run_approve() -> &'static str {
+            REFUSED_RUN_APPROVE.get()
+        }
+
+        pub fn refused_checks_setup(project: &str) -> String {
+            crate::format(Text(0x0f96f704), &[Arg::Str(project)])
+        }
+
+        pub const REFUSED_SWITCH: Text = Text(0xe7426991);
+
+        pub fn refused_switch() -> &'static str {
+            REFUSED_SWITCH.get()
+        }
+
+        pub const REFUSED_TRAIN: Text = Text(0xcae3a109);
+
+        pub fn refused_train() -> &'static str {
+            REFUSED_TRAIN.get()
+        }
+
+        pub const REFUSED_WORK: Text = Text(0x4f2d2e80);
+
+        pub fn refused_work() -> &'static str {
+            REFUSED_WORK.get()
+        }
+
+        pub const REFUSED_RELEASE: Text = Text(0x5fcb4b1e);
+
+        pub fn refused_release() -> &'static str {
+            REFUSED_RELEASE.get()
+        }
+
+        pub const REFUSED_MERGE: Text = Text(0x38438bc7);
+
+        pub fn refused_merge() -> &'static str {
+            REFUSED_MERGE.get()
+        }
+
+        pub const REFUSED_COMMENT_GONE: Text = Text(0x2b33bd92);
+
+        pub fn refused_comment_gone() -> &'static str {
+            REFUSED_COMMENT_GONE.get()
+        }
+
+        pub const REFUSED_ANSWERED: Text = Text(0x78d5b5be);
+
+        pub fn refused_answered() -> &'static str {
+            REFUSED_ANSWERED.get()
+        }
+
+        pub const REFUSED_ALLOW_ON_MAC: Text = Text(0xe8d5b312);
+
+        pub fn refused_allow_on_mac() -> &'static str {
+            REFUSED_ALLOW_ON_MAC.get()
+        }
+
+        pub const REFUSED_CLEAN: Text = Text(0xa5769cde);
+
+        pub fn refused_clean() -> &'static str {
+            REFUSED_CLEAN.get()
+        }
+
+        pub const DISK_CLEAN_ASKED: Text = Text(0xd3279e7e);
+
+        pub fn disk_clean_asked() -> &'static str {
+            DISK_CLEAN_ASKED.get()
+        }
+
         pub fn nightly_title(organization: &str) -> String {
             crate::format(Text(0xa1ca8ffc), &[Arg::Str(organization)])
         }
@@ -1319,6 +1501,7 @@ pub(super) const MODULE: Module = Module {
         ("inbox-upgrade-pull-title", Body::Parts(&[Part::Lit("Open pull request? · "), Part::Str(0)])),
         ("inbox-upgrade-pull-detail", Body::Parts(&[Part::Lit("The project's bot opens a pull request from "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(", changing "), Part::Str(2), Part::Lit(" files. It goes to GitHub and Delivery's merge train.")])),
         ("inbox-upgrade-pull-open", Body::Plain("Open")),
+        ("inbox-upgrade-pull-unsaved", Body::Parts(&[Part::Lit("The pull request is open at "), Part::Str(0), Part::Lit(", but Notchling couldn't record it. Choose Open again to save the record; it won't open a second one.")])),
         ("inbox-upgrade-pull-name", Body::Parts(&[Part::Lit("Checks: "), Part::Str(0)])),
         ("inbox-upgrade-pull-body", Body::Parts(&[Part::Lit("Opened by Notchling for the upgrade job "), Part::Str(0), Part::Lit(". Its builder filled the scorecard item "), Part::Str(1), Part::Lit(".")])),
         ("inbox-upgrade-pull-sets", Body::Parts(&[Part::Lit("These check sets changed and need approval on each Mac before they can run after merge: "), Part::Str(0), Part::Lit(".")])),
@@ -1380,6 +1563,37 @@ pub(super) const MODULE: Module = Module {
         ("inbox-github-verify-stranger-changed", Body::Plain("The issue or its project changed since this card. Verify it again to get a new card.")),
         ("inbox-github-verify-stranger-busy", Body::Plain("The Verifier can't start it now: today's limit is reached or it is busy. Try again later.")),
         ("inbox-github-verify-stranger-unavailable", Body::Plain("GitHub could not be read. Try again later.")),
+        ("inbox-refused-acting-off", Body::Plain("Act on Sessions is off. Turn it on in Settings, then press it again.")),
+        ("inbox-refused-mac-only", Body::Plain("Press this on your Mac.")),
+        ("inbox-refused-stopping", Body::Plain("Notchling is restarting. Try again in a moment.")),
+        ("inbox-refused-not-started", Body::Plain("That couldn't start. Try again.")),
+        ("inbox-refused-not-saved", Body::Plain("The answer couldn't be saved. Check the free disk space, then try again.")),
+        ("inbox-refused-no-clone", Body::Parts(&[Part::Lit("There is no local git clone of "), Part::Str(0), Part::Lit(" on this Mac.")])),
+        ("inbox-refused-not-buildable", Body::Parts(&[Part::Lit("A check can't be written for "), Part::Str(0), Part::Lit(": it needs a git clone on this Mac that isn't in a temporary or job folder.")])),
+        ("inbox-refused-building", Body::Plain("A builder is already working on this.")),
+        ("inbox-refused-settled", Body::Plain("This was already decided.")),
+        ("inbox-refused-gone", Body::Plain("Notchling no longer keeps what this card is about.")),
+        ("inbox-refused-no-tool", Body::Plain("No tool can build this right now. Check Settings > Delegation and your limits.")),
+        ("inbox-refused-worktree", Body::Parts(&[Part::Lit("A git worktree couldn't be made in "), Part::Str(0), Part::Lit(".")])),
+        ("inbox-refused-brief", Body::Plain("The brief for the builder couldn't be saved. Check the free disk space.")),
+        ("inbox-refused-eval-changed", Body::Plain("The eval changed after this card was made. Ask for it again.")),
+        ("inbox-refused-eval-approve", Body::Plain("Its grading commands aren't approved yet. Approve them in Settings > Checks, then press it again.")),
+        ("inbox-refused-organization", Body::Plain("This project moved to another organization. Ask again.")),
+        ("inbox-refused-hours", Body::Plain("The hours changed after this card was made. Ask again.")),
+        ("inbox-refused-run-recent", Body::Plain("Nightly checks ran or started a short while ago. Try again later.")),
+        ("inbox-refused-cluster-off", Body::Plain("The cluster is off, so no machine can run this.")),
+        ("inbox-refused-run-approve", Body::Plain("The nightly checks aren't approved yet. Approve them in Settings > Checks, then press it again.")),
+        ("inbox-refused-checks-setup", Body::Parts(&[Part::Lit("Checks couldn't be set up for "), Part::Str(0), Part::Lit(". Open Settings > Checks to set them up.")])),
+        ("inbox-refused-switch", Body::Plain("The switch couldn't be turned on. Turn it on in Settings.")),
+        ("inbox-refused-train", Body::Plain("The merge train couldn't be resumed. Check the project in Delivery.")),
+        ("inbox-refused-work", Body::Plain("This work item couldn't be resumed. Open it in Bots to see why.")),
+        ("inbox-refused-release", Body::Plain("The release couldn't start. Check the project in Delivery.")),
+        ("inbox-refused-merge", Body::Plain("This card can't merge the pull request now. It may have changed, or a merge is already running.")),
+        ("inbox-refused-comment-gone", Body::Plain("This comment was already handled.")),
+        ("inbox-refused-answered", Body::Plain("Somebody already answered this, or it ended.")),
+        ("inbox-refused-allow-on-mac", Body::Plain("Open this card on your Mac to allow it.")),
+        ("inbox-refused-clean", Body::Plain("The cleanup couldn't start. Try again later.")),
+        ("inbox-disk-clean-asked", Body::Plain("The cleanup has its own card.")),
         ("inbox-nightly-title", Body::Parts(&[Part::Lit("Nightly checks · "), Part::Str(0)])),
         ("inbox-nightly-summary", Body::Parts(&[Part::Str(0), Part::Lit(" · Jobs "), Part::Int(1), Part::Lit(" · Failed "), Part::Int(2), Part::Lit(" · Surviving mutants "), Part::Int(3), Part::Lit(" · Fuzz crashes "), Part::Int(4)])),
         ("inbox-nightly-window-title", Body::Plain("Change the Nightly Window?")),

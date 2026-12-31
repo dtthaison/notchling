@@ -1,5 +1,5 @@
 use crate::delivery_train::Notices;
-use crate::inbox_ops::{InboxOps, Responder};
+use crate::inbox_ops::{InboxOps, Responder, Why};
 use crate::op_group::OpGroup;
 use crate::setup_cards::forbidden;
 use crate::switches::SwitchFlag;
@@ -207,7 +207,10 @@ impl InboxCards {
     }
 }
 
-struct Click(Cut);
+struct Click {
+    cut: Cut,
+    why: Why,
+}
 
 impl Responder for Click {
     fn answered(&self, _item: &Item, _action: ActionId) -> bool {
@@ -215,13 +218,27 @@ impl Responder for Click {
     }
 
     fn answered_by(&self, _item: &Item, action: ActionId, by: &str) -> bool {
-        action == ActionId::Continue && by == "mac" && (self.0)()
+        if action != ActionId::Continue {
+            return false;
+        }
+        if by != "mac" {
+            return self.why.refuse(t::inbox::refused_mac_only());
+        }
+        self.why.done_or((self.cut)(), t::inbox::refused_release())
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
 impl Cards for InboxCards {
     fn offer(&self, item: Item, cut: Cut) {
-        self.inbox.raise(item, Some(Arc::new(Click(cut))));
+        let click = Click {
+            cut,
+            why: Why::default(),
+        };
+        self.inbox.raise(item, Some(Arc::new(click)));
     }
 }
 

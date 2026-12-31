@@ -32,6 +32,10 @@ const BEING_ANSWERED: &str = "That item is being answered.";
 #[path = "ops_decide.rs"]
 mod decide;
 
+#[path = "why.rs"]
+mod why;
+pub use why::{card_words, card_words_or, for_card, Why};
+
 fn dismissable(mut item: Item) -> Item {
     if item.counts_with_no_button() {
         item.actions.push(Action {

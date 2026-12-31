@@ -502,6 +502,22 @@ fn an_agent_run_now_asks_first_and_then_cools_down_with_a_key_without_time() {
 }
 
 #[test]
+fn a_run_now_press_that_is_refused_says_why() {
+    let r = rig();
+    r.approve();
+    let args = json!({"path":r.root});
+    let pending = r.ops.nightly_run(&caller(Tier::Agent), &args).unwrap();
+    r.ops.nightly_run(&caller(Tier::App), &args).unwrap();
+    let card = pending["card"].as_str().unwrap();
+    let out = r.inbox.decide(card, ActionId::Choice1, "mac").unwrap();
+    assert!(!out.answered);
+    assert_eq!(
+        r.inbox.own_item(card).unwrap().note.as_deref(),
+        Some(notchling_locale::inbox::refused_run_recent())
+    );
+}
+
+#[test]
 fn the_window_card_is_one_per_project_organization_and_window() {
     let r = rig();
     let args = json!({"path":r.root,"start":"22:30","end":"05:00"});
@@ -616,12 +632,15 @@ fn run_now_with_no_eligible_machine_keeps_the_card_open_and_says_so() {
     let card = pending["card"].as_str().unwrap().to_owned();
     *r.fleet.conditions.lock().unwrap() =
         Some(json!({"localMs":12*HOUR,"os":"linux","idle":false,"onPower":true}));
+    r.inbox
+        .note_item(&card, notchling_locale::inbox::refused_run_recent());
     let _ = r.inbox.decide(&card, ActionId::Choice1, "mac");
     assert!(r.fleet.sent.lock().unwrap().is_empty());
     let none = notchling_locale::inbox::nightly_run_none();
     assert!(wait_for(|| r.inbox.items().iter().any(|i| i.id == card
         && i.state == State::Open
         && i.detail == none)));
+    assert_eq!(r.inbox.own_item(&card).unwrap().note, None);
     r.at(12 * HOUR, 12 * HOUR);
     r.inbox.decide(&card, ActionId::Choice1, "mac").unwrap();
     assert_eq!(r.fleet.sent.lock().unwrap().len(), 1);

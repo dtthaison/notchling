@@ -720,7 +720,7 @@ impl Ledger {
         self.load().unwrap_or_default()
     }
 
-    fn load(&self) -> Result<BTreeMap<String, Row>, String> {
+    pub fn load(&self) -> Result<BTreeMap<String, Row>, String> {
         let bytes = match std::fs::read(&self.path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),

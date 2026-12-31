@@ -308,6 +308,10 @@ fn responder_refuses_while_acting_is_off() {
         .decide(&item.id, ActionId::Choice1, "phone")
         .unwrap();
     assert!(!done.answered);
+    assert_eq!(
+        item_of(&r, &id).note.as_deref(),
+        Some(notchling_locale::inbox::refused_acting_off())
+    );
     let done = r.inbox.decide(&item.id, ActionId::Cancel, "phone").unwrap();
     assert!(!done.answered);
     r.ops.drain();
@@ -430,6 +434,10 @@ fn the_responder_refuses_once_closed() {
         .decide(&item.id, ActionId::Choice1, "phone")
         .unwrap();
     assert!(!done.answered);
+    assert_eq!(
+        item_of(&r, &id).note.as_deref(),
+        Some(notchling_locale::inbox::refused_stopping())
+    );
     let done = r.inbox.decide(&item.id, ActionId::Cancel, "phone").unwrap();
     assert!(!done.answered);
     r.ops.drain();

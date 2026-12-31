@@ -1,6 +1,6 @@
 use crate::delivery_train::ops::DeliveryTrainOps;
 use crate::delivery_train::Notices;
-use crate::inbox_ops::{InboxOps, Responder};
+use crate::inbox_ops::{InboxOps, Responder, Why};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
 use std::sync::Arc;
@@ -114,6 +114,7 @@ pub fn reverted_item(project: &str, pr: u64, prs: &[u64], sha: &str, now: i64) -
 struct Lift {
     project: String,
     resume: Resume,
+    why: Why,
 }
 
 impl Responder for Lift {
@@ -122,7 +123,18 @@ impl Responder for Lift {
     }
 
     fn answered_by(&self, _item: &Item, action: ActionId, by: &str) -> bool {
-        action == ActionId::Continue && by == "mac" && (self.resume)(&self.project)
+        if action != ActionId::Continue {
+            return false;
+        }
+        if by != "mac" {
+            return self.why.refuse(t::inbox::refused_mac_only());
+        }
+        self.why
+            .done_or((self.resume)(&self.project), t::inbox::refused_train())
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -137,6 +149,7 @@ impl TrainNotes {
         let lift = Lift {
             project: project.to_string(),
             resume: self.resume.clone(),
+            why: Why::default(),
         };
         self.inbox.raise(item, Some(Arc::new(lift)));
     }

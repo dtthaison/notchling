@@ -512,9 +512,10 @@ impl InboxPanelView {
         Some(one)
     }
 
-    fn error_line(&self, row_id: &str, a: Appearance) -> Option<Div> {
+    fn error_line(&self, row: &Row, a: Appearance) -> Option<Div> {
         self.errors
-            .of(row_id)
+            .of(&row.id)
+            .or(row.refused.as_deref())
             .map(|message| div().child(label(message, TypeRole::Meta, Ink::Needs, a)))
     }
 
@@ -560,7 +561,7 @@ impl InboxPanelView {
             .border_b(px(1.0))
             .border_color(hsla(Ink::Hairline.color(a)))
             .child(self.body(row, a, cx))
-            .children(self.error_line(&row.id, a))
+            .children(self.error_line(row, a))
             .children(buttons)
             .children(self.change_field(&row.id, window, a, cx))
             .part("Inbox Row", a, cx)
@@ -663,7 +664,7 @@ impl InboxPanelView {
             .border_color(hsla(Ink::Hairline.color(a)))
             .child(card_body(row, card, self.ruled_more(card, a, cx), a))
             .children(self.family_block(card, window, a, cx))
-            .children(self.error_line(&row.id, a))
+            .children(self.error_line(row, a))
             .child(
                 div()
                     .flex()

@@ -268,6 +268,38 @@ fn resolve_closes_without_the_responder() {
     assert!(calls.0.lock().unwrap().is_empty());
 }
 
+struct SaysWhy;
+
+impl Responder for SaysWhy {
+    fn answered(&self, _item: &Item, _action: ActionId) -> bool {
+        false
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        Some("Open this card on your Mac.".to_string())
+    }
+}
+
+#[test]
+fn a_refusal_is_never_kept_as_what_the_user_said() {
+    let r = rig();
+    let note = |id: &str| r.ops.own_item(id).unwrap().note;
+    for id in ["denied", "said", "gone"] {
+        r.ops.raise(item(id), Some(Arc::new(SaysWhy)));
+        answer(&r.ops, id, "deny");
+        assert!(note(id).is_some());
+    }
+    r.ops.note_item("said", "Use staging.");
+    for id in ["denied", "said"] {
+        r.ops
+            .resolve(id, State::Answered, Some(ActionId::Deny), Some("mac"));
+    }
+    r.ops.withdraw("gone");
+    assert_eq!(note("denied"), None);
+    assert_eq!(note("said").as_deref(), Some("Use staging."));
+    assert_eq!(note("gone"), None);
+}
+
 #[test]
 fn tick_expires_and_publishes() {
     let r = rig();

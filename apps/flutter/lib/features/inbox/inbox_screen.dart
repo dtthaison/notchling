@@ -264,7 +264,10 @@ class _InboxCardState extends ConsumerState<InboxCard> {
                 Text(l10n.inboxSentBack(item.note!), style: kit.bodySm),
               ],
             ],
-            if (declined) ...<Widget>[const SizedBox(height: Space.sm), Text(l10n.inboxDeclined, style: kit.bodySm)],
+            if (item.isOpen && (item.note ?? '').isNotEmpty) ...<Widget>[
+              const SizedBox(height: Space.sm),
+              Text(item.note!, style: kit.bodySm.copyWith(color: kit.danger)),
+            ] else if (declined) ...<Widget>[const SizedBox(height: Space.sm), Text(l10n.inboxDeclined, style: kit.bodySm)],
             if (error != null) ...<Widget>[
               const SizedBox(height: Space.sm),
               Text(bridgeErrorLine(l10n, error!), style: kit.bodySm.copyWith(color: kit.danger)),
