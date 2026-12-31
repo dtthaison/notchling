@@ -12,6 +12,7 @@ close STDOUT;
 exec('/bin/sleep', '60');
 "#;
 
+#[cfg(target_os = "macos")]
 fn seen_in(note: &Path) -> Pids {
     std::fs::write(note, "").unwrap();
     let open = std::fs::File::open(note).unwrap();
