@@ -35,6 +35,10 @@ pub struct BotNotice {
 
 pub type Notify = Arc<dyn Fn(BotNotice) + Send + Sync>;
 
+pub type Close = Arc<dyn Fn(&str) + Send + Sync>;
+
+type Brains = Result<(String, Vec<Choice>), String>;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoutinePass {
     pub fired: usize,
@@ -334,6 +338,10 @@ impl PersonalOps {
         let _ = self.notify.set(notify);
     }
 
+    pub fn bind_close(&self, close: Close) {
+        let _ = self.closer.set(close);
+    }
+
     pub(crate) fn tell(&self, n: BotNotice) {
         if let Some(f) = self.notify.get() {
             f(n);
@@ -474,11 +482,42 @@ impl PersonalOps {
         })
     }
 
+    fn send_back(
+        &self,
+        home: &BotHome,
+        routine: &str,
+        (fire_at, now): (i64, i64),
+        until: Option<i64>,
+        detail: String,
+    ) {
+        let first = routine_tick::retry(&self.data, home, routine, fire_at, now, until);
+        if first.unwrap_or(true) {
+            self.tell(BotNotice {
+                id: routine_tick::run_id(routine, fire_at),
+                title: t::bots::assistant_routine_title(home.bot(), routine),
+                detail,
+                at: now,
+            });
+        }
+    }
+
+    fn close_earlier(&self, home: &BotHome, routine: &str, fire_at: i64) {
+        let Some(close) = self.closer.get() else {
+            return;
+        };
+        let path = routines::log_path(&self.data, home.organization(), home.bot());
+        for at in routines::unrun(&routines::read_log(&path), routine) {
+            if at != fire_at {
+                close(&routine_tick::run_id(routine, at));
+            }
+        }
+    }
+
     pub(super) fn settle(
         &self,
         home: &BotHome,
         routine: &Routine,
-        (fire_at, started): (i64, i64),
+        (fire_at, started, reset): (i64, i64, Option<i64>),
         pick: Option<&Choice>,
         ran: Ran,
     ) {
@@ -486,28 +525,19 @@ impl PersonalOps {
         let title = t::bots::assistant_routine_title(home.bot(), &routine.id);
         let id = routine_tick::run_id(&routine.id, fire_at);
         let read = self.end_routine_run(home, &id);
-        if let Some(reset) = ran.limit {
+        if let Some(limit) = ran.limit {
             if let (Some(choice), Some(sink)) = (pick, self.holds.get()) {
-                sink(&choice.key(), reset);
+                sink(&choice.key(), limit);
             }
-            let _ = routine_tick::retry(&self.data, home, &routine.id, fire_at, now);
-            self.tell(BotNotice {
-                id,
-                title,
-                detail: t::bots::assistant_routine_limit().to_string(),
-                at: now,
-            });
+            let until = [limit, reset].into_iter().flatten().min();
+            let detail = t::bots::assistant_routine_limit().to_string();
+            self.send_back(home, &routine.id, (fire_at, now), until, detail);
             return;
         }
         if !ran.refused.is_empty() && !ran.timed_out {
-            let _ = routine_tick::retry(&self.data, home, &routine.id, fire_at, now);
             let why = ran.refused.join("\n");
-            self.tell(BotNotice {
-                id,
-                title,
-                detail: format!("{}\n{why}", t::bots::assistant_routine_retry()),
-                at: now,
-            });
+            let detail = format!("{}\n{why}", t::bots::assistant_routine_retry());
+            self.send_back(home, &routine.id, (fire_at, now), reset, detail);
             return;
         }
         let mut detail = if ran.timed_out {
@@ -528,6 +558,7 @@ impl PersonalOps {
                 lines.join("\n")
             );
         }
+        self.close_earlier(home, &routine.id, fire_at);
         self.tell(BotNotice {
             id,
             title,
@@ -568,17 +599,25 @@ impl PersonalOps {
         st: &personal::BotState,
         def: &Definition,
         now: i64,
-    ) -> Result<(String, Vec<Choice>), String> {
-        let (model, effort) = super::pick_of(def);
-        let pins = personal::check_run(home, st, &model, &effort)
-            .map_err(|e| super::refused(&e).message)?;
-        let pooled = self.pool_for(def, now).map_err(|e| e.message)?;
-        let picked = self
-            .brain_for(def, pooled.as_ref(), None, now)
-            .map_err(|e| e.message)?;
-        let first = picked.first.map(|(choice, _)| choice);
-        let picks = first.into_iter().chain(picked.spare).collect();
-        Ok((pins.config_hash, picks))
+    ) -> (Brains, Option<i64>) {
+        let mut reset = None;
+        let mut brain = || {
+            let (model, effort) = super::pick_of(def);
+            let pins = personal::check_run(home, st, &model, &effort)
+                .map_err(|e| super::refused(&e).message)?;
+            let pooled = self.pool_for(def, now).map_err(|e| e.message)?;
+            reset = pooled.as_ref().and_then(|(all, holds)| {
+                brain::soonest(&brain::narrow(all, &def.brain), holds, now)
+            });
+            let picked = self
+                .brain_for(def, pooled.as_ref(), None, now)
+                .map_err(|e| e.message)?;
+            let first = picked.first.map(|(choice, _)| choice);
+            let picks = first.into_iter().chain(picked.spare).collect();
+            Ok((pins.config_hash, picks))
+        };
+        let found = brain();
+        (found, reset)
     }
 
     fn start_routine(
@@ -590,20 +629,12 @@ impl PersonalOps {
         fire_at: i64,
         started: i64,
     ) {
-        let notice = |detail: String, at: i64| BotNotice {
-            id: routine_tick::run_id(&routine.id, fire_at),
-            title: t::bots::assistant_routine_title(home.bot(), &routine.id),
-            detail,
-            at,
-        };
-        let (hash, picks) = match self.routine_brain(&home, st, def, started) {
+        let (found, reset) = self.routine_brain(&home, st, def, started);
+        let (hash, picks) = match found {
             Ok(brain) => brain,
             Err(why) => {
-                let _ = routine_tick::retry(&self.data, &home, &routine.id, fire_at, started);
-                self.tell(notice(
-                    format!("{}\n{why}", t::bots::assistant_routine_retry()),
-                    started,
-                ));
+                let detail = format!("{}\n{why}", t::bots::assistant_routine_retry());
+                self.send_back(&home, &routine.id, (fire_at, started), reset, detail);
                 return;
             }
         };
@@ -626,7 +657,8 @@ impl PersonalOps {
                 (me.now)(),
             );
             let pick = ran.pick.clone();
-            me.settle(&home, &routine, (fire_at, started), pick.as_ref(), ran);
+            let times = (fire_at, started, reset);
+            me.settle(&home, &routine, times, pick.as_ref(), ran);
         };
         (self.spawn)(Box::new(job));
     }
@@ -635,3 +667,7 @@ impl PersonalOps {
 #[cfg(test)]
 #[path = "personal_runner_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "personal_runner_retry_tests.rs"]
+mod retry_tests;

@@ -261,6 +261,13 @@ pub fn notice_item(
     }
 }
 
+pub fn close_open(inbox: &crate::inbox_ops::InboxOps, id: &str) {
+    let open = notchling_engine::inbox::State::Open;
+    if inbox.own_item(id).is_some_and(|item| item.state == open) {
+        inbox.remove(id);
+    }
+}
+
 pub fn action_bot(id: &str) -> Option<&str> {
     let rest = id.strip_prefix(crate::bots_personal_ops::ACTION_NOTICE)?;
     let (place, _) = rest.rsplit_once(':')?;
@@ -294,9 +301,11 @@ pub fn bind_routines(personal: &Arc<PersonalOps>, layout: &Layout, parts: Routin
     }
     personal.bind_fetched(fetched_reader(layout.claude_dir.join("projects")));
     let inbox = parts.inbox;
+    let raised = inbox.clone();
     personal.bind_notify(Arc::new(move |n| {
-        inbox.raise(notice_item(&n), None);
+        raised.raise(notice_item(&n), None);
     }));
+    personal.bind_close(Arc::new(move |id: &str| close_open(&inbox, id)));
     personal.recover_actions(crate::acting_ops::now_ms());
     let scheduled = personal.clone();
     parts.awake.bind_scheduled(Box::new(move || {

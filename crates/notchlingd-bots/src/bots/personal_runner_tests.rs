@@ -159,7 +159,10 @@ fn a_routine_takes_its_brain_from_the_pool_like_a_chat_turn() {
     let ops = installed(&r.0, spawn);
     let (home, st) = personal::load(&ops.store, &ops.data, "Personal", "assistant").expect("load");
     let def = personal::definition(&home).expect("def");
-    let (hash, none) = ops.routine_brain(&home, &st, &def, 2_000).expect("no pool");
+    let (hash, none) = ops
+        .routine_brain(&home, &st, &def, 2_000)
+        .0
+        .expect("no pool");
     assert!(!hash.is_empty());
     assert!(none.is_empty());
     let choice = |tool: &str| Choice {
@@ -172,7 +175,7 @@ fn a_routine_takes_its_brain_from_the_pool_like_a_chat_turn() {
     ops.bind_pool(Arc::new(move |_role: &str, _now: i64| {
         Ok((vec![choice("claude"), choice("codex")], Vec::new()))
     }));
-    let (_, picked) = ops.routine_brain(&home, &st, &def, 2_000).expect("pool");
+    let (_, picked) = ops.routine_brain(&home, &st, &def, 2_000).0.expect("pool");
     assert_eq!(picked.len(), 2);
     let fake = FakeSpawner::new(vec![vec![
         BrainEvent::Text("Half".into()),
@@ -194,7 +197,7 @@ fn a_pool_that_cannot_be_read_stops_the_routine_before_a_brain_starts() {
     ops.bind_pool(Arc::new(|_role: &str, _now: i64| {
         Err("brain_timeout".to_string())
     }));
-    assert!(ops.routine_brain(&home, &st, &def, 2_000).is_err());
+    assert!(ops.routine_brain(&home, &st, &def, 2_000).0.is_err());
 }
 
 #[test]
@@ -494,7 +497,7 @@ fn a_timed_out_run_keeps_no_brief_and_an_unchecked_run_says_so_and_is_tainted() 
     ops.settle(
         &home,
         &brief(),
-        (2_000, 2_000),
+        (2_000, 2_000, None),
         None,
         Ran {
             reply: "Half a brief".into(),
@@ -507,7 +510,7 @@ fn a_timed_out_run_keeps_no_brief_and_an_unchecked_run_says_so_and_is_tainted() 
     ops.settle(
         &home,
         &brief(),
-        (3_000, 3_000),
+        (3_000, 3_000, None),
         None,
         Ran {
             reply: "- Rain. https://example.com/w".into(),
@@ -558,7 +561,7 @@ fn a_search_inside_a_routine_run_marks_that_run_and_its_episode() {
     ops.settle(
         &home,
         &brief(),
-        (4_000, 4_000),
+        (4_000, 4_000, None),
         None,
         Ran {
             reply: "- Sunny today.".into(),
