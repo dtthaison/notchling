@@ -1853,7 +1853,8 @@ class AppL10nEn extends AppL10n {
   String get phoneBotsStepFixing => 'Fixing';
 
   @override
-  String get phoneBotsStepLeftover => 'An earlier check left files behind on the Mac';
+  String get phoneBotsStepLeftover =>
+      'An earlier check left files behind on the Mac';
 
   @override
   String get phoneBotsStepLimit => 'Limit reached';
