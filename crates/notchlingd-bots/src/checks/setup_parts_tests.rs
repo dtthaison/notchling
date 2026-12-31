@@ -323,8 +323,13 @@ impl Rig {
         let mut args = row.change["apply"]["args"].clone();
         args["consentId"] = json!(id);
         args["parts"] = parts;
-        self.asks
-            .call(&app_caller(), ops::CHECKS_SETUP_APPLY, &args)
+        crate::cited::Cited::apply(
+            &*self.asks,
+            &app_caller(),
+            ops::CHECKS_SETUP_APPLY,
+            &args,
+            &|_| panic!("the card itself applies"),
+        )
     }
 
     fn wait_builder(&self) {

@@ -34,10 +34,12 @@ def run(at):
     again = at.call("checks.setup.request", press)["request"]
     at.check(again["id"] == card["id"], "a second press opened another card")
     answer = dict(card["change"]["apply"]["args"], consentId=card["id"], parts=PICKED)
+    act(at)
     at.call("checks.setup.apply", answer)
     at.wait("the first job's builder", lambda: os.path.exists(at.path("codex-holding")), 60)
     at.check(not notices(at), "the notice came while a job ran")
     at.restart(crash=True)
+    act(at)
     tools.let_go(at)
     found = at.wait("the notice that the setup is finished", lambda: notices(at), 60)
     at.check(len(found) == 1, "%d notices for one setup" % len(found))
@@ -51,6 +53,12 @@ def run(at):
     at.restart()
     at.pause(SETTLE)
     at.check(len(notices(at)) == 0, "the dismissed notice came back")
+
+
+def act(at):
+    for name, value in (("costPicks", "code.codex=gpt-6-sol high"), ("delegateCodex", True)):
+        at.call("settings.set", {"key": name, "value": value})
+    at.call("settings.set_acting", {"on": True})
 
 
 def notices(at):
