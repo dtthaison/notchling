@@ -1,7 +1,7 @@
 use notchling_engine::control::plan::Command;
 use notchling_engine::text::safe_name;
 
-use super::proof::{CheckKind, CheckResult, CheckV1, ResultV1};
+use super::proof::{CheckKind, CheckResult, CheckStep, CheckV1, ResultV1};
 
 pub const DROP_ROOT: &str = "/Users/Shared/notchling-checks";
 pub const RUNNER: &str = "/opt/notchling/runner/notchling-check";
@@ -117,12 +117,41 @@ pub fn runner_command(manifest: &CheckV1) -> Result<Command, &'static str> {
     ]))
 }
 
-pub const RUNNER_REASONS: [&str; 4] = [
-    "needs_network",
+pub const NEEDS_NETWORK: &str = "needs_network";
+pub const RUNNER_ERROR: &str = "runner_error";
+pub const DISK_FULL: &str = "disk_full";
+pub const WARM_DAMAGED: &str = "warm_damaged";
+pub const RUNNER_REASONS: [&str; 6] = [
+    NEEDS_NETWORK,
     "repro_unclear",
-    "runner_error",
+    RUNNER_ERROR,
     "head_moved",
+    DISK_FULL,
+    WARM_DAMAGED,
 ];
+
+const MOST_EXCUSED: usize = 400;
+const MOST_EXCUSED_BYTES: usize = 24_000;
+
+impl CheckStep {
+    fn excused_well(&self) -> bool {
+        let named = |name: &String| {
+            !name.is_empty()
+                && name.len() <= 240
+                && name
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || "_:-".contains(c))
+        };
+        let lists = [&self.excused, &self.missing];
+        let short = |list: &Vec<String>| {
+            list.len() <= MOST_EXCUSED
+                && list.iter().map(String::len).sum::<usize>() <= MOST_EXCUSED_BYTES
+        };
+        lists.iter().all(|list| short(list))
+            && lists.into_iter().flatten().all(named)
+            && (self.excused.is_empty() || self.result == CheckResult::Pass)
+    }
+}
 
 impl ResultV1 {
     pub fn validate_for(&self, manifest: &CheckV1) -> Result<(), &'static str> {
@@ -134,6 +163,7 @@ impl ResultV1 {
                 !out_name(&step.log)
                     || !step.log.ends_with(".log")
                     || step.ms > 86_400_000
+                    || !step.excused_well()
                     || self.steps[..i].iter().any(|s| s.name == step.name)
                     || (!manifest.kinds.iter().any(|kind| kind.as_str() == step.name)
                         && !RUNNER_REASONS.contains(&step.name.as_str()))
@@ -167,9 +197,8 @@ mod tests {
     use super::*;
     use crate::bots::proof::CheckLock;
 
-    #[test]
-    fn checks_command_contains_only_the_fixed_words_and_validated_job() {
-        let mut manifest = CheckV1 {
+    fn manifest() -> CheckV1 {
+        CheckV1 {
             job: "check-123".into(),
             sha: "a".repeat(40),
             base: "b".repeat(40),
@@ -180,7 +209,52 @@ mod tests {
                 cargo: None,
                 r#pub: None,
             },
+        }
+    }
+
+    #[test]
+    fn excused_tests_need_a_pass_plain_names_and_a_short_list() {
+        let valid = |result: CheckResult, excused: Vec<String>, missing: Vec<String>| {
+            let step = CheckStep {
+                name: "full".into(),
+                result,
+                ms: 1,
+                log: "full.log".into(),
+                excused,
+                missing,
+            };
+            let result = ResultV1 {
+                job: "check-123".into(),
+                sha: "a".repeat(40),
+                steps: vec![step],
+                repro: None,
+            };
+            result.validate_for(&manifest()).is_ok()
         };
+        let one = |name: &str| vec![name.to_string()];
+        assert!(valid(
+            CheckResult::Pass,
+            one("net::port"),
+            one("cargo-deny")
+        ));
+        assert!(valid(CheckResult::Fail, Vec::new(), one("cargo-deny")));
+        assert!(!valid(CheckResult::Fail, one("net::port"), Vec::new()));
+        for odd in ["", "a b", "a`b", "@someone", "a\nb"] {
+            assert!(!valid(CheckResult::Pass, one(odd), Vec::new()), "{odd:?}");
+        }
+        let many = |n: usize, name: &str| vec![name.to_string(); n];
+        assert!(valid(CheckResult::Pass, many(400, "port"), Vec::new()));
+        assert!(!valid(CheckResult::Pass, many(401, "port"), Vec::new()));
+        assert!(!valid(
+            CheckResult::Pass,
+            many(121, &"p".repeat(200)),
+            Vec::new()
+        ));
+    }
+
+    #[test]
+    fn checks_command_contains_only_the_fixed_words_and_validated_job() {
+        let mut manifest = manifest();
         assert_eq!(
             runner_command(&manifest).unwrap().argv,
             [

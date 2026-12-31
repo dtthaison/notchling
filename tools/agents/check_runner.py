@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 import argparse
+import ctypes
+import errno
 import hashlib
 import json
 import os
 import pwd
 import re
+import resource
 import selectors
 import shutil
 import signal
@@ -12,6 +15,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,12 +32,37 @@ MAX_FILE = 2 * 1024 * 1024
 MAX_OUTPUT = MAX_FILE - 1024
 MAX_TIMEOUT = 3600
 MAX_EVIDENCE = 64 * 1024
+SCRIPT = "check.sh"
+HELPER = "test-temp.sh"
+TARGET = re.compile(r"(?:-p [A-Za-z0-9_][\w.@-]* )?--(?:lib|(?:bin|test|example|bench) [A-Za-z0-9_][\w-]*)\Z")
+SOURCES = re.compile(rb"^\[source", re.MULTILINE)
+ON_BASE = "\nAlso fails without this change:\n"
+ONLY_TESTS = 3
+NAME = re.compile(r"\w[\w:]*")
+CRATE = re.compile(r"[A-Za-z0-9_][\w-]*")
+PACKAGE = re.compile(r'^\[package\]$(?:\n(?!\[).*)*?\nname[ \t]*=[ \t]*"([^"\n]*)"', re.MULTILINE)
+LIB = re.compile(r"^\[lib\]", re.MULTILINE)
+MOST_NAMED = 400
+MOST_NAMED_BYTES = 24_000
+MOST_FILE_BYTES = 4 * 1024**3
+MOST_OPEN = 4096
+MORE_PROCESSES = 1024
+OF_THIS_USER = 5
+DISK_FULL = "disk_full"
+TOO_BIG = "too_big"
+NOT_ALONE = b"\nThe other tests did not pass on their own:\n"
+GREW = b"\nThe check wrote more than 25 GB and was stopped.\n"
 
 
 class Refused(Exception):
-    pass
+    def __init__(self, reason, output=b""):
+        super().__init__(reason)
+        self.output = output
 
 
+GIT = "/usr/bin/git"
+DEVELOPER = ("/var/db/xcode_select_link", "/Library/Developer/CommandLineTools",
+             "/Applications/Xcode.app/Contents/Developer")
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 BWRAP = "/usr/bin/bwrap"
 SYSTEM = ("/bin", "/usr/bin", "/usr/lib", "/usr/libexec", "/usr/share", "/lib", "/lib64",
@@ -77,53 +106,168 @@ def on_stop(signum, frame):
     raise Stopped()
 
 
+def follow(parent, every=1.0, alive=None):
+    alive = alive or (lambda: os.getppid() == parent)
+
+    def watch():
+        while alive():
+            time.sleep(every)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
 @dataclass
 class Process:
     code: int
     output: bytes
 
 
-def run_process(argv, cwd, env, deadline, max_output=MAX_OUTPUT):
+def own_processes():
+    if sys.platform != "darwin":
+        return None
+    listing = ctypes.CDLL(None).proc_listpids
+    listing.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_int]
+    room = (ctypes.c_int * 65536)()
+    found = listing(OF_THIS_USER, os.getuid(), room, ctypes.sizeof(room)) // ctypes.sizeof(ctypes.c_int)
+    return found if found > 0 else None
+
+
+def limits_for(own):
+    wanted = [(resource.RLIMIT_FSIZE, MOST_FILE_BYTES), (resource.RLIMIT_NOFILE, MOST_OPEN)]
+    if own is not None:
+        wanted.append((resource.RLIMIT_NPROC, own + MORE_PROCESSES))
+
+    def lower():
+        for kind, most in wanted:
+            soft, hard = (most if now == resource.RLIM_INFINITY else min(most, now)
+                          for now in resource.getrlimit(kind))
+            resource.setrlimit(kind, (soft, hard))
+
+    return lower
+
+
+def end_group(child):
+    try:
+        if child.returncode is None:
+            os.killpg(child.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    child.wait(timeout=5)
+
+
+def run_process(argv, cwd, env, deadline, max_output=MAX_OUTPUT, watch=None, every=1.0, limits=None):
     if deadline <= time.monotonic():
         raise Deadline()
+    next_look = time.monotonic() + every
+
+    def look():
+        nonlocal next_look
+        now = time.monotonic()
+        if now >= deadline:
+            raise Deadline()
+        if watch is None:
+            return deadline - now
+        if now >= next_look:
+            found = watch()
+            if found:
+                raise Refused(found)
+            next_look = time.monotonic() + every
+        return min(deadline - now, every)
+
     with subprocess.Popen(
         argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT, start_new_session=True,
+        stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=limits,
     ) as child:
         output = bytearray()
         clipped = False
+        code = None
         try:
             with selectors.DefaultSelector() as reader:
                 reader.register(child.stdout, selectors.EVENT_READ)
                 while True:
-                    left = deadline - time.monotonic()
-                    if left <= 0 or not reader.select(left):
-                        raise Deadline()
+                    if not reader.select(look()):
+                        continue
                     block = os.read(child.stdout.fileno(), 65536)
                     if not block:
                         break
                     keep = max_output - len(output)
                     output.extend(block[:keep])
                     clipped |= len(block) > keep
-            code = child.wait(timeout=max(0, deadline - time.monotonic()))
-        except (Deadline, subprocess.TimeoutExpired, Stopped) as error:
-            try:
-                os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            child.wait(timeout=5)
-            if isinstance(error, Stopped):
-                raise
-            late = Deadline()
-            late.output = bytes(output)
-            raise late from None
+            while code is None:
+                try:
+                    code = child.wait(timeout=look())
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException as error:
+            end_group(child)
+            if isinstance(error, (Deadline, Refused)):
+                error.output = bytes(output)
+            raise
         if clipped:
             output.extend(b"\n[output truncated]\n")
         return Process(code, bytes(output))
 
 
+def reason_of(error):
+    if isinstance(error, Refused):
+        return str(error)
+    if isinstance(error, OSError) and error.errno in (errno.ENOSPC, errno.EDQUOT):
+        return DISK_FULL
+    return "runner_error"
+
+
+def output_of(error):
+    said = getattr(error, "output", None)
+    if isinstance(said, bytes):
+        return said
+    return f"{type(error).__name__}: {error}\n".encode("utf-8", "replace")
+
+
+def named_tests(directory, name):
+    try:
+        lines = read_file(directory, name).decode("utf-8").splitlines()
+    except (OSError, ValueError, Refused):
+        return None
+    groups = {}
+    for target, _, test in (line.partition("\t") for line in lines):
+        if not TARGET.fullmatch(target) or not NAME.fullmatch(test):
+            return None
+        groups.setdefault(target, {})[test] = None
+    named = [test for tests in groups.values() for test in tests]
+    if not 0 < len(named) <= MOST_NAMED or sum(len(test.encode()) for test in named) > MOST_NAMED_BYTES:
+        return None
+    return {target: list(tests) for target, tests in groups.items()}
+
+
+def crate_targets(crate, manifest, changed, files):
+    package = PACKAGE.search(manifest)
+    if package is None or not CRATE.fullmatch(package.group(1)):
+        return None
+    targets = ["--lib" if f"{crate}/src/lib.rs" in files or LIB.search(manifest) else "--bins"]
+    tests = f"{crate}/tests/"
+
+    def stem_of(path):
+        first, inner, _ = path[len(tests):].partition("/")
+        if inner:
+            return first if f"{tests}{first}/main.rs" in files else None
+        return first[:-3] if first.endswith(".rs") else None
+
+    stems = [stem_of(path) for path in changed if path.startswith(tests)]
+    if None in stems:
+        stems = [stem_of(path) for path in sorted(files) if path.startswith(tests)]
+    for stem in dict.fromkeys(stem for stem in stems if stem):
+        targets.extend(["--test", stem])
+    return ["-p", package.group(1), *targets]
+
+
+def own_git(folders=DEVELOPER):
+    found = (Path(folder) / "usr/bin/git" for folder in folders)
+    return next((str(git) for git in found if git.is_file()), GIT)
+
+
 def git_args(*args):
-    return ["/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+    return [GIT, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
             "-c", "protocol.file.allow=always", "-c", "protocol.allow=never", *args]
 
 
@@ -233,12 +377,16 @@ class Check:
         self.manifest = manifest
         self.cache = cache
         self.scratch = scratch
+        self.home = home
+        self.target = scratch / "target"
+        self.failed = scratch / "note/failed.tsv"
+        self.why = b""
         self.repo = scratch / "repo"
         self.env = base_env(home, scratch)
         self.process = process
         self.deadline = time.monotonic() + manifest["timeoutS"]
         self.steps = []
-        self.script = scratch / "check.sh"
+        self.script = scratch / SCRIPT
 
     def call(self, argv, cwd=None, deadline=None):
         return self.process(argv, cwd or self.repo, self.env,
@@ -286,7 +434,7 @@ class Check:
             log.extend([command[0].encode() + (b" PASS\n" if good else b" FAIL\n"), result.output])
         self.step("self_test", "pass" if passed else "fail", b"".join(log), start)
 
-    def prepare(self):
+    def take(self):
         bundle = self.folder / "code.bundle"
         meta = bundle.lstat()
         if not stat.S_ISREG(meta.st_mode) or meta.st_nlink != 1:
@@ -311,27 +459,45 @@ class Check:
                 raise Refused("needs_network")
         except (OSError, ValueError):
             raise Refused("needs_network") from None
+        if locks["cargo"] and not (ready / "cargo-home/config.toml").is_file():
+            raise Refused("needs_network")
+        self.ready = ready
+
+    def cargo_folder(self, cargo_home):
+        cached_home = self.ready / "cargo-home"
+        if not self.manifest["lock"]["cargo"]:
+            return
+        (cargo_home / "config.toml").symlink_to(cached_home / "config.toml")
+        cached_db = cached_home / "advisory-dbs"
+        if cached_db.is_dir():
+            shutil.copytree(cached_db, cargo_home / "advisory-dbs",
+                            symlinks=True, ignore=shutil.ignore_patterns("db.lock"))
+
+    def offline(self, ready):
+        return {
+            "CARGO_NET_OFFLINE": "true", "PUB_CACHE": str(ready / "pub"), "NOTCHLING_CHECK_OFFLINE": "1",
+            "NOTCHLING_CHECK_FLUTTER": "0" if "flutter" not in self.manifest["kinds"] else "1",
+        }
+
+    def save_scripts(self):
+        base = self.manifest["base"]
+        self.script.write_bytes(self.git("show", f"{base}:tools/{SCRIPT}"))
+        helper = self.call(git_args("show", f"{base}:tools/{HELPER}"))
+        if helper.code == 0:
+            (self.script.parent / HELPER).write_bytes(helper.output)
+
+    def prepare(self):
+        self.take()
         cargo_home = self.scratch / "cargo-home"
         cargo_home.mkdir()
-        if locks["cargo"]:
-            cached_home = ready / "cargo-home"
-            config = cached_home / "config.toml"
-            if not config.is_file():
-                raise Refused("needs_network")
-            (cargo_home / "config.toml").symlink_to(config)
-            cached_db = cached_home / "advisory-dbs"
-            if cached_db.is_dir():
-                shutil.copytree(cached_db, cargo_home / "advisory-dbs",
-                                symlinks=True, ignore=shutil.ignore_patterns("db.lock"))
+        self.failed.parent.mkdir()
+        self.cargo_folder(cargo_home)
         self.env.update({
-            "CARGO_HOME": str(cargo_home), "CARGO_NET_OFFLINE": "true",
-            "RUSTUP_HOME": str(Path(self.env["HOME"]) / ".rustup"),
-            "PUB_CACHE": str(ready / "pub"), "CARGO_TARGET_DIR": str(self.scratch / "target"),
-            "NOTCHLING_CHECK_OFFLINE": "1",
-            "NOTCHLING_CHECK_FLUTTER": "0" if "flutter" not in self.manifest["kinds"] else "1",
+            **self.offline(self.ready), "CARGO_HOME": str(cargo_home), "RUSTUP_HOME": str(self.home / ".rustup"),
+            "CARGO_TARGET_DIR": str(self.target), "NOTCHLING_CHECK_FAILED": str(self.failed),
         })
-        self.script.write_bytes(self.git("show", f"{base}:tools/check.sh"))
-        self.checkout(sha)
+        self.save_scripts()
+        self.checkout(self.manifest["sha"])
 
     def checkout(self, revision):
         self.git("checkout", "--force", "--detach", revision)
@@ -352,13 +518,12 @@ class Check:
         return line[0]
 
     def confined(self, argv, cwd=None):
-        home = Path(self.env["HOME"])
+        home = self.home
         reads = [home / ".cargo/bin", home / ".rustup/toolchains", home / ".rustup/settings.toml",
                  Path(self.env["PUB_CACHE"]).parent, Path("/opt/notchling/flutter")]
         private = self.scratch / "home"
         temp = self.scratch / "tmp"
-        target = self.scratch / "target"
-        writes = [private, temp, target]
+        writes = [private, temp, self.target]
         phone = self.repo / "apps/flutter"
         if phone.is_dir():
             writes.extend([phone / ".dart_tool", phone / "build"])
@@ -427,11 +592,98 @@ class Check:
                     break
             self.step(kind, "pass" if outcome.code == 0 else "fail", bytes(combined), start)
             return
-        if kind == "docs":
-            outcome = self.call(["/bin/bash", str(self.script), "--changed", self.manifest["base"]])
-        else:
-            outcome = self.call(["/bin/bash", str(self.script), "--full"])
-        self.step(kind, "pass" if outcome.code == 0 else "fail", outcome.output, start)
+        self.failed.unlink(missing_ok=True)
+        self.judge(kind, self.call(self.script_for(kind)), start)
+
+    def script_for(self, kind):
+        mode = ["--changed", self.manifest["base"]] if kind == "docs" else ["--full"]
+        return ["/bin/bash", str(self.script), *mode]
+
+    def judge(self, kind, outcome, start, missing=()):
+        output, clean, excused = outcome.output, outcome.code == 0, []
+        if outcome.code == ONLY_TESTS:
+            try:
+                clean, excused, note = self.excuse(kind)
+            except Deadline as late:
+                late.output = output
+                raise
+            output = output[:MAX_OUTPUT - len(note)] + note
+        self.step(kind, "pass" if clean else "fail", output, start)
+        facts = {"excused": excused if clean else [], "missing": list(missing)}
+        self.steps[-1].update({name: found for name, found in facts.items() if found})
+
+    def listed(self):
+        note = open_job(self.failed.parent)
+        try:
+            return named_tests(note, self.failed.name)
+        finally:
+            os.close(note)
+
+    def on_base(self):
+        self.checkout(self.manifest["base"])
+        return self.call
+
+    def on_change(self):
+        self.checkout(self.manifest["sha"])
+        return self.call
+
+    def excuse(self, kind):
+        wanted = self.listed()
+        if wanted is None:
+            return False, [], b""
+        run = self.on_base()
+        both, all_fail = [], True
+        for target, names in wanted.items():
+            outcome = run(["cargo", "test", "--offline", "--locked", *target.split(), "--", "--exact", *names])
+            failed = {line[5:-11].decode("utf-8", "replace") for line in outcome.output.splitlines()
+                      if line.startswith(b"test ") and line.endswith(b" ... FAILED")}
+            found = [name for name in names if name in failed] if outcome.code == 101 else []
+            both.extend(found)
+            all_fail &= len(found) == len(names)
+        if not both:
+            return False, [], b""
+        note = (ON_BASE + "\n".join(both) + "\n").encode()[:MAX_EVIDENCE]
+        if not all_fail:
+            return False, both, note
+        clean, said = self.rest_passes(self.on_change(), self.tested(kind), wanted)
+        return clean, both, (note + said)[:MAX_EVIDENCE * 2]
+
+    def tested(self, kind):
+        if kind != "docs":
+            return [["--workspace"]]
+        base, sha = self.manifest["base"], self.manifest["sha"]
+
+        def names(*args):
+            return [name for name in self.git(*args).decode("utf-8", "surrogateescape").split("\0") if name]
+
+        changed = names("diff", "--name-only", "-z", f"{base}...{sha}")
+        files = set(names("ls-tree", "-r", "--name-only", "-z", sha, "--", "crates/"))
+        crates = dict.fromkeys("/".join(path.split("/")[:2]) for path in changed if path.count("/") > 1)
+        scopes = []
+        for crate in crates:
+            if f"{crate}/Cargo.toml" in files:
+                manifest = self.git("show", f"{sha}:{crate}/Cargo.toml").decode("utf-8", "replace")
+                scopes.append(crate_targets(crate, manifest, changed, files))
+        return [scope for scope in scopes if scope]
+
+    def rest_passes(self, run, scopes, wanted):
+        names = sorted({name for found in wanted.values() for name in found})
+        commands = [["cargo", "test", "--offline", "--locked", *scope, "--no-fail-fast", "--"] for scope in scopes]
+        known = []
+        for command in commands:
+            shown = run([*command, "--list", "--format", "terse"])
+            if shown.code:
+                return False, NOT_ALONE + shown.output[-MAX_EVIDENCE:]
+            known.extend(shown.output.decode("utf-8", "replace").splitlines())
+        for name in names:
+            there = known.count(f"{name}: test")
+            if there > sum(name in found for found in wanted.values()):
+                return False, f"\n{name} is the name of more than one test.\n".encode()
+        for command in commands:
+            rest = run([*command, "--exact", *(word for name in names for word in ("--skip", name))])
+            if rest.code:
+                return False, NOT_ALONE + rest.output[-MAX_EVIDENCE:]
+        return bool(commands), b""
 
     def execute(self):
         kind = self.manifest["kinds"][0]
@@ -452,9 +704,13 @@ class Check:
         except Deadline as late:
             self.step(kind, "timeout", late.output, start)
         except Refused as error:
-            self.step(str(error), "fail", b"", start)
-        except (OSError, ValueError, subprocess.SubprocessError):
-            self.step("runner_error", "fail", b"", start)
+            if str(error) == TOO_BIG:
+                name = "repro_unclear" if kind.startswith("repro_") else kind
+                self.step(name, "fail", error.output[-MAX_EVIDENCE:] + GREW, start)
+            else:
+                self.step(str(error), "fail", error.output or self.why, start)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            self.step(reason_of(error), "fail", output_of(error), start)
         results = {s["name"]: s["result"] for s in self.steps}
         content = {"job": self.job, "sha": self.manifest["sha"], "steps": self.steps}
         if "repro_main" in results and "repro_branch" in results:
@@ -504,7 +760,29 @@ def run_job(job, root, cache, home, process=run_process):
         os.close(job_fd)
 
 
-def prefetch(repo, cache, home, process=run_process):
+def said(argv, result):
+    return b"%s\n%s ended with %d\n" % (result.output, " ".join(argv[:3]).encode(), result.code)
+
+
+def open_job(folder):
+    return os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+
+def own_vendor(vendor, tree, env, home, deadline, process):
+    links = [(home / ".cargo" / name, Path(env["CARGO_HOME"]) / name) for name in ("registry", "git")]
+    links = [(source, link) for source, link in links if source.is_dir()]
+    for source, link in links:
+        link.symlink_to(source)
+    done = process(["cargo", "vendor", "--offline", "--locked", str(vendor)], tree, env, deadline)
+    for _, link in links:
+        link.unlink()
+    if done.code == 0:
+        return done.output
+    shutil.rmtree(vendor, ignore_errors=True)
+    return None
+
+
+def prefetch(repo, cache, home, process=run_process, base=None):
     deadline = time.monotonic() + MAX_TIMEOUT
     with tempfile.TemporaryDirectory(prefix=".prefetch-", dir=cache) as temp:
         staging = Path(temp)
@@ -514,17 +792,20 @@ def prefetch(repo, cache, home, process=run_process):
         def call(argv, cwd):
             result = process(argv, cwd, env, deadline)
             if result.code:
-                raise Refused("prefetch_failed")
+                raise Refused("prefetch_failed", said(argv, result))
             return result.output
 
-        main = call(git_args("rev-parse", "--verify", "refs/remotes/origin/main^{commit}"), repo)
+        if base:
+            env["HOME"] = str(staging)
+        wanted = base or "refs/remotes/origin/main"
+        main = call(git_args("rev-parse", "--verify", f"{wanted}^{{commit}}"), repo)
         revision = main.decode("ascii").strip()
         if not SHA.fullmatch(revision):
             raise Refused("prefetch_failed")
         locks = lock_hashes(repo, revision, env, deadline, process)
         destination = cache / lock_key(locks)
         cached = (destination / "locks.json").is_file()
-        flutter = locks["pub"] and shutil.which("flutter", path=env["PATH"])
+        flutter = locks["pub"] and not base and shutil.which("flutter", path=env["PATH"])
         if cached and (not flutter or (destination / "pub").is_dir()):
             return destination
         call(git_args("clone", "--shared", "--no-checkout", "--", str(repo.resolve()), str(tree)), staging)
@@ -537,10 +818,18 @@ def prefetch(repo, cache, home, process=run_process):
             env["CARGO_HOME"] = str(cargo_home)
             env["RUSTUP_HOME"] = str(home / ".rustup")
             vendor = prepared / "vendor"
-            config = call(["cargo", "vendor", "--locked", str(vendor)], tree).decode("utf-8")
+            config = own_vendor(vendor, tree, env, home, deadline, process) if base else None
+            if config is None:
+                config = call(["cargo", "vendor", "--locked", str(vendor)], tree)
+            sources = SOURCES.search(config)
+            config = config[sources.start():].decode("utf-8") if sources else ""
             (cargo_home / "config.toml").write_text(config.replace(str(prepared), str(destination)),
                                                      encoding="utf-8")
-            call(["cargo", "deny", "--locked", "fetch", "db"], tree)
+            advisories = ["cargo", "deny", "--locked", "fetch", "db"]
+            if base:
+                process(advisories, tree, env, deadline)
+            else:
+                call(advisories, tree)
         pub = prepared / "pub"
         if flutter:
             pub.mkdir()
@@ -583,7 +872,9 @@ def main(argv=None):
         else:
             raise Refused("runner_error")
     except (Refused, Deadline, Stopped, OSError, ValueError, subprocess.SubprocessError) as error:
-        print(str(error) if isinstance(error, Refused) else "runner_error", file=sys.stderr)
+        if isinstance(error, Refused) and error.output:
+            print(error.output[-4096:].decode("utf-8", "replace").rstrip(), file=sys.stderr)
+        print(reason_of(error), file=sys.stderr)
         return 1
     return 0
 

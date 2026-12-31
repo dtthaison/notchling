@@ -422,18 +422,14 @@ impl ChecksOps {
             Some(given) => given(name),
             None => review_env(args, name),
         };
-        let plan = RunPlan {
-            project: root.clone(),
-            temp: temp.clone(),
-            home: env("HOME").map(PathBuf::from),
-            sandbox: true,
-            deny: self.sets.deny.clone(),
-            build: job_build(
-                &build_target::shared_root(),
-                &root,
-                args.get("jobFolder").and_then(Value::as_str),
-            ),
-        };
+        let mut plan = RunPlan::new(root.clone(), temp.clone());
+        plan.home = env("HOME").map(PathBuf::from);
+        plan.deny = self.sets.deny.clone();
+        plan.build = job_build(
+            &build_target::shared_root(),
+            &root,
+            args.get("jobFolder").and_then(Value::as_str),
+        );
         let at = self.now_iso();
         let still_approved = || -> Result<(), String> {
             let now = config::load(&root);

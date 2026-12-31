@@ -1,5 +1,6 @@
 use crate::acting_ops::now_ms;
 use crate::bots_build_outside::Lasting;
+use crate::bots_checks_here::SLOW_STEPS;
 use crate::inbox_ops::InboxOps;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
@@ -12,6 +13,7 @@ const NOTICE_DAYS_MS: i64 = 7 * 86_400_000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Told {
     Parked(Detail),
+    OldCache,
     Stuck,
     StuckOn(Lasting),
     BadTitle,
@@ -24,6 +26,7 @@ impl Told {
     fn name(self) -> String {
         match self {
             Told::Parked(d) => format!("parked-{}", d.as_str()),
+            Told::OldCache => "parked-old-cache".to_string(),
             Told::Stuck | Told::StuckOn(_) => "stuck".to_string(),
             Told::BadTitle => "bad-title".to_string(),
             Told::Edited => "edited".to_string(),
@@ -87,8 +90,26 @@ fn waiting_detail(detail: Detail) -> &'static str {
     }
 }
 
-fn stuck_detail(why: Lasting) -> &'static str {
-    match why {
+fn slow_step(reason: &str) -> &'static str {
+    let step = SLOW_STEPS.iter().find(|(_, known)| *known == reason);
+    match step.map(|(step, _)| *step) {
+        Some("base") => t::bots::build_step_base(),
+        Some("repro_main") => t::bots::build_step_repro_main(),
+        Some("repro_branch") => t::bots::build_step_repro_branch(),
+        Some("docs") => t::bots::build_step_docs(),
+        Some("full") => t::bots::build_step_full(),
+        _ => t::bots::build_step_other(),
+    }
+}
+
+fn stuck_detail(why: Lasting) -> String {
+    let words = match why {
+        Lasting::SlowHere(reason) => return t::bots::build_stuck_slow_here(slow_step(reason)),
+        Lasting::TooBigHere => t::bots::build_stuck_too_big_here(),
+        Lasting::Runner => t::bots::build_stuck_runner(),
+        Lasting::Disk => t::bots::build_stuck_disk(),
+        Lasting::Fetch => t::bots::build_stuck_fetch(),
+        Lasting::Packages => t::bots::build_stuck_packages(),
         Lasting::Key => t::bots::build_stuck_key(),
         Lasting::Access => t::bots::build_stuck_access(),
         Lasting::Closed => t::bots::build_stuck_closed(),
@@ -96,7 +117,8 @@ fn stuck_detail(why: Lasting) -> &'static str {
         Lasting::Checks => t::bots::build_stuck_checks(),
         Lasting::Statuses => t::bots::build_stuck_statuses(),
         Lasting::Large => t::bots::build_stuck_large(),
-    }
+    };
+    words.to_string()
 }
 
 fn parked_detail(detail: Detail) -> &'static str {
@@ -104,6 +126,10 @@ fn parked_detail(detail: Detail) -> &'static str {
         Detail::VaultOff => t::bots::build_parked_vault(),
         Detail::NeedsNetwork => t::bots::build_parked_network(),
         Detail::NoMachine => t::bots::build_parked_no_machine(),
+        Detail::LowDisk => t::bots::build_parked_low_disk(),
+        Detail::LowMemory => t::bots::build_parked_low_memory(),
+        Detail::SlowHere => t::bots::build_parked_slow_here(),
+        Detail::Leftover => t::bots::build_parked_leftover(),
         Detail::Unsaved => t::bots::build_parked_unsaved(),
         _ => t::bots::build_parked_detail(),
     }
@@ -116,14 +142,15 @@ pub fn notice_item(item: &WorkItem, what: Told, created_ms: i64) -> Item {
             t::bots::build_parked_title(&item.project),
             parked_detail(d).to_string(),
         ),
+        Told::OldCache => (
+            t::bots::build_parked_title(&item.project),
+            t::bots::build_parked_old_cache().to_string(),
+        ),
         Told::Stuck => (
             t::bots::build_stuck_title(&item.project),
             t::bots::build_stuck_detail().to_string(),
         ),
-        Told::StuckOn(why) => (
-            t::bots::build_stuck_title(&item.project),
-            stuck_detail(why).to_string(),
-        ),
+        Told::StuckOn(why) => (t::bots::build_stuck_title(&item.project), stuck_detail(why)),
         Told::BadTitle => (
             t::inbox::bots_plan_bad_title_title(&item.project),
             t::inbox::bots_plan_bad_title_detail().to_string(),
@@ -172,6 +199,7 @@ impl BuildNotices for InboxBuildNotices {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bots_checks_here::slow_here;
     use std::collections::HashSet;
 
     #[test]
@@ -182,11 +210,18 @@ mod tests {
             Detail::VaultOff,
             Detail::NeedsNetwork,
             Detail::NoMachine,
+            Detail::LowDisk,
+            Detail::LowMemory,
+            Detail::SlowHere,
+            Detail::Leftover,
             Detail::Unsaved,
         ]
         .map(|d| notice_item(&item, Told::Parked(d), 1).detail)
         .into();
-        assert_eq!(said.len(), 5, "{said:?}");
+        assert_eq!(said.len(), 9, "{said:?}");
+        let cache = notice_item(&item, Told::OldCache, 1).detail;
+        assert!(cache.contains("machine") && cache.contains("package cache"));
+        assert!(!said.contains(&cache));
     }
 
     #[test]
@@ -201,17 +236,32 @@ mod tests {
             Told::StuckOn(Lasting::Checks),
             Told::StuckOn(Lasting::Statuses),
             Told::StuckOn(Lasting::Large),
+            Told::StuckOn(Lasting::SlowHere(slow_here("full"))),
+            Told::StuckOn(Lasting::TooBigHere),
+            Told::StuckOn(Lasting::Runner),
+            Told::StuckOn(Lasting::Disk),
+            Told::StuckOn(Lasting::Fetch),
+            Told::StuckOn(Lasting::Packages),
             Told::BadTitle,
             Told::Edited,
             Told::Blocked,
         ]
         .map(|told| notice_item(&item, told, 1).detail)
         .into();
-        assert_eq!(said.len(), 11, "{said:?}");
+        assert_eq!(said.len(), 17, "{said:?}");
+        let steps: HashSet<String> = SLOW_STEPS
+            .map(|(_, reason)| Told::StuckOn(Lasting::SlowHere(reason)))
+            .map(|told| notice_item(&item, told, 1).detail)
+            .into();
+        assert_eq!(steps.len(), SLOW_STEPS.len(), "{steps:?}");
+        for detail in steps {
+            assert!(detail.contains("Its checks don't finish on this Mac"));
+        }
         for (why, name) in [
             (Lasting::Checks, "Checks: read"),
             (Lasting::Statuses, "Commit statuses: read"),
             (Lasting::Large, "too large for one pull request"),
+            (Lasting::Packages, "Cargo.lock"),
         ] {
             let detail = notice_item(&item, Told::StuckOn(why), 1).detail;
             assert!(detail.contains(name), "{detail}");

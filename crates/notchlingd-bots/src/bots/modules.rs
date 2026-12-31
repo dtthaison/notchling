@@ -40,6 +40,10 @@ pub mod bots_build_wire;
 pub mod bots_build_write;
 #[path = "checks.rs"]
 pub mod bots_checks;
+#[path = "checks_here.rs"]
+pub mod bots_checks_here;
+#[path = "checks_place.rs"]
+pub mod bots_checks_place;
 #[path = "cli.rs"]
 pub mod bots_cli;
 #[path = "cli_build.rs"]

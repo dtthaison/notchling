@@ -1,5 +1,5 @@
 use super::*;
-use crate::bots_verify::post::queue::{auto_queued, ADDED, HELD as LABEL_HELD, TEXT_CHANGED};
+use crate::bots_verify::post::queue::{self, ADDED, HELD as LABEL_HELD, TEXT_CHANGED};
 use notchling_work::bots::preflight::QUEUED;
 use notchling_work::bots::verify::issue_hash;
 use notchling_work::github::types::hash_text;
@@ -9,6 +9,10 @@ fn matching(mut row: VerdictRow, body: &str) -> VerdictRow {
     let title = format!("Crash {}", row.number);
     row.issue_hash = issue_hash(&hash_text(&title), &hash_text(body));
     row
+}
+
+fn auto_queued(store: &BotStore, project: &str, repo: &Repo, actor: &str, number: u64) -> bool {
+    queue::auto_queued(store, project, repo, actor, number).unwrap()
 }
 
 fn queued_verdict(p: &PostRig, number: u64, body: &str) -> VerdictRow {

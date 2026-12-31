@@ -160,6 +160,7 @@ pub enum Detail {
     Writing,
     CheckingRepro,
     Checking,
+    Preparing,
     Fixing,
     StepUp,
     Reviewing,
@@ -171,6 +172,10 @@ pub enum Detail {
     Budget,
     Wip,
     NoMachine,
+    LowDisk,
+    LowMemory,
+    SlowHere,
+    Leftover,
     VaultOff,
     NeedsNetwork,
     Unsaved,
@@ -187,6 +192,7 @@ impl Detail {
             Self::Writing => "writing",
             Self::CheckingRepro => "checking_repro",
             Self::Checking => "checking",
+            Self::Preparing => "preparing",
             Self::Fixing => "fixing",
             Self::StepUp => "step_up",
             Self::Reviewing => "reviewing",
@@ -198,6 +204,10 @@ impl Detail {
             Self::Budget => "budget",
             Self::Wip => "wip",
             Self::NoMachine => "no_machine",
+            Self::LowDisk => "low_disk",
+            Self::LowMemory => "low_memory",
+            Self::SlowHere => "slow_here",
+            Self::Leftover => "leftover",
             Self::VaultOff => "vault_off",
             Self::NeedsNetwork => "needs_network",
             Self::Unsaved => "unsaved",
@@ -214,6 +224,7 @@ impl Detail {
             "writing" => Some(Self::Writing),
             "checking_repro" => Some(Self::CheckingRepro),
             "checking" => Some(Self::Checking),
+            "preparing" => Some(Self::Preparing),
             "fixing" => Some(Self::Fixing),
             "step_up" => Some(Self::StepUp),
             "reviewing" => Some(Self::Reviewing),
@@ -225,6 +236,10 @@ impl Detail {
             "budget" => Some(Self::Budget),
             "wip" => Some(Self::Wip),
             "no_machine" => Some(Self::NoMachine),
+            "low_disk" => Some(Self::LowDisk),
+            "low_memory" => Some(Self::LowMemory),
+            "slow_here" => Some(Self::SlowHere),
+            "leftover" => Some(Self::Leftover),
             "vault_off" => Some(Self::VaultOff),
             "needs_network" => Some(Self::NeedsNetwork),
             "unsaved" => Some(Self::Unsaved),
@@ -249,7 +264,12 @@ impl Detail {
 
     pub fn fits(self, state: State) -> bool {
         match self {
-            Self::Writing | Self::CheckingRepro | Self::Checking | Self::Fixing | Self::StepUp => {
+            Self::Writing
+            | Self::CheckingRepro
+            | Self::Checking
+            | Self::Preparing
+            | Self::Fixing
+            | Self::StepUp => {
                 matches!(state, State::Building)
             }
             Self::Reviewing | Self::ReReviewing | Self::Publishing | Self::Ci => {
@@ -260,6 +280,10 @@ impl Detail {
             | Self::Budget
             | Self::Wip
             | Self::NoMachine
+            | Self::LowDisk
+            | Self::LowMemory
+            | Self::SlowHere
+            | Self::Leftover
             | Self::VaultOff
             | Self::NeedsNetwork
             | Self::Unsaved => matches!(state, State::Parked(_)),

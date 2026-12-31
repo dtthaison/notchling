@@ -219,6 +219,29 @@ fn passes_without_a_checks_file_or_an_approved_set() {
     assert_eq!(why(&reply), "no_config");
 }
 
+fn beside_a_reserved_name() -> String {
+    let mut file: Value = serde_json::from_str(FAILING).unwrap();
+    file["sets"]["repro"] = file["sets"]["fast"].clone();
+    file.to_string()
+}
+
+#[test]
+fn a_set_with_a_reserved_name_never_hides_the_set_the_gate_runs() {
+    let r = rig("reserved", &beside_a_reserved_name());
+    r.turn_on();
+    assert_eq!(why(&r.stop(false)), "not_approved");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_gate_still_blocks_beside_a_set_with_a_reserved_name() {
+    let r = rig("reserved-block", &beside_a_reserved_name());
+    r.turn_on();
+    approve(&r);
+    let reply = r.stop(false);
+    assert_eq!(reply["gate"]["verdict"], "block", "{reply}");
+}
+
 #[test]
 fn set_checks_its_values_and_agents_never_reach_it() {
     let r = rig("set", FAILING);

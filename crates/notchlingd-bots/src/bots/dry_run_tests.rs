@@ -3,9 +3,14 @@ use crate::bots_publish_ops::PublishOps;
 use crate::bots_review::ops::ReviewOps;
 use crate::bots_verify::tests::{rig, Rig, PROJECT};
 use crate::bots_verify_ops::VerifyOps;
-use crate::consent_testkit::agent_caller;
+use crate::consent_testkit::{agent_caller, app_caller};
 use crate::jobs_cli::scan_with_flags;
 use crate::op_group::OpGroup;
+use crate::setup_testkit::{cards, snapshot, Cards, Snapshot};
+use notchling_local_api::ops;
+use notchling_work::bots::personal::home::homes_root;
+use notchling_work::bots::personal::threads::Threads;
+use notchling_work::bots::personal::BotHome;
 use notchling_work::bots::verify_settings::Post;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -27,6 +32,7 @@ struct World {
     publish: Arc<PublishOps>,
     replay: crate::bots_replay::tests::Setup,
     personal: Arc<crate::bots_personal_ops::PersonalOps>,
+    personal_cards: Cards,
     root: std::path::PathBuf,
 }
 
@@ -39,6 +45,22 @@ impl Drop for World {
 fn planned(words: &[&str]) -> Result<Plan, String> {
     let raw: Vec<String> = words.iter().map(|w| w.to_string()).collect();
     plan(&scan_with_flags(&raw, USAGE, &own(), FLAGS)?)
+}
+
+fn remembers(personal: &crate::bots_personal_ops::PersonalOps, root: &std::path::Path) {
+    let call = |op: &str, body: Value| personal.call(&app_caller(), op, &body).unwrap();
+    let fact = json!({"bot": "assistant", "text": "The owner plays the piano"});
+    let staged = call(ops::BOTS_MEMORY_PROPOSE, fact);
+    let approve = json!({"bot": "assistant", "approve": staged["staged"]});
+    call(ops::BOTS_MEMORY_APPLY, approve);
+    let home = BotHome::new(root, "personal", "assistant").unwrap();
+    let notes = Threads::new(&home);
+    notes.set("ferry", "Ask about the ferry").unwrap();
+    let homes = snapshot(&homes_root(root));
+    for text in ["plays the piano", "about the ferry"] {
+        let holds = |held: &[u8]| String::from_utf8_lossy(held).contains(text);
+        assert!(homes.iter().any(|(_, _, held)| holds(held)), "{text}");
+    }
 }
 
 fn world() -> World {
@@ -72,12 +94,16 @@ fn world() -> World {
         crate::bots_personal_ops::tests::held().0,
     );
     personal.bind_who(Arc::new(|_| Some("personal".into())));
+    remembers(&personal, &root);
+    let personal_cards = cards("dry-run-personal");
+    personal.bind_consent(personal_cards.consent.clone());
     World {
         review: ReviewOps::new(r.ops.ops.clone()),
         verify: VerifyOps::new(r.verifier.clone(), r.ops.ops.clone()),
         publish,
         replay: crate::bots_replay::tests::one_case("dry-run-replay"),
         personal,
+        personal_cards,
         root,
         r,
     }
@@ -116,11 +142,17 @@ impl World {
         )
     }
 
+    fn remembered(&self) -> Snapshot {
+        snapshot(&homes_root(&self.root))
+    }
+
     fn cards(&self) -> usize {
         let open = |consent: &crate::consent_ops::ConsentOps| {
             consent.store().open_rows().unwrap_or_default().len()
         };
-        open(&self.r.ops.ops.consent) + open(&self.replay.r.ops.consent)
+        open(&self.r.ops.ops.consent)
+            + open(&self.replay.r.ops.consent)
+            + open(&self.personal_cards.consent)
     }
 
     fn trigger(&self, bot: &str) -> (String, String) {
@@ -140,6 +172,7 @@ impl World {
             Err(why) => panic!("{words:?}: {why}"),
         };
         let (state, cards) = (self.state(), self.cards());
+        let remembered = self.remembered();
         let reply: Value = self
             .group(group)
             .call(&agent_caller(), op, &body)
@@ -147,6 +180,7 @@ impl World {
         assert_eq!(reply["dryRun"], json!(true), "{words:?}: {reply}");
         assert_eq!(self.cards(), cards, "{words:?} made a card");
         assert_eq!(self.state(), state, "{words:?} changed something");
+        assert!(self.remembered() == remembered, "{words:?} changed memory");
     }
 }
 

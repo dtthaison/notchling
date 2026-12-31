@@ -691,6 +691,35 @@ mod commits {
         );
         assert_eq!(other, Err(CommitError::Branch));
     }
+
+    #[test]
+    fn commits_go_on_under_the_next_number_of_the_same_branch() {
+        let f = Fixture::new();
+        let tree = start(&f);
+        let author = author();
+        let on = |branch: &str, text: &str| {
+            fs::write(tree.root.join("docs/a.md"), text).unwrap();
+            f.trees.commit(
+                &tree,
+                &CommitRequest {
+                    branch,
+                    issue: 7,
+                    title: "t",
+                    model: "m",
+                    author: &author,
+                    fix_role: CommitRole::Fix,
+                    zones: Some(&zones()),
+                    named: &[],
+                },
+            )
+        };
+        on("agent/7-x", "b\n").unwrap();
+        on("agent/7-x-2", "c\n").unwrap();
+        on("agent/7-x-4", "d\n").unwrap();
+        for other in ["agent/7-x", "agent/7-y-2", "agent/8-x-2", "agent/7-x-y"] {
+            assert_eq!(on(other, "e\n"), Err(CommitError::Branch), "{other}");
+        }
+    }
 }
 
 #[test]

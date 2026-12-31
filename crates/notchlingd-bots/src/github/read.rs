@@ -16,7 +16,7 @@ const NOT_GRANTED: u16 = 422;
 
 type ClientKey = (String, String, String, String, Vec<&'static str>);
 
-type Missing = (Vec<&'static str>, Instant);
+type Missing = (Vec<&'static str>, Instant, u32);
 
 pub type Grants = Arc<dyn Fn(&str) -> Vec<&'static str> + Send + Sync>;
 
@@ -109,19 +109,35 @@ impl AppReadTokens {
             .clone()
     }
 
-    fn known_missing(&self, place: &ClientKey) -> Vec<&'static str> {
-        let missing = self.missing.lock().unwrap_or_else(|e| e.into_inner());
-        let known = missing.get(place);
-        let known = known.filter(|(_, until)| Instant::now() < *until);
-        known.map(|(names, _)| names.clone()).unwrap_or_default()
+    fn queued_again(&self, project: &str) -> u32 {
+        self.store.queued_again_in(project).unwrap_or(0)
     }
 
-    fn note_missing(&self, place: ClientKey, mut names: Vec<&'static str>) {
-        names.extend(self.known_missing(&place));
+    fn known_missing(&self, place: &ClientKey, project: &str) -> Vec<&'static str> {
+        let missing = self.missing.lock().unwrap_or_else(|e| e.into_inner());
+        let known = missing.get(place);
+        let known = known.filter(|(_, until, _)| Instant::now() < *until);
+        let Some((names, _, queued)) = known.cloned() else {
+            return Vec::new();
+        };
+        drop(missing);
+        if queued != self.queued_again(project) {
+            return Vec::new();
+        }
+        names
+    }
+
+    fn note_missing(&self, place: ClientKey, project: &str, mut names: Vec<&'static str>) {
+        names.extend(self.known_missing(&place, project));
+        let noted = (
+            names,
+            Instant::now() + MISSING_FOR,
+            self.queued_again(project),
+        );
         self.missing
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(place, (names, Instant::now() + MISSING_FOR));
+            .insert(place, noted);
     }
 }
 
@@ -161,7 +177,8 @@ impl ReadTokens for AppReadTokens {
             Ok(())
         };
         let place = client_key(repo, &org, &app, &[]);
-        granted.retain(|name| !self.known_missing(&place).contains(name));
+        let missing = self.known_missing(&place, &project);
+        granted.retain(|name| !missing.contains(name));
         let client = self.client(repo, &org, &app, &granted);
         let mut token = client.token(repo, KEEP_FOR, jwt, gate);
         if !granted.is_empty() && matches!(token, Err(Error::Status(NOT_GRANTED))) {
@@ -170,7 +187,7 @@ impl ReadTokens for AppReadTokens {
                 .token(repo, KEEP_FOR, jwt, gate);
             if token.is_ok() {
                 let names = refused_names(&granted, &client.installed());
-                self.note_missing(place, names);
+                self.note_missing(place, &project, names);
             }
         }
         Some(token.map(|t| t.reveal()))

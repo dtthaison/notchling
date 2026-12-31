@@ -70,6 +70,7 @@ use notchling_local_api::{
     ops, topics, AgentCall, AgentIdentity, ApiError, Caller, ClientKind, Handler, OpHome, OpSpec,
     Tier,
 };
+use notchling_work::checks::pids::Pids;
 use serde_json::{Map, Value};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -403,6 +404,8 @@ pub struct Wired {
     pub checks: OnceLock<Arc<crate::checks_ops::ChecksOps>>,
     pub(crate) checks_builder: OnceLock<Arc<crate::cluster_dispatch_delegate::RealDelegate>>,
     pub(crate) released: std::sync::atomic::AtomicBool,
+    pub(crate) programs: OnceLock<Pids>,
+    pub(crate) repro: OnceLock<Arc<crate::bots_verify_repro::real::GitRun>>,
 }
 
 impl Wired {
@@ -864,6 +867,8 @@ impl Wired {
             checks: OnceLock::new(),
             checks_builder: OnceLock::new(),
             released: std::sync::atomic::AtomicBool::new(false),
+            programs: OnceLock::new(),
+            repro: OnceLock::new(),
         }
     }
 }

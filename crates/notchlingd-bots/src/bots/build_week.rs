@@ -1,3 +1,4 @@
+use crate::bots_build_outside::STORE_UNREAD;
 use crate::bots_build_ports::BuildFailure;
 use notchling_work::bots::cost::{units_since, CallSource};
 use notchling_work::bots::BotStore;
@@ -39,8 +40,12 @@ impl LedgerUsage {
 
 impl BotUsage for LedgerUsage {
     fn share_of_week(&self, now_ms: i64) -> Result<f64, BuildFailure> {
-        let bots = units_since(&self.store, self.source.as_ref(), now_ms - WEEK_MS)
-            .map_err(|_| BuildFailure { reason: "store" })?;
+        let bots =
+            units_since(&self.store, self.source.as_ref(), now_ms - WEEK_MS).map_err(|_| {
+                BuildFailure {
+                    reason: STORE_UNREAD,
+                }
+            })?;
         let total = (self.week_total)();
         if bots <= 0.0 || total <= 0.0 {
             return Ok(0.0);

@@ -4,6 +4,9 @@ pub use notchling_engine::checks::card;
 pub use notchling_engine::checks::catalogue;
 pub use notchling_engine::checks::ci;
 pub use notchling_engine::checks::config;
+pub mod bot_box;
+#[cfg(unix)]
+pub mod clear;
 pub mod corrections;
 pub mod detect;
 pub mod draft;
@@ -18,9 +21,11 @@ pub mod ledger;
 pub use notchling_engine::checks::model;
 pub mod nightly;
 pub mod packages;
+pub mod pids;
 #[cfg(unix)]
 mod procs;
 pub use notchling_engine::checks::repo;
+pub mod repro_box;
 pub mod reviewer;
 pub mod rules;
 pub mod runner;

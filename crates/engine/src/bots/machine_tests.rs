@@ -308,12 +308,15 @@ fn two_failed_fixes_leave_one_step_up() {
 #[test]
 fn detail_ownership_and_step_permissions() {
     type DetailCase = (Detail, &'static str, fn(State) -> bool);
-    let cases: [DetailCase; 22] = [
+    let cases: [DetailCase; 27] = [
         (Detail::Writing, "writing", |s| matches!(s, State::Building)),
         (Detail::CheckingRepro, "checking_repro", |s| {
             matches!(s, State::Building)
         }),
         (Detail::Checking, "checking", |s| {
+            matches!(s, State::Building)
+        }),
+        (Detail::Preparing, "preparing", |s| {
             matches!(s, State::Building)
         }),
         (Detail::Fixing, "fixing", |s| matches!(s, State::Building)),
@@ -335,6 +338,18 @@ fn detail_ownership_and_step_permissions() {
         (Detail::Budget, "budget", |s| matches!(s, State::Parked(_))),
         (Detail::Wip, "wip", |s| matches!(s, State::Parked(_))),
         (Detail::NoMachine, "no_machine", |s| {
+            matches!(s, State::Parked(_))
+        }),
+        (Detail::LowDisk, "low_disk", |s| {
+            matches!(s, State::Parked(_))
+        }),
+        (Detail::LowMemory, "low_memory", |s| {
+            matches!(s, State::Parked(_))
+        }),
+        (Detail::SlowHere, "slow_here", |s| {
+            matches!(s, State::Parked(_))
+        }),
+        (Detail::Leftover, "leftover", |s| {
             matches!(s, State::Parked(_))
         }),
         (Detail::VaultOff, "vault_off", |s| {

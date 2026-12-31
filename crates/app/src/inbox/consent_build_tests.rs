@@ -39,7 +39,10 @@ fn the_grant_card_says_what_the_builder_may_do() {
         lines[6],
         "Notchling may push its branch, open a draft pull request, mark the pull request ready, write a status comment for it on GitHub"
     );
-    assert_eq!(lines[7], "Its checks run on a machine marked for checks");
+    assert_eq!(
+        lines[7],
+        "Its checks run on a machine marked for checks, else on this Mac"
+    );
     assert_eq!(
         lines[8],
         "It writes with gemini-4-carbon in antigravity at high"

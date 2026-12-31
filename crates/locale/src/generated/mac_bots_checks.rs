@@ -22,6 +22,28 @@ pub mod words {
         pub fn checks_mark_fact(node: &str, kind: &str, on: &str, at_once: &str) -> String {
             crate::format(Text(0xf69f603c), &[Arg::Str(node), Arg::Str(kind), Arg::Str(on), Arg::Str(at_once)])
         }
+
+        pub const CHECKS_THIS_MAC: Text = Text(0x2a9844b4);
+
+        pub fn checks_this_mac() -> &'static str {
+            CHECKS_THIS_MAC.get()
+        }
+
+        pub const CHECKS_RUN_MACHINE: Text = Text(0x835fbbe7);
+
+        pub fn checks_run_machine() -> &'static str {
+            CHECKS_RUN_MACHINE.get()
+        }
+
+        pub const CHECKS_RUN_HERE: Text = Text(0x15474530);
+
+        pub fn checks_run_here() -> &'static str {
+            CHECKS_RUN_HERE.get()
+        }
+
+        pub fn checks_here_lacks(tools: &str) -> String {
+            crate::format(Text(0xd27a0adf), &[Arg::Str(tools)])
+        }
     }
 }
 
@@ -30,6 +52,10 @@ pub(super) const MODULE: Module = Module {
         ("bots-checks-publish-machine", Body::Plain("The publishing machine cannot run checks.")),
         ("bots-checks-no-machine", Body::Plain("No machine can run these checks.")),
         ("bots-checks-mark-fact", Body::Parts(&[Part::Str(0), Part::Lit(" · "), Part::Str(1), Part::Lit(" · "), Part::Str(2), Part::Lit(" · "), Part::Str(3), Part::Lit(" at once")])),
+        ("bots-checks-this-mac", Body::Plain("this Mac")),
+        ("bots-checks-run-machine", Body::Plain("Its checks run on a machine marked for checks")),
+        ("bots-checks-run-here", Body::Plain("Its checks run on this Mac")),
+        ("bots-checks-here-lacks", Body::Parts(&[Part::Lit("No machine can run these checks. Missing on this Mac: "), Part::Str(0)])),
     ],
     translated: &[
     ],

@@ -2,13 +2,14 @@ use super::{Flavor, Flow, Next, CUT_RUNS_GIVEN_BACK};
 use crate::bots_build_ci::{wait_ci, with_log, CiWait, LOG_UNREAD};
 use crate::bots_build_gates::{scope_gate, Gate0};
 use crate::bots_build_notices::Told;
-use crate::bots_build_outside::{lasting, CHECK_TIMEOUT, TOO_LARGE, UNSAVED};
+use crate::bots_build_outside::{lasting, CHECK_TIMEOUT, STORE_UNREAD, TOO_LARGE, UNSAVED};
 use crate::bots_build_ports::{
-    BuildItem, CheckKind, CheckLock, CheckRequest, CheckResult, CheckTest, CheckV1, ChecksResult,
-    ModelPick, PublishAction, PublishRequest, PublishResult, StepReviewRequest, WriteCtl,
-    WriteRequest,
+    BuildItem, CheckKind, CheckLock, CheckRequest, CheckResult, CheckStep, CheckTest, CheckV1,
+    ChecksResult, ModelPick, PublishAction, PublishRequest, PublishResult, Short,
+    StepReviewRequest, WriteCtl, WriteRequest,
 };
 use crate::bots_checks::LOG_KIND;
+use crate::bots_checks_here::{DISK_FULL, NEEDS_PACKAGES, RUNNER_ERROR};
 use crate::bots_recipe::RecipeOutcome;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_work::bots::build_caps::{
@@ -16,11 +17,13 @@ use notchling_work::bots::build_caps::{
     WRITER_RUN_S,
 };
 use notchling_work::bots::build_state::BuildState;
-use notchling_work::bots::check_job::MAX_FIRST_JOB;
+use notchling_work::bots::check_job::{self, MAX_FIRST_JOB};
 use notchling_work::bots::machine::{FIX_ATTEMPTS, STEP_UPS};
 use notchling_work::bots::outputs::OutputQuery;
 use notchling_work::bots::preflight::STUCK;
-use notchling_work::bots::proof::{ProofCheck, ProofRepro, ProofReview, Repro, ReviewVerdict};
+use notchling_work::bots::proof::{
+    ProofCheck, ProofRepro, ProofReview, Repro, ResultV1, ReviewVerdict,
+};
 use notchling_work::bots::publish_text::{branch_name, check_names};
 use notchling_work::bots::{Actor, Detail, ItemEvent, State, WorkItem};
 use std::cell::RefCell;
@@ -31,6 +34,16 @@ const CHECK_TIMEOUT_S: u64 = 900;
 const FEEDBACK_MAX: usize = 2_000;
 
 const JOB_STOPPED: &str = "The checks took longer than 900 seconds and were stopped. Make the change, or the test it adds, finish sooner.";
+
+fn own_trouble(result: &ResultV1) -> Option<&'static str> {
+    let named = |step: &CheckStep| match step.name.as_str() {
+        check_job::RUNNER_ERROR | check_job::WARM_DAMAGED => Some(RUNNER_ERROR),
+        check_job::DISK_FULL => Some(DISK_FULL),
+        check_job::NEEDS_NETWORK => Some(NEEDS_PACKAGES),
+        _ => None,
+    };
+    result.steps.iter().find_map(named)
+}
 
 fn unfinished(reason: &str, refused: &[String]) -> String {
     if refused.is_empty() {
@@ -76,7 +89,7 @@ fn check_manifest(
 }
 
 impl Flow {
-    fn branch_of(&self, item: &WorkItem) -> String {
+    fn branch_of(&mut self, item: &WorkItem) -> Result<String, &'static str> {
         self.own_branch(item, branch_name(self.issue, &item.title))
     }
 
@@ -222,10 +235,14 @@ impl Flow {
         if spent {
             return self.stuck_for("writer_runs");
         }
-        let branch = self.branch_of(item);
-        if check_names(&branch, self.issue, &item.title).is_err() {
+        let wanted = branch_name(self.issue, &item.title);
+        if check_names(&wanted, self.issue, &item.title).is_err() {
             return self.unnamed(item);
         }
+        let branch = match self.branch_of(item) {
+            Ok(branch) => branch,
+            Err(reason) => return self.not_done(reason),
+        };
         let pick = self.pick_for(mode);
         if let Some(next) = self.gated(item, &pick) {
             return next;
@@ -235,10 +252,10 @@ impl Flow {
         } else {
             self.bs.writer_runs += 1;
         }
-        self.bs.branch = Some(branch.clone());
         self.writing = Some(step_up);
         if !self.save() {
             self.writing = None;
+            self.save_resume();
             return self.not_done(UNSAVED);
         }
         let step = if mode == Detail::Writing {
@@ -324,6 +341,10 @@ impl Flow {
                 }
                 self.park_for(Detail::Limit)
             }
+            STORE_UNREAD => {
+                self.give_back(step_up);
+                self.not_done(STORE_UNREAD)
+            }
             TOO_LARGE if self.large == Some(self.round) => self.stuck_for(TOO_LARGE),
             _ => {
                 if reason == TOO_LARGE {
@@ -370,6 +391,9 @@ impl Flow {
             }
             match checked {
                 Ok(ChecksResult::Completed { node, result, .. }) => {
+                    if let Some(reason) = own_trouble(&result) {
+                        return Err(self.not_done(reason));
+                    }
                     let ms: u64 = result.steps.iter().map(|s| s.ms).sum();
                     self.bs.check_ms = self.bs.check_ms.saturating_add(ms);
                     self.save();
@@ -382,6 +406,10 @@ impl Flow {
                     }
                 }
                 Ok(ChecksResult::NoMachine) => return Err(self.park_for(Detail::NoMachine)),
+                Ok(ChecksResult::Short(Short::Disk)) => return Err(self.not_done(DISK_FULL)),
+                Ok(ChecksResult::Short(Short::Memory)) => {
+                    return Err(self.park_for(Detail::LowMemory))
+                }
                 Err(failure) if failure.reason == CHECK_TIMEOUT => {
                     return Err(self.timed_out(JOB_STOPPED.to_string()))
                 }
@@ -390,10 +418,10 @@ impl Flow {
         }
     }
 
-    fn park_for(&self, detail: Detail) -> Next {
+    fn park_for(&mut self, detail: Detail) -> Next {
         if let Some(item) = self.item() {
             let until = self.ctx.clock.now_ms() + crate::bots_build_budget::BUDGET_PARK_MS;
-            self.park_until(&item, detail, until, &*self.parts.notices);
+            self.park_until(&item, detail, until);
         }
         Next::Done(RecipeOutcome::Pass)
     }
@@ -470,6 +498,8 @@ impl Flow {
             },
             ms: result.steps.iter().map(|s| s.ms).sum(),
             log: log_of("repro_branch"),
+            excused: Vec::new(),
+            missing: Vec::new(),
         });
         self.save_proof();
         if repro.main != CheckResult::Fail {
@@ -529,6 +559,12 @@ impl Flow {
                 .steps
                 .iter()
                 .find(|s| matches!(s.result, CheckResult::Fail | CheckResult::Timeout));
+            for earlier in &mut self.proof.checks {
+                earlier.excused.clear();
+            }
+            let all = |names: fn(&CheckStep) -> &Vec<String>| {
+                result.steps.iter().flat_map(names).cloned().collect()
+            };
             self.proof.checks.push(ProofCheck {
                 kind,
                 node,
@@ -538,6 +574,8 @@ impl Flow {
                     .or(result.steps.last())
                     .map(|s| s.log.clone())
                     .unwrap_or_default(),
+                excused: all(|step| &step.excused),
+                missing: all(|step| &step.missing),
             });
             self.save_proof();
             if let Some(step) = failing {
@@ -599,6 +637,7 @@ impl Flow {
             Ok(done) => done,
             Err(failure) => return self.review_failed(item, failure.reason),
         };
+        self.succeeded();
         let changes = reviewed.verdict == ReviewVerdict::Changes;
         self.proof.review = ProofReview {
             head,
@@ -634,7 +673,7 @@ impl Flow {
 
     fn review_waits(&self) -> bool {
         let now = self.ctx.clock.now_ms();
-        super::review_capped(&self.ctx.store, &self.ctx.instance.project, now)
+        super::review_capped(&self.ctx.store, &self.ctx.instance.project, now).unwrap_or(false)
             || self
                 .parts
                 .review
@@ -649,7 +688,7 @@ impl Flow {
             }
             "limit" | "capped" | "no_pick" => {
                 let until = self.ctx.clock.now_ms() + crate::bots_build_budget::BUDGET_PARK_MS;
-                self.park_until(item, Detail::Budget, until, &*self.parts.notices);
+                self.park_until(item, Detail::Budget, until);
                 Next::Done(RecipeOutcome::Pass)
             }
             "unparsable" | "walled" => self.needs_you(Detail::ReviewSplit),
@@ -659,7 +698,10 @@ impl Flow {
 
     fn publish_step(&mut self, item: &WorkItem) -> Next {
         let head = self.bs.head_sha.clone().unwrap_or_default();
-        let branch = self.branch_of(item);
+        let branch = match self.branch_of(item) {
+            Ok(branch) => branch,
+            Err(reason) => return self.not_done(reason),
+        };
         let push = PublishAction::Push {
             clone: self.clone_path(),
             branch: branch.clone(),

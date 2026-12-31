@@ -1,5 +1,5 @@
 use crate::bots_plan_card_port::{PlanCardInput, PlanCards};
-use crate::bots_verify::post::queue::auto_queued;
+use crate::bots_verify::post::queue::{auto_queued, Unread};
 use crate::consent_ops::{Clock, ConsentOps, Handler, Opening};
 use crate::setup_cards::fact;
 use notchling_engine::bridge::net::crypto::sha256_hex;
@@ -298,18 +298,15 @@ impl Handler for PlanApply {
             .ok_or_else(|| "no_repository".to_string())?;
         let repo = Repo::parse(&mapped.repo).map_err(|_| "no_repository".to_string())?;
         let item = self.item_of(row)?;
+        let missed = Unread::default();
         let filed = |n: u64| {
-            self.store
-                .filed_issue(&item.organization, project, &repo, n, None)
-                .ok()
-                .flatten()
-                .is_some()
+            let found = self
+                .store
+                .filed_issue(&item.organization, project, &repo, n, None);
+            missed.or_false(found.map(|id| id.is_some()))
         };
-        let by_policy = |n: u64| {
-            self.store
-                .issue_queued_by_policy(&repo.full(), n)
-                .unwrap_or(false)
-        };
+        let by_policy =
+            |n: u64| missed.or_false(self.store.issue_queued_by_policy(&repo.full(), n));
         match check_filed(
             self.github.as_ref(),
             &repo,
@@ -319,11 +316,12 @@ impl Handler for PlanApply {
                 filed: &filed,
                 by_policy: &by_policy,
                 auto_queued: &|actor: &str, n: u64| {
-                    auto_queued(&self.store, project, &repo, actor, n)
+                    missed.or_false(auto_queued(&self.store, project, &repo, actor, n))
                 },
             },
         ) {
             Preflight::Ready(_) => Ok(()),
+            Preflight::Refused(_) if missed.seen() => Err("unreadable".to_string()),
             Preflight::Refused(reason) => {
                 self.refuse(row, reason);
                 Err(reason.code().to_string())

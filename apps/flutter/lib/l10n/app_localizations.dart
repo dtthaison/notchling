@@ -1536,7 +1536,7 @@ abstract class AppL10n {
   /// Line of a grant card.
   ///
   /// In en, this message translates to:
-  /// **'Its checks run on a machine marked for checks'**
+  /// **'Its checks run on a machine marked for checks, else on the Mac'**
   String get inboxGrantChecks;
 
   /// Line of a grant card. $commands is a list of commands.
@@ -3116,11 +3116,29 @@ abstract class AppL10n {
   /// **'Fixing'**
   String get phoneBotsStepFixing;
 
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'An earlier check left files behind on the Mac'**
+  String get phoneBotsStepLeftover;
+
   /// The step of an item parked because its limit was reached.
   ///
   /// In en, this message translates to:
   /// **'Limit reached'**
   String get phoneBotsStepLimit;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'The Mac\'s disk is nearly full'**
+  String get phoneBotsStepLowDisk;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'The Mac is short of memory'**
+  String get phoneBotsStepLowMemory;
 
   /// The step a build item is at, on its row and in its room.
   ///
@@ -3139,6 +3157,12 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Something else happened'**
   String get phoneBotsStepOther;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing the Mac'**
+  String get phoneBotsStepPreparing;
 
   /// The step a build item is at, on its row and in its room.
   ///
@@ -3221,6 +3245,12 @@ abstract class AppL10n {
   /// The step a build item is at, on its row and in its room.
   ///
   /// In en, this message translates to:
+  /// **'The checks take too long on the Mac'**
+  String get phoneBotsStepSlowHere;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
   /// **'Fixing with a stronger model'**
   String get phoneBotsStepStepUp;
 
@@ -3229,6 +3259,12 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Change too big'**
   String get phoneBotsStepTooBig;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save'**
+  String get phoneBotsStepUnsaved;
 
   /// The step a build item is at, on its row and in its room.
   ///

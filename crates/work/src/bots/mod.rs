@@ -58,6 +58,7 @@ pub mod verdict_state;
 pub mod verify;
 pub mod verify_heads;
 pub mod verify_pass;
+pub mod verify_place;
 pub mod verify_post;
 pub mod verify_settings;
 pub mod verify_trust;
@@ -70,6 +71,8 @@ pub mod zone;
 mod build_queue_tests;
 #[cfg(test)]
 mod evals_tests;
+#[cfg(test)]
+mod outputs_mask_tests;
 #[cfg(test)]
 mod outputs_media_tests;
 #[cfg(test)]

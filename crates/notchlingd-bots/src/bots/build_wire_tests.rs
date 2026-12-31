@@ -71,8 +71,11 @@ struct Graph {
 }
 
 fn graph() -> Graph {
+    graph_on(Arc::new(BotStore::in_memory_for_tests()))
+}
+
+fn graph_on(store: Arc<BotStore>) -> Graph {
     let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(BotStore::in_memory_for_tests());
     let limits = Arc::new(CountLimits::default());
     let trees = Arc::new(CountTrees::default());
     let github = Arc::new(FakeGitHub::fake());
@@ -196,14 +199,8 @@ fn the_review_port_asks_the_delegate_for_a_reviewer() {
     assert!(g.delegate.asked().is_empty());
 }
 
-#[test]
-fn the_write_port_reaches_the_worktree_after_the_item_lookup() {
-    let g = graph();
-    let mut row = WorkItem::new("w-1", "proj", "bug", "Fix", 1);
-    row.organization = "org".into();
-    row.issue = Some(7);
-    g.store.insert_item(&row).unwrap();
-    let request = WriteRequest {
+fn wanted() -> WriteRequest {
+    WriteRequest {
         item: item(),
         repo: "owner/repo".into(),
         branch: "agent/7-fix".into(),
@@ -214,7 +211,31 @@ fn the_write_port_reaches_the_worktree_after_the_item_lookup() {
         step: Detail::Writing,
         feedback: vec![],
         timeout_s: 1,
-    };
+    }
+}
+
+#[test]
+fn the_write_port_says_when_the_store_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(BotStore::open(dir.path()).unwrap());
+    let file = dir.path().join(notchling_engine::store::DB_NAME);
+    let db = rusqlite::Connection::open(file).unwrap();
+    db.execute_batch("ALTER TABLE work_items RENAME TO away")
+        .unwrap();
+    let g = graph_on(store);
+    let err = g.parts.write.write(wanted()).unwrap_err();
+    assert_eq!(err.reason, "store_unread");
+    assert!(g.trees.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn the_write_port_reaches_the_worktree_after_the_item_lookup() {
+    let g = graph();
+    let mut row = WorkItem::new("w-1", "proj", "bug", "Fix", 1);
+    row.organization = "org".into();
+    row.issue = Some(7);
+    g.store.insert_item(&row).unwrap();
+    let request = wanted();
     let err = g.parts.write.write(request.clone()).unwrap_err();
     assert_eq!(err.reason, "worktree");
     assert_eq!(*g.trees.0.lock().unwrap(), vec!["w-1".to_string()]);

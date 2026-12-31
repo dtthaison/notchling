@@ -1,4 +1,5 @@
 use super::*;
+use crate::bots_build_ports::Short;
 use notchling_work::bots::outputs::OutputQuery;
 use notchling_work::bots::Outcome;
 
@@ -43,6 +44,48 @@ fn over_budget(r: &Rig) {
         bot_week_share: 0.0,
         resets_at: Some(2_000_000),
     }));
+}
+
+#[test]
+fn a_mac_short_of_disk_or_memory_parks_with_its_reason_and_tries_again() {
+    for (short, detail) in [(Short::Disk, "low_disk"), (Short::Memory, "low_memory")] {
+        let r = rig("park-short");
+        r.wrote("h1", false);
+        r.fakes.checks.enqueue(Ok(ChecksResult::Short(short)));
+        assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Pass);
+        let parked = r.item();
+        assert_eq!(parked.state, State::Parked(Resume::Building));
+        assert_eq!(parked.detail.as_deref(), Some(detail));
+
+        r.store.sweep(parked.until.unwrap() + 1).unwrap();
+        assert_eq!(r.item().state, State::Building);
+        assert_eq!(r.item().detail.as_deref(), Some("checking"));
+    }
+}
+
+#[test]
+fn what_is_this_macs_own_problem_parks_and_costs_no_paid_run() {
+    use crate::bots_checks_here::{
+        DISK_FULL, FETCH_FAILED, LEFTOVER, NEEDS_NETWORK, RUNNER_ERROR, SLOW_HERE,
+    };
+    for (reason, detail) in [
+        (NEEDS_NETWORK, "needs_network"),
+        (SLOW_HERE, "slow_here"),
+        (LEFTOVER, "leftover"),
+        (RUNNER_ERROR, "no_machine"),
+        (DISK_FULL, "low_disk"),
+        (FETCH_FAILED, "no_machine"),
+    ] {
+        let r = rig("park-here");
+        r.wrote("h1", false);
+        r.fakes.checks.enqueue(Err(BuildFailure { reason }));
+        assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Pass);
+        let parked = r.item();
+        assert_eq!(parked.state, State::Parked(Resume::Building), "{reason}");
+        assert_eq!(parked.detail.as_deref(), Some(detail));
+        assert_eq!(r.fakes.write.calls().len(), 1);
+        assert_eq!(r.store.build_state(ITEM).unwrap().writer_runs, 1);
+    }
 }
 
 #[test]

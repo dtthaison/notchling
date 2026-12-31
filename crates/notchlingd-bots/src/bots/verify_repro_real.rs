@@ -12,10 +12,15 @@ use notchling_engine::delegate::target::keeps_tools_off;
 use notchling_engine::machines::runner::{Call, Runner};
 use notchling_locale as t;
 use notchling_work::bots::review::fence_token;
-use notchling_work::checks::config::{ResolvedSet, Step};
-use notchling_work::checks::runner::{run_step_until, sandbox_available, RunPlan, Verdict};
+use notchling_work::checks::bot_box::{end_boxed, make_marks};
+use notchling_work::checks::config::{ResolvedSet, Step, REPRO, REPRO_FETCH};
+use notchling_work::checks::pids::Pids;
+use notchling_work::checks::repro_box::sandbox_refused;
+use notchling_work::checks::runner::{
+    run_step_until, sandbox_available, RunPlan, StepResult, Verdict,
+};
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -24,6 +29,8 @@ use std::time::Duration;
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
+const CONFIG_MAX: u64 = 1 << 20;
+const COPY: &str = "vendor";
 
 const SAFE_GIT: [&str; 14] = [
     "/usr/bin/env",
@@ -368,6 +375,27 @@ fn classify(test: &str, verdict: Verdict, code: Option<i32>, output: &str) -> Te
     }
 }
 
+fn judged(test: &str, step: &StepResult) -> TestRun {
+    if sandbox_refused(step) {
+        return TestRun::Refused;
+    }
+    classify(test, step.verdict, step.exit, &step.output)
+}
+
+fn fetched(step: &StepResult, printed: &str, made: &Path) -> Result<Option<String>, TestRun> {
+    if sandbox_refused(step) {
+        return Err(TestRun::Refused);
+    }
+    if step.verdict != Verdict::Pass || step.exit != Some(0) {
+        return Err(TestRun::Broken);
+    }
+    if printed.trim().is_empty() {
+        return Ok(None);
+    }
+    let config = vendored_config(printed, made).ok_or(TestRun::Broken)?;
+    Ok(Some(config))
+}
+
 pub fn test_argv(dir: &Path, test: &str) -> Option<Vec<String>> {
     dir.join("Cargo.toml").is_file().then(|| {
         let package = installed_in(dir, test);
@@ -380,11 +408,19 @@ pub fn test_argv(dir: &Path, test: &str) -> Option<Vec<String>> {
     })
 }
 
+type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
+type RunStep = dyn Fn(&ResolvedSet, &RunPlan, Duration, Env<'_>, &dyn Fn() -> bool) -> StepResult
+    + Send
+    + Sync;
+
 pub struct GitRun {
     runner: Arc<dyn Runner>,
     scratch: PathBuf,
     deny: Vec<PathBuf>,
+    pids: Pids,
     sandbox: bool,
+    step: Box<RunStep>,
+    swept: Once,
 }
 
 fn private_run(root: &Path) -> std::io::Result<tempfile::TempDir> {
@@ -395,17 +431,35 @@ fn private_run(root: &Path) -> std::io::Result<tempfile::TempDir> {
         use std::os::unix::fs::PermissionsExt;
         builder.permissions(std::fs::Permissions::from_mode(0o700));
     }
-    builder.prefix("run-").tempdir_in(root)
+    builder.prefix(RUN_PREFIX).tempdir_in(root)
 }
 
 impl GitRun {
-    pub fn new(runner: Arc<dyn Runner>, scratch: PathBuf, deny: Vec<PathBuf>) -> GitRun {
+    pub fn new(
+        runner: Arc<dyn Runner>,
+        scratch: PathBuf,
+        deny: Vec<PathBuf>,
+        pids: Pids,
+    ) -> GitRun {
         GitRun {
             runner,
             scratch,
             deny,
+            pids,
             sandbox: sandbox_available(),
+            step: Box::new(|set, plan, limit, env, stop| {
+                run_step_until(set, 0, plan, &[], limit, env, stop)
+            }),
+            swept: Once::new(),
         }
+    }
+
+    pub fn sweep(&self) {
+        self.swept.call_once(|| {
+            if end_boxed(&self.scratch, &self.pids) == 0 {
+                clear_runs(&self.scratch);
+            }
+        });
     }
 
     pub fn sandboxed(mut self, sandbox: bool) -> GitRun {
@@ -414,32 +468,13 @@ impl GitRun {
     }
 
     pub fn plan(&self, dir: &Path, temp: PathBuf, home: PathBuf) -> RunPlan {
-        RunPlan {
-            project: dir.to_path_buf(),
-            temp,
-            home: Some(home),
-            sandbox: self.sandbox,
-            deny: self.deny.clone(),
-            build: None,
-        }
+        let mut plan = RunPlan::new(dir.to_path_buf(), temp).in_own_folders(self.pids.clone());
+        plan.home = Some(home);
+        plan.sandbox = self.sandbox;
+        plan.deny = self.deny.clone();
+        plan.marks = Some(self.scratch.clone());
+        plan
     }
-}
-
-pub fn vendored_config(output: &str) -> Option<String> {
-    let at = output.find("[source.")?;
-    let text = &output[at..];
-    let clean = text.lines().all(|line| {
-        let line = line.trim();
-        line.is_empty()
-            || line.starts_with("[source")
-            || line.starts_with("replace-with")
-            || line.starts_with("directory")
-            || line.starts_with("git =")
-            || line.starts_with("branch =")
-            || line.starts_with("tag =")
-            || line.starts_with("rev =")
-    });
-    (clean && text.contains("[source.vendored-sources]")).then(|| text.to_string())
 }
 
 impl GitRun {
@@ -449,7 +484,7 @@ impl GitRun {
         limit: Duration,
         env: &dyn Fn(&str) -> Option<String>,
         stop: &dyn Fn() -> bool,
-    ) -> Option<String> {
+    ) -> Option<(StepResult, String)> {
         let cargo = plan.temp.join(".cargo");
         std::fs::create_dir_all(&cargo).ok()?;
         let user = env("HOME")?;
@@ -460,17 +495,16 @@ impl GitRun {
                 std::os::unix::fs::symlink(source, cargo.join(cache)).ok()?;
             }
         }
-        let copy = plan.temp.join("vendor");
+        let copy = plan.temp.join(COPY);
         let argv = [
             "cargo",
             "vendor",
             "--offline",
             "--locked",
-            "--quiet",
             &copy.to_string_lossy(),
         ];
         let set = ResolvedSet {
-            name: notchling_work::checks::runner::REPRO_FETCH.into(),
+            name: REPRO_FETCH.into(),
             budget_seconds: limit.as_secs(),
             steps: vec![Step {
                 id: "vendor".into(),
@@ -486,14 +520,17 @@ impl GitRun {
             scripts: BTreeMap::new(),
             ci: BTreeMap::new(),
         };
-        let step = run_step_until(&set, 0, plan, &[], limit, env, stop);
+        let mut apart = tempfile::tempfile().ok()?;
+        let mut plan = plan.clone();
+        plan.stdout = Some(Arc::new(apart.try_clone().ok()?));
+        let step = (self.step)(&set, &plan, limit, env, stop);
         for cache in ["registry", "git"] {
             let _ = std::fs::remove_file(cargo.join(cache));
         }
-        if step.verdict != Verdict::Pass || step.exit != Some(0) {
-            return None;
-        }
-        vendored_config(&step.output)
+        let mut printed = String::new();
+        apart.rewind().ok()?;
+        apart.take(CONFIG_MAX).read_to_string(&mut printed).ok()?;
+        Some((step, printed))
     }
 }
 
@@ -535,7 +572,9 @@ impl ReproRun for GitRun {
         let Some(argv) = test_argv(dir, test) else {
             return TestRun::Broken;
         };
-        let Ok(scratch) = private_run(&self.scratch) else {
+        self.sweep();
+        let made = make_marks(&self.scratch).and_then(|()| private_run(&self.scratch));
+        let Ok(scratch) = made else {
             return TestRun::Broken;
         };
         let temp = scratch.path().to_path_buf();
@@ -544,17 +583,19 @@ impl ReproRun for GitRun {
         let started = std::time::Instant::now();
         let stop = || cancel.is_cancelled();
         let env = |name: &str| std::env::var(name).ok();
-        let Some(vendored) = self.vendor(&plan, deadline / 2, &env, &stop) else {
+        let Some((step, printed)) = self.vendor(&plan, deadline / 2, &env, &stop) else {
             return TestRun::Broken;
         };
-        if std::fs::create_dir_all(temp.join(".cargo"))
-            .and_then(|()| std::fs::write(temp.join(".cargo").join("config.toml"), vendored))
-            .is_err()
-        {
+        let vendored = match fetched(&step, &printed, &temp.join(COPY)) {
+            Ok(vendored) => vendored,
+            Err(run) => return run,
+        };
+        let config = temp.join(".cargo").join("config.toml");
+        if vendored.is_some_and(|text| std::fs::write(config, text).is_err()) {
             return TestRun::Broken;
         }
         let set = ResolvedSet {
-            name: "repro".into(),
+            name: REPRO.into(),
             budget_seconds: deadline.as_secs(),
             steps: vec![Step {
                 id: test.to_string(),
@@ -570,16 +611,10 @@ impl ReproRun for GitRun {
             scripts: BTreeMap::new(),
             ci: BTreeMap::new(),
         };
-        let step = run_step_until(
-            &set,
-            0,
-            &plan,
-            &[],
-            deadline.saturating_sub(started.elapsed()),
-            &env,
-            &stop,
-        );
-        classify(test, step.verdict, step.exit, &step.output)
+        let source = source_of(dir, test);
+        let left = deadline.saturating_sub(started.elapsed());
+        let step = (self.step)(&set, &plan, left, &env, &stop);
+        super::past_set_up(test, &source, &step.output, judged(test, &step))
     }
 }
 
@@ -763,6 +798,14 @@ fn installed_in(dir: &Path, test: &str) -> Option<String> {
         .and_then(|at| name_of(&at))
 }
 
+fn source_of(dir: &Path, test: &str) -> String {
+    let file = Path::new("tests").join(format!("{test}.rs"));
+    std::iter::once(dir.to_path_buf())
+        .chain(member_dirs(dir))
+        .find_map(|at| std::fs::read_to_string(at.join(&file)).ok())
+        .unwrap_or_default()
+}
+
 pub fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproError> {
     let TestFile { source, package } =
         serde_json::from_str(reply).map_err(|_| ReproError::Failed)?;
@@ -912,6 +955,14 @@ pub fn writer_deps(
     deps
 }
 
+#[path = "verify_repro_scratch.rs"]
+mod scratch;
+use scratch::{clear_runs, vendored_config, RUN_PREFIX};
+
 #[cfg(test)]
 #[path = "verify_repro_real_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "verify_repro_vendor_tests.rs"]
+mod vendor_tests;

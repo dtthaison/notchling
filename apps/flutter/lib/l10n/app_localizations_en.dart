@@ -833,7 +833,7 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get inboxGrantChecks =>
-      'Its checks run on a machine marked for checks';
+      'Its checks run on a machine marked for checks, else on the Mac';
 
   @override
   String inboxGrantCommands(String commands) {
@@ -1853,7 +1853,17 @@ class AppL10nEn extends AppL10n {
   String get phoneBotsStepFixing => 'Fixing';
 
   @override
+  String get phoneBotsStepLeftover =>
+      'An earlier check left files behind on the Mac';
+
+  @override
   String get phoneBotsStepLimit => 'Limit reached';
+
+  @override
+  String get phoneBotsStepLowDisk => 'The Mac\'s disk is nearly full';
+
+  @override
+  String get phoneBotsStepLowMemory => 'The Mac is short of memory';
 
   @override
   String get phoneBotsStepNeedsNetwork => 'Needs the network';
@@ -1863,6 +1873,9 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get phoneBotsStepOther => 'Something else happened';
+
+  @override
+  String get phoneBotsStepPreparing => 'Preparing the Mac';
 
   @override
   String get phoneBotsStepProtected => 'Protected files';
@@ -1906,10 +1919,16 @@ class AppL10nEn extends AppL10n {
       'Routine took too long and was stopped';
 
   @override
+  String get phoneBotsStepSlowHere => 'The checks take too long on the Mac';
+
+  @override
   String get phoneBotsStepStepUp => 'Fixing with a stronger model';
 
   @override
   String get phoneBotsStepTooBig => 'Change too big';
+
+  @override
+  String get phoneBotsStepUnsaved => 'Couldn\'t save';
 
   @override
   String get phoneBotsStepVaultOff => 'Vault is off';

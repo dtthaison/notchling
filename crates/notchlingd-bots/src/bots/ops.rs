@@ -35,6 +35,7 @@ pub struct BotsOps {
     dispatcher: OnceLock<Weak<Dispatcher>>,
     pub(crate) processes: OnceLock<Arc<dyn Processes>>,
     pub(crate) checks: OnceLock<Arc<crate::bots_checks::NodeChecks>>,
+    pub(crate) place: crate::bots_checks_place::ChecksPlace,
     pub(crate) publisher: OnceLock<Arc<dyn Publish>>,
 }
 
@@ -136,6 +137,7 @@ impl BotsOps {
             dispatcher: OnceLock::new(),
             processes: OnceLock::new(),
             checks: OnceLock::new(),
+            place: Default::default(),
             publisher: OnceLock::new(),
         });
         let handler = WorkApply::handler(&ops);

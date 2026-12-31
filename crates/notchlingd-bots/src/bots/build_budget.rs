@@ -1,5 +1,7 @@
 use crate::bots_build_notices::{BuildNotices, Told};
+use crate::bots_build_outside::STORE_UNREAD;
 use crate::bots_build_ports::{Budget, BudgetRequest, BuildItem, ModelPick};
+use crate::bots_checks_here::OLD_CACHE;
 use crate::bots_recipe::{CancelToken, RunCtx};
 use notchling_work::bots::budget::{judge, Reading, Verdict};
 use notchling_work::bots::{Actor, Detail, ItemEvent, WorkItem};
@@ -10,6 +12,7 @@ pub const BUDGET_PARK_MS: i64 = 60 * 60_000;
 pub enum Gated {
     Go { week_share: f64 },
     Parked,
+    Unread,
     Failed,
 }
 
@@ -17,8 +20,8 @@ pub fn park(
     ctx: &RunCtx,
     cancel: &CancelToken,
     item: &WorkItem,
-    (detail, until): (Detail, i64),
-    notices: &dyn BuildNotices,
+    (detail, until, known): (Detail, i64, bool),
+    (told, notices): (Told, &dyn BuildNotices),
 ) -> bool {
     if cancel.is_cancelled() {
         return false;
@@ -36,9 +39,14 @@ pub fn park(
     if parked.is_err() {
         return false;
     }
-    if ctx.store.claim_park_notice(&item.id, now).unwrap_or(false) {
+    let cause = match told {
+        Told::OldCache => OLD_CACHE,
+        _ => detail.as_str(),
+    };
+    let claimed = ctx.store.claim_park_cause(&item.id, cause, now);
+    if claimed.unwrap_or(!known) {
         if let Ok(Some(fresh)) = ctx.store.get_item(&item.id) {
-            notices.told(&fresh, Told::Parked(detail));
+            notices.told(&fresh, told);
         }
     }
     true
@@ -49,7 +57,7 @@ pub fn gate(
     item: &WorkItem,
     budget: &dyn Budget,
     pick: &ModelPick,
-    notices: &dyn BuildNotices,
+    (known, notices): (bool, &dyn BuildNotices),
 ) -> Gated {
     let now = ctx.clock.now_ms();
     let request = BudgetRequest {
@@ -62,8 +70,10 @@ pub fn gate(
         pick: pick.clone(),
         now_ms: now,
     };
-    let Ok(read) = budget.budget(request) else {
-        return Gated::Failed;
+    let read = match budget.budget(request) {
+        Ok(read) => read,
+        Err(failure) if failure.reason == STORE_UNREAD => return Gated::Unread,
+        Err(_) => return Gated::Failed,
     };
     let verdict = judge(&Reading {
         five_hour_share: read.five_hour_share,
@@ -77,7 +87,9 @@ pub fn gate(
         },
         Verdict::Wait { resets_at, .. } => {
             let until = resets_at.unwrap_or(now + BUDGET_PARK_MS);
-            if park(ctx, cancel, item, (Detail::Budget, until), notices) {
+            let wait = (Detail::Budget, until, known);
+            let tells = (Told::Parked(Detail::Budget), notices);
+            if park(ctx, cancel, item, wait, tells) {
                 Gated::Parked
             } else {
                 Gated::Failed

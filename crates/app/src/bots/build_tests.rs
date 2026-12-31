@@ -56,7 +56,17 @@ fn only_a_parked_detail_has_a_parked_reason_and_only_a_waiting_one_a_note() {
         let step = step_of(detail);
         let parked = matches!(
             detail,
-            "limit" | "budget" | "wip" | "no_machine" | "vault_off" | "needs_network" | "unsaved"
+            "limit"
+                | "budget"
+                | "wip"
+                | "no_machine"
+                | "low_disk"
+                | "low_memory"
+                | "slow_here"
+                | "leftover"
+                | "vault_off"
+                | "needs_network"
+                | "unsaved"
         );
         let waits = matches!(
             detail,
@@ -159,6 +169,24 @@ fn a_proof_lists_the_commits_the_test_the_checks_and_the_review() {
             "14 units, 183000 tokens",
         ]
     );
+}
+
+#[test]
+fn a_proof_names_the_tests_that_were_excused_and_what_the_mac_lacks() {
+    let mut proof = proof_of("ready").expect("proof");
+    proof["checks"][0]["excused"] = json!(["net::port", "net::other"]);
+    proof["checks"][0]["missing"] = json!(["cargo-deny"]);
+    let proof = Proof::from_reply(&proof).expect("proof");
+    let at = proof
+        .lines
+        .iter()
+        .position(|l| l.text.starts_with("full on"))
+        .expect("check");
+    assert_eq!(
+        proof.lines[at + 1].text,
+        "Also fail without this change: net::port, net::other"
+    );
+    assert_eq!(proof.lines[at + 2].text, "Ran without cargo-deny");
 }
 
 #[test]

@@ -1134,7 +1134,7 @@
       }
     }
   },
-  "inboxGrantChecks": "Its checks run on a machine marked for checks",
+  "inboxGrantChecks": "Its checks run on a machine marked for checks, else on the Mac",
   "@inboxGrantChecks": {
     "description": "Line of a grant card."
   },
@@ -2590,9 +2590,21 @@
   "@phoneBotsStepFixing": {
     "description": "The step a build item is at, on its row and in its room."
   },
+  "phoneBotsStepLeftover": "An earlier check left files behind on the Mac",
+  "@phoneBotsStepLeftover": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
   "phoneBotsStepLimit": "Limit reached",
   "@phoneBotsStepLimit": {
     "description": "The step of an item parked because its limit was reached."
+  },
+  "phoneBotsStepLowDisk": "The Mac's disk is nearly full",
+  "@phoneBotsStepLowDisk": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepLowMemory": "The Mac is short of memory",
+  "@phoneBotsStepLowMemory": {
+    "description": "The step a build item is at, on its row and in its room."
   },
   "phoneBotsStepNeedsNetwork": "Needs the network",
   "@phoneBotsStepNeedsNetwork": {
@@ -2605,6 +2617,10 @@
   "phoneBotsStepOther": "Something else happened",
   "@phoneBotsStepOther": {
     "description": "A journal line of a kind this phone does not know yet."
+  },
+  "phoneBotsStepPreparing": "Preparing the Mac",
+  "@phoneBotsStepPreparing": {
+    "description": "The step a build item is at, on its row and in its room."
   },
   "phoneBotsStepProtected": "Protected files",
   "@phoneBotsStepProtected": {
@@ -2643,12 +2659,20 @@
     "description": "Journal lines: what happened at that time. A routine's name may follow after a dot."
   },
   "phoneBotsStepRoutineTimedOut": "Routine took too long and was stopped",
+  "phoneBotsStepSlowHere": "The checks take too long on the Mac",
+  "@phoneBotsStepSlowHere": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
   "phoneBotsStepStepUp": "Fixing with a stronger model",
   "@phoneBotsStepStepUp": {
     "description": "The step a build item is at, on its row and in its room."
   },
   "phoneBotsStepTooBig": "Change too big",
   "@phoneBotsStepTooBig": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepUnsaved": "Couldn't save",
+  "@phoneBotsStepUnsaved": {
     "description": "The step a build item is at, on its row and in its room."
   },
   "phoneBotsStepVaultOff": "Vault is off",

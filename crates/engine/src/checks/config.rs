@@ -350,6 +350,11 @@ fn valid_env_name(name: &str) -> bool {
         && !name.starts_with(|c: char| c.is_ascii_digit())
 }
 
+pub const REPRO: &str = "repro";
+pub const REPRO_FETCH: &str = "repro-fetch";
+pub const BOT_CHECK: &str = "bot-check";
+pub const RESERVED_SETS: [&str; 3] = [REPRO, REPRO_FETCH, BOT_CHECK];
+
 pub fn parse(text: &str) -> Result<ChecksFile, String> {
     let value: Value =
         serde_json::from_str(text).map_err(|e| format!("{CONFIG_PATH} is not JSON: {e}"))?;
@@ -541,6 +546,11 @@ pub fn resolve(
         .sets
         .get(name)
         .ok_or_else(|| format!("no set named {name}"))?;
+    if RESERVED_SETS.contains(&name) {
+        return Err(format!(
+            "sets.{name} needs another name: Notchling uses {name} for its own runs"
+        ));
+    }
     let mut steps = Vec::new();
     if let Some(parent) = &def.extends {
         if let Some(base) = file.sets.get(parent) {

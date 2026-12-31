@@ -1,5 +1,6 @@
 use super::*;
 use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::bots::{ItemEvent, State, WorkItem};
 use notchling_work::github::write::WriteResponse;
 use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -58,6 +59,7 @@ struct Rig {
     asked: Arc<Asked>,
     write: Arc<FakeWrite>,
     keys: Arc<FakeKeys>,
+    store: Arc<BotStore>,
 }
 
 fn rig() -> Rig {
@@ -87,7 +89,8 @@ fn rig() -> Rig {
         installed: Mutex::default(),
     });
     Rig {
-        tokens: AppReadTokens::new(store, app_ids, keys.clone(), asked.clone()),
+        tokens: AppReadTokens::new(store.clone(), app_ids, keys.clone(), asked.clone()),
+        store,
         asked,
         write,
         keys,
@@ -207,11 +210,30 @@ fn a_permission_given_back_is_asked_for_again() {
     rig.write.fail_next("POST", "/access_tokens", 422);
     let read = || rig.tokens.token(&repo("owner/name")).unwrap().unwrap();
     read();
-    for (_, until) in rig.tokens.missing.lock().unwrap().values_mut() {
+    for (_, until, _) in rig.tokens.missing.lock().unwrap().values_mut() {
         *until = Instant::now();
     }
     read();
     let both = read_permissions(&["checks", "statuses"]);
+    assert_eq!(rig.asked.permissions().last(), Some(&both));
+}
+
+#[test]
+fn a_refused_permission_is_forgotten_when_an_item_is_queued_again() {
+    let rig = granted_both();
+    let mut item = WorkItem::new("w", "p", "bug", "t", 1);
+    item.state = State::Building;
+    rig.store.insert_item(&item).unwrap();
+    rig.write.fail_next("POST", "/access_tokens", 422);
+    let read = || rig.tokens.token(&repo("owner/name")).unwrap().unwrap();
+    read();
+    read();
+    let both = read_permissions(&["checks", "statuses"]);
+    assert_eq!(rig.asked.permissions().last(), Some(&read_permissions(&[])));
+    for event in [ItemEvent::Stop, ItemEvent::QueuedLabel] {
+        rig.store.apply("w", event, 2, None).unwrap();
+    }
+    read();
     assert_eq!(rig.asked.permissions().last(), Some(&both));
 }
 

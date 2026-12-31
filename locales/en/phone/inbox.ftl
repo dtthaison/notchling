@@ -157,7 +157,7 @@ inbox-grant-publish-unlabel = remove labels
 inbox-grant-publish-comment = write a status comment
 
 # Line of a grant card.
-inbox-grant-checks = Its checks run on a machine marked for checks
+inbox-grant-checks = Its checks run on a machine marked for checks, else on the Mac
 
 # Line of a grant card.
 inbox-grant-no-checks = No checks run for it

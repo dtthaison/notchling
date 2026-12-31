@@ -324,6 +324,45 @@ fn the_fetch_asks_per_project_and_survives_a_failed_side_read() {
 }
 
 #[test]
+fn only_the_builder_says_where_its_checks_run() {
+    let asked = std::cell::RefCell::new(Vec::<Value>::new());
+    let place_of = |at: &str, missing: Value| {
+        let raw = fetch(&|request: &Request| match request.op {
+            "bots.list" => Ok(json!({"on": true, "bots": [
+                {"bot": "reviewer", "project": "a", "level": "active"},
+                {"bot": "builder", "project": "a", "level": "active"}
+            ]})),
+            "bots.get" => {
+                asked.borrow_mut().push(request.args.clone());
+                let run = json!({"at": at, "text": "x", "missing": missing.clone()});
+                Ok(json!({"bot": "builder", "checksRun": run}))
+            }
+            _ => Ok(json!({})),
+        })
+        .expect("a board");
+        let board = Board::from_raw(&raw, NOW_MS);
+        let bots = &card(&board, "a").bots;
+        assert_eq!(bots[0].checks_run, None);
+        bots[1].checks_run.clone()
+    };
+    let place = |at: &str| place_of(at, Value::Null);
+    let says = |text: &str| Some(text.to_string());
+    assert_eq!(place("this_mac"), says("Its checks run on this Mac"));
+    assert_eq!(
+        place("machine"),
+        says("Its checks run on a machine marked for checks")
+    );
+    assert_eq!(place("none"), says("No machine can run these checks."));
+    assert_eq!(
+        place_of("none", json!(["cargo", "git"])),
+        says("No machine can run these checks. Missing on this Mac: cargo, git")
+    );
+    assert_eq!(place("somewhere_new"), None);
+    let wanted = json!({"project": "a", "bot": "builder"});
+    assert_eq!(*asked.borrow(), vec![wanted; 5]);
+}
+
+#[test]
 fn a_failed_first_read_is_an_error_not_an_empty_board() {
     let result = fetch(&|_| Err("daemon is not running".into()));
     assert_eq!(result.unwrap_err(), "daemon is not running");

@@ -131,8 +131,17 @@ pub fn evidence_of(test: &str, package: &str, result: &str, log: &str) -> Option
     .then(|| field("output").unwrap_or_default().to_string())
 }
 
+fn source_of(dir: &Path, test: &str, files: &[String]) -> String {
+    let named = format!("{test}.rs");
+    files
+        .iter()
+        .find(|file| Path::new(file).file_name() == Some(named.as_ref()))
+        .and_then(|file| std::fs::read_to_string(dir.join(file)).ok())
+        .unwrap_or_default()
+}
+
 pub fn outcome_of(
-    test: &str,
+    (test, source): (&str, &str),
     package: &str,
     machine: &str,
     result: Result<ChecksResult, BuildFailure>,
@@ -144,7 +153,7 @@ pub fn outcome_of(
             node,
             outputs,
         }) => (result, node, outputs),
-        Ok(ChecksResult::Lost | ChecksResult::NoMachine) => return None,
+        Ok(ChecksResult::Lost | ChecksResult::NoMachine | ChecksResult::Short(_)) => return None,
         Err(_) => return Some((TestRun::Broken, machine.to_string())),
     };
     let Some(step) = result
@@ -159,9 +168,10 @@ pub fn outcome_of(
     };
     let outcome = match step.result {
         CheckResult::Fail => match evidence("fail") {
-            Some(output) => TestRun::Failed {
-                tail: super::failure_evidence(test, &output),
-            },
+            Some(output) => {
+                let tail = super::failure_evidence(test, &output);
+                super::past_set_up(test, source, &output, TestRun::Failed { tail })
+            }
             None => TestRun::Broken,
         },
         CheckResult::Pass if evidence("pass").is_some() => TestRun::Passed,
@@ -326,8 +336,10 @@ impl ReproRemote for ClusterRemote {
             item: format!("verify-{}", request.number),
             run: None,
         };
+        let test = test_name(request.number);
+        let source = source_of(dir, &test, files);
         outcome_of(
-            &test_name(request.number),
+            (&test, &source),
             &package,
             machine,
             self.checks.check_until(

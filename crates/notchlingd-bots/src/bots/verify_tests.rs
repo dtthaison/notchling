@@ -346,6 +346,20 @@ fn without_a_reproducer_a_bug_is_unverified() {
 }
 
 #[test]
+fn a_bug_whose_test_the_sandbox_refused_is_not_checked_and_says_why() {
+    let r = rig("verify-repro-refused");
+    r.say(BUG);
+    r.repro.reply(Err(ReproError::Refused));
+    let row = r
+        .verifier
+        .verify_issue(&r.target(), &issue(12, "Paste crashes", "x"), &[]);
+    assert_eq!(row.outcome, "unverified");
+    assert_eq!(row.class, "bug");
+    assert!(row.detail.contains("sandbox"), "{}", row.detail);
+    assert!(row.test.is_none());
+}
+
+#[test]
 fn a_reproducer_that_fails_or_is_cancelled_makes_the_check_failed() {
     for error in [ReproError::Failed, ReproError::Cancelled] {
         let r = rig("verify-repro-failed");

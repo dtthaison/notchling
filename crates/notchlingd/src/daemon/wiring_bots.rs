@@ -3,8 +3,9 @@ use crate::bots_build::BuildTiming;
 use crate::bots_build_notices::InboxBuildNotices;
 use crate::bots_build_ports::{Checks, Publish};
 use crate::bots_build_week::LedgerUsage;
-use crate::bots_build_wire::{self, BuildEdges, NoChecks};
-use crate::bots_checks::{ClusterFleet, GitBundler, NodeChecks};
+use crate::bots_build_wire::{self, BuildEdges};
+use crate::bots_checks::NodeChecks;
+use crate::bots_checks_here::HereSweep;
 use crate::bots_commit::RealCommits;
 use crate::bots_cost::BotsCost;
 use crate::bots_digest::{InboxDigest, ReviewDigest};
@@ -102,6 +103,11 @@ mod recipes_part;
 use recipes_part::hit_recorder;
 pub use recipes_part::recipes;
 use recipes_part::{reviewer_of, session_launcher};
+#[path = "wiring_bots_checks.rs"]
+mod checks_part;
+#[cfg(all(test, unix))]
+pub(crate) use checks_part::repro_scratch;
+use checks_part::{repro_run, BuilderChecks};
 
 fn repro_remote(
     store: &Arc<BotStore>,
@@ -143,8 +149,9 @@ fn build_verifier(
     layout: &Layout,
     reads: Arc<dyn GitHub>,
     checks: Option<&Arc<NodeChecks>>,
-    limits_ops: &Arc<crate::limits_ops::LimitsOps>,
+    wired: &Wired,
 ) -> Arc<Verifier> {
+    let limits_ops = &wired.limits;
     let claude = crate::delegate_claude_seat::call_of(limits_ops.clone());
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
@@ -156,6 +163,9 @@ fn build_verifier(
     let work = std::env::temp_dir().join("notchling-verify");
     let own_root = std::env::temp_dir().join(own_runs::VERIFY_ROOT);
     let fence = crate::bots_verify_repro::real::fence_for(&real_home, &layout.data_dir);
+    let pids = wired.programs.get().cloned().unwrap_or_default();
+    let run = repro_run(&layout.data_dir, fence, pids);
+    let _ = wired.repro.set(run.clone());
     let quota_dir = layout.data_dir.join("daemon").join("accounts");
     let (judge, limits) = reviewer_of(folders.clone(), own_root.clone(), limits_ops, quota_dir);
     let reproducer = crate::bots_verify_repro::MacReproducer::new(
@@ -181,11 +191,7 @@ fn build_verifier(
                 .with_limits(limits),
             ),
         ])),
-        Arc::new(crate::bots_verify_repro::real::GitRun::new(
-            Arc::new(ProcessRunner),
-            work.join("scratch"),
-            fence,
-        )),
+        run,
         repro_remote(store, checks, &layout.data_dir),
     );
     let reproducer = crate::bots_verify_repro::caps::CappedReproducer::new(
@@ -520,33 +526,6 @@ fn publish_ops(
     PublishOps::new(store.clone(), bots.clone(), probe)
 }
 
-fn node_checks(
-    store: &Arc<BotStore>,
-    outputs: &Arc<OutputStore>,
-    wired: &Wired,
-    layout: &Layout,
-) -> Option<Arc<NodeChecks>> {
-    let node = wired.cluster.node.as_ref().ok()?;
-    let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
-    Some(Arc::new(NodeChecks::new(
-        store.clone(),
-        Arc::new(ClusterFleet::new(
-            node.clone(),
-            wired.cluster.check_peers.clone(),
-            notchling_engine::machines::registry::RegistryFiles::single(&layout.data_dir),
-        )),
-        outputs.clone(),
-        Arc::new(GitBundler::new(
-            Arc::new(LiveLauncher::new(RealLauncher::with_claude(claude_path(
-                &real_home,
-            )))),
-            layout.data_dir.join("bots").join("check-bundle-work"),
-        )),
-        layout.data_dir.join("bots").join("check-bundles"),
-        Arc::new(crate::acting_ops::now_ms),
-    )))
-}
-
 fn bot_project_repos(store: &Arc<BotStore>) -> Projects {
     let store = store.clone();
     Arc::new(move || {
@@ -731,14 +710,12 @@ pub fn wire(
     let worktrees = Arc::new(BotWorktrees::new(&layout.data_dir));
     let outputs = Arc::new(OutputStore::new(&layout.data_dir));
     let publish = real_publish(&store, wired, layout);
-    let checks = node_checks(&store, &outputs, wired, layout);
+    let made_checks = BuilderChecks::new(&store, &outputs, wired, layout);
+    let checks = made_checks.nodes.clone();
     let builders = publish.clone().map(|publish| BuilderEdges {
         store: store.clone(),
         publish,
-        checks: match &checks {
-            Some(checks) => checks.clone(),
-            None => Arc::new(NoChecks),
-        },
+        checks: made_checks.placed(),
     });
     let replay_builder = OnceLock::new();
     let reads = app_reads(&store, wired, layout);
@@ -776,13 +753,7 @@ pub fn wire(
         merge_spawn(),
         Arc::new(crate::acting_ops::now_ms),
     );
-    let verifier = build_verifier(
-        &store,
-        layout,
-        reads.clone(),
-        checks.as_ref(),
-        &wired.limits,
-    );
+    let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref(), wired);
     let (poster, broker) = verify_poster(&store, &verifier, wired, layout, reads.clone());
     verify_heads.bind(verifier.clone(), Arc::new(PosterForge::new(&poster)));
     let review_leaks = broker.clone();
@@ -811,6 +782,7 @@ pub fn wire(
             verifier.clone(),
         ));
         bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
+        bots.add_sweep(Arc::new(HereSweep(made_checks.here.clone())));
         bots.add_sweep(Arc::new(FenceSweep::new(fences, store.clone())));
         bots.add_sweep(Arc::new(WorktreeSweep {
             trees: worktrees,
@@ -859,6 +831,7 @@ pub fn wire(
         group.bind_dispatcher(&dispatcher);
         group.bind_stopper(dispatcher);
     }
+    group.bind_checks_here(made_checks.here);
     let reach_checks = checks.clone();
     if let Some(checks) = checks {
         group.bind_checks(checks);

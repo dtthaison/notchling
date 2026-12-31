@@ -37,14 +37,9 @@ fn set(name: &str, pass: &[&str], steps: &[(&str, &[&str])]) -> ResolvedSet {
 }
 
 fn plan(dir: &Path, sandbox: bool) -> RunPlan {
-    RunPlan {
-        project: dir.join("project"),
-        temp: dir.join("tmp"),
-        home: None,
-        sandbox,
-        deny: Vec::new(),
-        build: None,
-    }
+    let mut plan = RunPlan::new(dir.join("project"), dir.join("tmp"));
+    plan.sandbox = sandbox;
+    plan
 }
 
 fn configure(dir: &Path, target: &str) {

@@ -1,9 +1,13 @@
 #![cfg(unix)]
 
 use crate::daemon::{run, DaemonError, DaemonOptions};
+use crate::daemon_wiring_bots::repro_scratch;
 use crate::layout::Layout;
 use notchling_engine::logs::{KeyStore, MemoryKeyStore};
+use notchling_local_api::lock::{lock_path_for, InstanceLock};
 use notchling_local_api::{ops, Client, ClientKind, ConnectOptions};
+use notchling_work::checks::bot_box::MarkNames;
+use notchling_work::checks::pids::Pids;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -287,6 +291,85 @@ fn a_second_daemon_is_refused_before_it_reads_the_list() {
         "the second daemon read the list before the lock refused it"
     );
     assert!(first.client().status().is_ok());
+}
+
+struct Left(PathBuf);
+
+impl Left {
+    fn by_an_earlier_daemon(layout: &Layout) -> Left {
+        let scratch = repro_scratch(&layout.data_dir);
+        let names = MarkNames::random();
+        names.make_in(&scratch).unwrap();
+        let marks = serde_json::to_vec(&[names]).unwrap();
+        std::fs::write(scratch.join("marks.json"), marks).unwrap();
+        Left(scratch)
+    }
+}
+
+impl Drop for Left {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn holds(layout: &Layout) -> bool {
+    let lock = lock_path_for(&layout.socket);
+    matches!(InstanceLock::try_acquire(&lock), Ok(None))
+}
+
+#[test]
+fn a_second_daemon_never_looks_for_the_reproductions_of_the_first() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let root = tempfile::tempdir().unwrap();
+    let layout = Layout::resolve(None, Some(root.path().as_os_str()), || None).unwrap();
+    std::fs::create_dir_all(layout.state_dir()).unwrap();
+    assert_eq!(layout.data_lock(), None);
+    let first = InstanceLock::try_acquire(&lock_path_for(&layout.socket)).unwrap();
+    assert!(first.is_some());
+    let left = Left::by_an_earlier_daemon(&layout);
+    let marks = std::fs::read(left.0.join("marks.json")).unwrap();
+    let looked = Arc::new(AtomicBool::new(false));
+    let options = DaemonOptions {
+        pids: Pids::of({
+            let looked = looked.clone();
+            move || {
+                looked.store(true, Ordering::SeqCst);
+                Vec::new()
+            }
+        }),
+        ..DaemonOptions::default()
+    };
+    let result = run(layout, options, &|| true);
+    assert!(
+        matches!(result, Err(DaemonError::AlreadyRunning(_))),
+        "{result:?}"
+    );
+    assert!(!looked.load(Ordering::SeqCst));
+    assert_eq!(std::fs::read(left.0.join("marks.json")).unwrap(), marks);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_daemon_ends_the_reproductions_left_behind_once_it_holds_the_data_folder() {
+    let (looked, looks) = mpsc::channel();
+    let own = Arc::new(Mutex::new(None::<Layout>));
+    let options = DaemonOptions {
+        pids: Pids::of({
+            let own = own.clone();
+            move || {
+                let _ = looked.send(own.lock().unwrap().as_ref().is_some_and(holds));
+                Vec::new()
+            }
+        }),
+        ..DaemonOptions::default()
+    };
+    let left = Mutex::new(None);
+    let _daemon = Running::start_prepared("repro-left", options, false, &|layout| {
+        *left.lock().unwrap() = Some(Left::by_an_earlier_daemon(layout));
+        *own.lock().unwrap() = Some(layout.clone());
+    });
+    assert_eq!(looks.recv_timeout(Duration::from_secs(20)), Ok(true));
 }
 
 struct Release(Arc<MemoryKeyStore>);

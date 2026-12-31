@@ -155,6 +155,11 @@ impl BotsOps {
                 .map_err(store_error)?;
             out["lastReviewedMs"] = json!(reviewed);
         }
+        if found.bot == crate::bots_checks::BOT {
+            let at = self.checks_at(&found.organization)?;
+            let missing = self.checks_lack(at);
+            out["checksRun"] = json!({"at": at, "text": at.words(&missing), "missing": missing});
+        }
         Ok(out)
     }
 

@@ -112,6 +112,27 @@ fn cycles_chains_and_unknown_sets_are_errors() {
 }
 
 #[test]
+fn only_the_set_named_like_notchlings_own_runs_is_refused() {
+    for name in ["repro", "repro-fetch", "bot-check"] {
+        let text = GOOD.replace("\"full\"", &format!("{name:?}"));
+        let loaded = load_from(Some(text.into_bytes()), &no_scripts);
+        assert_eq!(loaded.error, None, "{name}");
+        let good: Vec<&str> = loaded
+            .sets
+            .iter()
+            .filter_map(|s| s.as_ref().ok().map(|(set, _)| set.name.as_str()))
+            .collect();
+        assert_eq!(good, ["fast"], "{name}");
+        let refused = loaded.sets.iter().find_map(|s| s.as_ref().err());
+        let (set, error) = refused.unwrap();
+        assert_eq!(set, name);
+        assert!(error.contains("needs another name"), "{error}");
+    }
+    let near = parse(&GOOD.replace("\"full\"", "\"repro-2\"")).unwrap();
+    assert!(resolve(&near, "repro-2", &no_scripts).is_ok());
+}
+
+#[test]
 fn version_must_be_one() {
     assert!(parse(r#"{"version":2,"sets":{}}"#).is_err());
     assert!(parse(r#"{"sets":{}}"#).is_err());

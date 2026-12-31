@@ -549,6 +549,12 @@ pub mod words {
             crate::format(Text(0x00133dd8), &[Arg::Str(program)])
         }
 
+        pub const CHECKS_GATE_SANDBOX_REFUSED: Text = Text(0xa3f9e4c6);
+
+        pub fn checks_gate_sandbox_refused() -> &'static str {
+            CHECKS_GATE_SANDBOX_REFUSED.get()
+        }
+
         pub fn checks_gate_not_run(steps: &str) -> String {
             crate::format(Text(0xa57078f9), &[Arg::Str(steps)])
         }
@@ -1459,6 +1465,7 @@ pub(super) const MODULE: Module = Module {
         ("inbox-checks-gate-spawn-failed", Body::Parts(&[Part::Lit("couldn't run: "), Part::Str(0)])),
         ("inbox-checks-gate-not-on-path", Body::Parts(&[Part::Str(0), Part::Lit(" is not on the PATH")])),
         ("inbox-checks-gate-program-gone", Body::Parts(&[Part::Str(0), Part::Lit(" is not there")])),
+        ("inbox-checks-gate-sandbox-refused", Body::Plain("The sandbox on this Mac refused to start the test, so the bug was not checked.")),
         ("inbox-checks-gate-not-run", Body::Parts(&[Part::Lit("Checks couldn't run: "), Part::Str(0), Part::Lit(". Run them by hand.")])),
         ("inbox-checks-gate-machine-busy", Body::Plain("Checks skipped: machine busy")),
         ("inbox-checks-gate-queued", Body::Parts(&[Part::Lit("Checks waiting for "), Part::Str(0)])),

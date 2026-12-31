@@ -94,6 +94,12 @@ pub struct CheckRequest {
     pub only: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Short {
+    Disk,
+    Memory,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChecksResult {
     Completed {
@@ -103,6 +109,7 @@ pub enum ChecksResult {
     },
     Lost,
     NoMachine,
+    Short(Short),
 }
 
 pub trait Checks: Send + Sync {

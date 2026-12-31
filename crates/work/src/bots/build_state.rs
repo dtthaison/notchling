@@ -1,4 +1,4 @@
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::build_caps::Load;
 use super::machine::{Detail, Event, State};
@@ -27,6 +27,20 @@ pub struct BuildState {
 
 const BUILD_PREFIX: &str = "build:";
 
+fn branch_taken(db: &Connection, repo: &str, branch: &str, item: &str) -> Result<bool, StoreError> {
+    Ok(db.query_row(
+        "SELECT EXISTS(
+             SELECT 1 FROM work_items w LEFT JOIN bot_projects p ON p.project = w.project
+             WHERE w.branch = ?1 AND w.id <> ?2
+               AND (p.project IS NULL OR lower(p.repo) = lower(?3)))
+         OR EXISTS(
+             SELECT 1 FROM bot_publishes
+             WHERE action = 'push' AND target = lower(?3) || ':' || ?1)",
+        params![branch, item, repo],
+        |r| r.get(0),
+    )?)
+}
+
 pub fn build_run_key(item: &str, attempt: i64) -> String {
     format!("{BUILD_PREFIX}{item}:{attempt}")
 }
@@ -46,6 +60,20 @@ impl BotStore {
             ended,
             failed: failed.unwrap_or(0),
         })
+    }
+
+    pub fn builds_ended_for(&self, item: &str, run: &str, why: &str) -> Result<u32, StoreError> {
+        let prefix = format!("{BUILD_PREFIX}{item}:");
+        let count = self.lock().query_row(
+            "SELECT COUNT(*) FROM bot_runs
+             WHERE substr(idem_key, 1, length(?1)) = ?1 AND id <> ?3
+               AND substr(note, 1, length(?4)) = ?4
+               AND started_ms >= COALESCE(
+                 (SELECT MAX(at_ms) FROM work_events WHERE item = ?2 AND to_state = 'queued'), 0)",
+            params![prefix, item, run, why],
+            |r| r.get(0),
+        )?;
+        Ok(count)
     }
 
     pub fn build_state(&self, id: &str) -> Result<BuildState, StoreError> {
@@ -124,18 +152,67 @@ impl BotStore {
         )?)
     }
 
-    pub fn branch_taken(&self, branch: &str, item: &str) -> Result<bool, StoreError> {
+    pub fn queued_again_in(&self, project: &str) -> Result<u32, StoreError> {
         Ok(self.lock().query_row(
-            "SELECT EXISTS(SELECT 1 FROM work_items WHERE branch = ?1 AND id <> ?2)",
-            params![branch, item],
+            "SELECT COUNT(*) FROM work_events e JOIN work_items w ON w.id = e.item
+             WHERE w.project = ?1 AND e.from_state = 'stuck' AND e.to_state = 'queued'",
+            params![project],
             |r| r.get(0),
         )?)
+    }
+
+    pub fn claim_branch(
+        &self,
+        repo: &str,
+        wanted: &str,
+        most: u32,
+        item: &str,
+    ) -> Result<Option<String>, StoreError> {
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let numbered = (2..=most).map(|n| format!("{wanted}-{n}"));
+        for branch in std::iter::once(wanted.to_string()).chain(numbered) {
+            if branch_taken(&tx, repo, &branch, item)? {
+                continue;
+            }
+            let saved = tx.execute(
+                "UPDATE work_items SET branch = ?2 WHERE id = ?1",
+                params![item, branch],
+            )?;
+            if saved != 1 {
+                return Err(StoreError::Missing);
+            }
+            tx.commit()?;
+            return Ok(Some(branch));
+        }
+        Ok(None)
     }
 
     pub fn queue_again(
         &self,
         id: &str,
         pinned: &str,
+        now: i64,
+        run: Option<&str>,
+        actor: &Actor,
+    ) -> Result<bool, StoreError> {
+        self.queue_as((id, pinned, false), now, run, actor)
+    }
+
+    pub fn queue_on_a_new_branch(
+        &self,
+        id: &str,
+        pinned: &str,
+        now: i64,
+        run: Option<&str>,
+        actor: &Actor,
+    ) -> Result<bool, StoreError> {
+        self.queue_as((id, pinned, true), now, run, actor)
+    }
+
+    fn queue_as(
+        &self,
+        (id, pinned, new_branch): (&str, &str, bool),
         now: i64,
         run: Option<&str>,
         actor: &Actor,
@@ -154,7 +231,10 @@ impl BotStore {
         let Some((step, branched)) = kept else {
             return Ok(false);
         };
-        let step = step.as_deref().and_then(Detail::parse);
+        let step = match step.as_deref().and_then(Detail::parse) {
+            Some(Detail::Ci) if new_branch => Some(Detail::Publishing),
+            step => step,
+        };
         if step.is_none() && !branched {
             return Ok(false);
         }
@@ -168,8 +248,12 @@ impl BotStore {
         }
         tx.execute(
             "UPDATE work_items SET writer_runs = 0, step_ups = 0, fix_rounds = 0,
-                 review_rounds = 0, ci_rounds = 0, check_ms = 0 WHERE id = ?1",
-            params![id],
+                 review_rounds = 0, ci_rounds = 0, check_ms = 0, limited_runs = 0,
+                 cut_runs = 0, told_cause = NULL,
+                 branch = CASE WHEN ?2 THEN NULL ELSE branch END,
+                 pr = CASE WHEN ?2 THEN NULL ELSE pr END
+             WHERE id = ?1",
+            params![id, new_branch],
         )?;
         tx.commit()?;
         Ok(true)
@@ -228,7 +312,7 @@ impl BotStore {
 mod tests {
     use super::*;
     use crate::bots::build_caps::{admit_new, Capped, DAY_MS};
-    use crate::bots::{Outcome, Run, State};
+    use crate::bots::{EventKind, LogEvent, Outcome, Run, State};
 
     fn item(store: &BotStore, id: &str, state: State, writer_runs: u32, pr: Option<i64>) {
         let mut item = WorkItem::new(id, "p", "bug", "t", 1);
@@ -349,5 +433,38 @@ mod tests {
         let got = store.build_attempts("w-1").unwrap();
         assert_eq!((got.ended, got.failed), (1, 1));
         assert_eq!(store.build_attempts("w-10").unwrap().ended, 0);
+    }
+
+    #[test]
+    fn runs_that_ended_for_the_same_reason_count_from_the_last_time_it_was_queued() {
+        let store = BotStore::in_memory_for_tests();
+        item(&store, "w-1", State::Building, 0, None);
+        for (n, id, note) in [
+            (0, "a", "slow_base"),
+            (1, "b", "slow_full"),
+            (2, "c", "disk"),
+            (3, "now", "slow_full"),
+        ] {
+            run(&store, id, "w-1", n, 5 + n);
+            store.set_run_note(id, note).unwrap();
+        }
+        let ended = |item: &str, why: &str| store.builds_ended_for(item, "now", why).unwrap();
+        assert_eq!((ended("w-1", "slow"), ended("w-1", "disk")), (2, 1));
+        assert_eq!((ended("w-1", "fetch"), ended("w-10", "slow")), (0, 0));
+        let queued = LogEvent {
+            n: 0,
+            by: "code".into(),
+            card: None,
+            device: None,
+            item: "w-1".into(),
+            at: 6,
+            kind: EventKind::Transitioned,
+            from: Some(State::Stuck),
+            to: Some(State::Queued),
+            run: None,
+            count: None,
+        };
+        store.append_event(&queued).unwrap();
+        assert_eq!((ended("w-1", "slow"), ended("w-1", "disk")), (1, 1));
     }
 }

@@ -381,6 +381,14 @@ fn a_panicking_writer_still_removes_the_tree() {
 }
 
 #[test]
+fn a_test_the_sandbox_refused_to_start_says_nothing_about_the_bug() {
+    let r = rig(&[(TEST_FILE, 20)], TestRun::Refused, false);
+    let got = r.repro.reproduce(&request("mac"), &CancelToken::new());
+    assert_eq!(got, Err(ReproError::Refused));
+    assert_eq!(r.trees.removed.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn no_sandbox_means_no_verdict() {
     let r = rig(&[(TEST_FILE, 20)], TestRun::NoSandbox, false);
     let got = r.repro.reproduce(&request("mac"), &CancelToken::new());

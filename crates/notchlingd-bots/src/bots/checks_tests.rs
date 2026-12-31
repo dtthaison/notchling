@@ -184,10 +184,12 @@ impl Fleet for FakeFleet {
 pub(crate) struct FakeBundler;
 
 impl Bundler for FakeBundler {
-    fn locks(&self, _clone: &Path, _sha: &str) -> Result<CheckLock, &'static str> {
+    fn locks(&self, clone: &Path, sha: &str) -> Result<CheckLock, &'static str> {
         Ok(CheckLock {
-            cargo: None,
-            r#pub: None,
+            cargo: clone.ends_with("edits-the-lock").then(|| sha.to_string()),
+            r#pub: clone
+                .ends_with("edits-the-pub-lock")
+                .then(|| sha.to_string()),
         })
     }
 
@@ -755,7 +757,7 @@ fn a_real_bundle_clones_with_the_head_and_base_branches_the_runner_expects() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-fn fixture_commit(home: &Path, repo: &Path, parent: Option<&str>) -> String {
+pub(crate) fn fixture_commit(home: &Path, repo: &Path, parent: Option<&str>) -> String {
     use crate::cluster_workspace_testkit::git_in;
     let tree = git_in(home, Some(repo), &["write-tree"]);
     let mut args = vec!["commit-tree", &tree, "-m", "fixture"];

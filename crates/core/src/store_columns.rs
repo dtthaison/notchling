@@ -64,6 +64,7 @@ pub(crate) const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("work_items", "slow_round", "INTEGER"),
     ("work_items", "park_step", "TEXT"),
     ("work_items", "notice_ms", "INTEGER"),
+    ("work_items", "told_cause", "TEXT"),
     ("bot_grants", "powers", "TEXT"),
     ("bot_grants", "renewed_ms", "INTEGER"),
     ("bot_runs", "step", "TEXT"),

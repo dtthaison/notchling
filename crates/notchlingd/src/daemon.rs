@@ -33,6 +33,7 @@ use notchling_local_api::spawn::in_cargo_target;
 use notchling_local_api::tier::installed_app_paths;
 use notchling_local_api::{Allowlist, Handler, Limits, Server, ServerConfig, APP_TIER_PATHS_ENV};
 use notchling_platform::watch::{Batch, WatchConfig, Watcher};
+use notchling_work::checks::pids::Pids;
 use serde_json::Value;
 use std::io;
 use std::path::PathBuf;
@@ -256,6 +257,7 @@ pub struct DaemonOptions {
     pub disk: Option<Arc<dyn crate::disk::FreeSpace>>,
     pub replaced: Option<u32>,
     pub running: Option<&'static notchling_engine::vault::exec::Groups>,
+    pub pids: Pids,
     pub limits: Limits,
 }
 
@@ -271,6 +273,7 @@ impl Default for DaemonOptions {
             disk: None,
             replaced: None,
             running: None,
+            pids: Pids::default(),
             limits: Limits::default(),
         }
     }
@@ -367,6 +370,7 @@ pub fn run(
     logs.bus
         .push(organizations_event(&migrate_organizations(&layout)));
     let wired = Wired::build(&layout, sessions.clone(), room.clone(), listen);
+    let _ = wired.programs.set(options.pids.clone());
     wired.set_events(logs.bus.clone(), logs.salt);
     let rescan = Arc::new(AtomicBool::new(false));
     wired.settings.bind_sessions_poke({

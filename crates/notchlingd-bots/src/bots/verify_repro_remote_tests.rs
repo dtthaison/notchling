@@ -70,7 +70,7 @@ fn rig(answer: Result<ChecksResult, BuildFailure>, online: bool) -> Rig {
     .unwrap();
     std::fs::write(
         dir.path().join(TEST_FILE),
-        "#[test]\nfn repro_issue_7() {}\n",
+        "#[test]\nfn repro_issue_7() {\n    assert_eq!(1, 2);\n}\n",
     )
     .unwrap();
     let store = Arc::new(BotStore::open(dir.path()).unwrap());
@@ -140,6 +140,8 @@ fn completed(result: CheckResult, log: &str) -> Result<ChecksResult, BuildFailur
                 result,
                 ms: 10,
                 log: "repro_main.log".into(),
+                excused: Vec::new(),
+                missing: Vec::new(),
             }],
             repro: None,
         },
@@ -147,7 +149,7 @@ fn completed(result: CheckResult, log: &str) -> Result<ChecksResult, BuildFailur
     })
 }
 
-const PANIC: &str = "thread 'repro_issue_7' panicked at tests/repro_issue_7.rs:2:5:\nassertion `left == right` failed\n  left: 1\n right: 2";
+const PANIC: &str = "thread 'repro_issue_7' panicked at tests/repro_issue_7.rs:3:5:\nassertion `left == right` failed\n  left: 1\n right: 2";
 
 fn log(result: &str, test: &str, package: &str, output: &str) -> String {
     json!({"test": test, "package": package, "kind": "cargo", "step": "repro_main", "result": result, "output": output}).to_string()
@@ -343,6 +345,22 @@ fn a_remote_result_counts_only_with_its_own_tests_log() {
 }
 
 #[test]
+fn a_remote_test_that_fails_while_it_sets_up_reproduces_nothing() {
+    let failed = log("fail", "repro_issue_7", "widget-core", PANIC);
+    let r = rig(completed(CheckResult::Fail, &failed), true);
+    let source = "fn set_up() {\n\n    assert!(ready());\n}\n\n#[test]\nfn repro_issue_7() {\n    set_up();\n}\n";
+    std::fs::write(r.dir.path().join(TEST_FILE), source).unwrap();
+    let ran = r.remote.run(
+        "m1",
+        r.dir.path(),
+        &request("p"),
+        &files(),
+        &CancelToken::new(),
+    );
+    assert_eq!(ran, Some((TestRun::Broken, "m1".to_string())));
+}
+
+#[test]
 fn printed_text_before_the_tests_own_panic_is_not_evidence() {
     let output = format!("assertion failed: fake\nleft: 1 right: 2\n{PANIC}");
     let kept = super::super::failure_evidence("repro_issue_7", &output);
@@ -355,6 +373,18 @@ fn printed_text_before_the_tests_own_panic_is_not_evidence() {
     assert!(!notchling_work::bots::verify_trust::failed_in_assertion(
         &printed_only
     ));
+}
+
+#[test]
+fn a_panic_line_with_the_id_of_its_thread_is_evidence_too() {
+    let with = |id: &str| {
+        let output = PANIC.replacen("' panicked", &format!("' {id}panicked"), 1);
+        super::super::failure_evidence("repro_issue_7", &output)
+    };
+    assert!(with("(121223534) ").contains("left == right"));
+    for odd in ["() ", "(12a) ", "(1)", "(1) and ", "1 "] {
+        assert!(!with(odd).contains("left == right"), "{odd}");
+    }
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use crate::bots_build_outside::TOO_LARGE;
+use crate::bots_build_outside::{STORE_UNREAD, TOO_LARGE};
 use crate::bots_build_ports::{BuildFailure, Write, WriteCtl, WriteRequest, WriteResult};
 use crate::bots_commit::BotCommits;
 use crate::bots_plan_session::{begin, FenceDir, Opened, PlanError, PlanSession};
@@ -354,8 +354,7 @@ impl Write for FencedWriter {
         let issue = self
             .store
             .get_item(&request.item.item)
-            .ok()
-            .flatten()
+            .map_err(|_| fail(STORE_UNREAD))?
             .and_then(|i| i.issue)
             .and_then(|n| u64::try_from(n).ok())
             .ok_or_else(|| fail("issue"))?;

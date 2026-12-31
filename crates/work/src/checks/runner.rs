@@ -2,9 +2,15 @@ use serde::{Deserialize, Serialize};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::config::{real_program, secret_env_name, writes_ok, ResolvedSet};
+use super::bot_box::{mark_names, mark_of};
+use super::config::{
+    real_program, secret_env_name, writes_ok, ResolvedSet, BOT_CHECK, REPRO, REPRO_FETCH,
+};
+use super::pids::Pids;
+use super::repro_box::{ended_at_start, find_tools, refusal_text, repro_profile};
 use notchling_engine::delegate::build_target;
 
 pub const OUTPUT_TAIL: usize = 64 * 1024;
@@ -55,6 +61,30 @@ pub struct RunPlan {
     pub sandbox: bool,
     pub deny: Vec<PathBuf>,
     pub build: Option<PathBuf>,
+    pub stdout: Option<Arc<std::fs::File>>,
+    pub marks: Option<PathBuf>,
+    own: Option<Pids>,
+}
+
+impl RunPlan {
+    pub fn new(project: PathBuf, temp: PathBuf) -> RunPlan {
+        RunPlan {
+            project,
+            temp,
+            home: None,
+            sandbox: true,
+            deny: Vec::new(),
+            build: None,
+            stdout: None,
+            marks: None,
+            own: None,
+        }
+    }
+
+    pub fn in_own_folders(self, pids: Pids) -> RunPlan {
+        let own = Some(pids);
+        RunPlan { own, ..self }
+    }
 }
 
 pub fn sandbox_available() -> bool {
@@ -187,48 +217,12 @@ pub fn write_targets(
     Ok(out)
 }
 
-pub const REPRO_FETCH: &str = "repro-fetch";
+const REFUSES_UNMARKED: &str =
+    "\n(deny file-read-data file-write* (subpath (param \"UNMARKED\")))\n";
+const KEEPS_TEMP: &str = "(deny file-write* (literal (param \"TEMP\")))\n";
 
 fn is_repro(name: &str) -> bool {
-    name == "repro" || name == REPRO_FETCH
-}
-
-fn repro_profile(cmd: &mut Command, env: &dyn Fn(&str) -> Option<String>, caches: bool) -> String {
-    let mut profile = String::from(
-        r#"(version 1)
-(deny default)
-(deny network*)
-(allow process-exec process-fork)
-(allow sysctl-read
-    (sysctl-name "hw.ncpu" "hw.activecpu" "hw.availcpu" "hw.logicalcpu" "hw.logicalcpu_max"
-        "hw.physicalcpu" "hw.physicalcpu_max" "hw.pagesize" "hw.pagesize32" "hw.memsize"
-        "hw.cachelinesize" "hw.l1dcachesize" "hw.l2cachesize" "hw.l3cachesize"
-        "hw.cputype" "hw.cpusubtype" "hw.cpu64bit_capable" "hw.machine" "hw.model" "hw.byteorder"
-        "hw.packages" "kern.osrelease" "kern.ostype" "kern.osversion" "kern.osproductversion"
-        "kern.version" "kern.argmax" "kern.maxfilesperproc" "sysctl.proc_translated")
-    (sysctl-name-prefix "hw.optional."))
-(allow file-read* (subpath (param "PROJECT")) (subpath (param "TEMP"))
-    (subpath "/bin") (subpath "/usr/bin") (subpath "/usr/lib") (subpath "/usr/libexec")
-    (subpath "/usr/share") (subpath "/System/Library") (subpath "/Library/Developer/CommandLineTools")
-    (subpath "/Applications/Xcode.app/Contents/Developer") (literal "/dev/urandom") (literal "/dev/random"))
-(allow file-write* (subpath (param "TEMP")))
-(allow file-read* file-write* (literal "/dev/null"))
-"#,
-    );
-    if let Some(home) = env("HOME") {
-        let mut readable = vec![".cargo/bin", ".rustup/toolchains", ".rustup/settings.toml"];
-        if caches {
-            readable.extend([".cargo/registry", ".cargo/git"]);
-        }
-        for (i, rel) in readable.iter().enumerate() {
-            let path = Path::new(&home).join(rel);
-            if path.is_absolute() && path.canonicalize().is_ok_and(|real| real == path) {
-                cmd.arg("-D").arg(format!("R{i}={}", path.display()));
-                profile.push_str(&format!("(allow file-read* (subpath (param \"R{i}\")))\n"));
-            }
-        }
-    }
-    profile
+    name == REPRO || name == REPRO_FETCH
 }
 
 fn passed(set: &ResolvedSet, env: &dyn Fn(&str) -> Option<String>, name: &str) -> Option<String> {
@@ -557,6 +551,11 @@ pub fn command(
             .arg("-D")
             .arg(format!("TEMP={}", temp.display()))
             .arg("-D")
+            .arg(format!(
+                "UNMARKED={}",
+                temp.join(&mark_names().refused).display()
+            ))
+            .arg("-D")
             .arg(format!("GIT={}", project.join(".git").display()))
             .arg("-D")
             .arg(format!(
@@ -570,11 +569,18 @@ pub fn command(
             cmd.arg("-D").arg(format!("D{i}={}", real(d).display()));
         }
         let policy = if is_repro(&set.name) {
-            repro_profile(&mut cmd, env, set.name == REPRO_FETCH)
+            let seen = plan.marks.as_deref().map(|root| mark_of(&real(root)));
+            let mut policy = repro_profile(&mut cmd, env, set.name == REPRO_FETCH);
+            if let Some(mark) = seen {
+                cmd.arg("-D").arg(format!("MARK={}", mark.display()));
+                policy.push_str("(allow file-read-data (literal (param \"MARK\")))\n");
+            }
+            policy
         } else {
             net_profile(writes.len(), plan.deny.len(), Net::of(set))
         };
-        cmd.arg("-p").arg(policy);
+        let kept = plan.own.as_ref().map_or("", |_| KEEPS_TEMP);
+        cmd.arg("-p").arg(policy + REFUSES_UNMARKED + kept);
         cmd.args(argv);
         cmd
     } else {
@@ -595,10 +601,7 @@ pub fn command(
         cmd.env("HOME", &temp)
             .env("CARGO_HOME", temp.join(".cargo"))
             .env("CARGO_TARGET_DIR", temp.join("target"));
-        if let Some(home) = env("HOME") {
-            cmd.env("RUSTUP_HOME", Path::new(&home).join(".rustup"));
-            cmd.env("PATH", format!("{home}/.cargo/bin:/usr/bin:/bin"));
-        }
+        find_tools(&mut cmd, env("HOME").as_deref());
     }
     if !is_repro(&set.name) {
         cmd.env(
@@ -640,9 +643,11 @@ fn kill_group(pid: u32) {
 }
 
 #[cfg(unix)]
-const REPRO_FILE_LIMIT: u64 = 4 << 30;
+const FILE_LIMIT: u64 = 4 << 30;
 #[cfg(unix)]
 const REPRO_OPEN_FILES: u64 = 1024;
+#[cfg(unix)]
+const BOT_OPEN_FILES: u64 = 4096;
 #[cfg(unix)]
 const SCAN_EVERY: Duration = Duration::from_millis(200);
 
@@ -697,7 +702,8 @@ pub fn run_step_until(
     if std::fs::remove_file(&path).is_err() {
         return done(Verdict::Error, None, String::new(), false);
     }
-    let (Ok(out), Ok(err)) = (log.try_clone(), log.try_clone()) else {
+    let printed = plan.stdout.as_deref().unwrap_or(&log).try_clone();
+    let (Ok(out), Ok(err)) = (printed, log.try_clone()) else {
         return done(Verdict::Error, None, String::new(), false);
     };
     let mut cmd = command(set, &step.run, plan, writes, env);
@@ -729,15 +735,24 @@ pub fn run_step_until(
     {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
-        if is_repro(&set.name) {
-            let cpu = limit.as_secs().saturating_add(5);
+        let limits = if is_repro(&set.name) {
+            vec![
+                (libc::RLIMIT_CPU, limit.as_secs().saturating_add(5)),
+                (libc::RLIMIT_FSIZE, FILE_LIMIT),
+                (libc::RLIMIT_NOFILE, REPRO_OPEN_FILES),
+            ]
+        } else if set.name == BOT_CHECK {
+            vec![
+                (libc::RLIMIT_FSIZE, FILE_LIMIT),
+                (libc::RLIMIT_NOFILE, BOT_OPEN_FILES),
+            ]
+        } else {
+            Vec::new()
+        };
+        if !limits.is_empty() {
             unsafe {
                 cmd.pre_exec(move || {
-                    for (resource, value) in [
-                        (libc::RLIMIT_CPU, cpu),
-                        (libc::RLIMIT_FSIZE, REPRO_FILE_LIMIT),
-                        (libc::RLIMIT_NOFILE, REPRO_OPEN_FILES),
-                    ] {
+                    for &(resource, value) in &limits {
                         let mut now = libc::rlimit {
                             rlim_cur: 0,
                             rlim_max: 0,
@@ -758,6 +773,10 @@ pub fn run_step_until(
                 });
             }
         }
+    }
+    let refused = plan.temp.join(&mark_names().refused);
+    if plan.own.is_some() && plan.sandbox && std::fs::create_dir_all(refused).is_err() {
+        return done(Verdict::Error, None, String::new(), false);
     }
     #[cfg(unix)]
     let since = super::procs::now();
@@ -782,15 +801,13 @@ pub fn run_step_until(
     let mut seen = super::procs::Tracker::default();
     #[cfg(unix)]
     let mut scanned = Instant::now();
-    #[cfg(unix)]
-    let tracking = is_repro(&set.name);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if started.elapsed() >= limit || stop() => {
                 #[cfg(unix)]
-                if tracking {
-                    seen.scan(pid);
+                if let Some(pids) = &plan.own {
+                    seen.scan(pid, pids);
                     seen.kill();
                 }
                 kill_group(pid);
@@ -800,8 +817,12 @@ pub fn run_step_until(
             }
             Ok(None) => {
                 #[cfg(unix)]
-                if tracking && scanned.elapsed() >= SCAN_EVERY {
-                    seen.scan(pid);
+                if let Some(pids) = plan
+                    .own
+                    .as_ref()
+                    .filter(|_| scanned.elapsed() >= SCAN_EVERY)
+                {
+                    seen.scan(pid, pids);
                     scanned = Instant::now();
                 }
                 std::thread::sleep(POLL)
@@ -817,18 +838,22 @@ pub fn run_step_until(
         kill_group(pid);
     }
     #[cfg(unix)]
-    if tracking {
+    if let Some(pids) = &plan.own {
         seen.kill();
         super::procs::sweep_orphans(
             since,
             &[plan.temp.as_path(), plan.project.as_path()],
             plan.temp.as_path(),
+            pids,
         );
     }
     let (output, cut) = tail(&mut log);
     match status {
         None => done(Verdict::Timeout, None, output, cut),
         Some(s) if s.success() => done(Verdict::Pass, Some(0), output, cut),
+        Some(s) if plan.sandbox && is_repro(&set.name) && ended_at_start(&s, &output) => {
+            done(Verdict::Error, None, refusal_text().to_string(), false)
+        }
         Some(s) => done(Verdict::Fail, s.code(), output, cut),
     }
 }

@@ -1,7 +1,7 @@
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
-use super::model::{list, parked_ids, Raw, RUNS_SHOWN};
+use super::model::{list, parked_ids, Raw, BUILDER, RUNS_SHOWN};
 use super::reviews::{ReviewRow, REVIEWS_SHOWN};
 use super::verdicts::VERDICTS_SHOWN;
 use crate::acting::Request;
@@ -23,6 +23,13 @@ pub fn runs_request(project: &str) -> Request {
 pub fn triggers_request(project: &str, bot: &str) -> Request {
     Request {
         op: ops::BOTS_TRIGGERS,
+        args: json!({"project": project, "bot": bot}),
+    }
+}
+
+pub fn bot_request(project: &str, bot: &str) -> Request {
+    Request {
+        op: ops::BOTS_GET,
         args: json!({"project": project, "bot": bot}),
     }
 }
@@ -109,6 +116,11 @@ pub fn fetch(read: &dyn Fn(&Request) -> Result<Value, String>) -> Result<Raw, St
         if let Ok(triggers) = read(&triggers_request(project, bot)) {
             raw.triggers
                 .insert((project.to_owned(), bot.to_owned()), triggers);
+        }
+        if bot == BUILDER {
+            if let Ok(builder) = read(&bot_request(project, bot)) {
+                raw.builders.push((project.to_owned(), builder));
+            }
         }
     }
     for project in projects_of(&bots) {

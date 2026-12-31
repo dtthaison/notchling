@@ -1,9 +1,14 @@
 use crate::bots_build_budget::BUDGET_PARK_MS;
+use crate::bots_checks_here::{
+    DISK_FULL, FETCH_FAILED, LEFTOVER, NEEDS_NETWORK, NEEDS_PACKAGES, OLD_CACHE, RUNNER_ERROR,
+    SLOW_HERE, SLOW_STEPS, TOO_BIG_HERE,
+};
 use crate::github_watch::read::{KEY_DENIED, KEY_HELD, KEY_INVALID, NO_APP, VAULT_OFF};
 use notchling_work::bots::Detail;
 use notchling_work::github::{passes, Error};
 
 pub const OUTSIDE_PARK_MS: i64 = 5 * 60_000;
+pub const SLOW_PARK_MS: i64 = 6 * 60 * 60_000;
 pub const GITHUB_DOWN: &str = "github_down";
 pub const PULL_CLOSED: &str = "pull_closed";
 pub const CHECK_TIMEOUT: &str = "check_timeout";
@@ -11,6 +16,7 @@ pub const CHECKS_FORBIDDEN: &str = "checks_forbidden";
 pub const STATUSES_FORBIDDEN: &str = "statuses_forbidden";
 pub const TOO_LARGE: &str = "too_large";
 pub const UNSAVED: &str = "unsaved";
+pub const STORE_UNREAD: &str = "store_unread";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Outside {
@@ -25,11 +31,25 @@ pub fn outside(reason: &str) -> Option<Outside> {
         }
         "key_not_released" => (Detail::VaultOff, BUDGET_PARK_MS),
         GITHUB_DOWN | "github_rate" | "git_offline" => (Detail::NeedsNetwork, OUTSIDE_PARK_MS),
-        UNSAVED => (Detail::Unsaved, BUDGET_PARK_MS),
+        UNSAVED | STORE_UNREAD => (Detail::Unsaved, BUDGET_PARK_MS),
+        NEEDS_NETWORK => (Detail::NeedsNetwork, OUTSIDE_PARK_MS),
+        slow if slow.starts_with(SLOW_HERE) => (Detail::SlowHere, SLOW_PARK_MS),
+        LEFTOVER => (Detail::Leftover, BUDGET_PARK_MS),
+        RUNNER_ERROR | FETCH_FAILED | OLD_CACHE => (Detail::NoMachine, BUDGET_PARK_MS),
+        DISK_FULL => (Detail::LowDisk, BUDGET_PARK_MS),
         "worker_unconfirmed" => (Detail::NoMachine, OUTSIDE_PARK_MS),
         _ => return None,
     };
     Some(Outside { detail, wait_ms })
+}
+
+pub fn most_parks(reason: &str) -> Option<(&str, u32)> {
+    match reason {
+        slow if slow.starts_with(SLOW_HERE) => Some((SLOW_HERE, 2)),
+        FETCH_FAILED => Some((reason, 2)),
+        RUNNER_ERROR | DISK_FULL => Some((reason, 3)),
+        _ => None,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +61,12 @@ pub enum Lasting {
     Closed,
     Slow,
     Large,
+    SlowHere(&'static str),
+    TooBigHere,
+    Runner,
+    Disk,
+    Fetch,
+    Packages,
 }
 
 pub fn lasting(reason: &str) -> Option<Lasting> {
@@ -54,7 +80,15 @@ pub fn lasting(reason: &str) -> Option<Lasting> {
         PULL_CLOSED => Some(Lasting::Closed),
         CHECK_TIMEOUT => Some(Lasting::Slow),
         TOO_LARGE => Some(Lasting::Large),
-        _ => None,
+        TOO_BIG_HERE => Some(Lasting::TooBigHere),
+        RUNNER_ERROR => Some(Lasting::Runner),
+        DISK_FULL => Some(Lasting::Disk),
+        FETCH_FAILED => Some(Lasting::Fetch),
+        NEEDS_PACKAGES => Some(Lasting::Packages),
+        slow => SLOW_STEPS
+            .iter()
+            .find(|(_, known)| *known == slow)
+            .map(|(_, known)| Lasting::SlowHere(known)),
     }
 }
 
@@ -65,6 +99,8 @@ pub fn unread(error: &Error) -> Option<&'static str> {
         Error::Unavailable(KEY_DENIED) => Some("key_denied"),
         Error::Unavailable(KEY_INVALID) => Some("key_invalid"),
         Error::Unavailable(NO_APP) => Some("no_app_id"),
+        Error::Forbidden => Some("github_forbidden"),
+        Error::NotFound => Some("github_not_found"),
         Error::RateLimited(_) | Error::Status(429) => Some("github_rate"),
         error if passes(error) => Some(GITHUB_DOWN),
         _ => None,
@@ -74,6 +110,7 @@ pub fn unread(error: &Error) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bots_checks_here::slow_here;
     use notchling_work::github::Backoff;
 
     #[test]
@@ -87,6 +124,7 @@ mod tests {
             ("git_offline", Detail::NeedsNetwork),
             ("worker_unconfirmed", Detail::NoMachine),
             ("unsaved", Detail::Unsaved),
+            ("store_unread", Detail::Unsaved),
         ] {
             assert_eq!(outside(reason).map(|o| o.detail), Some(detail), "{reason}");
         }
@@ -127,6 +165,42 @@ mod tests {
     }
 
     #[test]
+    fn what_fails_on_this_mac_waits_a_set_number_of_times_and_then_has_words() {
+        let slow = slow_here("full");
+        for (reason, parks, detail, why) in [
+            (slow, 2, Detail::SlowHere, Lasting::SlowHere(slow)),
+            (FETCH_FAILED, 2, Detail::NoMachine, Lasting::Fetch),
+            (RUNNER_ERROR, 3, Detail::NoMachine, Lasting::Runner),
+            (DISK_FULL, 3, Detail::LowDisk, Lasting::Disk),
+        ] {
+            assert_eq!(most_parks(reason).map(|m| m.1), Some(parks), "{reason}");
+            assert_eq!(outside(reason).map(|o| o.detail), Some(detail), "{reason}");
+            assert_eq!(lasting(reason), Some(why), "{reason}");
+        }
+        for reason in [
+            NEEDS_NETWORK,
+            OLD_CACHE,
+            LEFTOVER,
+            GITHUB_DOWN,
+            "vault_off",
+            UNSAVED,
+        ] {
+            assert_eq!(most_parks(reason), None, "{reason}");
+            assert_eq!(lasting(reason), None, "{reason}");
+        }
+        assert_eq!(lasting(TOO_BIG_HERE), Some(Lasting::TooBigHere));
+        assert_eq!(outside(TOO_BIG_HERE), None);
+        assert_eq!(lasting(NEEDS_PACKAGES), Some(Lasting::Packages));
+        assert_eq!(outside(NEEDS_PACKAGES), None);
+        for step in ["base", "repro_main", "repro_branch", "full", "docs"] {
+            assert_eq!(most_parks(slow_here(step)).map(|m| m.0), Some(SLOW_HERE));
+            assert_ne!(slow_here(step), SLOW_HERE, "{step}");
+        }
+        assert_eq!(slow_here("odd"), SLOW_HERE);
+        assert_eq!(lasting(SLOW_HERE), Some(Lasting::SlowHere(SLOW_HERE)));
+    }
+
+    #[test]
     fn a_read_that_failed_names_its_cause() {
         for (error, reason) in [
             (Error::Unavailable(VAULT_OFF), Some("vault_off")),
@@ -138,8 +212,8 @@ mod tests {
             (Error::Server(502), Some("github_down")),
             (Error::Timeout, Some("github_down")),
             (Error::RateLimited(Backoff::NONE), Some("github_rate")),
-            (Error::NotFound, None),
-            (Error::Forbidden, None),
+            (Error::NotFound, Some("github_not_found")),
+            (Error::Forbidden, Some("github_forbidden")),
             (Error::Unreadable("x"), None),
         ] {
             assert_eq!(unread(&error), reason, "{error:?}");

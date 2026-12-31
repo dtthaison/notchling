@@ -166,6 +166,9 @@ phone-bots-step-checking-repro = Checking the test
 phone-bots-step-checking = Checking
 
 # The step a build item is at, on its row and in its room.
+phone-bots-step-preparing = Preparing the Mac
+
+# The step a build item is at, on its row and in its room.
 phone-bots-step-fixing = Fixing
 
 # The step a build item is at, on its row and in its room.
@@ -194,6 +197,21 @@ phone-bots-step-wip = Waiting for a free slot
 
 # The step a build item is at, on its row and in its room.
 phone-bots-step-no-machine = No machine free
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-low-disk = The Mac's disk is nearly full
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-low-memory = The Mac is short of memory
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-unsaved = Couldn't save
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-slow-here = The checks take too long on the Mac
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-leftover = An earlier check left files behind on the Mac
 
 # The step a build item is at, on its row and in its room.
 phone-bots-step-vault-off = Vault is off

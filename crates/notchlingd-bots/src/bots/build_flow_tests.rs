@@ -167,6 +167,8 @@ fn step(name: &str, result: CheckResult) -> CheckStep {
         result,
         ms: 1_000,
         log: format!("{name}.log"),
+        excused: Vec::new(),
+        missing: Vec::new(),
     }
 }
 
@@ -542,3 +544,6 @@ mod path;
 
 #[path = "build_restart_tests.rs"]
 mod restart;
+
+#[path = "build_merged_tests.rs"]
+mod merged;

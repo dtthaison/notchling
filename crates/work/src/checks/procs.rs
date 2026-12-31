@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::pids::Pids;
+
 pub const MAX_TRACKED: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,6 +17,10 @@ pub fn now() -> (u64, u64) {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
     (since.as_secs(), u64::from(since.subsec_micros()))
+}
+
+pub fn ours(ident: Ident) -> bool {
+    ident.uid == mine()
 }
 
 fn mine() -> u32 {
@@ -157,30 +163,42 @@ pub fn places_of(pid: u32) -> Vec<PathBuf> {
         .collect()
 }
 
+fn under_root(root: u32, listed: Vec<u32>) -> Vec<(u32, Ident)> {
+    let mut parents: BTreeMap<u32, Vec<(u32, Ident)>> = BTreeMap::new();
+    for pid in listed {
+        if let Some((ident, parent)) = ident_of(pid) {
+            parents.entry(parent).or_default().push((pid, ident));
+        }
+    }
+    let mut queue = vec![root];
+    let mut visited = BTreeSet::new();
+    let mut found = Vec::new();
+    while let Some(parent) = queue.pop() {
+        for (pid, ident) in parents.get(&parent).into_iter().flatten() {
+            if visited.insert(*pid) {
+                found.push((*pid, *ident));
+                queue.push(*pid);
+            }
+        }
+    }
+    found
+}
+
+pub fn below(root: u32) -> Vec<u32> {
+    let found = under_root(root, all_pids());
+    found.into_iter().map(|(pid, _)| pid).collect()
+}
+
 #[derive(Default)]
 pub struct Tracker {
     seen: BTreeMap<u32, Ident>,
 }
 
 impl Tracker {
-    pub fn scan(&mut self, root: u32) {
-        let mut parents: BTreeMap<u32, Vec<(u32, Ident)>> = BTreeMap::new();
-        for pid in all_pids() {
-            if let Some((ident, parent)) = ident_of(pid) {
-                parents.entry(parent).or_default().push((pid, ident));
-            }
-        }
-        let mut queue = vec![root];
-        let mut visited = BTreeSet::new();
-        while let Some(parent) = queue.pop() {
-            for (pid, ident) in parents.get(&parent).into_iter().flatten() {
-                if !visited.insert(*pid) {
-                    continue;
-                }
-                if self.seen.len() < MAX_TRACKED || self.seen.contains_key(pid) {
-                    self.seen.insert(*pid, *ident);
-                }
-                queue.push(*pid);
+    pub fn scan(&mut self, root: u32, pids: &Pids) {
+        for (pid, ident) in under_root(root, pids.list()) {
+            if self.seen.len() < MAX_TRACKED || self.seen.contains_key(&pid) {
+                self.seen.insert(pid, ident);
             }
         }
     }
@@ -256,17 +274,20 @@ pub fn sandbox_denies_network(pid: u32) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-pub fn sandbox_reads(pid: u32, folder: &Path) -> bool {
-    let Ok(path) = std::ffi::CString::new(folder.as_os_str().as_encoded_bytes()) else {
-        return false;
-    };
-    unsafe {
+fn may_read(pid: u32, folder: &Path) -> Option<bool> {
+    let path = std::ffi::CString::new(folder.as_os_str().as_encoded_bytes()).ok()?;
+    let answer = unsafe {
         sandbox_check(
             pid as libc::pid_t,
             c"file-read-data".as_ptr(),
             FILTER_PATH,
             path.as_ptr(),
-        ) == 0
+        )
+    };
+    match answer {
+        0 => Some(true),
+        1 => Some(false),
+        _ => None,
     }
 }
 
@@ -276,20 +297,38 @@ pub fn sandbox_denies_network(_pid: u32) -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn sandbox_reads(_pid: u32, _folder: &Path) -> bool {
-    false
+fn may_read(_pid: u32, _folder: &Path) -> Option<bool> {
+    None
+}
+
+pub fn marked(pid: u32, mark: &Path, unmarked: &Path) -> bool {
+    let real = |folder: &Path| {
+        std::fs::symlink_metadata(folder).is_ok_and(|m| m.is_dir())
+            && may_read(std::process::id(), folder) == Some(true)
+    };
+    let can_tell = || real(mark) && real(unmarked);
+    sandbox_denies_network(pid)
+        && can_tell()
+        && may_read(pid, mark) == Some(true)
+        && may_read(pid, unmarked) == Some(false)
+        && can_tell()
 }
 
 pub fn our_sandbox(pid: u32, temp: &Path) -> bool {
-    sandbox_denies_network(pid) && sandbox_reads(pid, temp)
+    marked(pid, temp, &temp.join(&super::bot_box::mark_names().refused))
 }
 
-pub fn sweep_orphans(since: (u64, u64), roots: &[&Path], temp: &Path) -> usize {
+pub fn sweep_orphans(since: (u64, u64), roots: &[&Path], temp: &Path, pids: &Pids) -> usize {
     let temp = temp.canonicalize().unwrap_or_else(|_| temp.to_path_buf());
-    sweep_with(since, roots, &|pid| our_sandbox(pid, &temp))
+    sweep_with(since, roots, &|pid| our_sandbox(pid, &temp), pids)
 }
 
-pub fn sweep_with(since: (u64, u64), roots: &[&Path], denied: &dyn Fn(u32) -> bool) -> usize {
+pub fn sweep_with(
+    since: (u64, u64),
+    roots: &[&Path],
+    denied: &dyn Fn(u32) -> bool,
+    pids: &Pids,
+) -> usize {
     let roots: Vec<PathBuf> = roots
         .iter()
         .map(|root| root.canonicalize().unwrap_or_else(|_| root.to_path_buf()))
@@ -300,7 +339,8 @@ pub fn sweep_with(since: (u64, u64), roots: &[&Path], denied: &dyn Fn(u32) -> bo
         if pass > 0 {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        let snapshot: BTreeMap<u32, (Ident, u32)> = all_pids()
+        let snapshot: BTreeMap<u32, (Ident, u32)> = pids
+            .list()
             .into_iter()
             .filter_map(|pid| ident_of(pid).map(|found| (pid, found)))
             .collect();

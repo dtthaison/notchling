@@ -5820,7 +5820,7 @@ class WorkProgress {
   /// The board group.
   final String? state;
 
-  /// The build step: writing, checking_repro, checking, fixing, step_up, reviewing, re_reviewing, publishing, ci, ready, limit, budget, wip, no_machine, vault_off, needs_network, unsaved, ci_red, too_big, protected, repro_unclear or review_split. A word the phone doesn't know is shown as no step.
+  /// The build step: writing, checking_repro, checking, preparing, fixing, step_up, reviewing, re_reviewing, publishing, ci, ready, limit, budget, wip, no_machine, low_disk, low_memory, slow_here, leftover, vault_off, needs_network, unsaved, ci_red, too_big, protected, repro_unclear or review_split. A word the phone doesn't know is shown as no step.
   final String? detail;
   final int? attempt;
   final int? writerRuns;

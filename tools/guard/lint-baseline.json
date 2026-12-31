@@ -1769,7 +1769,6 @@
   "LINT-TEST-ABS-PATH|crates/notchlingd-bots/src/bots/verify_repro_real_tests.rs|assert!(fence.contains(&PathBuf::from(\"/nl-fixture/data\")));",
   "LINT-TEST-ABS-PATH|crates/notchlingd-bots/src/bots/verify_repro_real_tests.rs|let argv = guarded(runner.as_ref(), Path::new(\"/tmp/w\"), &[\"status\"]).unwrap();",
   "LINT-TEST-ABS-PATH|crates/notchlingd-bots/src/bots/verify_repro_real_tests.rs|let fence = fence_for(Path::new(\"/nl-fixture/home\"), Path::new(\"/nl-fixture/data\"));",
-  "LINT-TEST-ABS-PATH|crates/notchlingd-bots/src/bots/verify_repro_real_tests.rs|let run = GitRun::new(runner, PathBuf::from(\"/nl-fixture/scratch\"), fence.clone());",
   "LINT-TEST-ABS-PATH|crates/notchlingd-bots/src/bots/verify_repro_tests.rs|Ok(PathBuf::from(\"/nl-fixture/repro-tree\"))",
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/bridge/backend_tests.rs|Session::new(\"s1\", \"n\", \"/tmp/demo\", control, SessionState::Running)",
   "LINT-TEST-ABS-PATH|crates/notchlingd/src/bridge/models_tests.rs|.new_session_with_model(Path::new(\"/w/api\"), \"claude-evil-1\")",

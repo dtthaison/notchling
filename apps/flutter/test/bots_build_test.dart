@@ -394,7 +394,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('Its checks run on a machine marked for checks'),
+        find.text('Its checks run on a machine marked for checks, else on the Mac'),
         findsOneWidget,
       );
       expect(

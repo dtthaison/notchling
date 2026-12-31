@@ -1,9 +1,11 @@
 use super::*;
+use crate::bots_build_gates::GithubPreflight;
 use crate::bots_build_outside::Lasting;
 use crate::bots_build_ports::{WriteCtl, WriteRequest};
 use notchling_work::bots::commit_split::branch_ok;
 use notchling_work::bots::outputs::{Extra, NewOutput, Trust};
 use notchling_work::bots::Outcome;
+use notchling_work::github::{Error, FakeGitHub};
 
 const HOUR: i64 = 3_600_000;
 const DONE: [&str; 5] = [
@@ -301,12 +303,48 @@ fn a_repository_that_refuses_the_bot_goes_to_the_user_after_three_tries() {
 fn a_stuck_issue_nobody_wants_any_more_gets_no_label() {
     let r = rig("stuck-gone");
     r.wrote("h1", false);
-    for _ in 0..3 {
-        r.run_and_end();
+    for n in 0..3 {
+        assert_eq!(r.run_and_end(), RecipeOutcome::Failed, "{n}");
+        assert_eq!(r.item().state, State::Building, "{n}");
     }
     r.pre.enqueue(Gate0::Refused(Reason::NotOpen));
-    r.run_and_end();
+    assert_eq!(r.run_and_end(), RecipeOutcome::Blocked);
+    assert_eq!(r.item().state, State::Stuck);
+    assert_eq!(r.told(), [Told::Stuck]);
     assert!(r.actions().is_empty());
+}
+
+#[test]
+fn an_issue_github_does_not_show_the_bot_names_the_access_after_three_tries() {
+    for (error, reason) in [
+        (Error::Forbidden, "github_forbidden"),
+        (Error::NotFound, "github_not_found"),
+    ] {
+        let r = rig(reason);
+        r.ready_to_publish();
+        let github = Arc::new(FakeGitHub::fake());
+        let issue = "repos/owner/repo/issues/7";
+        github.transport().fail(issue, error);
+        let run = |outcome: Outcome| {
+            let mut parts = r.parts(None);
+            Arc::get_mut(&mut parts).unwrap().preflight =
+                Arc::new(GithubPreflight(github.clone(), None));
+            let ran = r.run_on(Flavor::Feature, parts, CancelToken::new());
+            let run = format!("run-{}", r.runs.lock().unwrap());
+            let now = r.clock.now_ms_for_tests();
+            r.store.end_run(&run, now, outcome).unwrap();
+            r.clock.advance(1);
+            (ran, r.store.run_note(&run).unwrap())
+        };
+        for n in 0..3 {
+            let (ran, note) = run(Outcome::Failed);
+            assert_eq!(ran, RecipeOutcome::Failed, "{reason} {n}");
+            assert_eq!(note.as_deref(), Some(reason), "{n}");
+        }
+        assert_eq!(run(Outcome::Pass).0, RecipeOutcome::Blocked, "{reason}");
+        assert_eq!(r.told(), [Told::StuckOn(Lasting::Access)], "{reason}");
+        assert!(r.fakes.write.calls().is_empty(), "{reason}");
+    }
 }
 
 struct Logged {
@@ -412,3 +450,6 @@ fn a_task_that_always_ends_on_the_usage_limit_is_not_paid_without_an_end() {
 
 #[path = "build_stop_tests.rs"]
 mod stop_tests;
+
+#[path = "build_here_tests.rs"]
+mod here_tests;

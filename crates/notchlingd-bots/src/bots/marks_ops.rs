@@ -171,8 +171,11 @@ impl BotsOps {
                 } else {
                     &[]
                 };
-                serde_json::to_value(place(*kind, &marks, &machines, tools, None))
-                    .unwrap_or_default()
+                let placed = place(*kind, &marks, &machines, tools, None);
+                if *kind == MarkKind::Checks && placed.node.is_none() && self.checks_run_here() {
+                    return json!({"kind": kind, "here": true});
+                }
+                serde_json::to_value(placed).unwrap_or_default()
             })
             .collect();
         Ok(json!({"steps": steps}))

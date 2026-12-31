@@ -1,8 +1,9 @@
+use crate::bots_build_outside::{PULL_CLOSED, STORE_UNREAD};
 use crate::bots_plan_card_port::{PlanCardInput, PlanCards};
 use crate::bots_plan_notices::{Blocked, NoPlanNotices, PlanNotices};
 use crate::bots_plan_session::{begin, FenceDir, Opened, PlanError, PlanSession, PlanStart};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
-use crate::bots_verify::post::queue::auto_queued;
+use crate::bots_verify::post::queue::{auto_queued, Unread};
 use crate::bots_worktrees::PlanWorktrees;
 use notchling_work::bots::dedupe::item_id;
 use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
@@ -45,6 +46,11 @@ fn kind_of(labels: &[String]) -> &'static str {
     } else {
         "feature"
     }
+}
+
+fn store_unread(ctx: &RunCtx) -> RecipeOutcome {
+    ctx.keep_reason(STORE_UNREAD);
+    RecipeOutcome::Offline
 }
 
 fn waits_for_new_text(item: &WorkItem) -> bool {
@@ -117,6 +123,23 @@ impl PlanQueue {
             }))
     }
 
+    fn pull_closed(&self, ctx: &RunCtx, repo: &Repo, item: &WorkItem) -> Result<bool, String> {
+        let unread = |_| STORE_UNREAD.to_string();
+        let built = ctx.store.build_state(&item.id).map_err(unread)?;
+        let Some(number) = built.pr.and_then(|n| u64::try_from(n).ok()) else {
+            let ended = ctx
+                .store
+                .builds_ended_for(&item.id, &ctx.run.id, PULL_CLOSED);
+            return Ok(ended.map_err(unread)? > 0);
+        };
+        match self.github.pull(repo, number, None) {
+            Ok(Page::Fresh { value, .. }) => Ok(value.closed && !value.merged),
+            Ok(_) => Err(UNREAD.to_string()),
+            Err(Error::NotFound) => Ok(true),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
     fn close_gone(&self, ctx: &RunCtx, repo: &Repo, items: &[WorkItem], queued: &HashSet<u64>) {
         for item in items {
             let Some(number) = item.issue.and_then(|n| u64::try_from(n).ok()) else {
@@ -161,7 +184,10 @@ impl Recipe for PlanQueue {
 
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
         let project = ctx.instance.project.clone();
-        let Ok(Some(mapped)) = ctx.store.project_repo(&project) else {
+        let Ok(mapped) = ctx.store.project_repo(&project) else {
+            return store_unread(&ctx);
+        };
+        let Some(mapped) = mapped else {
             return RecipeOutcome::Blocked;
         };
         let Ok(repo) = Repo::parse(&mapped.repo) else {
@@ -223,20 +249,19 @@ impl Recipe for PlanQueue {
             if old.is_some() && issue.has_label(STUCK) {
                 continue;
             }
+            let missed = Unread::default();
             let filed = |n: u64| {
-                ctx.store
-                    .filed_issue(&ctx.instance.organization, &project, &repo, n, None)
-                    .ok()
-                    .flatten()
-                    .is_some()
+                let organization = &ctx.instance.organization;
+                let found = ctx
+                    .store
+                    .filed_issue(organization, &project, &repo, n, None);
+                missed.or_false(found.map(|id| id.is_some()))
             };
-            let by_policy = |n: u64| {
-                ctx.store
-                    .issue_queued_by_policy(&repo.full(), n)
-                    .unwrap_or(false)
+            let by_policy =
+                |n: u64| missed.or_false(ctx.store.issue_queued_by_policy(&repo.full(), n));
+            let auto_queued = |actor: &str, n: u64| {
+                missed.or_false(auto_queued(&ctx.store, &project, &repo, actor, n))
             };
-            let auto_queued =
-                |actor: &str, n: u64| auto_queued(&ctx.store, &project, &repo, actor, n);
             let adders = preflight::Adders {
                 filed: &filed,
                 by_policy: &by_policy,
@@ -265,10 +290,24 @@ impl Recipe for PlanQueue {
                             continue;
                         }
                         let by = Actor::code();
-                        match ctx
-                            .store
-                            .queue_again(&item.id, &checked.sha256, now, run, &by)
-                        {
+                        let same = item.state == State::Stuck
+                            && item.pinned_sha.as_deref() == Some(checked.sha256.as_str());
+                        let closed = if same {
+                            self.pull_closed(&ctx, &repo, item)
+                        } else {
+                            Ok(false)
+                        };
+                        let (store, id, pinned) = (&ctx.store, &item.id, &checked.sha256);
+                        let again = match closed {
+                            Ok(true) => store.queue_on_a_new_branch(id, pinned, now, run, &by),
+                            Ok(false) => store.queue_again(id, pinned, now, run, &by),
+                            Err(reason) => {
+                                ctx.keep_reason(&reason);
+                                failed = true;
+                                continue;
+                            }
+                        };
+                        match again {
                             Ok(true) => {
                                 made += 1;
                                 continue;
@@ -321,6 +360,10 @@ impl Recipe for PlanQueue {
                         Ok(false) => {}
                         Err(_) => failed = true,
                     }
+                }
+                Preflight::Refused(_) if missed.seen() => {
+                    ctx.keep_reason(STORE_UNREAD);
+                    failed = true;
                 }
                 Preflight::Refused(_) => {}
                 Preflight::Failed(error) => {
@@ -680,7 +723,10 @@ impl Recipe for PlanRecipe {
         let Some(id) = ctx.run.item.clone() else {
             return RecipeOutcome::Failed;
         };
-        let Ok(Some(item)) = ctx.store.get_item(&id) else {
+        let Ok(found) = ctx.store.get_item(&id) else {
+            return store_unread(&ctx);
+        };
+        let Some(item) = found else {
             return RecipeOutcome::Failed;
         };
         if !matches!(item.state, State::Queued | State::Planning) {
@@ -689,24 +735,23 @@ impl Recipe for PlanRecipe {
         let Some(number) = item.issue.and_then(|n| u64::try_from(n).ok()) else {
             return self.ask(&ctx, &item, "no_issue", Blocked::Question);
         };
-        let Ok(Some(mapped)) = ctx.store.project_repo(&item.project) else {
+        let Ok(mapped) = ctx.store.project_repo(&item.project) else {
+            return store_unread(&ctx);
+        };
+        let Some(mapped) = mapped else {
             return RecipeOutcome::Blocked;
         };
         let Ok(repo) = Repo::parse(&mapped.repo) else {
             return RecipeOutcome::Blocked;
         };
+        let missed = Unread::default();
         let filed = |n: u64| {
-            ctx.store
-                .filed_issue(&item.organization, &item.project, &repo, n, None)
-                .ok()
-                .flatten()
-                .is_some()
+            let found = ctx
+                .store
+                .filed_issue(&item.organization, &item.project, &repo, n, None);
+            missed.or_false(found.map(|id| id.is_some()))
         };
-        let by_policy = |n: u64| {
-            ctx.store
-                .issue_queued_by_policy(&repo.full(), n)
-                .unwrap_or(false)
-        };
+        let by_policy = |n: u64| missed.or_false(ctx.store.issue_queued_by_policy(&repo.full(), n));
         let checked = match preflight::check_filed(
             &*self.parts.github,
             &repo,
@@ -716,11 +761,12 @@ impl Recipe for PlanRecipe {
                 filed: &filed,
                 by_policy: &by_policy,
                 auto_queued: &|actor: &str, n: u64| {
-                    auto_queued(&ctx.store, &item.project, &repo, actor, n)
+                    missed.or_false(auto_queued(&ctx.store, &item.project, &repo, actor, n))
                 },
             },
         ) {
             Preflight::Ready(checked) => checked,
+            Preflight::Refused(_) if missed.seen() => return store_unread(&ctx),
             Preflight::Refused(reason) => return self.refuse(&ctx, &item, reason),
             Preflight::Failed(error) if offline(&error) => return RecipeOutcome::Offline,
             Preflight::Failed(error) => {

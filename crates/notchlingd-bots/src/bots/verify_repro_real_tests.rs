@@ -1,6 +1,11 @@
 use super::*;
 use notchling_engine::machines::process::ProcessRunner;
 use notchling_engine::machines::runner::{CommandResult, ScriptedRunner};
+use notchling_work::checks::repro_box::refusal_text;
+
+fn no_one() -> Pids {
+    Pids::of(Vec::new)
+}
 
 fn request() -> ReproRequest {
     ReproRequest {
@@ -179,6 +184,34 @@ fn a_failing_test_reproduces_but_a_compile_error_or_no_test_is_broken() {
 }
 
 #[test]
+fn a_start_the_sandbox_refused_is_told_from_a_broken_test_in_both_steps() {
+    let step = |verdict, exit, output: &str| StepResult {
+        id: "s".into(),
+        layer: None,
+        verdict,
+        exit,
+        ms: 1,
+        output: output.into(),
+        output_cut: false,
+    };
+    let made = Path::new("vendor");
+    let refused = step(Verdict::Error, None, refusal_text());
+    assert_eq!(fetched(&refused, "", made), Err(TestRun::Refused));
+    assert_eq!(judged("repro_issue_9", &refused), TestRun::Refused);
+    for other in [
+        step(Verdict::Error, None, "couldn't run: cargo is gone"),
+        step(Verdict::Fail, None, ""),
+        step(Verdict::Fail, Some(101), refusal_text()),
+    ] {
+        assert_eq!(fetched(&other, "", made), Err(TestRun::Broken));
+        assert_eq!(judged("repro_issue_9", &other), TestRun::Broken);
+    }
+    let config = "[source.vendored-sources]\ndirectory = \"vendor\"\n";
+    let done = step(Verdict::Pass, Some(0), "");
+    assert_eq!(fetched(&done, config, made), Ok(Some(config.to_string())));
+}
+
+#[test]
 fn only_cargo_projects_have_a_test_command_and_it_never_fetches() {
     let dir = std::env::temp_dir().join(format!("nl-repro-cargo-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -243,7 +276,12 @@ fn a_test_never_runs_without_a_sandbox_and_reads_are_fenced() {
     assert!(fence.contains(&PathBuf::from("/nl-fixture/data")));
     let runner = Arc::new(ScriptedRunner::new());
     runner.on(|_| true, CommandResult::ok(""));
-    let run = GitRun::new(runner, PathBuf::from("/nl-fixture/scratch"), fence.clone());
+    let run = GitRun::new(
+        runner,
+        std::env::temp_dir().join("nl-fixture-scratch"),
+        fence.clone(),
+        no_one(),
+    );
     let plan = run.plan(
         Path::new("/nl-fixture/tree"),
         PathBuf::from("/nl-fixture/t"),
@@ -456,7 +494,7 @@ fn every_git_call_ignores_hooks_filters_global_config_and_the_daemons_environmen
     let _ = std::fs::remove_dir_all(&work);
     let trees = GitTrees::new(runner.clone(), work.clone());
     let dir = trees.make(&request()).unwrap();
-    let run = GitRun::new(runner.clone(), work.join("scratch"), Vec::new());
+    let run = GitRun::new(runner.clone(), work.join("scratch"), Vec::new(), no_one());
     run.changed(&dir);
     trees.remove(&request(), &dir);
     let calls = runner.calls();
@@ -622,6 +660,7 @@ fn a_filter_driver_in_the_repos_own_config_never_runs_when_the_tree_is_made_or_d
         Arc::new(ProcessRunner),
         work.path().join("scratch"),
         Vec::new(),
+        no_one(),
     );
     assert_eq!(
         run.changed(&tree),
@@ -635,16 +674,16 @@ fn a_filter_driver_in_the_repos_own_config_never_runs_when_the_tree_is_made_or_d
 
 #[test]
 fn only_cargos_own_source_replacement_is_kept_from_the_vendor_output() {
-    let good = "warning: x\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.\"git+https://example.invalid/a\"]\ngit = \"https://example.invalid/a\"\nrev = \"abc\"\nreplace-with = \"vendored-sources\"\n\n[source.vendored-sources]\ndirectory = \"/t/vendor\"\n";
-    let kept = vendored_config(good).unwrap();
+    let good = "warning: x\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.\"git+https://example.invalid/a\"]\ngit = \"https://example.invalid/a\"\nrev = \"abc\"\nreplace-with = \"vendored-sources\"\n\n[source.vendored-sources]\ndirectory = \"t/vendor\"\n";
+    let kept = vendored_config(good, Path::new("t/vendor")).unwrap();
     assert!(kept.starts_with("[source.crates-io]") && !kept.contains("warning"));
     for bad in [
-        "[source.vendored-sources]\ndirectory = \"/t\"\n[build]\nrustc-wrapper = \"/x\"\n",
-        "[source.vendored-sources]\ndirectory = \"/t\"\nlinker = \"/x\"\n",
+        "[source.vendored-sources]\ndirectory = \"t\"\n[build]\nrustc-wrapper = \"/x\"\n",
+        "[source.vendored-sources]\ndirectory = \"t\"\nlinker = \"/x\"\n",
         "[source.crates-io]\nreplace-with = \"other\"\n",
         "no config at all",
     ] {
-        assert_eq!(vendored_config(bad), None, "{bad}");
+        assert_eq!(vendored_config(bad, Path::new("t")), None, "{bad}");
     }
 }
 
