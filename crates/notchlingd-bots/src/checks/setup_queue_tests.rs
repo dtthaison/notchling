@@ -3,7 +3,7 @@ use super::setup_queue::SetupQueue;
 use crate::checks_asks::ChecksAsks;
 use crate::checks_mistakes_build::{folder_for, AddError, GitWorktrees, Worktrees, BASE};
 use crate::checks_upgrades::project_key;
-use crate::consent_testkit::{agent_caller, app_caller};
+use crate::consent_testkit::agent_caller;
 use crate::op_group::OpGroup;
 use notchling_engine::consent::State as ConsentState;
 use notchling_local_api::ops;
@@ -137,6 +137,7 @@ pub(super) fn real_rig(
 #[cfg(target_os = "macos")]
 #[test]
 fn a_rig_runs_checks_with_the_home_of_its_fixture() {
+    use crate::consent_testkit::app_caller;
     if !notchling_work::checks::runner::sandbox_available() {
         return;
     }
