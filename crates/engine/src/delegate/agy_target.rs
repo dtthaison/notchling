@@ -64,6 +64,18 @@ impl DelegateTarget for AgyCli {
         true
     }
 
+    fn makes_model(&self, model: &str) -> bool {
+        model.starts_with("gemini-")
+    }
+
+    fn takes_account(&self) -> bool {
+        true
+    }
+
+    fn makes_images(&self) -> bool {
+        true
+    }
+
     fn parse(&self, output: &str, _job: &Job, _deps: &Deps) -> Reply {
         let mut reply = Reply::default();
         for line in output.lines() {

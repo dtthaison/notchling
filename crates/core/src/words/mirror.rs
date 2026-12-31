@@ -633,6 +633,142 @@ pub mod delegate {
     pub fn review_switch_on() -> &'static str {
         text("delegate-review-switch-on")
     }
+
+    pub fn choice_reason(usage: &str, why: &str) -> String {
+        say("delegate-choice-reason", &[Arg::Str(usage), Arg::Str(why)])
+    }
+
+    pub fn choice_why_only() -> &'static str {
+        text("delegate-choice-why-only")
+    }
+
+    pub fn choice_why_resets(when: &str) -> String {
+        say("delegate-choice-why-resets", &[Arg::Str(when)])
+    }
+
+    pub fn choice_why_cheaper() -> &'static str {
+        text("delegate-choice-why-cheaper")
+    }
+
+    pub fn choice_why_least_used() -> &'static str {
+        text("delegate-choice-why-least-used")
+    }
+
+    pub fn choice_why_other_maker() -> &'static str {
+        text("delegate-choice-why-other-maker")
+    }
+
+    pub fn choice_why_borrowed(percent: &str) -> String {
+        say("delegate-choice-why-borrowed", &[Arg::Str(percent)])
+    }
+
+    pub fn choice_why_borrowed_chat(percent: &str) -> String {
+        say("delegate-choice-why-borrowed-chat", &[Arg::Str(percent)])
+    }
+
+    pub fn choice_until(reason: &str, when: &str) -> String {
+        say("delegate-choice-until", &[Arg::Str(reason), Arg::Str(when)])
+    }
+
+    pub fn choice_fits() -> &'static str {
+        text("delegate-choice-fits")
+    }
+
+    pub fn choice_cannot_do() -> &'static str {
+        text("delegate-choice-cannot-do")
+    }
+
+    pub fn choice_wrote_it() -> &'static str {
+        text("delegate-choice-wrote-it")
+    }
+
+    pub fn choice_may_have_written() -> &'static str {
+        text("delegate-choice-may-have-written")
+    }
+
+    pub fn choice_off() -> &'static str {
+        text("delegate-choice-off")
+    }
+
+    pub fn choice_signed_out() -> &'static str {
+        text("delegate-choice-signed-out")
+    }
+
+    pub fn choice_limit_hit() -> &'static str {
+        text("delegate-choice-limit-hit")
+    }
+
+    pub fn choice_full(percent: &str) -> String {
+        say("delegate-choice-full", &[Arg::Str(percent)])
+    }
+
+    pub fn choice_busy(percent: &str) -> String {
+        say("delegate-choice-busy", &[Arg::Str(percent)])
+    }
+
+    pub fn choice_crowded() -> &'static str {
+        text("delegate-choice-crowded")
+    }
+
+    pub fn choice_not_known() -> &'static str {
+        text("delegate-choice-not-known")
+    }
+
+    pub fn choice_too_big() -> &'static str {
+        text("delegate-choice-too-big")
+    }
+
+    pub fn choice_session_short() -> &'static str {
+        text("delegate-choice-session-short")
+    }
+
+    pub fn choice_week_short() -> &'static str {
+        text("delegate-choice-week-short")
+    }
+
+    pub fn choice_kept(needed: &str, chat: &str) -> String {
+        say("delegate-choice-kept", &[Arg::Str(needed), Arg::Str(chat)])
+    }
+
+    pub fn choice_wait(role: &str, when: &str) -> String {
+        say("delegate-choice-wait", &[Arg::Str(role), Arg::Str(when)])
+    }
+
+    pub fn choice_wait_job(role: &str) -> String {
+        say("delegate-choice-wait-job", &[Arg::Str(role)])
+    }
+
+    pub fn choice_wait_mac(jobs: &str) -> String {
+        say("delegate-choice-wait-mac", &[Arg::Str(jobs)])
+    }
+
+    pub fn choice_no_second(role: &str) -> String {
+        say("delegate-choice-no-second", &[Arg::Str(role)])
+    }
+
+    pub fn choice_candidates(role: &str) -> String {
+        say("delegate-choice-candidates", &[Arg::Str(role)])
+    }
+
+    pub fn choice_candidates_only_shown(role: &str) -> String {
+        say("delegate-choice-candidates-only-shown", &[Arg::Str(role)])
+    }
+
+    pub fn choice_candidate(what: &str, who: &str, reason: &str) -> String {
+        say("delegate-choice-candidate", &[Arg::Str(what), Arg::Str(who), Arg::Str(reason)])
+    }
+
+    pub fn choice_candidate_alone(what: &str, reason: &str) -> String {
+        say("delegate-choice-candidate-alone", &[Arg::Str(what), Arg::Str(reason)])
+    }
+
+    pub fn choice_taken(why: &str) -> String {
+        say("delegate-choice-taken", &[Arg::Str(why)])
+    }
+
+    pub fn choice_writer_unknown(given: &str) -> String {
+        say("delegate-choice-writer-unknown", &[Arg::Str(given)])
+    }
 }
 
 pub mod disk {

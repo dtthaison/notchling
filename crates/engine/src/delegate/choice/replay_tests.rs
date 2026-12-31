@@ -1,0 +1,196 @@
+use super::learn::{learn, End, JobRow, Learned, Rows, Special};
+use super::replay::{new_choice, old_choice, replay, Due, Plan, Score};
+use super::*;
+
+const START: f64 = 1_798_000_000.0;
+const HOUR: f64 = 3_600.0;
+const DAYS: usize = 14;
+
+const CODE: [(&str, &str); 3] = [
+    ("agy", "gemini-4-hydrogen"),
+    ("codex", "gpt-6-sol"),
+    ("claude", "opus"),
+];
+const REVIEW: [(&str, &str); 4] = [
+    ("agy", "gemini-4-hydrogen"),
+    ("codex", "gpt-6-sol"),
+    ("claude", "opus"),
+    ("claude", "sonnet"),
+];
+
+fn steps(role: &str) -> &'static [(&'static str, &'static str)] {
+    match role {
+        "review" => &REVIEW,
+        _ => &CODE,
+    }
+}
+
+fn offer(model: &str, maker: &str, roles: &[&str]) -> Offer {
+    Offer {
+        model: model.into(),
+        effort: "high".into(),
+        maker: maker.into(),
+        roles: roles.iter().map(|role| role.to_string()).collect(),
+    }
+}
+
+fn plan(tool: &str, id: &str, week_work: f64, resets_in: f64) -> Plan {
+    let offers = steps("review")
+        .iter()
+        .filter(|(own, _)| *own == tool)
+        .map(|(_, model)| match *model {
+            "sonnet" => offer(model, tool, &["review"]),
+            _ => offer(model, tool, &["code", "review"]),
+        })
+        .collect();
+    Plan {
+        seat: Seat {
+            id: id.into(),
+            tool: tool.into(),
+            offers,
+            ..Seat::default()
+        },
+        session_work: week_work / 6.0,
+        week_work,
+        week_resets_at: START + resets_in * DAY,
+        chat: Vec::new(),
+    }
+}
+
+fn plans() -> Vec<Plan> {
+    let mut main = plan("claude", "main", 600.0, 5.0);
+    main.seat.main = true;
+    main.chat = (0..DAYS)
+        .flat_map(|day| {
+            (0..8).map(move |hour| {
+                let at = START + day as f64 * DAY + (9.0 + f64::from(hour)) * HOUR;
+                (at, 6.0)
+            })
+        })
+        .collect();
+    vec![
+        main,
+        plan("claude", "second", 400.0, 1.5),
+        plan("codex", "small", 120.0, 3.0),
+        plan("agy", "middle", 200.0, 6.0),
+    ]
+}
+
+fn work_of(at: usize) -> f64 {
+    [6.0, 5.0, 8.0, 6.0, 7.0][at % 5]
+}
+
+fn due() -> Vec<Due> {
+    (0..DAYS)
+        .flat_map(|day| {
+            let one = move |at: usize, hour: f64, review: bool| Due {
+                at: START + day as f64 * DAY + hour * HOUR,
+                role: if review { "review" } else { "code" }.into(),
+                needs: Vec::new(),
+                special: review,
+                urgent: false,
+                maker: review.then(|| "claude".to_string()),
+                author: review.then(|| "opus".to_string()),
+                takes: 2_400.0,
+                work: work_of(at + day) * if review { 0.5 } else { 1.0 },
+            };
+            let code = (0..14).map(move |at| one(at, 8.5 + at as f64 * 0.6, false));
+            let reviews = (0..6).map(move |at| one(at, 10.2 + at as f64 * 1.4, true));
+            code.chain(reviews)
+        })
+        .collect()
+}
+
+fn learned() -> Learned {
+    let jobs = due()
+        .into_iter()
+        .flat_map(|due| {
+            steps(&due.role).iter().map(move |(maker, model)| JobRow {
+                began: due.at - DAYS as f64 * DAY,
+                ended: due.at - DAYS as f64 * DAY + due.takes,
+                role: due.role.clone(),
+                special: due.special && *maker == "agy",
+                model: model.to_string(),
+                maker: maker.to_string(),
+                account: String::new(),
+                pool: String::new(),
+                written_by: due.maker.clone(),
+                work: Some(due.work),
+                end: End::Well,
+            })
+        })
+        .collect();
+    let chat = plans()[0]
+        .chat
+        .iter()
+        .map(|(at, work)| super::learn::ChatRow {
+            began: at - DAYS as f64 * DAY,
+            ended: at - DAYS as f64 * DAY + 60.0,
+            account: "main".into(),
+            work: *work,
+        })
+        .collect();
+    let rows = Rows {
+        jobs,
+        chat,
+        readings: Vec::new(),
+    };
+    learn(&rows, START)
+}
+
+fn both() -> (Score, Score) {
+    let (plans, due) = (plans(), due());
+    let span = (START, START + DAYS as f64 * DAY);
+    let kinds = [Special {
+        role: "review".into(),
+        needs: Vec::new(),
+    }];
+    let learned = learned();
+    let old = replay(&plans, &due, span, &old_choice(steps));
+    let new = replay(
+        &plans,
+        &due,
+        span,
+        &new_choice(&learned, &kinds, Some("claude")),
+    );
+    (old, new)
+}
+
+#[test]
+fn the_new_choice_loses_less_meets_fewer_limits_and_reviews_elsewhere_more() {
+    let (old, new) = both();
+    let shown = format!("old {old:?}\nnew {new:?}");
+    assert!(new.lost < old.lost, "{shown}");
+    assert!(new.limits_met < old.limits_met, "{shown}");
+    assert!(new.reviews_elsewhere > old.reviews_elsewhere, "{shown}");
+    assert!(new.price() <= old.price() * 1.001, "{shown}");
+    assert!(new.done >= old.done, "{shown}");
+}
+
+#[test]
+fn a_replay_counts_what_a_weekly_reset_loses_and_what_a_limit_stops() {
+    let one = Plan {
+        week_resets_at: START + DAY,
+        ..plan("codex", "only", 60.0, 1.0)
+    };
+    let job = |work: f64| Due {
+        at: START,
+        role: "code".into(),
+        needs: Vec::new(),
+        special: false,
+        urgent: false,
+        maker: None,
+        author: None,
+        takes: STEP_OF_ONE,
+        work,
+    };
+    let span = (START, START + 1.5 * DAY);
+    let first = |_: &Job, _: &mut [Seat], host: Host, _: f64| (host.running == 0).then_some((0, 0));
+    let kept = replay(std::slice::from_ref(&one), &[job(5.0)], span, &first);
+    assert_eq!((kept.done, kept.limits_met, kept.lost), (1, 0, 55.0));
+    let stopped = replay(&[one], &[job(50.0)], span, &first);
+    assert_eq!(stopped.done, 0);
+    assert!(stopped.limits_met > 0);
+}
+
+const STEP_OF_ONE: f64 = super::replay::STEP;

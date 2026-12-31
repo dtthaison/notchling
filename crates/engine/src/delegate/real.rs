@@ -80,6 +80,8 @@ pub fn deps(folders: &Folders, stop: Arc<AtomicBool>) -> Deps {
         escalated: None,
         seat_shell: PathBuf::from(super::seat_supervisor::SHELL),
         tools_off: false,
+        new_choice: super::role_models::new_choice_is_on(),
+        caller_tool: None,
     }
 }
 

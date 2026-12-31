@@ -23,7 +23,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling delegate followup <session-id> [--tool <codex|agy|claude>] [--file <log>] [--machine <node>] [--model --effort --folder --write --map --timeout --account <id|auto> --json] -- <text>` | `delegate.followup` (agent, acts) | none | 0 1 2 3 4 124 |
 | `notchling delegate status [--job <session>] [--needs-person] [--json]` | `delegate.status` (agent) | none | 0 1 2 3 4 |
 | `notchling delegate escalate --folder <path> [--escalated-to <model>] [--rounds <n>] [--findings <text>] [--person] [--json]` | `delegate.escalate` (agent, acts) | none | 0 1 2 3 4 |
-| `notchling delegate-models [codex|agy|claude] [--for <role>] [--json]` | `delegate.quota_status` (agent) | none | 0 1 2 3 4 |
+| `notchling delegate-models [codex|agy|claude] [--for <role>] [--written-by <tool>[:<model>]] [--urgent] [--explain] [--json]` | `delegate.quota_status` (agent) | none | 0 1 2 3 4 |
 | `notchling models [check|update] [--json] [--no-skills] [--force]` | `models.check` (agent), `models.update` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling cost report [--days N] [--plan api|subscription|auto] [--json]` | `cost.report` (agent) | none | 0 1 2 3 4 |
 | `notchling cost setup [--apply] [--consent a,b] [--json]` | `cost.setup.plan` (agent), `cost.setup.apply` (app, acts) | none | 0 1 2 3 4 |

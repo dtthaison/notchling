@@ -593,6 +593,9 @@ fn a_seat_carries_its_weekly_reset_apart_from_the_next_reset() {
         gemini_jobs: 0,
     });
     assert_eq!(seat.resets_at, Some(NOW + 3600.0));
+    assert_eq!(seat.session_resets_at, Some(NOW + 3600.0));
+    let sessions: Vec<Option<f64>> = seat.pools.iter().map(|p| p.session_resets_at).collect();
+    assert_eq!(sessions, vec![Some(NOW + 3600.0), Some(NOW + 7200.0)]);
     assert_eq!(seat.week_resets_at, Some(NOW + 500_000.0));
     assert_eq!(seat.week, Some(10.0));
     assert_eq!(seat.week_for("claude-opus-5-6"), Some(40.0));

@@ -121,6 +121,8 @@ pub struct Deps {
     pub review_loop: Option<ReviewLoop>,
     pub escalated: Option<Escalated>,
     pub seat_shell: PathBuf,
+    pub new_choice: bool,
+    pub caller_tool: Option<super::options::Tool>,
 }
 
 impl Deps {

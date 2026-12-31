@@ -639,8 +639,26 @@ pub fn models(args: &[String]) -> i32 {
     let Some((layout, folders)) = setup(json) else {
         return contract::FAILED;
     };
-    let deps = pool_deps(&layout, &folders, Arc::new(AtomicBool::new(false)));
+    let mut deps = pool_deps(&layout, &folders, Arc::new(AtomicBool::new(false)));
+    if notchling_engine::delegate::role_models::needs_the_caller(args, &deps) {
+        deps.caller_tool = calling_tool(&layout, &folders);
+    }
     listing(args, json, &deps)
+}
+
+fn calling_tool(
+    layout: &Layout,
+    folders: &Folders,
+) -> Option<notchling_engine::delegate::options::Tool> {
+    let agent_home = layout.agent_dir();
+    let claude_roots = layout.roots();
+    let caller = crate::caller_session::calling(&crate::caller_session::CallerRoots {
+        claude: &claude_roots,
+        codex_home: Some(&folders.codex_home),
+        agy_root: Some(&folders.antigravity),
+        agent_home: Some(&agent_home),
+    })?;
+    notchling_engine::delegate::target::of_catalog(caller.tool)
 }
 
 pub fn pool_deps(

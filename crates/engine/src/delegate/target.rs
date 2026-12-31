@@ -109,8 +109,20 @@ pub trait DelegateTarget: Sync {
         false
     }
 
+    fn takes_account(&self) -> bool {
+        self.claims_account()
+    }
+
     fn model_prefix(&self) -> Option<&'static str> {
         None
+    }
+
+    fn makes_model(&self, _model: &str) -> bool {
+        false
+    }
+
+    fn makes_images(&self) -> bool {
+        false
     }
 
     fn parse(&self, output: &str, job: &Job, deps: &Deps) -> Reply;
@@ -142,6 +154,13 @@ pub fn of(tool: Tool) -> &'static dyn ToolTarget {
         .unwrap_or(TOOLS[0])
 }
 
+pub fn of_catalog(tool: CatalogTool) -> Option<Tool> {
+    TOOLS
+        .iter()
+        .find(|target| target.catalog_tool() == tool)
+        .map(|target| target.tool())
+}
+
 pub fn is_agent(name: &str) -> bool {
     name.eq_ignore_ascii_case(AgentCli::NAME)
 }
@@ -163,6 +182,13 @@ pub fn may_answer_outside_text(name: &str) -> bool {
 
 pub fn claims_account(name: &str) -> bool {
     Tool::from_name(name).is_some_and(|tool| of(tool).claims_account())
+}
+
+pub fn maker_of(model: &str) -> Option<&'static str> {
+    TOOLS
+        .iter()
+        .find(|target| target.makes_model(model))
+        .map(|target| target.name())
 }
 
 pub fn bare_model(model: &str) -> &str {

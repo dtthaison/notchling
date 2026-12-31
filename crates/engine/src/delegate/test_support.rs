@@ -111,6 +111,8 @@ pub fn rig(agy: AcpFake) -> Rig {
         escalated: None,
         seat_shell: PathBuf::from(super::seat_supervisor::SHELL),
         tools_off: false,
+        new_choice: false,
+        caller_tool: None,
     };
     Rig {
         deps,

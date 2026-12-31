@@ -1,4 +1,4 @@
-use crate::caller_session::{delegate_parent_in, CallerRoots, DelegateProbe};
+use crate::caller_session::{calling_in, CallerRoots, DelegateProbe};
 use crate::vault_caller::Processes;
 use notchling_engine::contract::{caller, Tool};
 use notchling_engine::sessions::Roots;
@@ -205,6 +205,17 @@ impl Fixture {
         agy_alive: bool,
         live_claude: &[u32],
     ) -> Option<String> {
+        self.caller(procs, pairs, agy_alive, live_claude)
+            .map(|hit| hit.session)
+    }
+
+    fn caller(
+        &self,
+        procs: &FakeProcs,
+        pairs: &[(&str, &str)],
+        agy_alive: bool,
+        live_claude: &[u32],
+    ) -> Option<caller::Caller> {
         let map: HashMap<String, String> = pairs
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
@@ -213,7 +224,7 @@ impl Fixture {
         let claude = self.claude_roots();
         let roots = self.caller_roots(&claude);
         let agy_pids = || Some(if agy_alive { vec![777] } else { Vec::new() });
-        delegate_parent_in(
+        calling_in(
             &roots,
             &DelegateProbe {
                 pid: CALLER_PID,
@@ -292,6 +303,8 @@ fn table_each_tool_alone_with_and_without_its_variable() {
             expected,
             "tool={tool:?} var={with_var} fallback={with_fallback}"
         );
+        let caller = f.caller(&procs, &env, tool == Tool::Antigravity, &[]);
+        assert_eq!(caller.map(|hit| hit.tool), expected.map(|_| tool));
     }
 }
 

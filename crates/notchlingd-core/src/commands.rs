@@ -279,7 +279,7 @@ pub const BASE: &[Row] = &[
     ),
     row(
         "delegate-models",
-        "notchling delegate-models [codex|agy|claude] [--for <role>] [--json]",
+        "notchling delegate-models [codex|agy|claude] [--for <role>] [--written-by <tool>[:<model>]] [--urgent] [--explain] [--json]",
         "the models and efforts each tool offers, and the pick for a role",
         &[read("delegate.quota_status")],
         "none",

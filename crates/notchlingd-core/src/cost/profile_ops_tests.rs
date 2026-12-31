@@ -120,17 +120,18 @@ fn the_profile_reply_reports_the_rule_file_state_and_the_delegation_order() {
         &r,
         Tier::App,
         ops::COST_PROFILE_SET,
-        json!({"delegationOrder": ["codex", "agy"]}),
+        json!({"delegationOrder": ["codex"]}),
     )
     .unwrap();
     let got = call(&r, Tier::Agent, ops::COST_PROFILE_GET, json!({})).unwrap();
-    assert_eq!(got["profile"]["delegationOrder"], json!(["codex", "agy"]));
+    assert_eq!(got["profile"]["delegationOrder"], json!(["codex"]));
     assert_eq!(got["profile"]["delegationDefault"], false);
     assert_eq!(got["rule"]["state"], "out_of_date");
     call(&r, Tier::App, ops::COST_SETUP_APPLY, json!({})).unwrap();
     let path = claude(&r, "rules/notchling-cost.md");
     let text = fs::read_to_string(&path).unwrap();
-    assert!(text.contains("Codex, then Antigravity, then a notchling-builder."));
+    assert!(text.contains("notchling delegate-models --for code"));
+    assert!(!text.contains("Antigravity can't run commands"));
     fs::write(&path, format!("{text}\n- my own line\n")).unwrap();
     let got = call(&r, Tier::Agent, ops::COST_PROFILE_GET, json!({})).unwrap();
     assert_eq!(got["rule"]["state"], "edited");

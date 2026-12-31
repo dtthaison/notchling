@@ -1,3 +1,4 @@
+use super::choice::Window;
 use super::options::Tool;
 use super::quota::{Out, Verdict};
 use super::quota_switch::ModelQuota;
@@ -79,6 +80,8 @@ pub struct PoolAccount {
     pub resets_at: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub week_resets_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_resets_at: Option<f64>,
     #[serde(default)]
     pub off: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -103,6 +106,8 @@ pub struct PoolUse {
     pub week: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub week_resets_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_resets_at: Option<f64>,
 }
 
 impl PoolUse {
@@ -156,6 +161,45 @@ impl PoolAccount {
             || session.unwrap_or(0.0) + SPREAD * f64::from(self.jobs) >= BUSY_AT
     }
 
+    pub(super) fn pool_of(&self, tool: Tool, model: &str) -> String {
+        if let Some(pool) = self.own_pool(tool, model) {
+            return pool.name.clone();
+        }
+        crate::cost_profile::model::family_named(model)
+            .filter(|family| self.model_weeks.iter().any(|own| own.model == *family))
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    fn both_windows(&self, tool: Tool, model: &str) -> [Option<Window>; 2] {
+        let (session, week) = self.windows(tool, model);
+        let (session_ends, week_ends) = match self.own_pool(tool, model) {
+            Some(pool) => (pool.session_resets_at, pool.week_resets_at),
+            None => (
+                self.session_resets_at.or(self.resets_at),
+                self.week_resets_at,
+            ),
+        };
+        let window = |used: Option<f64>, resets_at: Option<f64>| {
+            used.map(|used| Window {
+                used,
+                resets_at,
+                worth: None,
+            })
+        };
+        [window(session, session_ends), window(week, week_ends)]
+    }
+
+    fn most_jobs(&self, tool: Tool, model: &str) -> Option<u32> {
+        let left = self.gemini_jobs_left(tool, model)?;
+        Some(self.jobs + left)
+    }
+
+    fn gemini_jobs_left(&self, tool: Tool, model: &str) -> Option<u32> {
+        (tool == Tool::Agy && model.to_ascii_lowercase().starts_with("gemini"))
+            .then(|| GEMINI_JOBS.saturating_sub(self.gemini_jobs))
+    }
+
     fn week_reset(&self, tool: Tool, model: &str, now: f64) -> Option<f64> {
         self.own_pool(tool, model)
             .map_or(self.week_resets_at, |pool| pool.week_resets_at)
@@ -164,10 +208,7 @@ impl PoolAccount {
 
     pub(super) fn capped(&self, tool: Tool, model: &str) -> Option<String> {
         let used = self.used_for(tool, model);
-        if tool == Tool::Agy
-            && model.to_ascii_lowercase().starts_with("gemini")
-            && self.gemini_jobs >= GEMINI_JOBS
-        {
+        if self.gemini_jobs_left(tool, model) == Some(0) {
             return Some(crate::words::delegate::pool_capped_gemini(
                 &self.label,
                 &self.gemini_jobs.to_string(),
@@ -431,7 +472,13 @@ fn why_taken(
     }
 }
 
+#[path = "pool_choice.rs"]
+mod by_choice;
+
 pub fn rank_main_last(tool: Tool, accounts: &[PoolAccount], asker: Asker<'_>, now: f64) -> Ranking {
+    if super::role_models::new_choice_is_on() {
+        return by_choice::rank(tool, accounts, asker, now);
+    }
     main_last(tool, accounts, asker, true, now)
 }
 

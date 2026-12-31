@@ -48,6 +48,15 @@ It blocks until the other tool's turn ends; nothing polls. Run it in the backgro
 
 Output: a header line (tool, model, effort, time, tokens), `Session:`, `Generated:` and `Copied to:` file paths, any `Declined` permissions, then the other agent's reply. Read files it names before relying on them, and tell the user which tool and model did the work.
 
+## Which tool for a job
+
+Don't choose the tool or the account yourself, and keep no order of tools: run `'{binary}' delegate-models --for <role>` right before each job and take the line it prints, with its model, effort and account. It knows the room every account has now.
+
+- `--written-by <tool>[:<model>]`: who wrote the code a review is for, so another model reviews it. Give the model when you know it.
+- `--urgent`: the job can't wait for the next reset.
+- `--explain`: every candidate and why it was taken or not.
+- No line and exit 1: nothing has room. When the text names a time (`tryAgainAt` with `--json`), ask again then, or do the job yourself.
+
 ## Which model for a review
 
 Pick it from Notchling, not from memory: `'{binary}' delegate-models --for <role>` prints the tool, model and effort to use, one line per pick (`codex --model <m> --effort <e>`), and a `note:` when the marked model is gone or a newer one exists in its family.
@@ -186,6 +195,18 @@ mod tests {
         }
         assert!(text.contains(".review/"));
         assert!(text.contains("check each finding against the code"));
+    }
+
+    #[test]
+    fn the_skill_leaves_the_choice_of_tool_and_account_to_delegate_models() {
+        for tool in [SkillTool::Claude, SkillTool::Codex, SkillTool::Antigravity] {
+            let text = content("/Apps/N", tool, None);
+            assert!(text.contains("## Which tool for a job"));
+            assert!(text.contains("take the line it prints"));
+            for flag in ["--written-by <tool>[:<model>]", "--urgent", "--explain"] {
+                assert!(text.contains(flag), "{flag}");
+            }
+        }
     }
 
     #[test]

@@ -38,6 +38,14 @@ impl DelegateTarget for CodexCli {
         Availability::Ready
     }
 
+    fn makes_model(&self, model: &str) -> bool {
+        model.starts_with("gpt-")
+    }
+
+    fn makes_images(&self) -> bool {
+        true
+    }
+
     fn launch(&self, job: &Job, deps: &Deps) -> Option<TurnSpec> {
         let codex = deps.codex_binary.as_deref()?;
         let options = job.options(self.tool());
