@@ -70,6 +70,14 @@ fn clean_action(primary: bool) -> Action {
     }
 }
 
+fn done_action() -> Action {
+    Action {
+        id: ActionId::Done,
+        label: inbox_words::decided_done().to_string(),
+        primary: false,
+    }
+}
+
 struct PausedButtons {
     pause: Arc<Pause>,
     clean: Option<Arc<Cleaner>>,
@@ -204,6 +212,7 @@ impl DiskWatch {
             }
             if can {
                 next.actions.push(clean_action(true));
+                next.actions.push(done_action());
             }
             Arc::new(CleanButton::new(cleaner.clone())) as Arc<dyn Responder>
         });

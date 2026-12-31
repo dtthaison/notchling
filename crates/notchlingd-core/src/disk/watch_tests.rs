@@ -301,10 +301,14 @@ fn the_warning_names_the_three_biggest_folders_and_offers_clean() {
     assert!(at("b") < at("c") && at("c") < at("d"), "{detail}");
     assert_eq!(at("a"), usize::MAX, "{detail}");
     assert_eq!(at("e"), usize::MAX, "{detail}");
-    assert_eq!(card.actions.len(), 1);
+    assert_eq!(card.actions.len(), 2);
     assert_eq!(card.actions[0].id, ActionId::Discard);
     assert!(card.actions[0].primary);
-    assert_eq!(book.responders.lock().unwrap().len(), 1);
+    assert_eq!(card.actions[1].id, ActionId::Done);
+    assert!(!card.actions[1].primary);
+    let responders = book.responders.lock().unwrap();
+    assert_eq!(responders.len(), 1);
+    assert!(responders[0].answered(card, ActionId::Done));
 }
 
 #[test]

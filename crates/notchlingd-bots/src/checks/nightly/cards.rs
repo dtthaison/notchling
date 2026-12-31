@@ -235,6 +235,7 @@ impl Responder for RunNow {
         }
         let mut card = item.clone();
         card.detail = t::nightly_run_none().into();
+        card.note = None;
         let again = Arc::new(RunNow {
             checks: self.checks.clone(),
             project: self.project.clone(),

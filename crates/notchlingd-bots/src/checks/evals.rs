@@ -183,26 +183,10 @@ impl Responder for CardAnswer {
                     .why
                     .refuse(card_words_or(&error, t::inbox::refused_not_started())),
             },
-            ActionId::Choice2 => {
-                let mut declined = false;
-                let ok = ops
-                    .evals_store()
-                    .and_then(|s| {
-                        s.update(&self.run, |r| {
-                            if r.state == RunState::Asked {
-                                r.state = RunState::Declined;
-                                declined = true;
-                            }
-                            Ok(())
-                        })
-                        .map_err(ApiError::internal)
-                    })
-                    .is_ok();
-                if !ok {
-                    return self.why.refuse(t::inbox::refused_not_saved());
-                }
-                self.why.done_or(declined, t::inbox::refused_settled())
-            }
+            ActionId::Choice2 => match ops.decline_eval(&self.run) {
+                Ok(closed) => self.why.done_or(closed, t::inbox::refused_building()),
+                Err(_) => self.why.refuse(t::inbox::refused_not_saved()),
+            },
             _ => false,
         }
     }
@@ -622,6 +606,25 @@ impl ChecksOps {
             .and_then(|l| l.picker.get().map(|p| p.picks(JUDGE_ROLE)))
             .unwrap_or_default();
         judge_pick(eval, &picks).map_err(ApiError::bad_request)
+    }
+
+    fn decline_eval(&self, run_id: &str) -> Result<bool, ApiError> {
+        let store = self.evals_store()?;
+        if store.get(run_id).is_none() {
+            return Ok(true);
+        }
+        let mut running = false;
+        store
+            .update(run_id, |r| {
+                match r.state {
+                    RunState::Asked => r.state = RunState::Declined,
+                    RunState::Running => running = true,
+                    _ => {}
+                }
+                Ok(())
+            })
+            .map_err(ApiError::internal)?;
+        Ok(!running)
     }
 
     pub(crate) fn start_eval(&self, run_id: &str) -> Result<(), ApiError> {

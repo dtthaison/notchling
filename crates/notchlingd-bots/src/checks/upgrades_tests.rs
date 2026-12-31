@@ -978,3 +978,6 @@ fn every_changed_set_reaches_the_user_at_open_and_at_landing() {
     assert!(!r.inbox.items().iter().any(|i| i.id.contains(":review:")));
     consent.close();
 }
+
+#[path = "upgrades_card_tests.rs"]
+mod cards;

@@ -632,12 +632,15 @@ fn run_now_with_no_eligible_machine_keeps_the_card_open_and_says_so() {
     let card = pending["card"].as_str().unwrap().to_owned();
     *r.fleet.conditions.lock().unwrap() =
         Some(json!({"localMs":12*HOUR,"os":"linux","idle":false,"onPower":true}));
+    r.inbox
+        .note_item(&card, notchling_locale::inbox::refused_run_recent());
     let _ = r.inbox.decide(&card, ActionId::Choice1, "mac");
     assert!(r.fleet.sent.lock().unwrap().is_empty());
     let none = notchling_locale::inbox::nightly_run_none();
     assert!(wait_for(|| r.inbox.items().iter().any(|i| i.id == card
         && i.state == State::Open
         && i.detail == none)));
+    assert_eq!(r.inbox.own_item(&card).unwrap().note, None);
     r.at(12 * HOUR, 12 * HOUR);
     r.inbox.decide(&card, ActionId::Choice1, "mac").unwrap();
     assert_eq!(r.fleet.sent.lock().unwrap().len(), 1);

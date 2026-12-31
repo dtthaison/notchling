@@ -233,6 +233,7 @@ impl Responder for CleanButton {
                 self.cleaner.ask_for_user().is_ok(),
                 notchling_locale::inbox::refused_clean(),
             ),
+            ActionId::Done => true,
             _ => false,
         }
     }

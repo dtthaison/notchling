@@ -18,13 +18,14 @@ use notchling_work::github::Repo;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 
 #[path = "upgrades_approval.rs"]
 mod approval;
 
 pub const PULL_PREFIX: &str = "checks-upgrade-pull:";
 const NO_FILE: &str = "0000000000000000000000000000000000000000";
+const OPENED: &str = "pullOpened";
 
 pub trait Pulls: Send + Sync {
     fn configuration(&self, clone: &Path, rev: &str) -> Result<Loaded, String>;
@@ -237,6 +238,7 @@ struct PullAnswer {
     root: String,
     job: String,
     why: Why,
+    unrecorded: OnceLock<String>,
 }
 
 impl Responder for PullAnswer {
@@ -248,10 +250,19 @@ impl Responder for PullAnswer {
             return self.why.refuse(t::inbox::refused_gone());
         };
         match action {
-            ActionId::Choice1 => match ops.open_pull(&self.root, job) {
-                Ok(_) => true,
-                Err(error) => self.why.refuse(card_words(&error)),
-            },
+            ActionId::Choice1 => {
+                if let Some(words) = self.unrecorded.get() {
+                    return self.why.refuse(words.clone());
+                }
+                let Err(error) = ops.open_pull(&self.root, job) else {
+                    return true;
+                };
+                let words = card_words(&error).to_string();
+                if error.data.as_ref().is_some_and(|data| data[OPENED] == true) {
+                    let _ = self.unrecorded.set(words.clone());
+                }
+                self.why.refuse(words)
+            }
             ActionId::Choice2 => true,
             _ => false,
         }
@@ -334,6 +345,7 @@ impl ChecksOps {
                     root: root.clone(),
                     job: job.id.clone(),
                     why: Why::default(),
+                    unrecorded: OnceLock::new(),
                 })),
             );
         }
@@ -389,7 +401,11 @@ impl ChecksOps {
                 names,
                 (self.clock)(),
             )
-            .map_err(|e| for_card(ApiError::bad_request(e), t::inbox::refused_not_saved()))?;
+            .map_err(|_| {
+                let words = t::inbox::upgrade_pull_unsaved(&opened.url);
+                let error = ApiError::bad_request(words.clone()).with_field(OPENED, json!(true));
+                for_card(error, words)
+            })?;
         self.ask_changed_sets(&row, after);
         Ok(row)
     }

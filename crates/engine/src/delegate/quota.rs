@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 pub const FULL_AT: f64 = 95.0;
+const SPENT_AT: f64 = 100.0;
 pub const MAX_AGE_SECS: f64 = 3.0 * 3600.0;
 pub const FRESH_AGE_SECS: f64 = 15.0 * 60.0;
 const FILE_PREFIX: &str = "delegate-quota-";
@@ -291,7 +292,11 @@ fn unknown_stale(quota: &Quota, now: f64) -> Ready {
     }
 }
 
-pub fn used_up(quota: Option<&Quota>, tool: Tool, model: &str, now: f64) -> bool {
+pub fn used_up(mut quota: Option<Quota>, tool: Tool, model: &str, now: f64) -> bool {
+    for pool in quota.iter_mut().flat_map(|q| &mut q.pools) {
+        pool.windows.retain(|w| w.percent >= SPENT_AT);
+    }
+    let quota = quota.as_ref();
     matches!(verdict(quota, tool, model, now), Verdict::Out(_))
         || matches!(
             readiness(quota, tool, now).reason,

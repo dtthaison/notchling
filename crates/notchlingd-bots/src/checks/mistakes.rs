@@ -1,4 +1,4 @@
-use crate::checks_mistakes_build::{local_clone, Launcher};
+use crate::checks_mistakes_build::{local_clone, Launcher, Unstarted};
 use crate::checks_ops::{project_path, ChecksOps, Clock};
 use crate::inbox_ops::{Responder, Why};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
@@ -274,18 +274,18 @@ pub fn apply(
     launcher: Option<&Launcher>,
     clock: &Clock,
     want: Want<'_>,
-) -> Result<(Row, Option<String>), String> {
+) -> Result<(Row, Option<String>, Option<Unstarted>), String> {
     let (project, fingerprint, now_ms, answer) =
         (want.project, want.fingerprint, clock(), want.answer);
     match answer {
-        Answer::NotNow => Ok((ledger.decline(project, fingerprint, now_ms)?, None)),
-        Answer::Never => Ok((ledger.never(project, fingerprint)?, None)),
+        Answer::NotNow => Ok((ledger.decline(project, fingerprint, now_ms)?, None, None)),
+        Answer::Never => Ok((ledger.never(project, fingerprint)?, None, None)),
         Answer::Write => {
             if launcher.is_some_and(Launcher::ready) && local_clone(Path::new(want.root)).is_none()
             {
                 return Err(crate::checks_mistakes_build::no_clone(project));
             }
-            let pick = launcher.map(|l| l.pick(want.tool));
+            let pick = launcher.map(|l| l.pick_with_room(want.tool));
             let started_ms = clock();
             let row = ledger.accept_with(project, fingerprint, |row| {
                 launcher
@@ -304,11 +304,16 @@ pub fn apply(
                 }
                 (Err(error), None) => return Err(error),
             };
-            if let (Some(launcher), Some(Ok(pick))) = (launcher, pick.as_ref()) {
-                launcher.start(&row, Path::new(want.root), Path::new(&saved), pick);
-            }
+            let unstarted = match (launcher, pick.as_ref()) {
+                (Some(launcher), Some(Ok(pick))) => launcher
+                    .start(&row, Path::new(want.root), Path::new(&saved), pick)
+                    .err(),
+                (Some(_), Some(Err(_))) => Some(Unstarted::NoTool),
+                _ => None,
+            };
+            let unstarted = unstarted.filter(|_| launcher.is_some_and(Launcher::ready));
             let row = ledger.get(project, fingerprint).unwrap_or(row);
-            Ok((row, Some(saved)))
+            Ok((row, Some(saved), unstarted))
         }
     }
 }
@@ -334,6 +339,20 @@ struct CardAnswer {
 }
 
 impl CardAnswer {
+    fn reopen(&self, why: Unstarted) -> String {
+        let _ = self.ledger.update(&self.project, &self.fingerprint, |row| {
+            if row.state == State::Accepted {
+                row.state = State::Proposed;
+            }
+            Ok(())
+        });
+        match why {
+            Unstarted::NoTool => t::inbox::refused_no_tool().to_string(),
+            Unstarted::NoWorktree => t::inbox::refused_worktree(short_name(&self.project)),
+            Unstarted::Other => t::inbox::refused_not_started().to_string(),
+        }
+    }
+
     fn refusal(&self, answer: Answer) -> String {
         let Some(row) = self.ledger.get(&self.project, &self.fingerprint) else {
             return t::inbox::refused_gone().to_string();
@@ -362,7 +381,7 @@ impl Responder for CardAnswer {
         let Some(answer) = Answer::of_action(action) else {
             return false;
         };
-        let done = apply(
+        let applied = apply(
             &self.ledger,
             self.data_dir.as_deref(),
             self.launcher.as_deref(),
@@ -374,9 +393,12 @@ impl Responder for CardAnswer {
                 answer,
                 tool: None,
             },
-        )
-        .is_ok();
-        done || self.why.refuse(self.refusal(answer))
+        );
+        match applied {
+            Ok((_, _, None)) => true,
+            Ok((_, _, Some(why))) => self.why.refuse(self.reopen(why)),
+            Err(_) => self.why.refuse(self.refusal(answer)),
+        }
     }
 
     fn refusal_note(&self) -> Option<String> {
@@ -461,7 +483,7 @@ impl ChecksOps {
     pub(crate) fn raise_rule(&self, row: &Row) -> Option<String> {
         let ledger = self.mistakes.ledger.clone()?;
         let Some(root) = self.buildable_root(&row.project) else {
-            self.unpropose(row);
+            self.give_up(row);
             return None;
         };
         let now = (self.clock)();
@@ -707,7 +729,7 @@ impl ChecksOps {
             ApiError::bad_request("answer is one of write, not_now, never, ruled")
         })?;
         let tool = text_arg(args, "tool")?;
-        let (row, brief) = apply(
+        let (row, brief, _) = apply(
             ledger,
             self.mistakes.data_dir.as_deref(),
             self.mistakes.launcher.as_deref(),

@@ -289,6 +289,8 @@ inbox-upgrade-pull-title = Open pull request? · { $job }
 inbox-upgrade-pull-detail = The project's bot opens a pull request from { $branch } in { $project }, changing { $files } files. It goes to GitHub and Delivery's merge train.
 # Button on that card: open the pull request.
 inbox-upgrade-pull-open = Open
+# Shown on that card and by `notchling checks` when the pull request was opened but the job's record could not be updated. $url is the pull request's address.
+inbox-upgrade-pull-unsaved = The pull request is open at { $url }, but Notchling couldn't record it. Don't open another.
 # Title of the pull request an upgrade job opens. $job is the job id.
 inbox-upgrade-pull-name = Checks: { $job }
 # Body of the pull request an upgrade job opens. $job is the job id, $item the scorecard item it fills.

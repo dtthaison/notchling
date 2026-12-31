@@ -247,3 +247,146 @@ fn write_it_while_a_builder_is_at_work_says_so() {
     assert!(!reply.answered);
     assert_eq!(note_of(&r, &id), Some(t::inbox::refused_building().into()));
 }
+
+fn on_a_disk(r: &Rig) -> (PathBuf, PathBuf) {
+    let disk = r.dir.join("disk");
+    let project = repo(&disk.join("project"));
+    (disk, project)
+}
+
+fn row_of(r: &Rig, fingerprint: &str) -> Value {
+    rows(r)
+        .into_iter()
+        .find(|row| row["fingerprint"] == json!(fingerprint))
+        .unwrap()
+}
+
+#[test]
+fn a_card_stays_while_its_disk_is_not_mounted() {
+    let r = rig("card-unmounted");
+    let (disk, project) = on_a_disk(&r);
+    hits(&r, &project);
+    let id = card_id(&project.display().to_string(), PRINT);
+    assert!(open_card(&r, &id), "{:?}", r.inbox.items());
+    std::fs::remove_dir_all(&disk).unwrap();
+    r.checks.sweep();
+    assert!(open_card(&r, &id), "{:?}", r.inbox.items());
+    assert_eq!(row_of(&r, PRINT)["state"], "proposed");
+    assert_eq!(row_of(&r, PRINT)["card"], json!(id));
+    let reply = r.inbox.decide(&id, ActionId::Choice2, "mac").unwrap();
+    assert!(reply.answered);
+    assert_eq!(row_of(&r, PRINT)["state"], "declined");
+}
+
+#[test]
+fn a_repository_card_stays_while_the_disk_of_its_clone_is_not_mounted() {
+    let r = rig("card-unmounted-repo");
+    let (disk, project) = on_a_disk(&r);
+    let origin = "[remote \"origin\"]\n\turl = https://github.com/me/thing.git\n";
+    std::fs::write(project.join(".git").join("config"), origin).unwrap();
+    r.call(
+        ops::CHECKS_MISTAKES_RECORD,
+        json!({"path": project.display().to_string(), "source": "ci", "tool": "clippy", "code": "other", "session": "a"}),
+    );
+    for pr in [1, 2, 3] {
+        crate::checks_mistakes::note_ejected(
+            &r.dir.join("data"),
+            "me/thing",
+            1_800_000_000,
+            pr,
+            "rust-clippy failed",
+        );
+    }
+    r.checks.sweep();
+    let id = card_id("me/thing", "ci:rust-clippy failed");
+    assert!(open_card(&r, &id), "{:?}", r.inbox.items());
+    std::fs::remove_dir_all(&disk).unwrap();
+    r.checks.sweep();
+    assert!(open_card(&r, &id), "{:?}", r.inbox.items());
+}
+
+#[test]
+fn proposing_again_after_the_clone_is_gone_leaves_no_card_without_its_row() {
+    let r = rig("card-propose-again");
+    let id = raised(&r);
+    lose_the_clone(&r);
+    r.checks
+        .call(
+            &agent(),
+            ops::CHECKS_MISTAKES_PROPOSE,
+            &json!({"path": r.project(), "fingerprint": PRINT}),
+        )
+        .unwrap_err();
+    assert_eq!(r.inbox.own_item(&id).unwrap().state, State::Withdrawn);
+    assert_eq!(rows(&r)[0]["state"], "seen");
+}
+
+struct NoRoom;
+
+impl crate::checks_mistakes_build::Picker for NoRoom {
+    fn picks(&self, _role: &str) -> Vec<crate::checks_mistakes_build::Pick> {
+        Vec::new()
+    }
+}
+
+struct NoWorktree;
+
+impl crate::checks_mistakes_build::Worktrees for NoWorktree {
+    fn add(
+        &self,
+        _project: &Path,
+        _branch: &str,
+        _folder: &Path,
+        _base: &str,
+    ) -> Result<(), crate::checks_mistakes_build::AddError> {
+        Err("git worktree add failed".to_string().into())
+    }
+
+    fn head(&self, _folder: &Path) -> Option<String> {
+        None
+    }
+}
+
+fn no_build(
+    r: &Rig,
+    worktrees: Arc<dyn crate::checks_mistakes_build::Worktrees>,
+    picker: Arc<dyn crate::checks_mistakes_build::Picker>,
+) -> Arc<FakeDelegate> {
+    let delegate = Arc::new(FakeDelegate {
+        seen: std::sync::Mutex::new(Vec::new()),
+        code: 0,
+    });
+    r.checks.link_builder(delegate.clone(), worktrees, picker);
+    delegate
+}
+
+fn assert_write_it_says(r: &Rig, id: &str, why: &str) {
+    let reply = r.inbox.decide(id, ActionId::Choice1, "mac").unwrap();
+    assert!(!reply.answered);
+    assert!(open_card(r, id));
+    assert_eq!(note_of(r, id), Some(why.to_string()));
+    let row = row_of(r, PRINT);
+    assert_eq!(row["state"], "proposed", "{row}");
+    assert_eq!(row["card"], json!(id));
+    assert_eq!(row["builder"]["state"], "failed");
+    let reply = r.inbox.decide(id, ActionId::Choice2, "mac").unwrap();
+    assert!(reply.answered);
+}
+
+#[test]
+fn write_it_with_no_tool_to_build_keeps_the_card_and_says_so() {
+    let r = rig("card-no-tool");
+    let delegate = no_build(&r, Arc::new(FakeWorktrees::default()), Arc::new(NoRoom));
+    let id = raised(&r);
+    assert_write_it_says(&r, &id, t::inbox::refused_no_tool());
+    assert!(delegate.seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn write_it_when_no_worktree_can_be_made_keeps_the_card_and_says_so() {
+    let r = rig("card-no-worktree");
+    let delegate = no_build(&r, Arc::new(NoWorktree), Arc::new(FakePool));
+    let id = raised(&r);
+    assert_write_it_says(&r, &id, &t::inbox::refused_worktree("project"));
+    assert!(delegate.seen.lock().unwrap().is_empty());
+}

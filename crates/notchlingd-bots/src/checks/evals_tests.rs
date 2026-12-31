@@ -550,6 +550,26 @@ fn run_it_refuses_a_changed_eval() {
 }
 
 #[test]
+fn not_now_closes_a_card_whose_run_was_refused() {
+    let r = rig("changed-not-now", true);
+    let run = ask(&r);
+    let card = card_id(&run);
+    std::fs::write(
+        r.dir.join("project").join(SUBJECT),
+        "Borrow whenever you like.",
+    )
+    .unwrap();
+    r.inbox.decide(&card, ActionId::Choice1, "mac").ok();
+    let reply = r.inbox.decide(&card, ActionId::Choice2, "mac").unwrap();
+    assert!(reply.answered);
+    assert_ne!(
+        r.inbox.own_item(&card).unwrap().state,
+        notchling_engine::inbox::State::Open
+    );
+    assert_eq!(run_row(&r, &run)["state"], "failed");
+}
+
+#[test]
 fn run_it_refuses_a_set_no_longer_approved() {
     let r = rig("unapproved-later", true);
     let run = ask(&r);

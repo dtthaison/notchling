@@ -170,10 +170,7 @@ impl Responder for CardAnswer {
         };
         let done = match action {
             ActionId::Choice1 => ops.start_job(&self.root, job, None).map(drop),
-            ActionId::Choice2 => ops
-                .decline_job(&self.root, job)
-                .map(drop)
-                .map_err(|e| for_card(e, t::inbox::refused_not_saved())),
+            ActionId::Choice2 => ops.dismiss_job(&self.root, job),
             _ => return false,
         };
         match done {
@@ -458,6 +455,21 @@ impl ChecksOps {
             clear_attempt(trees.as_ref(), &clone, builder);
         }
         Ok(row)
+    }
+
+    fn dismiss_job(&self, root: &str, job: &'static Job) -> Result<(), ApiError> {
+        let Err(error) = self.decline_job(root, job) else {
+            return Ok(());
+        };
+        let kept = self
+            .upgrade_jobs()
+            .ok()
+            .and_then(|jobs| jobs.get(root, &job.id));
+        match kept.map(|row| row.state) {
+            Some(JobState::Filled | JobState::Landed) => Ok(()),
+            Some(JobState::Running) => Err(for_card(error, t::inbox::refused_building())),
+            _ => Err(for_card(error, t::inbox::refused_not_saved())),
+        }
     }
 
     fn left_queue(&self, root: &str, job: &str) -> bool {

@@ -249,7 +249,6 @@ pub fn merge_fix(outcome: &mut Outcome, fix: &Outcome) {
         outcome.cost_usd = Some(outcome.cost_usd.unwrap_or(0.0) + cost);
     }
     outcome.warnings.extend(fix.warnings.iter().cloned());
-    outcome.limit_used_up |= fix.limit_used_up;
     if outcome.quiet_secs.is_none() {
         outcome.quiet_secs = fix.quiet_secs;
     }

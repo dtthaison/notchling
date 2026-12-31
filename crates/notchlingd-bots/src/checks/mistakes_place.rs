@@ -1,6 +1,7 @@
 use crate::checks_asks::offers::is_excluded_folder;
 use crate::checks_mistakes_build::local_clone;
 use crate::checks_ops::ChecksOps;
+use notchling_engine::inbox::State as CardState;
 use notchling_work::checks::ledger::{Ledger, Row, State};
 use notchling_work::checks::repo::{is_repo_key, repo_of};
 use std::path::Path;
@@ -23,6 +24,10 @@ fn in_job_folder(root: &Path) -> bool {
                 .iter()
                 .any(|above| above.starts_with(".claude"))
     })
+}
+
+fn gone_for_good(folder: &str) -> bool {
+    Path::new(folder).parent().is_some_and(Path::is_dir)
 }
 
 impl ChecksOps {
@@ -50,7 +55,23 @@ impl ChecksOps {
             .find_map(|local| self.buildable_clone(Path::new(&local)))
     }
 
-    pub(super) fn unpropose(&self, row: &Row) {
+    pub(super) fn give_up(&self, row: &Row) {
+        let inbox = self.gate.inbox.get();
+        let open = inbox
+            .zip(row.card.as_deref())
+            .and_then(|(inbox, card)| inbox.own_item(card))
+            .filter(|item| item.state == CardState::Open);
+        if let (Some(inbox), Some(item)) = (inbox, open) {
+            let folder = item.open.as_ref().and_then(|open| open["folder"].as_str());
+            if !gone_for_good(folder.unwrap_or(&row.project)) {
+                return;
+            }
+            inbox.withdraw(&item.id);
+        }
+        self.unpropose(row);
+    }
+
+    fn unpropose(&self, row: &Row) {
         let Some(ledger) = &self.mistakes.ledger else {
             return;
         };
@@ -69,13 +90,9 @@ impl ChecksOps {
 
     pub(super) fn withdraw_unbuildable(&self, ledger: &Ledger) {
         for row in ledger.rows(None) {
-            if row.state != State::Proposed || self.buildable_root(&row.project).is_some() {
-                continue;
+            if row.state == State::Proposed && self.buildable_root(&row.project).is_none() {
+                self.give_up(&row);
             }
-            if let (Some(inbox), Some(card)) = (self.gate.inbox.get(), row.card.as_deref()) {
-                inbox.withdraw(card);
-            }
-            self.unpropose(&row);
         }
     }
 }
