@@ -3,6 +3,9 @@ use notchling_locale as t;
 use notchling_work::checks::ledger::{BuildState, Builder, Ledger};
 use std::path::Path;
 
+#[path = "mistakes_place_tests.rs"]
+mod places;
+
 const PRINT: &str = "clippy:needless_borrow";
 
 fn hits(r: &Rig, project: &Path) -> Vec<Value> {
@@ -246,6 +249,28 @@ fn write_it_while_a_builder_is_at_work_says_so() {
     let reply = r.inbox.decide(&id, ActionId::Choice1, "mac").unwrap();
     assert!(!reply.answered);
     assert_eq!(note_of(&r, &id), Some(t::inbox::refused_building().into()));
+}
+
+#[test]
+fn write_it_at_the_builder_limit_names_the_limit() {
+    let r = rig("card-busy");
+    let (delegate, _) = builders(&r, 0);
+    let id = raised(&r);
+    let launcher = r.checks.mistakes.launcher.clone().unwrap();
+    let held: Vec<_> = (0..16)
+        .map(|_| {
+            let (hold, until) = std::sync::mpsc::channel::<()>();
+            let job = std::thread::spawn(move || {
+                let _ = until.recv_timeout(std::time::Duration::from_secs(20));
+            });
+            launcher.jobs.lock().unwrap().push(job);
+            hold
+        })
+        .collect();
+    assert_write_it_says(&r, &id, &t::inbox::refused_builders(16usize));
+    assert!(delegate.seen.lock().unwrap().is_empty());
+    drop(held);
+    wait(&r);
 }
 
 fn on_a_disk(r: &Rig) -> (PathBuf, PathBuf) {

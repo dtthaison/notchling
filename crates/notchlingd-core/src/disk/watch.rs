@@ -100,7 +100,9 @@ impl Responder for PausedButtons {
                     return false;
                 };
                 match cleaner.ask_for_user() {
-                    Ok(reply) if reply["free"] == true => self.why.refuse(words::clean_none()),
+                    Ok(reply) if reply["free"] == true => {
+                        self.why.refuse(words::clean_nothing_now())
+                    }
                     Ok(_) => self.why.refuse(inbox_words::disk_clean_asked()),
                     Err(_) => self.why.refuse(inbox_words::refused_clean()),
                 }
