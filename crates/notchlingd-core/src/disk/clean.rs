@@ -229,10 +229,13 @@ impl CleanButton {
 impl Responder for CleanButton {
     fn answered(&self, _item: &Item, action: ActionId) -> bool {
         match action {
-            ActionId::Discard => self.why.done_or(
-                self.cleaner.ask_for_user().is_ok(),
-                notchling_locale::inbox::refused_clean(),
-            ),
+            ActionId::Discard => match self.cleaner.ask_for_user() {
+                Ok(reply) if reply["free"] == true => {
+                    self.why.refuse(notchling_locale::disk::clean_none())
+                }
+                Ok(_) => true,
+                Err(_) => self.why.refuse(notchling_locale::inbox::refused_clean()),
+            },
             ActionId::Done => true,
             _ => false,
         }
