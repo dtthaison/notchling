@@ -2267,6 +2267,12 @@ pub mod words {
             DAEMON_RESTARTING.get()
         }
 
+        pub const DAEMON_SLOW: Text = Text(0x7182b80c);
+
+        pub fn daemon_slow() -> &'static str {
+            DAEMON_SLOW.get()
+        }
+
         pub fn daemon_held_program(program: &str, pid: &str) -> String {
             crate::format(Text(0xe0adb633), &[Arg::Str(program), Arg::Str(pid)])
         }
@@ -6098,6 +6104,7 @@ pub(super) const MODULE: Module = Module {
         ("chat-daemon-busy", Body::Plain("Notchling is busy. Try again.")),
         ("chat-daemon-reconnecting", Body::Plain("Reconnecting to Notchling…")),
         ("chat-daemon-restarting", Body::Plain("Notchling is restarting its background service…")),
+        ("chat-daemon-slow", Body::Plain("Notchling is slow to answer…")),
         ("chat-daemon-held-program", Body::Parts(&[Part::Str(0), Part::Lit(" (process "), Part::Str(1), Part::Lit(") is running as Notchling's daemon and isn't trusted. Quit that process, then open Notchling again.")])),
         ("chat-daemon-held-unnamed", Body::Parts(&[Part::Lit("A process that can't be identified (process "), Part::Str(0), Part::Lit(") holds Notchling's daemon socket. Quit that process, then open Notchling again.")])),
         ("chat-daemon-held-other-user", Body::Parts(&[Part::Lit("Another user's process (process "), Part::Str(0), Part::Lit(") holds Notchling's daemon socket. Log that user out or restart this Mac, then open Notchling again.")])),

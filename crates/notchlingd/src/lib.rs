@@ -162,8 +162,10 @@ mod whats_new_cli_tests;
 use cli::Command;
 pub use layout::LOG_NAME;
 use layout::{client_layout, with_env_layout, Layout};
+use notchling_local_api::restarts::Restarts;
 use std::ffi::OsStr;
 use std::path::Path;
+use std::time::{Duration, Instant};
 pub fn link_work() {
     notchling_engine::delegate::miss_hook::link(notchling_work::delegate_ledger::mistakes::note);
 }
@@ -257,15 +259,43 @@ fn run_daemon(socket: Option<&Path>) -> i32 {
         return 1;
     };
     signals::install();
+    let began = Instant::now();
+    let beside = layout.socket.clone();
     let ran = daemon::run(layout, daemon_options(), &signals::stop_requested);
     if let Err(e) = &ran {
         eprintln!("notchling: {e}");
     }
     let service = std::env::var_os("XPC_SERVICE_NAME");
-    match ending(&ran, service.as_deref(), signals::stop_requested()) {
+    let ends = || ending(&ran, service.as_deref(), signals::stop_requested());
+    if matches!(ran, Err(daemon::DaemonError::HeardNobody(_))) && ends() == Ending::Crash {
+        let clocks = Clocks {
+            now: &log_bus::wall_ms,
+            up: &|| began.elapsed(),
+            asked: &signals::stop_requested,
+            rest: &|| std::thread::sleep(REST),
+        };
+        rest_until_it_may_end(&mut Restarts::beside(&beside), &clocks);
+    }
+    match ends() {
         Ending::Exit(code) => code,
         Ending::Crash => std::process::abort(),
     }
+}
+
+struct Clocks<'a> {
+    now: &'a dyn Fn() -> i64,
+    up: &'a dyn Fn() -> Duration,
+    asked: &'a dyn Fn() -> bool,
+    rest: &'a dyn Fn(),
+}
+
+const REST: Duration = Duration::from_millis(500);
+
+fn rest_until_it_may_end(restarts: &mut Restarts, clocks: &Clocks) {
+    while !(clocks.asked)() && !restarts.may_end((clocks.now)(), (clocks.up)()) {
+        (clocks.rest)();
+    }
+    restarts.ended();
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -275,12 +305,12 @@ enum Ending {
 }
 
 fn ending(ran: &Result<(), daemon::DaemonError>, service: Option<&OsStr>, asked: bool) -> Ending {
+    use daemon::DaemonError::{AlreadyRunning, HeardNobody, Io, ServedNobody};
+    let launchd = service == Some(OsStr::new(service::LABEL));
     match ran {
-        Ok(()) | Err(daemon::DaemonError::AlreadyRunning(_)) => Ending::Exit(0),
-        Err(daemon::DaemonError::ServedNobody) if asked => Ending::Exit(0),
-        Err(daemon::DaemonError::ServedNobody) if service == Some(OsStr::new(service::LABEL)) => {
-            Ending::Crash
-        }
-        Err(_) => Ending::Exit(1),
+        Ok(()) | Err(AlreadyRunning(_)) => Ending::Exit(0),
+        Err(ServedNobody | HeardNobody(_)) if asked => Ending::Exit(0),
+        Err(ServedNobody | HeardNobody(_)) if launchd => Ending::Crash,
+        Err(ServedNobody | HeardNobody(_) | Io(_)) => Ending::Exit(1),
     }
 }

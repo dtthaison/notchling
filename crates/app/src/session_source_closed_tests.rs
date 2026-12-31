@@ -243,8 +243,7 @@ fn a_daemon_that_ended_itself_is_followed_by_a_new_one_at_once_and_only_once() {
     assert_eq!(starts(), 3, "one start for each end");
 }
 
-#[test]
-fn a_start_that_came_while_the_old_daemon_was_still_ending_is_tried_again_soon() {
+fn tried_again_after(error: fn() -> ClientError) {
     let scratch = Scratch::new("ss-busy");
     let socket = scratch.path().join(SOCKET_NAME);
     let held: Arc<Mutex<Vec<ServerHandle>>> = Arc::new(Mutex::new(Vec::new()));
@@ -253,8 +252,7 @@ fn a_start_that_came_while_the_old_daemon_was_still_ending_is_tried_again_soon()
         let (held, asked) = (held.clone(), asked.clone());
         Arc::new(move |socket: &Path| {
             if asked.fetch_add(1, Ordering::SeqCst) == 1 {
-                let still = std::io::Error::other("the daemon exited at once");
-                return Err(ClientError::Io(still));
+                return Err(error());
             }
             held.lock().unwrap().push(serve(socket));
             Ok(Started::Spawned)
@@ -279,4 +277,14 @@ fn a_start_that_came_while_the_old_daemon_was_still_ending_is_tried_again_soon()
     });
     wait_for(&source, "the next daemon", |v| v.link == Link::Daemon);
     assert_eq!(asked.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn a_start_that_came_while_the_old_daemon_was_still_ending_is_tried_again_soon() {
+    tried_again_after(|| ClientError::Io(std::io::Error::other("the daemon exited at once")));
+}
+
+#[test]
+fn a_start_that_timed_out_is_tried_again_soon() {
+    tried_again_after(|| ClientError::Timeout);
 }

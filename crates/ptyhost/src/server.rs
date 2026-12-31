@@ -2,6 +2,7 @@ use crate::client::HostClient;
 use crate::host::{HostEvent, SessionHost};
 use crate::wire::{self, int, Frame, FrameReader, SessionId};
 use crate::HostError;
+use notchling_platform::waiting::{waits_by_poll, Born, Breaks, Waiting};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
@@ -15,6 +16,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 pub const PROTOCOL_VERSION: i64 = 1;
+const STEP: Duration = Duration::from_secs(1);
 
 pub type Authorize = Arc<dyn Fn(u32) -> bool + Send + Sync>;
 
@@ -44,6 +46,7 @@ pub struct HostServer {
     host: Arc<SessionHost>,
     socket_path: PathBuf,
     authorize: Authorize,
+    breaks: Arc<Breaks>,
     connections: Arc<Mutex<Connections>>,
     listener: Mutex<Option<RunningListener>>,
     next: AtomicU64,
@@ -56,10 +59,24 @@ impl HostServer {
         socket_path: &Path,
         authorize: Authorize,
     ) -> Arc<HostServer> {
+        let breaks = Breaks::new(|broke| {
+            let (count, error) = (broke.count, broke.os_error.unwrap_or_default());
+            eprintln!("hostd: the system broke {count} connection(s), error {error}");
+        });
+        HostServer::telling(host, socket_path, authorize, breaks)
+    }
+
+    pub fn telling(
+        host: Arc<SessionHost>,
+        socket_path: &Path,
+        authorize: Authorize,
+        breaks: Arc<Breaks>,
+    ) -> Arc<HostServer> {
         let server = Arc::new_cyclic(|this: &Weak<HostServer>| HostServer {
             host: host.clone(),
             socket_path: socket_path.to_path_buf(),
             authorize,
+            breaks,
             connections: Arc::default(),
             listener: Mutex::new(None),
             next: AtomicU64::new(1),
@@ -177,10 +194,14 @@ impl HostServer {
             let _ = stream.shutdown(std::net::Shutdown::Both);
             return;
         }
-        let _ = stream.set_nonblocking(false);
-        let Ok(writer) = stream.try_clone() else {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
-            return;
+        let both = waits_by_poll(&stream).and_then(|()| stream.try_clone());
+        let writer = match both {
+            Ok(writer) => self.waiting(writer),
+            Err(error) => {
+                self.breaks.note(&error);
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+                return;
+            }
         };
         let key = self.next.fetch_add(1, Ordering::SeqCst);
         let connection = Arc::new(Connection {
@@ -188,6 +209,7 @@ impl HostServer {
             writer: Mutex::new(writer),
             listeners: Mutex::new(HashMap::new()),
             closed: AtomicBool::new(false),
+            unwritable: AtomicBool::new(false),
             on_close: Mutex::new(None),
         });
         let connections = Arc::downgrade(&self.connections);
@@ -208,7 +230,13 @@ impl HostServer {
             connection.close();
             return;
         }
+        let stream = self.waiting(stream);
         std::thread::spawn(move || connection.read_loop(stream));
+    }
+
+    fn waiting(&self, stream: UnixStream) -> Waiting<UnixStream> {
+        let born = Born::of(&stream);
+        Waiting::new(stream, born, STEP, STEP).telling(self.breaks.clone())
     }
 }
 
@@ -257,7 +285,10 @@ fn accept_loop(server: &Weak<HostServer>, listener: &UnixListener, wake: &UnixSt
                     server.accepted(stream);
                 }
                 Err(error) if retry_accept(&error) => continue,
-                Err(_) => break,
+                Err(error) => {
+                    server.breaks.note(&error);
+                    break;
+                }
             }
         }
     }
@@ -350,19 +381,45 @@ type OnClose = Box<dyn FnOnce() + Send>;
 
 struct Connection {
     host: Arc<SessionHost>,
-    writer: Mutex<UnixStream>,
+    writer: Mutex<Waiting<UnixStream>>,
     listeners: Mutex<HashMap<SessionId, u64>>,
     closed: AtomicBool,
+    unwritable: AtomicBool,
     on_close: Mutex<Option<OnClose>>,
 }
 
+fn shut(stream: &Waiting<UnixStream>) {
+    if stream.is_ours() {
+        let _ = stream.stream().shutdown(std::net::Shutdown::Both);
+    }
+}
+
+fn not_yet(error: &io::Error) -> bool {
+    use std::io::ErrorKind::{Interrupted, WouldBlock};
+    matches!(error.kind(), Interrupted | WouldBlock)
+}
+
 impl Connection {
+    fn is_over(&self) -> bool {
+        self.closed.load(Ordering::SeqCst) || self.unwritable.load(Ordering::SeqCst)
+    }
+
     fn send(&self, bytes: &[u8]) {
-        if self.closed.load(Ordering::SeqCst) {
+        if self.is_over() {
             return;
         }
         let mut writer = self.writer.lock().unwrap_or_else(|p| p.into_inner());
-        let _ = writer.write_all(bytes);
+        let mut rest = bytes;
+        while !rest.is_empty() && !self.is_over() {
+            match writer.write(rest) {
+                Ok(count) if count > 0 => rest = &rest[count..],
+                Err(error) if not_yet(&error) => {}
+                _ => {
+                    self.unwritable.store(true, Ordering::SeqCst);
+                    shut(&writer);
+                }
+            }
+        }
     }
 
     fn close(&self) {
@@ -382,7 +439,7 @@ impl Connection {
         }
         {
             let writer = self.writer.lock().unwrap_or_else(|p| p.into_inner());
-            let _ = writer.shutdown(std::net::Shutdown::Both);
+            shut(&writer);
         }
         let on_close = self
             .on_close
@@ -394,11 +451,12 @@ impl Connection {
         }
     }
 
-    fn read_loop(self: Arc<Self>, mut stream: UnixStream) {
+    fn read_loop(self: Arc<Self>, mut stream: Waiting<UnixStream>) {
         let mut reader = FrameReader::new();
         let mut buffer = vec![0u8; 65536];
-        loop {
+        while !self.is_over() {
             let count = match stream.read(&mut buffer) {
+                Err(error) if not_yet(&error) => continue,
                 Ok(0) | Err(_) => break,
                 Ok(n) => n,
             };

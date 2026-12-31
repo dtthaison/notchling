@@ -14,9 +14,9 @@ use std::time::{Duration, Instant};
 const CHILD: &str = "NL_LOST_DESCRIPTORS_CHILD";
 const TEST: &str =
     "lost_descriptors::a_daemon_that_loses_its_connections_ends_itself_three_times_at_most";
-const LONG: Duration = Duration::from_secs(20);
+pub const LONG: Duration = Duration::from_secs(20);
 
-struct Root(PathBuf);
+pub struct Root(pub PathBuf);
 
 impl Drop for Root {
     fn drop(&mut self) {
@@ -75,11 +75,11 @@ fn client(socket: &Path) -> Option<Client> {
     Client::connect_with(socket, ClientKind::Cli, "0.1.0", &options).ok()
 }
 
-fn answered(socket: &Path) -> bool {
+pub fn answered(socket: &Path) -> bool {
     client(socket).is_some_and(|mut c| c.status().is_ok())
 }
 
-fn within(wait: Duration, done: impl Fn() -> bool) -> bool {
+pub fn within(wait: Duration, done: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + wait;
     while Instant::now() < deadline {
         if done() {

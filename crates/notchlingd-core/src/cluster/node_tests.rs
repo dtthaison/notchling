@@ -31,6 +31,23 @@ fn two_nodes_link_and_see_each_other() {
 }
 
 #[test]
+fn links_the_system_broke_are_in_the_audit_once_a_minute() {
+    let net = MemNet::new();
+    let (a, _b) = pair(&net, Opts::named("home"), Opts::named("worker"));
+    let breaks = a.transport.breaks.lock().unwrap().clone().unwrap();
+    for _ in 0..3 {
+        breaks.note(&std::io::Error::from_raw_os_error(9));
+    }
+    let told = crate::event_assert::of(&a.sink, "link.broken");
+    let field = |name| crate::event_assert::text(&told[0], name);
+    assert_eq!(told.len(), 1);
+    assert_eq!(field("with").as_deref(), Some("machine"));
+    assert_eq!(field("count").as_deref(), Some("1"));
+    assert_eq!(field("os_error").as_deref(), Some("9"));
+    assert_eq!(told[0].outcome.name(), "failed");
+}
+
+#[test]
 fn status_without_cluster_is_null() {
     let net = MemNet::new();
     let n = node(&net, Opts::named("alone"));

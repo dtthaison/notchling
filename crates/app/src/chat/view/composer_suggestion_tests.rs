@@ -1,19 +1,23 @@
 use std::path::Path;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use gpui::{px, size, TestAppContext};
 use notchling_engine::sessions::AgentGroup;
+use notchling_local_api::ClientError;
+use serde_json::{json, Value};
 
 use super::super::ChatView;
 use crate::acting::Acting;
-use crate::actions::Actions;
+use crate::actions::{Actions, Transport};
 use crate::chat::data::DataRoot;
 use crate::chat::loader::Loader;
 use crate::chat::outgoing::Outgoing;
 use crate::chat::prompts::Preview;
 use crate::chat::send_gate::Job;
 use crate::mac::shell::AppActions;
+use crate::session_source::SessionSource;
 
 fn allow_acting(cx: &mut TestAppContext) {
     let actions = Arc::new(Actions::fixed(Acting::On));
@@ -203,5 +207,41 @@ fn a_restarting_daemon_leaves_the_text_in_the_box(cx: &mut TestAppContext) {
         assert_eq!(view.tools.draft(&id), "keep these words");
         assert_eq!(view.tools.editor.read(cx).text(), "keep these words");
         assert!(!view.sending_here());
+    });
+}
+
+#[derive(Default)]
+struct AnswersOnce(AtomicBool);
+
+impl Transport for AnswersOnce {
+    fn call(&self, _: &str, _: Value) -> Result<Value, ClientError> {
+        match self.0.swap(true, Ordering::SeqCst) {
+            true => Err(ClientError::Timeout),
+            false => Ok(json!({"acting": true})),
+        }
+    }
+}
+
+#[gpui::test]
+fn a_slow_daemon_keeps_the_box_on_and_the_line_says_so(cx: &mut TestAppContext) {
+    let actions = Arc::new(Actions::over(Box::new(AnswersOnce::default())));
+    actions.refresh();
+    let asked = actions.clone();
+    cx.update(|cx| cx.set_global(AppActions(asked)));
+    let chat = open(cx);
+    chat.update(cx, |view, cx| {
+        with_suggestion(view);
+        view.source = Arc::new(SessionSource::attached());
+        let session = view.selected_session().cloned().expect("a session");
+        let slow = "Notchling is slow to answer…";
+        for calls in 0..5 {
+            let control = view.control_for(&session, cx);
+            assert!(control.enabled, "after {calls} slow calls");
+            let said = view.slow_note(control, cx);
+            assert_eq!(said, (calls >= 3).then_some(slow));
+            view.tick(cx);
+            assert_eq!(view.acting_shown, (Acting::On, calls >= 3));
+            actions.refresh();
+        }
     });
 }

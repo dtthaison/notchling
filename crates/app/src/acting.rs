@@ -150,6 +150,24 @@ pub(crate) fn is_busy(error: &ClientError) -> bool {
     }
 }
 
+pub(crate) fn is_closed(error: &ClientError) -> bool {
+    match error {
+        ClientError::Closed => true,
+        ClientError::Io(e) => matches!(
+            e.kind(),
+            io::ErrorKind::BrokenPipe
+                | io::ErrorKind::ConnectionAborted
+                | io::ErrorKind::ConnectionReset
+                | io::ErrorKind::UnexpectedEof
+        ),
+        _ => false,
+    }
+}
+
+pub(crate) fn is_refused(error: &ClientError) -> bool {
+    matches!(error, ClientError::NotRunning(e) if e.kind() == io::ErrorKind::ConnectionRefused)
+}
+
 pub fn failure_message(error: ClientError) -> String {
     match error {
         ClientError::Api(api) => api.message,

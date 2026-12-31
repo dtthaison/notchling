@@ -1,4 +1,4 @@
-use crate::link::{await_ack, handshake, send_ack, start, Open};
+use crate::link::{await_ack, handshake, line, send_ack, start, Open};
 use crate::tls::SERVER_NAME;
 use crate::{allowed, client_config, server_config, Conn, Error, Identity, LinkEvents, Listener};
 use crate::{Pins, Transport};
@@ -79,7 +79,7 @@ impl Transport for TcpTls {
             }
             let mut stream =
                 match TcpStream::connect_timeout(&SocketAddr::new(ip, port), CONNECT_WAIT) {
-                    Ok(stream) => stream,
+                    Ok(stream) => line(stream, events.as_ref())?,
                     Err(e) => {
                         last = Error::Io(e);
                         continue;
@@ -170,7 +170,10 @@ impl Accept {
                     std::thread::sleep(ACCEPT_POLL);
                     continue;
                 }
-                Err(_) => {
+                Err(e) => {
+                    if let Some(breaks) = self.events.breaks() {
+                        breaks.note(&e);
+                    }
                     std::thread::sleep(ACCEPT_POLL * 4);
                     continue;
                 }
@@ -196,12 +199,12 @@ impl Accept {
 }
 
 fn serve_one(
-    mut stream: TcpStream,
+    stream: TcpStream,
     config: Arc<rustls::ServerConfig>,
     pins: Pins,
     events: Arc<dyn LinkEvents>,
 ) -> Result<(), Error> {
-    stream.set_nonblocking(false)?;
+    let mut stream = line(stream, events.as_ref())?;
     let mut conn: rustls::Connection = rustls::ServerConnection::new(config)?.into();
     let peer_fp = handshake(&mut conn, &mut stream)?;
     let Some(slot) = pins.admit(&peer_fp) else {

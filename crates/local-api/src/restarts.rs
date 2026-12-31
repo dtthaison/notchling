@@ -11,21 +11,25 @@ const TRY_AGAIN_MS: i64 = 5_000;
 
 pub struct Restarts {
     file: PathBuf,
+    at_start: Vec<i64>,
     held: Option<(i64, i64)>,
-    unwritten: Option<Vec<i64>>,
+    unwritten: Option<i64>,
 }
 
 fn file_beside(socket: &Path) -> PathBuf {
     socket.with_file_name(NAME)
 }
 
-fn read(file: &Path) -> Vec<i64> {
-    let text = std::fs::read(file).unwrap_or_default();
-    serde_json::from_slice(&text).unwrap_or_default()
+fn read(file: &Path) -> io::Result<Vec<i64>> {
+    match std::fs::read(file) {
+        Ok(text) => Ok(serde_json::from_slice(&text).unwrap_or_default()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
+    }
 }
 
 pub fn last_end(socket: &Path) -> Option<i64> {
-    read(&file_beside(socket)).into_iter().max()
+    read(&file_beside(socket)).ok()?.into_iter().max()
 }
 
 fn recent(ends: Vec<i64>, now: i64) -> Vec<i64> {
@@ -44,11 +48,17 @@ fn out_of_descriptors(error: &notchling_platform::Error) -> bool {
 
 impl Restarts {
     pub fn beside(socket: &Path) -> Restarts {
+        let file = file_beside(socket);
         Restarts {
-            file: file_beside(socket),
+            at_start: read(&file).unwrap_or_default(),
+            file,
             held: None,
             unwritten: None,
         }
+    }
+
+    fn known(&self, now: i64) -> Vec<i64> {
+        recent(read(&self.file).unwrap_or(self.at_start.clone()), now)
     }
 
     pub fn may_end(&mut self, now: i64, up: Duration) -> bool {
@@ -59,7 +69,7 @@ impl Restarts {
             return false;
         }
         self.held = None;
-        let mut ends = recent(read(&self.file), now);
+        let mut ends = self.known(now);
         if ends.len() >= MOST {
             let oldest = ends.iter().min().copied().unwrap_or(now);
             self.held = Some((now, oldest.saturating_add(WITHIN_MS)));
@@ -70,7 +80,7 @@ impl Restarts {
             return true;
         };
         if up >= ALONE || out_of_descriptors(&e) {
-            self.unwritten = Some(ends);
+            self.unwritten = Some(now);
             return true;
         }
         self.held = Some((now, now.saturating_add(TRY_AGAIN_MS)));
@@ -78,7 +88,9 @@ impl Restarts {
     }
 
     pub fn ended(&mut self) {
-        if let Some(ends) = self.unwritten.take() {
+        if let Some(at) = self.unwritten.take() {
+            let mut ends = self.known(at);
+            ends.push(at);
             let _ = self.write(&ends);
         }
     }
@@ -154,6 +166,87 @@ mod tests {
         std::fs::write(dir.0.join(NAME), b"[1, ").unwrap();
         assert!(ends(&dir, NOW));
         assert_eq!(std::fs::read(dir.0.join(NAME)).unwrap(), b"[1800000000000]");
+    }
+
+    #[cfg(unix)]
+    const CHILD: &str = "NL_RESTARTS_CHILD";
+
+    #[cfg(unix)]
+    fn in_its_own_process(test: &str) -> bool {
+        if std::env::var_os(CHILD).is_some() {
+            return false;
+        }
+        let done = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("restarts::tests::{test}")])
+            .args(["--nocapture", "--test-threads=1"])
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
+        assert!(done.success(), "{test}: {done:?}");
+        true
+    }
+
+    #[cfg(unix)]
+    fn out_of_its_own() -> Vec<std::fs::File> {
+        let few = libc::rlimit {
+            rlim_cur: 64,
+            rlim_max: 64,
+        };
+        assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &few) }, 0);
+        let me = std::env::current_exe().unwrap();
+        let mut held = Vec::new();
+        loop {
+            match std::fs::File::open(&me) {
+                Ok(file) => held.push(file),
+                Err(e) => {
+                    assert_eq!(e.raw_os_error(), Some(libc::EMFILE));
+                    return held;
+                }
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    fn kept(dir: &Dir) -> Vec<i64> {
+        serde_json::from_slice(&std::fs::read(dir.0.join(NAME)).unwrap()).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_daemon_out_of_descriptors_still_counts_the_ends_before_it() {
+        if in_its_own_process("a_daemon_out_of_descriptors_still_counts_the_ends_before_it") {
+            return;
+        }
+        let dir = Dir::new("leak");
+        for n in 0..3 {
+            let mut leaking = Restarts::beside(&dir.socket());
+            let held = out_of_its_own();
+            assert!(leaking.may_end(NOW + n, SOON), "end {n}");
+            drop(held);
+            leaking.ended();
+            assert_eq!(kept(&dir).len() as i64, n + 1, "none is written over");
+        }
+        let mut fourth = Restarts::beside(&dir.socket());
+        let held = out_of_its_own();
+        assert!(!fourth.may_end(NOW + 4, SOON), "the limit holds unread too");
+        drop(held);
+        fourth.ended();
+        assert_eq!(kept(&dir), [NOW, NOW + 1, NOW + 2]);
+    }
+
+    #[test]
+    fn an_end_told_late_is_added_to_what_the_file_says_by_then() {
+        let dir = Dir::new("late");
+        let missing = dir.0.join("missing");
+        let mut late = Restarts::beside(&missing.join("a.sock"));
+        assert!(late.may_end(NOW + 2, ALONE));
+        std::fs::create_dir_all(&missing).unwrap();
+        let before = serde_json::to_vec(&[NOW, NOW + 1]).unwrap();
+        std::fs::write(missing.join(NAME), before).unwrap();
+        late.ended();
+        let now: Vec<i64> =
+            serde_json::from_slice(&std::fs::read(missing.join(NAME)).unwrap()).unwrap();
+        assert_eq!(now, [NOW, NOW + 1, NOW + 2]);
     }
 
     #[test]

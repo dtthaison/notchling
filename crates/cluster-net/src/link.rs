@@ -1,6 +1,7 @@
 use crate::frame::{LineReader, Outbox, MAX_LINE, OUTBOX};
 use crate::pin::Admit;
 use crate::{fingerprint, Error};
+use notchling_platform::waiting::{waits_by_poll, Born, Breaks, Waiting};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -10,6 +11,7 @@ use std::time::{Duration, Instant};
 
 pub const HANDSHAKE: Duration = Duration::from_secs(10);
 pub const WRITE_WAIT: Duration = Duration::from_secs(10);
+const HANDSHAKE_POLL: Duration = Duration::from_millis(200);
 const POLL: Duration = Duration::from_millis(20);
 const ACK: &[u8] = b"\n";
 
@@ -23,6 +25,10 @@ pub trait LinkEvents: Send + Sync {
     fn opened(&self, conn: Arc<dyn Conn>);
     fn line(&self, peer_fp: &str, line: Vec<u8>);
     fn closed(&self, peer_fp: &str, conn_id: u64);
+
+    fn breaks(&self) -> Option<Arc<Breaks>> {
+        None
+    }
 }
 
 pub trait Conn: Send + Sync {
@@ -120,17 +126,30 @@ impl Conn for TlsConn {
     }
 }
 
+pub(crate) type Line = Waiting<TcpStream>;
+
+pub(crate) fn line(stream: TcpStream, events: &dyn LinkEvents) -> std::io::Result<Line> {
+    let breaks = events.breaks();
+    if let Err(e) = waits_by_poll(&stream) {
+        if let Some(breaks) = &breaks {
+            breaks.note(&e);
+        }
+        return Err(e);
+    }
+    let born = Born::of(&stream);
+    let line = Waiting::new(stream, born, HANDSHAKE_POLL, WRITE_WAIT);
+    Ok(match breaks {
+        Some(breaks) => line.telling(breaks),
+        None => line,
+    })
+}
+
 fn timed_out(e: &std::io::Error) -> bool {
     matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
 }
 
-pub(crate) fn handshake(
-    conn: &mut rustls::Connection,
-    stream: &mut TcpStream,
-) -> Result<String, Error> {
+pub(crate) fn handshake(conn: &mut rustls::Connection, stream: &mut Line) -> Result<String, Error> {
     let deadline = Instant::now() + HANDSHAKE;
-    stream.set_read_timeout(Some(Duration::from_millis(200)))?;
-    stream.set_write_timeout(Some(WRITE_WAIT))?;
     while conn.is_handshaking() {
         if Instant::now() > deadline {
             return Err(Error::Tls("the handshake took too long".into()));
@@ -148,7 +167,7 @@ pub(crate) fn handshake(
     Ok(fingerprint(peer.as_ref()))
 }
 
-fn flush(conn: &mut rustls::Connection, stream: &mut TcpStream) -> Result<(), Error> {
+fn flush(conn: &mut rustls::Connection, stream: &mut Line) -> Result<(), Error> {
     while conn.wants_write() {
         conn.write_tls(stream)?;
     }
@@ -157,7 +176,7 @@ fn flush(conn: &mut rustls::Connection, stream: &mut TcpStream) -> Result<(), Er
 
 fn read_some(
     conn: &mut rustls::Connection,
-    stream: &mut TcpStream,
+    stream: &mut Line,
     plain: &mut Vec<u8>,
 ) -> Result<bool, Error> {
     match conn.read_tls(stream) {
@@ -186,14 +205,14 @@ fn read_some(
     Ok(true)
 }
 
-pub(crate) fn send_ack(conn: &mut rustls::Connection, stream: &mut TcpStream) -> Result<(), Error> {
+pub(crate) fn send_ack(conn: &mut rustls::Connection, stream: &mut Line) -> Result<(), Error> {
     conn.writer().write_all(ACK)?;
     flush(conn, stream)
 }
 
 pub(crate) fn await_ack(
     conn: &mut rustls::Connection,
-    stream: &mut TcpStream,
+    stream: &mut Line,
 ) -> Result<Vec<u8>, Error> {
     let deadline = Instant::now() + HANDSHAKE;
     let mut plain = Vec::new();
@@ -210,7 +229,7 @@ pub(crate) fn await_ack(
 
 pub(crate) struct Open {
     pub conn: rustls::Connection,
-    pub stream: TcpStream,
+    pub stream: Line,
     pub peer_fp: String,
     pub first: Vec<u8>,
     pub slot: Option<Admit>,
@@ -253,7 +272,7 @@ pub(crate) fn start(
 
 fn serve(
     mut conn: rustls::Connection,
-    mut stream: TcpStream,
+    mut stream: Line,
     first: Vec<u8>,
     rx: Receiver<Vec<u8>>,
     closed: &AtomicBool,
@@ -261,9 +280,7 @@ fn serve(
     peer: &str,
 ) {
     conn.set_buffer_limit(None);
-    if stream.set_read_timeout(Some(POLL)).is_err() {
-        return;
-    }
+    stream.read_within(POLL);
     let mut reader = LineReader::new(MAX_LINE);
     let mut plain = first;
     while let Ok(lines) = reader.push(&plain) {
@@ -295,8 +312,10 @@ fn serve(
     finish(&mut conn, &mut stream);
 }
 
-fn finish(conn: &mut rustls::Connection, stream: &mut TcpStream) {
+fn finish(conn: &mut rustls::Connection, stream: &mut Line) {
     conn.send_close_notify();
     let _ = flush(conn, stream);
-    let _ = stream.shutdown(Shutdown::Both);
+    if stream.is_ours() {
+        let _ = stream.stream().shutdown(Shutdown::Both);
+    }
 }

@@ -268,6 +268,37 @@ fn a_number_that_went_to_someone_else_is_left_alone() {
 }
 
 #[test]
+fn a_reply_never_goes_to_the_client_that_got_its_number() {
+    if in_its_own_process("a_reply_never_goes_to_the_client_that_got_its_number") {
+        return;
+    }
+    let run = start();
+    let mut first = run.greeted();
+    let number = run.only_descriptor();
+    let mut second = run.greeted();
+    let other = accepted(&run.socket).into_iter().find(|n| *n != number);
+    first
+        .write_all(b"{\"id\":2,\"op\":\"busy\",\"args\":{\"for\":\"first\"}}\n")
+        .unwrap();
+    until("the handler runs", || {
+        run.handler.entered.load(Ordering::SeqCst)
+    });
+    assert_eq!(unsafe { libc::dup2(other.unwrap(), number) }, number);
+    run.handler.let_go.store(true, Ordering::SeqCst);
+    until("the first connection ends", || {
+        run.handle.connections() == 1
+    });
+    second
+        .write_all(b"{\"id\":7,\"op\":\"echo\",\"args\":{\"for\":\"second\"}}\n")
+        .unwrap();
+    let mut some = [0u8; 256];
+    let got = second.read(&mut some).unwrap();
+    let said = String::from_utf8_lossy(&some[..got]).into_owned();
+    assert_eq!(said, "{\"id\":7,\"ok\":{\"for\":\"second\"}}\n");
+    assert_eq!(run.unserved(), 1);
+}
+
+#[test]
 fn a_client_that_leaves_in_every_way_never_reads_as_a_lost_descriptor() {
     let run = start();
     for round in 0..60 {

@@ -23,7 +23,6 @@ pub mod tier;
 mod trace;
 pub mod transport;
 mod unserved;
-mod waiting;
 pub mod wire;
 
 #[cfg(test)]

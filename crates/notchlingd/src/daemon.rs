@@ -73,6 +73,7 @@ impl From<(u16, u16)> for BridgeListen {
 pub enum DaemonError {
     AlreadyRunning(PathBuf),
     ServedNobody,
+    HeardNobody(io::Error),
     Io(io::Error),
 }
 
@@ -84,6 +85,12 @@ impl std::fmt::Display for DaemonError {
             }
             DaemonError::ServedNobody => {
                 write!(f, "the daemon closed every connection it got, so it ends")
+            }
+            DaemonError::HeardNobody(e) => {
+                write!(
+                    f,
+                    "the daemon lost the socket it listens on ({e}), so it ends"
+                )
             }
             DaemonError::Io(e) => write!(f, "{e}"),
         }
@@ -514,8 +521,8 @@ pub fn run(
     wired.close();
     handle.shutdown();
     let served = match thread.join() {
-        Ok(result) => result.map_err(DaemonError::Io),
-        Err(_) => Err(DaemonError::Io(io::Error::other(
+        Ok(result) => result.map_err(DaemonError::HeardNobody),
+        Err(_) => Err(DaemonError::HeardNobody(io::Error::other(
             "the server thread panicked",
         ))),
     };

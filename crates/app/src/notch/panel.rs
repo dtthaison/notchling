@@ -25,7 +25,7 @@ use crate::actions::Actions;
 use crate::mac::capture::ns_view;
 use crate::mac::native_spin::draw_now;
 use crate::mac::shell::AppInbox;
-use crate::session_source::{Link, SessionSource};
+use crate::session_source::SessionSource;
 use crate::tools::live::ToolLive;
 use crate::tools::requests::{agy_conversation, parse_conversation};
 
@@ -244,10 +244,7 @@ async fn poll_forever(this: WeakEntity<NotchView>, cx: &mut AsyncApp) {
     loop {
         polls = polls.wrapping_add(1);
         let asking = this.update(cx, |view, _| {
-            let attached = view
-                .sessions
-                .as_ref()
-                .is_some_and(|s| s.view().link == Link::Daemon);
+            let attached = view.sessions.as_ref().is_some_and(|s| s.link().attached());
             let fresh = attached && !was_attached;
             was_attached = attached;
             let due = fresh || polls % ACTING_EVERY == 1 || view.actions.asks_again();

@@ -5,37 +5,65 @@ use notchling_local_api::restarts::last_end;
 use notchling_local_api::{ClientError, Started};
 
 use super::{now_ms, Backoff, Link, Shared, SourceConfig};
+use crate::acting::{is_busy, is_closed};
 
 const JUST_ENDED_MS: i64 = 60_000;
 
 #[derive(Default)]
 pub(super) struct Recovery {
     last_start: Option<Instant>,
+    closed_at: Option<Instant>,
     closed_since: Option<Instant>,
-    closed: u32,
+    closing: bool,
     answered_end: Option<i64>,
     starting_after: Option<i64>,
 }
 
 impl Recovery {
-    pub(super) fn served(&mut self) {
+    pub(super) fn reached(&mut self) {
         self.closed_since = None;
-        self.closed = 0;
+        self.closing = false;
     }
 
-    pub(super) fn unserved(&mut self, backoff: &Backoff) -> Link {
-        let since = *self.closed_since.get_or_insert_with(Instant::now);
-        self.closed = self.closed.saturating_add(1);
-        if backoff.closed_long(since) {
-            Link::Reconnecting
-        } else if self.closed > 1 {
-            Link::Restarting
-        } else {
-            Link::Down
+    pub(super) fn failed(&mut self, error: &ClientError, config: &SourceConfig) -> Option<Link> {
+        if is_busy(error) {
+            return Some(Link::Slow);
         }
+        if is_closed(error) {
+            return self.closed(&config.backoff);
+        }
+        self.reached();
+        Some(match error {
+            ClientError::UntrustedServer(_) => Link::Untrusted,
+            _ => self.lost(config),
+        })
     }
 
-    pub(super) fn lost(&self, config: &SourceConfig) -> Link {
+    pub(super) fn left(&mut self, error: &ClientError, config: &SourceConfig) -> Option<Link> {
+        if is_busy(error) {
+            return Some(Link::Slow);
+        }
+        let lost = self.lost(config);
+        if lost == Link::Restarting || !config.socket.exists() {
+            return Some(lost);
+        }
+        self.closed(&config.backoff)
+    }
+
+    fn closed(&mut self, backoff: &Backoff) -> Option<Link> {
+        let before = self.closed_at.replace(Instant::now());
+        self.closing = true;
+        if self.closed_since.is_none() {
+            self.closed_since = before.filter(|at| backoff.closed_again(*at));
+        }
+        let since = self.closed_since?;
+        Some(match backoff.closed_long(since) {
+            true => Link::Reconnecting,
+            false => Link::Restarting,
+        })
+    }
+
+    fn lost(&self, config: &SourceConfig) -> Link {
         let ended_itself = self.ended_itself(&config.socket).is_some();
         match config.start.is_some() && ended_itself {
             true => Link::Restarting,
@@ -57,9 +85,9 @@ impl Recovery {
     }
 
     pub(super) fn started(&mut self, made: &Result<Started, ClientError>) {
-        let ended_at_once = matches!(made, Err(ClientError::Io(_)));
-        if let (false, Some(end)) = (ended_at_once, self.starting_after.take()) {
-            self.answered_end = Some(end);
+        let ended = self.starting_after.take();
+        if made.is_ok() {
+            self.answered_end = ended.or(self.answered_end);
         }
     }
 
@@ -74,7 +102,7 @@ impl Recovery {
         let end = Instant::now() + total;
         while !shared.stopped() {
             let left = end.saturating_duration_since(Instant::now());
-            let gone = self.closed > 0 && !socket.exists();
+            let gone = self.closing && !socket.exists();
             if left.is_zero() || gone {
                 return;
             }

@@ -52,6 +52,13 @@ pub(super) fn list(client: &mut Client) -> Result<Option<Rows>, ClientError> {
     }))
 }
 
+fn not_started(error: ClientError) -> ClientError {
+    match error {
+        ClientError::Timeout => ClientError::NotRunning(std::io::ErrorKind::TimedOut.into()),
+        other => other,
+    }
+}
+
 pub(super) fn connect(
     config: &SourceConfig,
     recovery: &mut Recovery,
@@ -66,7 +73,7 @@ pub(super) fn connect(
             if let Some(start) = &config.start {
                 let made = start(&config.socket);
                 recovery.started(&made);
-                made?;
+                made.map_err(not_started)?;
             }
             open()?
         }

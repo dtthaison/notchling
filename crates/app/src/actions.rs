@@ -235,19 +235,31 @@ impl Actions {
     }
 
     pub fn acting_over(&self, link: Option<Link>) -> Acting {
-        let waits = match link {
-            Some(Link::Restarting) => true,
-            Some(Link::Daemon) => self.asks_again(),
-            _ => false,
-        };
+        let attached = link.is_some_and(Link::attached);
+        let broke = attached && self.unanswered().restarting(Instant::now());
         match self.transport {
-            Some(_) if waits => Acting::Restarting,
-            _ => self.acting(link == Some(Link::Daemon)),
+            Some(_) if broke || link == Some(Link::Restarting) => Acting::Restarting,
+            _ => self.acting(attached),
         }
     }
 
+    pub fn slow_over(&self, link: Option<Link>) -> bool {
+        let slow = match link {
+            Some(Link::Slow) => !self.unanswered().broke(),
+            Some(Link::Daemon) => self.unanswered().slow(),
+            _ => false,
+        };
+        slow && self.transport.is_some()
+    }
+
     pub fn asks_again(&self) -> bool {
-        self.unanswered().restarting(Instant::now())
+        self.unanswered().asks_again(Instant::now())
+    }
+
+    fn after(&self, error: &ClientError) -> Option<Acting> {
+        let closed = acting::is_closed(error) || acting::is_refused(error);
+        let only_once = closed && !self.unanswered().broke();
+        acting::after_error(error).filter(|_| !only_once)
     }
 
     fn unanswered(&self) -> MutexGuard<'_, Unanswered> {
@@ -266,7 +278,7 @@ impl Actions {
         };
         let now = match self.call(transport.as_ref(), ops::DAEMON_STATUS, json!({})) {
             Ok(status) => acting::from_status(&status),
-            Err(e) => acting::after_error(&e).unwrap_or_else(|| self.said()),
+            Err(e) => self.after(&e).unwrap_or_else(|| self.said()),
         };
         self.set(now);
         if let Some(notice) = &self.restart {
@@ -303,7 +315,7 @@ impl Actions {
                 Ok(now)
             }
             Err(e) => {
-                if let Some(acting) = acting::after_error(&e) {
+                if let Some(acting) = self.after(&e) {
                     self.set(acting);
                 }
                 Err(acting::failure_message(e))
@@ -327,7 +339,7 @@ impl Actions {
         }
         self.call(transport.as_ref(), request.op, request.args.clone())
             .map_err(|e| {
-                if let Some(acting) = acting::after_error(&e) {
+                if let Some(acting) = self.after(&e) {
                     self.set(acting);
                 }
                 match e {
@@ -361,7 +373,7 @@ impl Actions {
                     data: api.data,
                 },
                 other => {
-                    if let Some(Acting::Detached) = acting::after_error(&other) {
+                    if let Some(Acting::Detached) = self.after(&other) {
                         self.set(Acting::Detached);
                     }
                     SendFailure::said(&acting::failure_message(other))
@@ -375,7 +387,7 @@ impl Actions {
         };
         self.call(transport.as_ref(), request.op, request.args.clone())
             .map_err(|e| {
-                if let Some(Acting::Detached) = acting::after_error(&e) {
+                if let Some(Acting::Detached) = self.after(&e) {
                     self.set(Acting::Detached);
                 }
                 acting::failure_message(e)
@@ -402,7 +414,7 @@ impl Actions {
                     CommandsError::NotLoaded
                 }
                 other => {
-                    if let Some(Acting::Detached) = acting::after_error(&other) {
+                    if let Some(Acting::Detached) = self.after(&other) {
                         self.set(Acting::Detached);
                     }
                     CommandsError::Unavailable
@@ -815,7 +827,8 @@ mod tests {
 
     #[test]
     fn a_daemon_that_went_away_detaches() {
-        let (actions, _) = fake(|_| Err(ClientError::Closed));
+        let (actions, _) =
+            fake(|_| Err(ClientError::NotRunning(std::io::ErrorKind::NotFound.into())));
         assert_eq!(actions.refresh(), Acting::Detached);
         assert!(actions.send(&Request::stop("s1")).is_err());
     }
@@ -840,6 +853,7 @@ mod tests {
         assert_eq!(actions.read(&bad).unwrap_err(), "no such session");
         assert_eq!(actions.acting(true), Acting::Off);
         let (gone, _) = fake(|_| Err(ClientError::Closed));
+        assert!(gone.read(&read).is_err());
         assert!(gone.read(&read).is_err());
         assert_eq!(gone.acting(true), Acting::Detached);
         assert!(Actions::fixed(Acting::On).read(&read).is_err());

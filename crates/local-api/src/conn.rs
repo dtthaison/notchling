@@ -7,7 +7,6 @@ use crate::server::{
     AgentCall, AgentIdentity, Caller, Limits, OpHome, OpSpec, Shared, Slot, WRITE_THREAD,
 };
 use crate::transport;
-use crate::waiting::Waiting;
 use crate::wire::{
     err_reply, ok_reply, ops, topics, ApiError, ClientKind, ErrorCode, Hello, HelloReply, Request,
     Subscribe, Tier, API_VERSION,
@@ -17,6 +16,7 @@ use notchling_events::kinds::security::{PeerWhy, RefusedWhy, UnservedWhy};
 use notchling_events::scope::{self, Scope};
 use notchling_events::spec::Outcome;
 use notchling_events::{Actor, ActorTier, Exe, Ref, Via};
+use notchling_platform::waiting::Waiting;
 use serde_json::{Map, Value};
 use std::io::{ErrorKind, Write};
 use std::path::Path;
@@ -171,7 +171,7 @@ struct Session {
 }
 
 impl Session {
-    fn read_loop(&mut self, mut reader: LineReader<Waiting<'_>>) {
+    fn read_loop(&mut self, mut reader: LineReader<Waiting<&transport::Stream>>) {
         let limits = self.shared.limits;
         loop {
             if self.shared.stopping() || !self.own.is_ours() {

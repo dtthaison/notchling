@@ -327,7 +327,7 @@ impl ServerHandle {
 
     pub fn serves_nobody(&self) -> bool {
         let after = self.shared.limits.serves_nobody_after;
-        self.shared.unserved.serves_nobody(after)
+        self.shared.unserved.serves_nobody(after, Instant::now())
     }
 }
 

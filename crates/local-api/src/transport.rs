@@ -102,6 +102,21 @@ mod pipe {
         }
     }
 
+    impl notchling_platform::waiting::Socket for Stream {
+        fn number(&self) -> Option<i32> {
+            match *self {}
+        }
+        fn far_end(&self) -> Option<std::net::SocketAddr> {
+            match *self {}
+        }
+        fn set_nonblocking(&self, _: bool) -> io::Result<()> {
+            match *self {}
+        }
+        fn set_timeout(&self, _: notchling_platform::waiting::For, _: Duration) -> io::Result<()> {
+            match *self {}
+        }
+    }
+
     impl io::Read for Stream {
         fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
             match *self {}

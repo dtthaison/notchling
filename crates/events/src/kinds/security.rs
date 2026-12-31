@@ -22,6 +22,13 @@ log_choice! {
 }
 
 log_choice! {
+    pub enum LinkWith {
+        Phone = "phone",
+        Machine = "machine",
+    }
+}
+
+log_choice! {
     pub enum UnservedWhy {
         SlotsFull = "slots_full",
         KeptForApp = "kept_for_app",
@@ -177,6 +184,24 @@ kinds! {
             open: Option<Count>,
             free: Listing,
             threads: Listing,
+        }
+    }
+    LinkBroken = "link.broken", kv 1 {
+        title: "Phone and Machine Links Broken",
+        records: "The system broke connections to phones or to other machines: which of the two, how many since the last such entry, and the system's error number.",
+        why: "Shows when a phone or a machine lost its link through a fault on this Mac, not because it left.",
+        default: On,
+        lock: Lock::Always("A daemon that loses its connections is part of the audit trail."),
+        sinks: AUDIT | ACTIVITY | DIAG,
+        durability: Durability::Push,
+        level: Level::Warn,
+        emitters: &[Proc::Daemon],
+        agents_read: AgentsRead::No,
+        keep_days: 0,
+        fields {
+            with: LinkWith,
+            count: Count,
+            os_error: Option<Count>,
         }
     }
     SwitchChanged = "switch.changed", kv 1 {
