@@ -9,7 +9,7 @@ ISSUE = "#738"
 SEES = "Set Up shows a card with jobs to tick, and when they end the Inbox says once that the setup is finished"
 CHECKS = "a second press returns the same card, one notice and no badge after a restart during a job, none once dismissed"
 STAND_INS = ("Codex",)
-SECONDS = 150
+SECONDS = 60
 NOTICE = "checks-setup:"
 PICKED = ["job:rust.rustfmt", "job:rust.cargo-deny"]
 FILES = {
@@ -21,6 +21,8 @@ FILES = {
 
 def run(at):
     tools.codex(at)
+    model = {"slug": "gpt-6-sol", "supported_reasoning_levels": [{"effort": "high"}]}
+    world.write_json(at.path("codex/models_cache.json"), {"models": [model]})
     world.write_json(at.path("codex-writes.json"), {"deny.toml": "[bans]\n"})
     with open(at.path("hold-codex"), "w"):
         pass
@@ -36,12 +38,12 @@ def run(at):
     answer = dict(card["change"]["apply"]["args"], consentId=card["id"], parts=PICKED)
     act(at)
     at.call("checks.setup.apply", answer)
-    at.wait("the first job's builder", lambda: os.path.exists(at.path("codex-holding")), 60)
+    at.wait("the first job's builder", lambda: os.path.exists(at.path("codex-holding")), 20)
     at.check(not notices(at), "the notice came while a job ran")
     at.restart(crash=True)
     act(at)
     tools.let_go(at)
-    found = at.wait("the notice that the setup is finished", lambda: notices(at), 60)
+    found = at.wait("the notice that the setup is finished", lambda: notices(at), 20)
     at.check(len(found) == 1, "%d notices for one setup" % len(found))
     at.check(found[0]["id"] == NOTICE + card["id"], "the notice is %s" % found[0]["id"])
     at.check("1 of 2 jobs are ready" in found[0]["title"], "the title is %s" % found[0]["title"])
@@ -56,7 +58,8 @@ def run(at):
 
 
 def act(at):
-    for name, value in (("costPicks", "code.codex=gpt-6-sol high"), ("delegateCodex", True)):
+    picks = (("costPicks", "code.codex=gpt-6-sol high"), ("delegateCodex", True), ("delegateAgy", False))
+    for name, value in picks:
         at.call("settings.set", {"key": name, "value": value})
     at.call("settings.set_acting", {"on": True})
 
