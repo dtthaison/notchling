@@ -250,7 +250,7 @@ fn session_outbox_has_no_text_fields() {
 }
 
 #[test]
-fn seventy_one_kinds() {
+fn every_kind_is_counted() {
     let kinds = all();
     assert_eq!(kinds.len(), 73);
     let off: Vec<&str> = kinds

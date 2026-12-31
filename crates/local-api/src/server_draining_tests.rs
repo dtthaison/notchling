@@ -7,6 +7,8 @@ use crate::tier::Allowlist;
 use crate::wire::{ApiError, ClientKind};
 use notchling_platform::draining::{drain, is_draining};
 use serde_json::{json, Value};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,6 +31,22 @@ impl Handler for Echo {
     fn known_ops(&self) -> &[&'static str] {
         &["echo", "long"]
     }
+}
+
+#[test]
+fn a_connection_whose_client_left_is_not_taken_for_the_listener() {
+    let dir = TempDir::new("srv-listening");
+    let socket = dir.path().join("a.sock");
+    let bound = UnixListener::bind(&socket).unwrap();
+    let client = UnixStream::connect(&socket).unwrap();
+    let (left, _) = bound.accept().unwrap();
+    drop(client);
+    let above = left.as_raw_fd() + 1;
+    let moved = unsafe { libc::fcntl(bound.as_raw_fd(), libc::F_DUPFD_CLOEXEC, above) };
+    assert!(moved >= above, "the listener has the higher number");
+    let moved = unsafe { OwnedFd::from_raw_fd(moved) };
+    drop(bound);
+    assert_eq!(listening(&socket), Some(moved.as_raw_fd()));
 }
 
 #[test]

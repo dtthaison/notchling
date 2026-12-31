@@ -1,9 +1,11 @@
 #![cfg(unix)]
 
 use crate::client::{Client, ConnectOptions};
+use crate::own::Own;
 use crate::server::{Caller, Handler, Limits, OpSpec, Server, ServerConfig, ServerHandle};
 use crate::testutil::{accepted, field_text, TempDir};
 use crate::tier::Allowlist;
+use crate::transport::Stream;
 use crate::wire::{ApiError, ClientKind};
 use notchling_events::field::FieldValue;
 use notchling_events::MemorySink;
@@ -296,6 +298,28 @@ fn a_reply_never_goes_to_the_client_that_got_its_number() {
     let said = String::from_utf8_lossy(&some[..got]).into_owned();
     assert_eq!(said, "{\"id\":7,\"ok\":{\"for\":\"second\"}}\n");
     assert_eq!(run.unserved(), 1);
+}
+
+#[test]
+fn a_lost_descriptor_is_still_told_after_an_ordinary_error() {
+    let run = start();
+    let ordinary = std::io::Error::from_raw_os_error(libc::EPIPE);
+    let gone = std::io::Error::from_raw_os_error(libc::EBADF);
+    let connection = || {
+        let (stream, there) = Stream::pair().unwrap();
+        (Own::new(stream, run.handle.shared.clone()), there)
+    };
+    let (first, _there) = connection();
+    first.failed(&ordinary);
+    assert_eq!((run.unserved(), run.lost().len()), (1, 0));
+    first.failed(&gone);
+    first.failed(&gone);
+    assert_eq!((run.unserved(), run.lost().len()), (1, 1), "once each");
+    assert!(!run.handle.serves_nobody(), "one may be a slip");
+    let (second, _there) = connection();
+    second.failed(&ordinary);
+    second.failed(&gone);
+    assert!(run.handle.serves_nobody(), "two within ten seconds end it");
 }
 
 #[test]
