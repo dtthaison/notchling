@@ -360,6 +360,18 @@ fn printed_text_before_the_tests_own_panic_is_not_evidence() {
 }
 
 #[test]
+fn a_panic_line_with_the_id_of_its_thread_is_evidence_too() {
+    let with = |id: &str| {
+        let output = PANIC.replacen("' panicked", &format!("' {id}panicked"), 1);
+        super::super::failure_evidence("repro_issue_7", &output)
+    };
+    assert!(with("(121223534) ").contains("left == right"));
+    for odd in ["() ", "(12a) ", "(1)", "(1) and ", "1 "] {
+        assert!(!with(odd).contains("left == right"), "{odd}");
+    }
+}
+
+#[test]
 fn a_marked_machine_without_a_verified_sandbox_is_refused() {
     let marks = [Mark {
         node: "m1".into(),

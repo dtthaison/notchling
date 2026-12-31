@@ -33,19 +33,15 @@ pub fn root_of(data_dir: &Path) -> PathBuf {
         .join(named_for(data_dir, "checks"))
 }
 
-fn repro_scratch(data_dir: &Path) -> PathBuf {
-    let verify = std::env::temp_dir().join("notchling-verify");
+pub fn repro_scratch(data_dir: &Path) -> PathBuf {
+    let temp = std::env::temp_dir();
+    let verify = temp.canonicalize().unwrap_or(temp).join("notchling-verify");
     verify.join(named_for(data_dir, "scratch"))
 }
 
 pub fn repro_run(data_dir: &Path, fence: Vec<PathBuf>, pids: Pids) -> Arc<GitRun> {
     let scratch = repro_scratch(data_dir);
-    let run = Arc::new(GitRun::new(Arc::new(ProcessRunner), scratch, fence, pids));
-    let earlier = run.clone();
-    let _ = std::thread::Builder::new()
-        .name("notchling-repro-sweep".into())
-        .spawn(move || earlier.sweep());
-    run
+    Arc::new(GitRun::new(Arc::new(ProcessRunner), scratch, fence, pids))
 }
 
 impl BuilderChecks {
@@ -104,6 +100,10 @@ impl BuilderChecks {
         Arc::new(PlacedChecks::new(machines, self.here.clone()))
     }
 }
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "wiring_repro_tests.rs"]
+mod repro_tests;
 
 #[cfg(test)]
 mod tests {

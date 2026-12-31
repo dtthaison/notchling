@@ -474,6 +474,29 @@ impl GitRun {
     }
 }
 
+const VENDORED: &str = "[source.vendored-sources]";
+const TO_VENDORED: &str = "replace-with = \"vendored-sources\"";
+
+fn plain_registry(line: &str) -> bool {
+    let value = line.strip_prefix("registry = \"");
+    let value = value.and_then(|rest| rest.strip_suffix('"'));
+    let plain = |c: char| c.is_ascii_graphic() && c != '"' && c != '\\';
+    value.is_some_and(|value| !value.is_empty() && value.chars().all(plain))
+}
+
+fn all_vendored(text: &str) -> bool {
+    let mut sources: Vec<(&str, usize)> = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            sources.push((line, 0));
+        } else if let Some((_, found)) = sources.last_mut() {
+            *found += usize::from(line == TO_VENDORED);
+        }
+    }
+    let vendored = |(head, found): &(&str, usize)| *found == usize::from(*head != VENDORED);
+    sources.iter().all(vendored)
+}
+
 pub fn vendored_config(output: &str) -> Option<String> {
     let at = output.find("[source.")?;
     let text = &output[at..];
@@ -481,14 +504,15 @@ pub fn vendored_config(output: &str) -> Option<String> {
         let line = line.trim();
         line.is_empty()
             || line.starts_with("[source")
-            || line.starts_with("replace-with")
+            || line == TO_VENDORED
+            || plain_registry(line)
             || line.starts_with("directory")
             || line.starts_with("git =")
             || line.starts_with("branch =")
             || line.starts_with("tag =")
             || line.starts_with("rev =")
     });
-    (clean && text.contains("[source.vendored-sources]")).then(|| text.to_string())
+    (clean && text.contains(VENDORED) && all_vendored(text)).then(|| text.to_string())
 }
 
 impl GitRun {

@@ -121,6 +121,45 @@ fn anything_but_a_source_config_from_cargo_vendor_ends_the_reproduction() {
     }
 }
 
+fn with_a_registry(lines: &str) -> String {
+    let own = "[source.\"registry+https://example.invalid/index\"]";
+    CONFIG.replacen("\n\n", &format!("\n\n{own}\n{lines}\n\n"), 1)
+}
+
+#[test]
+fn a_registry_other_than_crates_io_is_vendored_too() {
+    for value in [
+        "https://example.invalid/index",
+        "sparse+https://example.invalid/index/",
+        "ssh://git@example.invalid:22/a%20b.git?x=1&y='2'",
+        "company-crates",
+    ] {
+        let lines = format!("registry = \"{value}\"\nreplace-with = \"vendored-sources\"");
+        let text = with_a_registry(&lines);
+        assert_eq!(vendored_config(&text), Some(text.clone()), "{value}");
+    }
+}
+
+#[test]
+fn a_registry_that_is_no_plain_value_or_a_source_that_isnt_vendored_is_refused() {
+    let plain = "\"https://example.invalid/index\"";
+    let vendored = "replace-with = \"vendored-sources\"";
+    for (value, rest) in [
+        ("\"\"", vendored),
+        ("\"https://example.invalid/a b\"", vendored),
+        ("\"a\\\"b\"", vendored),
+        ("\"a\", token = \"b\"", vendored),
+        ("[\"a\"]", vendored),
+        ("\"\"\"\na\"\"\"", vendored),
+        (plain, "replace-with = \"elsewhere\""),
+        (plain, "replace-with-more = \"vendored-sources\""),
+        (plain, ""),
+    ] {
+        let text = with_a_registry(&format!("registry = {value}\n{rest}"));
+        assert_eq!(vendored_config(&text), None, "{text}");
+    }
+}
+
 #[test]
 fn a_reproduction_leaves_its_marks_on_disk_for_the_next_daemon() {
     let dir = tiny();

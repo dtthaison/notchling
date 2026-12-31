@@ -45,9 +45,10 @@ struct Lacks(&'static str);
 
 impl Checks for Lacks {
     fn check(&self, request: CheckRequest) -> Result<ChecksResult, BuildFailure> {
-        let doc = json!({"job": request.manifest.job, "sha": request.manifest.sha, "steps": [
-            {"name": self.0, "result": "fail", "ms": 5, "log": "x.log"}
-        ]});
+        let named = |name| json!({"name": name, "result": "fail", "ms": 5, "log": "x.log"});
+        let steps: Vec<_> = self.0.split(' ').map(named).collect();
+        let sha = &request.manifest.sha;
+        let doc = json!({"job": request.manifest.job, "sha": sha, "steps": steps});
         Ok(ChecksResult::Completed {
             node: "w1".into(),
             result: serde_json::from_value(doc).unwrap(),
@@ -85,6 +86,49 @@ fn an_old_cache_waits_where_this_mac_cant_help_and_a_changed_lock_file_ends() {
     let other = after_a_machine_that_lacks("head_moved", &r);
     assert_eq!(place_of(&other.check(same).unwrap()), "w1");
     assert!(r.phases().is_empty());
+}
+
+#[test]
+fn only_the_lock_file_of_the_packages_a_machine_lacks_ends_the_build() {
+    use notchling_work::bots::proof::TestKind::{self, Cargo, Python};
+    use CheckKind::{Flutter, Full, ReproBranch, ReproMain};
+    let r = rig("here-old-cache-kinds");
+    r.sandbox.away.store(true, Ordering::SeqCst);
+    let ends = |said: &'static str, kinds: &[CheckKind], test: TestKind, edits: &str| {
+        let mut asked = request(kinds.to_vec());
+        asked.clone = r.dir.join(edits);
+        if let Some(own) = &mut asked.manifest.test {
+            own.kind = test;
+        }
+        match after_a_machine_that_lacks(said, &r).check(asked) {
+            Ok(out) => place_of(&out) == "w1",
+            Err(failed) => {
+                assert_eq!(failed.reason, OLD_CACHE);
+                false
+            }
+        }
+    };
+    let (rust, phone) = ("edits-the-lock", "edits-the-pub-lock");
+    let (first, later) = ("needs_network", "full needs_network");
+    let repro = [ReproMain, ReproBranch];
+    let both = [Full, Flutter];
+    for (said, kinds, test, edits, expected) in [
+        (first, &[Full][..], Cargo, rust, true),
+        (first, &[Full], Cargo, phone, false),
+        (first, &repro, Cargo, rust, true),
+        (first, &repro, Cargo, phone, false),
+        (first, &repro, TestKind::Flutter, rust, false),
+        (first, &repro, TestKind::Flutter, phone, true),
+        (first, &repro, Python, rust, true),
+        (first, &repro, Python, phone, true),
+        (first, &both, Cargo, rust, true),
+        (first, &both, Cargo, phone, true),
+        (later, &both, Cargo, rust, false),
+        (later, &both, Cargo, phone, true),
+    ] {
+        let ended = ends(said, kinds, test, edits);
+        assert_eq!(ended, expected, "{said} {kinds:?} {test:?} {edits}");
+    }
 }
 
 #[test]

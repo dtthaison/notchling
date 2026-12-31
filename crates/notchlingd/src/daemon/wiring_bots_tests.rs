@@ -12,8 +12,9 @@ fn the_verifier_poster_can_check_for_leaks_the_moment_it_exists() {
     let wired = Wired::build(&layout, sessions, Arc::new(FakeRoom::default()), (0, 0));
     let store = Arc::new(BotStore::open(&layout.data_dir).unwrap());
     let reads = app_reads(&store, &wired, &layout);
-    let no_one = Pids::of(Vec::new);
-    let verifier = build_verifier(&store, &layout, reads.clone(), None, &wired.limits, no_one);
+    let no_one = notchling_work::checks::pids::Pids::of(Vec::new);
+    assert!(wired.programs.set(no_one).is_ok());
+    let verifier = build_verifier(&store, &layout, reads.clone(), None, &wired);
     let (poster, _) = verify_poster(&store, &verifier, &wired, &layout, reads);
     assert!(poster.checks_leaks());
     let _ = std::fs::remove_dir_all(&root);

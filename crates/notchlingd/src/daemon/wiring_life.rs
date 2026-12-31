@@ -92,6 +92,11 @@ impl Wired {
         self.ask.spawn_loop();
         self.consent.start();
         self.embed.get().inspect(|embed| embed.start());
+        if let Some(repro) = self.repro.get().cloned() {
+            let _ = std::thread::Builder::new()
+                .name("notchling-repro-sweep".into())
+                .spawn(move || repro.sweep());
+        }
         self.bots.get().inspect(|bots| bots.spawn_loop());
         self.every.keep(
             self.acting.room.clone(),

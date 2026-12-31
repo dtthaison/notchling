@@ -71,7 +71,6 @@ use notchling_work::bots::cost::LedgerSource;
 use notchling_work::bots::outputs::OutputStore;
 use notchling_work::bots::publish::Failure;
 use notchling_work::bots::BotStore;
-use notchling_work::checks::pids::Pids;
 use notchling_work::github::write::{AppClient, Https};
 use notchling_work::github::{AppRead, GhCli, GitHub};
 use std::path::{Path, PathBuf};
@@ -106,6 +105,8 @@ pub use recipes_part::recipes;
 use recipes_part::{reviewer_of, session_launcher};
 #[path = "wiring_bots_checks.rs"]
 mod checks_part;
+#[cfg(all(test, unix))]
+pub(crate) use checks_part::repro_scratch;
 use checks_part::{repro_run, BuilderChecks};
 
 fn repro_remote(
@@ -148,9 +149,9 @@ fn build_verifier(
     layout: &Layout,
     reads: Arc<dyn GitHub>,
     checks: Option<&Arc<NodeChecks>>,
-    limits_ops: &Arc<crate::limits_ops::LimitsOps>,
-    pids: Pids,
+    wired: &Wired,
 ) -> Arc<Verifier> {
+    let limits_ops = &wired.limits;
     let claude = crate::delegate_claude_seat::call_of(limits_ops.clone());
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
@@ -162,6 +163,9 @@ fn build_verifier(
     let work = std::env::temp_dir().join("notchling-verify");
     let own_root = std::env::temp_dir().join(own_runs::VERIFY_ROOT);
     let fence = crate::bots_verify_repro::real::fence_for(&real_home, &layout.data_dir);
+    let pids = wired.programs.get().cloned().unwrap_or_default();
+    let run = repro_run(&layout.data_dir, fence, pids);
+    let _ = wired.repro.set(run.clone());
     let quota_dir = layout.data_dir.join("daemon").join("accounts");
     let (judge, limits) = reviewer_of(folders.clone(), own_root.clone(), limits_ops, quota_dir);
     let reproducer = crate::bots_verify_repro::MacReproducer::new(
@@ -187,7 +191,7 @@ fn build_verifier(
                 .with_limits(limits),
             ),
         ])),
-        repro_run(&layout.data_dir, fence, pids),
+        run,
         repro_remote(store, checks, &layout.data_dir),
     );
     let reproducer = crate::bots_verify_repro::caps::CappedReproducer::new(
@@ -749,14 +753,7 @@ pub fn wire(
         merge_spawn(),
         Arc::new(crate::acting_ops::now_ms),
     );
-    let verifier = build_verifier(
-        &store,
-        layout,
-        reads.clone(),
-        checks.as_ref(),
-        &wired.limits,
-        wired.programs.get().cloned().unwrap_or_default(),
-    );
+    let verifier = build_verifier(&store, layout, reads.clone(), checks.as_ref(), wired);
     let (poster, broker) = verify_poster(&store, &verifier, wired, layout, reads.clone());
     verify_heads.bind(verifier.clone(), Arc::new(PosterForge::new(&poster)));
     let review_leaks = broker.clone();

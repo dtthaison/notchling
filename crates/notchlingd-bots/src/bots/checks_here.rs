@@ -8,7 +8,7 @@ use notchling_platform::load::{Load, LoadSampler};
 use notchling_work::bots::check_job::{self, MAX_FILE, MAX_TIMEOUT_S};
 use notchling_work::bots::check_rows::CheckKey;
 use notchling_work::bots::outputs::OutputStore;
-use notchling_work::bots::proof::{CheckKind, CheckResult, CheckStep, CheckV1, ResultV1};
+use notchling_work::bots::proof::{CheckKind, CheckResult, CheckStep, CheckV1, ResultV1, TestKind};
 use notchling_work::bots::BotStore;
 use notchling_work::checks::bot_box::{end_boxed, make_marks, mark_of, rules};
 use notchling_work::checks::config::{ResolvedSet, Step, BOT_CHECK};
@@ -426,10 +426,18 @@ impl MacChecks {
         self.parts.sandbox.missing()
     }
 
-    fn edits_locks(&self, request: &CheckRequest) -> bool {
+    fn edits_locks(&self, request: &CheckRequest, lacks: Option<Packages>) -> bool {
         let locks = |at: &str| self.parts.bundler.locks(&request.clone, at);
         let change = &request.manifest;
-        matches!((locks(&change.base), locks(&change.sha)), (Ok(base), Ok(head)) if base != head)
+        let (Ok(base), Ok(head)) = (locks(&change.base), locks(&change.sha)) else {
+            return false;
+        };
+        let (cargo, phone) = (base.cargo != head.cargo, base.r#pub != head.r#pub);
+        match lacks {
+            Some(Packages::Cargo) => cargo,
+            Some(Packages::Pub) => phone,
+            None => cargo || phone,
+        }
     }
 
     pub(crate) fn prepares(&self, item: &str) -> bool {
@@ -827,7 +835,10 @@ impl Checks for PlacedChecks {
         cancel: &CancelToken,
     ) -> Result<ChecksResult, BuildFailure> {
         let first = self.machines.check_until(request.clone(), cancel)?;
-        let old_cache = lacks_packages(&first) && !self.here.edits_locks(&request);
+        let old_cache = refused_at(&first).is_some_and(|at| {
+            let lacks = packages_at(&request.manifest, at);
+            !self.here.edits_locks(&request, lacks)
+        });
         let unserved = old_cache || first == ChecksResult::NoMachine;
         if !unserved || request.only.is_some() {
             return Ok(first);
@@ -839,12 +850,39 @@ impl Checks for PlacedChecks {
     }
 }
 
-fn lacks_packages(ran: &ChecksResult) -> bool {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Packages {
+    Cargo,
+    Pub,
+}
+
+fn refused_at(ran: &ChecksResult) -> Option<usize> {
     let ChecksResult::Completed { result, .. } = ran else {
-        return false;
+        return None;
     };
     let mut steps = result.steps.iter();
-    steps.any(|step| step.name == check_job::NEEDS_NETWORK)
+    steps.position(|step| step.name == check_job::NEEDS_NETWORK)
+}
+
+fn packages_at(manifest: &CheckV1, at: usize) -> Option<Packages> {
+    let needs = |kind: &CheckKind| match (kind, manifest.test.as_ref().map(|test| test.kind)) {
+        (CheckKind::Full | CheckKind::Docs, _) => Some(Packages::Cargo),
+        (CheckKind::Flutter, _) => Some(Packages::Pub),
+        (CheckKind::SelfTest, _) => None,
+        (_, Some(TestKind::Cargo)) => Some(Packages::Cargo),
+        (_, Some(TestKind::Flutter)) => Some(Packages::Pub),
+        (_, Some(TestKind::Python) | None) => None,
+    };
+    let kinds = &manifest.kinds;
+    let left = if at == 0 {
+        &kinds[..]
+    } else {
+        kinds.get(at..=at)?
+    };
+    let first = needs(left.first()?);
+    left.iter()
+        .all(|kind| needs(kind) == first)
+        .then_some(first)?
 }
 
 pub struct HereSweep(pub Arc<MacChecks>);

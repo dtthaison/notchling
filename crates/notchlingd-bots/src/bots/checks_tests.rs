@@ -187,7 +187,9 @@ impl Bundler for FakeBundler {
     fn locks(&self, clone: &Path, sha: &str) -> Result<CheckLock, &'static str> {
         Ok(CheckLock {
             cargo: clone.ends_with("edits-the-lock").then(|| sha.to_string()),
-            r#pub: None,
+            r#pub: clone
+                .ends_with("edits-the-pub-lock")
+                .then(|| sha.to_string()),
         })
     }
 

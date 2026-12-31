@@ -125,11 +125,19 @@ pub struct MacReproducer {
 
 const EVIDENCE_LINES: usize = 40;
 
+fn without_id(rest: &str) -> &str {
+    rest.strip_prefix('(')
+        .and_then(|rest| rest.split_once(") "))
+        .filter(|(id, _)| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+        .map_or(rest, |(_, after)| after)
+}
+
 pub fn failure_evidence(test: &str, output: &str) -> String {
-    let panic = format!("thread '{test}' panicked at ");
+    let thread = format!("thread '{test}' ");
     let file = format!("tests/{test}.rs");
     let own = |line: &str| {
-        line.strip_prefix(&panic)
+        line.strip_prefix(&thread)
+            .and_then(|rest| without_id(rest).strip_prefix("panicked at "))
             .and_then(|rest| rest.split_once(':'))
             .is_some_and(|(path, _)| {
                 path == file
