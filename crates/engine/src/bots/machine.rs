@@ -175,6 +175,7 @@ pub enum Detail {
     LowMemory,
     VaultOff,
     NeedsNetwork,
+    Unsaved,
     CiRed,
     TooBig,
     Protected,
@@ -203,6 +204,7 @@ impl Detail {
             Self::LowMemory => "low_memory",
             Self::VaultOff => "vault_off",
             Self::NeedsNetwork => "needs_network",
+            Self::Unsaved => "unsaved",
             Self::CiRed => "ci_red",
             Self::TooBig => "too_big",
             Self::Protected => "protected",
@@ -231,6 +233,7 @@ impl Detail {
             "low_memory" => Some(Self::LowMemory),
             "vault_off" => Some(Self::VaultOff),
             "needs_network" => Some(Self::NeedsNetwork),
+            "unsaved" => Some(Self::Unsaved),
             "ci_red" => Some(Self::CiRed),
             "too_big" => Some(Self::TooBig),
             "protected" => Some(Self::Protected),
@@ -266,7 +269,8 @@ impl Detail {
             | Self::LowDisk
             | Self::LowMemory
             | Self::VaultOff
-            | Self::NeedsNetwork => matches!(state, State::Parked(_)),
+            | Self::NeedsNetwork
+            | Self::Unsaved => matches!(state, State::Parked(_)),
             Self::CiRed
             | Self::TooBig
             | Self::Protected

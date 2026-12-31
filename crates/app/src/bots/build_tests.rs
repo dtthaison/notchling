@@ -64,6 +64,7 @@ fn only_a_parked_detail_has_a_parked_reason_and_only_a_waiting_one_a_note() {
                 | "low_memory"
                 | "vault_off"
                 | "needs_network"
+                | "unsaved"
         );
         let waits = matches!(
             detail,

@@ -88,11 +88,26 @@ fn a_failed_read_names_its_cause() {
         (Error::Server(502), "github_down"),
         (Error::Unavailable(VAULT_OFF), "vault_off"),
         (Error::NotFound, "github_not_found"),
-        (Error::Forbidden, "github_forbidden"),
+        (Error::Forbidden, "checks_forbidden"),
         (Error::Unreadable("x"), "ci_read"),
     ] {
         let github = FakeGitHub::fake();
         github.transport().fail(ROUTE, error);
+        assert_eq!(read(github), failed(reason));
+    }
+}
+
+#[test]
+fn a_refused_read_of_the_statuses_names_that_permission() {
+    for (error, reason) in [
+        (Error::Forbidden, "statuses_forbidden"),
+        (Error::NotFound, "github_not_found"),
+        (Error::Server(502), "github_down"),
+    ] {
+        let github = FakeGitHub::fake();
+        let none = r#"{"total_count":0,"check_runs":[]}"#;
+        github.transport().ok(ROUTE, none, None);
+        github.transport().fail(STATUS_ROUTE, error);
         assert_eq!(read(github), failed(reason));
     }
 }
@@ -104,7 +119,8 @@ fn a_key_that_is_not_there_ends_the_wait_at_once() {
         "key_not_released",
         "key_denied",
         "no_app_id",
-        "github_forbidden",
+        "checks_forbidden",
+        "statuses_forbidden",
     ] {
         let end = waited(vec![failed(reason)], Duration::from_secs(5));
         assert_eq!(end, (CiWait::Unread(reason), 1));

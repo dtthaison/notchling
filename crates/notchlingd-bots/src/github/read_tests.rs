@@ -1,5 +1,4 @@
 use super::*;
-use crate::github_app_wiring::AppRef;
 use notchling_work::bots::review_state::ProjectRepo;
 use notchling_work::github::write::WriteResponse;
 use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
@@ -23,6 +22,13 @@ impl Keys for FakeKeys {
 struct Asked {
     write: Arc<FakeWrite>,
     permissions: Mutex<Vec<serde_json::Value>>,
+    installed: Mutex<Option<serde_json::Value>>,
+}
+
+impl Asked {
+    fn permissions(&self) -> Vec<serde_json::Value> {
+        self.permissions.lock().unwrap().clone()
+    }
 }
 
 impl WriteTransport for Asked {
@@ -37,7 +43,13 @@ impl WriteTransport for Asked {
             let asked = body["permissions"].clone();
             self.permissions.lock().unwrap().push(asked);
         }
-        self.write.send(method, path, body, bearer)
+        let mut answer = self.write.send(method, path, body, bearer)?;
+        let installed = self.installed.lock().unwrap().clone();
+        if let Some(permissions) = installed.filter(|_| path.ends_with("/installation")) {
+            let found = json!({"id": 42, "permissions": permissions});
+            answer.body = found.to_string().into_bytes();
+        }
+        Ok(answer)
     }
 }
 
@@ -72,6 +84,7 @@ fn rig() -> Rig {
     let asked = Arc::new(Asked {
         write: write.clone(),
         permissions: Mutex::default(),
+        installed: Mutex::default(),
     });
     Rig {
         tokens: AppReadTokens::new(store, app_ids, keys.clone(), asked.clone()),
@@ -155,6 +168,68 @@ fn a_read_asks_for_the_checks_only_as_far_as_the_installation_grants_them() {
     assert_eq!(asked["contents"], "read");
     mint(&["checks", "statuses"]);
     assert_eq!(rig.write.mints(), 2);
+}
+
+fn granted_both() -> Rig {
+    let mut rig = rig();
+    rig.tokens = rig
+        .tokens
+        .with_grants(Arc::new(|_| vec!["checks", "statuses"]));
+    rig
+}
+
+#[test]
+fn a_permission_taken_back_leaves_the_other_reads_and_is_known_as_missing() {
+    let left = json!({"contents": "write", "metadata": "read", "statuses": "read"});
+    for (installed, still) in [(Some(left), &["statuses"][..]), (None, &[][..])] {
+        let rig = granted_both();
+        *rig.asked.installed.lock().unwrap() = installed;
+        rig.write.fail_next("POST", "/access_tokens", 422);
+        let read = || rig.tokens.token(&repo("owner/name")).unwrap();
+        assert_eq!(read().unwrap().as_str(), FAKE_TOKEN);
+        let asked = rig.asked.permissions();
+        let both = read_permissions(&["checks", "statuses"]);
+        assert_eq!(asked, [both.clone(), read_permissions(&[])], "{still:?}");
+
+        for _ in 0..2 {
+            assert_eq!(read().unwrap().as_str(), FAKE_TOKEN);
+        }
+        let asked = rig.asked.permissions();
+        assert_eq!(asked.last(), Some(&read_permissions(still)));
+        assert_eq!(asked.iter().filter(|p| **p == both).count(), 1);
+        assert_eq!(asked.len(), 2 + still.len());
+    }
+}
+
+#[test]
+fn a_permission_given_back_is_asked_for_again() {
+    let rig = granted_both();
+    rig.write.fail_next("POST", "/access_tokens", 422);
+    let read = || rig.tokens.token(&repo("owner/name")).unwrap().unwrap();
+    read();
+    for (_, until) in rig.tokens.missing.lock().unwrap().values_mut() {
+        *until = Instant::now();
+    }
+    read();
+    let both = read_permissions(&["checks", "statuses"]);
+    assert_eq!(rig.asked.permissions().last(), Some(&both));
+}
+
+#[test]
+fn only_a_refused_permission_is_asked_for_once_more_and_only_once() {
+    for (status, asks) in [(422, 2), (500, 1), (403, 1)] {
+        let rig = granted_both();
+        for _ in 0..2 {
+            rig.write.fail_next("POST", "/access_tokens", status);
+        }
+        let token = rig.tokens.token(&repo("owner/name")).unwrap();
+        assert!(token.is_err(), "{status}");
+        assert_eq!(rig.asked.permissions().len(), asks, "{status}");
+    }
+    let rig = rig();
+    rig.write.fail_next("POST", "/access_tokens", 422);
+    assert!(rig.tokens.token(&repo("owner/name")).unwrap().is_err());
+    assert_eq!(rig.asked.permissions().len(), 1);
 }
 
 #[test]

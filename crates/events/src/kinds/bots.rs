@@ -61,6 +61,7 @@ log_choice! {
         LowMemory = "low_memory",
         VaultOff = "vault_off",
         NeedsNetwork = "needs_network",
+        Unsaved = "unsaved",
         CiRed = "ci_red",
         TooBig = "too_big",
         Protected = "protected",

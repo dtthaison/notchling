@@ -28,6 +28,7 @@ fn built(store: &BotStore, id: &str) {
                 check_ms: 9,
                 units: 1.5,
                 week_share: Some(0.2),
+                ..BuildState::default()
             },
         )
         .unwrap();

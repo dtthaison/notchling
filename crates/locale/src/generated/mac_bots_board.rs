@@ -697,6 +697,12 @@ pub mod words {
             BOARD_STEP_NEEDS_NETWORK.get()
         }
 
+        pub const BOARD_STEP_UNSAVED: Text = Text(0x06343410);
+
+        pub fn board_step_unsaved() -> &'static str {
+            BOARD_STEP_UNSAVED.get()
+        }
+
         pub const BOARD_STEP_CI_RED: Text = Text(0xd1da14c8);
 
         pub fn board_step_ci_red() -> &'static str {
@@ -899,6 +905,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-board-step-low-memory", Body::Plain("This Mac is short of memory")),
         ("bots-board-step-vault-off", Body::Plain("Vault is off")),
         ("bots-board-step-needs-network", Body::Plain("Needs the network")),
+        ("bots-board-step-unsaved", Body::Plain("Couldn't save")),
         ("bots-board-step-ci-red", Body::Plain("CI failed")),
         ("bots-board-step-too-big", Body::Plain("Change too big")),
         ("bots-board-step-protected", Body::Plain("Protected files")),

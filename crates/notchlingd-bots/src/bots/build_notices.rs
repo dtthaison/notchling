@@ -93,6 +93,9 @@ fn stuck_detail(why: Lasting) -> &'static str {
         Lasting::Access => t::bots::build_stuck_access(),
         Lasting::Closed => t::bots::build_stuck_closed(),
         Lasting::Slow => t::bots::build_stuck_slow(),
+        Lasting::Checks => t::bots::build_stuck_checks(),
+        Lasting::Statuses => t::bots::build_stuck_statuses(),
+        Lasting::Large => t::bots::build_stuck_large(),
     }
 }
 
@@ -103,6 +106,7 @@ fn parked_detail(detail: Detail) -> &'static str {
         Detail::NoMachine => t::bots::build_parked_no_machine(),
         Detail::LowDisk => t::bots::build_parked_low_disk(),
         Detail::LowMemory => t::bots::build_parked_low_memory(),
+        Detail::Unsaved => t::bots::build_parked_unsaved(),
         _ => t::bots::build_parked_detail(),
     }
 }
@@ -182,10 +186,11 @@ mod tests {
             Detail::NoMachine,
             Detail::LowDisk,
             Detail::LowMemory,
+            Detail::Unsaved,
         ]
         .map(|d| notice_item(&item, Told::Parked(d), 1).detail)
         .into();
-        assert_eq!(said.len(), 6, "{said:?}");
+        assert_eq!(said.len(), 7, "{said:?}");
     }
 
     #[test]
@@ -197,12 +202,23 @@ mod tests {
             Told::StuckOn(Lasting::Access),
             Told::StuckOn(Lasting::Closed),
             Told::StuckOn(Lasting::Slow),
+            Told::StuckOn(Lasting::Checks),
+            Told::StuckOn(Lasting::Statuses),
+            Told::StuckOn(Lasting::Large),
             Told::BadTitle,
             Told::Edited,
             Told::Blocked,
         ]
         .map(|told| notice_item(&item, told, 1).detail)
         .into();
-        assert_eq!(said.len(), 8, "{said:?}");
+        assert_eq!(said.len(), 11, "{said:?}");
+        for (why, name) in [
+            (Lasting::Checks, "Checks: read"),
+            (Lasting::Statuses, "Commit statuses: read"),
+            (Lasting::Large, "too large for one pull request"),
+        ] {
+            let detail = notice_item(&item, Told::StuckOn(why), 1).detail;
+            assert!(detail.contains(name), "{detail}");
+        }
     }
 }

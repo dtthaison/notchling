@@ -248,6 +248,29 @@ fn file_names_that_start_like_a_github_token_stay() {
 }
 
 #[test]
+fn a_test_path_stays_unless_it_holds_a_known_token() {
+    for path in [
+        "token_shape::tests::old_shape",
+        "github::token_shape::tests::old_shape",
+        "secret_store::hides_the_value",
+    ] {
+        assert_eq!(scan::mask(path), (path.to_string(), 0));
+        let json = format!(r#"{{"filter":"{path}"}}"#);
+        assert_eq!(scan::mask_json(&json), (json.clone(), 0));
+    }
+    let token = format!("ghp_{}", "a1B2".repeat(9));
+    let key = format!("AKIA{}", "AB12".repeat(4));
+    for held in [token.clone(), format!("saw_{token}"), format!("x_{key}_y")] {
+        let (out, count) = scan::mask(&format!("token_shape::tests::{held}"));
+        assert!(count >= 1 && out.contains(MASK), "{out}");
+        assert!(!out.contains(&token) && !out.contains(&key), "{out}");
+    }
+    for assigned in ["token: hunter2::x9", "password:hunter2hunter2"] {
+        assert_eq!(scan::mask(assigned).1, 1, "{assigned}");
+    }
+}
+
+#[test]
 fn text_with_no_secret_is_stored_as_it_is_and_masks_nothing() {
     let (text, count) = scan::mask("max_tokens: 4096 and a plain line, token_count=1234");
     assert_eq!(count, 0);

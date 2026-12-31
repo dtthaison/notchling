@@ -47,6 +47,12 @@ pub mod words {
             BUILD_PARKED_LOW_MEMORY.get()
         }
 
+        pub const BUILD_PARKED_UNSAVED: Text = Text(0x77af197f);
+
+        pub fn build_parked_unsaved() -> &'static str {
+            BUILD_PARKED_UNSAVED.get()
+        }
+
         pub fn build_stuck_title(project: &str) -> String {
             crate::format(Text(0x5896c310), &[Arg::Str(project)])
         }
@@ -67,6 +73,24 @@ pub mod words {
 
         pub fn build_stuck_access() -> &'static str {
             BUILD_STUCK_ACCESS.get()
+        }
+
+        pub const BUILD_STUCK_CHECKS: Text = Text(0x23ec462f);
+
+        pub fn build_stuck_checks() -> &'static str {
+            BUILD_STUCK_CHECKS.get()
+        }
+
+        pub const BUILD_STUCK_STATUSES: Text = Text(0x4a5bf44c);
+
+        pub fn build_stuck_statuses() -> &'static str {
+            BUILD_STUCK_STATUSES.get()
+        }
+
+        pub const BUILD_STUCK_LARGE: Text = Text(0xc6466ac1);
+
+        pub fn build_stuck_large() -> &'static str {
+            BUILD_STUCK_LARGE.get()
         }
 
         pub const BUILD_STUCK_CLOSED: Text = Text(0x59fbd2b2);
@@ -150,10 +174,14 @@ pub(super) const MODULE: Module = Module {
         ("bots-build-parked-no-machine", Body::Plain("No machine could run its checks. It tries again by itself.")),
         ("bots-build-parked-low-disk", Body::Plain("This Mac has less than 30 GB free, so its checks did not start. It tries again by itself.")),
         ("bots-build-parked-low-memory", Body::Plain("This Mac is short of memory, so its checks did not start. It tries again by itself.")),
+        ("bots-build-parked-unsaved", Body::Plain("It couldn't save its progress, so it started no new run. Free some disk space. It tries again by itself.")),
         ("bots-build-stuck-title", Body::Parts(&[Part::Lit("The Builder is stuck on an item in "), Part::Str(0)])),
         ("bots-build-stuck-detail", Body::Plain("It could not finish after its tries. Read in Bots what failed. To try again, take the label notchling:stuck off the issue, then remove and add notchling:queued.")),
         ("bots-build-stuck-key", Body::Plain("It could not use its GitHub key after three tries. Allow the key in the Secret Vault, and check the App id and the key. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-stuck-access", Body::Plain("GitHub refused the repository after three tries. Check that the GitHub App may write to it and that its name is still the same. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
+        ("bots-build-stuck-checks", Body::Plain("GitHub refused to show it the CI results after three tries. Give the GitHub App the permission Checks: read, and accept it for the repository. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
+        ("bots-build-stuck-statuses", Body::Plain("GitHub refused to show it the CI results after three tries. Give the GitHub App the permission Commit statuses: read, and accept it for the repository. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
+        ("bots-build-stuck-large", Body::Plain("Its change is too large for one pull request, also after it was told to make it smaller. Split the issue into smaller ones. To try this one again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-stuck-closed", Body::Plain("Its pull request was closed. To go on with it, reopen the pull request. To start over, edit the issue. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-stuck-slow", Body::Plain("Its checks took too long and were stopped, also after a fix. Read in Bots which one. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-waiting-title", Body::Parts(&[Part::Lit("The Builder needs you on an item in "), Part::Str(0)])),

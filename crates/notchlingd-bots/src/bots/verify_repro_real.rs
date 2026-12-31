@@ -831,7 +831,7 @@ impl ReproWriter for DelegateWriter {
             .and_then(|mut file| file.write_all(brief.as_bytes()))
             .map_err(|_| ReproError::Failed)?;
         let started = std::time::Instant::now();
-        let (mut refused, mut ran) = (false, false);
+        let (mut refused, mut hit, mut ran) = (false, false, false);
         for pick in &picks {
             if tool_free::start_check(self.limits.as_ref(), pick).is_err() {
                 refused = true;
@@ -885,7 +885,7 @@ impl ReproWriter for DelegateWriter {
                 reply,
                 Err(ReviewError::Limit { .. } | ReviewError::ReplyLimit { .. })
             ) {
-                refused = true;
+                hit = true;
                 continue;
             }
             ran = true;
@@ -895,10 +895,10 @@ impl ReproWriter for DelegateWriter {
             let reply = reply.map_err(|_| ReproError::Failed)?;
             return install_test(dir, test, &reply);
         }
-        Err(if refused && !ran {
-            ReproError::Unavailable
-        } else {
-            ReproError::Failed
+        Err(match (ran, hit, refused) {
+            (false, true, _) => ReproError::Limited,
+            (false, false, true) => ReproError::Unavailable,
+            _ => ReproError::Failed,
         })
     }
 }

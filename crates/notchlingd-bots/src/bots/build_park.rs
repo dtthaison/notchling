@@ -41,7 +41,9 @@ impl Flow {
         }
         if !known {
             self.waits = Some(cause.detail.as_str().to_string());
-            self.save_resume();
+            if !self.save_resume() {
+                self.ctx.keep_reason(reason);
+            }
         }
         Next::Done(RecipeOutcome::Pass)
     }
@@ -60,8 +62,8 @@ impl Flow {
         let Some(step_up) = self.writing.take() else {
             return;
         };
-        if self.cut < CUT_RUNS_GIVEN_BACK {
-            self.cut += 1;
+        if self.bs.cut < CUT_RUNS_GIVEN_BACK {
+            self.bs.cut += 1;
             self.give_back(step_up);
         } else {
             self.save_resume();

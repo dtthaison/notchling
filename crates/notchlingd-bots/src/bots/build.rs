@@ -62,6 +62,8 @@ struct Resume {
     saves: u32,
     #[serde(default)]
     slow: Option<u32>,
+    #[serde(default)]
+    large: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -205,11 +207,9 @@ pub(crate) struct Flow {
     pub(crate) feedback: Vec<String>,
     pub(crate) waits: Option<String>,
     pub(crate) writing: Option<bool>,
-    pub(crate) cut: u32,
-    pub(crate) limited: u32,
     pub(crate) reviewed: Option<ProofReview>,
     pub(crate) saves: u32,
-    pub(crate) slow: Option<u32>,
+    pub(crate) large: Option<u32>,
     pub(crate) round: u32,
     pub(crate) lost: u32,
 }
@@ -305,11 +305,9 @@ impl Flow {
             feedback: Vec::new(),
             waits: None,
             writing: None,
-            cut: 0,
-            limited: 0,
             reviewed: None,
             saves: 0,
-            slow: None,
+            large: None,
             round,
             lost: 0,
         };
@@ -321,11 +319,12 @@ impl Flow {
             flow.test = saved.test;
             flow.waits = saved.waits;
             flow.writing = saved.writing;
-            flow.cut = saved.cut;
-            flow.limited = saved.limited;
+            flow.bs.cut = flow.bs.cut.max(saved.cut);
+            flow.bs.limited = flow.bs.limited.max(saved.limited);
             flow.reviewed = saved.reviewed;
             flow.saves = saved.saves;
-            flow.slow = saved.slow;
+            flow.bs.slow = flow.bs.slow.max(saved.slow);
+            flow.large = saved.large;
         }
         flow.take_back_a_cut_run();
         Ok(flow)
@@ -386,9 +385,9 @@ impl Flow {
         serde_json::from_slice(&bytes).ok()
     }
 
-    pub(crate) fn save_resume(&mut self) {
+    pub(crate) fn save_resume(&mut self) -> bool {
         if self.cancel.is_cancelled() {
-            return;
+            return false;
         }
         self.saves = self.saves.wrapping_add(1);
         let resume = Resume {
@@ -396,14 +395,15 @@ impl Flow {
             test: self.test.clone(),
             waits: self.waits.clone(),
             writing: self.writing,
-            cut: self.cut,
-            limited: self.limited,
+            cut: self.bs.cut,
+            limited: self.bs.limited,
             reviewed: self.reviewed.clone(),
             saves: self.saves,
-            slow: self.slow,
+            slow: self.bs.slow,
+            large: self.large,
         };
         let Ok(bytes) = serde_json::to_vec(&resume) else {
-            return;
+            return false;
         };
         let new = NewOutput {
             kind: RESUME_KIND,
@@ -419,6 +419,7 @@ impl Flow {
         if saved.is_err() {
             self.ctx.keep_reason("resume_save");
         }
+        saved.is_ok()
     }
 
     pub(crate) fn save_proof(&self) {
@@ -444,15 +445,15 @@ impl Flow {
         }
     }
 
-    pub(crate) fn save(&mut self) {
+    pub(crate) fn save(&mut self) -> bool {
         if self.cancel.is_cancelled() {
-            return;
+            return false;
         }
         let saved = self.ctx.store.save_build_state(&self.id, &self.bs);
         if saved.is_err() {
             self.ctx.keep_reason("state_save");
         }
-        self.save_resume();
+        self.save_resume() || saved.is_ok()
     }
 
     pub(crate) fn build_item(&self) -> BuildItem {

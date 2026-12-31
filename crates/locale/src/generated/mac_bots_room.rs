@@ -353,6 +353,12 @@ pub mod words {
             ROOM_PARKED_NEEDS_NETWORK.get()
         }
 
+        pub const ROOM_PARKED_UNSAVED: Text = Text(0x8f40dcd2);
+
+        pub fn room_parked_unsaved() -> &'static str {
+            ROOM_PARKED_UNSAVED.get()
+        }
+
         pub const ROOM_WAIT_CI_RED: Text = Text(0xd959e482);
 
         pub fn room_wait_ci_red() -> &'static str {
@@ -634,6 +640,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-room-parked-low-memory", Body::Plain("this Mac is short of memory for its checks")),
         ("bots-room-parked-vault-off", Body::Plain("the vault is off or its key is not allowed yet")),
         ("bots-room-parked-needs-network", Body::Plain("GitHub cannot be reached now")),
+        ("bots-room-parked-unsaved", Body::Plain("the bot couldn't save its progress")),
         ("bots-room-wait-ci-red", Body::Plain("CI failed after the bot's fixes. Look at the checks, then retry or close the item.")),
         ("bots-room-wait-too-big", Body::Plain("The change is bigger than a bot may send. Split it or close the item.")),
         ("bots-room-wait-protected", Body::Plain("The change touches files a bot may not change. Do it yourself or close the item.")),

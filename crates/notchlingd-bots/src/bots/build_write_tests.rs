@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashSet;
 
 #[test]
 fn a_marker_is_stable_and_differs_by_run() {
@@ -44,20 +45,74 @@ fn a_test_with_odd_characters_is_dropped() {
     assert_eq!(test_of("done-abc test=ruby:pkg:a", "done-abc"), Some(None));
 }
 
+fn refusal(found: &[(Reason, Option<&str>, Option<usize>, bool)]) -> Refusal {
+    let found = found.iter().map(|(reason, path, line, put_back)| Refused {
+        reason: *reason,
+        path: path.map(str::to_string),
+        line: *line,
+        put_back: *put_back,
+    });
+    Refusal {
+        found: found.collect(),
+        files: 17,
+        lines: 423,
+    }
+}
+
 #[test]
-fn a_refused_file_is_named_with_its_reason() {
-    use notchling_work::bots::diff_scan::Reason;
-    let line = |reason, path: Option<&str>| {
-        refused_line(&Finding {
-            reason,
-            path: path.map(str::to_string),
-        })
+fn a_change_over_the_size_tells_the_writer_the_numbers() {
+    let size = |reason| (reason, None, None, false);
+    let both = [size(Reason::TooManyFiles), size(Reason::TooManyLines)];
+    for found in [&both[..1], &both[1..], &both[..]] {
+        let refusal = refusal(found);
+        assert_eq!(refused_as(&refusal), "too_large");
+        let said = refused_lines(&refusal);
+        assert_eq!(said.len(), 1, "{said:?}");
+        for part in ["17 files", "423 lines", "15 files", "400 lines", "smaller"] {
+            assert!(said[0].contains(part), "{part}: {said:?}");
+        }
+        assert!(said[0].contains("Nothing was put back"), "{said:?}");
+    }
+}
+
+#[test]
+fn a_secret_is_put_back_or_its_line_is_named() {
+    let said = |line, put_back| {
+        let refusal = refusal(&[(Reason::Secret, Some("src/a.rs"), line, put_back)]);
+        assert_eq!(refused_as(&refusal), "refused");
+        refused_lines(&refusal).join("\n")
     };
-    assert_eq!(
-        line(Reason::Protected, Some(".github/workflows/x.yml")),
-        "protected_path .github/workflows/x.yml"
-    );
-    assert_eq!(line(Reason::TooManyLines, None), "too_many_lines");
+    let back = said(None, true);
+    assert!(back.contains("src/a.rs"), "{back}");
+    assert!(back.contains("was put back"), "{back}");
+    let kept = said(Some(12), false);
+    assert!(kept.contains("src/a.rs line 12"), "{kept}");
+    assert!(kept.contains("change that text"), "{kept}");
+    assert!(!kept.contains("was put back"), "{kept}");
+}
+
+#[test]
+fn a_refused_file_has_its_own_words_and_is_put_back_only_when_it_was() {
+    let path = Some("ci/x.yml");
+    let mut all = HashSet::new();
+    for reason in [
+        Reason::Protected,
+        Reason::Lockfile,
+        Reason::Binary,
+        Reason::Link,
+        Reason::ModeChange,
+        Reason::Submodule,
+    ] {
+        let back = refused_lines(&refusal(&[(reason, path, None, true)])).join("\n");
+        assert!(back.starts_with(reason.code()), "{back}");
+        assert!(back.contains("ci/x.yml"), "{back}");
+        assert!(back.contains("was put back"), "{back}");
+        let kept = refused_lines(&refusal(&[(reason, path, None, false)])).join("\n");
+        assert!(!kept.contains("was put back"), "{kept}");
+        assert!(kept.contains("undo"), "{kept}");
+        all.insert(back.replace(reason.code(), ""));
+    }
+    assert_eq!(all.len(), 6, "{all:?}");
 }
 
 #[test]

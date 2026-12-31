@@ -6,7 +6,7 @@ use crate::views::ViewSpec;
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 
-pub const STEPS: [&str; 23] = [
+pub const STEPS: [&str; 24] = [
     "writing",
     "checking_repro",
     "checking",
@@ -25,6 +25,7 @@ pub const STEPS: [&str; 23] = [
     "low_memory",
     "vault_off",
     "needs_network",
+    "unsaved",
     "ci_red",
     "too_big",
     "protected",
@@ -43,7 +44,7 @@ macro_rules! step_view {
     };
 }
 
-pub const VIEWS: [ViewSpec; 25] = [
+pub const VIEWS: [ViewSpec; 26] = [
     ViewSpec {
         name: "bots-work-build",
         size: (960.0, 820.0),
@@ -72,6 +73,7 @@ pub const VIEWS: [ViewSpec; 25] = [
     step_view!("bots-step-low-memory"),
     step_view!("bots-step-vault-off"),
     step_view!("bots-step-needs-network"),
+    step_view!("bots-step-unsaved"),
     step_view!("bots-step-ci-red"),
     step_view!("bots-step-too-big"),
     step_view!("bots-step-protected"),
