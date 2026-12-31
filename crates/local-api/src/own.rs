@@ -13,6 +13,7 @@ use std::sync::Arc;
 pub(crate) struct Own {
     stream: Ours<Stream>,
     counted: AtomicBool,
+    traced: AtomicBool,
     shared: Arc<Shared>,
 }
 
@@ -21,6 +22,7 @@ impl Own {
         Own {
             stream: Ours::new(stream),
             counted: AtomicBool::new(false),
+            traced: AtomicBool::new(false),
             shared,
         }
     }
@@ -52,16 +54,15 @@ impl Own {
         }
     }
 
-    fn count(&self, error: &io::Error) -> bool {
-        let first = !self.counted.swap(true, Ordering::SeqCst);
-        if first {
+    fn count(&self, error: &io::Error) {
+        if !self.counted.swap(true, Ordering::SeqCst) {
             self.shared.unserved(UnservedWhy::SocketError, Some(error));
         }
-        first
     }
 
     fn lost(&self, error: &io::Error) {
-        if self.count(error) {
+        self.count(error);
+        if !self.traced.swap(true, Ordering::SeqCst) {
             self.shared
                 .descriptor_lost(number(&self.stream), error, self.is_ours());
         }

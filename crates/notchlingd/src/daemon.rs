@@ -337,7 +337,7 @@ pub fn run(
         Some(path) => {
             notchling_platform::files::ensure_private_dir(&layout.data_dir)
                 .map_err(|e| DaemonError::Io(io::Error::other(e)))?;
-            match InstanceLock::try_acquire(&path).map_err(DaemonError::Io)? {
+            match InstanceLock::acquire_to_start(&path).map_err(DaemonError::Io)? {
                 Some(lock) => Some(lock),
                 None => return Err(DaemonError::AlreadyRunning(layout.data_dir.clone())),
             }
@@ -649,11 +649,13 @@ mod tests {
         let _first = InstanceLock::try_acquire(&root.join("data/notchlingd.lock"))
             .unwrap()
             .unwrap();
+        let began = Instant::now();
         let result = run(layout, DaemonOptions::default(), &|| true);
         assert!(
             matches!(result, Err(DaemonError::AlreadyRunning(_))),
             "{result:?}"
         );
+        assert!(began.elapsed() >= Duration::from_secs(1), "not at once");
         assert!(!root.join("elsewhere/x.sock").exists());
         let _ = std::fs::remove_dir_all(&root);
     }

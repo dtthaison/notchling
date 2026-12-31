@@ -572,10 +572,12 @@ fn config(socket: &Path) -> ServerConfig {
 #[test]
 fn a_second_server_on_the_same_socket_is_refused() {
     let run = start();
+    let began = Instant::now();
     let err = Server::bind(config(&run.socket), Arc::new(TestHandler))
         .err()
         .unwrap();
     assert_eq!(err.kind(), std::io::ErrorKind::AddrInUse);
+    assert!(began.elapsed() >= Duration::from_secs(1), "not at once");
     assert!(client(&run.socket).status().is_ok());
 }
 

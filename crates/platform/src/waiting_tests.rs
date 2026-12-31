@@ -155,6 +155,22 @@ fn two_network_connections_are_told_apart_by_their_other_side() {
 }
 
 #[test]
+fn a_network_socket_with_no_other_side_is_told_apart_by_this_side() {
+    let bind = || TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let (listener, other) = (bind(), bind());
+    let _client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let served = Arc::new(listener.accept().unwrap().0);
+    let ours = Ours::new(served.clone());
+    served.shutdown(std::net::Shutdown::Both).unwrap();
+    assert!(ours.is_ours(), "closed, and still ours");
+    assert!(ours.lent().is_ours());
+    let got = unsafe { libc::dup2(other.as_raw_fd(), ours.as_raw_fd()) };
+    assert_eq!(got, ours.as_raw_fd());
+    assert!(!ours.is_ours(), "another socket has the number");
+    assert!(!ours.lent().is_ours());
+}
+
+#[test]
 fn a_break_is_told_at_once_and_then_once_a_minute_with_its_count() {
     let told = Arc::new(Mutex::new(Vec::new()));
     let breaks = {
