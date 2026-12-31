@@ -187,10 +187,10 @@ impl ReplayHost for Host {
     }
 }
 
-struct Setup {
-    r: Rig,
+pub(crate) struct Setup {
+    pub(crate) r: Rig,
     host: Arc<Host>,
-    replay: Arc<BotsReplay>,
+    pub(crate) replay: Arc<BotsReplay>,
     dir: PathBuf,
 }
 
@@ -228,6 +228,12 @@ fn setup(tag: &str, cases: Vec<Value>, spawn: Spawn) -> Setup {
         replay,
         dir,
     }
+}
+
+pub(crate) fn one_case(tag: &str) -> Setup {
+    let s = setup(tag, vec![case(1, "bug")], inline());
+    s.host.good_case();
+    s
 }
 
 impl Setup {

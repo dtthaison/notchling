@@ -238,6 +238,10 @@ fn a_strangers_confident_reproduction_waits_for_send_and_skip_posts_nothing() {
         .detail
         .contains("Reproduced on `bbbbbbb` with `repro_issue_5`."));
     assert!(!answer.answered_by(&item, ActionId::Send, "agent"));
+    assert_eq!(
+        answer.refusal_note().as_deref(),
+        Some(t::inbox::refused_mac_only())
+    );
     assert!(p.write.acts().is_empty());
     assert!(answer.answered_by(&item, ActionId::Send, "mac"));
     let posted = p.posted();
@@ -247,6 +251,10 @@ fn a_strangers_confident_reproduction_waits_for_send_and_skip_posts_nothing() {
     assert_eq!(p.write.statuses()[0]["statusId"], "S_todo");
     assert_eq!(p.r.stored(5).unwrap().posting.state, POSTED);
     assert!(!answer.answered_by(&item, ActionId::Send, "mac"));
+    assert_eq!(
+        answer.refusal_note().as_deref(),
+        Some(t::inbox::refused_comment_gone())
+    );
     assert_eq!(p.posted().len(), 1);
     let row = p.run(&verdict(
         6,

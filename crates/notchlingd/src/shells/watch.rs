@@ -1,5 +1,5 @@
 use crate::acting::Acting;
-use crate::inbox_ops::{InboxOps, Responder};
+use crate::inbox_ops::{InboxOps, Responder, Why};
 use crate::shells_ops::{progress_lock, Progress, ShellsOps};
 use notchling_engine::inbox::{
     Action, ActionId, Item, Kind, Source, State, NEVER_ENDS_KEY, SHELL_STUCK_ID_PREFIX,
@@ -11,6 +11,7 @@ use notchling_engine::transcript::shells_progress::{cpu_table, tree_cpu_ms, CpuP
 use notchling_engine::transcript::shells_stuck::{
     looks_stuck, quiet_by_nature, running_secs, QUIET_AFTER_S,
 };
+use notchling_locale::inbox as words;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -80,17 +81,23 @@ struct Handoff {
     tx: Sender<Msg>,
     acting: Arc<Acting>,
     flag: Flag,
+    why: Why,
 }
 
 impl Responder for Handoff {
     fn answered(&self, _item: &Item, action: ActionId) -> bool {
         match action {
-            ActionId::Stop if !self.acting.is_on() => false,
-            ActionId::Stop | ActionId::KeepWaiting => {
-                self.tx.send(Msg::Answer(self.flag.clone(), action)).is_ok()
-            }
+            ActionId::Stop if !self.acting.is_on() => self.why.refuse(words::refused_acting_off()),
+            ActionId::Stop | ActionId::KeepWaiting => self.why.done_or(
+                self.tx.send(Msg::Answer(self.flag.clone(), action)).is_ok(),
+                words::refused_stopping(),
+            ),
             _ => false,
         }
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -394,6 +401,7 @@ impl ShellsWatch {
             tx: self.tx.clone(),
             acting: self.acting.clone(),
             flag,
+            why: Why::default(),
         });
         self.inbox.raise(item, Some(responder));
     }

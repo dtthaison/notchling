@@ -42,6 +42,7 @@ pub struct Outcome {
     pub quiet_secs: Option<u64>,
     pub ended_unclean: bool,
     pub private_seat: bool,
+    pub limit_used_up: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -188,6 +189,7 @@ impl Outcome {
             quiet_secs: None,
             ended_unclean: false,
             private_seat: false,
+            limit_used_up: false,
         }
     }
 
@@ -365,6 +367,7 @@ pub fn from_json(text: &str) -> Option<Outcome> {
     o.quiet_secs = object.get("quietSeconds").and_then(|v| v.as_u64());
     o.cost_usd = object.get("costUsd").and_then(|v| v.as_f64());
     o.ended_unclean = flag("endedUnclean");
+    o.limit_used_up = flag("limitUsedUp");
     o.timed_out = flag("timedOut");
     o.wrapped_up = flag("wrappedUp");
     o.resumed = flag("resumed");
@@ -412,6 +415,9 @@ pub fn to_json(o: &Outcome) -> String {
     }
     if o.ended_unclean {
         d.insert("endedUnclean", json!(true));
+    }
+    if o.limit_used_up {
+        d.insert("limitUsedUp", json!(true));
     }
     if let Some(account) = &o.account {
         d.insert("account", json!(account));

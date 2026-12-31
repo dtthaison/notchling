@@ -257,6 +257,10 @@ fn nothing_moves_while_acting_is_off() {
             .unwrap();
     assert!(!outcome.answered);
     assert!(open(&r, UNREACHABLE).is_some());
+    assert_eq!(
+        open(&r, UNREACHABLE).unwrap().note.as_deref(),
+        Some(notchling_locale::inbox::refused_acting_off())
+    );
     std::thread::sleep(Duration::from_millis(100));
     assert!(open(&r, CONFIRM).is_none());
     assert!(!r.promoter.running());

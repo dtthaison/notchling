@@ -7,6 +7,7 @@ use std::sync::Mutex;
 pub const NOW: u64 = 1_700_000_000;
 pub const GRAPHQL: &str = "graphql";
 pub const DIFF_ROUTE: &str = "@diff";
+pub const STATUS_ROUTE: &str = "@status";
 
 #[derive(Clone)]
 enum Reply {
@@ -102,7 +103,14 @@ impl Transport for FakeTransport {
         let key = request.key();
         let diff_key = format!("{key}{DIFF_ROUTE}");
         let own = request.accept == DIFF && lock(&self.routes).contains_key(&diff_key);
-        match self.next(if own { &diff_key } else { &key }) {
+        let status =
+            request.path.ends_with("/status") && lock(&self.routes).contains_key(STATUS_ROUTE);
+        let key = match (own, status) {
+            (true, _) => diff_key.as_str(),
+            (_, true) => STATUS_ROUTE,
+            _ => key.as_str(),
+        };
+        match self.next(key) {
             None => Err(Error::Unavailable("no fake route")),
             Some(Reply::Fail(error)) => Err(error),
             Some(Reply::Response(response)) => {

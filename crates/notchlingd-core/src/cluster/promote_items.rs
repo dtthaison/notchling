@@ -1,10 +1,11 @@
 use crate::acting::Acting;
 use crate::cluster_move::raise_notice;
 use crate::cluster_promote::{PromoteParts, Replier};
-use crate::inbox_ops::{InboxOps, Responder};
+use crate::inbox_ops::{InboxOps, Responder, Why};
 use notchling_cluster::outward::CutStep;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_engine::text::{plain, NAME_MAX};
+use notchling_locale::inbox as words;
 use std::sync::Arc;
 
 pub const CONTINUE_TEXT: &str = "Continue";
@@ -54,6 +55,7 @@ struct Continuing {
     clock: Arc<dyn Fn() -> i64 + Send + Sync>,
     session: String,
     term: u64,
+    why: Why,
 }
 
 impl Responder for Continuing {
@@ -64,17 +66,21 @@ impl Responder for Continuing {
             _ => false,
         }
     }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
+    }
 }
 
 impl Continuing {
     fn send(&self) -> bool {
         if !self.acting.is_on() {
-            return false;
+            return self.why.refuse(words::refused_acting_off());
         }
         let (inbox, replier, clock) =
             (self.inbox.clone(), self.replier.clone(), self.clock.clone());
         let (session, term) = (self.session.clone(), self.term);
-        std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("cluster-promote-continue".into())
             .spawn(move || {
                 if let Err(why) = replier.reply(&session, CONTINUE_TEXT) {
@@ -83,7 +89,8 @@ impl Continuing {
                     raise_notice(&inbox, clock(), &id, (Kind::ActionFailed, &title, &why));
                 }
             })
-            .is_ok()
+            .is_ok();
+        self.why.done_or(spawned, words::refused_not_started())
     }
 }
 
@@ -131,6 +138,7 @@ impl Items {
             clock: self.clock.clone(),
             session: session.to_string(),
             term,
+            why: Why::default(),
         });
         self.inbox.raise(item, Some(responder));
     }

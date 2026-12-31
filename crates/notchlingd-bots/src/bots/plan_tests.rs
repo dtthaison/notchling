@@ -274,6 +274,7 @@ fn serve(gh: &FakeGitHub, s: &Setup) {
         "[]",
         None,
     );
+    t.ok("repos/dtthaison/r/pulls?", "[]", None);
     let nodes = if s.edited {
         vec![json!({"editedAt": T2, "deletedAt": null})]
     } else {
@@ -988,3 +989,6 @@ mod shortcut;
 
 #[path = "plan_filing_tests.rs"]
 mod filing;
+
+#[path = "plan_again_tests.rs"]
+mod again;

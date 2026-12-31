@@ -167,6 +167,7 @@ struct Hold {
 #[derive(Default)]
 struct Inner {
     live: HashMap<String, Live>,
+    leaving: HashMap<String, Arc<Mutex<Vec<String>>>>,
     holds: HashMap<String, Hold>,
     noticed: HashSet<(String, i64)>,
     unreadable: HashSet<(String, i64)>,
@@ -180,6 +181,21 @@ struct Inner {
     trigger_skips: HashMap<String, (i64, Why)>,
     trigger_holds: HashMap<String, (i64, Why, Option<String>)>,
     busy: usize,
+}
+
+impl Inner {
+    fn take_out(&mut self, run: &str) -> Option<Live> {
+        let live = self.live.remove(run)?;
+        self.leaving.insert(run.to_string(), live.held.clone());
+        Some(live)
+    }
+
+    fn still_works_on(&self, item: &str) -> bool {
+        self.leaving.values().any(|held| {
+            let held = held.lock().unwrap_or_else(|e| e.into_inner());
+            held.iter().any(|h| h == item)
+        })
+    }
 }
 
 struct Ready {
@@ -706,6 +722,9 @@ impl Dispatcher {
             return Err(Why::Cards);
         }
         for item in items {
+            if self.lock().still_works_on(item) {
+                return Err(Why::Lease);
+            }
             match self.parts.store.lease(item) {
                 Ok(Some(lease)) if lease.expires > now => return Err(Why::Lease),
                 Ok(_) => {}
@@ -851,6 +870,7 @@ impl Dispatcher {
                     };
                 me.finished(&id, outcome);
                 let mut inner = me.lock();
+                inner.leaving.remove(&id);
                 inner.busy = inner.busy.saturating_sub(1);
                 me.idle.notify_all();
             });

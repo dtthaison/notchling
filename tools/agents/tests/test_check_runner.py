@@ -291,12 +291,15 @@ class RunJobTests(unittest.TestCase):
 
         def process(argv, cwd, env, deadline):
             if argv[0] == "/bin/bash":
-                raise runner.Deadline()
+                late = runner.Deadline()
+                late.output = b"test hangs has been running\n"
+                raise late
             return Fakes()(argv, cwd, env, deadline)
 
         result, _ = rig.run(process=process)
         self.assertEqual(result["steps"][0]["result"], "timeout")
         self.assertEqual(result["steps"][0]["name"], "docs")
+        self.assertEqual((rig.root / "job-1/out/docs.log").read_text(), "test hangs has been running\n")
 
     def test_bad_manifests_are_refused(self):
         rig = Rig(self)
@@ -327,12 +330,13 @@ class ProcessTests(unittest.TestCase):
     def test_the_deadline_kills_the_whole_process_group(self):
         with tempfile.TemporaryDirectory() as tmp:
             pidfile = Path(tmp) / "pid"
-            script = f"/bin/sleep 60 & echo $! > {pidfile}; wait"
+            script = f"/bin/sleep 60 & echo $! > {pidfile}; echo test hangs has been running; wait"
             start = time.monotonic()
-            with self.assertRaises(runner.Deadline):
+            with self.assertRaises(runner.Deadline) as late:
                 runner.run_process(["/bin/sh", "-c", script], tmp, {"PATH": "/bin:/usr/bin"},
                                    time.monotonic() + 1.0)
             self.assertLess(time.monotonic() - start, 10)
+            self.assertEqual(late.exception.output, b"test hangs has been running\n")
             pid = int(pidfile.read_text())
             end = time.monotonic() + 5
             while time.monotonic() < end:

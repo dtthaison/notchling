@@ -289,6 +289,8 @@ inbox-upgrade-pull-title = Open pull request? · { $job }
 inbox-upgrade-pull-detail = The project's bot opens a pull request from { $branch } in { $project }, changing { $files } files. It goes to GitHub and Delivery's merge train.
 # Button on that card: open the pull request.
 inbox-upgrade-pull-open = Open
+# Shown on that card and by `notchling checks` when the pull request was opened but the job's record could not be updated. $url is the pull request's address.
+inbox-upgrade-pull-unsaved = The pull request is open at { $url }, but Notchling couldn't record it. Choose Open again to save the record; it won't open a second one.
 # Title of the pull request an upgrade job opens. $job is the job id.
 inbox-upgrade-pull-name = Checks: { $job }
 # Body of the pull request an upgrade job opens. $job is the job id, $item the scorecard item it fills.
@@ -361,6 +363,14 @@ inbox-bots-plan-settings-unsafe = The Planner cannot start because { $file } set
 inbox-bots-plan-question-title = The Planner has a question about an issue in { $project }
 # The line under that title: what to do.
 inbox-bots-plan-question-detail = Open the item in Bots, read the question and answer it with a note.
+# Title of an Inbox notice: an issue was queued again, but the bot's earlier pull request for it is still open. $project is the project's name.
+inbox-bots-plan-pull-open-title = An issue in { $project } waits for its old pull request
+# The line under that title: what to do. $number is the number of the open pull request.
+inbox-bots-plan-pull-open-detail = The issue starts over, but pull request #{ $number } is still open. Close it. The new work then starts by itself.
+# Title of an Inbox notice: the title of an issue cannot be the title of a pull request, so the bots do not start on it. $project is the project's name.
+inbox-bots-plan-bad-title-title = The title of an issue in { $project } can't be used
+# The line under that title: why, and what to do.
+inbox-bots-plan-bad-title-detail = A pull request can't have it: it has hidden characters, such as those in a joined emoji, or text that looks like a key. Rename the issue, then remove and add notchling:queued.
 # Title of an Inbox notice: GitHub refused the bots' sign-in for a repository, so the bots stop reading it. $repo is owner/name.
 inbox-github-watch-signed-out-title = The bot can't sign in to GitHub for { $repo }
 # The line under that title: what to do.
@@ -388,6 +398,70 @@ inbox-github-verify-stranger-busy = The Verifier can't start it now: today's lim
 # Note on that card after Try It: the issue could not be read from GitHub.
 inbox-github-verify-stranger-unavailable = GitHub could not be read. Try again later.
 
+## Why a press on a card was refused. Shown on the card in the app, on the phone and in `notchling inbox`.
+
+# Shown when a button needs the Act on Sessions switch and it is off.
+inbox-refused-acting-off = Act on Sessions is off. Turn it on in Settings, then press it again.
+# Shown when a button that only works on the Mac was pressed somewhere else.
+inbox-refused-mac-only = Press this on your Mac.
+# Shown when a button was pressed while Notchling was restarting.
+inbox-refused-stopping = Notchling is restarting. Try again in a moment.
+# Shown when what a button asked for could not be started.
+inbox-refused-not-started = That couldn't start. Try again.
+# Shown when the answer to a card could not be saved.
+inbox-refused-not-saved = The answer couldn't be saved. Check the free disk space, then try again.
+# Shown when a project has no copy on this Mac to work in. $project is its folder name or owner/name.
+inbox-refused-no-clone = There is no local git clone of { $project } on this Mac.
+# Shown when a check can't be written for a project at all. $project is its folder name or owner/name.
+inbox-refused-not-buildable = A check can't be written for { $project }: it needs a git clone on this Mac that isn't in a temporary or job folder.
+# Shown when a builder is already at work on what the card asks for.
+inbox-refused-building = A builder is already working on this.
+# Shown when what the card asks about was decided before.
+inbox-refused-settled = This was already decided.
+# Shown when what the card is about no longer exists.
+inbox-refused-gone = Notchling no longer keeps what this card is about.
+# Shown when no tool is able or allowed to build what the card asks for.
+inbox-refused-no-tool = No tool can build this right now. Check Settings > Delegation and your limits.
+# Shown when git could not make a separate copy of a project to work in. $project is its folder name.
+inbox-refused-worktree = A git worktree couldn't be made in { $project }.
+# Shown when the instructions for a builder could not be written to disk.
+inbox-refused-brief = The brief for the builder couldn't be saved. Check the free disk space.
+# Shown when an eval's files changed after its card was made.
+inbox-refused-eval-changed = The eval changed after this card was made. Ask for it again.
+# Shown when the commands that grade an eval still need approval.
+inbox-refused-eval-approve = Its grading commands aren't approved yet. Approve them in Settings > Checks, then press it again.
+# Shown when a project was moved to another organization after its card was made.
+inbox-refused-organization = This project moved to another organization. Ask again.
+# Shown when the nightly hours of a project changed after its card was made.
+inbox-refused-hours = The hours changed after this card was made. Ask again.
+# Shown when nightly checks ran a short while ago or are being started now.
+inbox-refused-run-recent = Nightly checks ran or started a short while ago. Try again later.
+# Shown when nightly checks can't run because the cluster is off.
+inbox-refused-cluster-off = The cluster is off, so no machine can run this.
+# Shown when a project's nightly checks still need approval.
+inbox-refused-run-approve = The nightly checks aren't approved yet. Approve them in Settings > Checks, then press it again.
+# Shown when the card that sets up a project's checks could not be opened. $project is its folder name.
+inbox-refused-checks-setup = Checks couldn't be set up for { $project }. Open Settings > Checks to set them up.
+# Shown when a switch could not be turned on from its card.
+inbox-refused-switch = The switch couldn't be turned on. Turn it on in Settings.
+# Shown when the merge train could not be started again.
+inbox-refused-train = The merge train couldn't be resumed. Check the project in Delivery.
+# Shown when a bot's stopped work item could not be started again.
+inbox-refused-work = This work item couldn't be resumed. Open it in Bots to see why.
+# Shown when a release could not be started from its card.
+inbox-refused-release = The release couldn't start. Check the project in Delivery.
+# Shown when a pull request can't be merged from its card any more.
+inbox-refused-merge = This card can't merge the pull request now. It may have changed, or a merge is already running.
+# Shown when a comment waiting to be posted was already sent or dropped.
+inbox-refused-comment-gone = This comment was already handled.
+# Shown when a question was answered or closed before this press.
+inbox-refused-answered = Somebody already answered this, or it ended.
+# Shown when a request can only be allowed on its own card on the Mac.
+inbox-refused-allow-on-mac = Open this card on your Mac to allow it.
+# Shown when freeing disk space could not be started.
+inbox-refused-clean = The cleanup couldn't start. Try again later.
+# Shown on the card about low disk space once it has asked to free space.
+inbox-disk-clean-asked = The cleanup has its own card.
 inbox-nightly-title = Nightly checks · { $organization }
 inbox-nightly-summary = { $repo } · Jobs { NUMBER($jobs) } · Failed { NUMBER($failed) } · Surviving mutants { NUMBER($missed) } · Fuzz crashes { NUMBER($crashes) }
 inbox-nightly-window-title = Change the Nightly Window?

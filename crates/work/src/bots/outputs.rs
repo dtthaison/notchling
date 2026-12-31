@@ -229,7 +229,11 @@ fn prepare<'a>(kind: &str, mime: &str, bytes: &'a [u8]) -> Result<Prepared<'a>, 
         return Err(OutputError::TooBig);
     }
     let text = std::str::from_utf8(bytes).map_err(|_| OutputError::NotText)?;
-    let (masked_text, masked) = scan::mask(text);
+    let (masked_text, masked) = if class == Class::Json {
+        scan::mask_json(text)
+    } else {
+        scan::mask(text)
+    };
     let (final_text, cut) = if class == Class::Log {
         scan::cut_middle(&masked_text, class.cap())
     } else {

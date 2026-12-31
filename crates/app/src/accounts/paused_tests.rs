@@ -198,6 +198,20 @@ fn the_paused_words_say_how_long_ago_the_limits_were_read() {
 }
 
 #[test]
+fn the_paused_words_name_another_account_signed_in_there() {
+    let paused = Paused {
+        other_account: true,
+        ..Paused::login_expired(Some(NOW - 600.0))
+    };
+    let said = text(&paused, NOW);
+    assert_eq!(said, row_text(&paused, NOW, Zone::UTC));
+    assert!(
+        said.starts_with("Another account is signed in there"),
+        "{said}"
+    );
+}
+
+#[test]
 fn the_usage_reply_names_the_paused_accounts() {
     let usage = parse_claude_usage(&json!({
         "reports": {},

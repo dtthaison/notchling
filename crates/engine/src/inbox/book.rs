@@ -25,6 +25,7 @@ pub enum AnswerError {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Book {
     items: Vec<Item>,
+    refused: HashSet<String>,
 }
 
 pub(super) fn cut(text: String, max: usize) -> String {
@@ -50,7 +51,12 @@ impl Book {
     }
 
     pub fn from_items(items: Vec<Item>) -> Self {
-        Self { items }
+        let refused = items
+            .iter()
+            .filter(|item| item.state == State::Open && item.note.is_some())
+            .map(|item| item.id.clone())
+            .collect();
+        Self { items, refused }
     }
 
     pub fn raise(&mut self, mut item: Item) -> Vec<Change> {
@@ -69,6 +75,7 @@ impl Book {
                 item.blocking = before.blocking;
                 item.waiting_since = before.waiting_since;
                 item.waiter = before.waiter;
+                self.refused.remove(&id);
                 self.items[index] = item.clone();
                 changes.push(Change::Updated(item));
             }
@@ -128,6 +135,7 @@ impl Book {
         item.closed_ms = Some(now_ms);
         item.clear_live();
         item.note = note.map(str::to_string);
+        self.refused.remove(id);
         Ok(Change::Updated(item.clone()))
     }
 
@@ -137,7 +145,14 @@ impl Book {
             return None;
         }
         item.note = Some(note.to_string());
+        self.refused.remove(id);
         Some(Change::Updated(item.clone()))
+    }
+
+    pub fn set_refusal(&mut self, id: &str, why: &str) -> Option<Change> {
+        let change = self.set_note(id, why)?;
+        self.refused.insert(id.to_string());
+        Some(change)
     }
 
     pub fn resolve(
@@ -157,6 +172,9 @@ impl Book {
         item.answered_by = by.map(str::to_string);
         item.closed_ms = Some(now_ms);
         item.clear_live();
+        if self.refused.remove(id) {
+            item.note = None;
+        }
         Some(Change::Updated(item.clone()))
     }
 
@@ -168,6 +186,9 @@ impl Book {
         item.state = State::Withdrawn;
         item.closed_ms = Some(now_ms);
         item.clear_live();
+        if self.refused.remove(id) {
+            item.note = None;
+        }
         Some(Change::Updated(item.clone()))
     }
 
@@ -205,6 +226,7 @@ impl Book {
     pub fn remove(&mut self, id: &str) -> Option<Change> {
         let at = self.items.iter().position(|item| item.id == id)?;
         self.items.remove(at);
+        self.refused.remove(id);
         Some(Change::Removed(id.to_string()))
     }
 

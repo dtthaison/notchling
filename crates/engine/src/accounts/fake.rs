@@ -162,6 +162,7 @@ impl SecurityRunner for PanicKeychain {
 #[derive(Default)]
 pub struct ScriptedHttp {
     script: Mutex<Vec<(String, HttpResponse)>>,
+    standing: Mutex<BTreeMap<(String, String), HttpResponse>>,
     seen: Mutex<Vec<(String, Option<String>)>>,
     headers: Mutex<Vec<Vec<(String, String)>>>,
 }
@@ -179,6 +180,14 @@ impl ScriptedHttp {
                 body: body.as_bytes().to_vec(),
             },
         ));
+    }
+
+    pub fn always(&self, url: &str, bearer: &str, status: u16, body: &str) {
+        let body = body.as_bytes().to_vec();
+        self.standing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert((url.into(), bearer.into()), HttpResponse { status, body });
     }
 
     pub fn seen(&self) -> Vec<(String, Option<String>)> {
@@ -206,6 +215,11 @@ impl HttpClient for ScriptedHttp {
                 .map(|(n, v)| (n.to_string(), v.clone()))
                 .collect(),
         );
+        let bearer = request.bearer.as_ref().map_or("", |b| b.expose());
+        let standing = self.standing.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(reply) = standing.get(&(request.url.clone(), bearer.to_string())) {
+            return reply.clone();
+        }
         let mut script = self.script.lock().unwrap_or_else(|e| e.into_inner());
         match script
             .iter()

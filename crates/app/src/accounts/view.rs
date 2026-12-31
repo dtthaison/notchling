@@ -365,6 +365,10 @@ impl AccountsView {
                 move |s, sw| s.login_claude(sw, &id).map(|_| Done::Nothing),
                 cx,
             ),
+            RowEvent::CancelLogIn => self.run(
+                move |s, sw| s.cancel_login_claude(sw, &id).map(|_| Done::Nothing),
+                cx,
+            ),
             RowEvent::Remove => {
                 let s = self.store.snapshot();
                 let (email, in_use) = super::view_tabs::row_identity(&s, &provider, &id);

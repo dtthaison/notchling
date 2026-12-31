@@ -937,6 +937,23 @@ fn removing_a_session_ends_its_message_grants() {
 }
 
 #[test]
+fn turning_sessions_on_looks_at_what_an_earlier_log_in_left_behind() {
+    let (_root, layout, w) = wired("login-left");
+    let record = layout.data_dir.join("login-sessions").join("started.json");
+    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+    let left = json!([{"name": "notchling-log-in-1-1", "place": "main", "job": null, "at_ms": 0}]);
+    std::fs::write(&record, left.to_string()).unwrap();
+    w.acting.acting_switch().set(true);
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while std::fs::read_to_string(&record).is_ok_and(|text| text != "[]") {
+        assert!(std::time::Instant::now() < deadline, "nothing swept it");
+        std::thread::yield_now();
+    }
+    assert_eq!(std::fs::read_to_string(&record).unwrap(), "[]");
+    w.close();
+}
+
+#[test]
 fn a_session_stopped_while_it_waits_for_the_network_is_not_told_to_go_on() {
     let (_root, layout, w) = wired("netstop");
     w.acting.acting_switch().set(true);

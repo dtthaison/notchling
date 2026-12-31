@@ -2,9 +2,9 @@ use crate::acting::Control;
 use crate::switches::{Switch, Switches};
 
 use super::flows::{add_panel, taken, AddPanel};
-use super::limits::{self, LimitGroup, Zone};
+use super::limits::{self, LimitGroup, LimitLine, LimitNote, Zone};
 use super::store::Snapshot;
-use super::wire::{Provider, Renewal};
+use super::wire::{Login, Provider, Renewal};
 use notchling_engine::limits::report::UsageReport;
 use notchling_locale as t;
 
@@ -102,6 +102,7 @@ pub struct AccountRow {
     pub cost: Option<String>,
     pub paused: bool,
     pub login: Option<Control>,
+    pub at_page: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -148,6 +149,56 @@ fn cost_line(s: &Snapshot, account: &str) -> Option<String> {
     })
 }
 
+fn used_up(line: &LimitLine) -> Option<String> {
+    if line.percent < 100.0 {
+        return None;
+    }
+    let when = match line.resets.as_deref() {
+        Some(text) => Some(text.strip_prefix("resets ")?),
+        None => None,
+    };
+    match (line.label.as_str(), when) {
+        ("Week", Some(when)) => Some(t::accounts::used_up_week(when)),
+        ("Week", None) => Some(t::accounts::used_up_week_unknown().to_owned()),
+        ("5 hours", Some(when)) => Some(t::accounts::used_up_session(when)),
+        ("5 hours", None) => Some(t::accounts::used_up_session_unknown().to_owned()),
+        _ => None,
+    }
+}
+
+fn with_news(content: RowContent, said: Option<&Login>) -> RowContent {
+    let news = said.map(|l| LimitNote {
+        text: l.message.clone(),
+        warning: l.state == "failed",
+    });
+    match content {
+        RowContent::Limits(mut groups) => {
+            let mut notes: Vec<LimitNote> = news.into_iter().collect();
+            for label in ["Week", "5 hours"] {
+                let mut lines = groups.iter().flat_map(|g| g.lines.iter());
+                if let Some(text) = lines.find(|l| l.label == label).and_then(used_up) {
+                    notes.push(LimitNote {
+                        text,
+                        warning: true,
+                    });
+                }
+            }
+            if !notes.is_empty() {
+                groups.push(LimitGroup {
+                    name: None,
+                    lines: Vec::new(),
+                    notes,
+                });
+            }
+            RowContent::Limits(groups)
+        }
+        content => match news {
+            Some(LimitNote { text, warning }) => RowContent::Text { text, warning },
+            None => content,
+        },
+    }
+}
+
 fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zone) -> Page {
     let on = switches.is_on(Switch::Accounts);
     let watched = s.limits.claude_for(s.claude.active.as_deref());
@@ -170,15 +221,24 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
             }
             let report = s.claude_usage.reports.get(&a.id);
             let watched_is_newer = report.is_none_or(|r| checked.is_some_and(|at| at > r.fetched));
-            let paused = s
+            let pause = s.claude_usage.paused.get(&a.id);
+            let others = pause.is_some_and(|p| p.other_account);
+            let renewal = s
                 .claude_usage
-                .paused
+                .renewals
                 .get(&a.id)
+                .filter(|state| !others || **state != Renewal::Failed);
+            let paused = pause
                 .filter(|_| on && !a.needs_login)
-                .map(|p| match s.claude_usage.renewals.get(&a.id) {
+                .map(|p| match renewal {
                     Some(Renewal::Failed) => t::accounts::renew_failed().to_owned(),
                     _ => super::paused::row_text(p, now, zone),
                 });
+            let login = s.claude.logins.get(&a.id);
+            let running = login.is_some_and(Login::running);
+            let at_page = login.is_some_and(Login::at_page);
+            let works = !a.needs_login && paused.is_none();
+            let said = login.filter(|l| l.running() || works == (l.state == "signed_in"));
             let content = if a.needs_login {
                 RowContent::Text {
                     text: "Signed out. Add this account again to sign in.".into(),
@@ -202,7 +262,7 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
                 } else {
                     RowContent::Limits(limits::groups(report, now, zone))
                 }
-            } else if let Some(state) = s.claude_usage.renewals.get(&a.id) {
+            } else if let Some(state) = renewal {
                 RowContent::Text {
                     text: match state {
                         Renewal::Renewing => t::accounts::renewing().into(),
@@ -243,11 +303,14 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
                     action: RowAction::Remove,
                     control: gate(switches, busy),
                 }],
-                content: super::paused::with_note(content, paused.as_deref()),
+                content: with_news(super::paused::with_note(content, paused.as_deref()), said),
                 cost: cost_line(s, &a.id),
                 paused: paused.is_some(),
-                login: (paused.is_some() || (a.needs_login && a.lane.is_some()))
-                    .then(|| gate(switches, busy)),
+                login: (paused.is_some()
+                    || running
+                    || (a.needs_login && (a.lane.is_some() || in_use)))
+                    .then(|| gate(switches, busy || (running && !at_page))),
+                at_page,
             }
         })
         .collect::<Vec<_>>();
@@ -383,6 +446,7 @@ fn provider_page(
                 cost: cost_line(s, &a.id),
                 paused: false,
                 login: None,
+                at_page: false,
             }
         })
         .collect::<Vec<_>>();

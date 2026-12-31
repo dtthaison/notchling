@@ -4,6 +4,7 @@ use super::publish_text as text;
 use super::BotStore;
 use crate::bots::publish_ledger::{Intent, ResultRef, Row, Scope};
 use crate::github::{
+    passes,
     write::{component, repo_path, AppClient, Token},
     Error, Repo,
 };
@@ -41,6 +42,7 @@ impl From<Error> for Failure {
             Error::NotFound => Self::Failed("github_not_found"),
             Error::Status(429) | Error::RateLimited(_) => Self::Failed("github_rate"),
             Error::Unreadable(_) => Self::Failed("github_response"),
+            error if passes(&error) => Self::Failed("github_down"),
             _ => Self::Failed("github_write"),
         }
     }
@@ -51,6 +53,7 @@ pub struct Head<'a> {
     pub branch: &'a str,
     pub base: &'a str,
     pub sha: &'a str,
+    pub own: &'a [String],
 }
 
 pub enum Action<'a> {
@@ -232,12 +235,17 @@ impl Publisher<'_> {
             let branch_name = self.default_branch(&token)?;
             (self.gate)()?;
             let base = base_of(&branch_name, &token)?;
+            let own = self
+                .store
+                .pushed(scope.organization, scope.item, &target)
+                .map_err(ledger_error)?;
             self.push(
                 &Head {
                     issue,
                     branch,
                     base: &base,
                     sha,
+                    own: &own.all,
                 },
                 &token,
             )
@@ -393,9 +401,13 @@ impl Call<'_> {
     }
 
     fn matching_pull(&self, pull: &Value, sha: &str) -> Result<ResultRef, Failure> {
-        if !self.authored(pull, &marker(self.scope.item))
-            || pull["head"]["sha"].as_str() != Some(sha)
-        {
+        if !self.authored(pull, &marker(self.scope.item)) {
+            return Err(Failure::Refused("pull_moved"));
+        }
+        if pull["state"].as_str() == Some("closed") && pull["merged_at"].is_null() {
+            return Err(Failure::Refused("pull_closed"));
+        }
+        if pull["head"]["sha"].as_str() != Some(sha) {
             return Err(Failure::Refused("pull_moved"));
         }
         self.reference(pull, "pull")
@@ -418,6 +430,18 @@ impl Call<'_> {
         let body = text::draft_body(proof, summary)?;
         self.safe(&body)?;
 
+        let target = format!(
+            "{}:{branch}",
+            self.publisher.repo.full().to_ascii_lowercase()
+        );
+        let before = self
+            .publisher
+            .store
+            .pushed(self.scope.organization, self.scope.item, &target)
+            .map_err(ledger_error)?
+            .landed
+            .into_iter()
+            .find(|sha| *sha != proof.head);
         let head = component(&format!("{}:{branch}", self.publisher.repo.owner()));
         let mut found = None;
         self.pages(&format!("/pulls?head={head}&state=all"), |row| {
@@ -425,7 +449,9 @@ impl Call<'_> {
                 return Err(Failure::Refused("pull_moved"));
             }
             let stale = row["state"].as_str() == Some("open") && row["body"] != body.as_str();
-            let lagging = row["head"]["sha"].as_str().filter(|_| stale);
+            let lagging = before
+                .as_deref()
+                .filter(|sha| stale && row["head"]["sha"].as_str() == Some(*sha));
             let pull = self.matching_pull(row, lagging.unwrap_or(&proof.head))?;
             found = Some((pull, stale));
             Ok(())

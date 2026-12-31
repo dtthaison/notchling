@@ -85,7 +85,7 @@ pub fn passes(error: &Error) -> bool {
     matches!(
         error,
         Error::RateLimited(_)
-            | Error::Status(429)
+            | Error::Status(429 | 500..=599)
             | Error::Server(_)
             | Error::Timeout
             | Error::Unavailable(_)

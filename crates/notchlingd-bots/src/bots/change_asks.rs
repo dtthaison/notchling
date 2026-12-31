@@ -1,6 +1,6 @@
 use crate::bots_asks::KEY_REUSED;
 use crate::bots_ops::{bad, refuse, store_error, BotsOps};
-use crate::consent_ops::{options, retry_of, Opening};
+use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
 use crate::setup_cards::{dry_run, fact, session_of, shown};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, BOT_CHANGE};
@@ -19,6 +19,21 @@ const ASK_KEYS: [&str; 7] = [
     "retryOf",
     "cardId",
 ];
+
+pub(crate) fn would_apply(op: &str) -> Value {
+    json!({"dryRun": true, "op": op, "would": "apply", "free": true,
+        "state": "dry_run", "error": null})
+}
+
+pub(crate) fn would_ask(
+    consent: &ConsentOps,
+    op: &str,
+    opening: &Opening,
+) -> Result<Value, ApiError> {
+    let request = consent.would(opening)?;
+    Ok(json!({"dryRun": true, "op": op, "would": "ask",
+        "change": opening.change, "request": request, "error": null}))
+}
 
 pub(crate) struct Widening<'a> {
     pub op: &'static str,
@@ -153,10 +168,7 @@ impl BotsOps {
             return run();
         }
         if dry_run(args) {
-            return Ok(
-                json!({"dryRun": true, "op": op, "would": "apply", "free": true,
-                "state": "dry_run", "error": null}),
-            );
+            return Ok(would_apply(op));
         }
         Ok(freed(run()?, "applied"))
     }
@@ -200,9 +212,7 @@ impl BotsOps {
             retry_of: retry_of(args),
         };
         if dry_run(args) {
-            let would = self.consent.would(&opening)?;
-            return Ok(json!({"dryRun": true, "op": w.op, "would": "ask",
-                "change": opening.change, "request": would, "error": null}));
+            return would_ask(&self.consent, w.op, &opening);
         }
         if !self
             .store

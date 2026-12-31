@@ -988,3 +988,6 @@ mod seats;
 
 #[path = "command_all_out_tests.rs"]
 mod all_out;
+
+#[path = "command_limit_tests.rs"]
+mod limit_marks;

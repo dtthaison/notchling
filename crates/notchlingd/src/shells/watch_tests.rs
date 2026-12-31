@@ -544,6 +544,10 @@ fn stop_is_refused_while_acting_is_off_and_the_item_stays_open() {
     e.watch.drain();
     assert!(e.stopped.lock().unwrap().is_empty());
     assert_eq!(e.open().len(), 1);
+    assert_eq!(
+        e.open()[0].note.as_deref(),
+        Some(notchling_locale::inbox::refused_acting_off())
+    );
     let kept = e
         .inbox
         .ops

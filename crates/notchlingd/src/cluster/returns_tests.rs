@@ -146,6 +146,10 @@ fn phone_take_back_needs_acting() {
             .unwrap();
     assert!(!outcome.answered);
     assert_eq!(k.item("primary-back:2").unwrap().state, State::Open);
+    assert_eq!(
+        k.item("primary-back:2").unwrap().note.as_deref(),
+        Some(notchling_locale::inbox::refused_acting_off())
+    );
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert!(path.exists());
     assert!(k.link.app_calls.lock().unwrap().is_empty());
@@ -277,6 +281,10 @@ fn continue_from_the_item_needs_acting_and_then_claims() {
             .unwrap();
     assert!(!outcome.answered);
     assert_eq!(k.waiting.list().len(), 1);
+    assert_eq!(
+        k.item(&id).unwrap().note.as_deref(),
+        Some(notchling_locale::inbox::refused_acting_off())
+    );
     k.acting.set(true);
     let outcome =
         k.w.inbox

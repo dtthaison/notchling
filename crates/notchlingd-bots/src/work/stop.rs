@@ -1,6 +1,6 @@
 use crate::acting_ops::now_ms;
 use crate::bots_ops::BotsOps;
-use crate::inbox_ops::Responder;
+use crate::inbox_ops::{Responder, Why};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
 use notchling_work::bots::WorkItem;
@@ -12,6 +12,7 @@ const NOTICE_DAYS_MS: i64 = 7 * 86_400_000;
 struct Resume {
     ops: Weak<BotsOps>,
     item: String,
+    why: Why,
 }
 
 impl Resume {
@@ -19,9 +20,11 @@ impl Resume {
         if action != ActionId::Continue {
             return false;
         }
-        self.ops
-            .upgrade()
-            .is_some_and(|ops| ops.resume_item(&self.item))
+        let Some(ops) = self.ops.upgrade() else {
+            return self.why.refuse(t::inbox::refused_stopping());
+        };
+        self.why
+            .done_or(ops.resume_item(&self.item), t::inbox::refused_work())
     }
 }
 
@@ -31,7 +34,14 @@ impl Responder for Resume {
     }
 
     fn answered_by(&self, _item: &Item, action: ActionId, by: &str) -> bool {
-        by == "mac" && self.give(action)
+        if by != "mac" {
+            return self.why.refuse(t::inbox::refused_mac_only());
+        }
+        self.give(action)
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -66,6 +76,7 @@ impl BotsOps {
         let responder = Arc::new(Resume {
             ops: self.me.clone(),
             item: item.id.clone(),
+            why: Why::default(),
         });
         inbox.raise(
             stopped_item(&item.project, &item.id, now_ms()),

@@ -399,6 +399,7 @@ impl ConsentOps {
         let responder = Answers {
             ops: self.me.clone(),
             id: row.id.clone(),
+            why: Default::default(),
         };
         lock(&self.items).insert(row.id.clone(), id.clone());
         inbox.raise(raised, Some(Arc::new(responder)));

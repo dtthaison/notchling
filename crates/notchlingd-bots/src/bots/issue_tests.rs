@@ -485,3 +485,19 @@ fn only_the_app_sets_the_policy_and_only_to_a_known_value() {
     let list = w.r.app(ops::BOTS_LIST, json!({})).unwrap();
     assert_eq!(list["bots"][0]["issuePolicy"], "small");
 }
+
+#[test]
+fn a_press_that_is_not_taken_says_why() {
+    let gone = Answer {
+        cards: Weak::new(),
+        repo: "o/r".to_string(),
+        number: 1,
+        why: Default::default(),
+    };
+    let press = |by: &str| {
+        assert!(!gone.answered_by(&Item::default(), ActionId::Allow, by));
+        gone.refusal_note().unwrap_or_default()
+    };
+    assert_eq!(press("agent"), notchling_locale::inbox::refused_mac_only());
+    assert_eq!(press("mac"), notchling_locale::inbox::refused_stopping());
+}

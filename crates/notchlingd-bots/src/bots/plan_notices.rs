@@ -13,6 +13,8 @@ pub enum Blocked {
     Failed,
     Question,
     Settings(String),
+    PullOpen(u64),
+    Title,
 }
 
 impl Blocked {
@@ -21,6 +23,8 @@ impl Blocked {
             Blocked::Failed => "failed",
             Blocked::Question => "question",
             Blocked::Settings(_) => "settings",
+            Blocked::PullOpen(_) => "pull-open",
+            Blocked::Title => "title",
         }
     }
 }
@@ -81,6 +85,14 @@ pub fn blocked_item(item: &WorkItem, why: Blocked, created_ms: i64) -> Item {
             t::inbox::bots_plan_question_detail().to_string(),
         ),
         Blocked::Settings(reason) => (t::inbox::bots_plan_failed_title(&item.project), reason),
+        Blocked::PullOpen(number) => (
+            t::inbox::bots_plan_pull_open_title(&item.project),
+            t::inbox::bots_plan_pull_open_detail(&number.to_string()),
+        ),
+        Blocked::Title => (
+            t::inbox::bots_plan_bad_title_title(&item.project),
+            t::inbox::bots_plan_bad_title_detail().to_string(),
+        ),
     };
     Item {
         id,

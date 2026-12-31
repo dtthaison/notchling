@@ -286,6 +286,8 @@ bots-board-step-no-machine = No machine free
 bots-board-step-vault-off = Vault is off
 # Why an item is parked: the checks need a network that is not there.
 bots-board-step-needs-network = Needs the network
+# Why an item is parked: the bot could not save its progress on this Mac.
+bots-board-step-unsaved = Couldn't save
 # Why an item waits for you: CI failed.
 bots-board-step-ci-red = CI failed
 # Why an item waits for you: the change grew past the size a bot may send.
