@@ -1,6 +1,10 @@
+#[cfg(unix)]
+use super::another_daemon_holds;
 use super::daemon::DaemonError;
-use super::{another_daemon_holds, ending, rest_until_it_may_end, service, Clocks, Ending, Rested};
+use super::{ending, rest_until_it_may_end, service, Clocks, Ending, Rested};
+#[cfg(unix)]
 use crate::layout::Layout;
+#[cfg(unix)]
 use notchling_local_api::lock::{lock_path_for, InstanceLock};
 use notchling_local_api::restarts::{last_end, Restarts, MOST, WITHIN_MS};
 use notchling_platform::paths::Os;

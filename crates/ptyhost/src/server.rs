@@ -1,9 +1,9 @@
-use crate::client::HostClient;
+use crate::bound::{make_way, Bound};
 use crate::host::{HostEvent, SessionHost};
 use crate::wire::{self, int, Frame, FrameReader, SessionId};
 use crate::HostError;
 use notchling_platform::ours::{Listening, Ours};
-use notchling_platform::waiting::{waits_by_poll, Breaks, Waiting};
+use notchling_platform::waiting::{waits_by_poll, Breaks, Socket, Waiting};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
@@ -40,7 +40,7 @@ struct Connections {
 }
 
 struct RunningListener {
-    listener: Option<Arc<UnixListener>>,
+    listener: Option<Arc<Bound>>,
     wake: UnixStream,
     thread: JoinHandle<()>,
 }
@@ -144,25 +144,19 @@ impl HostServer {
         Ok(())
     }
 
-    fn bind(&self) -> Result<UnixListener, HostError> {
+    fn bind(&self) -> Result<Bound, HostError> {
         let path = &self.socket_path;
-        if path.exists() || path.symlink_metadata().is_ok() {
-            if let Ok(existing) = HostClient::connect(path, Duration::from_millis(500)) {
-                existing.close();
-                return Err(HostError::AlreadyRunning);
-            }
-            let _ = std::fs::remove_file(path);
-        }
+        make_way(path)?;
         let listener = UnixListener::bind(path).map_err(|e| HostError::socket(&e))?;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
             .map_err(|e| HostError::socket(&e))?;
         listener
             .set_nonblocking(true)
             .map_err(|e| HostError::socket(&e))?;
-        Ok(listener)
+        Ok(Bound::new(listener, path))
     }
 
-    fn bind_again(&self) -> io::Result<Arc<UnixListener>> {
+    fn bind_again(&self) -> io::Result<Arc<Bound>> {
         let mut slot = lock(&self.listener);
         let Some(running) = slot.as_mut() else {
             return Err(io::Error::other("the server stops"));
@@ -201,8 +195,8 @@ impl HostServer {
             if !was_running && taken.is_none() {
                 return;
             }
-            if !self.deaf.load(Ordering::SeqCst) {
-                let _ = std::fs::remove_file(&self.socket_path);
+            if let Some(bound) = taken.as_ref().and_then(|t| t.listener.as_ref()) {
+                bound.remove_from(&self.socket_path);
             }
             (taken, open)
         };
@@ -286,14 +280,14 @@ impl HostServer {
     }
 }
 
-fn look(listener: Option<&Arc<UnixListener>>, wake: &UnixStream, within: Duration) -> (bool, bool) {
+fn look(listener: Option<&Arc<Bound>>, wake: &UnixStream, within: Duration) -> (bool, bool) {
     let watched = |fd| libc::pollfd {
         fd,
         events: libc::POLLIN,
         revents: 0,
     };
     let mut pfds = [
-        watched(listener.map_or(-1, |listener| listener.as_raw_fd())),
+        watched(listener.and_then(Socket::number).unwrap_or(-1)),
         watched(wake.as_raw_fd()),
     ];
     let wait = libc::c_int::try_from(within.as_millis()).unwrap_or(libc::c_int::MAX);
@@ -303,22 +297,18 @@ fn look(listener: Option<&Arc<UnixListener>>, wake: &UnixStream, within: Duratio
     (came(0), came(1))
 }
 
-fn accept_loop(
-    server: &Weak<HostServer>,
-    mut listening: Listening<Arc<UnixListener>>,
-    wake: &UnixStream,
-) {
+fn accept_loop(server: &Weak<HostServer>, mut listening: Listening<Arc<Bound>>, wake: &UnixStream) {
     while let Some(server) = server.upgrade().filter(|server| server.is_running()) {
         let (somebody, woken) = look(listening.listener(), wake, LOOK);
         if woken {
             break;
         }
-        if !somebody && listening.listener().is_some() {
+        if !somebody && listening.listener().is_some_and(|bound| bound.is_ours()) {
             continue;
         }
         while server.is_running() {
-            match listening.accept(|l| l.accept(), || server.bind_again()) {
-                Ok((stream, _)) => {
+            match listening.accept(|bound| bound.accept(), || server.bind_again()) {
+                Ok(stream) => {
                     set_no_sigpipe(&stream);
                     server.accepted(Ours::new(stream));
                 }
@@ -345,10 +335,10 @@ fn retry_accept(error: &io::Error) -> bool {
     )
 }
 
-fn drain_listener(listener: &UnixListener) {
+fn drain_listener(listener: &Bound) {
     loop {
         match listener.accept() {
-            Ok((stream, _)) => {
+            Ok(stream) => {
                 let _ = stream.shutdown(std::net::Shutdown::Both);
             }
             Err(error) if retry_accept(&error) => continue,

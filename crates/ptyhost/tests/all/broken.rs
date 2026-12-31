@@ -6,6 +6,9 @@ use notchling_platform::waiting::Breaks;
 use notchling_ptyhost::client::HostClient;
 use notchling_ptyhost::server::{same_user, HostServer};
 use serde_json::Map;
+use std::io::{Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::net::UnixStream;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
@@ -100,6 +103,30 @@ fn a_listener_the_system_took_away_is_back_at_its_path_and_its_connections_stay(
     assert!(is_taken(number), "the new owner keeps the number");
     server.stop();
     assert!(!path.exists());
+}
+
+#[test]
+fn a_listener_whose_number_went_to_a_quiet_descriptor_is_back_at_its_path() {
+    let scratch = Scratch::new();
+    let path = scratch.path("h.sock");
+    let (host, _) = make_host(&scratch, FakeSpawner::new(), never_alive, nothing_found);
+    let server = HostServer::new(host, &path, same_user());
+    server.start().expect("the server starts");
+    let number = listener(At::Path(&path)).expect("the listener");
+    let (quiet, mut far) = UnixStream::pair().expect("a pair");
+    let taken = unsafe { libc::dup2(quiet.as_raw_fd(), number) };
+    assert_eq!(taken, number);
+    drop(quiet);
+    let served = served_again(&path);
+    server.stop();
+    far.write_all(b"new")
+        .expect("the new owner's number is open");
+    let mut new = unsafe { UnixStream::from_raw_fd(number) };
+    new.set_read_timeout(Some(WAIT)).expect("a deadline");
+    let mut some = [0u8; 3];
+    new.read_exact(&mut some).expect("nobody read it");
+    assert_eq!(&some, b"new");
+    assert!(served, "nobody listens");
 }
 
 #[test]
