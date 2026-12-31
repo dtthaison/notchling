@@ -150,13 +150,39 @@ fn an_item_queued_again_is_told_its_cause_again() {
     assert!(told(80, "no_machine"));
 }
 
+fn maps(store: &BotStore, project: &str, repo: &str) {
+    store
+        .set_project_repo(&review_state::ProjectRepo {
+            project: project.into(),
+            repo: repo.into(),
+            root: String::new(),
+            trusted: vec![],
+        })
+        .unwrap();
+}
+
 #[test]
 fn a_branch_belongs_to_the_item_that_made_it() {
     let store = BotStore::in_memory_for_tests();
+    maps(&store, "p", "o/r");
     built(&store, "w");
-    assert!(!store.branch_taken("agent/7-x", "w").unwrap());
-    assert!(store.branch_taken("agent/7-x", "other").unwrap());
-    assert!(!store.branch_taken("agent/7-y", "other").unwrap());
+    let taken = |branch: &str, item: &str| store.branch_taken("o/r", branch, item).unwrap();
+    assert!(!taken("agent/7-x", "w"));
+    assert!(taken("agent/7-x", "other"));
+    assert!(!taken("agent/7-y", "other"));
+}
+
+#[test]
+fn a_branch_of_another_repository_is_not_taken() {
+    let store = BotStore::in_memory_for_tests();
+    maps(&store, "p", "o/r");
+    maps(&store, "same", "O/R");
+    maps(&store, "far", "o/far");
+    built(&store, "w");
+    let taken = |repo: &str| store.branch_taken(repo, "agent/7-x", "other").unwrap();
+    assert!(taken("o/r"));
+    assert!(taken("O/R"));
+    assert!(!taken("o/far"));
 }
 
 #[test]

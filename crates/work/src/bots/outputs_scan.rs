@@ -1,6 +1,7 @@
 use notchling_engine::github::token_shape::NEW_SHAPE;
 use regex::{Captures, Regex};
-use serde_json::Value;
+use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
+use serde_json::value::{RawValue, Value};
 use std::sync::OnceLock;
 
 pub const MASK: &str = "[masked]";
@@ -153,6 +154,7 @@ const TOKENS: [&str; 12] = [
 ];
 
 const RANDOM_PART: usize = 16;
+const JSON_DEPTH: usize = 128;
 
 const BEARER: &str = r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{20,}";
 
@@ -265,44 +267,86 @@ fn counted(text: &str, count: &mut u32) -> String {
     text
 }
 
-fn mask_value(value: Value, count: &mut u32) -> Value {
-    match value {
-        Value::String(text) => Value::String(counted(&text, count)),
-        Value::Array(items) => {
-            Value::Array(items.into_iter().map(|v| mask_value(v, count)).collect())
+struct Fields<'a>(Vec<(String, &'a RawValue)>);
+
+impl<'de> Deserialize<'de> for Fields<'de> {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Fields<'de>, D::Error> {
+        struct Every;
+
+        impl<'de> Visitor<'de> for Every {
+            type Value = Fields<'de>;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("an object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Fields<'de>, A::Error> {
+                let mut fields = Vec::new();
+                while let Some(field) = map.next_entry()? {
+                    fields.push(field);
+                }
+                Ok(Fields(fields))
+            }
         }
-        Value::Object(fields) => Value::Object(
-            fields
+
+        from.deserialize_map(Every)
+    }
+}
+
+fn mask_field(key: &str, raw: &str, depth: usize, count: &mut u32) -> Option<String> {
+    let hidden = names_a_secret(key)
+        && serde_json::from_str::<String>(raw)
+            .is_ok_and(|text| text.len() >= 4 && !masked_already(&text));
+    let value = if hidden {
+        *count += 1;
+        serde_json::to_string(MASK).ok()?
+    } else {
+        mask_raw(raw, depth, count)?
+    };
+    let key = serde_json::to_string(&counted(key, count)).ok()?;
+    Some(format!("{key}:{value}"))
+}
+
+fn mask_raw(raw: &str, depth: usize, count: &mut u32) -> Option<String> {
+    let deeper = depth.checked_sub(1)?;
+    match raw.as_bytes().first()? {
+        b'"' => {
+            let held: String = serde_json::from_str(raw).ok()?;
+            let (masked, found) = mask(&held);
+            *count += found;
+            if found == 0 {
+                return Some(raw.to_string());
+            }
+            serde_json::to_string(&masked).ok()
+        }
+        b'[' => {
+            let items: Vec<&RawValue> = serde_json::from_str(raw).ok()?;
+            let masked: Option<Vec<String>> = items
                 .into_iter()
-                .map(|(key, value)| {
-                    let hidden = names_a_secret(&key)
-                        && value
-                            .as_str()
-                            .is_some_and(|text| text.len() >= 4 && !masked_already(text));
-                    let value = if hidden {
-                        *count += 1;
-                        Value::from(MASK)
-                    } else {
-                        mask_value(value, count)
-                    };
-                    (counted(&key, count), value)
-                })
-                .collect(),
-        ),
-        other => other,
+                .map(|item| mask_raw(item.get(), deeper, count))
+                .collect();
+            Some(format!("[{}]", masked?.join(",")))
+        }
+        b'{' => {
+            let Fields(fields) = serde_json::from_str(raw).ok()?;
+            let masked: Option<Vec<String>> = fields
+                .into_iter()
+                .map(|(key, value)| mask_field(&key, value.get(), deeper, count))
+                .collect();
+            Some(format!("{{{}}}", masked?.join(",")))
+        }
+        _ => Some(raw.to_string()),
     }
 }
 
 pub fn mask_json(text: &str) -> (String, u32) {
-    let Ok(value) = serde_json::from_str::<Value>(text) else {
-        return mask(text);
-    };
     let mut count = 0;
-    let masked = mask_value(value, &mut count);
-    if count == 0 {
-        return (text.to_string(), 0);
+    let whole = serde_json::from_str::<&RawValue>(text).ok();
+    match whole.and_then(|raw| mask_raw(raw.get(), JSON_DEPTH, &mut count)) {
+        Some(_) if count == 0 => (text.to_string(), 0),
+        Some(masked) => (masked, count),
+        None => mask(text),
     }
-    (masked.to_string(), count)
 }
 
 fn spots(text: &str) -> impl Iterator<Item = (usize, &str)> {

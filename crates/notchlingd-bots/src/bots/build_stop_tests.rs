@@ -476,3 +476,6 @@ fn a_build_that_was_stopped_is_not_handed_over() {
 
 #[path = "build_told_tests.rs"]
 mod told_tests;
+
+#[path = "build_branch_tests.rs"]
+mod branch_tests;

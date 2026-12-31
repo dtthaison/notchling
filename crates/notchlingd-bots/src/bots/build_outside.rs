@@ -16,6 +16,7 @@ pub const CHECKS_FORBIDDEN: &str = "checks_forbidden";
 pub const STATUSES_FORBIDDEN: &str = "statuses_forbidden";
 pub const TOO_LARGE: &str = "too_large";
 pub const UNSAVED: &str = "unsaved";
+pub const STORE_UNREAD: &str = "store_unread";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Outside {
@@ -30,7 +31,7 @@ pub fn outside(reason: &str) -> Option<Outside> {
         }
         "key_not_released" => (Detail::VaultOff, BUDGET_PARK_MS),
         GITHUB_DOWN | "github_rate" | "git_offline" => (Detail::NeedsNetwork, OUTSIDE_PARK_MS),
-        UNSAVED => (Detail::Unsaved, BUDGET_PARK_MS),
+        UNSAVED | STORE_UNREAD => (Detail::Unsaved, BUDGET_PARK_MS),
         NEEDS_NETWORK => (Detail::NeedsNetwork, OUTSIDE_PARK_MS),
         slow if slow.starts_with(SLOW_HERE) => (Detail::SlowHere, SLOW_PARK_MS),
         LEFTOVER => (Detail::Leftover, BUDGET_PARK_MS),
@@ -98,6 +99,8 @@ pub fn unread(error: &Error) -> Option<&'static str> {
         Error::Unavailable(KEY_DENIED) => Some("key_denied"),
         Error::Unavailable(KEY_INVALID) => Some("key_invalid"),
         Error::Unavailable(NO_APP) => Some("no_app_id"),
+        Error::Forbidden => Some("github_forbidden"),
+        Error::NotFound => Some("github_not_found"),
         Error::RateLimited(_) | Error::Status(429) => Some("github_rate"),
         error if passes(error) => Some(GITHUB_DOWN),
         _ => None,
@@ -121,6 +124,7 @@ mod tests {
             ("git_offline", Detail::NeedsNetwork),
             ("worker_unconfirmed", Detail::NoMachine),
             ("unsaved", Detail::Unsaved),
+            ("store_unread", Detail::Unsaved),
         ] {
             assert_eq!(outside(reason).map(|o| o.detail), Some(detail), "{reason}");
         }
@@ -208,8 +212,8 @@ mod tests {
             (Error::Server(502), Some("github_down")),
             (Error::Timeout, Some("github_down")),
             (Error::RateLimited(Backoff::NONE), Some("github_rate")),
-            (Error::NotFound, None),
-            (Error::Forbidden, None),
+            (Error::NotFound, Some("github_not_found")),
+            (Error::Forbidden, Some("github_forbidden")),
             (Error::Unreadable("x"), None),
         ] {
             assert_eq!(unread(&error), reason, "{error:?}");

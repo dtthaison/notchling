@@ -1,7 +1,7 @@
 use super::{Flow, Next, CUT_RUNS_GIVEN_BACK};
 use crate::bots_build_budget::park;
 use crate::bots_build_notices::Told;
-use crate::bots_build_outside::{most_parks, outside, PULL_CLOSED};
+use crate::bots_build_outside::{most_parks, outside, PULL_CLOSED, STORE_UNREAD};
 use crate::bots_checks_here::{NEEDS_PACKAGES, OLD_CACHE, TOO_BIG_HERE};
 use crate::bots_recipe::RecipeOutcome;
 use notchling_work::bots::publish::Failure;
@@ -103,23 +103,23 @@ impl Flow {
         self.save();
     }
 
-    pub(super) fn own_branch(&self, item: &WorkItem, wanted: String) -> String {
+    pub(super) fn own_branch(
+        &self,
+        item: &WorkItem,
+        wanted: String,
+    ) -> Result<String, &'static str> {
         let saved = self.bs.branch.as_ref();
         if let Some(branch) = saved.filter(|b| valid_branch(b, self.issue)) {
-            return branch.clone();
+            return Ok(branch.clone());
         }
-        let taken = |branch: &str| {
-            self.ctx
-                .store
-                .branch_taken(branch, &item.id)
-                .unwrap_or(false)
-        };
-        if !taken(&wanted) {
-            return wanted;
+        let numbered = (2..=MOST_BRANCHES).map(|n| format!("{wanted}-{n}"));
+        for branch in std::iter::once(wanted.clone()).chain(numbered) {
+            match self.ctx.store.branch_taken(&self.repo, &branch, &item.id) {
+                Ok(false) => return Ok(branch),
+                Ok(true) => {}
+                Err(_) => return Err(STORE_UNREAD),
+            }
         }
-        (2..=MOST_BRANCHES)
-            .map(|n| format!("{wanted}-{n}"))
-            .find(|branch| !taken(branch))
-            .unwrap_or(wanted)
+        Err("no_branch")
     }
 }

@@ -353,6 +353,57 @@ fn log_text_inside_json_is_masked_string_by_string_and_stays_json() {
 }
 
 #[test]
+fn a_repeated_key_hides_no_secret_behind_its_last_value() {
+    for held in [
+        format!(r#"{{"note":"saw {FAKE_TOKEN}","note":"fine"}}"#),
+        format!(r#"{{"a":[{{"note":{{"b":"{FAKE_OLD_TOKEN}"}},"note":1}}]}}"#),
+        r#"{"password":"hunter2","password":""}"#.to_string(),
+        r#"{"note":"\u0070assword = \"hunter2\"","note":"fine"}"#.to_string(),
+    ] {
+        let (out, count) = scan::mask_json(&held);
+        assert_eq!(count, 1, "{held}");
+        assert!(out.contains(MASK) && !out.contains("hunter2"), "{out}");
+        assert!(!out.contains(FAKE_TOKEN) && !out.contains(FAKE_OLD_TOKEN));
+        assert!(scan::shape_ok("spec", &out), "{out}");
+    }
+    assert_eq!(
+        scan::mask_json(r#"{"token":"hunter2","n":1,"token":"abcd","n":2}"#),
+        (
+            r#"{"token":"[masked]","n":1,"token":"[masked]","n":2}"#.to_string(),
+            2
+        )
+    );
+    let plain = r#"{ "n": 1, "n": [2, null], "note": "fine" }"#;
+    assert_eq!(scan::mask_json(plain), (plain.to_string(), 0));
+}
+
+#[test]
+fn masking_json_leaves_every_other_value_as_it_was_written() {
+    let numbers = r#"[123456789012345678901234567890,1.50,-0.0,1e2,true,null,"\u00e9"]"#;
+    let (out, count) = scan::mask_json(&format!(r#"{{"secret":"hunter2","kept":{numbers}}}"#));
+    let want = format!(r#"{{"secret":"[masked]","kept":{numbers}}}"#);
+    assert_eq!((out, count), (want, 1));
+}
+
+#[test]
+fn json_that_cannot_be_read_whole_is_masked_as_plain_text() {
+    let deep = format!(
+        r#"{{"a":{}"{FAKE_TOKEN}"{}}}"#,
+        "[".repeat(100_000),
+        "]".repeat(100_000)
+    );
+    for held in [
+        deep,
+        format!(r#"{{"a":"{FAKE_TOKEN}","b":"\ud800"}}"#),
+        format!(r#"{{"a":"{FAKE_TOKEN}""#),
+    ] {
+        let (out, count) = scan::mask_json(&held);
+        assert_eq!((out, count), scan::mask(&held));
+        assert_eq!(count, 1);
+    }
+}
+
+#[test]
 fn a_typed_result_that_fails_its_shape_after_masking_is_refused() {
     let (store, outputs, dir) = rig();
     let save = |kind: &str, bytes: &[u8]| {

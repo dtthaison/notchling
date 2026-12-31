@@ -147,10 +147,12 @@ impl BotStore {
         )?)
     }
 
-    pub fn branch_taken(&self, branch: &str, item: &str) -> Result<bool, StoreError> {
+    pub fn branch_taken(&self, repo: &str, branch: &str, item: &str) -> Result<bool, StoreError> {
         Ok(self.lock().query_row(
-            "SELECT EXISTS(SELECT 1 FROM work_items WHERE branch = ?1 AND id <> ?2)",
-            params![branch, item],
+            "SELECT EXISTS(
+                 SELECT 1 FROM work_items w JOIN bot_projects p ON p.project = w.project
+                 WHERE w.branch = ?1 AND w.id <> ?2 AND lower(p.repo) = lower(?3))",
+            params![branch, item, repo],
             |r| r.get(0),
         )?)
     }

@@ -89,7 +89,7 @@ fn check_manifest(
 }
 
 impl Flow {
-    fn branch_of(&self, item: &WorkItem) -> String {
+    fn branch_of(&self, item: &WorkItem) -> Result<String, &'static str> {
         self.own_branch(item, branch_name(self.issue, &item.title))
     }
 
@@ -235,7 +235,10 @@ impl Flow {
         if spent {
             return self.stuck_for("writer_runs");
         }
-        let branch = self.branch_of(item);
+        let branch = match self.branch_of(item) {
+            Ok(branch) => branch,
+            Err(reason) => return self.not_done(reason),
+        };
         if check_names(&branch, self.issue, &item.title).is_err() {
             return self.unnamed(item);
         }
@@ -691,7 +694,10 @@ impl Flow {
 
     fn publish_step(&mut self, item: &WorkItem) -> Next {
         let head = self.bs.head_sha.clone().unwrap_or_default();
-        let branch = self.branch_of(item);
+        let branch = match self.branch_of(item) {
+            Ok(branch) => branch,
+            Err(reason) => return self.not_done(reason),
+        };
         let push = PublishAction::Push {
             clone: self.clone_path(),
             branch: branch.clone(),
