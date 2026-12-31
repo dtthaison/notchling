@@ -26,6 +26,9 @@ pub fn text(paused: &Paused, now: f64) -> String {
 }
 
 pub fn row_text(paused: &Paused, now: f64, zone: Zone) -> String {
+    if paused.other_account {
+        return t::accounts::stats_paused_other().to_owned();
+    }
     let Some(fetched) = paused.fetched else {
         return t::accounts::stats_paused_unread().to_owned();
     };

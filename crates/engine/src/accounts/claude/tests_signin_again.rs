@@ -211,6 +211,8 @@ fn a_main_login_claude_code_lost_is_signed_out_and_gets_the_new_login() {
         w.chain.put(LIVE_SERVICE, "me", &lost.to_string());
         w.store.sync().unwrap();
         assert_eq!(w.store.snapshot().active, None);
+        assert!(w.store.main_holds(&id(1)), "its config still names it");
+        assert!(!w.store.main_holds(&id(2)));
         w.answers_profile(1);
         assert_eq!(w.store.seat_token(&id(1), &LoginSeat::Main).unwrap(), None);
         w.store
@@ -384,8 +386,11 @@ fn an_expired_login_of_another_account_in_a_lane_never_becomes_this_accounts() {
     let two = w.saved_item(2);
     assert!(!w.store.sync_lane_login(&id(2)).unwrap());
     assert_eq!(w.saved_item(2), two);
-    assert!(w.store.close_lane(&lane.name).unwrap());
+    let held = item(&w, &service);
+    let why = w.store.close_lane(&lane.name).unwrap_err().0;
+    assert!(why.contains("couldn't be saved"), "{why}");
     assert_eq!(w.saved_item(2), two);
+    assert_eq!(item(&w, &service), held, "only its name says so");
 }
 
 #[test]

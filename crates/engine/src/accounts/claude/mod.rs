@@ -246,7 +246,10 @@ impl ClaudeAccounts {
 
     pub fn main_holds(&self, id: &str) -> bool {
         let seen = self.snapshot().active;
-        seen.or_else(|| self.sync().ok()?.active).as_deref() == Some(id)
+        seen.or_else(|| self.sync().ok()?.active)
+            .or_else(|| self.config_account())
+            .as_deref()
+            == Some(id)
     }
 
     pub fn sync(&self) -> Result<Snapshot, AccountError> {

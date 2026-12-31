@@ -12,6 +12,12 @@ use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 const OTHERS: &str = r#"{"claudeAiOauth":{"accessToken":"others","expiresAt":4000000000000}}"#;
 const OTHERS_USAGE: &str = r#"{"five_hour":{"utilization":88.0}}"#;
 
+fn held_by_another(source: &ClaudeLimits) -> bool {
+    let paused = serde_json::to_value(source.paused(ID2)).unwrap();
+    assert_eq!(paused["reason"], "login_expired", "older apps read this");
+    paused["other_account"] == true
+}
+
 #[test]
 fn a_tick_after_another_account_was_refused_keeps_the_failure_and_takes_no_numbers() {
     let (w, chain, http) = expired_world("own-tick");
@@ -59,6 +65,10 @@ fn a_refresh_over_another_accounts_login_keeps_the_last_own_numbers() {
     http.always(USAGE_URL, "others", 200, OTHERS_USAGE);
     let renewer = FakeRenewer::new(|_| {});
     let source = source(&w, &renewer);
+    chain.put(&lane, "me", EXPIRED);
+    source.sync_usage_now();
+    assert!(!held_by_another(&source));
+    chain.put(&lane, "me", FRESH);
     source.sync_usage_now();
     let own = source.usage(ID2);
     assert!(own.is_some());
@@ -70,6 +80,14 @@ fn a_refresh_over_another_accounts_login_keeps_the_last_own_numbers() {
     assert!(source.paused(ID2).is_some(), "it needs a Log In");
     assert_eq!(source.renewal(ID2), Some(RenewState::Failed));
     assert!(source.usage_error(ID2).is_some());
+    assert!(held_by_another(&source));
+    http.always(USAGE_URL, "others", 429, "");
+    source.sync_usage();
+    source.sync_usage_now();
+    assert!(held_by_another(&source), "no answer changes nothing");
+    chain.put(&lane, "me", EXPIRED);
+    source.sync_usage_now();
+    assert!(!held_by_another(&source));
 }
 
 #[test]

@@ -59,6 +59,12 @@ pub mod words {
             STATS_PAUSED_UNREAD.get()
         }
 
+        pub const STATS_PAUSED_OTHER: Text = Text(0xa5b369bb);
+
+        pub fn stats_paused_other() -> &'static str {
+            STATS_PAUSED_OTHER.get()
+        }
+
         pub const OPEN_SESSION: Text = Text(0x80cfa1b9);
 
         pub fn open_session() -> &'static str {
@@ -743,6 +749,7 @@ pub(super) const MODULE: Module = Module {
         ("accounts-stats-paused-days", Body::Parts(&[Part::Lit("Stats paused: login expired · read "), Part::Int(0), Part::Lit(" d ago")])),
         ("accounts-stats-paused-since", Body::Parts(&[Part::Lit("Limits not read since "), Part::Str(0), Part::Lit(" · Claude Code renews the login the next time it runs")])),
         ("accounts-stats-paused-unread", Body::Plain("Limits not read yet · Claude Code renews the login the next time it runs")),
+        ("accounts-stats-paused-other", Body::Plain("Another account is signed in there · open a session and sign in with /login in its terminal")),
         ("accounts-open-session", Body::Plain("Open Session")),
         ("accounts-log-in", Body::Plain("Log In")),
         ("accounts-login-working", Body::Plain("Claude Code is renewing the login…")),

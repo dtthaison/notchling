@@ -221,12 +221,16 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
             }
             let report = s.claude_usage.reports.get(&a.id);
             let watched_is_newer = report.is_none_or(|r| checked.is_some_and(|at| at > r.fetched));
-            let paused = s
+            let pause = s.claude_usage.paused.get(&a.id);
+            let others = pause.is_some_and(|p| p.other_account);
+            let renewal = s
                 .claude_usage
-                .paused
+                .renewals
                 .get(&a.id)
+                .filter(|state| !others || **state != Renewal::Failed);
+            let paused = pause
                 .filter(|_| on && !a.needs_login)
-                .map(|p| match s.claude_usage.renewals.get(&a.id) {
+                .map(|p| match renewal {
                     Some(Renewal::Failed) => t::accounts::renew_failed().to_owned(),
                     _ => super::paused::row_text(p, now, zone),
                 });
@@ -258,7 +262,7 @@ fn claude_page(s: &Snapshot, switches: &Switches, busy: bool, now: f64, zone: Zo
                 } else {
                     RowContent::Limits(limits::groups(report, now, zone))
                 }
-            } else if let Some(state) = s.claude_usage.renewals.get(&a.id) {
+            } else if let Some(state) = renewal {
                 RowContent::Text {
                     text: match state {
                         Renewal::Renewing => t::accounts::renewing().into(),

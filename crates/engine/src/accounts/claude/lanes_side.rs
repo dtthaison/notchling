@@ -2,7 +2,7 @@ use super::profile::{
     access_token, account_id_from_config, account_id_from_profile, is_expired, valid_id,
 };
 use super::{
-    config, err, token_key, AccountError, ClaudeAccount, ClaudeAccounts, State, SwitchWhy,
+    config, err, token_key, AccountError, ClaudeAccount, ClaudeAccounts, Owner, State, SwitchWhy,
 };
 use crate::accounts::Login;
 use crate::control::MoveAllPlan;
@@ -362,20 +362,28 @@ impl ClaudeAccounts {
         lane: &Lane,
     ) -> Result<bool, AccountError> {
         let (wrote, unreachable) = self.return_login_checked(state, lane)?;
-        self.lane_login_is_saved(lane, unreachable)?;
+        self.lane_login_is_saved(state, lane, unreachable)?;
         Ok(wrote)
     }
 
-    fn lane_login_is_saved(&self, lane: &Lane, unreachable: bool) -> Result<(), AccountError> {
+    fn lane_login_is_saved(
+        &self,
+        state: &State,
+        lane: &Lane,
+        unreachable: bool,
+    ) -> Result<(), AccountError> {
         let Some(oauth) = self.env.lanes.login(&self.env.keys, lane)? else {
             return Ok(());
         };
-        if is_expired(&oauth, self.now()) {
-            return Ok(());
-        }
         let saved = self
             .saved_login(&lane.account_id)?
             .and_then(|s| s.object("claudeAiOauth"));
+        if is_expired(&oauth, self.now()) {
+            let only_named = proven_owner(state, &oauth).is_none() && names_another(lane);
+            if !only_named || !outlives(&oauth, &saved) {
+                return Ok(());
+            }
+        }
         if saved.as_ref() == Some(&oauth) {
             return Ok(());
         }
@@ -408,7 +416,11 @@ impl ClaudeAccounts {
         };
         if is_expired(&oauth, self.now()) {
             let newer = outlives(&oauth, &saved.object("claudeAiOauth"));
-            if !newer || is_anothers(state, lane, &oauth) {
+            let anothers = match proven_owner(state, &oauth) {
+                Some(owner) => owner.id != lane.account_id,
+                None => names_another(lane),
+            };
+            if !newer || anothers {
                 return Ok((false, false));
             }
         } else {
@@ -436,16 +448,14 @@ fn folder_stays(lane: &Lane, e: &LaneError) -> AccountError {
     err(words::lane_folder_stays(&lane.name, &lane.path, &why))
 }
 
-fn is_anothers(state: &State, lane: &Lane, oauth: &Login) -> bool {
-    let proven = access_token(oauth).and_then(|token| state.proven.get(&token_key(&token)));
-    let named = || {
-        config::oauth_account(&Path::new(&lane.path).join(".claude.json"))
-            .as_ref()
-            .and_then(account_id_from_config)
-    };
-    proven
-        .map(|owner| owner.id.clone())
-        .or_else(named)
+fn proven_owner<'a>(state: &'a State, oauth: &Login) -> Option<&'a Owner> {
+    state.proven.get(&token_key(&access_token(oauth)?))
+}
+
+fn names_another(lane: &Lane) -> bool {
+    config::oauth_account(&Path::new(&lane.path).join(".claude.json"))
+        .as_ref()
+        .and_then(account_id_from_config)
         .is_some_and(|who| who != lane.account_id)
 }
 

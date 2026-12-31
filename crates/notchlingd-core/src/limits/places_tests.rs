@@ -483,9 +483,10 @@ fn holds(chain: &MemoryKeychain, http: &ScriptedHttp, service: &str, at: &str, h
 fn try_places(main: Option<Has>, lane: Option<Has>) {
     let at = format!("{main:?}-{lane:?}").replace(['(', ')'], "");
     let mut t = Table::new(&format!("table-{at}"), main, lane);
-    let in_main = main.filter(|has| !matches!(has, Has::Nothing | Has::Others));
+    let in_main = main.filter(|has| *has != Has::Others);
+    let signed_in = in_main.is_some_and(|has| has != Has::Nothing);
     let active = t.store.snapshot().active;
-    assert_eq!(active.as_deref() == Some(ID2), in_main.is_some(), "{at}");
+    assert_eq!(active.as_deref() == Some(ID2), signed_in, "{at}");
     let (before, copy, had) = (t.logins_now(), t.saved(ID2), t.refresh_tokens());
     let Some((state, lane_named)) = t.log_in(lane.is_some()) else {
         assert!(in_main.is_none() && lane.is_none(), "{at}");
@@ -604,5 +605,33 @@ fn a_login_claude_code_renews_for_log_in_changes_its_own_place_only() {
         let now = t.refresh_tokens();
         let gone: Vec<&String> = had.difference(&now).collect();
         assert_eq!(gone, [&refresh_of(&before[own])], "the renewed one");
+    }
+}
+
+#[test]
+fn a_main_login_lost_while_log_in_ran_keeps_its_reason_and_log_in_when_the_sign_in_fails() {
+    let empty = json!({"claudeAiOauth": {"accessToken": "", "refreshToken": ""}});
+    for (n, lost) in [json!({"mcpOAuth": {"m": 1}}), empty].iter().enumerate() {
+        let mut t = Table::new(&format!("lost-{n}"), Some(Has::Expired), None);
+        t.limits.sync_usage();
+        assert!(t.limits.paused(ID2).is_some());
+        t.chain.put(LIVE_SERVICE, "me", &lost.to_string());
+        let seen = t.limits.read_login(ID2, &LoginSeat::Main);
+        assert_eq!(seen, Check::Expired);
+        for restarted in [false, true] {
+            if restarted {
+                t.restart();
+            }
+            t.limits.sync_usage();
+            assert!(t.limits.paused(ID2).is_some(), "{n}: {restarted}");
+            t.limits.recheck_logins();
+            t.limits.sync_usage_now();
+            assert!(t.limits.paused(ID2).is_some(), "{n}: {restarted}");
+            let why = t.limits.usage_error(ID2).unwrap_or_default();
+            assert!(why.starts_with("Its login has expired."), "{why}");
+        }
+        assert_eq!(t.log_in(false), Some((State::SignedIn, None)));
+        assert_eq!(t.limits.paused(ID2), None);
+        assert_eq!(t.logins_now()[0]["refreshToken"], "r-signed-2");
     }
 }

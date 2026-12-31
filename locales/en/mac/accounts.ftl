@@ -37,6 +37,9 @@ accounts-stats-paused-since = Limits not read since { $time } · { -brand-claude
 # Same as accounts-stats-paused-since, when the limits have not been read at all.
 accounts-stats-paused-unread = Limits not read yet · { -brand-claude-code } renews the login the next time it runs
 
+# Shown instead of accounts-stats-paused-since when the lane or main login of the row's account holds another account's login. /login is a { -brand-claude-code } command that signs in again; it is typed in the session's terminal and isn't translated. "Open a session" is the button accounts-open-session beside it.
+accounts-stats-paused-other = Another account is signed in there · open a session and sign in with /login in its terminal
+
 # Button beside a paused account's row: opens New Session on that account (in its lane), so Claude Code runs and renews the login. Nothing starts until the person starts it there.
 accounts-open-session = Open Session
 

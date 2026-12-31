@@ -43,7 +43,7 @@ pub struct ClaudeLimits {
     store: Arc<ClaudeAccounts>,
     usage: Mutex<HashMap<String, AccountUsage>>,
     errors: Mutex<HashMap<String, String>>,
-    expired: Mutex<BTreeSet<String>>,
+    expired: Mutex<HashMap<String, bool>>,
     unknown: Mutex<BTreeSet<String>>,
     renewal: Mutex<HashMap<String, (RenewState, f64)>>,
     asked_sign_in: Mutex<HashMap<String, f64>>,
@@ -115,7 +115,7 @@ impl ClaudeLimits {
             store,
             usage: Mutex::new(HashMap::new()),
             errors: Mutex::new(HashMap::new()),
-            expired: Mutex::new(BTreeSet::new()),
+            expired: Mutex::new(HashMap::new()),
             unknown: Mutex::new(BTreeSet::new()),
             renewal: Mutex::new(HashMap::new()),
             asked_sign_in: Mutex::new(HashMap::new()),
@@ -147,12 +147,11 @@ impl ClaudeLimits {
     }
 
     fn in_use(&self, id: &str) -> bool {
-        self.store.snapshot().active.as_deref() == Some(id)
-            || self.store.lanes().iter().any(|l| l.account_id == id)
+        self.store.main_holds(id) || self.store.lanes().iter().any(|l| l.account_id == id)
     }
 
-    fn expired_failure(&self, id: &str) -> Failure {
-        if self.in_use(id) {
+    fn expired_failure(in_place: bool) -> Failure {
+        if in_place {
             Failure {
                 expired: true,
                 expired_in_use: true,
@@ -182,10 +181,10 @@ impl ClaudeLimits {
     ) -> Result<AccountUsage, Failure> {
         let token = match token {
             Ok(Some(token)) => token,
-            Ok(None) => return Err(self.expired_failure(id)),
+            Ok(None) => return Err(Self::expired_failure(in_place)),
             Err(_) => return Err(Failure::not_known("The login couldn't be read.")),
         };
-        let usage = self.ask(id, &token, now)?;
+        let usage = self.ask(in_place, &token, now)?;
         if in_place {
             self.prove(id, &token)?;
         }
@@ -212,7 +211,7 @@ impl ClaudeLimits {
         }
     }
 
-    fn ask(&self, id: &str, token: &Secret, now: f64) -> Result<AccountUsage, Failure> {
+    fn ask(&self, in_place: bool, token: &Secret, now: f64) -> Result<AccountUsage, Failure> {
         let reply = self
             .store
             .env()
@@ -226,7 +225,7 @@ impl ClaudeLimits {
             }),
             None if matches!(reply.status, 401 | 403) => Err(Failure {
                 token: Some(token_hash(token.expose())),
-                ..self.expired_failure(id)
+                ..Self::expired_failure(in_place)
             }),
             None => Err(Failure {
                 transient: reply.status == 429 || reply.status >= 500,
@@ -258,7 +257,7 @@ impl ClaudeLimits {
                 lock(&self.errors).insert(id.to_string(), failure.why);
                 let mut expired = lock(&self.expired);
                 if failure.expired_in_use {
-                    expired.insert(id.to_string());
+                    expired.insert(id.to_string(), failure.other.is_some());
                 } else if !failure.transient {
                     expired.remove(id);
                 }
@@ -396,7 +395,7 @@ impl ClaudeLimits {
         let Some(renewer) = self.renewer.as_deref() else {
             return;
         };
-        let expired = lock(&self.expired).clone();
+        let expired: BTreeSet<String> = lock(&self.expired).keys().cloned().collect();
         let picked: Vec<(Seat, Claim)> =
             renew::targets(&self.seats(), &expired, |dir| self.idle(dir).is_none())
                 .into_iter()
@@ -432,7 +431,7 @@ impl ClaudeLimits {
         let at = (self.now)();
         let mut renewal = lock(&self.renewal);
         let read_failed = lock(&self.errors).contains_key(&seat.account);
-        let still_expired = lock(&self.expired).contains(&seat.account);
+        let still_expired = lock(&self.expired).contains_key(&seat.account);
         if read_failed && (ran.is_err() || still_expired) {
             renewal.insert(seat.account.clone(), (RenewState::Failed, at));
         } else {
@@ -444,7 +443,7 @@ impl ClaudeLimits {
         if !self.accounts.is_on() {
             return;
         }
-        let mut asked = lock(&self.expired).clone();
+        let mut asked: BTreeSet<String> = lock(&self.expired).keys().cloned().collect();
         asked.extend(lock(&self.unknown).iter().cloned());
         for id in asked {
             let in_place = self.in_use(&id);
@@ -549,11 +548,12 @@ impl ClaudeSource for ClaudeLimits {
     }
 
     fn paused(&self, id: &str) -> Option<Paused> {
-        if !lock(&self.expired).contains(id) {
-            return None;
-        }
+        let other_account = *lock(&self.expired).get(id)?;
         let fetched = lock(&self.usage).get(id).map(|u| u.fetched);
-        Some(Paused::login_expired(fetched))
+        Some(Paused {
+            other_account,
+            ..Paused::login_expired(fetched)
+        })
     }
 
     fn accounts(&self) -> Vec<AccountInfo> {

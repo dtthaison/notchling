@@ -566,6 +566,35 @@ fn a_log_in_that_ended_says_what_happened() {
 }
 
 #[test]
+fn a_row_whose_place_holds_another_accounts_login_says_so_and_what_helps() {
+    let reason = "Another account is signed in there · open a session and sign in with /login in its terminal";
+    let paused = serde_json::json!({"reason": "login_expired", "fetched": NOW - 600.0,
+        "other_account": true});
+    let notes = |s: &Snapshot| {
+        let p = page(CLAUDE_CODE, s, &on(), false, NOW, Zone::UTC);
+        assert!(p.rows[1].paused && p.rows[1].login.is_some());
+        notes_of(&p.rows[1].content)
+    };
+    let who = "one@example.com is signed in there";
+    for renewal in [None, Some(crate::accounts::wire::Renewal::Failed)] {
+        for read in [true, false] {
+            let mut s = logging_in("failed", who);
+            let paused = serde_json::from_value(paused.clone()).unwrap();
+            s.claude_usage.paused.insert("a2".into(), paused);
+            if let Some(state) = renewal {
+                s.claude_usage.renewals.insert("a2".into(), state);
+            }
+            if !read {
+                s.claude_usage.reports.remove("a2");
+            }
+            assert!(notes(&s).contains(&(who.to_owned(), true)));
+            s.claude.logins.clear();
+            assert_eq!(notes(&s), [(reason.to_owned(), true)], "{renewal:?} {read}");
+        }
+    }
+}
+
+#[test]
 fn a_used_up_limit_says_when_it_resets() {
     let mut s = snapshot(Shown::Claude);
     let report = s.claude_usage.reports.get_mut("a2").unwrap();

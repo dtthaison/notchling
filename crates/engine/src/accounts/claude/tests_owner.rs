@@ -6,6 +6,8 @@ use crate::sessions::Lane;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 
+const NOT_SAVED: &str = "login couldn't be saved (it may be signed in to another account)";
+
 fn world(tag: &str) -> World {
     let w = World::new(tag);
     fill(&w);
@@ -143,7 +145,13 @@ fn a_dead_lane_login_that_names_another_account_is_never_written_over_this_ones_
         let again = w.restarted();
         let store = if restarted { &again } else { &w.store };
         assert!(!store.sync_lane_login(&id(2)).unwrap());
-        assert!(store.close_lane(&two.name).unwrap());
+        let closed = store.close_lane(&two.name).map_err(|e| e.0);
+        if named {
+            assert!(closed.unwrap_err().contains(NOT_SAVED), "{restarted}");
+            assert_eq!(refresh_in(&w, &service), "test-refresh-3-7");
+        } else {
+            assert_eq!(closed, Ok(true), "proven to be another's");
+        }
         assert_eq!([w.saved_item(2), w.saved_item(3)], before);
     }
 }
@@ -302,10 +310,50 @@ fn main_never_takes_the_login_of_another_account_that_signed_in_to_the_lane() {
             w.store.whose(&id(2), &Secret::new(token(3, 7).as_str()));
         }
         w.clock.store(LATER + 2000, Ordering::SeqCst);
-        w.store
-            .switch_swapping(&id(2), None, &SwitchWhy::USER)
-            .unwrap();
-        assert_eq!(refresh(&w.live_item()), "test-refresh-2-1", "{named}");
+        let swapped = w.store.switch_swapping(&id(2), None, &SwitchWhy::USER);
+        let main = match named {
+            true => "test-refresh-1-1",
+            false => "test-refresh-2-1",
+        };
+        assert_eq!(swapped.is_ok(), !named);
+        assert_eq!(refresh(&w.live_item()), main);
+    }
+}
+
+#[test]
+fn a_lanes_own_newer_login_under_an_old_name_is_neither_saved_nor_dropped_until_it_works() {
+    type Leave = fn(&ClaudeAccounts, &str) -> Result<(), AccountError>;
+    let ways: [(&str, Leave); 3] = [
+        ("close", |store, lane| store.close_lane(lane).map(|_| ())),
+        ("switch", |store, lane| {
+            store.switch_lane(lane, &id(3)).map(|_| ())
+        }),
+        ("swap", |store, _| {
+            let swapped = store.switch_swapping(&id(2), None, &SwitchWhy::USER);
+            swapped.map(|_| ())
+        }),
+    ];
+    let long = LATER + 90_000_000;
+    for (way, leave) in ways {
+        let w = world(&format!("owner-old-name-{way}"));
+        w.saved(3, 1, long);
+        let (two, service) = lane(&w, 2);
+        names(&two, 3);
+        holds(&w, &service, oauth(2, 7, LATER + 1000));
+        w.clock.store(LATER + 2000, Ordering::SeqCst);
+        let store = w.restarted();
+        let places = || [w.live_item(), w.saved_item(2), w.saved_item(3)];
+        let before = places();
+        let refused = leave(&store, &two.name).map_err(|e| e.0);
+        assert!(refused.unwrap_err().contains(NOT_SAVED), "{way}");
+        assert_eq!(refresh_in(&w, &service), "test-refresh-2-7", "{way}");
+        assert_eq!(places(), before, "{way}");
+        assert_eq!(store.lanes()[0].account_id, id(2), "{way}");
+
+        holds(&w, &service, oauth(2, 9, long));
+        is_of(&w, 2, 9);
+        leave(&store, &two.name).unwrap();
+        assert_eq!(refresh(&w.saved_item(2)), "test-refresh-2-9", "{way}");
     }
 }
 
