@@ -409,3 +409,6 @@ fn a_task_that_always_ends_on_the_usage_limit_is_not_paid_without_an_end() {
     let calls = r.fakes.write.calls();
     assert!(calls[3..].iter().all(|w| w.step == Detail::StepUp));
 }
+
+#[path = "build_stop_tests.rs"]
+mod stop_tests;

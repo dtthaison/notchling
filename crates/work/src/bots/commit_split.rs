@@ -1,4 +1,5 @@
-use super::diff_scan::{scan, Entry, Finding, Scan, MAX_FILES};
+use super::diff_scan::{scan, Entry, Finding, Reason, Scan, MAX_FILES};
+use super::outputs_scan::has_secret;
 use super::proof::{CommitRole, ProofCommit};
 use super::worktrees::{checkout_git_dir, BotGit, Worktree, Worktrees, OUTPUT_LIMIT};
 use super::write_fence::looks_like_test;
@@ -197,6 +198,25 @@ fn added_lines(patch: &str) -> Vec<&str> {
     lines
 }
 
+fn name_the_secrets(findings: &mut Vec<Finding>, entries: &[Entry], patch: &str) {
+    if !findings.iter().any(|f| f.reason == Reason::Secret) {
+        return;
+    }
+    let named: Vec<Finding> = patch
+        .split("\ndiff --git ")
+        .zip(entries)
+        .filter(|(part, _)| has_secret(&added_lines(part).join("\n")))
+        .map(|(_, entry)| Finding {
+            reason: Reason::Secret,
+            path: Some(entry.path.clone()),
+        })
+        .collect();
+    if !named.is_empty() {
+        findings.retain(|f| f.reason != Reason::Secret);
+        findings.extend(named);
+    }
+}
+
 impl Worktrees {
     pub fn commit(
         &self,
@@ -281,13 +301,27 @@ impl Worktrees {
             });
         }
         let added = added_lines(&patch.output).join("\n");
-        let findings = scan(&Scan {
+        let mut findings = scan(&Scan {
             entries: &entries,
             added_text: &added,
             zones: req.zones,
             named: req.named,
         });
         if !findings.is_empty() {
+            name_the_secrets(&mut findings, &entries, &patch.output);
+            let refused: Vec<&str> = findings.iter().filter_map(|f| f.path.as_deref()).collect();
+            if !refused.is_empty() {
+                let mut put_back = vec![
+                    "--literal-pathspecs",
+                    "restore",
+                    "--source=HEAD",
+                    "--staged",
+                    "--worktree",
+                    "--",
+                ];
+                put_back.extend(refused);
+                let _ = run(&put_back);
+            }
             return finish(Err(CommitError::Refused(findings)));
         }
         let declares = |path: &str| {

@@ -57,7 +57,7 @@ fn a_red_check_brings_the_end_of_its_log_and_keeps_its_name_without_one() {
     assert_eq!(notes.len(), 2);
     assert!(notes[0].starts_with("test\nThe end of its log."));
     assert!(notes[0].ends_with("left: 1\n##[error]Process completed with exit code 101."));
-    assert_eq!(notes[1], "lint");
+    assert_eq!(notes[1], log_unread("lint"));
 }
 
 #[test]

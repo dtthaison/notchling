@@ -335,6 +335,7 @@ struct Pass<'a> {
     repo: Repo,
     root: String,
     said: notes::Reasons,
+    asked: bool,
 }
 
 fn input<'a>(repo: &'a str, pull: &'a Pull, model: &'a str, truncated: bool) -> ReportInput<'a> {
@@ -355,6 +356,12 @@ impl Pass<'_> {
     fn reviewed(&self, repo: &str, pull: &Pull) -> Result<bool, ()> {
         let project = &self.instance().project;
         let store = &self.ctx.store;
+        if self.asked {
+            let row = store
+                .review_at(project, repo, pull.number, &pull.head_sha)
+                .map_err(|_| ())?;
+            return Ok(row.is_some_and(|row| row.verdict != VERDICT_FAILED));
+        }
         if store
             .has_review(project, repo, pull.number, &pull.head_sha)
             .map_err(|_| ())?
@@ -745,6 +752,7 @@ impl Recipe for ReviewHeads {
             repo: repo.clone(),
             root: mapped.root.clone(),
             said: Default::default(),
+            asked: false,
         };
         let now = ctx.clock.now_ms();
         let (mut ordered, waiting) = notes::ready_to_review(&fresh, |p| {
@@ -881,6 +889,7 @@ impl ReviewHeads {
             repo,
             root: mapped.root.clone(),
             said: Default::default(),
+            asked: true,
         };
         match pass.reviewed(&pass.repo.full(), &pull) {
             Ok(true) => return self.post_again(ctx, &pass.repo, &mapped.root, &pull),

@@ -95,6 +95,7 @@ struct Model {
     folder: Mutex<Option<std::path::PathBuf>>,
     wrote: Mutex<u32>,
     before: Mutex<Option<Before>>,
+    briefs: Mutex<Vec<String>>,
 }
 
 impl PlanSession for Model {
@@ -108,6 +109,7 @@ impl PlanSession for Model {
     }
 
     fn send(&self, _opened: &Opened, text: &str) -> Result<(), PlanError> {
+        self.briefs.lock().unwrap().push(text.to_string());
         let marker = text
             .split("notchling work task add w-1 \"")
             .nth(1)
@@ -370,6 +372,7 @@ fn build_with(checks: &[&str]) -> Flow {
             folder: Mutex::new(None),
             wrote: Mutex::new(0),
             before: Mutex::new(None),
+            briefs: Mutex::default(),
         }),
         store,
         notices: FakeBuildNotices::new(),

@@ -745,6 +745,31 @@ fn a_moved_pull_or_a_foreign_issue_is_not_taken_over() {
 }
 
 #[test]
+fn a_pull_the_user_closed_is_neither_pushed_to_nor_made_ready() {
+    let rig = Rig::new();
+    let p = proof();
+    let draft = |rig: &Rig| {
+        rig.run(
+            None,
+            Action::Draft {
+                branch: BRANCH,
+                title: "Fix",
+                proof: &p,
+                summary: None,
+            },
+        )
+    };
+    let number = draft(&rig).expect("draft").number.unwrap_or(0);
+    rig.write.close_pull(number);
+    rig.forget_done();
+    assert_eq!(draft(&rig), Err(Failure::Refused("pull_closed")));
+    rig.write
+        .set_pull_head(number, "cccccccccccccccccccccccccccccccccccccccc");
+    rig.forget_done();
+    assert_eq!(draft(&rig), Err(Failure::Refused("pull_closed")));
+}
+
+#[test]
 fn a_reused_key_for_another_target_is_refused() {
     let rig = Rig::new();
     rig.run(

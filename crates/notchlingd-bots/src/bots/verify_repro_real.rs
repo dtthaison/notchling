@@ -1,5 +1,6 @@
 use crate::bots_ports::LimitsGate;
 use crate::bots_recipe::CancelToken;
+use crate::bots_review_ports::ReviewError;
 use crate::bots_review_real::{confine, reply_text, MakeDeps, Pick, RunDir, PICK_TTL};
 use crate::bots_tool_free::{self as tool_free, Kept, WRITER_ROLES};
 use crate::bots_verify::{ReproError, ReproRequest};
@@ -852,7 +853,6 @@ impl ReproWriter for DelegateWriter {
                 depth: None,
                 record: None,
             };
-            ran = true;
             let done = AtomicBool::new(false);
             let over = AtomicBool::new(false);
             let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -880,11 +880,19 @@ impl ReproWriter for DelegateWriter {
             if over.load(Ordering::SeqCst) {
                 return Err(ReproError::Failed);
             }
+            let reply = reply_text(&String::from_utf8_lossy(&out), crate::acting_ops::now_ms());
+            if matches!(
+                reply,
+                Err(ReviewError::Limit { .. } | ReviewError::ReplyLimit { .. })
+            ) {
+                refused = true;
+                continue;
+            }
+            ran = true;
             if code != 0 {
                 continue;
             }
-            let reply = reply_text(&String::from_utf8_lossy(&out), crate::acting_ops::now_ms())
-                .map_err(|_| ReproError::Failed)?;
+            let reply = reply.map_err(|_| ReproError::Failed)?;
             return install_test(dir, test, &reply);
         }
         Err(if refused && !ran {

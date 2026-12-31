@@ -538,21 +538,25 @@ mod commits {
         fs::write(tree.root.join("docs/a.md"), format!("{key}\n")).unwrap();
         assert_eq!(refused(&f, &tree), [Reason::Secret]);
         untouched(&tree);
-        fs::write(tree.root.join("docs/a.md"), "a\n").unwrap();
+        let read = |path: &str| fs::read_to_string(tree.root.join(path)).unwrap_or_default();
+        assert_eq!(read("docs/a.md"), "a\n");
         fs::create_dir_all(tree.root.join(".github/workflows")).unwrap();
         fs::write(tree.root.join(".github/workflows/x.yml"), "on: push\n").unwrap();
+        fs::write(tree.root.join("docs/a.md"), "kept\n").unwrap();
         assert_eq!(refused(&f, &tree), [Reason::Protected]);
         untouched(&tree);
-        fs::remove_dir_all(tree.root.join(".github")).unwrap();
+        assert!(!tree.root.join(".github/workflows/x.yml").exists());
+        assert_eq!(read("docs/a.md"), "kept\n");
         fs::write(tree.root.join("Cargo.lock"), "x\n").unwrap();
         let found = refused(&f, &tree);
         assert!(found.contains(&Reason::Lockfile) && found.contains(&Reason::Protected));
-        fs::remove_file(tree.root.join("Cargo.lock")).unwrap();
+        assert!(!tree.root.join("Cargo.lock").exists());
         for n in 0..16 {
             fs::write(tree.root.join(format!("docs/{n}.md")), "x\n").unwrap();
         }
         assert_eq!(refused(&f, &tree), [Reason::TooManyFiles]);
         untouched(&tree);
+        assert_eq!(read("docs/3.md"), "x\n");
     }
 
     #[cfg(unix)]
@@ -562,10 +566,10 @@ mod commits {
         let tree = start(&f);
         std::os::unix::fs::symlink("/etc/passwd", tree.root.join("docs/link")).unwrap();
         assert_eq!(refused(&f, &tree), [Reason::Link]);
-        fs::remove_file(tree.root.join("docs/link")).unwrap();
+        assert!(fs::symlink_metadata(tree.root.join("docs/link")).is_err());
         fs::write(tree.root.join("docs/b.bin"), [0u8, 159, 146, 150, 0]).unwrap();
         assert_eq!(refused(&f, &tree), [Reason::Binary]);
-        fs::remove_file(tree.root.join("docs/b.bin")).unwrap();
+        assert!(!tree.root.join("docs/b.bin").exists());
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(
             tree.root.join("docs/a.md"),

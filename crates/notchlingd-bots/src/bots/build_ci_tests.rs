@@ -87,7 +87,9 @@ fn a_failed_read_names_its_cause() {
     for (error, reason) in [
         (Error::Server(502), "github_down"),
         (Error::Unavailable(VAULT_OFF), "vault_off"),
-        (Error::NotFound, "ci_read"),
+        (Error::NotFound, "github_not_found"),
+        (Error::Forbidden, "github_forbidden"),
+        (Error::Unreadable("x"), "ci_read"),
     ] {
         let github = FakeGitHub::fake();
         github.transport().fail(ROUTE, error);
@@ -97,7 +99,13 @@ fn a_failed_read_names_its_cause() {
 
 #[test]
 fn a_key_that_is_not_there_ends_the_wait_at_once() {
-    for reason in ["vault_off", "key_not_released", "key_denied", "no_app_id"] {
+    for reason in [
+        "vault_off",
+        "key_not_released",
+        "key_denied",
+        "no_app_id",
+        "github_forbidden",
+    ] {
         let end = waited(vec![failed(reason)], Duration::from_secs(5));
         assert_eq!(end, (CiWait::Unread(reason), 1));
     }

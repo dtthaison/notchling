@@ -15,6 +15,8 @@ pub enum Told {
     Stuck,
     StuckOn(Lasting),
     BadTitle,
+    Edited,
+    Blocked,
     Waiting(Detail),
 }
 
@@ -24,6 +26,8 @@ impl Told {
             Told::Parked(d) => format!("parked-{}", d.as_str()),
             Told::Stuck | Told::StuckOn(_) => "stuck".to_string(),
             Told::BadTitle => "bad-title".to_string(),
+            Told::Edited => "edited".to_string(),
+            Told::Blocked => "blocked".to_string(),
             Told::Waiting(d) => format!("waiting-{}", d.as_str()),
         }
     }
@@ -87,6 +91,8 @@ fn stuck_detail(why: Lasting) -> &'static str {
     match why {
         Lasting::Key => t::bots::build_stuck_key(),
         Lasting::Access => t::bots::build_stuck_access(),
+        Lasting::Closed => t::bots::build_stuck_closed(),
+        Lasting::Slow => t::bots::build_stuck_slow(),
     }
 }
 
@@ -117,6 +123,14 @@ pub fn notice_item(item: &WorkItem, what: Told, created_ms: i64) -> Item {
         Told::BadTitle => (
             t::inbox::bots_plan_bad_title_title(&item.project),
             t::inbox::bots_plan_bad_title_detail().to_string(),
+        ),
+        Told::Edited => (
+            t::bots::build_waiting_title(&item.project),
+            t::bots::build_waiting_edited().to_string(),
+        ),
+        Told::Blocked => (
+            t::bots::build_waiting_title(&item.project),
+            t::bots::build_waiting_blocked().to_string(),
         ),
         Told::Waiting(d) => (
             t::bots::build_waiting_title(&item.project),
@@ -177,10 +191,14 @@ mod tests {
             Told::Stuck,
             Told::StuckOn(Lasting::Key),
             Told::StuckOn(Lasting::Access),
+            Told::StuckOn(Lasting::Closed),
+            Told::StuckOn(Lasting::Slow),
             Told::BadTitle,
+            Told::Edited,
+            Told::Blocked,
         ]
         .map(|told| notice_item(&item, told, 1).detail)
         .into();
-        assert_eq!(said.len(), 4, "{said:?}");
+        assert_eq!(said.len(), 8, "{said:?}");
     }
 }

@@ -1,7 +1,7 @@
 use super::{Flow, Next, CUT_RUNS_GIVEN_BACK};
 use crate::bots_build_budget::park;
 use crate::bots_build_notices::{BuildNotices, NoBuildNotices};
-use crate::bots_build_outside::outside;
+use crate::bots_build_outside::{outside, PULL_CLOSED};
 use crate::bots_recipe::RecipeOutcome;
 use notchling_work::bots::publish::Failure;
 use notchling_work::bots::publish_text::valid_branch;
@@ -16,6 +16,9 @@ impl Flow {
         }
         if reason == Failure::Busy.reason() || reason == "switch_off" {
             return Next::Done(RecipeOutcome::Pass);
+        }
+        if reason == PULL_CLOSED {
+            return self.stuck_for(reason);
         }
         let Some(cause) = outside(reason) else {
             self.waits = Some(reason.to_string());

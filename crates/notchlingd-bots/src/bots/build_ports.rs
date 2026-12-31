@@ -146,6 +146,7 @@ pub struct WriteResult {
 pub struct WriteCtl<'a> {
     pub cancel: &'a CancelToken,
     pub bind: &'a dyn Fn(&str, &str, Option<u32>) -> bool,
+    pub refused: &'a dyn Fn(String),
 }
 
 pub trait Write: Send + Sync {

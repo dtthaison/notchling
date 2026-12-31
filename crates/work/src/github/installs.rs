@@ -45,6 +45,21 @@ pub fn rows(data_dir: &Path, org: &str) -> Vec<Row> {
         .collect()
 }
 
+pub fn reads_granted(rows: &[Row], owner: &str, names: &[&'static str]) -> Vec<&'static str> {
+    let ours: Vec<&Row> = rows
+        .iter()
+        .filter(|row| !row.suspended && row.account.eq_ignore_ascii_case(owner))
+        .collect();
+    names
+        .iter()
+        .copied()
+        .filter(|name| {
+            ours.iter()
+                .any(|row| matches!(row.permissions[*name].as_str(), Some("read" | "write")))
+        })
+        .collect()
+}
+
 pub struct Refreshed {
     pub rows: Vec<Row>,
     pub new_missing: Vec<(u64, String, Missing)>,

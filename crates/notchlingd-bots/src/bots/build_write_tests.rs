@@ -45,6 +45,22 @@ fn a_test_with_odd_characters_is_dropped() {
 }
 
 #[test]
+fn a_refused_file_is_named_with_its_reason() {
+    use notchling_work::bots::diff_scan::Reason;
+    let line = |reason, path: Option<&str>| {
+        refused_line(&Finding {
+            reason,
+            path: path.map(str::to_string),
+        })
+    };
+    assert_eq!(
+        line(Reason::Protected, Some(".github/workflows/x.yml")),
+        "protected_path .github/workflows/x.yml"
+    );
+    assert_eq!(line(Reason::TooManyLines, None), "too_many_lines");
+}
+
+#[test]
 fn the_plan_goal_and_named_paths_are_read_from_the_spec() {
     let spec = r#"{"goal":"Fix it","where":["a/"],"adds":["b.md"]}"#;
     assert_eq!(goal_of(spec), "Fix it");

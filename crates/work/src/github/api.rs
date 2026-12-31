@@ -89,7 +89,7 @@ pub trait GitHub: Send + Sync {
         _repo: &Repo,
         _sha: &str,
         _most: usize,
-    ) -> Result<Vec<(String, String)>, Error> {
+    ) -> Result<Vec<(String, Option<String>)>, Error> {
         Err(Error::Unavailable("failed_logs"))
     }
 }
@@ -252,7 +252,7 @@ impl<T: Transport> GitHub for Api<T> {
         repo: &Repo,
         sha: &str,
         most: usize,
-    ) -> Result<Vec<(String, String)>, Error> {
+    ) -> Result<Vec<(String, Option<String>)>, Error> {
         valid_sha(sha)?;
         let request = Request::new(repo.path(&format!("commits/{sha}/check-runs")), JSON)
             .query("per_page", PER_PAGE);
@@ -262,11 +262,11 @@ impl<T: Transport> GitHub for Api<T> {
         };
         Ok(wire::failed_jobs(runs, most)
             .into_iter()
-            .filter_map(|(job, name)| {
+            .map(|(job, name)| {
                 let logs = Request::new(repo.path(&format!("actions/jobs/{job}/logs")), JSON);
                 match self.fetch(logs, |r| Ok(r.body.clone())) {
-                    Ok(Page::Fresh { value, .. }) => Some((name, value)),
-                    _ => None,
+                    Ok(Page::Fresh { value, .. }) => (name, Some(value)),
+                    _ => (name, None),
                 }
             })
             .collect())

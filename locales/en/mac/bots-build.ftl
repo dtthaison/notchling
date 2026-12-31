@@ -20,8 +20,16 @@ bots-build-stuck-detail = It could not finish after its tries. Read in Bots what
 bots-build-stuck-key = It could not use its GitHub key after three tries. Allow the key in the Secret Vault, and check the App id and the key. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # The line under that title when GitHub refused the repository to the bot, three times.
 bots-build-stuck-access = GitHub refused the repository after three tries. Check that the GitHub App may write to it and that its name is still the same. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+# The line under that title when somebody closed the Builder's pull request without merging it.
+bots-build-stuck-closed = Its pull request was closed. To go on with it, reopen the pull request. To start over, edit the issue. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+# The line under that title when the checks were stopped for taking too long, also after the Builder tried to fix it.
+bots-build-stuck-slow = Its checks took too long and were stopped, also after a fix. Read in Bots which one. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # Title of an Inbox notice: a Builder item needs a decision. $project is the project's name.
 bots-build-waiting-title = The Builder needs you on an item in { $project }
+# The line under that title when the issue's title or text changed after it was queued, so the Builder stopped.
+bots-build-waiting-edited = The issue was changed after it was queued. Read the new text. To build it, close the Builder's pull request if there is one, then remove and add the label notchling:queued.
+# The line under that title when the issue can't be built as it is, for example because somebody else queued it or its plan can't be read. Bots is the name of a view.
+bots-build-waiting-blocked = The issue can't be built as it is. Read in Bots why. To start over, take the labels notchling:queued and notchling:stuck off the issue, wait until Bots shows the item as closed, then add notchling:queued again.
 # The line under that title when the pull request is too big for one change.
 bots-build-waiting-too-big = The change is over 400 lines or 15 files. Split the plan.
 # The line under that title when the change touches a path the plan did not name as protected.

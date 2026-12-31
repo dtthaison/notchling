@@ -11,7 +11,11 @@ use zeroize::Zeroizing;
 
 const KEEP_FOR: Duration = Duration::from_secs(5 * 60);
 
-type ClientKey = (String, String, String, String);
+type ClientKey = (String, String, String, String, Vec<&'static str>);
+
+pub type Grants = Arc<dyn Fn(&str) -> Vec<&'static str> + Send + Sync>;
+
+pub const READS_OF_CI: [&str; 3] = ["checks", "statuses", "actions"];
 
 pub const VAULT_OFF: &str = "the vault is off";
 pub const KEY_HELD: &str = "app key not released";
@@ -24,11 +28,17 @@ pub struct AppReadTokens {
     app_ids: AppIds,
     keys: Arc<dyn Keys>,
     transport: Arc<dyn WriteTransport>,
+    grants: Option<Grants>,
     clients: Mutex<HashMap<ClientKey, Arc<AppClient>>>,
 }
 
-pub fn read_permissions() -> serde_json::Value {
-    json!({"contents": "read", "issues": "read", "pull_requests": "read", "metadata": "read"})
+pub fn read_permissions(granted: &[&str]) -> serde_json::Value {
+    let mut asked =
+        json!({"contents": "read", "issues": "read", "pull_requests": "read", "metadata": "read"});
+    for name in READS_OF_CI.iter().filter(|name| granted.contains(name)) {
+        asked[*name] = json!("read");
+    }
+    asked
 }
 
 impl AppReadTokens {
@@ -43,8 +53,14 @@ impl AppReadTokens {
             app_ids,
             keys,
             transport,
+            grants: None,
             clients: Mutex::default(),
         }
+    }
+
+    pub fn with_grants(mut self, grants: Grants) -> AppReadTokens {
+        self.grants = Some(grants);
+        self
     }
 
     fn client(
@@ -52,6 +68,7 @@ impl AppReadTokens {
         repo: &Repo,
         org: &str,
         app: &crate::github_app_wiring::AppRef,
+        granted: &[&'static str],
     ) -> Arc<AppClient> {
         self.clients
             .lock()
@@ -61,10 +78,12 @@ impl AppReadTokens {
                 repo.full().to_lowercase(),
                 app.id.clone(),
                 app.key.clone(),
+                granted.to_vec(),
             ))
             .or_insert_with(|| {
                 Arc::new(
-                    AppClient::new(self.transport.clone()).with_permissions(read_permissions()),
+                    AppClient::new(self.transport.clone())
+                        .with_permissions(read_permissions(granted)),
                 )
             })
             .clone()
@@ -79,7 +98,12 @@ impl ReadTokens for AppReadTokens {
             Err(_) => return Some(Err(Error::Unavailable("repository ownership"))),
         };
         let app = (self.app_ids)(&project)?;
-        let token = self.client(repo, &org, &app).token(
+        let granted = self
+            .grants
+            .as_ref()
+            .map(|grants| grants(&project))
+            .unwrap_or_default();
+        let token = self.client(repo, &org, &app, &granted).token(
             repo,
             KEEP_FOR,
             || {

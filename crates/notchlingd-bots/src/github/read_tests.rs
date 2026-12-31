@@ -1,6 +1,7 @@
 use super::*;
 use crate::github_app_wiring::AppRef;
 use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::github::write::WriteResponse;
 use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -19,8 +20,30 @@ impl Keys for FakeKeys {
     }
 }
 
+struct Asked {
+    write: Arc<FakeWrite>,
+    permissions: Mutex<Vec<serde_json::Value>>,
+}
+
+impl WriteTransport for Asked {
+    fn send(
+        &self,
+        method: &'static str,
+        path: &str,
+        body: Option<&serde_json::Value>,
+        bearer: &str,
+    ) -> Result<WriteResponse, Error> {
+        if let Some(body) = body.filter(|_| path.ends_with("/access_tokens")) {
+            let asked = body["permissions"].clone();
+            self.permissions.lock().unwrap().push(asked);
+        }
+        self.write.send(method, path, body, bearer)
+    }
+}
+
 struct Rig {
     tokens: AppReadTokens,
+    asked: Arc<Asked>,
     write: Arc<FakeWrite>,
     keys: Arc<FakeKeys>,
 }
@@ -46,9 +69,13 @@ fn rig() -> Rig {
             key: "k".into(),
         })
     });
-    let transport: Arc<dyn WriteTransport> = write.clone();
+    let asked = Arc::new(Asked {
+        write: write.clone(),
+        permissions: Mutex::default(),
+    });
     Rig {
-        tokens: AppReadTokens::new(store, app_ids, keys.clone(), transport),
+        tokens: AppReadTokens::new(store, app_ids, keys.clone(), asked.clone()),
+        asked,
         write,
         keys,
     }
@@ -96,10 +123,38 @@ fn a_key_the_vault_does_not_release_stops_the_read() {
 
 #[test]
 fn reads_ask_only_for_read_permissions() {
-    let perms = read_permissions();
+    let perms = read_permissions(&READS_OF_CI);
+    assert_eq!(perms.as_object().unwrap().len(), 7);
     for (_, level) in perms.as_object().unwrap() {
         assert_eq!(level, "read");
     }
+}
+
+#[test]
+fn a_read_asks_for_the_checks_only_as_far_as_the_installation_grants_them() {
+    let mut rig = rig();
+    let granted: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let saved = granted.clone();
+    rig.tokens = rig.tokens.with_grants(Arc::new(move |project| {
+        assert_eq!(project, "p");
+        saved.lock().unwrap().clone()
+    }));
+    let mint = |now: &[&'static str]| {
+        *granted.lock().unwrap() = now.to_vec();
+        rig.tokens.token(&repo("owner/name")).unwrap().unwrap();
+        rig.asked.permissions.lock().unwrap().last().cloned()
+    };
+    let plain = mint(&[]).unwrap();
+    for name in READS_OF_CI {
+        assert!(plain.get(name).is_none(), "{name}");
+    }
+    let asked = mint(&["checks", "statuses"]).unwrap();
+    assert_eq!(asked["checks"], "read");
+    assert_eq!(asked["statuses"], "read");
+    assert!(asked.get("actions").is_none());
+    assert_eq!(asked["contents"], "read");
+    mint(&["checks", "statuses"]);
+    assert_eq!(rig.write.mints(), 2);
 }
 
 #[test]
@@ -110,8 +165,14 @@ fn app_clients_do_not_cross_an_organization_or_key_change() {
         id: "1".into(),
         key: "k".into(),
     };
-    let first = r.tokens.client(&repo, "a", &app);
-    assert!(!Arc::ptr_eq(&first, &r.tokens.client(&repo, "b", &app)));
+    let first = r.tokens.client(&repo, "a", &app, &[]);
+    assert!(!Arc::ptr_eq(
+        &first,
+        &r.tokens.client(&repo, "b", &app, &[])
+    ));
     app.key.push('x');
-    assert!(!Arc::ptr_eq(&first, &r.tokens.client(&repo, "a", &app)));
+    assert!(!Arc::ptr_eq(
+        &first,
+        &r.tokens.client(&repo, "a", &app, &[])
+    ));
 }

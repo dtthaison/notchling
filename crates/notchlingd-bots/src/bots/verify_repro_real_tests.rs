@@ -736,8 +736,7 @@ impl LimitsGate for OneOut {
     }
 }
 
-#[test]
-fn a_writer_that_ran_and_failed_counts_even_when_another_was_refused() {
+fn wrote_after(said: &str) -> Result<(), ReproError> {
     use notchling_engine::tools::codex::fake::FakeSpawner;
     let root = tempfile::tempdir().unwrap();
     let at = |name: &str| root.path().join(name);
@@ -753,7 +752,7 @@ fn a_writer_that_ran_and_failed_counts_even_when_another_was_refused() {
         quota_dir: None,
     };
     let claude = Arc::new(FakeSpawner::new());
-    claude.push_error("the fake could not start");
+    claude.push_error(said);
     let started = Arc::new(AtomicBool::new(false));
     let seen = started.clone();
     claude.on_spawn(Box::new(move || seen.store(true, Ordering::SeqCst)));
@@ -780,5 +779,17 @@ fn a_writer_that_ran_and_failed_counts_even_when_another_was_refused() {
     let budget = Duration::from_secs(30);
     let wrote = writer.write(root.path(), "t1", "brief", budget, &CancelToken::new());
     assert!(started.load(Ordering::SeqCst), "the second pick never ran");
+    wrote
+}
+
+#[test]
+fn a_writer_that_ran_and_failed_counts_even_when_another_was_refused() {
+    let wrote = wrote_after("the fake could not start");
     assert_eq!(wrote, Err(ReproError::Failed));
+}
+
+#[test]
+fn a_writer_that_hit_its_usage_limit_did_not_run() {
+    let wrote = wrote_after("You've hit your 5-hour limit");
+    assert_eq!(wrote, Err(ReproError::Unavailable));
 }

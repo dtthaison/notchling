@@ -5,6 +5,8 @@ use notchling_work::github::{passes, Error};
 
 pub const OUTSIDE_PARK_MS: i64 = 5 * 60_000;
 pub const GITHUB_DOWN: &str = "github_down";
+pub const PULL_CLOSED: &str = "pull_closed";
+pub const CHECK_TIMEOUT: &str = "check_timeout";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Outside {
@@ -29,6 +31,8 @@ pub fn outside(reason: &str) -> Option<Outside> {
 pub enum Lasting {
     Key,
     Access,
+    Closed,
+    Slow,
 }
 
 pub fn lasting(reason: &str) -> Option<Lasting> {
@@ -37,6 +41,8 @@ pub fn lasting(reason: &str) -> Option<Lasting> {
         "git_denied" | "git_no_repo" | "github_forbidden" | "github_not_found" => {
             Some(Lasting::Access)
         }
+        PULL_CLOSED => Some(Lasting::Closed),
+        CHECK_TIMEOUT => Some(Lasting::Slow),
         _ => None,
     }
 }
@@ -96,6 +102,8 @@ mod tests {
             ("git_no_repo", Lasting::Access),
             ("github_forbidden", Lasting::Access),
             ("github_not_found", Lasting::Access),
+            ("pull_closed", Lasting::Closed),
+            ("check_timeout", Lasting::Slow),
         ] {
             assert_eq!(lasting(reason), Some(why), "{reason}");
             assert_eq!(outside(reason), None, "{reason}");

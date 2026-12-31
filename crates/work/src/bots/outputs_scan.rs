@@ -1,5 +1,6 @@
 use notchling_engine::github::token_shape::NEW_SHAPE;
 use regex::{Captures, Regex};
+use serde_json::Value;
 use std::sync::OnceLock;
 
 pub const MASK: &str = "[masked]";
@@ -227,6 +228,58 @@ pub fn mask(text: &str) -> (String, u32) {
     (out, count)
 }
 
+fn names_a_secret(key: &str) -> bool {
+    let probe = format!("\"{key}\":\"{MASK}\"");
+    let assigned = table().assigned.as_ref();
+    assigned.is_some_and(|re| re.is_match(&probe))
+}
+
+fn counted(text: &str, count: &mut u32) -> String {
+    let (text, found) = mask(text);
+    *count += found;
+    text
+}
+
+fn mask_value(value: Value, count: &mut u32) -> Value {
+    match value {
+        Value::String(text) => Value::String(counted(&text, count)),
+        Value::Array(items) => {
+            Value::Array(items.into_iter().map(|v| mask_value(v, count)).collect())
+        }
+        Value::Object(fields) => Value::Object(
+            fields
+                .into_iter()
+                .map(|(key, value)| {
+                    let hidden = names_a_secret(&key)
+                        && value
+                            .as_str()
+                            .is_some_and(|text| text.len() >= 4 && !masked_already(text));
+                    let value = if hidden {
+                        *count += 1;
+                        Value::from(MASK)
+                    } else {
+                        mask_value(value, count)
+                    };
+                    (counted(&key, count), value)
+                })
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+pub fn mask_json(text: &str) -> (String, u32) {
+    let Ok(value) = serde_json::from_str::<Value>(text) else {
+        return mask(text);
+    };
+    let mut count = 0;
+    let masked = mask_value(value, &mut count);
+    if count == 0 {
+        return (text.to_string(), 0);
+    }
+    (masked.to_string(), count)
+}
+
 pub fn secrets(text: &str) -> impl Iterator<Item = &str> {
     let table = table();
     let whole = table.tokens.iter().chain(&table.bearer);
@@ -271,5 +324,5 @@ pub fn shape_ok(kind: &str, text: &str) -> bool {
     if !JSON_KINDS.contains(&kind) {
         return true;
     }
-    serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| v.is_object())
+    serde_json::from_str::<Value>(text).is_ok_and(|v| v.is_object())
 }

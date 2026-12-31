@@ -57,8 +57,32 @@ pub mod words {
             BUILD_STUCK_ACCESS.get()
         }
 
+        pub const BUILD_STUCK_CLOSED: Text = Text(0x59fbd2b2);
+
+        pub fn build_stuck_closed() -> &'static str {
+            BUILD_STUCK_CLOSED.get()
+        }
+
+        pub const BUILD_STUCK_SLOW: Text = Text(0x7406662f);
+
+        pub fn build_stuck_slow() -> &'static str {
+            BUILD_STUCK_SLOW.get()
+        }
+
         pub fn build_waiting_title(project: &str) -> String {
             crate::format(Text(0x42780163), &[Arg::Str(project)])
+        }
+
+        pub const BUILD_WAITING_EDITED: Text = Text(0xdcc7d9ce);
+
+        pub fn build_waiting_edited() -> &'static str {
+            BUILD_WAITING_EDITED.get()
+        }
+
+        pub const BUILD_WAITING_BLOCKED: Text = Text(0xaf0fcedd);
+
+        pub fn build_waiting_blocked() -> &'static str {
+            BUILD_WAITING_BLOCKED.get()
         }
 
         pub const BUILD_WAITING_TOO_BIG: Text = Text(0x97cea40c);
@@ -116,7 +140,11 @@ pub(super) const MODULE: Module = Module {
         ("bots-build-stuck-detail", Body::Plain("It could not finish after its tries. Read in Bots what failed. To try again, take the label notchling:stuck off the issue, then remove and add notchling:queued.")),
         ("bots-build-stuck-key", Body::Plain("It could not use its GitHub key after three tries. Allow the key in the Secret Vault, and check the App id and the key. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-stuck-access", Body::Plain("GitHub refused the repository after three tries. Check that the GitHub App may write to it and that its name is still the same. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
+        ("bots-build-stuck-closed", Body::Plain("Its pull request was closed. To go on with it, reopen the pull request. To start over, edit the issue. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
+        ("bots-build-stuck-slow", Body::Plain("Its checks took too long and were stopped, also after a fix. Read in Bots which one. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-waiting-title", Body::Parts(&[Part::Lit("The Builder needs you on an item in "), Part::Str(0)])),
+        ("bots-build-waiting-edited", Body::Plain("The issue was changed after it was queued. Read the new text. To build it, close the Builder's pull request if there is one, then remove and add the label notchling:queued.")),
+        ("bots-build-waiting-blocked", Body::Plain("The issue can't be built as it is. Read in Bots why. To start over, take the labels notchling:queued and notchling:stuck off the issue, wait until Bots shows the item as closed, then add notchling:queued again.")),
         ("bots-build-waiting-too-big", Body::Plain("The change is over 400 lines or 15 files. Split the plan.")),
         ("bots-build-waiting-protected", Body::Plain("The change touches a path that needs your review. Check the plan.")),
         ("bots-build-waiting-repro-unclear", Body::Plain("The new test did not fail before the fix. Check the plan.")),

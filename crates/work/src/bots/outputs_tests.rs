@@ -277,6 +277,38 @@ fn masking_keeps_json_valid_when_the_value_is_quoted() {
 }
 
 #[test]
+fn log_text_inside_json_is_masked_string_by_string_and_stays_json() {
+    let log =
+        "error: \"token: expired\"\nsaw \"token: abcdef123456\"\npassword = \"hunter2hunter2\"";
+    let value = serde_json::json!({
+        "feedback": [log],
+        "secret": "it\"s hidden",
+        "nested": {"apiToken": ["kept", FAKE_OLD_TOKEN]},
+        FAKE_OLD_TOKEN: 1,
+    });
+    let (store, outputs, dir) = rig();
+    let saved = outputs
+        .save(
+            &store,
+            &new("resume", JSON, "r1"),
+            &Extra::default(),
+            value.to_string().as_bytes(),
+        )
+        .unwrap();
+    let blob = String::from_utf8(outputs.read(&saved.sha).unwrap()).unwrap();
+    let back: serde_json::Value = serde_json::from_str(&blob).unwrap();
+    assert_eq!(
+        back["feedback"][0],
+        "error: \"token: expired\"\nsaw \"token: [masked]\"\npassword = \"[masked]\""
+    );
+    assert_eq!(back["secret"], MASK);
+    assert_eq!(back["nested"]["apiToken"][0], "kept");
+    assert!(!blob.contains(FAKE_OLD_TOKEN), "{blob}");
+    assert_eq!(saved.masked, 5);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_typed_result_that_fails_its_shape_after_masking_is_refused() {
     let (store, outputs, dir) = rig();
     let save = |kind: &str, bytes: &[u8]| {

@@ -60,6 +60,8 @@ struct Resume {
     reviewed: Option<ProofReview>,
     #[serde(default)]
     saves: u32,
+    #[serde(default)]
+    slow: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -207,6 +209,7 @@ pub(crate) struct Flow {
     pub(crate) limited: u32,
     pub(crate) reviewed: Option<ProofReview>,
     pub(crate) saves: u32,
+    pub(crate) slow: Option<u32>,
     pub(crate) round: u32,
     pub(crate) lost: u32,
 }
@@ -268,13 +271,16 @@ impl Flow {
         let (repo, issue, spec, spec_text) = match Flow::facts(&ctx, &item) {
             Ok(facts) => facts,
             Err(reason) => {
-                let _ = ctx.store.apply_by(
+                let asked = ctx.store.apply_by(
                     id,
                     ItemEvent::Question,
                     ctx.clock.now_ms(),
                     Some(&ctx.run.id),
                     &Actor::by(&ctx.instance.bot).detail(reason),
                 );
+                if asked.is_ok() {
+                    parts.notices.told(&item, Told::Blocked);
+                }
                 return Err(RecipeOutcome::Blocked);
             }
         };
@@ -303,6 +309,7 @@ impl Flow {
             limited: 0,
             reviewed: None,
             saves: 0,
+            slow: None,
             round,
             lost: 0,
         };
@@ -318,6 +325,7 @@ impl Flow {
             flow.limited = saved.limited;
             flow.reviewed = saved.reviewed;
             flow.saves = saved.saves;
+            flow.slow = saved.slow;
         }
         flow.take_back_a_cut_run();
         Ok(flow)
@@ -392,6 +400,7 @@ impl Flow {
             limited: self.limited,
             reviewed: self.reviewed.clone(),
             saves: self.saves,
+            slow: self.slow,
         };
         let Ok(bytes) = serde_json::to_vec(&resume) else {
             return;
@@ -406,7 +415,10 @@ impl Flow {
             trust: Trust::Code,
             created_ms: self.ctx.clock.now_ms(),
         };
-        let _ = self.parts.outputs.put(&self.ctx.store, &new, &bytes);
+        let saved = self.parts.outputs.put(&self.ctx.store, &new, &bytes);
+        if saved.is_err() {
+            self.ctx.keep_reason("resume_save");
+        }
     }
 
     pub(crate) fn save_proof(&self) {
@@ -426,14 +438,20 @@ impl Flow {
             trust: Trust::Code,
             created_ms: self.ctx.clock.now_ms(),
         };
-        let _ = self.parts.outputs.put(&self.ctx.store, &new, &bytes);
+        let saved = self.parts.outputs.put(&self.ctx.store, &new, &bytes);
+        if saved.is_err() {
+            self.ctx.keep_reason("proof_save");
+        }
     }
 
     pub(crate) fn save(&mut self) {
         if self.cancel.is_cancelled() {
             return;
         }
-        let _ = self.ctx.store.save_build_state(&self.id, &self.bs);
+        let saved = self.ctx.store.save_build_state(&self.id, &self.bs);
+        if saved.is_err() {
+            self.ctx.keep_reason("state_save");
+        }
         self.save_resume();
     }
 
@@ -484,7 +502,7 @@ impl Flow {
         match self.asked(item) {
             Gate0::Ready => None,
             Gate0::Outside(reason) => Some(self.not_done(reason)),
-            Gate0::Failed => Some(Next::Done(self.ctx.failed("github_read"))),
+            Gate0::Failed => Some(self.not_done("github_read")),
             Gate0::Refused(reason) => {
                 let event = if reason.closes() {
                     ItemEvent::Closed
@@ -492,15 +510,22 @@ impl Flow {
                     ItemEvent::Question
                 };
                 let by = Actor::by(&self.ctx.instance.bot).detail(reason.code());
-                self.apply_as(event, &by);
+                if self.apply_as(event, &by) && !reason.closes() {
+                    let told = if reason.edited() {
+                        Told::Edited
+                    } else {
+                        Told::Blocked
+                    };
+                    self.parts.notices.told(item, told);
+                }
                 Some(Next::Done(RecipeOutcome::Blocked))
             }
         }
     }
 
     pub(crate) fn needs_you(&self, detail: Detail) -> Next {
-        self.parts.review.handed_over(&self.build_item());
         if self.apply(ItemEvent::NeedsYou(detail)) {
+            self.parts.review.handed_over(&self.build_item());
             if let Some(item) = self.item() {
                 self.parts.notices.told(&item, Told::Waiting(detail));
             }

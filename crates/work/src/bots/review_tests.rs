@@ -276,6 +276,23 @@ fn project_poll_and_reviews_round_trip() {
 }
 
 #[test]
+fn a_review_that_worked_takes_the_place_of_a_failed_one_and_nothing_else_does() {
+    let store = BotStore::in_memory_for_tests();
+    let failed = ReviewRow {
+        verdict: "failed".into(),
+        ..row(1, "h1", 0)
+    };
+    assert!(store.add_review(&failed).unwrap());
+    assert_eq!(store.mark_digested("p1", 9).unwrap(), 1);
+    assert!(!store.add_review(&failed).unwrap());
+    assert!(store.add_review(&row(1, "h1", 2)).unwrap());
+    assert_eq!(store.undigested_reviews("p1").unwrap().len(), 1);
+    assert!(!store.add_review(&failed).unwrap());
+    let kept = store.review_at("p1", "o/r", 1, "h1").unwrap().unwrap();
+    assert_eq!((kept.verdict.as_str(), kept.total), ("changes", 2));
+}
+
+#[test]
 fn feedback_counts_each_review_once_and_the_latest_rating_wins() {
     let store = BotStore::in_memory_for_tests();
     let key = review_key("p1", "o/r", 1, "a");

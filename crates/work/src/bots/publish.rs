@@ -401,9 +401,13 @@ impl Call<'_> {
     }
 
     fn matching_pull(&self, pull: &Value, sha: &str) -> Result<ResultRef, Failure> {
-        if !self.authored(pull, &marker(self.scope.item))
-            || pull["head"]["sha"].as_str() != Some(sha)
-        {
+        if !self.authored(pull, &marker(self.scope.item)) {
+            return Err(Failure::Refused("pull_moved"));
+        }
+        if pull["state"].as_str() == Some("closed") && pull["merged_at"].is_null() {
+            return Err(Failure::Refused("pull_closed"));
+        }
+        if pull["head"]["sha"].as_str() != Some(sha) {
             return Err(Failure::Refused("pull_moved"));
         }
         self.reference(pull, "pull")

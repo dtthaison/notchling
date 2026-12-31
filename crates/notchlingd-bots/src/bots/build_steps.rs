@@ -1,8 +1,8 @@
 use super::{Flavor, Flow, Next, CUT_RUNS_GIVEN_BACK};
-use crate::bots_build_ci::{wait_ci, with_log, CiWait};
+use crate::bots_build_ci::{wait_ci, with_log, CiWait, LOG_UNREAD};
 use crate::bots_build_gates::{scope_gate, Gate0};
 use crate::bots_build_notices::Told;
-use crate::bots_build_outside::lasting;
+use crate::bots_build_outside::{lasting, CHECK_TIMEOUT};
 use crate::bots_build_ports::{
     BuildItem, CheckKind, CheckLock, CheckRequest, CheckResult, CheckTest, CheckV1, ChecksResult,
     ModelPick, PublishAction, PublishRequest, PublishResult, StepReviewRequest, WriteCtl,
@@ -23,11 +23,26 @@ use notchling_work::bots::preflight::STUCK;
 use notchling_work::bots::proof::{ProofCheck, ProofRepro, ProofReview, Repro, ReviewVerdict};
 use notchling_work::bots::publish_text::{branch_name, check_names};
 use notchling_work::bots::{Actor, Detail, ItemEvent, State, WorkItem};
+use std::cell::RefCell;
 use std::path::PathBuf;
 
 pub const READY_LABEL: &str = "notchling:ready";
 const CHECK_TIMEOUT_S: u64 = 900;
 const FEEDBACK_MAX: usize = 2_000;
+
+const JOB_STOPPED: &str = "The checks took longer than 900 seconds and were stopped. Make the change, or the test it adds, finish sooner.";
+
+fn unfinished(reason: &str, refused: &[String]) -> String {
+    let mut note = format!("Your last run was not kept: {reason}.");
+    if !refused.is_empty() {
+        note.push_str(" These files were refused and put back, leave them alone:");
+        for line in refused {
+            note.push('\n');
+            note.push_str(line);
+        }
+    }
+    clipped(&note)
+}
 
 fn clipped(text: &str) -> String {
     text.chars().take(FEEDBACK_MAX).collect()
@@ -105,6 +120,13 @@ impl Flow {
         Next::Done(RecipeOutcome::Blocked)
     }
 
+    pub(super) fn stuck_for(&mut self, reason: &str) -> Next {
+        self.waits = Some(reason.to_string());
+        self.save_resume();
+        self.ctx.keep_reason(reason);
+        self.stuck()
+    }
+
     fn unnamed(&self, item: &WorkItem) -> Next {
         let by = Actor::by(&self.ctx.instance.bot).detail("bad_title");
         if self.apply_as(ItemEvent::Question, &by) {
@@ -157,24 +179,39 @@ impl Flow {
     }
 
     pub(super) fn fail_round(&mut self, failing: &str, exhausted: Option<Detail>) -> Next {
-        match next_fix(self.bs.fix_rounds, self.bs.step_ups, self.bs.writer_runs) {
+        self.fix_with(vec![failing.to_string()], "check_failed", exhausted)
+    }
+
+    fn fix_with(&mut self, feedback: Vec<String>, why: &str, exhausted: Option<Detail>) -> Next {
+        self.feedback = feedback;
+        let mode = match next_fix(self.bs.fix_rounds, self.bs.step_ups, self.bs.writer_runs) {
             FixStep::Fix => {
                 self.bs.fix_rounds += 1;
-                self.save();
-                self.feedback = vec![failing.to_string()];
-                self.step(Detail::Fixing);
-                Next::Continue
+                Detail::Fixing
             }
-            FixStep::StepUp => {
-                self.feedback = vec![failing.to_string()];
-                self.step(Detail::StepUp);
-                Next::Continue
+            FixStep::StepUp => Detail::StepUp,
+            FixStep::Stuck => {
+                return match exhausted {
+                    Some(detail) => self.needs_you(detail),
+                    None => self.stuck_for(why),
+                }
             }
-            FixStep::Stuck => match exhausted {
-                Some(detail) => self.needs_you(detail),
-                None => self.stuck(),
-            },
+        };
+        self.save();
+        self.step(mode);
+        Next::Continue
+    }
+
+    fn timed_out(&mut self, failing: String) -> Next {
+        if self.slow == Some(self.round) {
+            return self.stuck_for(CHECK_TIMEOUT);
         }
+        self.slow = Some(self.round);
+        self.fix_with(vec![failing], CHECK_TIMEOUT, None)
+    }
+
+    fn slow_note(&self, name: &str, log: &str) -> String {
+        self.noted(&format!("{name}\nIt ran out of time."), log)
     }
 
     pub(super) fn write_round(&mut self, item: &WorkItem, mode: Detail) -> Next {
@@ -185,7 +222,7 @@ impl Flow {
             !may_write(self.bs.writer_runs)
         };
         if spent {
-            return self.stuck();
+            return self.stuck_for("writer_runs");
         }
         let branch = self.branch_of(item);
         if check_names(&branch, self.issue, &item.title).is_err() {
@@ -225,9 +262,11 @@ impl Flow {
             timeout_s: WRITER_RUN_S,
         };
         let bind = |session: &str, tool: &str, pid: Option<u32>| self.ctx.bind(session, tool, pid);
+        let refused = RefCell::new(Vec::new());
         let ctl = WriteCtl {
             cancel: &self.cancel,
             bind: &bind,
+            refused: &|line| refused.borrow_mut().push(line),
         };
         let run = self.parts.write.write_run(request, &ctl);
         if self.cancel.is_cancelled() {
@@ -236,7 +275,9 @@ impl Flow {
         self.writing = None;
         let wrote = match run {
             Ok(wrote) => wrote,
-            Err(failure) => return self.write_failed(step_up, failure.reason),
+            Err(failure) => {
+                return self.write_failed(step_up, failure.reason, &refused.into_inner())
+            }
         };
         self.feedback.clear();
         self.bs.worktree = Some(wrote.worktree.to_string_lossy().into_owned());
@@ -267,7 +308,7 @@ impl Flow {
         Next::Continue
     }
 
-    fn write_failed(&mut self, step_up: bool, reason: &str) -> Next {
+    fn write_failed(&mut self, step_up: bool, reason: &str, refused: &[String]) -> Next {
         match reason {
             "cancelled" => {
                 self.give_back(step_up);
@@ -282,7 +323,11 @@ impl Flow {
                 }
                 self.park_for(Detail::Limit)
             }
-            _ => self.fail_round("writer", None),
+            _ => {
+                let mut feedback = self.feedback.clone();
+                feedback.push(unfinished(reason, refused));
+                self.fix_with(feedback, reason, None)
+            }
         }
     }
 
@@ -300,7 +345,7 @@ impl Flow {
     ) -> Result<(String, notchling_work::bots::proof::ResultV1), Next> {
         loop {
             if checks_spent(self.bs.check_ms) {
-                return Err(self.stuck());
+                return Err(self.stuck_for("check_time_spent"));
             }
             let item = self.build_item();
             let attempt = self.attempt();
@@ -332,6 +377,9 @@ impl Flow {
                     }
                 }
                 Ok(ChecksResult::NoMachine) => return Err(self.park_for(Detail::NoMachine)),
+                Err(failure) if failure.reason == CHECK_TIMEOUT => {
+                    return Err(self.timed_out(JOB_STOPPED.to_string()))
+                }
                 Err(failure) => return Err(self.not_done(failure.reason)),
             }
         }
@@ -374,6 +422,14 @@ impl Flow {
                 Ok(done) => done,
                 Err(next) => return next,
             };
+        let slow = result
+            .steps
+            .iter()
+            .find(|s| s.result == CheckResult::Timeout);
+        if let Some(step) = slow {
+            let failing = self.slow_note(&step.name, &step.log);
+            return self.timed_out(failing);
+        }
         let Some(repro) = result.repro.clone() else {
             return self.fail_round("repro_unclear", Some(Detail::ReproUnclear));
         };
@@ -431,7 +487,7 @@ impl Flow {
             .unwrap_or_else(|| "origin/main".to_string());
         let head = self.bs.head_sha.clone().unwrap_or_default();
         let Ok(stat) = self.parts.diffs.stat(&worktree, &base, &head) else {
-            return Next::Done(RecipeOutcome::Failed);
+            return self.not_done("diff");
         };
         self.proof.scope = notchling_work::bots::proof::ProofScope {
             files: stat.files,
@@ -480,6 +536,10 @@ impl Flow {
             });
             self.save_proof();
             if let Some(step) = failing {
+                if step.result == CheckResult::Timeout {
+                    let failing = self.slow_note(&step.name, &step.log);
+                    return self.timed_out(failing);
+                }
                 let failing = self.noted(&step.name, &step.log);
                 return self.fail_round(&failing, None);
             }
@@ -517,7 +577,7 @@ impl Flow {
             return self.after_review();
         }
         let Ok(stat) = self.parts.diffs.stat(&worktree, &base, &head) else {
-            return Next::Done(RecipeOutcome::Failed);
+            return self.not_done("diff");
         };
         let reviewed = match self.parts.review.review_run(
             StepReviewRequest {
@@ -577,7 +637,7 @@ impl Flow {
                 .is_some()
     }
 
-    fn review_failed(&self, item: &WorkItem, reason: &str) -> Next {
+    fn review_failed(&mut self, item: &WorkItem, reason: &str) -> Next {
         match reason {
             "limit" | "capped" | "no_pick" if self.review_waits() => {
                 Next::Done(RecipeOutcome::Pass)
@@ -588,7 +648,7 @@ impl Flow {
                 Next::Done(RecipeOutcome::Pass)
             }
             "unparsable" | "walled" => self.needs_you(Detail::ReviewSplit),
-            _ => Next::Done(RecipeOutcome::Failed),
+            _ => self.not_done(&format!("review_{reason}")),
         }
     }
 
@@ -614,7 +674,7 @@ impl Flow {
         };
         if self.bs.pr.is_none() {
             let Some(number) = opened.number.and_then(|n| i64::try_from(n).ok()) else {
-                return Next::Done(RecipeOutcome::Failed);
+                return self.not_done("pull_number");
             };
             self.bs.pr = Some(number);
             self.save();
@@ -636,6 +696,9 @@ impl Flow {
         match wait {
             CiWait::Green => self.finish_green(),
             CiWait::Red(names) => {
+                if names.iter().any(|name| name.ends_with(LOG_UNREAD)) {
+                    self.ctx.keep_reason("ci_log_unread");
+                }
                 if self.bs.ci_rounds >= CI_FIX_ROUNDS {
                     return self.needs_you(Detail::CiRed);
                 }
@@ -647,14 +710,14 @@ impl Flow {
                 Next::Continue
             }
             CiWait::Unread(reason) => self.not_done(reason),
-            CiWait::Timeout => Next::Done(self.ctx.failed("ci_timeout")),
+            CiWait::Timeout => self.not_done("ci_timeout"),
             CiWait::Cancelled => Next::Done(RecipeOutcome::Failed),
         }
     }
 
     fn finish_green(&mut self) -> Next {
         let Some(number) = self.bs.pr.and_then(|n| u64::try_from(n).ok()) else {
-            return Next::Done(RecipeOutcome::Failed);
+            return self.not_done("pull_number");
         };
         let body = notchling_locale::bots::build_status_ready().to_string();
         let sent = [

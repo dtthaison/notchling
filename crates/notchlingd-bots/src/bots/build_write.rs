@@ -6,6 +6,7 @@ use crate::bots_recipe::CancelToken;
 use crate::bots_worktrees::BotWorktrees;
 use crate::bots_writer::{fenced_start, WriterRun};
 use notchling_work::bots::commit_split::{Author, CommitError, CommitRequest};
+use notchling_work::bots::diff_scan::Finding;
 use notchling_work::bots::machine::Detail;
 use notchling_work::bots::outputs::sha_of;
 use notchling_work::bots::proof::{CheckTest, CommitRole, TestKind};
@@ -236,6 +237,7 @@ impl FencedWriter {
         request: &WriteRequest,
         tree: &Worktree,
         issue: u64,
+        refused: &dyn Fn(String),
     ) -> Result<notchling_work::bots::commit_split::Committed, BuildFailure> {
         let zones = ZoneSet::load(&tree.root);
         let named = named_of(&request.spec);
@@ -260,12 +262,20 @@ impl FencedWriter {
         );
         match done {
             Ok(done) => Ok(done),
-            Err(CommitError::Refused(_)) => Err(fail("refused")),
+            Err(CommitError::Refused(findings)) => {
+                findings.iter().map(refused_line).for_each(refused);
+                Err(fail("refused"))
+            }
             Err(CommitError::Branch) => Err(fail("branch")),
             Err(CommitError::Author) => Err(fail("author")),
             Err(CommitError::Git) => Err(fail("git")),
         }
     }
+}
+
+fn refused_line(found: &Finding) -> String {
+    let path = found.path.as_deref().unwrap_or_default();
+    format!("{} {path}", found.reason.code()).trim().to_string()
 }
 
 impl Write for FencedWriter {
@@ -277,6 +287,7 @@ impl Write for FencedWriter {
             &WriteCtl {
                 cancel: &cancel,
                 bind: &bind,
+                refused: &|_| {},
             },
         )
     }
@@ -353,7 +364,7 @@ impl Write for FencedWriter {
             Waited::Gone => return Err(fail("gone")),
             Waited::Timeout => return Err(fail("timeout")),
         };
-        let done = self.commit(&request, &tree, issue)?;
+        let done = self.commit(&request, &tree, issue, ctl.refused)?;
         if done.commits.is_empty() {
             return Err(fail("no_change"));
         }

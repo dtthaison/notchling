@@ -105,6 +105,28 @@ fn a_red_check_is_fixed_pushed_again_and_the_same_pull_request_ends_ready() {
 }
 
 #[test]
+fn a_file_the_project_refuses_is_put_back_and_the_next_run_is_told_which() {
+    let f = build();
+    let root = std::fs::canonicalize(f.dir.path()).unwrap();
+    let tree = root.join("data/bots/worktrees").join(ITEM);
+    let flows = tree.join(".github/workflows");
+    let refused = flows.join("x.yml");
+    *f.model.before.lock().unwrap() = Some(Box::new(move |n| {
+        if n == 1 {
+            std::fs::create_dir_all(&flows).unwrap();
+            std::fs::write(flows.join("x.yml"), "on: push\n").unwrap();
+        }
+    }));
+    assert_eq!(f.run(), RecipeOutcome::Pass);
+    f.ready_once("after a refused file");
+    assert_eq!(f.wrote(), 2);
+    assert!(!refused.exists());
+    let briefs = f.model.briefs.lock().unwrap();
+    assert!(!briefs[0].contains("protected_path"));
+    assert!(briefs[1].contains("protected_path .github/workflows/x.yml"));
+}
+
+#[test]
 fn a_commit_someone_else_put_on_the_branch_is_never_overwritten() {
     let f = build_with(&[RED, GREEN]);
     f.delegate.reply(Ok(MERGE.into()));
