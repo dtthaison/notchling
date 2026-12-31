@@ -14,7 +14,10 @@ use notchling_locale as t;
 use notchling_work::bots::review::fence_token;
 use notchling_work::checks::config::{ResolvedSet, Step, REPRO, REPRO_FETCH};
 use notchling_work::checks::pids::Pids;
-use notchling_work::checks::runner::{run_step_until, sandbox_available, RunPlan, Verdict};
+use notchling_work::checks::repro_box::sandbox_refused;
+use notchling_work::checks::runner::{
+    run_step_until, sandbox_available, RunPlan, StepResult, Verdict,
+};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -369,6 +372,23 @@ fn classify(test: &str, verdict: Verdict, code: Option<i32>, output: &str) -> Te
     }
 }
 
+fn judged(test: &str, step: &StepResult) -> TestRun {
+    if sandbox_refused(step) {
+        return TestRun::Refused;
+    }
+    classify(test, step.verdict, step.exit, &step.output)
+}
+
+fn fetched(step: &StepResult) -> Result<String, TestRun> {
+    if sandbox_refused(step) {
+        return Err(TestRun::Refused);
+    }
+    if step.verdict != Verdict::Pass || step.exit != Some(0) {
+        return Err(TestRun::Broken);
+    }
+    vendored_config(&step.output).ok_or(TestRun::Broken)
+}
+
 pub fn test_argv(dir: &Path, test: &str) -> Option<Vec<String>> {
     dir.join("Cargo.toml").is_file().then(|| {
         let package = installed_in(dir, test);
@@ -454,7 +474,7 @@ impl GitRun {
         limit: Duration,
         env: &dyn Fn(&str) -> Option<String>,
         stop: &dyn Fn() -> bool,
-    ) -> Option<String> {
+    ) -> Option<StepResult> {
         let cargo = plan.temp.join(".cargo");
         std::fs::create_dir_all(&cargo).ok()?;
         let user = env("HOME")?;
@@ -495,10 +515,7 @@ impl GitRun {
         for cache in ["registry", "git"] {
             let _ = std::fs::remove_file(cargo.join(cache));
         }
-        if step.verdict != Verdict::Pass || step.exit != Some(0) {
-            return None;
-        }
-        vendored_config(&step.output)
+        Some(step)
     }
 }
 
@@ -549,8 +566,12 @@ impl ReproRun for GitRun {
         let started = std::time::Instant::now();
         let stop = || cancel.is_cancelled();
         let env = |name: &str| std::env::var(name).ok();
-        let Some(vendored) = self.vendor(&plan, deadline / 2, &env, &stop) else {
+        let Some(step) = self.vendor(&plan, deadline / 2, &env, &stop) else {
             return TestRun::Broken;
+        };
+        let vendored = match fetched(&step) {
+            Ok(vendored) => vendored,
+            Err(run) => return run,
         };
         if std::fs::create_dir_all(temp.join(".cargo"))
             .and_then(|()| std::fs::write(temp.join(".cargo").join("config.toml"), vendored))
@@ -584,7 +605,7 @@ impl ReproRun for GitRun {
             &env,
             &stop,
         );
-        classify(test, step.verdict, step.exit, &step.output)
+        judged(test, &step)
     }
 }
 

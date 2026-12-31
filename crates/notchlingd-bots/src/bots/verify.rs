@@ -13,6 +13,7 @@ use notchling_work::bots::verify_trust::{
     protected_issue, same_prompt, trust_of, Evidence, Trust,
 };
 use notchling_work::bots::BotStore;
+use notchling_work::checks::repro_box::refusal_text;
 use notchling_work::github::watch::RepoWatch;
 use notchling_work::github::{timestamp, Error, GitHub, Issue, Repo};
 use room::Unasked;
@@ -79,6 +80,7 @@ pub enum Repro {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReproError {
     Unavailable,
+    Refused,
     Limited,
     Failed,
     Cancelled,
@@ -550,6 +552,13 @@ impl Verifier {
             Err(ReproError::Unavailable) => {
                 self.row(target, issue, Class::Bug, Outcome::Unverified, "")
             }
+            Err(ReproError::Refused) => self.row(
+                target,
+                issue,
+                Class::Bug,
+                Outcome::Unverified,
+                refusal_text(),
+            ),
             Err(ReproError::Failed | ReproError::Cancelled) => {
                 self.row(target, issue, Class::Bug, Outcome::Failed, REPRO_FAILED)
             }

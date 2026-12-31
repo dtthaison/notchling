@@ -25,6 +25,7 @@ pub mod pids;
 #[cfg(unix)]
 mod procs;
 pub use notchling_engine::checks::repo;
+pub mod repro_box;
 pub mod reviewer;
 pub mod rules;
 pub mod runner;

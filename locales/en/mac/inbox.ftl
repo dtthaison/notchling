@@ -199,6 +199,8 @@ inbox-checks-gate-spawn-failed = couldn't run: { $reason }
 inbox-checks-gate-not-on-path = { $program } is not on the PATH
 # The output of a step whose program was given by a path and is not at that path any more, so the step fails. $program is that path.
 inbox-checks-gate-program-gone = { $program } is not there
+# The output of a bug reproduction whose program the sandbox of macOS ended before it could start, and the reason shown with the verdict: nothing is known about the bug.
+inbox-checks-gate-sandbox-refused = The sandbox on this Mac refused to start the test, so the bug was not checked.
 # The end-of-job check of `notchling delegate` when every step it ran could not be started, so the job is not counted as failing. $steps lists the steps.
 inbox-checks-gate-not-run = Checks couldn't run: { $steps }. Run them by hand.
 # Gate on Stop: the note shown in Chat and in `notchling checks gate` when every failing step only timed out while the Mac was busy, so the turn ends instead of being blocked.

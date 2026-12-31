@@ -20,6 +20,7 @@ pub enum TestRun {
     Broken,
     TimedOut,
     NoSandbox,
+    Refused,
 }
 
 struct TreeGuard<'a> {
@@ -298,6 +299,7 @@ impl MacReproducer {
                 how: kept_output(&out),
             },
             TestRun::Broken | TestRun::TimedOut => return Err(ReproError::Failed),
+            TestRun::Refused => return Err(ReproError::Refused),
             TestRun::NoSandbox => return Err(ReproError::Unavailable),
         };
         Ok(Ran { repro, on, base })

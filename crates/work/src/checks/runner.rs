@@ -9,6 +9,7 @@ use super::config::{
     real_program, secret_env_name, writes_ok, ResolvedSet, BOT_CHECK, REPRO, REPRO_FETCH,
 };
 use super::pids::Pids;
+use super::repro_box::{ended_at_start, find_tools, refusal_text, repro_profile};
 use notchling_engine::delegate::build_target;
 
 pub const OUTPUT_TAIL: usize = 64 * 1024;
@@ -215,44 +216,6 @@ const KEEPS_MARKS: &str = "\n(deny file-read-data file-write* (subpath (param \"
 
 fn is_repro(name: &str) -> bool {
     name == REPRO || name == REPRO_FETCH
-}
-
-fn repro_profile(cmd: &mut Command, env: &dyn Fn(&str) -> Option<String>, caches: bool) -> String {
-    let mut profile = String::from(
-        r#"(version 1)
-(deny default)
-(deny network*)
-(allow process-exec process-fork)
-(allow sysctl-read
-    (sysctl-name "hw.ncpu" "hw.activecpu" "hw.availcpu" "hw.logicalcpu" "hw.logicalcpu_max"
-        "hw.physicalcpu" "hw.physicalcpu_max" "hw.pagesize" "hw.pagesize32" "hw.memsize"
-        "hw.cachelinesize" "hw.l1dcachesize" "hw.l2cachesize" "hw.l3cachesize"
-        "hw.cputype" "hw.cpusubtype" "hw.cpu64bit_capable" "hw.machine" "hw.model" "hw.byteorder"
-        "hw.packages" "kern.osrelease" "kern.ostype" "kern.osversion" "kern.osproductversion"
-        "kern.version" "kern.argmax" "kern.maxfilesperproc" "sysctl.proc_translated")
-    (sysctl-name-prefix "hw.optional."))
-(allow file-read* (subpath (param "PROJECT")) (subpath (param "TEMP"))
-    (subpath "/bin") (subpath "/usr/bin") (subpath "/usr/lib") (subpath "/usr/libexec")
-    (subpath "/usr/share") (subpath "/System/Library") (subpath "/Library/Developer/CommandLineTools")
-    (subpath "/Applications/Xcode.app/Contents/Developer") (literal "/dev/urandom") (literal "/dev/random"))
-(allow file-write* (subpath (param "TEMP")))
-(allow file-read* file-write* (literal "/dev/null"))
-"#,
-    );
-    if let Some(home) = env("HOME") {
-        let mut readable = vec![".cargo/bin", ".rustup/toolchains", ".rustup/settings.toml"];
-        if caches {
-            readable.extend([".cargo/registry", ".cargo/git"]);
-        }
-        for (i, rel) in readable.iter().enumerate() {
-            let path = Path::new(&home).join(rel);
-            if path.is_absolute() && path.canonicalize().is_ok_and(|real| real == path) {
-                cmd.arg("-D").arg(format!("R{i}={}", path.display()));
-                profile.push_str(&format!("(allow file-read* (subpath (param \"R{i}\")))\n"));
-            }
-        }
-    }
-    profile
 }
 
 fn passed(set: &ResolvedSet, env: &dyn Fn(&str) -> Option<String>, name: &str) -> Option<String> {
@@ -624,10 +587,7 @@ pub fn command(
         cmd.env("HOME", &temp)
             .env("CARGO_HOME", temp.join(".cargo"))
             .env("CARGO_TARGET_DIR", temp.join("target"));
-        if let Some(home) = env("HOME") {
-            cmd.env("RUSTUP_HOME", Path::new(&home).join(".rustup"));
-            cmd.env("PATH", format!("{home}/.cargo/bin:/usr/bin:/bin"));
-        }
+        find_tools(&mut cmd, env("HOME").as_deref());
     }
     if !is_repro(&set.name) {
         cmd.env(
@@ -876,6 +836,9 @@ pub fn run_step_until(
     match status {
         None => done(Verdict::Timeout, None, output, cut),
         Some(s) if s.success() => done(Verdict::Pass, Some(0), output, cut),
+        Some(s) if plan.sandbox && is_repro(&set.name) && ended_at_start(&s, &output) => {
+            done(Verdict::Error, None, refusal_text().to_string(), false)
+        }
         Some(s) => done(Verdict::Fail, s.code(), output, cut),
     }
 }

@@ -915,3 +915,7 @@ fn a_step_cannot_redirect_a_later_output_file() {
 #[cfg(unix)]
 #[path = "runner_sweep_tests.rs"]
 mod runner_sweep_tests;
+
+#[cfg(target_os = "macos")]
+#[path = "repro_box_tests.rs"]
+mod repro_box_tests;
