@@ -87,7 +87,8 @@ impl InboxOps {
             }
             if !accepted {
                 if let Some(why) = why {
-                    let changes: Vec<Change> = inner.book.set_note(id, &why).into_iter().collect();
+                    let changes: Vec<Change> =
+                        inner.book.set_refusal(id, &why).into_iter().collect();
                     inner.send(changes);
                 }
                 return Ok(refused(&current));

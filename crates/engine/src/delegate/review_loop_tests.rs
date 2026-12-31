@@ -444,6 +444,15 @@ fn merge_fix_keeps_the_latest_reply_and_adds_up_the_time() {
 }
 
 #[test]
+fn a_fix_round_stopped_by_a_limit_does_not_excuse_the_jobs_own_failure() {
+    let mut first = fixed("first");
+    let mut fix = fixed("second");
+    fix.limit_used_up = true;
+    merge_fix(&mut first, &fix);
+    assert!(!first.limit_used_up);
+}
+
+#[test]
 fn long_findings_are_cut_on_a_character_boundary() {
     let review = Reviewed {
         by: None,

@@ -69,6 +69,10 @@ fn auto_queue_still_asks_and_only_an_allow_lets_a_strangers_bug_run() {
     let answer = Answer::new(&r.verifier, r.target(), &found, "mac", Arc::new(|| true));
     let item = stranger_item(REPO, 14, "Paste crashes", NOW_MS);
     assert!(!answer.answered_by(&item, ActionId::Allow, "agent"));
+    assert_eq!(
+        answer.refusal_note().as_deref(),
+        Some(t::inbox::refused_mac_only())
+    );
     r.put(14, "Paste crashes");
     r.lists(&[], &[]);
     r.say(BUG);

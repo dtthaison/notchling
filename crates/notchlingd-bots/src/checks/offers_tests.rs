@@ -418,3 +418,20 @@ fn a_project_set_up_after_a_restart_and_then_turned_off_is_not_offered_again() {
         .expect("gate off");
     assert!(r.tick().is_empty());
 }
+
+#[test]
+fn an_offer_pressed_while_notchling_is_stopping_says_why() {
+    use crate::inbox_ops::Responder;
+    let answer = super::OfferAnswer {
+        asks: std::sync::Weak::new(),
+        root: PathBuf::from("app"),
+        hash: Default::default(),
+        why: Default::default(),
+    };
+    let pressed = answer.answered(&Default::default(), ActionId::Choice1);
+    assert!(!pressed);
+    assert_eq!(
+        answer.refusal_note().as_deref(),
+        Some(notchling_locale::inbox::refused_stopping())
+    );
+}

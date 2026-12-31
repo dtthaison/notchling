@@ -67,6 +67,12 @@ void main() {
     expect(find.text('NEEDS YOU'), findsOneWidget);
   });
 
+  testWidgets('an open item shows why the Mac refused a press', (WidgetTester tester) async {
+    await show(tester, <InboxItem>[make('r', <String, Object?>{'note': 'This needs a git clone on the Mac.'})]);
+    expect(find.text('This needs a git clone on the Mac.'), findsOneWidget);
+    expect(find.widgetWithText(PrimaryButton, 'Allow'), findsOneWidget);
+  });
+
   testWidgets('closed items show the outcome and the note sent back', (WidgetTester tester) async {
     await show(tester, <InboxItem>[
       make('f', <String, Object?>{

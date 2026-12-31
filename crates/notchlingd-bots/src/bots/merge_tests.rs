@@ -779,3 +779,16 @@ fn a_required_check_that_never_reports_is_said_after_ten_minutes() {
 
 #[path = "merge_hold_tests.rs"]
 mod hold;
+
+#[test]
+fn a_merge_press_with_no_cards_left_says_why() {
+    let gone = MergeResponder {
+        cards: Weak::new(),
+        why: Default::default(),
+    };
+    assert!(!gone.answered(&Item::default(), ActionId::Done));
+    assert_eq!(
+        gone.refusal_note().as_deref(),
+        Some(notchling_locale::inbox::refused_stopping())
+    );
+}

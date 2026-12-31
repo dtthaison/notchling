@@ -256,6 +256,13 @@ pub(super) fn rust_files() -> Vec<(&'static str, &'static str)> {
     ]
 }
 
+fn fixture_env(checks: &ChecksOps, home: &Path) {
+    let home = home.display().to_string();
+    let _ = checks.sets.env.set(Arc::new(move |name: &str| {
+        (name == "HOME").then(|| home.clone())
+    }));
+}
+
 pub(super) fn rig_with(
     tag: &str,
     files: &[(&str, &str)],
@@ -343,6 +350,7 @@ pub(super) fn rig_with(
         }
     }));
     checks.offers.set_temp_roots(Vec::new());
+    fixture_env(&checks, &home);
     let asks = ChecksAsks::new(consent.clone(), checks.clone());
     Rig {
         _tmp: tmp,
@@ -419,6 +427,7 @@ impl Rig {
         });
         checks.link_inbox(inbox);
         checks.link_builder(builder, trees, pool);
+        fixture_env(&checks, &self.home);
         let _asks = ChecksAsks::new(self.consent.clone(), checks.clone());
         checks
     }

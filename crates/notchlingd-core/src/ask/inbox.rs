@@ -1,10 +1,11 @@
 use crate::ask_ops::{AskOps, Mark, Taken};
 use crate::ask_tick::Msg;
-use crate::inbox_ops::{InboxOps, Responder};
+use crate::inbox_ops::{InboxOps, Responder, Why};
 use notchling_engine::ask::{
     action_for, answer_text, choice_of, item, may_answer, AskState, By, Row, Who,
 };
 use notchling_engine::inbox::{ActionId, Item, State};
+use notchling_locale::inbox as words;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 pub(crate) struct Link {
@@ -15,6 +16,7 @@ pub(crate) struct Link {
 pub(crate) struct AskResponder {
     ops: Weak<AskOps>,
     id: String,
+    why: Why,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -28,16 +30,27 @@ impl Responder for AskResponder {
 
     fn answered_by(&self, _item: &Item, action: ActionId, by: &str) -> bool {
         let Some(ops) = self.ops.upgrade() else {
-            return false;
+            return self.why.refuse(words::refused_stopping());
         };
         if !ops.acting.is_on() {
-            return false;
+            return self.why.refuse(words::refused_acting_off());
         }
         let by = if by == "phone" { By::Phone } else { By::Mac };
-        match action {
+        let queued = match action {
             ActionId::Cancel => ops.queue_dismiss(&self.id),
             other => choice_of(other).is_some_and(|n| ops.queue_answer(&self.id, n, by)),
-        }
+        };
+        self.why.done_or(
+            queued,
+            match ops.waiters.is_closed() {
+                true => words::refused_stopping(),
+                false => words::refused_answered(),
+            },
+        )
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -164,6 +177,7 @@ impl AskOps {
         let responder = Arc::new(AskResponder {
             ops: link.me.clone(),
             id: row.id.clone(),
+            why: Why::default(),
         });
         let inbox_id = link.inbox.raise(
             item(row, self.node_name().as_deref(), now_ms),

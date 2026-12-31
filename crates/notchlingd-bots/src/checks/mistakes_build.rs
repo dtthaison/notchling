@@ -580,6 +580,13 @@ pub fn local_clone(root: &Path) -> Option<PathBuf> {
     notchling_work::checks::repo::main_root(root)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unstarted {
+    NoTool,
+    NoWorktree,
+    Other,
+}
+
 pub struct Launcher {
     pub(crate) runner: OnceLock<Arc<dyn DelegateRunner>>,
     pub(crate) worktrees: OnceLock<Arc<dyn Worktrees>>,
@@ -695,31 +702,22 @@ impl Launcher {
         }
     }
 
-    pub fn fail(&self, row: &Row, error: String) {
-        let (Some(ledger), Some(mine)) = (&self.ledger, row.builder.as_ref()) else {
-            return;
-        };
-        let _ = ledger.update(&row.project, &row.fingerprint, |kept| {
-            if let Some(builder) = kept.builder.as_mut().filter(|b| b.branch == mine.branch) {
-                builder.state = BuildState::Failed;
-                builder.error = Some(error);
-            }
-            Ok(())
-        });
-    }
-
-    pub fn start(&self, row: &Row, root: &Path, brief: &Path, pick: &Pick) {
+    pub fn start(
+        &self,
+        row: &Row,
+        root: &Path,
+        brief: &Path,
+        pick: &Pick,
+    ) -> Result<(), (Unstarted, String)> {
         let Some(builder) = row
             .builder
             .as_ref()
             .filter(|b| b.state == BuildState::Running)
         else {
-            return;
+            return Ok(());
         };
         let (branch, folder) = (builder.branch.clone(), PathBuf::from(&builder.folder));
-        if let Err(error) = self.launch(row, root, brief, pick, &branch, &folder) {
-            self.fail(row, error);
-        }
+        self.launch(row, root, brief, pick, &branch, &folder)
     }
 
     fn launch(
@@ -730,34 +728,38 @@ impl Launcher {
         pick: &Pick,
         branch: &str,
         folder: &Path,
-    ) -> Result<(), String> {
+    ) -> Result<(), (Unstarted, String)> {
+        let other = |why: &str| (Unstarted::Other, why.to_string());
+        let worktree = |why: String| (Unstarted::NoWorktree, why);
         let runner = self
             .runner
             .get()
             .cloned()
-            .ok_or_else(|| "no delegate on this daemon".to_string())?;
+            .ok_or_else(|| other("no delegate on this daemon"))?;
         let worktrees = self
             .worktrees
             .get()
             .cloned()
-            .ok_or_else(|| "no worktrees on this daemon".to_string())?;
+            .ok_or_else(|| other("no worktrees on this daemon"))?;
         let ledger = self
             .ledger
             .clone()
-            .ok_or_else(|| "checks has no data folder".to_string())?;
+            .ok_or_else(|| other("checks has no data folder"))?;
         let running = {
             let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
             jobs.retain(|j| !j.is_finished());
             jobs.len()
         };
         if running >= MAX_JOBS {
-            return Err("too many builders running".to_string());
+            return Err(other("too many builders running"));
         }
-        let root = local_clone(root).ok_or_else(|| no_clone(&row.project))?;
+        let root = local_clone(root).ok_or_else(|| worktree(no_clone(&row.project)))?;
         if let Some(parent) = folder.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(parent).map_err(|e| worktree(e.to_string()))?;
         }
-        worktrees.add(&root, branch, folder, BASE)?;
+        worktrees
+            .add(&root, branch, folder, BASE)
+            .map_err(|e| worktree(e.into()))?;
         let base = worktrees.head(folder);
         let args = delegate_args(pick, folder, brief, &row.fingerprint);
         let (project, fingerprint) = (row.project.clone(), row.fingerprint.clone());

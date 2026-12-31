@@ -189,11 +189,10 @@ impl ReadsOps {
                 own.push(own_item(&item));
                 continue;
             }
-            let theirs = item
-                .source
-                .session
-                .as_deref()
-                .and_then(|s| self.org_placing(s));
+            let theirs = match item.source.session.as_deref() {
+                Some(other) => self.org_placing(other),
+                None => folder_of(&item).map(|folder| self.org_of_folder(folder)),
+            };
             if theirs.as_deref() == Some(org.as_str()) {
                 same.push(short_item(&item));
             } else {
@@ -596,6 +595,7 @@ pub(crate) fn own_item(item: &Item) -> Value {
     if item.state == State::Open {
         shown["needsYou"] = json!(item.needs_user());
     }
+    add_note(&mut shown, item);
     if item.is_blocking() {
         shown["blocking"] = json!(true);
         shown["waitingSince"] = json!(item.waiting_since);
@@ -612,7 +612,22 @@ pub(crate) fn own_item(item: &Item) -> Value {
 }
 
 fn short_item(item: &Item) -> Value {
-    json!({"kind": item.kind, "state": item.state, "title": item.title})
+    let mut shown = json!({"kind": item.kind, "state": item.state, "title": item.title});
+    if item.source.session.is_none() {
+        add_note(&mut shown, item);
+    }
+    shown
+}
+
+fn add_note(shown: &mut Value, item: &Item) {
+    let note = item.note.as_deref().filter(|note| !note.is_empty());
+    if let Some(note) = note.filter(|_| item.state == State::Open) {
+        shown["note"] = json!(note);
+    }
+}
+
+fn folder_of(item: &Item) -> Option<&str> {
+    item.open.as_ref()?.get("folder")?.as_str()
 }
 
 pub fn scope_search(
@@ -759,3 +774,7 @@ impl OpGroup for ReadsOps {
 #[cfg(test)]
 #[path = "ops_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "inbox_note_tests.rs"]
+mod inbox_note_tests;

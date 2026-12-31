@@ -132,10 +132,10 @@ fn row_text(row: &Value) -> String {
         count,
         row["project"].as_str().unwrap_or(""),
     );
-    match row["label"].as_str() {
-        Some(label) => format!("{line}  {label}"),
-        None => line,
-    }
+    let more = [row["label"].as_str(), row["builder"]["error"].as_str()];
+    more.into_iter()
+        .flatten()
+        .fold(line, |line, part| format!("{line}  {part}"))
 }
 
 pub fn text_for(reply: &Value) -> String {

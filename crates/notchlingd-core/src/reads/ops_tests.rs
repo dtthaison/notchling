@@ -27,7 +27,7 @@ fn caller() -> Caller {
     }
 }
 
-fn who(verified: bool, session: &str, org: Option<&str>) -> AgentIdentity {
+pub(super) fn who(verified: bool, session: &str, org: Option<&str>) -> AgentIdentity {
     let mut who = AgentIdentity::shell();
     who.verified = verified;
     who.session = verified.then(|| session.to_string());
@@ -94,13 +94,13 @@ fn planted_registry() -> ProviderRegistry {
     registry
 }
 
-struct Rig {
+pub(super) struct Rig {
     _tmp: TempDir,
     _limits_tmp: TempDir,
-    work: String,
-    work_dir: String,
-    other_dir: String,
-    pub ops: ReadsOps,
+    pub(super) work: String,
+    pub(super) work_dir: String,
+    pub(super) other_dir: String,
+    pub(super) ops: ReadsOps,
     claude: Arc<ClaudeAccounts>,
     chain: Arc<MemoryKeychain>,
     http: Arc<ScriptedHttp>,
@@ -134,7 +134,7 @@ fn claude_store(
     }))
 }
 
-fn rig(tag: &str) -> Rig {
+pub(super) fn rig(tag: &str) -> Rig {
     rig_with(tag, ProviderRegistry::new())
 }
 
@@ -258,7 +258,7 @@ fn rig_usage(tag: &str, registry: ProviderRegistry, usage: Option<AccountUsage>)
     }
 }
 
-fn read(rig: &Rig, op: &str, args: Value) -> Value {
+pub(super) fn read(rig: &Rig, op: &str, args: Value) -> Value {
     rig.ops.call(&caller(), op, &args).unwrap()
 }
 

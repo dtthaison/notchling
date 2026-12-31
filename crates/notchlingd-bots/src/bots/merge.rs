@@ -1,7 +1,7 @@
 use crate::bots_loop::Sweep;
 use crate::bots_publish_config::app_login;
 use crate::bots_reviews::shown;
-use crate::inbox_ops::{InboxOps, Responder};
+use crate::inbox_ops::{InboxOps, Responder, Why};
 use notchling_engine::forge::github::{pull_url, CLI as FORGE_CLI};
 use notchling_engine::forge::{Forge as PullWrites, ForgeError, RepoId};
 use notchling_engine::inbox::{
@@ -358,15 +358,23 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 struct MergeResponder {
     cards: Weak<MergeCards>,
+    why: Why,
 }
 
 impl Responder for MergeResponder {
     fn answered(&self, item: &Item, action: ActionId) -> bool {
-        action == ActionId::Done
-            && self
-                .cards
-                .upgrade()
-                .is_some_and(|cards| cards.start(&item.id))
+        if action != ActionId::Done {
+            return false;
+        }
+        let Some(cards) = self.cards.upgrade() else {
+            return self.why.refuse(t::inbox::refused_stopping());
+        };
+        self.why
+            .done_or(cards.start(&item.id), t::inbox::refused_merge())
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -754,6 +762,7 @@ impl MergeCards {
             raised,
             Some(Arc::new(MergeResponder {
                 cards: self.me.clone(),
+                why: Why::default(),
             })),
         );
     }

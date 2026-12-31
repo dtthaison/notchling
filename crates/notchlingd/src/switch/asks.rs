@@ -1,13 +1,14 @@
 use crate::acting_ops::{now_ms, ActingOps};
 use crate::bridge_ops::BridgeOps;
 use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
-use crate::inbox_ops::{InboxOps, Responder};
+use crate::inbox_ops::{InboxOps, Responder, Why};
 use crate::op_group::OpGroup;
 use crate::switch_worker::{Place, Where};
 use crate::switches::SwitchOps;
 use notchling_engine::consent::{Consent, SWITCH};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, OpSpec, Tier};
+use notchling_locale::inbox as words;
 use serde_json::{json, Value};
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -133,6 +134,7 @@ struct TurnOn {
     name: String,
     turn: Turn,
     headless: Headless,
+    why: Why,
 }
 
 impl Responder for TurnOn {
@@ -141,10 +143,20 @@ impl Responder for TurnOn {
     }
 
     fn answered_by(&self, _item: &Item, action: ActionId, by: &str) -> bool {
-        action == ActionId::Continue
-            && by == "mac"
-            && !(self.headless)()
-            && (self.turn)(&self.name, true, &json!({})).is_ok()
+        if action != ActionId::Continue {
+            return false;
+        }
+        if by != "mac" {
+            return self.why.refuse(words::refused_mac_only());
+        }
+        self.why.done_or(
+            !(self.headless)() && (self.turn)(&self.name, true, &json!({})).is_ok(),
+            words::refused_switch(),
+        )
+    }
+
+    fn refusal_note(&self) -> Option<String> {
+        self.why.take()
     }
 }
 
@@ -244,6 +256,7 @@ impl SwitchAsks {
                     name: name.to_string(),
                     turn: self.turn.clone(),
                     headless,
+                    why: Why::default(),
                 });
                 inbox.raise(item, Some(responder));
             }

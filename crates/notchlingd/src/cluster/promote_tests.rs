@@ -415,6 +415,10 @@ fn continue_waits_while_acting_is_off() {
     assert!(!outcome.answered);
     assert_eq!(r.item(&id).unwrap().state, State::Open);
     assert!(r.replier.sent.lock().unwrap().is_empty());
+    assert_eq!(
+        r.item(&id).unwrap().note.as_deref(),
+        Some(notchling_locale::inbox::refused_acting_off())
+    );
 }
 
 #[test]

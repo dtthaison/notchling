@@ -314,3 +314,19 @@ fn a_broken_main_and_a_taken_back_landing_each_have_a_notice_of_their_own() {
         "Taken back by #9: #3, #4. Now on main at 0123456."
     );
 }
+
+#[test]
+fn a_refused_resume_says_why() {
+    let tmp = TempDir::new("train-notes-refused");
+    let inbox = InboxOps::new(tmp.path("inbox"), Arc::new(FakeRoom::default()));
+    let notes = TrainNotes::new(inbox.clone(), Arc::new(|_: &str| false), Arc::new(|| 5_000));
+    notes.held("octo/hello", "three builds failed in a row");
+    let id = inbox.items()[0].id.clone();
+    let press = |by: &str| {
+        let out = inbox.decide(&id, ActionId::Continue, by).unwrap();
+        assert!(!out.answered);
+        inbox.own_item(&id).unwrap().note.unwrap_or_default()
+    };
+    assert_eq!(press("phone"), notchling_locale::inbox::refused_mac_only());
+    assert_eq!(press("mac"), notchling_locale::inbox::refused_train());
+}
