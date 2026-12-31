@@ -68,6 +68,7 @@ pub struct Ran {
     pub unknown: bool,
     pub links_known: bool,
     pub timed_out: bool,
+    pub refused: Vec<String>,
 }
 
 impl Ran {
@@ -83,6 +84,20 @@ struct Once {
     session: Option<String>,
     limit: Option<Option<i64>>,
     timed_out: bool,
+    refused: Vec<String>,
+}
+
+impl Once {
+    fn settle(&mut self, refused: &[(Choice, BrainEvent)]) {
+        let Some((choice, end)) = brain::settled(refused) else {
+            return;
+        };
+        self.pick = Some(choice.clone());
+        match end {
+            BrainEvent::Limit { reset_at } => self.limit = Some(*reset_at),
+            _ => self.refused = refused.iter().map(super::turns::refusal_line).collect(),
+        }
+    }
 }
 
 fn run_once(
@@ -115,7 +130,13 @@ fn run_once(
         let mut picks = picks.iter();
         let mut pick = picks.next();
         let mut refused: Vec<(Choice, BrainEvent)> = Vec::new();
-        while let Ok(mut run) = spawner.start(&req(pick)) {
+        loop {
+            let Ok(mut run) = spawner.start(&req(pick)) else {
+                if fired.load(Ordering::SeqCst) {
+                    refused.clear();
+                }
+                break;
+            };
             once.pick = pick.cloned();
             if let (Some(choice), Some(end)) = (pick, run.refused()) {
                 refused.push((choice.clone(), end));
@@ -123,14 +144,9 @@ fn run_once(
                 if pick.is_some() && !fired.load(Ordering::SeqCst) {
                     continue;
                 }
-                if let Some((choice, end)) = brain::settled(&refused) {
-                    once.pick = Some(choice.clone());
-                    if let BrainEvent::Limit { reset_at } = end {
-                        once.limit = Some(*reset_at);
-                    }
-                }
                 break;
             }
+            refused.clear();
             while let Some(event) = run.next() {
                 if fired.load(Ordering::SeqCst) {
                     break;
@@ -151,6 +167,7 @@ fn run_once(
             }
             break;
         }
+        once.settle(&refused);
         let _ = done.send(());
     });
     once.timed_out = fired.load(Ordering::SeqCst);
@@ -183,7 +200,7 @@ impl check_kit::Attempt for Ran {
     }
 
     fn stopped(&self) -> bool {
-        self.timed_out || self.limit.is_some()
+        self.timed_out || self.limit.is_some() || !self.refused.is_empty()
     }
 }
 
@@ -213,6 +230,7 @@ pub fn run_routine_within(
                 unknown,
                 links_known: fetched.is_some() && !unknown,
                 timed_out: once.timed_out,
+                refused: once.refused,
                 issues: Vec::new(),
             }
         },
@@ -477,6 +495,17 @@ impl PersonalOps {
                 id,
                 title,
                 detail: t::bots::assistant_routine_limit().to_string(),
+                at: now,
+            });
+            return;
+        }
+        if !ran.refused.is_empty() && !ran.timed_out {
+            let _ = routine_tick::retry(&self.data, home, &routine.id, fire_at, now);
+            let why = ran.refused.join("\n");
+            self.tell(BotNotice {
+                id,
+                title,
+                detail: format!("{}\n{why}", t::bots::assistant_routine_retry()),
                 at: now,
             });
             return;

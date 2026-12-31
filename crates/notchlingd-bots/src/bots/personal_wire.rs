@@ -9,7 +9,7 @@ use notchling_work::bots::personal::turns::Spawner;
 use serde_json::Value;
 
 use crate::bots_personal_brain::{
-    choices_of, hold_of, key_of, process_run, DelegateBrain, Procs, Run, TurnEdge,
+    choices_of, hold_of, key_of, process_run, DelegateBrain, Procs, Run, TurnEdge, TurnSink,
     POOL_TIMEOUT_SECS, TURN_TIMEOUT_SECS,
 };
 use crate::bots_personal_ops::HoldSink;
@@ -69,6 +69,19 @@ pub fn brain_exe(_set: Option<std::ffi::OsString>) -> Option<PathBuf> {
     own_exe()
 }
 
+pub fn turn_sink(broker: Arc<crate::bots_broker::Broker>) -> TurnSink {
+    Arc::new(move |edge: TurnEdge<'_>| match edge {
+        TurnEdge::Begin {
+            home,
+            owner,
+            tool,
+            resumed,
+        } => broker.begin_turn(home, owner, tool, resumed),
+        TurnEdge::Brain { home, pid } => broker.brain_started(home, pid),
+        TurnEdge::End { home, opened } => broker.end_turn(home, opened),
+    })
+}
+
 pub fn bind_brain(
     personal: &Arc<PersonalOps>,
     layout: &Layout,
@@ -94,16 +107,7 @@ pub fn bind_brain(
             prompts,
         )
         .with_gateway(own_exe())
-        .with_turns(Arc::new(move |edge: TurnEdge<'_>| match edge {
-            TurnEdge::Begin {
-                home,
-                owner,
-                tool,
-                resumed,
-            } => broker.begin_turn(home, owner, tool, resumed),
-            TurnEdge::Brain { home, pid } => broker.brain_started(home, pid),
-            TurnEdge::End { home } => broker.end_turn(home),
-        })),
+        .with_turns(turn_sink(broker)),
     );
     crate::bots_reach::set_member_brain(Some(Arc::downgrade(&brain)));
     personal.bind_spawner(brain);

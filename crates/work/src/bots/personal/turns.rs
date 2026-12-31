@@ -232,6 +232,7 @@ impl Conversation {
             pick: None,
             context_tokens: None,
             media: Vec::new(),
+            signed_out: Vec::new(),
         };
         self.save(t.clone())?;
         Ok(t)

@@ -93,14 +93,18 @@ struct SlotGuard<'a> {
     token: u64,
     turns: Option<&'a TurnSink>,
     home: &'a Path,
+    opened: bool,
 }
 
 impl Drop for SlotGuard<'_> {
     fn drop(&mut self) {
-        self.procs.release(self.key, self.token);
         if let Some(sink) = self.turns {
-            sink(TurnEdge::End { home: self.home });
+            sink(TurnEdge::End {
+                home: self.home,
+                opened: self.opened,
+            });
         }
+        self.procs.release(self.key, self.token);
     }
 }
 
@@ -125,6 +129,7 @@ pub enum TurnEdge<'a> {
     },
     End {
         home: &'a Path,
+        opened: bool,
     },
 }
 
@@ -261,6 +266,13 @@ struct Events {
     refused: Option<BrainEvent>,
 }
 
+impl Events {
+    fn has_session(&self) -> bool {
+        let named = |e: &BrainEvent| matches!(e, BrainEvent::Accepted { session: Some(_) });
+        self.all.as_slice().iter().any(named)
+    }
+}
+
 impl BrainRun for Events {
     fn next(&mut self) -> Option<BrainEvent> {
         self.all.next()
@@ -285,12 +297,13 @@ impl Spawner for DelegateBrain {
                 resumed: req.resume.is_some(),
             });
         }
-        let _guard = SlotGuard {
+        let mut guard = SlotGuard {
             procs: &self.procs,
             key: &key,
             token,
             turns: self.turns.as_ref(),
             home: req.home,
+            opened: false,
         };
         match self.gateway.as_ref() {
             Some(exe) if pick.tool == gateway::GATEWAY_TOOL => {
@@ -318,13 +331,14 @@ impl Spawner for DelegateBrain {
             Err(e) => Err(e.to_string()),
         };
         let _ = std::fs::remove_file(&prompt);
-        drop(_guard);
         let out = out?;
         let now = crate::acting_ops::now_ms();
-        Ok(Box::new(Events {
+        let events = Events {
             all: events_of(&out, req.resume.is_some(), now).into_iter(),
             refused: refused_claim(&out, pick),
-        }))
+        };
+        guard.opened = events.has_session();
+        Ok(Box::new(events))
     }
 
     fn stop(&self, home: &Path) -> bool {

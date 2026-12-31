@@ -11,6 +11,44 @@ use serde_json::json;
 
 use super::{HoldSink, PersonalOps, Pooled, Shared};
 use crate::bots_ops::Clock;
+use crate::reads_ops::mask_email;
+
+const SIGNED_OUT: &str = "signed_out";
+const SHORT_NAME: usize = 13;
+
+fn short_name(account: &str) -> String {
+    let masked = mask_email(account);
+    if !masked.is_empty() {
+        return masked;
+    }
+    let mut rest = account.chars();
+    let short: String = rest.by_ref().take(SHORT_NAME).collect();
+    match rest.next() {
+        Some(_) => format!("{short}…"),
+        None => short,
+    }
+}
+
+fn is_signed_out(end: &BrainEvent) -> bool {
+    matches!(end, BrainEvent::Refused { reason } if reason == SIGNED_OUT)
+}
+
+fn signed_out(refused: &[(Choice, BrainEvent)]) -> Vec<String> {
+    refused
+        .iter()
+        .filter(|(_, end)| is_signed_out(end))
+        .map(|(pick, _)| short_name(&pick.account))
+        .collect()
+}
+
+pub(super) fn refusal_line((pick, end): &(Choice, BrainEvent)) -> String {
+    let account = short_name(&pick.account);
+    if is_signed_out(end) {
+        t::delegate::seat_signed_out(&account)
+    } else {
+        t::delegate::seat_unavailable(&account)
+    }
+}
 
 pub(super) fn moved_of(m: &Move) -> Option<(String, Option<i64>)> {
     match m {
@@ -154,6 +192,10 @@ fn run_turn(
             if turn.pick.as_ref() != Some(pick) {
                 let _ = c.pass_on(&turn.id, pick);
             }
+            let out = signed_out(&refused);
+            if matches!(end, BrainEvent::Limit { .. }) && !out.is_empty() {
+                let _ = c.set_signed_out(&turn.id, out);
+            }
             let _ = c.feed(&turn.id, end.clone(), clock());
         }
         return;
@@ -224,3 +266,7 @@ impl PersonalOps {
 #[cfg(test)]
 #[path = "personal_pins_tests.rs"]
 pub(super) mod pins_tests;
+
+#[cfg(all(test, unix))]
+#[path = "personal_taint_tests.rs"]
+mod taint_tests;

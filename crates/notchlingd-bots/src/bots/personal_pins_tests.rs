@@ -13,7 +13,7 @@ use crate::op_group::OpGroup;
 
 pub(crate) type Calls = Arc<Mutex<Vec<(String, Option<String>)>>>;
 
-fn after(args: &[String], flag: &str) -> Option<String> {
+pub(crate) fn after(args: &[String], flag: &str) -> Option<String> {
     let at = args.iter().position(|a| a == flag)?;
     args.get(at + 1).cloned()
 }
@@ -59,6 +59,11 @@ pub(crate) fn wire(
     let (run, calls) = command_line(answers);
     let prompts = dir.join("prompts");
     ops.bind_spawner(Arc::new(DelegateBrain::new(run, Procs::default(), prompts)));
+    pin(ops, accounts);
+    calls
+}
+
+pub(crate) fn pin(ops: &Arc<PersonalOps>, accounts: &[&str]) {
     let pool = [Choice {
         tool: "claude".into(),
         account: "auto".into(),
@@ -70,7 +75,6 @@ pub(crate) fn wire(
     ops.bind_pool(Arc::new(move |_: &str, _: i64| {
         Ok((picks.clone(), Vec::new()))
     }));
-    calls
 }
 
 fn assistant(accounts: &[&str], answers: &[(&str, Value)]) -> (Root, Arc<PersonalOps>, Calls) {
@@ -81,7 +85,7 @@ fn assistant(accounts: &[&str], answers: &[(&str, Value)]) -> (Root, Arc<Persona
     (r, ops, calls)
 }
 
-fn say(ops: &Arc<PersonalOps>) -> Value {
+pub(crate) fn say(ops: &Arc<PersonalOps>) -> Value {
     let args = json!({"bot": "assistant", "text": "x", "wait": true});
     ops.call(&app(), ops::BOTS_SAY, &args).expect("say")["turn"].clone()
 }
@@ -96,7 +100,7 @@ pub(crate) fn full_until(secs: f64) -> Value {
     full
 }
 
-fn answered(session: &str) -> Value {
+pub(crate) fn answered(session: &str) -> Value {
     json!({"ok": true, "session": session, "reply": "Hi."})
 }
 
@@ -178,7 +182,29 @@ fn a_turn_every_pin_refuses_waits_for_the_first_reset() {
     assert_eq!(turn["reason"], "limit");
     assert_eq!(turn["resetAt"], 7_000_000);
     assert_eq!(turn["brain"], "claude:soon");
+    assert_eq!(turn["signedOut"], json!(["off"]));
     assert_eq!(asked(&calls), ["off", "late", "soon", "full"]);
+}
+
+#[test]
+fn a_parked_turn_names_the_signed_out_pins_in_short() {
+    let (mail, id) = ("someone@example.com", "acct-0123456789abcdef");
+    let answers = [
+        (mail, refused("signed_out")),
+        (id, refused("signed_out")),
+        ("off", refused("switch_off")),
+        ("work", full_until(7_000.0)),
+    ];
+    let (_r, ops, _) = assistant(&[mail, id, "off", "work"], &answers);
+    let turn = say(&ops);
+    assert_eq!(turn["state"], "parked", "{turn}");
+    assert_eq!(turn["reason"], "limit");
+    assert_eq!(
+        turn["signedOut"],
+        json!(["s***@e***.com", "acct-01234567…"])
+    );
+    let text = turn.to_string();
+    assert!(!text.contains(mail) && !text.contains(id), "{text}");
 }
 
 #[test]
@@ -191,6 +217,7 @@ fn a_turn_whose_pins_are_all_signed_out_says_so() {
     let turn = say(&ops);
     assert_eq!(turn["state"], "refused", "{turn}");
     assert_eq!(turn["reason"], "signed_out");
+    assert_eq!(turn["signedOut"], Value::Null);
     assert_eq!(turn["brain"], "claude:home");
     assert_eq!(asked(&calls), ["home", "work"]);
 }
