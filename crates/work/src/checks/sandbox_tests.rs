@@ -627,3 +627,6 @@ fn checks_after_a_job_build_in_the_jobs_own_folder() {
     let gone = run(&s, &p, &["cargo", "test"], &env);
     assert_eq!(env_set(&gone, "CARGO_TARGET_DIR"), None);
 }
+
+#[path = "build_folder_tests.rs"]
+mod build_folder;

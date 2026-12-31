@@ -3,7 +3,7 @@ use super::setup_queue::SetupQueue;
 use crate::checks_asks::ChecksAsks;
 use crate::checks_mistakes_build::{folder_for, AddError, GitWorktrees, Worktrees, BASE};
 use crate::checks_upgrades::project_key;
-use crate::consent_testkit::agent_caller;
+use crate::consent_testkit::{agent_caller, app_caller};
 use crate::op_group::OpGroup;
 use notchling_engine::consent::State as ConsentState;
 use notchling_local_api::ops;
@@ -100,6 +100,18 @@ fn commit_base(dir: &Path) {
     );
 }
 
+fn fake_cargo(home: &Path) {
+    let bin = home.join(".cargo/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, "#!/bin/sh\nexit 0\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
 pub(super) fn real_rig(
     tag: &str,
     more: &[(&'static str, &'static str)],
@@ -110,6 +122,7 @@ pub(super) fn real_rig(
     files.retain(|(path, _)| !path.starts_with(".git/"));
     files.extend_from_slice(more);
     let mut r = rig_with(tag, &files, builder.clone(), acting, Verdict::Pass, true);
+    fake_cargo(&r.home);
     commit_base(&r.project);
     let flag = r.acting.clone();
     r.checks = r.linked(
@@ -119,6 +132,44 @@ pub(super) fn real_rig(
     );
     r.asks = ChecksAsks::new(r.consent.clone(), r.checks.clone());
     r
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_rig_runs_checks_with_the_home_of_its_fixture() {
+    if !notchling_work::checks::runner::sandbox_available() {
+        return;
+    }
+    let r = real_rig("home", &[], &FakeBuilder::new(0, Gate::open()), false);
+    std::fs::create_dir_all(r.project.join(".notchling")).unwrap();
+    std::fs::write(r.project.join("home.sh"), "echo $HOME $CARGO_HOME\n").unwrap();
+    std::fs::write(
+        r.project.join(".notchling/checks.json"),
+        r#"{"version":1,"sets":{"fast":{"steps":[{"id":"home","run":["sh","home.sh"]}]}},"env":{"pass":["HOME","CARGO_HOME"]}}"#,
+    )
+    .unwrap();
+    let path = json!({"path": r.path()});
+    let shown = r
+        .checks
+        .call(&agent_caller(), ops::CHECKS_CONFIG_GET, &path)
+        .expect("config");
+    r.checks
+        .call(
+            &app_caller(),
+            ops::CHECKS_CONFIG_APPROVE,
+            &json!({"path": r.path(), "set": "fast", "hash": shown["sets"][0]["hash"]}),
+        )
+        .expect("approve");
+    let ran = r
+        .checks
+        .call(&agent_caller(), ops::CHECKS_RUN, &path)
+        .expect("run");
+    let output = ran["run"]["result"]["steps"][0]["output"].as_str();
+    assert_eq!(
+        output.map(str::trim),
+        Some(r.home.display().to_string().as_str()),
+        "{ran}"
+    );
 }
 
 fn worktree_of(r: &Rig, branch: &str) -> PathBuf {
