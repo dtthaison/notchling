@@ -352,6 +352,7 @@ impl PersonalOps {
         let all = personal::list(&self.store, &self.data).map_err(|e| refused(&e))?;
         let mut n = 0;
         for (home, _) in all.bots {
+            let _ = personal::media::given::clear(&home);
             let c = self.conversation(&home)?;
             let c = c.lock().map_err(|_| ApiError::internal("lock"))?;
             n += c
@@ -496,7 +497,7 @@ impl PersonalOps {
             )?;
             return Ok(shown(self.consent()?, &row));
         }
-        let media = self.said_media(&home, args)?;
+        let (media, shown_marks) = self.said_media(&home, args)?;
         let initiator = text_of(args, "cardId").map(|_| "agent");
         let pooled = {
             let (home, st) =
@@ -514,9 +515,9 @@ impl PersonalOps {
         let def = personal::definition(&home).map_err(|e| refused(&e))?;
         let (model, effort) = pick_of(&def);
         let pins = personal::check_run(&home, &st, &model, &effort).map_err(|e| refused(&e))?;
-        self.memory_of(&home)?
-            .reconcile()
-            .map_err(|e| mem_refused(&e))?;
+        let mut mem = self.memory_of(&home)?;
+        mem.reconcile().map_err(|e| mem_refused(&e))?;
+        let notes = mem.core_notes();
         let conv = self.conversation(&home)?;
         let now = (self.now)();
         let id = format!("t{now}-{}", st.soul_version());
@@ -536,7 +537,7 @@ impl PersonalOps {
                 id
             };
             let last = c.moved_brain(now).map(str::to_string);
-            let private = self.is_private(&home, &c, now);
+            let private = shown_marks.private || self.is_private(&home, &c, now);
             let picked = self.brain_for(&def, pooled.as_ref(), last.as_deref(), (private, now))?;
             let t = c
                 .begin_as(&id, text, &pins, now, initiator)
@@ -558,18 +559,26 @@ impl PersonalOps {
         let guard = self.guard_of(&home);
         let job_turn = turn.clone();
         let job_conv = conv.clone();
+        let data = self.data.clone();
         let sink = self.holds.get().cloned();
         let fetched = self.fetched.get().cloned();
         let job = move || {
             let marks = |t: &[Turn]| runner::marks_of(fetched.as_ref(), &home, t);
+            let own = turns::Own {
+                home: &home,
+                guard: &guard,
+                notes: &notes,
+                files: media_ops::turn_files(&data, &home, &job_turn),
+            };
             turns::drive(
                 &job_conv,
                 spawner.as_ref(),
-                (&home, &guard),
+                &own,
                 (&job_turn, &spare),
                 &clock,
                 &marks,
             );
+            drop(own);
             turns::report_hold(&job_conv, &job_turn.id, sink.as_ref());
             placed.done(&home, &job_turn.id, clock());
         };

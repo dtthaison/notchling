@@ -4,6 +4,7 @@ pub mod brain;
 pub use notchling_engine::bots::personal::chat_view;
 pub mod check_kit;
 pub mod connectors;
+pub mod core_notes;
 pub mod def;
 pub mod digest;
 pub mod episodes;
@@ -40,6 +41,8 @@ mod actions_tests;
 mod brain_tests;
 #[cfg(test)]
 mod check_kit_tests;
+#[cfg(test)]
+mod core_notes_tests;
 #[cfg(test)]
 mod def_tests;
 #[cfg(test)]

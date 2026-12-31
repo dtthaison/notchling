@@ -11,8 +11,22 @@ const FAR_RUN: u32 = 60;
 const FAR_CHILD: u32 = 61;
 const OWN_SESSION: u32 = 50;
 
-fn fence() -> BotRunFence {
-    let data = PathBuf::from("data");
+struct Fenced {
+    fence: BotRunFence,
+    _root: tempfile::TempDir,
+}
+
+impl std::ops::Deref for Fenced {
+    type Target = BotRunFence;
+
+    fn deref(&self) -> &BotRunFence {
+        &self.fence
+    }
+}
+
+fn fence() -> Fenced {
+    let root = tempfile::tempdir().expect("dir");
+    let data = root.path().to_path_buf();
     let homes = homes_root(&data);
     let far = member_homes(&member_root(&data)).join("b1");
     let elsewhere = data.join("elsewhere");
@@ -27,7 +41,13 @@ fn fence() -> BotRunFence {
         ]),
         parent: HashMap::from([(CHILD, RUN), (GRANDCHILD, CHILD), (FAR_CHILD, FAR_RUN)]),
     };
-    BotRunFence::of(&data, Arc::new(tree))
+    for run in [RUN, FAR_RUN] {
+        std::fs::create_dir_all(&tree.cwd[&run]).expect("home");
+    }
+    Fenced {
+        fence: BotRunFence::of(&data, Arc::new(tree)),
+        _root: root,
+    }
 }
 
 fn why(refused: &ApiError) -> Option<&str> {
@@ -91,4 +111,16 @@ fn an_op_no_one_has_heard_of_is_refused_to_a_bots_run() {
         .check(&caller(RUN, Tier::Agent), "sessions.brand_new")
         .expect_err("not listed");
     assert_eq!(why(&refused), Some(BOT_RUN_NOT_LISTED));
+}
+
+#[test]
+fn a_bots_run_may_ask_the_owner_and_wait_for_that_answer_only() {
+    let fence = fence();
+    for pid in [RUN, GRANDCHILD, FAR_RUN] {
+        let asks: Vec<&str> = open_to(&fence, pid)
+            .into_iter()
+            .filter(|op| op.starts_with("ask."))
+            .collect();
+        assert_eq!(asks, [ops::ASK_OPEN, ops::ASK_WAIT], "{pid}");
+    }
 }

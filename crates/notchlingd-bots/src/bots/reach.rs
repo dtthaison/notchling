@@ -8,6 +8,7 @@ use notchling_engine::text::unseen;
 use notchling_local_api::{ApiError, ErrorCode};
 use notchling_work::bots::marks::MarkKind;
 use notchling_work::bots::personal::brain::Choice;
+use notchling_work::bots::personal::media::given::files_of;
 use notchling_work::bots::personal::media::store::{MediaStore, Put};
 use notchling_work::bots::personal::media::{from_base64, to_base64, MediaError, Origin, Trust};
 use notchling_work::bots::personal::reach::{
@@ -337,7 +338,9 @@ impl Spawner for NodeSpawner {
         marks::known_by(self.fleet.as_ref(), &self.node, req)?;
         let home = BotHome::new(&self.data, &self.organization, req.bot)
             .map_err(|_| "bad_bot".to_string())?;
-        let files: Vec<Value> = to_stage(home.pinned().map_err(|e| e.to_string())?)
+        let mut own = home.pinned().map_err(|e| e.to_string())?;
+        own.extend(files_of(&home, req.guard.turn).map_err(|e| e.to_string())?);
+        let files: Vec<Value> = to_stage(own)
             .map_err(str::to_string)?
             .into_iter()
             .map(|(path, bytes)| json!({"path": path, "data": to_base64(&bytes)}))

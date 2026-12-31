@@ -33,7 +33,9 @@ fn the_daemon_opens_only_the_listed_ops_to_a_bots_run() {
     let sessions = Arc::new(Mutex::new(json!([])));
     let daemon = w.ops(&layout, sessions, FirstScan::open(), Duration::ZERO);
     let homes = notchling_work::bots::personal::home::homes_root(&layout.data_dir);
-    let run = OneRun(homes.join("personal").join("assistant"));
+    let home = homes.join("personal").join("assistant");
+    std::fs::create_dir_all(&home).unwrap();
+    let run = OneRun(home);
     install(BotRunFence::of(&layout.data_dir, Arc::new(run)));
     let ask = |pid: u32, op: &str| {
         let caller = Caller {

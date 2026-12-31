@@ -2,6 +2,7 @@ use notchling_engine::consent::BotChangeAction;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use notchling_locale as t;
 use notchling_work::bots::personal::media::generate::{ledger_path, GenCaps, GenKind, GenLedger};
+use notchling_work::bots::personal::media::given::TurnFiles;
 use notchling_work::bots::personal::media::pages::{self, Labels, MakePage, PageError, Pages};
 use notchling_work::bots::personal::media::thumbs::{
     self as thumbs, CodePreviewer, Preview, Previewer,
@@ -169,13 +170,6 @@ fn page_refused(e: &PageError) -> ApiError {
     }
 }
 
-fn marks_of_item(i: &Item) -> RunMarks {
-    RunMarks {
-        private: i.private,
-        tainted: i.trust != Trust::Owner,
-    }
-}
-
 pub(crate) fn item_value(i: &Item) -> Value {
     json!({
         "id": i.id,
@@ -285,6 +279,17 @@ pub(crate) fn with_media_lock<T>(f: impl FnOnce() -> T) -> T {
     f()
 }
 
+pub(super) fn turn_files(
+    data: &std::path::Path,
+    home: &BotHome,
+    turn: &Turn,
+) -> Result<TurnFiles, MediaError> {
+    with_media_lock(|| {
+        let store = MediaStore::for_bot(data, home, None);
+        TurnFiles::lay_out(&store, home, (&turn.id, &turn.media))
+    })
+}
+
 impl PersonalOps {
     pub fn media_sweep(&self, now: i64) -> Vec<String> {
         if !self.switch.is_on() {
@@ -337,9 +342,14 @@ impl PersonalOps {
         }
     }
 
-    pub(super) fn said_media(&self, home: &BotHome, args: &Value) -> Result<Vec<String>, ApiError> {
+    pub(super) fn said_media(
+        &self,
+        home: &BotHome,
+        args: &Value,
+    ) -> Result<(Vec<String>, RunMarks), ApiError> {
+        let mut marks = RunMarks::default();
         let Some(list) = args.get("media") else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), marks));
         };
         let ids: Vec<String> = list
             .as_array()
@@ -356,11 +366,12 @@ impl PersonalOps {
         }
         let store = self.media_of(home);
         for id in &ids {
-            store
+            let item = store
                 .get(id)
                 .ok_or_else(|| media_refused(&MediaError::NotFound))?;
+            marks = marks.and(item.marks());
         }
-        Ok(ids)
+        Ok((ids, marks))
     }
 
     pub(super) fn with_media(
@@ -392,7 +403,7 @@ impl PersonalOps {
         };
         let store = self.media_of(&home);
         let items: Vec<Value> = store.list(kind).into_iter().map(item_value).collect();
-        let marks = store.list(kind).into_iter().map(marks_of_item);
+        let marks = store.list(kind).into_iter().map(|i| i.marks());
         let marks = marks.fold(RunMarks::default(), RunMarks::and);
         let out = json!({
             "bot": home.bot(),
@@ -417,7 +428,7 @@ impl PersonalOps {
     fn media_get(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let (_, _, item) = self.item(caller, args)?;
         let out = json!({"item": item_value(&item)});
-        Ok(with_marks(caller, out, marks_of_item(&item)))
+        Ok(with_marks(caller, out, item.marks()))
     }
 
     fn media_read(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -439,7 +450,7 @@ impl PersonalOps {
             "eof": chunk.eof,
             "data": b64(&chunk.data),
         });
-        Ok(with_marks(caller, out, marks_of_item(&item)))
+        Ok(with_marks(caller, out, item.marks()))
     }
 
     fn media_thumb(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -451,7 +462,7 @@ impl PersonalOps {
             .and_then(|s| u32::try_from(s).ok());
         let (size, bytes) = store.thumb(&item.id, size).map_err(|e| media_refused(&e))?;
         let out = json!({"id": item.id, "size": size, "mime": "image/webp", "data": b64(&bytes)});
-        Ok(with_marks(caller, out, marks_of_item(&item)))
+        Ok(with_marks(caller, out, item.marks()))
     }
 
     fn media_pin(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -664,3 +675,7 @@ impl PersonalOps {
         Ok(json!({"page": row, "path": path}))
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "personal_files_tests.rs"]
+mod files_tests;

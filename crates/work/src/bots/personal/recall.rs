@@ -135,7 +135,7 @@ pub fn core_docs(store: &Store) -> Vec<SourceDoc> {
             kind: kind.into(),
             source: e.id.clone(),
             when: e.at,
-            marks: Vec::new(),
+            marks: e.approved_marks().marks(),
             text: e.text.clone(),
         })
         .collect()

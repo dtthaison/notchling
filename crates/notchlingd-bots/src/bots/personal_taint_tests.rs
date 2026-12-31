@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use notchling_local_api::ops;
 use notchling_work::bots::personal::brain::Choice;
+use notchling_work::bots::personal::core_notes::CoreNotes;
 use notchling_work::bots::personal::routines::Routine;
 use notchling_work::bots::personal::secrets::ShareRequest;
 use notchling_work::bots::personal::session_marks::{MarkKey, SessionMarks};
@@ -345,7 +346,7 @@ fn a_routine_in_its_own_session_leaves_the_chats_mark() {
     let run = run_routine_within(
         daemon.brain.as_ref(),
         &m.home(),
-        &routine,
+        (&routine, &CoreNotes::default()),
         ("h", &[work]),
         None,
         DEADLINE,
@@ -714,7 +715,13 @@ fn a_chat_that_cannot_be_read_keeps_every_mark() {
     let guard = ops.guard_of(&m.home());
     let clock: crate::bots_ops::Clock = Arc::new(|| 1_000);
     let none = FakeSpawner::new(Vec::new());
-    super::run_turn(&conv, &none, (&m.home(), &guard), (&turn, &[]), &clock);
+    let own = super::Own {
+        home: &m.home(),
+        guard: &guard,
+        notes: &CoreNotes::default(),
+        files: Ok(Default::default()),
+    };
+    super::run_turn(&conv, &none, &own, (&turn, &[]), &clock);
     assert_eq!(m.of_session("s-work"), RunMarks::GUARDED);
 }
 

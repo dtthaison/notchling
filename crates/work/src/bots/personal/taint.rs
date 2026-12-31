@@ -60,6 +60,10 @@ impl RunMarks {
         out
     }
 
+    pub fn unnoted() -> Vec<String> {
+        RunMarks::GUARDED.marks()
+    }
+
     pub fn after(&mut self, connector: &Connector, class: ToolClass) {
         match class {
             ToolClass::ReadPrivate => self.private = true,

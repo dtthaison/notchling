@@ -1,5 +1,5 @@
 use crate::bots_broker::tests::Rig;
-use crate::bots_broker::tests::{caller, rig, share, Tree, TOKEN};
+use crate::bots_broker::tests::{caller, homes_on_disk, rig, share, Tree, TOKEN};
 use crate::bots_fence::BotRunFence;
 use crate::bots_gateway::{serve_lines, tools_op, TurnStart, BRAIN_UNSUPPORTED, NOT_A_BOT_RUN};
 use crate::late_emit::Events;
@@ -71,12 +71,12 @@ fn each_gateway_process_is_one_masked_run_of_its_own_bot() {
 
 #[test]
 fn the_fence_names_the_bot_of_a_process_under_its_home() {
-    let homes = PathBuf::from("/data/bots/homes");
+    let (root, homes) = homes_on_disk();
     let tree = Tree {
         cwd: HashMap::from([
             (40, homes.join("Personal/assistant")),
             (41, homes.join("Personal/assistant/memory")),
-            (50, PathBuf::from("/Users/me/project")),
+            (50, root.path().join("project")),
             (60, homes.clone()),
         ]),
         parent: HashMap::from([(42, 40)]),
@@ -481,7 +481,7 @@ fn run_of_live(r: &Rig, pid: u32) -> Option<u64> {
 
 #[test]
 fn a_process_that_moves_into_another_bots_home_keeps_its_first_bot() {
-    let homes = PathBuf::from("/data/bots/homes");
+    let (_root, homes) = homes_on_disk();
     let tree = Tree {
         cwd: HashMap::from([
             (10, homes.join("Personal/assistant")),

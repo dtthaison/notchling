@@ -1,5 +1,5 @@
 use notchling_work::bots::personal::def::MemoryCaps;
-use notchling_work::bots::personal::memory::{Core, Memory, Source};
+use notchling_work::bots::personal::memory::{Core, Memory, Source, Written};
 use notchling_work::bots::personal::reach::{notes_path, save_notes, NoteFile, Notes};
 
 use super::*;
@@ -178,6 +178,32 @@ fn a_memory_line_that_waits_carries_the_marks_of_its_writer() {
     assert_eq!(got["staged"][1]["marks"], json!(RunMarks::OUTSIDE.marks()));
     assert_eq!(got["marks"], json!(RunMarks::OUTSIDE.marks()));
     assert_eq!(m.of_session("s-3"), RunMarks::OUTSIDE);
+}
+
+#[test]
+fn an_approved_memory_line_is_read_with_the_marks_of_its_writer() {
+    let m = machine();
+    let daemon = reading(&m);
+    let caps = MemoryCaps::default();
+    let mut memory = Memory::open(&m.root.0, &m.home(), caps).expect("memory");
+    let written = memory.write(
+        Core::Memory,
+        "The ferry leaves at nine",
+        Source::Bot,
+        true,
+        1,
+    );
+    let Written::Staged { entry } = written.expect("write") else {
+        panic!("not staged");
+    };
+    let marks = RunMarks::OUTSIDE.marks();
+    memory.mark_staged(&entry, marks.clone()).expect("mark");
+    memory.approve(&entry, 2).expect("approve");
+    begin_with(&daemon, &m.home(), "s-1", RunMarks::default());
+    let bot = json!({"bot": BOT});
+    let got = call(&daemon, &from(READER), ops::BOTS_MEMORY_GET, bot);
+    assert_eq!(got["entries"][0]["marks"], json!(marks));
+    assert_eq!(m.of_session("s-1"), RunMarks::OUTSIDE);
 }
 
 #[test]

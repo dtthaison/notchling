@@ -94,7 +94,9 @@ pub(crate) fn serve(own: Own, shared: Arc<Shared>, slot: Slot) {
         last_request: Instant::now(),
         identity: None,
     };
+    let connection = crate::per_connection::open();
     session.read_loop(LineReader::new(own.waiting()));
+    drop(connection);
     drop(session);
     let _ = writer.join();
     own.shut();

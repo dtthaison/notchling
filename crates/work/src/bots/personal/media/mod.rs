@@ -1,4 +1,5 @@
 pub mod generate;
+pub mod given;
 pub mod pages;
 pub mod publish;
 pub mod sniff;
@@ -11,6 +12,8 @@ pub use super::media_text::{
 
 #[cfg(test)]
 mod generate_tests;
+#[cfg(test)]
+mod given_tests;
 #[cfg(test)]
 mod pages_tests;
 #[cfg(test)]

@@ -332,9 +332,9 @@ fn a_turn_that_panics_leaves_no_remote_behind() {
 }
 
 #[cfg(unix)]
-struct OldReach(
-    Arc<crate::bots_reach::marks_tests::OldMachine>,
-    std::path::PathBuf,
+pub(crate) struct OldReach(
+    pub(crate) Arc<crate::bots_reach::marks_tests::OldMachine>,
+    pub(crate) std::path::PathBuf,
 );
 
 #[cfg(unix)]
@@ -413,4 +413,31 @@ fn a_chat_an_older_machine_can_not_guard_goes_on_here_from_its_log_and_says_so()
     assert_eq!(say("five")["turn"]["reply"], "Hi.");
     assert_eq!(say("six")["turn"]["reply"], "Here.");
     assert_eq!(notices(), [notice, notice], "again in the next chat");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_chat_on_a_member_machine_and_its_rebuild_here_get_the_owners_notes() {
+    use crate::bots_reach::marks_tests::{answer, OldMachine};
+    let d = dir();
+    let (spawn, _) = held();
+    let ops = installed(&d.0, spawn);
+    let old = OldMachine::new(answer());
+    ops.bind_reach(Arc::new(OldReach(old.clone(), d.0.clone())));
+    let here = Arc::new(FakeSpawner::new(vec![answer(); 2]));
+    ops.bind_spawner(here.clone());
+    ops.bind_notify(Arc::new(|_| {}));
+    pin(&ops);
+    let note = json!({"bot": "assistant", "text": "Drinks green tea", "core": "user"});
+    ops.call(&app(), ops::BOTS_MEMORY_APPLY, &note)
+        .expect("a note");
+    for text in ["one", "two"] {
+        let ops = ops.clone();
+        let args = json!({"bot": "assistant", "text": text, "wait": true});
+        within(20, move || ops.call(&app(), ops::BOTS_SAY, &args)).expect("say");
+    }
+    let far = old.starts.lock().expect("starts")[0]["prompt"].to_string();
+    assert!(far.contains("Drinks green tea"), "{far}");
+    let rebuilt = here.sent().remove(0).0;
+    assert!(rebuilt.contains("Drinks green tea"), "{rebuilt}");
 }

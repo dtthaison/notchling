@@ -1,5 +1,6 @@
 use super::home_tests::temp_dir;
 use super::reminders::{path, ReminderError, Reminders, MAX_PENDING, MAX_TEXT_CHARS};
+use super::taint::RunMarks;
 
 const MIN: i64 = 60_000;
 
@@ -42,4 +43,21 @@ fn a_cancelled_reminder_never_posts() {
     r.cancel(&row.id, 15).expect("cancel");
     assert!(r.take_due(30).expect("due").is_empty());
     assert_eq!(r.cancel(&row.id, 16), Err(ReminderError::NotFound));
+}
+
+#[test]
+fn an_older_reminder_without_marks_counts_as_both_and_a_clean_one_stays_clean() {
+    let data = temp_dir();
+    let p = path(&data, "Personal", "assistant");
+    std::fs::create_dir_all(p.parent().expect("dir")).expect("dir");
+    let older = r#"[{"id":"r1-1","text":"Call the bank","at":50,"created":1}]"#;
+    std::fs::write(&p, older).expect("older file");
+    let mut r = Reminders::open(p.clone());
+    r.add("Stretch", 60, 10).expect("a clean one");
+    let marks: Vec<RunMarks> = Reminders::open(p)
+        .rows()
+        .iter()
+        .map(|row| RunMarks::from_marks(&row.marks))
+        .collect();
+    assert_eq!(marks, [RunMarks::GUARDED, RunMarks::default()]);
 }

@@ -2,10 +2,13 @@ use notchling_engine::limits::text::{self, Zone};
 use notchling_local_api::{ApiError, ErrorCode};
 use notchling_locale as t;
 use notchling_work::bots::personal::brain::{self, BrainPick, Choice, Move};
+use notchling_work::bots::personal::core_notes::{with_notes, CoreNotes};
 use notchling_work::bots::personal::def::Definition;
 use notchling_work::bots::personal::episodes::Episodes;
 use notchling_work::bots::personal::gateway::has_gate;
 use notchling_work::bots::personal::journal;
+use notchling_work::bots::personal::media::given::TurnFiles;
+use notchling_work::bots::personal::media::MediaError;
 use notchling_work::bots::personal::session::SessionPlan;
 use notchling_work::bots::personal::session_marks::MarkKey;
 use notchling_work::bots::personal::taint::{RunMarks, GUARD_UNSAVED, GUARD_UNSET};
@@ -95,16 +98,24 @@ pub(super) fn report_hold(conv: &Shared, id: &str, sink: Option<&HoldSink>) {
     }
 }
 
+pub(super) struct Own<'a> {
+    pub home: &'a BotHome,
+    pub guard: &'a Guard,
+    pub notes: &'a CoreNotes,
+    pub files: Result<TurnFiles, MediaError>,
+}
+
 pub(super) fn drive(
     conv: &Shared,
     spawner: &dyn Spawner,
-    (home, guard): (&BotHome, &Guard),
+    own: &Own<'_>,
     (turn, spare): (&Turn, &[Choice]),
     clock: &Clock,
     marks: &dyn Fn(&[Turn]) -> Vec<String>,
 ) {
+    let home = own.home;
     note(home, turn, "started", "", clock());
-    run_turn(conv, spawner, (home, guard), (turn, spare), clock);
+    run_turn(conv, spawner, own, (turn, spare), clock);
     let end = conv.lock().ok().and_then(|c| c.get(&turn.id).cloned());
     if let Some(t) = end {
         let state = serde_json::to_value(t.state)
@@ -124,7 +135,7 @@ pub(super) fn drive(
     }
 }
 
-fn notes(
+fn thread_notes(
     home: &BotHome,
     c: &notchling_work::bots::personal::turns::Conversation,
     turn: &Turn,
@@ -147,7 +158,12 @@ struct Asked {
     notes: RunMarks,
 }
 
-fn asked(conv: &Shared, home: &BotHome, turn: &Turn, afresh: bool) -> Option<Asked> {
+fn asked(
+    conv: &Shared,
+    (own, files): (&Own<'_>, &TurnFiles),
+    turn: &Turn,
+    afresh: bool,
+) -> Option<Asked> {
     let mut c = conv.lock().ok()?;
     c.get(&turn.id).filter(|t| t.state == TurnState::Running)?;
     let window = turn.pick.as_ref().and_then(|p| p.window);
@@ -159,10 +175,10 @@ fn asked(conv: &Shared, home: &BotHome, turn: &Turn, afresh: bool) -> Option<Ask
     let prompt = match plan {
         SessionPlan::Resume(s) => {
             return Some(Asked {
-                prompt: turn.sent.clone(),
+                prompt: format!("{}{}", turn.sent, files.lines()),
                 from: c.carried(turn, Some(&s)),
                 resume: Some(s),
-                notes: RunMarks::default(),
+                notes: files.marks(),
             })
         }
         SessionPlan::Fresh => turn.sent.clone(),
@@ -171,12 +187,14 @@ fn asked(conv: &Shared, home: &BotHome, turn: &Turn, afresh: bool) -> Option<Ask
             prompt
         }
     };
-    let (text, marks) = notes(home, &c, turn);
+    let (core, core_marks) = own.notes.given(!guard::has_no_gate(turn.pick.as_ref()));
+    let (thread, thread_marks) = thread_notes(own.home, &c, turn);
+    let prompt = with_notes(&format!("{core}{thread}"), &prompt);
     Some(Asked {
-        prompt: format!("{text}{prompt}"),
+        prompt: format!("{prompt}{}", files.lines()),
         resume: None,
         from: c.carried(turn, None),
-        notes: marks,
+        notes: core_marks.and(thread_marks).and(files.marks()),
     })
 }
 
@@ -194,10 +212,15 @@ fn fail(conv: &Shared, turn: &Turn, reason: &str, at: i64) {
 fn run_turn(
     conv: &Shared,
     spawner: &dyn Spawner,
-    (home, guard): (&BotHome, &Guard),
+    own: &Own<'_>,
     (turn, spare): (&Turn, &[Choice]),
     clock: &Clock,
 ) {
+    let (home, guard) = (own.home, own.guard);
+    let files = match &own.files {
+        Ok(files) => files,
+        Err(e) => return fail(conv, turn, e.code(), clock()),
+    };
     let mut turn = turn.clone();
     let log = conv.lock().ok().map(|c| c.logged(&turn.id));
     if let Some(log) = log {
@@ -207,7 +230,7 @@ fn run_turn(
     let mut refused: Vec<(Choice, BrainEvent)> = Vec::new();
     let mut afresh = false;
     let (mut run, resumed) = loop {
-        let Some(asked) = asked(conv, home, &turn, afresh) else {
+        let Some(asked) = asked(conv, (own, files), &turn, afresh) else {
             return;
         };
         let resume = asked.resume.as_deref();

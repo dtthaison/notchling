@@ -29,7 +29,7 @@ impl BrainRun for NoGate {
     }
 }
 
-fn has_no_gate(pick: Option<&Choice>) -> bool {
+pub(crate) fn has_no_gate(pick: Option<&Choice>) -> bool {
     pick.is_some_and(|pick| !gateway::has_gate(&pick.tool))
 }
 

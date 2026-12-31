@@ -129,14 +129,16 @@ impl PersonalOps {
         let mut mem = self.memory_of(&home)?;
         self.sweep(&mut mem)?;
         let foreign = mem.reconcile().map_err(|e| mem_refused(&e))?;
-        let entries: Vec<Value> = mem.store.entries.iter().map(row).collect();
+        let approved = |e: &Entry| with_marks(caller, row(e), e.approved_marks());
+        let entries: Vec<Value> = mem.store.entries.iter().map(approved).collect();
         let waiting = |e: &Entry| with_marks(caller, row(e), noted(e.marks.as_deref()));
         let staged: Vec<Value> = mem.store.staged.iter().map(waiting).collect();
         let unknown = match foreign.is_empty() {
             true => RunMarks::default(),
             false => RunMarks::GUARDED,
         };
-        let marks = staged.iter().map(marks_in).fold(unknown, RunMarks::and);
+        let lines = entries.iter().chain(&staged);
+        let marks = lines.map(marks_in).fold(unknown, RunMarks::and);
         let out =
             json!({"bot": home.bot(), "entries": entries, "staged": staged, "foreign": foreign});
         Ok(with_marks(caller, out, marks))

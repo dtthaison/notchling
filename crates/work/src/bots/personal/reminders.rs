@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 use super::home::write_atomic;
+use super::taint::RunMarks;
 
 pub const MAX_PENDING: usize = 50;
 pub const MAX_TEXT_CHARS: usize = 300;
@@ -19,7 +20,7 @@ pub struct Reminder {
     pub posted: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancelled: Option<i64>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default = "RunMarks::unnoted")]
     pub marks: Vec<String>,
 }
 
