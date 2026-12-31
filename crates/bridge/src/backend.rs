@@ -7,6 +7,7 @@ use super::model::{
 use super::relay::Relay;
 use super::wire::BridgeFailure;
 use notchling_engine::inbox::{ActionId, Item};
+use notchling_platform::waiting::Break;
 use notchling_protocol::generated as wire;
 use std::path::Path;
 use std::sync::Arc;
@@ -193,4 +194,6 @@ pub struct AuditEntry {
 
 pub trait Audit: Send + Sync {
     fn append(&self, entry: AuditEntry);
+
+    fn link_broke(&self, _broke: Break) {}
 }

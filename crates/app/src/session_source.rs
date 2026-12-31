@@ -28,10 +28,12 @@ mod apply;
 mod connect;
 mod follow;
 mod others;
+mod recovery;
 
 use apply::held_change;
 use connect::{connect, Connected};
 pub use others::{JobMarks, Others};
+use recovery::Recovery;
 
 pub type Starter = Arc<dyn Fn(&Path) -> Result<Started, ClientError> + Send + Sync>;
 
@@ -54,6 +56,7 @@ pub fn replacement_for(exe: &Path) -> Option<Replacement> {
 }
 
 const CLOSED_FOR: u32 = 15;
+const CLOSED_AGAIN_WITHIN: u32 = 10;
 const START_AGAIN_AFTER: u32 = 60;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +75,10 @@ impl Default for Backoff {
 }
 
 impl Backoff {
+    fn closed_again(&self, before: Instant) -> bool {
+        before.elapsed() < self.first * CLOSED_AGAIN_WITHIN
+    }
+
     fn closed_long(&self, since: Instant) -> bool {
         since.elapsed() >= self.first * CLOSED_FOR
     }
@@ -124,9 +131,17 @@ pub enum Link {
     Files,
     Connecting,
     Daemon,
+    Slow,
     Down,
     Reconnecting,
+    Restarting,
     Untrusted,
+}
+
+impl Link {
+    pub fn attached(self) -> bool {
+        matches!(self, Link::Daemon | Link::Slow)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -165,7 +180,9 @@ impl View {
     pub fn note(&self) -> Option<&'static str> {
         match self.link {
             Link::Down => Some(DAEMON_DOWN_NOTE),
+            Link::Slow => Some(notchling_locale::chat::daemon_slow()),
             Link::Reconnecting => Some(notchling_locale::chat::daemon_reconnecting()),
+            Link::Restarting => Some(notchling_locale::chat::daemon_restarting()),
             Link::Untrusted => Some(DAEMON_UNTRUSTED_NOTE),
             Link::Files | Link::Connecting | Link::Daemon => None,
         }
@@ -269,6 +286,14 @@ impl Shared {
         }
     }
 
+    fn slow_link(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.link != Link::Slow {
+            state.link = Link::Slow;
+            state.generation += 1;
+        }
+    }
+
     fn lose_link(&self, link: Link) {
         if link != Link::Untrusted {
             self.set_holder(None);
@@ -322,6 +347,10 @@ impl Shared {
             state.tools = ToolLive::default();
             state.generation += 1;
         }
+    }
+
+    fn link(&self) -> Link {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).link
     }
 
     fn stopped(&self) -> bool {
@@ -578,6 +607,10 @@ impl SessionSource {
         state.tools.starts_over(draft);
     }
 
+    pub fn link(&self) -> Link {
+        self.shared.link()
+    }
+
     pub fn daemon(&self) -> Option<(u32, Instant)> {
         let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         state.daemon
@@ -585,7 +618,7 @@ impl SessionSource {
 
     pub fn turn_began(&self, row: &str) {
         let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        if state.link == Link::Daemon && state.tools.began(row) {
+        if state.link.attached() && state.tools.began(row) {
             state.generation += 1;
         }
     }
@@ -679,8 +712,7 @@ impl Drop for SessionSource {
 }
 
 fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) {
-    let mut last_start = None;
-    let mut closed_since: Option<Instant> = None;
+    let mut recovery = Recovery::default();
     let mut successor = Takeover {
         replacement,
         tried: false,
@@ -688,18 +720,14 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
     };
     let mut failures = 0u32;
     while !shared.stopped() {
-        let mut link = Link::Down;
         successor.before_connect(&config.socket);
-        let mut made = connect(&config, &mut last_start);
+        let mut made = connect(&config, &mut recovery);
         if matches!(made, Err(ClientError::UntrustedServer(_)))
             && successor.untrusted(&config.socket, shared)
         {
-            made = connect(&config, &mut last_start);
+            made = connect(&config, &mut recovery);
         }
-        if !matches!(made, Err(ClientError::Closed)) {
-            closed_since = None;
-        }
-        match made {
+        let link = match made {
             Ok(Connected {
                 client,
                 pid,
@@ -713,6 +741,11 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
                 reloads,
             }) => {
                 successor.connected();
+                recovery.reached();
+                if shared.link().attached() {
+                    shared.keep_accounts();
+                    shared.reset_tools();
+                }
                 shared.set_daemon(pid);
                 shared.set_holder(None);
                 shared.set_prompts(prompts);
@@ -722,26 +755,26 @@ fn run(config: SourceConfig, replacement: Option<Replacement>, shared: &Shared) 
                 shared.reseed_asks(asks);
                 shared.set_rows(rows);
                 failures = 0;
-                follow::follow(client, first_others, listed, config.backoff, shared);
-            }
-            Err(ClientError::UntrustedServer(_)) => {
-                link = Link::Untrusted;
-                failures = failures.saturating_add(1);
-            }
-            Err(ClientError::Closed) => {
-                let since = *closed_since.get_or_insert_with(Instant::now);
-                if config.backoff.closed_long(since) {
-                    link = Link::Reconnecting;
+                match follow::follow(client, first_others, listed, config.backoff, shared) {
+                    Ok(()) => return,
+                    Err(e) => recovery.left(&e, &config),
                 }
-                failures = failures.saturating_add(1);
             }
-            Err(_) => failures = failures.saturating_add(1),
-        }
+            Err(e) => {
+                failures = failures.saturating_add(1);
+                recovery.failed(&e, &config)
+            }
+        };
         if shared.stopped() {
             return;
         }
-        shared.lose_link(link);
-        sleep(config.backoff.delay(failures.saturating_sub(1)), shared);
+        match link {
+            Some(Link::Slow) => shared.slow_link(),
+            Some(link) => shared.lose_link(link),
+            None => failures = failures.min(1),
+        }
+        let wait = config.backoff.delay(failures.saturating_sub(1));
+        recovery.rest(wait, &config.socket, shared);
     }
 }
 
@@ -870,17 +903,6 @@ pub fn parse_catalog(reply: &Value) -> Option<Vec<ModelInfo>> {
     (!models.is_empty()).then_some(models)
 }
 
-fn sleep(total: Duration, shared: &Shared) {
-    let end = Instant::now() + total;
-    while !shared.stopped() {
-        let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return;
-        }
-        std::thread::sleep(left.min(Duration::from_millis(50)));
-    }
-}
-
 #[cfg(test)]
 #[path = "session_source_tests.rs"]
 mod tests;
@@ -900,6 +922,10 @@ mod asks_tests;
 #[cfg(all(test, unix))]
 #[path = "session_source_closed_tests.rs"]
 mod closed_tests;
+
+#[cfg(all(test, unix))]
+#[path = "session_source_slips_tests.rs"]
+mod slips_tests;
 
 #[cfg(all(test, unix))]
 #[path = "session_source_first_list_tests.rs"]

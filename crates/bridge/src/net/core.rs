@@ -7,6 +7,7 @@ use super::pairing::PairingCodes;
 use super::parts::{LogAudit, StoreDevices};
 use crate::backend::{self, Audit};
 use crate::{BridgeBackend, Connection, ConnectionIo, Hub, Router, RouterParts};
+use notchling_platform::waiting::Breaks;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -25,6 +26,7 @@ pub struct Core {
     pub limiter: Arc<AuthRateLimiter>,
     pub audit: Arc<AuditLog>,
     sink: Arc<dyn Audit>,
+    pub(crate) breaks: Arc<Breaks>,
     pub access: Arc<AccessConfigStore>,
     pub gate: TunnelGate,
     pub hub: Arc<Hub>,
@@ -84,12 +86,14 @@ impl Core {
             images_dir: parts.images_dir,
             now_ms: Arc::new(move || clock() as f64),
         });
+        let told = sink.clone();
         Core {
             devices,
             codes,
             limiter,
             audit,
             sink,
+            breaks: Breaks::new(move |broke| told.link_broke(broke)),
             access,
             gate,
             hub,

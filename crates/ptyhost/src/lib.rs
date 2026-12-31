@@ -7,6 +7,8 @@ pub mod system;
 pub mod wire;
 
 #[cfg(unix)]
+mod bound;
+#[cfg(unix)]
 pub mod client;
 #[cfg(unix)]
 mod ops;

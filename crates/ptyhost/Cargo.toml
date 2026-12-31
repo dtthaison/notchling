@@ -20,3 +20,6 @@ notchling-term = { path = "../term" }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[dev-dependencies]
+notchling-platform = { path = "../platform", features = ["testkit"] }

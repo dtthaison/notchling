@@ -28,6 +28,7 @@ use notchling_events::spec::Outcome;
 use notchling_events::{Count, Emit, Event, Millis};
 use notchling_local_api::descriptors;
 use notchling_local_api::lock::InstanceLock;
+use notchling_local_api::restarts::Restarts;
 use notchling_local_api::spawn::in_cargo_target;
 use notchling_local_api::tier::installed_app_paths;
 use notchling_local_api::{Allowlist, Handler, Limits, Server, ServerConfig, APP_TIER_PATHS_ENV};
@@ -73,6 +74,7 @@ impl From<(u16, u16)> for BridgeListen {
 pub enum DaemonError {
     AlreadyRunning(PathBuf),
     ServedNobody,
+    HeardNobody(io::Error),
     Io(io::Error),
 }
 
@@ -84,6 +86,12 @@ impl std::fmt::Display for DaemonError {
             }
             DaemonError::ServedNobody => {
                 write!(f, "the daemon closed every connection it got, so it ends")
+            }
+            DaemonError::HeardNobody(e) => {
+                write!(
+                    f,
+                    "the daemon lost the socket it listens on ({e}), so it ends"
+                )
             }
             DaemonError::Io(e) => write!(f, "{e}"),
         }
@@ -433,7 +441,7 @@ pub fn run(
             wall_ms(),
         ));
     }
-    if let Some(probe) = options.disk.clone() {
+    let disk_watching = options.disk.clone().map(|probe| {
         Arc::new(
             crate::disk::watch::DiskWatch::new(layout.data_dir.clone(), probe, wired.inbox.clone())
                 .with_cleaner(crate::disk::cleaner_for(&layout.data_dir, &wired.consent))
@@ -443,8 +451,8 @@ pub fn run(
                 ))
                 .with_reserve(crate::disk::reserve::Reserve::new(&layout.data_dir)),
         )
-        .spawn(Arc::new(wall_ms));
-    }
+        .spawn(Arc::new(wall_ms))
+    });
     eprintln!(
         "notchling daemon {} serving {}",
         env!("CARGO_PKG_VERSION"),
@@ -466,10 +474,13 @@ pub fn run(
     let mut gauge = open_files::Gauge::default();
     let mut last_files_check = Instant::now();
     let mut served_nobody = false;
+    let mut restarts = Restarts::beside(&layout.socket);
     while !stop() {
-        if handle.serves_nobody() {
-            served_nobody = true;
-            break;
+        if thread.is_finished() || handle.serves_nobody() {
+            served_nobody = restarts.may_end(wall_ms(), began.elapsed());
+            if served_nobody || thread.is_finished() {
+                break;
+            }
         }
         if let Some(log) = log
             .as_ref()
@@ -510,19 +521,24 @@ pub fn run(
     if let Some(running) = options.running {
         running.end_all();
     }
+    match disk_watching {
+        Some(watching) if thread.is_finished() => watching.finish(),
+        watching => drop(watching),
+    }
     first_scan.finish();
     wired.close();
     handle.shutdown();
     let served = match thread.join() {
-        Ok(result) => result.map_err(DaemonError::Io),
-        Err(_) => Err(DaemonError::Io(io::Error::other(
+        Ok(result) => result.map_err(DaemonError::HeardNobody),
+        Err(_) => Err(DaemonError::HeardNobody(io::Error::other(
             "the server thread panicked",
         ))),
     };
     wired.release();
+    restarts.ended();
     logs.bus.push(Event::new(
         &DaemonStopped {
-            cause: if served_nobody {
+            cause: if served_nobody || served.is_err() {
                 StopCause::ServedNobody
             } else if signals::stop_requested() {
                 StopCause::Signal

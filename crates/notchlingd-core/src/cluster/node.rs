@@ -11,11 +11,12 @@ use notchling_cluster_net::{Conn, LinkEvents, Pins, Transport};
 use notchling_engine::outbox::STARTED_REASON;
 use notchling_events::kinds::choices::SwitchName;
 use notchling_events::kinds::security::{
-    ClusterStep, ClusterStepTaken, SwitchCause, SwitchChanged,
+    ClusterStep, ClusterStepTaken, LinkBroken, LinkWith, SwitchCause, SwitchChanged,
 };
 use notchling_events::spec::Outcome;
-use notchling_events::{field_ref::Machine, Event, Op, Ref};
+use notchling_events::{field_ref::Machine, Count, Event, Op, Ref};
 use notchling_local_api::{ApiError, ErrorCode};
+use notchling_platform::waiting::{Break, Breaks};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Sender};
@@ -139,6 +140,7 @@ impl Submit {
 
 pub(crate) struct Events {
     pub tx: Sender<In>,
+    pub breaks: Arc<Breaks>,
 }
 
 impl LinkEvents for Events {
@@ -152,6 +154,10 @@ impl LinkEvents for Events {
 
     fn closed(&self, peer_fp: &str, conn_id: u64) {
         let _ = self.tx.send(In::Closed(peer_fp.to_string(), conn_id));
+    }
+
+    fn breaks(&self) -> Option<Arc<Breaks>> {
+        Some(self.breaks.clone())
     }
 }
 
@@ -264,6 +270,29 @@ impl ClusterLog {
                 op: op.map(|op| Op::parse(op, known_node_ops())),
             },
             outcome,
+            crate::acting_ops::now_ms(),
+        ));
+    }
+
+    pub(crate) fn breaks(self: &Arc<Self>) -> Arc<Breaks> {
+        let log = self.clone();
+        Breaks::new(move |broke| log.link_broke(broke))
+    }
+
+    fn link_broke(&self, broke: Break) {
+        let Some(events) = &self.events else {
+            return;
+        };
+        events.push(Event::new(
+            &LinkBroken {
+                with: LinkWith::Machine,
+                count: Count(broke.count),
+                os_error: broke
+                    .os_error
+                    .and_then(|n| u64::try_from(n).ok())
+                    .map(Count),
+            },
+            Outcome::Failed,
             crate::acting_ops::now_ms(),
         ));
     }

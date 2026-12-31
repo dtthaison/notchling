@@ -10,14 +10,17 @@ use notchling_engine::inbox::{
 use notchling_locale::disk as words;
 use notchling_locale::inbox as inbox_words;
 use std::path::PathBuf;
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 pub(crate) const ID_PREFIX: &str = DISK_LOW_ID_PREFIX;
 pub(crate) const PAUSED_PREFIX: &str = DISK_PAUSED_ID_PREFIX;
 const BIGGEST: usize = 3;
 pub(crate) const EVERY: Duration = Duration::from_secs(60);
 pub(crate) const STEP_GB: u64 = 5;
+const ENDS_WITHIN: Duration = Duration::from_secs(10);
 const FREE_GB: &str = "free_gb";
 
 pub trait Notices: Send + Sync {
@@ -100,7 +103,9 @@ impl Responder for PausedButtons {
                     return false;
                 };
                 match cleaner.ask_for_user() {
-                    Ok(reply) if reply["free"] == true => self.why.refuse(words::clean_none()),
+                    Ok(reply) if reply["free"] == true => {
+                        self.why.refuse(words::clean_nothing_now())
+                    }
                     Ok(_) => self.why.refuse(inbox_words::disk_clean_asked()),
                     Err(_) => self.why.refuse(inbox_words::refused_clean()),
                 }
@@ -337,13 +342,37 @@ impl DiskWatch {
             .find(|item| item.id == id)
     }
 
-    pub fn spawn(self: Arc<Self>, clock: Arc<dyn Fn() -> i64 + Send + Sync>) {
-        let _ = std::thread::Builder::new()
+    pub fn spawn(self: Arc<Self>, clock: Arc<dyn Fn() -> i64 + Send + Sync>) -> DiskWatching {
+        let (stop, stopped) = channel::<()>();
+        let thread = std::thread::Builder::new()
             .name("notchling-disk-watch".into())
             .spawn(move || loop {
                 self.tick(clock());
-                std::thread::sleep(EVERY);
+                if stopped.recv_timeout(EVERY) != Err(RecvTimeoutError::Timeout) {
+                    return;
+                }
             });
+        DiskWatching {
+            stop,
+            thread: thread.ok(),
+        }
+    }
+}
+
+pub struct DiskWatching {
+    stop: Sender<()>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl DiskWatching {
+    pub fn finish(self) {
+        drop(self.stop);
+        let until = Instant::now() + ENDS_WITHIN;
+        if let Some(thread) = self.thread {
+            while !thread.is_finished() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
     }
 }
 

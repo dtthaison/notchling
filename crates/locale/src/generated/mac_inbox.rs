@@ -1171,6 +1171,10 @@ pub mod words {
             REFUSED_NO_TOOL.get()
         }
 
+        pub fn refused_builders(limit: impl Into<Num>) -> String {
+            crate::format(Text(0xc77e9269), &[Arg::Num(limit.into())])
+        }
+
         pub fn refused_worktree(project: &str) -> String {
             crate::format(Text(0x31bf0f28), &[Arg::Str(project)])
         }
@@ -1581,6 +1585,7 @@ pub(super) const MODULE: Module = Module {
         ("inbox-refused-settled", Body::Plain("This was already decided.")),
         ("inbox-refused-gone", Body::Plain("Notchling no longer keeps what this card is about.")),
         ("inbox-refused-no-tool", Body::Plain("No tool can build this right now. Check Settings > Delegation and your limits.")),
+        ("inbox-refused-builders", Body::Parts(&[Part::Lit("The limit of "), Part::Int(0), Part::Lit(" builders is reached. Try again when one finishes.")])),
         ("inbox-refused-worktree", Body::Parts(&[Part::Lit("A git worktree couldn't be made in "), Part::Str(0), Part::Lit(".")])),
         ("inbox-refused-brief", Body::Plain("The brief for the builder couldn't be saved. Check the free disk space.")),
         ("inbox-refused-eval-changed", Body::Plain("The eval changed after this card was made. Ask for it again.")),

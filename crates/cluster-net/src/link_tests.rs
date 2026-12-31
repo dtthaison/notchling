@@ -6,7 +6,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-fn ids(n: usize) -> (Scratch, Vec<Identity>) {
+pub(crate) fn ids(n: usize) -> (Scratch, Vec<Identity>) {
     let scratch = Scratch::new();
     let ids = (0..n)
         .map(|i| load_or_make(&scratch.path().join(format!("n{i}"))).unwrap())
@@ -14,13 +14,13 @@ fn ids(n: usize) -> (Scratch, Vec<Identity>) {
     (scratch, ids)
 }
 
-fn pins(fps: &[&str]) -> Pins {
+pub(crate) fn pins(fps: &[&str]) -> Pins {
     let pins = Pins::default();
     pins.set(fps.iter().map(|s| s.to_string()));
     pins
 }
 
-fn loopback() -> Vec<String> {
+pub(crate) fn loopback() -> Vec<String> {
     vec!["127.0.0.1".to_string()]
 }
 

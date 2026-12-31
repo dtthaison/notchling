@@ -1,10 +1,9 @@
 use crate::framing::MAX_LINE;
 use crate::outgoing::{EventLines, Outgoing};
-use crate::transport::Stream;
+use crate::own::Own;
 use crate::wire::{ClientCounts, ClientKind, Tier};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
-use std::net::Shutdown;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -16,7 +15,7 @@ struct Entry {
     reads_as_app: bool,
     max_line: usize,
     out: Outgoing,
-    stream: Arc<Stream>,
+    own: Arc<Own>,
 }
 
 #[derive(Default)]
@@ -30,7 +29,7 @@ impl Hub {
         self.entries.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub(crate) fn add(&self, tier: Tier, out: Outgoing, stream: Arc<Stream>) -> u64 {
+    pub(crate) fn add(&self, tier: Tier, out: Outgoing, own: Arc<Own>) -> u64 {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         self.entries().insert(
             id,
@@ -42,7 +41,7 @@ impl Hub {
                 reads_as_app: false,
                 max_line: MAX_LINE,
                 out,
-                stream,
+                own,
             },
         );
         id
@@ -88,7 +87,7 @@ impl Hub {
         let entries = self.entries();
         let there = entries
             .values()
-            .filter(|e| crate::still_there::peer_there(&e.stream))
+            .filter(|e| crate::still_there::peer_there(e.own.stream()))
             .count();
         (there, entries.len() - there)
     }
@@ -193,7 +192,7 @@ impl Hub {
         }
         for id in dropped {
             if let Some(entry) = entries.remove(&id) {
-                let _ = entry.stream.shutdown(Shutdown::Both);
+                entry.own.shut();
             }
         }
         sent
@@ -201,7 +200,7 @@ impl Hub {
 
     pub(crate) fn close_all(&self) {
         for (_, entry) in self.entries().drain() {
-            let _ = entry.stream.shutdown(Shutdown::Both);
+            entry.own.shut();
         }
     }
 }

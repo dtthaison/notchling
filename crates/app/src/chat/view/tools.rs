@@ -26,7 +26,7 @@ use super::first_turn::{FirstTurn, PutBack, Starting};
 use super::outbox_rows::{begin, Editing};
 use super::ChatView;
 use crate::accounts::codex_folder::FolderOwner;
-use crate::acting::{Acting, Request};
+use crate::acting::{Acting, Control, Request};
 use crate::actions::SendFailure;
 use crate::chat::claude_picker::Picks;
 use crate::chat::data::{Session, Tool};
@@ -365,6 +365,11 @@ impl ChatView {
 
     pub(super) fn acting_in(&self, cx: &App) -> Acting {
         self.acts_in(cx).acting()
+    }
+
+    pub(super) fn slow_note(&self, control: Control, cx: &App) -> Option<&'static str> {
+        let slow = control.enabled && self.acts_in(cx).slow();
+        slow.then(t::chat::daemon_slow)
     }
 
     fn draft_changed(&mut self, cx: &mut Context<Self>) {

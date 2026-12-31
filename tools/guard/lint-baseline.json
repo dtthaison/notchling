@@ -1308,7 +1308,7 @@
   "LINT-LOG-ONE-WRITER|crates/ptyhost/src/main.rs|println!(\"hostd: the session host runs on macOS and Linux only\");",
   "LINT-LOG-ONE-WRITER|crates/ptyhost/src/main.rs|println!(\"recorded {session} for resume\");",
   "LINT-LOG-ONE-WRITER|crates/ptyhost/src/main.rs|println!(\"{}\", notchling_ptyhost::version_line());",
-  "LINT-LOG-ONE-WRITER|crates/ptyhost/src/server.rs|eprintln!(\"hostd: refused a connection from uid {uid}\");",
+  "LINT-LOG-ONE-WRITER|crates/ptyhost/src/server.rs|eprintln!(\"hostd: {what}\");",
   "LINT-LOG-ONE-WRITER|crates/ptyhost/src/state.rs|eprintln!(\"ptyhost: {}: {error}\", self.path.display());",
   "LINT-NO-PANIC|crates/engine/src/accounts/antigravity/cli_usage.rs|LazyLock::new(|| Regex::new(r\"[A-Za-z0-9_\\-./+=]{20,}\").expect(\"long\"));",
   "LINT-NO-PANIC|crates/engine/src/accounts/antigravity/cli_usage.rs|Regex::new(r\"[A-Za-z0-9._%+\\-]+@[A-Za-z0-9\\-]+(?:\\.[A-Za-z0-9\\-]+)+\").expect(\"email\")",

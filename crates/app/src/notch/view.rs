@@ -33,7 +33,7 @@ use super::source::Source;
 use crate::acting::{Acting, Control};
 use crate::actions::Actions;
 use crate::chat::prompt_flow::Sending;
-use crate::session_source::{Link, SessionSource};
+use crate::session_source::SessionSource;
 
 const CARD_SIDE_PADDING: f32 = 12.0;
 
@@ -104,11 +104,8 @@ impl NotchView {
     }
 
     pub fn acting(&self) -> Acting {
-        let attached = self
-            .sessions
-            .as_ref()
-            .is_some_and(|s| s.view().link == Link::Daemon);
-        self.actions.acting(attached)
+        let link = self.sessions.as_ref().map(|s| s.view().link);
+        self.actions.acting_over(link)
     }
 
     pub(super) fn gate(&self) -> Control {

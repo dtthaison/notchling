@@ -9,6 +9,9 @@ publish.workspace = true
 [lib]
 doctest = false
 
+[features]
+testkit = []
+
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 

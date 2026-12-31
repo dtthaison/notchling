@@ -29,10 +29,15 @@ fn slow_ones() -> Vec<ClientError> {
 fn gone_ones() -> Vec<ClientError> {
     vec![
         ClientError::NotRunning(io::Error::from(io::ErrorKind::NotFound)),
-        ClientError::NotRunning(io::Error::from(io::ErrorKind::ConnectionRefused)),
-        ClientError::Closed,
         ClientError::Unsupported,
         ClientError::UntrustedServer("another user".into()),
+    ]
+}
+
+fn closed_ones() -> Vec<ClientError> {
+    vec![
+        ClientError::NotRunning(io::Error::from(io::ErrorKind::ConnectionRefused)),
+        ClientError::Closed,
         ClientError::Io(io::Error::from(io::ErrorKind::BrokenPipe)),
         ClientError::Io(io::Error::from(io::ErrorKind::ConnectionReset)),
         ClientError::Io(io::Error::from(io::ErrorKind::UnexpectedEof)),
@@ -135,11 +140,31 @@ fn a_daemon_that_is_gone_still_detaches_on_every_path() {
 }
 
 #[test]
+fn one_closed_connection_changes_nothing_and_a_second_one_detaches() {
+    for (first, second) in closed_ones().into_iter().zip(closed_ones()) {
+        let label = first.to_string();
+        let closes = Mutex::new(vec![second, first]);
+        let actions = over(move |op| match op {
+            "daemon.status" => Ok(json!({"acting": true})),
+            _ => match closes.lock().unwrap().pop() {
+                Some(e) => Err(e),
+                None => Ok(json!({"ok": true})),
+            },
+        });
+        assert_eq!(actions.refresh(), Acting::On);
+        assert!(actions.send(&Request::send("s1", "hi")).is_err());
+        assert_eq!(actions.acting(true), Acting::On, "{label}");
+        assert!(actions.read(&Request::question("s1")).is_err());
+        assert_eq!(actions.acting(true), Acting::Detached, "{label}");
+    }
+}
+
+#[test]
 fn busy_is_not_a_lost_daemon_and_a_lost_one_is_not_busy() {
     for error in slow_ones() {
         assert_eq!(acting::after_error(&error), None, "{error}");
     }
-    for error in gone_ones() {
+    for error in gone_ones().into_iter().chain(closed_ones()) {
         assert_eq!(
             acting::after_error(&error),
             Some(Acting::Detached),

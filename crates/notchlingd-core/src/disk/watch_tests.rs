@@ -272,7 +272,7 @@ fn clean_on_the_paused_card_says_what_happened() {
     );
     assert_eq!(
         press(None).as_deref(),
-        Some(notchling_locale::disk::clean_none())
+        Some(notchling_locale::disk::clean_nothing_now())
     );
 }
 
@@ -515,4 +515,38 @@ fn the_watch_keeps_the_reserve_by_the_free_space() {
     assert!(!file.exists());
     watch.check(space(60), Thresholds::default(), 5000);
     assert!(file.is_file());
+}
+
+struct Told(std::sync::mpsc::Sender<()>);
+
+impl FreeSpace for Told {
+    fn space(&self, _path: &Path) -> Option<Space> {
+        let _ = self.0.send(());
+        None
+    }
+}
+
+#[test]
+fn a_watch_that_is_finished_looks_no_more_and_one_let_go_ends_by_itself() {
+    let (tell, told) = std::sync::mpsc::channel();
+    let probe = Arc::new(Told(tell));
+    let wait = Duration::from_secs(10);
+    let start = || {
+        let watch = DiskWatch::new(
+            PathBuf::from("nowhere"),
+            probe.clone(),
+            Arc::default() as Arc<Book>,
+        );
+        let watching = Arc::new(watch).spawn(Arc::new(|| 0));
+        told.recv_timeout(wait).expect("it looks at once");
+        watching
+    };
+    start().finish();
+    assert_eq!(Arc::strong_count(&probe), 1, "its thread is over");
+    drop(start());
+    let began = std::time::Instant::now();
+    while Arc::strong_count(&probe) > 1 {
+        assert!(began.elapsed() < wait, "its thread goes on");
+        std::thread::yield_now();
+    }
 }

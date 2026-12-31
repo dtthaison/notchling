@@ -51,6 +51,7 @@ pub mod transcripts;
 pub mod tray_glyph;
 pub mod tray_render;
 pub mod tray_sync;
+mod unanswered;
 pub mod vault;
 pub mod views;
 pub mod welcome;

@@ -4,7 +4,7 @@ use crate::checks_ops::ChecksOps;
 use notchling_engine::inbox::State as CardState;
 use notchling_work::checks::ledger::{Ledger, Row, State};
 use notchling_work::checks::repo::{is_repo_key, repo_of};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub fn short_name(project: &str) -> &str {
     if is_repo_key(project) {
@@ -27,6 +27,28 @@ fn in_job_folder(root: &Path) -> bool {
 }
 
 pub(super) const MOUNTS: &str = "/Volumes";
+
+#[cfg(unix)]
+pub(super) fn device(at: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(at).ok().map(|meta| meta.dev())
+}
+
+#[cfg(not(unix))]
+pub(super) fn device(_: &Path) -> Option<u64> {
+    None
+}
+
+pub(super) fn mount_of(at: &Path, device: impl Fn(&Path) -> Option<u64>) -> Option<PathBuf> {
+    let (found, on) = at
+        .ancestors()
+        .find_map(|part| Some((part, device(part)?)))?;
+    found
+        .ancestors()
+        .take_while(|part| device(part) == Some(on))
+        .last()
+        .map(Path::to_path_buf)
+}
 
 pub(super) fn gone_for_good(clone: &Path, mounts: &Path) -> bool {
     let unmounted = clone.parent() == Some(mounts) && !clone.exists();
@@ -67,7 +89,10 @@ impl ChecksOps {
         if let (Some(inbox), Some(item)) = (inbox, open) {
             let folder = item.open.as_ref().and_then(|open| open["folder"].as_str());
             let clone = Path::new(folder.unwrap_or(&row.project));
-            if !gone_for_good(clone, Path::new(MOUNTS)) {
+            let was_on = item.open.as_ref().and_then(|open| open["mount"].as_str());
+            let off_its_mount = was_on
+                .is_some_and(|was| mount_of(clone, device).as_deref() != Some(Path::new(was)));
+            if off_its_mount || !gone_for_good(clone, Path::new(MOUNTS)) {
                 return;
             }
             inbox.withdraw(&item.id);
