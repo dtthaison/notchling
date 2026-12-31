@@ -1,5 +1,7 @@
-use super::profile::{access_token, account_id_from_profile, is_expired, valid_id};
-use super::{err, AccountError, ClaudeAccount, ClaudeAccounts, State, SwitchWhy};
+use super::profile::{
+    access_token, account_id_from_config, account_id_from_profile, is_expired, valid_id,
+};
+use super::{config, err, AccountError, ClaudeAccount, ClaudeAccounts, State, SwitchWhy};
 use crate::accounts::Login;
 use crate::control::MoveAllPlan;
 use crate::lanes::{new_name, service_for, take_turn, Lane, LaneError, Leaving, Turn, TURN_WAIT};
@@ -7,6 +9,7 @@ use crate::sessions::fresh::{by_pid, ProcessOf};
 use crate::sessions::Agent;
 use crate::words::accounts as words;
 use notchling_events::kinds::accounts::LaneAction;
+use std::path::Path;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MoveAllAccounts {
@@ -393,7 +396,7 @@ impl ClaudeAccounts {
             return Ok((false, false));
         };
         if is_expired(&oauth, self.now()) {
-            if !outlives(&oauth, &saved.object("claudeAiOauth")) {
+            if !outlives(&oauth, &saved.object("claudeAiOauth")) || signed_in_as_another(lane) {
                 return Ok((false, false));
             }
         } else {
@@ -419,6 +422,13 @@ fn folder_stays(lane: &Lane, e: &LaneError) -> AccountError {
         other => other.to_string(),
     };
     err(words::lane_folder_stays(&lane.name, &lane.path, &why))
+}
+
+fn signed_in_as_another(lane: &Lane) -> bool {
+    config::oauth_account(&Path::new(&lane.path).join(".claude.json"))
+        .as_ref()
+        .and_then(account_id_from_config)
+        .is_some_and(|who| who != lane.account_id)
 }
 
 fn outlives(lane: &Login, saved: &Option<Login>) -> bool {

@@ -3,7 +3,9 @@ use crate::acting_ops::{now_ms, ActingOps, NoLog};
 use crate::limits_ops::SYNC_EVERY;
 use crate::providers_record::Recorder;
 use crate::switches::SwitchFlag;
-use notchling_engine::accounts::claude::{ClaudeAccounts, LoginSeat, SeatLogin, SwitchWhy};
+use notchling_engine::accounts::claude::{
+    ClaudeAccounts, LoginSeat, SeatLogin, SwitchWhy, UsageToken,
+};
 use notchling_engine::accounts::http::{HttpRequest, USAGE_URL};
 use notchling_engine::accounts::Secret;
 use notchling_engine::control::job_state_path;
@@ -60,7 +62,10 @@ struct Failure {
     expired_in_use: bool,
     transient: bool,
     token: Option<u64>,
+    other: Option<Why>,
 }
+
+type Read = Result<Option<UsageToken>, notchling_engine::accounts::claude::AccountError>;
 
 struct Recheck {
     hash: u64,
@@ -87,6 +92,7 @@ impl Failure {
             expired_in_use: false,
             transient: false,
             token: None,
+            other: None,
         }
     }
 }
@@ -136,11 +142,11 @@ impl ClaudeLimits {
     fn expired_failure(&self, id: &str) -> Failure {
         if self.in_use(id) {
             Failure {
-                why: "Its login has expired. Claude Code renews it the next time it runs.".into(),
                 expired: true,
                 expired_in_use: true,
-                transient: false,
-                token: None,
+                ..Failure::new(
+                    "Its login has expired. Claude Code renews it the next time it runs.",
+                )
             }
         } else {
             Failure {
@@ -151,7 +157,11 @@ impl ClaudeLimits {
     }
 
     fn fetch(&self, id: &str, now: f64) -> Result<AccountUsage, Failure> {
-        let token = match self.store.usage_token(id) {
+        self.fetch_with(id, self.store.usage_token(id), now)
+    }
+
+    fn fetch_with(&self, id: &str, token: Read, now: f64) -> Result<AccountUsage, Failure> {
+        let token = match token {
             Ok(Some(token)) => token,
             Ok(None) => return Err(self.expired_failure(id)),
             Err(_) => return Err(Failure::new("The login couldn't be read.")),
@@ -159,7 +169,36 @@ impl ClaudeLimits {
         self.call(id, &token, now)
     }
 
-    fn call(&self, id: &str, token: &Secret, now: f64) -> Result<AccountUsage, Failure> {
+    fn call(&self, id: &str, token: &UsageToken, now: f64) -> Result<AccountUsage, Failure> {
+        let usage = self.ask(id, &token.secret, now)?;
+        if token.in_seat {
+            self.prove(id, &token.secret)?;
+        }
+        Ok(usage)
+    }
+
+    fn prove(&self, id: &str, token: &Secret) -> Result<(), Failure> {
+        let hash = Some(token_hash(token.expose()));
+        match self.store.whose(id, token) {
+            SeatLogin::Own => Ok(()),
+            SeatLogin::Other { got, wanted } => {
+                let why = words::login_other_account(&got, &wanted);
+                Err(Failure {
+                    expired_in_use: true,
+                    token: hash,
+                    other: Some(Why::other_account(&why)),
+                    ..Failure::new(&why)
+                })
+            }
+            _ => Err(Failure {
+                transient: true,
+                token: hash,
+                ..Failure::new(words::login_owner_unknown())
+            }),
+        }
+    }
+
+    fn ask(&self, id: &str, token: &Secret, now: f64) -> Result<AccountUsage, Failure> {
         let reply = self
             .store
             .env()
@@ -176,11 +215,11 @@ impl ClaudeLimits {
                 ..self.expired_failure(id)
             }),
             None => Err(Failure {
-                why: format!("Anthropic answered with an error ({}).", reply.status),
-                expired: false,
-                expired_in_use: false,
                 transient: reply.status == 429 || reply.status >= 500,
-                token: None,
+                ..Failure::new(&format!(
+                    "Anthropic answered with an error ({}).",
+                    reply.status
+                ))
             }),
         }
     }
@@ -242,7 +281,7 @@ impl ClaudeLimits {
             .is_none_or(|last| last.hash != hash || now >= last.next)
     }
 
-    pub fn read_login(&self, id: &str, seat: LoginSeat) -> Check {
+    pub fn read_login(&self, id: &str, seat: &LoginSeat) -> Check {
         if let Err(off) = self.accounts.check() {
             return Check::Unreadable(Why::plain(&off.message));
         }
@@ -251,12 +290,14 @@ impl ClaudeLimits {
             return Check::NotHere(why);
         }
         let now = (self.now)();
-        let usage = match self.fetch(id, now) {
+        let token = self.store.seat_token(id, seat);
+        let usage = match self.fetch_with(id, token, now) {
             Ok(usage) => usage,
             Err(failure) => {
-                let said = match failure.expired {
-                    true => Check::Expired,
-                    false => Check::Unreadable(Why::plain(&failure.why)),
+                let said = match &failure.other {
+                    Some(why) => Check::NotHere(why.clone()),
+                    None if failure.expired => Check::Expired,
+                    None => Check::Unreadable(Why::plain(&failure.why)),
                 };
                 self.settle(id, now, Err(failure));
                 return said;
@@ -278,9 +319,10 @@ impl ClaudeLimits {
         }
     }
 
-    fn moved(&self, id: &str, seat: LoginSeat) -> Option<Why> {
-        if seat == LoginSeat::Lane {
-            let held = self.store.lanes().iter().any(|l| l.account_id == id);
+    fn moved(&self, id: &str, seat: &LoginSeat) -> Option<Why> {
+        if let LoginSeat::Lane(name) = seat {
+            let lanes = self.store.lanes();
+            let held = lanes.iter().any(|l| l.account_id == id && l.name == *name);
             return (!held).then(|| Why::plain(words::login_moved()));
         }
         let snap = self.store.snapshot();
@@ -333,7 +375,8 @@ impl ClaudeLimits {
                 .into_iter()
                 .filter_map(|seat| {
                     let claim = self.claim(seat.config_dir.as_deref())?;
-                    Some((seat, claim))
+                    let free = !renewer.busy(seat.config_dir.as_deref());
+                    free.then_some((seat, claim))
                 })
                 .collect();
         if picked.is_empty() {
@@ -378,7 +421,7 @@ impl ClaudeLimits {
                 continue;
             };
             let now = (self.now)();
-            if !self.due(&id, token_hash(token.expose()), now) {
+            if !self.due(&id, token_hash(token.secret.expose()), now) {
                 continue;
             }
             let result = self.call(&id, &token, now);
@@ -817,6 +860,9 @@ impl StoppedJobs for SessionJobs {
     }
 }
 
+#[cfg(test)]
+#[path = "owner_tests.rs"]
+mod owner_tests;
 #[cfg(test)]
 #[path = "renew_tests.rs"]
 mod renew_tests;

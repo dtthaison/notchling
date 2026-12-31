@@ -723,7 +723,9 @@ impl ActingOps {
     }
 
     fn claude_signed_out(&self, config_dir: Option<&str>) -> bool {
-        let Ok(out) = self.launcher.run(&renew_command(config_dir), STATUS_WAIT) else {
+        let status = || self.launcher.run(&renew_command(config_dir), STATUS_WAIT);
+        let logins = self.logins.get();
+        let Some(Ok(out)) = logins.and_then(|logins| logins.alone(config_dir, status)) else {
             return false;
         };
         serde_json::from_str::<Value>(out.output.trim())

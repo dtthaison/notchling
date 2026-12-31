@@ -15,6 +15,7 @@ pub const RENEW_CHECKS: u32 = 10;
 pub const BUSY_CHECKS: u32 = 3;
 pub const CLAIM_CHECKS: u32 = 40;
 pub const CLEAN_CHECKS: u32 = 5;
+pub const CLEAN_FOR_MS: i64 = 30_000;
 pub const GAP_MS: u64 = 1000;
 pub const SHOWN_FOR_MS: i64 = 600_000;
 pub const GONE_AFTER_MS: i64 = 600_000;
@@ -30,8 +31,8 @@ pub struct Place {
 
 impl Place {
     pub fn seat(&self) -> LoginSeat {
-        match self.lane {
-            Some(_) => LoginSeat::Lane,
+        match &self.lane {
+            Some(name) => LoginSeat::Lane(name.clone()),
             None => LoginSeat::Main,
         }
     }
@@ -194,11 +195,13 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Stopped<'a> {
     logins: &'a Logins,
     account: &'a str,
+    run: u64,
 }
 
 impl Drop for Stopped<'_> {
     fn drop(&mut self) {
-        if self.logins.running(self.account) {
+        let last = self.logins.progress(self.account);
+        if last.is_some_and(|last| last.run == self.run && last.running()) {
             self.logins
                 .finish(self.account, State::Failed, stopped_short());
         }
@@ -285,20 +288,28 @@ impl Logins {
             progress
         };
         self.desk.changed();
-        let logins = self.clone();
-        if !(self.spawn)(Box::new(move || logins.drive(&place))) {
+        let (logins, run) = (self.clone(), progress.run);
+        if !(self.spawn)(Box::new(move || logins.drive(&place, run))) {
             self.finish(&account, State::Failed, stopped_short());
         }
         self.progress(&account).unwrap_or(progress)
     }
 
     pub fn open_again(&self, account: &str) -> Option<Result<Progress, String>> {
-        let run = self.at_the_page(account)?;
+        let run = self.progress(account).filter(Progress::running)?;
+        if run.state == State::Working {
+            return Some(Ok(run));
+        }
         let opened = run.url.as_deref().is_some_and(|url| self.desk.open(url));
         Some(match opened {
             true => Ok(run),
             false => Err(words::login_no_page().to_string()),
         })
+    }
+
+    pub fn alone<T>(&self, config_dir: Option<&str>, work: impl FnOnce() -> T) -> Option<T> {
+        let _claim = self.desk.claim(config_dir)?;
+        (!self.desk.busy(config_dir)).then(work)
     }
 
     pub fn cancel(&self, account: &str) -> Option<Progress> {
@@ -371,19 +382,30 @@ impl Logins {
             .publish(topics::ACCOUNTS, topics::ACCOUNTS_LOGIN_ENDED, &data);
     }
 
-    fn drive(&self, place: &Place) {
+    fn drive(&self, place: &Place, run: u64) {
         let _stopped = Stopped {
             logins: self,
             account: &place.account,
+            run,
         };
         let (state, why) = self.run(place);
         self.finish(&place.account, state, why);
+        let removed = self.clean_place(place, CLEAN_CHECKS);
+        self.update(&place.account, |last| {
+            if last.run == run && removed.contains(&last.job) {
+                last.job = None;
+            }
+        });
+    }
+
+    fn clean_place(&self, place: &Place, times: u32) -> Vec<Option<String>> {
+        let mut left = self.left.all();
+        left.retain(|l| l.place == place.key() && self.clean(l, times));
+        left.into_iter().map(|l| l.job).collect()
     }
 
     fn run(&self, place: &Place) -> Ended {
-        for left in self.left.all().iter().filter(|l| l.place == place.key()) {
-            self.clean(left, 1);
-        }
+        self.clean_place(place, 1);
         let seen = match self.desk.check(place) {
             Check::Expired => self.renewed(place),
             seen => seen,
@@ -464,16 +486,19 @@ impl Logins {
         seen
     }
 
-    fn clean(&self, left: &Left, times: u32) {
-        if let Some(_held) = self.left.hold(&left.name) {
-            self.clean_held(left, times);
-        }
+    fn clean(&self, left: &Left, times: u32) -> bool {
+        let held = self.left.hold(&left.name);
+        held.is_some_and(|_held| self.clean_held(left, times))
     }
 
     fn clean_held(&self, left: &Left, times: u32) -> bool {
-        let old = (self.clock)() - left.at_ms >= GONE_AFTER_MS;
+        let from = (self.clock)();
+        let old = from - left.at_ms >= GONE_AFTER_MS;
         for turn in 0..times {
             if turn > 0 {
+                if (self.clock)() - from >= CLEAN_FOR_MS {
+                    break;
+                }
                 (self.pause)(GAP_MS);
             }
             let job = left.job.clone().or_else(|| self.sessions.find(&left.name));
@@ -483,12 +508,9 @@ impl Logins {
                     self.left.forget(&left.name);
                     return false;
                 }
-                (Used::No, Some(job)) => {
-                    let closed = self.sessions.close(&job);
-                    if closed {
-                        self.left.forget(&left.name);
-                    }
-                    return closed;
+                (Used::No, Some(job)) if self.sessions.close(&job) => {
+                    self.left.forget(&left.name);
+                    return true;
                 }
                 (Used::Gone, _) if old => {
                     self.left.forget(&left.name);

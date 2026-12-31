@@ -14,6 +14,7 @@ use notchling_engine::sessions::Roots;
 use notchling_local_api::{ops, ApiError};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -391,27 +392,53 @@ fn a_login_session_typed_in_while_it_stops_is_not_removed() {
     assert!(left(&r).is_empty(), "it is the person's session now");
 }
 
-#[test]
-fn a_login_session_that_would_not_stop_is_not_removed_and_tried_again() {
-    let r = rig("login-no-stop", false, None);
-    unprompted(&r, UNTYPED);
+fn runs(r: &Rig) -> PathBuf {
     let pid = std::process::id();
-    r.dir.write(
-        &format!("claude/sessions/{pid}.json"),
-        &json!({"pid": pid, "jobId": JOB, "sessionId": SESSION}).to_string(),
-    );
-    r.fake.push_output(Err(LaunchError::Timeout(60)));
+    let file = format!("claude/sessions/{pid}.json");
+    let session = json!({"pid": pid, "jobId": JOB, "sessionId": SESSION});
+    r.dir.write(&file, &session.to_string());
+    r.dir.path(&file)
+}
+
+#[test]
+fn a_login_session_is_removed_only_once_its_process_is_gone() {
+    for first in [Err(LaunchError::Timeout(60)), Ok(LaunchOutput::ok(""))] {
+        let r = rig("login-no-stop", false, None);
+        unprompted(&r, UNTYPED);
+        let (running, stops) = (runs(&r), Mutex::new(0));
+        on_run(&r, move |word, _| {
+            assert!(word != "rm" || !running.exists(), "removed while it ran");
+            if word == "stop" {
+                *stops.lock().unwrap() += 1;
+                if *stops.lock().unwrap() == 2 {
+                    std::fs::remove_file(&running).unwrap();
+                }
+            }
+        });
+        r.fake.push_output(first);
+        login(&r, "acc-w").unwrap();
+        assert_eq!(ran(&r, "stop"), 2, "{}", shown(&r));
+        assert_eq!(ran(&r, "rm"), 1, "{}", shown(&r));
+        assert!(left(&r).is_empty());
+    }
+}
+
+#[test]
+fn a_login_session_that_keeps_running_stays_on_record() {
+    let r = rig("login-keeps-running", false, None);
+    unprompted(&r, UNTYPED);
+    let running = runs(&r);
     login(&r, "acc-w").unwrap();
-    assert_eq!(ran(&r, "stop"), 1, "{}", shown(&r));
     assert_eq!(ran(&r, "rm"), 0, "{}", shown(&r));
     assert_eq!(left(&r)[0]["job"], JOB);
+    std::fs::remove_file(&running).unwrap();
     r.logins.sweep();
     assert_eq!(ran(&r, "rm"), 1, "{}", shown(&r));
     assert!(left(&r).is_empty());
 }
 
 #[test]
-fn a_login_session_that_stopped_but_was_not_removed_is_removed_later() {
+fn a_login_session_that_stopped_but_was_not_removed_is_removed_by_the_next_try() {
     let r = rig("login-no-rm", false, None);
     unprompted(&r, UNTYPED);
     let job = r.dir.path(&format!("claude/jobs/{JOB}/state.json"));
@@ -424,10 +451,72 @@ fn a_login_session_that_stopped_but_was_not_removed_is_removed_later() {
     r.fake.push_output(Ok(LaunchOutput::ok("")));
     r.fake.push_output(Err(LaunchError::Timeout(60)));
     login(&r, "acc-w").unwrap();
-    assert_eq!(ran(&r, "rm"), 1, "{}", shown(&r));
-    assert_eq!(left(&r)[0]["job"], JOB);
-    r.logins.sweep();
     assert_eq!(ran(&r, "rm"), 2, "{}", shown(&r));
+    assert!(left(&r).is_empty());
+}
+
+fn unlinked(r: &Rig, state: Value) {
+    let mut job = json!({"state": "working", "needs": NEEDS_PROMPT, "name": "x",
+        "sessionId": SESSION, "updatedAt": "2026-11-14T22:54:49.559Z"});
+    for (key, value) in state.as_object().unwrap() {
+        job[key] = value.clone();
+    }
+    r.dir
+        .write(&format!("claude/jobs/{JOB}/state.json"), &job.to_string());
+}
+
+#[test]
+fn a_login_session_without_a_link_typed_in_while_it_stops_is_not_removed() {
+    let r = rig("login-unlinked-typed", false, None);
+    unlinked(&r, json!({}));
+    let folder = r.dir.path("claude/projects/w");
+    on_run(&r, move |word, _| {
+        if word == "stop" {
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(format!("{SESSION}.jsonl")), TYPED).unwrap();
+        }
+    });
+    let reply = login(&r, "acc-w").unwrap();
+    assert_eq!(ran(&r, "stop"), 1, "{}", shown(&r));
+    assert_eq!(ran(&r, "rm"), 0, "{}", shown(&r));
+    assert_eq!(reply["jobId"], JOB);
+    assert!(left(&r).is_empty(), "it is the person's session now");
+}
+
+#[test]
+fn a_login_session_without_a_link_and_with_nothing_written_is_removed() {
+    let r = rig("login-unlinked", false, None);
+    unlinked(&r, json!({}));
+    r.dir.write("claude/projects/.DS_Store", "x");
+    r.dir.write("claude/projects/w/another.jsonl", TYPED);
+    login(&r, "acc-w").unwrap();
+    assert_eq!(ran(&r, "rm"), 1, "{}", shown(&r));
+    assert!(left(&r).is_empty());
+}
+
+#[test]
+fn a_login_session_whose_transcript_nobody_can_name_is_not_even_stopped() {
+    let r = rig("login-nameless", false, None);
+    unlinked(&r, json!({"sessionId": null}));
+    login(&r, "acc-w").unwrap();
+    assert_eq!(ran(&r, "stop") + ran(&r, "rm"), 0, "{}", shown(&r));
+    assert_eq!(left(&r)[0]["job"], JOB);
+}
+
+#[test]
+fn a_login_session_that_went_on_under_a_new_id_is_someones() {
+    let r = rig("login-cleared", false, None);
+    let next = "0b1d36a0-4348-4ba6-ab58-96959399a894";
+    r.dir.write("transcript.jsonl", UNTYPED);
+    let link = r.dir.path("transcript.jsonl");
+    r.dir
+        .write(&format!("claude/projects/w/{next}.jsonl"), TYPED);
+    unlinked(
+        &r,
+        json!({"state": "stopped", "needs": null, "linkScanPath": link, "resumeSessionId": next}),
+    );
+    login(&r, "acc-w").unwrap();
+    assert_eq!(ran(&r, "stop") + ran(&r, "rm"), 0, "{}", shown(&r));
     assert!(left(&r).is_empty());
 }
 
@@ -484,4 +573,36 @@ fn log_in_again_opens_the_waiting_page_and_cancel_ends_it() {
     assert_eq!(*seen.lock().unwrap(), ["sign_in", "sign_in"]);
     assert_eq!(r.desk.count("open"), 2);
     assert_eq!(r.desk.count("cancel"), 1);
+}
+
+#[test]
+fn a_run_goes_on_when_the_main_login_is_lost_under_it() {
+    let r = rig("login-main-lost", true, None);
+    let holds = Arc::new(AtomicBool::new(true));
+    let held = holds.clone();
+    r.ops.attach_main_holds(Arc::new(move |id| {
+        id == "acc-main" && held.load(Ordering::SeqCst)
+    }));
+    let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let again = |acting: std::sync::Weak<ActingOps>, seen: Arc<Mutex<Vec<Value>>>| {
+        move || {
+            let args = json!({"account": "acc-main"});
+            let acting = acting.upgrade().unwrap();
+            let reply = acting.call(&app(), ops::ACCOUNTS_LOGIN, &args).unwrap();
+            seen.lock().unwrap().push(reply["state"].clone());
+        }
+    };
+    let working = again(Arc::downgrade(&r.ops), seen.clone());
+    on_run(&r, move |_, command| {
+        if command.argv.iter().any(|a| a == "--name") {
+            holds.store(false, Ordering::SeqCst);
+            working();
+        }
+    });
+    let page = again(Arc::downgrade(&r.ops), seen.clone());
+    *r.desk.at_page.lock().unwrap() = Some(Box::new(page));
+    login(&r, "acc-main").unwrap();
+    assert_eq!(*seen.lock().unwrap(), ["working", "sign_in"]);
+    assert_eq!(r.desk.count("open"), 2, "the waiting page opens again");
+    assert!(login(&r, "acc-main").is_err(), "a new run is refused");
 }

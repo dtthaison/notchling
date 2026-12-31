@@ -5,37 +5,50 @@ use notchling_engine::accounts::fake::{MemoryKeychain, ScriptedHttp};
 use notchling_engine::accounts::http::{PROFILE_URL, TOKEN_URL};
 use notchling_engine::lanes::service_for;
 
-const USAGE: &str = r#"{"five_hour":{"utilization":42.0,"resets_at":"2027-01-15T10:00:00Z"},"seven_day":{"utilization":10.0}}"#;
-const EXPIRED: &str = r#"{"claudeAiOauth":{"accessToken":"old","expiresAt":1000}}"#;
-const FRESH: &str = r#"{"claudeAiOauth":{"accessToken":"fresh","expiresAt":4000000000000}}"#;
+pub(super) const USAGE: &str = r#"{"five_hour":{"utilization":42.0,"resets_at":"2027-01-15T10:00:00Z"},"seven_day":{"utilization":10.0}}"#;
+pub(super) const EXPIRED: &str = r#"{"claudeAiOauth":{"accessToken":"old","expiresAt":1000}}"#;
+pub(super) const FRESH: &str =
+    r#"{"claudeAiOauth":{"accessToken":"fresh","expiresAt":4000000000000}}"#;
+
+const FRESH_ONE: &str =
+    r#"{"claudeAiOauth":{"accessToken":"fresh-one","expiresAt":4000000000000}}"#;
 
 type OnRenew = Box<dyn Fn(Option<&str>) + Send + Sync>;
 
-struct FakeRenewer {
+pub(super) struct FakeRenewer {
     busy: Mutex<HashSet<Option<String>>>,
+    pub(super) opens_late: Mutex<Option<Option<String>>>,
     calls: Mutex<Vec<Option<String>>>,
     result: Mutex<Result<(), String>>,
     on_renew: OnRenew,
 }
 
 impl FakeRenewer {
-    fn new(on_renew: impl Fn(Option<&str>) + Send + Sync + 'static) -> Arc<FakeRenewer> {
+    pub(super) fn new(on_renew: impl Fn(Option<&str>) + Send + Sync + 'static) -> Arc<FakeRenewer> {
         Arc::new(FakeRenewer {
             busy: Mutex::new(HashSet::new()),
+            opens_late: Mutex::new(None),
             calls: Mutex::new(Vec::new()),
             result: Mutex::new(Ok(())),
             on_renew: Box::new(on_renew),
         })
     }
 
-    fn calls(&self) -> Vec<Option<String>> {
+    pub(super) fn calls(&self) -> Vec<Option<String>> {
         lock(&self.calls).clone()
     }
 }
 
 impl LoginRenewer for FakeRenewer {
     fn busy(&self, config_dir: Option<&str>) -> bool {
-        lock(&self.busy).contains(&config_dir.map(String::from))
+        let place = config_dir.map(String::from);
+        let mut late = lock(&self.opens_late);
+        if late.as_ref() == Some(&place) {
+            *late = None;
+            lock(&self.busy).insert(place);
+            return false;
+        }
+        lock(&self.busy).contains(&place)
     }
 
     fn renew(&self, config_dir: Option<&str>) -> Result<(), String> {
@@ -45,9 +58,9 @@ impl LoginRenewer for FakeRenewer {
     }
 }
 
-const LANE: &str = "/lanes/two";
+pub(super) const LANE: &str = "/lanes/two";
 
-fn expired_world(tag: &str) -> (World, Arc<MemoryKeychain>, Arc<ScriptedHttp>) {
+pub(super) fn expired_world(tag: &str) -> (World, Arc<MemoryKeychain>, Arc<ScriptedHttp>) {
     let chain = Arc::new(MemoryKeychain::new());
     let http = Arc::new(ScriptedHttp::new());
     let w = world(tag, true, chain.clone(), http.clone());
@@ -72,11 +85,17 @@ fn expired_world(tag: &str) -> (World, Arc<MemoryKeychain>, Arc<ScriptedHttp>) {
         ),
     )
     .unwrap();
-    http.answer(PROFILE_URL, 200, &profile(ID1, "one@example.com"));
+    for (token, id, email) in [
+        ("fresh-one", ID1, "one@example.com"),
+        ("fresh", ID2, "two@example.com"),
+        ("fresh-two", ID2, "two@example.com"),
+    ] {
+        http.always(PROFILE_URL, token, 200, &profile(id, email));
+    }
     (w, chain, http)
 }
 
-fn source(w: &World, renewer: &Arc<FakeRenewer>) -> ClaudeLimits {
+pub(super) fn source(w: &World, renewer: &Arc<FakeRenewer>) -> ClaudeLimits {
     ClaudeLimits::new(w.flag.clone(), w.ops.store())
         .with_clock(Arc::new(|| 1_800_000_000.0))
         .with_renewer(renewer.clone())
@@ -85,12 +104,9 @@ fn source(w: &World, renewer: &Arc<FakeRenewer>) -> ClaudeLimits {
 #[test]
 fn refresh_asks_claude_code_to_renew_an_expired_login_once_and_reads_limits_again() {
     let (w, chain, http) = expired_world("lim-renew");
-    let renewer = FakeRenewer::new(move |dir| {
-        let service = match dir {
-            Some(path) => service_for(path).unwrap(),
-            None => LIVE_SERVICE.to_string(),
-        };
-        chain.put(&service, "me", FRESH);
+    let renewer = FakeRenewer::new(move |dir| match dir {
+        Some(path) => chain.put(&service_for(path).unwrap(), "me", FRESH),
+        None => chain.put(LIVE_SERVICE, "me", FRESH_ONE),
     });
     let source = source(&w, &renewer);
 
@@ -245,15 +261,17 @@ fn nothing_is_renewed_while_accounts_is_off() {
     assert!(renewer.calls().is_empty());
 }
 
-const FRESH_TWO: &str =
+pub(super) const FRESH_TWO: &str =
     r#"{"claudeAiOauth":{"accessToken":"fresh-two","expiresAt":4000000000000}}"#;
 
-fn ticking(clock: &Arc<std::sync::atomic::AtomicU64>) -> Arc<dyn Fn() -> f64 + Send + Sync> {
+pub(super) fn ticking(
+    clock: &Arc<std::sync::atomic::AtomicU64>,
+) -> Arc<dyn Fn() -> f64 + Send + Sync> {
     let clock = clock.clone();
     Arc::new(move || clock.load(std::sync::atomic::Ordering::SeqCst) as f64)
 }
 
-fn usage_reads(http: &ScriptedHttp) -> usize {
+pub(super) fn usage_reads(http: &ScriptedHttp) -> usize {
     http.seen()
         .iter()
         .filter(|(url, _)| url == USAGE_URL)

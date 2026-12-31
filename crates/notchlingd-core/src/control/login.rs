@@ -36,9 +36,31 @@ impl LoginSessions for ActingSessions {
     }
 }
 
-fn login_transcript<'a>(state: &'a Value, agent: &'a Agent) -> Option<&'a str> {
-    let linked = state["linkScanPath"].as_str();
-    linked.or(agent.transcript_path.as_deref())
+fn login_transcripts(claude: &Path, state: &Value) -> Option<Vec<PathBuf>> {
+    let text = |key: &str| state[key].as_str().filter(|text| !text.is_empty());
+    let ids = [text("sessionId"), text("resumeSessionId")];
+    let names: Vec<String> = ids
+        .iter()
+        .flatten()
+        .map(|id| format!("{id}.jsonl"))
+        .collect();
+    let mut found: Vec<PathBuf> = text("linkScanPath")
+        .map(PathBuf::from)
+        .into_iter()
+        .collect();
+    if found.is_empty() && names.is_empty() {
+        return None;
+    }
+    match std::fs::read_dir(claude.join("projects")) {
+        Ok(folders) => {
+            for folder in folders.flatten().filter(|f| f.path().is_dir()) {
+                found.extend(names.iter().map(|name| folder.path().join(name)));
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return None,
+    }
+    Some(found)
 }
 
 fn typed_in(transcript: &Path) -> bool {
@@ -83,16 +105,16 @@ impl ActingOps {
                 .map(|run| run.to_json())
                 .ok_or_else(|| bad(LOGIN_NOT_RUNNING));
         }
+        if let Some(opened) = logins.open_again(account) {
+            return opened
+                .map(|run| run.to_json())
+                .map_err(|why| ApiError::new(ErrorCode::Failed, why));
+        }
         let lane = read_lanes(&self.roots.lanes_file)
             .into_iter()
             .find(|lane| lane.account_id == account);
         if lane.is_none() && !self.main_holds(account) {
             return Err(bad(crate::account_asks::LOGIN_NOT_IN_USE).with_reason("not_in_use"));
-        }
-        if let Some(opened) = logins.open_again(account) {
-            return opened
-                .map(|run| run.to_json())
-                .map_err(|why| ApiError::new(ErrorCode::Failed, why));
         }
         let config_dir = lane.as_ref().map(|lane| lane.path.clone());
         let folder = self.login_folder(lane.as_ref(), config_dir.as_deref())?;
@@ -184,17 +206,18 @@ impl ActingOps {
         let Some((state, agent)) = self.login_job(job) else {
             return Used::Gone;
         };
-        let read = login_transcript(&state, &agent).is_some();
-        let unprompted = state["needs"] == FIRST_PROMPT || (state["state"] == "stopped" && read);
-        match self.login_typed(&state, &agent) {
+        let unprompted = state["needs"] == FIRST_PROMPT || state["state"] == "stopped";
+        match self.login_typed(job, &state, &agent) {
             Some(true) => Used::Yes,
             Some(false) if unprompted => Used::No,
             _ => Used::Unknown,
         }
     }
 
-    fn login_typed(&self, state: &Value, agent: &Agent) -> Option<bool> {
-        if login_transcript(state, agent).is_some_and(|path| typed_in(Path::new(path))) {
+    fn login_typed(&self, job: &str, state: &Value, agent: &Agent) -> Option<bool> {
+        let file = notchling_engine::control::job_state_path(&self.roots, job);
+        let written = login_transcripts(file.ancestors().nth(3)?, state)?;
+        if written.iter().any(|path| typed_in(path)) {
             return Some(true);
         }
         let rows = self.outbox()?.store().list(Some(&agent.outbox_key()));
@@ -216,13 +239,13 @@ impl ActingOps {
             if !matches!(e, ControlError::TimedOut(_)) {
                 self.not_stopped(job);
             }
-            if self.job_runs(job) {
-                return false;
-            }
+        }
+        if self.job_runs(job) {
+            return false;
         }
         let typed = self
             .login_job(job)
-            .and_then(|(state, agent)| self.login_typed(&state, &agent));
+            .and_then(|(state, agent)| self.login_typed(job, &state, &agent));
         if typed != Some(false) {
             return false;
         }

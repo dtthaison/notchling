@@ -264,13 +264,15 @@ impl AccountsOps {
                 self.ctx.flag.clone(),
                 random,
                 move |store, oauth| {
-                    let account = store.sign_in_again(&id, seat, oauth).map_err(|e| match e {
-                        SignInError::OtherAccount { got, wanted } => Refused {
-                            error: words::login_wrong_account(&got, &wanted),
-                            reason: Some(OTHER_ACCOUNT),
-                        },
-                        SignInError::Failed(why) => why.into(),
-                    })?;
+                    let account = store
+                        .sign_in_again(&id, &seat, oauth)
+                        .map_err(|e| match e {
+                            SignInError::OtherAccount { got, wanted } => Refused {
+                                error: words::login_wrong_account(&got, &wanted),
+                                reason: Some(OTHER_ACCOUNT),
+                            },
+                            SignInError::Failed(why) => why.into(),
+                        })?;
                     ctx.changed();
                     Ok(account)
                 },

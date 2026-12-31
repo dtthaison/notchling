@@ -1,6 +1,6 @@
 use crate::accounts_login::{
     Check, LoginDesk, LoginSessions, Logins, Place, SignInPage, SignedIn, Spawn, State, Used, Why,
-    BUSY_CHECKS, CLAIM_CHECKS, GONE_AFTER_MS, SHOWN_FOR_MS,
+    BUSY_CHECKS, CLAIM_CHECKS, CLEAN_CHECKS, CLEAN_FOR_MS, GONE_AFTER_MS, SHOWN_FOR_MS,
 };
 use crate::acting_ops::Room;
 use crate::limits_ops_tests::TempDir;
@@ -27,6 +27,9 @@ struct Fake {
     starts: Mutex<Result<Option<String>, String>>,
     named: Mutex<Option<String>>,
     closes: AtomicBool,
+    close_next: Mutex<VecDeque<bool>>,
+    on_end: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    slow: Mutex<Option<Box<dyn Fn() + Send>>>,
     opens: AtomicBool,
     page: Mutex<Result<SignedIn, Why>>,
     at_page: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -47,6 +50,9 @@ impl Default for Fake {
             starts: Mutex::new(Ok(Some(JOB.to_string()))),
             named: Mutex::new(None),
             closes: AtomicBool::new(true),
+            close_next: Mutex::default(),
+            on_end: Mutex::new(None),
+            slow: Mutex::new(None),
             opens: AtomicBool::new(true),
             page: Mutex::new(Ok(SignedIn::Cancelled)),
             at_page: Mutex::new(None),
@@ -172,7 +178,11 @@ impl LoginSessions for Fake {
 
     fn close(&self, job: &str) -> bool {
         self.note(&format!("close {job}"));
-        self.closes.load(Ordering::SeqCst)
+        if let Some(slow) = self.slow.lock().unwrap().as_ref() {
+            slow();
+        }
+        let next = self.close_next.lock().unwrap().pop_front();
+        next.unwrap_or(self.closes.load(Ordering::SeqCst))
     }
 }
 
@@ -182,6 +192,10 @@ impl Room for Fake {
             .lock()
             .unwrap()
             .push((event.to_string(), data.clone()));
+        let on_end = self.on_end.lock().unwrap().take();
+        if let Some(on_end) = on_end {
+            on_end();
+        }
     }
 
     fn publish_to(&self, _owner: &str, _topic: &str, _event: &str, _data: &Value) {}
@@ -354,19 +368,25 @@ fn a_session_that_stays_is_removed_by_the_next_log_in_or_the_next_start() {
     r.fake.used_now(Used::No);
     r.fake.closes.store(false, Ordering::SeqCst);
     r.logins.start(place());
-    assert_eq!(r.fake.closed(), 1);
+    let tried = r.fake.closed();
+    assert_eq!(tried, 1 + CLEAN_CHECKS as usize);
     assert_eq!(r.left().len(), 1, "a failed stop or rm is tried again");
 
     r.fake.closes.store(true, Ordering::SeqCst);
     r.logins.start(place());
-    assert_eq!(r.fake.closed(), 2, "even when the login is good at once");
+    let tried = tried + 1;
+    assert_eq!(
+        r.fake.closed(),
+        tried,
+        "even when the login is good at once"
+    );
     assert!(r.left().is_empty());
 
     r.leave("home", Some(JOB));
     r.logins.start(place());
-    assert_eq!(r.fake.closed(), 2, "another lane's is left to its own");
+    assert_eq!(r.fake.closed(), tried, "another lane's is left to its own");
     r.logins.sweep();
-    assert_eq!(r.fake.closed(), 3);
+    assert_eq!(r.fake.closed(), tried + 1);
     assert!(r.left().is_empty());
 }
 
@@ -517,7 +537,9 @@ fn a_waiting_page_opens_again_or_is_cancelled_only_while_it_waits() {
     let (spawn, _jobs) = held();
     let r = rig_with("run-again-early", spawn);
     r.logins.start(place());
-    assert!(r.logins.open_again("acc-w").is_none(), "no page yet");
+    let early = r.logins.open_again("acc-w").unwrap().unwrap();
+    assert_eq!(early.state, State::Working, "no page yet");
+    assert_eq!(r.fake.count("page"), 0);
     assert_eq!(r.logins.cancel("acc-w").unwrap().state, State::Working);
     assert_eq!(r.fake.count("cancel"), 0);
 }
@@ -618,4 +640,75 @@ fn a_run_that_ended_is_shown_for_a_while_only() {
     r.logins.start(place());
     r.clock.fetch_add(SHOWN_FOR_MS * 9, Ordering::SeqCst);
     assert_eq!(r.logins.shown()["acc-w"]["state"], "working");
+}
+
+#[test]
+fn a_session_that_does_not_close_at_once_is_tried_again_in_the_same_run() {
+    let r = rig("run-close-again");
+    r.fake
+        .answers(&[Check::Expired, Check::Expired, Check::Good]);
+    r.fake.close_next.lock().unwrap().extend([false, false]);
+    let end = r.logins.start(place());
+    assert_eq!(end.state, State::SignedIn);
+    assert_eq!(r.fake.closed(), 3);
+    assert_eq!(end.job, None);
+    assert!(r.left().is_empty());
+}
+
+#[test]
+fn a_session_that_never_closes_is_given_up_after_its_tries_or_its_time() {
+    let r = rig("run-never-closes");
+    r.fake
+        .answers(&[Check::Expired, Check::Expired, Check::Good]);
+    r.fake.closes.store(false, Ordering::SeqCst);
+    let end = r.logins.start(place());
+    assert_eq!(r.fake.closed(), 2 * CLEAN_CHECKS as usize);
+    assert_eq!(end.job.as_deref(), Some(JOB));
+    assert_eq!(r.left().len(), 1);
+
+    let slow = rig("run-slow-closes");
+    slow.leave("work", Some(JOB));
+    slow.fake.closes.store(false, Ordering::SeqCst);
+    let clock = slow.clock.clone();
+    *slow.fake.slow.lock().unwrap() = Some(Box::new(move || {
+        clock.fetch_add(CLEAN_FOR_MS, Ordering::SeqCst);
+    }));
+    slow.logins.sweep();
+    assert_eq!(slow.fake.closed(), 1, "a slow stop uses up the time");
+}
+
+#[test]
+fn a_session_left_before_the_page_is_removed_once_the_page_is_done() {
+    let r = rig("run-after-page");
+    r.fake.used_now(Used::Unknown);
+    let fake = r.fake.clone();
+    *r.fake.at_page.lock().unwrap() = Some(Box::new(move || {
+        assert_eq!(fake.closed(), 0);
+        fake.used_now(Used::No);
+    }));
+    let end = r.logins.start(place());
+    assert_eq!(end.state, State::Failed);
+    assert_eq!(r.fake.closed(), 1);
+    assert_eq!(end.job, None);
+    assert!(r.left().is_empty());
+    assert_eq!(r.fake.ends().len(), 1);
+}
+
+#[test]
+fn a_run_that_starts_while_the_last_one_leaves_is_not_ended_by_it() {
+    let (spawn, jobs) = held();
+    let r = rig_with("run-next", spawn);
+    r.fake.answers(&[Check::Good]);
+    let first = r.logins.start(place());
+    let logins = r.logins.clone();
+    *r.fake.on_end.lock().unwrap() = Some(Box::new(move || {
+        logins.start(place());
+    }));
+    let job = jobs.lock().unwrap().pop().unwrap();
+    job();
+    assert!(r.logins.running("acc-w"), "the new run still works");
+    let ends = r.fake.ends();
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    assert_eq!(ends[0]["run"], first.run);
+    assert_eq!(ends[0]["state"], "signed_in");
 }

@@ -2,16 +2,20 @@ use super::profile::{
     access_token, account_id_from_profile, is_expired, oauth_account_from_profile, plan_name,
     valid_id,
 };
-use super::{err, upsert, AccountError, ClaudeAccount, ClaudeAccounts, SwitchWhy, LIVE_SERVICE};
-use crate::accounts::Login;
+use super::{
+    err, token_key, upsert, AccountError, ClaudeAccount, ClaudeAccounts, Owner, State, SwitchWhy,
+    UsageToken, LIVE_SERVICE,
+};
+use crate::accounts::{Login, Secret};
+use crate::lanes::Lane;
 use notchling_events::kinds::accounts::LoginAction;
 use notchling_events::kinds::choices::DoneOrFailed;
 use serde_json::{json, Value};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoginSeat {
     Main,
-    Lane,
+    Lane(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,7 +114,7 @@ impl ClaudeAccounts {
     pub fn sign_in_again(
         &self,
         id: &str,
-        seat: LoginSeat,
+        seat: &LoginSeat,
         oauth: &Login,
     ) -> Result<ClaudeAccount, SignInError> {
         if !valid_id(id) {
@@ -126,11 +130,11 @@ impl ClaudeAccounts {
         let mut state = self.lock();
         let mut list = self.saved_list();
         self.capture(&mut state, &mut list)?;
-        let lane = self.env.lanes.lane_for_account(id);
-        let main = match state.active.as_deref() {
-            Some(active) => active == id,
-            None => seat == LoginSeat::Main,
+        let lane = match seat {
+            LoginSeat::Lane(name) => self.lane_named(id, name),
+            LoginSeat::Main => None,
         };
+        let main = *seat == LoginSeat::Main && state.active.as_deref().is_none_or(|a| a == id);
         if let Some(lane) = &lane {
             self.return_login_verified(lane)?;
         }
@@ -159,16 +163,13 @@ impl ClaudeAccounts {
         Ok(account)
     }
 
-    pub fn seat_login(&self, id: &str, seat: LoginSeat) -> Result<SeatLogin, AccountError> {
+    pub fn seat_login(&self, id: &str, seat: &LoginSeat) -> Result<SeatLogin, AccountError> {
         if !valid_id(id) {
             return Err(err("That isn't an account id."));
         }
-        let _state = self.lock();
-        let lane = self.env.lanes.lane_for_account(id);
-        let login = match (seat, &lane) {
-            (LoginSeat::Main, _) => self.live_login()?,
-            (LoginSeat::Lane, Some(lane)) => self.env.lanes.login(&self.env.keys, lane)?,
-            (LoginSeat::Lane, None) => return Ok(SeatLogin::Moved),
+        let mut state = self.lock();
+        let Some(login) = self.login_in(id, seat)? else {
+            return Ok(SeatLogin::Moved);
         };
         let Some(oauth) = login.filter(|oauth| !is_expired(oauth, self.now())) else {
             return Ok(SeatLogin::SignedOut);
@@ -176,26 +177,70 @@ impl ClaudeAccounts {
         let Some(access) = access_token(&oauth) else {
             return Ok(SeatLogin::SignedOut);
         };
-        let Some(profile) = self.profile(&access) else {
-            return Ok(SeatLogin::Unknown);
-        };
-        let Some(who) = account_id_from_profile(&profile) else {
-            return Ok(SeatLogin::Unknown);
-        };
-        if who != id {
-            let info = Login(
-                oauth_account_from_profile(&profile)
-                    .as_object()
-                    .cloned()
-                    .unwrap_or_default(),
-            );
-            return Ok(SeatLogin::Other {
-                got: info.str("emailAddress").unwrap_or("Unknown").to_string(),
-                wanted: self.email_of(id),
-            });
+        let whose = self.whose_locked(&mut state, id, &access);
+        if whose == SeatLogin::Own {
+            let _ = self.keep_proven(id, oauth);
         }
-        let _ = self.keep_proven(id, oauth);
-        Ok(SeatLogin::Own)
+        Ok(whose)
+    }
+
+    fn login_in(&self, id: &str, seat: &LoginSeat) -> Result<Option<Option<Login>>, AccountError> {
+        let name = match seat {
+            LoginSeat::Main => return Ok(Some(self.live_login()?)),
+            LoginSeat::Lane(name) => name,
+        };
+        match self.lane_named(id, name) {
+            Some(lane) => Ok(Some(self.env.lanes.login(&self.env.keys, &lane)?)),
+            None => Ok(None),
+        }
+    }
+
+    fn lane_named(&self, id: &str, name: &str) -> Option<Lane> {
+        let lane = self.env.lanes.lane_for_account(id)?;
+        (lane.name == name).then_some(lane)
+    }
+
+    pub fn seat_token(
+        &self,
+        id: &str,
+        seat: &LoginSeat,
+    ) -> Result<Option<UsageToken>, AccountError> {
+        if !valid_id(id) {
+            return Err(err("That isn't an account id."));
+        }
+        let _state = self.lock();
+        let login = self.login_in(id, seat)?.flatten();
+        let secret = login
+            .filter(|oauth| !is_expired(oauth, self.now()))
+            .as_ref()
+            .and_then(access_token);
+        Ok(secret.map(UsageToken::in_seat))
+    }
+
+    pub fn whose(&self, id: &str, token: &Secret) -> SeatLogin {
+        let mut state = self.lock();
+        self.whose_locked(&mut state, id, token)
+    }
+
+    fn whose_locked(&self, state: &mut State, id: &str, token: &Secret) -> SeatLogin {
+        let key = token_key(token);
+        let owner = match state.proven.get(&key) {
+            Some(owner) => owner.clone(),
+            None => {
+                let Some(owner) = self.profile(token).as_ref().and_then(Owner::of) else {
+                    return SeatLogin::Unknown;
+                };
+                state.proven.insert(key, owner.clone());
+                owner
+            }
+        };
+        if owner.id == id {
+            return SeatLogin::Own;
+        }
+        SeatLogin::Other {
+            got: owner.email,
+            wanted: self.email_of(id),
+        }
     }
 
     fn keep_proven(&self, id: &str, oauth: Login) -> Result<(), AccountError> {

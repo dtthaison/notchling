@@ -11,7 +11,7 @@ pub use crate::providers::SwitchWhy;
 pub use lanes_side::MoveAllAccounts;
 pub use signin_again::{LoginSeat, SeatLogin, SignInError};
 pub use swap::{lane_heir, LaneMove, LaneSwap, Switched};
-pub use tokens::Renewal;
+pub use tokens::{Renewal, UsageToken};
 
 use crate::accounts::http::{HttpClient, HttpRequest, PROFILE_URL};
 use crate::accounts::json_splice::set_top_level;
@@ -95,11 +95,34 @@ pub struct ClaudeEnv {
     pub history: Arc<dyn AccountSwitches>,
 }
 
+type TokenKey = [u8; 32];
+
+fn token_key(token: &Secret) -> TokenKey {
+    Sha256::digest(token.expose().as_bytes()).into()
+}
+
+#[derive(Clone)]
+struct Owner {
+    id: String,
+    email: String,
+}
+
+impl Owner {
+    fn of(profile: &Login) -> Option<Owner> {
+        let account = profile.object("account").unwrap_or_default();
+        Some(Owner {
+            id: account_id_from_profile(profile)?,
+            email: account.str("email").unwrap_or("Unknown").to_string(),
+        })
+    }
+}
+
 #[derive(Default)]
 struct State {
     active: Option<String>,
     logged: Option<String>,
-    known: HashMap<[u8; 32], String>,
+    known: HashMap<TokenKey, String>,
+    proven: HashMap<TokenKey, Owner>,
 }
 
 pub struct ClaudeAccounts {
@@ -297,12 +320,16 @@ impl ClaudeAccounts {
             return Ok(());
         };
         let config = config::oauth_account(&self.env.config_file);
-        let key: [u8; 32] = Sha256::digest(access.expose().as_bytes()).into();
-        let mut id = state.known.get(&key).cloned();
+        let key = token_key(&access);
+        let proven = state.proven.get(&key).map(|owner| owner.id.clone());
+        let mut id = proven.or_else(|| state.known.get(&key).cloned());
         let mut profile = None;
         if id.is_none() && !is_expired(&oauth, self.now()) {
             profile = self.profile(&access);
-            id = profile.as_ref().and_then(account_id_from_profile);
+            if let Some(owner) = profile.as_ref().and_then(Owner::of) {
+                id = Some(owner.id.clone());
+                state.proven.insert(key, owner);
+            }
         }
         if id.is_none() {
             id = config.as_ref().and_then(account_id_from_config);

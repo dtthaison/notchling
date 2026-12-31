@@ -54,12 +54,18 @@ fn limits(r: &Rig) -> ClaudeLimits {
 fn a_login_claude_code_renewed_reads_at_once_with_its_used_up_week() {
     let r = rig("desk-renewed");
     let limits = limits(&r);
-    assert_eq!(limits.read_login(ID2, LoginSeat::Lane), Check::Expired);
+    assert_eq!(
+        limits.read_login(ID2, &LoginSeat::Lane("two".into())),
+        Check::Expired
+    );
     r.chain.put(&r.service, "me", FRESH);
     r.http.answer(USAGE_URL, 200, USAGE);
     r.http
         .answer(PROFILE_URL, 200, &profile(ID2, "two@example.com"));
-    assert_eq!(limits.read_login(ID2, LoginSeat::Lane), Check::Good);
+    assert_eq!(
+        limits.read_login(ID2, &LoginSeat::Lane("two".into())),
+        Check::Good
+    );
     let used = limits.usage(ID2).unwrap();
     assert_eq!(used.week.map(|w| w.percent), Some(100.0));
     assert!(r.w.ops.store().saved_list().iter().all(|a| !a.needs_login));
@@ -71,7 +77,7 @@ fn a_read_with_no_answer_says_nothing_about_the_login() {
     let r = rig("desk-offline");
     r.chain.put(&r.service, "me", FRESH);
     assert!(matches!(
-        limits(&r).read_login(ID2, LoginSeat::Lane),
+        limits(&r).read_login(ID2, &LoginSeat::Lane("two".into())),
         Check::Unreadable(_)
     ));
 }
@@ -80,14 +86,17 @@ fn a_read_with_no_answer_says_nothing_about_the_login() {
 fn a_busy_answer_after_an_expired_read_does_not_say_expired() {
     let r = rig("desk-busy-answer");
     let limits = limits(&r);
-    assert_eq!(limits.read_login(ID2, LoginSeat::Lane), Check::Expired);
+    assert_eq!(
+        limits.read_login(ID2, &LoginSeat::Lane("two".into())),
+        Check::Expired
+    );
     r.chain.put(&r.service, "me", FRESH);
     for status in [429, 500] {
         r.http.answer(USAGE_URL, status, "{}");
-        let seen = limits.read_login(ID2, LoginSeat::Lane);
+        let seen = limits.read_login(ID2, &LoginSeat::Lane("two".into()));
         assert!(matches!(seen, Check::Unreadable(_)), "{status}: {seen:?}");
     }
-    let seen = limits.read_login(ID2, LoginSeat::Lane);
+    let seen = limits.read_login(ID2, &LoginSeat::Lane("two".into()));
     assert!(matches!(seen, Check::Unreadable(_)), "no answer: {seen:?}");
 }
 
@@ -99,7 +108,7 @@ fn another_accounts_login_in_the_lane_is_named_and_never_good() {
     r.http.answer(USAGE_URL, 200, USAGE);
     r.http
         .answer(PROFILE_URL, 200, &profile(ID1, "one@example.com"));
-    let Check::NotHere(why) = limits.read_login(ID2, LoginSeat::Lane) else {
+    let Check::NotHere(why) = limits.read_login(ID2, &LoginSeat::Lane("two".into())) else {
         panic!("another account's login passed");
     };
     assert_eq!(
@@ -117,7 +126,7 @@ fn a_login_whose_account_nobody_can_name_is_not_good() {
     let r = rig("desk-nameless");
     r.chain.put(&r.service, "me", FRESH);
     r.http.answer(USAGE_URL, 200, USAGE);
-    let seen = limits(&r).read_login(ID2, LoginSeat::Lane);
+    let seen = limits(&r).read_login(ID2, &LoginSeat::Lane("two".into()));
     assert!(matches!(seen, Check::Unreadable(_)), "{seen:?}");
 }
 
@@ -125,7 +134,7 @@ fn a_login_whose_account_nobody_can_name_is_not_good() {
 fn an_account_that_left_its_lane_meanwhile_is_not_here() {
     let r = rig("desk-moved");
     std::fs::write(r.w.d.0.join("data/lanes.json"), "[]").unwrap();
-    let seen = limits(&r).read_login(ID2, LoginSeat::Lane);
+    let seen = limits(&r).read_login(ID2, &LoginSeat::Lane("two".into()));
     assert!(matches!(seen, Check::NotHere(_)), "{seen:?}");
 }
 

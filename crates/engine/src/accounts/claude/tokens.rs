@@ -15,8 +15,30 @@ pub enum Renewal {
     Live,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsageToken {
+    pub secret: Secret,
+    pub in_seat: bool,
+}
+
+impl UsageToken {
+    pub(super) fn in_seat(secret: Secret) -> UsageToken {
+        UsageToken {
+            secret,
+            in_seat: true,
+        }
+    }
+
+    fn saved(secret: Secret) -> UsageToken {
+        UsageToken {
+            secret,
+            in_seat: false,
+        }
+    }
+}
+
 impl ClaudeAccounts {
-    pub fn usage_token(&self, id: &str) -> Result<Option<Secret>, AccountError> {
+    pub fn usage_token(&self, id: &str) -> Result<Option<UsageToken>, AccountError> {
         let mut state = self.lock();
         let mut list = self.saved_list();
         let token = self.token_locked(&mut state, &mut list, id)?;
@@ -46,22 +68,27 @@ impl ClaudeAccounts {
         state: &mut State,
         list: &mut [ClaudeAccount],
         id: &str,
-    ) -> Result<Option<Secret>, AccountError> {
+    ) -> Result<Option<UsageToken>, AccountError> {
         let now = self.now();
         let usable = |oauth: Option<Login>| {
             oauth
                 .filter(|o| !is_expired(o, now))
                 .as_ref()
                 .and_then(access_token)
+                .map(UsageToken::in_seat)
         };
+        let lane = self.env.lanes.lane_for_account(id);
         if state.active.as_deref() == Some(id) {
             let live = self
                 .env
                 .keys
                 .read_json(super::LIVE_SERVICE, &self.env.keys.user)?;
-            return Ok(usable(live.and_then(|l| l.object("claudeAiOauth"))));
+            let token = usable(live.and_then(|l| l.object("claudeAiOauth")));
+            if token.is_some() || lane.is_none() {
+                return Ok(token);
+            }
         }
-        if let Some(lane) = self.env.lanes.lane_for_account(id) {
+        if let Some(lane) = lane {
             return Ok(usable(self.env.lanes.login(&self.env.keys, &lane)?));
         }
         let saved = match self.env.keys.read_json(SAVED_SERVICE, id) {
@@ -80,7 +107,7 @@ impl ClaudeAccounts {
             return Ok(None);
         };
         if !is_expired(&oauth, now) {
-            return Ok(access_token(&oauth));
+            return Ok(access_token(&oauth).map(UsageToken::saved));
         }
         let renewal = self.renew_saved(state, id, saved)?;
         match renewal {
@@ -106,7 +133,8 @@ impl ClaudeAccounts {
             .saved_login(id)?
             .and_then(|s| s.object("claudeAiOauth"))
             .as_ref()
-            .and_then(access_token))
+            .and_then(access_token)
+            .map(UsageToken::saved))
     }
 
     pub(super) fn live_somewhere(&self, state: &State, id: &str) -> bool {

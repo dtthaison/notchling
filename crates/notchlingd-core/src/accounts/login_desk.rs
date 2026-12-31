@@ -29,7 +29,7 @@ pub(crate) fn how_it_ended(ended: &Value) -> SignedIn {
 
 impl LoginDesk for LiveDesk {
     fn check(&self, place: &Place) -> Check {
-        self.limits.read_login(&place.account, place.seat())
+        self.limits.read_login(&place.account, &place.seat())
     }
 
     fn changed(&self) {
