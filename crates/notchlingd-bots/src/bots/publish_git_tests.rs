@@ -96,6 +96,10 @@ impl World {
     }
 
     fn push(&self, branch: &str, sha: &str) -> Result<(), Failure> {
+        self.push_over(branch, sha, &[])
+    }
+
+    fn push_over(&self, branch: &str, sha: &str, own: &[String]) -> Result<(), Failure> {
         let scratch = Scratch::at(self.dir.path(), self.remote(), "file", "sha1")?;
         scratch.with_objects(&self.clone_path())?;
         let head = Head {
@@ -103,6 +107,7 @@ impl World {
             branch,
             base: &self.base,
             sha,
+            own,
         };
         scratch.push(&head, &self.token, &|| Ok(()))
     }
@@ -262,6 +267,50 @@ fn a_moved_remote_branch_is_refused_and_left_alone() {
 }
 
 #[test]
+fn a_second_push_replaces_only_a_commit_the_bot_pushed_itself() {
+    let w = world("b.txt");
+    w.push(BRANCH, &w.head).expect("first");
+    let clone = w.clone_path();
+    let tree = git(&clone, &["rev-parse", &format!("{}^{{tree}}", w.head)]);
+    let next =
+        |parent: &str, said: &str| git(&clone, &["commit-tree", &tree, "-p", parent, "-m", said]);
+    let second = next(&w.head, "second");
+    assert_eq!(
+        w.push(BRANCH, &second),
+        Err(Failure::Refused("branch_moved"))
+    );
+    w.push_over(BRANCH, &second, std::slice::from_ref(&w.head))
+        .expect("over its own commit");
+    assert_eq!(w.remote_refs(), format!("refs/heads/{BRANCH} {second}"));
+
+    let theirs = next(&second, "by hand");
+    let spec = format!("{theirs}:refs/heads/{BRANCH}");
+    git(&clone, &["push", "-q", &w.remote(), &spec]);
+    let third = next(&second, "third");
+    assert_eq!(
+        w.push_over(BRANCH, &third, &[w.head.clone(), second]),
+        Err(Failure::Refused("branch_moved"))
+    );
+    assert_eq!(w.remote_refs(), format!("refs/heads/{BRANCH} {theirs}"));
+}
+
+#[test]
+fn a_remote_that_does_not_answer_is_told_apart_from_a_refused_push() {
+    let w = world("b.txt");
+    let remote = w.dir.path().join("remote.git");
+    fs::create_dir_all(remote.join("hooks")).expect("hooks");
+    let hook = remote.join("hooks/pre-receive");
+    fs::write(&hook, "#!/bin/sh\nexit 1\n").expect("hook");
+    git(&remote, &["config", "core.hooksPath", "hooks"]);
+    let mut mode = fs::metadata(&hook).expect("hook").permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut mode, 0o755);
+    fs::set_permissions(&hook, mode).expect("mode");
+    assert_eq!(w.push(BRANCH, &w.head), Err(Failure::Failed("publish_git")));
+    fs::rename(&remote, w.dir.path().join("away.git")).expect("moved");
+    assert_eq!(w.push(BRANCH, &w.head), Err(Failure::Failed("git_offline")));
+}
+
+#[test]
 fn a_change_under_github_is_refused_before_anything_is_sent() {
     for path in [
         ".github/workflows/ci.yml",
@@ -359,6 +408,7 @@ fn an_unchecked_or_unrelated_sha_is_refused() {
         branch: BRANCH,
         base: &w.head,
         sha: &w.base,
+        own: &[],
     };
     assert_eq!(
         scratch.inspect(&head),

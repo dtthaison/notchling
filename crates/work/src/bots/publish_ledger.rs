@@ -24,6 +24,12 @@ pub struct ResultRef {
     pub url: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pushed {
+    pub all: Vec<String>,
+    pub last: Option<String>,
+}
+
 #[derive(Clone, Copy)]
 pub struct Scope<'a> {
     pub organization: &'a str,
@@ -134,6 +140,32 @@ impl BotStore {
             read,
         )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn pushed(
+        &self,
+        organization: &str,
+        item: &str,
+        target: &str,
+    ) -> Result<Pushed, StoreError> {
+        let db = self.lock();
+        let mut stmt = db.prepare(
+            "SELECT sha, state FROM bot_publishes
+             WHERE organization=?1 AND item=?2 AND action='push' AND target=?3 AND sha IS NOT NULL
+             ORDER BY created_ms DESC, rowid DESC",
+        )?;
+        let rows = stmt.query_map(params![organization, item, target], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut found = Pushed::default();
+        for row in rows {
+            let (sha, state) = row?;
+            if found.last.is_none() && state == "done" {
+                found.last = Some(sha.clone());
+            }
+            found.all.push(sha);
+        }
+        Ok(found)
     }
 
     pub fn filed_issue(

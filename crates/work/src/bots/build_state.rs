@@ -1,7 +1,8 @@
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 use super::build_caps::Load;
-use super::store::{BotStore, StoreError};
+use super::machine::{Detail, Event, State};
+use super::store::{Actor, BotStore, StoreError};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BuildState {
@@ -30,9 +31,11 @@ impl BotStore {
     pub fn build_attempts(&self, item: &str) -> Result<super::plan_runs::Attempts, StoreError> {
         let prefix = format!("{BUILD_PREFIX}{item}:");
         let (ended, failed): (i64, Option<i64>) = self.lock().query_row(
-            "SELECT COUNT(*), SUM(outcome = 'failed') FROM bot_runs
+            "SELECT COUNT(*), SUM(outcome = 'failed' AND started_ms >= COALESCE(
+                 (SELECT MAX(at_ms) FROM work_events WHERE item = ?2 AND to_state = 'queued'), 0))
+             FROM bot_runs
              WHERE substr(idem_key, 1, length(?1)) = ?1 AND ended_ms IS NOT NULL",
-            params![prefix],
+            params![prefix, item],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         Ok(super::plan_runs::Attempts {
@@ -98,6 +101,66 @@ impl BotStore {
             ],
         )?;
         Ok(())
+    }
+
+    pub fn times_queued_again(&self, item: &str) -> Result<u32, StoreError> {
+        Ok(self.lock().query_row(
+            "SELECT COUNT(*) FROM work_events
+             WHERE item = ?1 AND from_state = 'stuck' AND to_state = 'queued'",
+            params![item],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn branch_taken(&self, branch: &str, item: &str) -> Result<bool, StoreError> {
+        Ok(self.lock().query_row(
+            "SELECT EXISTS(SELECT 1 FROM work_items WHERE branch = ?1 AND id <> ?2)",
+            params![branch, item],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn queue_again(
+        &self,
+        id: &str,
+        pinned: &str,
+        now: i64,
+        run: Option<&str>,
+        actor: &Actor,
+    ) -> Result<bool, StoreError> {
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let kept: Option<(Option<String>, bool)> = tx
+            .query_row(
+                "SELECT park_step, branch IS NOT NULL FROM work_items
+                 WHERE id = ?1 AND state = 'stuck' AND pinned_sha = ?2
+                   AND spec IS NOT NULL AND worktree IS NOT NULL",
+                params![id, pinned],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((step, branched)) = kept else {
+            return Ok(false);
+        };
+        let step = step.as_deref().and_then(Detail::parse);
+        if step.is_none() && !branched {
+            return Ok(false);
+        }
+        let mut events = vec![Event::QueuedLabel, Event::PlanKept];
+        if step.is_some_and(|s| s.fits(State::Review)) {
+            events.push(Event::BuildPassed);
+        }
+        events.extend(step.map(Event::Step));
+        for event in events {
+            Self::apply_in(&tx, id, event, now, run, actor)?;
+        }
+        tx.execute(
+            "UPDATE work_items SET writer_runs = 0, step_ups = 0, fix_rounds = 0,
+                 review_rounds = 0, ci_rounds = 0, check_ms = 0 WHERE id = ?1",
+            params![id],
+        )?;
+        tx.commit()?;
+        Ok(true)
     }
 
     pub fn build_load(&self, project: &str, now: i64, day_ms: i64) -> Result<Load, StoreError> {

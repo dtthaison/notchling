@@ -1,4 +1,5 @@
 use crate::bots_publish::{AppIds, Keys};
+use notchling_work::bots::publish::Failure;
 use notchling_work::bots::store::BotStore;
 use notchling_work::github::write::{AppClient, WriteTransport};
 use notchling_work::github::{Error, ReadTokens, Repo};
@@ -11,6 +12,9 @@ use zeroize::Zeroizing;
 const KEEP_FOR: Duration = Duration::from_secs(5 * 60);
 
 type ClientKey = (String, String, String, String);
+
+pub const VAULT_OFF: &str = "the vault is off";
+pub const KEY_HELD: &str = "app key not released";
 
 pub struct AppReadTokens {
     store: Arc<BotStore>,
@@ -78,7 +82,12 @@ impl ReadTokens for AppReadTokens {
             || {
                 self.keys
                     .jwt(&project, "github-read", &full, "read")
-                    .map_err(|_| Error::Unavailable("app key not released"))
+                    .map_err(|failure| {
+                        Error::Unavailable(match failure {
+                            Failure::Refused("vault_off") => VAULT_OFF,
+                            _ => KEY_HELD,
+                        })
+                    })
             },
             || {
                 if self.store.repo_owner(&full).ok().flatten().as_ref()

@@ -8,13 +8,13 @@ use notchling_work::bots::dedupe::item_id;
 use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_work::bots::plan_brief::{brief, BriefInput};
 use notchling_work::bots::plan_reader::{commands_of, fence_tools, Grant};
-use notchling_work::bots::preflight::{self, Preflight, Reason, QUEUED};
+use notchling_work::bots::preflight::{self, Preflight, Reason, QUEUED, STUCK};
 use notchling_work::bots::reports::Report;
 use notchling_work::bots::spec::{Plan as Planned, PlanInput, Spec, Tracked};
 use notchling_work::bots::templates::{self, PLAN_QUEUE_RECIPE, PLAN_RECIPE};
 use notchling_work::bots::worktrees::Worktree;
 use notchling_work::bots::zone::{ZoneSet, ZONES_FILE};
-use notchling_work::bots::{Actor, ItemEvent, State, WorkItem};
+use notchling_work::bots::{Actor, ItemEvent, State, StoreError, WorkItem};
 use notchling_work::github::{Error, GitHub, Page, Repo};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -53,6 +53,23 @@ impl PlanQueue {
         PlanQueue { github }
     }
 
+    fn take_up(
+        &self,
+        ctx: &RunCtx,
+        item: &WorkItem,
+        text_sha: &str,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        let (run, by) = (Some(ctx.run.id.as_str()), Actor::code());
+        if ctx.store.queue_again(&item.id, text_sha, now, run, &by)? {
+            return Ok(true);
+        }
+        let by = by.detail("unqueued");
+        ctx.store
+            .apply_by(&item.id, ItemEvent::Closed, now, run, &by)?;
+        Ok(false)
+    }
+
     fn close_gone(&self, ctx: &RunCtx, repo: &Repo, items: &[WorkItem], queued: &HashSet<u64>) {
         for item in items {
             let Some(number) = item.issue.and_then(|n| u64::try_from(n).ok()) else {
@@ -71,7 +88,8 @@ impl PlanQueue {
             let Ok(Page::Fresh { value, .. }) = self.github.issue(repo, number, None) else {
                 continue;
             };
-            if value.state == "open" && value.has_label(QUEUED) {
+            let kept = value.has_label(QUEUED) || item.state == State::Stuck;
+            if value.state == "open" && kept {
                 continue;
             }
             let _ = ctx.store.apply_by(
@@ -121,8 +139,13 @@ impl Recipe for PlanQueue {
         self.close_gone(&ctx, &repo, &items, &queued);
         let known: HashSet<i64> = items
             .iter()
-            .filter(|i| !i.state.is_terminal())
+            .filter(|i| !i.state.is_terminal() && i.state != State::Stuck)
             .filter_map(|i| i.issue)
+            .collect();
+        let stuck: HashMap<i64, &WorkItem> = items
+            .iter()
+            .filter(|i| i.state == State::Stuck)
+            .filter_map(|i| i.issue.map(|n| (n, i)))
             .collect();
         let mut last_closed: HashMap<i64, i64> = HashMap::new();
         for item in items.iter().filter(|i| i.state.is_terminal()) {
@@ -143,6 +166,10 @@ impl Recipe for PlanQueue {
             }
             let number = i64::try_from(issue.number).ok();
             if number.is_some_and(|n| known.contains(&n)) {
+                continue;
+            }
+            let stuck = number.and_then(|n| stuck.get(&n).copied());
+            if stuck.is_some() && issue.has_label(STUCK) {
                 continue;
             }
             let filed = |n: u64| {
@@ -176,6 +203,22 @@ impl Recipe for PlanQueue {
                         continue;
                     }
                     let now = ctx.clock.now_ms();
+                    if let Some(item) = stuck {
+                        if labeled_ms <= item.since {
+                            continue;
+                        }
+                        match self.take_up(&ctx, item, &checked.sha256, now) {
+                            Ok(true) => {
+                                made += 1;
+                                continue;
+                            }
+                            Ok(false) => {}
+                            Err(_) => {
+                                failed = true;
+                                continue;
+                            }
+                        }
+                    }
                     let key = format!("issue:{}", issue.number);
                     let id = item_id(&project, &key, now);
                     let mut item = WorkItem::new(

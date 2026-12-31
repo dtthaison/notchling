@@ -77,7 +77,7 @@ fn key_failure(error: &ApiError) -> Failure {
         .and_then(Value::as_str)
     {
         Some("switch_off") => Failure::Refused("vault_off"),
-        Some("expired" | "cancelled" | "no_app") => Failure::Refused("key_not_released"),
+        Some("expired" | "cancelled" | "no_app" | "busy") => Failure::Refused("key_not_released"),
         _ => Failure::Failed("key_unavailable"),
     }
 }
@@ -191,9 +191,16 @@ impl RealPublish {
                 before: None,
             })
             .map_err(|_| Failure::Failed("publish_ledger"))?;
-        rows.into_iter()
+        let draft = rows
+            .into_iter()
             .find(|r| r.action == "draft_pr" && r.state == "done" && r.number == Some(pull))
-            .and_then(|r| r.sha)
+            .ok_or(Failure::Refused("no_draft_pr"))?;
+        let item = &request.item;
+        self.store
+            .pushed(&item.organization, &item.item, &draft.target)
+            .map_err(|_| Failure::Failed("publish_ledger"))?
+            .last
+            .or(draft.sha)
             .ok_or(Failure::Refused("no_draft_pr"))
     }
 
@@ -292,6 +299,7 @@ impl RealPublish {
                 branch: &branch,
                 base: &base,
                 sha: &sha,
+                own: &[],
             }),
         )?;
         Ok(ProbePush { branch, base, sha })

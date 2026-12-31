@@ -17,6 +17,24 @@ pub mod words {
             BUILD_PARKED_DETAIL.get()
         }
 
+        pub const BUILD_PARKED_VAULT: Text = Text(0x84b32c05);
+
+        pub fn build_parked_vault() -> &'static str {
+            BUILD_PARKED_VAULT.get()
+        }
+
+        pub const BUILD_PARKED_NETWORK: Text = Text(0xf8635c2b);
+
+        pub fn build_parked_network() -> &'static str {
+            BUILD_PARKED_NETWORK.get()
+        }
+
+        pub const BUILD_PARKED_NO_MACHINE: Text = Text(0x436e698c);
+
+        pub fn build_parked_no_machine() -> &'static str {
+            BUILD_PARKED_NO_MACHINE.get()
+        }
+
         pub fn build_stuck_title(project: &str) -> String {
             crate::format(Text(0x5896c310), &[Arg::Str(project)])
         }
@@ -79,8 +97,11 @@ pub(super) const MODULE: Module = Module {
     words: &[
         ("bots-build-parked-title", Body::Parts(&[Part::Lit("The Builder paused an item in "), Part::Str(0)])),
         ("bots-build-parked-detail", Body::Plain("A usage limit is reached. It goes on by itself when the limit resets.")),
+        ("bots-build-parked-vault", Body::Plain("It needs its GitHub key. Turn on the Secret Vault and allow the key. It tries again by itself.")),
+        ("bots-build-parked-network", Body::Plain("GitHub cannot be reached now. It tries again by itself every few minutes.")),
+        ("bots-build-parked-no-machine", Body::Plain("No machine could run its checks. It tries again by itself.")),
         ("bots-build-stuck-title", Body::Parts(&[Part::Lit("The Builder is stuck on an item in "), Part::Str(0)])),
-        ("bots-build-stuck-detail", Body::Plain("Two fixes and one step up did not make the checks pass. Open the item in Bots, read what failed and retry it.")),
+        ("bots-build-stuck-detail", Body::Plain("It could not finish after its tries. Read in Bots what failed. To try again, take the label notchling:stuck off the issue, then remove and add notchling:queued.")),
         ("bots-build-waiting-title", Body::Parts(&[Part::Lit("The Builder needs you on an item in "), Part::Str(0)])),
         ("bots-build-waiting-too-big", Body::Plain("The change is over 400 lines or 15 files. Split the plan.")),
         ("bots-build-waiting-protected", Body::Plain("The change touches a path that needs your review. Check the plan.")),

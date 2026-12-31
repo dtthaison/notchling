@@ -6,10 +6,16 @@
 bots-build-parked-title = The Builder paused an item in { $project }
 # The line under that title: why it paused and when it goes on.
 bots-build-parked-detail = A usage limit is reached. It goes on by itself when the limit resets.
+# The line under that title when the Secret Vault is off or did not give the key for GitHub.
+bots-build-parked-vault = It needs its GitHub key. Turn on the Secret Vault and allow the key. It tries again by itself.
+# The line under that title when GitHub cannot be reached or refuses more requests for now.
+bots-build-parked-network = GitHub cannot be reached now. It tries again by itself every few minutes.
+# The line under that title when no machine could run the checks.
+bots-build-parked-no-machine = No machine could run its checks. It tries again by itself.
 # Title of an Inbox notice: the Builder gave up on an item after its fix rounds. $project is the project's name.
 bots-build-stuck-title = The Builder is stuck on an item in { $project }
 # The line under that title: what to do.
-bots-build-stuck-detail = Two fixes and one step up did not make the checks pass. Open the item in Bots, read what failed and retry it.
+bots-build-stuck-detail = It could not finish after its tries. Read in Bots what failed. To try again, take the label notchling:stuck off the issue, then remove and add notchling:queued.
 # Title of an Inbox notice: a Builder item needs a decision. $project is the project's name.
 bots-build-waiting-title = The Builder needs you on an item in { $project }
 # The line under that title when the pull request is too big for one change.

@@ -21,6 +21,10 @@ fn failed() -> Failure {
     Failure::Failed("publish_git")
 }
 
+fn unreached() -> Failure {
+    Failure::Failed("git_offline")
+}
+
 fn objects_bad() -> Failure {
     Failure::Refused("publish_objects")
 }
@@ -270,7 +274,7 @@ impl Scratch {
     }
 
     pub fn fetch_base(&self, base: &str, token: &Token) -> Result<String, Failure> {
-        run(self.fetch_command(base, token)?, GIT_TIMEOUT)?;
+        run(self.fetch_command(base, token)?, GIT_TIMEOUT).map_err(|_| unreached())?;
         self.local_sha(&["rev-parse", "--verify", "refs/heads/probe-base^{commit}"])
     }
 
@@ -333,11 +337,13 @@ impl Scratch {
     }
 
     fn remote_sha(&self, reference: &str, token: &Token) -> Result<Option<String>, Failure> {
-        let value = self.run(
-            &["ls-remote", "--refs", &self.remote, reference],
-            Some(token),
-            LOCAL_TIMEOUT,
-        )?;
+        let value = self
+            .run(
+                &["ls-remote", "--refs", &self.remote, reference],
+                Some(token),
+                LOCAL_TIMEOUT,
+            )
+            .map_err(|_| unreached())?;
         if value.is_empty() {
             return Ok(None);
         }
@@ -363,13 +369,17 @@ impl Push for Scratch {
         self.inspect(head)?;
         let reference = format!("refs/heads/{}", head.branch);
         gate()?;
-        match self.remote_sha(&reference, token)?.as_deref() {
+        let was = self.remote_sha(&reference, token)?;
+        match was.as_deref() {
             Some(sha) if sha == head.sha => return Ok(()),
-            Some(_) => return Err(Failure::Refused("branch_moved")),
-            None => {}
+            Some(sha) if !head.own.iter().any(|own| own == sha) => {
+                return Err(Failure::Refused("branch_moved"));
+            }
+            _ => {}
         }
         gate()?;
-        let lease = format!("--force-with-lease={reference}:");
+        let expected = was.as_deref().unwrap_or_default();
+        let lease = format!("--force-with-lease={reference}:{expected}");
         let spec = format!("{}:{reference}", head.sha);
         if self
             .run(
@@ -382,10 +392,11 @@ impl Push for Scratch {
             return Ok(());
         }
         gate()?;
-        match self.remote_sha(&reference, token)?.as_deref() {
+        let now = self.remote_sha(&reference, token)?;
+        match now.as_deref() {
             Some(sha) if sha == head.sha => Ok(()),
-            Some(_) => Err(Failure::Refused("branch_moved")),
-            None => Err(failed()),
+            Some(_) if now != was => Err(Failure::Refused("branch_moved")),
+            _ => Err(failed()),
         }
     }
 }

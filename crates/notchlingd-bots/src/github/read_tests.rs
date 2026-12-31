@@ -1,6 +1,5 @@
 use super::*;
 use crate::github_app_wiring::AppRef;
-use notchling_work::bots::publish::Failure;
 use notchling_work::bots::review_state::ProjectRepo;
 use notchling_work::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -8,11 +7,15 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 struct FakeKeys {
     asked: AtomicU32,
     refuse: AtomicBool,
+    off: AtomicBool,
 }
 
 impl Keys for FakeKeys {
     fn jwt(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Zeroizing<String>, Failure> {
         self.asked.fetch_add(1, Ordering::SeqCst);
+        if self.off.load(Ordering::SeqCst) {
+            return Err(Failure::Refused("vault_off"));
+        }
         if self.refuse.load(Ordering::SeqCst) {
             return Err(Failure::Refused("key_denied"));
         }
@@ -40,6 +43,7 @@ fn rig() -> Rig {
     let keys = Arc::new(FakeKeys {
         asked: AtomicU32::new(0),
         refuse: AtomicBool::new(false),
+        off: AtomicBool::new(false),
     });
     let app_ids: AppIds = Arc::new(|project| {
         (project == "p").then(|| AppRef {
@@ -85,6 +89,10 @@ fn a_key_the_vault_does_not_release_stops_the_read() {
     let got = rig.tokens.token(&repo("owner/name")).unwrap();
     assert_eq!(got, Err(Error::Unavailable("app key not released")));
     assert_eq!(rig.write.mints(), 0);
+
+    rig.keys.off.store(true, Ordering::SeqCst);
+    let got = rig.tokens.token(&repo("owner/name")).unwrap();
+    assert_eq!(got, Err(Error::Unavailable("the vault is off")));
 }
 
 #[test]

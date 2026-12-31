@@ -224,6 +224,8 @@ fn key_failures_map_to_plain_reasons() {
     assert_eq!(key_failure(&off), Failure::Refused("vault_off"));
     let gone = ApiError::new(ErrorCode::Forbidden, "x").with_reason("expired");
     assert_eq!(key_failure(&gone), Failure::Refused("key_not_released"));
+    let busy = ApiError::new(ErrorCode::Forbidden, "x").with_reason("busy");
+    assert_eq!(key_failure(&busy), Failure::Refused("key_not_released"));
     let other = ApiError::new(ErrorCode::Internal, "x");
     assert_eq!(key_failure(&other), Failure::Failed("key_unavailable"));
 }

@@ -1,0 +1,79 @@
+use super::{Flow, Next, CUT_RUNS_GIVEN_BACK};
+use crate::bots_build_budget::park;
+use crate::bots_build_notices::{BuildNotices, NoBuildNotices};
+use crate::bots_build_outside::outside;
+use crate::bots_recipe::RecipeOutcome;
+use notchling_work::bots::publish::Failure;
+use notchling_work::bots::WorkItem;
+
+const MOST_BRANCHES: u32 = 99;
+
+impl Flow {
+    pub(super) fn not_done(&mut self, reason: &str) -> Next {
+        if reason == Failure::Busy.reason() || reason == "switch_off" {
+            return Next::Done(RecipeOutcome::Pass);
+        }
+        let Some(cause) = outside(reason) else {
+            return Next::Done(self.ctx.failed(reason));
+        };
+        self.ctx.keep_reason(reason);
+        let Some(item) = self.item() else {
+            return Next::Done(RecipeOutcome::Failed);
+        };
+        let known = self.waits.as_deref() == Some(cause.detail.as_str());
+        let notices: &dyn BuildNotices = if known {
+            &NoBuildNotices
+        } else {
+            &*self.parts.notices
+        };
+        let until = self.ctx.clock.now_ms() + cause.wait_ms;
+        if !park(&self.ctx, &item, cause.detail, until, notices) {
+            return Next::Done(RecipeOutcome::Failed);
+        }
+        if !known {
+            self.waits = Some(cause.detail.as_str().to_string());
+            self.save_resume();
+        }
+        Next::Done(RecipeOutcome::Pass)
+    }
+
+    pub(super) fn take_back_a_cut_run(&mut self) {
+        let Some(step_up) = self.writing.take() else {
+            return;
+        };
+        if self.cut < CUT_RUNS_GIVEN_BACK {
+            self.cut += 1;
+            self.give_back(step_up);
+        } else {
+            self.save_resume();
+        }
+    }
+
+    pub(super) fn give_back(&mut self, step_up: bool) {
+        if step_up {
+            self.bs.step_ups = self.bs.step_ups.saturating_sub(1);
+        } else {
+            self.bs.writer_runs = self.bs.writer_runs.saturating_sub(1);
+        }
+        self.save();
+    }
+
+    pub(super) fn own_branch(&self, item: &WorkItem, wanted: String) -> String {
+        if let Some(branch) = &self.bs.branch {
+            return branch.clone();
+        }
+        let taken = |branch: &str| {
+            self.ctx
+                .store
+                .branch_taken(branch, &item.id)
+                .unwrap_or(false)
+        };
+        if !taken(&wanted) {
+            return wanted;
+        }
+        (2..=MOST_BRANCHES)
+            .map(|n| format!("{wanted}-{n}"))
+            .find(|branch| !taken(branch))
+            .unwrap_or(wanted)
+    }
+}

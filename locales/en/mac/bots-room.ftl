@@ -135,10 +135,10 @@ bots-room-parked-budget = the budget for the week is used
 bots-room-parked-wip = too many items run at once
 # Why an item is parked: no machine can run its checks.
 bots-room-parked-no-machine = no machine can run its checks
-# Why an item is parked: the vault is off.
-bots-room-parked-vault-off = the vault is off
-# Why an item is parked: the checks need a network that is not there.
-bots-room-parked-needs-network = the checks need the network
+# Why an item is parked: the vault is off, or the key for GitHub was not allowed yet.
+bots-room-parked-vault-off = the vault is off or its key is not allowed yet
+# Why an item is parked: GitHub or the network cannot be reached now.
+bots-room-parked-needs-network = GitHub cannot be reached now
 # Line for an item that waits for you because CI failed.
 bots-room-wait-ci-red = CI failed after the bot's fixes. Look at the checks, then retry or close the item.
 # Line for an item that waits for you because the change is too big.

@@ -293,6 +293,7 @@ pub enum Event {
     ChildrenDone,
     Refused,
     Park,
+    PlanKept,
 }
 
 impl Event {
@@ -321,6 +322,7 @@ impl Event {
             Event::ChildrenDone => "children_done",
             Event::Refused => "refused",
             Event::Park => "park",
+            Event::PlanKept => "plan_kept",
         }
     }
 }
@@ -350,6 +352,7 @@ pub fn transition(state: State, event: Event) -> Result<State, Refusal> {
             State::Queued
         }
         (State::Queued, Event::Started) => State::Planning,
+        (State::Queued, Event::PlanKept) => State::Building,
         (State::Planning, Event::PlanReady) => State::WaitingForYou(Ask::Plan),
         (State::WaitingForYou(Ask::Plan), Event::PlanApproved) => State::Building,
         (State::Building, Event::BuildPassed) => State::Review,

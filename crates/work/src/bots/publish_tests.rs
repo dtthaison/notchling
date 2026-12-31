@@ -449,6 +449,7 @@ fn head() -> Head<'static> {
         branch: BRANCH,
         base: BASE,
         sha: HEAD,
+        own: &[],
     }
 }
 
@@ -478,6 +479,7 @@ fn a_push_runs_once_and_only_for_an_agent_branch() {
         branch: BRANCH,
         base: BASE,
         sha: HEAD,
+        own: &[],
     };
     rig.run(None, Action::Push(Head { ..head }))
         .expect("pushed");
@@ -488,6 +490,7 @@ fn a_push_runs_once_and_only_for_an_agent_branch() {
             branch: BRANCH,
             base: BASE,
             sha: HEAD,
+            own: &[],
         }),
     )
     .expect("done key");
@@ -514,6 +517,7 @@ fn a_push_runs_once_and_only_for_an_agent_branch() {
                     branch: bad,
                     base: BASE,
                     sha: HEAD,
+                    own: &[],
                 }),
             )
             .expect_err("refused");
@@ -538,6 +542,7 @@ fn a_push_that_failed_runs_again_under_the_same_key() {
             branch: BRANCH,
             base: BASE,
             sha: HEAD,
+            own: &[],
         })
     };
     rig.git

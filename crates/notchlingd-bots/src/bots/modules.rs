@@ -24,6 +24,8 @@ pub mod bots_build_gates;
 pub mod bots_build_grant;
 #[path = "build_notices.rs"]
 pub mod bots_build_notices;
+#[path = "build_outside.rs"]
+pub mod bots_build_outside;
 #[path = "build_ports.rs"]
 pub mod bots_build_ports;
 #[path = "build_reads.rs"]

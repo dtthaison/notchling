@@ -1,9 +1,12 @@
+use crate::bots_build_outside::unread;
 use crate::bots_build_ports::BuildFailure;
 use crate::bots_recipe::CancelToken;
 use notchling_work::github::{GitHub, Page, Repo};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+pub const GREEN_READS: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ci {
@@ -22,7 +25,7 @@ impl CiRead for GithubCi {
     fn ci(&self, repo: &str, sha: &str) -> Result<Ci, BuildFailure> {
         let repo = Repo::parse(repo).map_err(|_| BuildFailure { reason: "repo" })?;
         match self.0.check_runs(&repo, sha, None) {
-            Ok(Page::Fresh { value, .. }) => Ok(if value.all_green() {
+            Ok(Page::Fresh { value, .. }) => Ok(if value.green_besides_approval() {
                 Ci::Green
             } else if value.failed > 0 {
                 Ci::Red(value.failing)
@@ -30,7 +33,9 @@ impl CiRead for GithubCi {
                 Ci::Pending
             }),
             Ok(_) => Ok(Ci::Pending),
-            Err(_) => Err(BuildFailure { reason: "ci_read" }),
+            Err(error) => Err(BuildFailure {
+                reason: unread(&error).unwrap_or("ci_read"),
+            }),
         }
     }
 }
@@ -38,6 +43,7 @@ impl CiRead for GithubCi {
 #[derive(Default)]
 pub struct FakeCi {
     script: Mutex<VecDeque<Result<Ci, BuildFailure>>>,
+    green: Mutex<bool>,
     asked: Mutex<Vec<String>>,
 }
 
@@ -64,13 +70,21 @@ impl CiRead for FakeCi {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(sha.to_string());
-        self.script
+        let next = self
+            .script
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .pop_front()
-            .unwrap_or(Err(BuildFailure {
+            .pop_front();
+        let mut green = self.green.lock().unwrap_or_else(|e| e.into_inner());
+        let reply = match next {
+            Some(reply) => reply,
+            None if *green => Ok(Ci::Green),
+            None => Err(BuildFailure {
                 reason: "unscripted",
-            }))
+            }),
+        };
+        *green = reply == Ok(Ci::Green);
+        reply
     }
 }
 
@@ -80,7 +94,7 @@ pub enum CiWait {
     Red(Vec<String>),
     Timeout,
     Cancelled,
-    Failed,
+    Unread(&'static str),
 }
 
 pub fn wait_ci(
@@ -92,20 +106,38 @@ pub fn wait_ci(
     limit: Duration,
 ) -> CiWait {
     let deadline = Instant::now() + limit;
+    let mut greens = 0;
     loop {
         if cancel.is_cancelled() {
             return CiWait::Cancelled;
         }
+        let mut late = CiWait::Timeout;
         match read.ci(repo, sha) {
-            Ok(Ci::Green) => return CiWait::Green,
+            Ok(Ci::Green) => greens += 1,
             Ok(Ci::Red(names)) => return CiWait::Red(names),
-            Ok(Ci::Pending) => {}
-            Err(_) => return CiWait::Failed,
+            Ok(Ci::Pending) => greens = 0,
+            Err(failure) => {
+                greens = 0;
+                late = CiWait::Unread(failure.reason);
+                if matches!(failure.reason, "vault_off" | "key_not_released") {
+                    return late;
+                }
+            }
+        }
+        if greens >= GREEN_READS {
+            return CiWait::Green;
         }
         let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return CiWait::Timeout;
+        if greens > 0 {
+            cancel.wait(poll);
+        } else if left.is_zero() {
+            return late;
+        } else {
+            cancel.wait(poll.min(left));
         }
-        cancel.wait(poll.min(left));
     }
 }
+
+#[cfg(test)]
+#[path = "build_ci_tests.rs"]
+mod tests;

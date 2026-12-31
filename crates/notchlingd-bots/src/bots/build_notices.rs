@@ -79,12 +79,21 @@ fn waiting_detail(detail: Detail) -> &'static str {
     }
 }
 
+fn parked_detail(detail: Detail) -> &'static str {
+    match detail {
+        Detail::VaultOff => t::bots::build_parked_vault(),
+        Detail::NeedsNetwork => t::bots::build_parked_network(),
+        Detail::NoMachine => t::bots::build_parked_no_machine(),
+        _ => t::bots::build_parked_detail(),
+    }
+}
+
 pub fn notice_item(item: &WorkItem, what: Told, created_ms: i64) -> Item {
     let id = format!("{BUILD_PREFIX}{}:{}:{}", what.name(), item.id, item.rev);
     let (title, detail) = match what {
-        Told::Parked(_) => (
+        Told::Parked(d) => (
             t::bots::build_parked_title(&item.project),
-            t::bots::build_parked_detail().to_string(),
+            parked_detail(d).to_string(),
         ),
         Told::Stuck => (
             t::bots::build_stuck_title(&item.project),
@@ -120,5 +129,25 @@ pub fn notice_item(item: &WorkItem, what: Told, created_ms: i64) -> Item {
 impl BuildNotices for InboxBuildNotices {
     fn told(&self, item: &WorkItem, what: Told) {
         self.inbox.raise(notice_item(item, what, now_ms()), None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn a_parked_item_says_what_it_waits_for() {
+        let item = WorkItem::new("w", "p", "bug", "t", 1);
+        let said: HashSet<String> = [
+            Detail::Budget,
+            Detail::VaultOff,
+            Detail::NeedsNetwork,
+            Detail::NoMachine,
+        ]
+        .map(|d| notice_item(&item, Told::Parked(d), 1).detail)
+        .into();
+        assert_eq!(said.len(), 4, "{said:?}");
     }
 }

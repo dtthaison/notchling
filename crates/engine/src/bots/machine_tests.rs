@@ -52,7 +52,17 @@ fn all_events() -> Vec<Event> {
         Event::ChildrenDone,
         Event::Refused,
         Event::Park,
+        Event::PlanKept,
     ]
+}
+
+#[test]
+fn only_a_queued_item_goes_on_with_the_plan_it_has() {
+    for state in all_states() {
+        let next = transition(state, Event::PlanKept).ok();
+        let expected = (state == State::Queued).then_some(State::Building);
+        assert_eq!(next, expected, "{state:?}");
+    }
 }
 
 #[test]
@@ -71,6 +81,7 @@ fn legal_transitions() {
         ),
         (State::Stuck, Event::QueuedLabel, State::Queued),
         (State::Queued, Event::Started, State::Planning),
+        (State::Queued, Event::PlanKept, State::Building),
         (
             State::Planning,
             Event::PlanReady,
@@ -181,7 +192,7 @@ fn legal_transitions() {
     assert_eq!(ok, OK_PAIRS);
 }
 
-const OK_PAIRS: usize = 73;
+const OK_PAIRS: usize = 74;
 
 #[test]
 fn split_and_park_refusals() {

@@ -12,7 +12,7 @@ use notchling_work::bots::build_caps::BUILD_RUN_FAILURES;
 use notchling_work::bots::build_state::BuildState;
 use notchling_work::bots::grants;
 use notchling_work::bots::outputs::{sha_of, NewOutput, OutputQuery, OutputStore, Trust};
-use notchling_work::bots::proof::CheckTest;
+use notchling_work::bots::proof::{CheckTest, ProofReview};
 use notchling_work::bots::{Actor, BotStore, Detail, ItemEvent, State, WorkItem};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,6 +23,8 @@ pub const FEATURE_RECIPE: &str = "build_feature";
 pub const DOCS_RECIPE: &str = "build_docs";
 pub use crate::bots_build_reads::{recipe_fits, PROOF_KIND};
 pub const RESUME_KIND: &str = "resume";
+const CUT_RUNS_GIVEN_BACK: u32 = 3;
+const ATTEMPTS_A_ROUND: u32 = 10;
 const PROOF_MIME: &str = "application/json";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +48,16 @@ impl Flavor {
 struct Resume {
     feedback: Vec<String>,
     test: Option<CheckTest>,
+    #[serde(default)]
+    waits: Option<String>,
+    #[serde(default)]
+    writing: Option<bool>,
+    #[serde(default)]
+    cut: u32,
+    #[serde(default)]
+    reviewed: Option<ProofReview>,
+    #[serde(default)]
+    saves: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -187,6 +199,12 @@ pub(crate) struct Flow {
     pub(crate) proof: ProofV1,
     pub(crate) test: Option<CheckTest>,
     pub(crate) feedback: Vec<String>,
+    pub(crate) waits: Option<String>,
+    pub(crate) writing: Option<bool>,
+    pub(crate) cut: u32,
+    pub(crate) reviewed: Option<ProofReview>,
+    pub(crate) saves: u32,
+    pub(crate) round: u32,
     pub(crate) lost: u32,
 }
 
@@ -258,7 +276,8 @@ impl Flow {
             }
         };
         let spec_sha = sha_of(spec_text.as_bytes());
-        let Ok(bs) = ctx.store.build_state(id) else {
+        let (Ok(bs), Ok(round)) = (ctx.store.build_state(id), ctx.store.times_queued_again(id))
+        else {
             return Err(RecipeOutcome::Failed);
         };
         let mut flow = Flow {
@@ -275,6 +294,12 @@ impl Flow {
             proof: empty_proof(id, issue, &spec_sha),
             test: None,
             feedback: Vec::new(),
+            waits: None,
+            writing: None,
+            cut: 0,
+            reviewed: None,
+            saves: 0,
+            round,
             lost: 0,
         };
         if let Some(saved) = flow.load_proof() {
@@ -283,7 +308,13 @@ impl Flow {
         if let Some(saved) = flow.load_resume() {
             flow.feedback = saved.feedback;
             flow.test = saved.test;
+            flow.waits = saved.waits;
+            flow.writing = saved.writing;
+            flow.cut = saved.cut;
+            flow.reviewed = saved.reviewed;
+            flow.saves = saved.saves;
         }
+        flow.take_back_a_cut_run();
         Ok(flow)
     }
 
@@ -342,10 +373,16 @@ impl Flow {
         serde_json::from_slice(&bytes).ok()
     }
 
-    pub(crate) fn save_resume(&self) {
+    pub(crate) fn save_resume(&mut self) {
+        self.saves = self.saves.wrapping_add(1);
         let resume = Resume {
             feedback: self.feedback.clone(),
             test: self.test.clone(),
+            waits: self.waits.clone(),
+            writing: self.writing,
+            cut: self.cut,
+            reviewed: self.reviewed.clone(),
+            saves: self.saves,
         };
         let Ok(bytes) = serde_json::to_vec(&resume) else {
             return;
@@ -380,7 +417,7 @@ impl Flow {
         let _ = self.parts.outputs.put(&self.ctx.store, &new, &bytes);
     }
 
-    pub(crate) fn save(&self) {
+    pub(crate) fn save(&mut self) {
         let _ = self.ctx.store.save_build_state(&self.id, &self.bs);
         self.save_resume();
     }
@@ -411,23 +448,25 @@ impl Flow {
             .is_ok()
     }
 
-    pub(crate) fn step(&self, detail: Detail) {
+    pub(crate) fn step(&mut self, detail: Detail) {
+        self.waits = None;
         self.save_resume();
         self.apply(ItemEvent::Step(detail));
     }
 
     pub(crate) fn attempt(&self) -> u32 {
-        self.bs.writer_runs + self.bs.step_ups
+        self.round * ATTEMPTS_A_ROUND + self.bs.writer_runs + self.bs.step_ups
     }
 
-    fn g0(&self, item: &WorkItem) -> Option<Next> {
+    fn g0(&mut self, item: &WorkItem) -> Option<Next> {
         match self
             .parts
             .preflight
             .check(&self.repo, self.issue, item.pinned_sha.as_deref())
         {
             Gate0::Ready => None,
-            Gate0::Failed => Some(Next::Done(RecipeOutcome::Failed)),
+            Gate0::Outside(reason) => Some(self.not_done(reason)),
+            Gate0::Failed => Some(Next::Done(self.ctx.failed("github_read"))),
             Gate0::Refused(reason) => {
                 let event = if reason.closes() {
                     ItemEvent::Closed
@@ -521,6 +560,8 @@ impl Flow {
     }
 }
 
+#[path = "build_park.rs"]
+mod park;
 #[path = "build_steps.rs"]
 mod steps;
 

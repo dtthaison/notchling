@@ -4,6 +4,7 @@ use super::publish_text as text;
 use super::BotStore;
 use crate::bots::publish_ledger::{Intent, ResultRef, Row, Scope};
 use crate::github::{
+    passes,
     write::{component, repo_path, AppClient, Token},
     Error, Repo,
 };
@@ -41,6 +42,7 @@ impl From<Error> for Failure {
             Error::NotFound => Self::Failed("github_not_found"),
             Error::Status(429) | Error::RateLimited(_) => Self::Failed("github_rate"),
             Error::Unreadable(_) => Self::Failed("github_response"),
+            error if passes(&error) => Self::Failed("github_down"),
             _ => Self::Failed("github_write"),
         }
     }
@@ -51,6 +53,7 @@ pub struct Head<'a> {
     pub branch: &'a str,
     pub base: &'a str,
     pub sha: &'a str,
+    pub own: &'a [String],
 }
 
 pub enum Action<'a> {
@@ -232,12 +235,17 @@ impl Publisher<'_> {
             let branch_name = self.default_branch(&token)?;
             (self.gate)()?;
             let base = base_of(&branch_name, &token)?;
+            let own = self
+                .store
+                .pushed(scope.organization, scope.item, &target)
+                .map_err(ledger_error)?;
             self.push(
                 &Head {
                     issue,
                     branch,
                     base: &base,
                     sha,
+                    own: &own.all,
                 },
                 &token,
             )

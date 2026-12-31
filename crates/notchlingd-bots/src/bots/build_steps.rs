@@ -17,8 +17,7 @@ use notchling_work::bots::build_state::BuildState;
 use notchling_work::bots::check_job::MAX_FIRST_JOB;
 use notchling_work::bots::machine::{FIX_ATTEMPTS, STEP_UPS};
 use notchling_work::bots::preflight::STUCK;
-use notchling_work::bots::proof::{ProofCheck, ProofRepro, ProofReview, Repro};
-use notchling_work::bots::publish::Failure as PublishFailure;
+use notchling_work::bots::proof::{ProofCheck, ProofRepro, ProofReview, Repro, ReviewVerdict};
 use notchling_work::bots::{Detail, ItemEvent, State, WorkItem};
 use std::path::PathBuf;
 
@@ -73,10 +72,7 @@ fn check_manifest(
 
 impl Flow {
     fn branch_of(&self, item: &WorkItem) -> String {
-        self.bs
-            .branch
-            .clone()
-            .unwrap_or_else(|| format!("agent/{}-{}", self.issue, slug(&item.title)))
+        self.own_branch(item, format!("agent/{}-{}", self.issue, slug(&item.title)))
     }
 
     fn pick_for(&self, mode: Detail) -> ModelPick {
@@ -108,7 +104,7 @@ impl Flow {
         Next::Done(RecipeOutcome::Blocked)
     }
 
-    fn send(&self, action: PublishAction) -> Result<PublishResult, RecipeOutcome> {
+    fn send(&self, action: PublishAction) -> Result<PublishResult, &'static str> {
         let (state, step) = match self.item() {
             Some(i) if i.state == State::Building => (State::Building, Detail::Fixing),
             _ => (State::Review, Detail::Publishing),
@@ -121,7 +117,7 @@ impl Flow {
         state: State,
         step: Detail,
         action: PublishAction,
-    ) -> Result<PublishResult, RecipeOutcome> {
+    ) -> Result<PublishResult, &'static str> {
         self.parts
             .publish
             .publish(PublishRequest {
@@ -133,13 +129,7 @@ impl Flow {
                 ordinal: None,
                 action,
             })
-            .map_err(|failure| {
-                if failure.reason == PublishFailure::Busy.reason() {
-                    RecipeOutcome::Pass
-                } else {
-                    self.ctx.failed(failure.reason)
-                }
-            })
+            .map_err(|failure| failure.reason)
     }
 
     pub(super) fn fail_round(&mut self, failing: &str, exhausted: Option<Detail>) -> Next {
@@ -179,6 +169,7 @@ impl Flow {
         }
         let branch = self.branch_of(item);
         self.bs.branch = Some(branch.clone());
+        self.writing = Some(step_up);
         self.save();
         let step = if mode == Detail::Writing {
             Detail::Writing
@@ -206,7 +197,9 @@ impl Flow {
             cancel: &self.cancel,
             bind: &bind,
         };
-        let wrote = match self.parts.write.write_run(request, &ctl) {
+        let run = self.parts.write.write_run(request, &ctl);
+        self.writing = None;
+        let wrote = match run {
             Ok(wrote) => wrote,
             Err(failure) => return self.write_failed(step_up, failure.reason),
         };
@@ -253,15 +246,6 @@ impl Flow {
         }
     }
 
-    fn give_back(&mut self, step_up: bool) {
-        if step_up {
-            self.bs.step_ups = self.bs.step_ups.saturating_sub(1);
-        } else {
-            self.bs.writer_runs = self.bs.writer_runs.saturating_sub(1);
-        }
-        self.save();
-    }
-
     fn clone_path(&self) -> PathBuf {
         let name = self.repo.replace('/', "-").to_ascii_lowercase();
         self.parts
@@ -304,7 +288,7 @@ impl Flow {
                     }
                 }
                 Ok(ChecksResult::NoMachine) => return Err(self.park_for(Detail::NoMachine)),
-                Err(_) => return Err(Next::Done(RecipeOutcome::Failed)),
+                Err(failure) => return Err(self.not_done(failure.reason)),
             }
         }
     }
@@ -464,6 +448,10 @@ impl Flow {
             .clone()
             .unwrap_or_else(|| "origin/main".to_string());
         let head = self.bs.head_sha.clone().unwrap_or_default();
+        if let Some(known) = self.reviewed.clone().filter(|r| r.head == head) {
+            self.proof.review = known;
+            return self.after_review();
+        }
         let Ok(stat) = self.parts.diffs.stat(&worktree, &base, &head) else {
             return Next::Done(RecipeOutcome::Failed);
         };
@@ -482,7 +470,6 @@ impl Flow {
             Ok(done) => done,
             Err(failure) => return self.review_failed(item, failure.reason),
         };
-        use notchling_work::bots::proof::ReviewVerdict;
         let changes = reviewed.verdict == ReviewVerdict::Changes;
         self.proof.review = ProofReview {
             head,
@@ -491,19 +478,28 @@ impl Flow {
             rounds: self.bs.review_rounds + u32::from(changes),
             findings: reviewed.findings,
         };
+        if changes {
+            self.feedback = reviewed.notes.iter().map(|o| clipped(o)).collect();
+        }
+        self.reviewed = Some(self.proof.review.clone());
+        self.save_resume();
+        self.after_review()
+    }
+
+    fn after_review(&mut self) -> Next {
         self.save_proof();
-        if !changes {
+        if self.proof.review.verdict != ReviewVerdict::Changes {
             self.step(Detail::Publishing);
             return Next::Continue;
         }
         if self.bs.review_rounds >= REVIEW_FIX_ROUNDS {
+            self.reviewed = None;
+            self.save_resume();
             return self.needs_you(Detail::ReviewSplit);
         }
+        self.apply(ItemEvent::ReviewChanges);
         self.bs.review_rounds += 1;
         self.save();
-        self.feedback = reviewed.notes.iter().map(|o| clipped(o)).collect();
-        self.save_resume();
-        self.apply(ItemEvent::ReviewChanges);
         Next::Continue
     }
 
@@ -550,8 +546,8 @@ impl Flow {
                 sha: head,
             },
         );
-        if let Err(outcome) = pushed {
-            return Next::Done(outcome);
+        if let Err(reason) = pushed {
+            return self.not_done(reason);
         }
         let opened = self.send_as(
             State::Review,
@@ -564,7 +560,7 @@ impl Flow {
         );
         let opened = match opened {
             Ok(opened) => opened,
-            Err(outcome) => return Next::Done(outcome),
+            Err(reason) => return self.not_done(reason),
         };
         if self.bs.pr.is_none() {
             let Some(number) = opened.number.and_then(|n| i64::try_from(n).ok()) else {
@@ -593,16 +589,16 @@ impl Flow {
                 if self.bs.ci_rounds >= CI_FIX_ROUNDS {
                     return self.needs_you(Detail::CiRed);
                 }
-                self.bs.ci_rounds += 1;
-                self.save();
                 self.feedback = names.iter().map(|n| clipped(n)).collect();
                 self.save_resume();
                 self.apply(ItemEvent::ReviewChanges);
+                self.bs.ci_rounds += 1;
+                self.save();
                 Next::Continue
             }
-            CiWait::Timeout | CiWait::Cancelled | CiWait::Failed => {
-                Next::Done(RecipeOutcome::Failed)
-            }
+            CiWait::Unread(reason) => self.not_done(reason),
+            CiWait::Timeout => Next::Done(self.ctx.failed("ci_timeout")),
+            CiWait::Cancelled => Next::Done(RecipeOutcome::Failed),
         }
     }
 
@@ -623,8 +619,8 @@ impl Flow {
             },
         ];
         for action in sent {
-            if let Err(outcome) = self.send_as(State::Review, Detail::Ci, action) {
-                return Next::Done(outcome);
+            if let Err(reason) = self.send_as(State::Review, Detail::Ci, action) {
+                return self.not_done(reason);
             }
         }
         self.apply(ItemEvent::ReviewMerge);
