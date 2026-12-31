@@ -3,8 +3,9 @@ use super::core::Core;
 use super::frame::{self, Event, FrameDecoder};
 use super::http::{self, HeadParse, HeadReader, Upgrade};
 use super::limiter;
-use super::wire::{PlainWire, TlsWire, Wire};
+use super::wire::{Line, PlainWire, TlsWire, Wire};
 use crate::{Connection, ConnectionIo};
+use notchling_platform::ours::{Listening, Ours};
 use std::collections::HashMap;
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -175,9 +176,9 @@ impl Listener {
         limits: Limits,
         open: Arc<AtomicUsize>,
     ) -> io::Result<Listener> {
-        let listener = TcpListener::bind(addr)?;
-        listener.set_nonblocking(true)?;
-        let port = listener.local_addr()?.port();
+        let listener = bind(addr)?;
+        let at = listener.local_addr()?;
+        let port = at.port();
         let held = Held::new(open);
         let stop = Arc::new(AtomicBool::new(false));
         let registry = Arc::new(Registry::default());
@@ -187,7 +188,7 @@ impl Listener {
                 .name(format!("bridge-accept-{port}"))
                 .spawn(move || {
                     let _held = held;
-                    accept_loop(listener, kind, core, limits, stop, registry)
+                    accept_loop((listener, at), kind, core, limits, stop, registry)
                 })?
         };
         let mut listener = Listener {
@@ -236,22 +237,30 @@ impl Drop for Listener {
     }
 }
 
+fn bind(addr: SocketAddr) -> io::Result<TcpListener> {
+    let listener = TcpListener::bind(addr)?;
+    listener.set_nonblocking(true)?;
+    Ok(listener)
+}
+
 fn accept_loop(
-    listener: TcpListener,
+    (listener, at): (TcpListener, SocketAddr),
     kind: Kind,
     core: Arc<Core>,
     limits: Limits,
     stop: Arc<AtomicBool>,
     registry: Arc<Registry>,
 ) {
+    let mut listening = Listening::new(listener);
     while !stop.load(Ordering::SeqCst) {
-        let (stream, peer) = match listener.accept() {
-            Ok(pair) => pair,
+        let (stream, peer) = match listening.accept(|l| l.accept(), || bind(at)) {
+            Ok((stream, peer)) => (Ours::new(stream), peer),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                 std::thread::sleep(Duration::from_millis(25));
                 continue;
             }
-            Err(_) => {
+            Err(e) => {
+                core.breaks.note(&e);
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
             }
@@ -292,27 +301,24 @@ fn watch_loop(limits: Limits, stop: Arc<AtomicBool>, registry: Arc<Registry>) {
 }
 
 fn serve(
-    stream: TcpStream,
+    stream: Ours<TcpStream>,
     peer: SocketAddr,
     kind: Kind,
     core: Arc<Core>,
     limits: Limits,
     registry: Arc<Registry>,
 ) {
-    if stream.set_nonblocking(false).is_err() {
-        return;
-    }
     let _ = stream.set_nodelay(true);
-    let _ = stream.set_write_timeout(Some(limits.write_timeout));
+    let line = match Line::new(stream, limits.write_timeout, core.breaks.clone()) {
+        Ok(line) => line,
+        Err(e) => return core.breaks.note(&e),
+    };
     let wire: Arc<dyn Wire> = match &kind {
         Kind::Lan(tls) => match rustls::ServerConnection::new(tls.clone()) {
-            Ok(conn) => Arc::new(TlsWire::new(stream, conn)),
+            Ok(conn) => Arc::new(TlsWire::new(line, conn)),
             Err(_) => return,
         },
-        Kind::Tunnel => match PlainWire::new(stream) {
-            Ok(wire) => Arc::new(wire),
-            Err(_) => return,
-        },
+        Kind::Tunnel => Arc::new(PlainWire::new(line)),
     };
     let lan_peer = match kind {
         Kind::Lan(_) => Some(limiter::key(&address::canonical(peer.ip()))),
@@ -360,7 +366,7 @@ fn run(
             tunnel
         }
     };
-    let _ = wire.set_read_timeout(Some(limits.ping_every * 3));
+    wire.set_read_timeout(limits.ping_every * 3);
     let outbox = Outbox::start(wire.clone(), limits.queue);
     let address = tunnel
         .clone()
@@ -385,10 +391,11 @@ fn read_head(wire: &dyn Wire, timeout: Duration) -> Option<(http::HttpHead, Vec<
     let mut buf = [0u8; 4096];
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() || wire.set_read_timeout(Some(left)).is_err() {
+        if left.is_zero() {
             let _ = wire.write_all(&http::response(408, "request timeout\n", &[]));
             return None;
         }
+        wire.set_read_timeout(left);
         let n = match wire.read(&mut buf) {
             Ok(0) => return None,
             Ok(n) => n,
@@ -613,3 +620,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[cfg(test)]
 #[path = "server_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "server_broken_tests.rs"]
+mod broken_tests;

@@ -1,5 +1,6 @@
 use crate::field::{
-    choice_or_other, ErrorCode, Exe, Hex, List, Op, Percent, Seal, Tool, Version, ERROR_CODES,
+    choice_or_other, ErrorCode, Exe, Hex, List, Listing, Op, Percent, Seal, Tool, Version,
+    ERROR_CODES, LISTING_MAX,
 };
 use crate::field::{Count, FieldValue, LogField};
 use crate::field_ref::{hash_ref, Ref, Salt, Session};
@@ -43,6 +44,24 @@ fn exe_keeps_file_name_and_charset_only() {
     assert_eq!(Exe::named("a b").as_str(), "unknown");
     assert_eq!(Exe::named(&"x".repeat(65)).as_str(), "unknown");
     assert_eq!(Exe::named(&"x".repeat(64)).as_str().len(), 64);
+}
+
+#[test]
+fn a_listing_joins_runs_of_numbers_and_counts_names_and_holds_no_text() {
+    let numbers = Listing::of_numbers(&[58, 25, 35, 60, 61, 62, 63, 56, 35]);
+    assert_eq!(numbers.as_str(), "25,35,56,58,60-63");
+    assert_eq!(Listing::of_numbers(&[]).as_str(), "");
+    assert_eq!(
+        Listing::of_numbers(&[u64::MAX]).as_str(),
+        u64::MAX.to_string()
+    );
+    let names = ["b-conn", "a", "b-conn", "", "in/a/folder", "a b"];
+    assert_eq!(Listing::of_names(names).as_str(), "a,b-conn:2,unknown:3");
+    let many: Vec<String> = (0..900).map(|n| format!("thread-{n}")).collect();
+    let cut = Listing::of_names(many.iter().map(String::as_str));
+    assert!(cut.as_str().len() <= LISTING_MAX);
+    assert!(cut.as_str().starts_with("thread-0,thread-1,"));
+    assert!(!cut.as_str().ends_with(','));
 }
 
 #[test]

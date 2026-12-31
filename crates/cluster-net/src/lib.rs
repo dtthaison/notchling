@@ -68,6 +68,8 @@ pub fn fingerprint(der: &[u8]) -> String {
     out
 }
 
+#[cfg(all(test, target_os = "macos"))]
+mod broken_tests;
 #[cfg(test)]
 mod frame_tests;
 #[cfg(test)]

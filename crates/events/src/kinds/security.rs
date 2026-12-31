@@ -1,5 +1,5 @@
 use super::choices::{CallerTier, SwitchName};
-use crate::field::{Count, Exe, Millis, Op, Version};
+use crate::field::{Count, Exe, Listing, Millis, Op, Version};
 use crate::field_ref::{Machine, Ref};
 use crate::spec::{AgentsRead, Durability, Group, Level, Lock, Proc};
 
@@ -18,6 +18,13 @@ log_choice! {
     pub enum PeerWhy {
         PeerUnknown = "peer_unknown",
         OtherUser = "other_user",
+    }
+}
+
+log_choice! {
+    pub enum LinkWith {
+        Phone = "phone",
+        Machine = "machine",
     }
 }
 
@@ -156,6 +163,45 @@ kinds! {
             os_error: Option<Count>,
             open: Count,
             limit: Count,
+        }
+    }
+    ApiDescriptorLost = "api.descriptor_lost", kv 1 {
+        title: "Connections Lost by the System",
+        records: "A connection's descriptor stopped working under the daemon: its number, the system's error number, how many are open, which low numbers are free, and the names of the daemon's threads.",
+        why: "Shows what the daemon was doing when the system took a connection away, so the cause can be found.",
+        default: On,
+        lock: Lock::Always("A daemon that loses its connections is part of the audit trail."),
+        sinks: AUDIT | ACTIVITY | DIAG,
+        durability: Durability::Push,
+        level: Level::Warn,
+        emitters: &[Proc::Daemon],
+        agents_read: AgentsRead::No,
+        keep_days: 0,
+        fields {
+            descriptor: Count,
+            os_error: Option<Count>,
+            still_ours: bool,
+            open: Option<Count>,
+            free: Listing,
+            threads: Listing,
+        }
+    }
+    LinkBroken = "link.broken", kv 1 {
+        title: "Phone and Machine Links Broken",
+        records: "The system broke connections to phones or to other machines: which of the two, how many since the last such entry, and the system's error number.",
+        why: "Shows when a phone or a machine lost its link through a fault on this Mac, not because it left.",
+        default: On,
+        lock: Lock::Always("A daemon that loses its connections is part of the audit trail."),
+        sinks: AUDIT | ACTIVITY | DIAG,
+        durability: Durability::Push,
+        level: Level::Warn,
+        emitters: &[Proc::Daemon],
+        agents_read: AgentsRead::No,
+        keep_days: 0,
+        fields {
+            with: LinkWith,
+            count: Count,
+            os_error: Option<Count>,
         }
     }
     SwitchChanged = "switch.changed", kv 1 {

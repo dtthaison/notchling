@@ -45,48 +45,35 @@ pub(super) fn follow(
     listed: bool,
     backoff: Backoff,
     shared: &Shared,
-) {
+) -> Result<(), ClientError> {
     let mut last_read = Instant::now();
     let mut again = (!listed).then(|| Again::new(backoff));
-    if read_catalog(&mut client, shared).is_err() {
-        return;
-    }
+    read_catalog(&mut client, shared)?;
     while !shared.stopped() {
         if let Some(list) = first_others.as_ref().and_then(FirstList::late) {
             shared.first_others(list);
         }
         if let Some(asking) = &mut again {
-            match asking.list(&mut client) {
-                Ok(Some(rows)) => {
-                    shared.set_rows(rows);
-                    again = None;
-                }
-                Ok(None) => {}
-                Err(_) => return,
+            if let Some(rows) = asking.list(&mut client)? {
+                shared.set_rows(rows);
+                again = None;
             }
         }
         let wait = again.as_ref().map_or(EVENT_WAIT, Again::left);
-        match client.next_event(wait.min(EVENT_WAIT)) {
-            Ok(Some(event)) => {
-                let changed = changed_tool(&event.event, &event.data);
-                shared.apply(event);
-                if let Some(tool) = changed {
-                    if read_tool_catalog(&mut client, shared, tool).is_err() {
-                        return;
-                    }
-                }
+        if let Some(event) = client.next_event(wait.min(EVENT_WAIT))? {
+            let changed = changed_tool(&event.event, &event.data);
+            shared.apply(event);
+            if let Some(tool) = changed {
+                read_tool_catalog(&mut client, shared, tool)?;
             }
-            Ok(None) => {}
-            Err(_) => return,
         }
         let asked = shared.catalog_ask.swap(false, Ordering::SeqCst);
         if catalog_due(last_read, Instant::now(), asked) {
             last_read = Instant::now();
-            if read_catalog(&mut client, shared).is_err() {
-                return;
-            }
+            read_catalog(&mut client, shared)?;
         }
     }
+    Ok(())
 }
 
 impl Shared {

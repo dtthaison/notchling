@@ -38,9 +38,9 @@ use std::path::PathBuf;
 pub(crate) struct Rig {
     _dir: TempDir,
     core: Arc<Core>,
-    lan: Listener,
-    tunnel: Listener,
-    fingerprint: String,
+    pub(crate) lan: Listener,
+    pub(crate) tunnel: Listener,
+    pub(crate) fingerprint: String,
     key: TestKey,
     clock: TestClock,
 }
@@ -53,23 +53,32 @@ pub(crate) fn limits() -> Limits {
 }
 
 impl Rig {
-    fn new() -> Rig {
+    pub(crate) fn new() -> Rig {
         Rig::with(limits(), Arc::new(FakeBackend::default()))
     }
 
     pub(crate) fn with(limits: Limits, backend: Arc<FakeBackend>) -> Rig {
+        Rig::audited(limits, backend, None)
+    }
+
+    pub(crate) fn audited(
+        limits: Limits,
+        backend: Arc<FakeBackend>,
+        audit: Option<Arc<dyn crate::backend::Audit>>,
+    ) -> Rig {
         let dir = TempDir::new("bridge-server");
         let bridge = swift_folder(&dir);
         let key = TestKey::a("k1");
         let clock = now_clock();
         let log = FetchLog::new(vec![jwks(&[&key])]);
-        let core = Arc::new(Core::new(
-            &bridge,
-            CoreParts {
-                fetch: log.fetch(),
-                ..parts(backend, &dir.path("home"), clock.clock())
-            },
-        ));
+        let parts = CoreParts {
+            fetch: log.fetch(),
+            ..parts(backend, &dir.path("home"), clock.clock())
+        };
+        let core = Arc::new(match audit {
+            Some(audit) => Core::with_audit(&bridge, parts, audit),
+            None => Core::new(&bridge, parts),
+        });
         let identity = BridgeIdentity::load(&bridge).unwrap();
         let local = |port| SocketAddr::from(([127, 0, 0, 1], port));
         let lan = Listener::start(
@@ -210,7 +219,7 @@ fn a_tunnel_phone_says_hello_and_reaches_the_router() {
     assert_eq!(rig.core.connections(), 1);
 }
 
-fn ping(s: &mut TcpStream, id: u32) -> serde_json::Value {
+pub(crate) fn ping(s: &mut TcpStream, id: u32) -> serde_json::Value {
     s.write_all(&masked(
         frame::TEXT,
         format!(r#"{{"id":{id},"op":"ping"}}"#).as_bytes(),
@@ -412,16 +421,19 @@ fn client_tls(fingerprint: &str) -> rustls::ClientConnection {
     rustls::ClientConnection::new(Arc::new(config), name).unwrap()
 }
 
-fn tls_phone(rig: &Rig, fingerprint: &str) -> Result<Phone, String> {
+pub(crate) fn tls_phone(rig: &Rig, fingerprint: &str) -> Result<Phone, String> {
     tls_phone_at(rig.lan.port(), fingerprint)
 }
 
 pub(crate) fn ws_hello(phone: &mut Phone, token: &str) -> serde_json::Value {
-    phone
-        .send(tungstenite::Message::text(format!(
-            r#"{{"id":1,"op":"hello","token":"{token}"}}"#
-        )))
-        .unwrap();
+    ws_ask(
+        phone,
+        format!(r#"{{"id":1,"op":"hello","token":"{token}"}}"#),
+    )
+}
+
+pub(crate) fn ws_ask(phone: &mut Phone, what: String) -> serde_json::Value {
+    phone.send(tungstenite::Message::text(what)).unwrap();
     loop {
         if let tungstenite::Message::Text(text) = phone.read().unwrap() {
             return serde_json::from_str(text.as_str()).unwrap();
@@ -493,7 +505,7 @@ fn still_open(s: &mut TcpStream) -> bool {
     }
 }
 
-fn wait_for(what: impl Fn() -> bool) -> bool {
+pub(crate) fn wait_for(what: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(3);
     while !what() {
         if Instant::now() > deadline {

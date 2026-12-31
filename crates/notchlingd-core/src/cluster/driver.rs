@@ -17,6 +17,7 @@ use notchling_engine::bridge::net::crypto::{hex, random_bytes, random_token};
 use notchling_events::kinds::security::ClusterStep;
 use notchling_events::spec::Outcome;
 use notchling_platform::load::LoadSampler;
+use notchling_platform::waiting::Breaks;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -46,6 +47,7 @@ pub(crate) struct Driver {
     local: Arc<dyn LocalCalls>,
     hooks: Arc<dyn Hooks>,
     audit: Arc<ClusterLog>,
+    breaks: Arc<Breaks>,
     core: NodeCore,
     boot_id: String,
     started: Instant,
@@ -107,6 +109,7 @@ impl Driver {
         let core = NodeCore::new(me.clone(), setup.versions.clone(), state, setup.client)
             .with_boot_id(boot_id.clone())
             .with_versions_gap(setup.versions_gap_ms);
+        let audit = Arc::new(audit);
         Driver {
             setup,
             net,
@@ -116,7 +119,8 @@ impl Driver {
             room,
             local,
             hooks,
-            audit: Arc::new(audit),
+            breaks: audit.breaks(),
+            audit,
             core,
             boot_id,
             started: Instant::now(),

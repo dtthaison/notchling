@@ -102,7 +102,7 @@ impl Daemon {
             Area::Acting => match self.acting {
                 Acting::On => Some(true),
                 Acting::Off => Some(false),
-                Acting::Detached => None,
+                Acting::Detached | Acting::Restarting => None,
             },
             Area::Bridge => self.bridge,
             Area::Accounts => self.accounts,

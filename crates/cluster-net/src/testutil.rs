@@ -1,4 +1,5 @@
 use crate::{Conn, LinkEvents};
+use notchling_platform::waiting::Breaks;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -33,16 +34,29 @@ pub enum Ev {
     Opened(Arc<dyn Conn>),
     Line(String, Vec<u8>),
     Closed(String),
+    #[cfg(target_os = "macos")]
+    Broke(u64, Option<i32>),
 }
 
 pub struct Rec {
     tx: Mutex<Sender<Ev>>,
+    breaks: Arc<Breaks>,
 }
 
 impl Rec {
     pub fn new() -> (Arc<Rec>, Receiver<Ev>) {
         let (tx, rx) = channel();
-        (Arc::new(Rec { tx: Mutex::new(tx) }), rx)
+        #[cfg(target_os = "macos")]
+        let breaks = {
+            let told = tx.clone();
+            Breaks::new(move |broke| {
+                let _ = told.send(Ev::Broke(broke.count, broke.os_error));
+            })
+        };
+        #[cfg(not(target_os = "macos"))]
+        let breaks = Breaks::new(|_| {});
+        let tx = Mutex::new(tx);
+        (Arc::new(Rec { tx, breaks }), rx)
     }
 
     fn push(&self, ev: Ev) {
@@ -61,6 +75,10 @@ impl LinkEvents for Rec {
 
     fn closed(&self, peer_fp: &str, _conn_id: u64) {
         self.push(Ev::Closed(peer_fp.to_string()));
+    }
+
+    fn breaks(&self) -> Option<Arc<Breaks>> {
+        Some(self.breaks.clone())
     }
 }
 
@@ -88,6 +106,16 @@ pub fn closed(rx: &Receiver<Ev>) -> String {
     loop {
         match rx.recv_timeout(WAIT).expect("a closed link") {
             Ev::Closed(fp) => return fp,
+            _ => continue,
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn broke(rx: &Receiver<Ev>) -> (u64, Option<i32>) {
+    loop {
+        match rx.recv_timeout(WAIT).expect("a broken link") {
+            Ev::Broke(count, os_error) => return (count, os_error),
             _ => continue,
         }
     }

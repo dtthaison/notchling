@@ -88,7 +88,9 @@ fn status(
     cx: &Context<ChatView>,
 ) -> Option<Div> {
     let mut copies = false;
-    let (text, ink) = if let Some(state) = view.bring_back_note() {
+    let (text, ink) = if let Some(words) = control.restarting() {
+        (sentence(words), Ink::TextMuted)
+    } else if let Some(state) = view.bring_back_note() {
         let ink = if state.failed() {
             Ink::Needs
         } else {
@@ -113,6 +115,8 @@ fn status(
     } else if view.unsure_here().is_some() {
         copies = true;
         (sentence(t::chat::outbox_maybe_sent()), Ink::Needs)
+    } else if let Some(words) = view.slow_note(control, cx) {
+        (sentence(words), Ink::TextMuted)
     } else if let Some(note) = view.chrome_note().or_else(|| view.reload_note()) {
         (note, Ink::TextMuted)
     } else if let Some(note) = view.offline_note() {

@@ -25,6 +25,8 @@ mod live_hybrid_e2e;
 mod log_audit_e2e;
 mod log_canary_e2e;
 mod log_rotate_e2e;
+mod lost_descriptors;
+mod lost_listener;
 mod machines_e2e;
 mod memory;
 mod notchling_agent_e2e;

@@ -7,6 +7,8 @@ pub mod awake;
 pub mod caller_env;
 pub mod clock;
 pub mod dir_stamp;
+#[cfg(all(target_os = "macos", any(test, feature = "testkit")))]
+pub mod draining;
 pub mod files;
 pub mod graphics;
 pub mod heap;
@@ -15,10 +17,12 @@ pub mod locale;
 pub mod net_if;
 pub mod notify;
 pub mod os_version;
+pub mod ours;
 pub mod paths;
 pub mod power;
 #[cfg(target_os = "macos")]
 mod sys_mac;
+pub mod waiting;
 pub mod watch;
 
 use std::fmt;

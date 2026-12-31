@@ -132,6 +132,10 @@ mod unix {
                 server.stop();
                 return 0;
             }
+            if server.has_no_use() {
+                server.stop();
+                return 1;
+            }
             if Instant::now() < next_check {
                 continue;
             }

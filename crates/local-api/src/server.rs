@@ -1,5 +1,6 @@
 use crate::hub::Hub;
 use crate::lock::{lock_path_for, InstanceLock};
+use crate::own::{lost, Own};
 use crate::presence::Presence;
 use crate::tier::Allowlist;
 use crate::transport::{self, Listener};
@@ -255,12 +256,6 @@ impl Shared {
         }
     }
 
-    pub(crate) fn socket_failed(&self, stream: &transport::Stream, error: &io::Error) {
-        if crate::still_there::peer_there(stream) {
-            self.unserved(UnservedWhy::SocketError, Some(error));
-        }
-    }
-
     pub(crate) fn crowded(&self) -> bool {
         let limits = self.limits;
         let (there, gone) = self.hub.there_and_gone();
@@ -335,7 +330,7 @@ impl ServerHandle {
 
     pub fn serves_nobody(&self) -> bool {
         let after = self.shared.limits.serves_nobody_after;
-        self.shared.unserved.serves_nobody(after)
+        self.shared.unserved.serves_nobody(after, Instant::now())
     }
 }
 
@@ -405,9 +400,21 @@ impl Server {
 
     pub fn run(self) -> io::Result<()> {
         let result = self.accept_loop();
+        let listener_lost = result.as_ref().is_err_and(lost);
+        if let Err(e) = &result {
+            self.shared.unserved(UnservedWhy::SocketError, Some(e));
+            self.shared.unserved.hears_nobody();
+        }
+        if let (true, Err(e)) = (listener_lost, &result) {
+            let number = transport::number(&self.listener);
+            self.shared.descriptor_lost(number, e, false);
+        }
         self.shared.hub.close_all();
         self.shared.tell_all_unserved();
         let _ = std::fs::remove_file(&self.socket);
+        if listener_lost {
+            std::mem::forget(self.listener);
+        }
         result
     }
 
@@ -429,19 +436,20 @@ impl Server {
             }
             match self.listener.accept() {
                 Ok((stream, _)) => {
+                    let own = Own::new(stream, self.shared.clone());
                     let Some(slot) = Slot::take(&self.shared) else {
-                        let _ = stream.shutdown(std::net::Shutdown::Both);
+                        own.shut();
                         self.shared.unserved(UnservedWhy::SlotsFull, None);
                         continue;
                     };
-                    if let Err(e) = stream.set_nonblocking(false) {
-                        self.shared.socket_failed(&stream, &e);
+                    if let Err(e) = own.stream().set_nonblocking(true) {
+                        own.failed(&e);
                         continue;
                     }
                     let shared = self.shared.clone();
-                    let started = self.shared.start_thread(CONN_THREAD, move || {
-                        crate::conn::serve(stream, shared, slot)
-                    });
+                    let started = self
+                        .shared
+                        .start_thread(CONN_THREAD, move || crate::conn::serve(own, shared, slot));
                     if let Err(e) = started {
                         self.shared.unserved(UnservedWhy::NoThread, Some(&e));
                     }

@@ -12,6 +12,7 @@ use notchling_cluster_net::{
 };
 use notchling_events::{MemorySink, Salt};
 use notchling_local_api::ApiError;
+use notchling_platform::waiting::Breaks;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -63,6 +64,7 @@ pub struct Counting {
     pub listens: AtomicUsize,
     pub dials: AtomicUsize,
     pub sent: Arc<Mutex<Vec<String>>>,
+    pub breaks: Mutex<Option<Arc<Breaks>>>,
 }
 
 impl Counting {
@@ -122,6 +124,10 @@ impl LinkEvents for TapEvents {
     fn closed(&self, peer_fp: &str, conn_id: u64) {
         self.inner.closed(peer_fp, conn_id);
     }
+
+    fn breaks(&self) -> Option<Arc<Breaks>> {
+        self.inner.breaks()
+    }
 }
 
 impl Transport for Counting {
@@ -146,6 +152,7 @@ impl Transport for Counting {
 
     fn listen(&self, port: u16, events: Arc<dyn LinkEvents>) -> Result<Listener, Error> {
         self.listens.fetch_add(1, Ordering::SeqCst);
+        *self.breaks.lock().unwrap() = events.breaks();
         let events = Arc::new(TapEvents {
             inner: events,
             sent: self.sent.clone(),
@@ -256,6 +263,7 @@ pub fn node(net: &Arc<MemNet>, opts: Opts) -> TestNode {
         listens: AtomicUsize::new(0),
         dials: AtomicUsize::new(0),
         sent: Arc::default(),
+        breaks: Mutex::default(),
     });
     let room = opts.room.clone().unwrap_or_default();
     let calls = Arc::new(FakeCalls::default());
