@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -11,6 +12,7 @@ pub const HOUR_MS: i64 = 60 * MINUTE_MS;
 pub const DEFAULT_STALE_MS: i64 = 3 * HOUR_MS;
 pub const MAX_STALE_MS: i64 = 24 * HOUR_MS;
 pub const AWAKE_LEAD_MS: i64 = 2 * MINUTE_MS;
+pub const RETRY_MAX_MS: i64 = 15 * MINUTE_MS;
 pub const DEFAULT_TZ: &str = "UTC";
 pub const ROUTINE_RECIPE: &str = "routine";
 
@@ -143,6 +145,8 @@ pub struct Fired {
     pub fire_at: i64,
     pub at: i64,
     pub outcome: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
 }
 
 pub const OUTCOME_STARTED: &str = "started";
@@ -218,6 +222,37 @@ fn retried(rows: &[Fired], routine: &str, fire_at: i64) -> bool {
         .rev()
         .find(|f| f.routine == routine && f.fire_at == fire_at)
         .is_some_and(|f| f.outcome == OUTCOME_RETRY)
+}
+
+pub fn sent_back<'a>(rows: &'a [Fired], routine: &str, fire_at: i64) -> Vec<&'a Fired> {
+    rows.iter()
+        .filter(|f| f.routine == routine && f.fire_at == fire_at && f.outcome == OUTCOME_RETRY)
+        .collect()
+}
+
+pub fn waiting(rows: &[Fired], routine: &str, fire_at: i64, now: i64) -> bool {
+    let tries = sent_back(rows, routine, fire_at);
+    let Some(last) = tries.last() else {
+        return false;
+    };
+    let began = rows
+        .iter()
+        .rev()
+        .find(|f| f.routine == routine && f.fire_at == fire_at && f.outcome == OUTCOME_STARTED)
+        .map_or(last.at, |f| f.at);
+    let wait = (MINUTE_MS << (tries.len() - 1).min(4)).min(RETRY_MAX_MS);
+    let next = began.saturating_add(wait);
+    now < next.max(last.until.unwrap_or(next))
+}
+
+pub fn unrun(rows: &[Fired], routine: &str) -> BTreeSet<i64> {
+    rows.iter()
+        .rev()
+        .filter(|f| f.routine == routine)
+        .take_while(|f| f.outcome != OUTCOME_ENDED)
+        .filter(|f| f.outcome == OUTCOME_RETRY)
+        .map(|f| f.fire_at)
+        .collect()
 }
 
 pub fn last_fired(rows: &[Fired], routine: &str) -> Option<i64> {

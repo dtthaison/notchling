@@ -228,7 +228,15 @@ fn a_run_sent_back_for_retry_fires_again_at_the_next_tick() {
     let d = def();
     let first = tick(&data, &home, &d, false, start() - DAY, start() + MINUTE_MS).expect("tick");
     assert_eq!(first.fire.len(), 1);
-    retry(&data, &home, "morning", start(), start() + 2 * MINUTE_MS).expect("retry");
+    retry(
+        &data,
+        &home,
+        "morning",
+        start(),
+        start() + 2 * MINUTE_MS,
+        None,
+    )
+    .expect("retry");
     let again = tick(
         &data,
         &home,
@@ -240,4 +248,30 @@ fn a_run_sent_back_for_retry_fires_again_at_the_next_tick() {
     .expect("tick");
     assert_eq!(again.fire.len(), 1);
     assert_eq!(again.fire[0].1, start());
+}
+
+#[test]
+fn a_run_sent_back_waits_longer_each_time_and_until_a_later_reset() {
+    let (data, home) = armed();
+    let d = def();
+    let at = |minute: i64| start() + minute * MINUTE_MS;
+    let fires = |minute: i64| {
+        let t = tick(&data, &home, &d, false, start() - DAY, at(minute)).expect("tick");
+        !t.fire.is_empty()
+    };
+    let back = |minute: i64, until: Option<i64>| {
+        retry(&data, &home, "morning", start(), at(minute), until).expect("retry")
+    };
+    assert!(fires(0));
+    assert!(back(0, None));
+    let mut last = 0;
+    for wait in [1, 2, 4, 8, 15, 15] {
+        assert!(!fires(last + wait - 1), "{wait} after {last}");
+        last += wait;
+        assert!(fires(last), "{wait} before {last}");
+        assert!(!back(last, None));
+    }
+    assert!(!back(last, Some(at(last + 40))));
+    assert!(!fires(last + 39));
+    assert!(fires(last + 40));
 }

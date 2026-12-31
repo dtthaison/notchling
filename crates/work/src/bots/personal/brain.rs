@@ -2,6 +2,7 @@ use notchling_engine::delegate::claude_account::AUTO;
 use serde::{Deserialize, Serialize};
 
 use super::def::{Brain, BrainUse};
+use super::turns::BrainEvent;
 
 pub use super::turn_log::Choice;
 
@@ -43,23 +44,28 @@ pub enum BrainPick {
     NoBrain,
 }
 
+fn held_until(c: &Choice, holds: &[Hold], now: i64) -> Option<i64> {
+    holds
+        .iter()
+        .filter(|h| h.covers(c, now))
+        .map(|h| h.until)
+        .max()
+}
+
+pub fn soonest(candidates: &[Choice], holds: &[Hold], now: i64) -> Option<i64> {
+    candidates
+        .iter()
+        .filter_map(|c| held_until(c, holds, now))
+        .min()
+}
+
 pub fn pick(candidates: &[Choice], holds: &[Hold], last: Option<&str>, now: i64) -> BrainPick {
     let Some(first) = candidates.first() else {
         return BrainPick::NoBrain;
     };
-    let held_until = |c: &Choice| {
-        holds
-            .iter()
-            .filter(|h| h.covers(c, now))
-            .map(|h| h.until)
-            .max()
-    };
+    let held_until = |c: &Choice| held_until(c, holds, now);
     let Some(choice) = candidates.iter().find(|c| held_until(c).is_none()) else {
-        let until = candidates
-            .iter()
-            .filter_map(held_until)
-            .min()
-            .unwrap_or(now);
+        let until = soonest(candidates, holds, now).unwrap_or(now);
         return BrainPick::Wait { until };
     };
     let moved = if choice == first {
@@ -79,6 +85,28 @@ pub fn pick(candidates: &[Choice], holds: &[Hold], last: Option<&str>, now: i64)
         choice: Box::new(choice.clone()),
         moved: Box::new(moved),
     }
+}
+
+pub fn spare(candidates: &[Choice], holds: &[Hold], first: &Choice, now: i64) -> Vec<Choice> {
+    candidates
+        .iter()
+        .skip_while(|c| *c != first)
+        .skip(1)
+        .filter(|c| !holds.iter().any(|h| h.covers(c, now)))
+        .cloned()
+        .collect()
+}
+
+pub fn settled(refused: &[(Choice, BrainEvent)]) -> Option<&(Choice, BrainEvent)> {
+    refused
+        .iter()
+        .filter_map(|end| match end.1 {
+            BrainEvent::Limit { reset_at } => Some((reset_at, end)),
+            _ => None,
+        })
+        .min_by_key(|(reset_at, _)| (reset_at.is_none(), *reset_at))
+        .map(|(_, end)| end)
+        .or_else(|| refused.first())
 }
 
 pub fn narrow(pool: &[Choice], brain: &Brain) -> Vec<Choice> {

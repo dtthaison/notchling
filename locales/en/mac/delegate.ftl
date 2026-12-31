@@ -308,10 +308,10 @@ delegate-codex-session-not-copied = This run’s turns weren’t copied back to 
 # Why a delegated Codex or Antigravity run skipped an account: it has no room left. { $account } is the account's email or name.
 delegate-seat-full = { $account } has reached its usage limit.
 
-# Why a delegated Codex or Antigravity run skipped an account: it can't be used now (not reachable, or its login couldn't be prepared). { $account } is the account's email or name.
+# Why a delegated Codex or Antigravity run or an assistant skipped an account: it can't be used now (not reachable, off for delegated work, or its login couldn't be prepared). { $account } is the account's email or name.
 delegate-seat-unavailable = { $account } is unavailable for this run.
 
-# Why a delegated Codex or Antigravity run skipped an account: its login has expired. { $account } is the account's email or name.
+# Why a delegated Codex or Antigravity run or an assistant skipped an account: its login has expired. { $account } is the account's email or name.
 delegate-seat-signed-out = { $account } needs to sign in again.
 
 # Line in a delegated run's result listing the accounts it ran on, in order. { $accounts } is a comma-separated list of account emails or names.

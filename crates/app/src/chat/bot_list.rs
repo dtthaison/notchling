@@ -65,6 +65,7 @@ fn row_of(turn: &Turn) -> TurnRow {
         moved_from: turn.moved_from.clone().unwrap_or_default(),
         moved_until: turn.moved_until,
         back: turn.back,
+        signed_out: turn.signed_out.clone(),
         ..TurnRow::default()
     }
 }

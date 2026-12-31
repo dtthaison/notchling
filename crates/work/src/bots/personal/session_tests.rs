@@ -210,6 +210,24 @@ fn a_session_written_by_another_brain_is_not_resumed() {
 }
 
 #[test]
+fn a_turn_passed_on_takes_the_next_pins_session_and_says_nothing_of_the_refused_one() {
+    let (data, home, pins) = rig();
+    let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");
+    answered(&mut c, "t1", "hi", "Hello.", "s1", &pins, 10);
+    c.set_brain("t1", &claude_work(), None).expect("brain");
+    c.begin("t2", "more", &pins, 20).expect("begin");
+    c.set_brain("t2", &codex_a(), Some(("claude:work".into(), None)))
+        .expect("brain");
+    c.mark("t2", "rebuilt").expect("mark");
+    let next = c.pass_on("t2", &claude_work()).expect("pass on");
+    assert_eq!(next.brain.as_deref(), Some("claude:work"));
+    assert_eq!(next.pick, Some(claude_work()));
+    assert!(!next.back);
+    assert_eq!(next.note, None);
+    assert_eq!(c.plan(&next, 1000), SessionPlan::Resume("s1".into()));
+}
+
+#[test]
 fn going_back_is_only_after_a_move_in_the_current_conversation() {
     let (data, home, pins) = rig();
     let mut c = Conversation::open(conversation_path(&data, &home), 1).expect("open");

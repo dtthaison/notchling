@@ -5,12 +5,50 @@ use notchling_work::bots::personal::def::Definition;
 use notchling_work::bots::personal::episodes::Episodes;
 use notchling_work::bots::personal::journal;
 use notchling_work::bots::personal::session::SessionPlan;
-use notchling_work::bots::personal::turns::{Spawner, Turn, TurnRequest, TurnState};
+use notchling_work::bots::personal::turns::{BrainEvent, Spawner, Turn, TurnRequest, TurnState};
 use notchling_work::bots::personal::BotHome;
 use serde_json::json;
 
 use super::{HoldSink, PersonalOps, Pooled, Shared};
 use crate::bots_ops::Clock;
+use crate::reads_ops::mask_email;
+
+const SIGNED_OUT: &str = "signed_out";
+const SHORT_NAME: usize = 13;
+
+fn short_name(account: &str) -> String {
+    let masked = mask_email(account);
+    if !masked.is_empty() {
+        return masked;
+    }
+    let mut rest = account.chars();
+    let short: String = rest.by_ref().take(SHORT_NAME).collect();
+    match rest.next() {
+        Some(_) => format!("{short}…"),
+        None => short,
+    }
+}
+
+fn is_signed_out(end: &BrainEvent) -> bool {
+    matches!(end, BrainEvent::Refused { reason } if reason == SIGNED_OUT)
+}
+
+fn signed_out(refused: &[(Choice, BrainEvent)]) -> Vec<String> {
+    refused
+        .iter()
+        .filter(|(_, end)| is_signed_out(end))
+        .map(|(pick, _)| short_name(&pick.account))
+        .collect()
+}
+
+pub(super) fn refusal_line((pick, end): &(Choice, BrainEvent)) -> String {
+    let account = short_name(&pick.account);
+    if is_signed_out(end) {
+        t::delegate::seat_signed_out(&account)
+    } else {
+        t::delegate::seat_unavailable(&account)
+    }
+}
 
 pub(super) fn moved_of(m: &Move) -> Option<(String, Option<i64>)> {
     match m {
@@ -49,12 +87,12 @@ pub(super) fn drive(
     conv: &Shared,
     spawner: &dyn Spawner,
     (home, bot): (&BotHome, &str),
-    turn: &Turn,
+    (turn, spare): (&Turn, &[Choice]),
     clock: &Clock,
     marks: &dyn Fn(&[Turn]) -> Vec<String>,
 ) {
     note(home, turn, "started", "", clock());
-    run_turn(conv, spawner, home, bot, turn, clock);
+    run_turn(conv, spawner, (home, bot), (turn, spare), clock);
     let end = conv.lock().ok().and_then(|c| c.get(&turn.id).cloned());
     if let Some(t) = end {
         let state = serde_json::to_value(t.state)
@@ -90,47 +128,77 @@ fn notes(
     threads.frame(&chat)
 }
 
+fn asked(conv: &Shared, home: &BotHome, turn: &Turn) -> Option<(String, Option<String>)> {
+    let mut c = conv.lock().ok()?;
+    c.get(&turn.id).filter(|t| t.state == TurnState::Running)?;
+    let window = turn.pick.as_ref().and_then(|p| p.window);
+    Some(match c.plan_in(turn, window) {
+        SessionPlan::Resume(s) => (turn.sent.clone(), Some(s)),
+        SessionPlan::Fresh => (format!("{}{}", notes(home, &c, turn), turn.sent), None),
+        SessionPlan::Rebuild { prompt, note, .. } => {
+            let _ = c.mark(&turn.id, note);
+            (format!("{}{prompt}", notes(home, &c, turn)), None)
+        }
+    })
+}
+
 fn run_turn(
     conv: &Shared,
     spawner: &dyn Spawner,
-    home: &BotHome,
-    bot: &str,
-    turn: &Turn,
+    (home, bot): (&BotHome, &str),
+    (turn, spare): (&Turn, &[Choice]),
     clock: &Clock,
 ) {
-    let (prompt, resume) = match conv.lock() {
-        Ok(mut c)
-            if c.get(&turn.id)
-                .is_some_and(|t| t.state == TurnState::Running) =>
-        {
-            match c.plan_in(turn, turn.pick.as_ref().and_then(|p| p.window)) {
-                SessionPlan::Resume(s) => (turn.sent.clone(), Some(s)),
-                SessionPlan::Fresh => (format!("{}{}", notes(home, &c, turn), turn.sent), None),
-                SessionPlan::Rebuild { prompt, note, .. } => {
-                    let _ = c.mark(&turn.id, note);
-                    (format!("{}{prompt}", notes(home, &c, turn)), None)
-                }
-            }
-        }
-        _ => return,
-    };
-    let req = TurnRequest {
-        bot,
-        home: home.root(),
-        prompt: &prompt,
-        resume: resume.as_deref(),
-        config_hash: &turn.config_hash,
-        pick: turn.pick.as_ref(),
-        owner: turn.initiator.is_none(),
-    };
-    let mut run = match spawner.start(&req) {
-        Ok(r) => r,
-        Err(_) => {
-            if let Ok(mut c) = conv.lock() {
-                let _ = c.fail(&turn.id, "brain_unavailable", clock());
-            }
+    let mut turn = turn.clone();
+    let mut spare = spare.iter();
+    let mut refused: Vec<(Choice, BrainEvent)> = Vec::new();
+    let mut run = loop {
+        let Some((prompt, resume)) = asked(conv, home, &turn) else {
             return;
+        };
+        let req = TurnRequest {
+            bot,
+            home: home.root(),
+            prompt: &prompt,
+            resume: resume.as_deref(),
+            config_hash: &turn.config_hash,
+            pick: turn.pick.as_ref(),
+            owner: turn.initiator.is_none(),
+        };
+        let run = match spawner.start(&req) {
+            Ok(r) => r,
+            Err(_) => {
+                if let Ok(mut c) = conv.lock() {
+                    let _ = c.fail(&turn.id, "brain_unavailable", clock());
+                }
+                return;
+            }
+        };
+        let (Some(pick), Some(end)) = (turn.pick.clone(), run.refused()) else {
+            break run;
+        };
+        refused.push((pick, end));
+        let Ok(mut c) = conv.lock() else {
+            return;
+        };
+        if let Some(next) = spare.next() {
+            let Ok(passed) = c.pass_on(&turn.id, next) else {
+                return;
+            };
+            turn = passed;
+            continue;
         }
+        if let Some((pick, end)) = brain::settled(&refused) {
+            if turn.pick.as_ref() != Some(pick) {
+                let _ = c.pass_on(&turn.id, pick);
+            }
+            let out = signed_out(&refused);
+            if matches!(end, BrainEvent::Limit { .. }) && !out.is_empty() {
+                let _ = c.set_signed_out(&turn.id, out);
+            }
+            let _ = c.feed(&turn.id, end.clone(), clock());
+        }
+        return;
     };
     while let Some(event) = run.next() {
         let Ok(mut c) = conv.lock() else {
@@ -144,6 +212,12 @@ fn run_turn(
     if let Ok(mut c) = conv.lock() {
         let _ = c.fail(&turn.id, "brain_exited", clock());
     }
+}
+
+#[derive(Default)]
+pub(super) struct Picked {
+    pub first: Option<(Choice, Move)>,
+    pub spare: Vec<Choice>,
 }
 
 impl PersonalOps {
@@ -164,12 +238,16 @@ impl PersonalOps {
         pooled: Option<&Pooled>,
         last: Option<&str>,
         now: i64,
-    ) -> Result<Option<(Choice, Move)>, ApiError> {
+    ) -> Result<Picked, ApiError> {
         let Some((all, holds)) = pooled else {
-            return Ok(None);
+            return Ok(Picked::default());
         };
-        match brain::pick(&brain::narrow(all, &def.brain), holds, last, now) {
-            BrainPick::Use { choice, moved } => Ok(Some((*choice, *moved))),
+        let all = brain::narrow(all, &def.brain);
+        match brain::pick(&all, holds, last, now) {
+            BrainPick::Use { choice, moved } => Ok(Picked {
+                spare: brain::spare(&all, holds, &choice, now),
+                first: Some((*choice, *moved)),
+            }),
             BrainPick::Wait { until } => Err(ApiError::new(
                 ErrorCode::Forbidden,
                 t::bots::assistant_brain_held(),
@@ -184,3 +262,11 @@ impl PersonalOps {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "personal_pins_tests.rs"]
+pub(super) mod pins_tests;
+
+#[cfg(all(test, unix))]
+#[path = "personal_taint_tests.rs"]
+mod taint_tests;

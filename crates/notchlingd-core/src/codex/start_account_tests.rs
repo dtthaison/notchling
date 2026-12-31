@@ -890,6 +890,7 @@ fn two_drafts_at_once_each_keep_their_own_account() {
             }),
         )
         .unwrap();
+    r.wait_spawns(1);
     let d2 = r
         .codex
         .call(

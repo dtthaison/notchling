@@ -64,6 +64,25 @@ fn an_account_refusal_names_the_setting_and_has_no_command() {
 }
 
 #[test]
+fn a_refusal_that_knows_the_reset_prints_it_and_another_prints_none() {
+    let refused = |resets_at: Option<f64>| {
+        let mut reply = json!({"refused": {
+            "code": "limit_reached",
+            "message": "Every account is at its limit.",
+            "ask": "Wait.",
+        }});
+        if let Some(at) = resets_at {
+            reply["refused"]["resetsAt"] = json!(at);
+        }
+        refusal_failure(&reply).unwrap().to_value()["error"].clone()
+    };
+    let known = refused(Some(1_800_000_000.0));
+    assert_eq!(known["reason"], "limit_reached");
+    assert_eq!(known["resetsAt"], 1_800_000_000.0);
+    assert!(refused(None).get("resetsAt").is_none());
+}
+
+#[test]
 fn a_tool_switch_refusal_carries_the_command_that_turns_it_on() {
     let reply = json!({"refused": {
         "code": "switch_off",

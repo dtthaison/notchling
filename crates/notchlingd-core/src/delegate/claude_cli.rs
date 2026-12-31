@@ -83,6 +83,7 @@ pub(crate) fn refusal_failure(reply: &Value) -> Option<Failure> {
         message.clone(),
     );
     failure.human = Some(format!("{message} {ask}"));
+    failure.resets_at = refused.get("resetsAt").and_then(Value::as_f64);
     let mut ask = json!({
         "kind": "settings",
         "key": KEY,

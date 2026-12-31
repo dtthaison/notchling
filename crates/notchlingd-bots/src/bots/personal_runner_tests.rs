@@ -1,5 +1,6 @@
 use super::*;
 use crate::bots_personal_ops::tests::{app, held, installed, root};
+use crate::bots_personal_ops::turns::pins_tests::{asked, full_until, refused, wire};
 use crate::op_group::OpGroup;
 use notchling_local_api::ops;
 use notchling_work::bots::personal::turns::FakeSpawner;
@@ -79,7 +80,7 @@ fn a_brief_that_fails_its_checks_goes_back_to_the_brain_then_passes() {
         stale_after_ms: routines::DEFAULT_STALE_MS,
     };
     assert_eq!(prompt_of(&routine), "/morning-brief");
-    let ran = run_routine(&fake, &home, &routine, "h", None, None);
+    let ran = run_routine(&fake, &home, &routine, "h", &[], None);
     assert_eq!(ran.reply, "- Rain at noon. https://example.com/w");
     assert!(ran.issues.is_empty());
 }
@@ -126,7 +127,7 @@ fn a_link_the_run_did_not_read_sends_the_brief_back() {
         seen.lock().expect("asked").push(session.to_string());
         Some(vec!["https://example.com/w".to_string()])
     });
-    let ran = run_routine(&fake, &home, &brief(), "h", None, Some(&fetched));
+    let ran = run_routine(&fake, &home, &brief(), "h", &[], Some(&fetched));
     assert_eq!(ran.reply, "- Rain. https://example.com/w");
     assert!(ran.issues.is_empty());
     assert_eq!(ran.read, vec!["https://example.com/w".to_string()]);
@@ -139,7 +140,7 @@ fn a_link_the_run_did_not_read_sends_the_brief_back() {
         BrainEvent::Text("- Trains. https://example.com/t".into()),
         BrainEvent::Done,
     ]]);
-    let ran = run_routine(&unknown, &home, &brief(), "h", None, Some(&fetched));
+    let ran = run_routine(&unknown, &home, &brief(), "h", &[], Some(&fetched));
     assert!(ran.issues.is_empty());
     assert!(ran.unknown);
     assert_eq!(ran.marks(), vec![MARK_TAINTED.to_string()]);
@@ -158,9 +159,12 @@ fn a_routine_takes_its_brain_from_the_pool_like_a_chat_turn() {
     let ops = installed(&r.0, spawn);
     let (home, st) = personal::load(&ops.store, &ops.data, "Personal", "assistant").expect("load");
     let def = personal::definition(&home).expect("def");
-    let (hash, none) = ops.routine_brain(&home, &st, &def, 2_000).expect("no pool");
+    let (hash, none) = ops
+        .routine_brain(&home, &st, &def, 2_000)
+        .0
+        .expect("no pool");
     assert!(!hash.is_empty());
-    assert!(none.is_none());
+    assert!(none.is_empty());
     let choice = |tool: &str| Choice {
         tool: tool.into(),
         account: "a".into(),
@@ -171,15 +175,15 @@ fn a_routine_takes_its_brain_from_the_pool_like_a_chat_turn() {
     ops.bind_pool(Arc::new(move |_role: &str, _now: i64| {
         Ok((vec![choice("claude"), choice("codex")], Vec::new()))
     }));
-    let (_, picked) = ops.routine_brain(&home, &st, &def, 2_000).expect("pool");
-    assert!(picked.is_some());
+    let (_, picked) = ops.routine_brain(&home, &st, &def, 2_000).0.expect("pool");
+    assert_eq!(picked.len(), 2);
     let fake = FakeSpawner::new(vec![vec![
         BrainEvent::Text("Half".into()),
         BrainEvent::Limit {
             reset_at: Some(9_000),
         },
     ]]);
-    let ran = run_routine(&fake, &home, &brief(), &hash, picked.as_ref(), None);
+    let ran = run_routine(&fake, &home, &brief(), &hash, &picked, None);
     assert_eq!(ran.limit, Some(Some(9_000)));
 }
 
@@ -193,7 +197,7 @@ fn a_pool_that_cannot_be_read_stops_the_routine_before_a_brain_starts() {
     ops.bind_pool(Arc::new(|_role: &str, _now: i64| {
         Err("brain_timeout".to_string())
     }));
-    assert!(ops.routine_brain(&home, &st, &def, 2_000).is_err());
+    assert!(ops.routine_brain(&home, &st, &def, 2_000).0.is_err());
 }
 
 #[test]
@@ -247,6 +251,92 @@ fn a_routine_whose_brain_cannot_start_is_sent_back_for_a_retry_not_spent() {
     assert!(seen[0]
         .detail
         .starts_with(t::bots::assistant_routine_retry()));
+}
+
+type Held = Vec<(String, Option<i64>)>;
+
+fn fire_pinned(
+    accounts: &[&str],
+    answers: &[(&str, serde_json::Value)],
+) -> (Vec<String>, Vec<BotNotice>, Held, Vec<String>) {
+    let r = root();
+    let (spawn, jobs) = held();
+    let ops = installed(&r.0, spawn);
+    let seen = caught(&ops);
+    let calls = wire(&ops, &r.0, accounts, answers);
+    let holds: Arc<Mutex<Held>> = Arc::default();
+    let sink = holds.clone();
+    ops.bind_holds(Arc::new(move |brain: &str, until: Option<i64>| {
+        sink.lock().expect("holds").push((brain.to_string(), until));
+    }));
+    let (home, st, def) = fire_now(&ops);
+    ops.start_routine(home, &st, &def, brief(), 2_000, 2_000);
+    let fired: Vec<_> = jobs.lock().expect("jobs").drain(..).collect();
+    fired.into_iter().for_each(|job| job());
+    let seen = seen.lock().expect("seen").drain(..).collect();
+    let holds = holds.lock().expect("holds").clone();
+    (asked(&calls), seen, holds, outcomes(&ops))
+}
+
+#[test]
+fn a_routine_whose_first_pin_is_refused_runs_on_the_next_one() {
+    let line = "- Rain at noon. https://example.com/w";
+    for reason in ["limit_reached", "switch_off", "signed_out"] {
+        let answers = [
+            ("home", refused(reason)),
+            ("work", json!({"ok": true, "session": "s1", "reply": line})),
+        ];
+        let (asked, seen, holds, _) = fire_pinned(&["home", "work"], &answers);
+        assert_eq!(asked, ["home", "work"], "{reason}");
+        assert_eq!(seen.len(), 1, "{reason}");
+        assert!(seen[0].detail.starts_with(line), "{}", seen[0].detail);
+        assert!(holds.is_empty(), "{reason}: {holds:?}");
+    }
+}
+
+#[test]
+fn a_routine_every_pin_refuses_ends_as_the_limit_that_resets_first() {
+    let answers = [
+        ("home", refused("signed_out")),
+        ("work", full_until(9_000.0)),
+        ("spare", full_until(7_000.0)),
+    ];
+    let (asked, seen, holds, _) = fire_pinned(&["home", "work", "spare"], &answers);
+    assert_eq!(asked, ["home", "work", "spare"]);
+    assert_eq!(seen[0].detail, t::bots::assistant_routine_limit());
+    assert_eq!(holds, [("claude:spare".to_string(), Some(7_000_000))]);
+}
+
+#[test]
+fn a_routine_no_pin_can_run_tells_why_and_is_sent_back_for_a_retry() {
+    let answers = [
+        ("home", refused("signed_out")),
+        ("work", refused("signed_out")),
+        ("spare", refused("switch_off")),
+    ];
+    let (asked, seen, holds, outcomes) = fire_pinned(&["home", "work", "spare"], &answers);
+    assert_eq!(asked, ["home", "work", "spare"]);
+    let told: Vec<&str> = seen.iter().map(|n| n.detail.as_str()).collect();
+    let want = [
+        t::bots::assistant_routine_retry().to_string(),
+        t::delegate::seat_signed_out("home"),
+        t::delegate::seat_signed_out("work"),
+        t::delegate::seat_unavailable("spare"),
+    ];
+    assert_eq!(told, [want.join("\n")]);
+    assert!(holds.is_empty(), "{holds:?}");
+    assert_eq!(outcomes, [routines::OUTCOME_RETRY]);
+}
+
+#[test]
+fn a_limit_is_kept_when_the_next_pin_cannot_start() {
+    let answers = [("home", full_until(7_000.0))];
+    let (asked, seen, holds, outcomes) = fire_pinned(&["home", "work"], &answers);
+    assert_eq!(asked, ["home", "work"]);
+    let told: Vec<&str> = seen.iter().map(|n| n.detail.as_str()).collect();
+    assert_eq!(told, [t::bots::assistant_routine_limit()]);
+    assert_eq!(holds, [("claude:home".to_string(), Some(7_000_000))]);
+    assert_eq!(outcomes, [routines::OUTCOME_RETRY]);
 }
 
 #[test]
@@ -336,13 +426,65 @@ fn the_deadline_stops_a_brain_that_never_answers() {
         &stuck,
         &home,
         &brief(),
-        ("h", None),
+        ("h", &[]),
         None,
         Duration::from_millis(100),
     );
     assert!(ran.timed_out);
     assert!(began.elapsed() < Duration::from_secs(4));
     assert!(*stuck.stopped.0.lock().expect("lock"));
+}
+
+struct Full;
+
+impl notchling_work::bots::personal::turns::BrainRun for Full {
+    fn next(&mut self) -> Option<BrainEvent> {
+        None
+    }
+
+    fn refused(&self) -> Option<BrainEvent> {
+        Some(BrainEvent::Limit { reset_at: None })
+    }
+}
+
+struct FullThenStuck(Stuck);
+
+impl Spawner for FullThenStuck {
+    fn start(
+        &self,
+        req: &TurnRequest<'_>,
+    ) -> Result<Box<dyn notchling_work::bots::personal::turns::BrainRun>, String> {
+        match req.pick.map(|pick| pick.account.as_str()) {
+            Some("home") => Ok(Box::new(Full)),
+            _ => self.0.start(req),
+        }
+    }
+
+    fn stop(&self, home: &Path) -> bool {
+        self.0.stop(home)
+    }
+}
+
+#[test]
+fn a_run_the_deadline_stopped_is_not_sent_back_for_an_earlier_pins_limit() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    let (home, _) = personal::load(&ops.store, &ops.data, "Personal", "assistant").expect("load");
+    let spawner = FullThenStuck(Stuck {
+        stopped: Arc::new((Mutex::new(false), std::sync::Condvar::new())),
+    });
+    let picks = ["home", "work"].map(|account| Choice {
+        tool: "claude".into(),
+        account: account.into(),
+        model: "m".into(),
+        effort: "high".into(),
+        window: None,
+    });
+    let within = Duration::from_millis(100);
+    let ran = run_routine_within(&spawner, &home, &brief(), ("h", &picks), None, within);
+    assert!(ran.timed_out);
+    assert_eq!(ran.limit, None);
 }
 
 #[test]
@@ -355,7 +497,7 @@ fn a_timed_out_run_keeps_no_brief_and_an_unchecked_run_says_so_and_is_tainted() 
     ops.settle(
         &home,
         &brief(),
-        (2_000, 2_000),
+        (2_000, 2_000, None),
         None,
         Ran {
             reply: "Half a brief".into(),
@@ -368,7 +510,7 @@ fn a_timed_out_run_keeps_no_brief_and_an_unchecked_run_says_so_and_is_tainted() 
     ops.settle(
         &home,
         &brief(),
-        (3_000, 3_000),
+        (3_000, 3_000, None),
         None,
         Ran {
             reply: "- Rain. https://example.com/w".into(),
@@ -419,7 +561,7 @@ fn a_search_inside_a_routine_run_marks_that_run_and_its_episode() {
     ops.settle(
         &home,
         &brief(),
-        (4_000, 4_000),
+        (4_000, 4_000, None),
         None,
         Ran {
             reply: "- Sunny today.".into(),

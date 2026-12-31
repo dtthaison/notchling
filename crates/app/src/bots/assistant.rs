@@ -114,6 +114,7 @@ pub struct TurnRow {
     pub moved_until: Option<i64>,
     pub back: bool,
     pub media: Vec<String>,
+    pub signed_out: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -492,6 +493,11 @@ pub fn assistant(p: &Personal) -> Option<&BotRow> {
     p.bots.iter().find(|b| b.bot == ASSISTANT)
 }
 
+fn words(v: &Value, key: &str) -> Vec<String> {
+    let all = v.get(key).and_then(Value::as_array).into_iter().flatten();
+    all.filter_map(Value::as_str).map(str::to_string).collect()
+}
+
 pub fn turns(v: &Value) -> Vec<TurnRow> {
     rows(v, "turns")
         .map(|t| TurnRow {
@@ -507,16 +513,8 @@ pub fn turns(v: &Value) -> Vec<TurnRow> {
             moved_from: text(t, "movedFrom"),
             moved_until: t.get("movedUntil").and_then(Value::as_i64),
             back: t.get("back").and_then(Value::as_bool) == Some(true),
-            media: t
-                .get("media")
-                .and_then(Value::as_array)
-                .map(|m| {
-                    m.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default(),
+            media: words(t, "media"),
+            signed_out: words(t, "signedOut"),
         })
         .collect()
 }
