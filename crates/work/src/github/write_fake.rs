@@ -199,6 +199,16 @@ impl FakeWrite {
         }
     }
 
+    pub fn merge_pull(&self, number: u64) {
+        for pull in &mut lock(&self.state).pulls {
+            if pull["number"] == number {
+                pull["state"] = json!("closed");
+                pull["draft"] = json!(false);
+                pull["merged_at"] = json!("2026-11-09T00:00:00Z");
+            }
+        }
+    }
+
     pub fn seen_anywhere(&self, text: &str) -> bool {
         let state = lock(&self.state);
         state

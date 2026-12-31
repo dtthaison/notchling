@@ -492,3 +492,20 @@ fn a_cancelled_run_a_later_one_replaced_does_not_count() {
     assert_eq!((sum.total, sum.passed, sum.failed), (3, 1, 2));
     assert_eq!(sum.failing, vec!["b", "c"]);
 }
+
+#[test]
+fn a_pull_is_merged_only_when_the_answer_says_when() {
+    let read = |more: &str| {
+        let sha = "a".repeat(40);
+        let branch = |name| format!(r#"{{"sha":"{sha}","ref":"{name}"}}"#);
+        let row = format!(
+            r#"{{"number":4,"state":"closed","updated_at":"x",{more}"head":{},"base":{}}}"#,
+            branch("topic"),
+            branch("main")
+        );
+        super::wire::one_pull(&row).unwrap()
+    };
+    assert!(read(r#""merged_at":"2026-01-01T00:00:00Z","#).merged);
+    assert!(!read(r#""merged_at":null,"#).merged);
+    assert!(!read("").merged);
+}

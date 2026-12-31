@@ -72,6 +72,8 @@ mod build_queue_tests;
 #[cfg(test)]
 mod evals_tests;
 #[cfg(test)]
+mod outputs_mask_tests;
+#[cfg(test)]
 mod outputs_media_tests;
 #[cfg(test)]
 mod outputs_tests;

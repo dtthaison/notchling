@@ -42,6 +42,8 @@ struct RawPull {
     #[serde(default)]
     state: Option<String>,
     #[serde(default)]
+    merged_at: Option<String>,
+    #[serde(default)]
     author_association: Option<String>,
     updated_at: String,
     head: Branch,
@@ -170,6 +172,7 @@ fn pull(raw: RawPull) -> Result<Pull, Error> {
         association: cut(raw.author_association.as_deref().unwrap_or_default(), 30),
         is_draft: raw.draft.unwrap_or(false),
         closed: raw.state.as_deref() == Some("closed"),
+        merged: raw.merged_at.is_some(),
         labels: labels(raw.labels),
         updated_at: raw.updated_at,
         title_hash: hash_text(&title),

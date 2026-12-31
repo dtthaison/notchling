@@ -544,3 +544,6 @@ mod path;
 
 #[path = "build_restart_tests.rs"]
 mod restart;
+
+#[path = "build_merged_tests.rs"]
+mod merged;

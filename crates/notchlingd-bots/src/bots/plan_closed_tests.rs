@@ -32,6 +32,18 @@ fn an_item_whose_pull_request_was_closed_goes_on_with_a_new_branch() {
 }
 
 #[test]
+fn an_item_whose_pull_request_was_merged_keeps_its_branch() {
+    let r = stopped("merged-same-text", true);
+    let mut merged = pull("closed", "agent/5-x");
+    merged["merged_at"] = json!(T3);
+    r.gh.transport().ok(PULL, &merged.to_string(), None);
+    queue(&r, r.gh.clone());
+    building(&r);
+    let same = (Some("agent/5-x".into()), Some(40), Some("wt".into()));
+    assert_eq!(kept(&r), same);
+}
+
+#[test]
 fn an_item_whose_pull_request_is_open_keeps_its_branch() {
     let r = stopped("open-same-text", true);
     let t = r.gh.transport();

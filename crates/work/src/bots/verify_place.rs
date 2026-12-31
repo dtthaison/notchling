@@ -55,7 +55,7 @@ fn unwraps(source: &str, at: usize) -> bool {
         .next()
         .and_then(|path| path.rsplit("::").next())
         .unwrap_or_default();
-    word.starts_with("unwrap") || word.starts_with("expect")
+    matches!(word, "unwrap" | "expect")
 }
 
 fn last_panic<'a>(test: &str, output: &'a str) -> Option<&'a str> {
@@ -147,6 +147,23 @@ mod tests {
         }
         let output = "Error: \"no file\"\ntest repro_issue_7 ... FAILED\n";
         assert!(failed_in_set_up(TEST, source, output));
+    }
+
+    #[test]
+    fn an_error_the_test_expects_and_does_not_get_shows_the_bug() {
+        for call in [
+            "open().unwrap_err()",
+            "open().expect_err(\"must fail\")",
+            "open().unwrap_none()",
+            "open().expect_none(\"must be gone\")",
+            "Result::unwrap_err(open())",
+        ] {
+            let source = format!("#[test]\nfn repro_issue_7() {{\n    let e = {call};\n}}\n");
+            let from = call.find("unwrap").or_else(|| call.find("expect"));
+            assert!(!failed(&source, &call[from.unwrap()..]), "{call}");
+            let helper = format!("fn set_up() {{\n    {call};\n}}\n#[test]\nfn repro_issue_7() {{\n    set_up();\n}}\n");
+            assert!(failed(&helper, &call[from.unwrap()..]), "{call}");
+        }
     }
 
     #[test]

@@ -133,7 +133,7 @@ impl PlanQueue {
             return Ok(ended.map_err(unread)? > 0);
         };
         match self.github.pull(repo, number, None) {
-            Ok(Page::Fresh { value, .. }) => Ok(value.closed),
+            Ok(Page::Fresh { value, .. }) => Ok(value.closed && !value.merged),
             Ok(_) => Err(UNREAD.to_string()),
             Err(Error::NotFound) => Ok(true),
             Err(error) => Err(error.to_string()),

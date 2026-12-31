@@ -14,6 +14,7 @@ pub(crate) const PROJECT: &str = "acme/app";
 
 pub(crate) fn pull(number: u64, author: &str, draft: bool) -> Pull {
     Pull {
+        merged: false,
         number,
         head_sha: format!("{number:040x}"),
         head_repo: None,

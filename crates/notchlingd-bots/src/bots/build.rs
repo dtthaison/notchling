@@ -556,6 +556,23 @@ impl Flow {
         Next::Done(RecipeOutcome::Blocked)
     }
 
+    fn landed(&mut self, state: State) -> Option<Next> {
+        let pr = self.bs.pr.filter(|_| self.round > 0)?;
+        let pr = u64::try_from(pr).ok()?;
+        match self.parts.preflight.merged(&self.repo, pr) {
+            Ok(false) => None,
+            Ok(true) => {
+                let built = state != State::Building || self.apply(ItemEvent::BuildPassed);
+                Some(Next::Done(if built && self.apply(ItemEvent::Merged) {
+                    RecipeOutcome::Pass
+                } else {
+                    RecipeOutcome::Failed
+                }))
+            }
+            Err(reason) => Some(self.not_done(reason)),
+        }
+    }
+
     pub(crate) fn drive(&mut self) -> RecipeOutcome {
         let first = match self.read_item() {
             Ok(Some(first)) => first,
@@ -576,6 +593,9 @@ impl Flow {
                 };
             }
             if let Some(Next::Done(out)) = self.g0(&first) {
+                return out;
+            }
+            if let Some(Next::Done(out)) = self.landed(first.state) {
                 return out;
             }
         }

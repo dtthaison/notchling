@@ -16,6 +16,7 @@ pub struct Pull {
     pub association: String,
     pub is_draft: bool,
     pub closed: bool,
+    pub merged: bool,
     pub labels: Vec<String>,
     pub updated_at: String,
     pub title_hash: String,
