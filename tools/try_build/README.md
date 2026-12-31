@@ -7,7 +7,7 @@ tools/try-build.sh --case upgrade --json    # one case, and one JSON object at t
 tools/try-build.sh --list                   # what each case checks, and which use a stand-in
 ```
 
-The exit code is 0 when every case passed, 1 when one failed, 2 when nothing was started, 3 when a case was skipped (`--allow-skipped` makes that 0, as long as one passed), 130 after Ctrl-C. A `skipped` case was not tried, as Claude Code is not on this Mac; the last line names it.
+The exit code is 0 when every case passed, 1 when one failed, 2 when nothing was started, 3 when a case was skipped (`--allow-skipped` makes that 0, as long as one passed), 130 after Ctrl-C. A `skipped` case was not tried, as Claude Code is not on this Mac or the case needs macOS; its line says which, and the last line names it.
 
 Every case gets a home of its own under `/tmp` (`NOTCHLING_TRY_TEMP` names another place), a copy of the program, a daemon, and a fake model on a local port. Claude Code is the real one with a made-up key. Codex and Antigravity are stand-ins (`stand_ins/`). `security`, `ssh`, `gh`, `osascript` and `open` do nothing there. A folder in the real home and the installed app are refused. What a killed run left behind, programs and folders, goes when the next run starts.
 
