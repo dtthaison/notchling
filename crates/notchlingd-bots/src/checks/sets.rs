@@ -9,9 +9,11 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub const DEFAULT_SET: &str = "fast";
+
+pub(crate) type RunEnv = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 pub const REVIEW_SINCE_ENV: &str = "NOTCHLING_REVIEW_SINCE";
 pub const REVIEW_NOT_BY_ENV: &str = notchling_engine::delegate::review_loop::NOT_BY_ENV;
@@ -55,6 +57,7 @@ pub struct Sets {
     last: Mutex<BTreeMap<(String, String), LastRun>>,
     running: Mutex<BTreeSet<String>>,
     pub(crate) home: Option<PathBuf>,
+    pub(crate) env: OnceLock<RunEnv>,
 }
 
 static RUN_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -78,6 +81,7 @@ impl Sets {
             last: Mutex::new(BTreeMap::new()),
             running: Mutex::new(BTreeSet::new()),
             home: home.map(Path::to_path_buf),
+            env: OnceLock::new(),
         }
     }
 
@@ -414,10 +418,14 @@ impl ChecksOps {
         );
         let temp = self.sets.temp_root.join(&id);
         std::fs::create_dir_all(&temp).map_err(|e| ApiError::internal(e.to_string()))?;
+        let env = |name: &str| match self.sets.env.get() {
+            Some(given) => given(name),
+            None => review_env(args, name),
+        };
         let plan = RunPlan {
             project: root.clone(),
             temp: temp.clone(),
-            home: std::env::var_os("HOME").map(PathBuf::from),
+            home: env("HOME").map(PathBuf::from),
             sandbox: true,
             deny: self.sets.deny.clone(),
             build: job_build(
@@ -439,16 +447,10 @@ impl ChecksOps {
         if warm {
             self.warm_note(&project, notchling_work::checks::warm::Event::Started);
         }
-        let result = run_set_until(
-            set,
-            &plan,
-            &|n| review_env(args, n),
-            &still_approved,
-            &|| {
-                watch();
-                cancel()
-            },
-        );
+        let result = run_set_until(set, &plan, &env, &still_approved, &|| {
+            watch();
+            cancel()
+        });
         let _ = std::fs::remove_dir_all(&temp);
         if cancel() {
             return Err(ApiError::new(

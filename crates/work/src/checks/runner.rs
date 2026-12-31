@@ -1,10 +1,11 @@
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::config::{real_program, secret_env_name, writes_ok, ResolvedSet};
+use notchling_engine::delegate::build_target;
 
 pub const OUTPUT_TAIL: usize = 64 * 1024;
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
@@ -309,6 +310,20 @@ pub fn cargo_target(
     home: Option<&Path>,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Option<PathBuf> {
+    usable_target(
+        &wanted_target(set, argv, project, home, env)?,
+        project,
+        home,
+    )
+}
+
+fn wanted_target(
+    set: &ResolvedSet,
+    argv: &[String],
+    project: &Path,
+    home: Option<&Path>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<PathBuf> {
     if !runs_cargo(argv) {
         return None;
     }
@@ -325,24 +340,57 @@ pub fn cargo_target(
             configured_target(&cargo_home)?
         }
     };
-    usable_target(&wanted, project, home)
+    Some(wanted)
 }
 
 fn usable_target(wanted: &Path, project: &Path, home: Option<&Path>) -> Option<PathBuf> {
     let target = std::fs::canonicalize(wanted).ok()?;
-    if target != wanted || target.parent().is_none() || !target.is_dir() {
+    if target != wanted || !target.is_dir() || guarded(&target, project, home) {
         return None;
-    }
-    if home.is_some_and(|h| h.starts_with(&target) || guarded_in_home(h, &target)) {
-        return None;
-    }
-    for inner in [".git", ".notchling"] {
-        let guarded = project.join(inner);
-        if guarded.starts_with(&target) || target.starts_with(&guarded) {
-            return None;
-        }
     }
     Some(target)
+}
+
+fn guarded(target: &Path, project: &Path, home: Option<&Path>) -> bool {
+    target.parent().is_none()
+        || home.is_some_and(|h| h.starts_with(target) || guarded_in_home(h, target))
+        || [".git", ".notchling"].iter().any(|inner| {
+            let kept = project.join(inner);
+            kept.starts_with(target) || target.starts_with(&kept)
+        })
+}
+
+fn missing_target(wanted: &Path, project: &Path, home: Option<&Path>) -> bool {
+    let Some(there) = wanted.ancestors().find(|at| at.symlink_metadata().is_ok()) else {
+        return false;
+    };
+    let Ok(rest) = wanted.strip_prefix(there) else {
+        return false;
+    };
+    let plain = rest
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)));
+    wanted.is_absolute()
+        && there != wanted
+        && plain
+        && std::fs::canonicalize(there)
+            .is_ok_and(|real| real == there && !guarded(&real.join(rest), project, home))
+}
+
+fn make_missing_target(
+    set: &ResolvedSet,
+    argv: &[String],
+    plan: &RunPlan,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> bool {
+    if !plan.sandbox || is_repro(&set.name) {
+        return false;
+    }
+    let project = real(&plan.project);
+    let home = home_of(plan, env);
+    wanted_target(set, argv, &project, home.as_deref(), env).is_some_and(|wanted| {
+        missing_target(&wanted, &project, home.as_deref()) && build_target::create(&wanted).is_ok()
+    })
 }
 
 fn home_of(plan: &RunPlan, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
@@ -672,6 +720,9 @@ pub fn run_step_until(
             );
         }
         None => {}
+    }
+    if make_missing_target(set, &step.run, plan, env) {
+        cmd = command(set, &step.run, plan, writes, env);
     }
     cmd.stdout(Stdio::from(out)).stderr(Stdio::from(err));
     #[cfg(unix)]
