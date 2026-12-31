@@ -133,7 +133,6 @@ mod unix {
                 return 0;
             }
             if server.has_no_use() {
-                println!("hostd: its socket is lost and nothing is running; ending");
                 server.stop();
                 return 1;
             }

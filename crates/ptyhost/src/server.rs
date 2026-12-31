@@ -180,7 +180,11 @@ impl HostServer {
     }
 
     pub fn has_no_use(&self) -> bool {
-        self.deaf.load(Ordering::SeqCst) && self.host.running_count() == 0
+        let no_use = self.deaf.load(Ordering::SeqCst) && self.host.running_count() == 0;
+        if no_use {
+            say("its socket is lost and nothing is running");
+        }
+        no_use
     }
 
     pub fn stop(&self) {

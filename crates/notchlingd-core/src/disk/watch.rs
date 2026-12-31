@@ -13,13 +13,14 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(crate) const ID_PREFIX: &str = DISK_LOW_ID_PREFIX;
 pub(crate) const PAUSED_PREFIX: &str = DISK_PAUSED_ID_PREFIX;
 const BIGGEST: usize = 3;
 pub(crate) const EVERY: Duration = Duration::from_secs(60);
 pub(crate) const STEP_GB: u64 = 5;
+const ENDS_WITHIN: Duration = Duration::from_secs(10);
 const FREE_GB: &str = "free_gb";
 
 pub trait Notices: Send + Sync {
@@ -364,8 +365,11 @@ pub struct DiskWatching {
 impl DiskWatching {
     pub fn finish(self) {
         drop(self.stop);
+        let until = Instant::now() + ENDS_WITHIN;
         if let Some(thread) = self.thread {
-            let _ = thread.join();
+            while !thread.is_finished() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
         }
     }
 }
