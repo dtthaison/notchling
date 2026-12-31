@@ -18,6 +18,7 @@ pub(crate) const PAUSED_PREFIX: &str = DISK_PAUSED_ID_PREFIX;
 const BIGGEST: usize = 3;
 pub(crate) const EVERY: Duration = Duration::from_secs(60);
 pub(crate) const STEP_GB: u64 = 5;
+const FREE_GB: &str = "free_gb";
 
 pub trait Notices: Send + Sync {
     fn raise(&self, item: Item);
@@ -25,7 +26,12 @@ pub trait Notices: Send + Sync {
         self.raise(item);
     }
     fn withdraw(&self, id: &str);
-    fn open_items(&self) -> Vec<Item>;
+    fn kept_items(&self) -> Vec<Item>;
+    fn open_items(&self) -> Vec<Item> {
+        let mut items = self.kept_items();
+        items.retain(|item| item.state == State::Open);
+        items
+    }
 }
 
 impl Notices for InboxOps {
@@ -41,10 +47,8 @@ impl Notices for InboxOps {
         InboxOps::withdraw(self, id);
     }
 
-    fn open_items(&self) -> Vec<Item> {
-        let mut items = self.own_items();
-        items.retain(|item| item.state == State::Open);
-        items
+    fn kept_items(&self) -> Vec<Item> {
+        self.own_items()
     }
 }
 
@@ -108,6 +112,17 @@ impl Responder for PausedButtons {
     fn refusal_note(&self) -> Option<String> {
         self.why.take()
     }
+}
+
+fn closed_by_done(item: &Item) -> Option<Open> {
+    if item.state != State::Answered || item.answer != Some(ActionId::Done) {
+        return None;
+    }
+    let free_gb = item.open.as_ref()?.get(FREE_GB)?.as_u64()?;
+    Some(Open {
+        id: item.id.clone(),
+        free_gb: Some(free_gb),
+    })
 }
 
 #[derive(Default)]
@@ -193,7 +208,11 @@ impl DiskWatch {
             state.open = self.adopt();
         }
         if !thresholds.warns(space) {
-            if let Some(was) = state.open.take() {
+            let recovered = whole_gb(space.free) >= thresholds.warn_gb.saturating_add(STEP_GB);
+            if let Some(was) = state
+                .open
+                .take_if(|was| recovered || self.shown(&was.id).is_some())
+            {
                 self.notices.withdraw(&was.id);
             }
             return;
@@ -217,6 +236,7 @@ impl DiskWatch {
             Arc::new(CleanButton::new(cleaner.clone())) as Arc<dyn Responder>
         });
         next.actions.push(done_action());
+        next.open = Some(serde_json::json!({ FREE_GB: free_gb }));
         if let Some(shown) = self.shown(&id) {
             next.seen = shown.seen;
             next.created_ms = shown.created_ms;
@@ -290,13 +310,17 @@ impl DiskWatch {
     fn adopt(&self) -> Option<Open> {
         let mut found: Vec<Item> = self
             .notices
-            .open_items()
+            .kept_items()
             .into_iter()
             .filter(|item| item.kind == Kind::Notice && item.id.starts_with(ID_PREFIX))
             .collect();
         found.sort_by_key(|item| std::cmp::Reverse(item.created_ms));
+        let done = found.first().and_then(closed_by_done);
+        found.retain(|item| item.state == State::Open);
         let mut found = found.into_iter();
-        let kept = found.next()?;
+        let Some(kept) = found.next() else {
+            return done;
+        };
         for extra in found {
             self.notices.withdraw(&extra.id);
         }

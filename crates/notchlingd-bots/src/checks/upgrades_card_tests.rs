@@ -201,6 +201,71 @@ fn a_new_card_or_a_command_never_opens_a_second_pull() {
     assert_recorded_once(&r, &pulls);
 }
 
+struct RecordedFirst {
+    pulls: Arc<FakePulls>,
+    jobs: Arc<Jobs>,
+    project: String,
+}
+
+impl Pulls for RecordedFirst {
+    fn configuration(
+        &self,
+        clone: &Path,
+        rev: &str,
+    ) -> Result<notchling_work::checks::config::Loaded, String> {
+        self.pulls.configuration(clone, rev)
+    }
+
+    fn changes(
+        &self,
+        clone: &Path,
+        head: &str,
+    ) -> Result<(String, Vec<notchling_work::delivery::pull_tree::TreeFile>), String> {
+        self.pulls.changes(clone, head)
+    }
+
+    fn open(
+        &self,
+        repo: &notchling_work::github::Repo,
+        pull: &notchling_work::delivery::pull_tree::TreePull,
+    ) -> Result<notchling_work::delivery::pull::Opened, notchling_work::delivery::pull::Failure>
+    {
+        let opened = self.pulls.open(repo, pull)?;
+        let same = (opened.number, opened.url.as_str());
+        let other = job(JOB).unwrap();
+        self.jobs
+            .opened(&self.project, other, HEAD, same, Vec::new(), T0)
+            .unwrap();
+        Ok(opened)
+    }
+}
+
+#[test]
+fn a_pull_the_other_open_recorded_first_counts_as_recorded() {
+    for by_card in [true, false] {
+        let r = filled(&format!("card-pull-raced-{by_card}"));
+        let pulls = Arc::new(FakePulls::default());
+        r.checks.link_pulls(Arc::new(RecordedFirst {
+            pulls: pulls.clone(),
+            jobs: r.checks.upgrade_jobs().unwrap().clone(),
+            project: r.project(),
+        }));
+        if by_card {
+            r.call(ops::CHECKS_UPGRADES_PULL, pull_args(&r)).unwrap();
+            let id = pull_card_id(&r.project(), JOB);
+            let reply = r.inbox.decide(&id, ActionId::Choice1, "mac").unwrap();
+            assert!(reply.answered, "{:?}", r.inbox.own_item(&id).unwrap().note);
+        } else {
+            answer_open(&r).unwrap();
+        }
+        assert_recorded_once(&r, &pulls);
+        assert_eq!(
+            answer_open(&r).unwrap_err().message,
+            t::settings::checks_upgrades_pull_open()
+        );
+    }
+}
+
 #[test]
 fn a_job_built_again_opens_its_own_pull() {
     let (r, pulls, jobs) = unrecorded("card-pull-rebuilt");

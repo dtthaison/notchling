@@ -702,26 +702,13 @@ impl Launcher {
         }
     }
 
-    pub fn fail(&self, row: &Row, error: String) {
-        let (Some(ledger), Some(mine)) = (&self.ledger, row.builder.as_ref()) else {
-            return;
-        };
-        let _ = ledger.update(&row.project, &row.fingerprint, |kept| {
-            if let Some(builder) = kept.builder.as_mut().filter(|b| b.branch == mine.branch) {
-                builder.state = BuildState::Failed;
-                builder.error = Some(error);
-            }
-            Ok(())
-        });
-    }
-
     pub fn start(
         &self,
         row: &Row,
         root: &Path,
         brief: &Path,
         pick: &Pick,
-    ) -> Result<(), Unstarted> {
+    ) -> Result<(), (Unstarted, String)> {
         let Some(builder) = row
             .builder
             .as_ref()
@@ -731,10 +718,6 @@ impl Launcher {
         };
         let (branch, folder) = (builder.branch.clone(), PathBuf::from(&builder.folder));
         self.launch(row, root, brief, pick, &branch, &folder)
-            .map_err(|(why, error)| {
-                self.fail(row, error);
-                why
-            })
     }
 
     fn launch(

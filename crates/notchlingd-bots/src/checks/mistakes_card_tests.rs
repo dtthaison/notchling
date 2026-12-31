@@ -373,6 +373,50 @@ fn assert_write_it_says(r: &Rig, id: &str, why: &str) {
     assert!(reply.answered);
 }
 
+struct TakenOver {
+    data: PathBuf,
+    project: String,
+}
+
+impl crate::checks_mistakes_build::Worktrees for TakenOver {
+    fn add(
+        &self,
+        _project: &Path,
+        _branch: &str,
+        _folder: &Path,
+        _base: &str,
+    ) -> Result<(), crate::checks_mistakes_build::AddError> {
+        Ledger::new(&self.data)
+            .update(&self.project, PRINT, |row| {
+                if let Some(builder) = row.builder.as_mut() {
+                    builder.branch = "agent/other".to_string();
+                }
+                Ok(())
+            })
+            .unwrap();
+        Err("git worktree add failed".to_string().into())
+    }
+
+    fn head(&self, _folder: &Path) -> Option<String> {
+        None
+    }
+}
+
+#[test]
+fn a_start_that_failed_leaves_the_row_of_another_builder_alone() {
+    let r = rig("card-taken-over");
+    let taken = TakenOver {
+        data: r.dir.join("data"),
+        project: r.project(),
+    };
+    let _made = no_build(&r, Arc::new(taken), Arc::new(FakePool));
+    let _id = raised(&r);
+    let row = write_it(&r)["mistake"].clone();
+    assert_eq!(row["builder"]["branch"], "agent/other", "{row}");
+    assert_eq!(row["builder"]["state"], "running", "{row}");
+    assert_eq!(row["state"], "accepted", "{row}");
+}
+
 #[test]
 fn write_it_with_no_tool_to_build_keeps_the_card_and_says_so() {
     let r = rig("card-no-tool");
@@ -459,6 +503,26 @@ fn write_it_by_command_keeps_the_card_when_nothing_started() {
     assert_eq!(reply["mistake"]["builder"]["state"], "failed");
     assert_eq!(reply["brief"], Value::Null);
     assert!(open_card(&r, &id));
+    assert_says_the_builders_error(&reply);
+}
+
+fn assert_says_the_builders_error(reply: &Value) {
+    let error = reply["mistake"]["builder"]["error"].as_str().unwrap();
+    let shown = crate::checks_mistakes_cli::text_for(reply);
+    assert!(shown.contains(error), "{shown}");
+}
+
+#[test]
+fn write_it_by_command_again_on_an_accepted_mistake_says_why_nothing_started() {
+    let r = rig("card-command-again");
+    let _made = no_build(&r, Arc::new(FakeWorktrees::default()), Arc::new(NoRoom));
+    let _id = raised(&r);
+    Ledger::new(&r.dir.join("data"))
+        .accept(&r.project(), PRINT)
+        .unwrap();
+    let reply = write_it(&r);
+    assert_eq!(reply["mistake"]["state"], "accepted", "{reply}");
+    assert_says_the_builders_error(&reply);
 }
 
 #[test]
@@ -491,6 +555,10 @@ fn a_card_whose_row_is_gone_closes_with_not_now_and_with_never() {
     let r = rig("card-rows-unreadable");
     let id = raised(&r);
     std::fs::write(r.dir.join("data").join(file), "not json").unwrap();
+    let never = r.inbox.decide(&id, ActionId::Choice3, "mac").unwrap();
+    assert!(!never.answered);
+    assert!(open_card(&r, &id));
+    assert_eq!(note_of(&r, &id), Some(t::inbox::refused_not_saved().into()));
     let reply = r.inbox.decide(&id, ActionId::Choice2, "mac").unwrap();
     assert!(reply.answered);
 }

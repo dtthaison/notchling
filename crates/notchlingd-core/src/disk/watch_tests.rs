@@ -47,7 +47,7 @@ impl Notices for Book {
         self.open.lock().unwrap().retain(|i| i.id != id);
     }
 
-    fn open_items(&self) -> Vec<Item> {
+    fn kept_items(&self) -> Vec<Item> {
         self.open.lock().unwrap().clone()
     }
 }
@@ -363,6 +363,70 @@ fn after_done_only_a_lower_step_warns_again() {
     assert_eq!(shown_ids(&inbox), ["disk-low:6000"]);
     watch.check(space(31), Thresholds::default(), 8000);
     assert!(shown_ids(&inbox).is_empty());
+}
+
+fn restarted(inbox: &crate::inbox_ops_tests::Rig) -> (crate::inbox_ops_tests::Rig, DiskWatch) {
+    assert!(inbox.ops.flush_within(Duration::from_secs(120)));
+    let mut next = crate::inbox_ops_tests::rig();
+    let clock = next.clock.clone();
+    next.ops = InboxOps::with_clock(
+        inbox.dir.clone(),
+        next.room.clone(),
+        Arc::new(move || clock.load(std::sync::atomic::Ordering::SeqCst)),
+    );
+    assert_eq!(next.ops.load(), None);
+    let watch = DiskWatch::new(PathBuf::from("nowhere"), Arc::new(Fake), next.ops.clone());
+    (next, watch)
+}
+
+#[test]
+fn done_is_kept_until_space_is_five_gb_over_the_limit() {
+    let (inbox, watch) = on_the_inbox();
+    watch.check(space(29), Thresholds::default(), 1000);
+    press_done(&inbox, "disk-low:1000");
+    for (free, at) in [(30, 2000), (29, 3000), (34, 4000), (29, 5000)] {
+        watch.check(space(free), Thresholds::default(), at);
+        assert!(shown_ids(&inbox).is_empty(), "{free}");
+    }
+    watch.check(space(35), Thresholds::default(), 6000);
+    watch.check(space(29), Thresholds::default(), 7000);
+    assert_eq!(shown_ids(&inbox), ["disk-low:7000"]);
+}
+
+#[test]
+fn done_is_kept_over_a_restart() {
+    let (inbox, watch) = on_the_inbox();
+    watch.check(space(29), Thresholds::default(), 1000);
+    press_done(&inbox, "disk-low:1000");
+    let (next, watch) = restarted(&inbox);
+    for (free, at) in [(29, 2000), (32, 3000), (29, 4000)] {
+        watch.check(space(free), Thresholds::default(), at);
+        assert!(shown_ids(&next).is_empty(), "{free}");
+    }
+    watch.check(space(24), Thresholds::default(), 5000);
+    assert_eq!(shown_ids(&next), ["disk-low:5000"]);
+}
+
+#[test]
+fn a_forgotten_done_stays_forgotten_over_a_restart() {
+    let (inbox, watch) = on_the_inbox();
+    watch.check(space(29), Thresholds::default(), 1000);
+    press_done(&inbox, "disk-low:1000");
+    watch.check(space(35), Thresholds::default(), 2000);
+    let (next, watch) = restarted(&inbox);
+    watch.check(space(29), Thresholds::default(), 3000);
+    assert_eq!(shown_ids(&next), ["disk-low:3000"]);
+}
+
+#[test]
+fn a_warning_nobody_closed_is_back_after_a_restart() {
+    let (inbox, watch) = on_the_inbox();
+    watch.check(space(29), Thresholds::default(), 1000);
+    press_done(&inbox, "disk-low:1000");
+    watch.check(space(24), Thresholds::default(), 2000);
+    let (next, watch) = restarted(&inbox);
+    watch.check(space(24), Thresholds::default(), 3000);
+    assert_eq!(shown_ids(&next), ["disk-low:3000"]);
 }
 
 fn pausing(pids: &[u32]) -> (Arc<Book>, DiskWatch, Arc<Calls>, tempfile::TempDir) {

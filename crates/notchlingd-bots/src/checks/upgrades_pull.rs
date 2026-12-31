@@ -276,8 +276,11 @@ impl Unrecorded {
     fn record(&self, jobs: &Jobs, now_ms: i64) -> Result<Row, ApiError> {
         let (sets, url) = (self.sets.clone(), &self.opened.url);
         let pull = (self.opened.number, url.as_str());
+        let holds = |row: &Row| row.builder.as_ref().and_then(|b| b.pull) == Some(pull.0);
         jobs.opened(&self.root, self.job, &self.head, pull, sets, now_ms)
-            .map_err(|_| ApiError::bad_request(t::inbox::upgrade_pull_unsaved(url)))
+            .ok()
+            .or_else(|| jobs.get(&self.root, &self.job.id).filter(holds))
+            .ok_or_else(|| ApiError::bad_request(t::inbox::upgrade_pull_unsaved(url)))
     }
 }
 

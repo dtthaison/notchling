@@ -268,10 +268,18 @@ pub struct Want<'a> {
     pub tool: Option<&'a str>,
 }
 
-fn not_accepted(ledger: &Ledger, row: &Row, before: Option<State>) {
-    let _ = ledger.update(&row.project, &row.fingerprint, |row| {
-        if let (State::Accepted, Some(before)) = (row.state, before) {
-            row.state = before;
+fn not_accepted(ledger: &Ledger, row: &Row, before: Option<State>, error: Option<String>) {
+    let _ = ledger.update(&row.project, &row.fingerprint, |kept| {
+        let branch = |row: &Row| row.builder.as_ref().map(|builder| builder.branch.clone());
+        if branch(kept) != branch(row) {
+            return Ok(());
+        }
+        if let (Some(builder), Some(error)) = (kept.builder.as_mut(), error) {
+            builder.state = BuildState::Failed;
+            builder.error = Some(error);
+        }
+        if let (State::Accepted, Some(before)) = (kept.state, before) {
+            kept.state = before;
         }
         Ok(())
     });
@@ -309,24 +317,23 @@ pub fn apply(
             let saved = match saved {
                 Ok(saved) => saved,
                 Err(error) => {
-                    if let Some(launcher) = launcher {
-                        launcher.fail(&row, error.clone());
-                    }
-                    not_accepted(ledger, &row, before);
+                    not_accepted(ledger, &row, before, launcher.map(|_| error.clone()));
                     return Err(error);
                 }
             };
-            let unstarted = match (launcher, pick.as_ref()) {
+            let failed = match (launcher, pick.as_ref()) {
                 (Some(launcher), Some(Ok(pick))) => launcher
                     .start(&row, Path::new(want.root), Path::new(&saved), pick)
-                    .err(),
-                (Some(_), Some(Err(_))) => Some(Unstarted::NoTool),
+                    .err()
+                    .map(|(why, error)| (why, Some(error))),
+                (Some(_), Some(Err(_))) => Some((Unstarted::NoTool, None)),
                 _ => None,
             };
-            let unstarted = unstarted.filter(|_| launcher.is_some_and(Launcher::ready));
-            if unstarted.is_some() {
-                not_accepted(ledger, &row, before);
-            }
+            let ready = launcher.is_some_and(Launcher::ready);
+            let unstarted = failed.and_then(|(why, error)| {
+                not_accepted(ledger, &row, before.filter(|_| ready), error);
+                ready.then_some(why)
+            });
             let row = ledger.get(project, fingerprint).unwrap_or(row);
             Ok((row, Some(saved), unstarted))
         }
@@ -392,6 +399,9 @@ impl Responder for CardAnswer {
         };
         let row = self.ledger.get(&self.project, &self.fingerprint);
         if answer != Answer::Write && row.is_none() {
+            if answer == Answer::Never && self.ledger.load().is_err() {
+                return self.why.refuse(t::inbox::refused_not_saved().to_string());
+            }
             return true;
         }
         let applied = apply(
