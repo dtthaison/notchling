@@ -1,7 +1,7 @@
 use crate::bots_build_budget::BUDGET_PARK_MS;
 use crate::bots_checks_here::{
-    DISK_FULL, FETCH_FAILED, LEFTOVER, NEEDS_NETWORK, NEEDS_PACKAGES, RUNNER_ERROR, SLOW_HERE,
-    SLOW_STEPS, TOO_BIG_HERE,
+    DISK_FULL, FETCH_FAILED, LEFTOVER, NEEDS_NETWORK, NEEDS_PACKAGES, OLD_CACHE, RUNNER_ERROR,
+    SLOW_HERE, SLOW_STEPS, TOO_BIG_HERE,
 };
 use crate::github_watch::read::{KEY_DENIED, KEY_HELD, KEY_INVALID, NO_APP, VAULT_OFF};
 use notchling_work::bots::Detail;
@@ -34,7 +34,7 @@ pub fn outside(reason: &str) -> Option<Outside> {
         NEEDS_NETWORK => (Detail::NeedsNetwork, OUTSIDE_PARK_MS),
         slow if slow.starts_with(SLOW_HERE) => (Detail::SlowHere, SLOW_PARK_MS),
         LEFTOVER => (Detail::Leftover, BUDGET_PARK_MS),
-        RUNNER_ERROR | FETCH_FAILED => (Detail::NoMachine, BUDGET_PARK_MS),
+        RUNNER_ERROR | FETCH_FAILED | OLD_CACHE => (Detail::NoMachine, BUDGET_PARK_MS),
         DISK_FULL => (Detail::LowDisk, BUDGET_PARK_MS),
         "worker_unconfirmed" => (Detail::NoMachine, OUTSIDE_PARK_MS),
         _ => return None,
@@ -173,7 +173,14 @@ mod tests {
             assert_eq!(outside(reason).map(|o| o.detail), Some(detail), "{reason}");
             assert_eq!(lasting(reason), Some(why), "{reason}");
         }
-        for reason in [NEEDS_NETWORK, LEFTOVER, GITHUB_DOWN, "vault_off", UNSAVED] {
+        for reason in [
+            NEEDS_NETWORK,
+            OLD_CACHE,
+            LEFTOVER,
+            GITHUB_DOWN,
+            "vault_off",
+            UNSAVED,
+        ] {
             assert_eq!(most_parks(reason), None, "{reason}");
             assert_eq!(lasting(reason), None, "{reason}");
         }

@@ -41,6 +41,52 @@ impl Rig {
     }
 }
 
+struct Lacks(&'static str);
+
+impl Checks for Lacks {
+    fn check(&self, request: CheckRequest) -> Result<ChecksResult, BuildFailure> {
+        let doc = json!({"job": request.manifest.job, "sha": request.manifest.sha, "steps": [
+            {"name": self.0, "result": "fail", "ms": 5, "log": "x.log"}
+        ]});
+        Ok(ChecksResult::Completed {
+            node: "w1".into(),
+            result: serde_json::from_value(doc).unwrap(),
+            outputs: Vec::new(),
+        })
+    }
+}
+
+fn after_a_machine_that_lacks(what: &'static str, r: &Rig) -> PlacedChecks {
+    PlacedChecks::new(Arc::new(Lacks(what)), r.here.clone())
+}
+
+#[test]
+fn this_mac_takes_the_check_of_a_machine_whose_package_cache_is_old() {
+    let r = rig("here-old-cache");
+    r.item("w1");
+    let placed = after_a_machine_that_lacks("needs_network", &r);
+    let out = placed.check(request(vec![CheckKind::Full])).unwrap();
+    assert_eq!(place_of(&out), "this Mac");
+}
+
+#[test]
+fn an_old_cache_waits_where_this_mac_cant_help_and_a_changed_lock_file_ends() {
+    let r = rig("here-old-cache-away");
+    r.sandbox.away.store(true, Ordering::SeqCst);
+    let placed = after_a_machine_that_lacks("needs_network", &r);
+    let same = request(vec![CheckKind::Full]);
+    assert_eq!(placed.check(same.clone()).unwrap_err().reason, OLD_CACHE);
+    let mut edits = same.clone();
+    edits.clone = r.dir.join("edits-the-lock");
+    assert_eq!(place_of(&placed.check(edits).unwrap()), "w1");
+    let mut only = same.clone();
+    only.only = Some("w1".into());
+    assert_eq!(place_of(&placed.check(only).unwrap()), "w1");
+    let other = after_a_machine_that_lacks("head_moved", &r);
+    assert_eq!(place_of(&other.check(same).unwrap()), "w1");
+    assert!(r.phases().is_empty());
+}
+
 #[test]
 fn a_failed_fetch_keeps_what_it_said_and_only_an_unreachable_registry_is_no_network() {
     use Verdict::{Error, Fail, Timeout};

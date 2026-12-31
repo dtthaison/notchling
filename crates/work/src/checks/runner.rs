@@ -2,9 +2,10 @@ use serde::{Deserialize, Serialize};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::bot_box::mark_names;
+use super::bot_box::{mark_names, mark_of};
 use super::config::{
     real_program, secret_env_name, writes_ok, ResolvedSet, BOT_CHECK, REPRO, REPRO_FETCH,
 };
@@ -60,6 +61,8 @@ pub struct RunPlan {
     pub sandbox: bool,
     pub deny: Vec<PathBuf>,
     pub build: Option<PathBuf>,
+    pub stdout: Option<Arc<std::fs::File>>,
+    pub marks: Option<PathBuf>,
     own: Option<Pids>,
 }
 
@@ -72,6 +75,8 @@ impl RunPlan {
             sandbox: true,
             deny: Vec::new(),
             build: None,
+            stdout: None,
+            marks: None,
             own: None,
         }
     }
@@ -212,7 +217,9 @@ pub fn write_targets(
     Ok(out)
 }
 
-const KEEPS_MARKS: &str = "\n(deny file-read-data file-write* (subpath (param \"UNMARKED\")))\n(deny file-write* (literal (param \"TEMP\")))\n";
+const REFUSES_UNMARKED: &str =
+    "\n(deny file-read-data file-write* (subpath (param \"UNMARKED\")))\n";
+const KEEPS_TEMP: &str = "(deny file-write* (literal (param \"TEMP\")))\n";
 
 fn is_repro(name: &str) -> bool {
     name == REPRO || name == REPRO_FETCH
@@ -562,11 +569,18 @@ pub fn command(
             cmd.arg("-D").arg(format!("D{i}={}", real(d).display()));
         }
         let policy = if is_repro(&set.name) {
-            repro_profile(&mut cmd, env, set.name == REPRO_FETCH)
+            let seen = plan.marks.as_deref().map(|root| mark_of(&real(root)));
+            let mut policy = repro_profile(&mut cmd, env, set.name == REPRO_FETCH);
+            if let Some(mark) = seen {
+                cmd.arg("-D").arg(format!("MARK={}", mark.display()));
+                policy.push_str("(allow file-read-data (literal (param \"MARK\")))\n");
+            }
+            policy
         } else {
             net_profile(writes.len(), plan.deny.len(), Net::of(set))
         };
-        cmd.arg("-p").arg(policy + KEEPS_MARKS);
+        let kept = plan.own.as_ref().map_or("", |_| KEEPS_TEMP);
+        cmd.arg("-p").arg(policy + REFUSES_UNMARKED + kept);
         cmd.args(argv);
         cmd
     } else {
@@ -688,7 +702,8 @@ pub fn run_step_until(
     if std::fs::remove_file(&path).is_err() {
         return done(Verdict::Error, None, String::new(), false);
     }
-    let (Ok(out), Ok(err)) = (log.try_clone(), log.try_clone()) else {
+    let printed = plan.stdout.as_deref().unwrap_or(&log).try_clone();
+    let (Ok(out), Ok(err)) = (printed, log.try_clone()) else {
         return done(Verdict::Error, None, String::new(), false);
     };
     let mut cmd = command(set, &step.run, plan, writes, env);

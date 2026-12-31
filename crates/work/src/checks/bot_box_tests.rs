@@ -1,6 +1,7 @@
 use super::*;
 use crate::checks::clear::remove_tree;
-use crate::checks::runner::SANDBOX_EXEC;
+use crate::checks::config::{ResolvedSet, REPRO, REPRO_FETCH};
+use crate::checks::runner::{command, RunPlan, SANDBOX_EXEC};
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 
@@ -29,7 +30,10 @@ fn boxed(root: &Path, rules: &str, script: &str) -> Child {
 }
 
 fn left_behind(root: &Path, rules: &str) -> u32 {
-    let mut child = boxed(root, rules, LEAVE);
+    left_by(boxed(root, rules, LEAVE))
+}
+
+fn left_by(mut child: Child) -> u32 {
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut line)
@@ -165,6 +169,42 @@ fn a_program_left_by_an_earlier_daemon_is_found_by_its_marks_and_they_go_after_i
     assert!(!after);
     assert_eq!(marks_in(&own), [mark_names().clone()]);
     assert!(!own.join(&before.read).exists() && !own.join(&before.refused).exists());
+}
+
+#[test]
+fn a_reproduction_left_running_is_found_by_the_marks_of_its_root() {
+    for name in [REPRO, REPRO_FETCH] {
+        let (own, other) = (root(name), root(&format!("{name}-other")));
+        let run = own.join("run-1");
+        for folder in ["project", "tmp"] {
+            std::fs::create_dir_all(run.join(folder)).unwrap();
+        }
+        let mut plan =
+            RunPlan::new(run.join("project"), run.join("tmp")).in_own_folders(Pids::of(Vec::new));
+        plan.marks = Some(own.clone());
+        let argv = ["/usr/bin/perl", "-e", LEAVE].map(String::from);
+        let set = ResolvedSet {
+            name: name.into(),
+            budget_seconds: 60,
+            steps: Vec::new(),
+            env_pass: Vec::new(),
+            network: false,
+            loopback: false,
+            writes: Vec::new(),
+            scripts: Default::default(),
+            ci: Default::default(),
+        };
+        let mut cmd = command(&set, &argv, &plan, &[], &|_| None);
+        let pid = left_by(cmd.stdout(Stdio::piped()).spawn().unwrap());
+        let (ident, _) = ident_of(pid).unwrap();
+        let (here, elsewhere) = (found(&own, pid), found(&other, pid));
+        let left = end_boxed(&own, &only(pid));
+        let after = alive(pid);
+        end(pid, ident);
+        assert_eq!(here, [pid], "{name}");
+        assert!(elsewhere.is_empty(), "{name}");
+        assert!(left == 0 && !after, "{name}");
+    }
 }
 
 #[test]

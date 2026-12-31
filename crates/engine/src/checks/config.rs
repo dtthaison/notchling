@@ -374,11 +374,6 @@ pub fn parse(text: &str) -> Result<ChecksFile, String> {
         if name.is_empty() || name.len() > 64 {
             return Err("a set name must be 1 to 64 characters".to_string());
         }
-        if RESERVED_SETS.contains(&name.as_str()) {
-            return Err(format!(
-                "sets.{name} needs another name: Notchling uses {name} for its own runs"
-            ));
-        }
         let def = parse_set(name, set, &mut file.unknown)?;
         file.sets.insert(name.clone(), def);
     }
@@ -551,6 +546,11 @@ pub fn resolve(
         .sets
         .get(name)
         .ok_or_else(|| format!("no set named {name}"))?;
+    if RESERVED_SETS.contains(&name) {
+        return Err(format!(
+            "sets.{name} needs another name: Notchling uses {name} for its own runs"
+        ));
+    }
     let mut steps = Vec::new();
     if let Some(parent) = &def.extends {
         if let Some(base) = file.sets.get(parent) {

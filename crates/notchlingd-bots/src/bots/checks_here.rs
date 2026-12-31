@@ -65,6 +65,7 @@ pub const RUNNER_ERROR: &str = "check_runner_error";
 pub const DISK_FULL: &str = "check_disk_full";
 pub const TOO_BIG_HERE: &str = "check_too_big_here";
 pub const NEEDS_PACKAGES: &str = "check_needs_packages";
+pub const OLD_CACHE: &str = "check_old_cache";
 const OFFLINE: &str = "offline";
 const TOO_BIG: &str = "too_big";
 const OWN_FOLDERS: [&str; 3] = ["jobs", "warm", "cache"];
@@ -423,6 +424,12 @@ impl MacChecks {
 
     pub fn missing(&self) -> Vec<&'static str> {
         self.parts.sandbox.missing()
+    }
+
+    fn edits_locks(&self, request: &CheckRequest) -> bool {
+        let locks = |at: &str| self.parts.bundler.locks(&request.clone, at);
+        let change = &request.manifest;
+        matches!((locks(&change.base), locks(&change.sha)), (Ok(base), Ok(head)) if base != head)
     }
 
     pub(crate) fn prepares(&self, item: &str) -> bool {
@@ -820,11 +827,24 @@ impl Checks for PlacedChecks {
         cancel: &CancelToken,
     ) -> Result<ChecksResult, BuildFailure> {
         let first = self.machines.check_until(request.clone(), cancel)?;
-        if first != ChecksResult::NoMachine || request.only.is_some() {
+        let old_cache = lacks_packages(&first) && !self.here.edits_locks(&request);
+        let unserved = old_cache || first == ChecksResult::NoMachine;
+        if !unserved || request.only.is_some() {
             return Ok(first);
         }
-        self.here.check_until(request, cancel)
+        match self.here.check_until(request, cancel)? {
+            ChecksResult::NoMachine if old_cache => Err(failure(OLD_CACHE)),
+            here => Ok(here),
+        }
     }
+}
+
+fn lacks_packages(ran: &ChecksResult) -> bool {
+    let ChecksResult::Completed { result, .. } = ran else {
+        return false;
+    };
+    let mut steps = result.steps.iter();
+    steps.any(|step| step.name == check_job::NEEDS_NETWORK)
 }
 
 pub struct HereSweep(pub Arc<MacChecks>);

@@ -12,6 +12,8 @@ bots-build-parked-vault = It needs its GitHub key. Turn on the Secret Vault and 
 bots-build-parked-network = GitHub cannot be reached now. It tries again by itself every few minutes.
 # The line under that title when no machine could run the checks.
 bots-build-parked-no-machine = No machine could run its checks. It tries again by itself.
+# The line under that title when the machine marked for checks lacks packages that the project's main branch uses already, and this Mac can't take the checks.
+bots-build-parked-old-cache = The machine that runs its checks has an old package cache. Its change is not at fault. Download the project's packages again on that machine. It tries again by itself.
 # The line under that title when the checks would run on this Mac and its disk is nearly full.
 bots-build-parked-low-disk = This Mac's disk is too full for its checks: they need 30 GB free. It tries again by itself.
 # The line under that title when the checks would run on this Mac and its memory is nearly full.

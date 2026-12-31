@@ -1,5 +1,6 @@
 use crate::bots_build_notices::{BuildNotices, Told};
 use crate::bots_build_ports::{Budget, BudgetRequest, BuildItem, ModelPick};
+use crate::bots_checks_here::OLD_CACHE;
 use crate::bots_recipe::{CancelToken, RunCtx};
 use notchling_work::bots::budget::{judge, Reading, Verdict};
 use notchling_work::bots::{Actor, Detail, ItemEvent, WorkItem};
@@ -18,7 +19,7 @@ pub fn park(
     cancel: &CancelToken,
     item: &WorkItem,
     (detail, until, known): (Detail, i64, bool),
-    notices: &dyn BuildNotices,
+    (told, notices): (Told, &dyn BuildNotices),
 ) -> bool {
     if cancel.is_cancelled() {
         return false;
@@ -36,10 +37,14 @@ pub fn park(
     if parked.is_err() {
         return false;
     }
-    let claimed = ctx.store.claim_park_cause(&item.id, detail.as_str(), now);
+    let cause = match told {
+        Told::OldCache => OLD_CACHE,
+        _ => detail.as_str(),
+    };
+    let claimed = ctx.store.claim_park_cause(&item.id, cause, now);
     if claimed.unwrap_or(!known) {
         if let Ok(Some(fresh)) = ctx.store.get_item(&item.id) {
-            notices.told(&fresh, Told::Parked(detail));
+            notices.told(&fresh, told);
         }
     }
     true
@@ -78,7 +83,9 @@ pub fn gate(
         },
         Verdict::Wait { resets_at, .. } => {
             let until = resets_at.unwrap_or(now + BUDGET_PARK_MS);
-            if park(ctx, cancel, item, (Detail::Budget, until, known), notices) {
+            let wait = (Detail::Budget, until, known);
+            let tells = (Told::Parked(Detail::Budget), notices);
+            if park(ctx, cancel, item, wait, tells) {
                 Gated::Parked
             } else {
                 Gated::Failed

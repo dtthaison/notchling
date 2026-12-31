@@ -1,7 +1,8 @@
 use super::{Flow, Next, CUT_RUNS_GIVEN_BACK};
 use crate::bots_build_budget::park;
+use crate::bots_build_notices::Told;
 use crate::bots_build_outside::{most_parks, outside, PULL_CLOSED};
-use crate::bots_checks_here::{NEEDS_PACKAGES, TOO_BIG_HERE};
+use crate::bots_checks_here::{NEEDS_PACKAGES, OLD_CACHE, TOO_BIG_HERE};
 use crate::bots_recipe::RecipeOutcome;
 use notchling_work::bots::publish::Failure;
 use notchling_work::bots::publish_text::valid_branch;
@@ -32,7 +33,11 @@ impl Flow {
             return Next::Done(RecipeOutcome::Failed);
         };
         let until = self.ctx.clock.now_ms() + cause.wait_ms;
-        if !self.park_until(&item, cause.detail, until) {
+        let told = match reason {
+            OLD_CACHE => Told::OldCache,
+            _ => Told::Parked(cause.detail),
+        };
+        if !self.park_as(&item, told, (cause.detail, until)) {
             return Next::Done(RecipeOutcome::Failed);
         }
         self.ctx.keep_reason(reason);
@@ -48,8 +53,13 @@ impl Flow {
     }
 
     pub(super) fn park_until(&mut self, item: &WorkItem, detail: Detail, until: i64) -> bool {
+        self.park_as(item, Told::Parked(detail), (detail, until))
+    }
+
+    fn park_as(&mut self, item: &WorkItem, told: Told, (detail, until): (Detail, i64)) -> bool {
         let wait = (detail, until, self.knows(detail));
-        let parked = park(&self.ctx, &self.cancel, item, wait, &*self.parts.notices);
+        let tells = (told, &*self.parts.notices);
+        let parked = park(&self.ctx, &self.cancel, item, wait, tells);
         if parked {
             self.remember(detail);
         }

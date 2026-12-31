@@ -2,7 +2,8 @@ use super::*;
 use crate::bots_build_outside::Lasting;
 use crate::bots_build_ports::Short;
 use crate::bots_checks_here::{
-    slow_here, DISK_FULL, FETCH_FAILED, NEEDS_NETWORK, RUNNER_ERROR, SLOW_HERE, TOO_BIG_HERE,
+    slow_here, DISK_FULL, FETCH_FAILED, NEEDS_NETWORK, OLD_CACHE, RUNNER_ERROR, SLOW_HERE,
+    TOO_BIG_HERE,
 };
 
 impl Rig {
@@ -118,6 +119,23 @@ fn a_change_whose_packages_are_not_here_ends_at_once_and_pays_nothing() {
     r.wrote("h1", false);
     let answers: [fn() -> _; 1] = [|| ended_with("needs_network")];
     parks_until_stuck(&r, &answers, "", Lasting::Packages);
+}
+
+#[test]
+fn a_machines_old_package_cache_waits_on_and_is_told_once_as_what_it_is() {
+    let r = rig("here-old-cache");
+    r.wrote("h1", false);
+    let none: fn() -> _ = || Ok(ChecksResult::NoMachine);
+    let old: fn() -> _ = || trouble(OLD_CACHE);
+    for answer in [none, old, old, old, old, old] {
+        r.fakes.checks.enqueue(answer());
+        assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Pass);
+        assert_eq!(r.item().state, State::Parked(Resume::Building));
+        r.wait_out();
+    }
+    let told = [Told::Parked(Detail::NoMachine), Told::OldCache];
+    assert_eq!(r.told(), told);
+    assert_eq!(r.fakes.write.calls().len(), 1);
 }
 
 #[test]

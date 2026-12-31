@@ -3,13 +3,16 @@ use crate::bots_build_ports::Checks;
 use crate::bots_build_wire::NoChecks;
 use crate::bots_checks::{Bundler, ClusterFleet, GitBundler, NodeChecks};
 use crate::bots_checks_here::{HereParts, MacChecks, MacRoom, MacSandbox, PlacedChecks};
+use crate::bots_verify_repro::real::GitRun;
 use crate::daemon_wiring::Wired;
 use crate::layout::Layout;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::control::launcher::claude_path;
 use notchling_engine::control::RealLauncher;
+use notchling_engine::machines::process::ProcessRunner;
 use notchling_work::bots::outputs::OutputStore;
 use notchling_work::bots::BotStore;
+use notchling_work::checks::pids::Pids;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -19,11 +22,30 @@ pub struct BuilderChecks {
     pub here: Arc<MacChecks>,
 }
 
-pub fn root_of(data_dir: &Path) -> PathBuf {
+fn named_for(data_dir: &Path, what: &str) -> String {
     let own = sha256_hex(data_dir.to_string_lossy().as_bytes());
+    format!("{what}-{}", &own[..12])
+}
+
+pub fn root_of(data_dir: &Path) -> PathBuf {
     notchling_platform::paths::cache_dir()
         .unwrap_or_else(|| std::env::temp_dir().join("notchling"))
-        .join(format!("checks-{}", &own[..12]))
+        .join(named_for(data_dir, "checks"))
+}
+
+fn repro_scratch(data_dir: &Path) -> PathBuf {
+    let verify = std::env::temp_dir().join("notchling-verify");
+    verify.join(named_for(data_dir, "scratch"))
+}
+
+pub fn repro_run(data_dir: &Path, fence: Vec<PathBuf>, pids: Pids) -> Arc<GitRun> {
+    let scratch = repro_scratch(data_dir);
+    let run = Arc::new(GitRun::new(Arc::new(ProcessRunner), scratch, fence, pids));
+    let earlier = run.clone();
+    let _ = std::thread::Builder::new()
+        .name("notchling-repro-sweep".into())
+        .spawn(move || earlier.sweep());
+    run
 }
 
 impl BuilderChecks {
@@ -85,7 +107,7 @@ impl BuilderChecks {
 
 #[cfg(test)]
 mod tests {
-    use super::root_of;
+    use super::{repro_scratch, root_of};
     use std::path::Path;
 
     #[test]
@@ -96,5 +118,7 @@ mod tests {
         assert!(!root_of(one).starts_with(one));
         let own = notchling_platform::paths::cache_dir().unwrap();
         assert_eq!(root_of(one).parent(), Some(own.as_path()));
+        assert_ne!(repro_scratch(one), repro_scratch(two));
+        assert_eq!(repro_scratch(one), repro_scratch(one));
     }
 }

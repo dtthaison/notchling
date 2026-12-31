@@ -83,15 +83,50 @@ fn a_reproduction_cant_spoil_the_marks_that_find_what_it_left_running() {
 }
 
 #[test]
-fn every_closed_run_keeps_its_temp_folder_as_it_is() {
+fn a_plan_can_keep_what_a_step_prints_apart_from_its_errors() {
+    let dir = temp("apart");
+    let kept = dir.join("kept");
+    let mut apart = plan(&dir, false);
+    apart.stdout = Some(std::fs::File::create(&kept).unwrap().into());
+    let script = "echo printed; echo failed >&2";
+    let s = set(&[("say", &["/bin/sh", "-c", script], Some(20))], 20, false);
+    let result = run_set(&s, &apart, &path_only, &ok);
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "printed\n");
+    assert_eq!(result.steps[0].output, "failed\n");
+}
+
+fn rules_of(name: &str, plan: &RunPlan) -> String {
+    let mut s = set(&[], 10, false);
+    s.name = name.into();
+    let cmd = command(&s, &["cargo".into()], plan, &[], &path_only);
+    let mut args = cmd.get_args().filter_map(|a| a.to_str());
+    args.find(|a| a.contains("(version 1)")).unwrap().into()
+}
+
+#[test]
+fn only_our_own_runs_must_keep_their_temp_folder_as_it_is() {
     let dir = temp("kept-temp");
+    let kept = "(deny file-write* (literal (param \"TEMP\")))";
     for name in ["repro", REPRO_FETCH, BOT_CHECK] {
-        let mut s = set(&[], 10, false);
-        s.name = name.into();
-        let cmd = command(&s, &["cargo".into()], &plan(&dir, true), &[], &path_only);
-        let mut args = cmd.get_args().filter_map(|a| a.to_str());
-        let rules = args.find(|a| a.contains("(version 1)")).unwrap();
-        let last = "(deny file-write* (literal (param \"TEMP\")))";
-        assert!(rules.trim_end().ends_with(last), "{name}: {rules}");
+        let own = plan(&dir, true).in_own_folders(Pids::of(Vec::new));
+        let rules = rules_of(name, &own);
+        assert!(rules.trim_end().ends_with(kept), "{name}: {rules}");
     }
+    let rules = rules_of("fast", &plan(&dir, true));
+    assert!(!rules.contains(kept), "{rules}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_projects_own_set_may_change_and_clear_its_temp_folder() {
+    let dir = temp("own-temp");
+    let script = "chmod 700 \"$TMPDIR\" && rm -rf \"$TMPDIR\"";
+    let s = set(
+        &[("tidy", &["/bin/bash", "-c", script], Some(20))],
+        20,
+        false,
+    );
+    let result = run_set(&s, &plan(&dir, true), &path_only, &ok);
+    assert_eq!(result.verdict, Verdict::Pass, "{}", result.steps[0].output);
+    assert!(!dir.join("tmp").exists());
 }

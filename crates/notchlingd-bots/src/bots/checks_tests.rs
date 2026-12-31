@@ -184,9 +184,9 @@ impl Fleet for FakeFleet {
 pub(crate) struct FakeBundler;
 
 impl Bundler for FakeBundler {
-    fn locks(&self, _clone: &Path, _sha: &str) -> Result<CheckLock, &'static str> {
+    fn locks(&self, clone: &Path, sha: &str) -> Result<CheckLock, &'static str> {
         Ok(CheckLock {
-            cargo: None,
+            cargo: clone.ends_with("edits-the-lock").then(|| sha.to_string()),
             r#pub: None,
         })
     }

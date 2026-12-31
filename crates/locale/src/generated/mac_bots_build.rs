@@ -35,6 +35,12 @@ pub mod words {
             BUILD_PARKED_NO_MACHINE.get()
         }
 
+        pub const BUILD_PARKED_OLD_CACHE: Text = Text(0xb3544b2f);
+
+        pub fn build_parked_old_cache() -> &'static str {
+            BUILD_PARKED_OLD_CACHE.get()
+        }
+
         pub const BUILD_PARKED_LOW_DISK: Text = Text(0x8100d47f);
 
         pub fn build_parked_low_disk() -> &'static str {
@@ -254,6 +260,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-build-parked-vault", Body::Plain("It needs its GitHub key. Turn on the Secret Vault and allow the key. It tries again by itself.")),
         ("bots-build-parked-network", Body::Plain("GitHub cannot be reached now. It tries again by itself every few minutes.")),
         ("bots-build-parked-no-machine", Body::Plain("No machine could run its checks. It tries again by itself.")),
+        ("bots-build-parked-old-cache", Body::Plain("The machine that runs its checks has an old package cache. Its change is not at fault. Download the project's packages again on that machine. It tries again by itself.")),
         ("bots-build-parked-low-disk", Body::Plain("This Mac's disk is too full for its checks: they need 30 GB free. It tries again by itself.")),
         ("bots-build-parked-low-memory", Body::Plain("This Mac is short of memory, so its checks did not start. It tries again by itself.")),
         ("bots-build-parked-slow-here", Body::Plain("Its checks took too long on this Mac and were stopped. It tries again by itself. A machine marked for checks is faster.")),

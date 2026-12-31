@@ -195,19 +195,19 @@ fn a_start_the_sandbox_refused_is_told_from_a_broken_test_in_both_steps() {
         output_cut: false,
     };
     let refused = step(Verdict::Error, None, refusal_text());
-    assert_eq!(fetched(&refused), Err(TestRun::Refused));
+    assert_eq!(fetched(&refused, ""), Err(TestRun::Refused));
     assert_eq!(judged("repro_issue_9", &refused), TestRun::Refused);
     for other in [
         step(Verdict::Error, None, "couldn't run: cargo is gone"),
         step(Verdict::Fail, None, ""),
         step(Verdict::Fail, Some(101), refusal_text()),
     ] {
-        assert_eq!(fetched(&other), Err(TestRun::Broken));
+        assert_eq!(fetched(&other, ""), Err(TestRun::Broken));
         assert_eq!(judged("repro_issue_9", &other), TestRun::Broken);
     }
     let config = "[source.vendored-sources]\ndirectory = \"vendor\"\n";
-    let done = step(Verdict::Pass, Some(0), config);
-    assert_eq!(fetched(&done), Ok(config.to_string()));
+    let done = step(Verdict::Pass, Some(0), "");
+    assert_eq!(fetched(&done, config), Ok(Some(config.to_string())));
 }
 
 #[test]

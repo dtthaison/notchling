@@ -13,6 +13,7 @@ const NOTICE_DAYS_MS: i64 = 7 * 86_400_000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Told {
     Parked(Detail),
+    OldCache,
     Stuck,
     StuckOn(Lasting),
     BadTitle,
@@ -25,6 +26,7 @@ impl Told {
     fn name(self) -> String {
         match self {
             Told::Parked(d) => format!("parked-{}", d.as_str()),
+            Told::OldCache => "parked-old-cache".to_string(),
             Told::Stuck | Told::StuckOn(_) => "stuck".to_string(),
             Told::BadTitle => "bad-title".to_string(),
             Told::Edited => "edited".to_string(),
@@ -140,6 +142,10 @@ pub fn notice_item(item: &WorkItem, what: Told, created_ms: i64) -> Item {
             t::bots::build_parked_title(&item.project),
             parked_detail(d).to_string(),
         ),
+        Told::OldCache => (
+            t::bots::build_parked_title(&item.project),
+            t::bots::build_parked_old_cache().to_string(),
+        ),
         Told::Stuck => (
             t::bots::build_stuck_title(&item.project),
             t::bots::build_stuck_detail().to_string(),
@@ -213,6 +219,9 @@ mod tests {
         .map(|d| notice_item(&item, Told::Parked(d), 1).detail)
         .into();
         assert_eq!(said.len(), 9, "{said:?}");
+        let cache = notice_item(&item, Told::OldCache, 1).detail;
+        assert!(cache.contains("machine") && cache.contains("package cache"));
+        assert!(!said.contains(&cache));
     }
 
     #[test]

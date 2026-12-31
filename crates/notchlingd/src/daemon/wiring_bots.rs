@@ -106,7 +106,7 @@ pub use recipes_part::recipes;
 use recipes_part::{reviewer_of, session_launcher};
 #[path = "wiring_bots_checks.rs"]
 mod checks_part;
-use checks_part::BuilderChecks;
+use checks_part::{repro_run, BuilderChecks};
 
 fn repro_remote(
     store: &Arc<BotStore>,
@@ -187,12 +187,7 @@ fn build_verifier(
                 .with_limits(limits),
             ),
         ])),
-        Arc::new(crate::bots_verify_repro::real::GitRun::new(
-            Arc::new(ProcessRunner),
-            work.join("scratch"),
-            fence,
-            pids,
-        )),
+        repro_run(&layout.data_dir, fence, pids),
         repro_remote(store, checks, &layout.data_dir),
     );
     let reproducer = crate::bots_verify_repro::caps::CappedReproducer::new(
