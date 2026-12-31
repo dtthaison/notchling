@@ -491,7 +491,7 @@ impl PersonalOps {
                 return Err(skill_refused(&SkillError::Changed));
             }
         }
-        let card = text_of(args, "consentId");
+        let card = text_of(args, "cardId");
         let row = skills::install(
             &self.store,
             (&home, &mut st),

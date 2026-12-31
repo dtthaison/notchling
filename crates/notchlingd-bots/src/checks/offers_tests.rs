@@ -7,7 +7,7 @@ use crate::consent_testkit::{agent_caller, app_caller, consent};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
-use notchling_engine::consent::CHECKS_APPROVE;
+use notchling_engine::consent::{CHECKS_APPROVE, CHECKS_SETUP};
 use notchling_engine::inbox::{ActionId, State};
 use notchling_events::MemorySink;
 use notchling_local_api::{ops, OpSpec};
@@ -110,7 +110,8 @@ impl Rig {
             .open_rows()
             .unwrap_or_default()
             .into_iter()
-            .filter(|r| r.kind == CHECKS_APPROVE && r.target == target && r.state.open())
+            .filter(|r| r.kind == CHECKS_APPROVE || r.kind == CHECKS_SETUP)
+            .filter(|r| r.target == target && r.state.open())
             .collect()
     }
 
@@ -251,7 +252,8 @@ fn set_up_opens_one_setup_card_under_notchlings_own_name() {
         .expect("set up");
     let cards = r.setup_cards();
     assert_eq!(cards.len(), 1);
-    assert_eq!(cards[0].change["action"], "setup");
+    assert_eq!(cards[0].kind, CHECKS_SETUP);
+    assert_eq!(cards[0].change["action"], "setup_parts");
     assert!(
         cards[0]
             .session

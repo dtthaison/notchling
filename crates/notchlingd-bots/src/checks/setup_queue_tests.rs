@@ -417,7 +417,7 @@ fn a_waiting_job_says_what_it_waits_for() {
     assert_eq!(reply["waiting"][0]["item"], job(FMT).unwrap().item.as_str());
     let text = crate::checks_upgrades_cli::text_for(&reply);
     assert!(
-        text.ends_with(&format!("{FMT}  waiting  {SESSIONS_OFF}")),
+        text.contains(&format!("{FMT}  waiting  {SESSIONS_OFF}\n\nSetup ")),
         "{text}"
     );
     r.acting.store(true, Ordering::SeqCst);

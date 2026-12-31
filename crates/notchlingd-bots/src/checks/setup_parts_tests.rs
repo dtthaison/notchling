@@ -323,8 +323,13 @@ impl Rig {
         let mut args = row.change["apply"]["args"].clone();
         args["consentId"] = json!(id);
         args["parts"] = parts;
-        self.asks
-            .call(&app_caller(), ops::CHECKS_SETUP_APPLY, &args)
+        crate::cited::Cited::apply(
+            &*self.asks,
+            &app_caller(),
+            ops::CHECKS_SETUP_APPLY,
+            &args,
+            &|_| panic!("the card itself applies"),
+        )
     }
 
     fn wait_builder(&self) {
@@ -583,9 +588,14 @@ fn one_failing_part_leaves_the_others_done() {
     args["consentId"] = json!(id);
     let parts = json!(["checks", "job:rust.rustfmt"]);
     args["parts"] = parts;
-    let applied = asks
-        .call(&app_caller(), ops::CHECKS_SETUP_APPLY, &args)
-        .expect("apply");
+    let applied = crate::cited::Cited::apply(
+        &*asks,
+        &app_caller(),
+        ops::CHECKS_SETUP_APPLY,
+        &args,
+        &|_| panic!("the card itself applies"),
+    )
+    .expect("apply");
     assert_eq!(part_state(&applied, "checks"), "failed");
     assert_eq!(part_state(&applied, "job:rust.rustfmt"), "started");
     r.builder.gate.release();

@@ -1,8 +1,10 @@
-use super::model::{ActionId, Item, Kind, OutcomeState, State, DISK_LOW_ID_PREFIX};
+use super::model::{
+    ActionId, Item, Kind, OutcomeState, State, CHECKS_SETUP_ID_PREFIX, DISK_LOW_ID_PREFIX,
+};
 
 pub const NEVER_ENDS_KEY: &str = "never_ends";
 
-const NOTICES_THAT_INFORM: [&str; 25] = [
+const NOTICES_THAT_INFORM: [&str; 26] = [
     "bot-budget-unknown:",
     "bot-budget:",
     "bot-build:parked-",
@@ -14,6 +16,7 @@ const NOTICES_THAT_INFORM: [&str; 25] = [
     "bot-unreadable:",
     "bots-channel-paired-",
     "checks-nightly:",
+    CHECKS_SETUP_ID_PREFIX,
     "delegate-claude:",
     "delivery-train:landed:",
     "github-app-extra:",

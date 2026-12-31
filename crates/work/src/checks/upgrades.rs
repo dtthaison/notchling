@@ -295,6 +295,8 @@ pub struct Row {
     pub changed_sets: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread: Option<Unread>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<String>,
     pub updated_ms: i64,
 }
 
@@ -452,6 +454,18 @@ impl Jobs {
         self.load().ok()?.remove(&row_id(project, job))
     }
 
+    pub fn claim(&self, project: &str, job: &str, setup: &str) -> Result<(), String> {
+        let _held = self.guard();
+        let mut rows = self.load()?;
+        match rows.get_mut(&row_id(project, job)) {
+            Some(row) if row.setup.as_deref() != Some(setup) => {
+                row.setup = Some(setup.to_string());
+                self.write(&rows)
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn put<F>(&self, project: &str, job: &Job, change: F) -> Result<Row, String>
     where
         F: FnOnce(&mut Row) -> Result<(), String>,
@@ -482,6 +496,7 @@ impl Jobs {
             pull_url: None,
             changed_sets: Vec::new(),
             unread: None,
+            setup: None,
             updated_ms: 0,
         });
         change(row)?;

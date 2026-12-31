@@ -265,16 +265,21 @@ impl SetupQueue {
         Ok(())
     }
 
-    pub fn remove(&self, project: &str, job_id: &str) -> Result<(), String> {
+    pub fn take(&self, project: &str, job_id: &str) -> Result<Option<QueuedJob>, String> {
         let mut claimed = self.hold();
         claimed.remove(&(project.to_string(), job_id.to_string()));
         let mut rows = self.read()?;
-        let before = rows.len();
-        rows.retain(|r| !(r.project == project && r.job == job_id));
-        if rows.len() != before {
+        let this = |r: &QueuedJob| r.project == project && r.job == job_id;
+        let taken = rows.iter().find(|r| this(r)).cloned();
+        if taken.is_some() {
+            rows.retain(|r| !this(r));
             self.write(&rows)?;
         }
-        Ok(())
+        Ok(taken)
+    }
+
+    pub fn remove(&self, project: &str, job_id: &str) -> Result<(), String> {
+        self.take(project, job_id).map(drop)
     }
 
     pub fn started_rows(&self) -> Result<Vec<QueuedJob>, String> {
@@ -416,11 +421,20 @@ impl ChecksOps {
             .find(|existing| existing.job == row.job)
             .and_then(|existing| existing.builder)
             .is_some_and(|b| row.branch.as_deref() == Some(b.branch.as_str()));
-        let _ = if launched {
-            queue.remove(&row.project, &row.job)
-        } else {
-            queue.reset_to_pending(&row.project, &row.job)
-        };
+        if !launched {
+            let _ = queue.reset_to_pending(&row.project, &row.job);
+        } else if let Ok(Some(waited)) = queue.take(&row.project, &row.job) {
+            self.claim_for_setup(&waited);
+            self.note_job_setup(&waited.project, &waited.job);
+        }
+    }
+
+    fn drop_waiting(&self, queue: &SetupQueue, row: &QueuedJob, left: &mut BTreeSet<String>) {
+        if job(&row.job).is_some() {
+            self.claim_for_setup(row);
+        }
+        let _ = queue.remove(&row.project, &row.job);
+        left.insert(row.consent_id.clone());
     }
 
     pub(crate) fn pump_setup_queue(&self, project: &str) -> Vec<QueueOutcome> {
@@ -441,6 +455,7 @@ impl ChecksOps {
         if stopped || launcher.worktrees.get().is_none() {
             return outcomes;
         }
+        let mut left = BTreeSet::new();
         loop {
             if !self.acting_on() {
                 break;
@@ -474,7 +489,7 @@ impl ChecksOps {
             };
             if let Err(err) = self.verify_queued_consent(&next, consent) {
                 refuse_waiting(&store, project, spec, &err, now);
-                let _ = queue.remove(project, &next.job);
+                self.drop_waiting(&queue, &next, &mut left);
                 outcomes.push(QueueOutcome {
                     job: next.job,
                     state: "failed",
@@ -484,7 +499,7 @@ impl ChecksOps {
                 continue;
             }
             let Some(spec) = spec else {
-                let _ = queue.remove(project, &next.job);
+                self.drop_waiting(&queue, &next, &mut left);
                 outcomes.push(QueueOutcome {
                     job: next.job,
                     state: "skipped",
@@ -496,7 +511,7 @@ impl ChecksOps {
             if next.rev != VERSION {
                 let err = "that job changed since the card was shown".to_string();
                 refuse_waiting(&store, project, Some(spec), &err, now);
-                let _ = queue.remove(project, &next.job);
+                self.drop_waiting(&queue, &next, &mut left);
                 outcomes.push(QueueOutcome {
                     job: next.job,
                     state: "skipped",
@@ -516,7 +531,7 @@ impl ChecksOps {
             if !fits(spec, &card) {
                 let err = "that job no longer fits the project".to_string();
                 refuse_waiting(&store, project, Some(spec), &err, now);
-                let _ = queue.remove(project, &next.job);
+                self.drop_waiting(&queue, &next, &mut left);
                 outcomes.push(QueueOutcome {
                     job: next.job,
                     state: "skipped",
@@ -529,7 +544,7 @@ impl ChecksOps {
                 .get(project, &spec.id)
                 .is_some_and(|row| job_taken(&row, now))
             {
-                let _ = queue.remove(project, &next.job);
+                self.drop_waiting(&queue, &next, &mut left);
                 outcomes.push(QueueOutcome {
                     job: next.job,
                     state: "skipped",
@@ -545,7 +560,7 @@ impl ChecksOps {
             if sha256_hex(text.as_bytes()) != next.brief_hash {
                 let err = "the job brief changed since the card was shown".to_string();
                 refuse_waiting(&store, project, Some(spec), &err, now);
-                let _ = queue.remove(project, &next.job);
+                self.drop_waiting(&queue, &next, &mut left);
                 outcomes.push(QueueOutcome {
                     job: next.job,
                     state: "skipped",
@@ -559,7 +574,7 @@ impl ChecksOps {
                 break;
             }
             match self.begin_job(project, spec, None, Some(&next)) {
-                Ok(row) if row.state == JobState::Running => {
+                Ok(_) => {
                     outcomes.push(QueueOutcome {
                         job: next.job,
                         state: "started",
@@ -568,21 +583,12 @@ impl ChecksOps {
                     });
                     break;
                 }
-                Ok(row) => {
-                    let _ = queue.remove(project, &next.job);
-                    outcomes.push(QueueOutcome {
-                        job: next.job,
-                        state: "failed",
-                        reason: None,
-                        error: row.error,
-                    });
-                }
                 Err(NoStart::Later { error, leftover }) => {
                     wait(error, leftover);
                     break;
                 }
                 Err(NoStart::Never(err)) => {
-                    let _ = queue.remove(project, &next.job);
+                    self.drop_waiting(&queue, &next, &mut left);
                     outcomes.push(QueueOutcome {
                         job: next.job,
                         state: "failed",
@@ -592,13 +598,22 @@ impl ChecksOps {
                 }
             }
         }
+        for setup in left {
+            self.note_setup_end(&setup);
+        }
         outcomes
     }
 
     pub(crate) fn after_job_ended(&self, project: &str, job_id: &str) {
-        if let Some(queue) = &self.upgrades.setup_queue {
-            let _ = queue.remove(project, job_id);
+        let waited = self
+            .upgrades
+            .setup_queue
+            .as_ref()
+            .and_then(|queue| queue.take(project, job_id).ok().flatten());
+        if let Some(waited) = &waited {
+            self.claim_for_setup(waited);
         }
+        self.note_job_setup(project, job_id);
         let _ = self.pump_setup_queue(project);
     }
 
@@ -623,14 +638,14 @@ impl ChecksOps {
     }
 
     fn resume_once(&self, queue: &SetupQueue) {
-        if !self.acting_on() {
-            return;
-        }
         let Ok(started) = queue.started_rows() else {
             return;
         };
         for row in started {
             self.recover_started_row(queue, &row);
+        }
+        if !self.acting_on() {
+            return;
         }
         let Ok(projects) = queue.pending_projects() else {
             return;
