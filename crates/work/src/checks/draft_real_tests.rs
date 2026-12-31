@@ -76,6 +76,7 @@ fn run_drafted(tag: &str, tool: &str, files: &[(&str, &str)]) -> Option<Verdict>
         sandbox: true,
         deny: Vec::new(),
         build: None,
+        pids: Default::default(),
     };
     let result = run_set(
         &set,

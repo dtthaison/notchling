@@ -412,3 +412,6 @@ fn a_task_that_always_ends_on_the_usage_limit_is_not_paid_without_an_end() {
 
 #[path = "build_stop_tests.rs"]
 mod stop_tests;
+
+#[path = "build_here_tests.rs"]
+mod here_tests;

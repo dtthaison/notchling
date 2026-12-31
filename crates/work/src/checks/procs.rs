@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::pids::Pids;
+
 pub const MAX_TRACKED: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,30 +163,42 @@ pub fn places_of(pid: u32) -> Vec<PathBuf> {
         .collect()
 }
 
+fn under_root(root: u32, listed: Vec<u32>) -> Vec<(u32, Ident)> {
+    let mut parents: BTreeMap<u32, Vec<(u32, Ident)>> = BTreeMap::new();
+    for pid in listed {
+        if let Some((ident, parent)) = ident_of(pid) {
+            parents.entry(parent).or_default().push((pid, ident));
+        }
+    }
+    let mut queue = vec![root];
+    let mut visited = BTreeSet::new();
+    let mut found = Vec::new();
+    while let Some(parent) = queue.pop() {
+        for (pid, ident) in parents.get(&parent).into_iter().flatten() {
+            if visited.insert(*pid) {
+                found.push((*pid, *ident));
+                queue.push(*pid);
+            }
+        }
+    }
+    found
+}
+
+pub fn below(root: u32) -> Vec<u32> {
+    let found = under_root(root, all_pids());
+    found.into_iter().map(|(pid, _)| pid).collect()
+}
+
 #[derive(Default)]
 pub struct Tracker {
     seen: BTreeMap<u32, Ident>,
 }
 
 impl Tracker {
-    pub fn scan(&mut self, root: u32) {
-        let mut parents: BTreeMap<u32, Vec<(u32, Ident)>> = BTreeMap::new();
-        for pid in all_pids() {
-            if let Some((ident, parent)) = ident_of(pid) {
-                parents.entry(parent).or_default().push((pid, ident));
-            }
-        }
-        let mut queue = vec![root];
-        let mut visited = BTreeSet::new();
-        while let Some(parent) = queue.pop() {
-            for (pid, ident) in parents.get(&parent).into_iter().flatten() {
-                if !visited.insert(*pid) {
-                    continue;
-                }
-                if self.seen.len() < MAX_TRACKED || self.seen.contains_key(pid) {
-                    self.seen.insert(*pid, *ident);
-                }
-                queue.push(*pid);
+    pub fn scan(&mut self, root: u32, pids: &Pids) {
+        for (pid, ident) in under_root(root, pids.list()) {
+            if self.seen.len() < MAX_TRACKED || self.seen.contains_key(&pid) {
+                self.seen.insert(pid, ident);
             }
         }
     }
@@ -301,15 +315,21 @@ pub fn marked(pid: u32, mark: &Path, unmarked: &Path) -> bool {
 }
 
 pub fn our_sandbox(pid: u32, temp: &Path) -> bool {
-    marked(pid, temp, &temp.join(super::runner::UNMARKED))
+    let names = super::bot_box::mark_names();
+    marked(pid, &temp.join(&names.read), &temp.join(&names.refused))
 }
 
-pub fn sweep_orphans(since: (u64, u64), roots: &[&Path], temp: &Path) -> usize {
+pub fn sweep_orphans(since: (u64, u64), roots: &[&Path], temp: &Path, pids: &Pids) -> usize {
     let temp = temp.canonicalize().unwrap_or_else(|_| temp.to_path_buf());
-    sweep_with(since, roots, &|pid| our_sandbox(pid, &temp))
+    sweep_with(since, roots, &|pid| our_sandbox(pid, &temp), pids)
 }
 
-pub fn sweep_with(since: (u64, u64), roots: &[&Path], denied: &dyn Fn(u32) -> bool) -> usize {
+pub fn sweep_with(
+    since: (u64, u64),
+    roots: &[&Path],
+    denied: &dyn Fn(u32) -> bool,
+    pids: &Pids,
+) -> usize {
     let roots: Vec<PathBuf> = roots
         .iter()
         .map(|root| root.canonicalize().unwrap_or_else(|_| root.to_path_buf()))
@@ -320,7 +340,8 @@ pub fn sweep_with(since: (u64, u64), roots: &[&Path], denied: &dyn Fn(u32) -> bo
         if pass > 0 {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        let snapshot: BTreeMap<u32, (Ident, u32)> = all_pids()
+        let snapshot: BTreeMap<u32, (Ident, u32)> = pids
+            .list()
             .into_iter()
             .filter_map(|pid| ident_of(pid).map(|found| (pid, found)))
             .collect();

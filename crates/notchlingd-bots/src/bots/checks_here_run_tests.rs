@@ -100,7 +100,7 @@ fn tiny(tag: &str) -> Tiny {
         .insert_item(&WorkItem::new("w1", "p", "bug", "t", 1))
         .unwrap();
     let outputs = Arc::new(OutputStore::new(&dir.join("data")));
-    let root = dir.join("here");
+    let root = home.join("Library/Caches/Notchling/checks-1");
     let here = MacChecks::new(HereParts {
         store: store.clone(),
         outputs: outputs.clone(),
@@ -211,8 +211,8 @@ fn a_run_that_never_ends_is_tried_once_more_and_stopped_with_all_it_started() {
     let failed = r
         .start(1, "loop { std::thread::yield_now(); }", 4)
         .unwrap_err();
-    assert_eq!(failed.reason, SLOW_HERE);
-    assert!(boxed_in(&r.root).is_empty());
+    assert_eq!(failed.reason, slow_here("full"));
+    assert!(boxed_in(&r.root, &programs()).is_empty());
 }
 
 #[test]

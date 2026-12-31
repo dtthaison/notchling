@@ -117,6 +117,70 @@ pub mod words {
             BUILD_STUCK_SLOW.get()
         }
 
+        pub fn build_stuck_slow_here(step: &str) -> String {
+            crate::format(Text(0x28fd2968), &[Arg::Str(step)])
+        }
+
+        pub const BUILD_STEP_BASE: Text = Text(0x2fc21ccf);
+
+        pub fn build_step_base() -> &'static str {
+            BUILD_STEP_BASE.get()
+        }
+
+        pub const BUILD_STEP_REPRO_MAIN: Text = Text(0x07451a64);
+
+        pub fn build_step_repro_main() -> &'static str {
+            BUILD_STEP_REPRO_MAIN.get()
+        }
+
+        pub const BUILD_STEP_REPRO_BRANCH: Text = Text(0x92cab249);
+
+        pub fn build_step_repro_branch() -> &'static str {
+            BUILD_STEP_REPRO_BRANCH.get()
+        }
+
+        pub const BUILD_STEP_FULL: Text = Text(0x0dc51deb);
+
+        pub fn build_step_full() -> &'static str {
+            BUILD_STEP_FULL.get()
+        }
+
+        pub const BUILD_STEP_DOCS: Text = Text(0xd58308bd);
+
+        pub fn build_step_docs() -> &'static str {
+            BUILD_STEP_DOCS.get()
+        }
+
+        pub const BUILD_STEP_OTHER: Text = Text(0x6c0d01b0);
+
+        pub fn build_step_other() -> &'static str {
+            BUILD_STEP_OTHER.get()
+        }
+
+        pub const BUILD_STUCK_TOO_BIG_HERE: Text = Text(0x5524a134);
+
+        pub fn build_stuck_too_big_here() -> &'static str {
+            BUILD_STUCK_TOO_BIG_HERE.get()
+        }
+
+        pub const BUILD_STUCK_RUNNER: Text = Text(0x3f384d80);
+
+        pub fn build_stuck_runner() -> &'static str {
+            BUILD_STUCK_RUNNER.get()
+        }
+
+        pub const BUILD_STUCK_DISK: Text = Text(0x4bde8313);
+
+        pub fn build_stuck_disk() -> &'static str {
+            BUILD_STUCK_DISK.get()
+        }
+
+        pub const BUILD_STUCK_FETCH: Text = Text(0xefe1dd7a);
+
+        pub fn build_stuck_fetch() -> &'static str {
+            BUILD_STUCK_FETCH.get()
+        }
+
         pub fn build_waiting_title(project: &str) -> String {
             crate::format(Text(0x42780163), &[Arg::Str(project)])
         }
@@ -184,7 +248,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-build-parked-vault", Body::Plain("It needs its GitHub key. Turn on the Secret Vault and allow the key. It tries again by itself.")),
         ("bots-build-parked-network", Body::Plain("GitHub cannot be reached now. It tries again by itself every few minutes.")),
         ("bots-build-parked-no-machine", Body::Plain("No machine could run its checks. It tries again by itself.")),
-        ("bots-build-parked-low-disk", Body::Plain("This Mac has less than 30 GB free, so its checks did not start. It tries again by itself.")),
+        ("bots-build-parked-low-disk", Body::Plain("This Mac's disk is too full for its checks: they need 30 GB free. It tries again by itself.")),
         ("bots-build-parked-low-memory", Body::Plain("This Mac is short of memory, so its checks did not start. It tries again by itself.")),
         ("bots-build-parked-slow-here", Body::Plain("Its checks took too long on this Mac and were stopped. It tries again by itself. A machine marked for checks is faster.")),
         ("bots-build-parked-leftover", Body::Plain("Files of an earlier check on this Mac can't be removed, so no new check starts. It tries again by itself.")),
@@ -198,6 +262,17 @@ pub(super) const MODULE: Module = Module {
         ("bots-build-stuck-large", Body::Plain("Its change is too large for one pull request, also after it was told to make it smaller. Split the issue into smaller ones. To try this one again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-stuck-closed", Body::Plain("Its pull request was closed. To go on with it, reopen the pull request. To start over, edit the issue. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-stuck-slow", Body::Plain("Its checks took too long and were stopped, also after a fix. Read in Bots which one. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
+        ("bots-build-stuck-slow-here", Body::Parts(&[Part::Lit("Its checks don't finish on this Mac: "), Part::Str(0), Part::Lit(" ran out of time. It tried three times. A machine marked for checks is faster. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")])),
+        ("bots-build-step-base", Body::Plain("building the project without the change")),
+        ("bots-build-step-repro-main", Body::Plain("the test of the bug without the fix")),
+        ("bots-build-step-repro-branch", Body::Plain("the test of the bug with the fix")),
+        ("bots-build-step-full", Body::Plain("the full check")),
+        ("bots-build-step-docs", Body::Plain("the check of the documents")),
+        ("bots-build-step-other", Body::Plain("one of them")),
+        ("bots-build-stuck-too-big-here", Body::Plain("Building the project takes more than 25 GB on this Mac, so its checks can't run here. Mark a machine for checks. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
+        ("bots-build-stuck-runner", Body::Plain("Its checks could not run: the program that runs them failed each time. Its change is not at fault. Read in Bots what it said. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
+        ("bots-build-stuck-disk", Body::Plain("The disk was too full for its checks each time. Free some space: a check needs 30 GB. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
+        ("bots-build-stuck-fetch", Body::Plain("The packages its checks need could not be downloaded after three tries. Read in Bots what the download said. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-waiting-title", Body::Parts(&[Part::Lit("The Builder needs you on an item in "), Part::Str(0)])),
         ("bots-build-waiting-edited", Body::Plain("The issue was changed after it was queued. Read the new text. To build it, close the Builder's pull request if there is one, then remove and add the label notchling:queued.")),
         ("bots-build-waiting-blocked", Body::Plain("The issue can't be built as it is. Read in Bots why. To start over, take the labels notchling:queued and notchling:stuck off the issue, wait until Bots shows the item as closed, then add notchling:queued again.")),

@@ -48,6 +48,20 @@ impl BotStore {
         })
     }
 
+    pub fn builds_ended_for(&self, item: &str, run: &str, why: &str) -> Result<u32, StoreError> {
+        let prefix = format!("{BUILD_PREFIX}{item}:");
+        let count = self.lock().query_row(
+            "SELECT COUNT(*) FROM bot_runs
+             WHERE substr(idem_key, 1, length(?1)) = ?1 AND id <> ?3
+               AND substr(note, 1, length(?4)) = ?4
+               AND started_ms >= COALESCE(
+                 (SELECT MAX(at_ms) FROM work_events WHERE item = ?2 AND to_state = 'queued'), 0)",
+            params![prefix, item, run, why],
+            |r| r.get(0),
+        )?;
+        Ok(count)
+    }
+
     pub fn build_state(&self, id: &str) -> Result<BuildState, StoreError> {
         let found = self
             .lock()
@@ -238,7 +252,7 @@ impl BotStore {
 mod tests {
     use super::*;
     use crate::bots::build_caps::{admit_new, Capped, DAY_MS};
-    use crate::bots::{Outcome, Run, State};
+    use crate::bots::{EventKind, LogEvent, Outcome, Run, State};
 
     fn item(store: &BotStore, id: &str, state: State, writer_runs: u32, pr: Option<i64>) {
         let mut item = WorkItem::new(id, "p", "bug", "t", 1);
@@ -359,5 +373,38 @@ mod tests {
         let got = store.build_attempts("w-1").unwrap();
         assert_eq!((got.ended, got.failed), (1, 1));
         assert_eq!(store.build_attempts("w-10").unwrap().ended, 0);
+    }
+
+    #[test]
+    fn runs_that_ended_for_the_same_reason_count_from_the_last_time_it_was_queued() {
+        let store = BotStore::in_memory_for_tests();
+        item(&store, "w-1", State::Building, 0, None);
+        for (n, id, note) in [
+            (0, "a", "slow_base"),
+            (1, "b", "slow_full"),
+            (2, "c", "disk"),
+            (3, "now", "slow_full"),
+        ] {
+            run(&store, id, "w-1", n, 5 + n);
+            store.set_run_note(id, note).unwrap();
+        }
+        let ended = |item: &str, why: &str| store.builds_ended_for(item, "now", why).unwrap();
+        assert_eq!((ended("w-1", "slow"), ended("w-1", "disk")), (2, 1));
+        assert_eq!((ended("w-1", "fetch"), ended("w-10", "slow")), (0, 0));
+        let queued = LogEvent {
+            n: 0,
+            by: "code".into(),
+            card: None,
+            device: None,
+            item: "w-1".into(),
+            at: 6,
+            kind: EventKind::Transitioned,
+            from: Some(State::Stuck),
+            to: Some(State::Queued),
+            run: None,
+            count: None,
+        };
+        store.append_event(&queued).unwrap();
+        assert_eq!((ended("w-1", "slow"), ended("w-1", "disk")), (1, 1));
     }
 }

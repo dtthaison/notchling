@@ -44,6 +44,7 @@ fn plan(dir: &Path, sandbox: bool) -> RunPlan {
         sandbox,
         deny: Vec::new(),
         build: None,
+        pids: Pids::default(),
     }
 }
 

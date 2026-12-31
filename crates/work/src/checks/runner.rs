@@ -4,7 +4,9 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use super::bot_box::mark_names;
 use super::config::{real_program, secret_env_name, writes_ok, ResolvedSet};
+use super::pids::Pids;
 use notchling_engine::delegate::build_target;
 
 pub const OUTPUT_TAIL: usize = 64 * 1024;
@@ -55,6 +57,7 @@ pub struct RunPlan {
     pub sandbox: bool,
     pub deny: Vec<PathBuf>,
     pub build: Option<PathBuf>,
+    pub pids: Pids,
 }
 
 pub fn sandbox_available() -> bool {
@@ -187,7 +190,6 @@ pub fn write_targets(
     Ok(out)
 }
 
-pub const UNMARKED: &str = ".notchling-unmarked";
 const REFUSES_UNMARKED: &str =
     "\n(deny file-read-data file-write* (subpath (param \"UNMARKED\")))\n";
 pub const REPRO_FETCH: &str = "repro-fetch";
@@ -561,7 +563,10 @@ pub fn command(
             .arg("-D")
             .arg(format!("TEMP={}", temp.display()))
             .arg("-D")
-            .arg(format!("UNMARKED={}", temp.join(UNMARKED).display()))
+            .arg(format!(
+                "UNMARKED={}",
+                temp.join(&mark_names().refused).display()
+            ))
             .arg("-D")
             .arg(format!("GIT={}", project.join(".git").display()))
             .arg("-D")
@@ -646,9 +651,11 @@ fn kill_group(pid: u32) {
 }
 
 #[cfg(unix)]
-const REPRO_FILE_LIMIT: u64 = 4 << 30;
+const FILE_LIMIT: u64 = 4 << 30;
 #[cfg(unix)]
 const REPRO_OPEN_FILES: u64 = 1024;
+#[cfg(unix)]
+const BOT_OPEN_FILES: u64 = 4096;
 #[cfg(unix)]
 const SCAN_EVERY: Duration = Duration::from_millis(200);
 
@@ -735,15 +742,24 @@ pub fn run_step_until(
     {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
-        if is_repro(&set.name) {
-            let cpu = limit.as_secs().saturating_add(5);
+        let limits = if is_repro(&set.name) {
+            vec![
+                (libc::RLIMIT_CPU, limit.as_secs().saturating_add(5)),
+                (libc::RLIMIT_FSIZE, FILE_LIMIT),
+                (libc::RLIMIT_NOFILE, REPRO_OPEN_FILES),
+            ]
+        } else if set.name == BOT_CHECK {
+            vec![
+                (libc::RLIMIT_FSIZE, FILE_LIMIT),
+                (libc::RLIMIT_NOFILE, BOT_OPEN_FILES),
+            ]
+        } else {
+            Vec::new()
+        };
+        if !limits.is_empty() {
             unsafe {
                 cmd.pre_exec(move || {
-                    for (resource, value) in [
-                        (libc::RLIMIT_CPU, cpu),
-                        (libc::RLIMIT_FSIZE, REPRO_FILE_LIMIT),
-                        (libc::RLIMIT_NOFILE, REPRO_OPEN_FILES),
-                    ] {
+                    for &(resource, value) in &limits {
                         let mut now = libc::rlimit {
                             rlim_cur: 0,
                             rlim_max: 0,
@@ -766,7 +782,7 @@ pub fn run_step_until(
         }
     }
     let tracking = is_repro(&set.name) || set.name == BOT_CHECK;
-    if tracking && plan.sandbox && std::fs::create_dir_all(plan.temp.join(UNMARKED)).is_err() {
+    if tracking && plan.sandbox && mark_names().make_in(&plan.temp).is_err() {
         return done(Verdict::Error, None, String::new(), false);
     }
     #[cfg(unix)]
@@ -798,7 +814,7 @@ pub fn run_step_until(
             Ok(None) if started.elapsed() >= limit || stop() => {
                 #[cfg(unix)]
                 if tracking {
-                    seen.scan(pid);
+                    seen.scan(pid, &plan.pids);
                     seen.kill();
                 }
                 kill_group(pid);
@@ -809,7 +825,7 @@ pub fn run_step_until(
             Ok(None) => {
                 #[cfg(unix)]
                 if tracking && scanned.elapsed() >= SCAN_EVERY {
-                    seen.scan(pid);
+                    seen.scan(pid, &plan.pids);
                     scanned = Instant::now();
                 }
                 std::thread::sleep(POLL)
@@ -831,6 +847,7 @@ pub fn run_step_until(
             since,
             &[plan.temp.as_path(), plan.project.as_path()],
             plan.temp.as_path(),
+            &plan.pids,
         );
     }
     let (output, cut) = tail(&mut log);

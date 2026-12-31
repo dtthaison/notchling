@@ -9,6 +9,7 @@ use crate::bots_build_ports::{
     StepReviewRequest, WriteCtl, WriteRequest,
 };
 use crate::bots_checks::LOG_KIND;
+use crate::bots_checks_here::{DISK_FULL, RUNNER_ERROR};
 use crate::bots_recipe::RecipeOutcome;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_work::bots::build_caps::{
@@ -16,11 +17,13 @@ use notchling_work::bots::build_caps::{
     WRITER_RUN_S,
 };
 use notchling_work::bots::build_state::BuildState;
-use notchling_work::bots::check_job::MAX_FIRST_JOB;
+use notchling_work::bots::check_job::{self, MAX_FIRST_JOB};
 use notchling_work::bots::machine::{FIX_ATTEMPTS, STEP_UPS};
 use notchling_work::bots::outputs::OutputQuery;
 use notchling_work::bots::preflight::STUCK;
-use notchling_work::bots::proof::{ProofCheck, ProofRepro, ProofReview, Repro, ReviewVerdict};
+use notchling_work::bots::proof::{
+    ProofCheck, ProofRepro, ProofReview, Repro, ResultV1, ReviewVerdict,
+};
 use notchling_work::bots::publish_text::{branch_name, check_names};
 use notchling_work::bots::{Actor, Detail, ItemEvent, State, WorkItem};
 use std::cell::RefCell;
@@ -31,6 +34,15 @@ const CHECK_TIMEOUT_S: u64 = 900;
 const FEEDBACK_MAX: usize = 2_000;
 
 const JOB_STOPPED: &str = "The checks took longer than 900 seconds and were stopped. Make the change, or the test it adds, finish sooner.";
+
+fn own_trouble(result: &ResultV1) -> Option<&'static str> {
+    let named = |step: &CheckStep| match step.name.as_str() {
+        check_job::RUNNER_ERROR | check_job::WARM_DAMAGED => Some(RUNNER_ERROR),
+        check_job::DISK_FULL => Some(DISK_FULL),
+        _ => None,
+    };
+    result.steps.iter().find_map(named)
+}
 
 fn unfinished(reason: &str, refused: &[String]) -> String {
     if refused.is_empty() {
@@ -371,6 +383,9 @@ impl Flow {
             }
             match checked {
                 Ok(ChecksResult::Completed { node, result, .. }) => {
+                    if let Some(reason) = own_trouble(&result) {
+                        return Err(self.not_done(reason));
+                    }
                     let ms: u64 = result.steps.iter().map(|s| s.ms).sum();
                     self.bs.check_ms = self.bs.check_ms.saturating_add(ms);
                     self.save();
@@ -383,7 +398,7 @@ impl Flow {
                     }
                 }
                 Ok(ChecksResult::NoMachine) => return Err(self.park_for(Detail::NoMachine)),
-                Ok(ChecksResult::Short(Short::Disk)) => return Err(self.park_for(Detail::LowDisk)),
+                Ok(ChecksResult::Short(Short::Disk)) => return Err(self.not_done(DISK_FULL)),
                 Ok(ChecksResult::Short(Short::Memory)) => {
                     return Err(self.park_for(Detail::LowMemory))
                 }

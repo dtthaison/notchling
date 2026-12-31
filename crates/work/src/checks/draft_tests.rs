@@ -591,6 +591,7 @@ fn go_command_sets_writable_gocache_in_sandbox_temp() {
         sandbox: true,
         deny: vec![],
         build: None,
+        pids: Default::default(),
     };
     let cmd = super::runner::command(&set, &set.steps[0].run, &plan, &[], &|k| {
         (k == "PATH").then(|| "/usr/bin:/bin".to_string())

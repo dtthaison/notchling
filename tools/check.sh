@@ -473,7 +473,7 @@ if [[ "$MODE" == "changed" ]]; then
   run_step "cargo-fmt" "$FAST_TIMEOUT" cargo fmt --all --check
   run_step "strip-comments" "$FAST_TIMEOUT" python3 tools/strip_comments.py --check
   run_step "guard-lint" "$GUARD_TIMEOUT" env PYTHONPATH=tools/guard python3 -m guard lint
-  if [[ ${#CRATES[@]} -gt 0 && -f tools/check-windows.sh ]]; then
+  if [[ ${#CRATES[@]} -gt 0 && -f tools/check-windows.sh && "${NOTCHLING_CHECK_WINDOWS:-1}" == "1" ]]; then
     run_step "check-windows" "$CLIPPY_TIMEOUT" sh tools/check-windows.sh
   fi
 
@@ -494,7 +494,7 @@ else
   run_step "cargo-fmt" "$FAST_TIMEOUT" cargo fmt --all --check
   run_step "rust-clippy" "$CLIPPY_TIMEOUT" \
     cargo clippy --workspace --all-targets --locked -- -D warnings
-  if [[ -f tools/check-windows.sh ]]; then
+  if [[ -f tools/check-windows.sh && "${NOTCHLING_CHECK_WINDOWS:-1}" == "1" ]]; then
     run_step "check-windows" "$CLIPPY_TIMEOUT" sh tools/check-windows.sh
   fi
   if [[ "${NOTCHLING_CHECK_DENY:-1}" == "1" ]]; then

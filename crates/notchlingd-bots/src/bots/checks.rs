@@ -339,6 +339,36 @@ pub(crate) struct Kept<'a> {
 }
 
 impl Kept<'_> {
+    pub fn log(
+        &self,
+        request: &CheckRequest,
+        name: &str,
+        bytes: &[u8],
+        check_id: Option<&str>,
+    ) -> Result<String, &'static str> {
+        let item = &request.item;
+        let new = NewOutput {
+            kind: LOG_KIND,
+            mime: "text/plain",
+            run: item.run.as_deref().unwrap_or(&item.item),
+            item: Some(&item.item),
+            bot: BOT,
+            project: &item.project,
+            trust: Trust::Bot,
+            created_ms: self.now,
+        };
+        let extra = Extra {
+            trigger: None,
+            name: Some(name),
+            step: None,
+            check_id,
+            generated: false,
+        };
+        let text = String::from_utf8_lossy(bytes);
+        let saved = self.outputs.save(self.store, &new, &extra, text.as_bytes());
+        saved.map(|row| row.id()).map_err(|_| "save_failed")
+    }
+
     pub fn logs(
         &self,
         request: &CheckRequest,
@@ -360,31 +390,7 @@ impl Kept<'_> {
                         item.item, manifest.sha, step.name, request.attempt
                     )
                 });
-            let saved = self
-                .outputs
-                .save(
-                    self.store,
-                    &NewOutput {
-                        kind: LOG_KIND,
-                        mime: "text/plain",
-                        run: item.run.as_deref().unwrap_or(&item.item),
-                        item: Some(&item.item),
-                        bot: BOT,
-                        project: &item.project,
-                        trust: Trust::Bot,
-                        created_ms: self.now,
-                    },
-                    &Extra {
-                        trigger: None,
-                        name: Some(&name),
-                        step: None,
-                        check_id: check_id.as_deref(),
-                        generated: false,
-                    },
-                    String::from_utf8_lossy(&bytes).as_bytes(),
-                )
-                .map_err(|_| "save_failed")?;
-            ids.push(saved.id());
+            ids.push(self.log(request, &name, &bytes, check_id.as_deref())?);
         }
         Ok(ids)
     }

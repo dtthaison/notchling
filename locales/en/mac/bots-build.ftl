@@ -13,7 +13,7 @@ bots-build-parked-network = GitHub cannot be reached now. It tries again by itse
 # The line under that title when no machine could run the checks.
 bots-build-parked-no-machine = No machine could run its checks. It tries again by itself.
 # The line under that title when the checks would run on this Mac and its disk is nearly full.
-bots-build-parked-low-disk = This Mac has less than 30 GB free, so its checks did not start. It tries again by itself.
+bots-build-parked-low-disk = This Mac's disk is too full for its checks: they need 30 GB free. It tries again by itself.
 # The line under that title when the checks would run on this Mac and its memory is nearly full.
 bots-build-parked-low-memory = This Mac is short of memory, so its checks did not start. It tries again by itself.
 # The line under that title when the checks ran on this Mac and were stopped twice because they took too long.
@@ -40,6 +40,28 @@ bots-build-stuck-large = Its change is too large for one pull request, also afte
 bots-build-stuck-closed = Its pull request was closed. To go on with it, reopen the pull request. To start over, edit the issue. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # The line under that title when the checks were stopped for taking too long, also after the Builder tried to fix it.
 bots-build-stuck-slow = Its checks took too long and were stopped, also after a fix. Read in Bots which one. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+# The line under that title when the checks on this Mac were stopped three times for taking too long. $step says which one, for example the full check.
+bots-build-stuck-slow-here = Its checks don't finish on this Mac: { $step } ran out of time. It tried three times. A machine marked for checks is faster. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+# Fills $step in the line about checks that don't finish: building the code as it was before the change.
+bots-build-step-base = building the project without the change
+# Fills $step in the line about checks that don't finish: the test that shows the bug, run on the code without the fix.
+bots-build-step-repro-main = the test of the bug without the fix
+# Fills $step in the line about checks that don't finish: the test that shows the bug, run on the code with the fix.
+bots-build-step-repro-branch = the test of the bug with the fix
+# Fills $step in the line about checks that don't finish: all checks of the project.
+bots-build-step-full = the full check
+# Fills $step in the line about checks that don't finish: the short check of a change to the documents.
+bots-build-step-docs = the check of the documents
+# Fills $step in the line about checks that don't finish when it isn't known which one it was.
+bots-build-step-other = one of them
+# The line under that title when building the project fills more than 25 GB on this Mac.
+bots-build-stuck-too-big-here = Building the project takes more than 25 GB on this Mac, so its checks can't run here. Mark a machine for checks. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+# The line under that title when the program that runs the checks failed by itself four times. The change is not at fault. Bots is the name of a view.
+bots-build-stuck-runner = Its checks could not run: the program that runs them failed each time. Its change is not at fault. Read in Bots what it said. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+# The line under that title when the disk was too full for the checks four times.
+bots-build-stuck-disk = The disk was too full for its checks each time. Free some space: a check needs 30 GB. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+# The line under that title when the packages the project uses could not be downloaded, three times, although the network worked. Bots is the name of a view.
+bots-build-stuck-fetch = The packages its checks need could not be downloaded after three tries. Read in Bots what the download said. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # Title of an Inbox notice: a Builder item needs a decision. $project is the project's name.
 bots-build-waiting-title = The Builder needs you on an item in { $project }
 # The line under that title when the issue's title or text changed after it was queued, so the Builder stopped.

@@ -5,13 +5,14 @@ use std::time::Duration;
 use notchling_engine::text::safe_name;
 use notchling_locale as t;
 use notchling_platform::load::{Load, LoadSampler};
-use notchling_work::bots::check_job::{MAX_FILE, MAX_TIMEOUT_S};
+use notchling_work::bots::check_job::{self, MAX_FILE, MAX_TIMEOUT_S};
 use notchling_work::bots::check_rows::CheckKey;
 use notchling_work::bots::outputs::OutputStore;
-use notchling_work::bots::proof::{CheckKind, CheckResult, CheckV1, ResultV1};
+use notchling_work::bots::proof::{CheckKind, CheckResult, CheckStep, CheckV1, ResultV1};
 use notchling_work::bots::BotStore;
 use notchling_work::checks::bot_box::{end_boxed, make_marks, mark_of, rules};
 use notchling_work::checks::config::{ResolvedSet, Step};
+use notchling_work::checks::pids::Pids;
 use notchling_work::checks::runner::{
     run_step_until, sandbox_available, RunPlan, StepResult, Verdict, BOT_CHECK,
 };
@@ -20,7 +21,7 @@ use crate::bots_build_ports::{BuildFailure, CheckRequest, Checks, ChecksResult, 
 use crate::bots_checks::{failure, keep_result, logs_of, Bundler, Kept, WAIT_GRACE_S};
 use crate::bots_loop::Sweep;
 use crate::bots_recipe::CancelToken;
-use crate::bots_verify_repro::real::fence_for;
+use crate::bots_verify_repro::real::{fence_for, programs};
 use crate::disk::{FreeSpace, Space, Statvfs, GB};
 
 const RUNNER: &str = include_str!("../../../../tools/agents/check_runner.py");
@@ -50,8 +51,22 @@ const LOCKS_KEPT: usize = 2;
 const WARM_FILE: &str = "made.json";
 pub const NEEDS_NETWORK: &str = "needs_network";
 pub const SLOW_HERE: &str = "check_slow_here";
+pub const SLOW_STEPS: [(&str, &str); 6] = [
+    ("base", "check_slow_here_base"),
+    ("repro_main", "check_slow_here_repro_main"),
+    ("repro_branch", "check_slow_here_repro_branch"),
+    ("full", "check_slow_here_full"),
+    ("docs", "check_slow_here_docs"),
+    ("", SLOW_HERE),
+];
 pub const LEFTOVER: &str = "check_leftover";
-const TIMED_OUT: &str = "check_timeout";
+pub const FETCH_FAILED: &str = "check_fetch_failed";
+pub const RUNNER_ERROR: &str = "check_runner_error";
+pub const DISK_FULL: &str = "check_disk_full";
+pub const TOO_BIG_HERE: &str = "check_too_big_here";
+const OFFLINE: &str = "offline";
+const TOO_BIG: &str = "too_big";
+const OWN_FOLDERS: [&str; 3] = ["jobs", "warm", "cache"];
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
@@ -118,6 +133,70 @@ fn named(path: &Path) -> &str {
     path.file_name().and_then(|n| n.to_str()).unwrap_or("")
 }
 
+pub fn slow_here(step: &str) -> &'static str {
+    let known = SLOW_STEPS.iter().find(|(name, _)| *name == step);
+    known.map_or(SLOW_HERE, |(_, reason)| reason)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Again {
+    Longer,
+    Rebuilt,
+}
+
+struct Trouble {
+    reason: &'static str,
+    said: Option<(String, Vec<u8>)>,
+    again: Option<Again>,
+}
+
+impl From<BuildFailure> for Trouble {
+    fn from(failed: BuildFailure) -> Trouble {
+        Trouble {
+            reason: failed.reason,
+            said: None,
+            again: None,
+        }
+    }
+}
+
+impl Trouble {
+    fn of(reason: &'static str, phase: Phase, ran: StepResult) -> Trouble {
+        Trouble {
+            reason,
+            said: Some((format!("{}.log", phase.word()), ran.output.into_bytes())),
+            again: None,
+        }
+    }
+}
+
+type Ran = Result<Option<(ResultV1, Vec<String>)>, Trouble>;
+
+fn last_line(output: &str) -> &str {
+    let lines = output.lines().rev().map(str::trim);
+    lines.into_iter().find(|l| !l.is_empty()).unwrap_or("")
+}
+
+fn fetch_trouble(ran: &StepResult) -> &'static str {
+    match last_line(&ran.output) {
+        _ if ran.verdict == Verdict::Error => RUNNER_ERROR,
+        OFFLINE => NEEDS_NETWORK,
+        check_job::DISK_FULL => DISK_FULL,
+        check_job::RUNNER_ERROR => RUNNER_ERROR,
+        _ => FETCH_FAILED,
+    }
+}
+
+fn warm_trouble(ran: &StepResult) -> Option<&'static str> {
+    match last_line(&ran.output) {
+        _ if ran.verdict == Verdict::Pass => None,
+        _ if ran.verdict == Verdict::Timeout || ran.exit == Some(LATE) => Some(slow_here("base")),
+        check_job::DISK_FULL => Some(DISK_FULL),
+        TOO_BIG => Some(TOO_BIG_HERE),
+        _ => None,
+    }
+}
+
 pub(crate) fn fence(home: &Path, data: &Path, root: &Path) -> Vec<PathBuf> {
     let shut = |dir: &Path, open: &[&str]| -> Vec<PathBuf> {
         entries(dir)
@@ -128,6 +207,11 @@ pub(crate) fn fence(home: &Path, data: &Path, root: &Path) -> Vec<PathBuf> {
     let mut deny = fence_for(home, data);
     deny.extend(shut(home, &[".cargo", ".rustup"]));
     deny.extend(shut(&home.join(".cargo"), &["bin", "registry", "git"]));
+    let above = root.ancestors().skip(1);
+    for dir in above.take_while(|dir| dir.starts_with(home) && *dir != home) {
+        deny.extend(shut(dir, &[]));
+    }
+    deny.retain(|p| !root.starts_with(p));
     deny.sort();
     deny.dedup();
     deny
@@ -142,11 +226,17 @@ pub struct MacSandbox {
     home: PathBuf,
     data: PathBuf,
     root: PathBuf,
+    pids: Pids,
 }
 
 impl MacSandbox {
     pub fn new(home: PathBuf, data: PathBuf, root: PathBuf) -> MacSandbox {
-        MacSandbox { home, data, root }
+        MacSandbox {
+            home,
+            data,
+            root,
+            pids: programs(),
+        }
     }
 
     fn start(&self, run: &HereRun<'_>, stop: &dyn Fn() -> bool) -> StepResult {
@@ -176,10 +266,11 @@ impl MacSandbox {
             sandbox: fetches,
             deny: fence(&self.home, &self.data, &root),
             build: None,
+            pids: self.pids.clone(),
         };
         let done = run_step_until(&set, 0, &plan, &run.writes, run.limit, &|_| None, stop);
         if !fetches {
-            end_boxed(&root);
+            end_boxed(&root, &self.pids);
         }
         done
     }
@@ -203,7 +294,7 @@ impl Sandbox for MacSandbox {
     }
 
     fn end_left(&self, root: &Path) -> usize {
-        end_boxed(root)
+        end_boxed(root, &self.pids)
     }
 }
 
@@ -240,7 +331,8 @@ impl Job {
     fn new(root: &Path) -> Result<Job, BuildFailure> {
         let jobs = root.join("jobs");
         std::fs::create_dir_all(&jobs).map_err(scratch)?;
-        let name = notchling_engine::bridge::net::crypto::uuid_v4().map_err(scratch)?;
+        let name = notchling_engine::bridge::net::crypto::uuid_v4()
+            .map_err(|_| failure("scratch_failed"))?;
         let folder = jobs.join(name);
         std::fs::create_dir(&folder).map_err(scratch)?;
         Ok(Job(folder))
@@ -283,8 +375,11 @@ fn keep_newest(folder: &Path, file: &str, most: usize, oldest: i64) -> bool {
     failed.count() == 0
 }
 
-fn scratch<E>(_: E) -> BuildFailure {
-    failure("scratch_failed")
+fn scratch(error: impl Into<std::io::Error>) -> BuildFailure {
+    match error.into().kind() {
+        std::io::ErrorKind::StorageFull => failure(DISK_FULL),
+        _ => failure("scratch_failed"),
+    }
 }
 
 #[cfg(unix)]
@@ -374,10 +469,16 @@ impl MacChecks {
 
     fn clean(&self, now: i64) -> bool {
         let root = &self.parts.root;
+        if root.is_symlink() {
+            return false;
+        }
         if !root.is_dir() {
             return true;
         }
         let mut gone = self.parts.sandbox.end_left(root) == 0;
+        for own in OWN_FOLDERS.map(|name| root.join(name)) {
+            gone &= !own.is_symlink() || remove_tree(&own).is_ok();
+        }
         let old_build = root.join("build");
         for left in entries(&root.join("jobs")).into_iter().chain([old_build]) {
             gone &= remove_tree(&left).is_ok();
@@ -435,7 +536,7 @@ impl MacChecks {
         for made in ["out", "tmp"] {
             std::fs::create_dir(job.join(made)).map_err(scratch)?;
         }
-        let text = serde_json::to_vec(manifest).map_err(scratch)?;
+        let text = serde_json::to_vec(manifest).map_err(|_| failure("scratch_failed"))?;
         std::fs::write(job.join("check.json"), text).map_err(scratch)?;
         std::fs::write(job.join("check_runner.py"), RUNNER).map_err(scratch)?;
         std::fs::write(job.join(RUN_HERE_FILE), RUN_HERE).map_err(scratch)?;
@@ -473,16 +574,31 @@ impl MacChecks {
         self.parts.sandbox.run(&run, &|| cancel.is_cancelled())
     }
 
-    fn prepare(&self, job: &Job, root: &Path, cancel: &CancelToken) -> Result<(), BuildFailure> {
+    fn prepare(&self, job: &Job, root: &Path, cancel: &CancelToken) -> Result<(), Trouble> {
         let fetched = self.step(Phase::Fetch, job, root, FETCH_S, cancel);
         if fetched.verdict != Verdict::Pass {
-            return Err(failure(NEEDS_NETWORK));
+            return Err(Trouble::of(fetch_trouble(&fetched), Phase::Fetch, fetched));
         }
         let warmed = self.step(Phase::Warm, job, root, WARM_S + 2 * STAGE_S, cancel);
-        if warmed.verdict == Verdict::Timeout || warmed.exit == Some(LATE) {
-            return Err(failure(SLOW_HERE));
+        match warm_trouble(&warmed) {
+            Some(reason) => Err(Trouble::of(reason, Phase::Warm, warmed)),
+            None => Ok(()),
         }
-        Ok(())
+    }
+
+    fn own_trouble(&self, job: &Job, result: &ResultV1) -> Option<Trouble> {
+        let late = |step: &&CheckStep| step.result == CheckResult::Timeout;
+        let damaged = |step: &&CheckStep| step.name == check_job::WARM_DAMAGED;
+        let found = |reason, again, step: &CheckStep| Trouble {
+            reason,
+            said: read_out(&job.0.join("out"), &step.log).map(|log| (step.log.clone(), log)),
+            again: Some(again),
+        };
+        let steps = &result.steps;
+        let slow = |step: &CheckStep| found(slow_here(&step.name), Again::Longer, step);
+        let broken = |step: &CheckStep| found(RUNNER_ERROR, Again::Rebuilt, step);
+        let late = steps.iter().find(late).map(slow);
+        late.or_else(|| steps.iter().find(damaged).map(broken))
     }
 
     fn run_in(
@@ -491,7 +607,7 @@ impl MacChecks {
         root: &Path,
         timeout_s: u64,
         cancel: &CancelToken,
-    ) -> Result<Option<(ResultV1, Vec<String>)>, BuildFailure> {
+    ) -> Ran {
         let mut manifest = request.manifest.clone();
         manifest.timeout_s = timeout_s;
         manifest.lock = self
@@ -518,10 +634,18 @@ impl MacChecks {
         if cancel.is_cancelled() {
             return Ok(None);
         }
-        match ran.verdict {
-            Verdict::Pass => {}
-            Verdict::Timeout => return Err(failure(TIMED_OUT)),
-            _ => return Err(failure("runner_failed")),
+        match (ran.verdict, last_line(&ran.output)) {
+            (Verdict::Pass, _) => {}
+            (Verdict::Timeout, _) => {
+                let first = manifest.kinds.first().map_or("", |kind| kind.as_str());
+                let mut late = Trouble::of(slow_here(first), Phase::Check, ran);
+                late.again = Some(Again::Longer);
+                return Err(late);
+            }
+            (_, check_job::DISK_FULL) => {
+                return Err(Trouble::of(DISK_FULL, Phase::Check, ran));
+            }
+            _ => return Err(Trouble::of(RUNNER_ERROR, Phase::Check, ran)),
         }
         let result: ResultV1 = ran
             .output
@@ -532,47 +656,50 @@ impl MacChecks {
         result
             .validate_for(&manifest)
             .map_err(|_| failure("bad_result"))?;
-        if result
-            .steps
-            .iter()
-            .any(|step| step.result == CheckResult::Timeout)
-        {
-            return Err(failure(TIMED_OUT));
+        if let Some(trouble) = self.own_trouble(&job, &result) {
+            return Err(trouble);
         }
         let logs = logs_of(&result)
             .into_iter()
             .map(|name| read_out(&job.0.join("out"), &name).map(|bytes| (name, bytes)))
             .collect::<Option<Vec<_>>>()
             .ok_or(failure("files_failed"))?;
-        let ids = Kept {
+        let kept = self.kept();
+        let ids = kept
+            .logs(request, &manifest, &result, logs)
+            .map_err(|_| failure("check_failed"))?;
+        Ok(Some((result, ids)))
+    }
+
+    fn kept(&self) -> Kept<'_> {
+        Kept {
             store: &self.parts.store,
             outputs: &self.parts.outputs,
             now: (self.parts.now)(),
         }
-        .logs(request, &manifest, &result, logs)
-        .map_err(|_| failure("check_failed"))?;
-        Ok(Some((result, ids)))
     }
 
-    fn run_twice(
-        &self,
-        request: &CheckRequest,
-        root: &Path,
-        cancel: &CancelToken,
-    ) -> Result<Option<(ResultV1, Vec<String>)>, BuildFailure> {
-        let first = self.run_in(request, root, request.manifest.timeout_s, cancel);
-        match first {
-            Err(late) if late.reason == TIMED_OUT => {}
-            done => return done,
+    fn run_twice(&self, request: &CheckRequest, root: &Path, cancel: &CancelToken) -> Ran {
+        let limit = request.manifest.timeout_s;
+        let first = self.run_in(request, root, limit, cancel);
+        let again = first.as_ref().err().and_then(|trouble| trouble.again);
+        let Some(again) = again else {
+            return first;
+        };
+        let mut gone = self.clean((self.parts.now)());
+        if again == Again::Rebuilt {
+            for built in entries(&root.join("warm")) {
+                gone &= remove_tree(&built).is_ok();
+            }
         }
-        if !self.clean((self.parts.now)()) {
-            return Err(failure(LEFTOVER));
+        if !gone {
+            return Err(failure(LEFTOVER).into());
         }
-        let longer = (request.manifest.timeout_s * SLOW_TIMES).min(MAX_TIMEOUT_S);
-        match self.run_in(request, root, longer, cancel) {
-            Err(late) if late.reason == TIMED_OUT => Err(failure(SLOW_HERE)),
-            done => done,
-        }
+        let limit = match again {
+            Again::Longer => (limit * SLOW_TIMES).min(MAX_TIMEOUT_S),
+            Again::Rebuilt => limit,
+        };
+        self.run_in(request, root, limit, cancel)
     }
 
     fn run_check(
@@ -624,9 +751,9 @@ impl MacChecks {
         let _ = store.set_checks_running(key.organization, &manifest.job);
         let ran = self.run_twice(request, &root, cancel);
         let now = (self.parts.now)();
-        let ended = |state: &'static str| {
+        let ended = |state: &'static str, logs: &[String]| {
             store
-                .finish_checks(key, &manifest.job, |_| state, &[], &[], now)
+                .finish_checks(key, &manifest.job, |_| state, &[], logs, now)
                 .map_err(stored)
         };
         match ran {
@@ -639,16 +766,17 @@ impl MacChecks {
                 })
             }
             Ok(None) => {
-                ended("lost")?;
+                ended("lost", &[])?;
                 Ok(ChecksResult::Lost)
             }
             Err(failed) => {
-                ended(if failed.reason == SLOW_HERE {
-                    "timeout"
-                } else {
-                    "failed"
-                })?;
-                Err(failed)
+                let slow = failed.reason.starts_with(SLOW_HERE);
+                let state = if slow { "timeout" } else { "failed" };
+                let kept = self.kept();
+                let said = failed.said.filter(|(_, log)| !log.is_empty());
+                let log = said.and_then(|(name, log)| kept.log(request, &name, &log, None).ok());
+                ended(state, log.as_slice())?;
+                Err(failure(failed.reason))
             }
         }
     }

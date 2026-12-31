@@ -38,8 +38,21 @@ fn left_behind(root: &Path, rules: &str) -> u32 {
     line.trim().parse().unwrap()
 }
 
-fn found(root: &Path) -> Vec<u32> {
-    boxed_in(root).into_iter().map(|(pid, _)| pid).collect()
+fn only(pid: u32) -> Pids {
+    Pids::of(move || vec![pid])
+}
+
+fn found(root: &Path, pid: u32) -> Vec<u32> {
+    let all = boxed_in(root, &only(pid));
+    all.into_iter().map(|(pid, _)| pid).collect()
+}
+
+fn unmarked(root: &Path) -> PathBuf {
+    root.join(&mark_names().refused)
+}
+
+fn end(pid: u32, ident: Ident) {
+    kill_if_same(pid, ident);
 }
 
 fn alive(pid: u32) -> bool {
@@ -58,26 +71,31 @@ fn a_detached_process_of_a_box_is_found_by_its_sandbox_and_not_by_its_folder() {
     let own = root("left");
     let other = root("other");
     let pid = left_behind(&own, &marked_rules());
+    let (ident, _) = ident_of(pid).unwrap();
     let places = crate::checks::procs::places_of(pid);
     assert!(places.iter().all(|p| !p.starts_with(&own)), "{places:?}");
-    assert!(found(&other).is_empty());
-    assert_eq!(found(&own), [pid]);
-    assert!(alive(pid));
-    assert_eq!(end_boxed(&own), 0);
-    assert!(!alive(pid));
+    let (elsewhere, here, before) = (found(&other, pid), found(&own, pid), alive(pid));
+    let left = end_boxed(&own, &only(pid));
+    let after = alive(pid);
+    end(pid, ident);
+    assert!(elsewhere.is_empty());
+    assert_eq!(here, [pid]);
+    assert!(before && !after);
+    assert_eq!(left, 0);
 }
 
 #[test]
 fn a_process_in_another_programs_sandbox_is_never_found() {
     let own = root("others");
     let pid = left_behind(&own, "(version 1)(allow default)(deny network*)");
-    let mut seen = vec![found(&own)];
-    std::fs::remove_dir(own.join(UNMARKED)).unwrap();
-    seen.push(found(&own));
-    std::os::unix::fs::symlink(mark_of(&own), own.join(UNMARKED)).unwrap();
-    seen.push(found(&own));
+    let (ident, _) = ident_of(pid).unwrap();
+    let mut seen = vec![found(&own, pid)];
+    std::fs::remove_dir(unmarked(&own)).unwrap();
+    seen.push(found(&own, pid));
+    std::os::unix::fs::symlink(mark_of(&own), unmarked(&own)).unwrap();
+    seen.push(found(&own, pid));
     let kept = alive(pid);
-    unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+    end(pid, ident);
     assert!(kept);
     assert!(seen.iter().all(Vec::is_empty), "{seen:?}");
 }
@@ -98,4 +116,64 @@ fn the_box_starts_from_nothing_and_names_a_reason_for_every_service() {
     }
     assert_eq!(rules.matches("mach-lookup").count(), SERVICES.len());
     assert!(SERVICES.iter().all(|s| !s.why.is_empty()));
+}
+
+#[test]
+fn a_sandbox_that_only_hides_hidden_files_is_not_taken_for_a_box() {
+    let own = root("hides");
+    let rules = "(version 1)(allow default)(deny network*)(deny file-read* (regex #\"/\\.[^/]+\"))";
+    let pid = left_behind(&own, rules);
+    let (ident, _) = ident_of(pid).unwrap();
+    let seen = found(&own, pid);
+    end(pid, ident);
+    assert!(seen.is_empty(), "{seen:?}");
+}
+
+#[test]
+fn the_marks_have_plain_random_names_and_nothing_tells_them_apart() {
+    let (one, two) = (MarkNames::random(), MarkNames::random());
+    assert!(one.plain() && two.plain());
+    assert_ne!(one.read, two.read);
+    assert_ne!(one.refused, two.refused);
+    assert_eq!(mark_names(), mark_names());
+    let own = root("names");
+    for name in [&mark_names().read, &mark_names().refused] {
+        assert!(own.join(name).is_dir());
+        assert!(!name.starts_with('.') && !name.contains("mark"), "{name}");
+    }
+}
+
+#[test]
+fn a_program_left_by_an_earlier_daemon_is_found_by_its_marks_and_they_go_after_it() {
+    let own = root("earlier");
+    let before = MarkNames::random();
+    before.make_in(&own).unwrap();
+    keep_marks(&own, &[before.clone(), mark_names().clone()]).unwrap();
+    let rules = format!(
+        "{}(allow file-read* (subpath \"{}\"))\n",
+        super::rules(),
+        own.join(&before.read).display()
+    );
+    let pid = left_behind(&own, &rules);
+    let (ident, _) = ident_of(pid).unwrap();
+    let seen = found(&own, pid);
+    let left = end_boxed(&own, &only(pid));
+    let after = alive(pid);
+    end(pid, ident);
+    assert_eq!(seen, [pid]);
+    assert_eq!(left, 0);
+    assert!(!after);
+    assert_eq!(marks_in(&own), [mark_names().clone()]);
+    assert!(!own.join(&before.read).exists() && !own.join(&before.refused).exists());
+}
+
+#[test]
+fn a_changed_marks_file_names_no_folder_outside() {
+    let own = root("odd-marks");
+    let odd = MarkNames {
+        read: "../other".into(),
+        refused: "x".repeat(NAME_CHARS),
+    };
+    keep_marks(&own, &[odd]).unwrap();
+    assert!(marks_in(&own).is_empty());
 }

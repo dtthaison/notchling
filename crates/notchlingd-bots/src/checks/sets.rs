@@ -433,6 +433,7 @@ impl ChecksOps {
                 &root,
                 args.get("jobFolder").and_then(Value::as_str),
             ),
+            pids: crate::bots_verify_repro::real::programs(),
         };
         let at = self.now_iso();
         let still_approved = || -> Result<(), String> {

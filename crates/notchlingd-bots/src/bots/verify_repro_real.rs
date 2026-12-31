@@ -13,6 +13,7 @@ use notchling_engine::machines::runner::{Call, Runner};
 use notchling_locale as t;
 use notchling_work::bots::review::fence_token;
 use notchling_work::checks::config::{ResolvedSet, Step};
+use notchling_work::checks::pids::Pids;
 use notchling_work::checks::runner::{run_step_until, sandbox_available, RunPlan, Verdict};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -158,6 +159,16 @@ pub struct GitTrees {
     work_root: PathBuf,
     swept: Once,
     gate: GitGate,
+}
+
+#[cfg(not(test))]
+pub(crate) fn programs() -> Pids {
+    Pids::everyone()
+}
+
+#[cfg(test)]
+pub(crate) fn programs() -> Pids {
+    Pids::started_here(Vec::new())
 }
 
 pub fn fence_for(home: &Path, data_dir: &Path) -> Vec<PathBuf> {
@@ -421,6 +432,7 @@ impl GitRun {
             sandbox: self.sandbox,
             deny: self.deny.clone(),
             build: None,
+            pids: programs(),
         }
     }
 }

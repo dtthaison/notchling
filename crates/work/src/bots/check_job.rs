@@ -117,11 +117,16 @@ pub fn runner_command(manifest: &CheckV1) -> Result<Command, &'static str> {
     ]))
 }
 
-pub const RUNNER_REASONS: [&str; 4] = [
+pub const RUNNER_ERROR: &str = "runner_error";
+pub const DISK_FULL: &str = "disk_full";
+pub const WARM_DAMAGED: &str = "warm_damaged";
+pub const RUNNER_REASONS: [&str; 6] = [
     "needs_network",
     "repro_unclear",
-    "runner_error",
+    RUNNER_ERROR,
     "head_moved",
+    DISK_FULL,
+    WARM_DAMAGED,
 ];
 
 const MOST_EXCUSED: usize = 400;

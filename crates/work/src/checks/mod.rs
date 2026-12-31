@@ -21,6 +21,7 @@ pub mod ledger;
 pub use notchling_engine::checks::model;
 pub mod nightly;
 pub mod packages;
+pub mod pids;
 #[cfg(unix)]
 mod procs;
 pub use notchling_engine::checks::repo;

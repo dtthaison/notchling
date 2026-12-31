@@ -1,6 +1,7 @@
 use super::{Flow, Next, CUT_RUNS_GIVEN_BACK};
 use crate::bots_build_budget::park;
-use crate::bots_build_outside::{outside, PULL_CLOSED};
+use crate::bots_build_outside::{most_parks, outside, PULL_CLOSED};
+use crate::bots_checks_here::TOO_BIG_HERE;
 use crate::bots_recipe::RecipeOutcome;
 use notchling_work::bots::publish::Failure;
 use notchling_work::bots::publish_text::valid_branch;
@@ -16,7 +17,7 @@ impl Flow {
         if reason == Failure::Busy.reason() || reason == "switch_off" {
             return Next::Done(RecipeOutcome::Pass);
         }
-        if reason == PULL_CLOSED {
+        if reason == PULL_CLOSED || reason == TOO_BIG_HERE || self.parked_enough(reason) {
             return self.stuck_for(reason);
         }
         let Some(cause) = outside(reason) else {
@@ -35,6 +36,14 @@ impl Flow {
         }
         self.ctx.keep_reason(reason);
         Next::Done(RecipeOutcome::Pass)
+    }
+
+    fn parked_enough(&self, reason: &str) -> bool {
+        most_parks(reason).is_some_and(|(why, most)| {
+            let run = &self.ctx.run.id;
+            let ended = self.ctx.store.builds_ended_for(&self.id, run, why);
+            ended.is_ok_and(|parks| parks >= most)
+        })
     }
 
     pub(super) fn park_until(&mut self, item: &WorkItem, detail: Detail, until: i64) -> bool {

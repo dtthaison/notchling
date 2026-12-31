@@ -39,6 +39,8 @@ class Shell(Fakes):
     def __call__(self, argv, cwd, env, deadline):
         self.boxes.append(list(argv))
         argv = unboxed(argv)
+        if argv[0] == "rustup":
+            return runner.Process(0, here.WINDOWS.encode() + b"\n")
         if "--skip" in argv:
             super().__call__(argv, cwd, env, deadline)
             return runner.Process(self.rest, b"the rest\n")

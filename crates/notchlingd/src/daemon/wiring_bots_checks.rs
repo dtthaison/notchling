@@ -21,7 +21,9 @@ pub struct BuilderChecks {
 
 pub fn root_of(data_dir: &Path) -> PathBuf {
     let own = sha256_hex(data_dir.to_string_lossy().as_bytes());
-    std::env::temp_dir().join(format!("notchling-checks-{}", &own[..12]))
+    notchling_platform::paths::cache_dir()
+        .unwrap_or_else(|| std::env::temp_dir().join("notchling"))
+        .join(format!("checks-{}", &own[..12]))
 }
 
 impl BuilderChecks {
@@ -91,5 +93,7 @@ mod tests {
         assert_ne!(root_of(one), root_of(two));
         assert_eq!(root_of(one), root_of(one));
         assert!(!root_of(one).starts_with(one));
+        let own = notchling_platform::paths::cache_dir().unwrap();
+        assert_eq!(root_of(one).parent(), Some(own.as_path()));
     }
 }

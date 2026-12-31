@@ -273,6 +273,7 @@ fn execute(task: &Task, data: &Path) -> Result<Finished, &'static str> {
         sandbox: false,
         deny: vec![],
         build: None,
+        pids: crate::bots_verify_repro::real::programs(),
     };
     for path in [&plan.project, &plan.temp] {
         std::fs::create_dir(path).map_err(|_| "scratch")?;

@@ -55,7 +55,8 @@ class BoxTests(unittest.TestCase):
         return done.stdout + done.stderr
 
     def waiting(self, argv):
-        child = subprocess.Popen(argv, stdin=subprocess.PIPE)
+        child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.addCleanup(child.stdout.close)
         self.addCleanup(child.wait, 10)
         self.addCleanup(child.stdin.close)
         return child
@@ -84,6 +85,9 @@ class BoxTests(unittest.TestCase):
         python = os.path.realpath(sys.executable)
         plain = self.waiting([python, "-c", WAITS])
         boxed = self.waiting(self.box.fence(["/bin/cat"], other.writes))
+        boxed.stdin.write(b"up\n")
+        boxed.stdin.flush()
+        self.assertEqual(boxed.stdout.readline(), b"up\n")
         for victim in (plain, boxed):
             self.assertIn("not permitted", self.denied(["/bin/kill", "-9", str(victim.pid)]))
             self.assertIsNone(victim.poll())

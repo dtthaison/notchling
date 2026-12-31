@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 import argparse
 import ctypes
+import functools
 import hashlib
 import json
 import os
 import pwd
-import re
 import secrets
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -18,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_runner as runner  # noqa: E402
-from check_runner import Check, Deadline, Refused, Stopped, git_args  # noqa: E402
+from check_runner import DISK_FULL, TOO_BIG, Check, Deadline, Refused, Stopped, git_args  # noqa: E402
 
 XCODE_LINK = "/var/db/xcode_select_link"
 PREFIXES = ("/opt/homebrew", "/usr/local")
@@ -28,10 +29,15 @@ TOOLCHAIN = "Toolchains/XcodeDefault.xctoolchain/usr/bin"
 ROOM_PARTS = ("repo", "target", "home", "tmp", "cargo", "note")
 STAGE_S = 600
 WARM_S = 3600
-MOST_NAMED = 400
-MOST_NAMED_BYTES = 24_000
+WINDOWS = "x86_64-pc-windows-msvc"
+SKIPS = {DENY_TOOL: "NOTCHLING_CHECK_DENY", WINDOWS: "NOTCHLING_CHECK_WINDOWS"}
+LEAST_FREE = 15 * 1024**3
+MOST_GROWN = 25 * 1024**3
+MEASURE_S = 10
+MEASURE_SHARE = 20
+REGISTRY = "index.crates.io"
+WARM_DAMAGED = "warm_damaged"
 NOFOLLOW = 1
-NAME = re.compile(r"\w[\w:]*")
 BAKED = b"# env-dep:"
 
 
@@ -98,6 +104,80 @@ def copy_tree(source, dest):
     shutil.copytree(source, dest, symlinks=True)
 
 
+def free_bytes(folder):
+    disk = os.statvfs(folder)
+    return disk.f_bavail * disk.f_frsize
+
+
+def files_in(folder):
+    for at, _, names in os.walk(folder):
+        for name in names:
+            try:
+                yield os.lstat(os.path.join(at, name))
+            except OSError:
+                continue
+
+
+def size_of(folder):
+    seen, size = set(), 0
+    for meta in files_in(folder):
+        if meta.st_nlink > 1:
+            if (meta.st_dev, meta.st_ino) in seen:
+                continue
+            seen.add((meta.st_dev, meta.st_ino))
+        size += meta.st_blocks * 512
+    return size
+
+
+class Disk:
+    def __init__(self, folders, free=free_bytes, most=MOST_GROWN, clock=time.monotonic):
+        self.folders = folders
+        self.free = free
+        self.most = most
+        self.clock = clock
+        self.copied = 0
+        self.next = clock()
+
+    def forgive(self, folder):
+        self.copied += size_of(folder)
+
+    def look(self):
+        if self.free(self.folders[0]) < LEAST_FREE:
+            return DISK_FULL
+        began = self.clock()
+        if began < self.next:
+            return None
+        grown = sum(size_of(folder) for folder in self.folders) - self.copied
+        ended = self.clock()
+        self.next = ended + max(MEASURE_S, (ended - began) * MEASURE_SHARE)
+        return TOO_BIG if grown > self.most else None
+
+
+def count_of(folder):
+    found = [meta.st_size for part in ("repo", "target") for meta in files_in(folder / part)]
+    return {"files": len(found), "bytes": sum(found)}
+
+
+def seal(folder, at):
+    (folder / "made.json").write_text(json.dumps({"at": at, **count_of(folder)}), encoding="utf-8")
+
+
+def whole(folder):
+    try:
+        made = json.loads((folder / "made.json").read_bytes())
+    except (OSError, ValueError):
+        return False
+    return isinstance(made, dict) and all(made.get(name) == found for name, found in count_of(folder).items())
+
+
+def reachable(host=REGISTRY):
+    try:
+        with socket.create_connection((host, 443), 5):
+            return True
+    except OSError:
+        return False
+
+
 def prints_of(found):
     unit = found.parent.parent
     if (unit / "fingerprint").is_dir():
@@ -134,21 +214,6 @@ class Room:
         self.listed = note / "failed.tsv"
         self.note = runner.open_job(note)
 
-    def named(self):
-        try:
-            lines = runner.read_file(self.note, self.listed.name).decode("utf-8").splitlines()
-        except (OSError, ValueError, Refused):
-            return None
-        groups = {}
-        for target, _, name in (line.partition("\t") for line in lines):
-            if not runner.TARGET.fullmatch(target) or not NAME.fullmatch(name):
-                return None
-            groups.setdefault(target, {})[name] = None
-        named = [name for names in groups.values() for name in names]
-        if not 0 < len(named) <= MOST_NAMED or sum(len(n.encode()) for n in named) > MOST_NAMED_BYTES:
-            return None
-        return {target: list(names) for target, names in groups.items()}
-
 
 class Here(Check):
     def __init__(self, folder, out, manifest, options, process):
@@ -163,12 +228,13 @@ class Here(Check):
         self.script = self.scripts / runner.SCRIPT
         for path in (place, scratch, scratch / "home", scratch / "tmp", self.rooms, self.scripts):
             path.mkdir()
-        self.raw = process
+        self.disk = Disk([place])
+        self.raw = process or self.watched
         self.process = self.git_box
         self.deadline = time.monotonic() + STAGE_S
         self.count = 0
         self.at = None
-        self.facts = {}
+        self.change = None
         developer = developer_folder()
         self.env.update({"HOME": str(scratch / "home"), "TMPDIR": str(scratch / "tmp"),
                          "PATH": tool_path(options.home, developer),
@@ -180,6 +246,10 @@ class Here(Check):
             self.why = (folder / "fetch.log").read_bytes()
         except OSError:
             pass
+
+    def watched(self, argv, cwd, env, deadline):
+        return runner.run_process(argv, cwd, env, deadline, watch=self.disk.look,
+                                  limits=runner.limits_for(runner.own_processes()))
 
     def git_box(self, argv, cwd, env, deadline):
         argv = self.box.fence(argv, [self.scratch], [self.folder / "code.bundle"])
@@ -220,11 +290,10 @@ class Here(Check):
         def git(*args, cwd=None):
             done = self.inside(room, git_args(*args), cwd)
             if done.code:
-                raise Refused("runner_error", done.output)
+                raise Refused("runner_error" if warm is None else WARM_DAMAGED, done.output)
 
         if warm is not None:
-            for part in ("repo", "target"):
-                copy_tree(warm / part, room.folder / part)
+            place = self.copy_warm(warm, room)
             self.inside(room, git_args("update-index", "-q", "--refresh"))
             git("fetch", "--no-tags", "--", str(self.repo), "+refs/remotes/origin/*:refs/remotes/origin/*")
         else:
@@ -235,9 +304,21 @@ class Here(Check):
         git("checkout", "--force", "--detach", revision)
         git("clean", "-ffdx")
         if warm is not None:
-            forget_old_place(room.target, json.loads((warm / "made.json").read_bytes())["at"])
+            forget_old_place(room.target, place)
         self.deadline = time.monotonic() + self.manifest["timeoutS"]
         return room
+
+    def copy_warm(self, warm, room):
+        try:
+            place = json.loads((warm / "made.json").read_bytes())["at"]
+            for part in ("repo", "target"):
+                copy_tree(warm / part, room.folder / part)
+        except (OSError, ValueError, KeyError, TypeError, Refused, shutil.Error) as error:
+            if runner.reason_of(error) == DISK_FULL:
+                raise
+            raise Refused(WARM_DAMAGED, runner.output_of(error) or b"The base is not a folder\n") from None
+        self.disk.forgive(room.folder)
+        return place
 
     def warmed(self):
         return self.warm if (self.warm / "made.json").is_file() else None
@@ -249,66 +330,33 @@ class Here(Check):
     def confined(self, argv, cwd=None):
         return self.inside(self.at, argv, cwd)
 
-    def missing(self):
-        if not self.manifest["lock"]["cargo"] or shutil.which(DENY_TOOL, path=self.env["PATH"]):
+    def missing(self, kind):
+        docs = kind == "docs"
+        if not self.manifest["lock"]["cargo"] or docs and not self.tested(kind):
             return []
-        return [DENY_TOOL]
+        lacks = [] if docs or shutil.which(DENY_TOOL, path=self.env["PATH"]) else [DENY_TOOL]
+        targets = self.inside(self.change, ["rustup", "target", "list", "--installed"])
+        if targets.code or WINDOWS.encode() not in targets.output.split():
+            lacks.append(WINDOWS)
+        return lacks
 
     def run_check(self, kind, start):
-        missing = self.missing()
-        if missing:
-            self.env["NOTCHLING_CHECK_DENY"] = "0"
-        room = self.checkout(self.manifest["sha"])
+        self.change = self.checkout(self.manifest["sha"])
+        missing = self.missing(kind)
+        self.env.update({SKIPS[lacked]: "0" for lacked in missing})
         start = time.monotonic()
-        mode = ["--changed", self.manifest["base"]] if kind == "docs" else ["--full"]
-        outcome = self.inside(room, ["/bin/bash", str(self.script), *mode])
-        output, clean, excused = outcome.output, outcome.code == 0, []
-        if outcome.code == runner.ONLY_TESTS:
-            try:
-                clean, excused, note = self.excuse(room)
-            except Deadline as late:
-                late.output = output
-                raise
-            output = output[:runner.MAX_OUTPUT - len(note)] + note
-        self.step(kind, "pass" if clean else "fail", output, start)
-        facts = {"excused": excused if clean else [], "missing": missing}
-        self.steps[-1].update({name: found for name, found in facts.items() if found})
+        self.judge(kind, self.inside(self.change, self.script_for(kind)), start, missing)
 
-    def excuse(self, room):
-        wanted = room.named()
-        if wanted is None:
-            return False, [], b""
+    def listed(self):
+        return runner.named_tests(self.change.note, self.change.listed.name)
+
+    def on_base(self):
         base = self.room(self.manifest["base"], warm=self.warmed())
-        both, all_fail = [], True
-        for target, names in wanted.items():
-            outcome = self.inside(base, ["cargo", "test", "--offline", "--locked", *target.split(), "--",
-                                         "--exact", *names])
-            failed = {line[5:-11].decode("utf-8", "replace") for line in outcome.output.splitlines()
-                      if line.startswith(b"test ") and line.endswith(b" ... FAILED")}
-            found = [name for name in names if name in failed] if outcome.code == 101 else []
-            both.extend(found)
-            all_fail &= len(found) == len(names)
-        if not both:
-            return False, [], b""
-        note = (runner.ON_BASE + "\n".join(both) + "\n").encode()[:runner.MAX_EVIDENCE]
-        if not all_fail:
-            return False, both, note
-        clean, said = self.rest_passes(room, wanted)
-        return clean, both, (note + said)[:runner.MAX_EVIDENCE * 2]
+        return lambda argv: self.inside(base, argv)
 
-    def rest_passes(self, room, wanted):
+    def on_change(self):
         self.deadline = time.monotonic() + self.manifest["timeoutS"]
-        every = ["cargo", "test", "--offline", "--locked", "--workspace", "--no-fail-fast", "--"]
-        names = sorted({name for names in wanted.values() for name in names})
-        listed = self.inside(room, [*every, "--list", "--format", "terse"])
-        known = listed.output.decode("utf-8", "replace").splitlines()
-        for name in names:
-            if known.count(f"{name}: test") > sum(name in found for found in wanted.values()):
-                return False, f"\n{name} is the name of more than one test.\n".encode()
-        rest = self.inside(room, [*every, "--exact", *(word for name in names for word in ("--skip", name))])
-        if rest.code == 0 and listed.code == 0:
-            return True, b""
-        return False, b"\nThe other tests did not pass on their own:\n" + rest.output[-runner.MAX_EVIDENCE:]
+        return lambda argv: self.inside(self.change, argv)
 
 
 def options_of(args):
@@ -336,11 +384,11 @@ def with_out(folder, options, process, use):
         os.close(out)
 
 
-def check_here(folder, options, process=runner.run_process):
+def check_here(folder, options, process=None):
     return with_out(folder, options, process, lambda here: here.execute())
 
 
-def warm_here(folder, options, process=runner.run_process):
+def warm_here(folder, options, process=None):
     return with_out(folder, options, process, make_warm)
 
 
@@ -348,9 +396,12 @@ def make_warm(here):
     here.prepare()
     if not here.manifest["lock"]["cargo"]:
         return {"warm": None, "made": False}
-    if here.warmed():
+    if here.warmed() and whole(here.warm):
         return {"warm": here.warm.name, "made": False}
+    if here.warm.exists():
+        shutil.rmtree(here.warm)
     staging = here.options.warm / f".{secrets.token_hex(16)}"
+    here.disk.folders.append(staging)
     room = here.room(here.manifest["base"], folder=staging)
     here.deadline = time.monotonic() + WARM_S
     built = ["--offline", "--locked", "--workspace"]
@@ -360,12 +411,13 @@ def make_warm(here):
             raise Refused("base_unbuilt", runner.said(command, done))
     for part in ("home", "tmp", "cargo", "note"):
         shutil.rmtree(staging / part, ignore_errors=True)
-    (staging / "made.json").write_text(json.dumps({"at": str(staging.resolve())}), encoding="utf-8")
+    seal(staging, str(staging.resolve()))
     staging.rename(here.warm)
     return {"warm": here.warm.name, "made": True}
 
 
-def fetch_here(folder, cache, home, process=runner.run_process):
+def fetch_here(folder, cache, home, process=None):
+    process = process or functools.partial(runner.run_process, watch=Disk([cache]).look)
     manifest = read_manifest(folder)
     ready = cache / runner.lock_key(manifest["lock"])
     denies = shutil.which(DENY_TOOL, path=tool_path(home, None))
@@ -402,11 +454,13 @@ def main(argv=None):
             step = check_here if args.step == "check" else warm_here
             print(json.dumps(step(args.job, options_of(args)), separators=(",", ":")))
     except (Refused, Deadline, Stopped, OSError, ValueError, subprocess.SubprocessError) as error:
-        output = getattr(error, "output", None)
-        if isinstance(output, bytes) and output:
+        output = runner.output_of(error)
+        if output:
             print(output[-4096:].decode("utf-8", "replace").rstrip(), file=sys.stderr)
-        reason = "timeout" if isinstance(error, Deadline) else str(error) if isinstance(error, Refused) else ""
-        print(reason or "runner_error", file=sys.stderr)
+        reason = "timeout" if isinstance(error, Deadline) else runner.reason_of(error)
+        if args.step == "fetch" and reason in ("prefetch_failed", "timeout") and not reachable():
+            reason = "offline"
+        print(reason, file=sys.stderr)
         return 3 if isinstance(error, Deadline) else 1
     return 0
 

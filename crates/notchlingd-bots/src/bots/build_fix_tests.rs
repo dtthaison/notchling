@@ -65,11 +65,16 @@ fn a_mac_short_of_disk_or_memory_parks_with_its_reason_and_tries_again() {
 
 #[test]
 fn what_is_this_macs_own_problem_parks_and_costs_no_paid_run() {
-    use crate::bots_checks_here::{LEFTOVER, NEEDS_NETWORK, SLOW_HERE};
+    use crate::bots_checks_here::{
+        DISK_FULL, FETCH_FAILED, LEFTOVER, NEEDS_NETWORK, RUNNER_ERROR, SLOW_HERE,
+    };
     for (reason, detail) in [
         (NEEDS_NETWORK, "needs_network"),
         (SLOW_HERE, "slow_here"),
         (LEFTOVER, "leftover"),
+        (RUNNER_ERROR, "no_machine"),
+        (DISK_FULL, "low_disk"),
+        (FETCH_FAILED, "no_machine"),
     ] {
         let r = rig("park-here");
         r.wrote("h1", false);

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 import argparse
+import ctypes
+import errno
 import hashlib
 import json
 import os
 import pwd
 import re
+import resource
 import selectors
 import shutil
 import signal
@@ -35,6 +38,20 @@ TARGET = re.compile(r"(?:-p [A-Za-z0-9_][\w.@-]* )?--(?:lib|(?:bin|test|example|
 SOURCES = re.compile(rb"^\[source", re.MULTILINE)
 ON_BASE = "\nAlso fails without this change:\n"
 ONLY_TESTS = 3
+NAME = re.compile(r"\w[\w:]*")
+CRATE = re.compile(r"[A-Za-z0-9_][\w-]*")
+PACKAGE = re.compile(r'^\[package\]$(?:\n(?!\[).*)*?\nname[ \t]*=[ \t]*"([^"\n]*)"', re.MULTILINE)
+LIB = re.compile(r"^\[lib\]", re.MULTILINE)
+MOST_NAMED = 400
+MOST_NAMED_BYTES = 24_000
+MOST_FILE_BYTES = 4 * 1024**3
+MOST_OPEN = 4096
+MORE_PROCESSES = 1024
+OF_THIS_USER = 5
+DISK_FULL = "disk_full"
+TOO_BIG = "too_big"
+NOT_ALONE = b"\nThe other tests did not pass on their own:\n"
+GREW = b"\nThe check wrote more than 25 GB and was stopped.\n"
 
 
 class Refused(Exception):
@@ -106,43 +123,141 @@ class Process:
     output: bytes
 
 
-def run_process(argv, cwd, env, deadline, max_output=MAX_OUTPUT):
+def own_processes():
+    if sys.platform != "darwin":
+        return None
+    listing = ctypes.CDLL(None).proc_listpids
+    listing.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_int]
+    room = (ctypes.c_int * 65536)()
+    found = listing(OF_THIS_USER, os.getuid(), room, ctypes.sizeof(room)) // ctypes.sizeof(ctypes.c_int)
+    return found if found > 0 else None
+
+
+def limits_for(own):
+    wanted = [(resource.RLIMIT_FSIZE, MOST_FILE_BYTES), (resource.RLIMIT_NOFILE, MOST_OPEN)]
+    if own is not None:
+        wanted.append((resource.RLIMIT_NPROC, own + MORE_PROCESSES))
+
+    def lower():
+        for kind, most in wanted:
+            soft, hard = (most if now == resource.RLIM_INFINITY else min(most, now)
+                          for now in resource.getrlimit(kind))
+            resource.setrlimit(kind, (soft, hard))
+
+    return lower
+
+
+def end_group(child):
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    child.wait(timeout=5)
+
+
+def run_process(argv, cwd, env, deadline, max_output=MAX_OUTPUT, watch=None, every=1.0, limits=None):
     if deadline <= time.monotonic():
         raise Deadline()
+    next_look = time.monotonic() + every
+
+    def look():
+        nonlocal next_look
+        now = time.monotonic()
+        if now >= deadline:
+            raise Deadline()
+        if watch is None:
+            return deadline - now
+        if now >= next_look:
+            found = watch()
+            if found:
+                raise Refused(found)
+            next_look = time.monotonic() + every
+        return min(deadline - now, every)
+
     with subprocess.Popen(
         argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT, start_new_session=True,
+        stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=limits,
     ) as child:
         output = bytearray()
         clipped = False
+        code = None
         try:
             with selectors.DefaultSelector() as reader:
                 reader.register(child.stdout, selectors.EVENT_READ)
                 while True:
-                    left = deadline - time.monotonic()
-                    if left <= 0 or not reader.select(left):
-                        raise Deadline()
+                    if not reader.select(look()):
+                        continue
                     block = os.read(child.stdout.fileno(), 65536)
                     if not block:
                         break
                     keep = max_output - len(output)
                     output.extend(block[:keep])
                     clipped |= len(block) > keep
-            code = child.wait(timeout=max(0, deadline - time.monotonic()))
-        except (Deadline, subprocess.TimeoutExpired, Stopped) as error:
-            try:
-                os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            child.wait(timeout=5)
-            if isinstance(error, Stopped):
-                raise
-            late = Deadline()
-            late.output = bytes(output)
-            raise late from None
+            while code is None:
+                try:
+                    code = child.wait(timeout=look())
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException as error:
+            end_group(child)
+            if isinstance(error, (Deadline, Refused)):
+                error.output = bytes(output)
+            raise
         if clipped:
             output.extend(b"\n[output truncated]\n")
         return Process(code, bytes(output))
+
+
+def reason_of(error):
+    if isinstance(error, Refused):
+        return str(error)
+    if isinstance(error, OSError) and error.errno in (errno.ENOSPC, errno.EDQUOT):
+        return DISK_FULL
+    return "runner_error"
+
+
+def output_of(error):
+    said = getattr(error, "output", None)
+    if isinstance(said, bytes):
+        return said
+    return f"{type(error).__name__}: {error}\n".encode("utf-8", "replace")
+
+
+def named_tests(directory, name):
+    try:
+        lines = read_file(directory, name).decode("utf-8").splitlines()
+    except (OSError, ValueError, Refused):
+        return None
+    groups = {}
+    for target, _, test in (line.partition("\t") for line in lines):
+        if not TARGET.fullmatch(target) or not NAME.fullmatch(test):
+            return None
+        groups.setdefault(target, {})[test] = None
+    named = [test for tests in groups.values() for test in tests]
+    if not 0 < len(named) <= MOST_NAMED or sum(len(test.encode()) for test in named) > MOST_NAMED_BYTES:
+        return None
+    return {target: list(tests) for target, tests in groups.items()}
+
+
+def crate_targets(crate, manifest, changed, files):
+    package = PACKAGE.search(manifest)
+    if package is None or not CRATE.fullmatch(package.group(1)):
+        return None
+    targets = ["--lib" if f"{crate}/src/lib.rs" in files or LIB.search(manifest) else "--bins"]
+    tests = f"{crate}/tests/"
+
+    def stem_of(path):
+        first, inner, _ = path[len(tests):].partition("/")
+        if inner:
+            return first if f"{tests}{first}/main.rs" in files else None
+        return first[:-3] if first.endswith(".rs") else None
+
+    stems = [stem_of(path) for path in changed if path.startswith(tests)]
+    if None in stems:
+        stems = [stem_of(path) for path in sorted(files) if path.startswith(tests)]
+    for stem in dict.fromkeys(stem for stem in stems if stem):
+        targets.extend(["--test", stem])
+    return ["-p", package.group(1), *targets]
 
 
 def own_git(folders=DEVELOPER):
@@ -263,7 +378,7 @@ class Check:
         self.scratch = scratch
         self.home = home
         self.target = scratch / "target"
-        self.failed = scratch / "failed.tsv"
+        self.failed = scratch / "note/failed.tsv"
         self.why = b""
         self.repo = scratch / "repo"
         self.env = base_env(home, scratch)
@@ -374,6 +489,7 @@ class Check:
         self.take()
         cargo_home = self.scratch / "cargo-home"
         cargo_home.mkdir()
+        self.failed.parent.mkdir()
         self.cargo_folder(cargo_home)
         self.env.update({
             **self.offline(self.ready), "CARGO_HOME": str(cargo_home), "RUSTUP_HOME": str(self.home / ".rustup"),
@@ -476,40 +592,97 @@ class Check:
             self.step(kind, "pass" if outcome.code == 0 else "fail", bytes(combined), start)
             return
         self.failed.unlink(missing_ok=True)
-        if kind == "docs":
-            outcome = self.call(["/bin/bash", str(self.script), "--changed", self.manifest["base"]])
-        else:
-            outcome = self.call(["/bin/bash", str(self.script), "--full"])
-        clean, note = (True, b"") if outcome.code == 0 else self.also_on_base(outcome.code)
-        self.step(kind, "pass" if clean else "fail", outcome.output[:MAX_OUTPUT - len(note)] + note, start)
+        self.judge(kind, self.call(self.script_for(kind)), start)
 
-    def also_on_base(self, code):
+    def script_for(self, kind):
+        mode = ["--changed", self.manifest["base"]] if kind == "docs" else ["--full"]
+        return ["/bin/bash", str(self.script), *mode]
+
+    def judge(self, kind, outcome, start, missing=()):
+        output, clean, excused = outcome.output, outcome.code == 0, []
+        if outcome.code == ONLY_TESTS:
+            try:
+                clean, excused, note = self.excuse(kind)
+            except Deadline as late:
+                late.output = output
+                raise
+            output = output[:MAX_OUTPUT - len(note)] + note
+        self.step(kind, "pass" if clean else "fail", output, start)
+        facts = {"excused": excused if clean else [], "missing": list(missing)}
+        self.steps[-1].update({name: found for name, found in facts.items() if found})
+
+    def listed(self):
+        note = open_job(self.failed.parent)
         try:
-            lines = self.failed.read_text(encoding="utf-8").splitlines()
-        except (OSError, ValueError):
-            return False, b""
-        groups, others = {}, code != ONLY_TESTS
-        for target, _, name in (line.partition("\t") for line in lines):
-            if TARGET.fullmatch(target) and re.fullmatch(r"\w[\w:]*", name):
-                groups.setdefault(target, []).append(name)
-            else:
-                others = True
-        both = []
-        try:
-            if groups:
-                self.checkout(self.manifest["base"])
-            for target, names in groups.items():
-                outcome = self.call(["cargo", "test", "--offline", "--locked", *target.split(), "--",
-                                     "--exact", *names])
-                failed = {line[5:-11].decode("utf-8", "replace") for line in outcome.output.splitlines()
-                          if line.startswith(b"test ") and line.endswith(b" ... FAILED")}
-                both.extend(name for name in names if name in failed)
-        except (Deadline, Refused):
-            return False, b""
+            return named_tests(note, self.failed.name)
+        finally:
+            os.close(note)
+
+    def on_base(self):
+        self.checkout(self.manifest["base"])
+        return self.call
+
+    def on_change(self):
+        self.checkout(self.manifest["sha"])
+        return self.call
+
+    def excuse(self, kind):
+        wanted = self.listed()
+        if wanted is None:
+            return False, [], b""
+        run = self.on_base()
+        both, all_fail = [], True
+        for target, names in wanted.items():
+            outcome = run(["cargo", "test", "--offline", "--locked", *target.split(), "--", "--exact", *names])
+            failed = {line[5:-11].decode("utf-8", "replace") for line in outcome.output.splitlines()
+                      if line.startswith(b"test ") and line.endswith(b" ... FAILED")}
+            found = [name for name in names if name in failed] if outcome.code == 101 else []
+            both.extend(found)
+            all_fail &= len(found) == len(names)
         if not both:
-            return False, b""
-        clean = not others and len(both) == sum(len(names) for names in groups.values())
-        return clean, (ON_BASE + "\n".join(both) + "\n").encode()[:MAX_EVIDENCE]
+            return False, [], b""
+        note = (ON_BASE + "\n".join(both) + "\n").encode()[:MAX_EVIDENCE]
+        if not all_fail:
+            return False, both, note
+        clean, said = self.rest_passes(self.on_change(), self.tested(kind), wanted)
+        return clean, both, (note + said)[:MAX_EVIDENCE * 2]
+
+    def tested(self, kind):
+        if kind != "docs":
+            return [["--workspace"]]
+        base, sha = self.manifest["base"], self.manifest["sha"]
+
+        def names(*args):
+            return [name for name in self.git(*args).decode("utf-8", "surrogateescape").split("\0") if name]
+
+        changed = names("diff", "--name-only", "-z", f"{base}...{sha}")
+        files = set(names("ls-tree", "-r", "--name-only", "-z", sha, "--", "crates/"))
+        crates = dict.fromkeys("/".join(path.split("/")[:2]) for path in changed if path.count("/") > 1)
+        scopes = []
+        for crate in crates:
+            if f"{crate}/Cargo.toml" in files:
+                manifest = self.git("show", f"{sha}:{crate}/Cargo.toml").decode("utf-8", "replace")
+                scopes.append(crate_targets(crate, manifest, changed, files))
+        return [scope for scope in scopes if scope]
+
+    def rest_passes(self, run, scopes, wanted):
+        names = sorted({name for found in wanted.values() for name in found})
+        commands = [["cargo", "test", "--offline", "--locked", *scope, "--no-fail-fast", "--"] for scope in scopes]
+        known = []
+        for command in commands:
+            shown = run([*command, "--list", "--format", "terse"])
+            if shown.code:
+                return False, NOT_ALONE + shown.output[-MAX_EVIDENCE:]
+            known.extend(shown.output.decode("utf-8", "replace").splitlines())
+        for name in names:
+            there = known.count(f"{name}: test")
+            if there > sum(name in found for found in wanted.values()):
+                return False, f"\n{name} is the name of more than one test.\n".encode()
+        for command in commands:
+            rest = run([*command, "--exact", *(word for name in names for word in ("--skip", name))])
+            if rest.code:
+                return False, NOT_ALONE + rest.output[-MAX_EVIDENCE:]
+        return bool(commands), b""
 
     def execute(self):
         kind = self.manifest["kinds"][0]
@@ -530,9 +703,13 @@ class Check:
         except Deadline as late:
             self.step(kind, "timeout", late.output, start)
         except Refused as error:
-            self.step(str(error), "fail", self.why, start)
-        except (OSError, ValueError, subprocess.SubprocessError):
-            self.step("runner_error", "fail", b"", start)
+            if str(error) == TOO_BIG:
+                name = "repro_unclear" if kind.startswith("repro_") else kind
+                self.step(name, "fail", error.output[-MAX_EVIDENCE:] + GREW, start)
+            else:
+                self.step(str(error), "fail", error.output or self.why, start)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            self.step(reason_of(error), "fail", output_of(error), start)
         results = {s["name"]: s["result"] for s in self.steps}
         content = {"job": self.job, "sha": self.manifest["sha"], "steps": self.steps}
         if "repro_main" in results and "repro_branch" in results:
@@ -696,7 +873,7 @@ def main(argv=None):
     except (Refused, Deadline, Stopped, OSError, ValueError, subprocess.SubprocessError) as error:
         if isinstance(error, Refused) and error.output:
             print(error.output[-4096:].decode("utf-8", "replace").rstrip(), file=sys.stderr)
-        print(str(error) if isinstance(error, Refused) else "runner_error", file=sys.stderr)
+        print(reason_of(error), file=sys.stderr)
         return 1
     return 0
 

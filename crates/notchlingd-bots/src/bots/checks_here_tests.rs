@@ -12,8 +12,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 #[path = "checks_here_run_tests.rs"]
 mod run_tests;
 
+#[path = "checks_here_trouble_tests.rs"]
+mod trouble_tests;
+
 type Seen = (Phase, PathBuf, Vec<String>, Vec<PathBuf>, Duration);
 type Hook = Box<dyn Fn(&HereRun<'_>) + Send + Sync>;
+type Steps = Box<dyn Fn(&HereRun<'_>, &CheckV1) -> Option<serde_json::Value> + Send + Sync>;
 
 #[derive(Default)]
 struct FakeSandbox {
@@ -22,6 +26,8 @@ struct FakeSandbox {
     fails: Mutex<Vec<(Phase, Verdict, Option<i32>)>>,
     result: Mutex<Option<CheckResult>>,
     excused: Mutex<Vec<String>>,
+    said: Mutex<String>,
+    steps: Mutex<Option<Steps>>,
     hook: Mutex<Option<Hook>>,
     left: AtomicUsize,
     busy: AtomicUsize,
@@ -65,7 +71,7 @@ impl Sandbox for FakeSandbox {
             verdict: failed.map_or(Verdict::Pass, |f| f.0),
             exit: failed.and_then(|f| f.1),
             ms: 1,
-            output: "why it failed".into(),
+            output: self.said.lock().unwrap().clone(),
             output_cut: false,
         };
         if stop() {
@@ -86,7 +92,11 @@ impl Sandbox for FakeSandbox {
                     json!({"name": k.as_str(), "result": result, "ms": 5, "log": log, "excused": excused})
                 })
                 .collect();
-            let doc = json!({"job": manifest.job, "sha": manifest.sha, "steps": steps});
+            let own = self.steps.lock().unwrap();
+            let own = own.as_ref().and_then(|make| make(run, &manifest));
+            let doc = own.unwrap_or_else(
+                || json!({"job": manifest.job, "sha": manifest.sha, "steps": steps}),
+            );
             out.output = format!("noise\n{doc}\n");
         }
         out
@@ -533,31 +543,14 @@ fn a_stopped_check_is_lost_and_leaves_nothing() {
 
 #[test]
 fn a_runner_that_ends_badly_or_late_is_a_failure_with_its_reason() {
+    let (full, base) = (slow_here("full"), slow_here("base"));
     for (phase, verdict, exit, reason, state) in [
-        (Phase::Check, Verdict::Timeout, None, SLOW_HERE, "timeout"),
-        (
-            Phase::Check,
-            Verdict::Fail,
-            Some(1),
-            "runner_failed",
-            "failed",
-        ),
-        (
-            Phase::Check,
-            Verdict::Error,
-            None,
-            "runner_failed",
-            "failed",
-        ),
-        (Phase::Warm, Verdict::Timeout, None, SLOW_HERE, "timeout"),
-        (Phase::Warm, Verdict::Fail, Some(LATE), SLOW_HERE, "timeout"),
-        (
-            Phase::Fetch,
-            Verdict::Fail,
-            Some(1),
-            NEEDS_NETWORK,
-            "failed",
-        ),
+        (Phase::Check, Verdict::Timeout, None, full, "timeout"),
+        (Phase::Check, Verdict::Fail, Some(1), RUNNER_ERROR, "failed"),
+        (Phase::Check, Verdict::Error, None, RUNNER_ERROR, "failed"),
+        (Phase::Warm, Verdict::Timeout, None, base, "timeout"),
+        (Phase::Warm, Verdict::Fail, Some(LATE), base, "timeout"),
+        (Phase::Fetch, Verdict::Fail, Some(1), FETCH_FAILED, "failed"),
     ] {
         let r = rig("here-bad");
         r.item("w1");
@@ -585,7 +578,7 @@ fn a_check_that_runs_out_of_time_gets_one_longer_try() {
         }
     }));
     let failed = r.here.check(request(vec![CheckKind::Full])).unwrap_err();
-    assert_eq!(failed.reason, SLOW_HERE);
+    assert_eq!(failed.reason, slow_here("full"));
     assert_eq!(*times.lock().unwrap(), [60, 60 * SLOW_TIMES]);
 }
 
