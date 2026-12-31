@@ -1,7 +1,8 @@
 use crate::acting_ops::{bad, Room};
 use crate::switches::SwitchFlag;
 use notchling_engine::accounts::claude::signin::{reply, Callback, SignIn};
-use notchling_engine::accounts::claude::{account_value, ClaudeAccounts};
+use notchling_engine::accounts::claude::{account_value, ClaudeAccount, ClaudeAccounts};
+use notchling_engine::accounts::Login;
 use notchling_local_api::{topics, ApiError};
 use serde_json::{json, Value};
 use std::io::{ErrorKind, Read, Write};
@@ -11,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub const SIGN_IN_FOR: Duration = Duration::from_secs(10 * 60);
+const ANSWER_WAIT: Duration = Duration::from_secs(60);
 const REQUEST_LIMIT: usize = 16 * 1024;
 
 struct Job {
@@ -31,6 +33,25 @@ impl Job {
 }
 
 pub type Added = Arc<dyn Fn() + Send + Sync>;
+pub type Outcome = Box<dyn FnOnce() -> Value + Send>;
+pub const OTHER_ACCOUNT: &str = "other_account";
+
+pub struct Refused {
+    pub error: String,
+    pub reason: Option<&'static str>,
+}
+
+impl From<String> for Refused {
+    fn from(error: String) -> Refused {
+        Refused {
+            error,
+            reason: None,
+        }
+    }
+}
+
+type Keep = Box<dyn FnOnce(&ClaudeAccounts, &Login) -> Result<ClaudeAccount, Refused> + Send>;
+type Ended = Box<dyn FnOnce(&Job, Value) + Send>;
 
 #[derive(Default)]
 pub struct SignIns {
@@ -47,6 +68,49 @@ impl SignIns {
         random: [u8; 64],
         added: Added,
     ) -> Result<Value, ApiError> {
+        let keep: Keep = Box::new(move |store, oauth| {
+            let account = store.add(oauth).map_err(|e| e.0)?;
+            added();
+            Ok(account)
+        });
+        let ended: Ended = Box::new(move |job, mut data| {
+            data["login"] = json!(job.login);
+            room.publish(topics::ACCOUNTS, topics::ACCOUNTS_ADD_ENDED, &data);
+            job.end(data);
+        });
+        let (job, url) = self.open(store, flag, random, keep, ended)?;
+        Ok(json!({"login": job.login, "url": url}))
+    }
+
+    pub fn begin_again(
+        &self,
+        store: Arc<ClaudeAccounts>,
+        flag: Arc<SwitchFlag>,
+        random: [u8; 64],
+        keep: impl FnOnce(&ClaudeAccounts, &Login) -> Result<ClaudeAccount, Refused> + Send + 'static,
+    ) -> Result<(String, Outcome), ApiError> {
+        let ended: Ended = Box::new(|job, data| job.end(data));
+        let (job, url) = self.open(store, flag, random, Box::new(keep), ended)?;
+        let outcome: Outcome = Box::new(move || {
+            let slot = job.outcome.lock().unwrap_or_else(|e| e.into_inner());
+            let (slot, _) = job
+                .ended
+                .wait_timeout_while(slot, SIGN_IN_FOR + ANSWER_WAIT, |o| o.is_none())
+                .unwrap_or_else(|e| e.into_inner());
+            slot.clone()
+                .unwrap_or_else(|| json!({"state": "cancelled"}))
+        });
+        Ok((url, outcome))
+    }
+
+    fn open(
+        &self,
+        store: Arc<ClaudeAccounts>,
+        flag: Arc<SwitchFlag>,
+        random: [u8; 64],
+        keep: Keep,
+        ended: Ended,
+    ) -> Result<(Arc<Job>, String), ApiError> {
         self.cancel_all();
         let listener = TcpListener::bind("127.0.0.1:0")
             .map_err(|e| ApiError::internal(format!("couldn't listen for the sign-in: {e}")))?;
@@ -61,23 +125,24 @@ impl SignIns {
         let url = sign_in.page_url();
         let login = format!("signin-{}", self.next.fetch_add(1, Ordering::SeqCst) + 1);
         let job = Arc::new(Job {
-            login: login.clone(),
+            login,
             stop: AtomicBool::new(false),
             outcome: Mutex::new(None),
             ended: Condvar::new(),
         });
         *self.current.lock().unwrap_or_else(|e| e.into_inner()) = Some(job.clone());
+        let listening = job.clone();
         std::thread::Builder::new()
             .name("accounts-signin".into())
             .spawn(move || {
-                let outcome = listen(&listener, &sign_in, &job, &store, &flag, &added);
-                let mut data = outcome.clone();
-                data["login"] = json!(job.login);
-                room.publish(topics::ACCOUNTS, topics::ACCOUNTS_ADD_ENDED, &data);
-                job.end(data);
+                let outcome = listen(&listener, &sign_in, &listening, &store, &flag, keep);
+                ended(&listening, outcome);
             })
-            .map_err(|e| ApiError::internal(e.to_string()))?;
-        Ok(json!({"login": login, "url": url}))
+            .map_err(|e| {
+                job.end(json!({"state": "cancelled"}));
+                ApiError::internal(e.to_string())
+            })?;
+        Ok((job, url))
     }
 
     pub fn finish(&self, login: &str, cancel: bool, wait: Duration) -> Result<Value, ApiError> {
@@ -147,7 +212,7 @@ fn listen(
     job: &Job,
     store: &ClaudeAccounts,
     flag: &SwitchFlag,
-    added: &Added,
+    keep: Keep,
 ) -> Value {
     let deadline = Instant::now() + SIGN_IN_FOR;
     loop {
@@ -178,12 +243,15 @@ fn listen(
             Ok(oauth) => oauth,
             Err(error) => return json!({"state": "failed", "error": error}),
         };
-        return match store.add(&oauth) {
-            Ok(account) => {
-                added();
-                json!({"state": "added", "account": account_value(&account)})
+        return match keep(store, &oauth) {
+            Ok(account) => json!({"state": "added", "account": account_value(&account)}),
+            Err(refused) => {
+                let mut data = json!({"state": "failed", "error": refused.error});
+                if let Some(reason) = refused.reason {
+                    data["reason"] = json!(reason);
+                }
+                data
             }
-            Err(e) => json!({"state": "failed", "error": e.0}),
         };
     }
 }

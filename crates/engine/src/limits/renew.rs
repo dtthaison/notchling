@@ -3,7 +3,7 @@ use crate::sessions::jobs::read_sessions;
 use crate::sessions::{Probes, Roots};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 pub const RENEW_TIMEOUT: Duration = Duration::from_secs(30);
@@ -46,6 +46,35 @@ pub fn targets(
 
 pub fn renew_command(config_dir: Option<&str>) -> Command {
     Command::new(&["claude", "auth", "status"]).for_config_dir(config_dir)
+}
+
+#[derive(Clone, Default)]
+pub struct Claims(Arc<Mutex<BTreeSet<Option<String>>>>);
+
+pub struct Claim {
+    claims: Claims,
+    place: Option<String>,
+}
+
+impl Claims {
+    fn places(&self) -> MutexGuard<'_, BTreeSet<Option<String>>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn take(&self, config_dir: Option<&str>) -> Option<Claim> {
+        let place = config_dir.map(String::from);
+        let free = self.places().insert(place.clone());
+        free.then(|| Claim {
+            claims: self.clone(),
+            place,
+        })
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        self.claims.places().remove(&self.place);
+    }
 }
 
 pub trait LoginRenewer: Send + Sync {
