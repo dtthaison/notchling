@@ -175,6 +175,9 @@ pub(super) fn run(
             outcome.timed_out = true;
             outcome
         } else {
+            if let Some(meter) = &deps.meter {
+                meter.on_plan(options.tool, account_id.as_deref());
+            }
             let target = target::of(options.tool);
             if target.uses_seats() {
                 if let Some(id) = &account_id {
@@ -303,6 +306,9 @@ pub(super) fn run(
                         options = fresh;
                         resumed = false;
                         attempts = Vec::new();
+                        if let Some(recorder) = &deps.recorder {
+                            recorder.drop_account();
+                        }
                         prepared = next;
                         continue;
                     }

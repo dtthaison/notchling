@@ -261,6 +261,7 @@ fn the_caller_is_still_left_out() {
 
 fn two_pools(id: &str, gemini: (f64, f64), third: (f64, f64)) -> PoolAccount {
     let pool = |name: &str, session: f64, resets_in: f64| PoolUse {
+        session_resets_at: None,
         name: name.into(),
         session: Some(session),
         week: Some(20.0),

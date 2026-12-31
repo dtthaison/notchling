@@ -1,4 +1,4 @@
-use crate::caller_session::{delegate_parent_in, CallerRoots, DelegateProbe};
+use crate::caller_session::{calling_in, CallerRoots, DelegateProbe};
 use crate::vault_caller::Processes;
 use notchling_engine::contract::caller;
 use notchling_engine::sessions::fresh::Process;
@@ -209,7 +209,7 @@ impl Fixture {
             agy_root: Some(&self.agy_root),
             agent_home: Some(&self.agent_home),
         };
-        delegate_parent_in(
+        calling_in(
             &roots,
             &DelegateProbe {
                 pid: CALLER_PID,
@@ -220,6 +220,7 @@ impl Fixture {
                 live_claude: &|pid| live_claude.contains(&pid),
             },
         )
+        .map(|hit| hit.session)
     }
 }
 

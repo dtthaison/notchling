@@ -365,6 +365,7 @@ impl CardAnswer {
         match why {
             Unstarted::NoTool => t::inbox::refused_no_tool().to_string(),
             Unstarted::NoWorktree => t::inbox::refused_worktree(short_name(&self.project)),
+            Unstarted::Busy(limit) => t::inbox::refused_builders(limit),
             Unstarted::Other => t::inbox::refused_not_started().to_string(),
         }
     }
@@ -511,7 +512,9 @@ impl ChecksOps {
         };
         let now = (self.clock)();
         let mut item = card_item(row, now);
-        item.open = Some(json!({"folder": root}));
+        let mount = place::mount_of(Path::new(&root), place::device)
+            .map(|mount| mount.display().to_string());
+        item.open = Some(json!({"folder": root, "mount": mount}));
         let id = item.id.clone();
         if let Some(inbox) = self.gate.inbox.get() {
             if inbox

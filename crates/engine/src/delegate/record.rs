@@ -88,6 +88,46 @@ pub struct Delegation {
     pub head: Option<String>,
     #[serde(default, skip_serializing_if = "Earlier::is_empty")]
     pub earlier: Earlier,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub image: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_at_start: Option<PlanUse>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_at_end: Option<PlanUse>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier_plans: Vec<PlanTime>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PlanTime {
+    pub account: String,
+    pub began: f64,
+    pub ended: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<PlanUse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<PlanUse>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PlanUse {
+    pub account: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub pool: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub week: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_resets_at: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub week_resets_at: Option<f64>,
+    #[serde(skip_serializing_if = "is_false")]
+    pub chat: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,6 +240,10 @@ impl Delegation {
             branch: None,
             head: None,
             earlier: Earlier::default(),
+            image: !options.write && options.out.is_some(),
+            use_at_start: None,
+            use_at_end: None,
+            earlier_plans: Vec::new(),
         }
     }
 
@@ -242,6 +286,34 @@ impl Delegation {
 
     pub fn began(&self) -> f64 {
         self.last_started.unwrap_or(self.started)
+    }
+
+    pub fn on_plan_since(&self) -> f64 {
+        let began = self.began();
+        self.earlier_plans
+            .last()
+            .map_or(began, |left| left.ended.max(began))
+    }
+
+    pub(super) fn on_plan_until(&self, now: f64) -> f64 {
+        let began = self.on_plan_since();
+        self.ended.unwrap_or(match pid_alive(self.pid) {
+            true => now.min(began + STALE_AFTER_SECS),
+            false => began,
+        })
+    }
+
+    pub(super) fn leave_plan(&mut self, account: Option<&str>, now: f64) {
+        let (start, end) = (self.use_at_start.take(), self.use_at_end.take());
+        let read = start.as_ref().map(|seen| seen.account.clone());
+        let account = read.or_else(|| account.map(String::from));
+        self.earlier_plans.push(PlanTime {
+            account: account.unwrap_or_default(),
+            began: self.on_plan_since(),
+            ended: now,
+            start,
+            end,
+        });
     }
 
     pub fn state(&self, now: f64, alive: &dyn Fn(u32) -> bool) -> State {
@@ -301,6 +373,12 @@ impl Delegation {
     }
 
     fn inherit(&mut self, old: &Delegation) {
+        let mut before = old.clone();
+        before.leave_plan(old.account.as_deref(), old.on_plan_until(self.started));
+        self.earlier_plans = before.earlier_plans;
+        let since = self.started - KEEP_SECS;
+        self.earlier_plans
+            .retain(|left| !left.account.is_empty() && left.ended >= since);
         self.earlier = old.earlier.clone();
         if old.write {
             self.earlier.wrote = true;
@@ -582,7 +660,12 @@ impl Recorder {
         recorder
     }
 
-    fn save(&self, change: impl FnOnce(&mut Delegation)) {
+    pub(super) fn kept(&self) -> Delegation {
+        let record = self.record.lock().unwrap_or_else(|e| e.into_inner());
+        record.clone()
+    }
+
+    pub(super) fn save(&self, change: impl FnOnce(&mut Delegation)) {
         let mut record = self.record.lock().unwrap_or_else(|e| e.into_inner());
         let before = record.file_name();
         change(&mut record);
@@ -620,6 +703,10 @@ impl Recorder {
                 r.effort = Some(effort.to_string());
             }
         });
+    }
+
+    pub(super) fn drop_account(&self) {
+        self.save(|r| (r.account, r.account_label) = (None, None));
     }
 
     pub fn stamp(&self, found: GitHead) {
@@ -665,6 +752,7 @@ impl Recorder {
             if outcome.tool != super::options::Tool::Claude && outcome.account.is_some() {
                 r.account.clone_from(&outcome.account);
             }
+            r.image |= !r.write && !outcome.media.is_empty();
             r.needs_checks = end == End::Ok && outcome.needs_checks;
             r.review = outcome.review.as_ref().map(KeptReview::of);
             r.ended = Some(now);

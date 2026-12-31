@@ -11,6 +11,7 @@ use notchling_engine::delegate::options::{Tool, DEFAULT_TIMEOUT_SECS, MAX_CLAUDE
 use notchling_engine::delegate::pool::{Asker, Caps, PoolAccount};
 use notchling_engine::delegate::quota;
 use notchling_engine::delegate::quota_switch::{Progress, Report};
+use notchling_engine::delegate::role_models::{self, Claim, NEW_CHOICE};
 use notchling_engine::delegate::switches;
 use notchling_engine::limits::delegate_quota::DelegateQuota;
 use notchling_engine::limits::logic::Candidate;
@@ -28,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 pub const SETTINGS_FILE: &str = "settings.json";
+const CATALOG_FILE: &str = "catalog.json";
 
 pub(crate) struct ClaudeDelegate {
     data_dir: Option<PathBuf>,
@@ -128,6 +130,7 @@ pub fn choose(
         config_dir,
         model: "",
         caps: Caps::OWN,
+        claim: None,
     };
     choose_in(source, enabled, request, wanted, out, &[], now_of_clock())
 }
@@ -137,6 +140,7 @@ pub(crate) struct Wanted<'a> {
     pub config_dir: Option<&'a str>,
     pub model: &'a str,
     pub caps: Caps,
+    pub claim: Option<&'a Claim<'a>>,
 }
 
 pub(crate) fn choose_in(
@@ -155,11 +159,17 @@ pub(crate) fn choose_in(
         model: wanted.model,
         caps: wanted.caps,
     };
-    let (account, reason) =
-        match claude_account::pick_in(request, &accounts, enabled, asker, out, pool, now) {
-            Ok(picked) => picked,
-            Err(refusal) => return Ok(Choice::Refused(refusal)),
-        };
+    let known = (accounts.as_slice(), enabled, out, pool);
+    let by_rule = wanted.claim.map(|claim| {
+        move |seats: &[PoolAccount], asker: Asker<'_>| claim.rank(Tool::Claude, seats, asker, now)
+    });
+    let ranker = by_rule
+        .as_ref()
+        .map(|rank| rank as claude_account::Ranker<'_>);
+    let (account, reason) = match claude_account::pick_by(request, known, asker, ranker, now) {
+        Ok(picked) => picked,
+        Err(refusal) => return Ok(Choice::Refused(refusal)),
+    };
     let lane = source
         .lanes()
         .into_iter()
@@ -581,12 +591,24 @@ impl ClaudeDelegate {
         self.account_as(&names, args, caller, now)
     }
 
+    #[cfg(test)]
     pub(crate) fn account_as(
         &self,
         names: &Names<'_>,
         args: &Value,
         caller: Option<u32>,
         now: f64,
+    ) -> Result<Value, ApiError> {
+        self.account_beside(names, args, caller, now, &Vec::new)
+    }
+
+    pub(crate) fn account_beside(
+        &self,
+        names: &Names<'_>,
+        args: &Value,
+        caller: Option<u32>,
+        now: f64,
+        others: &dyn Fn() -> Vec<(Tool, Vec<PoolAccount>)>,
     ) -> Result<Value, ApiError> {
         let Some(source) = self.source() else {
             return Err(ApiError::internal(
@@ -603,7 +625,25 @@ impl ClaudeDelegate {
             ));
         }
         let request = Request::parse(args.get("account").and_then(Value::as_str));
-        let for_bot = args.get("bot").and_then(Value::as_bool) == Some(true);
+        let says = |key: &str| args.get(key).and_then(Value::as_bool) == Some(true);
+        let for_bot = says("bot");
+        let catalog_file = self.data_dir.as_ref().map(|d| d.join(CATALOG_FILE));
+        let by_rule = args.get("choice").and_then(Value::as_str) == Some(NEW_CHOICE)
+            || role_models::new_choice_is_on();
+        let claim = catalog_file
+            .as_deref()
+            .filter(|_| by_rule)
+            .map(|file| Claim {
+                catalog_file: file,
+                role: args.get("role").and_then(Value::as_str),
+                write: says("write"),
+                urgent: says("urgent"),
+                chat: args
+                    .get("chat")
+                    .and_then(Value::as_str)
+                    .and_then(Tool::from_name),
+                others: others(),
+            });
         let wanted = Wanted {
             config_dir: args.get("config_dir").and_then(Value::as_str),
             model: args
@@ -611,6 +651,7 @@ impl ClaudeDelegate {
                 .and_then(Value::as_str)
                 .unwrap_or_default(),
             caps: if for_bot { Caps::BOTS } else { Caps::OWN },
+            claim: claim.as_ref(),
         };
         let timeout = args
             .get("timeout_secs")

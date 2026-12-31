@@ -73,6 +73,8 @@ pub struct Parsed {
     pub review_rounds: u32,
     pub stall: Option<Duration>,
     pub disk_wait: Duration,
+    pub urgent: bool,
+    pub role: Option<String>,
 }
 
 pub const MAX_REVIEW_ROUNDS: u32 = 3;
@@ -96,7 +98,7 @@ fn fail<T>(message: impl Into<String>) -> Result<T, ParseError> {
     })
 }
 
-pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c|none>] [--session <id>] [--timeout <seconds>] [--stall <minutes>] [--disk-wait <seconds>] [--no-wait] [--account <id|auto>] [--reason <text>] [--no-checks] [--review-rounds <0-3>] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
+pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c|none>] [--session <id>] [--timeout <seconds>] [--stall <minutes>] [--disk-wait <seconds>] [--no-wait] [--account <id|auto>] [--for <role>] [--urgent] [--reason <text>] [--no-checks] [--review-rounds <0-3>] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role> [--written-by <tool>[:<model>]] [--urgent] [--explain] [--json]";
 
 pub const MAX_REMOTE_TIMEOUT_SECS: u64 = 2_100;
 
@@ -142,6 +144,7 @@ pub fn to_args(parsed: &Parsed) -> Vec<String> {
     pair("--out", &o.out);
     pair("--session", &o.session);
     pair("--account", &parsed.account);
+    pair("--for", &parsed.role);
     let secs = if o.timeout.subsec_nanos() == 0 {
         o.timeout.as_secs().to_string()
     } else {
@@ -179,6 +182,9 @@ pub fn to_args(parsed: &Parsed) -> Vec<String> {
     }
     if parsed.clean {
         list.push("--clean".to_string());
+    }
+    if parsed.urgent {
+        list.push("--urgent".to_string());
     }
     if parsed.disk_wait != Duration::from_secs(DEFAULT_DISK_WAIT_SECS) {
         list.push("--disk-wait".to_string());
@@ -276,9 +282,11 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
     let mut json = false;
     let mut no_checks = false;
     let mut clean = false;
+    let mut urgent = false;
     let mut commands_given = false;
     let mut review_rounds = MAX_REVIEW_ROUNDS;
     let mut account: Option<String> = None;
+    let mut role: Option<String> = None;
     let mut reason: Option<String> = None;
     let mut stall = super::watchdog::default_stall();
     let mut disk_wait = Duration::from_secs(DEFAULT_DISK_WAIT_SECS);
@@ -296,10 +304,11 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
             "--json" => json = true,
             "--no-checks" => no_checks = true,
             "--clean" => clean = true,
+            "--urgent" => urgent = true,
             "--no-wait" => disk_wait = Duration::ZERO,
             "--model" | "--effort" | "--folder" | "--out" | "--session" | "--timeout"
             | "--prompt-file" | "--account" | "--commands" | "--reason" | "--review-rounds"
-            | "--stall" | "--disk-wait" => {
+            | "--stall" | "--disk-wait" | "--for" => {
                 let Some(v) = args.get(i + 1).filter(|v| !v.starts_with("--")) else {
                     return fail(format!("{a} needs a value."));
                 };
@@ -310,6 +319,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
                     "--folder" => options.folder = absolute(v, cwd, home),
                     "--out" => options.out = Some(absolute(v, cwd, home)),
                     "--session" => options.session = Some(v.clone()),
+                    "--for" => role = Some(v.trim().to_lowercase()).filter(|r| !r.is_empty()),
                     "--account" => {
                         if options.tool == Tool::Codex {
                             return fail("--account only goes with delegate claude or agy.");
@@ -391,6 +401,8 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         review_rounds,
         stall,
         disk_wait,
+        urgent,
+        role,
     })
 }
 

@@ -303,12 +303,14 @@ fn an_antigravity_login_full_in_the_gemini_pool_is_no_seat_for_a_gemini_model() 
     let pools = ["Gemini Models", "Gemini 4 Argon"]
         .into_iter()
         .map(|name| PoolUse {
+            session_resets_at: None,
             name: name.into(),
             session: Some(97.0),
             week: None,
             week_resets_at: None,
         })
         .chain(std::iter::once(PoolUse {
+            session_resets_at: None,
             name: "Claude and GPT models".into(),
             session: Some(0.0),
             week: None,

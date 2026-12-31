@@ -19,7 +19,18 @@ pub(super) fn has_agent_pick(role: &str, deps: &Deps) -> bool {
     })
 }
 
-fn wrote(author: &str, model: &str) -> bool {
+pub(super) fn reviewers(role: &str, deps: &Deps) -> Vec<(String, String)> {
+    claude_reviewers(role, deps).map_or_else(|_| Vec::new(), |found| found.listed)
+}
+
+pub(super) fn marked(deps: &Deps) -> Option<String> {
+    let profile = Profile::load(&deps.settings_file()?);
+    profile
+        .cell(ProfileRole::Review, CatalogTool::Claude)?
+        .model
+}
+
+pub(super) fn wrote(author: &str, model: &str) -> bool {
     let author = author.trim().to_lowercase();
     let model = model.trim().to_lowercase();
     let part_of = |name: &str, id: &str| id.split('-').any(|part| part == name);

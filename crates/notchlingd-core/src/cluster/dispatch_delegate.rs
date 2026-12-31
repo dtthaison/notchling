@@ -218,6 +218,7 @@ impl RealDelegate {
         let ask = Ask {
             model: job.options.model.as_deref(),
             bot: false,
+            role: None,
         };
         let seat = match claim(call, &mut deps, job.options.timeout, ask) {
             Ok(seat) => seat,
@@ -278,6 +279,7 @@ impl Seats for JobSeats<'_> {
         let ask = Ask {
             model: self.model.as_deref(),
             bot: false,
+            role: None,
         };
         let seat = claim(self.call, &mut deps, left, ask).map_err(|refused| match refused {
             Unseated::Limit { .. } => NoSeat::Full(refused),

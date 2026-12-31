@@ -52,6 +52,9 @@ disk-clean-none = No build folders recorded.
 # Printed by notchling disk clean when folders are listed but none can go yet.
 disk-clean-nothing = None of these can be deleted yet.
 
+# Shown on an Inbox card when its Clean button finds no build folder that can go.
+disk-clean-nothing-now = No build folder can be deleted right now.
+
 # Printed by notchling disk clean after the folders were deleted. $count is a number; $size is gigabytes with one decimal.
 disk-clean-done = Deleted { $count } build folders and freed { $size } GB.
 

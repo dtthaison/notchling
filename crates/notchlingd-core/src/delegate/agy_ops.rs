@@ -182,7 +182,11 @@ pub(crate) fn account(
         .cloned()
         .collect();
     let raw = match pick(&rows, &busy, wanted, model, now) {
-        Ok(Pick::Active(email)) => return Ok(json!({"active": true, "email": email})),
+        Ok(Pick::Active(email)) => {
+            let active = rows.iter().find(|(_, row)| row.active);
+            let id = active.map(|(_, row)| row.id.as_str());
+            return Ok(json!({"active": true, "id": id, "email": email}));
+        }
         Ok(Pick::Inactive(raw)) => raw,
         Err(refusal) => return Ok(refusal),
     };

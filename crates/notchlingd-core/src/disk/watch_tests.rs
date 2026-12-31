@@ -272,7 +272,7 @@ fn clean_on_the_paused_card_says_what_happened() {
     );
     assert_eq!(
         press(None).as_deref(),
-        Some(notchling_locale::disk::clean_none())
+        Some(notchling_locale::disk::clean_nothing_now())
     );
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use notchling_engine::delegate::options::parse;
 
 fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
@@ -18,6 +19,23 @@ fn a_claim_from_the_command_line_says_when_a_bot_runs_it() {
     assert_eq!(sent(Some("")), own);
     let bot = json!({"timeout_secs": 9, "account": "b", "model": "opus", "bot": true});
     assert_eq!(sent(Some("1")), bot);
+}
+
+#[test]
+fn a_claim_by_the_new_choice_says_what_the_rule_needs() {
+    let sent = |line: &[&str]| {
+        let parsed = parse(&words(line), Path::new("work"), None).unwrap();
+        let mut asked = Asked::new(None, &|_| None);
+        asked.choice = Some(ByRule::of(&parsed, Some(Tool::Codex)));
+        claim_args(Some("auto"), &asked, Duration::from_secs(9))
+    };
+    let mut wanted = json!({"timeout_secs": 9, "account": "auto", "choice": "new",
+                            "write": true, "urgent": false, "chat": "codex"});
+    assert_eq!(sent(&["claude", "--write", "--", "go"]), wanted);
+    wanted["write"] = json!(false);
+    wanted["role"] = json!("review");
+    let review = ["claude", "--for", "review", "--", "go"];
+    assert_eq!(sent(&review), wanted);
 }
 
 #[test]
