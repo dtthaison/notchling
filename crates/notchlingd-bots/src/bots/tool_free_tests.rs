@@ -486,6 +486,27 @@ fn a_writer_that_fails_gives_the_next_one_its_turn() {
             Err(ReproError::Unavailable),
             Err(ReproError::Unavailable),
         ),
+        (ReproError::Limited, Ok(()), Ok(())),
+        (
+            ReproError::Limited,
+            Err(ReproError::Unavailable),
+            Err(ReproError::Limited),
+        ),
+        (
+            ReproError::Limited,
+            Err(ReproError::Failed),
+            Err(ReproError::Failed),
+        ),
+        (
+            ReproError::Failed,
+            Err(ReproError::Limited),
+            Err(ReproError::Failed),
+        ),
+        (
+            ReproError::Unavailable,
+            Err(ReproError::Limited),
+            Err(ReproError::Limited),
+        ),
     ];
     for (first, second, expected) in cases {
         let (first, second) = (fixed(Err(first)), fixed(second));

@@ -1,4 +1,4 @@
-use crate::bots_build_outside::{lasting, unread};
+use crate::bots_build_outside::{lasting, unread, CHECKS_FORBIDDEN, STATUSES_FORBIDDEN};
 use crate::bots_build_ports::BuildFailure;
 use crate::bots_recipe::CancelToken;
 use notchling_engine::machines::device_login::strip_ansi;
@@ -54,9 +54,9 @@ pub(crate) fn log_unread(name: &str) -> String {
     format!("{name}\n{LOG_UNREAD}")
 }
 
-fn ci_unread(error: Error) -> BuildFailure {
+fn ci_unread(error: Error, forbidden: &'static str) -> BuildFailure {
     let reason = match &error {
-        Error::Forbidden => "github_forbidden",
+        Error::Forbidden => forbidden,
         Error::NotFound => "github_not_found",
         error => unread(error).unwrap_or("ci_read"),
     };
@@ -85,9 +85,10 @@ impl CiRead for GithubCi {
         let runs = match self.0.check_runs(&repo, sha, None) {
             Ok(Page::Fresh { value, .. }) => value,
             Ok(_) => return Ok(Ci::Pending),
-            Err(error) => return Err(ci_unread(error)),
+            Err(error) => return Err(ci_unread(error, CHECKS_FORBIDDEN)),
         };
-        let mut statuses = self.0.commit_statuses(&repo, sha).map_err(ci_unread)?;
+        let statuses = self.0.commit_statuses(&repo, sha);
+        let mut statuses = statuses.map_err(|error| ci_unread(error, STATUSES_FORBIDDEN))?;
         statuses.retain(|(name, _)| name != MAINTAINER_GATE && name != DELIVERY_GATE);
         let waits = statuses.iter().any(|(_, s)| *s == RunState::Pending);
         let green = runs.green_besides_approval() && !waits;

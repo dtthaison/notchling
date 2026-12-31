@@ -1,5 +1,5 @@
-use super::diff_scan::{scan, Entry, Finding, Reason, Scan, MAX_FILES};
-use super::outputs_scan::has_secret;
+use super::diff_scan::{lines_of, scan, Entry, Finding, Reason, Scan, MAX_FILES, MAX_LINES};
+use super::outputs_scan::{first_secret, known_token};
 use super::proof::{CommitRole, ProofCommit};
 use super::worktrees::{checkout_git_dir, BotGit, Worktree, Worktrees, OUTPUT_LIMIT};
 use super::write_fence::looks_like_test;
@@ -32,7 +32,22 @@ pub enum CommitError {
     Branch,
     Git,
     Author,
-    Refused(Vec<Finding>),
+    Refused(Refusal),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub found: Vec<Refused>,
+    pub files: usize,
+    pub lines: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub reason: Reason,
+    pub path: Option<String>,
+    pub line: Option<usize>,
+    pub put_back: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -183,38 +198,65 @@ fn raw_entries(raw: &str, numstat: &str) -> Option<Vec<Entry>> {
     Some(entries)
 }
 
-fn added_lines(patch: &str) -> Vec<&str> {
+fn numbered_lines(patch: &str) -> Vec<(usize, &str)> {
     let mut lines = Vec::new();
-    let mut in_hunk = false;
+    let mut next = None;
     for line in patch.lines() {
         if line.starts_with("diff --git ") {
-            in_hunk = false;
-        } else if line.starts_with("@@ ") {
-            in_hunk = true;
-        } else if let Some(added) = line.strip_prefix('+').filter(|_| in_hunk) {
-            lines.push(added);
+            next = None;
+        } else if let Some(hunk) = line.strip_prefix("@@ ") {
+            let new = hunk.split_once('+').map_or("", |(_, new)| new);
+            let start = new.split([',', ' ']).next().and_then(|n| n.parse().ok());
+            next = Some(start.unwrap_or(1));
+        } else if let Some((added, n)) = line.strip_prefix('+').zip(next) {
+            lines.push((n, added));
+            next = Some(n + 1);
         }
     }
     lines
 }
 
-fn name_the_secrets(findings: &mut Vec<Finding>, entries: &[Entry], patch: &str) {
-    if !findings.iter().any(|f| f.reason == Reason::Secret) {
-        return;
-    }
-    let named: Vec<Finding> = patch
-        .split("\ndiff --git ")
-        .zip(entries)
-        .filter(|(part, _)| has_secret(&added_lines(part).join("\n")))
-        .map(|(_, entry)| Finding {
-            reason: Reason::Secret,
-            path: Some(entry.path.clone()),
+fn added_lines(patch: &str) -> Vec<&str> {
+    let lines = numbered_lines(patch).into_iter();
+    lines.map(|(_, line)| line).collect()
+}
+
+fn secret_in(patch: &str, entry: &Entry) -> Option<Refused> {
+    let lines = numbered_lines(patch);
+    let text: Vec<&str> = lines.iter().map(|(_, line)| *line).collect();
+    let text = text.join("\n");
+    let at = first_secret(&text)?;
+    let known = known_token(&text);
+    let line = lines.get(text[..at].matches('\n').count());
+    Some(Refused {
+        reason: Reason::Secret,
+        path: Some(entry.path.clone()),
+        line: line.filter(|_| !known).map(|(n, _)| *n),
+        put_back: known,
+    })
+}
+
+fn refused(findings: Vec<Finding>, entries: &[Entry], patch: &str) -> Vec<Refused> {
+    let secret = findings.iter().any(|f| f.reason == Reason::Secret);
+    let mut found: Vec<Refused> = findings
+        .into_iter()
+        .map(|f| Refused {
+            reason: f.reason,
+            put_back: f.path.is_some(),
+            path: f.path,
+            line: None,
         })
         .collect();
+    let files = patch.split("\ndiff --git ").zip(entries);
+    let named: Vec<Refused> = files
+        .filter(|_| secret)
+        .filter_map(|(part, entry)| secret_in(part, entry))
+        .collect();
     if !named.is_empty() {
-        findings.retain(|f| f.reason != Reason::Secret);
-        findings.extend(named);
+        found.retain(|f| f.reason != Reason::Secret);
+        found.extend(named);
     }
+    found
 }
 
 impl Worktrees {
@@ -301,16 +343,17 @@ impl Worktrees {
             });
         }
         let added = added_lines(&patch.output).join("\n");
-        let mut findings = scan(&Scan {
+        let findings = scan(&Scan {
             entries: &entries,
             added_text: &added,
             zones: req.zones,
             named: req.named,
         });
         if !findings.is_empty() {
-            name_the_secrets(&mut findings, &entries, &patch.output);
-            let refused: Vec<&str> = findings.iter().filter_map(|f| f.path.as_deref()).collect();
-            if !refused.is_empty() {
+            let mut found = refused(findings, &entries, &patch.output);
+            let back = found.iter().filter(|f| f.put_back);
+            let mut back: Vec<String> = back.filter_map(|f| f.path.clone()).collect();
+            if !back.is_empty() {
                 let mut put_back = vec![
                     "--literal-pathspecs",
                     "restore",
@@ -319,10 +362,24 @@ impl Worktrees {
                     "--worktree",
                     "--",
                 ];
-                put_back.extend(refused);
-                let _ = run(&put_back);
+                put_back.extend(back.iter().map(String::as_str));
+                if run(&put_back).is_err() {
+                    back.clear();
+                }
             }
-            return finish(Err(CommitError::Refused(findings)));
+            for f in &mut found {
+                f.put_back = f.path.as_ref().is_some_and(|path| back.contains(path));
+            }
+            let left: Vec<&Entry> = entries.iter().filter(|e| !back.contains(&e.path)).collect();
+            let (files, lines) = (left.len(), lines_of(left));
+            if files <= MAX_FILES && lines <= MAX_LINES {
+                found.retain(|f| !f.reason.is_size());
+            }
+            return finish(Err(CommitError::Refused(Refusal {
+                found,
+                files,
+                lines,
+            })));
         }
         let declares = |path: &str| {
             diff(&["-U0", "--", path]).is_some_and(|out| {

@@ -23,6 +23,7 @@ const SAME: &str = r#"{"same":true}"#;
 struct Writer {
     held: Mutex<Option<String>>,
     refuses: AtomicBool,
+    limited: AtomicBool,
 }
 
 impl Reproducer for Writer {
@@ -34,6 +35,9 @@ impl Reproducer for Writer {
         if self.refuses.load(Ordering::SeqCst) {
             *self.held.lock().unwrap() = Some("Claude: no room to write.".into());
             return Err(ReproError::Unavailable);
+        }
+        if self.limited.load(Ordering::SeqCst) {
+            return Err(ReproError::Limited);
         }
         Err(ReproError::Failed)
     }
@@ -273,6 +277,73 @@ fn a_reply_that_reads_like_a_limit_is_asked_three_times_and_then_given_up() {
     }
     assert_eq!(j.w.claude.specs().len(), 3);
     assert_eq!(j.row().expect("a row").detail, "judge_failed");
+}
+
+#[test]
+fn a_test_writer_that_always_ends_on_its_limit_ends_the_issue_with_the_reason() {
+    let mut j = judged("verify-writer-walls");
+    j.writer.limited.store(true, Ordering::SeqCst);
+    for hour in 0..3 {
+        assert!(j.row().is_none(), "try {hour}");
+        j.w.claude.push(claude_reply(BUG));
+        j.at(hour * 61);
+        j.look();
+    }
+    assert_eq!(j.w.claude.specs().len(), 3);
+    let row = j.row().expect("a row");
+    assert_eq!(row.outcome, "failed");
+    assert_eq!(row.detail, "writer_limit");
+    assert_eq!(j.held(), None);
+}
+
+#[test]
+fn limits_of_the_judge_and_of_the_test_writer_share_one_count() {
+    let mut j = judged("verify-shared-walls");
+    j.writer.limited.store(true, Ordering::SeqCst);
+    for (hour, reply) in [WALL, BUG, WALL].into_iter().enumerate() {
+        assert!(j.row().is_none(), "try {hour}");
+        j.w.claude.push(claude_reply(reply));
+        j.at(hour as i64 * 61);
+        j.look();
+    }
+    assert_eq!(j.row().expect("a row").detail, "judge_failed");
+}
+
+#[test]
+fn a_limit_of_the_test_writer_nobody_knew_of_is_waited_for() {
+    let mut j = judged("verify-writer-limit");
+    j.writer.limited.store(true, Ordering::SeqCst);
+    j.w.claude.push(claude_reply(BUG));
+    j.look();
+    assert!(j.row().is_none());
+    assert_eq!(j.held().as_deref(), Some(HIT));
+
+    j.writer.limited.store(false, Ordering::SeqCst);
+    j.at(30);
+    j.look();
+    assert!(j.row().is_none());
+    assert_eq!(j.w.claude.specs().len(), 1);
+
+    j.at(61);
+    j.w.claude.push(claude_reply(BUG));
+    j.look();
+    assert_eq!(j.row().expect("a verdict").detail, "reproducer_failed");
+    assert_eq!(j.held(), None);
+}
+
+#[test]
+fn a_person_who_asks_is_not_held_back_by_an_earlier_limit_of_the_test_writer() {
+    let mut j = judged("verify-asked-writer-limit");
+    j.writer.limited.store(true, Ordering::SeqCst);
+    j.w.claude.push(claude_reply(BUG));
+    j.look();
+    assert!(j.row().is_none());
+
+    j.writer.limited.store(false, Ordering::SeqCst);
+    j.at(1);
+    j.w.claude.push(claude_reply(BUG));
+    j.verifier.start(&j.r.target(), 7).unwrap();
+    assert_eq!(j.row().expect("a verdict").detail, "reproducer_failed");
 }
 
 #[test]

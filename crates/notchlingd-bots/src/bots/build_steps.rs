@@ -2,7 +2,7 @@ use super::{Flavor, Flow, Next, CUT_RUNS_GIVEN_BACK};
 use crate::bots_build_ci::{wait_ci, with_log, CiWait, LOG_UNREAD};
 use crate::bots_build_gates::{scope_gate, Gate0};
 use crate::bots_build_notices::Told;
-use crate::bots_build_outside::{lasting, CHECK_TIMEOUT};
+use crate::bots_build_outside::{lasting, CHECK_TIMEOUT, TOO_LARGE, UNSAVED};
 use crate::bots_build_ports::{
     BuildItem, CheckKind, CheckLock, CheckRequest, CheckResult, CheckTest, CheckV1, ChecksResult,
     ModelPick, PublishAction, PublishRequest, PublishResult, StepReviewRequest, WriteCtl,
@@ -33,15 +33,13 @@ const FEEDBACK_MAX: usize = 2_000;
 const JOB_STOPPED: &str = "The checks took longer than 900 seconds and were stopped. Make the change, or the test it adds, finish sooner.";
 
 fn unfinished(reason: &str, refused: &[String]) -> String {
-    let mut note = format!("Your last run was not kept: {reason}.");
-    if !refused.is_empty() {
-        note.push_str(" These files were refused and put back, leave them alone:");
-        for line in refused {
-            note.push('\n');
-            note.push_str(line);
-        }
+    if refused.is_empty() {
+        return clipped(&format!("Your last run was not kept: {reason}."));
     }
-    clipped(&note)
+    let lines = refused.join("\n");
+    clipped(&format!(
+        "The change of your last run was refused:\n{lines}"
+    ))
 }
 
 fn clipped(text: &str) -> String {
@@ -203,10 +201,10 @@ impl Flow {
     }
 
     fn timed_out(&mut self, failing: String) -> Next {
-        if self.slow == Some(self.round) {
+        if self.bs.slow == Some(self.round) {
             return self.stuck_for(CHECK_TIMEOUT);
         }
-        self.slow = Some(self.round);
+        self.bs.slow = Some(self.round);
         self.fix_with(vec![failing], CHECK_TIMEOUT, None)
     }
 
@@ -239,7 +237,10 @@ impl Flow {
         }
         self.bs.branch = Some(branch.clone());
         self.writing = Some(step_up);
-        self.save();
+        if !self.save() {
+            self.writing = None;
+            return self.not_done(UNSAVED);
+        }
         let step = if mode == Detail::Writing {
             Detail::Writing
         } else {
@@ -315,15 +316,19 @@ impl Flow {
                 Next::Done(RecipeOutcome::Failed)
             }
             "limit" => {
-                if self.limited < CUT_RUNS_GIVEN_BACK {
-                    self.limited += 1;
+                if self.bs.limited < CUT_RUNS_GIVEN_BACK {
+                    self.bs.limited += 1;
                     self.give_back(step_up);
                 } else {
                     self.save();
                 }
                 self.park_for(Detail::Limit)
             }
+            TOO_LARGE if self.large == Some(self.round) => self.stuck_for(TOO_LARGE),
             _ => {
+                if reason == TOO_LARGE {
+                    self.large = Some(self.round);
+                }
                 let mut feedback = self.feedback.clone();
                 feedback.push(unfinished(reason, refused));
                 self.fix_with(feedback, reason, None)

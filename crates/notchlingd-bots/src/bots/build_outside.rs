@@ -7,6 +7,10 @@ pub const OUTSIDE_PARK_MS: i64 = 5 * 60_000;
 pub const GITHUB_DOWN: &str = "github_down";
 pub const PULL_CLOSED: &str = "pull_closed";
 pub const CHECK_TIMEOUT: &str = "check_timeout";
+pub const CHECKS_FORBIDDEN: &str = "checks_forbidden";
+pub const STATUSES_FORBIDDEN: &str = "statuses_forbidden";
+pub const TOO_LARGE: &str = "too_large";
+pub const UNSAVED: &str = "unsaved";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Outside {
@@ -21,6 +25,7 @@ pub fn outside(reason: &str) -> Option<Outside> {
         }
         "key_not_released" => (Detail::VaultOff, BUDGET_PARK_MS),
         GITHUB_DOWN | "github_rate" | "git_offline" => (Detail::NeedsNetwork, OUTSIDE_PARK_MS),
+        UNSAVED => (Detail::Unsaved, BUDGET_PARK_MS),
         "worker_unconfirmed" => (Detail::NoMachine, OUTSIDE_PARK_MS),
         _ => return None,
     };
@@ -31,8 +36,11 @@ pub fn outside(reason: &str) -> Option<Outside> {
 pub enum Lasting {
     Key,
     Access,
+    Checks,
+    Statuses,
     Closed,
     Slow,
+    Large,
 }
 
 pub fn lasting(reason: &str) -> Option<Lasting> {
@@ -41,8 +49,11 @@ pub fn lasting(reason: &str) -> Option<Lasting> {
         "git_denied" | "git_no_repo" | "github_forbidden" | "github_not_found" => {
             Some(Lasting::Access)
         }
+        CHECKS_FORBIDDEN => Some(Lasting::Checks),
+        STATUSES_FORBIDDEN => Some(Lasting::Statuses),
         PULL_CLOSED => Some(Lasting::Closed),
         CHECK_TIMEOUT => Some(Lasting::Slow),
+        TOO_LARGE => Some(Lasting::Large),
         _ => None,
     }
 }
@@ -75,6 +86,7 @@ mod tests {
             ("github_rate", Detail::NeedsNetwork),
             ("git_offline", Detail::NeedsNetwork),
             ("worker_unconfirmed", Detail::NoMachine),
+            ("unsaved", Detail::Unsaved),
         ] {
             assert_eq!(outside(reason).map(|o| o.detail), Some(detail), "{reason}");
         }
@@ -102,8 +114,11 @@ mod tests {
             ("git_no_repo", Lasting::Access),
             ("github_forbidden", Lasting::Access),
             ("github_not_found", Lasting::Access),
+            ("checks_forbidden", Lasting::Checks),
+            ("statuses_forbidden", Lasting::Statuses),
             ("pull_closed", Lasting::Closed),
             ("check_timeout", Lasting::Slow),
+            ("too_large", Lasting::Large),
         ] {
             assert_eq!(lasting(reason), Some(why), "{reason}");
             assert_eq!(outside(reason), None, "{reason}");

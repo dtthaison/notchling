@@ -789,7 +789,7 @@ fn a_writer_that_ran_and_failed_counts_even_when_another_was_refused() {
 }
 
 #[test]
-fn a_writer_that_hit_its_usage_limit_did_not_run() {
+fn a_writer_that_hit_its_usage_limit_says_so() {
     let wrote = wrote_after("You've hit your 5-hour limit");
-    assert_eq!(wrote, Err(ReproError::Unavailable));
+    assert_eq!(wrote, Err(ReproError::Limited));
 }

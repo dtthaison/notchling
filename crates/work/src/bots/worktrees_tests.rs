@@ -374,7 +374,7 @@ mod commits {
         )
     }
 
-    use crate::bots::commit_split::Committed;
+    use crate::bots::commit_split::{Committed, Refusal, Refused};
 
     fn log(tree: &Worktree, format: &str) -> Vec<String> {
         let out = std::process::Command::new("git")
@@ -512,11 +512,16 @@ mod commits {
         assert!(!marker.exists());
     }
 
-    fn refused(f: &Fixture, tree: &Worktree) -> Vec<Reason> {
+    fn refusal(f: &Fixture, tree: &Worktree) -> Refusal {
         match commit(f, tree, &zones()) {
-            Err(CommitError::Refused(found)) => found.into_iter().map(|x| x.reason).collect(),
+            Err(CommitError::Refused(refusal)) => refusal,
             other => panic!("{other:?}"),
         }
+    }
+
+    fn refused(f: &Fixture, tree: &Worktree) -> Vec<Reason> {
+        let found = refusal(f, tree).found.into_iter();
+        found.map(|x| x.reason).collect()
     }
 
     fn untouched(tree: &Worktree) {
@@ -557,6 +562,76 @@ mod commits {
         assert_eq!(refused(&f, &tree), [Reason::TooManyFiles]);
         untouched(&tree);
         assert_eq!(read("docs/3.md"), "x\n");
+    }
+
+    #[test]
+    fn a_text_that_only_looks_like_a_secret_stays_and_its_line_is_named() {
+        let f = Fixture::new();
+        let tree = start(&f);
+        let read = |path: &str| fs::read_to_string(tree.root.join(path)).unwrap_or_default();
+        let told = |path: &str, line: Option<usize>, put_back: bool| Refused {
+            reason: Reason::Secret,
+            path: Some(path.into()),
+            line,
+            put_back,
+        };
+        let text = "a\nlet user = 1;\nlet token =\n    \"abcd\";\n";
+        fs::write(tree.root.join("docs/a.md"), text).unwrap();
+        assert_eq!(
+            refusal(&f, &tree).found,
+            [told("docs/a.md", Some(4), false)]
+        );
+        untouched(&tree);
+        assert_eq!(read("docs/a.md"), text);
+
+        let key = format!("ghp_{}", "A1b2".repeat(8));
+        fs::write(tree.root.join("docs/b.md"), format!("one\n{key}\n")).unwrap();
+        assert_eq!(
+            refusal(&f, &tree).found,
+            [
+                told("docs/a.md", Some(4), false),
+                told("docs/b.md", None, true)
+            ]
+        );
+        assert_eq!(read("docs/a.md"), text);
+        assert!(!tree.root.join("docs/b.md").exists());
+    }
+
+    #[test]
+    fn a_change_over_the_size_says_how_big_what_is_left_of_it_is() {
+        let f = Fixture::new();
+        let tree = start(&f);
+        for n in 0..16 {
+            fs::write(tree.root.join(format!("docs/{n}.md")), "x\ny\n").unwrap();
+        }
+        let big = refusal(&f, &tree);
+        assert_eq!((big.files, big.lines), (16, 32));
+        assert!(!big.found[0].put_back);
+
+        fs::remove_file(tree.root.join("docs/0.md")).unwrap();
+        fs::write(tree.root.join("Cargo.lock"), "x\n".repeat(500)).unwrap();
+        let small = refusal(&f, &tree);
+        assert_eq!((small.files, small.lines), (15, 30));
+        assert!(small.found.iter().all(|x| x.put_back), "{small:?}");
+        commit(&f, &tree, &zones()).unwrap();
+    }
+
+    #[test]
+    fn a_file_git_could_not_put_back_is_not_said_to_be_back() {
+        let mut f = Fixture::new();
+        let tree = start(&f);
+        f.trees.launcher = Arc::new(InterceptGit {
+            real: f.trees.launcher.clone(),
+            intercept: |command: &Command| {
+                let restores = command.argv.iter().any(|arg| arg == "restore");
+                restores.then(|| LaunchOutput::failed(1, ""))
+            },
+        });
+        fs::write(tree.root.join("Cargo.lock"), "x\n").unwrap();
+        let found = refusal(&f, &tree).found;
+        assert!(!found.is_empty());
+        assert!(found.iter().all(|x| !x.put_back), "{found:?}");
+        assert!(tree.root.join("Cargo.lock").exists());
     }
 
     #[cfg(unix)]

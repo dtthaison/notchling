@@ -242,6 +242,7 @@ impl ReproWriter for FirstWriter {
                 Ok(()) => return Ok(()),
                 Err(ReproError::Cancelled) => return Err(ReproError::Cancelled),
                 Err(ReproError::Unavailable) => {}
+                Err(ReproError::Limited) if failed == ReproError::Failed => {}
                 Err(error) => failed = error,
             }
         }

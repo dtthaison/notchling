@@ -12,6 +12,8 @@ bots-build-parked-vault = It needs its GitHub key. Turn on the Secret Vault and 
 bots-build-parked-network = GitHub cannot be reached now. It tries again by itself every few minutes.
 # The line under that title when no machine could run the checks.
 bots-build-parked-no-machine = No machine could run its checks. It tries again by itself.
+# The line under that title when the Builder could not save how far it got on this Mac, so it started no new run.
+bots-build-parked-unsaved = It couldn't save its progress, so it started no new run. Free some disk space. It tries again by itself.
 # Title of an Inbox notice: the Builder gave up on an item after its fix rounds. $project is the project's name.
 bots-build-stuck-title = The Builder is stuck on an item in { $project }
 # The line under that title: what to do.
@@ -20,6 +22,12 @@ bots-build-stuck-detail = It could not finish after its tries. Read in Bots what
 bots-build-stuck-key = It could not use its GitHub key after three tries. Allow the key in the Secret Vault, and check the App id and the key. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # The line under that title when GitHub refused the repository to the bot, three times.
 bots-build-stuck-access = GitHub refused the repository after three tries. Check that the GitHub App may write to it and that its name is still the same. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+# The line under that title when GitHub did not let the bot read the check runs of a commit, three times. Checks is GitHub's name of the permission.
+bots-build-stuck-checks = GitHub refused to show it the CI results after three tries. Give the GitHub App the permission Checks: read, and accept it for the repository. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+# The line under that title when GitHub did not let the bot read the statuses of a commit, three times. Commit statuses is GitHub's name of the permission.
+bots-build-stuck-statuses = GitHub refused to show it the CI results after three tries. Give the GitHub App the permission Commit statuses: read, and accept it for the repository. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+# The line under that title when the change was over 400 lines or 15 files, also after the Builder was told to make it smaller.
+bots-build-stuck-large = Its change is too large for one pull request, also after it was told to make it smaller. Split the issue into smaller ones. To try this one again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # The line under that title when somebody closed the Builder's pull request without merging it.
 bots-build-stuck-closed = Its pull request was closed. To go on with it, reopen the pull request. To start over, edit the issue. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # The line under that title when the checks were stopped for taking too long, also after the Builder tried to fix it.

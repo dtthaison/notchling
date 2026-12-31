@@ -1,9 +1,22 @@
 use super::*;
 use crate::bots_build_ci::log_unread;
+use notchling_work::bots::build_state::BuildState;
 
 const REFUSED: &str = "protected_path .github/workflows/x.yml";
+const TOO_LARGE: &str = "17 files and 423 lines";
 
 impl Rig {
+    fn no_notes(&self) {
+        std::fs::create_dir_all(self.dir.join("data")).unwrap();
+        std::fs::write(self.dir.join("data/bots"), "in the way").unwrap();
+    }
+
+    fn counted(&self, change: impl FnOnce(&mut BuildState)) {
+        let mut state = self.store.build_state(ITEM).unwrap();
+        change(&mut state);
+        self.store.save_build_state(ITEM, &state).unwrap();
+    }
+
     fn note(&self, n: u32) -> Option<String> {
         self.store.run_note(&format!("run-{n}")).unwrap()
     }
@@ -41,8 +54,10 @@ impl Write for Writes {
         match self.script.lock().unwrap().pop() {
             Some("") | None => done,
             Some(reason) => {
-                if reason == "refused" {
-                    (ctl.refused)(REFUSED.to_string());
+                match reason {
+                    "refused" => (ctl.refused)(REFUSED.to_string()),
+                    "too_large" => (ctl.refused)(TOO_LARGE.to_string()),
+                    _ => {}
                 }
                 Err(BuildFailure { reason })
             }
@@ -80,7 +95,122 @@ fn a_refused_writer_run_keeps_the_notes_and_names_the_refused_files() {
     let said = &calls[2].feedback[1];
     assert!(said.contains("refused"), "{said}");
     assert!(said.contains(REFUSED), "{said}");
+    assert!(!said.contains("put back"), "{said}");
     assert_eq!(calls[2].feedback.len(), 2);
+}
+
+#[test]
+fn a_change_too_large_twice_goes_to_the_user() {
+    let r = rig("too-large");
+    for _ in 0..3 {
+        r.wrote("lost", false);
+    }
+    let parts = writes(&r, &["too_large"; 3]);
+    let out = r.run_on(Flavor::Feature, parts, CancelToken::new());
+    assert_eq!(out, RecipeOutcome::Blocked);
+    let calls = r.fakes.write.calls();
+    assert_eq!(calls.len(), 2);
+    let said = &calls[1].feedback[0];
+    assert!(said.contains(TOO_LARGE), "{said}");
+    assert!(!said.contains("put back"), "{said}");
+    assert_eq!(r.item().state, State::Stuck);
+    assert_eq!(r.told(), [Told::StuckOn(Lasting::Large)]);
+    assert_eq!(r.note(1).as_deref(), Some("too_large"));
+}
+
+#[test]
+fn limited_runs_are_counted_when_only_the_row_can_be_written() {
+    let r = rig("limited-row");
+    r.no_notes();
+    let parts = writes(&r, &["limit"; 9]);
+    for _ in 0..9 {
+        r.wrote("lost", false);
+        r.run_on(Flavor::Feature, parts.clone(), CancelToken::new());
+        r.wake_up();
+    }
+    assert_eq!(r.fakes.write.calls().len(), 6);
+    assert_eq!(r.item().state, State::Stuck);
+}
+
+#[test]
+fn a_slow_check_is_counted_when_only_the_row_can_be_written() {
+    let r = rig("slow-row");
+    r.no_notes();
+    let slow = || r.checked(vec![step("clippy", CheckResult::Timeout)], None);
+    r.wrote("h1", false);
+    slow();
+    r.wrote("h2", false);
+    r.fakes.checks.enqueue(Ok(ChecksResult::NoMachine));
+    assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Pass);
+    r.wake_up();
+    slow();
+    r.wrote("h3", false);
+    r.full(None);
+    assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Blocked);
+    assert_eq!(r.fakes.write.calls().len(), 2);
+    assert_eq!(r.told().last(), Some(&Told::StuckOn(Lasting::Slow)));
+}
+
+#[test]
+fn a_cut_run_is_counted_in_the_row_too() {
+    let r = rig("cut-row");
+    for (cut, runs, counted) in [(0, 0, 1), (3, 1, 3)] {
+        r.counted(|state| {
+            state.writer_runs = 1;
+            state.cut = cut;
+        });
+        let new = notchling_work::bots::outputs::NewOutput {
+            kind: super::super::super::RESUME_KIND,
+            mime: "application/json",
+            run: &format!("cut-{cut}"),
+            item: Some(ITEM),
+            bot: "builder",
+            project: "proj",
+            trust: notchling_work::bots::outputs::Trust::Code,
+            created_ms: 1,
+        };
+        let saved = serde_json::json!({"feedback": [], "test": null, "writing": false});
+        OutputStore::new(&r.dir.join("data"))
+            .put(&r.store, &new, saved.to_string().as_bytes())
+            .unwrap();
+        r.pre.enqueue(Gate0::Outside("github_down"));
+        assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Pass);
+        let state = r.store.build_state(ITEM).unwrap();
+        assert_eq!((state.writer_runs, state.cut), (runs, counted), "{cut}");
+        r.wake_up();
+    }
+}
+
+#[test]
+fn a_build_that_can_save_nothing_waits_and_starts_no_run() {
+    let mut r = rig("unsaved");
+    r.no_notes();
+    let (item, dir) = (r.item(), r.dir.join("db"));
+    let store = BotStore::open(&dir).unwrap();
+    let repo = r.store.project_repo("proj").unwrap().unwrap();
+    store.set_project_repo(&repo).unwrap();
+    store.insert_item(&item).unwrap();
+    r.store = Arc::new(store);
+    let db = rusqlite::Connection::open(dir.join(notchling_engine::store::DB_NAME)).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER no_room BEFORE UPDATE OF writer_runs ON work_items
+         BEGIN SELECT RAISE(FAIL, 'no room'); END;",
+    )
+    .unwrap();
+    r.ready_to_publish();
+    assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Pass);
+    assert!(r.fakes.write.calls().is_empty());
+    assert_eq!(r.item().state, State::Parked(Resume::Building));
+    assert_eq!(r.item().detail.as_deref(), Some("unsaved"));
+    assert_eq!(r.note(1).as_deref(), Some("unsaved"));
+    assert_eq!(r.told(), [Told::Parked(Detail::Unsaved)]);
+
+    db.execute_batch("DROP TRIGGER no_room").unwrap();
+    r.wake_up();
+    r.wrote("h1", false);
+    assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Pass);
+    assert_eq!(r.fakes.write.calls().len(), 1);
+    assert_eq!(r.item().state, State::WaitingForYou(Ask::Merge));
 }
 
 #[test]

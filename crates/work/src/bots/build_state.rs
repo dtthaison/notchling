@@ -20,6 +20,9 @@ pub struct BuildState {
     pub check_ms: u64,
     pub units: f64,
     pub week_share: Option<f64>,
+    pub limited: u32,
+    pub cut: u32,
+    pub slow: Option<u32>,
 }
 
 const BUILD_PREFIX: &str = "build:";
@@ -53,7 +56,8 @@ impl BotStore {
                         COALESCE(writer_runs, 0), COALESCE(step_ups, 0),
                         COALESCE(fix_rounds, 0), COALESCE(review_rounds, 0),
                         COALESCE(ci_rounds, 0), COALESCE(check_ms, 0),
-                        COALESCE(units, 0), week_share
+                        COALESCE(units, 0), week_share,
+                        COALESCE(limited_runs, 0), COALESCE(cut_runs, 0), slow_round
                  FROM work_items WHERE id = ?1",
                 params![id],
                 |r| {
@@ -71,6 +75,9 @@ impl BotStore {
                         check_ms: r.get::<_, i64>(10)?.max(0) as u64,
                         units: r.get(11)?,
                         week_share: r.get(12)?,
+                        limited: r.get::<_, i64>(13)?.max(0) as u32,
+                        cut: r.get::<_, i64>(14)?.max(0) as u32,
+                        slow: r.get::<_, Option<i64>>(15)?.map(|n| n.max(0) as u32),
                     })
                 },
             )
@@ -82,7 +89,8 @@ impl BotStore {
         self.lock().execute(
             "UPDATE work_items SET branch = ?2, worktree = ?3, base_sha = ?4, head_sha = ?5,
                  pr = ?6, writer_runs = ?7, step_ups = ?8, fix_rounds = ?9, review_rounds = ?10,
-                 ci_rounds = ?11, check_ms = ?12, units = ?13, week_share = ?14
+                 ci_rounds = ?11, check_ms = ?12, units = ?13, week_share = ?14,
+                 limited_runs = ?15, cut_runs = ?16, slow_round = ?17
              WHERE id = ?1",
             params![
                 id,
@@ -99,6 +107,9 @@ impl BotStore {
                 s.check_ms as i64,
                 s.units,
                 s.week_share,
+                s.limited,
+                s.cut,
+                s.slow,
             ],
         )?;
         Ok(())
@@ -267,6 +278,9 @@ mod tests {
             check_ms: 5,
             units: 1.5,
             week_share: Some(0.2),
+            limited: 2,
+            cut: 1,
+            slow: Some(0),
             ..BuildState::default()
         };
         store.save_build_state("w-1", &s).unwrap();

@@ -139,6 +139,8 @@ bots-room-parked-no-machine = no machine can run its checks
 bots-room-parked-vault-off = the vault is off or its key is not allowed yet
 # Why an item is parked: GitHub or the network cannot be reached now.
 bots-room-parked-needs-network = GitHub cannot be reached now
+# Why an item is parked: the bot could not save its progress on this Mac.
+bots-room-parked-unsaved = the bot couldn't save its progress
 # Line for an item that waits for you because CI failed.
 bots-room-wait-ci-red = CI failed after the bot's fixes. Look at the checks, then retry or close the item.
 # Line for an item that waits for you because the change is too big.
