@@ -239,6 +239,10 @@ fn the_done_line_names_the_words_and_the_new_account() {
         line(json!({"action": "lane_switch", "done": true})),
         "Done: lanes switch (the user said yes)."
     );
+    assert_eq!(
+        line(json!({"action": "login", "done": true, "account": A2, "outcome": "Signed in."})),
+        "Done: accounts login (the user said yes).\nSigned in."
+    );
 }
 
 #[test]

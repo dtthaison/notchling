@@ -26,6 +26,9 @@ impl Book for StoreBook {
     fn claude(&self) -> Snapshot {
         self.store.snapshot()
     }
+    fn main_holds(&self, raw: &str) -> bool {
+        self.store.main_holds(raw)
+    }
     fn lanes(&self) -> Vec<Lane> {
         self.store.env().lanes.all()
     }
@@ -232,4 +235,20 @@ fn a_consented_switch_never_renews_the_login_in_use() {
         "a login was renewed: {seen:?}"
     );
     assert!(seen.len() >= before);
+}
+
+#[test]
+fn an_agent_may_ask_to_log_in_on_a_main_login_claude_code_emptied() {
+    let rig = rig("asks-harness-emptied");
+    let store = rig.w.ops.store();
+    let lost = r#"{"claudeAiOauth":{"accessToken":"","refreshToken":""}}"#;
+    store.env().keys.write(LIVE_SERVICE, "me", lost).unwrap();
+    assert_eq!(store.sync().unwrap().active, None);
+    let account = rig.ids.id(ProviderId::CLAUDE_CODE, ID1).unwrap();
+    let ask = json!({"action": "login", "args": {"account": account}});
+    let reply = rig
+        .asks
+        .call(&agent_caller(), ops::ACCOUNTS_REQUEST, &ask)
+        .unwrap();
+    assert_eq!(reply["state"], "waiting", "{reply}");
 }
