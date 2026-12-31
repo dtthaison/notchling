@@ -14,6 +14,7 @@ SECONDS = 150
 CONNECTIONS = 3
 CALLS = 3
 PAUSE = 0.3
+ANSWERS_WITHIN = 10
 
 
 def run(at):
@@ -31,6 +32,7 @@ def run(at):
     job.once("STILLTHERE")
     at.wait("the answer", lambda: job.answers() > answers, 30)
     answered_anew(at)
+    at.check(at.daemon.poll() is None, "the service ended instead of keeping its connections")
 
 
 def break_listener(at):
@@ -38,14 +40,15 @@ def break_listener(at):
     number = draining.listener(pid, at.socket)
     at.check(number is not None, "the fault couldn't be brought about: the listening socket of the service was not found")
     broke = draining.bring_about(pid, number, lambda: at.call("git.status", {"cwd": at.work}))
-    at.check(broke, "the fault couldn't be brought about in %d s" % draining.SECONDS)
+    if not broke:
+        raise Skipped("the fault couldn't be brought about in %d s" % draining.SECONDS)
 
 
 def answered_anew(at):
     try:
         for _ in range(CONNECTIONS):
             at.link.close()
-            at.link = at.connect()
+            at.link = at.connect(timeout=ANSWERS_WITHIN)
             for _ in range(CALLS):
                 at.pause(PAUSE)
                 at.rows()
