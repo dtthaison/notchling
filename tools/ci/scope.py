@@ -38,6 +38,7 @@ OWNERS = {
     "perf-budgets.toml": ["notchling-notchlingd"],
     ".notchling/delivery.json": ["notchling-engine"],
     "tools/guard/zones.json": ["notchling-engine", "notchling-notchlingd-bots", "notchling-notchlingd"],
+    "tools/agents/check_here.py": ["notchling-notchlingd-bots"],
     "tools/agents/check_runner.py": ["notchling-notchlingd-bots"],
     "tools/bots/replay/": ["notchling-notchlingd-bots"],
     "tools/locale/tests/": ["notchling-locale"],
