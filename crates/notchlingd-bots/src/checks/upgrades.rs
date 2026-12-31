@@ -41,6 +41,7 @@ pub struct Upgrades {
     pub(crate) consent: std::sync::OnceLock<Weak<crate::consent_ops::ConsentOps>>,
     pub(crate) pulls: std::sync::OnceLock<Arc<dyn pull::Pulls>>,
     pub(crate) unsaved: std::sync::Mutex<Vec<judge::Ended>>,
+    pub(crate) unrecorded: std::sync::Mutex<Vec<pull::Unrecorded>>,
 }
 
 impl Upgrades {
@@ -53,6 +54,7 @@ impl Upgrades {
             consent: std::sync::OnceLock::new(),
             pulls: std::sync::OnceLock::new(),
             unsaved: std::sync::Mutex::default(),
+            unrecorded: std::sync::Mutex::default(),
         }
     }
 }
@@ -458,18 +460,17 @@ impl ChecksOps {
     }
 
     fn dismiss_job(&self, root: &str, job: &'static Job) -> Result<(), ApiError> {
-        let Err(error) = self.decline_job(root, job) else {
-            return Ok(());
-        };
         let kept = self
             .upgrade_jobs()
             .ok()
             .and_then(|jobs| jobs.get(root, &job.id));
-        match kept.map(|row| row.state) {
-            Some(JobState::Filled | JobState::Landed) => Ok(()),
-            Some(JobState::Running) => Err(for_card(error, t::inbox::refused_building())),
-            _ => Err(for_card(error, t::inbox::refused_not_saved())),
-        }
+        let words = match kept.map(|row| row.state) {
+            Some(JobState::Filled | JobState::Landed) => return Ok(()),
+            Some(JobState::Running) => t::inbox::refused_building(),
+            _ => t::inbox::refused_not_saved(),
+        };
+        let declined = self.decline_job(root, job).map(drop);
+        declined.map_err(|error| for_card(error, words))
     }
 
     fn left_queue(&self, root: &str, job: &str) -> bool {

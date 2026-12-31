@@ -290,7 +290,7 @@ inbox-upgrade-pull-detail = The project's bot opens a pull request from { $branc
 # Button on that card: open the pull request.
 inbox-upgrade-pull-open = Open
 # Shown on that card and by `notchling checks` when the pull request was opened but the job's record could not be updated. $url is the pull request's address.
-inbox-upgrade-pull-unsaved = The pull request is open at { $url }, but Notchling couldn't record it. Don't open another.
+inbox-upgrade-pull-unsaved = The pull request is open at { $url }, but Notchling couldn't record it. Choose Open again to save the record; it won't open a second one.
 # Title of the pull request an upgrade job opens. $job is the job id.
 inbox-upgrade-pull-name = Checks: { $job }
 # Body of the pull request an upgrade job opens. $job is the job id, $item the scorecard item it fills.

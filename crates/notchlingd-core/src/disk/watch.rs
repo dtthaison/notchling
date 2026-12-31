@@ -201,8 +201,9 @@ impl DiskWatch {
         let free_gb = whole_gb(space.free);
         let id = match state.open.as_ref() {
             Some(was) if was.free_gb.is_some_and(|gb| gb.abs_diff(free_gb) < STEP_GB) => return,
-            Some(was) => was.id.clone(),
-            None => format!("{ID_PREFIX}{now_ms}"),
+            Some(was) if self.shown(&was.id).is_some() => was.id.clone(),
+            Some(was) if was.free_gb.is_some_and(|gb| gb < free_gb) => return,
+            _ => format!("{ID_PREFIX}{now_ms}"),
         };
         let mut next = item(&id, space, thresholds, now_ms);
         let acting = self.cleaner.as_ref().map(|cleaner| {
@@ -212,15 +213,15 @@ impl DiskWatch {
             }
             if can {
                 next.actions.push(clean_action(true));
-                next.actions.push(done_action());
             }
             Arc::new(CleanButton::new(cleaner.clone())) as Arc<dyn Responder>
         });
+        next.actions.push(done_action());
         if let Some(shown) = self.shown(&id) {
             next.seen = shown.seen;
             next.created_ms = shown.created_ms;
         }
-        match acting.filter(|_| !next.actions.is_empty()) {
+        match acting {
             Some(responder) => self.notices.raise_acting(next, responder),
             None => self.notices.raise(next),
         }

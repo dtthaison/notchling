@@ -10,22 +10,22 @@ use notchling_local_api::ApiError;
 use notchling_locale as t;
 use notchling_work::checks::config::{sha256_hex, Loaded};
 use notchling_work::checks::item_title;
+use notchling_work::checks::ledger::Builder;
 use notchling_work::checks::repo::repo_of;
-use notchling_work::checks::upgrades::{job, pullable, Job, Row, ASK_MS};
+use notchling_work::checks::upgrades::{job, pullable, Job, Jobs, Row, ASK_MS};
 use notchling_work::delivery::pull::{Failure, Opened};
 use notchling_work::delivery::pull_tree::{TreeFile, TreePull, MAX_BYTES, MAX_FILES};
 use notchling_work::github::Repo;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, MutexGuard, Weak};
 
 #[path = "upgrades_approval.rs"]
 mod approval;
 
 pub const PULL_PREFIX: &str = "checks-upgrade-pull:";
 const NO_FILE: &str = "0000000000000000000000000000000000000000";
-const OPENED: &str = "pullOpened";
 
 pub trait Pulls: Send + Sync {
     fn configuration(&self, clone: &Path, rev: &str) -> Result<Loaded, String>;
@@ -238,7 +238,6 @@ struct PullAnswer {
     root: String,
     job: String,
     why: Why,
-    unrecorded: OnceLock<String>,
 }
 
 impl Responder for PullAnswer {
@@ -250,19 +249,10 @@ impl Responder for PullAnswer {
             return self.why.refuse(t::inbox::refused_gone());
         };
         match action {
-            ActionId::Choice1 => {
-                if let Some(words) = self.unrecorded.get() {
-                    return self.why.refuse(words.clone());
-                }
-                let Err(error) = ops.open_pull(&self.root, job) else {
-                    return true;
-                };
-                let words = card_words(&error).to_string();
-                if error.data.as_ref().is_some_and(|data| data[OPENED] == true) {
-                    let _ = self.unrecorded.set(words.clone());
-                }
-                self.why.refuse(words)
-            }
+            ActionId::Choice1 => match ops.open_pull(&self.root, job) {
+                Ok(_) => true,
+                Err(error) => self.why.refuse(card_words(&error)),
+            },
             ActionId::Choice2 => true,
             _ => false,
         }
@@ -270,6 +260,24 @@ impl Responder for PullAnswer {
 
     fn refusal_note(&self) -> Option<String> {
         self.why.take()
+    }
+}
+
+pub(crate) struct Unrecorded {
+    root: String,
+    job: &'static Job,
+    head: String,
+    sets: Vec<String>,
+    after: Loaded,
+    opened: Opened,
+}
+
+impl Unrecorded {
+    fn record(&self, jobs: &Jobs, now_ms: i64) -> Result<Row, ApiError> {
+        let (sets, url) = (self.sets.clone(), &self.opened.url);
+        let pull = (self.opened.number, url.as_str());
+        jobs.opened(&self.root, self.job, &self.head, pull, sets, now_ms)
+            .map_err(|_| ApiError::bad_request(t::inbox::upgrade_pull_unsaved(url)))
     }
 }
 
@@ -345,14 +353,40 @@ impl ChecksOps {
                     root: root.clone(),
                     job: job.id.clone(),
                     why: Why::default(),
-                    unrecorded: OnceLock::new(),
                 })),
             );
         }
         Ok(json!({"upgrade": row_json(&ready.row), "card": id, "files": files.len()}))
     }
 
+    fn unrecorded(&self) -> MutexGuard<'_, Vec<Unrecorded>> {
+        self.upgrades
+            .unrecorded
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn record_again(&self, root: &str, job: &Job) -> Result<Option<Row>, ApiError> {
+        let jobs = self.upgrade_jobs()?;
+        let built = jobs.get(root, &job.id).and_then(|row| row.builder);
+        let mut kept = self.unrecorded();
+        let Some(at) = kept.iter().position(|pull| {
+            let same_branch = |b: &Builder| b.branch == pull.opened.branch;
+            pull.root == root && pull.job.id == job.id && built.as_ref().is_none_or(same_branch)
+        }) else {
+            return Ok(None);
+        };
+        let row = kept[at].record(jobs, (self.clock)())?;
+        let pull = kept.remove(at);
+        drop(kept);
+        self.ask_changed_sets(&row, pull.after);
+        Ok(Some(row))
+    }
+
     pub(crate) fn open_pull(&self, root: &str, job: &'static Job) -> Result<Row, ApiError> {
+        if let Some(row) = self.record_again(root, job)? {
+            return Ok(row);
+        }
         let ready = self.ready_for_pull(root, job)?;
         let (parent, files) = ready
             .pulls
@@ -391,23 +425,24 @@ impl ChecksOps {
                 }
                 other => refused(&other),
             })?;
-        let row = self
-            .upgrade_jobs()?
-            .opened(
-                root,
-                job,
-                &ready.head,
-                (opened.number, &opened.url),
-                names,
-                (self.clock)(),
-            )
-            .map_err(|_| {
-                let words = t::inbox::upgrade_pull_unsaved(&opened.url);
-                let error = ApiError::bad_request(words.clone()).with_field(OPENED, json!(true));
-                for_card(error, words)
-            })?;
-        self.ask_changed_sets(&row, after);
-        Ok(row)
+        let pull = Unrecorded {
+            root: root.to_string(),
+            job,
+            head: ready.head,
+            sets: names,
+            after,
+            opened,
+        };
+        match pull.record(self.upgrade_jobs()?, (self.clock)()) {
+            Ok(row) => {
+                self.ask_changed_sets(&row, pull.after);
+                Ok(row)
+            }
+            Err(error) => {
+                self.unrecorded().push(pull);
+                Err(error)
+            }
+        }
     }
 }
 

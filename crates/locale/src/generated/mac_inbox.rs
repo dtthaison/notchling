@@ -1483,7 +1483,7 @@ pub(super) const MODULE: Module = Module {
         ("inbox-upgrade-pull-title", Body::Parts(&[Part::Lit("Open pull request? · "), Part::Str(0)])),
         ("inbox-upgrade-pull-detail", Body::Parts(&[Part::Lit("The project's bot opens a pull request from "), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(", changing "), Part::Str(2), Part::Lit(" files. It goes to GitHub and Delivery's merge train.")])),
         ("inbox-upgrade-pull-open", Body::Plain("Open")),
-        ("inbox-upgrade-pull-unsaved", Body::Parts(&[Part::Lit("The pull request is open at "), Part::Str(0), Part::Lit(", but Notchling couldn't record it. Don't open another.")])),
+        ("inbox-upgrade-pull-unsaved", Body::Parts(&[Part::Lit("The pull request is open at "), Part::Str(0), Part::Lit(", but Notchling couldn't record it. Choose Open again to save the record; it won't open a second one.")])),
         ("inbox-upgrade-pull-name", Body::Parts(&[Part::Lit("Checks: "), Part::Str(0)])),
         ("inbox-upgrade-pull-body", Body::Parts(&[Part::Lit("Opened by Notchling for the upgrade job "), Part::Str(0), Part::Lit(". Its builder filled the scorecard item "), Part::Str(1), Part::Lit(".")])),
         ("inbox-upgrade-pull-sets", Body::Parts(&[Part::Lit("These check sets changed and need approval on each Mac before they can run after merge: "), Part::Str(0), Part::Lit(".")])),

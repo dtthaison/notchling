@@ -26,8 +26,11 @@ fn in_job_folder(root: &Path) -> bool {
     })
 }
 
-fn gone_for_good(folder: &str) -> bool {
-    Path::new(folder).parent().is_some_and(Path::is_dir)
+pub(super) const MOUNTS: &str = "/Volumes";
+
+pub(super) fn gone_for_good(clone: &Path, mounts: &Path) -> bool {
+    let unmounted = clone.parent() == Some(mounts) && !clone.exists();
+    !unmounted && clone.parent().is_some_and(Path::is_dir)
 }
 
 impl ChecksOps {
@@ -63,7 +66,8 @@ impl ChecksOps {
             .filter(|item| item.state == CardState::Open);
         if let (Some(inbox), Some(item)) = (inbox, open) {
             let folder = item.open.as_ref().and_then(|open| open["folder"].as_str());
-            if !gone_for_good(folder.unwrap_or(&row.project)) {
+            let clone = Path::new(folder.unwrap_or(&row.project));
+            if !gone_for_good(clone, Path::new(MOUNTS)) {
                 return;
             }
             inbox.withdraw(&item.id);

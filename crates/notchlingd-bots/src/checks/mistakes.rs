@@ -268,6 +268,15 @@ pub struct Want<'a> {
     pub tool: Option<&'a str>,
 }
 
+fn not_accepted(ledger: &Ledger, row: &Row, before: Option<State>) {
+    let _ = ledger.update(&row.project, &row.fingerprint, |row| {
+        if let (State::Accepted, Some(before)) = (row.state, before) {
+            row.state = before;
+        }
+        Ok(())
+    });
+}
+
 pub fn apply(
     ledger: &Ledger,
     data_dir: Option<&Path>,
@@ -287,6 +296,7 @@ pub fn apply(
             }
             let pick = launcher.map(|l| l.pick_with_room(want.tool));
             let started_ms = clock();
+            let before = ledger.get(project, fingerprint).map(|row| row.state);
             let row = ledger.accept_with(project, fingerprint, |row| {
                 launcher
                     .zip(pick.as_ref())
@@ -296,13 +306,15 @@ pub fn apply(
             let saved = data_dir
                 .ok_or_else(|| "checks has no data folder".to_string())
                 .and_then(|dir| save_brief(dir, &row, &text));
-            let saved = match (saved, launcher) {
-                (Ok(saved), _) => saved,
-                (Err(error), Some(launcher)) => {
-                    launcher.fail(&row, error.clone());
+            let saved = match saved {
+                Ok(saved) => saved,
+                Err(error) => {
+                    if let Some(launcher) = launcher {
+                        launcher.fail(&row, error.clone());
+                    }
+                    not_accepted(ledger, &row, before);
                     return Err(error);
                 }
-                (Err(error), None) => return Err(error),
             };
             let unstarted = match (launcher, pick.as_ref()) {
                 (Some(launcher), Some(Ok(pick))) => launcher
@@ -312,6 +324,9 @@ pub fn apply(
                 _ => None,
             };
             let unstarted = unstarted.filter(|_| launcher.is_some_and(Launcher::ready));
+            if unstarted.is_some() {
+                not_accepted(ledger, &row, before);
+            }
             let row = ledger.get(project, fingerprint).unwrap_or(row);
             Ok((row, Some(saved), unstarted))
         }
@@ -339,13 +354,7 @@ struct CardAnswer {
 }
 
 impl CardAnswer {
-    fn reopen(&self, why: Unstarted) -> String {
-        let _ = self.ledger.update(&self.project, &self.fingerprint, |row| {
-            if row.state == State::Accepted {
-                row.state = State::Proposed;
-            }
-            Ok(())
-        });
+    fn not_started(&self, why: Unstarted) -> String {
         match why {
             Unstarted::NoTool => t::inbox::refused_no_tool().to_string(),
             Unstarted::NoWorktree => t::inbox::refused_worktree(short_name(&self.project)),
@@ -381,6 +390,10 @@ impl Responder for CardAnswer {
         let Some(answer) = Answer::of_action(action) else {
             return false;
         };
+        let row = self.ledger.get(&self.project, &self.fingerprint);
+        if answer != Answer::Write && row.is_none() {
+            return true;
+        }
         let applied = apply(
             &self.ledger,
             self.data_dir.as_deref(),
@@ -396,7 +409,7 @@ impl Responder for CardAnswer {
         );
         match applied {
             Ok((_, _, None)) => true,
-            Ok((_, _, Some(why))) => self.why.refuse(self.reopen(why)),
+            Ok((_, _, Some(why))) => self.why.refuse(self.not_started(why)),
             Err(_) => self.why.refuse(self.refusal(answer)),
         }
     }
@@ -729,7 +742,7 @@ impl ChecksOps {
             ApiError::bad_request("answer is one of write, not_now, never, ruled")
         })?;
         let tool = text_arg(args, "tool")?;
-        let (row, brief, _) = apply(
+        let (row, brief, unstarted) = apply(
             ledger,
             self.mistakes.data_dir.as_deref(),
             self.mistakes.launcher.as_deref(),
@@ -743,7 +756,8 @@ impl ChecksOps {
             },
         )
         .map_err(ApiError::bad_request)?;
-        if let (Some(inbox), Some(card)) = (self.gate.inbox.get(), row.card.as_deref()) {
+        let card = row.card.as_deref().filter(|_| unstarted.is_none());
+        if let (Some(inbox), Some(card)) = (self.gate.inbox.get(), card) {
             inbox.withdraw(card);
         }
         let mut out = json!({"mistake": row_json(&row, now)});

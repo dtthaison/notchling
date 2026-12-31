@@ -312,13 +312,57 @@ fn the_warning_names_the_three_biggest_folders_and_offers_clean() {
 }
 
 #[test]
-fn nothing_to_clean_means_no_button() {
+fn nothing_to_clean_leaves_only_done() {
     let data = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let (book, watch) = with_cleaner(&data, &root);
     watch.check(space(20), Thresholds::default(), 1000);
-    assert!(book.raised.lock().unwrap()[0].actions.is_empty());
-    assert!(book.responders.lock().unwrap().is_empty());
+    let card = book.raised.lock().unwrap()[0].clone();
+    let offered: Vec<ActionId> = card.actions.iter().map(|a| a.id).collect();
+    assert_eq!(offered, [ActionId::Done]);
+    let responders = book.responders.lock().unwrap();
+    assert!(responders[0].answered(&card, ActionId::Done));
+}
+
+fn on_the_inbox() -> (crate::inbox_ops_tests::Rig, DiskWatch) {
+    let inbox = crate::inbox_ops_tests::rig();
+    let watch = DiskWatch::new(PathBuf::from("nowhere"), Arc::new(Fake), inbox.ops.clone());
+    (inbox, watch)
+}
+
+fn shown_ids(inbox: &crate::inbox_ops_tests::Rig) -> Vec<String> {
+    let open = Notices::open_items(inbox.ops.as_ref()).into_iter();
+    open.map(|item| item.id).collect()
+}
+
+fn press_done(inbox: &crate::inbox_ops_tests::Rig, id: &str) {
+    let reply = inbox.ops.decide(id, ActionId::Done, "mac").unwrap();
+    assert!(reply.answered);
+    assert!(shown_ids(inbox).is_empty());
+}
+
+#[test]
+fn done_closes_the_warning_when_there_is_no_cleaner() {
+    let (inbox, watch) = on_the_inbox();
+    watch.check(space(20), Thresholds::default(), 1000);
+    press_done(&inbox, "disk-low:1000");
+}
+
+#[test]
+fn after_done_only_a_lower_step_warns_again() {
+    let (inbox, watch) = on_the_inbox();
+    watch.check(space(20), Thresholds::default(), 1000);
+    press_done(&inbox, "disk-low:1000");
+    for (free, at) in [(18, 2000), (26, 3000), (21, 4000), (16, 5000)] {
+        watch.check(space(free), Thresholds::default(), at);
+        assert!(shown_ids(&inbox).is_empty(), "{free}");
+    }
+    watch.check(space(15), Thresholds::default(), 6000);
+    assert_eq!(shown_ids(&inbox), ["disk-low:6000"]);
+    watch.check(space(10), Thresholds::default(), 7000);
+    assert_eq!(shown_ids(&inbox), ["disk-low:6000"]);
+    watch.check(space(31), Thresholds::default(), 8000);
+    assert!(shown_ids(&inbox).is_empty());
 }
 
 fn pausing(pids: &[u32]) -> (Arc<Book>, DiskWatch, Arc<Calls>, tempfile::TempDir) {

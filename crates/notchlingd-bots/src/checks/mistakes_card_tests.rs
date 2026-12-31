@@ -390,3 +390,107 @@ fn write_it_when_no_worktree_can_be_made_keeps_the_card_and_says_so() {
     assert_write_it_says(&r, &id, &t::inbox::refused_worktree("project"));
     assert!(delegate.seen.lock().unwrap().is_empty());
 }
+
+#[test]
+fn a_clone_at_the_root_of_a_disk_is_gone_only_while_the_disk_is_there() {
+    use crate::checks_mistakes::place::gone_for_good;
+    let r = rig("card-disk-root");
+    let mounts = r.dir.join("mounts");
+    let work = mounts.join("work");
+    std::fs::create_dir_all(&mounts).unwrap();
+    assert!(!gone_for_good(&work, &mounts));
+    assert!(!gone_for_good(&work.join("project"), &mounts));
+    std::fs::create_dir_all(&work).unwrap();
+    assert!(gone_for_good(&work, &mounts));
+    assert!(gone_for_good(&work.join("project"), &mounts));
+}
+
+#[test]
+fn a_card_stays_while_the_disk_that_is_its_clone_is_not_mounted() {
+    use crate::checks_mistakes::{card_item, place::MOUNTS, print_of};
+    use notchling_work::checks::ledger::{Example, Hit};
+    let r = rig("card-unmounted-root");
+    let ledger = Ledger::new(&r.dir.join("data"));
+    let project = Path::new(MOUNTS).join("nl-no-such-disk");
+    let project = project.display().to_string();
+    let (print, source) = print_of(&json!({"tool": "clippy", "code": "needless_borrow"})).unwrap();
+    let mut row = None;
+    for (at_ms, session) in [(T0, "a"), (T0 + 1, "b"), (T0 + 2, "a")] {
+        let hit = Hit {
+            at_ms,
+            session: session.to_string(),
+            source,
+            example: Example::default(),
+        };
+        row = ledger.record(&project, &print, hit, at_ms).unwrap();
+    }
+    let id = r.inbox.raise(card_item(&row.unwrap(), T0), None);
+    ledger.set_card(&project, PRINT, &id).unwrap();
+    r.checks.sweep();
+    assert!(open_card(&r, &id), "{:?}", r.inbox.items());
+    assert_eq!(row_of(&r, PRINT)["state"], "proposed");
+}
+
+#[test]
+fn write_it_when_the_brief_cannot_be_saved_can_be_pressed_again() {
+    let r = rig("card-no-brief");
+    let (delegate, _) = builders(&r, 0);
+    let id = raised(&r);
+    let briefs = r.dir.join("data").join(crate::checks_mistakes::BRIEFS);
+    std::fs::write(&briefs, "not a folder").unwrap();
+    assert_write_it_says(&r, &id, t::inbox::refused_not_saved());
+    assert!(delegate.seen.lock().unwrap().is_empty());
+}
+
+fn write_it(r: &Rig) -> Value {
+    r.call(
+        ops::CHECKS_MISTAKES_ANSWER,
+        json!({"path": r.project(), "fingerprint": PRINT, "answer": "write"}),
+    )
+}
+
+#[test]
+fn write_it_by_command_keeps_the_card_when_nothing_started() {
+    let r = rig("card-command-no-tool");
+    let _made = no_build(&r, Arc::new(FakeWorktrees::default()), Arc::new(NoRoom));
+    let id = raised(&r);
+    let reply = write_it(&r);
+    assert_eq!(reply["mistake"]["state"], "proposed", "{reply}");
+    assert_eq!(reply["mistake"]["builder"]["state"], "failed");
+    assert_eq!(reply["brief"], Value::Null);
+    assert!(open_card(&r, &id));
+}
+
+#[test]
+fn write_it_by_command_on_a_mistake_without_a_card_leaves_it_to_be_offered() {
+    let r = rig("card-command-seen");
+    let _made = no_build(&r, Arc::new(FakeWorktrees::default()), Arc::new(NoRoom));
+    r.record("a");
+    assert_eq!(write_it(&r)["mistake"]["state"], "seen");
+    r.record("b");
+    r.record("a");
+    assert!(open_card(&r, &card_id(&r.project(), PRINT)));
+}
+
+#[test]
+fn a_card_whose_row_is_gone_closes_with_not_now_and_with_never() {
+    let file = notchling_work::checks::ledger::FILE;
+    for (name, action) in [
+        ("card-row-gone-later", ActionId::Choice2),
+        ("card-row-gone-never", ActionId::Choice3),
+    ] {
+        let r = rig(name);
+        let id = raised(&r);
+        std::fs::remove_file(r.dir.join("data").join(file)).unwrap();
+        let write = r.inbox.decide(&id, ActionId::Choice1, "mac").unwrap();
+        assert!(!write.answered);
+        assert_eq!(note_of(&r, &id), Some(t::inbox::refused_gone().into()));
+        assert!(r.inbox.decide(&id, action, "mac").unwrap().answered);
+        assert!(!open_card(&r, &id));
+    }
+    let r = rig("card-rows-unreadable");
+    let id = raised(&r);
+    std::fs::write(r.dir.join("data").join(file), "not json").unwrap();
+    let reply = r.inbox.decide(&id, ActionId::Choice2, "mac").unwrap();
+    assert!(reply.answered);
+}
