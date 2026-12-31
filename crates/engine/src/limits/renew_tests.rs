@@ -1,4 +1,6 @@
-use super::renew::{renew_command, targets, ClaudeRenewer, LoginRenewer, Seat, RENEW_TIMEOUT};
+use super::renew::{
+    renew_command, targets, Claims, ClaudeRenewer, LoginRenewer, Seat, RENEW_TIMEOUT,
+};
 use crate::control::{Call, FakeLauncher, LaunchError, LaunchOutput};
 use crate::sessions::testutil::TempDir;
 use crate::sessions::Roots;
@@ -90,6 +92,19 @@ fn a_command_that_fails_or_times_out_is_an_error() {
     let r = renewer(&root, launcher);
     assert!(r.renew(Some("/lanes/a")).is_err());
     assert!(r.renew(Some("/lanes/a")).is_err());
+}
+
+#[test]
+fn a_place_is_claimed_by_one_renewer_at_a_time() {
+    let claims = Claims::default();
+    let lane = claims.take(Some("lanes/a"));
+    assert!(lane.is_some());
+    assert!(claims.clone().take(Some("lanes/a")).is_none());
+    let main = claims.take(None);
+    assert!(main.is_some());
+    drop(lane);
+    assert!(claims.take(Some("lanes/a")).is_some());
+    assert!(claims.take(None).is_none());
 }
 
 #[test]

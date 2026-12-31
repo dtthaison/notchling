@@ -1,15 +1,21 @@
+use crate::accounts_login::Logins;
+use crate::accounts_login_desk::LiveDesk;
+use crate::accounts_ops::AccountsOps;
 use crate::acting_ops::{ActingOps, Room};
 use crate::bridge_backend::APPROVAL_WAIT;
 use crate::bridge_ops::BridgeSetup;
+use crate::control_ops::login::ActingSessions;
 use crate::daemon::BridgeListen;
 use crate::identity::Identifier;
 use crate::inbox_ops::InboxOps;
 use crate::late_emit::Events;
 use crate::layout::Layout;
+use crate::limits_sources::ClaudeLimits;
 use crate::outbox_ops::OutboxOps;
 use crate::shells_ops::{Progress, ShellsOps};
 use crate::shells_watch::{candidates_in, ShellsWatch};
 use notchling_engine::control::session::home_of;
+use notchling_engine::control::{Command, Launcher};
 use notchling_engine::outbox::OutboxStore;
 use serde_json::Value;
 use std::ffi::OsStr;
@@ -23,6 +29,7 @@ mod tests;
 
 pub(crate) const BRIDGE_PORTS_ENV: &str = "NOTCHLING_BRIDGE_PORTS";
 const MEMORY_RETRY: Duration = Duration::from_millis(100);
+const OPEN_FOR: Duration = Duration::from_secs(15);
 
 pub(crate) fn bridge_listen(
     value: Option<&OsStr>,
@@ -233,14 +240,52 @@ pub(crate) fn job_asks(
     asks
 }
 
+pub(crate) fn attach_logins(
+    acting: &Arc<ActingOps>,
+    accounts: &Arc<AccountsOps>,
+    limits: Arc<ClaudeLimits>,
+    launcher: Arc<dyn Launcher>,
+    room: Arc<dyn Room>,
+    layout: &Layout,
+) {
+    let desk = LiveDesk {
+        limits,
+        accounts: Arc::downgrade(accounts),
+        open: Arc::new(move |url| open_page(launcher.as_ref(), url)),
+    };
+    let logins = Arc::new(Logins::new(
+        Arc::new(desk),
+        Arc::new(ActingSessions(Arc::downgrade(acting))),
+        room,
+        layout.data_dir.join("login-sessions"),
+    ));
+    accounts.attach_logins(logins.clone());
+    let left = Arc::downgrade(&logins);
+    acting.acting_switch().watch(Arc::new(move |on| {
+        if let Some(logins) = left.upgrade().filter(|_| on) {
+            logins.sweep();
+        }
+    }));
+    acting.attach_logins(logins);
+}
+
+fn open_page(launcher: &dyn Launcher, url: &str) -> bool {
+    cfg!(target_os = "macos")
+        && launcher
+            .run(&Command::new(&["/usr/bin/open", url]), OPEN_FOR)
+            .is_ok_and(|out| out.code == 0)
+}
+
 pub(crate) fn account_asks(
     wired: &crate::daemon_wiring::Wired,
     layout: &Layout,
 ) -> Arc<crate::account_asks::AccountAsks> {
     let held = wired.accounts.store();
-    wired.acting.attach_main_holds(Arc::new(move |raw| {
-        held.snapshot().active.as_deref() == Some(raw)
-    }));
+    let emptied = held.clone();
+    wired.acting.attach_main_holds(
+        Arc::new(move |id: &str| held.main_holds(id)),
+        Arc::new(move |id: &str| emptied.main_emptied(id)),
+    );
     let book = crate::account_asks_live::LiveBook::new(
         &wired.accounts,
         wired.providers.clone(),

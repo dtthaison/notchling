@@ -99,6 +99,9 @@ pub fn done_line(request: &Value) -> String {
     if let Some(lane) = request.pointer("/result/lane").and_then(Value::as_str) {
         line.push_str(&format!("\nLane: {lane}"));
     }
+    if let Some(outcome) = request.pointer("/result/outcome").and_then(Value::as_str) {
+        line.push_str(&format!("\n{outcome}"));
+    }
     line
 }
 

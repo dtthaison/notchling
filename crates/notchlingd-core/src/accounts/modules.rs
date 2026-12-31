@@ -5,6 +5,15 @@ pub mod accounts_late;
 #[cfg(test)]
 #[path = "late_tests.rs"]
 pub(crate) mod accounts_late_tests;
+#[path = "login_run.rs"]
+pub mod accounts_login;
+#[path = "login_desk.rs"]
+pub mod accounts_login_desk;
+#[path = "login_left.rs"]
+pub mod accounts_login_left;
+#[cfg(test)]
+#[path = "login_run_tests.rs"]
+pub(crate) mod accounts_login_tests;
 #[path = "ops.rs"]
 pub mod accounts_ops;
 #[cfg(any(test, feature = "testkit"))]

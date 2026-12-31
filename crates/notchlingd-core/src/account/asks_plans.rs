@@ -828,7 +828,7 @@ impl AccountAsks {
                     id: reply["id"].as_str().unwrap_or_default().to_string(),
                 })
             }
-            _ => None,
+            _ => lanes::login_watch(op, reply),
         };
         match late {
             Some(watch) => self.follow.start(row, watch, self.consent.now()),
@@ -953,6 +953,7 @@ impl AccountAsks {
                 json!({"action": "add", "done": true, "tool": tool, "account": account})
             }
             Watch::Ticket(_) => return self.finish(&row, &data["result"]),
+            Watch::LogIn { .. } => lanes::login_result(&row.change, &data),
             Watch::ProviderSwitch { .. } | Watch::ProviderRemove { .. } => {
                 self.result_of(&row.change, &Value::Null)
             }

@@ -62,6 +62,10 @@ impl Book for LiveBook {
         self.claude.snapshot()
     }
 
+    fn main_holds(&self, raw: &str) -> bool {
+        self.claude.main_holds(raw)
+    }
+
     fn signing_in(&self) -> bool {
         self.signins.running()
     }

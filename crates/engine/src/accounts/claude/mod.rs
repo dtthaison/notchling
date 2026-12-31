@@ -3,11 +3,13 @@ mod events;
 mod lanes_side;
 pub mod profile;
 pub mod signin;
+mod signin_again;
 mod swap;
 mod tokens;
 
 pub use crate::providers::SwitchWhy;
 pub use lanes_side::MoveAllAccounts;
+pub use signin_again::{LoginSeat, SeatLogin, Sharing, SignInError};
 pub use swap::{lane_heir, LaneMove, LaneSwap, Switched};
 pub use tokens::Renewal;
 
@@ -27,6 +29,7 @@ use profile::{
     oauth_account_from_profile, plan_name, valid_id,
 };
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -92,11 +95,35 @@ pub struct ClaudeEnv {
     pub history: Arc<dyn AccountSwitches>,
 }
 
+type TokenKey = [u8; 32];
+
+fn token_key(token: &Secret) -> TokenKey {
+    Sha256::digest(token.expose().as_bytes()).into()
+}
+
+#[derive(Clone)]
+struct Owner {
+    id: String,
+    email: String,
+}
+
+impl Owner {
+    fn of(profile: &Login) -> Option<Owner> {
+        let account = profile.object("account").unwrap_or_default();
+        Some(Owner {
+            id: account_id_from_profile(profile)?,
+            email: account.str("email").unwrap_or("Unknown").to_string(),
+        })
+    }
+}
+
 #[derive(Default)]
 struct State {
     active: Option<String>,
     logged: Option<String>,
-    known: HashMap<[u8; 32], String>,
+    known: HashMap<TokenKey, String>,
+    proven: HashMap<TokenKey, Owner>,
+    renewed_in: HashMap<TokenKey, Option<String>>,
 }
 
 pub struct ClaudeAccounts {
@@ -217,6 +244,14 @@ impl ClaudeAccounts {
         }
     }
 
+    pub fn main_holds(&self, id: &str) -> bool {
+        let seen = self.snapshot().active;
+        seen.or_else(|| self.sync().ok()?.active)
+            .or_else(|| self.config_account())
+            .as_deref()
+            == Some(id)
+    }
+
     pub fn sync(&self) -> Result<Snapshot, AccountError> {
         let mut state = self.lock();
         let mut list = self.saved_list();
@@ -243,43 +278,10 @@ impl ClaudeAccounts {
     }
 
     pub fn add(&self, oauth: &Login) -> Result<ClaudeAccount, AccountError> {
-        let unreadable = || err("Signed in, but couldn't read the account's profile. Try again.");
-        let access = access_token(oauth).ok_or_else(unreadable)?;
-        let profile = self.profile(&access).ok_or_else(unreadable)?;
-        let id = account_id_from_profile(&profile)
-            .filter(|id| valid_id(id))
-            .ok_or_else(unreadable)?;
-        let mut login = oauth.clone();
-        let org = profile.object("organization").unwrap_or_default();
-        if let Some(kind) = org.str("organization_type") {
-            login.0.insert(
-                "subscriptionType".into(),
-                json!(kind.replace("claude_", "")),
-            );
-        }
-        if let Some(tier) = org.str("rate_limit_tier") {
-            login.0.insert("rateLimitTier".into(), json!(tier));
-        }
-        let info = oauth_account_from_profile(&profile);
+        let fresh = self.signed_in_as(oauth)?;
         let _state = self.lock();
         let mut list = self.saved_list();
-        let mut slot = Login::default();
-        slot.0
-            .insert("claudeAiOauth".into(), login.clone().into_value());
-        slot.0.insert("oauthAccount".into(), info.clone());
-        if let Err(e) = self.write_saved(&id, &slot) {
-            self.push_login(&id, LoginAction::Added, DoneOrFailed::Failed);
-            return Err(e);
-        }
-        self.push_login(&id, LoginAction::Added, DoneOrFailed::Done);
-        let info = Login(info.as_object().cloned().unwrap_or_default());
-        let account = ClaudeAccount {
-            id: id.clone(),
-            email: info.str("emailAddress").unwrap_or("Unknown").to_string(),
-            plan: plan_name(&info, &login),
-            needs_login: false,
-            organization: None,
-        };
+        let account = self.keep_signed_in(&fresh)?;
         upsert(&mut list, account.clone());
         self.save_list(&list)?;
         Ok(account)
@@ -327,12 +329,16 @@ impl ClaudeAccounts {
             return Ok(());
         };
         let config = config::oauth_account(&self.env.config_file);
-        let key: [u8; 32] = Sha256::digest(access.expose().as_bytes()).into();
-        let mut id = state.known.get(&key).cloned();
+        let key = token_key(&access);
+        let proven = state.proven.get(&key).map(|owner| owner.id.clone());
+        let mut id = proven.or_else(|| state.known.get(&key).cloned());
         let mut profile = None;
         if id.is_none() && !is_expired(&oauth, self.now()) {
             profile = self.profile(&access);
-            id = profile.as_ref().and_then(account_id_from_profile);
+            if let Some(owner) = profile.as_ref().and_then(Owner::of) {
+                id = Some(owner.id.clone());
+                state.proven.insert(key, owner);
+            }
         }
         if id.is_none() {
             id = config.as_ref().and_then(account_id_from_config);
@@ -495,9 +501,13 @@ mod tests_lanes;
 #[cfg(test)]
 mod tests_log;
 #[cfg(test)]
+mod tests_owner;
+#[cfg(test)]
 mod tests_preserve;
 #[cfg(test)]
 mod tests_safe;
+#[cfg(test)]
+mod tests_signin_again;
 #[cfg(test)]
 mod tests_support;
 #[cfg(test)]

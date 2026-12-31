@@ -549,6 +549,7 @@ pub(crate) mod tests {
         };
         Snapshot {
             claude: ClaudeList {
+                logins: Default::default(),
                 on: true,
                 active: Some("a1".into()),
                 accounts: vec![ClaudeAccount {

@@ -340,6 +340,7 @@ pub fn snapshot(shown: Shown) -> Snapshot {
         ..ClaudeAccount::default()
     };
     let mut claude = ClaudeList {
+        logins: Default::default(),
         on,
         active: on.then(|| "a1".to_owned()),
         accounts: vec![
