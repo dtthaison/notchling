@@ -135,7 +135,7 @@ fn a_job_that_makes_an_image_is_logged_as_one() {
     let made = |write: bool, out: Option<&str>, media: &[&str]| {
         let dir = rig
             .root
-            .join(format!("log-{write}-{out:?}-{}", media.len()));
+            .join(format!("log-{write}-{}-{}", out.is_some(), media.len()));
         let mut options = rig.options(Tool::Codex, "draw");
         options.write = write;
         options.out = out.map(String::from);
