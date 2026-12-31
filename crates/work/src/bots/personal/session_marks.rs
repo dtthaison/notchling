@@ -150,7 +150,9 @@ impl SessionMarks {
         }
         let file = std::fs::OpenOptions::new()
             .create(true)
-            .append(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
             .open(&self.lock)?;
         let until = Instant::now() + LOCK_WITHIN;
         loop {
