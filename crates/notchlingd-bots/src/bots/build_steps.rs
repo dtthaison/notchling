@@ -18,6 +18,7 @@ use notchling_work::bots::check_job::MAX_FIRST_JOB;
 use notchling_work::bots::machine::{FIX_ATTEMPTS, STEP_UPS};
 use notchling_work::bots::preflight::STUCK;
 use notchling_work::bots::proof::{ProofCheck, ProofRepro, ProofReview, Repro};
+use notchling_work::bots::publish::Failure as PublishFailure;
 use notchling_work::bots::{Detail, ItemEvent, State, WorkItem};
 use std::path::PathBuf;
 
@@ -107,7 +108,7 @@ impl Flow {
         Next::Done(RecipeOutcome::Blocked)
     }
 
-    fn send(&self, action: PublishAction) -> Result<PublishResult, ()> {
+    fn send(&self, action: PublishAction) -> Result<PublishResult, RecipeOutcome> {
         let (state, step) = match self.item() {
             Some(i) if i.state == State::Building => (State::Building, Detail::Fixing),
             _ => (State::Review, Detail::Publishing),
@@ -120,7 +121,7 @@ impl Flow {
         state: State,
         step: Detail,
         action: PublishAction,
-    ) -> Result<PublishResult, ()> {
+    ) -> Result<PublishResult, RecipeOutcome> {
         self.parts
             .publish
             .publish(PublishRequest {
@@ -132,7 +133,14 @@ impl Flow {
                 ordinal: None,
                 action,
             })
-            .map_err(|failure| self.ctx.keep_reason(failure.reason))
+            .map_err(|failure| {
+                if failure.reason == PublishFailure::Busy.reason() {
+                    self.ctx.keep_reason("Another build is publishing.");
+                    RecipeOutcome::Pass
+                } else {
+                    self.ctx.failed(failure.reason)
+                }
+            })
     }
 
     pub(super) fn fail_round(&mut self, failing: &str, exhausted: Option<Detail>) -> Next {
@@ -468,11 +476,7 @@ impl Flow {
                 diff: stat.diff,
                 spec: item.spec.clone().unwrap_or_default(),
                 checks: self.proof.checks.clone(),
-                writer: ModelPick {
-                    tool: self.proof.writer.tool.clone(),
-                    model: self.proof.writer.model.clone(),
-                    effort: self.proof.writer.effort.clone(),
-                },
+                writer: super::writer_of(&self.proof),
             },
             &self.cancel,
         ) {
@@ -504,8 +508,21 @@ impl Flow {
         Next::Continue
     }
 
+    fn review_waits(&self) -> bool {
+        let now = self.ctx.clock.now_ms();
+        super::review_capped(&self.ctx.store, &self.ctx.instance.project, now)
+            || self
+                .parts
+                .review
+                .held(&super::writer_of(&self.proof))
+                .is_some()
+    }
+
     fn review_failed(&self, item: &WorkItem, reason: &str) -> Next {
         match reason {
+            "limit" | "capped" | "no_pick" if self.review_waits() => {
+                Next::Done(RecipeOutcome::Pass)
+            }
             "limit" | "capped" | "no_pick" => {
                 let until = self.ctx.clock.now_ms() + crate::bots_build_budget::BUDGET_PARK_MS;
                 crate::bots_build_budget::park(
@@ -517,7 +534,7 @@ impl Flow {
                 );
                 Next::Done(RecipeOutcome::Pass)
             }
-            "unparsable" => self.needs_you(Detail::ReviewSplit),
+            "unparsable" | "walled" => self.needs_you(Detail::ReviewSplit),
             _ => Next::Done(RecipeOutcome::Failed),
         }
     }
@@ -534,22 +551,23 @@ impl Flow {
                 sha: head,
             },
         );
-        if pushed.is_err() {
-            return Next::Done(RecipeOutcome::Failed);
+        if let Err(outcome) = pushed {
+            return Next::Done(outcome);
         }
+        let opened = self.send_as(
+            State::Review,
+            Detail::Publishing,
+            PublishAction::DraftPr {
+                branch,
+                title: item.title.clone(),
+                proof: Box::new(self.proof.clone()),
+            },
+        );
+        let opened = match opened {
+            Ok(opened) => opened,
+            Err(outcome) => return Next::Done(outcome),
+        };
         if self.bs.pr.is_none() {
-            let opened = self.send_as(
-                State::Review,
-                Detail::Publishing,
-                PublishAction::DraftPr {
-                    branch,
-                    title: item.title.clone(),
-                    proof: Box::new(self.proof.clone()),
-                },
-            );
-            let Ok(opened) = opened else {
-                return Next::Done(RecipeOutcome::Failed);
-            };
             let Some(number) = opened.number.and_then(|n| i64::try_from(n).ok()) else {
                 return Next::Done(RecipeOutcome::Failed);
             };
@@ -606,8 +624,8 @@ impl Flow {
             },
         ];
         for action in sent {
-            if self.send_as(State::Review, Detail::Ci, action).is_err() {
-                return Next::Done(RecipeOutcome::Failed);
+            if let Err(outcome) = self.send_as(State::Review, Detail::Ci, action) {
+                return Next::Done(outcome);
             }
         }
         self.apply(ItemEvent::ReviewMerge);

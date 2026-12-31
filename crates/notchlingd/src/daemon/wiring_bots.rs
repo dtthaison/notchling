@@ -156,6 +156,8 @@ fn build_verifier(
     let work = std::env::temp_dir().join("notchling-verify");
     let own_root = std::env::temp_dir().join(own_runs::VERIFY_ROOT);
     let fence = crate::bots_verify_repro::real::fence_for(&real_home, &layout.data_dir);
+    let quota_dir = layout.data_dir.join("daemon").join("accounts");
+    let (judge, limits) = reviewer_of(folders.clone(), own_root.clone(), limits_ops, quota_dir);
     let reproducer = crate::bots_verify_repro::MacReproducer::new(
         Arc::new(crate::bots_verify_repro::real::GitTrees::new(
             Arc::new(ProcessRunner),
@@ -170,11 +172,14 @@ fn build_verifier(
                     Arc::new(notchling_engine::providers::http_stream::TlsStream),
                 )),
             )),
-            Arc::new(crate::bots_verify_repro::real::DelegateWriter::new(
-                folders.clone(),
-                own_root.clone(),
-                claude.clone(),
-            )),
+            Arc::new(
+                crate::bots_verify_repro::real::DelegateWriter::new(
+                    folders.clone(),
+                    own_root.clone(),
+                    claude.clone(),
+                )
+                .with_limits(limits),
+            ),
         ])),
         Arc::new(crate::bots_verify_repro::real::GitRun::new(
             Arc::new(ProcessRunner),
@@ -188,8 +193,6 @@ fn build_verifier(
         store.clone(),
         Arc::new(crate::acting_ops::now_ms),
     );
-    let quota_dir = layout.data_dir.join("daemon").join("accounts");
-    let (judge, _) = reviewer_of(folders, own_root, limits_ops, quota_dir);
     Verifier::new(
         store.clone(),
         reads,

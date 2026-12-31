@@ -1,4 +1,5 @@
 use crate::bots_bind::{note_binding, Binding, Bindings};
+use crate::bots_dispatch::Why;
 use crate::bots_ports::Clock;
 use notchling_engine::inbox::clean_reason;
 use notchling_work::bots::{BotStore, Instance, LeaseError, Run, Trigger};
@@ -134,6 +135,8 @@ impl RunCtx {
     }
 }
 
+pub type ReviewWait = Result<(), (Why, String)>;
+
 pub trait Recipe: Send + Sync {
     fn name(&self) -> &str;
 
@@ -158,6 +161,10 @@ pub trait Recipe: Send + Sync {
     }
 
     fn item(&self, _trigger: &Trigger) -> Option<String> {
+        None
+    }
+
+    fn review_wait(&self, _store: &BotStore, _item: &str, _now: i64) -> Option<ReviewWait> {
         None
     }
 

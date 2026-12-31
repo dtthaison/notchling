@@ -1,5 +1,6 @@
-use super::{opaque, said_of, Dispatcher, Why};
+use super::{opaque, said_of, Dispatcher, TickReport, Why};
 use crate::bots_recipe::Recipe;
+use notchling_events::kinds::bots::{BotStep, BotWhy};
 use notchling_work::bots::{Level, RunStart};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -14,7 +15,36 @@ pub enum NowRefusal {
     Skipped(Why),
 }
 
+impl NowRefusal {
+    fn event(self) -> BotWhy {
+        match self {
+            NowRefusal::Off => BotWhy::SwitchOff,
+            NowRefusal::NoBot => BotWhy::NoBot,
+            NowRefusal::Paused => BotWhy::Paused,
+            NowRefusal::NoTrigger => BotWhy::NoTrigger,
+            NowRefusal::Busy => BotWhy::Overlap,
+            NowRefusal::Skipped(why) => why.event(),
+        }
+    }
+}
+
 impl Dispatcher {
+    pub(crate) fn note_refusal(&self, bot: &str, project: &str, recipe: &str, refusal: NowRefusal) {
+        if let NowRefusal::Skipped(why) = refusal {
+            let now = self.parts.clock.now_ms();
+            let triggers = self.parts.store.list_triggers(bot, project);
+            for trigger in triggers.unwrap_or_default() {
+                if trigger.recipe == recipe && trigger.on {
+                    self.note_skip(&trigger, now, why, &mut TickReport::default());
+                    if why == Why::Store {
+                        self.record_hold(&trigger.id, now, why, None);
+                    }
+                }
+            }
+        }
+        self.log_why(BotStep::Skipped, Some(refusal.event()), 1, None);
+    }
+
     pub(crate) fn run_now(
         self: &Arc<Self>,
         bot: &str,

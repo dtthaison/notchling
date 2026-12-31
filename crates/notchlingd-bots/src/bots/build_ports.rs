@@ -190,6 +190,10 @@ pub trait StepReview: Send + Sync {
     ) -> Result<StepReviewResult, BuildFailure> {
         self.review(request)
     }
+
+    fn held(&self, _writer: &ModelPick) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

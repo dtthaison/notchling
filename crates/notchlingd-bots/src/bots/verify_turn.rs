@@ -1,7 +1,8 @@
 use super::head::HeadVerdict;
 use super::stranger::Approval;
 use super::{key, lock, revision, Class, Hold, Outcome, Place, Refusal, Target, Verifier};
-use super::{GITHUB_FAILED, TRIES};
+use super::{GITHUB_FAILED, NO_PICK, TRIES};
+use crate::github_watch::verdicts_key;
 use notchling_work::github::watch::RepoWatch;
 use notchling_work::github::Issue;
 
@@ -95,18 +96,37 @@ impl Verifier {
             if !same {
                 self.follow_edit(target, queued, &issue);
             }
-            return HeadVerdict::Row(Box::new(self.judge_as(target, &issue, others, false)));
+            if self.no_room(target, &issue, false, false) {
+                return HeadVerdict::Busy;
+            }
+            let row = self.judge_as(target, &issue, others, false);
+            return row.map_or(HeadVerdict::Busy, |row| HeadVerdict::Row(Box::new(row)));
         }
         if grant.is_some_and(|g| same && !g.valid(self, target, &issue)) {
             return unused(HeadVerdict::Busy);
         }
-        if !(0..TRIES).any(|_| self.admit(target, &issue, None, ticket).is_ok()) {
+        let waits = || {
             if matches!(why, Why::Asked) && unseen() {
-                self.did_not_run(target, queued, NO_ROOM);
+                let none = self.judge_pick().is_none();
+                self.did_not_run(target, queued, if none { NO_PICK } else { NO_ROOM });
             }
-            return unused(HeadVerdict::Busy);
+            unused(HeadVerdict::Busy)
+        };
+        let allowed = grant.is_some() && same;
+        let asked = matches!(why, Why::Asked | Why::Approved(_));
+        let at = self.now();
+        let rechecked = self.recheck_of(target, issue.number);
+        if self.no_room(target, &issue, allowed, asked)
+            || !(0..TRIES).any(|_| self.admit(target, &issue, None, ticket).is_ok())
+        {
+            return waits();
         }
-        let row = self.judge_as(target, &issue, others, grant.is_some() && same);
+        let Some(row) = self.judge_as(target, &issue, others, allowed) else {
+            let who = verdicts_key(&target.project);
+            let _ = self.store.give_quota(&who, "verdicts", at);
+            self.give_recheck_back(target, issue.number, rechecked);
+            return waits();
+        };
         let unavailable = row.outcome == Outcome::Unverified.as_str() && self.reproducer.ready();
         let found = HeadVerdict::Row(Box::new(row));
         if same && unavailable {

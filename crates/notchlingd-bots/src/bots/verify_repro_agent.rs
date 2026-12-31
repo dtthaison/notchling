@@ -7,6 +7,7 @@ use notchling_agent::cli::{self, Deps};
 use notchling_agent::defaults::Defaults;
 use notchling_agent::endpoints::{Registry, FILE};
 use notchling_agent::secrets::MapEnv;
+use notchling_engine::delegate::switches;
 use notchling_engine::delegate::target::keeps_tools_off;
 use notchling_engine::providers::http_stream::HttpStream;
 use std::collections::BTreeMap;
@@ -139,6 +140,14 @@ impl AgentWriter {
     pub fn new(data_dir: PathBuf, run: Arc<dyn AgentRun>) -> AgentWriter {
         AgentWriter { data_dir, run }
     }
+
+    fn pick(&self) -> Option<Pick> {
+        let settings = self.data_dir.join("settings.json");
+        if switches::agent_is_off(Some(&settings)) {
+            return None;
+        }
+        pick_of(&self.data_dir)
+    }
 }
 
 pub fn reply_of(out: &str) -> Result<String, ReproError> {
@@ -170,7 +179,7 @@ fn unfenced(text: &str) -> &str {
 
 impl ReproWriter for AgentWriter {
     fn enforced(&self) -> bool {
-        keeps_tools_off(TOOL) && pick_of(&self.data_dir).is_some()
+        keeps_tools_off(TOOL) && self.pick().is_some()
     }
 
     fn write(
@@ -181,7 +190,7 @@ impl ReproWriter for AgentWriter {
         budget: Duration,
         cancel: &CancelToken,
     ) -> Result<(), ReproError> {
-        let Some(pick) = pick_of(&self.data_dir) else {
+        let Some(pick) = self.pick() else {
             return Err(ReproError::Unavailable);
         };
         let private = tempfile::tempdir().map_err(|_| ReproError::Failed)?;
