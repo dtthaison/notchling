@@ -44,9 +44,6 @@ const _: () = assert!(
             + FIRST_MESSAGE_TRIES as u64 * FIRST_MESSAGE_GAP_MS
 );
 
-const LOGIN_FOLDER: &str = "login-sessions";
-const LOGIN_NEXT: &str = "The session is open. /login opens a menu, which a background session cannot show: open the session in a terminal and run /login there.";
-const LOGIN_NO_FOLDER: &str = "There is no folder to sign in from.";
 const FIRST_MESSAGE_LOST: &str =
     "The session started but its first message wasn't queued. Send it with notchling session reply.";
 
@@ -374,7 +371,7 @@ impl ActingOps {
             }
             ops::SESSION_COMMAND => self.command(args),
             ops::LANES_RESTART_SERVICE => self.restart_lane_service(args),
-            ops::ACCOUNTS_LOGIN => self.login_session(caller, args),
+            ops::ACCOUNTS_LOGIN => self.login_session(args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
     }
@@ -384,65 +381,6 @@ impl ActingOps {
             return result;
         }
         Err(bad("Moving that tool's sessions this way isn't supported.").with_reason("bad_value"))
-    }
-
-    fn login_session(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let account = text_arg(args, "account")?;
-        let lane = read_lanes(&self.roots.lanes_file)
-            .into_iter()
-            .find(|lane| lane.account_id == account);
-        if lane.is_none() && !self.main_holds(account) {
-            return Err(bad(crate::account_asks::LOGIN_NOT_IN_USE).with_reason("not_in_use"));
-        }
-        let config_dir = lane.as_ref().map(|lane| lane.path.clone());
-        let folder = self.login_folder(lane.as_ref(), config_dir.as_deref())?;
-        let start = match &config_dir {
-            Some(dir) => json!({"folder": folder, "config_dir": dir}),
-            None => json!({"folder": folder}),
-        };
-        let trust = self.needs_trust(&folder, config_dir.as_deref());
-        let mut reply = self.start_claude(caller, &start, trust)?;
-        reply["lane"] = json!(lane.map(|l| l.name));
-        reply["folder"] = json!(folder);
-        reply["next"] = json!(LOGIN_NEXT);
-        Ok(reply)
-    }
-
-    fn login_folder(
-        &self,
-        lane: Option<&Lane>,
-        config_dir: Option<&str>,
-    ) -> Result<String, ApiError> {
-        let usable = |folder: &str| {
-            std::fs::canonicalize(folder)
-                .map(|real| real.is_dir() && !self.never_trusted(&real))
-                .unwrap_or(false)
-        };
-        if let Some(folder) = lane.and_then(|lane| lane.folder.as_deref()) {
-            if usable(folder) {
-                return Ok(folder.to_string());
-            }
-        }
-        let json =
-            std::fs::read_to_string(claude_json_for(&self.roots, config_dir)).unwrap_or_default();
-        let trusted = serde_json::from_str::<Value>(&json)
-            .ok()
-            .and_then(|root| root.get("projects").and_then(Value::as_object).cloned())
-            .unwrap_or_default();
-        for (folder, entry) in &trusted {
-            if entry["hasTrustDialogAccepted"] == json!(true) && usable(folder) {
-                return Ok(folder.clone());
-            }
-        }
-        let data = self
-            .agent_data
-            .clone()
-            .or_else(|| self.roots.lanes_file.parent().map(Path::to_path_buf))
-            .ok_or_else(|| bad(LOGIN_NO_FOLDER))?;
-        let name = lane.map(|lane| lane.name.as_str()).unwrap_or("main");
-        let own = data.join(LOGIN_FOLDER).join(name);
-        std::fs::create_dir_all(&own).map_err(|_| bad(LOGIN_NO_FOLDER))?;
-        Ok(own.to_string_lossy().into_owned())
     }
 
     fn restart_lane_service(&self, args: &Value) -> Result<Value, ApiError> {
@@ -785,7 +723,9 @@ impl ActingOps {
     }
 
     fn claude_signed_out(&self, config_dir: Option<&str>) -> bool {
-        let Ok(out) = self.launcher.run(&renew_command(config_dir), STATUS_WAIT) else {
+        let status = || self.launcher.run(&renew_command(config_dir), STATUS_WAIT);
+        let logins = self.logins.get();
+        let Some(Ok(out)) = logins.and_then(|logins| logins.alone(config_dir, status)) else {
             return false;
         };
         serde_json::from_str::<Value>(out.output.trim())
@@ -879,6 +819,8 @@ impl ActingOps {
 
 #[path = "command.rs"]
 mod command;
+#[path = "login.rs"]
+pub mod login;
 #[path = "refused.rs"]
 mod refused;
 

@@ -11,6 +11,8 @@ pub struct Paused {
     pub reason: PausedWhy,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fetched: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub other_account: bool,
 }
 
 impl Paused {
@@ -18,6 +20,7 @@ impl Paused {
         Paused {
             reason: PausedWhy::LoginExpired,
             fetched,
+            other_account: false,
         }
     }
 }

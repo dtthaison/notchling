@@ -59,6 +59,12 @@ pub mod words {
             STATS_PAUSED_UNREAD.get()
         }
 
+        pub const STATS_PAUSED_OTHER: Text = Text(0xa5b369bb);
+
+        pub fn stats_paused_other() -> &'static str {
+            STATS_PAUSED_OTHER.get()
+        }
+
         pub const OPEN_SESSION: Text = Text(0x80cfa1b9);
 
         pub fn open_session() -> &'static str {
@@ -69,6 +75,128 @@ pub mod words {
 
         pub fn log_in() -> &'static str {
             LOG_IN.get()
+        }
+
+        pub const LOGIN_WORKING: Text = Text(0x345b1ca3);
+
+        pub fn login_working() -> &'static str {
+            LOGIN_WORKING.get()
+        }
+
+        pub const LOGIN_SIGN_IN: Text = Text(0x6ff6157b);
+
+        pub fn login_sign_in() -> &'static str {
+            LOGIN_SIGN_IN.get()
+        }
+
+        pub const LOGIN_NEXT: Text = Text(0x02379f41);
+
+        pub fn login_next() -> &'static str {
+            LOGIN_NEXT.get()
+        }
+
+        pub const LOGIN_SIGNED_IN: Text = Text(0x42d134d4);
+
+        pub fn login_signed_in() -> &'static str {
+            LOGIN_SIGNED_IN.get()
+        }
+
+        pub fn login_failed(why: &str) -> String {
+            crate::format(Text(0xcf746c45), &[Arg::Str(why)])
+        }
+
+        pub const LOGIN_CANCELLED: Text = Text(0x24c93e63);
+
+        pub fn login_cancelled() -> &'static str {
+            LOGIN_CANCELLED.get()
+        }
+
+        pub const LOGIN_STOPPED: Text = Text(0xfb568549);
+
+        pub fn login_stopped() -> &'static str {
+            LOGIN_STOPPED.get()
+        }
+
+        pub const LOGIN_STILL_EXPIRED: Text = Text(0x56ac4992);
+
+        pub fn login_still_expired() -> &'static str {
+            LOGIN_STILL_EXPIRED.get()
+        }
+
+        pub const LOGIN_BUSY: Text = Text(0xd39d6d65);
+
+        pub fn login_busy() -> &'static str {
+            LOGIN_BUSY.get()
+        }
+
+        pub fn login_wrong_account(got: &str, wanted: &str) -> String {
+            crate::format(Text(0xf828cea7), &[Arg::Str(got), Arg::Str(wanted)])
+        }
+
+        pub fn login_other_account(got: &str, wanted: &str) -> String {
+            crate::format(Text(0xabc63dc4), &[Arg::Str(got), Arg::Str(wanted)])
+        }
+
+        pub const LOGIN_OTHER_PRIVATE: Text = Text(0x9ed00aa4);
+
+        pub fn login_other_private() -> &'static str {
+            LOGIN_OTHER_PRIVATE.get()
+        }
+
+        pub const LOGIN_SEE_ROW: Text = Text(0x3480b676);
+
+        pub fn login_see_row() -> &'static str {
+            LOGIN_SEE_ROW.get()
+        }
+
+        pub const LOGIN_MOVED: Text = Text(0xa85731fb);
+
+        pub fn login_moved() -> &'static str {
+            LOGIN_MOVED.get()
+        }
+
+        pub const LOGIN_OWNER_UNKNOWN: Text = Text(0x7b220094);
+
+        pub fn login_owner_unknown() -> &'static str {
+            LOGIN_OWNER_UNKNOWN.get()
+        }
+
+        pub const LOGIN_NO_PAGE: Text = Text(0x79ee74ed);
+
+        pub fn login_no_page() -> &'static str {
+            LOGIN_NO_PAGE.get()
+        }
+
+        pub const LOGIN_OPEN_AGAIN: Text = Text(0x38c7fc6d);
+
+        pub fn login_open_again() -> &'static str {
+            LOGIN_OPEN_AGAIN.get()
+        }
+
+        pub const LOGIN_CANCEL: Text = Text(0xcbf17cca);
+
+        pub fn login_cancel() -> &'static str {
+            LOGIN_CANCEL.get()
+        }
+
+        pub fn used_up_week(when: &str) -> String {
+            crate::format(Text(0x3eb50124), &[Arg::Str(when)])
+        }
+
+        pub const USED_UP_WEEK_UNKNOWN: Text = Text(0xdb9553eb);
+
+        pub fn used_up_week_unknown() -> &'static str {
+            USED_UP_WEEK_UNKNOWN.get()
+        }
+
+        pub fn used_up_session(when: &str) -> String {
+            crate::format(Text(0x94c65b34), &[Arg::Str(when)])
+        }
+
+        pub const USED_UP_SESSION_UNKNOWN: Text = Text(0x498a507b);
+
+        pub fn used_up_session_unknown() -> &'static str {
+            USED_UP_SESSION_UNKNOWN.get()
         }
 
         pub const AGENT_TAB: Text = Text(0x8b1475a3);
@@ -573,6 +701,10 @@ pub mod words {
             crate::format(Text(0x3e3a0cb3), &[Arg::Str(names)])
         }
 
+        pub fn lane_login_kept(lane: &str) -> String {
+            crate::format(Text(0x5b531ee9), &[Arg::Str(lane)])
+        }
+
         pub const SESSIONS_MOVING: Text = Text(0xd2b588d6);
 
         pub fn sessions_moving() -> &'static str {
@@ -621,8 +753,31 @@ pub(super) const MODULE: Module = Module {
         ("accounts-stats-paused-days", Body::Parts(&[Part::Lit("Stats paused: login expired · read "), Part::Int(0), Part::Lit(" d ago")])),
         ("accounts-stats-paused-since", Body::Parts(&[Part::Lit("Limits not read since "), Part::Str(0), Part::Lit(" · Claude Code renews the login the next time it runs")])),
         ("accounts-stats-paused-unread", Body::Plain("Limits not read yet · Claude Code renews the login the next time it runs")),
+        ("accounts-stats-paused-other", Body::Plain("Another account is signed in there · open a session and sign in with /login in its terminal")),
         ("accounts-open-session", Body::Plain("Open Session")),
         ("accounts-log-in", Body::Plain("Log In")),
+        ("accounts-login-working", Body::Plain("Claude Code is renewing the login…")),
+        ("accounts-login-sign-in", Body::Plain("Finish signing in in your browser.")),
+        ("accounts-login-next", Body::Plain("Claude Code renews the login first. A sign-in page opens only if it can't.")),
+        ("accounts-login-signed-in", Body::Plain("Signed in.")),
+        ("accounts-login-failed", Body::Parts(&[Part::Lit("Couldn't sign in. "), Part::Str(0)])),
+        ("accounts-login-cancelled", Body::Plain("The sign-in was cancelled.")),
+        ("accounts-login-stopped", Body::Plain("Log In stopped before it finished. Try again.")),
+        ("accounts-login-still-expired", Body::Plain("The login still reads as expired. Try Log In again.")),
+        ("accounts-login-busy", Body::Plain("Another sign-in is open in the browser. Finish or cancel it first.")),
+        ("accounts-login-wrong-account", Body::Parts(&[Part::Lit("You signed in as "), Part::Str(0), Part::Lit(", but this row is "), Part::Str(1), Part::Lit(". Nothing was changed.")])),
+        ("accounts-login-other-account", Body::Parts(&[Part::Str(0), Part::Lit(" is signed in there, not "), Part::Str(1), Part::Lit(". Nothing was changed.")])),
+        ("accounts-login-other-private", Body::Plain("It was another account. The account's row in Notchling says which.")),
+        ("accounts-login-see-row", Body::Plain("The account's row in Notchling says why.")),
+        ("accounts-login-moved", Body::Plain("The account isn't in use there any more. Try again.")),
+        ("accounts-login-owner-unknown", Body::Plain("Couldn't check which account is signed in. Try again.")),
+        ("accounts-login-no-page", Body::Plain("The sign-in page couldn't be opened. Try again.")),
+        ("accounts-login-open-again", Body::Plain("Open Page Again")),
+        ("accounts-login-cancel", Body::Plain("Cancel Sign-In")),
+        ("accounts-used-up-week", Body::Parts(&[Part::Lit("Weekly limit used up · resets "), Part::Str(0)])),
+        ("accounts-used-up-week-unknown", Body::Plain("Weekly limit used up")),
+        ("accounts-used-up-session", Body::Parts(&[Part::Lit("5-hour limit used up · resets "), Part::Str(0)])),
+        ("accounts-used-up-session-unknown", Body::Plain("5-hour limit used up")),
         ("accounts-agent-tab", Body::Plain("Agent")),
         ("accounts-agent-empty", Body::Plain("No endpoints yet. Add one so Notchling Agent has a model to run on.")),
         ("accounts-agent-note", Body::Plain("A key is kept in the Vault and never shown here.")),
@@ -716,6 +871,7 @@ pub(super) const MODULE: Module = Module {
         ("accounts-move-all-closed-not-switched", Body::Parts(&[Part::Lit("The main login couldn't be switched and keeps the account it had. The "), Part::Str(0), Part::Lit(" lane is closed, so its sessions now use the main login. "), Part::Str(1)])),
         ("accounts-move-all-restarted", Body::Plain("The sessions it had stopped were started again in their lanes.")),
         ("accounts-move-all-stay-stopped", Body::Parts(&[Part::Lit("These are stopped and couldn't be started again: "), Part::Str(0), Part::Lit(". Resume them in Chat.")])),
+        ("accounts-lane-login-kept", Body::Parts(&[Part::Lit("The "), Part::Str(0), Part::Lit(" lane's login couldn't be saved (it may be signed in to another account), so the lane was left as it is. Use Log In on that account, or run /login in the lane.")])),
         ("accounts-sessions-moving", Body::Plain("Another session move or restart is still running. Try again in a moment.")),
         ("accounts-move-all-not-back", Body::Parts(&[Part::Lit("Stopped, but couldn't start it again in its lane: "), Part::Str(0)])),
         ("accounts-lane-folder-stays", Body::Parts(&[Part::Lit("The "), Part::Str(0), Part::Lit(" lane is removed, but its folder stays on disk at "), Part::Str(1), Part::Lit(". "), Part::Str(2)])),
