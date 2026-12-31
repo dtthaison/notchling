@@ -247,6 +247,7 @@ impl Verifier {
             }
             Class::Other => self.row(target, issue, Class::Other, Outcome::Other, ""),
         };
+        lock(&self.waits).walls.remove(&waiting(target, issue));
         Some(row)
     }
 }

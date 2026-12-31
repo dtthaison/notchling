@@ -135,6 +135,7 @@ impl Flow {
             })
             .map_err(|failure| {
                 if failure.reason == PublishFailure::Busy.reason() {
+                    self.ctx.keep_reason("Another build is publishing.");
                     RecipeOutcome::Pass
                 } else {
                     self.ctx.failed(failure.reason)
