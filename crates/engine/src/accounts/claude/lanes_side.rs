@@ -1,6 +1,9 @@
-use super::profile::{account_id_from_config, valid_id};
-use super::proof::{holds_token, Kept, Whose};
-use super::{config, err, AccountError, ClaudeAccount, ClaudeAccounts, Renewal, State, SwitchWhy};
+use super::profile::{
+    access_token, account_id_from_config, account_id_from_profile, is_expired, valid_id,
+};
+use super::{
+    config, err, token_key, AccountError, ClaudeAccount, ClaudeAccounts, State, SwitchWhy,
+};
 use crate::accounts::Login;
 use crate::control::MoveAllPlan;
 use crate::lanes::{new_name, service_for, take_turn, Lane, LaneError, Leaving, Turn, TURN_WAIT};
@@ -110,16 +113,11 @@ impl ClaudeAccounts {
         if !valid_id(id) {
             return Err(err("That isn't an account id."));
         }
-        let mut state = self.lock();
-        let Some(lane) = self.env.lanes.lane_for_account(id) else {
-            return Ok(false);
-        };
-        let login = self.env.lanes.login(&self.env.keys, &lane)?;
-        let Some(oauth) = login.filter(holds_token) else {
-            return Ok(false);
-        };
-        let whose = self.whose_login(&mut state, &oauth).0;
-        Ok(self.return_login(&state, &lane, &oauth, &whose)? == Kept::Wrote)
+        let state = self.lock();
+        match self.env.lanes.lane_for_account(id) {
+            Some(lane) => self.return_login(&state, &lane),
+            None => Ok(false),
+        }
     }
 
     pub fn switch_lane(&self, name: &str, id: &str) -> Result<Lane, AccountError> {
@@ -167,7 +165,7 @@ impl ClaudeAccounts {
         let account = find(&list, id)?;
         let oauth = self.login_for_lane(&mut state, &mut list, id)?;
         let profile = self.saved_profile(id)?;
-        self.return_login_verified(&mut state, &lanes[i])?;
+        self.return_login_verified(&state, &lanes[i])?;
         self.env
             .lanes
             .set_login(&self.env.keys, &lanes[i], &oauth)
@@ -200,7 +198,7 @@ impl ClaudeAccounts {
         allowed: impl Fn(&Lane) -> bool,
     ) -> Result<bool, AccountError> {
         let turn = self.moves_turn()?;
-        let mut state = self.lock();
+        let state = self.lock();
         let starts =
             |lane: &Lane| lane.name == name && allowed(lane) && turn.claimed_in(&lane.path);
         if self.env.lanes.all().iter().any(starts) {
@@ -210,7 +208,7 @@ impl ClaudeAccounts {
             terminals_stay: false,
             ..self.leaving(&[], &[])
         };
-        let Some(lane) = self.give_up_lane(&mut state, name, &leaving, allowed)? else {
+        let Some(lane) = self.give_up_lane(&state, name, &leaving, allowed)? else {
             return Ok(false);
         };
         match self.env.lanes.remove_folder_after(&lane, &leaving) {
@@ -221,7 +219,7 @@ impl ClaudeAccounts {
 
     fn give_up_lane(
         &self,
-        state: &mut State,
+        state: &State,
         name: &str,
         leaving: &Leaving,
         allowed: impl Fn(&Lane) -> bool,
@@ -281,13 +279,8 @@ impl ClaudeAccounts {
         let mut done = MoveAllAccounts::default();
         if let Some(name) = &plan.close_lane {
             let given_up = {
-                let mut state = self.lock();
-                self.give_up_lane(
-                    &mut state,
-                    name,
-                    &self.leaving(&plan.job_ids(), &[]),
-                    |_| true,
-                )
+                let state = self.lock();
+                self.give_up_lane(&state, name, &self.leaving(&plan.job_ids(), &[]), |_| true)
             };
             match given_up {
                 Ok(Some(lane)) => {
@@ -342,40 +335,17 @@ impl ClaudeAccounts {
         list: &mut [ClaudeAccount],
         id: &str,
     ) -> Result<Login, AccountError> {
+        let signed_out = || {
+            err("The saved login for that account is signed out. Add the account again in Notchling.")
+        };
         self.token_locked(state, list, id)?;
         if list.iter().any(|a| a.id == id && a.needs_login) {
             let _ = self.save_list(list);
             return Err(signed_out());
         }
-        self.saved_may_move(state, list, id)?;
         self.saved_login(id)?
             .and_then(|s| s.object("claudeAiOauth"))
             .ok_or_else(signed_out)
-    }
-
-    pub(super) fn saved_may_move(
-        &self,
-        state: &mut State,
-        list: &mut [ClaudeAccount],
-        id: &str,
-    ) -> Result<(), AccountError> {
-        let saved = || -> Result<Option<Login>, AccountError> {
-            let slot = self.saved_login(id)?;
-            Ok(slot.and_then(|s| s.object("claudeAiOauth")))
-        };
-        if let Some(old) = saved()?.filter(|old| self.is_dead(state, old)) {
-            match self.renew_aside(state, list, id, &old)? {
-                None | Some(Renewal::Renewed) => {}
-                Some(_) => return Err(err(words::login_owner_unknown())),
-            }
-        }
-        let Some(oauth) = saved()? else {
-            return Ok(());
-        };
-        if self.is_others(state, id, &oauth) || self.in_a_place(state, &oauth)? {
-            return Err(signed_out());
-        }
-        Ok(())
     }
 
     pub(super) fn saved_profile(&self, id: &str) -> Result<serde_json::Value, AccountError> {
@@ -388,25 +358,28 @@ impl ClaudeAccounts {
 
     pub(super) fn return_login_verified(
         &self,
-        state: &mut State,
+        state: &State,
         lane: &Lane,
     ) -> Result<bool, AccountError> {
-        let login = self.env.lanes.login(&self.env.keys, lane)?;
-        let Some(oauth) = login.filter(holds_token) else {
-            return Ok(false);
+        let (wrote, unreachable) = self.return_login_checked(state, lane)?;
+        self.lane_login_is_saved(lane, unreachable)?;
+        Ok(wrote)
+    }
+
+    fn lane_login_is_saved(&self, lane: &Lane, unreachable: bool) -> Result<(), AccountError> {
+        let Some(oauth) = self.env.lanes.login(&self.env.keys, lane)? else {
+            return Ok(());
         };
-        let whose = self.whose_login(state, &oauth).0;
-        let kept = self.return_login(state, lane, &oauth, &whose)?;
-        if kept.is_safe() {
-            return Ok(kept == Kept::Wrote);
+        if is_expired(&oauth, self.now()) {
+            return Ok(());
         }
-        if self.is_dead(state, &oauth) {
-            if let Whose::Proven(owner) = &whose {
-                self.keep(state, &owner.id, &oauth, &whose, None)?;
-            }
-            return Ok(false);
+        let saved = self
+            .saved_login(&lane.account_id)?
+            .and_then(|s| s.object("claudeAiOauth"));
+        if saved.as_ref() == Some(&oauth) {
+            return Ok(());
         }
-        if kept == Kept::NotKnown {
+        if unreachable {
             return Err(err(format!(
                 "Couldn't check the {} lane's login: no connection. Try again when online.",
                 lane.name
@@ -418,25 +391,40 @@ impl ClaudeAccounts {
         )))
     }
 
-    fn return_login(
+    pub(super) fn return_login(&self, state: &State, lane: &Lane) -> Result<bool, AccountError> {
+        Ok(self.return_login_checked(state, lane)?.0)
+    }
+
+    fn return_login_checked(
         &self,
         state: &State,
         lane: &Lane,
-        oauth: &Login,
-        whose: &Whose,
-    ) -> Result<Kept, AccountError> {
-        if *whose == Whose::Dead && signed_in_as_another(lane) {
-            let slot = self.saved_slot(&lane.account_id)?;
-            if slot.and_then(|s| s.object("claudeAiOauth")).is_none() {
-                return Ok(Kept::Others);
+    ) -> Result<(bool, bool), AccountError> {
+        let Some(oauth) = self.env.lanes.login(&self.env.keys, lane)? else {
+            return Ok((false, false));
+        };
+        let Some(mut saved) = self.saved_login(&lane.account_id)? else {
+            return Ok((false, false));
+        };
+        if is_expired(&oauth, self.now()) {
+            let newer = outlives(&oauth, &saved.object("claudeAiOauth"));
+            if !newer || is_anothers(state, lane, &oauth) {
+                return Ok((false, false));
+            }
+        } else {
+            let profile = access_token(&oauth).and_then(|t| self.profile(&t));
+            let who = profile.as_ref().and_then(account_id_from_profile);
+            if who.as_deref() != Some(lane.account_id.as_str()) {
+                return Ok((false, profile.is_none()));
             }
         }
-        self.keep(state, &lane.account_id, oauth, whose, None)
+        if saved.object("claudeAiOauth").as_ref() == Some(&oauth) {
+            return Ok((false, false));
+        }
+        saved.0.insert("claudeAiOauth".into(), oauth.into_value());
+        self.write_saved(&lane.account_id, &saved)?;
+        Ok((true, false))
     }
-}
-
-fn signed_out() -> AccountError {
-    err("The saved login for that account is signed out. Add the account again in Notchling.")
 }
 
 fn folder_stays(lane: &Lane, e: &LaneError) -> AccountError {
@@ -448,11 +436,26 @@ fn folder_stays(lane: &Lane, e: &LaneError) -> AccountError {
     err(words::lane_folder_stays(&lane.name, &lane.path, &why))
 }
 
-pub(super) fn signed_in_as_another(lane: &Lane) -> bool {
-    config::oauth_account(&Path::new(&lane.path).join(".claude.json"))
-        .as_ref()
-        .and_then(account_id_from_config)
+fn is_anothers(state: &State, lane: &Lane, oauth: &Login) -> bool {
+    let proven = access_token(oauth).and_then(|token| state.proven.get(&token_key(&token)));
+    let named = || {
+        config::oauth_account(&Path::new(&lane.path).join(".claude.json"))
+            .as_ref()
+            .and_then(account_id_from_config)
+    };
+    proven
+        .map(|owner| owner.id.clone())
+        .or_else(named)
         .is_some_and(|who| who != lane.account_id)
+}
+
+fn outlives(lane: &Login, saved: &Option<Login>) -> bool {
+    let expiry = |login: &Login| login.get("expiresAt").and_then(serde_json::Value::as_f64);
+    match (expiry(lane), saved.as_ref().and_then(expiry)) {
+        (Some(lane), Some(saved)) => lane > saved,
+        (Some(_), None) => true,
+        _ => false,
+    }
 }
 
 fn find(list: &[ClaudeAccount], id: &str) -> Result<ClaudeAccount, AccountError> {

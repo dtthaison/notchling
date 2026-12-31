@@ -17,7 +17,7 @@ const FRESH_ONE: &str =
 type OnRenew = Box<dyn Fn(Option<&str>) + Send + Sync>;
 
 pub(super) struct FakeRenewer {
-    busy: Mutex<HashSet<Option<String>>>,
+    pub(super) busy: Mutex<HashSet<Option<String>>>,
     pub(super) opens_late: Mutex<Option<Option<String>>>,
     calls: Mutex<Vec<Option<String>>>,
     result: Mutex<Result<(), String>>,

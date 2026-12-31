@@ -7,17 +7,19 @@ use crate::accounts_login::{
     LoginDesk, LoginSessions, Logins, Place, SignInPage, SignedIn, State, Used,
 };
 use crate::accounts_ops_tests::{profile, slot, World, ID1, ID2};
-use notchling_engine::accounts::claude::{LIVE_SERVICE, SAVED_SERVICE};
+use notchling_engine::accounts::claude::{ClaudeEnv, LIVE_SERVICE, SAVED_SERVICE};
 use notchling_engine::accounts::fake::{MemoryKeychain, ScriptedHttp};
 use notchling_engine::accounts::http::PROFILE_URL;
 use notchling_engine::accounts::keychain::{KeychainError, SecurityOutput, SecurityRunner};
 use notchling_engine::accounts::Login;
-use notchling_engine::lanes::service_for;
+use notchling_engine::lanes::{service_for, LaneStore};
 use serde_json::json;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst};
 
 const OTHERS_USAGE: &str = r#"{"five_hour":{"utilization":88.0}}"#;
 const ONE_NAMES_TWO: &str = r#"{"oauthAccount": {"accountUuid": "a2a2", "organizationUuid": "0202", "emailAddress": "two@example.com"}}"#;
+const SHARED: &str =
+    r#"{"claudeAiOauth":{"accessToken":"old","refreshToken":"one","expiresAt":1000}}"#;
 
 #[derive(Default)]
 struct Unread(Mutex<Vec<String>>);
@@ -52,6 +54,29 @@ fn stuck_world(tag: &str) -> Stuck {
 
 fn main_is_twos(w: &World) {
     std::fs::write(w.d.0.join("home/.claude.json"), ONE_NAMES_TWO).unwrap();
+}
+
+fn restarted(w: &World) -> Arc<ClaudeAccounts> {
+    let old = w.ops.store();
+    let env = old.env();
+    Arc::new(ClaudeAccounts::new(ClaudeEnv {
+        keys: env.keys.clone(),
+        undo_keys: env.undo_keys.clone(),
+        http: env.http.clone(),
+        now_ms: env.now_ms.clone(),
+        config_file: env.config_file.clone(),
+        data_dir: env.data_dir.clone(),
+        list_file: env.list_file.clone(),
+        lanes: LaneStore::new(&w.d.0.join("home"), &w.d.0.join("data")),
+        events: env.events.clone(),
+        history: env.history.clone(),
+    }))
+}
+
+fn over(w: &World, store: Arc<ClaudeAccounts>, renewer: &Arc<FakeRenewer>) -> ClaudeLimits {
+    ClaudeLimits::new(w.flag.clone(), store)
+        .with_clock(Arc::new(|| 1_800_000_000.0))
+        .with_renewer(renewer.clone())
 }
 
 fn seconds(clock: &Arc<AtomicU64>, w: &World) -> ClaudeLimits {
@@ -114,65 +139,74 @@ fn a_healthy_account_nobody_could_name_is_asked_again_before_the_next_sync() {
 }
 
 #[test]
-fn a_saved_copy_with_another_accounts_login_gives_no_numbers() {
-    let (w, chain, http, _) = stuck_world("place-saved-other");
-    std::fs::write(w.d.0.join("data/lanes.json"), "[]").unwrap();
-    let wrong = json!({"claudeAiOauth": {"accessToken": "others", "refreshToken": "r-others"},
-        "oauthAccount": {"accountUuid": "a2a2", "organizationUuid": "0202"}});
-    chain.put(SAVED_SERVICE, ID2, &wrong.to_string());
-    http.always(USAGE_URL, "others", 200, OTHERS_USAGE);
-    http.always(PROFILE_URL, "others", 200, &profile(ID1, "one@example.com"));
-    let clock = Arc::new(AtomicU64::new(1_800_000_000));
-    let source = seconds(&clock, &w);
-    source.sync_usage_now();
-    assert_eq!(source.usage(ID2), None);
-    let list = w.ops.store().saved_list();
-    assert!(list.iter().any(|a| a.id == ID2 && a.needs_login));
+fn refresh_renews_a_main_login_although_its_lane_works_also_after_a_restart() {
+    for restart in [false, true] {
+        let (w, chain, http) = expired_world(&format!("place-hidden-{restart}"));
+        let lane = service_for(LANE).unwrap();
+        main_is_twos(&w);
+        chain.put(&lane, "me", FRESH);
+        http.always(USAGE_URL, "fresh", 200, USAGE);
+        http.always(USAGE_URL, "fresh-two", 200, USAGE);
+        let mains = chain.clone();
+        let renewer = FakeRenewer::new(move |dir| {
+            assert_eq!(dir, None, "the lane works");
+            mains.put(LIVE_SERVICE, "me", FRESH_TWO);
+        });
+        let mut source = source(&w, &renewer);
+        source.sync_usage();
+        assert!(source.paused(ID2).is_some(), "main needs it");
+        if restart {
+            source = over(&w, restarted(&w), &renewer);
+        }
+        source.sync_usage_now();
+        assert_eq!(renewer.calls(), vec![None]);
+        assert_eq!(source.paused(ID2), None);
+        assert_eq!(source.renewal(ID2), None);
+        assert!(source.usage(ID2).is_some());
+        assert_eq!(chain.get(&lane, "me").as_deref(), Some(FRESH));
+    }
 }
 
 #[test]
-fn refresh_renews_a_main_login_its_lane_hides_and_pauses_when_it_cannot() {
-    let (w, chain, http) = expired_world("place-hidden");
-    let lane = service_for(LANE).unwrap();
-    main_is_twos(&w);
-    chain.put(&lane, "me", FRESH);
-    http.always(USAGE_URL, "fresh", 200, USAGE);
-    http.always(USAGE_URL, "fresh-two", 200, USAGE);
-    let renewer = FakeRenewer::new(|_| {});
-    let source = source(&w, &renewer);
-    source.sync_usage();
-    assert_eq!(source.paused(ID2), None, "the lane's login reads");
-
-    source.sync_usage_now();
-    assert_eq!(renewer.calls(), vec![None], "only the broken place");
-    assert!(source.paused(ID2).is_some(), "main needs a Log In");
-    assert_eq!(source.renewal(ID2), Some(RenewState::Failed));
-    assert!(source.usage(ID2).is_some());
-    let reads = usage_reads(&http);
-    source.recheck_logins();
-    assert!(source.paused(ID2).is_some());
-    assert_eq!(usage_reads(&http), reads, "the limits are known");
-
-    chain.put(LIVE_SERVICE, "me", FRESH_TWO);
-    source.recheck_logins();
-    assert_eq!(source.paused(ID2), None);
-    assert_eq!(source.renewal(ID2), None);
-}
-
-#[test]
-fn one_refresh_token_in_main_and_a_lane_is_never_renewed_from_either() {
+fn one_refresh_token_in_main_and_a_lane_is_busy_in_both_and_renewed_by_one_only() {
     let (w, chain, _http) = expired_world("place-shared");
-    let both = r#"{"claudeAiOauth":{"accessToken":"old","refreshToken":"one","expiresAt":1000}}"#;
-    main_is_twos(&w);
-    chain.put(LIVE_SERVICE, "me", both);
-    chain.put(&service_for(LANE).unwrap(), "me", both);
+    let lane = service_for(LANE).unwrap();
+    chain.put(LIVE_SERVICE, "me", SHARED);
+    chain.put(&lane, "me", SHARED);
+    let renewer = FakeRenewer::new(|_| {});
+    let source = source(&w, &renewer);
+    for place in [None, Some(LANE.to_string())] {
+        lock(&renewer.busy).insert(place.clone());
+        source.sync_usage_now();
+        assert!(renewer.calls().is_empty(), "{place:?} is in use");
+        assert!(source.seat_busy(None) && source.seat_busy(Some(LANE)));
+        lock(&renewer.busy).clear();
+    }
+
+    source.sync_usage_now();
+    source.sync_usage_now();
+    assert_eq!(renewer.calls(), vec![None, None], "main may try again");
+    chain.put(LIVE_SERVICE, "me", &SHARED.replace("one", "two"));
+    assert!(!source.seat_busy(None));
+    assert!(source.seat_busy(Some(LANE)), "main used its refresh token");
+    source.sync_usage_now();
+    assert_eq!(renewer.calls(), vec![None, None, None]);
+    chain.put(&lane, "me", EXPIRED);
+    assert!(!source.seat_busy(Some(LANE)));
+}
+
+#[test]
+fn nothing_is_renewed_while_the_other_place_cannot_be_read() {
+    let (w, chain, _http, unread) = stuck_world("place-unread-beside");
+    chain.put(LIVE_SERVICE, "me", SHARED);
+    *lock(&unread.0) = vec![service_for(LANE).unwrap()];
     let renewer = FakeRenewer::new(|_| {});
     let source = source(&w, &renewer);
     source.sync_usage_now();
-    assert!(source.seat_busy(None) && source.seat_busy(Some(LANE)));
-    assert!(renewer.calls().is_empty());
-    chain.put(LIVE_SERVICE, "me", EXPIRED);
-    assert!(!source.seat_busy(None) && !source.seat_busy(Some(LANE)));
+    assert!(renewer.calls().is_empty(), "it may hold the same login");
+    lock(&unread.0).clear();
+    source.sync_usage_now();
+    assert!(renewer.calls().contains(&None));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -281,14 +315,53 @@ impl LoginSessions for NoSessions {
 struct Table {
     w: World,
     chain: Arc<MemoryKeychain>,
+    http: Arc<ScriptedHttp>,
     unread: Arc<Unread>,
     renewer: Arc<FakeRenewer>,
+    store: Arc<ClaudeAccounts>,
     limits: Arc<ClaudeLimits>,
     logins: Arc<Logins>,
 }
 
+fn log_ins(
+    w: &World,
+    http: &Arc<ScriptedHttp>,
+    store: &Arc<ClaudeAccounts>,
+    limits: &Arc<ClaudeLimits>,
+    signed: usize,
+) -> Arc<Logins> {
+    let desk = Arc::new(Desk {
+        limits: limits.clone(),
+        store: store.clone(),
+        http: http.clone(),
+        signed: AtomicUsize::new(signed),
+    });
+    let records = w.d.0.join("login-sessions");
+    let logins = Logins::new(desk, Arc::new(NoSessions), w.room.clone(), records)
+        .with_spawn(Arc::new(|job| {
+            job();
+            true
+        }))
+        .with_pause(Arc::new(|_| {}));
+    Arc::new(logins)
+}
+
+fn refresh_of(login: &Value) -> String {
+    let token = login["refreshToken"].as_str();
+    token.unwrap_or_default().to_string()
+}
+
 impl Table {
     fn new(tag: &str, main: Option<Has>, lane: Option<Has>) -> Table {
+        Table::renewing(tag, main, lane, |_, _| {})
+    }
+
+    fn renewing(
+        tag: &str,
+        main: Option<Has>,
+        lane: Option<Has>,
+        renew: impl Fn(&MemoryKeychain, Option<&str>) + Send + Sync + 'static,
+    ) -> Table {
         let (w, chain, http, unread) = stuck_world(tag);
         chain.put(SAVED_SERVICE, ID1, &slot(ID1, "one@example.com", "1"));
         let list = json!([{"id": ID2, "email": "two@example.com", "plan": "Team"},
@@ -308,7 +381,8 @@ impl Table {
             Some(lane) => holds(&chain, &http, &service_for(LANE).unwrap(), "lane", lane),
             None => std::fs::write(w.d.0.join("data/lanes.json"), "[]").unwrap(),
         }
-        w.ops.store().sync().unwrap();
+        let store = w.ops.store();
+        store.sync().unwrap();
         let places = [
             (main, LIVE_SERVICE.to_string()),
             (lane, service_for(LANE).unwrap()),
@@ -318,29 +392,26 @@ impl Table {
             .filter(|(has, _)| *has == Some(Has::Unread))
             .map(|(_, service)| service)
             .collect();
-        let renewer = FakeRenewer::new(|_| {});
-        let limits = Arc::new(source(&w, &renewer));
-        let desk = Arc::new(Desk {
-            limits: limits.clone(),
-            store: w.ops.store(),
-            http: http.clone(),
-            signed: AtomicUsize::new(0),
-        });
-        let records = w.d.0.join("login-sessions");
-        let logins = Logins::new(desk, Arc::new(NoSessions), w.room.clone(), records)
-            .with_spawn(Arc::new(|job| {
-                job();
-                true
-            }))
-            .with_pause(Arc::new(|_| {}));
+        let held = chain.clone();
+        let renewer = FakeRenewer::new(move |dir| renew(&held, dir));
+        let limits = Arc::new(over(&w, store.clone(), &renewer));
+        let logins = log_ins(&w, &http, &store, &limits, 0);
         Table {
             w,
             chain,
+            http,
             unread,
             renewer,
+            store,
             limits,
-            logins: Arc::new(logins),
+            logins,
         }
+    }
+
+    fn restart(&mut self) {
+        self.store = restarted(&self.w);
+        self.limits = Arc::new(over(&self.w, self.store.clone(), &self.renewer));
+        self.logins = log_ins(&self.w, &self.http, &self.store, &self.limits, 1);
     }
 
     fn place(&self, lane: bool) -> Place {
@@ -353,8 +424,7 @@ impl Table {
     }
 
     fn log_in(&self, lane: bool) -> Option<(State, Option<String>)> {
-        let main = self.w.ops.store().snapshot().active.as_deref() == Some(ID2);
-        let main = main.then(|| self.place(false));
+        let main = self.store.main_holds(ID2).then(|| self.place(false));
         let mut held = main.into_iter().chain(lane.then(|| self.place(true)));
         let end = self.logins.start(held.next()?, held.next());
         Some((end.state, end.lane))
@@ -368,6 +438,19 @@ impl Table {
     fn logins_now(&self) -> [Value; 2] {
         [LIVE_SERVICE.to_string(), service_for(LANE).unwrap()]
             .map(|service| self.item(&service, "me")["claudeAiOauth"].clone())
+    }
+
+    fn saved(&self, id: &str) -> String {
+        refresh_of(&self.item(SAVED_SERVICE, id)["claudeAiOauth"])
+    }
+
+    fn refresh_tokens(&self) -> BTreeSet<String> {
+        let names = self.chain.names().into_iter();
+        names
+            .map(|(service, account)| self.item(&service, &account))
+            .map(|item| refresh_of(&item["claudeAiOauth"]))
+            .filter(|token| !token.is_empty())
+            .collect()
     }
 }
 
@@ -399,11 +482,11 @@ fn holds(chain: &MemoryKeychain, http: &ScriptedHttp, service: &str, at: &str, h
 
 fn try_places(main: Option<Has>, lane: Option<Has>) {
     let at = format!("{main:?}-{lane:?}").replace(['(', ')'], "");
-    let t = Table::new(&format!("table-{at}"), main, lane);
+    let mut t = Table::new(&format!("table-{at}"), main, lane);
     let in_main = main.filter(|has| !matches!(has, Has::Nothing | Has::Others));
-    let active = t.w.ops.store().snapshot().active;
+    let active = t.store.snapshot().active;
     assert_eq!(active.as_deref() == Some(ID2), in_main.is_some(), "{at}");
-    let before = t.logins_now();
+    let (before, copy, had) = (t.logins_now(), t.saved(ID2), t.refresh_tokens());
     let Some((state, lane_named)) = t.log_in(lane.is_some()) else {
         assert!(in_main.is_none() && lane.is_none(), "{at}");
         return;
@@ -415,44 +498,45 @@ fn try_places(main: Option<Has>, lane: Option<Has>) {
     let wanted = if good { State::SignedIn } else { State::Failed };
     assert_eq!(state, wanted, "{at}");
     let after = t.logins_now();
+    let mut replaced = BTreeSet::new();
     for (n, fixed) in [fix_main, fix_lane].into_iter().enumerate() {
         if fixed {
             assert_eq!(after[n]["refreshToken"], "r-signed-1", "{at}");
             assert_eq!(lane_named.is_some(), n == 1, "{at}");
+            replaced.extend([refresh_of(&before[n]), copy.clone()]);
         } else {
             assert_eq!(after[n], before[n], "{at}: the other place stays");
         }
     }
     let refresh = after.each_ref().map(|l| l["refreshToken"].as_str());
     assert!(refresh[0].is_none() || refresh[0] != refresh[1], "{at}");
-
-    let saved = |id: &str| {
-        let login = &t.item(SAVED_SERVICE, id)["claudeAiOauth"]["accessToken"];
-        login.as_str().unwrap_or_default().to_string()
-    };
-    let own = [
-        "test-access-2",
-        "main-works",
-        "main-unread",
-        "lane-works",
-        "signed-1",
-    ];
-    assert!(own.contains(&saved(ID2).as_str()), "{at}: {}", saved(ID2));
-    let ones = ["test-access-1", "main-others"];
-    assert!(ones.contains(&saved(ID1).as_str()), "{at}: {}", saved(ID1));
-    let list = t.w.ops.store().saved_list();
+    let list = t.store.saved_list();
     assert!(list.iter().all(|a| !a.needs_login), "{at}");
 
     lock(&t.unread.0).clear();
-    t.limits.sync_usage_now();
-    let numbers = t.limits.usage(ID2).and_then(|u| u.session);
-    assert_ne!(numbers.map(|n| n.percent), Some(88.0), "{at}");
-    let works = |has: Option<Has>, fixed| fixed || has.is_none_or(|h| h == Has::Works);
-    if works(in_main, fix_main) && works(lane, fix_lane) {
-        assert_eq!(t.limits.paused(ID2), None, "{at}");
-        assert_eq!(t.limits.usage_error(ID2), None, "{at}");
+    for restarted in [false, true] {
+        if restarted {
+            t.restart();
+        }
+        t.limits.sync_usage_now();
+        let now = t.refresh_tokens();
+        let gone: Vec<&String> = had.difference(&now).collect();
+        assert!(
+            gone.iter().all(|token| replaced.contains(*token)),
+            "{at}: {gone:?}"
+        );
+        assert_eq!(t.logins_now(), after, "{at}: {restarted}");
+        assert!(!t.saved(ID2).contains("others"), "{at}: {}", t.saved(ID2));
+        let numbers = t.limits.usage(ID2).and_then(|u| u.session);
+        assert_ne!(numbers.map(|n| n.percent), Some(88.0), "{at}");
+        let works = |has: Option<Has>, fixed| fixed || has.is_none_or(|h| h == Has::Works);
+        if works(in_main, fix_main) && works(lane, fix_lane) {
+            assert_eq!(t.limits.paused(ID2), None, "{at}");
+            assert_eq!(t.limits.usage_error(ID2), None, "{at}");
+        }
     }
     if fix_main && lane.is_some_and(Has::is_broken) {
+        t.restart();
         let again = t.log_in(true).map(|(state, _)| state);
         assert_eq!(again, Some(State::SignedIn), "{at}");
         let last = t.logins_now();
@@ -495,4 +579,30 @@ fn log_in_for_a_refresh_token_in_two_places_opens_the_page_and_renews_neither() 
     assert_eq!(other, main["claudeAiOauth"]);
     assert_eq!(t.log_in(true), Some((State::SignedIn, Some("two".into()))));
     assert_eq!(t.renewer.calls(), vec![Some(LANE.to_string())]);
+}
+
+#[test]
+fn a_login_claude_code_renews_for_log_in_changes_its_own_place_only() {
+    for lane_run in [false, true] {
+        let (main, lane) = match lane_run {
+            true => (Has::Works, Has::Expired),
+            false => (Has::Expired, Has::Works),
+        };
+        let tag = format!("renewed-{lane_run}");
+        let t = Table::renewing(&tag, Some(main), Some(lane), |chain, dir| {
+            let service = dir.map_or(LIVE_SERVICE.to_string(), |dir| service_for(dir).unwrap());
+            chain.put(&service, "me", FRESH_TWO);
+        });
+        t.http.always(USAGE_URL, "fresh-two", 200, USAGE);
+        let (before, had) = (t.logins_now(), t.refresh_tokens());
+        let named = lane_run.then(|| "two".to_string());
+        assert_eq!(t.log_in(true), Some((State::SignedIn, named)));
+        let (own, other) = (usize::from(lane_run), usize::from(!lane_run));
+        let after = t.logins_now();
+        assert_eq!(after[own]["accessToken"], "fresh-two");
+        assert_eq!(after[other], before[other]);
+        let now = t.refresh_tokens();
+        let gone: Vec<&String> = had.difference(&now).collect();
+        assert_eq!(gone, [&refresh_of(&before[own])], "the renewed one");
+    }
 }

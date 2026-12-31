@@ -312,7 +312,7 @@ fn move_all_pushes_a_move_all_switch() {
 }
 
 #[test]
-fn an_expired_lane_login_that_is_newer_than_the_saved_one_is_kept_and_tried_first() {
+fn an_expired_lane_login_that_is_newer_than_the_saved_one_still_goes_back() {
     let w = world("lane-return-expired-newer");
     let lane = w.store.open_lane(&id(2)).unwrap();
     let service = service_for(&lane.path).unwrap();
@@ -326,18 +326,7 @@ fn an_expired_lane_login_that_is_newer_than_the_saved_one_is_kept_and_tried_firs
     assert!(w.store.close_lane(&lane.name).unwrap());
     assert_eq!(
         w.saved_item(2)["claudeAiOauth"]["refreshToken"],
-        "test-refresh-2-1",
-        "nobody proved whose the newer one is"
-    );
-    w.http.answer(TOKEN_URL, 200, r#"{"access_token":"test-access-2-4","refresh_token":"test-refresh-2-4","expires_in":3600}"#);
-    w.http
-        .always(PROFILE_URL, "test-access-2-4", 200, &profile_body(2));
-    let read = w.store.usage_token(&id(2)).unwrap().unwrap();
-    assert_eq!(read.secret.expose(), "test-access-2-4");
-    assert_eq!(w.token_requests(), 1, "only the newer one is renewed");
-    assert_eq!(
-        w.saved_item(2)["claudeAiOauth"]["refreshToken"],
-        "test-refresh-2-4"
+        "test-refresh-2-3"
     );
 }
 

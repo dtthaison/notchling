@@ -277,12 +277,7 @@ fn the_main_logins_token_is_never_renewed() {
     w.answers_profile(1);
     w.store.sync().unwrap();
     assert_eq!(
-        w.store
-            .usage_token(&id(1))
-            .unwrap()
-            .unwrap()
-            .secret
-            .expose(),
+        w.store.usage_token(&id(1)).unwrap().unwrap().expose(),
         "test-access-1-1"
     );
     w.clock.store(LATER, std::sync::atomic::Ordering::SeqCst);
@@ -329,12 +324,7 @@ fn a_saved_login_live_nowhere_is_renewed_and_a_refusal_marks_it() {
         r#"{"access_token":"test-access-2-2","refresh_token":"test-refresh-2-2","expires_in":3600}"#,
     );
     assert_eq!(
-        w.store
-            .usage_token(&id(2))
-            .unwrap()
-            .unwrap()
-            .secret
-            .expose(),
+        w.store.usage_token(&id(2)).unwrap().unwrap().expose(),
         "test-access-2-2"
     );
     let slot = w.saved_item(2);

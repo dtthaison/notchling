@@ -1,5 +1,4 @@
 use super::profile::{access_token, is_expired};
-use super::proof::{refresh_token, Lives};
 use super::{err, AccountError, ClaudeAccount, ClaudeAccounts, State, SAVED_SERVICE};
 use crate::accounts::http::{HttpRequest, CLIENT_ID, TOKEN_URL};
 use crate::accounts::keychain::KeychainError;
@@ -16,30 +15,8 @@ pub enum Renewal {
     Live,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UsageToken {
-    pub secret: Secret,
-    pub in_seat: bool,
-}
-
-impl UsageToken {
-    pub(super) fn in_seat(secret: Secret) -> UsageToken {
-        UsageToken {
-            secret,
-            in_seat: true,
-        }
-    }
-
-    fn saved(secret: Secret) -> UsageToken {
-        UsageToken {
-            secret,
-            in_seat: false,
-        }
-    }
-}
-
 impl ClaudeAccounts {
-    pub fn usage_token(&self, id: &str) -> Result<Option<UsageToken>, AccountError> {
+    pub fn usage_token(&self, id: &str) -> Result<Option<Secret>, AccountError> {
         let mut state = self.lock();
         let mut list = self.saved_list();
         let token = self.token_locked(&mut state, &mut list, id)?;
@@ -69,27 +46,22 @@ impl ClaudeAccounts {
         state: &mut State,
         list: &mut [ClaudeAccount],
         id: &str,
-    ) -> Result<Option<UsageToken>, AccountError> {
+    ) -> Result<Option<Secret>, AccountError> {
         let now = self.now();
         let usable = |oauth: Option<Login>| {
             oauth
                 .filter(|o| !is_expired(o, now))
                 .as_ref()
                 .and_then(access_token)
-                .map(UsageToken::in_seat)
         };
-        let lane = self.env.lanes.lane_for_account(id);
         if state.active.as_deref() == Some(id) {
             let live = self
                 .env
                 .keys
                 .read_json(super::LIVE_SERVICE, &self.env.keys.user)?;
-            let token = usable(live.and_then(|l| l.object("claudeAiOauth")));
-            if token.is_some() || lane.is_none() {
-                return Ok(token);
-            }
+            return Ok(usable(live.and_then(|l| l.object("claudeAiOauth"))));
         }
-        if let Some(lane) = lane {
+        if let Some(lane) = self.env.lanes.lane_for_account(id) {
             return Ok(usable(self.env.lanes.login(&self.env.keys, &lane)?));
         }
         let saved = match self.env.keys.read_json(SAVED_SERVICE, id) {
@@ -107,19 +79,10 @@ impl ClaudeAccounts {
         let Some(oauth) = saved.object("claudeAiOauth") else {
             return Ok(None);
         };
-        if self.is_others(state, id, &oauth) {
-            if let Some(entry) = list.iter_mut().find(|a| a.id == id) {
-                entry.needs_login = true;
-            }
-            return Ok(None);
-        }
         if !is_expired(&oauth, now) {
-            return Ok(access_token(&oauth).map(UsageToken::saved));
+            return Ok(access_token(&oauth));
         }
-        let renewal = match self.renew_aside(state, list, id, &oauth)? {
-            Some(renewal) => renewal,
-            None => self.renew_saved(state, id, saved)?,
-        };
+        let renewal = self.renew_saved(state, id, saved)?;
         match renewal {
             Renewal::Renewed => {
                 self.push_login(id, LoginAction::RenewedSaved, DoneOrFailed::Done);
@@ -143,8 +106,7 @@ impl ClaudeAccounts {
             .saved_login(id)?
             .and_then(|s| s.object("claudeAiOauth"))
             .as_ref()
-            .and_then(access_token)
-            .map(UsageToken::saved))
+            .and_then(access_token))
     }
 
     pub(super) fn live_somewhere(&self, state: &State, id: &str) -> bool {
@@ -155,42 +117,36 @@ impl ClaudeAccounts {
 
     fn renew_saved(
         &self,
-        state: &mut State,
+        state: &State,
         id: &str,
         mut saved: Login,
     ) -> Result<Renewal, AccountError> {
-        let Some(oauth) = saved.object("claudeAiOauth") else {
+        if self.live_somewhere(state, id) {
+            return Ok(Renewal::Live);
+        }
+        let Some(mut oauth) = saved.object("claudeAiOauth") else {
             return Ok(Renewal::Failed);
         };
-        match self.lives(state, id, &oauth)? {
-            Lives::Nowhere => {}
-            Lives::InAPlace => return Ok(Renewal::Live),
-            Lives::NotKnown => return Ok(Renewal::Failed),
-        }
-        let oauth = match self.renewed(oauth) {
-            Ok(fresh) => fresh,
-            Err(renewal) => return Ok(renewal),
+        let Some(refresh) = oauth.str("refreshToken").map(Secret::new) else {
+            return Ok(Renewal::Failed);
         };
-        saved.0.insert("claudeAiOauth".into(), oauth.into_value());
-        let text = serde_json::to_string(&saved.0).map_err(|e| err(e.to_string()))?;
-        self.env.keys.write(SAVED_SERVICE, id, &text)?;
-        Ok(Renewal::Renewed)
-    }
-
-    pub(super) fn renewed(&self, mut oauth: Login) -> Result<Login, Renewal> {
-        let refresh = refresh_token(&oauth)
-            .map(Secret::new)
-            .ok_or(Renewal::Failed)?;
         let scopes: Option<Vec<String>> = oauth.get("scopes").and_then(Value::as_array).map(|a| {
             a.iter()
                 .filter_map(Value::as_str)
                 .map(String::from)
                 .collect()
         });
-        for (key, value) in refresh_request(self, &refresh, scopes.as_deref())? {
+        let fresh = match refresh_request(self, &refresh, scopes.as_deref()) {
+            Ok(fresh) => fresh,
+            Err(renewal) => return Ok(renewal),
+        };
+        for (key, value) in fresh {
             oauth.0.insert(key, value);
         }
-        Ok(oauth)
+        saved.0.insert("claudeAiOauth".into(), oauth.into_value());
+        let text = serde_json::to_string(&saved.0).map_err(|e| err(e.to_string()))?;
+        self.env.keys.write(SAVED_SERVICE, id, &text)?;
+        Ok(Renewal::Renewed)
     }
 }
 

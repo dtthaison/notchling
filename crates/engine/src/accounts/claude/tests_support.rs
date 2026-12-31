@@ -93,6 +93,32 @@ pub fn profile_body(n: u8) -> String {
     .to_string()
 }
 
+fn store_over(
+    tmp: &TempDir,
+    runner: Arc<dyn crate::accounts::keychain::SecurityRunner>,
+    http: &Arc<ScriptedHttp>,
+    clock: &Arc<AtomicI64>,
+    sink: &Arc<MemorySink>,
+) -> ClaudeAccounts {
+    let now = clock.clone();
+    let keys = Keys {
+        runner,
+        user: "me".into(),
+    };
+    ClaudeAccounts::new(ClaudeEnv {
+        undo_keys: keys.clone(),
+        keys,
+        http: http.clone(),
+        now_ms: Arc::new(move || now.load(Ordering::SeqCst)),
+        config_file: tmp.path("home/.claude.json"),
+        data_dir: tmp.path("data"),
+        list_file: tmp.path("data/daemon/accounts.json"),
+        lanes: LaneStore::new(&tmp.path("home"), &tmp.path("data")),
+        events: sink.clone(),
+        history: Arc::new(SinkHistory(sink.clone())),
+    })
+}
+
 impl World {
     pub fn new(tag: &str) -> World {
         World::over(tag, |chain| chain)
@@ -104,30 +130,10 @@ impl World {
     ) -> World {
         let tmp = TempDir::new(tag);
         let chain = Arc::new(MemoryKeychain::new());
-        let runner = wrap(chain.clone());
-        let undo_keys = Keys {
-            runner: runner.clone(),
-            user: "me".into(),
-        };
         let http = Arc::new(ScriptedHttp::new());
         let clock = Arc::new(AtomicI64::new(NOW));
-        let now = clock.clone();
         let sink = Arc::new(MemorySink::new());
-        let store = ClaudeAccounts::new(ClaudeEnv {
-            keys: Keys {
-                runner,
-                user: "me".into(),
-            },
-            undo_keys,
-            http: http.clone(),
-            now_ms: Arc::new(move || now.load(Ordering::SeqCst)),
-            config_file: tmp.path("home/.claude.json"),
-            data_dir: tmp.path("data"),
-            list_file: tmp.path("data/daemon/accounts.json"),
-            lanes: LaneStore::new(&tmp.path("home"), &tmp.path("data")),
-            events: sink.clone(),
-            history: Arc::new(SinkHistory(sink.clone())),
-        });
+        let store = store_over(&tmp, wrap(chain.clone()), &http, &clock, &sink);
         std::fs::create_dir_all(tmp.path("home/.claude")).ok();
         World {
             tmp,
@@ -137,6 +143,11 @@ impl World {
             store,
             sink,
         }
+    }
+
+    pub fn restarted(&self) -> ClaudeAccounts {
+        let chain = self.chain.clone();
+        store_over(&self.tmp, chain, &self.http, &self.clock, &self.sink)
     }
 
     pub fn signed_in(&self, n: u8, v: u8) {

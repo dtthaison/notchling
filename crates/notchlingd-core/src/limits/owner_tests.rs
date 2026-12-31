@@ -143,16 +143,18 @@ fn log_in_reads_the_place_it_runs_for_when_main_and_a_lane_hold_one_account() {
         Check::Good
     );
     source.recheck_logins();
-    assert_eq!(source.paused(ID2), None, "the lane's login still reads");
-    assert_eq!(source.usage_error(ID2), None);
+    assert!(source.paused(ID2).is_some(), "main still needs it");
 
     chain.put(&lane, "me", EXPIRED);
     chain.put(LIVE_SERVICE, "me", FRESH_TWO);
+    assert_eq!(source.read_login(ID2, &LoginSeat::Main), Check::Good);
+    assert_eq!(source.paused(ID2), None);
     assert_eq!(
         source.read_login(ID2, &LoginSeat::Lane("two".into())),
         Check::Expired
     );
-    assert_eq!(source.read_login(ID2, &LoginSeat::Main), Check::Good);
+    assert_eq!(source.paused(ID2), None, "main is the one that is read");
+    assert_eq!(source.usage_error(ID2), None);
 
     chain.put(&lane, "me", FRESH);
     http.always(USAGE_URL, "fresh-two", 401, "{}");

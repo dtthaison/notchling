@@ -136,7 +136,7 @@ fn a_lane_that_now_holds_another_accounts_working_login_is_left_alone() {
 #[test]
 fn a_login_that_works_again_clears_the_signed_out_mark() {
     let w = world("again-worked");
-    let (lane, service) = lane_of(&w, 2);
+    let (_, service) = lane_of(&w, 2);
     let mut list = w.store.saved_list();
     for account in &mut list {
         account.needs_login = account.id == id(2);
@@ -147,18 +147,11 @@ fn a_login_that_works_again_clears_the_signed_out_mark() {
         "me",
         &json!({"claudeAiOauth": oauth(2, 5, LATER)}).to_string(),
     );
-    w.answers_profile(2);
-    assert_eq!(
-        w.store.seat_login(&id(2), &lane_seat(2)).unwrap(),
-        SeatLogin::Own
-    );
+    let (saved, listed) = (w.saved_item(2), w.store.saved_list().len());
+    w.store.login_works(&id(2)).unwrap();
     assert!(w.store.saved_list().iter().all(|a| !a.needs_login));
-    assert_eq!(
-        w.saved_item(2)["claudeAiOauth"]["accessToken"],
-        "test-access-2-5",
-        "the lane's renewed login is copied back to {}",
-        lane.name
-    );
+    assert_eq!(w.store.saved_list().len(), listed);
+    assert_eq!(w.saved_item(2), saved, "a check writes no login");
 }
 
 #[test]
@@ -177,8 +170,9 @@ fn another_accounts_login_in_the_lane_is_not_this_accounts() {
     );
     w.answers_profile(3);
     let two = w.saved_item(2);
+    let token = w.store.seat_token(&id(2), &lane_seat(2)).unwrap().unwrap();
     assert_eq!(
-        w.store.seat_login(&id(2), &lane_seat(2)).unwrap(),
+        w.store.whose(&id(2), &token),
         SeatLogin::Other {
             got: email(3),
             wanted: email(2),
@@ -190,27 +184,18 @@ fn another_accounts_login_in_the_lane_is_not_this_accounts() {
 }
 
 #[test]
-fn a_seat_with_no_usable_login_no_answer_or_no_lane_is_never_good() {
+fn a_seat_with_no_usable_login_or_no_lane_has_no_token() {
     let w = world("seat-none");
-    assert_eq!(
-        w.store.seat_login(&id(2), &lane_seat(2)).unwrap(),
-        SeatLogin::Moved
-    );
+    let token = || w.store.seat_token(&id(2), &lane_seat(2)).unwrap();
+    assert_eq!(token(), None, "no lane");
     let (_, service) = lane_of(&w, 2);
-    assert_eq!(
-        w.store.seat_login(&id(2), &lane_seat(2)).unwrap(),
-        SeatLogin::SignedOut
-    );
+    assert_eq!(token(), None, "expired");
     w.chain.put(
         &service,
         "me",
         &json!({"claudeAiOauth": oauth(2, 5, LATER)}).to_string(),
     );
-    w.http.answer(PROFILE_URL, 503, "");
-    assert_eq!(
-        w.store.seat_login(&id(2), &lane_seat(2)).unwrap(),
-        SeatLogin::Unknown
-    );
+    assert_eq!(token().unwrap().expose(), "test-access-2-5");
 }
 
 #[test]
@@ -227,11 +212,7 @@ fn a_main_login_claude_code_lost_is_signed_out_and_gets_the_new_login() {
         w.store.sync().unwrap();
         assert_eq!(w.store.snapshot().active, None);
         w.answers_profile(1);
-        w.answers_profile(1);
-        assert_eq!(
-            w.store.seat_login(&id(1), &LoginSeat::Main).unwrap(),
-            SeatLogin::SignedOut
-        );
+        assert_eq!(w.store.seat_token(&id(1), &LoginSeat::Main).unwrap(), None);
         w.store
             .sign_in_again(&id(1), &LoginSeat::Main, &fresh(1, 9))
             .unwrap();
@@ -239,10 +220,7 @@ fn a_main_login_claude_code_lost_is_signed_out_and_gets_the_new_login() {
         assert_eq!(live["claudeAiOauth"]["accessToken"], "test-access-1-9");
         assert_eq!(live["mcpOAuth"], json!({"m": 2}));
         assert_eq!(w.store.snapshot().active, Some(id(1)));
-        assert_eq!(
-            w.store.seat_login(&id(1), &LoginSeat::Main).unwrap(),
-            SeatLogin::Own
-        );
+        assert!(w.store.main_holds(&id(1)));
     }
     assert_eq!(switched(&w.sink).len(), before);
 }
@@ -340,24 +318,28 @@ fn a_lane_that_closed_while_its_page_waited_writes_no_other_place() {
 }
 
 #[test]
-fn an_account_in_both_places_is_read_from_the_one_whose_login_works() {
+fn an_account_in_both_places_is_read_from_main_and_a_place_by_its_own_name() {
     let w = world("both-read");
     let (_, service) = in_main_and_lane(&w);
-    let read = || w.store.usage_token(&id(2)).unwrap().unwrap();
-    assert_eq!(read().secret.expose(), "test-access-2-5", "main's");
+    let read = || {
+        let token = w.store.usage_token(&id(2)).unwrap();
+        token.map(|token| token.expose().to_string())
+    };
+    assert_eq!(read().as_deref(), Some("test-access-2-5"));
     w.chain.put(
         LIVE_SERVICE,
         "me",
         &json!({"claudeAiOauth": oauth(2, 5, NOW - 1)}).to_string(),
     );
-    assert_eq!(w.store.usage_token(&id(2)).unwrap(), None);
     w.chain.put(
         &service,
         "me",
         &json!({"claudeAiOauth": oauth(2, 9, LATER)}).to_string(),
     );
-    assert_eq!(read().secret.expose(), "test-access-2-9", "the lane's");
+    assert_eq!(read(), None, "a working lane hides no expired main login");
     assert_eq!(w.store.seat_token(&id(2), &LoginSeat::Main).unwrap(), None);
+    let lanes = w.store.seat_token(&id(2), &lane_seat(2)).unwrap().unwrap();
+    assert_eq!(lanes.expose(), "test-access-2-9");
     assert_eq!(w.token_requests(), 0);
 }
 
@@ -376,6 +358,9 @@ fn whose_a_token_is_gets_asked_once_and_no_answer_is_asked_again() {
     assert_eq!(w.store.whose(&id(2), &token), other);
     assert_eq!(w.store.whose(&id(3), &token), SeatLogin::Own);
     assert_eq!(w.http.seen().len(), asked + 1);
+    w.http.answer(PROFILE_URL, 401, "{}");
+    let refused = Secret::new("test-access-3-8");
+    assert_eq!(w.store.whose(&id(3), &refused), SeatLogin::Refused);
 }
 
 #[test]
@@ -425,8 +410,6 @@ fn a_run_for_one_lane_never_writes_the_lane_its_account_moved_to() {
         .unwrap();
     assert_eq!(services.map(|service| item(&w, &service)), before);
     assert_eq!(refresh_token(&w.saved_item(2)), "test-refresh-2-9");
-    assert_eq!(
-        w.store.seat_login(&id(2), &LoginSeat::Lane(first.name)),
-        Ok(SeatLogin::Moved)
-    );
+    let moved = LoginSeat::Lane(first.name);
+    assert_eq!(w.store.seat_token(&id(2), &moved), Ok(None));
 }
