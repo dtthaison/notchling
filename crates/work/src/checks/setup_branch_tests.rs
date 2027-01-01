@@ -383,3 +383,18 @@ fn a_job_that_left_its_setup_is_alone_until_another_claims_it() {
     assert_eq!(kept.get(P, PIN).unwrap().state, JobState::Unfilled);
     assert_eq!(kept.get(P, POLICY), None);
 }
+
+#[test]
+fn put_off_work_lands_with_the_later_pull_that_holds_it() {
+    let mut later = row(POLICY, "filled", 2, &[FMT]);
+    later.builder.as_mut().unwrap().pull = Some(78);
+    let kept = store("landed-later", &[on_pull(FMT, "filled", 77), later]);
+    kept.decline(P, job(FMT).unwrap(), 9).unwrap();
+    let landed = kept
+        .landed(&|_| true, &[(78, "elsewhere".to_string())], 10)
+        .unwrap();
+    assert_eq!(landed.len(), 2);
+    assert!(states(&kept)
+        .iter()
+        .all(|(_, state)| *state == JobState::Landed));
+}

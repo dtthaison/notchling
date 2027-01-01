@@ -852,7 +852,7 @@ impl Jobs {
         for row in rows.values_mut().filter(|row| waits(row)) {
             let on_it = || {
                 let on = |(project, held, _): &&(String, Held, u64)| {
-                    ready(row) && *project == row.project && row.is(held)
+                    *project == row.project && row.is(held)
                 };
                 under.iter().find(on).map(|(_, _, number)| *number)
             };
