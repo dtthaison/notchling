@@ -1,10 +1,9 @@
 use super::*;
-use crate::delegate::choice::Seen;
+use crate::delegate::choice::{Closed, Seen};
 use crate::delegate::pool::{Asker, Ranking};
 use crate::delegate::real;
 
 const CLAIM: &str = "claim";
-const CODE: &str = "code";
 const READ: &str = "read";
 
 pub struct Claim<'a> {
@@ -19,9 +18,9 @@ pub struct Claim<'a> {
 
 impl Claim<'_> {
     fn role(&self) -> &str {
-        match self.role {
+        match self.role.filter(|role| !role.is_empty()) {
+            Some(role) if !self.write || writes(role) => role,
             _ if self.write => CODE,
-            Some(role) if !role.is_empty() => role,
             _ => READ,
         }
     }
@@ -61,6 +60,17 @@ impl Claim<'_> {
         asker: Asker<'_>,
         now: f64,
     ) -> Ranking {
+        self.rank_on(None, tool, accounts, asker, now)
+    }
+
+    pub fn rank_on(
+        &self,
+        only: Option<&str>,
+        tool: Tool,
+        accounts: &[PoolAccount],
+        asker: Asker<'_>,
+        now: f64,
+    ) -> Ranking {
         let mut deps = real::deps_to_choose(self.catalog_file);
         deps.caller_tool = self.chat;
         let roles = Roles::load(deps.catalog_file.as_deref());
@@ -81,6 +91,12 @@ impl Claim<'_> {
         let role = self.role();
         let claimed = Some((tool, asker.model, CLAIM));
         let mut table = Table::with(role, &roles, &deps, &mut lives, now, claimed);
+        for (place, (of, account)) in table.places.iter_mut().zip(&table.accounts) {
+            let id = account.as_ref().map(|account| account.id.as_str());
+            if *of == tool && only.is_some() && id != only {
+                place.closed = Some(Closed::Off);
+            }
+        }
         let base = Job {
             role: role.to_string(),
             special: special(role),

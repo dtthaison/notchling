@@ -195,6 +195,22 @@ pub mod words {
             crate::format(Text(0xa2f593be), &[Arg::Str(since)])
         }
 
+        pub fn choice_bot_no_room(account: &str) -> String {
+            crate::format(Text(0xb55be252), &[Arg::Str(account)])
+        }
+
+        pub const CHOICE_BOT_NO_ROOM_ASK: Text = Text(0x2a82cafa);
+
+        pub fn choice_bot_no_room_ask() -> &'static str {
+            CHOICE_BOT_NO_ROOM_ASK.get()
+        }
+
+        pub const CHOICE_BUSY_ASK: Text = Text(0xfc4d9c14);
+
+        pub fn choice_busy_ask() -> &'static str {
+            CHOICE_BUSY_ASK.get()
+        }
+
         pub fn choice_waiting_since_wrong(given: &str) -> String {
             crate::format(Text(0x182db517), &[Arg::Str(given)])
         }
@@ -271,6 +287,9 @@ pub(super) const MODULE: Module = Module {
         ("delegate-choice-waiting-since", Body::Parts(&[Part::Lit("when you ask again for this job, add --waiting-since "), Part::Str(0)])),
         ("delegate-choice-waiting-since-urgent", Body::Parts(&[Part::Lit("when you ask again for this job, add --waiting-since "), Part::Str(0), Part::Lit("; from "), Part::Str(1), Part::Lit(" on it counts as urgent by itself")])),
         ("delegate-choice-claim-waiting-since", Body::Parts(&[Part::Lit("When you ask again for this job, add --waiting-since "), Part::Str(0), Part::Lit(".")])),
+        ("delegate-choice-bot-no-room", Body::Parts(&[Part::Str(0), Part::Lit(" has no room for a bot now: it hit a limit, what is left is kept for your own chat, reviews and images, a running job has to end first, or its use isn't known.")])),
+        ("delegate-choice-bot-no-room-ask", Body::Plain("Run the job again later.")),
+        ("delegate-choice-busy-ask", Body::Plain("Run the job again when a running job ends.")),
         ("delegate-choice-waiting-since-wrong", Body::Parts(&[Part::Lit("--waiting-since takes the number a refusal named, not \""), Part::Str(0), Part::Lit("\"")])),
         ("delegate-choice-wait-job", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now; try again when a running job ends")])),
         ("delegate-choice-no-second", Body::Parts(&[Part::Lit("no second model for "), Part::Str(0), Part::Lit(" has room")])),

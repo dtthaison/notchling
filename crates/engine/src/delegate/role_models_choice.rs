@@ -23,6 +23,7 @@ pub const NEW_CHOICE: &str = "new";
 const REVIEW: &str = "review";
 const IMAGE: &str = "image";
 const WRITE: &str = "write";
+const CODE: &str = "code";
 
 pub fn new_choice_is_on() -> bool {
     std::env::var(SWITCH).is_ok_and(|value| value.trim() == NEW_CHOICE)
@@ -89,10 +90,14 @@ fn needs_of(role: &str) -> Vec<String> {
     vec![need.to_string()]
 }
 
+fn writes(role: &str) -> bool {
+    needs_of(role).iter().any(|need| need == WRITE)
+}
+
 pub(super) fn told(role: &str, ask: &Ask) -> String {
     let role = role.to_lowercase();
     let mut told = String::new();
-    if !needs_of(&role).iter().any(|need| need == WRITE) {
+    if role != CODE {
         told = format!(" --for {role}");
     }
     if ask.urgent {
@@ -301,3 +306,7 @@ mod table_tests;
 #[cfg(test)]
 #[path = "role_models_choice_log_tests.rs"]
 mod log_tests;
+
+#[cfg(test)]
+#[path = "role_models_choice_start_tests.rs"]
+mod start_tests;

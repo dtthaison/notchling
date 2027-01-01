@@ -133,6 +133,8 @@ fn a_claim_refused_because_a_job_runs_names_the_time_too() {
     let since = json!(T0 as i64 + 60);
     assert_eq!(busy["refused"]["waitingSince"], since, "{busy}");
     let asks = busy["refused"]["ask"].as_str().unwrap();
+    assert!(asks.contains("when a running job ends"), "{asks}");
+    assert!(!asks.contains("reset"), "{asks}");
     assert!(asks.contains(&format!("--waiting-since {since}")), "{asks}");
 }
 
@@ -145,4 +147,22 @@ fn a_bot_refused_on_the_account_it_named_is_told_the_time_too() {
     assert_eq!(refused["refused"]["code"], "limit_reached", "{refused}");
     let since = json!(T0 as i64);
     assert_eq!(refused["refused"]["waitingSince"], since, "{refused}");
+}
+
+#[test]
+fn a_bot_is_told_its_percents_only_by_the_choice_that_has_them() {
+    let s = setup("choice-bot-words", vec![lane("b")], &["b"]);
+    *s.fake.session_of_b.lock().unwrap() = 84.0;
+    let said = |args: Value, key: &str| {
+        let reply = s.account(args, T0);
+        reply["refused"][key].as_str().unwrap().to_string()
+    };
+    let by_rule = json!({"account": "b", "bot": true, "choice": "new"});
+    let message = said(by_rule.clone(), "message");
+    assert!(!message.contains('%'), "{message}");
+    assert!(message.contains("kept for your own chat"), "{message}");
+    assert!(!said(by_rule, "ask").contains("reset"));
+    let before = json!({"account": "b", "bot": true});
+    assert!(said(before.clone(), "message").contains("bots stop at 60%"));
+    assert!(said(before, "ask").contains("first reset"));
 }

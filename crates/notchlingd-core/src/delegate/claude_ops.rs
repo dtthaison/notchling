@@ -695,7 +695,10 @@ impl ClaudeDelegate {
             Ok(Choice::On(picked)) => picked,
             Ok(Choice::Refused(refusal)) => {
                 let refusal = names.refusal(refusal);
-                let mut ask = refusal.ask();
+                let (message, mut ask) = match by_rule {
+                    true => (refusal.message_by_choice(), refusal.ask_by_choice()),
+                    false => (refusal.message(), refusal.ask()),
+                };
                 let asks_again = matches!(
                     refusal,
                     Refusal::AllOut { .. } | Refusal::Busy { .. } | Refusal::NoRoomForBots(_)
@@ -707,7 +710,7 @@ impl ClaudeDelegate {
                     let told = words::choice_claim_waiting_since(&since.to_string());
                     ask = format!("{ask} {told}");
                 }
-                let mut reply = refused(refusal.code(), &refusal.message(), &ask, None);
+                let mut reply = refused(refusal.code(), &message, &ask, None);
                 if let Refusal::AllOut {
                     earliest: Some(at), ..
                 } = refusal

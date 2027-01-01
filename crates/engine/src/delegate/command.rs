@@ -174,27 +174,11 @@ pub fn run_with(
         outcome.reason = reason.clone();
         return finish(&outcome, parsed.json, out);
     }
-    let described = options.map.then(|| options.clone());
-    if options.map {
-        let built = map::build(
-            &options,
-            deps.catalog_file.as_deref().and_then(Path::parent),
-            now_secs() as u64,
-        );
-        options.prompt.push_str(&built.text);
-        if let Some(path) = &built.saved {
-            let _ = writeln!(
-                err,
-                "{}",
-                crate::words::delegate::map_saved(&path.to_string_lossy())
-            );
-        }
-    }
     let recorder = ctx.record.as_ref().map(|to| {
         let mut record = Delegation::new(
             to.parent_session,
             to.parent_cwd,
-            described.as_ref().unwrap_or(&options),
+            &options,
             now_secs(),
             to.pid,
         );
@@ -210,6 +194,21 @@ pub fn run_with(
         Arc::new(Recorder::start(to.dir, record, now_secs()))
     });
     drop(turn);
+    if options.map {
+        let built = map::build(
+            &options,
+            deps.catalog_file.as_deref().and_then(Path::parent),
+            now_secs() as u64,
+        );
+        options.prompt.push_str(&built.text);
+        if let Some(path) = &built.saved {
+            let _ = writeln!(
+                err,
+                "{}",
+                crate::words::delegate::map_saved(&path.to_string_lossy())
+            );
+        }
+    }
     deps.recorder = recorder.clone();
     let meter = |recorder| Arc::new(Meter::open(gauge, recorder, options.tool));
     deps.meter = recorder.clone().map(meter);

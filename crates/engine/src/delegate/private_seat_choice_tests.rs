@@ -238,3 +238,62 @@ fn a_start_is_let_through_when_the_logins_cannot_be_read_again() {
     rig.codex.push(FakeRun::ok(&[SAID, DONE]));
     assert_eq!(codex(&rig, &[], None)["reply"], "Looks fine.");
 }
+
+struct AtFirstWord {
+    look: Box<dyn Fn() -> (bool, usize)>,
+    seen: Option<(bool, usize)>,
+    said: Vec<u8>,
+}
+
+impl std::io::Write for AtFirstWord {
+    fn write(&mut self, words: &[u8]) -> std::io::Result<usize> {
+        if self.seen.is_none() {
+            self.seen = Some((self.look)());
+        }
+        self.said.extend_from_slice(words);
+        Ok(words.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_job_makes_its_map_after_it_is_counted_and_lets_the_next_one_choose() {
+    let rig = rig_with(vec![login("in-use", 10.0, 0)], Vec::new());
+    std::fs::write(rig.folder.join("parser.rs"), "fn parser() {}").unwrap();
+    rig.codex.push(FakeRun::ok(&[SAID, DONE]));
+    let (lock, records) = (
+        rig.root.join("quota").join(CHOOSING),
+        rig.root.join("records"),
+    );
+    let counted = records.clone();
+    let look = move || {
+        let free = try_gate(&lock, Tool::Codex, true).is_ok();
+        (free, record::read_all(&counted).len())
+    };
+    let ctx = Context {
+        cwd: &rig.folder,
+        home: Some(&rig.root),
+        depth: None,
+        record: Some(RecordTo {
+            dir: &records,
+            parent_session: "parent-1",
+            parent_cwd: "work",
+            pid: std::process::id(),
+        }),
+    };
+    let mut err = AtFirstWord {
+        look: Box::new(look),
+        seen: None,
+        said: Vec::new(),
+    };
+    let args = ["codex", "--map", "--", "review", "parser.rs"].map(String::from);
+    run(&args, &ctx, rig.deps.clone(), &mut Vec::new(), &mut err);
+    let said = String::from_utf8(err.said).unwrap();
+    assert!(said.starts_with("Task map saved to "), "{said}");
+    assert_eq!(err.seen, Some((true, 1)), "{said}");
+    let kept = record::read_all(&records);
+    assert_eq!(kept[0].description, "review parser.rs");
+}

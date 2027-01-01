@@ -95,7 +95,7 @@ Write the prompt so the other agent needs nothing from this conversation: the go
 
 pub const OWN_CHOICE: &str = r#"## Which tool for a job
 
-Don't choose the tool or the account yourself, and keep no order of tools: run `'{binary}' delegate-models --for <role>` right before each job and take the line it prints as it stands: its model, its effort and, where it has them, `--account`, `--urgent` and `--waiting-since`. It knows the room every account has now.
+Don't choose the tool or the account yourself, and keep no order of tools: run `'{binary}' delegate-models --for <role>` right before each job and take the line it prints as it stands: its model, its effort and, where it has them, `--account`, `--for`, `--urgent` and `--waiting-since`. It knows the room every account has now.
 
 - `--written-by <tool>[:<model>]`: who wrote the code a review is for, so another model reviews it. Give the model when you know it: with the tool alone, every model of that tool counts as the writer and reviews only when no other tool has room in time.
 - `--urgent`: the job can't wait.

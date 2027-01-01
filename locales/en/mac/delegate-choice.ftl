@@ -105,8 +105,17 @@ delegate-choice-waiting-since = when you ask again for this job, add --waiting-s
 # The same when the job may use kept room later. --waiting-since is typed as it is; { $since } is the number that goes with it, like 1798000000; { $when } is a time of day, or a weekday and a time.
 delegate-choice-waiting-since-urgent = when you ask again for this job, add --waiting-since { $since }; from { $when } on it counts as urgent by itself
 
-# A sentence after "Wait for the first reset and run the job again." --waiting-since is typed as it is; { $since } is the number that goes with it, like 1798000000.
+# A sentence after one that says when to run the job again. --waiting-since is typed as it is; { $since } is the number that goes with it, like 1798000000.
 delegate-choice-claim-waiting-since = When you ask again for this job, add --waiting-since { $since }.
+
+# Refusal when a bot names a Claude account that has no room for its job. { $account } is the account's email.
+delegate-choice-bot-no-room = { $account } has no room for a bot now: it hit a limit, what is left is kept for your own chat, reviews and images, a running job has to end first, or its use isn't known.
+
+# Said with that refusal to the bot.
+delegate-choice-bot-no-room-ask = Run the job again later.
+
+# Said with the refusal, to an agent whose delegated Claude job was refused because every account with room already runs as many jobs as it takes.
+delegate-choice-busy-ask = Run the job again when a running job ends.
 
 # Said when the value of --waiting-since isn't a time. --waiting-since is typed as it is; { $given } is what was typed.
 delegate-choice-waiting-since-wrong = --waiting-since takes the number a refusal named, not "{ $given }"

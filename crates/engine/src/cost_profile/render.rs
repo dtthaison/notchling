@@ -118,7 +118,7 @@ fn delegation_bullet(profile: &Profile, avail: &Available, features: Features) -
         ""
     };
     if features.own_choice {
-        return format!("- Code and fixes: run `notchling delegate-models --for code` (or `--for fix`) and take what it names. It knows the live picks, the room each account has and Settings > Delegation, so don't choose a tool yourself. Pass the line as it stands, with its tool, model, effort and, where it has one, account, to `notchling delegate <tool> --write --folder <worktree> --timeout {DELEGATE_TIMEOUT_SECS} -- \"<brief>\"`, run in the background.{agy_note} Use a {BUILDER} only when delegation fails or is out of quota, and say so.\n");
+        return format!("- Code and fixes: run `notchling delegate-models --for code` (or `--for fix`) and take what it names. It knows the live picks, the room each account has and Settings > Delegation, so don't choose a tool yourself. Pass the line as it stands, with every flag it has, to `notchling delegate <tool> --write --folder <worktree> --timeout {DELEGATE_TIMEOUT_SECS} -- \"<brief>\"`, run in the background.{agy_note} Use a {BUILDER} only when delegation fails or is out of quota, and say so.\n");
     }
     let mut names: Vec<String> = order.iter().map(|t| tool_label(*t).to_string()).collect();
     names.push(format!("a {BUILDER}"));
@@ -128,7 +128,7 @@ fn delegation_bullet(profile: &Profile, avail: &Available, features: Features) -
 
 fn review_bullet(features: Features) -> &'static str {
     if features.own_choice {
-        "- Reviews: `notchling delegate-models --for review --written-by <tool>[:<model>]` names the tool, model and effort for a review by another model than the one that wrote the code: say who wrote it, with the model when you know it; hand the diff to `notchling delegate`. Once per branch, at the end; re-review only the fix diff. No review subagents; if delegation fails, use one notchling-reviewer.\n"
+        "- Reviews: `notchling delegate-models --for review --written-by <tool>[:<model>]` names the tool, model and effort for a review by another model than the one that wrote the code: say who wrote it, with the model when you know it; hand the diff to `notchling delegate` with every flag the line has. Once per branch, at the end; re-review only the fix diff. No review subagents; if delegation fails, use one notchling-reviewer.\n"
     } else {
         "- Reviews: `notchling delegate-models --for review` names the tool, model and effort; hand the diff to `notchling delegate`. Once per branch, at the end; re-review only the fix diff. No review subagents; if delegation fails, use one notchling-reviewer.\n"
     }

@@ -909,9 +909,9 @@ pub fn models_asked(
         return code;
     }
     let only_one = enabled_claude(deps).len() == 1;
-    let told = |tool: &str| match super::target::claims_account(tool) {
-        true if deps.new_choice => chosen::told(role, ask),
-        _ => String::new(),
+    let told = match deps.new_choice {
+        true => chosen::told(role, ask),
+        false => String::new(),
     };
     let mut lines: Vec<String> = found
         .picks
@@ -928,7 +928,7 @@ pub fn models_asked(
                 None => {
                     let account = account_in_line(&found, at, tool, (deps.new_choice, only_one));
                     let line = pick_line(tool, model, effort, account);
-                    format!("{line}{}", told(tool))
+                    format!("{line}{told}")
                 }
             },
         )

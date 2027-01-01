@@ -778,6 +778,18 @@ pub mod delegate {
         say("delegate-choice-waiting-since-urgent", &[Arg::Str(since), Arg::Str(when)])
     }
 
+    pub fn choice_bot_no_room(account: &str) -> String {
+        say("delegate-choice-bot-no-room", &[Arg::Str(account)])
+    }
+
+    pub fn choice_bot_no_room_ask() -> &'static str {
+        text("delegate-choice-bot-no-room-ask")
+    }
+
+    pub fn choice_busy_ask() -> &'static str {
+        text("delegate-choice-busy-ask")
+    }
+
     pub fn choice_waiting_since_wrong(given: &str) -> String {
         say("delegate-choice-waiting-since-wrong", &[Arg::Str(given)])
     }

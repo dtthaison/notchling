@@ -132,11 +132,12 @@ pub(super) fn refused_by_the_new_choice(
     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
     let mut rows = pool.accounts(options.tool, deadline);
     rows.iter().find(|row| row.id == own)?;
+    let one_at_a_time = !target::of(options.tool).takes_account();
     for row in &mut rows {
         if row.id == own {
             row.hits.clear();
         } else {
-            row.off = true;
+            row.off |= one_at_a_time;
         }
     }
     let others = target::TOOLS.iter().map(|target| target.tool());
@@ -152,7 +153,8 @@ pub(super) fn refused_by_the_new_choice(
         model: options.model.as_deref().unwrap_or_default(),
         caps: Caps::OWN,
     };
-    if claim.rank(options.tool, &rows, asker, now).best.is_some() {
+    let ranking = claim.rank_on(Some(&own), options.tool, &rows, asker, now);
+    if ranking.best.is_some() {
         return None;
     }
     let none = words::pool_none_has_room();
