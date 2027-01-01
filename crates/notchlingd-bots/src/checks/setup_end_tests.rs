@@ -489,13 +489,18 @@ fn a_waiting_job_you_start_by_hand_still_ends_the_setup() {
 
 #[test]
 fn a_job_left_waiting_on_its_own_card_makes_the_notice_count() {
-    let r = rig_of("end-asked", &FakeBuilder::new(0, Gate::open()), false);
+    let builder = FakeBuilder::new(0, Gate::closed());
+    let r = rig_of("end-asked", &builder, true);
     allow(&r, &[FMT, DENY]);
+    builder.gate.wait_entered(1);
+    r.acting.store(false, Ordering::SeqCst);
+    builder.gate.release();
+    r.wait_builder();
     r.checks
         .call(
             &agent_caller(),
             ops::CHECKS_UPGRADES_START,
-            &json!({"path": r.path(), "job": DENY}),
+            &json!({"path": r.path(), "job": FMT}),
         )
         .expect("its own card");
     r.acting.store(true, Ordering::SeqCst);

@@ -511,7 +511,6 @@ fn cleaning_up_an_attempt_keeps_the_branches_a_setup_stands_on() {
     let pushed = format!("refs/remotes/origin/{}", branches[1]);
     git(&s.r.project, &["update-ref", &pushed, &branches[1]]);
     for id in [first, second] {
-        s.says_pull(&[id], 77);
         s.answer(id, "not_now").expect("put off");
     }
     for branch in &branches {
@@ -530,7 +529,7 @@ fn a_leftover_that_a_setup_stands_on_is_not_undone() {
     s.run_one();
     let [first, _] = [&s.order[0], &s.order[1]];
     let queue = s.ops.upgrades.setup_queue.clone().unwrap();
-    let next = queue.claim_next(&s.r.path()).unwrap().unwrap();
+    let next = queue.claim_next(&s.r.path(), true).unwrap().unwrap();
     let kept = Some(s.branch(first));
     queue.put_back(&s.r.path(), &next.job, None, kept).unwrap();
     s.run_one();
@@ -543,7 +542,7 @@ fn a_branch_with_put_off_work_says_so_and_nothing_starts_from_it() {
     let s = set("branch-stale", &[PIN, POLICY]);
     s.run_all();
     let [first, second] = [&s.order[0], &s.order[1]];
-    s.says_pull(&[first, second], 77);
+    s.says_pull(&[first], 77);
     s.answer(first, "not_now").expect("put off");
     let start = t::settings::checks_upgrades_also_holds(&s.branch(second), "");
     let said = |text: &str| text.contains(start.split(':').next().unwrap());

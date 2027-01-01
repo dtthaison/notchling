@@ -184,6 +184,11 @@ fn a_setup_with_one_job_asked(tag: &str) -> (Rig, Arc<Named>, Receiver<String>) 
     let (runner, starts) = named();
     relink(&mut r, runner.clone(), Arc::new(GitWorktrees));
     allow(&r, &[FMT, POLICY]);
+    r.acting.store(true, Ordering::SeqCst);
+    r.checks.resume_setup_queues();
+    next_start(&starts, FMT);
+    runner.release(FMT, 1);
+    next_start(&starts, POLICY);
     r.checks
         .call(
             &agent_caller(),
@@ -191,9 +196,6 @@ fn a_setup_with_one_job_asked(tag: &str) -> (Rig, Arc<Named>, Receiver<String>) 
             &json!({"path": r.path(), "job": FMT}),
         )
         .expect("its own card");
-    r.acting.store(true, Ordering::SeqCst);
-    r.checks.resume_setup_queues();
-    next_start(&starts, POLICY);
     runner.release(POLICY, 0);
     wait(&r.checks);
     (r, runner, starts)

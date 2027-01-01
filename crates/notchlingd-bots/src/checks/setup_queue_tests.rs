@@ -317,7 +317,7 @@ fn a_row_this_process_claimed_is_no_leftover() {
     let queue = SetupQueue::new(&dir);
     let item = (FMT.to_string(), VERSION, "a".repeat(64));
     queue.enqueue("p", "c1", vec![item], 1).unwrap();
-    assert!(queue.claim_next("p").unwrap().is_some());
+    assert!(queue.claim_next("p", true).unwrap().is_some());
     assert!(queue.started_rows().unwrap().is_empty());
     assert_eq!(SetupQueue::new(&dir).started_rows().unwrap().len(), 1);
 }
@@ -474,7 +474,7 @@ fn a_row_whose_write_failed_gives_up_its_claim() {
         let queue = SetupQueue::new(&dir);
         let item = (FMT.to_string(), VERSION, "a".repeat(64));
         queue.enqueue("p", "c1", vec![item], 1).unwrap();
-        assert!(queue.claim_next("p").unwrap().is_some());
+        assert!(queue.claim_next("p", true).unwrap().is_some());
         let blocker = dir
             .join(super::setup_queue::FILE)
             .with_extension("json.tmp");
@@ -487,7 +487,7 @@ fn a_row_whose_write_failed_gives_up_its_claim() {
         assert_eq!(queue.started_rows().unwrap().len(), 1, "ended: {ended}");
         std::fs::remove_dir(&blocker).unwrap();
         queue.reset_to_pending("p", FMT).unwrap();
-        assert_eq!(queue.claim_next("p").unwrap().unwrap().job, FMT);
+        assert_eq!(queue.claim_next("p", true).unwrap().unwrap().job, FMT);
         queue.remove("p", FMT).unwrap();
         assert!(queue.waiting(None).unwrap().is_empty());
     }

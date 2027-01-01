@@ -46,14 +46,6 @@ impl Row {
         self.alone |= self.setup.take().is_some();
     }
 
-    pub(super) fn drop_pull(&mut self) {
-        if let Some(builder) = self.builder.as_mut() {
-            builder.pull = None;
-        }
-        self.pull_url = None;
-        self.changed_sets.clear();
-    }
-
     pub fn pull(&self) -> Option<u64> {
         self.builder.as_ref().and_then(|b| b.pull)
     }
@@ -174,7 +166,7 @@ pub(super) fn lost<'a>(
         others.any(|r| r.project == row.project && r.ready() && r.is(held))
     };
     let missing = |held: &Held| {
-        job(&held.job).is_some_and(|spec| item_state(spec, after) != ItemState::Present)
+        job(&held.job).is_some_and(|spec| item_state(spec, after) == ItemState::Missing)
     };
     let gone = row.holds().iter().filter(|h| missing(h) && still_ready(h));
     let jobs: Vec<&str> = gone.map(|held| held.job.as_str()).collect();

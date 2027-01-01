@@ -192,36 +192,86 @@ fn a_setup_starts_one_job_at_a_time() {
     }
 }
 
+fn on_pull(id: &str, state: &str, number: u64) -> Row {
+    let mut row = row(id, state, 1, &[]);
+    row.builder.as_mut().unwrap().pull = Some(number);
+    row.pull_url = Some(format!("pull/{number}"));
+    row
+}
+
+fn states(store: &Jobs) -> Vec<(String, JobState)> {
+    let rows = store.rows(None).into_iter();
+    rows.map(|r| (r.job, r.state)).collect()
+}
+
 #[test]
-fn not_now_clears_the_same_number_from_the_setup_only() {
-    let with = |id: &str, state: &str, number: u64, setup: Option<&str>| {
-        let mut row = row(id, state, 1, &[]);
-        row.builder.as_mut().unwrap().pull = Some(number);
-        row.pull_url = Some(format!("pull/{number}"));
-        row.setup = setup.map(str::to_string);
-        row
-    };
+fn not_now_puts_off_every_job_of_the_pull_and_keeps_its_number() {
+    let mut elsewhere = on_pull("d", "filled", 77);
+    elsewhere.project = "q".to_string();
     let kept = store(
         "closed-pull",
         &[
-            with(FMT, "filled", 77, Some(S)),
-            with(POLICY, "filled", 77, Some(S)),
-            with(PIN, "landed", 77, Some(S)),
-            with("a", "filled", 78, Some(S)),
-            with("b", "filled", 77, Some("another")),
-            with("c", "filled", 77, None),
+            on_pull(FMT, "filled", 77),
+            on_pull(POLICY, "filled", 77),
+            on_pull(PIN, "landed", 77),
+            on_pull("a", "filled", 78),
+            row("b", "filled", 1, &[]),
+            elsewhere,
+        ],
+    );
+    let before = kept.rows(None);
+    let (pressed, with_it) = kept.decline(P, job(FMT).unwrap(), 9).unwrap();
+    assert_eq!(
+        (pressed.job.as_str(), pressed.state),
+        (FMT, JobState::Declined)
+    );
+    assert_eq!(with_it, [POLICY]);
+    for (was, is) in before.iter().zip(kept.rows(None)) {
+        let put_off = [FMT, POLICY].contains(&is.job.as_str());
+        let want = if put_off {
+            JobState::Declined
+        } else {
+            was.state
+        };
+        assert_eq!(is.state, want, "{}", is.job);
+        assert_eq!((is.pull(), &is.pull_url), (was.pull(), &was.pull_url));
+    }
+    for id in [FMT, POLICY] {
+        let (_, with_it) = kept.decline(P, job(id).unwrap(), 10).unwrap();
+        assert!(with_it.is_empty(), "{id}: {with_it:?}");
+    }
+}
+
+#[test]
+fn a_pull_that_lands_after_not_now_lands_its_jobs() {
+    let kept = store(
+        "landed-anyway",
+        &[
+            on_pull(FMT, "filled", 77),
+            on_pull(POLICY, "filled", 77),
+            on_pull(PIN, "filled", 77),
         ],
     );
     kept.decline(P, job(FMT).unwrap(), 9).unwrap();
-    let pulls: Vec<(String, Option<u64>, bool)> = kept
-        .rows(None)
-        .into_iter()
-        .map(|r| (r.job.clone(), r.pull(), r.pull_url.is_some()))
-        .collect();
-    for (id, number, linked) in pulls {
-        let cleared = [FMT, POLICY].contains(&id.as_str());
-        assert_eq!((number.is_none(), !linked), (cleared, cleared), "{id}");
-    }
+    kept.ask(P, job(POLICY).unwrap(), ItemState::Missing, 10)
+        .unwrap();
+    let again = start(&kept, PIN, Some(S)).unwrap();
+    assert_eq!((again.pull(), again.pull_url), (None, None));
+    let by_head = kept.landed(&|_| true, &[(5, head(FMT))], 11).unwrap();
+    assert!(by_head.is_empty(), "{by_head:?}");
+    let landed = kept
+        .landed(&|_| true, &[(77, "elsewhere".to_string())], 12)
+        .unwrap();
+    assert_eq!(landed.len(), 2);
+    let want = [
+        (POLICY, JobState::Landed),
+        (FMT, JobState::Landed),
+        (PIN, JobState::Running),
+    ];
+    assert_eq!(
+        states(&kept),
+        want.map(|(id, state)| (id.to_string(), state))
+    );
 }
 
 fn ends(store: &Jobs, id: &str, files: &[(&str, &str)]) -> Row {
@@ -259,6 +309,29 @@ fn a_job_is_ready_only_while_the_work_under_it_is_still_there() {
     let kept = store("put-off", &[row(FMT, "declined", 1, &[]), running()]);
     let without = ends(&kept, POLICY, &[CARGO, BANS]);
     assert_eq!(without.state, JobState::Filled);
+}
+
+#[test]
+fn an_earlier_item_that_a_new_package_lacks_is_still_held() {
+    const PROPERTY: &str = "rust.proptest-for-parsers";
+    let files = [
+        ("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n"),
+        (
+            "crates/a/Cargo.toml",
+            "[package]\nname = \"a\"\n[dev-dependencies]\nproptest = \"1\"\n",
+        ),
+        ("crates/a/src/lib.rs", ""),
+        ("crates/b/Cargo.toml", "[package]\nname = \"b\"\n"),
+        ("crates/b/src/lib.rs", ""),
+        ("deny.toml", "[bans]\n"),
+    ];
+    let after = scan(P, &MemFiles::new(&files), &NoSpawn);
+    let earlier = item_state(job(PROPERTY).unwrap(), &after);
+    assert_eq!(earlier, ItemState::Partial);
+    let running = row(POLICY, "running", 2, &[PROPERTY]);
+    let kept = store("partial", &[row(PROPERTY, "filled", 1, &[]), running]);
+    let ended = ends(&kept, POLICY, &files);
+    assert_eq!(ended.state, JobState::Filled, "{:?}", ended.builder);
 }
 
 #[test]

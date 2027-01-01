@@ -1,4 +1,4 @@
-use super::setup_branch_tests::{set, Set, FMT, PIN, POLICY};
+use super::setup_branch_tests::{set, subject, Set, FMT, PIN, POLICY};
 use super::setup_queue_tests::{git, row};
 use super::setup_room_tests::sweep;
 use crate::checks_upgrades::pull::{git_changes, pull_card_id, Pulls};
@@ -359,27 +359,72 @@ fn a_second_pull_names_the_open_one_and_the_work_in_both() {
 }
 
 #[test]
-fn not_now_clears_a_closed_pull_from_every_job_it_held() {
-    let s = set("pull-closed", &[PIN, POLICY]);
+fn not_now_puts_off_every_job_of_a_closed_pull() {
+    for pressed in [0, 1] {
+        let s = set(&format!("pull-closed-{pressed}"), &[PIN, POLICY]);
+        s.run_all();
+        let forge = forge(&s);
+        let (id, other) = (&s.order[pressed], &s.order[1 - pressed]);
+        s.answer(id, "open").expect("opened");
+        let listed = crate::checks_upgrades_cli::text_for(&s.list());
+        let warned = t::settings::checks_upgrades_pull_put_off(2u64);
+        assert!(listed.lines().last().unwrap().contains(&warned), "{listed}");
+        let reply = s.answer(id, "not_now").expect("put off");
+        assert_eq!(reply["upgrade"]["job"], id.as_str());
+        assert_eq!(reply["alsoPutOff"], json!([other]));
+        let said = crate::checks_upgrades_cli::text_for(&reply);
+        let both = format!("{id}, {other}");
+        let words = t::settings::checks_upgrades_all_put_off(2u64, "77", &both);
+        assert!(said.lines().any(|line| line == words), "{said}");
+        for job in &s.order {
+            let left = row(&s.r, job);
+            assert_eq!(left.state, JobState::Declined, "{job}");
+            assert_eq!(left.pull(), Some(77), "{job}");
+            assert_eq!(left.pull_url.as_deref(), Some(URL), "{job}");
+        }
+        let reply = s.answer(other, "not_now").expect("put off already");
+        assert!(reply.get("alsoPutOff").is_none(), "{reply}");
+
+        s.answer(other, "start").expect("again");
+        sweep(&s.ops);
+        assert_eq!(s.commits(other), [subject(other)]);
+        assert_eq!(pull_of(&s, other), None);
+        let reply = s.answer(other, "open").expect("a new one");
+        assert_eq!(forge.sent.lock().unwrap().len(), 2);
+        let url = reply["upgrade"]["pullUrl"].as_str().unwrap().to_string();
+        assert!(url.ends_with("pull/78"), "{url}");
+        assert_eq!(row(&s.r, id).state, JobState::Declined);
+    }
+}
+
+#[test]
+fn a_pull_that_lands_after_not_now_still_lands_its_jobs() {
+    let s = set("pull-lands-late", &[PIN, POLICY]);
     s.run_all();
-    let forge = forge(&s);
-    let (first, last) = (&s.order[0], &s.order[1]);
-    s.answer(first, "open").expect("opened");
-    assert_eq!(pull_of(&s, first), Some(77));
-    s.answer(last, "not_now").expect("put off");
-    let left = row(&s.r, first);
-    assert_eq!(left.state, JobState::Filled);
-    assert_eq!(left.pull_url, None);
-    assert_eq!(pull_of(&s, first), None);
-    s.answer(last, "start").expect("again");
-    sweep(&s.ops);
-    let reply = s.answer(first, "open").expect("a new one");
-    assert_eq!(forge.sent.lock().unwrap().len(), 2);
-    assert!(reply["upgrade"]["pullUrl"]
-        .as_str()
-        .unwrap()
-        .ends_with("pull/78"));
-    assert_eq!(pull_of(&s, last), Some(78));
+    let _forge = forge(&s);
+    s.answer(&s.order[0], "open").expect("opened");
+    s.answer(&s.order[1], "not_now").expect("put off");
+    let member = (77, "fedcba9876543210".to_string());
+    let landed = Jobs::new(&s.r.data).landed(&|_| true, &[member], 9);
+    assert_eq!(landed.unwrap().len(), 2);
+    let setup = s.list()["setups"][0].clone();
+    for job in setup["jobs"].as_array().unwrap() {
+        assert_eq!(job["state"], "landed", "{setup}");
+    }
+}
+
+#[test]
+fn not_now_on_a_job_alone_says_nothing_of_others() {
+    let s = set("pull-put-off-one", &[PIN, POLICY]);
+    s.plan_fails(&s.order[1]);
+    s.run_all();
+    let _forge = forge(&s);
+    s.answer(&s.order[0], "open").expect("opened");
+    let listed = crate::checks_upgrades_cli::text_for(&s.list());
+    assert!(listed.contains("#77"), "{listed}");
+    assert!(!listed.contains("Not Now"), "{listed}");
+    let reply = s.answer(&s.order[0], "not_now").expect("put off");
+    assert!(reply.get("alsoPutOff").is_none(), "{reply}");
 }
 
 #[test]

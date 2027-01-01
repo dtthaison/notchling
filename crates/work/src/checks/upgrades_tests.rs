@@ -447,7 +447,7 @@ fn a_commit_that_was_not_read_waits_for_its_judgement() {
     store
         .finish("/p", deny, "b3", unread(), T0 + 3)
         .unwrap_or_else(|e| panic!("{e}"));
-    let row = store
+    let (row, _) = store
         .decline("/p", deny, T0 + 4)
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!((row.state, row.unread), (JobState::Declined, None));
@@ -510,11 +510,12 @@ fn a_filled_job_is_not_started_again_or_put_off() {
             T0 + 4,
         )
         .unwrap();
-    let declined = store.decline("/p", deny, T0 + 5).unwrap();
+    let (declined, with_it) = store.decline("/p", deny, T0 + 5).unwrap();
     assert_eq!(declined.state, JobState::Declined);
-    assert_eq!(declined.builder.unwrap().pull, None);
-    assert_eq!(declined.pull_url, None);
-    assert!(declined.changed_sets.is_empty());
+    assert_eq!(declined.pull(), Some(9));
+    assert_eq!(declined.pull_url.as_deref(), Some("link"));
+    assert_eq!(declined.changed_sets, ["full"]);
+    assert!(with_it.is_empty());
     let retry = store
         .start_with(
             "/p",
@@ -526,7 +527,8 @@ fn a_filled_job_is_not_started_again_or_put_off() {
         )
         .unwrap();
     assert_eq!(retry.state, JobState::Running);
-    assert_eq!(retry.pull_url, None);
+    assert_eq!((retry.pull(), retry.pull_url), (None, None));
+    assert!(retry.changed_sets.is_empty());
 }
 
 #[test]

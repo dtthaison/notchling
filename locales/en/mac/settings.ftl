@@ -2180,6 +2180,16 @@ settings-checks-upgrades-never-read = The builder's commit couldn't be read for 
 settings-checks-upgrades-pull-asked = Asked on an Inbox card to open the pull request: { $card }
 # A filled upgrade's line once its pull request is open. $number is the pull request number.
 settings-checks-upgrades-pull = Pull request #{ $number }
+# In notchling checks upgrades, after the number of a pull request that holds more than one job. $jobs is how many. Not Now is the answer that puts a job off.
+settings-checks-upgrades-pull-put-off = { $jobs ->
+    [one] Not Now puts off its { $jobs } job
+   *[other] Not Now puts off all { $jobs } of its jobs
+}
+# The reply to Not Now on a job whose pull request holds more jobs: one answer puts them all off. $number is the pull request number, $names lists the jobs, separated by commas.
+settings-checks-upgrades-all-put-off = { $jobs ->
+    [one] Pull request #{ $number } holds { $jobs } job, which is now put off: { $names }
+   *[other] Pull request #{ $number } holds { $jobs } jobs. All of them are now put off: { $names }
+}
 # Button on a filled upgrade job: open its pull request on GitHub through the project's bot.
 settings-checks-upgrades-open-pull = Open Pull Request
 

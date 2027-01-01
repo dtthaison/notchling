@@ -603,6 +603,8 @@ impl Jobs {
             row.error = None;
             row.unread = None;
             row.base = None;
+            row.pull_url = None;
+            row.changed_sets.clear();
             let builder = plan(row);
             let setup = row.setup.as_deref();
             behind = setup.is_some_and(|setup| at_work(others.values(), project, setup));
@@ -651,22 +653,27 @@ impl Jobs {
         self.write(&rows)
     }
 
-    pub fn decline(&self, project: &str, job: &Job, now_ms: i64) -> Result<Row, String> {
-        self.put_among(project, job, |row, others| {
+    pub fn decline(
+        &self,
+        project: &str,
+        job: &Job,
+        now_ms: i64,
+    ) -> Result<(Row, Vec<String>), String> {
+        let mut with_it = Vec::new();
+        let row = self.put_among(project, job, |row, others| {
             match row.state {
                 JobState::Asked | JobState::Failed | JobState::Unfilled | JobState::Declined => {}
                 JobState::Running => return Err(t::settings::checks_upgrades_busy().to_string()),
                 JobState::Filled if row.pull().is_some() => {
                     let on_it = |other: &&mut Row| {
-                        let same = other.project == row.project && other.setup == row.setup;
-                        let open = other.state == JobState::Filled && other.pull() == row.pull();
-                        row.setup.is_some() && same && open
+                        let same = other.project == row.project && other.pull() == row.pull();
+                        same && other.state == JobState::Filled
                     };
                     for other in others.values_mut().filter(on_it) {
-                        other.drop_pull();
+                        other.state = JobState::Declined;
                         other.updated_ms = now_ms;
+                        with_it.push(other.job.clone());
                     }
-                    row.drop_pull();
                 }
                 JobState::Filled | JobState::Landed => {
                     return Err(t::settings::checks_upgrades_not_declinable().to_string())
@@ -676,7 +683,8 @@ impl Jobs {
             row.unread = None;
             row.updated_ms = now_ms;
             Ok(())
-        })
+        })?;
+        Ok((row, with_it))
     }
 
     pub fn refuse(
@@ -822,14 +830,16 @@ impl Jobs {
         let _held = self.guard();
         let mut rows = self.load()?;
         let mut landed = Vec::new();
+        let ready = |row: &Row| row.state == JobState::Filled;
         let merged = |row: &Row| {
             let head = row.builder.as_ref()?.head.as_ref()?;
             let found = members.iter().find(|(n, h)| {
-                row.pull() == Some(*n) || (h.len() >= 7 && head.starts_with(h.as_str()))
+                let its_head = h.len() >= 7 && head.starts_with(h.as_str());
+                row.pull() == Some(*n) || (ready(row) && its_head)
             });
             found.map(|(number, _)| *number)
         };
-        let waits = |row: &Row| row.state == JobState::Filled && same_project(&row.project);
+        let waits = |row: &Row| row.state != JobState::Landed && same_project(&row.project);
         let under: Vec<(String, Held, u64)> = rows
             .values()
             .filter(|row| waits(row))
@@ -842,7 +852,7 @@ impl Jobs {
         for row in rows.values_mut().filter(|row| waits(row)) {
             let on_it = || {
                 let on = |(project, held, _): &&(String, Held, u64)| {
-                    *project == row.project && row.is(held)
+                    ready(row) && *project == row.project && row.is(held)
                 };
                 under.iter().find(on).map(|(_, _, number)| *number)
             };
@@ -852,6 +862,7 @@ impl Jobs {
             if let Some(builder) = row.builder.as_mut() {
                 builder.pull = Some(number);
             }
+            row.error = row.base.as_ref().and_then(Base::note);
             row.state = JobState::Landed;
             row.updated_ms = now_ms;
             landed.push(row.clone());

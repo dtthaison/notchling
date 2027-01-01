@@ -100,7 +100,7 @@ fn run_text(row: &Value) -> String {
     line.join("  ")
 }
 
-fn setup_text(setup: &Value) -> String {
+fn setup_text(setup: &Value, runs: &[Value]) -> String {
     let jobs = setup["jobs"]
         .as_array()
         .map(Vec::as_slice)
@@ -118,17 +118,43 @@ fn setup_text(setup: &Value) -> String {
         false => t::settings::checks_upgrades_setup_working(total, id, project, &ready),
     }];
     line.extend(setup["branch"].as_str().map(str::to_string));
-    let pull = setup["pull"].as_u64().map(|number| number.to_string());
-    line.extend(pull.map(|number| t::settings::checks_upgrades_pull(&number)));
+    if let Some(number) = setup["pull"].as_u64() {
+        line.push(t::settings::checks_upgrades_pull(&number.to_string()));
+        let on_it = |run: &&Value| {
+            let same = run["project"] == project && run["builder"]["pull"] == number;
+            same && run["state"] == "filled"
+        };
+        let held = runs.iter().filter(on_it).count() as u64;
+        line.extend((held > 1).then(|| t::settings::checks_upgrades_pull_put_off(held)));
+    }
     line.join("  ")
 }
 
+fn all_put_off(reply: &Value) -> Option<String> {
+    let with_it = reply["alsoPutOff"].as_array()?.iter();
+    let number = reply["upgrade"]["builder"]["pull"].as_u64()?.to_string();
+    let pressed = reply["upgrade"]["job"].as_str();
+    let jobs: Vec<&str> = pressed
+        .into_iter()
+        .chain(with_it.filter_map(Value::as_str))
+        .collect();
+    Some(t::settings::checks_upgrades_all_put_off(
+        jobs.len() as u64,
+        &number,
+        &jobs.join(", "),
+    ))
+}
+
 pub fn text_for(reply: &Value) -> String {
+    let runs = reply["runs"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     let setups: Vec<String> = reply["setups"]
         .as_array()
         .into_iter()
         .flatten()
-        .map(setup_text)
+        .map(|setup| setup_text(setup, runs))
         .collect();
     let with_setups = |mut lines: Vec<String>| {
         if !lines.is_empty() && !setups.is_empty() {
@@ -153,7 +179,6 @@ pub fn text_for(reply: &Value) -> String {
                 )
             })
             .collect();
-        let runs = reply["runs"].as_array().cloned().unwrap_or_default();
         if lines.is_empty() && runs.is_empty() && waiting.is_empty() {
             lines.push(t::settings::checks_upgrades_none().to_string());
         }
@@ -188,6 +213,7 @@ pub fn text_for(reply: &Value) -> String {
     if let Some(url) = reply["upgrade"]["pullUrl"].as_str() {
         lines.push(url.to_string());
     }
+    lines.extend(all_put_off(reply));
     match (reply["card"].as_str(), reply["files"].as_u64()) {
         (Some(card), Some(_)) => lines.push(t::settings::checks_upgrades_pull_asked(card)),
         (Some(card), None) => lines.push(t::settings::checks_upgrades_card(card)),

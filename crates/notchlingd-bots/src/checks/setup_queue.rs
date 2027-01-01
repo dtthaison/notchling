@@ -1,6 +1,6 @@
-use crate::checks_mistakes_build::{pick_of, TOOLS};
 use crate::checks_ops::ChecksOps;
 use crate::checks_upgrades::{job_taken, NoStart, Started};
+use crate::inbox_ops::for_card;
 use notchling_engine::consent::{
     AnswerOn, Consent, State as ConsentState, CHECKS_SETUP, KEEP_CLOSED_MS,
 };
@@ -105,10 +105,20 @@ pub(crate) struct Back {
     pub at_limit: bool,
 }
 
+#[derive(Default)]
+struct Marks {
+    claimed: BTreeSet<(String, String)>,
+    by_hand: BTreeSet<(String, String)>,
+}
+
 pub struct SetupQueue {
     path: PathBuf,
-    claimed: Mutex<BTreeSet<(String, String)>>,
+    marks: Mutex<Marks>,
     resumes: AtomicUsize,
+}
+
+fn mark_of(project: &str, job_id: &str) -> (String, String) {
+    (project.to_string(), job_id.to_string())
 }
 
 struct OnPanic<F: Fn()>(F);
@@ -125,13 +135,17 @@ impl SetupQueue {
     pub fn new(data_dir: &Path) -> SetupQueue {
         SetupQueue {
             path: data_dir.join(FILE),
-            claimed: Mutex::default(),
+            marks: Mutex::default(),
             resumes: AtomicUsize::new(0),
         }
     }
 
-    fn hold(&self) -> MutexGuard<'_, BTreeSet<(String, String)>> {
-        self.claimed.lock().unwrap_or_else(|e| e.into_inner())
+    fn hold(&self) -> MutexGuard<'_, Marks> {
+        self.marks.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn by_hand(&self, project: &str, job_id: &str) -> bool {
+        self.hold().by_hand.contains(&mark_of(project, job_id))
     }
 
     fn read(&self) -> Result<Vec<QueuedJob>, String> {
@@ -199,7 +213,7 @@ impl SetupQueue {
     }
 
     pub(crate) fn keep(&self, asked: QueuedJob) -> Result<QueuedJob, String> {
-        let _held = self.hold();
+        let mut marks = self.hold();
         let mut rows = self.read()?;
         let same = |r: &&mut QueuedJob| r.project == asked.project && r.job == asked.job;
         let kept = match rows.iter_mut().find(same) {
@@ -214,11 +228,12 @@ impl SetupQueue {
             }
         };
         self.write(&rows)?;
+        marks.by_hand.insert(mark_of(&kept.project, &kept.job));
         Ok(kept)
     }
 
-    pub fn claim_next(&self, project: &str) -> Result<Option<QueuedJob>, String> {
-        let mut claimed = self.hold();
+    pub fn claim_next(&self, project: &str, acting: bool) -> Result<Option<QueuedJob>, String> {
+        let mut marks = self.hold();
         let mut rows = self.read()?;
         if rows
             .iter()
@@ -226,16 +241,17 @@ impl SetupQueue {
         {
             return Ok(None);
         }
+        let may_start = |r: &QueuedJob| acting || marks.by_hand.contains(&mark_of(project, &r.job));
         let Some(pos) = rows
             .iter()
-            .position(|r| r.project == project && r.state == QueueState::Pending)
+            .position(|r| r.project == project && r.state == QueueState::Pending && may_start(r))
         else {
             return Ok(None);
         };
         rows[pos].state = QueueState::Started;
         let next = rows[pos].clone();
         self.write(&rows)?;
-        claimed.insert((next.project.clone(), next.job.clone()));
+        marks.claimed.insert(mark_of(project, &next.job));
         Ok(Some(next))
     }
 
@@ -254,8 +270,7 @@ impl SetupQueue {
     }
 
     fn give_up_claim(&self, project: &str, job_id: &str) {
-        self.hold()
-            .remove(&(project.to_string(), job_id.to_string()));
+        self.hold().claimed.remove(&mark_of(project, job_id));
     }
 
     pub fn reset_to_pending(&self, project: &str, job_id: &str) -> Result<(), String> {
@@ -278,8 +293,8 @@ impl SetupQueue {
     }
 
     pub(crate) fn give_back(&self, project: &str, job_id: &str, back: Back) -> Result<(), String> {
-        let mut claimed = self.hold();
-        claimed.remove(&(project.to_string(), job_id.to_string()));
+        let mut marks = self.hold();
+        marks.claimed.remove(&mark_of(project, job_id));
         let mut rows = self.read()?;
         if let Some(pos) = rows
             .iter()
@@ -302,8 +317,8 @@ impl SetupQueue {
     }
 
     pub fn take(&self, project: &str, job_id: &str) -> Result<Option<QueuedJob>, String> {
-        let mut claimed = self.hold();
-        claimed.remove(&(project.to_string(), job_id.to_string()));
+        let mut marks = self.hold();
+        marks.claimed.remove(&mark_of(project, job_id));
         let mut rows = self.read()?;
         let this = |r: &QueuedJob| r.project == project && r.job == job_id;
         let taken = rows.iter().find(|r| this(r)).cloned();
@@ -311,6 +326,7 @@ impl SetupQueue {
             rows.retain(|r| !this(r));
             self.write(&rows)?;
         }
+        marks.by_hand.remove(&mark_of(project, job_id));
         Ok(taken)
     }
 
@@ -319,12 +335,12 @@ impl SetupQueue {
     }
 
     pub fn started_rows(&self) -> Result<Vec<QueuedJob>, String> {
-        let claimed = self.hold();
+        let marks = self.hold();
         Ok(self
             .read()?
             .into_iter()
             .filter(|r| r.state == QueueState::Started)
-            .filter(|r| !claimed.contains(&(r.project.clone(), r.job.clone())))
+            .filter(|r| !marks.claimed.contains(&mark_of(&r.project, &r.job)))
             .collect())
     }
 
@@ -376,6 +392,11 @@ fn part_matches_row(part: &Value, row: &QueuedJob) -> bool {
 impl ChecksOps {
     pub(crate) fn acting_on(&self) -> bool {
         self.gate.link.get().is_some_and(|link| (link.acting)())
+    }
+
+    pub(crate) fn may_start(&self, project: &str, job_id: &str) -> bool {
+        let queue = self.upgrades.setup_queue.as_ref();
+        self.acting_on() || queue.is_some_and(|queue| queue.by_hand(project, job_id))
     }
 
     fn queued_consent(&self, row: &QueuedJob) -> Result<Option<Consent>, String> {
@@ -481,9 +502,6 @@ impl ChecksOps {
 
     pub(crate) fn pump_setup_queue(&self, project: &str) -> Vec<QueueOutcome> {
         let mut outcomes = Vec::new();
-        if !self.acting_on() {
-            return outcomes;
-        }
         let Some(queue) = self.upgrades.setup_queue.clone() else {
             return outcomes;
         };
@@ -499,15 +517,12 @@ impl ChecksOps {
         }
         let mut left = BTreeSet::new();
         loop {
-            if !self.acting_on() {
-                break;
-            }
             let rows = store.read(Some(project));
             let running = |rows: &Vec<Row>| rows.iter().any(|r| r.state == JobState::Running);
             if rows.as_ref().is_ok_and(running) {
                 break;
             }
-            let next = match queue.claim_next(project) {
+            let next = match queue.claim_next(project, self.acting_on()) {
                 Ok(Some(next)) => next,
                 _ => break,
             };
@@ -615,7 +630,7 @@ impl ChecksOps {
                 });
                 continue;
             }
-            if !self.acting_on() {
+            if !self.may_start(project, &next.job) {
                 let _ = queue.reset_to_pending(project, &next.job);
                 break;
             }
@@ -661,9 +676,11 @@ impl ChecksOps {
         tool: Option<&str>,
         (setup, leftover): (&str, Option<String>),
     ) -> Result<Started, ApiError> {
-        if tool.is_some_and(|tool| !TOOLS.contains(&tool)) {
-            let no = pick_of(&[], tool).err().unwrap_or_default();
-            return Err(ApiError::bad_request(no));
+        if let (Some(launcher), Some(_)) = (&self.mistakes.launcher, tool) {
+            let named = launcher.pick(tool);
+            let known = named.or_else(|_| launcher.pick_with_room(tool));
+            known
+                .map_err(|why| for_card(ApiError::bad_request(why), t::inbox::refused_no_tool()))?;
         }
         let taken = self.queue_behind(root, job, setup, |asked| {
             asked.tool = tool.map(str::to_string);
@@ -740,16 +757,10 @@ impl ChecksOps {
         for row in started {
             self.recover_started_row(queue, &row);
         }
-        if !self.acting_on() {
-            return;
-        }
         let Ok(projects) = queue.pending_projects() else {
             return;
         };
         for project in projects {
-            if !self.acting_on() {
-                break;
-            }
             let _ = self.pump_setup_queue(&project);
         }
     }

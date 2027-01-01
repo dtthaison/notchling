@@ -398,7 +398,7 @@ impl ChecksOps {
             "queuedMs": r.queued_ms,
             "state": "waiting",
         });
-        if !self.acting_on() {
+        if !self.may_start(&r.project, &r.job) {
             out["waitsFor"] = json!("sessions");
         }
         if let Some(why) = r.error {
@@ -444,6 +444,11 @@ impl ChecksOps {
         let op = "checks.upgrades.start";
         let root = root_arg(args, op)?;
         let job = job_arg(args, op)?;
+        let store = self.upgrade_jobs()?;
+        let mut waiting = self.waiting_rows(store, Some(&root))?.into_iter();
+        if let Some(row) = waiting.find(|row| row["job"] == job.id.as_str()) {
+            return Ok(json!({"upgrade": row}));
+        }
         let card = self
             .base_card(Path::new(&root))
             .map_err(ApiError::internal)?;
@@ -454,8 +459,7 @@ impl ChecksOps {
             )));
         }
         let now = (self.clock)();
-        let _ = self.upgrade_jobs()?.expire_asked(now);
-        let store = self.upgrade_jobs()?;
+        let _ = store.expire_asked(now);
         let mut row = store
             .ask(&root, job, before, now)
             .map_err(ApiError::bad_request)?;
@@ -483,10 +487,7 @@ impl ChecksOps {
                 })),
             );
         }
-        let row = self
-            .upgrade_jobs()?
-            .set_card(&root, job, &id)
-            .unwrap_or(row);
+        let row = store.set_card(&root, job, &id).unwrap_or(row);
         Ok(json!({"upgrade": row_json(&row), "card": id}))
     }
 
@@ -495,12 +496,17 @@ impl ChecksOps {
         let root = root_arg(args, op)?;
         let job = job_arg(args, op)?;
         let answer = text_arg(args, "answer")?.unwrap_or("");
+        let mut with_it = Vec::new();
         let shown = match answer {
             "start" => match self.start_job(&root, job, text_arg(args, "tool")?)? {
                 Started::Runs(row) => row_json(&row),
                 Started::Waits(row) => self.waiting_json(*row),
             },
-            "not_now" | "not-now" => row_json(&self.decline_job(&root, job)?),
+            "not_now" | "not-now" => {
+                let declined = self.decline_job(&root, job)?;
+                with_it = declined.1;
+                row_json(&declined.0)
+            }
             "open" => row_json(&self.open_pull(&root, job, None)?),
             _ => return Err(ApiError::bad_request(t::settings::checks_upgrades_answer())),
         };
@@ -510,10 +516,18 @@ impl ChecksOps {
         if answer == "open" {
             self.close_pull_cards(&root, &job.id, None);
         }
-        Ok(json!({"upgrade": shown}))
+        let mut reply = json!({"upgrade": shown});
+        if !with_it.is_empty() {
+            reply["alsoPutOff"] = json!(with_it);
+        }
+        Ok(reply)
     }
 
-    pub(crate) fn decline_job(&self, root: &str, job: &'static Job) -> Result<Row, ApiError> {
+    pub(crate) fn decline_job(
+        &self,
+        root: &str,
+        job: &'static Job,
+    ) -> Result<(Row, Vec<String>), ApiError> {
         let waited = match &self.upgrades.setup_queue {
             Some(queue) => queue.take(root, &job.id).map_err(ApiError::internal)?,
             None => None,
@@ -522,7 +536,7 @@ impl ChecksOps {
         if let Some(waited) = &waited {
             self.claim_for_setup(waited);
         }
-        let row = declined.map_err(ApiError::bad_request)?;
+        let (row, with_it) = declined.map_err(ApiError::bad_request)?;
         self.note_job_setup(root, &job.id);
         let trees = self
             .mistakes
@@ -538,7 +552,7 @@ impl ChecksOps {
         if let Some((((builder, trees), clone), rows)) = made {
             clear_attempt(trees.as_ref(), &clone, builder, &rows, root);
         }
-        Ok(row)
+        Ok((row, with_it))
     }
 
     fn dismiss_job(&self, root: &str, job: &'static Job) -> Result<(), ApiError> {

@@ -3,6 +3,7 @@ use super::setup_commit_tests::{editor, folder_of, trees};
 use super::setup_parts_review_tests::Pool;
 use super::setup_queue_tests::{git, row};
 use super::setup_room_tests::{linked_in, sweep, waiting};
+use crate::checks_mistakes_build::Picker;
 use crate::checks_ops::ChecksOps;
 use crate::checks_upgrades::card_id;
 use crate::cluster_dispatch_delegate::DelegateRunner;
@@ -18,9 +19,9 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const LONG: Duration = Duration::from_secs(15);
+pub(super) const LONG: Duration = Duration::from_secs(15);
 
-struct Held {
+pub(super) struct Held {
     job: String,
     then: Arc<dyn DelegateRunner>,
     entered: Mutex<Sender<()>>,
@@ -37,12 +38,12 @@ impl DelegateRunner for Held {
     }
 }
 
-struct Running {
+pub(super) struct Running {
     go: Sender<()>,
 }
 
 impl Running {
-    fn ends(self, s: &Set) {
+    pub(super) fn ends(self, s: &Set) {
         self.go.send(()).unwrap();
         settled(&s.ops);
     }
@@ -53,7 +54,7 @@ fn settled(ops: &ChecksOps) {
     assert!(launcher.wait(LONG), "builder timed out");
 }
 
-fn until_runs(s: &mut Set, id: &str) -> Running {
+pub(super) fn held(s: &Set, id: &str) -> (Arc<Held>, Receiver<()>, Running) {
     let (entered, enters) = channel();
     let (go, goes) = channel();
     let runner = Arc::new(Held {
@@ -62,17 +63,33 @@ fn until_runs(s: &mut Set, id: &str) -> Running {
         entered: Mutex::new(entered),
         go: Mutex::new(goes),
     });
-    s.ops = linked_in(&s.r, runner, Arc::new(Pool), trees(&s.r));
+    (runner, enters, Running { go })
+}
+
+fn until_runs(s: &mut Set, id: &str) -> Running {
+    until_runs_on(s, id, Arc::new(Pool))
+}
+
+pub(super) fn until_runs_on(s: &mut Set, id: &str, pool: Arc<dyn Picker>) -> Running {
+    let (runner, enters, running) = held(s, id);
+    s.ops = linked_in(&s.r, runner, pool, trees(&s.r));
     s.ops.sweep_upgrades();
     enters.recv_timeout(LONG).expect("the job runs");
-    Running { go }
+    running
+}
+
+pub(super) fn shown_waiting(s: &Set, id: &str) -> Value {
+    let list = s.list();
+    let shown = list["waiting"].as_array().unwrap();
+    let found = shown.iter().find(|w| w["job"] == id);
+    found.unwrap_or_else(|| panic!("{id} in {list}")).clone()
 }
 
 fn relinked(s: &mut Set, edit: impl Fn(&Path) -> i32 + Send + Sync + 'static) {
     s.ops = linked_in(&s.r, editor(edit), Arc::new(Pool), trees(&s.r));
 }
 
-fn chain(s: &Set, ids: &[&String]) {
+pub(super) fn chain(s: &Set, ids: &[&String]) {
     let last = ids.last().unwrap();
     let want: Vec<String> = ids.iter().map(|id| subject(id)).collect();
     assert_eq!(s.commits(last), want);
@@ -83,26 +100,24 @@ fn chain(s: &Set, ids: &[&String]) {
     assert_eq!(setup["branch"], s.branch(last), "{setup}");
 }
 
-fn waits(s: &Set, id: &str, reply: &Value) {
+pub(super) fn waits(s: &Set, id: &str, reply: &Value) {
     assert_eq!(reply["upgrade"]["job"], id, "{reply}");
     assert_eq!(reply["upgrade"]["state"], "waiting", "{reply}");
-    let list = s.list();
-    let shown = list["waiting"].as_array().unwrap();
-    assert!(shown.iter().any(|w| w["job"] == id), "{list}");
+    shown_waiting(s, id);
     assert_ne!(row_state(s, id), Some(JobState::Running));
 }
 
-fn queued(s: &Set, id: &str) -> Vec<Value> {
+pub(super) fn queued(s: &Set, id: &str) -> Vec<Value> {
     let kept = waiting(&s.r).into_iter().filter(|w| w.job == id);
     kept.map(|w| serde_json::to_value(w).unwrap()).collect()
 }
 
-fn row_state(s: &Set, id: &str) -> Option<JobState> {
+pub(super) fn row_state(s: &Set, id: &str) -> Option<JobState> {
     let kept = Jobs::new(&s.r.data).get(&s.r.path(), id);
     kept.map(|row| row.state)
 }
 
-fn change(s: &Set, id: &str, change: impl FnOnce(&mut Row)) {
+pub(super) fn change(s: &Set, id: &str, change: impl FnOnce(&mut Row)) {
     Jobs::new(&s.r.data)
         .put(&s.r.path(), job(id).unwrap(), |row| {
             change(row);
@@ -166,20 +181,13 @@ fn a_waiting_job_started_by_hand_beside_a_running_one_keeps_waiting() {
 fn a_job_started_by_hand_from_the_queue_holds_back_the_others() {
     let mut s = set("beside-by-hand", &[PIN, POLICY]);
     let [first, second] = [&s.order[0], &s.order[1]].map(String::clone);
-    let (entered, enters) = channel();
-    let (go, goes) = channel();
-    let runner = Arc::new(Held {
-        job: second.clone(),
-        then: builder(&s.plan),
-        entered: Mutex::new(entered),
-        go: Mutex::new(goes),
-    });
+    let (runner, enters, running) = held(&s, &second);
     s.ops = linked_in(&s.r, runner, Arc::new(Pool), trees(&s.r));
     s.answer(&second, "start").expect("started");
     enters.recv_timeout(LONG).expect("the job runs");
     let reply = s.answer(&first, "start").expect("it waits");
     waits(&s, &first, &reply);
-    Running { go }.ends(&s);
+    running.ends(&s);
     chain(&s, &[&second, &first]);
 }
 

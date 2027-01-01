@@ -4393,6 +4393,14 @@ pub mod words {
             crate::format(Text(0xc4cd1190), &[Arg::Str(number)])
         }
 
+        pub fn checks_upgrades_pull_put_off(jobs: impl Into<Num>) -> String {
+            crate::format(Text(0xab9e1e60), &[Arg::Num(jobs.into())])
+        }
+
+        pub fn checks_upgrades_all_put_off(jobs: impl Into<Num>, number: &str, names: &str) -> String {
+            crate::format(Text(0xff4f409e), &[Arg::Num(jobs.into()), Arg::Str(number), Arg::Str(names)])
+        }
+
         pub const CHECKS_UPGRADES_OPEN_PULL: Text = Text(0xbe228941);
 
         pub fn checks_upgrades_open_pull() -> &'static str {
@@ -5855,6 +5863,8 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-never-read", Body::Plain("The builder's commit couldn't be read for 24 hours, so this job ended without a check.")),
         ("settings-checks-upgrades-pull-asked", Body::Parts(&[Part::Lit("Asked on an Inbox card to open the pull request: "), Part::Str(0)])),
         ("settings-checks-upgrades-pull", Body::Parts(&[Part::Lit("Pull request #"), Part::Str(0)])),
+        ("settings-checks-upgrades-pull-put-off", Body::Plural(0, &[(Cat::One, &[Part::Lit("Not Now puts off its "), Part::Int(0), Part::Lit(" job")]), (Cat::Other, &[Part::Lit("Not Now puts off all "), Part::Int(0), Part::Lit(" of its jobs")])])),
+        ("settings-checks-upgrades-all-put-off", Body::Plural(0, &[(Cat::One, &[Part::Lit("Pull request #"), Part::Str(1), Part::Lit(" holds "), Part::Int(0), Part::Lit(" job, which is now put off: "), Part::Str(2)]), (Cat::Other, &[Part::Lit("Pull request #"), Part::Str(1), Part::Lit(" holds "), Part::Int(0), Part::Lit(" jobs. All of them are now put off: "), Part::Str(2)])])),
         ("settings-checks-upgrades-open-pull", Body::Plain("Open Pull Request")),
         ("settings-checks-upgrades-card", Body::Parts(&[Part::Lit("Card: "), Part::Str(0)])),
         ("settings-checks-upgrades-setup-ended", Body::Plural(0, &[(Cat::One, &[Part::Lit("Setup "), Part::Str(1), Part::Lit(" ("), Part::Str(2), Part::Lit("): finished, "), Part::Str(3), Part::Lit(" of "), Part::Int(0), Part::Lit(" job ready")]), (Cat::Other, &[Part::Lit("Setup "), Part::Str(1), Part::Lit(" ("), Part::Str(2), Part::Lit("): finished, "), Part::Str(3), Part::Lit(" of "), Part::Int(0), Part::Lit(" jobs ready")])])),
