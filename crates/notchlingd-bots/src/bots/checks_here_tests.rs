@@ -404,6 +404,7 @@ fn every_run_has_a_new_folder_that_nobody_can_name_before() {
     assert!(r.left("jobs").is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn every_run_has_a_short_folder_of_its_own_and_a_crash_leaves_none() {
     let r = rig("here-short-own");
