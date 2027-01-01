@@ -16,11 +16,12 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-const FMT: &str = "rust.rustfmt";
-const DENY: &str = "rust.clippy-deny";
-const WHY: &str = "we format by hand";
+pub(super) const FMT: &str = "rust.rustfmt";
+pub(super) const DENY: &str = "rust.clippy-deny";
+const SETS: &str = r#"{"version":1,"sets":{"fast":{"budgetSeconds":20,"steps":[{"id":"ok","run":["cargo","check"]}]}},"env":{"pass":["PATH"]}}"#;
+pub(super) const WHY: &str = "we format by hand";
 
-fn list_at(r: &Rig, path: &str) -> Result<Value, ApiError> {
+pub(super) fn list_at(r: &Rig, path: &str) -> Result<Value, ApiError> {
     r.checks.call(
         &agent_caller(),
         ops::CHECKS_LESSONS_LIST,
@@ -28,19 +29,19 @@ fn list_at(r: &Rig, path: &str) -> Result<Value, ApiError> {
     )
 }
 
-fn lesson(r: &Rig, id: &str) -> Value {
+pub(super) fn lesson(r: &Rig, id: &str) -> Value {
     let list = list_at(r, &r.path()).expect("a list");
     found(&list, id)
 }
 
-fn found(list: &Value, id: &str) -> Value {
+pub(super) fn found(list: &Value, id: &str) -> Value {
     let mut rows = list["lessons"].as_array().expect("lessons").iter();
     rows.find(|l| l["id"] == id)
         .unwrap_or_else(|| panic!("{id} in {list}"))
         .clone()
 }
 
-fn say(r: &Rig, id: &str, more: Value) -> Result<Value, ApiError> {
+pub(super) fn say(r: &Rig, id: &str, more: Value) -> Result<Value, ApiError> {
     let mut args = json!({"path": r.path(), "lesson": id});
     for (key, value) in more.as_object().unwrap() {
         args[key] = value.clone();
@@ -48,11 +49,11 @@ fn say(r: &Rig, id: &str, more: Value) -> Result<Value, ApiError> {
     r.checks.call(&app_caller(), ops::CHECKS_LESSONS_SET, &args)
 }
 
-fn off(r: &Rig, id: &str) -> Value {
+pub(super) fn off(r: &Rig, id: &str) -> Value {
     say(r, id, json!({"on": false, "reason": WHY})).expect("off")
 }
 
-fn reason_of(error: &ApiError) -> Option<&str> {
+pub(super) fn reason_of(error: &ApiError) -> Option<&str> {
     error.data.as_ref()?["reason"].as_str()
 }
 
@@ -67,7 +68,7 @@ fn upgrade_ids(r: &Rig) -> Vec<String> {
         .collect()
 }
 
-fn parts(r: &Rig, args: Value) -> Vec<Value> {
+pub(super) fn parts(r: &Rig, args: Value) -> Vec<Value> {
     let reply = r.request(args).expect("a card");
     let id = reply["request"]["id"].as_str().unwrap();
     let parts = r.consent.get_row(id).unwrap().parts.unwrap();
@@ -83,7 +84,7 @@ fn said_to_rev_zero(r: &Rig) {
     std::fs::write(&file, serde_json::to_vec(&rows).unwrap()).unwrap();
 }
 
-fn save_off(data: &Path, project: &str, id: &str) {
+pub(super) fn save_off(data: &Path, project: &str, id: &str) {
     Offs::new(data)
         .set(Off {
             project: project.to_string(),
@@ -91,6 +92,7 @@ fn save_off(data: &Path, project: &str, id: &str) {
             rev: 1,
             reason: WHY.to_string(),
             at_ms: 5,
+            by_agent: false,
         })
         .unwrap();
 }
@@ -150,7 +152,8 @@ fn an_off_lesson_is_not_offered_ticked_or_started() {
     assert!(shown.iter().any(|p| p["id"] == part(DENY)), "{shown:?}");
     assert!(shown.iter().all(|p| p["id"] != part(FMT)), "{shown:?}");
     let title = super::setup_parts::job_title(job(FMT).unwrap());
-    let said = t::settings::checks_lessons_refused(&title, WHY);
+    let because = t::settings::checks_lessons_off_because(WHY);
+    let said = t::settings::checks_lessons_refused(&title, &because);
     let refused = r.request(json!({"parts": [part(FMT)]})).unwrap_err();
     assert_eq!(refused.message, said);
     assert_eq!(reason_of(&refused), Some("lesson_off"));
@@ -358,7 +361,8 @@ fn a_damaged_file_stops_everything_that_needs_it_and_is_left_as_it_is() {
 #[test]
 fn an_off_holds_in_every_worktree_of_its_project_and_in_no_other() {
     let builder = FakeBuilder::new(0, Gate::open());
-    let mut r = real_rig("lessons-trees", &[], &builder, true);
+    let sets = [(".notchling/checks.json", SETS)];
+    let mut r = real_rig("lessons-trees", &sets, &builder, true);
     r.checks = r.linked(builder.clone(), Arc::new(|| true), Arc::new(GitWorktrees));
     let beside = r.project.with_file_name("beside");
     let folder = beside.display().to_string();
@@ -376,6 +380,17 @@ fn an_off_holds_in_every_worktree_of_its_project_and_in_no_other() {
     assert_eq!(found(&list_at(&r, &at).unwrap(), FMT)["reason"], WHY);
     let started = r.checks.start_job(&at, job(FMT).unwrap(), None);
     assert!(started.unwrap_err().message.contains(WHY));
+    say(&r, FMT, json!({"on": true})).expect("on");
+    assert_eq!(found(&list_at(&r, &at).unwrap(), FMT)["state"], "offered");
+    off(&r, FMT);
+    let started = r.checks.start_job(&at, job(FMT).unwrap(), None);
+    assert!(started.unwrap_err().message.contains(WHY));
+    let args = json!({"path": at, "parts": [part(FMT)], "consent": {"reason": "set up"}});
+    let asked = r
+        .asks
+        .call(&agent_caller(), ops::CHECKS_SETUP_REQUEST, &args)
+        .unwrap_err();
+    assert_eq!(reason_of(&asked), Some("lesson_off"), "{asked:?}");
     let other = r.home.join("other");
     std::fs::create_dir_all(other.join("src")).unwrap();
     let files = rust_files().into_iter();
@@ -417,7 +432,7 @@ fn files_that_cannot_be_read_are_never_shown_as_on() {
 }
 
 #[test]
-fn a_ready_job_keeps_its_lesson_offered_and_named() {
+fn a_ready_job_keeps_its_lesson_offered_and_named_and_cannot_be_turned_off() {
     let s = set("lessons-ready", &[PIN, POLICY]);
     s.run_all();
     let list = || -> Value {
@@ -431,6 +446,15 @@ fn a_ready_job_keeps_its_lesson_offered_and_named() {
         (&ready["state"], &ready["job"]),
         (&json!("offered"), &json!("filled"))
     );
+    let args = json!({"path": s.r.path(), "lesson": PIN, "on": false, "reason": WHY});
+    let refused = s
+        .ops
+        .call(&app_caller(), ops::CHECKS_LESSONS_SET, &args)
+        .unwrap_err();
+    let title = super::setup_parts::job_title(job(PIN).unwrap());
+    assert_eq!(refused.message, t::settings::checks_lessons_ready(&title));
+    assert_eq!(reason_of(&refused), Some("ready"));
+    assert_eq!(found(&list(), PIN)["state"], "offered");
 }
 
 #[test]

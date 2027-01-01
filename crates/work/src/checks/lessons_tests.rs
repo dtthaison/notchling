@@ -31,6 +31,7 @@ fn off(project: &str, lesson: &str, rev: u32, why: &str) -> Off {
         rev,
         reason: why.to_string(),
         at_ms: T0,
+        by_agent: false,
     }
 }
 

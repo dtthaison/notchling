@@ -143,7 +143,42 @@ pub fn parse(text: &str) -> Result<Catalogue, String> {
     }
 }
 
+#[cfg(any(test, feature = "testkit"))]
+pub mod testkit {
+    use super::{jobs, Job};
+    use std::cell::Cell;
+
+    thread_local! {
+        static RAISED: Cell<Option<&'static [Job]>> = const { Cell::new(None) };
+    }
+
+    pub struct Raised;
+
+    impl Drop for Raised {
+        fn drop(&mut self) {
+            RAISED.set(None);
+        }
+    }
+
+    pub fn raise(id: &str, rev: u32) -> Raised {
+        let mut raised = jobs().to_vec();
+        for job in raised.iter_mut().filter(|job| job.id == id) {
+            job.rev = rev;
+        }
+        RAISED.set(Some(Vec::leak(raised)));
+        Raised
+    }
+
+    pub(super) fn raised() -> Option<&'static [Job]> {
+        RAISED.get()
+    }
+}
+
 pub fn jobs() -> &'static [Job] {
+    #[cfg(any(test, feature = "testkit"))]
+    if let Some(raised) = testkit::raised() {
+        return raised;
+    }
     static JOBS: OnceLock<Vec<Job>> = OnceLock::new();
     JOBS.get_or_init(|| parse(RAW).map(|c| c.jobs).unwrap_or_default())
 }
@@ -208,11 +243,18 @@ pub fn item_state(job: &Job, card: &Scorecard) -> ItemState {
         .unwrap_or(ItemState::NotApplicable)
 }
 
+pub fn unsure<'a>(job: &Job, card: &'a Scorecard) -> Option<&'a str> {
+    let items = card.layers.iter().flat_map(|l| &l.items);
+    let mut of_it = items.filter(|i| i.item == job.item);
+    of_it.find_map(|i| i.unsure.as_deref())
+}
+
 pub fn fits(job: &Job, card: &Scorecard) -> bool {
-    matches!(
-        item_state(job, card),
-        ItemState::Missing | ItemState::Partial
-    )
+    unsure(job, card).is_none()
+        && matches!(
+            item_state(job, card),
+            ItemState::Missing | ItemState::Partial
+        )
 }
 
 pub fn fitting(card: &Scorecard) -> Vec<&'static Job> {

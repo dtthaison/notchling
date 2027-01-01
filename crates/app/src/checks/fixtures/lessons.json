@@ -1,0 +1,87 @@
+{
+  "off": [
+    {
+      "id": "rust.rustfmt",
+      "title": "Format (Rust)",
+      "why": "One format for every file, so a diff shows only what changed.",
+      "state": "off",
+      "rev": 1,
+      "size": "S",
+      "reason": "The team formats by hand until the merge.",
+      "offMs": 1798200000000,
+      "offRev": 1
+    },
+    {
+      "id": "rust.cargo-deny",
+      "title": "Dependency Policy (Rust)",
+      "why": "Refuses a package with a known fault or a license you don't allow.",
+      "state": "off",
+      "rev": 1,
+      "size": "S",
+      "reason": "The advisory list is offline on the build machine.",
+      "offMs": 1798600000000,
+      "offRev": 1,
+      "byAgent": true
+    }
+  ],
+  "offered": [
+    {
+      "id": "rust.toolchain-pin",
+      "title": "Pinned Toolchain (Rust)",
+      "why": "Everyone builds with the same compiler.",
+      "state": "offered",
+      "rev": 2,
+      "size": "S",
+      "was": {
+        "reason": "Too early.",
+        "rev": 1
+      }
+    },
+    {
+      "id": "files.size-limit",
+      "title": "File Size Limit",
+      "why": "Files stay small enough to read in one go.",
+      "state": "offered",
+      "rev": 1,
+      "size": "M",
+      "job": "running"
+    }
+  ],
+  "unknown": [
+    {
+      "id": "tests.time-limit",
+      "title": "Test Time Limit",
+      "why": "A stuck test ends instead of holding the queue.",
+      "state": "unknown",
+      "rev": 1,
+      "size": "S",
+      "unread": ".gitlab-ci.yml"
+    },
+    {
+      "id": "agents.rules",
+      "title": "Agent Rules",
+      "why": "Agents read the project's rules before they change it.",
+      "state": "unknown",
+      "rev": 1,
+      "size": "S"
+    }
+  ],
+  "on": [
+    {
+      "id": "rust.clippy-deny",
+      "title": "Lint (Rust)",
+      "why": "Known mistakes stop the build.",
+      "state": "on",
+      "rev": 1,
+      "size": "S"
+    },
+    {
+      "id": "ci.lockfile-locked",
+      "title": "Locked Dependencies",
+      "why": "A build uses exactly the versions you tested.",
+      "state": "on",
+      "rev": 1,
+      "size": "S"
+    }
+  ]
+}

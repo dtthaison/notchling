@@ -1,7 +1,7 @@
 use super::setup::{retries_of, warm_of, Missing, WriteSpec, NIGHTLY, SET_UP, WORKTREE_NO_FILE};
 use super::{bad, setup_failed, ChecksAsks, KEY_REUSED};
 use crate::checks_gate::GATE_SET;
-use crate::checks_lessons::{off_error, why_again};
+use crate::checks_lessons::{off_error, with_was};
 use crate::checks_sets::find;
 use crate::checks_upgrades::job_taken;
 use crate::consent_ops::{options, retry_of, ConsentOps, Failure, Opening};
@@ -321,19 +321,16 @@ impl ChecksAsks {
                 let packages = packages_for(spec, card);
                 let text = brief(spec, &project, &packages, map.as_deref());
                 let hash = config::sha256_hex(text.as_bytes());
-                let ticked = if spec.size == "S" && ticked_small < MAX_TICKED_SMALL {
-                    ticked_small += 1;
-                    true
-                } else {
-                    false
-                };
+                let was = offs.iter().find(|off| off.lesson == spec.id);
+                let ticked = spec.size == "S" && was.is_none() && ticked_small < MAX_TICKED_SMALL;
+                ticked_small += usize::from(ticked);
                 parts.push(json!({
                     "id": id,
                     "kind": "job",
                     "job": spec.id,
                     "item": spec.item,
                     "title": job_title(spec),
-                    "why": why_again(spec, &offs),
+                    "why": with_was(job_why(spec), was),
                     "size": spec.size,
                     "ticked": ticked,
                     "rev": spec.rev,

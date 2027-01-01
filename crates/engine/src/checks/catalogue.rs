@@ -12,7 +12,8 @@ pub enum Src {
     Locked(&'static str, &'static str),
     Language,
     Features,
-    Ratchet,
+    Ratchet { run: bool },
+    LinterLimit,
     TestLimit { every: bool },
     Later,
 }
@@ -234,7 +235,9 @@ pub const CATALOGUE: &[ItemDef] = &[
         Layer::Shape,
         false,
         &[
-            whole(Src::Ratchet),
+            whole(Src::Ratchet { run: true }),
+            whole(Src::LinterLimit),
+            whole(Src::Ratchet { run: false }).half(),
             text(
                 ANY,
                 "clippy.toml|.clippy.toml|Cargo.toml|eslint.config.*|.eslintrc*|.swiftlint.yml|pyproject.toml|.pylintrc|.golangci.yml|.golangci.yaml|analysis_options.yaml",

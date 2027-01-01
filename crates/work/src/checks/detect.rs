@@ -255,7 +255,8 @@ fn hit(rule: &Rule, scope: &Scope, files: &dyn Files) -> Option<Evidence> {
             line: None,
             text: None,
         }),
-        Src::Ratchet => limits::ratchet(scope, files),
+        Src::Ratchet { run } => limits::ratchet(scope, files, run),
+        Src::LinterLimit => limits::linter_limit(scope, files),
         Src::TestLimit { every } => limits::test_limit(scope, files, every),
         Src::Later => None,
     }
@@ -301,6 +302,14 @@ pub fn evaluate(def: &ItemDef, scope: &Scope, files: &dyn Files) -> (ItemState, 
         Some(found) => (ItemState::Partial, vec![found]),
         None => (ItemState::Missing, Vec::new()),
     }
+}
+
+pub fn unsure(def: &ItemDef, scope: &Scope, files: &dyn Files) -> Option<String> {
+    let limit = |rule: &Rule| matches!(rule.src, Src::TestLimit { .. });
+    def.rules
+        .iter()
+        .any(limit)
+        .then(|| limits::test_limit_elsewhere(scope, files))?
 }
 
 fn config_folder(path: &str) -> &str {

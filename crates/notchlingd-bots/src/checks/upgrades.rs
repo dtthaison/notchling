@@ -1,4 +1,5 @@
 use crate::checks_asks::setup_queue::{QueuedJob, SetupQueue};
+use crate::checks_lessons::{off_error, was_json, with_was};
 use crate::checks_mistakes::short_name;
 use crate::checks_mistakes_build::{
     delegate_args_for, folder_for, local_clone, no_clone, Worktrees, BASE,
@@ -429,7 +430,8 @@ impl ChecksOps {
         let _ = store.expire_asked((self.clock)());
         let card = self.base_card(&root).map_err(ApiError::internal)?;
         let offs = self.lesson_offs(&project).map_err(ApiError::internal)?;
-        let is_off = |job: &&Job| offs.iter().any(|o| o.lesson == job.id && o.holds(job));
+        let said = |job: &Job| offs.iter().find(|off| off.lesson == job.id);
+        let is_off = |job: &&Job| said(job).is_some_and(|off| off.holds(job));
         let fit: Vec<Value> = fitting(&card)
             .into_iter()
             .filter(|job| !is_off(job))
@@ -437,6 +439,9 @@ impl ChecksOps {
                 let mut out = job_json(job);
                 out["itemState"] = json!(item_state(job, &card));
                 out["packages"] = json!(packages_for(job, &card));
+                if let Some(off) = said(job) {
+                    out["was"] = was_json(off);
+                }
                 out
             })
             .collect();
@@ -483,7 +488,9 @@ impl ChecksOps {
             });
             row = left.map_err(ApiError::internal)?;
         }
-        let item = card_item(job, &root, now);
+        let mut item = card_item(job, &root, now);
+        let offs = self.lesson_offs(&root).unwrap_or_default();
+        item.detail = with_was(item.detail, offs.iter().find(|off| off.lesson == job.id));
         let id = item.id.clone();
         if let Some(inbox) = self.gate.inbox.get() {
             inbox.raise(
@@ -646,8 +653,10 @@ impl ChecksOps {
         if let Some(previous) = &previous {
             startable(previous).map_err(|e| NoStart::Never(ApiError::bad_request(e)))?;
         }
-        if let Some(off) = self.lesson_refusal(root, job) {
-            return Err(NoStart::Never(off));
+        match self.lesson_off(root, job) {
+            Ok(None) => {}
+            Ok(Some(off)) => return Err(NoStart::Never(off_error(job, &off))),
+            Err(why) => return Err(missing(&why)),
         }
         let setup = match queued {
             Some(queued) => Some(queued.consent_id.clone()),
@@ -765,9 +774,13 @@ impl ChecksOps {
         let saved = save_brief(&data_dir, root, job, &text)
             .map_err(|e| later(e, undo()).worded(t::inbox::refused_brief()))?;
         let marks = judge::marks(&folder);
+        let said = std::cell::RefCell::new(Ok(None));
         let put_off = |row: &Row| {
             let since = previous.as_ref() != Some(row);
-            (row.state == JobState::Declined && since) || self.lesson_refusal(root, job).is_some()
+            let off = self.lesson_off(root, job);
+            let stops = !matches!(off, Ok(None));
+            drop(said.replace(off));
+            (row.state == JobState::Declined && since) || stops
         };
         let row = store
             .start_with(root, job, before, now, put_off, |row| {
@@ -795,10 +808,14 @@ impl ChecksOps {
                 (left, NotStarted::Store(why)) => {
                     later(why, left).worded(t::inbox::refused_not_saved())
                 }
-                (_, NotStarted::Refused(why)) => {
-                    let off = self.lesson_refusal(root, job);
-                    NoStart::Never(off.unwrap_or_else(|| ApiError::bad_request(why)))
-                }
+                (left, NotStarted::Refused(why)) => match said.replace(Ok(None)) {
+                    Ok(Some(off)) => NoStart::Never(off_error(job, &off)),
+                    Ok(None) => NoStart::Never(ApiError::bad_request(why)),
+                    Err(error) => NoStart::Later {
+                        error,
+                        leftover: left,
+                    },
+                },
             })?;
         let mut args = delegate_args_for(&pick, &folder, &saved, judge::reason_for(job));
         args.push("--json".to_string());

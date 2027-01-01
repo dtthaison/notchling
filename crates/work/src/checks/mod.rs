@@ -6,6 +6,7 @@ pub use notchling_engine::checks::ci;
 pub use notchling_engine::checks::config;
 pub mod bot_box;
 #[cfg(unix)]
+mod ci_runs;
 pub mod clear;
 pub mod corrections;
 pub mod detect;
@@ -46,7 +47,7 @@ use std::path::Path;
 use notchling_engine::tools::acp::process::{Spawned, Spawner};
 
 use catalogue::{ItemDef, CATALOGUE};
-use detect::{evaluate, is_ci, package_scopes, repo_scope};
+use detect::{evaluate, is_ci, package_scopes, repo_scope, unsure};
 use files::{DiskFiles, Files};
 use model::{
     Evidence, FileKind, ItemCard, ItemState, Layer, LayerCard, LayerState, PackageCard,
@@ -118,6 +119,7 @@ pub fn scan_with(
                 evidence,
                 packages_with: None,
                 packages_of: None,
+                unsure: unsure(def, &repo, files),
             };
             reviewer::apply(&mut card, inputs);
             card
@@ -255,6 +257,7 @@ fn combine(def: &ItemDef, per_package: &PackageResults) -> ItemCard {
         evidence,
         packages_with: (of > 0).then_some(with),
         packages_of: (of > 0).then_some(of),
+        unsure: None,
     }
 }
 

@@ -71,4 +71,28 @@ impl ChecksView {
         }
         section
     }
+
+    pub(super) fn picker(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let mut row = div().flex().flex_wrap().gap(px(6.0));
+        let chosen = self.model.chosen.clone();
+        for (i, project) in self.model.projects().into_iter().enumerate() {
+            let kind = if chosen.as_deref() == Some(project.as_str()) {
+                ButtonKind::Primary
+            } else {
+                ButtonKind::Secondary
+            };
+            let name = project.rsplit('/').next().unwrap_or(&project).to_owned();
+            let target = project.clone();
+            row = row.child(
+                button(("checks-project", i), &name, kind, PartState::Rest, a).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.model.choose(&target);
+                        this.load_sets(cx);
+                        cx.notify();
+                    }),
+                ),
+            );
+        }
+        row
+    }
 }

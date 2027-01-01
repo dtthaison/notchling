@@ -69,13 +69,13 @@ pub(crate) fn checks_rows() -> Vec<Example> {
             .parse_only("it scans the project folder"),
         ex(
             GENERAL,
-            "checks lesson off|on <id> [<path>] [--reason <text>] [--json] [--socket <path>]",
+            "checks lesson off|on <id> [<path>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
         )
         .sub("off|on", "off")
         .sub("<id>", "rust.rustfmt")
         .sub("[<path>]", "")
         .sub("[--reason <text>]", "--reason later")
-        .parse_only("only the user turns a lesson off or on"),
+        .parse_only("it asks the user to turn a lesson off"),
         ex(
             GENERAL,
             "checks mistakes [list] [<path>] [--fingerprint <fp>] [--source <source>] [--json] [--socket <path>]",

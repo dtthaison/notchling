@@ -107,6 +107,14 @@ mod setup_limit_tests;
 mod setup_lessons_tests;
 
 #[cfg(all(test, unix))]
+#[path = "setup_lessons_rev_tests.rs"]
+mod setup_lessons_rev_tests;
+
+#[cfg(all(test, unix))]
+#[path = "lessons_asks_tests.rs"]
+mod lessons_asks_tests;
+
+#[cfg(all(test, unix))]
 #[path = "setup_untrusted_tests.rs"]
 mod setup_untrusted_tests;
 
@@ -120,6 +128,8 @@ pub(crate) mod gate_asks;
 pub(crate) mod corrections_asks;
 #[path = "features.rs"]
 pub(crate) mod features;
+#[path = "lessons_asks.rs"]
+pub(crate) mod lessons_asks;
 
 #[path = "../projects_rules.rs"]
 pub mod rules;
@@ -131,6 +141,7 @@ pub fn cites(op: &str, args: &Value) -> bool {
         | ops::CHECKS_GATE_SET
         | ops::CHECKS_GATE_PAUSE
         | ops::CHECKS_CORRECTIONS_SET
+        | ops::CHECKS_LESSONS_SET
         | ops::PROJECTS_RULES_SET => args.get("consentId").is_some_and(|id| !id.is_null()),
         _ => false,
     }
@@ -410,6 +421,7 @@ impl ChecksAsks {
             Some("corrections_set") => return self.corrections_fits(row),
             Some("features_set") => return self.features_fits(row),
             Some("rule_set") => return self.rule_set_fits(row),
+            Some("lesson_set") => return self.lesson_fits(row),
             _ => {}
         }
         if row.change["action"].as_str() != Some("approve") {
@@ -523,6 +535,13 @@ impl ChecksAsks {
                         "on": row.change["on"],
                         "done": true,
                     }),
+                    Some("lesson_set") => json!({
+                        "action": "lesson_set",
+                        "project": row.change["project"],
+                        "lesson": row.change["lesson"],
+                        "on": row.change["on"],
+                        "done": true,
+                    }),
                     Some("rule_set") => json!({
                         "action": "rule_set",
                         "project": row.change["project"],
@@ -588,6 +607,7 @@ impl OpGroup for ChecksAsks {
             | ops::CHECKS_GATE_REQUEST_PAUSE
             | ops::CHECKS_CORRECTIONS_REQUEST_SET
             | ops::CHECKS_FEATURES_REQUEST_SET
+            | ops::CHECKS_LESSONS_REQUEST_SET
             | ops::PROJECTS_RULES_REQUEST_SET => Some(OpSpec::AGENT_ACTS),
             ops::CHECKS_SETUP_APPLY
             | ops::CHECKS_CORRECTIONS_SET
@@ -616,6 +636,7 @@ impl OpGroup for ChecksAsks {
             ops::CHECKS_FEATURES => self.features_get(args),
             ops::CHECKS_FEATURES_DRAFT => self.features_draft(args),
             ops::CHECKS_FEATURES_REQUEST_SET => self.features_request(caller, args),
+            ops::CHECKS_LESSONS_REQUEST_SET => self.lessons_request(caller, args),
             ops::PROJECTS_RULES => self.checks.rules_read(args),
             ops::PROJECTS_RULES_REQUEST_SET => self.rules_request(caller, args),
             ops::PROJECTS_RULES_SET => self.checks.rules_set(args),

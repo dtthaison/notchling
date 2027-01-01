@@ -188,7 +188,8 @@ fn the_checks_rows_are_on_checks_and_search_finds_them() {
     let section = checks_section();
     assert_eq!(section.title, t::settings::page_checks());
     let titles: Vec<&str> = section.rows.iter().map(|r| r.title).collect();
-    assert_eq!(titles, ["Scorecard", "Check Sets", "Approval", "Last Run"]);
+    let shown = ["Scorecard", "Check Sets", "Approval", "Last Run", "Lessons"];
+    assert_eq!(titles, shown);
     let hits: Vec<&str> = found(all, &|page, section, row| {
         matches(page, section, row, "approved")
     })

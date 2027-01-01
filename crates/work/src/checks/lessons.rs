@@ -1,6 +1,6 @@
 use super::catalogue::item_def;
 use super::model::{ItemState, Scorecard, Stack};
-use super::upgrades::{first_rev, item_state, jobs, stack_of, Job};
+use super::upgrades::{first_rev, item_state, jobs, stack_of, unsure, Job};
 use crate::bots::verify::plain;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -20,6 +20,8 @@ pub struct Off {
     pub rev: u32,
     pub reason: String,
     pub at_ms: i64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_agent: bool,
 }
 
 impl Off {
@@ -42,6 +44,7 @@ pub struct Lesson {
     pub job: &'static Job,
     pub state: State,
     pub off: Option<Off>,
+    pub unread: Option<String>,
 }
 
 pub fn reason(text: &str) -> Option<String> {
@@ -55,7 +58,7 @@ pub fn state(job: &Job, card: &Scorecard, off: Option<&Off>) -> Option<State> {
         ItemState::NotApplicable => return None,
         ItemState::Present if whole => State::On,
         _ if off.is_some_and(|off| off.holds(job)) => State::Off,
-        _ if card.files_cut => State::Unknown,
+        _ if card.files_cut || unsure(job, card).is_some() => State::Unknown,
         _ => State::Offered,
     })
 }
@@ -65,13 +68,19 @@ fn lesson(job: &'static Job, state: State, off: Option<&Off>) -> Lesson {
         job,
         state,
         off: off.filter(|_| state != State::On).cloned(),
+        unread: None,
     }
 }
 
 pub fn of_card(card: &Scorecard, offs: &[Off]) -> Vec<Lesson> {
     let row = |job: &'static Job| {
         let off = offs.iter().find(|off| off.lesson == job.id);
-        Some(lesson(job, state(job, card, off)?, off))
+        let state = state(job, card, off)?;
+        let unread = unsure(job, card).filter(|_| state == State::Unknown);
+        Some(Lesson {
+            unread: unread.map(str::to_string),
+            ..lesson(job, state, off)
+        })
     };
     jobs().iter().filter_map(row).collect()
 }

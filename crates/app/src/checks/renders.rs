@@ -1,16 +1,77 @@
 use notchling_engine::checks::files::MemFiles;
 use notchling_engine::checks::model::Scorecard;
 
+use super::lessons::Today;
 use super::model::{ChecksModel, Load};
 use super::sets::{parse, SetsModel};
 use crate::views::ViewSpec;
 use serde_json::{json, Value};
 
-pub const VIEWS: [ViewSpec; 1] = [ViewSpec {
-    name: "checks",
-    size: (620.0, 2800.0),
-    about: "Settings > Checks: four check sets (approved with a passed run, changed since approval with a run of an earlier version, never approved, approved with a failed run), an Upgrades card of the jobs that fit with one running, and a monorepo's scorecard by layer with dots, notes and evidence (made-up files)",
-}];
+pub const VIEWS: [ViewSpec; 6] = [
+    ViewSpec {
+        name: "checks",
+        size: (620.0, 2800.0),
+        about: "Settings > Checks: four check sets (approved with a passed run, changed since approval with a run of an earlier version, never approved, approved with a failed run), an Upgrades card of the jobs that fit with one running, and a monorepo's scorecard by layer with dots, notes and evidence (made-up files)",
+    },
+    lessons_view(
+        "checks-lessons-off",
+        "the lessons that are off: one the user turned off, one an agent asked for, each with the reason, the day and Turn On",
+    ),
+    lessons_view(
+        "checks-lessons-offered",
+        "the lessons on offer with Set Up and Turn Off: one with the reason it was off before, one whose builder runs",
+    ),
+    lessons_view(
+        "checks-lessons-unknown",
+        "the lessons Notchling can't tell about, each with what it couldn't read",
+    ),
+    lessons_view(
+        "checks-lessons-on",
+        "the lessons that are on, behind one open line with their count",
+    ),
+    lessons_view(
+        "checks-lesson-sheet",
+        "the sheet that asks for the reason, after a refused Turn Off",
+    ),
+];
+
+const fn lessons_view(name: &'static str, about: &'static str) -> ViewSpec {
+    ViewSpec {
+        name,
+        size: (620.0, 2000.0),
+        about,
+    }
+}
+
+pub const TODAY: Today = Today {
+    now: 1_798_700_000.0,
+    offset: 0,
+};
+
+pub struct LessonsShown {
+    pub states: &'static [&'static str],
+    pub sheet: bool,
+}
+
+pub fn lessons_of(name: &str) -> Option<LessonsShown> {
+    let (states, sheet): (&[&str], bool) = match name {
+        "checks-lessons-off" => (&["off"], false),
+        "checks-lessons-offered" => (&["offered"], false),
+        "checks-lessons-unknown" => (&["unknown"], false),
+        "checks-lessons-on" => (&["on"], false),
+        "checks-lesson-sheet" => (&["off", "offered", "unknown", "on"], true),
+        _ => return None,
+    };
+    Some(LessonsShown { states, sheet })
+}
+
+pub fn lessons(states: &[&str]) -> Value {
+    let all: Value = serde_json::from_str(include_str!("fixtures/lessons.json"))
+        .unwrap_or_else(|e| panic!("fixture: {e}"));
+    let rows = states.iter().filter_map(|state| all.get(state)?.as_array());
+    let rows: Vec<&Value> = rows.flatten().collect();
+    json!({"project": "/Users/me/src/app", "lessons": rows, "filesCut": true})
+}
 
 pub fn files() -> MemFiles {
     MemFiles::new(&[

@@ -38,6 +38,25 @@ pub fn rule_set(project: &str, rule: &str, on: bool, was: bool) -> Request {
     }
 }
 
+pub fn lessons(project: &str) -> Request {
+    Request {
+        op: ops::CHECKS_LESSONS_LIST,
+        args: json!({ "path": project }),
+    }
+}
+
+pub fn lesson_set(project: &str, lesson: &str, off_because: Option<&str>) -> Request {
+    Request {
+        op: ops::CHECKS_LESSONS_SET,
+        args: match off_because {
+            Some(reason) => {
+                json!({ "path": project, "lesson": lesson, "on": false, "reason": reason })
+            }
+            None => json!({ "path": project, "lesson": lesson, "on": true }),
+        },
+    }
+}
+
 pub fn bot_renew(project: &str, bot: &str) -> Request {
     Request {
         op: ops::BOTS_RENEW_REQUEST,

@@ -9,6 +9,9 @@ publish.workspace = true
 [lib]
 doctest = false
 
+[features]
+testkit = []
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true

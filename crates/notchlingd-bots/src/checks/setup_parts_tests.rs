@@ -424,7 +424,7 @@ fn no_fitting_jobs_offers_checks_only_and_nothing_when_all_done() {
             ("docs/rules.md", "rules\n"),
             (
                 ".github/workflows/ci.yml",
-                "on: pull_request\njobs:\n  t:\n    timeout-minutes: 5\n    steps:\n      - run: npm ci\n      - run: npm test\n",
+                "on: pull_request\njobs:\n  t:\n    timeout-minutes: 5\n    steps:\n      - run: npm ci\n      - run: npm test\n      - run: python3 tools/size.py\n",
             ),
             ("tools/size-baseline.json", "{\"note\": \"may only shrink\"}\n"),
             (

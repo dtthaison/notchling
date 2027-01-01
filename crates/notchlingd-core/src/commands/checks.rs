@@ -114,16 +114,16 @@ pub const ROWS: &[Row] = &[
         READ_EXITS,
         "notchling",
     ),
-    row(
+    waits(row(
         "checks lesson off",
-        "notchling checks lesson off|on <id> [<path>] [--reason <text>] [--json] [--socket <path>]",
-        "turn a lesson off for a project, with the reason (--reason is needed for off), so no setup offers it, or take that back; the user's own command",
-        &[app("checks.lessons.set")],
-        "none",
+        "notchling checks lesson off|on <id> [<path>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        "ask the user on a card to turn a lesson off for a project, with the reason (--reason is needed for off), so no setup offers it, or to take that back",
+        &[acts("checks.lessons.request_set")],
+        "request",
         true,
-        READ_EXITS,
+        ACT_EXITS,
         "notchling",
-    ),
+    )),
     row(
         "checks mistakes",
         "notchling checks mistakes [list] [<path>] [--fingerprint <fp>] [--source <source>] [--json] [--socket <path>]",

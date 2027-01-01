@@ -123,6 +123,8 @@ pub struct ItemCard {
     pub packages_with: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub packages_of: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsure: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

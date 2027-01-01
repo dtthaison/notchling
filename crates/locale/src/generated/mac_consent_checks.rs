@@ -193,6 +193,18 @@ pub mod words {
             crate::format(Text(0xc57a5cb5), &[Arg::Str(bot), Arg::Str(project)])
         }
 
+        pub fn checks_lesson_off(lesson: &str, project: &str) -> String {
+            crate::format(Text(0x6b8f0b2c), &[Arg::Str(lesson), Arg::Str(project)])
+        }
+
+        pub fn checks_lesson_on(lesson: &str, project: &str) -> String {
+            crate::format(Text(0x1163805a), &[Arg::Str(lesson), Arg::Str(project)])
+        }
+
+        pub fn checks_lesson_why(why: &str) -> String {
+            crate::format(Text(0x155b46eb), &[Arg::Str(why)])
+        }
+
         pub const CHECKS_SETUP_JOBS_NOTE: Text = Text(0x7fee1913);
 
         pub fn checks_setup_jobs_note() -> &'static str {
@@ -548,6 +560,9 @@ pub(super) const MODULE: Module = Module {
         ("consent-checks-rule-on", Body::Parts(&[Part::Lit("Turn the rule "), Part::Str(0), Part::Lit(" on for "), Part::Str(1), Part::Lit(".")])),
         ("consent-checks-rule-off", Body::Parts(&[Part::Lit("Turn the rule "), Part::Str(0), Part::Lit(" off for "), Part::Str(1), Part::Lit(". Agents then work without it.")])),
         ("consent-checks-rule-adds-bot", Body::Parts(&[Part::Lit("The bot "), Part::Str(0), Part::Lit(" will be added to "), Part::Str(1), Part::Lit(" for this rule.")])),
+        ("consent-checks-lesson-off", Body::Parts(&[Part::Lit("Turn the lesson "), Part::Str(0), Part::Lit(" off for "), Part::Str(1), Part::Lit(". No setup offers it there then.")])),
+        ("consent-checks-lesson-on", Body::Parts(&[Part::Lit("Turn the lesson "), Part::Str(0), Part::Lit(" on again for "), Part::Str(1), Part::Lit(". Setups may offer it then. Nothing starts now.")])),
+        ("consent-checks-lesson-why", Body::Parts(&[Part::Lit("What it is for: "), Part::Str(0)])),
         ("consent-checks-setup-jobs-note", Body::Plain("Jobs run one at a time, each on top of the ready ones before it, so one branch holds them all. You are asked before a pull request opens. Nothing is merged.")),
         ("consent-checks-setup-jobs-unread", Body::Plain("The project's files couldn't be read, so this card offers no jobs. Run setup again to see them.")),
         ("consent-checks-setup-part-checks", Body::Plain("Check before done")),
