@@ -1,8 +1,9 @@
 use super::learn::{Learned, Special};
-use super::{choose, plain_usual, Amount, Decision, Host, Job, Seat, Window, Writer, DAY};
+use super::{choose, plain_usual, Amount, Closed, Decision, Host, Job, Seat, Window, Writer, DAY};
 use crate::delegate::options::Tool;
 use crate::delegate::pool::{settle, PoolAccount};
 use crate::delegate::quota::Verdict;
+use crate::delegate::target;
 use serde::{Deserialize, Serialize};
 
 pub const STEP: f64 = 600.0;
@@ -34,7 +35,9 @@ pub struct Plan {
     pub seat: Seat,
     pub session_work: f64,
     pub week_work: f64,
+    pub week_used: f64,
     pub week_resets_at: f64,
+    pub later_resets: Vec<f64>,
     pub chat: Vec<(f64, f64)>,
 }
 
@@ -42,10 +45,24 @@ pub struct Plan {
 pub struct Score {
     pub lost: f64,
     pub limits_met: u32,
+    pub limits_met_by_jobs: u32,
     pub reviews: u32,
     pub reviews_elsewhere: u32,
     pub done: u32,
     pub open: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Finished {
+    pub due: usize,
+    pub seat: usize,
+    pub offer: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Replayed {
+    pub score: Score,
+    pub finished: Vec<Finished>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +93,7 @@ impl Live {
         Live {
             session: 0.0,
             session_ends: None,
-            week: 0.0,
+            week: plan.week_used,
             week_ends: plan.week_resets_at,
         }
     }
@@ -90,7 +107,8 @@ impl Live {
         while self.week_ends <= now {
             lost += (plan.week_work - self.week).max(0.0);
             self.week = 0.0;
-            self.week_ends += WEEK;
+            let next = plan.later_resets.iter().find(|at| **at > self.week_ends);
+            self.week_ends = next.copied().unwrap_or(self.week_ends + WEEK);
         }
         lost
     }
@@ -151,11 +169,22 @@ fn job_of(due: &Due) -> Job {
 pub fn replay(
     plans: &[Plan],
     due: &[Due],
-    (from, to): (f64, f64),
+    span: (f64, f64),
     worths: Worths,
     pick: Chooser<'_>,
 ) -> Score {
+    replay_all(plans, due, span, worths, pick).score
+}
+
+pub fn replay_all(
+    plans: &[Plan],
+    due: &[Due],
+    (from, to): (f64, f64),
+    worths: Worths,
+    pick: Chooser<'_>,
+) -> Replayed {
     let mut score = Score::default();
+    let mut finished = Vec::new();
     let mut live: Vec<Live> = plans.iter().map(Live::of).collect();
     let mut running: Vec<Running> = Vec::new();
     let mut waiting: Vec<usize> = Vec::new();
@@ -179,6 +208,7 @@ pub fn replay(
             let work = one.rate.min(one.left);
             if !live[one.seat].spend(&plans[one.seat], work, now) {
                 score.limits_met += 1;
+                score.limits_met_by_jobs += 1;
                 waiting.push(one.due);
                 continue;
             }
@@ -189,6 +219,11 @@ pub fn replay(
             }
             let job = &due[one.due];
             score.done += 1;
+            finished.push(Finished {
+                due: one.due,
+                seat: one.seat,
+                offer: one.offer,
+            });
             if job.maker.is_some() {
                 let maker = &plans[one.seat].seat.offers[one.offer].maker;
                 score.reviews += 1;
@@ -227,7 +262,7 @@ pub fn replay(
         }
     }
     score.open = (waiting.len() + running.len()) as u32;
-    score
+    Replayed { score, finished }
 }
 
 pub fn new_choice<'a>(
@@ -251,9 +286,11 @@ fn account(seat: &Seat) -> PoolAccount {
         label: seat.id.clone(),
         active: seat.main,
         reachable: true,
+        off: seat.closed == Some(Closed::Off),
         session: seat.session.map(|window| window.used),
         week: seat.week.map(|window| window.used),
         jobs: seat.running,
+        gemini_jobs: seat.most.map_or(0, |_| seat.running),
         resets_at: seat.session.and_then(|window| window.resets_at),
         week_resets_at: seat.week.and_then(|window| window.resets_at),
         ..PoolAccount::default()
@@ -269,20 +306,22 @@ pub fn old_choice<'a>(
         }
         steps(&job.role).iter().find_map(|(tool, model)| {
             let of = Tool::from_name(tool)?;
-            let own: Vec<PoolAccount> = seats
-                .iter()
-                .filter(|seat| seat.tool == *tool)
-                .map(account)
-                .collect();
-            let wrote = job
-                .written_by
-                .iter()
-                .any(|writer| writer.model.as_deref() == Some(model));
+            let offers = |seat: &&Seat| {
+                seat.tool == *tool && seat.offers.iter().any(|offer| offer.model == *model)
+            };
+            let own: Vec<PoolAccount> = seats.iter().filter(offers).map(account).collect();
+            let wrote = target::of(of).claims_account()
+                && job
+                    .written_by
+                    .iter()
+                    .any(|writer| writer.model.as_deref() == Some(model));
             if own.is_empty() || wrote {
                 return None;
             }
             let id = settle(of, model, &own, Verdict::Room, now).1?.id;
-            let seat = seats.iter().position(|seat| seat.id == id)?;
+            let seat = seats
+                .iter()
+                .position(|seat| seat.id == id && offers(&seat))?;
             let offer = seats[seat]
                 .offers
                 .iter()

@@ -53,7 +53,9 @@ fn plan(tool: &str, id: &str, week_work: f64, resets_in: f64) -> Plan {
         },
         session_work: week_work / 6.0,
         week_work,
+        week_used: 0.0,
         week_resets_at: START + resets_in * DAY,
+        later_resets: Vec::new(),
         chat: Vec::new(),
     }
 }
@@ -215,3 +217,37 @@ fn a_replay_counts_what_a_weekly_reset_loses_and_what_a_limit_stops() {
 }
 
 const STEP_OF_ONE: f64 = super::replay::STEP;
+
+#[test]
+fn a_week_begins_with_what_was_used_and_ends_at_its_real_resets() {
+    let plan = Plan {
+        week_used: 20.0,
+        later_resets: vec![START + DAY, START + 3.0 * DAY],
+        ..plan("codex", "only", 60.0, 1.0)
+    };
+    let span = (START, START + 4.0 * DAY);
+    let none = |_: &Job, _: &mut [Seat], _: Host, _: f64| None;
+    let score = replay(&[plan], &[], span, Worths::Shipped, &none);
+    assert_eq!(score.lost, 40.0 + 60.0);
+}
+
+#[test]
+fn the_old_order_looks_for_an_account_in_the_plan_that_has_the_model() {
+    let pool = |name: &str, model: &str| Seat {
+        id: "one".into(),
+        tool: "agy".into(),
+        pool: name.into(),
+        offers: vec![offer(model, "agy", &["code"])],
+        ..Seat::default()
+    };
+    let mut seats = vec![pool("other", "sonnet"), pool("own", "gemini-4-hydrogen")];
+    let job = Job {
+        role: "code".into(),
+        ..Job::default()
+    };
+    let choose = old_choice(steps);
+    let taken = choose(&job, &mut seats, Host::default(), START);
+    assert_eq!(taken, Some((1, 0)));
+    seats[1].closed = Some(Closed::Off);
+    assert_eq!(choose(&job, &mut seats, Host::default(), START), None);
+}

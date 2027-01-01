@@ -474,3 +474,7 @@ fn add(
         stands_in: stand_in.then(|| role.to_string()).into_iter().collect(),
     });
 }
+
+#[cfg(test)]
+#[path = "role_models_choice_real_tests.rs"]
+mod real_tests;
