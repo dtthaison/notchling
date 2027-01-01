@@ -10,6 +10,7 @@ use notchling_engine::tools::codex::children::{ChildSource, DayFolders};
 use notchling_engine::transcript::agent;
 use notchling_engine::transcript::codex;
 use notchling_engine::transcript::model::{BackgroundShell, Conversation};
+use notchling_engine::transcript::open::Hold;
 use notchling_engine::transcript::shell_titles::ShellTitles;
 use notchling_engine::transcript::snapshot::PendingQuestion;
 use notchling_engine::transcript::subagents::{self, Origin, Subagent};
@@ -77,6 +78,7 @@ pub struct Loader {
     agy_log: Option<AgyLog>,
     last: Option<(String, Arc<Conversation>)>,
     files: HashMap<String, PathBuf>,
+    on_screen: Hold,
 }
 
 fn goes_on(files: &mut HashMap<String, PathBuf>, session: &Session) {
@@ -130,6 +132,7 @@ impl Loader {
             shell_titles: ShellTitles::default(),
             agy_log: None,
             last: None,
+            on_screen: Hold::default(),
             files: HashMap::new(),
             root,
         }
@@ -247,6 +250,7 @@ impl Loader {
         };
         let switched = self.last.as_ref().map(|(id, _)| id) != selected.as_ref();
         let partial = self.quick_switch && switched && session.is_some();
+        self.hold_open(session);
         let conversation = session.map_or_else(Arc::default, |s| {
             let shown = self.last.as_ref().filter(|(id, _)| *id == s.agent.id);
             let file = s.transcript.as_deref();
@@ -321,6 +325,13 @@ impl Loader {
             now_ms,
             partial,
         }
+    }
+
+    fn hold_open(&self, session: Option<&Session>) {
+        let shown = session.and_then(|s| s.transcript.as_deref());
+        let shown = shown.map(|path| path.to_string_lossy().into_owned());
+        let child = self.subagent_path.clone().filter(|path| !path.is_empty());
+        self.on_screen.set(shown.into_iter().chain(child));
     }
 
     fn subagents_of(

@@ -1,4 +1,5 @@
 mod codex_store;
 mod kept;
-mod memory;
+mod limits;
+pub mod memory;
 mod peaks;

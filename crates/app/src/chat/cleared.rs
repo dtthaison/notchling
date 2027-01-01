@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use notchling_engine::transcript::conversation;
@@ -19,9 +20,60 @@ fn earlier_model(path: &str, name: &str) -> Option<(String, Option<String>)> {
     None
 }
 
-type Carried = HashMap<String, (Arc<Conversation>, Option<String>, Arc<Conversation>)>;
+struct Copied {
+    source: Arc<Conversation>,
+    model: String,
+    result: Arc<Conversation>,
+    bytes: usize,
+    used: u64,
+}
+
+type Carried = HashMap<String, Copied>;
 
 pub const CARRIED_KEEP: usize = 16;
+
+const CARRIED_BYTES: usize = 8_000_000;
+
+fn tick() -> u64 {
+    static CLOCK: AtomicU64 = AtomicU64::new(0);
+    CLOCK.fetch_add(1, Ordering::Relaxed)
+}
+
+fn keep_copy(
+    cache: &mut Carried,
+    path: &str,
+    source: Arc<Conversation>,
+    model: String,
+    result: Arc<Conversation>,
+) {
+    make_room(cache, path);
+    let bytes = conversation::weight(&source) + conversation::weight(&result);
+    let copied = Copied {
+        source,
+        model,
+        result,
+        bytes,
+        used: tick(),
+    };
+    cache.insert(path.to_string(), copied);
+    while bytes_of(cache) > CARRIED_BYTES {
+        let others = cache.iter().filter(|(other, _)| other.as_str() != path);
+        let oldest = others.min_by_key(|(_, copied)| copied.used);
+        let Some(oldest) = oldest.map(|(other, _)| other.clone()) else {
+            break;
+        };
+        cache.remove(&oldest);
+    }
+}
+
+fn bytes_of(cache: &Carried) -> usize {
+    cache.values().map(|copied| copied.bytes).sum()
+}
+
+pub fn held() -> (usize, usize) {
+    let cache = carried_cache().lock().unwrap_or_else(|e| e.into_inner());
+    (cache.len(), bytes_of(&cache))
+}
 
 fn make_room<V>(cache: &mut HashMap<String, V>, path: &str) {
     if !cache.contains_key(path) && cache.len() >= CARRIED_KEEP {
@@ -42,9 +94,10 @@ pub fn with_model(path: &str, name: &str, read: Arc<Conversation>) -> Arc<Conver
         return read;
     };
     let mut cache = carried_cache().lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((source, cached_model, result)) = cache.get(path) {
-        if Arc::ptr_eq(source, &read) && cached_model.as_deref() == Some(model.as_str()) {
-            return result.clone();
+    if let Some(copied) = cache.get_mut(path) {
+        if Arc::ptr_eq(&copied.source, &read) && copied.model == model {
+            copied.used = tick();
+            return copied.result.clone();
         }
     }
     let mut copy = (*read).clone();
@@ -53,8 +106,7 @@ pub fn with_model(path: &str, name: &str, read: Arc<Conversation>) -> Arc<Conver
         copy.facts.effort = effort;
     }
     let result = Arc::new(copy);
-    make_room(&mut *cache, path);
-    cache.insert(path.to_string(), (read, Some(model), result.clone()));
+    keep_copy(&mut cache, path, read, model, result.clone());
     result
 }
 
@@ -121,6 +173,43 @@ mod tests {
             before,
             "a path already kept is replaced in place"
         );
+    }
+
+    fn of_size(bytes: usize) -> Arc<Conversation> {
+        use notchling_engine::transcript::model::{ChatItem, ItemKind};
+        let mut conversation = Conversation::default();
+        conversation.items.push(ChatItem {
+            id: "a".to_owned(),
+            kind: ItemKind::Assistant {
+                text: "x".repeat(bytes),
+            },
+            date: None,
+        });
+        Arc::new(conversation)
+    }
+
+    #[test]
+    fn the_carried_copies_are_held_under_their_bytes_and_the_newest_stays() {
+        let mut cache = Carried::new();
+        for n in 0..6 {
+            let path = format!("p/{n}.jsonl");
+            let size = of_size(1_500_000);
+            keep_copy(&mut cache, &path, size.clone(), "m".to_owned(), size);
+        }
+        assert!(bytes_of(&cache) <= 8_000_000, "{}", bytes_of(&cache));
+        assert!(cache.contains_key("p/5.jsonl"), "the newest stays");
+        assert!(cache.contains_key("p/4.jsonl"), "then the one before");
+        assert!(!cache.contains_key("p/0.jsonl"), "the oldest goes first");
+
+        let huge = of_size(20_000_000);
+        keep_copy(
+            &mut cache,
+            "p/huge.jsonl",
+            huge.clone(),
+            "m".to_owned(),
+            huge,
+        );
+        assert_eq!(cache.keys().collect::<Vec<_>>(), ["p/huge.jsonl"]);
     }
 
     #[test]

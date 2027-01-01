@@ -82,3 +82,36 @@ fn a_report_without_memory_counts_still_reads_and_the_counts_round_trip() {
     let read_back: AppReport = serde_json::from_str(&text).expect("json");
     assert_eq!(read_back, report);
 }
+
+#[test]
+fn what_the_app_holds_is_optional_and_reads_back() {
+    let old = r#"{"pid":9,"atMs":10,"windowSecs":60,"chatDraws":4,"chatDrawsPerSec":0.07,"cpuPercent":0.4}"#;
+    let mut report: AppReport = serde_json::from_str(old).expect("an older app's file");
+    assert_eq!(report.held, None);
+    let written = serde_json::to_string(&report).expect("json");
+    assert!(!written.contains("held"), "{written}");
+
+    let mut held = Held {
+        picture_bytes: 5,
+        terminal_tabs: 2,
+        terminal_rows: 900,
+        ..Held::default()
+    };
+    let sessions = Store {
+        entries: 6,
+        bytes: 700,
+    };
+    held.stores.insert("sessions".to_owned(), sessions);
+    report.held = Some(held);
+    let text = serde_json::to_string(&report).expect("json");
+    for field in [
+        r#""pictureBytes":5"#,
+        r#""terminalTabs":2"#,
+        r#""terminalRows":900"#,
+        r#""sessions":{"entries":6,"bytes":700}"#,
+    ] {
+        assert!(text.contains(field), "{text}");
+    }
+    let read_back: AppReport = serde_json::from_str(&text).expect("json");
+    assert_eq!(read_back, report);
+}

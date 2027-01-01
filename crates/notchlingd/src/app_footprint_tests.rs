@@ -37,3 +37,13 @@ fn an_app_that_is_gone_or_stopped_writing_shows_nothing() {
     };
     assert!(live(stale, |_| Some(Memory::default())).is_none());
 }
+
+#[test]
+fn what_the_app_says_it_holds_is_passed_on() {
+    let text = r#"{"pid":42,"atMs":1,"windowSecs":60,"chatDraws":3,"chatDrawsPerSec":0.05,"cpuPercent":0.8,"held":{"stores":{"sessions":{"entries":6,"bytes":700}},"pictureBytes":5,"terminalTabs":1,"terminalRows":40}}"#;
+    let written: AppReport = serde_json::from_str(text).expect("the app's file");
+    let shown = live(written, |_| Some(Memory::default())).expect("a report");
+    let value = serde_json::to_value(shown).expect("json");
+    assert_eq!(value["held"]["stores"]["sessions"]["bytes"], 700);
+    assert_eq!(value["held"]["terminalRows"], 40);
+}

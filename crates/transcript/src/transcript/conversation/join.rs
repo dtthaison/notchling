@@ -1,13 +1,14 @@
 use super::{held, session_cursors};
 use crate::transcript::continued;
+use crate::transcript::limits;
 use crate::transcript::model::{ChatItem, Conversation, ItemKind, SessionFacts};
+use crate::transcript::open;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 const MAX_EARLIER_ITEMS: usize = 1000;
 const MAX_JOINED: usize = 100;
-const JOINED_BYTES: usize = 24_000_000;
 
 struct Joined {
     own: Arc<Conversation>,
@@ -43,8 +44,9 @@ impl Cache {
         joined.used = self.clock;
         self.joined.insert(path.to_string(), joined);
         let mut bytes: usize = self.joined.values().map(|j| j.weight).sum();
-        while self.joined.len() > MAX_JOINED || bytes > JOINED_BYTES {
-            let others = self.joined.iter().filter(|(k, _)| k.as_str() != path);
+        while self.joined.len() > MAX_JOINED || bytes > limits::current().joined_bytes {
+            let others = self.joined.iter();
+            let others = others.filter(|(k, _)| k.as_str() != path && !open::is_open(k));
             let oldest = others.min_by_key(|(_, j)| j.used).map(|(k, _)| k.clone());
             let Some(removed) = oldest.and_then(|k| self.joined.remove(&k)) else {
                 break;
@@ -52,6 +54,12 @@ impl Cache {
             bytes = bytes.saturating_sub(removed.weight);
         }
     }
+}
+
+pub(super) fn held() -> (usize, usize) {
+    let cache = cache();
+    let bytes = cache.joined.values().map(|j| j.weight).sum();
+    (cache.joined.len(), bytes)
 }
 
 fn cache() -> MutexGuard<'static, Cache> {
@@ -104,6 +112,7 @@ fn earlier_sources(path: &str, own: &Conversation) -> (Vec<String>, Vec<Arc<Conv
 pub(super) fn read(path: &str) -> Arc<Conversation> {
     let own = session_cursors().read(path).unwrap_or_else(empty);
     let (before, earlier) = earlier_sources(path, &own);
+    open::joined_with(path, &before);
     if earlier.is_empty() {
         cache().joined.remove(path);
         return own;

@@ -131,6 +131,10 @@ fn install_with(
     cx.on_window_closed(released).detach();
 }
 
+pub fn held_bytes(cx: &App) -> u64 {
+    shared().map_or(0, |cache| cache.read(cx).budget.held().1)
+}
+
 pub fn released(cx: &mut App) {
     let Some(cache) = shared() else {
         return;

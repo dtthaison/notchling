@@ -289,6 +289,10 @@ fn cursors() -> &'static Cursors<SnapshotParser, Snapshot> {
     CURSORS.get_or_init(snapshot_cursors)
 }
 
+pub(crate) fn held() -> (usize, usize) {
+    cursors().held()
+}
+
 fn carry_earlier(path: &str, snapshot: &mut Snapshot) {
     let mut kept: Vec<Snapshot> = Vec::new();
     for earlier in continued::earlier(path).iter().rev() {

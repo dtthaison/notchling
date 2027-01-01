@@ -30,6 +30,7 @@ use crate::tools::second_opinion::store_for_run;
 use crate::tray_sync::TraySync;
 use crate::welcome::window::{self as welcome_window, WelcomeSetup, Which};
 use notchling_engine::delegate::second_opinion_store::SecondOpinionStore;
+use notchling_engine::transcript::limits::{self, Limits};
 
 struct Shell {
     state: MenuState,
@@ -93,6 +94,7 @@ const DOCK_RETRY: Duration = Duration::from_millis(500);
 
 pub fn run(data_root: Option<PathBuf>, open_chat_now: bool) -> i32 {
     crate::language::start_for_run();
+    limits::set(Limits::APP);
     let data_root_is_real =
         data_root.is_none() && std::env::var_os("NOTCHLING_DATA_ROOT").is_none();
     let root = DataRoot::for_run(data_root.as_deref());

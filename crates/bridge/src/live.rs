@@ -241,7 +241,7 @@ impl<S: Sources, A: Acting> LiveBackend<S, A> {
                         foreign::enrich(&mut session, &codex::latest(path));
                     }
                     (Tool::Notchling, Some(path)) if now_ms - row.since_ms < ENRICH_WITHIN_MS => {
-                        foreign::enrich(&mut session, &agent::read(path));
+                        foreign::enrich(&mut session, &agent::latest(path));
                     }
                     _ => {
                         if let Some(conversation) = live.conversations.get(&row.id) {
