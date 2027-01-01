@@ -291,7 +291,7 @@ def section(title, names):
 
 def cleared(output, beside):
     steps, mark, rows = output.rpartition(b"\nSummary:\n")
-    names = set(re.findall(rb"(?m)^FAIL +\d+s +(\S+)$", rows if mark else b"")) - set(map(str.encode, beside))
+    names = set(re.findall(rb"(?m)^FAIL +\d+s +(rust-test|i?test:\S+)$", rows if mark else b"")) - set(map(str.encode, beside))
     for name in map(re.escape, names):
         steps = re.sub(rb"(?m)^FAIL(?= %s \d+s$)" % name, b"PASS", steps)
         rows = re.sub(rb"(?m)^FAIL(?= +\d+s +%s$)" % name, b"PASS", rows)

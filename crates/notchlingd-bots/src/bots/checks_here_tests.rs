@@ -531,6 +531,40 @@ fn a_built_base_goes_first_when_the_disk_is_full() {
 
 #[cfg(unix)]
 #[test]
+fn a_built_base_stays_while_the_disk_has_room_for_a_check() {
+    struct Built;
+    impl Room for Built {
+        fn short(&self, _at: &Path) -> Option<Short> {
+            Some(Short::Disk)
+        }
+        fn full_once_built(&self, _at: &Path) -> bool {
+            false
+        }
+    }
+    let r = rig("here-stays");
+    r.item("w1");
+    let here = MacChecks::new(HereParts {
+        store: r.store.clone(),
+        outputs: r.outputs.clone(),
+        bundler: Arc::new(FakeBundler),
+        sandbox: r.sandbox.clone(),
+        room: Arc::new(Built),
+        root: r.root.clone(),
+        short: r.dir.clone(),
+        home: r.dir.join("home"),
+        now: Arc::new(|| 1_000),
+    });
+    let full = || here.check(request(vec![CheckKind::Full])).unwrap();
+    assert_eq!(full(), ChecksResult::Short(Short::Disk));
+    let built = r.root.join("warm/one");
+    std::fs::create_dir_all(&built).unwrap();
+    std::fs::write(built.join(WARM_FILE), "{}").unwrap();
+    assert_eq!(place_of(&full()), "this Mac");
+    assert!(built.exists());
+}
+
+#[cfg(unix)]
+#[test]
 fn a_full_disk_or_memory_stops_a_check_before_it_starts() {
     let r = rig("here-short");
     for short in [Short::Disk, Short::Memory] {
@@ -593,8 +627,8 @@ fn short_means_under_thirty_five_gigabytes_or_nearly_all_memory_used() {
     assert_eq!(short_of(space(35), load(850)), Some(Short::Memory));
     assert_eq!(short_of(space(35), load(849)), None);
     assert_eq!(short_of(None, None), None);
-    assert!(full_once_built(space(27)));
-    assert!(!full_once_built(space(28)));
+    assert!(full_once_built(space(23)));
+    assert!(!full_once_built(space(24)));
     assert!(!full_once_built(None));
 }
 

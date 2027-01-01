@@ -40,7 +40,7 @@ const PYTHON: &str = "/usr/bin/python3";
 const PREFIXES: [&str; 2] = ["/opt/homebrew", "/usr/local"];
 const MADE_WITH: [&str; 3] = ["git", "python3", "clang"];
 const MIN_FREE_GB: u64 = 35;
-const MIN_FREE_ONCE_BUILT_GB: u64 = 28;
+const MIN_FREE_ONCE_BUILT_GB: u64 = 24;
 const MEMORY_FULL_PCT: u64 = 85;
 const WARM_KEPT_MS: i64 = 7 * 86_400_000;
 const WARM_KEPT: usize = 2;
@@ -527,6 +527,9 @@ impl MacChecks {
         let warm = root.join("warm");
         if short != Short::Disk || entries(&warm).is_empty() {
             return Some(short);
+        }
+        if !self.parts.room.full_once_built(root) {
+            return None;
         }
         for built in entries(&warm) {
             let _ = remove_tree(&built);
