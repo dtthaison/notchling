@@ -1,4 +1,4 @@
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
 use super::home::BotHome;
@@ -20,6 +20,13 @@ pub enum BrainEvent {
     Lost,
     Done,
     Failed { reason: String },
+    Marks(super::taint::RunMarks),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RunGuard<'a> {
+    pub turn: Option<&'a str>,
+    pub marks: super::taint::RunMarks,
 }
 
 pub struct TurnRequest<'a> {
@@ -30,6 +37,7 @@ pub struct TurnRequest<'a> {
     pub config_hash: &'a str,
     pub pick: Option<&'a super::brain::Choice>,
     pub owner: bool,
+    pub guard: RunGuard<'a>,
 }
 
 pub trait BrainRun {
@@ -79,11 +87,30 @@ pub struct Conversation {
     pub(super) path: PathBuf,
     pub(super) turns: Vec<Turn>,
     pub(super) cut: Option<usize>,
+    pub(super) unwritten: Vec<String>,
+}
+
+fn line_of(t: &Turn) -> Result<String, TurnError> {
+    serde_json::to_string(t).map_err(|e| TurnError::Io(e.to_string()))
 }
 
 fn ran_nothing(t: &Turn) -> bool {
     t.state == TurnState::Refused
         || (t.state == TurnState::Parked && t.phase == Phase::BeforeAccept)
+}
+
+pub(super) fn read_log(path: &Path) -> io::Result<String> {
+    std::fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn ends_open(f: &mut std::fs::File) -> io::Result<bool> {
+    if f.metadata()?.len() == 0 {
+        return Ok(false);
+    }
+    let mut last = [0u8; 1];
+    f.seek(io::SeekFrom::End(-1))?;
+    f.read_exact(&mut last)?;
+    Ok(last != *b"\n")
 }
 
 pub fn conversation_path(data: &Path, home: &BotHome) -> PathBuf {
@@ -94,7 +121,7 @@ impl Conversation {
     pub fn open(path: PathBuf, now: i64) -> Result<Conversation, TurnError> {
         let mut turns: Vec<Turn> = Vec::new();
         let mut cut: Option<usize> = None;
-        match std::fs::read_to_string(&path) {
+        match read_log(&path) {
             Ok(text) => {
                 for line in text.lines().filter(|l| !l.trim().is_empty()) {
                     let Ok(t) = serde_json::from_str::<Turn>(line) else {
@@ -112,7 +139,12 @@ impl Conversation {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
-        let mut c = Conversation { path, turns, cut };
+        let mut c = Conversation {
+            path,
+            turns,
+            cut,
+            unwritten: Vec::new(),
+        };
         let stale: Vec<usize> = (0..c.turns.len())
             .filter(|&i| c.turns[i].state == TurnState::Running)
             .collect();
@@ -145,22 +177,38 @@ impl Conversation {
         self.turns.iter().find(|t| t.state == TurnState::Running)
     }
 
-    fn append(&self, t: &Turn) -> Result<(), TurnError> {
-        let line = serde_json::to_string(t).map_err(|e| TurnError::Io(e.to_string()))?;
-        self.append_line(line)
+    fn append(&mut self, t: &Turn) -> Result<(), TurnError> {
+        let late = std::mem::take(&mut self.unwritten);
+        self.unwritten = late.into_iter().filter(|id| *id != t.id).collect();
+        let done = line_of(t).and_then(|line| self.append_line(line));
+        if done.is_err() && self.get(&t.id).is_some() {
+            self.unwritten.push(t.id.clone());
+        }
+        done
     }
 
-    pub(super) fn append_line(&self, mut line: String) -> Result<(), TurnError> {
+    pub(super) fn append_line(&mut self, line: String) -> Result<(), TurnError> {
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let mut f = std::fs::OpenOptions::new()
             .create(true)
+            .read(true)
             .append(true)
             .open(&self.path)?;
-        line.push('\n');
-        f.write_all(line.as_bytes())?;
+        let mut text = String::new();
+        if ends_open(&mut f)? {
+            text.push('\n');
+        }
+        for late in self.unwritten.iter().filter_map(|id| self.get(id)) {
+            text.push_str(&line_of(late)?);
+            text.push('\n');
+        }
+        text.push_str(&line);
+        text.push('\n');
+        f.write_all(text.as_bytes())?;
         f.sync_data()?;
+        self.unwritten.clear();
         Ok(())
     }
 
@@ -168,6 +216,11 @@ impl Conversation {
         self.append(&t)?;
         self.keep(t);
         Ok(())
+    }
+
+    pub(super) fn note(&mut self, t: Turn) {
+        let _ = self.append(&t);
+        self.keep(t);
     }
 
     fn keep(&mut self, t: Turn) {
@@ -301,9 +354,10 @@ impl Conversation {
                 t.state = TurnState::Answered;
                 t.ended = Some(now);
             }
+            BrainEvent::Marks(_) => {}
         }
         if before != (t.phase, t.state, t.active, t.session.clone()) || t.ended.is_some() {
-            self.save(t.clone())?;
+            self.note(t.clone());
         } else {
             self.keep(t.clone());
         }
@@ -316,7 +370,7 @@ impl Conversation {
             t.state = TurnState::Interrupted;
             t.reason = Some("stopped".into());
             t.ended = Some(now);
-            self.save(t.clone())?;
+            self.note(t.clone());
         }
         Ok(t)
     }
@@ -389,6 +443,7 @@ impl Conversation {
             config_hash: &turn.config_hash,
             pick: turn.pick.as_ref(),
             owner: turn.initiator.is_none(),
+            guard: RunGuard::default(),
         };
         let mut run = match spawner.start(&req) {
             Ok(r) => r,

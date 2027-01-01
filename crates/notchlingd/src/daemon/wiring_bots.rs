@@ -927,15 +927,15 @@ pub fn wire(
         &personal,
         layout,
         (wired.catalog.clone(), wired.limits.clone()),
-        broker,
+        (broker, wired.events.clone(), wired.salt.clone()),
     ) {
         wired
             .awake
             .add_own_runs(Box::new(move || procs.busy_count()));
     }
     personal.bind_consent(wired.consent.clone());
-    crate::bots_fence::install(crate::bots_fence::BotRunFence::new(
-        notchling_work::bots::personal::home::homes_root(&layout.data_dir),
+    crate::bots_fence::install(crate::bots_fence::BotRunFence::of(
+        &layout.data_dir,
         Arc::new(crate::vault_caller::SystemProcesses),
     ));
     personal.set_skill_home(layout.claude_dir.join("skills"));

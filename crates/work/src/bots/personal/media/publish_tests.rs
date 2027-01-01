@@ -18,6 +18,7 @@ fn made(dir: &std::path::Path) -> (Pages, PageRow) {
                 media: &[],
                 source_output: None,
                 now: 5,
+                marks: Vec::new(),
             },
             &Labels {
                 ai_generated: "AI-generated".into(),

@@ -1,10 +1,25 @@
 use super::episodes::{ended_ranges, Episode, EpisodeError, Episodes, KEEP_DAYS, MARK_TAINTED};
 use super::home_tests::{installed, load, temp_dir};
 use super::session::IDLE_MS;
+use super::taint::RunMarks;
 use super::turns::{conversation_path, BrainEvent, Conversation, Turn};
 use super::{check_run, BotHome, Pins};
 
 const DAY: i64 = 86_400_000;
+
+#[test]
+fn an_older_episode_without_marks_counts_as_both_and_a_clean_one_stays_clean() {
+    let older = r#"{"id":"chat-t1","source":"chat:t1","when":1,"ended":2,"turns":2,"summary":"Planned the week."}"#;
+    let read: Episode = serde_json::from_str(older).expect("older row");
+    assert_eq!(RunMarks::from_marks(&read.marks), RunMarks::GUARDED);
+    let clean = Episode {
+        marks: Vec::new(),
+        ..read
+    };
+    let saved = serde_json::to_string(&clean).expect("save");
+    let back: Episode = serde_json::from_str(&saved).expect("read back");
+    assert!(back.marks.is_empty());
+}
 
 fn rig() -> (std::path::PathBuf, BotHome, Pins) {
     let data = temp_dir();

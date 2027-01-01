@@ -123,9 +123,9 @@ fn a_fact_deleted_on_disk_comes_back_and_a_foreign_line_is_not_loaded() {
         std::fs::read_to_string(&path).expect("read"),
         "- Lives in Hanoi (from: owner)\n"
     );
-    let snap = mem.snapshot().expect("snapshot");
-    assert!(snap.contains("Lives in Hanoi"));
-    assert!(!snap.contains("Planted"));
+    let (given, _) = mem.core_notes().given(true);
+    assert!(given.contains("Lives in Hanoi"));
+    assert!(!given.contains("Planted"));
 }
 
 #[test]

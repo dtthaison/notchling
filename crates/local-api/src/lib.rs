@@ -13,6 +13,7 @@ pub mod lock;
 mod outgoing;
 mod own;
 pub mod peer;
+mod per_connection;
 mod presence;
 mod record;
 pub mod restarts;
@@ -42,6 +43,8 @@ mod server_limits_tests;
 #[cfg(test)]
 mod server_long_list_tests;
 #[cfg(test)]
+mod server_may_call_tests;
+#[cfg(test)]
 mod server_scoped_tests;
 #[cfg(test)]
 mod server_slots_tests;
@@ -68,6 +71,7 @@ pub(crate) mod testutil;
 pub use bound::{bind as bind_identity, bound_identity, Bound};
 pub use client::{server_trusted, Client, ClientError, ConnectOptions, CALL_TIMEOUT};
 pub use framing::{MAX_LINE, MAX_LONG_LINE};
+pub use per_connection::{keep, kept, open as open_connection, OpenConnection};
 pub use server::{
     on_descriptor_shortage, AgentCall, AgentIdentity, Caller, Handler, Limits, OpHome, OpSpec,
     Server, ServerConfig, ServerHandle,

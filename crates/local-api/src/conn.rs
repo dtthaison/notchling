@@ -94,7 +94,9 @@ pub(crate) fn serve(own: Own, shared: Arc<Shared>, slot: Slot) {
         last_request: Instant::now(),
         identity: None,
     };
+    let connection = crate::per_connection::open();
     session.read_loop(LineReader::new(own.waiting()));
+    drop(connection);
     drop(session);
     let _ = writer.join();
     own.shut();
@@ -286,13 +288,16 @@ impl Session {
         let _scope = scope::enter(self.scope());
         match request.op.as_str() {
             ops::HELLO => self.reply(id, Err(ApiError::bad_request("hello was already said"))),
-            ops::DAEMON_STATUS => {
-                let status = serde_json::to_value(self.shared.status())
-                    .map_err(|e| ApiError::internal(e.to_string()));
+            op @ ops::DAEMON_STATUS => {
+                let status = self.may_call(op).and_then(|()| {
+                    serde_json::to_value(self.shared.status())
+                        .map_err(|e| ApiError::internal(e.to_string()))
+                });
                 self.reply(id, status)
             }
-            ops::EVENTS_SUBSCRIBE => {
-                let result = self.subscribe(&request.args);
+            op @ ops::EVENTS_SUBSCRIBE => {
+                let result = self.may_call(op);
+                let result = result.and_then(|()| self.subscribe(&request.args));
                 self.reply(id, result)
             }
             op => {
@@ -463,6 +468,19 @@ impl Session {
         Ok(serde_json::json!({ "topics": subscribe.topics }))
     }
 
+    fn caller(&self) -> Caller {
+        Caller {
+            tier: self.tier,
+            client: self.kind.unwrap_or(ClientKind::Cli),
+            peer: self.peer().map(Path::to_path_buf),
+            pid: transport::peer(self.own.stream()).ok().map(|p| p.pid),
+        }
+    }
+
+    fn may_call(&self, op: &str) -> Result<(), ApiError> {
+        self.shared.handler.may_call(&self.caller(), op)
+    }
+
     fn dispatch(&self, op: &str, args: &Value) -> (Result<Value, ApiError>, Map<String, Value>) {
         let mut extras = Map::new();
         let result = self.dispatch_into(op, args, &mut extras);
@@ -537,18 +555,16 @@ impl Session {
             )
             .with_reason("no_app"));
         }
-        let caller = Caller {
-            tier: self.tier,
-            client: self.kind.unwrap_or(ClientKind::Cli),
-            peer: self.peer().map(Path::to_path_buf),
-            pid: transport::peer(self.own.stream()).ok().map(|p| p.pid),
-        };
+        let caller = self.caller();
         let started = Instant::now();
         let _ = scope::take_consent();
         let bound = crate::bound::bind(self.identity.clone());
         let watched = crate::still_there::watch(self.own.stream());
         let called = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            handler.call_with_extras(&caller, op, args)
+            match handler.may_call(&caller, op) {
+                Ok(()) => handler.call_with_extras(&caller, op, args),
+                Err(refused) => (Err(refused), Map::new()),
+            }
         }));
         drop(watched);
         drop(bound);

@@ -972,3 +972,6 @@ fn a_session_stopped_while_it_waits_for_the_network_is_not_told_to_go_on() {
         assert!(w.network_turns.waiting().is_empty(), "{row}");
     }
 }
+
+#[path = "wiring_fence_tests.rs"]
+mod fence_tests;

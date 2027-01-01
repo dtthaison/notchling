@@ -63,6 +63,7 @@ fn reminder_value(r: &Reminder) -> Value {
         "created": r.created,
         "posted": r.posted,
         "cancelled": r.cancelled,
+        "marks": r.marks,
     })
 }
 
@@ -215,7 +216,7 @@ impl PersonalOps {
             .ok_or_else(|| bad(ADD_USAGE))?;
         let mut store = self.reminders_of(&home);
         let row = store
-            .add(text, at, (self.now)())
+            .add_marked(text, self.written_with(caller, &home), at, (self.now)())
             .map_err(|e| reminder_refused(&e))?;
         Ok(json!({"bot": home.bot(), "reminder": reminder_value(&row)}))
     }

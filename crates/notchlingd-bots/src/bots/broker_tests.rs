@@ -449,14 +449,21 @@ pub(crate) fn caller(pid: u32, tier: Tier) -> Caller {
     }
 }
 
+pub(crate) fn homes_on_disk() -> (tempfile::TempDir, PathBuf) {
+    let root = tempfile::tempdir().expect("dir");
+    let homes = root.path().join("bots").join("homes");
+    std::fs::create_dir_all(homes.join("Personal/assistant")).expect("home");
+    (root, homes)
+}
+
 #[test]
 fn a_bot_run_cannot_call_any_vault_op() {
-    let homes = PathBuf::from("/data/bots/homes");
+    let (root, homes) = homes_on_disk();
     let tree = Tree {
         cwd: HashMap::from([
             (40, homes.join("Personal/assistant")),
-            (41, PathBuf::from("/tmp")),
-            (50, PathBuf::from("/Users/me/project")),
+            (41, root.path().join("tmp")),
+            (50, root.path().join("project")),
         ]),
         parent: HashMap::from([(41, 40), (42, 41)]),
     };
@@ -482,7 +489,7 @@ fn a_bot_run_cannot_call_any_vault_op() {
         }
         assert!(fence.check(&caller(50, Tier::Agent), op).is_ok());
     }
-    assert!(fence.check(&caller(42, Tier::Agent), "bots.list").is_ok());
+    assert!(fence.check(&caller(42, Tier::Agent), "bots.turns").is_ok());
     assert!(fence.check(&caller(42, Tier::App), "vault.list").is_ok());
 }
 

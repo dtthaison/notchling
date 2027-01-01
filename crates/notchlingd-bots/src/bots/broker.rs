@@ -1,11 +1,16 @@
+use crate::late_emit::Events;
 use notchling_engine::vault::redact::wipe_string;
+use notchling_events::kinds::bots::{BotGuard, GuardStep};
+use notchling_events::spec::Outcome as LogOutcome;
+use notchling_events::Event;
 use notchling_work::bots::channels::telegram;
 use notchling_work::bots::personal::connectors::{self, Connector};
+use notchling_work::bots::personal::home::write_atomic;
 use notchling_work::bots::personal::masks::MaskSet;
 use notchling_work::bots::personal::secrets::{
     Initiator, Refusal, SecretBook, UseAsk, UseRule, THIS_MAC,
 };
-use notchling_work::bots::personal::taint::{FetchGate, Gate, RunMarks};
+use notchling_work::bots::personal::taint::{FetchGate, Gate, RunMarks, GUARD_UNSAVED};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -122,7 +127,7 @@ pub struct BrokerError {
 }
 
 impl BrokerError {
-    fn of(code: &'static str) -> BrokerError {
+    pub(crate) fn of(code: &'static str) -> BrokerError {
         BrokerError { code }
     }
 }
@@ -203,15 +208,15 @@ pub struct Broker {
     live: Mutex<HashMap<Key, Live>>,
     pub(crate) runs: Mutex<HashMap<u32, Arc<crate::bots_gateway::GatewayRun>>>,
     pub(crate) turns: Mutex<HashMap<(String, String), crate::bots_gateway::TurnMark>>,
-    pub(crate) carried: Mutex<std::collections::HashSet<(String, String)>>,
     opened: std::sync::atomic::AtomicU64,
     pub(crate) notices: std::sync::OnceLock<crate::bots_secret_notices::NoticeSink>,
     tainted: std::sync::OnceLock<TaintSink>,
+    events: std::sync::OnceLock<Events>,
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
     extra: Vec<&'static Connector>,
 }
 
-pub type TaintSink = Arc<dyn Fn(&str, &str) + Send + Sync>;
+pub type TaintSink = Arc<dyn Fn(&str, &str, RunMarks) -> bool + Send + Sync>;
 
 impl Broker {
     pub fn new(
@@ -229,10 +234,10 @@ impl Broker {
             live: Mutex::new(HashMap::new()),
             runs: Mutex::new(HashMap::new()),
             turns: Mutex::new(HashMap::new()),
-            carried: Mutex::new(std::collections::HashSet::new()),
             opened: std::sync::atomic::AtomicU64::new(0),
             notices: std::sync::OnceLock::new(),
             tainted: std::sync::OnceLock::new(),
+            events: std::sync::OnceLock::new(),
             now,
             extra: Vec::new(),
         }
@@ -242,15 +247,32 @@ impl Broker {
         let _ = self.tainted.set(sink);
     }
 
+    pub fn bind_events(&self, events: Events) {
+        let _ = self.events.set(events);
+    }
+
+    pub(crate) fn guard_unsaved(&self, step: GuardStep) -> BrokerError {
+        if let Some(events) = self.events.get() {
+            let event = Event::new(&BotGuard { step }, LogOutcome::Failed, self.now_ms());
+            events.push(event);
+        }
+        BrokerError::of(GUARD_UNSAVED)
+    }
+
     fn gate_path(&self, organization: &str, bot: &str) -> Option<PathBuf> {
         let bots = self.book.parent()?;
         Some(crate::hook_bots::fetch_gate_path(bots, organization, bot))
     }
 
-    pub(crate) fn write_gate(&self, organization: &str, bot: &str, marks: RunMarks) {
-        let Some(path) = self.gate_path(organization, bot) else {
-            return;
-        };
+    pub(crate) fn write_gate(
+        &self,
+        organization: &str,
+        bot: &str,
+        (turn, marks): (&crate::bots_gateway::TurnMark, RunMarks),
+    ) -> std::io::Result<()> {
+        let path = self
+            .gate_path(organization, bot)
+            .ok_or(std::io::ErrorKind::NotFound)?;
         let book = self.read_book();
         let mut listed: Vec<String> = book
             .rules
@@ -265,27 +287,39 @@ impl Broker {
             private: marks.private,
             tainted: marks.tainted,
             listed,
+            turn: turn.turn.clone(),
+            resume: turn.resume.clone(),
         };
-        let (Some(dir), Ok(text)) = (path.parent(), serde_json::to_vec(&gate)) else {
-            return;
-        };
-        let _ = std::fs::create_dir_all(dir);
-        let next = path.with_extension("next");
-        if std::fs::write(&next, text).is_ok() {
-            let _ = std::fs::rename(&next, &path);
-        }
+        write_atomic(&path, &serde_json::to_vec(&gate)?)
     }
 
     pub(crate) fn drop_gate(&self, organization: &str, bot: &str) {
         if let Some(path) = self.gate_path(organization, bot) {
             let _ = std::fs::remove_file(path);
         }
+        let _ = self.forget_web(organization, bot);
     }
 
-    fn tell_tainted(&self, ctx: &RunCtx) {
-        if let Some(sink) = self.tainted.get() {
-            sink(&ctx.organization, &ctx.bot);
+    pub(crate) fn forget_web(&self, organization: &str, bot: &str) -> std::io::Result<()> {
+        let bots = self.book.parent().ok_or(std::io::ErrorKind::NotFound)?;
+        match std::fs::remove_file(crate::hook_bots::web_flag_path(bots, organization, bot)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
         }
+    }
+
+    pub(crate) fn web_marks(&self, organization: &str, bot: &str) -> RunMarks {
+        let read = |bots| crate::hook_bots::web_read(bots, organization, bot);
+        RunMarks {
+            private: false,
+            tainted: self.book.parent().is_none_or(read),
+        }
+    }
+
+    fn tell_tainted(&self, ctx: &RunCtx) -> bool {
+        self.tainted
+            .get()
+            .is_none_or(|sink| sink(&ctx.organization, &ctx.bot, ctx.marks))
     }
 
     pub fn with_connectors(mut self, extra: Vec<&'static Connector>) -> Broker {
@@ -470,8 +504,8 @@ impl Broker {
             masks: MaskSet::new(&[]),
         };
         ctx.masks = self.masks_for(organization, bot);
-        if ctx.marks.tainted {
-            self.tell_tainted(&ctx);
+        if !ctx.marks.is_clean() {
+            let _ = self.tell_tainted(&ctx);
         }
         ctx
     }
@@ -539,10 +573,10 @@ impl Broker {
             .union(&held);
         let (masked, hits) = ctx.masks.mask_json(&result);
         ctx.hits.extend(hits);
-        let was = ctx.marks.tainted;
+        let was = ctx.marks;
         ctx.marks.after(c, c.class(tool));
-        if ctx.marks.tainted && !was {
-            self.tell_tainted(ctx);
+        if ctx.marks != was && !self.tell_tainted(ctx) {
+            return Err(self.guard_unsaved(GuardStep::TextWithheld));
         }
         let tainted = ctx.marks.tainted.then_some(ctx.run.as_str());
         let now = (self.now)();

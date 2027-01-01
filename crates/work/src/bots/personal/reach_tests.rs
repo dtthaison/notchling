@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use super::reach::*;
+use super::taint::RunMarks;
 
 fn soon() -> Instant {
     Instant::now() + Duration::from_secs(30)
@@ -110,6 +111,7 @@ fn a_changed_or_short_file_is_refused_at_home() {
         sha256: "0".repeat(64),
         size: 3,
         kept_ms: 0,
+        private: None,
     };
     assert_eq!(
         take_home(&kept, soon(), |_| Ok(b"abc".to_vec())),
@@ -173,8 +175,16 @@ fn brain_events_cross_the_node_link_unchanged() {
         E::Lost,
         E::Done,
         E::Failed { reason: "f".into() },
+        E::Marks(RunMarks::default()),
+        E::Marks(RunMarks::OUTSIDE),
     ] {
         assert_eq!(event_of(&event_json(&event)), Some(event));
+    }
+    for odd in [
+        serde_json::json!({"kind": "marks"}),
+        serde_json::json!({"kind": "marks", "marks": "odd"}),
+    ] {
+        assert_eq!(event_of(&odd), Some(E::Marks(RunMarks::GUARDED)));
     }
     assert_eq!(event_of(&serde_json::json!({"kind": "other"})), None);
     assert!(ends(&E::Done) && !ends(&E::Activity));
@@ -267,7 +277,7 @@ fn the_file_cap_counts_one_run_not_leftovers() {
     let made = made_files(&out);
     assert_eq!(made.len(), 1);
     let kept = outbox
-        .keep_file("r", &made[0].name, &made[0].path, 5)
+        .keep_file("r", &made[0].name, &made[0].path, 5, false)
         .unwrap();
     assert_eq!(kept.size, 5);
     assert_eq!(outbox.list("r").len(), MAX_FILES + 1);
@@ -290,6 +300,7 @@ fn made_files_stop_at_the_total_cap_without_reading_them() {
         sha256: "0".repeat(64),
         size: MAX_TOTAL / 2 + 1,
         kept_ms: 0,
+        private: None,
     };
     let taken = first_within(vec![one.clone(), one.clone()]).unwrap();
     assert_eq!(taken, vec![one.clone()]);

@@ -1,11 +1,19 @@
+#![cfg(unix)]
+
 use super::*;
+use crate::bots_broker::tests::{rig, Fake, Tree};
+use crate::bots_broker::Broker;
+use crate::bots_fence::BotRunFence;
+use crate::bots_gateway::TurnStart;
 use notchling_locale as t;
 use notchling_work::bots::personal::episodes::{Episode, Episodes, MARK_TAINTED};
 use notchling_work::bots::personal::journal::{self, Step};
 use notchling_work::bots::personal::recall::{self, Recall, RecallEmbed};
 use notchling_work::bots::personal::threads::Threads;
+use notchling_work::bots::personal::turns::RunGuard;
 use notchling_work::bots::personal::BotHome;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn mine(dir: &std::path::Path) -> Arc<PersonalOps> {
@@ -17,6 +25,32 @@ fn mine(dir: &std::path::Path) -> Arc<PersonalOps> {
 
 fn home_of(dir: &std::path::Path) -> BotHome {
     BotHome::new(dir, PERSONAL_ID, "assistant").expect("home")
+}
+
+fn in_a_run(ops: &PersonalOps, dir: &std::path::Path) {
+    let home = home_of(dir);
+    let bots = dir.join("bots");
+    let tree = Tree {
+        cwd: HashMap::from([(7, home.root().to_path_buf())]),
+        parent: HashMap::new(),
+    };
+    ops.bind_fence(BotRunFence::new(bots.join("homes"), Arc::new(tree)));
+    let script = dir.join("no-connector");
+    let broker = Broker::new(
+        bots.join("secrets.json"),
+        rig().broker.source().clone(),
+        Arc::new(Fake { script }),
+        Arc::new(|| 1_000),
+    );
+    let start = TurnStart {
+        token: 1,
+        owner: false,
+        tool: "claude",
+        resume: None,
+        guard: RunGuard::default(),
+    };
+    broker.begin_turn(home.root(), start).expect("begin");
+    ops.bind_broker(Arc::new(broker));
 }
 
 fn planted(dir: &std::path::Path, id: &str, marks: &[&str], summary: &str) {
@@ -74,6 +108,7 @@ fn files_with(dir: &std::path::Path, word: &str, found: &mut Vec<String>) {
 fn an_agent_cannot_pick_the_run_its_search_is_noted_against() {
     let r = root();
     let ops = mine(&r.0);
+    in_a_run(&ops, &r.0);
     let home = home_of(&r.0);
     planted(
         &r.0,
@@ -101,6 +136,7 @@ fn an_agent_cannot_pick_the_run_its_search_is_noted_against() {
 fn overlapping_routine_runs_each_take_the_marks() {
     let r = root();
     let ops = mine(&r.0);
+    in_a_run(&ops, &r.0);
     let home = home_of(&r.0);
     planted(
         &r.0,
@@ -208,6 +244,7 @@ fn forget_about_leaves_no_copy_of_the_topic_on_disk() {
 fn a_note_from_a_tainted_run_needs_a_card_and_keeps_its_mark() {
     let r = root();
     let ops = mine(&r.0);
+    in_a_run(&ops, &r.0);
     let home = home_of(&r.0);
     planted(
         &r.0,
@@ -273,6 +310,7 @@ fn search_writes_no_index_and_a_failing_embedder_backs_off() {
 fn reading_tainted_notes_returns_their_marks_and_marks_the_run() {
     let r = root();
     let ops = mine(&r.0);
+    in_a_run(&ops, &r.0);
     let home = home_of(&r.0);
     Threads::new(&home)
         .set_marked(
@@ -336,8 +374,9 @@ fn a_gateway_run_that_reads_outside_text_marks_the_live_run_for_its_episode() {
     assert!(Recall::new(&home)
         .read_marks(&["routine-mail-1"])
         .is_empty());
-    ops.taint_live_runs(home.organization(), home.bot());
+    let outside = notchling_work::bots::personal::taint::RunMarks::OUTSIDE;
+    ops.mark_live_runs(home.organization(), home.bot(), outside);
     let marks = ops.end_routine_run(&home, "routine-mail-1");
     assert_eq!(marks, vec![MARK_TAINTED.to_string()]);
-    ops.taint_live_runs(home.organization(), "no-such-bot");
+    ops.mark_live_runs(home.organization(), "no-such-bot", outside);
 }

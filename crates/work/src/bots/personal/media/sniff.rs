@@ -152,6 +152,19 @@ pub fn claimed_mime(ext: &str) -> Option<&'static str> {
     })
 }
 
+const PLAIN_EXTENSIONS: [&str; 21] = [
+    "png", "jpg", "gif", "webp", "heic", "mp3", "m4a", "wav", "ogg", "mp4", "mov", "webm", "pdf",
+    "txt", "md", "csv", "json", "zip", "gz", "7z", "tar",
+];
+
+pub fn extension_of(mime: &str) -> &'static str {
+    let office = OFFICE_ZIP.iter().chain(OFFICE_OLE).map(|(ext, _)| *ext);
+    let mut known = PLAIN_EXTENSIONS.into_iter().chain(office);
+    known
+        .find(|ext| claimed_mime(ext) == Some(mime))
+        .unwrap_or("bin")
+}
+
 fn ftyp(bytes: &[u8]) -> Option<&[u8]> {
     if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
         Some(&bytes[8..12])

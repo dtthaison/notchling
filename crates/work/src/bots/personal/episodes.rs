@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use super::home::{write_atomic, BotHome};
 use super::journal::day_of;
 use super::session::IDLE_MS;
+use super::taint::RunMarks;
 use super::turns::{Conversation, Turn};
 
 pub const MAX_CHARS: usize = 1200;
@@ -24,7 +25,7 @@ pub struct Episode {
     pub when: i64,
     pub ended: i64,
     pub turns: usize,
-    #[serde(default)]
+    #[serde(default = "RunMarks::unnoted")]
     pub marks: Vec<String>,
     #[serde(default)]
     pub pinned: bool,

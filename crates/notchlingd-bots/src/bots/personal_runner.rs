@@ -10,14 +10,17 @@ use notchling_work::bots::personal::turns::Turn;
 use notchling_locale as t;
 use notchling_work::bots::personal::brain::{self, Choice};
 use notchling_work::bots::personal::check_kit::{self, Ending};
+use notchling_work::bots::personal::core_notes::{with_notes, CoreNotes};
 use notchling_work::bots::personal::def::Definition;
 use notchling_work::bots::personal::digest;
 use notchling_work::bots::personal::journal;
 use notchling_work::bots::personal::routine_tick::{self, Finished};
 use notchling_work::bots::personal::routines::{self, prompt_of, Clock, Routine};
-use notchling_work::bots::personal::turns::{BrainEvent, Spawner, TurnRequest};
+use notchling_work::bots::personal::taint::RunMarks;
+use notchling_work::bots::personal::turns::{BrainEvent, RunGuard, Spawner, TurnRequest};
 use notchling_work::bots::personal::{self as personal, BotHome};
 
+use super::turns::guard::has_no_gate;
 use super::PersonalOps;
 use crate::bots_loop::Sweep;
 
@@ -37,7 +40,7 @@ pub type Notify = Arc<dyn Fn(BotNotice) + Send + Sync>;
 
 pub type Close = Arc<dyn Fn(&str) + Send + Sync>;
 
-type Brains = Result<(String, Vec<Choice>), String>;
+type Brains = Result<(String, Vec<Choice>, CoreNotes), String>;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoutinePass {
@@ -73,11 +76,13 @@ pub struct Ran {
     pub links_known: bool,
     pub timed_out: bool,
     pub refused: Vec<String>,
+    pub told: RunMarks,
 }
 
 impl Ran {
     pub fn marks(&self) -> Vec<String> {
-        taint(self.unknown || !self.read.is_empty())
+        let read = RunMarks::from_marks(&taint(self.unknown || !self.read.is_empty()));
+        self.told.and(read).marks()
     }
 }
 
@@ -89,6 +94,7 @@ struct Once {
     limit: Option<Option<i64>>,
     timed_out: bool,
     refused: Vec<String>,
+    told: RunMarks,
 }
 
 impl Once {
@@ -107,20 +113,11 @@ impl Once {
 fn run_once(
     spawner: &dyn Spawner,
     home: &BotHome,
-    req_prompt: &str,
+    (req_prompt, notes): (&str, &CoreNotes),
     (hash, picks): (&str, &[Choice]),
     within: Duration,
 ) -> Once {
     let mut once = Once::default();
-    let req = |pick| TurnRequest {
-        bot: home.bot(),
-        home: home.root(),
-        prompt: req_prompt,
-        resume: None,
-        config_hash: hash,
-        pick,
-        owner: false,
-    };
     let fired = AtomicBool::new(false);
     let (done, wait) = mpsc::channel::<()>();
     std::thread::scope(|s| {
@@ -135,13 +132,25 @@ fn run_once(
         let mut pick = picks.next();
         let mut refused: Vec<(Choice, BrainEvent)> = Vec::new();
         loop {
-            let Ok(mut run) = spawner.start(&req(pick)) else {
+            let (known, marks) = notes.given(!has_no_gate(pick));
+            let req = TurnRequest {
+                bot: home.bot(),
+                home: home.root(),
+                prompt: &with_notes(&known, req_prompt),
+                resume: None,
+                config_hash: hash,
+                pick,
+                owner: false,
+                guard: RunGuard { turn: None, marks },
+            };
+            let Ok(mut run) = spawner.start(&req) else {
                 if fired.load(Ordering::SeqCst) {
                     refused.clear();
                 }
                 break;
             };
             once.pick = pick.cloned();
+            once.told = marks;
             if let (Some(choice), Some(end)) = (pick, run.refused()) {
                 refused.push((choice.clone(), end));
                 pick = picks.next();
@@ -158,6 +167,7 @@ fn run_once(
                 match event {
                     BrainEvent::Accepted { session } => once.session = session,
                     BrainEvent::Text(s) => once.text.push_str(&s),
+                    BrainEvent::Marks(marks) => once.told = once.told.and(marks),
                     BrainEvent::Limit { reset_at } => {
                         once.limit = Some(reset_at);
                         break;
@@ -181,12 +191,13 @@ fn run_once(
 pub fn run_routine(
     spawner: &dyn Spawner,
     home: &BotHome,
-    routine: &Routine,
+    (routine, notes): (&Routine, &CoreNotes),
     hash: &str,
     picks: &[Choice],
     fetched: Option<&Fetched>,
 ) -> Ran {
     let within = Duration::from_millis(routines::RUN_DEADLINE_MS as u64);
+    let routine = (routine, notes);
     run_routine_within(spawner, home, routine, (hash, picks), fetched, within)
 }
 
@@ -211,16 +222,18 @@ impl check_kit::Attempt for Ran {
 pub fn run_routine_within(
     spawner: &dyn Spawner,
     home: &BotHome,
-    routine: &Routine,
+    (routine, notes): (&Routine, &CoreNotes),
     brain: (&str, &[Choice]),
     fetched: Option<&Fetched>,
     within: Duration,
 ) -> Ran {
+    let mut told = RunMarks::default();
     let done = check_kit::run_checked(
         &prompt_of(routine),
         routines::checked(routine),
         &mut |prompt| {
-            let once = run_once(spawner, home, prompt, brain, within);
+            let once = run_once(spawner, home, (prompt, notes), brain, within);
+            told = told.and(once.told);
             let read = match (fetched, once.session.as_deref()) {
                 (Some(f), Some(session)) => f(home.root(), session),
                 _ => None,
@@ -235,6 +248,7 @@ pub fn run_routine_within(
                 links_known: fetched.is_some() && !unknown,
                 timed_out: once.timed_out,
                 refused: once.refused,
+                told,
                 issues: Vec::new(),
             }
         },
@@ -610,11 +624,12 @@ impl PersonalOps {
                 brain::soonest(&brain::narrow(all, &def.brain), holds, now)
             });
             let picked = self
-                .brain_for(def, pooled.as_ref(), None, now)
+                .brain_for(def, pooled.as_ref(), None, (false, now))
                 .map_err(|e| e.message)?;
             let first = picked.first.map(|(choice, _)| choice);
             let picks = first.into_iter().chain(picked.spare).collect();
-            Ok((pins.config_hash, picks))
+            let mem = self.memory_of(home).map_err(|e| e.message)?;
+            Ok((pins.config_hash, picks, mem.core_notes()))
         };
         let found = brain();
         (found, reset)
@@ -630,7 +645,7 @@ impl PersonalOps {
         started: i64,
     ) {
         let (found, reset) = self.routine_brain(&home, st, def, started);
-        let (hash, picks) = match found {
+        let (hash, picks, notes) = match found {
             Ok(brain) => brain,
             Err(why) => {
                 let detail = format!("{}\n{why}", t::bots::assistant_routine_retry());
@@ -646,7 +661,7 @@ impl PersonalOps {
             let ran = run_routine(
                 spawner.as_ref(),
                 &home,
-                &routine,
+                (&routine, &notes),
                 &hash,
                 &picks,
                 me.fetched.get(),
@@ -671,3 +686,7 @@ mod tests;
 #[cfg(test)]
 #[path = "personal_runner_retry_tests.rs"]
 mod retry_tests;
+
+#[cfg(test)]
+#[path = "personal_notes_tests.rs"]
+mod notes_tests;
