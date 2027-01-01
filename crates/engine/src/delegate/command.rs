@@ -152,7 +152,20 @@ pub fn run_with(
         outcome.seconds = started.elapsed().as_secs_f64();
         return finish(&outcome, parsed.json, out);
     };
-    if let Some(message) = quota_run::refusal(&options, &deps, &prepared) {
+    let turn = private_seat::turn_to_choose(options.tool, &deps, deadline);
+    let refused = quota_run::refusal(&options, &deps, &prepared).or_else(|| {
+        let claim = role_models::Claim {
+            catalog_file: deps.catalog_file.as_deref()?,
+            role: parsed.role.as_deref(),
+            write: options.write,
+            urgent: parsed.urgent,
+            waiting_since: parsed.waiting_since,
+            chat: deps.caller_tool,
+            others: Vec::new(),
+        };
+        private_seat::refused_by_the_new_choice(&options, claim, &deps, &prepared, deadline)
+    });
+    if let Some(message) = refused {
         let mut outcome = Outcome::new(options.tool);
         outcome.model = options.model.clone();
         outcome.effort = options.effort.clone();
@@ -196,6 +209,7 @@ pub fn run_with(
         record.commands_from = commands_from.clone();
         Arc::new(Recorder::start(to.dir, record, now_secs()))
     });
+    drop(turn);
     deps.recorder = recorder.clone();
     let meter = |recorder| Arc::new(Meter::open(gauge, recorder, options.tool));
     deps.meter = recorder.clone().map(meter);

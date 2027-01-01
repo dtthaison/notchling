@@ -2,7 +2,7 @@ use super::replay::{Due, Plan, Replayed, Worths};
 use super::replay_tests::{plan, replays, HOUR, START};
 
 const TOGETHER: usize = 8;
-const SESSION_WORK: f64 = 60.0;
+const SESSION_WORK: f64 = 72.0;
 const WORK: f64 = 10.0;
 
 fn together() -> Vec<Due> {
@@ -43,14 +43,15 @@ fn eight_jobs_asked_at_once_never_take_the_same_room() {
     let shown = format!("{new:?}");
     assert_eq!((new.score.done, new.score.refused), (8, 0), "{shown}");
     assert_eq!(new.score.limits_met, 0, "{shown}");
-    assert_eq!(on_each(&new, 2), [5, 3], "{shown}");
+    assert_eq!(new.score.side_by_side, 8, "{shown}");
+    assert_eq!(on_each(&new, 2), [6, 2], "{shown}");
 }
 
 #[test]
 fn of_eight_jobs_asked_at_once_those_without_room_are_refused() {
     let (_, new) = replays(&plans(1), &together(), 0.2, Worths::Exact);
     let shown = format!("{new:?}");
-    assert_eq!((new.score.done, new.score.refused), (5, 3), "{shown}");
-    assert_eq!(new.score.side_by_side, 5, "{shown}");
+    assert_eq!((new.score.done, new.score.refused), (6, 2), "{shown}");
+    assert_eq!(new.score.side_by_side, 6, "{shown}");
     assert_eq!(new.score.limits_met, 0, "{shown}");
 }

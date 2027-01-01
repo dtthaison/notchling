@@ -2,9 +2,11 @@ use super::super::agy_target;
 use super::super::deps::Deps;
 use super::super::options::{Options, Tool};
 use super::super::outcome::{Outcome, LOGIN_NOT_PREPARED};
-use super::super::pool::{self, PoolAccount};
+use super::super::pool::{self, Asker, Caps, PoolAccount};
 use super::super::quota::Out;
 use super::super::quota_switch::{seat_dir, try_gate, AccountQuota};
+use super::super::role_models::Claim;
+use super::super::target;
 use super::quota_run::Prepared;
 use crate::transcript::util::now_secs;
 use crate::words::delegate as words;
@@ -12,6 +14,8 @@ use std::fs::{File, TryLockError};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
+
+const CHOOSING: &str = "choosing";
 
 #[derive(Default)]
 pub(super) struct Choice {
@@ -108,6 +112,57 @@ pub(super) fn select(options: &Options, deps: &Deps, prepared: &mut Prepared, de
             account: row.id,
             hits: row.hits,
         });
+}
+
+pub(super) fn turn_to_choose(tool: Tool, deps: &Deps, deadline: Instant) -> Option<File> {
+    let checked = deps.new_choice && deps.pool.is_some();
+    let source = deps.quota.as_ref().filter(|_| checked)?;
+    take(tool, &source.dir.join(CHOOSING), deps, deadline)
+}
+
+pub(super) fn refused_by_the_new_choice(
+    options: &Options,
+    claim: Claim<'_>,
+    deps: &Deps,
+    prepared: &Prepared,
+    deadline: Instant,
+) -> Option<String> {
+    let pool = deps.pool.as_ref().filter(|_| deps.new_choice)?;
+    let own = prepared.account_id()?;
+    let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
+    let mut rows = pool.accounts(options.tool, deadline);
+    rows.iter().find(|row| row.id == own)?;
+    for row in &mut rows {
+        if row.id == own {
+            row.hits.clear();
+        } else {
+            row.off = true;
+        }
+    }
+    let others = target::TOOLS.iter().map(|target| target.tool());
+    let claim = Claim {
+        others: others
+            .filter(|tool| *tool != options.tool)
+            .map(|tool| (tool, pool.accounts(tool, deadline)))
+            .collect(),
+        ..claim
+    };
+    let asker = Asker {
+        caller: None,
+        model: options.model.as_deref().unwrap_or_default(),
+        caps: Caps::OWN,
+    };
+    if claim.rank(options.tool, &rows, asker, now).best.is_some() {
+        return None;
+    }
+    let none = words::pool_none_has_room();
+    Some(match claim.since(now) {
+        Some(since) => {
+            let again = words::choice_waiting_since(&format!("{since:.0}"));
+            format!("{none}; {again}")
+        }
+        None => none.to_string(),
+    })
 }
 
 pub(super) fn skipped(
@@ -221,3 +276,7 @@ pub(super) fn run_private(
         failure,
     )
 }
+
+#[cfg(test)]
+#[path = "private_seat_choice_tests.rs"]
+mod choice_tests;

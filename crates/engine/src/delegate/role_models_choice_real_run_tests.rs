@@ -557,6 +557,7 @@ pub(super) fn replayed(folder: &Path, days: f64, now: f64) -> Result<String, &'s
         before,
         log_days: ((now - covers.0) / DAY).max(0.0),
         log_age: ((now - covers.1) / HOUR).max(0.0),
+        days_open: &logins.days_open(span),
         left: &left,
         unread: listed.unread,
         asked: &asked,

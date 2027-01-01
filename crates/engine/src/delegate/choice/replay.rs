@@ -449,7 +449,7 @@ fn account(seat: &Seat) -> PoolAccount {
         id: seat.id.clone(),
         label: seat.id.clone(),
         active: seat.main,
-        reachable: true,
+        reachable: seat.most.is_none_or(|most| seat.running < most),
         off: seat.closed == Some(Closed::Off),
         hits: met(seat).into_iter().collect(),
         session: seat.session.map(|window| window.used),

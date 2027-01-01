@@ -17,13 +17,14 @@ fn the_second_claim_counts_the_job_the_first_one_took() {
 #[test]
 fn eight_claims_in_the_same_second_each_count_the_ones_before_them() {
     let s = setup("choice-eight", vec![lane("a"), lane("b")], &["a", "b"]);
+    *s.fake.session_of_b.lock().unwrap() = 15.0;
     let asked = json!({"account": "auto", "model": "opus", "choice": "new", "write": true});
     let replies: Vec<Value> = (0..8).map(|_| s.account(asked.clone(), T0)).collect();
     let on = |id: &str| replies.iter().filter(|reply| reply["id"] == id).count();
-    assert_eq!((on("a"), on("b")), (1, 4), "{replies:#?}");
+    assert_eq!((on("a"), on("b")), (1, 6), "{replies:#?}");
     let refused = replies.iter().filter(|reply| reply["refused"].is_object());
-    assert_eq!(refused.count(), 3, "{replies:#?}");
-    assert_eq!(s.jobs().len(), 5);
+    assert_eq!(refused.count(), 1, "{replies:#?}");
+    assert_eq!(s.jobs().len(), 7);
 }
 
 #[test]
@@ -117,4 +118,31 @@ fn a_refused_claim_names_no_time_where_it_means_nothing() {
     assert!(named(json!({"choice": "new"})));
     assert!(!named(json!({"choice": "new", "urgent": true})));
     assert!(!named(json!({"waiting_since": T0 - 60.0})));
+}
+
+#[test]
+fn a_claim_refused_because_a_job_runs_names_the_time_too() {
+    let s = setup("choice-busy", vec![lane("b")], &["b"]);
+    *s.fake.session_of_b.lock().unwrap() = 62.0;
+    let asked = json!({"account": "auto", "model": "opus", "choice": "new", "write": true});
+    assert_eq!(s.account(asked.clone(), T0)["id"], "b");
+    let busy = s.account(asked, T0 + 60.0);
+    let message = busy["refused"]["message"].as_str().unwrap();
+    let all_busy = notchling_engine::words::delegate::pool_all_busy();
+    assert!(message.contains(all_busy), "{message}");
+    let since = json!(T0 as i64 + 60);
+    assert_eq!(busy["refused"]["waitingSince"], since, "{busy}");
+    let asks = busy["refused"]["ask"].as_str().unwrap();
+    assert!(asks.contains(&format!("--waiting-since {since}")), "{asks}");
+}
+
+#[test]
+fn a_bot_refused_on_the_account_it_named_is_told_the_time_too() {
+    let s = setup("choice-bot", vec![lane("b")], &["b"]);
+    *s.fake.session_of_b.lock().unwrap() = 84.0;
+    let asked = json!({"account": "b", "bot": true, "choice": "new"});
+    let refused = s.account(asked, T0);
+    assert_eq!(refused["refused"]["code"], "limit_reached", "{refused}");
+    let since = json!(T0 as i64);
+    assert_eq!(refused["refused"]["waitingSince"], since, "{refused}");
 }

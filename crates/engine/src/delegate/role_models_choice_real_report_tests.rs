@@ -55,6 +55,7 @@ pub(super) struct Report<'a> {
     pub before: f64,
     pub log_days: f64,
     pub log_age: f64,
+    pub days_open: &'a [(&'a str, f64)],
     pub left: &'a Left,
     pub unread: bool,
     pub asked: &'a [Asked],
@@ -148,6 +149,10 @@ impl Report<'_> {
         };
         let (left, unpriced) = (self.left, self.unpriced);
         let unnamed = &left.unnamed;
+        let open = self.days_open.iter();
+        let open: Vec<String> = open
+            .map(|(tool, days)| format!("{tool} {days:.1}"))
+            .collect();
         let reviews = self.really(|one| one.due.maker.is_some());
         let mut lines = vec![
             format!("days: {}, jobs: {}", self.days, self.asked.len()),
@@ -205,12 +210,17 @@ impl Report<'_> {
             ),
             "both choices: the role picks, tools and accounts of today's settings".to_string(),
             "both choices: a tool whose jobs take no account offers only its login in use, and a limit that was met closes the account until that window resets".to_string(),
-            "the login in use is the one the tool's own log names; where it names none, the one that did the most jobs that day".to_string(),
+            "the login in use is the one the tool's own log names; where it names none, the one that did the most jobs that day, but for claude none".to_string(),
+            format!(
+                "days on which the log names no login in use, so none counts as it: {}",
+                open.join(", ")
+            ),
+            "an agy login that isn't in use runs one job at a time, in both choices".to_string(),
             "neither choice has a limit of its own for jobs at a time; the limits of each account stay".to_string(),
             "the replays go in steps of 10 minutes, so a short job runs beside more others there than it really did".to_string(),
             "a delegated job is never held back: Notchling refuses it and says when to ask again; the replays count a job as refused when its first ask was".to_string(),
             "a refused job asks again every 10 minutes, with the new choice at the time it was told, and passes back the time of its first ask: five hours after it the job is urgent".to_string(),
-            "really counts only jobs that finished, and a refused job once".to_string(),
+            "really counts only jobs that finished, and a refused job once; the refused ones are a lower bound: a job refused before it has a record leaves no trace".to_string(),
             format!(
                 "the new choice learns each hour from what had ended by then; days of records before the first day: {:.1}",
                 self.before
@@ -245,7 +255,8 @@ impl Report<'_> {
             let maker = one.due.maker.as_ref();
             one.well && maker.is_some_and(|by| *by != one.maker)
         };
-        let refused = self.really(|one| one.refused);
+        let mut refused = count(None, |score| score.refused);
+        refused[0] = format!(">={}", self.really(|one| one.refused));
         let well = self.really(|one| one.well);
         let mut lines = vec![
             row("", ["really", "old", "new"].map(str::to_string)),
@@ -258,10 +269,7 @@ impl Report<'_> {
                 "limits met by jobs",
                 count(Some(limits), |score| score.limits_met_by_jobs),
             ),
-            row(
-                "refused before they started",
-                count(Some(refused), |score| score.refused),
-            ),
+            row("refused before they started", refused),
             row("reviews", count(Some(reviews), |score| score.reviews)),
             row(
                 "reviews by another maker",
@@ -387,6 +395,7 @@ fn the_really_column_counts_finished_jobs_and_each_refused_job_once() {
         before: 0.0,
         log_days: 0.0,
         log_age: 0.0,
+        days_open: &[],
         left: &Left::default(),
         unread: false,
         asked: &asked,
@@ -400,7 +409,7 @@ fn the_really_column_counts_finished_jobs_and_each_refused_job_once() {
     };
     let table = report.table();
     for (name, count) in [
-        ("refused before they started", "1"),
+        ("refused before they started", ">=1"),
         ("reviews", "2"),
         ("reviews by another maker", "1"),
         ("jobs done", "3"),
@@ -413,6 +422,9 @@ fn the_really_column_counts_finished_jobs_and_each_refused_job_once() {
         let told = table.iter().any(|line| line.starts_with(&cells));
         assert!(told, "{cells} in {table:#?}");
     }
+    let about = report.about();
+    let bound = about.iter().any(|line| line.contains("a lower bound"));
+    assert!(bound, "{about:#?}");
 }
 
 #[test]

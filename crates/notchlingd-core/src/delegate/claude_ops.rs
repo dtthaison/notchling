@@ -696,8 +696,11 @@ impl ClaudeDelegate {
             Ok(Choice::Refused(refusal)) => {
                 let refusal = names.refusal(refusal);
                 let mut ask = refusal.ask();
-                let all_out = matches!(refusal, Refusal::AllOut { .. });
-                let since = claim.as_ref().filter(|_| all_out);
+                let asks_again = matches!(
+                    refusal,
+                    Refusal::AllOut { .. } | Refusal::Busy { .. } | Refusal::NoRoomForBots(_)
+                );
+                let since = claim.as_ref().filter(|_| asks_again);
                 let since = since.and_then(|claim| claim.since(now));
                 let since = since.map(|since| since as i64);
                 if let Some(since) = since {
