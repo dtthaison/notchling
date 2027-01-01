@@ -4247,6 +4247,42 @@ pub mod words {
             crate::format(Text(0x8b2b0ec8), &[Arg::Str(item)])
         }
 
+        pub fn checks_upgrades_in_setup(item: &str) -> String {
+            crate::format(Text(0x4159d87c), &[Arg::Str(item)])
+        }
+
+        pub fn checks_upgrades_gone(branch: &str) -> String {
+            crate::format(Text(0x595d54fc), &[Arg::Str(branch)])
+        }
+
+        pub const CHECKS_UPGRADES_BEHIND: Text = Text(0xde5f0f83);
+
+        pub fn checks_upgrades_behind() -> &'static str {
+            CHECKS_UPGRADES_BEHIND.get()
+        }
+
+        pub fn checks_upgrades_lost(jobs: &str) -> String {
+            crate::format(Text(0x7e80ddc5), &[Arg::Str(jobs)])
+        }
+
+        pub fn checks_upgrades_off_base(commit: &str) -> String {
+            crate::format(Text(0x02a9c75e), &[Arg::Str(commit)])
+        }
+
+        pub fn checks_upgrades_off_base_held(commit: &str, jobs: &str) -> String {
+            crate::format(Text(0xbf9975aa), &[Arg::Str(commit), Arg::Str(jobs)])
+        }
+
+        pub fn checks_upgrades_also_holds(branch: &str, jobs: &str) -> String {
+            crate::format(Text(0xeca5e11b), &[Arg::Str(branch), Arg::Str(jobs)])
+        }
+
+        pub const CHECKS_UPGRADES_SETUP_BUSY: Text = Text(0x44e9bc9a);
+
+        pub fn checks_upgrades_setup_busy() -> &'static str {
+            CHECKS_UPGRADES_SETUP_BUSY.get()
+        }
+
         pub fn checks_upgrades_no_fit(job: &str) -> String {
             crate::format(Text(0x47e00f4a), &[Arg::Str(job)])
         }
@@ -4355,6 +4391,14 @@ pub mod words {
 
         pub fn checks_upgrades_pull(number: &str) -> String {
             crate::format(Text(0xc4cd1190), &[Arg::Str(number)])
+        }
+
+        pub fn checks_upgrades_pull_put_off(jobs: impl Into<Num>) -> String {
+            crate::format(Text(0xab9e1e60), &[Arg::Num(jobs.into())])
+        }
+
+        pub fn checks_upgrades_all_put_off(jobs: impl Into<Num>, number: &str, names: &str) -> String {
+            crate::format(Text(0xff4f409e), &[Arg::Num(jobs.into()), Arg::Str(number), Arg::Str(names)])
         }
 
         pub const CHECKS_UPGRADES_OPEN_PULL: Text = Text(0xbe228941);
@@ -5789,6 +5833,14 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-not-on-card", Body::Plain("This job is not on the setup card you allowed.")),
         ("settings-checks-upgrades-yes-old", Body::Plain("Your yes is over 7 days old; run setup again.")),
         ("settings-checks-upgrades-on-base", Body::Parts(&[Part::Str(0), Part::Lit(" is already present on the main branch.")])),
+        ("settings-checks-upgrades-in-setup", Body::Parts(&[Part::Lit("An earlier job of this setup already added this: "), Part::Str(0), Part::Lit(".")])),
+        ("settings-checks-upgrades-gone", Body::Parts(&[Part::Lit("The earlier branch "), Part::Str(0), Part::Lit(" is gone, merged or no longer fits the main branch, so this job started from the main branch.")])),
+        ("settings-checks-upgrades-behind", Body::Plain("Another job of this setup still runs, or its commit isn't read yet. Start this one when that has ended.")),
+        ("settings-checks-upgrades-lost", Body::Parts(&[Part::Lit("The work of "), Part::Str(0), Part::Lit(" is missing from this job's commit, so this job isn't ready.")])),
+        ("settings-checks-upgrades-off-base", Body::Parts(&[Part::Lit("The commit this job started from, "), Part::Str(0), Part::Lit(", is missing from its branch, so this job isn't ready.")])),
+        ("settings-checks-upgrades-off-base-held", Body::Parts(&[Part::Lit("The commit this job started from, "), Part::Str(0), Part::Lit(", with the work of "), Part::Str(1), Part::Lit(", is missing from its branch, so this job isn't ready.")])),
+        ("settings-checks-upgrades-also-holds", Body::Parts(&[Part::Str(0), Part::Lit(" also holds work that is no longer ready: "), Part::Str(1), Part::Lit(".")])),
+        ("settings-checks-upgrades-setup-busy", Body::Plain("Jobs of this setup still run or wait. Open the pull request when all of them have ended.")),
         ("settings-checks-upgrades-no-fit", Body::Parts(&[Part::Str(0), Part::Lit(" does not fit this project.")])),
         ("settings-checks-upgrades-no-data", Body::Plain("Checks has no data folder.")),
         ("settings-checks-upgrades-no-builder", Body::Plain("No builder on this daemon.")),
@@ -5811,6 +5863,8 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-never-read", Body::Plain("The builder's commit couldn't be read for 24 hours, so this job ended without a check.")),
         ("settings-checks-upgrades-pull-asked", Body::Parts(&[Part::Lit("Asked on an Inbox card to open the pull request: "), Part::Str(0)])),
         ("settings-checks-upgrades-pull", Body::Parts(&[Part::Lit("Pull request #"), Part::Str(0)])),
+        ("settings-checks-upgrades-pull-put-off", Body::Plural(0, &[(Cat::One, &[Part::Lit("Not Now puts off its "), Part::Int(0), Part::Lit(" job")]), (Cat::Other, &[Part::Lit("Not Now puts off all "), Part::Int(0), Part::Lit(" of its jobs")])])),
+        ("settings-checks-upgrades-all-put-off", Body::Plural(0, &[(Cat::One, &[Part::Lit("Pull request #"), Part::Str(1), Part::Lit(" holds "), Part::Int(0), Part::Lit(" job, which is now put off: "), Part::Str(2)]), (Cat::Other, &[Part::Lit("Pull request #"), Part::Str(1), Part::Lit(" holds "), Part::Int(0), Part::Lit(" jobs. All of them are now put off: "), Part::Str(2)])])),
         ("settings-checks-upgrades-open-pull", Body::Plain("Open Pull Request")),
         ("settings-checks-upgrades-card", Body::Parts(&[Part::Lit("Card: "), Part::Str(0)])),
         ("settings-checks-upgrades-setup-ended", Body::Plural(0, &[(Cat::One, &[Part::Lit("Setup "), Part::Str(1), Part::Lit(" ("), Part::Str(2), Part::Lit("): finished, "), Part::Str(3), Part::Lit(" of "), Part::Int(0), Part::Lit(" job ready")]), (Cat::Other, &[Part::Lit("Setup "), Part::Str(1), Part::Lit(" ("), Part::Str(2), Part::Lit("): finished, "), Part::Str(3), Part::Lit(" of "), Part::Int(0), Part::Lit(" jobs ready")])])),

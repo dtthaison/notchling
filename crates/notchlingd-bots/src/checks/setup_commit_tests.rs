@@ -1,3 +1,4 @@
+use super::setup_branch_tests::{fill, job_in};
 use super::setup_claude_tests::{built, on_claude, seats};
 use super::setup_parts_review_tests::{FakeBuilder, Gate, Pool, Rig};
 use super::setup_queue_tests::{allow, git, real_rig, row};
@@ -132,6 +133,16 @@ impl Worktrees for Trees {
     fn holds_work(&self, project: &Path, branch: &str, folder: &Path) -> bool {
         GitWorktrees.holds_work(project, branch, folder)
     }
+
+    fn carries(
+        &self,
+        project: &Path,
+        branch: &str,
+        commit: &str,
+        began_at: Option<&str>,
+    ) -> Result<bool, String> {
+        GitWorktrees.carries(project, branch, commit, began_at)
+    }
 }
 
 fn write(folder: &Path, name: &str, text: &str) {
@@ -169,21 +180,28 @@ fn log(folder: &str, format: &str) -> Vec<String> {
 fn ticked_jobs_that_leave_their_change_in_the_folder_are_all_filled() {
     let r = rig("commit-both");
     allow(&r, &[PIN, POLICY]);
-    let runner = editor(fill_both);
+    let runner = editor(|folder| {
+        fill(folder, job_in(folder));
+        0
+    });
     let ops = linked_in(&r, runner.clone(), Arc::new(Pool), trees(&r));
     sweep(&ops);
     assert_eq!(runner.runs.load(Ordering::SeqCst), 2);
     assert!(waiting(&r).is_empty());
+    let mut commits = Vec::new();
     for id in [PIN, POLICY] {
         let ended = row(&r, id);
         let built = builder(&r, id);
         assert_eq!(ended.state, JobState::Filled, "{:?}", built.error);
         let said = log(&built.folder, "%s|%an|%ae|%cn|%ce");
         let who = "Ada|ada@example.com|Ada|ada@example.com";
-        assert_eq!(said, [format!("upgrade {id}|{who}")]);
+        assert_eq!(said.first(), Some(&format!("upgrade {id}|{who}")));
+        commits.push(said.len());
         let head = git(Path::new(&built.folder), &["rev-parse", "HEAD"]);
         assert_eq!(built.head, Some(head));
     }
+    commits.sort();
+    assert_eq!(commits, [1, 2], "the second job is on top of the first");
 }
 
 #[test]

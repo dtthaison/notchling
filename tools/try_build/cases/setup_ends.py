@@ -7,7 +7,7 @@ from claude import SETTLE
 NAME = "setup-ends"
 ISSUE = "#738"
 SEES = "Set Up shows a card with jobs to tick, and when they end the Inbox says once that the setup is finished"
-CHECKS = "a second press returns the same card, one notice and no badge after a restart during a job, none once dismissed"
+CHECKS = "a second press returns the same card, one notice and no badge after a restart during a job, one branch with the commits of both jobs, no notice once dismissed"
 STAND_INS = ("Codex",)
 SECONDS = 60
 NOTICE = "checks-setup:"
@@ -51,10 +51,26 @@ def run(at):
     at.check(found[0].get("needs_you") is False, "a ready job still counts in the badge")
     setups = at.call("checks.upgrades.list", {"path": project})["setups"]
     at.check(setups[0]["ended"], "the list says the setup has not ended: %s" % setups)
+    one_branch(at, project, setups[0])
     at.call("inbox.answer", {"id": found[0]["id"], "action": "done"})
     at.restart()
     at.pause(SETTLE)
     at.check(len(notices(at)) == 0, "the dismissed notice came back")
+
+
+def one_branch(at, project, setup):
+    stopped = next(job["job"] for job in setup["jobs"] if job["state"] != "filled")
+    world.write_json(at.path("codex-writes.json"), {"rustfmt.toml": "max_width = 100\n"})
+    at.call("checks.upgrades.answer", {"path": project, "job": stopped, "answer": "start"})
+
+    def ready():
+        now = at.call("checks.upgrades.list", {"path": project})["setups"][0]
+        return now if now["ended"] and all(job["state"] == "filled" for job in now["jobs"]) else None
+
+    both = at.wait("the stopped job, started again", ready, 20)
+    code, log = at.run(["git", "log", "--format=%s", "origin/HEAD.." + both["branch"]], cwd=project)
+    wanted = sorted("upgrade " + job["job"] for job in both["jobs"])
+    at.check(code == 0 and sorted(log.strip().split("\n")) == wanted, "%s holds %s, not %s" % (both["branch"], log, wanted))
 
 
 def act(at):

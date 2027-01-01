@@ -32,6 +32,7 @@ pub mod runner;
 pub mod saved;
 pub use notchling_engine::checks::turn_end;
 pub use notchling_engine::checks::turn_gate;
+pub mod setup_branch;
 pub mod turn_gate_judge;
 pub mod upgrades;
 pub mod warm;

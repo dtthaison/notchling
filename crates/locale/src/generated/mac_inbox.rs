@@ -495,6 +495,10 @@ pub mod words {
             crate::format(Text(0xbd585874), &[Arg::Str(job), Arg::Str(what)])
         }
 
+        pub fn checks_setup_branch(branch: &str) -> String {
+            crate::format(Text(0x0676068e), &[Arg::Str(branch)])
+        }
+
         pub const CHECKS_SETUP_OPEN: Text = Text(0xd5fd06fe);
 
         pub fn checks_setup_open() -> &'static str {
@@ -517,6 +521,12 @@ pub mod words {
 
         pub fn checks_setup_replaced() -> &'static str {
             CHECKS_SETUP_REPLACED.get()
+        }
+
+        pub const CHECKS_SETUP_ALONE: Text = Text(0x4f1e9951);
+
+        pub fn checks_setup_alone() -> &'static str {
+            CHECKS_SETUP_ALONE.get()
         }
 
         pub const CHECKS_SETUP_ASKED: Text = Text(0x93d3eb02);
@@ -831,6 +841,24 @@ pub mod words {
 
         pub fn upgrade_pull_name(job: &str) -> String {
             crate::format(Text(0x7f513792), &[Arg::Str(job)])
+        }
+
+        pub fn upgrade_pull_setup_title(jobs: impl Into<Num>) -> String {
+            crate::format(Text(0xdb4fb7d9), &[Arg::Num(jobs.into())])
+        }
+
+        pub fn upgrade_pull_setup_name(jobs: impl Into<Num>) -> String {
+            crate::format(Text(0x850247d6), &[Arg::Num(jobs.into())])
+        }
+
+        pub const UPGRADE_PULL_SETUP_BODY: Text = Text(0xebe338c5);
+
+        pub fn upgrade_pull_setup_body() -> &'static str {
+            UPGRADE_PULL_SETUP_BODY.get()
+        }
+
+        pub fn upgrade_pull_also_open(number: &str, jobs: &str) -> String {
+            crate::format(Text(0x94ea7b3d), &[Arg::Str(number), Arg::Str(jobs)])
         }
 
         pub fn upgrade_pull_body(job: &str, item: &str) -> String {
@@ -1213,6 +1241,12 @@ pub mod words {
             crate::format(Text(0xc77e9269), &[Arg::Num(limit.into())])
         }
 
+        pub const REFUSED_SETUP_CHANGED: Text = Text(0x8fee621f);
+
+        pub fn refused_setup_changed() -> &'static str {
+            REFUSED_SETUP_CHANGED.get()
+        }
+
         pub fn refused_worktree(project: &str) -> String {
             crate::format(Text(0x31bf0f28), &[Arg::Str(project)])
         }
@@ -1492,10 +1526,12 @@ pub(super) const MODULE: Module = Module {
         ("inbox-checks-offer-not-now", Body::Plain("Not Now")),
         ("inbox-checks-setup-title", Body::Plural(0, &[(Cat::One, &[Part::Str(1), Part::Lit(": setup is finished. "), Part::Str(2), Part::Lit(" of "), Part::Int(0), Part::Lit(" job is ready.")]), (Cat::Other, &[Part::Str(1), Part::Lit(": setup is finished. "), Part::Str(2), Part::Lit(" of "), Part::Int(0), Part::Lit(" jobs are ready.")])])),
         ("inbox-checks-setup-line", Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1)])),
-        ("inbox-checks-setup-open", Body::Plain("Open the pull requests in Settings > Checks.")),
+        ("inbox-checks-setup-branch", Body::Parts(&[Part::Lit("Branch with the ready jobs: "), Part::Str(0)])),
+        ("inbox-checks-setup-open", Body::Plain("Open the pull request in Settings > Checks.")),
         ("inbox-checks-setup-see", Body::Plain("See Settings > Checks.")),
         ("inbox-checks-setup-skipped", Body::Plain("It didn't run.")),
         ("inbox-checks-setup-replaced", Body::Plain("A later setup ran it again.")),
+        ("inbox-checks-setup-alone", Body::Plain("It was asked for again on its own.")),
         ("inbox-checks-setup-asked", Body::Plain("Waiting for your answer on its card.")),
         ("inbox-checks-approved-from", Body::Parts(&[Part::Lit("approved in "), Part::Str(0)])),
         ("inbox-checks-would-reuse-from", Body::Parts(&[Part::Lit("would reuse the approval from "), Part::Str(0)])),
@@ -1559,6 +1595,10 @@ pub(super) const MODULE: Module = Module {
         ("inbox-upgrade-pull-open", Body::Plain("Open")),
         ("inbox-upgrade-pull-unsaved", Body::Parts(&[Part::Lit("The pull request is open at "), Part::Str(0), Part::Lit(", but Notchling couldn't record it. Choose Open again to save the record; it won't open a second one.")])),
         ("inbox-upgrade-pull-name", Body::Parts(&[Part::Lit("Checks: "), Part::Str(0)])),
+        ("inbox-upgrade-pull-setup-title", Body::Plural(0, &[(Cat::One, &[Part::Lit("Open pull request? · "), Part::Int(0), Part::Lit(" job")]), (Cat::Other, &[Part::Lit("Open pull request? · "), Part::Int(0), Part::Lit(" jobs")])])),
+        ("inbox-upgrade-pull-setup-name", Body::Plural(0, &[(Cat::One, &[Part::Lit("Checks: "), Part::Int(0), Part::Lit(" upgrade job")]), (Cat::Other, &[Part::Lit("Checks: "), Part::Int(0), Part::Lit(" upgrade jobs")])])),
+        ("inbox-upgrade-pull-setup-body", Body::Plain("Opened by Notchling for the upgrade jobs of one setup. Each job's builder filled its scorecard item:")),
+        ("inbox-upgrade-pull-also-open", Body::Parts(&[Part::Lit("Pull request #"), Part::Str(0), Part::Lit(" is already open and holds the same work: "), Part::Str(1), Part::Lit(".")])),
         ("inbox-upgrade-pull-body", Body::Parts(&[Part::Lit("Opened by Notchling for the upgrade job "), Part::Str(0), Part::Lit(". Its builder filled the scorecard item "), Part::Str(1), Part::Lit(".")])),
         ("inbox-upgrade-pull-sets", Body::Parts(&[Part::Lit("These check sets changed and need approval on each Mac before they can run after merge: "), Part::Str(0), Part::Lit(".")])),
         ("inbox-upgrade-pull-review", Body::Parts(&[Part::Lit("Upgrade "), Part::Str(0), Part::Lit(" changes this check set. Update the local project before approving it.")])),
@@ -1631,6 +1671,7 @@ pub(super) const MODULE: Module = Module {
         ("inbox-refused-gone", Body::Plain("Notchling no longer keeps what this card is about.")),
         ("inbox-refused-no-tool", Body::Plain("No tool can build this right now. Check Settings > Delegation and your limits.")),
         ("inbox-refused-builders", Body::Parts(&[Part::Lit("The limit of "), Part::Int(0), Part::Lit(" builders is reached. Try again when one finishes.")])),
+        ("inbox-refused-setup-changed", Body::Plain("The setup changed after this card was made. Ask for the pull request again.")),
         ("inbox-refused-worktree", Body::Parts(&[Part::Lit("A git worktree couldn't be made in "), Part::Str(0), Part::Lit(".")])),
         ("inbox-refused-brief", Body::Plain("The brief for the builder couldn't be saved. Check the free disk space.")),
         ("inbox-refused-eval-changed", Body::Plain("The eval changed after this card was made. Ask for it again.")),

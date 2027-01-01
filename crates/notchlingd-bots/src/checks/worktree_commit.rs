@@ -58,6 +58,7 @@ pub struct Work<'a> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotCommitted {
+    OffBase,
     Refused(String),
     Unread(String),
     Unsaved(String),
@@ -66,6 +67,7 @@ pub enum NotCommitted {
 impl NotCommitted {
     pub fn why(self) -> String {
         match self {
+            NotCommitted::OffBase => t::settings::checks_commit_moved().to_string(),
             NotCommitted::Refused(why) | NotCommitted::Unread(why) | NotCommitted::Unsaved(why) => {
                 why
             }
@@ -160,10 +162,7 @@ fn head_in_place(git: &Git<'_>, project: &Path) -> Result<Option<String>, NotCom
     Ok(placed.then(|| head.to_string()))
 }
 
-fn has_base(git: &Git<'_>, base: Option<&str>) -> Result<bool, NotCommitted> {
-    let Some(base) = base else {
-        return Ok(false);
-    };
+fn has_base(git: &Git<'_>, base: &str) -> Result<bool, NotCommitted> {
     let missing = git.text(&["rev-list", "--count", &format!("HEAD..{base}")])?;
     Ok(missing.trim() == "0")
 }
@@ -335,11 +334,16 @@ pub fn commit(work: &Work<'_>, env: Env<'_>) -> Result<(), NotCommitted> {
     if head != Some(format!("refs/heads/{}", work.branch)) {
         return Err(moved());
     }
+    if let Some(base) = work.base {
+        if !has_base(&git, base).map_err(unread)? {
+            return Err(NotCommitted::OffBase);
+        }
+    }
     let changed = git.text(&STATUS).map_err(unread)?;
     if changed.is_empty() {
         return Ok(());
     }
-    if !has_base(&git, work.base)? {
+    if work.base.is_none() {
         return Err(moved());
     }
     if let Some(path) = nested(&changed) {
