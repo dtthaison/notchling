@@ -7,15 +7,15 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-const SIZE: &str = "files.size-limit";
-const TIME: &str = "tests.time-limit";
-const CI: &str = ".github/workflows/ci.yml";
+pub(super) const SIZE: &str = "files.size-limit";
+pub(super) const TIME: &str = "tests.time-limit";
+pub(super) const CI: &str = ".github/workflows/ci.yml";
 
-fn card(files: &[(&str, &str)]) -> Scorecard {
+pub(super) fn card(files: &[(&str, &str)]) -> Scorecard {
     scan("shop", &MemFiles::new(files), &NoSpawn)
 }
 
-fn found(id: &str, files: &[(&str, &str)]) -> ItemState {
+pub(super) fn found(id: &str, files: &[(&str, &str)]) -> ItemState {
     item_state(job(id).unwrap(), &card(files))
 }
 
@@ -26,14 +26,14 @@ fn evidence(id: &str, card: &Scorecard) -> Vec<Evidence> {
     of_it.next().unwrap().evidence.clone()
 }
 
-const LIST: &str = "{\"note\": \"may only shrink\", \"src/big.py\": 1400}";
-const CHECK: &str = "LIST = 'tools/size-baseline.json'\nMAX_LINES = 1000\n";
+pub(super) const LIST: &str = "{\"note\": \"may only shrink\", \"src/big.py\": 1400}";
+pub(super) const CHECK: &str = "LIST = 'tools/size-baseline.json'\nMAX_LINES = 1000\n";
 
-fn workflow(jobs: &str) -> String {
+pub(super) fn workflow(jobs: &str) -> String {
     format!("on:\n  pull_request:\njobs:\n{jobs}")
 }
 
-fn runs(command: &str) -> String {
+pub(super) fn runs(command: &str) -> String {
     let job = "  lint:\n    timeout-minutes: 5\n    steps:\n      - run: ";
     workflow(&format!("{job}{command}\n"))
 }
@@ -221,7 +221,7 @@ fn time(jobs: &str) -> ItemState {
     found(TIME, &[(CI, &workflow(jobs))])
 }
 
-const LIMITED: &str = "  unit:\n    runs-on: x\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - run: cargo test --locked\n";
+pub(super) const LIMITED: &str = "  unit:\n    runs-on: x\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - run: cargo test --locked\n";
 const FREE: &str = "  web:\n    runs-on: x\n    steps:\n      - name: web\n        run: |\n          npm ci\n          npm run test:unit\n";
 
 #[test]

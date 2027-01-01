@@ -294,6 +294,20 @@ impl Unrecorded {
     }
 }
 
+struct Opens<'a> {
+    ops: &'a ChecksOps,
+    root: &'a str,
+}
+
+impl Drop for Opens<'_> {
+    fn drop(&mut self) {
+        let mut opening = self.ops.opening();
+        if let Some(at) = opening.iter().position(|root| root == self.root) {
+            opening.remove(at);
+        }
+    }
+}
+
 struct Ready {
     repo: Repo,
     row: Row,
@@ -386,7 +400,7 @@ impl ChecksOps {
         }
     }
 
-    pub(super) fn close_pull_cards(&self, root: &str, job: &str, but: Option<&str>) {
+    pub(crate) fn close_pull_cards(&self, root: &str, job: &str, but: Option<&str>) {
         let (Some(inbox), Ok(jobs)) = (self.gate.inbox.get(), self.upgrade_jobs()) else {
             return;
         };
@@ -489,6 +503,33 @@ impl ChecksOps {
             .unwrap_or_else(|e| e.into_inner())
     }
 
+    pub(crate) fn opening(&self) -> MutexGuard<'_, Vec<String>> {
+        let opening = self.upgrades.opening.lock();
+        opening.unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn opens<'a>(&'a self, root: &'a str) -> Opens<'a> {
+        self.opening().push(root.to_string());
+        Opens { ops: self, root }
+    }
+
+    pub(crate) fn pull_of(&self, rows: &[Row], row: &Row) -> Option<u64> {
+        if row.pull().is_some() {
+            return row.pull();
+        }
+        let kept = self.unrecorded();
+        let mut kept = kept.iter().filter(|pull| pull.root == row.project);
+        let holds = |pull: &&Unrecorded| {
+            let of_pull = |r: &&Row| {
+                let branch = r.builder.as_ref().map(|b| b.branch.as_str());
+                r.job == pull.job.id && branch == Some(pull.opened.branch.as_str())
+            };
+            let tip = rows.iter().find(of_pull);
+            tip.is_some_and(|tip| ready_on(rows, tip).iter().any(|r| r.job == row.job))
+        };
+        kept.find(holds).map(|pull| pull.opened.number)
+    }
+
     fn record_again(&self, root: &str, job: &Job) -> Result<Option<Row>, ApiError> {
         let jobs = self.upgrade_jobs()?;
         let built = jobs.get(root, &job.id).and_then(|row| row.builder);
@@ -512,6 +553,7 @@ impl ChecksOps {
         pressed: &'static Job,
         shown: Option<&Shown>,
     ) -> Result<Row, ApiError> {
+        let _opens = self.opens(root);
         let rows = self.upgrade_jobs()?.rows(Some(root));
         let job = tip_of(&rows, pressed);
         let of_pressed = |row: Row| {

@@ -5,6 +5,7 @@ use crate::checks_upgrades::{card_id, root_arg};
 use notchling_local_api::ApiError;
 use notchling_locale as t;
 use notchling_work::checks::lessons::{of_card, reason, unread, Lesson, Off, Offs, State};
+use notchling_work::checks::model::{Scorecard, Stack};
 use notchling_work::checks::repo;
 use notchling_work::checks::upgrades::{job, Job, JobState};
 use serde_json::{json, Value};
@@ -63,14 +64,62 @@ pub(crate) struct Asked {
     pub(crate) title: String,
     pub(crate) why: Option<String>,
     pub(crate) same: bool,
+    pub(crate) ready: bool,
     pub(crate) now: Value,
     reason: Option<String>,
+    seen: Seen,
+}
+
+struct Seen {
+    card: Result<Scorecard, String>,
+    stacks: Vec<Stack>,
+}
+
+impl Seen {
+    fn lessons(&self, offs: &[Off]) -> Vec<Lesson> {
+        match &self.card {
+            Ok(card) => of_card(card, offs),
+            Err(_) => unread(&self.stacks, offs),
+        }
+    }
 }
 
 struct AtWork {
     folder: String,
     job: String,
     state: Work,
+    pull: Option<u64>,
+}
+
+fn stopped_by(work: &[AtWork], job: &Job) -> Result<(), ApiError> {
+    if work.iter().any(|work| work.state == Work::Running) {
+        let said = t::settings::checks_upgrades_busy();
+        return Err(ApiError::bad_request(said).with_reason("running"));
+    }
+    match work.iter().find_map(|work| work.pull) {
+        Some(pull) => {
+            let said = t::settings::checks_lessons_pull_open(&job_title(job), &pull.to_string());
+            Err(ApiError::bad_request(said).with_reason("pull_open"))
+        }
+        None => Ok(()),
+    }
+}
+
+fn now_json(
+    state: Option<State>,
+    job: Option<&Job>,
+    off: Option<&Off>,
+    work: Option<Work>,
+) -> Value {
+    let mut out = json!({
+        "state": state,
+        "rev": job.map(|job| job.rev),
+        "offMs": off.map(|off| off.at_ms),
+    });
+    if work == Some(Work::Ready) && state != Some(State::Off) {
+        out["job"] = json!(Work::Ready.word());
+    }
+    out
 }
 
 fn in_main(project: &Path) -> Option<PathBuf> {
@@ -87,8 +136,12 @@ fn unknown(id: &str) -> ApiError {
     ApiError::bad_request(t::settings::checks_lessons_no_id(id)).with_reason("unknown_lesson")
 }
 
-fn lesson_json(lesson: &Lesson, at_work: Option<&Work>) -> Value {
+fn lesson_json(lesson: &Lesson, offs: &[Off], work: &[AtWork]) -> Value {
     let job = lesson.job;
+    let work = work.iter().filter(|work| work.job == job.id);
+    let pull = work.clone().find_map(|work| work.pull);
+    let at_work = work.map(|work| work.state).max();
+    let off = offs.iter().find(|off| off.lesson == job.id);
     let mut out = json!({
         "id": job.id,
         "stack": job.stack,
@@ -98,9 +151,13 @@ fn lesson_json(lesson: &Lesson, at_work: Option<&Work>) -> Value {
         "size": job.size,
         "rev": job.rev,
         "state": lesson.state,
+        "expected": now_json(Some(lesson.state), Some(job), off, at_work),
     });
-    if let Some(at_work) = at_work.and_then(|work| work.word()) {
+    if let Some(at_work) = at_work.and_then(Work::word) {
         out["job"] = json!(at_work);
+    }
+    if let Some(pull) = pull {
+        out["pull"] = json!(pull);
     }
     if let Some(file) = &lesson.unread {
         out["unread"] = json!(file);
@@ -157,23 +214,26 @@ impl ChecksOps {
                 folder: row.project,
                 job: row.job,
                 state: Work::Waiting,
+                pull: None,
             }));
         }
         let rows = match &self.upgrades.jobs {
             Some(store) => store.read(None)?,
             None => Vec::new(),
         };
-        out.extend(rows.into_iter().filter_map(|row| {
+        out.extend(rows.iter().filter_map(|row| {
             let state = match row.state {
                 JobState::Asked => Work::Asked,
                 JobState::Filled => Work::Ready,
-                JobState::Running => Work::Running,
+                _ if row.busy() => Work::Running,
                 _ => return None,
             };
+            let ready = state == Work::Ready;
             Some(AtWork {
-                folder: row.project,
-                job: row.job,
+                folder: row.project.clone(),
+                job: row.job.clone(),
                 state,
+                pull: ready.then(|| self.pull_of(&rows, row)).flatten(),
             })
         }));
         let mut ours: BTreeMap<String, bool> = BTreeMap::new();
@@ -186,41 +246,36 @@ impl ChecksOps {
         Ok(out)
     }
 
-    fn jobs_at_work(&self, project: &str) -> Result<BTreeMap<String, Work>, String> {
-        let mut out: BTreeMap<String, Work> = BTreeMap::new();
-        for work in self.work_on(project)? {
-            let state = out.entry(work.job).or_insert(work.state);
-            *state = (*state).max(work.state);
+    fn look_at(&self, project: &str) -> Seen {
+        let card = self.base_card(Path::new(project));
+        let kept = match &card {
+            Ok(_) => None,
+            Err(_) => self.usable(project),
+        };
+        Seen {
+            card,
+            stacks: kept.map(|card| card.stacks).unwrap_or_default(),
         }
-        Ok(out)
     }
 
-    fn lessons_of(&self, project: &str) -> Result<(Vec<Lesson>, Option<String>, bool), ApiError> {
+    fn lesson_rows(&self, project: &str, seen: &Seen) -> Result<Vec<Value>, ApiError> {
         let offs = self.lesson_offs(project).map_err(ApiError::internal)?;
-        Ok(match self.base_card(Path::new(project)) {
-            Ok(card) => (of_card(&card, &offs), None, card.files_cut),
-            Err(why) => {
-                let stacks = self.usable(project).map(|card| card.stacks);
-                (unread(&stacks.unwrap_or_default(), &offs), Some(why), false)
-            }
-        })
+        let work = self.work_on(project).map_err(ApiError::internal)?;
+        let lessons = seen.lessons(&offs);
+        let row = |lesson: &Lesson| lesson_json(lesson, &offs, &work);
+        Ok(lessons.iter().map(row).collect())
     }
 
     pub(crate) fn lessons_list(&self, args: &Value) -> Result<Value, ApiError> {
         let root = root_arg(args, "checks.lessons.list")?;
         let project = self.lesson_project(Path::new(&root));
-        let (lessons, unread, cut) = self.lessons_of(&project)?;
-        let at_work = self.jobs_at_work(&project).map_err(ApiError::internal)?;
-        let rows: Vec<Value> = lessons
-            .iter()
-            .map(|lesson| lesson_json(lesson, at_work.get(&lesson.job.id)))
-            .collect();
+        let seen = self.look_at(&project);
+        let rows = self.lesson_rows(&project, &seen)?;
         let mut reply = json!({"project": project, "lessons": rows});
-        if let Some(why) = unread {
-            reply["unread"] = json!(why);
-        }
-        if cut {
-            reply["filesCut"] = json!(true);
+        match &seen.card {
+            Err(why) => reply["unread"] = json!(why),
+            Ok(card) if card.files_cut => reply["filesCut"] = json!(true),
+            Ok(_) => {}
         }
         Ok(reply)
     }
@@ -237,16 +292,24 @@ impl ChecksOps {
             .as_bool()
             .ok_or_else(|| ApiError::bad_request("on is true or false").with_reason("bad_value"))?;
         let job = job(id);
+        let this = |off: &&Off| off.lesson == id;
         let offs = self.lesson_offs(&project).map_err(ApiError::internal)?;
-        let off = offs.iter().find(|off| off.lesson == id);
-        if job.is_none() && (!on || off.is_none()) {
+        if job.is_none() && (!on || !offs.iter().any(|off| this(&off))) {
             return Err(unknown(id));
         }
-        let (lessons, ..) = self.lessons_of(&project)?;
+        let seen = self.look_at(&project);
+        let offs = self.lesson_offs(&project).map_err(ApiError::internal)?;
+        let off = offs.iter().find(this);
+        let lessons = seen.lessons(&offs);
         let found = lessons.iter().find(|lesson| lesson.job.id == id);
-        let reason = match (on, job) {
-            (false, Some(job)) => Some(self.may_turn_off(&project, job, found, &args["reason"])?),
-            _ => None,
+        let (reason, work) = match (on, job) {
+            (false, Some(job)) => {
+                let reason = may_turn_off(job, found, &args["reason"])?;
+                let work = self.at_work_on(&project, id)?;
+                stopped_by(&work, job)?;
+                (Some(reason), work.iter().map(|work| work.state).max())
+            }
+            _ => (None, None),
         };
         let state = found.map(|lesson| lesson.state);
         Ok(Asked {
@@ -256,13 +319,11 @@ impl ChecksOps {
                 true => off.is_none(),
                 false => state == Some(State::Off),
             },
-            now: json!({
-                "state": state,
-                "rev": job.map(|job| job.rev),
-                "offMs": off.map(|off| off.at_ms),
-            }),
+            ready: work == Some(Work::Ready),
+            now: now_json(state, job, off, work),
             project,
             reason,
+            seen,
         })
     }
 
@@ -291,12 +352,8 @@ impl ChecksOps {
             }
             None => drop(offs.remove(&project, id).map_err(ApiError::internal)?),
         }
-        let (lessons, ..) = self.lessons_of(&project)?;
-        let at_work = self.jobs_at_work(&project).map_err(ApiError::internal)?;
-        let lesson = lessons
-            .iter()
-            .find(|lesson| lesson.job.id == id)
-            .map(|lesson| lesson_json(lesson, at_work.get(id)));
+        let rows = self.lesson_rows(&project, &asked.seen)?;
+        let lesson = rows.into_iter().find(|row| row["id"] == id);
         Ok(json!({"project": project, "id": id, "lesson": lesson}))
     }
 
@@ -306,50 +363,60 @@ impl ChecksOps {
         Ok(work)
     }
 
-    fn may_turn_off(
-        &self,
-        project: &str,
-        job: &Job,
-        found: Option<&Lesson>,
-        why: &Value,
-    ) -> Result<String, ApiError> {
-        let refuse =
-            |said: String, reason: &str| Err(ApiError::bad_request(said).with_reason(reason));
-        let Some(reason) = why.as_str().and_then(reason) else {
-            let said = t::settings::checks_lessons_needs_reason().to_string();
-            return refuse(said, "reason_required");
-        };
-        let Some(found) = found else {
-            let said = t::settings::checks_upgrades_no_fit(&job.id);
-            return refuse(said, "does_not_fit");
-        };
-        if found.state == State::On {
-            let said = t::settings::checks_lessons_has_it(&job_title(job));
-            return refuse(said, "already_on");
+    pub(crate) fn turn_off(&self, offs: &Offs, off: Off) -> Result<(), ApiError> {
+        let job = job(&off.lesson).ok_or_else(|| unknown(&off.lesson))?;
+        let project = off.project.clone();
+        let before = offs.set(off).map_err(ApiError::internal)?;
+        let put = self.put_work_aside(&project, job);
+        if put.is_err() {
+            let back = match before {
+                Some(before) => offs.set(before),
+                None => offs.remove(&project, &job.id),
+            };
+            back.map_err(ApiError::internal)?;
         }
-        let work = self.at_work_on(project, &job.id)?;
-        match work.iter().map(|work| work.state).max() {
-            Some(Work::Running) => {
-                refuse(t::settings::checks_upgrades_busy().to_string(), "running")
-            }
-            Some(Work::Ready) => {
-                refuse(t::settings::checks_lessons_ready(&job_title(job)), "ready")
-            }
-            _ => Ok(reason),
-        }
+        put
     }
 
-    fn turn_off(&self, offs: &Offs, off: Off) -> Result<(), ApiError> {
-        let work = self.at_work_on(&off.project, &off.lesson)?;
-        let job = job(&off.lesson).ok_or_else(|| unknown(&off.lesson))?;
-        offs.set(off).map_err(ApiError::internal)?;
-        let folders: BTreeSet<String> = work.into_iter().map(|work| work.folder).collect();
-        for folder in folders {
-            let _ = self.decline_job(&folder, job);
-            if let Some(inbox) = self.gate.inbox.get() {
-                inbox.withdraw(&card_id(&folder, &job.id));
+    fn put_work_aside(&self, project: &str, job: &Job) -> Result<(), ApiError> {
+        let mut folders = BTreeSet::new();
+        {
+            let opening = self.opening();
+            let work = self.at_work_on(project, &job.id)?;
+            stopped_by(&work, job)?;
+            let opens = |work: &AtWork| work.state == Work::Ready && opening.contains(&work.folder);
+            if work.iter().any(opens) {
+                let said = t::settings::checks_lessons_busy();
+                return Err(ApiError::bad_request(said).with_reason("running"));
             }
+            folders.extend(work.into_iter().map(|work| work.folder));
+            for folder in &folders {
+                self.put_aside(folder, job)?;
+            }
+        }
+        for folder in &folders {
+            if let Some(inbox) = self.gate.inbox.get() {
+                inbox.withdraw(&card_id(folder, &job.id));
+            }
+            self.close_pull_cards(folder, &job.id, None);
         }
         Ok(())
     }
+}
+
+fn may_turn_off(job: &Job, found: Option<&Lesson>, why: &Value) -> Result<String, ApiError> {
+    let refuse = |said: String, reason: &str| Err(ApiError::bad_request(said).with_reason(reason));
+    let Some(reason) = why.as_str().and_then(reason) else {
+        let said = t::settings::checks_lessons_needs_reason().to_string();
+        return refuse(said, "reason_required");
+    };
+    let Some(found) = found else {
+        let said = t::settings::checks_upgrades_no_fit(&job.id);
+        return refuse(said, "does_not_fit");
+    };
+    if found.state == State::On {
+        let said = t::settings::checks_lessons_has_it(&job_title(job));
+        return refuse(said, "already_on");
+    }
+    Ok(reason)
 }

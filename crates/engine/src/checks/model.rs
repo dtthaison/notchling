@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub const DETECTOR_VERSION: u32 = 2;
+pub const DETECTOR_VERSION: u32 = 3;
 pub const EVIDENCE_TEXT_MAX: usize = 120;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

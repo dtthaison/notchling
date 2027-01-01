@@ -105,11 +105,13 @@ consent-checks-rule-off = Turn the rule { $rule } off for { $project }. Agents t
 # A second line on the card that turns a rule on, when the project doesn't have the bot that rule needs. $bot is the bot's short name, like verifier; $project is the project's name or folder.
 consent-checks-rule-adds-bot = The bot { $bot } will be added to { $project } for this rule.
 # The card on which an agent asks to turn one of a project's lessons off. A lesson is a good practice, like Format (Rust), that a setup can add to the project. $lesson is its title; $project is the project's folder.
-consent-checks-lesson-off = Turn the lesson { $lesson } off for { $project }. No setup offers it there then.
+consent-checks-lesson-off = Turn the lesson { $lesson } off for { $project }. No setup offers it there until the lesson changes.
 # The card on which an agent asks to take that back. $lesson is the lesson's title; $project is the project's folder.
 consent-checks-lesson-on = Turn the lesson { $lesson } on again for { $project }. Setups may offer it then. Nothing starts now.
 # The second line of both cards: why the lesson is worth it. $why is one sentence.
 consent-checks-lesson-why = What it is for: { $why }
+# A line on the card that turns a lesson off, when a builder has finished the lesson's upgrade job and no pull request is open yet.
+consent-checks-lesson-ready = The finished work stays on its branch and isn't offered.
 # Footer line on the setup card with parts explaining how ticked upgrade jobs run.
 consent-checks-setup-jobs-note = Jobs run one at a time, each on top of the ready ones before it, so one branch holds them all. You are asked before a pull request opens. Nothing is merged.
 # Line on the setup card with parts when git could not read the project, so the card leaves the upgrade jobs out.

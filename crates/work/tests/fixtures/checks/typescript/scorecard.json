@@ -1,6 +1,6 @@
 {
   "project": "typescript",
-  "detectorVersion": 2,
+  "detectorVersion": 3,
   "stacks": [
     "typescript"
   ],

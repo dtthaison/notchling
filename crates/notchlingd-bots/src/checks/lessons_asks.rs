@@ -1,9 +1,11 @@
+use super::features::shows;
 use super::{bad, ChecksAsks, KEY_REUSED};
 use crate::consent_ops::{options, retry_of, Opening};
 use crate::setup_cards::{dry_run, fact, shown};
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_local_api::{ops, ApiError, Caller, Tier};
 use notchling_locale as t;
+use notchling_work::checks::card;
 use notchling_work::checks::lessons::reason;
 use serde_json::{json, Value};
 
@@ -46,6 +48,9 @@ impl ChecksAsks {
                 None => {}
             }
         }
+        if !shows(&project, card::PROJECT) {
+            return Err(bad(t::settings::checks_lessons_unshown()).with_reason("too_long"));
+        }
         let asked = self.checks.lesson_asked(&inner)?;
         if asked.same {
             let said = match on {
@@ -71,6 +76,9 @@ impl ChecksAsks {
             line,
             json!({"project": project, "lesson": asked.title}),
         )];
+        if asked.ready {
+            facts.push(fact("consent-checks-lesson-ready", json!({})));
+        }
         if let Some(why) = &asked.why {
             facts.push(fact("consent-checks-lesson-why", json!({ "why": why })));
         }

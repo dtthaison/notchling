@@ -432,29 +432,19 @@ fn files_that_cannot_be_read_are_never_shown_as_on() {
 }
 
 #[test]
-fn a_ready_job_keeps_its_lesson_offered_and_named_and_cannot_be_turned_off() {
+fn a_ready_job_keeps_its_lesson_offered_and_named() {
     let s = set("lessons-ready", &[PIN, POLICY]);
     s.run_all();
-    let list = || -> Value {
-        let args = json!({"path": s.r.path()});
-        s.ops
-            .call(&agent_caller(), ops::CHECKS_LESSONS_LIST, &args)
-            .expect("a list")
-    };
-    let ready = found(&list(), PIN);
+    let args = json!({"path": s.r.path()});
+    let list = s
+        .ops
+        .call(&agent_caller(), ops::CHECKS_LESSONS_LIST, &args)
+        .expect("a list");
+    let ready = found(&list, PIN);
     assert_eq!(
         (&ready["state"], &ready["job"]),
         (&json!("offered"), &json!("filled"))
     );
-    let args = json!({"path": s.r.path(), "lesson": PIN, "on": false, "reason": WHY});
-    let refused = s
-        .ops
-        .call(&app_caller(), ops::CHECKS_LESSONS_SET, &args)
-        .unwrap_err();
-    let title = super::setup_parts::job_title(job(PIN).unwrap());
-    assert_eq!(refused.message, t::settings::checks_lessons_ready(&title));
-    assert_eq!(reason_of(&refused), Some("ready"));
-    assert_eq!(found(&list(), PIN)["state"], "offered");
 }
 
 #[test]

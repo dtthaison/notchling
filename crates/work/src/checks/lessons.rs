@@ -145,12 +145,15 @@ impl Offs {
         Ok(rows)
     }
 
-    pub fn set(&self, off: Off) -> Result<(), String> {
+    pub fn set(&self, off: Off) -> Result<Option<Off>, String> {
         let _held = self.hold();
         let mut rows = self.load()?;
-        rows.retain(|was| was.project != off.project || was.lesson != off.lesson);
+        let this = |was: &Off| was.project == off.project && was.lesson == off.lesson;
+        let was = rows.iter().find(|was| this(was)).cloned();
+        rows.retain(|was| !this(was));
         rows.push(off);
-        self.write(&rows)
+        self.write(&rows)?;
+        Ok(was)
     }
 
     pub fn remove(&self, project: &str, lesson: &str) -> Result<Option<Off>, String> {

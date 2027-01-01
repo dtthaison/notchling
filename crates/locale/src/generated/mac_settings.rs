@@ -4143,8 +4143,14 @@ pub mod words {
             crate::format(Text(0xeede3230), &[Arg::Str(lesson)])
         }
 
-        pub fn checks_lessons_ready(title: &str) -> String {
-            crate::format(Text(0xa03b59d4), &[Arg::Str(title)])
+        pub fn checks_lessons_pull_open(title: &str, number: &str) -> String {
+            crate::format(Text(0xaf48a455), &[Arg::Str(title), Arg::Str(number)])
+        }
+
+        pub const CHECKS_LESSONS_UNSHOWN: Text = Text(0x1da8e933);
+
+        pub fn checks_lessons_unshown() -> &'static str {
+            CHECKS_LESSONS_UNSHOWN.get()
         }
 
         pub fn checks_lessons_not_off(lesson: &str) -> String {
@@ -4221,6 +4227,16 @@ pub mod words {
 
         pub fn checks_lessons_reason() -> &'static str {
             CHECKS_LESSONS_REASON.get()
+        }
+
+        pub const CHECKS_LESSONS_SHEET_READY: Text = Text(0x01bd6e2e);
+
+        pub fn checks_lessons_sheet_ready() -> &'static str {
+            CHECKS_LESSONS_SHEET_READY.get()
+        }
+
+        pub fn checks_lessons_changed_now(state: &str) -> String {
+            crate::format(Text(0x1a3fbd52), &[Arg::Str(state)])
         }
 
         pub const CHECKS_LESSONS_BUSY: Text = Text(0xddcabae0);
@@ -5998,23 +6014,26 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-lessons-has-it", Body::Parts(&[Part::Lit("The project's files already have "), Part::Str(0), Part::Lit(", so there is nothing to turn off.")])),
         ("settings-checks-lessons-needs-reason", Body::Plain("Say in one line why you turn it off.")),
         ("settings-checks-lessons-no-id", Body::Parts(&[Part::Lit("No lesson "), Part::Str(0), Part::Lit(".")])),
-        ("settings-checks-lessons-ready", Body::Parts(&[Part::Str(0), Part::Lit(" is ready in a branch, so it can't be turned off now. Open its pull request, choose Not Now for it, then turn it off.")])),
+        ("settings-checks-lessons-pull-open", Body::Parts(&[Part::Str(0), Part::Lit(" can't be turned off now: its pull request #"), Part::Str(1), Part::Lit(" is open.")])),
+        ("settings-checks-lessons-unshown", Body::Plain("A card can't show this project's path: it is too long or has characters that can't be shown. Ask the user to change the lesson in Settings > Checks.")),
         ("settings-checks-lessons-not-off", Body::Parts(&[Part::Str(0), Part::Lit(" isn't off any more. It doesn't fit this project now, so no setup offers it.")])),
         ("settings-checks-lessons-off-already", Body::Parts(&[Part::Str(0), Part::Lit(" is off already.")])),
         ("settings-checks-lessons-not-off-now", Body::Parts(&[Part::Str(0), Part::Lit(" isn't off, so there is nothing to turn on.")])),
         ("settings-checks-lessons-changed", Body::Plain("the lesson changed since the card was shown")),
-        ("settings-checks-lessons-done-off", Body::Parts(&[Part::Str(0), Part::Lit(" is off. No setup offers it in this project.")])),
+        ("settings-checks-lessons-done-off", Body::Parts(&[Part::Str(0), Part::Lit(" is off. No setup offers it in this project until the lesson changes.")])),
         ("settings-checks-lessons-done-on", Body::Parts(&[Part::Str(0), Part::Lit(" isn't off any more.")])),
         ("settings-checks-lessons-elsewhere", Body::Parts(&[Part::Str(0), Part::Lit(" takes this from another place, which Notchling doesn't read.")])),
         ("settings-checks-lessons-title", Body::Plain("Lessons")),
-        ("settings-checks-lessons-intro", Body::Plain("Good practices that fit this project. A setup offers the ones it lacks. Turn one off and no setup offers it here again.")),
+        ("settings-checks-lessons-intro", Body::Plain("Good practices that fit this project. A setup offers the ones it lacks. Turn one off and no setup offers it here until the lesson changes.")),
         ("settings-checks-lessons-loading", Body::Plain("Reading the lessons…")),
         ("settings-checks-lessons-read-failed", Body::Parts(&[Part::Lit("The lessons couldn't be read: "), Part::Str(0)])),
         ("settings-checks-lessons-on-count", Body::Plural(0, &[(Cat::One, &[Part::Int(0), Part::Lit(" lesson is on")]), (Cat::Other, &[Part::Int(0), Part::Lit(" lessons are on")])])),
         ("settings-checks-lessons-since", Body::Parts(&[Part::Lit("Off since "), Part::Str(0)])),
         ("settings-checks-lessons-sheet-title", Body::Parts(&[Part::Lit("Turn Off "), Part::Str(0)])),
-        ("settings-checks-lessons-sheet-hint", Body::Plain("No setup offers it in this project until you turn it on again. Your reason is shown with it.")),
+        ("settings-checks-lessons-sheet-hint", Body::Plain("No setup offers it in this project until the lesson changes or you turn it on again. Your reason is shown with it.")),
         ("settings-checks-lessons-reason", Body::Plain("Why you turn it off")),
+        ("settings-checks-lessons-sheet-ready", Body::Plain("The finished work stays on its branch and isn't offered.")),
+        ("settings-checks-lessons-changed-now", Body::Parts(&[Part::Lit("This lesson changed in the meantime, so nothing was saved. Now it is: "), Part::Str(0)])),
         ("settings-checks-lessons-busy", Body::Plain("Another change is being saved. Try again in a moment.")),
         ("settings-checks-lessons-failed", Body::Plain("That didn't work, and Notchling got no reason.")),
         ("settings-checks-lessons-nothing", Body::Plain("There is nothing to set up now.")),

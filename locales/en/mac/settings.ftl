@@ -2112,8 +2112,10 @@ settings-checks-lessons-refused = { $title } is off for this project. Turn it on
 settings-checks-lessons-has-it = The project's files already have { $title }, so there is nothing to turn off.
 settings-checks-lessons-needs-reason = Say in one line why you turn it off.
 settings-checks-lessons-no-id = No lesson { $lesson }.
-# Why a lesson can't be turned off now: its upgrade job is done in a branch, which waits for a pull request or is in an open one. Not Now is the button that puts a job off. $title is the lesson's title.
-settings-checks-lessons-ready = { $title } is ready in a branch, so it can't be turned off now. Open its pull request, choose Not Now for it, then turn it off.
+# Why a lesson can't be turned off now: a pull request with its work is open. $title is the lesson's title, $number the pull request's.
+settings-checks-lessons-pull-open = { $title } can't be turned off now: its pull request #{ $number } is open.
+# Why an agent's request about a lesson is refused before the user is asked: the card couldn't show which project it is for.
+settings-checks-lessons-unshown = A card can't show this project's path: it is too long or has characters that can't be shown. Ask the user to change the lesson in Settings > Checks.
 
 # The reply to notchling checks lesson on for a lesson that doesn't fit the project any more, or that Notchling no longer has. $lesson is an id like rust.rustfmt.
 settings-checks-lessons-not-off = { $lesson } isn't off any more. It doesn't fit this project now, so no setup offers it.
@@ -2123,14 +2125,14 @@ settings-checks-lessons-not-off-now = { $title } isn't off, so there is nothing 
 # Why Allow on a card about a lesson does nothing. It ends the sentence "It no longer fits: ".
 settings-checks-lessons-changed = the lesson changed since the card was shown
 # What notchling checks lesson prints once the user allowed the card. $lesson is an id like rust.rustfmt.
-settings-checks-lessons-done-off = { $lesson } is off. No setup offers it in this project.
+settings-checks-lessons-done-off = { $lesson } is off. No setup offers it in this project until the lesson changes.
 settings-checks-lessons-done-on = { $lesson } isn't off any more.
 # At the end of the line of a lesson Notchling can't tell about: another file than the ones it reads decides it. $file names the file it read, like .gitlab-ci.yml.
 settings-checks-lessons-elsewhere = { $file } takes this from another place, which Notchling doesn't read.
 
 # Settings > Checks: the heading of the lessons of the chosen project, and the line under it. Also a row that Settings search finds.
 settings-checks-lessons-title = Lessons
-settings-checks-lessons-intro = Good practices that fit this project. A setup offers the ones it lacks. Turn one off and no setup offers it here again.
+settings-checks-lessons-intro = Good practices that fit this project. A setup offers the ones it lacks. Turn one off and no setup offers it here until the lesson changes.
 # Shown while the lessons are read for the first time.
 settings-checks-lessons-loading = Reading the lessons…
 # Shown when the lessons couldn't be read. $why is the reason.
@@ -2144,8 +2146,12 @@ settings-checks-lessons-on-count = { $count ->
 settings-checks-lessons-since = Off since { $day }
 # The small sheet that asks why a lesson is turned off: its title, where $title is the lesson's title, the line under it, and the words in the empty field.
 settings-checks-lessons-sheet-title = Turn Off { $title }
-settings-checks-lessons-sheet-hint = No setup offers it in this project until you turn it on again. Your reason is shown with it.
+settings-checks-lessons-sheet-hint = No setup offers it in this project until the lesson changes or you turn it on again. Your reason is shown with it.
 settings-checks-lessons-reason = Why you turn it off
+# Under that line when a builder has finished the lesson's upgrade job and no pull request is open yet.
+settings-checks-lessons-sheet-ready = The finished work stays on its branch and isn't offered.
+# On that sheet or on a lesson's row when the lesson changed after the page was read, so the press saved nothing and the page was read again. $state is what it is now, like Off or Offered, Ready for Delivery.
+settings-checks-lessons-changed-now = This lesson changed in the meantime, so nothing was saved. Now it is: { $state }
 # On that sheet when another change of a lesson is still being saved.
 settings-checks-lessons-busy = Another change is being saved. Try again in a moment.
 # On a lesson's row or sheet when a change failed and no reason was given.

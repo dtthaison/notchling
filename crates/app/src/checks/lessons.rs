@@ -1,7 +1,10 @@
+use std::collections::BTreeMap;
+
 use notchling_locale as t;
 use serde_json::Value;
 
 use super::model::{Dot, Load};
+use crate::actions::SendFailure;
 use crate::chat::message_meta::date_text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -48,6 +51,8 @@ pub struct LessonRow {
     pub state: State,
     pub notes: Vec<String>,
     pub at_work: Option<&'static str>,
+    pub expected: Option<Value>,
+    pub keeps_work: bool,
 }
 
 impl LessonRow {
@@ -62,6 +67,14 @@ impl LessonRow {
     pub fn can_set_up(&self) -> bool {
         self.state == State::Offered && self.at_work.is_none()
     }
+
+    fn words(&self) -> String {
+        let words: Vec<&str> = [self.state.word()]
+            .into_iter()
+            .chain(self.at_work)
+            .collect();
+        words.join(", ")
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -71,10 +84,57 @@ pub struct Today {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub text: String,
+    pub stale: bool,
+}
+
+impl From<&str> for Refusal {
+    fn from(text: &str) -> Refusal {
+        Refusal {
+            text: text.to_owned(),
+            stale: false,
+        }
+    }
+}
+
+impl From<SendFailure> for Refusal {
+    fn from(failure: SendFailure) -> Refusal {
+        let reason = failure
+            .data
+            .as_ref()
+            .and_then(|data| data["reason"].as_str());
+        Refusal {
+            stale: reason == Some("stale"),
+            text: failure.message,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Note {
     pub lesson: String,
     pub text: String,
     pub failed: bool,
+    moved: bool,
+}
+
+impl Note {
+    fn failed(lesson: &str, text: String) -> Note {
+        Note {
+            lesson: lesson.to_owned(),
+            text,
+            failed: true,
+            moved: false,
+        }
+    }
+
+    fn of(lesson: &str, refusal: &Refusal) -> Note {
+        Note {
+            moved: refusal.stale,
+            ..Note::failed(lesson, refusal.text.clone())
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -87,6 +147,8 @@ pub struct Lessons {
     pub note: Option<Note>,
     pub on_shown: bool,
     stale: bool,
+    round: u64,
+    left: BTreeMap<String, Note>,
 }
 
 fn text(value: &Value, key: &str) -> Option<String> {
@@ -94,18 +156,21 @@ fn text(value: &Value, key: &str) -> Option<String> {
     Some(text.to_owned()).filter(|text| !text.is_empty())
 }
 
-pub fn outcome(reply: Result<Value, String>) -> Result<Value, String> {
-    let why = match reply {
+pub fn outcome(reply: Result<Value, Refusal>) -> Result<Value, Refusal> {
+    let refusal = match reply {
         Ok(reply) => match reply.get("error") {
             None | Some(Value::Null) => return Ok(reply),
-            Some(Value::String(why)) => why.clone(),
-            Some(other) => other.to_string(),
+            Some(Value::String(why)) => why.as_str().into(),
+            Some(other) => other.to_string().as_str().into(),
         },
-        Err(why) => why,
+        Err(refusal) => refusal,
     };
-    Err(match why.trim().is_empty() {
-        true => t::settings::checks_lessons_failed().to_owned(),
-        false => why,
+    Err(match refusal.text.trim().is_empty() {
+        true => Refusal {
+            text: t::settings::checks_lessons_failed().to_owned(),
+            ..refusal
+        },
+        false => refusal,
     })
 }
 
@@ -141,16 +206,19 @@ fn notes(row: &Value, state: State, cut: bool, today: Today) -> Vec<String> {
 fn row_of(row: &Value, cut: bool, today: Today) -> Option<LessonRow> {
     let id = text(row, "id")?;
     let state = State::parse(row["state"].as_str().unwrap_or_default());
+    let job = row["job"].as_str();
     Some(LessonRow {
         title: text(row, "title").unwrap_or_else(|| id.clone()),
         why: text(row, "why").unwrap_or_default(),
         notes: notes(row, state, cut, today),
-        at_work: match row["job"].as_str() {
+        at_work: match job {
             Some("running") => Some(t::settings::checks_upgrades_running()),
             Some("waiting") => Some(t::settings::checks_upgrades_waiting()),
             Some("filled") => Some(t::settings::checks_upgrades_filled()),
             _ => None,
         },
+        expected: row.get("expected").filter(|now| !now.is_null()).cloned(),
+        keeps_work: job == Some("filled") && row["pull"].is_null(),
         id,
         state,
     })
@@ -165,26 +233,38 @@ impl Lessons {
         self.project.as_deref() == Some(project)
     }
 
+    pub fn is_latest(&self, round: u64) -> bool {
+        self.round == round
+    }
+
     pub fn age(&mut self) {
         self.stale = true;
     }
 
-    pub fn begin(&mut self, project: &str) {
+    pub fn begin(&mut self, project: &str) -> u64 {
         if !self.is_for(project) {
+            let mut left = std::mem::take(&mut self.left);
+            let unsaid = self.note.take().filter(|note| note.moved);
+            left.extend(self.project.take().zip(unsaid));
             *self = Lessons {
                 project: Some(project.to_owned()),
+                note: left.remove(project),
+                round: self.round,
+                left,
                 ..Lessons::default()
             };
         }
         self.stale = false;
+        self.round += 1;
         if self.rows.is_empty() {
             self.load = Load::Loading;
         }
+        self.round
     }
 
-    pub fn loaded(&mut self, project: &str, reply: Result<Value, String>, today: Today) {
+    pub fn loaded(&mut self, project: &str, reply: Result<Value, Refusal>, today: Today) -> bool {
         if !self.is_for(project) {
-            return;
+            return false;
         }
         match outcome(reply) {
             Ok(reply) => {
@@ -195,8 +275,27 @@ impl Lessons {
                 self.unread = text(&reply, "unread");
                 self.load = Load::Ready;
             }
-            Err(why) => self.load = Load::Failed(why),
+            Err(refusal) => self.load = Load::Failed(refusal.text),
         }
+        self.say_what_changed()
+    }
+
+    fn say_what_changed(&mut self) -> bool {
+        let Some(mut note) = self.note.take_if(|note| note.moved) else {
+            return false;
+        };
+        note.moved = false;
+        if let Load::Failed(why) = &self.load {
+            note.text = t::settings::checks_lessons_read_failed(why);
+        } else if let Some(row) = self.row(&note.lesson) {
+            note.text = t::settings::checks_lessons_changed_now(&row.words());
+        }
+        self.note = Some(note);
+        true
+    }
+
+    pub fn row(&self, lesson: &str) -> Option<&LessonRow> {
+        self.rows.iter().find(|row| row.id == lesson)
     }
 
     pub fn first(&self) -> &[LessonRow] {
@@ -213,7 +312,8 @@ impl Lessons {
     }
 
     pub fn note_for(&self, lesson: &str) -> Option<&Note> {
-        self.note.as_ref().filter(|note| note.lesson == lesson)
+        let note = self.note.as_ref()?;
+        Some(note).filter(|note| note.lesson == lesson && !note.moved)
     }
 
     pub fn begin_change(&mut self) -> Option<String> {
@@ -230,48 +330,51 @@ impl Lessons {
         &mut self,
         project: &str,
         lesson: &str,
-        reply: Result<Value, String>,
+        reply: Result<Value, Refusal>,
         on_row: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), Refusal> {
         let reply = outcome(reply);
         if !self.is_for(project) {
+            if let Err(refusal) = &reply {
+                let note = Note::of(lesson, refusal);
+                self.left.insert(project.to_owned(), note);
+            }
             return Ok(());
         }
         self.busy = false;
-        match reply {
-            Ok(_) => {
-                self.stale = true;
-                Ok(())
-            }
-            Err(why) => {
-                if on_row {
-                    self.note = Some(Note {
-                        lesson: lesson.to_owned(),
-                        text: why.clone(),
-                        failed: true,
-                    });
-                }
-                Err(why)
-            }
+        self.stale = true;
+        let refusal = match reply {
+            Ok(_) => return Ok(()),
+            Err(refusal) => refusal,
+        };
+        if on_row || refusal.stale {
+            self.note = Some(Note::of(lesson, &refusal));
         }
+        Err(refusal)
     }
 
-    pub fn set_up(&mut self, project: &str, lesson: &str, reply: Result<Value, String>) {
+    pub fn set_up(&mut self, project: &str, lesson: &str, reply: Result<Value, Refusal>) {
+        let note = match outcome(reply) {
+            Ok(reply) => Note {
+                failed: false,
+                ..Note::failed(
+                    lesson,
+                    match reply["setUp"] == true {
+                        true => t::settings::checks_lessons_nothing().to_owned(),
+                        false => t::settings::checks_setup_opened().to_owned(),
+                    },
+                )
+            },
+            Err(refusal) => Note::failed(lesson, t::settings::checks_setup_failed(&refusal.text)),
+        };
         if !self.is_for(project) {
+            if note.failed {
+                self.left.insert(project.to_owned(), note);
+            }
             return;
         }
         self.busy = false;
-        let (text, failed) = match outcome(reply) {
-            Ok(reply) if reply["setUp"] == true => {
-                (t::settings::checks_lessons_nothing().to_owned(), false)
-            }
-            Ok(_) => (t::settings::checks_setup_opened().to_owned(), false),
-            Err(why) => (t::settings::checks_setup_failed(&why), true),
-        };
-        self.note = Some(Note {
-            lesson: lesson.to_owned(),
-            text,
-            failed,
-        });
+        self.stale = true;
+        self.note = Some(note);
     }
 }

@@ -107,7 +107,7 @@ pub const ROWS: &[Row] = &[
     row(
         "checks lessons",
         "notchling checks lessons [<path>] [--json] [--socket <path>]",
-        "the good practices that fit a project, each of them on (its files have it), offered (a setup can add it) or off, with the reason the user gave",
+        "the good practices that fit a project, each of them on (its files have it), offered (a setup can add it), off, with the reason the user or an agent gave, or can't tell (the files don't say)",
         &[read("checks.lessons.list")],
         "none",
         true,

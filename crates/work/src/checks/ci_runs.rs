@@ -126,6 +126,7 @@ const UPLOAD: &str = "pipeline upload";
 
 pub(super) struct Run {
     pub sure: bool,
+    pub free: bool,
     pub some: bool,
     pub elsewhere: bool,
     pub at: Evidence,
@@ -171,9 +172,23 @@ impl<'a> Line<'a> {
     }
 
     fn sets(&self, keys: &[&str]) -> bool {
-        let set = |key: &&str| self.value(key).is_some_and(|v| !v.is_empty() && v != "0");
+        let set = |key: &&str| {
+            let value = self.value(key);
+            value.is_some_and(|v| !v.is_empty() && !no_time(v))
+        };
         keys.iter().any(set)
     }
+
+    fn key(&self) -> Option<&'a str> {
+        let (key, _) = self.bare().split_once(':')?;
+        Some(key.trim_matches('"'))
+    }
+}
+
+fn no_time(value: &str) -> bool {
+    let value = value.trim_matches(['"', '\'']);
+    let nothing = |c: char| matches!(c, '0' | '.' | 's' | 'm' | 'h' | 'd');
+    value.contains('0') && value.chars().all(nothing)
 }
 
 fn lines(text: &str) -> Vec<Line<'_>> {
@@ -227,10 +242,14 @@ fn test_word(word: &str) -> bool {
         .any(|part| TEST_WORDS.contains(&part.to_ascii_lowercase().as_str()))
 }
 
-fn limit_flag(word: &str) -> bool {
+fn limit_flag(word: &str, next: Option<&&str>) -> bool {
     let name = word.trim_start_matches('-');
-    let name = name.split('=').next().unwrap_or(name);
-    name.len() < word.len() && name.ends_with("timeout") && !name.starts_with("no-")
+    let (name, value) = match name.split_once('=') {
+        Some((name, value)) => (name, Some(value)),
+        None => (name, next.copied()),
+    };
+    let flag = word.starts_with('-') && name.ends_with("timeout") && !name.starts_with("no-");
+    flag && !value.is_some_and(no_time)
 }
 
 pub(super) fn words(command: &str) -> Vec<&str> {
@@ -241,18 +260,27 @@ pub(super) fn words(command: &str) -> Vec<&str> {
         .collect()
 }
 
-fn test_run(words: &[&str], limited: bool) -> Option<bool> {
+pub(super) fn program<'a, 'b>(words: &'b [&'a str]) -> Option<(&'b &'a str, &'b [&'a str])> {
     let lead = |word: &&&str| {
         matches!(**word, "sudo" | "time" | "exec" | "env")
             || (word.contains('=') && !word.starts_with('-'))
     };
-    let words = &words[words.iter().take_while(lead).count()..];
-    let (first, rest) = words.split_first()?;
+    words[words.iter().take_while(lead).count()..].split_first()
+}
+
+pub(super) fn installs<T: AsRef<str>>(plain: &[T]) -> bool {
+    let first = plain.first().map(AsRef::as_ref);
+    plain.iter().any(|w| w.as_ref() == "install") || first.is_some_and(|w| INSTALLS.contains(&w))
+}
+
+fn test_run(words: &[&str], limited: bool) -> Option<bool> {
+    let (first, rest) = program(words)?;
     if TIMERS.contains(first) {
         let number =
             |w: &str| w.starts_with(['-', '$']) || w.starts_with(|c: char| c.is_ascii_digit());
         let args = rest.iter().take_while(|w| number(w)).count();
-        return test_run(&rest[args..], true);
+        let limit = rest[..args].last().is_some_and(|time| !no_time(time));
+        return test_run(&rest[args..], limited || limit);
     }
     if first.ends_with(':') || BUILTINS.contains(first) {
         return None;
@@ -277,14 +305,13 @@ fn test_run(words: &[&str], limited: bool) -> Option<bool> {
         .filter(|w| !w.starts_with('-'))
         .take(MAX_WORDS)
         .collect();
-    let installs =
-        plain.contains(&"install") || plain.first().is_some_and(|w| INSTALLS.contains(w));
     let checks = program == "make" && plain.contains(&"check");
     let cypress = plain.windows(2).any(|pair| pair == ["cypress", "run"])
         || (program == "cypress" && plain.first() == Some(&"run"));
     let named = checks || cypress || plain.iter().any(|w| test_word(w));
-    let by_runner = RUNNERS.contains(&program) && !installs && named;
-    (test_word(program) || by_runner).then(|| limited || rest.iter().any(|w| limit_flag(w)))
+    let by_runner = RUNNERS.contains(&program) && !installs(&plain) && named;
+    let flag = |(i, word): (usize, &&str)| limit_flag(word, rest.get(i + 1));
+    (test_word(program) || by_runner).then(|| limited || rest.iter().enumerate().any(flag))
 }
 
 pub(super) fn parts(command: &str) -> impl Iterator<Item = Vec<&str>> {
@@ -304,6 +331,7 @@ fn runs_in(path: &str, line: &Line, command: &str, limited: bool) -> Vec<Run> {
         .filter_map(|words| test_run(&words, limited))
         .map(|limited| Run {
             sure: limited,
+            free: !limited,
             some: limited,
             elsewhere: false,
             at: evidence(path, line.at, line.text),
@@ -311,7 +339,21 @@ fn runs_in(path: &str, line: &Line, command: &str, limited: bool) -> Vec<Run> {
         .collect()
 }
 
-fn github_runs(path: &str, lines: &[Line]) -> Vec<Run> {
+fn told(path: &str, line: &Line) -> Run {
+    Run {
+        sure: false,
+        free: false,
+        some: false,
+        elsewhere: true,
+        at: evidence(path, line.at, line.text),
+    }
+}
+
+fn github_runs(path: &str, lines: &[Line], scope: &Scope) -> Vec<Run> {
+    let read_here = |called: &str| {
+        let file = called.trim_matches(['"', '\'']).strip_prefix("./");
+        file.is_some_and(|file| is_ci(file) && scope.entries.iter().any(|(path, _)| *path == file))
+    };
     let Some(from) = lines
         .iter()
         .position(|line| line.indent == 0 && line.text == "jobs:")
@@ -324,9 +366,13 @@ fn github_runs(path: &str, lines: &[Line]) -> Vec<Run> {
     let mut runs = Vec::new();
     for job in blocks(&jobs[..end.unwrap_or(jobs.len())]) {
         let keys = job.get(1).map_or(0, |line| line.indent);
-        let whole = job[1..]
-            .iter()
-            .any(|line| line.indent == keys && !line.is_entry() && limit(line));
+        let own = || {
+            let inner = job[1..].iter();
+            inner.filter(|line| line.indent == keys && !line.is_entry())
+        };
+        let whole = own().any(limit);
+        let calls = own().find(|line| line.value("uses:").is_some_and(|file| !read_here(file)));
+        runs.extend(calls.map(|line| told(path, line)));
         let Some(steps) = job.iter().position(|line| line.text == "steps:") else {
             continue;
         };
@@ -417,6 +463,23 @@ fn orb_tests<'b>(lines: &'b [Line<'b>]) -> impl Iterator<Item = &'b Line<'b>> {
     })
 }
 
+pub(super) fn listed(text: &str, keys: &[&str]) -> Vec<(String, bool)> {
+    let lines = lines(text);
+    let under = |line: &Line| {
+        let at = lines.iter().position(|other| other.at == line.at);
+        let above = at.map(|at| chain(&lines, at)).unwrap_or_default();
+        let named = |&at: &usize| lines[at].key().is_some_and(|key| keys.contains(&key));
+        above.iter().skip(1).any(named)
+    };
+    let found = joined(&lines).into_iter();
+    found
+        .map(|(line, command)| {
+            let under = under(&line);
+            (command, under)
+        })
+        .collect()
+}
+
 fn commands_of<'a>(lines: &[Line<'a>], key: usize, name: &str) -> Vec<(Line<'a>, String)> {
     let line = lines[key];
     let inline = line.value(name).unwrap_or_default();
@@ -444,12 +507,7 @@ fn system_runs(path: &str, system: &System, lines: &[Line]) -> Vec<Run> {
         .whole_file
         .is_some_and(|whole| sets_under(lines, whole).is_some());
     let half = gitlab && sets_under(lines, GITLAB_DEFAULT).is_some();
-    let told = |line: &Line| Run {
-        sure: false,
-        some: false,
-        elsewhere: true,
-        at: evidence(path, line.at, line.text),
-    };
+    let told = |line: &Line| told(path, line);
     let pulled = |line: &&Line| {
         let key = |key: &&str| line.value(key).is_some();
         system.pulls_in.iter().any(key)
@@ -480,6 +538,7 @@ fn system_runs(path: &str, system: &System, lines: &[Line]) -> Vec<Run> {
             runs.extend(found.into_iter().map(|run| Run {
                 some: run.some || half,
                 elsewhere: elsewhere && !run.sure,
+                free: run.free && !elsewhere,
                 ..run
             }));
         }
@@ -498,6 +557,7 @@ fn set_runs(path: &str, text: &str) -> Option<Run> {
             let (at, line) = text.lines().enumerate().find(layer).unwrap_or((0, ""));
             Run {
                 sure: true,
+                free: false,
                 some: true,
                 elsewhere: false,
                 at: evidence(path, at, line),
@@ -524,10 +584,11 @@ pub(super) fn test_runs(scope: &Scope, files: &dyn Files) -> Runs {
         let system = SYSTEMS.iter().find(|system| path.starts_with(system.files));
         let found = match system {
             Some(system) => system_runs(path, system, &lines),
-            None => github_runs(path, &lines),
+            None => github_runs(path, &lines, scope),
         };
         runs.all.extend(found.into_iter().map(|run| Run {
             sure: run.sure && whole,
+            free: run.free && whole,
             ..run
         }));
     }

@@ -28,9 +28,19 @@ struct Sent {
 }
 
 #[derive(Default)]
-struct Forge {
+pub(super) struct Forge {
     sent: Mutex<Vec<Sent>>,
     then: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl Forge {
+    pub(super) fn count(&self) -> usize {
+        self.sent.lock().unwrap().len()
+    }
+
+    pub(super) fn then(&self, then: impl FnOnce() + Send + 'static) {
+        *self.then.lock().unwrap() = Some(Box::new(then));
+    }
 }
 
 impl Pulls for Forge {
@@ -64,7 +74,7 @@ impl Pulls for Forge {
     }
 }
 
-fn forge(s: &Set) -> Arc<Forge> {
+pub(super) fn forge(s: &Set) -> Arc<Forge> {
     let forge = Arc::new(Forge::default());
     s.ops.link_pulls(forge.clone());
     forge

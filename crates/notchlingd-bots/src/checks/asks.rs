@@ -115,6 +115,14 @@ mod setup_lessons_rev_tests;
 mod lessons_asks_tests;
 
 #[cfg(all(test, unix))]
+#[path = "lessons_off_tests.rs"]
+mod lessons_off_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_lesson_first_tests.rs"]
+mod setup_lesson_first_tests;
+
+#[cfg(all(test, unix))]
 #[path = "setup_untrusted_tests.rs"]
 mod setup_untrusted_tests;
 
@@ -175,6 +183,11 @@ fn setup_failed(result: &Value) -> ApiError {
 
 fn bad(text: &str) -> ApiError {
     ApiError::bad_request(text.to_string())
+}
+
+fn refuses(error: &ApiError) -> bool {
+    let reason = error.data.as_ref().and_then(|data| data["reason"].as_str());
+    error.code == ErrorCode::BadRequest && reason.is_some()
 }
 
 pub fn step_lines(steps: &[config::Step]) -> String {
@@ -475,9 +488,15 @@ impl ChecksAsks {
         let row = self
             .consent
             .take_for_app(caller, id, CHECKS_APPROVE, Some(&stored.target))?;
-        if let Err(why) = self.still_fits(&row) {
+        let stale = |why: &str| {
             self.consent.withdraw_use(&row);
-            return Err(forbidden(&format!("It no longer fits: {why}."), "stale"));
+            Err(forbidden(&format!("It no longer fits: {why}."), "stale"))
+        };
+        let fits_as_it_runs = op == ops::CHECKS_LESSONS_SET;
+        if !fits_as_it_runs {
+            if let Err(why) = self.still_fits(&row) {
+                return stale(&why);
+            }
         }
         let outcome = if op == ops::CHECKS_SETUP_APPLY {
             self.setup_apply(caller, &given)
@@ -559,6 +578,7 @@ impl ChecksAsks {
                 self.consent.finish_use(&row, Ok(note));
                 Ok(result)
             }
+            Err(e) if fits_as_it_runs && refuses(&e) => stale(e.message.trim_end_matches('.')),
             Err(e) => {
                 self.consent
                     .finish_use_failing(&row, Err(Failure::of_api(&e)));

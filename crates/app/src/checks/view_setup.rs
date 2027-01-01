@@ -15,7 +15,7 @@ impl ChecksView {
             return;
         };
         cx.notify();
-        let request = wire::setup(&project);
+        let request = wire::setup(&project, None);
         cx.spawn(async move |this, cx| {
             let reply = cx
                 .background_executor()

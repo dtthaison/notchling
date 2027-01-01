@@ -40,7 +40,7 @@ fn ask_off(r: &Rig) -> Consent {
     card_of(r, &ask(r, FMT, more).expect("a card"))
 }
 
-fn card_of(r: &Rig, reply: &Value) -> Consent {
+pub(super) fn card_of(r: &Rig, reply: &Value) -> Consent {
     assert_eq!(reply["state"], "waiting", "{reply}");
     let id = reply["request"]["id"].as_str().unwrap();
     r.consent.get_row(id).unwrap()
@@ -52,7 +52,7 @@ fn allow_args(row: &Consent) -> Value {
     args
 }
 
-fn apply(r: &Rig, args: &Value) -> Result<Value, ApiError> {
+pub(super) fn apply(r: &Rig, args: &Value) -> Result<Value, ApiError> {
     let op = ops::CHECKS_LESSONS_SET;
     assert!(Cited::claims(&*r.asks, op, args));
     Cited::apply(&*r.asks, &app_caller(), op, args, &|given| {

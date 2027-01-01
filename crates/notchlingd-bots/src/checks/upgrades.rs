@@ -48,6 +48,7 @@ pub struct Upgrades {
     pub(crate) pulls: std::sync::OnceLock<Arc<dyn pull::Pulls>>,
     pub(crate) unsaved: std::sync::Mutex<Vec<judge::Ended>>,
     pub(crate) unrecorded: std::sync::Mutex<Vec<pull::Unrecorded>>,
+    pub(crate) opening: std::sync::Mutex<Vec<String>>,
 }
 
 impl Upgrades {
@@ -62,6 +63,7 @@ impl Upgrades {
             pulls: std::sync::OnceLock::new(),
             unsaved: std::sync::Mutex::default(),
             unrecorded: std::sync::Mutex::default(),
+            opening: std::sync::Mutex::default(),
         }
     }
 }
@@ -539,21 +541,47 @@ impl ChecksOps {
         Ok(reply)
     }
 
+    fn put_off<T>(
+        &self,
+        root: &str,
+        job: &Job,
+        put: impl FnOnce(&Jobs) -> Result<T, String>,
+    ) -> Result<T, ApiError> {
+        let waited = match &self.upgrades.setup_queue {
+            Some(queue) => queue.take(root, &job.id).map_err(ApiError::internal)?,
+            None => None,
+        };
+        let done = put(self.upgrade_jobs()?);
+        if let Some(waited) = &waited {
+            self.claim_for_setup(waited);
+        }
+        let done = done.map_err(ApiError::bad_request)?;
+        self.note_job_setup(root, &job.id);
+        Ok(done)
+    }
+
     pub(crate) fn decline_job(
         &self,
         root: &str,
         job: &'static Job,
     ) -> Result<(Row, Vec<String>), ApiError> {
-        let waited = match &self.upgrades.setup_queue {
-            Some(queue) => queue.take(root, &job.id).map_err(ApiError::internal)?,
-            None => None,
-        };
-        let declined = self.upgrade_jobs()?.decline(root, job, (self.clock)());
-        if let Some(waited) = &waited {
-            self.claim_for_setup(waited);
+        let now = (self.clock)();
+        let (row, with_it) = self.put_off(root, job, |jobs| jobs.decline(root, job, now))?;
+        self.drop_attempt(root, &row)?;
+        Ok((row, with_it))
+    }
+
+    pub(crate) fn put_aside(&self, root: &str, job: &Job) -> Result<(), ApiError> {
+        let now = (self.clock)();
+        let row = self.put_off(root, job, |jobs| jobs.put_aside(root, job, now))?;
+        let builder = row.builder.as_ref();
+        match builder.is_some_and(|b| b.state == BuildState::Done) {
+            true => Ok(()),
+            false => self.drop_attempt(root, &row),
         }
-        let (row, with_it) = declined.map_err(ApiError::bad_request)?;
-        self.note_job_setup(root, &job.id);
+    }
+
+    fn drop_attempt(&self, root: &str, row: &Row) -> Result<(), ApiError> {
         let trees = self
             .mistakes
             .launcher
@@ -568,7 +596,7 @@ impl ChecksOps {
         if let Some((((builder, trees), clone), rows)) = made {
             clear_attempt(trees.as_ref(), &clone, builder, &rows, root);
         }
-        Ok((row, with_it))
+        Ok(())
     }
 
     fn dismiss_job(&self, root: &str, job: &'static Job) -> Result<(), ApiError> {

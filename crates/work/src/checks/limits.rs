@@ -1,5 +1,7 @@
 use super::build_files::uncommented;
-use super::ci_runs::{after_runner, evidence, parts, test_runs, CHECK_SETS};
+use super::ci_runs::{
+    after_runner, evidence, installs, listed, parts, program, test_runs, CHECK_SETS,
+};
 use super::detect::{commands, is_ci, matches, Scope, MAX_READS_PER_RULE};
 use super::files::{Files, MAX_READ};
 use super::model::Evidence;
@@ -36,15 +38,20 @@ const COMMAND_KEYS: &[&str] = &[
     "pwsh",
     "powershell",
 ];
+const COMMAND_LISTS: &[&str] = &["commands", "before_script", "after_script", "args"];
+const PACKAGE_FLAGS: &[&str] = &["-m", "-p", "--package", "--bin"];
 const LIKELY: &[&str] = &["size", "line", "length", "loc"];
 const MAX_LISTS: usize = 20;
 const MAX_CHECKERS: usize = 400;
 
 const LINTERS: &str = "eslint.config.*|.eslintrc*|.swiftlint.yml|pyproject.toml|.pylintrc";
 const LINT: &str = "lint";
+const TASKS: &[&str] = &[
+    "next", "turbo", "nx", "ng", "lerna", "tox", "nox", "hatch", "pdm",
+];
+const OTHER_LINTERS: &[&str] = &["golangci-lint", "ansible-lint", "cfn-lint"];
 const ESLINT_MAX: usize = 300;
 const SOURCES: &str = "*.rs|*.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py|*.go|*.dart|*.swift|*.c|*.cc|*.cpp|*.h|*.hpp|*.kt|*.java|*.rb|*.php";
-const MAX_SOURCE: usize = 1024 * 1024;
 
 fn line_limit(text: &str) -> Option<(usize, &str)> {
     text.lines().enumerate().find(|(_, line)| {
@@ -69,7 +76,7 @@ fn likely_first<'a>(paths: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
     paths
 }
 
-fn command_in(line: &str) -> Option<&str> {
+fn command_in(line: &str, listed: bool) -> Option<&str> {
     let bare = line.trim();
     let bare = bare.strip_prefix("- ").unwrap_or(bare).trim();
     let is_key = |key: &str| !key.contains(char::is_whitespace);
@@ -77,8 +84,48 @@ fn command_in(line: &str) -> Option<&str> {
         Some((key, value)) if is_key(key) => COMMAND_KEYS
             .contains(&key.trim_matches('"'))
             .then_some(value),
-        _ => (!bare.ends_with(':') || !is_key(bare)).then_some(bare),
+        _ => (listed && (!bare.ends_with(':') || !is_key(bare))).then_some(bare),
     }
+}
+
+fn file_commands(path: &str, text: &str) -> Vec<String> {
+    let lines: Vec<(String, bool)> = match path.ends_with(".yml") || path.ends_with(".yaml") {
+        true => listed(text, &[COMMAND_KEYS, COMMAND_LISTS].concat()),
+        false => {
+            let plain = commands(text).into_iter();
+            plain.map(|(_, line)| (line, true)).collect()
+        }
+    };
+    let command = |(line, listed): &(String, bool)| command_in(line, *listed).map(str::to_string);
+    lines.iter().filter_map(command).collect()
+}
+
+fn packages_run<'a>(words: &[&'a str]) -> Vec<&'a str> {
+    let after = |(i, word): (usize, &&'a str)| match word.split_once('=') {
+        Some((flag, name)) => PACKAGE_FLAGS.contains(&flag).then_some(name),
+        None => {
+            let next = words.get(i + 1).copied();
+            next.filter(|_| PACKAGE_FLAGS.contains(word))
+        }
+    };
+    let cargo = words.iter().position(|word| base(word) == "cargo");
+    let alias = cargo.and_then(|at| {
+        let mut rest = words[at + 1..].iter();
+        rest.find(|word| !word.starts_with(['-', '+'])).copied()
+    });
+    let named = words.iter().enumerate().filter_map(after);
+    named.chain(alias).collect()
+}
+
+fn tool(word: &str) -> &str {
+    let name = base(word);
+    name.split('@').next().unwrap_or(name)
+}
+
+fn lint_script(word: &str) -> bool {
+    let name = tool(word);
+    let mut parts = name.split(|c: char| !c.is_ascii_alphanumeric());
+    !OTHER_LINTERS.contains(&name) && parts.any(|part| part == LINT)
 }
 
 struct Named {
@@ -110,11 +157,7 @@ impl Named {
             };
             match *path == CHECK_SETS {
                 true => all.extend(set_commands(&text)),
-                false => all.extend(
-                    commands(&text)
-                        .iter()
-                        .filter_map(|(_, line)| command_in(line).map(str::to_string)),
-                ),
+                false => all.extend(file_commands(path, &text)),
             }
         }
         let tests = test_runs(scope, files).all.iter().any(|run| !run.elsewhere);
@@ -134,15 +177,19 @@ impl Named {
         let file = base(checker);
         let stem = file.split('.').next().unwrap_or(file);
         let folders = parent(checker).split('/');
-        let names: Vec<&str> = folders
+        let folders: Vec<&str> = folders
             .filter(|dir| !dir.is_empty() && !PLAIN_DIRS.contains(dir))
-            .chain(Some(stem).filter(|stem| !PLAIN_STEMS.contains(stem)))
             .collect();
+        let script = match PLAIN_STEMS.contains(&stem) {
+            true => folders.last().copied(),
+            false => Some(stem),
+        };
         let of_it = |words: Vec<&str>| {
+            let after = after_runner(&words);
+            let packages = || packages_run(&words);
             words.iter().any(|word| base(word) == file)
-                || after_runner(&words)
-                    .iter()
-                    .any(|word| names.contains(&word.as_str()))
+                || after.iter().any(|word| script == Some(word.as_str()))
+                || (!after.is_empty() && packages().iter().any(|name| folders.contains(name)))
         };
         self.commands.iter().any(|line| {
             let line = line.replace([',', '[', ']'], " ");
@@ -151,8 +198,19 @@ impl Named {
         })
     }
 
-    fn lints(&self) -> bool {
-        self.commands.iter().any(|line| line.contains(LINT))
+    fn lints(&self, linter: &str) -> bool {
+        let named = |word: &str| tool(word) == linter || lint_script(word);
+        let of_it = |words: Vec<&str>| {
+            let after = after_runner(&words);
+            let by_runner = !installs(&after) && after.iter().any(|word| named(word));
+            let itself = program(&words).is_some_and(|(first, rest)| {
+                tool(first) == linter
+                    || (first.contains(['/', '.']) && lint_script(first))
+                    || (TASKS.contains(&base(first)) && rest.iter().any(|word| named(word)))
+            });
+            by_runner || itself
+        };
+        self.commands.iter().any(|line| parts(line).any(of_it))
     }
 }
 
@@ -250,18 +308,26 @@ fn linter_error(path: &str, text: &str) -> Option<(usize, usize)> {
     Some((limit, at))
 }
 
+fn linter_of(path: &str) -> &'static str {
+    match base(path) {
+        name if name.contains("eslint") => "eslint",
+        ".swiftlint.yml" => "swiftlint",
+        _ => "pylint",
+    }
+}
+
 pub fn linter_limit(scope: &Scope, files: &dyn Files) -> Option<Evidence> {
     let paths = || scope.entries.iter().map(|(path, _)| *path);
-    let (limit, at) = paths()
+    let (limit, at, linter) = paths()
         .filter(|path| matches(LINTERS, path))
         .take(MAX_LISTS)
         .find_map(|path| {
             let text = files.read(path, MAX_READ)?;
             let (limit, at) = linter_error(path, &text)?;
             let line = text.lines().nth(at).unwrap_or_default();
-            Some((limit, evidence(path, at, line)))
+            Some((limit, evidence(path, at, line), linter_of(path)))
         })?;
-    if !Named::read(scope, files).lints() {
+    if !Named::read(scope, files).lints(linter) {
         return None;
     }
     let listed = |path: &str| {
@@ -273,8 +339,8 @@ pub fn linter_limit(scope: &Scope, files: &dyn Files) -> Option<Evidence> {
     }
     let sources = || paths().filter(|p| matches(SOURCES, p) && !vendored(p));
     let fits = |path: &str| {
-        let text = files.read(path, MAX_SOURCE);
-        text.is_some_and(|text| text.len() < MAX_SOURCE && text.lines().count() <= limit)
+        let text = files.read(path, MAX_READ);
+        text.is_some_and(|text| text.len() < MAX_READ && text.lines().count() <= limit)
     };
     (sources().count() <= MAX_READS_PER_RULE && sources().all(fits)).then_some(at)
 }
@@ -289,6 +355,8 @@ pub fn test_limit(scope: &Scope, files: &dyn Files, every: bool) -> Option<Evide
 }
 
 pub fn test_limit_elsewhere(scope: &Scope, files: &dyn Files) -> Option<String> {
-    let mut runs = test_runs(scope, files).all.into_iter();
-    runs.find(|run| run.elsewhere).map(|run| run.at.file)
+    let runs = test_runs(scope, files).all;
+    let decided = runs.iter().any(|run| run.free);
+    let mut hidden = runs.into_iter().filter(|run| run.elsewhere && !decided);
+    hidden.next().map(|run| run.at.file)
 }

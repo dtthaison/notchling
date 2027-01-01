@@ -1,6 +1,6 @@
 {
   "project": "python",
-  "detectorVersion": 2,
+  "detectorVersion": 3,
   "stacks": [
     "python"
   ],

@@ -215,7 +215,7 @@ fn turn_on_takes_away_an_off_whose_lesson_is_gone() {
 fn a_lesson_that_cannot_be_told_names_the_file() {
     let more = [(
         ".gitlab-ci.yml",
-        "include: shared.yml\ntest:\n  script:\n    - cargo test\n",
+        "include: shared.yml\nformat:\n  script:\n    - cargo fmt --check\n",
     )];
     let r = real_rig(
         "lessons-elsewhere",

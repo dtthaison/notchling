@@ -107,8 +107,9 @@ fn a_higher_rev_is_offered_again_with_the_old_reason() {
 fn an_off_lasts_and_belongs_to_one_project() {
     let dir = temp("lasts");
     let offs = Offs::new(&dir);
-    offs.set(off("shop", FMT, 1, "no")).unwrap();
-    offs.set(off("shop", FMT, 2, "still no")).unwrap();
+    assert_eq!(offs.set(off("shop", FMT, 1, "no")), Ok(None));
+    let before = offs.set(off("shop", FMT, 2, "still no"));
+    assert_eq!(before, Ok(Some(off("shop", FMT, 1, "no"))));
     offs.set(off("blog", "ts.strict", 1, "later")).unwrap();
     let kept = Offs::new(&dir);
     assert_eq!(

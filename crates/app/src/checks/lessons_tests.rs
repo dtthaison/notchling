@@ -1,9 +1,10 @@
 use notchling_locale as t;
 use serde_json::{json, Value};
 
-use super::lessons::{outcome, Lessons, State, Today};
+use super::lessons::{outcome, Lessons, Refusal, State, Today};
 use super::model::{Dot, Load};
 use super::renders::lessons as reply_of;
+use super::wire;
 
 const APP: &str = "work/app";
 const DAY: f64 = 86_400.0;
@@ -122,10 +123,65 @@ fn a_refused_turn_off_is_said_on_the_sheet_and_changes_nothing() {
     assert_eq!(lessons.begin_change().as_deref(), Some(APP));
     assert_eq!(lessons.begin_change(), None, "one change at a time");
     let refused = lessons.changed(APP, "a", Err("its builder runs".into()), false);
-    assert_eq!(refused, Err("its builder runs".to_owned()));
+    assert_eq!(refused.unwrap_err().text, "its builder runs");
     assert!(lessons.note.is_none(), "the sheet says it");
     assert_eq!((lessons.rows.clone(), lessons.busy), (before, false));
-    assert!(!lessons.wants(APP));
+    assert!(lessons.wants(APP), "the list is read again after an error");
+}
+
+#[test]
+fn a_finished_job_keeps_its_work_until_its_pull_request_is_open() {
+    let now = json!({"state": "offered", "rev": 1, "offMs": null, "job": "filled"});
+    let lessons = loaded(json!({"lessons": [
+        {"id": "a", "state": "offered", "job": "filled", "expected": now},
+        {"id": "b", "state": "offered", "job": "filled", "pull": 7},
+        {"id": "c", "state": "offered", "job": "running"},
+    ]}));
+    let keeps: Vec<bool> = lessons.rows.iter().map(|row| row.keeps_work).collect();
+    assert_eq!(keeps, [true, false, false]);
+    assert_eq!(lessons.rows[0].expected, Some(now));
+    assert_eq!(lessons.rows[1].expected, None);
+}
+
+fn stale() -> Refusal {
+    Refusal {
+        text: "it changed".into(),
+        stale: true,
+    }
+}
+
+#[test]
+fn a_press_on_an_old_page_says_what_changed_once_the_page_is_read_again() {
+    let mut lessons = loaded(json!({"lessons": [{"id": "a", "state": "offered"}]}));
+    lessons.begin_change();
+    let refused = lessons.changed(APP, "a", Err(stale()), true);
+    assert!(refused.unwrap_err().stale);
+    assert!(lessons.wants(APP));
+    assert!(lessons.note_for("a").is_none(), "not known yet");
+    lessons.begin(APP);
+    let ready = json!({"id": "a", "state": "offered", "job": "filled"});
+    lessons.loaded(APP, Ok(json!({"lessons": [ready]})), TODAY);
+    let filled = t::settings::checks_upgrades_filled();
+    let said = t::settings::checks_lessons_changed_now(&format!("Offered, {filled}"));
+    let note = lessons.note_for("a").unwrap();
+    assert_eq!((&note.text, note.failed), (&said, true));
+
+    lessons.begin_change();
+    lessons.changed(APP, "a", Err(stale()), true).unwrap_err();
+    lessons.begin(APP);
+    lessons.loaded(APP, Err("no git".into()), TODAY);
+    let said = t::settings::checks_lessons_read_failed("no git");
+    assert_eq!(lessons.note_for("a").unwrap().text, said);
+}
+
+#[test]
+fn an_older_read_that_comes_late_changes_nothing() {
+    let mut lessons = all();
+    let old = lessons.begin(APP);
+    let new = lessons.begin(APP);
+    assert!(!lessons.is_latest(old) && lessons.is_latest(new));
+    lessons.begin("work/other");
+    assert!(!lessons.is_latest(new));
 }
 
 #[test]
@@ -150,14 +206,48 @@ fn a_null_error_is_none_and_a_real_one_is_never_hidden() {
     assert!(outcome(Ok(json!({}))).is_ok());
     assert_eq!(outcome(Ok(json!({"error": "full"}))), Err("full".into()));
     let odd = outcome(Ok(json!({"error": {"code": 5}}))).unwrap_err();
-    assert!(odd.contains('5'), "{odd}");
-    let failed = t::settings::checks_lessons_failed().to_owned();
+    assert!(odd.text.contains('5'), "{odd:?}");
+    let failed: Refusal = t::settings::checks_lessons_failed().into();
     assert_eq!(outcome(Err(" ".into())), Err(failed.clone()));
     assert_eq!(outcome(Ok(json!({"error": ""}))), Err(failed));
 }
 
 #[test]
-fn an_answer_for_another_project_that_comes_late_is_dropped() {
+fn an_error_for_the_project_left_behind_waits_there() {
+    let other = "work/other";
+    let mut lessons = all();
+    lessons.begin_change();
+    lessons.begin(other);
+    let left = lessons.changed(APP, "a", Err("no data folder".into()), true);
+    assert_eq!(left, Ok(()));
+    assert!(lessons.note.is_none(), "not on the other project");
+    lessons.begin(APP);
+    let note = lessons.note_for("a").unwrap();
+    assert_eq!((note.text.as_str(), note.failed), ("no data folder", true));
+    lessons.begin(other);
+    lessons.begin(APP);
+    assert!(lessons.note.is_none(), "said once");
+
+    lessons.begin_change();
+    lessons.begin(other);
+    lessons.set_up(APP, "a", Err("no room".into()));
+    lessons.begin(APP);
+    let failed = t::settings::checks_setup_failed("no room");
+    assert_eq!(lessons.note_for("a").unwrap().text, failed);
+
+    lessons.begin_change();
+    lessons.changed(APP, "a", Err(stale()), true).unwrap_err();
+    lessons.begin(other);
+    lessons.begin(APP);
+    assert!(lessons.note_for("a").is_none(), "not known yet");
+    let off = json!({"lessons": [{"id": "a", "state": "off"}]});
+    lessons.loaded(APP, Ok(off), TODAY);
+    let said = t::settings::checks_lessons_changed_now("Off");
+    assert_eq!(lessons.note_for("a").unwrap().text, said);
+}
+
+#[test]
+fn an_answer_for_another_project_that_comes_late_is_kept_off_this_one() {
     let mut lessons = all();
     lessons.begin_change();
     lessons.begin("work/other");
@@ -190,7 +280,7 @@ fn a_failed_read_keeps_the_rows_and_says_why() {
 #[test]
 fn set_up_says_what_came_of_it() {
     let mut lessons = all();
-    let mut said = |reply: Result<Value, String>| {
+    let mut said = |reply: Result<Value, Refusal>| {
         lessons.begin_change();
         lessons.set_up(APP, "a", reply);
         let note = lessons.note_for("a").unwrap().clone();
@@ -205,4 +295,19 @@ fn set_up_says_what_came_of_it() {
     assert_eq!(said(Ok(json!({"setUp": true}))), (nothing, false));
     let failed = t::settings::checks_setup_failed("no room");
     assert_eq!(said(Err("no room".into())), (failed, true));
+    assert!(lessons.wants(APP), "the list is read again after an answer");
+}
+
+#[test]
+fn the_requests_say_which_page_they_come_from() {
+    let seen = json!({"state": "offered", "rev": 1});
+    let off = wire::lesson_set(APP, "a", Some("by hand"), Some(&seen));
+    assert_eq!(
+        off.args,
+        json!({"path": APP, "lesson": "a", "on": false, "reason": "by hand", "expected": seen})
+    );
+    let on = wire::lesson_set(APP, "a", None, None);
+    assert_eq!(on.args, json!({"path": APP, "lesson": "a", "on": true}));
+    assert_eq!(wire::setup(APP, Some("a")).args["lesson"], "a");
+    assert!(wire::setup(APP, None).args.get("lesson").is_none());
 }

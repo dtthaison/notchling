@@ -7,7 +7,7 @@ use crate::checks_upgrades::job_taken;
 use crate::consent_ops::{options, retry_of, ConsentOps, Failure, Opening};
 use crate::setup_cards::{dry_run, fact, forbidden, shown};
 use notchling_engine::consent::{Consent, CHECKS_SETUP};
-use notchling_local_api::{ops, ApiError, Caller, ErrorCode};
+use notchling_local_api::{ops, ApiError, Caller, ErrorCode, Tier};
 use notchling_locale as t;
 use notchling_work::bots::verify::plain;
 use notchling_work::checks::card;
@@ -15,7 +15,7 @@ use notchling_work::checks::config::{self, CONFIG_PATH};
 use notchling_work::checks::item_title;
 use notchling_work::checks::model::Stack;
 use notchling_work::checks::upgrades::{
-    brief, fitting, item_state, job, packages_for, stack_of, Job,
+    brief, fitting, item_state, job, packages_for, stack_of, startable, Job, JobState, Row,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,6 +34,19 @@ pub(super) fn wants_parts(args: &Value) -> bool {
 
 fn job_part_id(id: &str) -> String {
     format!("{JOB_PART_PREFIX}{id}")
+}
+
+fn not_added(id: &str, row: Option<&Row>, queued: bool) -> ApiError {
+    let why = match row {
+        _ if queued => Some(t::settings::checks_upgrades_busy().to_string()),
+        Some(row) if row.busy() => Some(t::settings::checks_upgrades_busy().to_string()),
+        Some(row) if row.state == JobState::Asked => {
+            Some(t::settings::checks_upgrades_open().to_string())
+        }
+        Some(row) => startable(row).err(),
+        None => None,
+    };
+    bad(&why.unwrap_or_else(|| t::settings::checks_upgrades_no_fit(id))).with_reason("not_added")
 }
 
 fn parse_parts_filter(args: &Value) -> Result<Option<BTreeSet<String>>, ApiError> {
@@ -182,6 +195,7 @@ impl ChecksAsks {
         worktree_missing: bool,
     ) -> Result<Value, ApiError> {
         let filter = parse_parts_filter(args)?;
+        let first = args["lesson"].as_str().filter(|_| caller.tier == Tier::App);
         let no_jobs = args.get("noJobs").and_then(Value::as_bool) == Some(true);
         let retries = retries_of(args)?;
         let warm = warm_of(args)?;
@@ -291,6 +305,7 @@ impl ChecksAsks {
             let off = |spec: &Job| offs.iter().find(|o| o.lesson == spec.id && o.holds(spec));
             let named = filter.iter().flatten();
             let named = named.filter_map(|id| job(id.strip_prefix(JOB_PART_PREFIX)?));
+            let named = named.chain(first.and_then(job));
             if let Some(refused) = named.into_iter().find_map(|s| Some(off_error(s, off(s)?))) {
                 return Err(refused);
             }
@@ -298,9 +313,12 @@ impl ChecksAsks {
             unread = card.as_ref().err().cloned();
             let map = crate::checks_mistakes::map_of(&project);
             let mut ticked_small = 0usize;
-            let offers = card
+            let is_first = |spec: &Job| first == Some(spec.id.as_str());
+            let mut offers: Vec<_> = card
                 .iter()
-                .flat_map(|card| fitting(card).into_iter().map(move |spec| (card, spec)));
+                .flat_map(|card| fitting(card).into_iter().map(move |spec| (card, spec)))
+                .collect();
+            offers.sort_by_key(|(_, spec)| !is_first(spec));
             for (card, spec) in offers {
                 let id = job_part_id(&spec.id);
                 if filter.as_ref().is_some_and(|wanted| !wanted.contains(&id)) {
@@ -322,9 +340,15 @@ impl ChecksAsks {
                 let text = brief(spec, &project, &packages, map.as_deref());
                 let hash = config::sha256_hex(text.as_bytes());
                 let was = offs.iter().find(|off| off.lesson == spec.id);
-                let ticked = spec.size == "S" && was.is_none() && ticked_small < MAX_TICKED_SMALL;
-                ticked_small += usize::from(ticked);
-                parts.push(json!({
+                let small = spec.size == "S";
+                let ticked =
+                    is_first(spec) || (small && was.is_none() && ticked_small < MAX_TICKED_SMALL);
+                ticked_small += usize::from(ticked && small);
+                let at = match is_first(spec) {
+                    true => 0,
+                    false => parts.len(),
+                };
+                let part = json!({
                     "id": id,
                     "kind": "job",
                     "job": spec.id,
@@ -337,7 +361,8 @@ impl ChecksAsks {
                     "hash": hash,
                     "packages": packages,
                     "itemState": item_state(spec, card),
-                }));
+                });
+                parts.insert(at, part);
                 job_meta.push(json!({
                     "id": id,
                     "job": spec.id,
@@ -346,6 +371,12 @@ impl ChecksAsks {
                     "size": spec.size,
                     "ticked": ticked,
                 }));
+            }
+            if let Some(id) = first.filter(|id| job_meta.iter().all(|meta| meta["job"] != *id)) {
+                if let Some(why) = unread {
+                    return Err(ApiError::internal(why));
+                }
+                return Err(not_added(id, existing.get(id), queued.contains(id)));
             }
         }
 

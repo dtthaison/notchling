@@ -288,7 +288,7 @@ impl ChecksAsks {
             .collect()
     }
 
-    fn open_setup(&self, project: &str, fits: fn(&Consent) -> bool) -> Option<Consent> {
+    fn open_setup(&self, project: &str, fits: impl Fn(&Consent) -> bool) -> Option<Consent> {
         let target = format!("{project}#setup");
         let now = self.consent.now();
         self.consent
@@ -516,10 +516,19 @@ impl ChecksAsks {
     }
 
     pub(crate) fn offer_set_up(&self, root: &Path) -> Result<Value, ApiError> {
+        self.set_up_from(root, None)
+    }
+
+    pub(super) fn set_up_from(&self, root: &Path, lesson: Option<&str>) -> Result<Value, ApiError> {
         let project = root.display().to_string();
         let whole =
             |row: &Consent| row.change["action"] == "setup_parts" && row.change["narrowed"] != true;
-        if let Some(row) = self.open_setup(&project, whole) {
+        let starts_with_it = |row: &Consent| {
+            let part = row.parts.as_ref().map(|parts| &parts[0]);
+            let is_it = |id| part.is_some_and(|p| p["job"] == id && p["ticked"] == json!(true));
+            lesson.is_none_or(is_it)
+        };
+        if let Some(row) = self.open_setup(&project, |row| whole(row) && starts_with_it(row)) {
             return Ok(shown(&self.consent, &row));
         }
         let target = format!("{project}#setup");
@@ -527,11 +536,13 @@ impl ChecksAsks {
             "notchling-checks:{}",
             &config::sha256_hex(target.as_bytes())[..16]
         );
+        let own = |row: &Consent| row.session.as_deref() == Some(session.as_str());
+        let before = self.open_setup(&project, |row| whole(row) && own(row));
         let _own = bind_identity(Some(AgentIdentity {
             tool: AgentTool::Notchling,
-            session: Some(session),
+            session: Some(session.clone()),
             verified: true,
-            root: Some(project),
+            root: Some(project.clone()),
             folder: None,
             organization: None,
             cmd_hash: None,
@@ -543,8 +554,15 @@ impl ChecksAsks {
             peer: None,
             pid: Some(std::process::id()),
         };
-        let args = json!({"path": root.display().to_string(), "withParts": true});
-        match self.setup_request(&caller, &args) {
+        let mut args = json!({"path": project, "withParts": true});
+        if let Some(lesson) = lesson {
+            args["lesson"] = json!(lesson);
+        }
+        let asked = self.setup_request(&caller, &args);
+        if let Some(before) = before.filter(|_| asked.is_ok()) {
+            self.consent.withdraw_use(&before);
+        }
+        match asked {
             Err(e)
                 if e.data
                     .as_ref()

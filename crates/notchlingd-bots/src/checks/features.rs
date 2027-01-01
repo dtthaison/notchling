@@ -86,7 +86,7 @@ fn step_count(file: &FeaturesFile) -> usize {
         .sum()
 }
 
-fn shows(text: &str, max: usize) -> bool {
+pub(super) fn shows(text: &str, max: usize) -> bool {
     card::fits(text, max) && !text.chars().any(|c| c.is_control() || features::hidden(c))
 }
 

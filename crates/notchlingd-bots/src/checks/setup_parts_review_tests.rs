@@ -18,7 +18,7 @@ use notchling_work::checks::upgrades::{branch_for, job, JobState, Jobs, VERSION}
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -141,6 +141,7 @@ pub(super) struct FakeTrees {
     pub(super) adding: Gate,
     pub(super) branches: Mutex<BTreeSet<String>>,
     pub(super) removed: Mutex<Vec<String>>,
+    pub(super) read: AtomicUsize,
     add_extra_rust_pkg: AtomicBool,
 }
 
@@ -195,6 +196,7 @@ impl crate::checks_mistakes_build::Worktrees for FakeTrees {
     }
 
     fn tree(&self, repo: &Path, _rev: &str) -> Option<Box<dyn Files>> {
+        self.read.fetch_add(1, Ordering::SeqCst);
         Some(Box::new(DiskFiles::new(repo)))
     }
 

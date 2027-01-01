@@ -289,6 +289,10 @@ pub fn layer_state(items: &[ItemCard]) -> LayerState {
 mod limits_tests;
 
 #[cfg(test)]
+#[path = "limits_review_tests.rs"]
+mod limits_review_tests;
+
+#[cfg(test)]
 #[path = "checks_tests.rs"]
 mod checks_tests;
 

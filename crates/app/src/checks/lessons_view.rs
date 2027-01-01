@@ -9,13 +9,18 @@ use notchling_kit::ui::{
 };
 use notchling_kit::{Appearance, Icon, IconSize, Ink, TypeRole};
 use notchling_locale as t;
+use serde_json::Value;
 
 use super::ChecksView;
-use crate::checks::lessons::{LessonRow, Lessons, State, Today};
+use crate::checks::lessons::{LessonRow, Lessons, Refusal, State, Today};
 use crate::checks::model::Load;
 use crate::checks::{renders, wire};
 use crate::sheets::header::{card_title, close_button, dismiss};
 use crate::sheets::view::Dismiss;
+
+#[cfg(test)]
+#[path = "lessons_live_tests.rs"]
+mod live_tests;
 
 const SHEET_WIDTH: f32 = 440.0;
 
@@ -29,6 +34,8 @@ pub struct Said(String);
 
 pub struct LessonSheet {
     title: String,
+    expected: Option<Value>,
+    keeps_work: bool,
     reason: Entity<TextEditor>,
     busy: bool,
     error: Option<String>,
@@ -47,7 +54,7 @@ fn today() -> Today {
 }
 
 impl LessonSheet {
-    pub fn new(title: &str, error: Option<String>, cx: &mut Context<Self>) -> LessonSheet {
+    pub fn new(row: &LessonRow, error: Option<String>, cx: &mut Context<Self>) -> LessonSheet {
         let hint = t::settings::checks_lessons_reason();
         let reason = cx.new(|cx| TextEditor::new(hint, 1, cx));
         let events = cx.subscribe(&reason, |this, _, event: &TextEditorEvent, cx| {
@@ -56,7 +63,9 @@ impl LessonSheet {
             }
         });
         LessonSheet {
-            title: title.to_owned(),
+            title: row.title.clone(),
+            expected: row.expected.clone(),
+            keeps_work: row.keeps_work,
             reason,
             busy: false,
             error,
@@ -83,6 +92,12 @@ impl LessonSheet {
         self.busy = false;
         self.error = Some(why);
         cx.notify();
+    }
+
+    fn now(&mut self, row: &LessonRow, why: String, cx: &mut Context<Self>) {
+        self.expected = row.expected.clone();
+        self.keeps_work = row.keeps_work;
+        self.refused(why, cx);
     }
 }
 
@@ -120,7 +135,15 @@ impl Render for LessonSheet {
         let title = t::settings::checks_lessons_sheet_title(&self.title);
         let close = close_button("checks-lesson-close", a, cx, dismiss)
             .debug_selector(|| "checks-lesson-close".into());
-        let error = self.error.as_deref();
+        let error = self.error.as_deref().map(|why| {
+            label(why, TypeRole::Meta, Ink::Needs, a)
+                .debug_selector(|| "checks-lesson-error".into())
+        });
+        let ready = self.keeps_work.then(|| {
+            let text = t::settings::checks_lessons_sheet_ready();
+            label(text, TypeRole::Meta, Ink::TextMuted, a)
+                .debug_selector(|| "checks-lesson-sheet-ready".into())
+        });
         let body = card(a)
             .debug_selector(|| "checks-lesson-sheet".into())
             .w(px(SHEET_WIDTH))
@@ -140,8 +163,9 @@ impl Render for LessonSheet {
                 Ink::TextFaint,
                 a,
             ))
+            .children(ready)
             .child(field)
-            .children(error.map(|why| label(why, TypeRole::Meta, Ink::Needs, a)))
+            .children(error)
             .child(div().flex().justify_end().child(save));
         div()
             .size_full()
@@ -164,7 +188,7 @@ impl ChecksView {
         if !self.lessons.model.is_for(&project) {
             self.lessons.sheet = None;
         }
-        self.lessons.model.begin(&project);
+        let round = self.lessons.model.begin(&project);
         cx.spawn(async move |this, cx| {
             let request = wire::lessons(&project);
             let reply = cx
@@ -172,13 +196,35 @@ impl ChecksView {
                 .spawn(async move { actions.read_full(&request) })
                 .await;
             this.update(cx, |view, cx| {
-                let reply = reply.map_err(|f| f.message);
-                view.lessons.model.loaded(&project, reply, today());
+                if !view.lessons.model.is_latest(round) {
+                    return;
+                }
+                let reply = reply.map_err(Refusal::from);
+                if view.lessons.model.loaded(&project, reply, today()) {
+                    view.tell_sheet(cx);
+                }
                 cx.notify();
             })
             .ok();
         })
         .detach();
+    }
+
+    fn tell_sheet(&mut self, cx: &mut Context<Self>) {
+        let Some((lesson, sheet)) = self.lessons.sheet.clone() else {
+            return;
+        };
+        let Some(note) = self.lessons.model.note_for(&lesson).cloned() else {
+            return;
+        };
+        let row = self.lessons.model.row(&lesson);
+        match row.filter(|row| row.can_turn_off()) {
+            Some(row) => {
+                sheet.update(cx, |sheet, cx| sheet.now(row, note.text, cx));
+                self.lessons.model.note = None;
+            }
+            None => self.lessons.sheet = None,
+        }
     }
 
     pub fn lesson_sheet(&self) -> Option<Entity<LessonSheet>> {
@@ -187,11 +233,12 @@ impl ChecksView {
 
     fn open_lesson_sheet(
         &mut self,
-        (id, title): (String, &str),
+        row: &LessonRow,
         error: Option<String>,
         cx: &mut Context<Self>,
     ) -> Entity<LessonSheet> {
-        let sheet = cx.new(|cx| LessonSheet::new(title, error, cx));
+        let id = row.id.clone();
+        let sheet = cx.new(|cx| LessonSheet::new(row, error, cx));
         cx.subscribe(&sheet, |this, _, _: &Dismiss, cx| {
             this.lessons.sheet = None;
             cx.notify();
@@ -225,24 +272,29 @@ impl ChecksView {
             return;
         };
         cx.notify();
-        let request = wire::lesson_set(&project, &id, reason.as_deref());
+        let expected = match &sheet {
+            Some(sheet) => sheet.read(cx).expected.clone(),
+            None => self
+                .lessons
+                .model
+                .row(&id)
+                .and_then(|row| row.expected.clone()),
+        };
+        let request = wire::lesson_set(&project, &id, reason.as_deref(), expected.as_ref());
         cx.spawn(async move |this, cx| {
             let reply = cx
                 .background_executor()
-                .spawn(async move { actions.send_full(&request) })
+                .spawn(async move { actions.read_full(&request) })
                 .await;
             this.update(cx, |view, cx| {
-                let reply = reply.map_err(|f| f.message);
-                let shown = view.lessons.sheet.as_ref().map(|(_, sheet)| sheet.clone());
-                let on_row = sheet.is_none() || sheet != shown;
+                let reply = reply.map_err(Refusal::from);
+                let on_row = sheet.is_none() || sheet != view.lesson_sheet();
                 let done = view.lessons.model.changed(&project, &id, reply, on_row);
-                if done.is_ok() {
-                    view.model.upgrades_for = None;
-                }
+                view.model.upgrades_for = None;
                 match (done, sheet.filter(|_| !on_row)) {
                     (Ok(()), Some(_)) => view.lessons.sheet = None,
-                    (Err(why), Some(sheet)) => {
-                        sheet.update(cx, |sheet, cx| sheet.refused(why, cx));
+                    (Err(refusal), Some(sheet)) if !refusal.stale => {
+                        sheet.update(cx, |sheet, cx| sheet.refused(refusal.text, cx));
                     }
                     _ => {}
                 }
@@ -262,15 +314,16 @@ impl ChecksView {
             return;
         };
         cx.notify();
-        let request = wire::setup(&project);
+        let request = wire::setup(&project, Some(&id));
         cx.spawn(async move |this, cx| {
             let reply = cx
                 .background_executor()
                 .spawn(async move { actions.send_full(&request) })
                 .await;
             this.update(cx, |view, cx| {
-                let reply = reply.map_err(|f| f.message);
+                let reply = reply.map_err(Refusal::from);
                 view.lessons.model.set_up(&project, &id, reply);
+                view.load_sets(cx);
                 cx.notify();
             })
             .ok();
@@ -295,18 +348,20 @@ impl ChecksView {
         if row.can_set_up() {
             let text = t::settings::checks_set_up();
             let id = row.id.clone();
-            let part = button(("checks-lesson-set-up", i), text, kind, state, a);
+            let part = button(("checks-lesson-set-up", i), text, kind, state, a)
+                .debug_selector(|| format!("checks-lesson-set-up-{}", row.id));
             buttons = buttons.child(part.when(live, |part| {
                 part.on_click(cx.listener(move |this, _, _, cx| this.set_up_lesson(id.clone(), cx)))
             }));
         }
         if row.can_turn_off() {
             let text = t::settings::checks_gate_turn_off();
-            let (id, title) = (row.id.clone(), row.title.clone());
-            let part = button(("checks-lesson-off", i), text, kind, state, a);
+            let shown = row.clone();
+            let part = button(("checks-lesson-off", i), text, kind, state, a)
+                .debug_selector(|| format!("checks-lesson-off-{}", row.id));
             buttons = buttons.child(part.when(live, |part| {
                 part.on_click(cx.listener(move |this, _, window, cx| {
-                    let sheet = this.open_lesson_sheet((id.clone(), &title), None, cx);
+                    let sheet = this.open_lesson_sheet(&shown, None, cx);
                     sheet.read(cx).reason.read(cx).focus(window);
                 }))
             }));
@@ -314,7 +369,8 @@ impl ChecksView {
         if row.can_turn_on() {
             let text = t::settings::checks_gate_turn_on();
             let id = row.id.clone();
-            let part = button(("checks-lesson-on", i), text, kind, state, a);
+            let part = button(("checks-lesson-on", i), text, kind, state, a)
+                .debug_selector(|| format!("checks-lesson-on-{}", row.id));
             buttons = buttons.child(part.when(live, |part| {
                 part.on_click(
                     cx.listener(move |this, _, _, cx| this.change_lesson(id.clone(), None, cx)),
@@ -458,10 +514,9 @@ impl ChecksView {
         model.loaded(&project, Ok(renders::lessons(shown.states)), renders::TODAY);
         model.on_shown = shown.states == ["on"];
         let first = model.first().iter().find(|row| row.state == State::Offered);
-        let first = first.map(|row| (row.id.clone(), row.title.clone()));
-        if let Some((id, title)) = first.filter(|_| shown.sheet) {
+        if let Some(row) = first.cloned().filter(|_| shown.sheet) {
             let refused = t::settings::checks_upgrades_busy().to_owned();
-            self.open_lesson_sheet((id, &title), Some(refused), cx);
+            self.open_lesson_sheet(&row, Some(refused), cx);
         }
         self
     }

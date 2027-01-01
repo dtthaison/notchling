@@ -738,6 +738,22 @@ impl Jobs {
         Ok((row, with_it))
     }
 
+    pub fn put_aside(&self, project: &str, job: &Job, now_ms: i64) -> Result<Row, String> {
+        self.put(project, job, |row| {
+            if row.busy() {
+                return Err(t::settings::checks_upgrades_busy().to_string());
+            }
+            if row.state == JobState::Filled && row.pull().is_some() {
+                return Err(t::settings::checks_upgrades_pull_open().to_string());
+            }
+            if row.state != JobState::Landed {
+                row.state = JobState::Declined;
+                row.updated_ms = now_ms;
+            }
+            Ok(())
+        })
+    }
+
     pub fn refuse(
         &self,
         project: &str,

@@ -458,6 +458,40 @@ fn a_commit_that_was_not_read_waits_for_its_judgement() {
 }
 
 #[test]
+fn a_ready_job_is_put_aside_unless_it_runs_or_its_pull_request_is_open() {
+    let store = Jobs::new(&temp("aside"));
+    let deny = job("rust.cargo-deny").unwrap();
+    let be = |state: JobState, unread: Option<Unread>, pull: Option<u64>| {
+        let put = store.put("p", deny, |row| {
+            row.state = state;
+            row.unread = unread;
+            row.builder = Some(Builder {
+                pull,
+                ..builder("b")
+            });
+            Ok(())
+        });
+        put.unwrap();
+    };
+    let aside = || store.put_aside("p", deny, T0 + 1);
+    be(JobState::Running, None, None);
+    assert!(aside().is_err());
+    be(JobState::Failed, Some(Unread { base: None }), None);
+    assert!(aside().is_err());
+    assert!(store.get("p", &deny.id).unwrap().to_judge());
+    be(JobState::Filled, None, Some(7));
+    assert!(aside().is_err());
+    let kept = store.get("p", &deny.id).unwrap();
+    assert_eq!(kept.state, JobState::Filled);
+    be(JobState::Filled, None, None);
+    let row = aside().unwrap();
+    assert_eq!((row.state, row.updated_ms), (JobState::Declined, T0 + 1));
+    assert_eq!(row.builder.unwrap().branch, "b");
+    be(JobState::Landed, None, Some(7));
+    assert_eq!(aside().unwrap().state, JobState::Landed);
+}
+
+#[test]
 fn a_filled_job_is_not_started_again_or_put_off() {
     let dir = temp("filled");
     let store = Jobs::new(&dir);

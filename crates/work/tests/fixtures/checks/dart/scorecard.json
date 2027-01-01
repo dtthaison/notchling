@@ -1,6 +1,6 @@
 {
   "project": "dart",
-  "detectorVersion": 2,
+  "detectorVersion": 3,
   "stacks": [
     "dart"
   ],

@@ -174,6 +174,7 @@ fn a_lesson_card_says_what_changes_and_applies_exactly_that() {
             "apply": {"op": "checks.lessons.set", "args": args}});
         let facts = json!([
             {"line": line, "args": {"project": "work/app", "lesson": "Format (Rust)"}},
+            {"line": "consent-checks-lesson-ready", "args": {}},
             {"line": "consent-checks-lesson-why", "args": {"why": "One format."}},
         ]);
         let view = family("checks_approve", change, facts, Value::Null);
@@ -184,6 +185,8 @@ fn a_lesson_card_says_what_changes_and_applies_exactly_that() {
     let why = notchling_locale::consent::checks_lesson_why("One format.");
     let text = format!("{card:?}");
     assert!(text.contains(&said) && text.contains(&why), "{text}");
+    let ready = notchling_locale::consent::checks_lesson_ready();
+    assert!(text.contains(ready), "{text}");
     let apply = card.family_apply.expect("an Allow");
     assert_eq!(
         (apply.op.as_str(), &apply.args),

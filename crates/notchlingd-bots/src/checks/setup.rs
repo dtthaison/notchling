@@ -494,7 +494,7 @@ impl ChecksAsks {
             && args.get("ask").and_then(Value::as_bool) == Some(true)
         {
             let root = required_path(args, ops::CHECKS_SETUP_REQUEST)?;
-            return self.offer_set_up(&root);
+            return self.set_up_from(&root, args["lesson"].as_str());
         }
         let who = self.consent.who(caller);
         session_of(&who)?;
