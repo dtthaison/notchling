@@ -246,17 +246,9 @@ fn a_link_out_of_the_folder_is_committed_as_a_link() {
 
 #[test]
 fn a_folder_that_left_its_branch_or_its_base_is_not_committed() {
-    let moves: [&[&str]; 3] = [
+    let moves: [&[&str]; 2] = [
         &["checkout", "-q", "-b", "another"],
         &["checkout", "-q", "--detach"],
-        &[
-            "commit",
-            "-q",
-            "--amend",
-            "--allow-empty",
-            "-m",
-            "rewritten",
-        ],
     ];
     for args in moves {
         let p = place("moved");
@@ -264,6 +256,21 @@ fn a_folder_that_left_its_branch_or_its_base_is_not_committed() {
         p.write("deny.toml", "[bans]\n");
         p.refused("no longer on the job's own branch");
     }
+    let p = place("off-base");
+    let amend = [
+        "commit",
+        "-q",
+        "--amend",
+        "--allow-empty",
+        "-m",
+        "rewritten",
+    ];
+    p.git(&amend);
+    let head = p.head();
+    assert_eq!(p.commit(), Err(NotCommitted::OffBase), "a clean folder");
+    p.write("deny.toml", "[bans]\n");
+    assert_eq!(p.commit(), Err(NotCommitted::OffBase));
+    assert_eq!(p.head(), head);
     let p = place("no-base");
     p.write("deny.toml", "[bans]\n");
     assert!(matches!(p.commit_from(None), Err(NotCommitted::Refused(_))));

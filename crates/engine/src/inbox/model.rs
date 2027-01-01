@@ -33,6 +33,8 @@ pub const INSTALL_AUTO_ID_PREFIX: &str = "install-auto:";
 
 pub const CHECKS_SETUP_ID_PREFIX: &str = "checks-setup:";
 
+pub const CHECKS_PULL_ID_PREFIX: &str = "checks-upgrade-pull:";
+
 pub const SHELL_STUCK_ID_PREFIX: &str = "shell-stuck:";
 
 pub const DISK_LOW_ID_PREFIX: &str = "disk-low:";
@@ -53,7 +55,11 @@ impl Kind {
 
 impl Item {
     pub fn detail_limit(&self) -> usize {
-        let lists = [INSTALL_AUTO_ID_PREFIX, CHECKS_SETUP_ID_PREFIX];
+        let lists = [
+            INSTALL_AUTO_ID_PREFIX,
+            CHECKS_SETUP_ID_PREFIX,
+            CHECKS_PULL_ID_PREFIX,
+        ];
         if self.kind == Kind::Notice && lists.iter().any(|p| self.id.starts_with(p)) {
             4096
         } else {

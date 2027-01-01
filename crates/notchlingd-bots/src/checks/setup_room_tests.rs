@@ -461,14 +461,14 @@ fn only_a_job_with_an_error_loses_its_place() {
         let rows = queue.waiting(Some("p")).unwrap();
         rows.into_iter().map(|w| w.job).collect()
     };
-    assert_eq!(queue.claim_next("p").unwrap().unwrap().job, "a");
+    assert_eq!(queue.claim_next("p", true).unwrap().unwrap().job, "a");
     queue.reset_to_pending("p", "a").unwrap();
     assert_eq!(order(), ["a", "b"]);
-    assert_eq!(queue.claim_next("p").unwrap().unwrap().job, "a");
+    assert_eq!(queue.claim_next("p", true).unwrap().unwrap().job, "a");
     queue
         .put_back("p", "a", Some("stuck".into()), None)
         .unwrap();
     assert_eq!(order(), ["b", "a"]);
     assert_eq!(queue.waiting(Some("q")).unwrap().len(), 1);
-    assert_eq!(queue.claim_next("p").unwrap().unwrap().job, "b");
+    assert_eq!(queue.claim_next("p", true).unwrap().unwrap().job, "b");
 }

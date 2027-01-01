@@ -110,7 +110,7 @@ fn answer(r: &Rig, job_id: &str, with: &str) {
         .expect("answer");
 }
 
-fn by_hand_while_another_runs(tag: &str, last_code: i32) {
+fn by_hand_while_another_runs(tag: &str, codes: &[i32]) {
     let mut r = rig_of(tag, &FakeBuilder::new(0, Gate::open()), true);
     let (runner, starts) = named();
     let trees = r.trees.clone();
@@ -123,23 +123,48 @@ fn by_hand_while_another_runs(tag: &str, last_code: i32) {
     r.checks
         .start_job(&r.path(), job(FMT).unwrap(), None)
         .expect("again by hand");
-    next_start(&starts, FMT);
     runner.release(DENY, 1);
-    ended(&r.checks, 1);
-    assert!(notices(&r).is_empty(), "the job started by hand still runs");
-    runner.release(FMT, last_code);
-    wait(&r.checks);
+    for (at, code) in codes.iter().enumerate() {
+        next_start(&starts, FMT);
+        ended(&r.checks, at + 1);
+        assert!(notices(&r).is_empty(), "the job started by hand still runs");
+        runner.release(FMT, *code);
+        wait(&r.checks);
+        r.checks.resume_setup_queues();
+    }
     the_notice(&r);
 }
 
 #[test]
 fn a_job_run_again_by_hand_beside_another_still_ends_the_setup() {
-    by_hand_while_another_runs("late-hand", 1);
+    by_hand_while_another_runs("late-hand", &[1]);
+}
+
+#[test]
+fn a_job_that_waited_by_hand_and_is_turned_away_waits_on() {
+    by_hand_while_another_runs("late-turned-away", &[crate::contract::BUSY, 1]);
 }
 
 #[test]
 fn a_job_run_again_by_hand_and_turned_away_still_ends_the_setup() {
-    by_hand_while_another_runs("late-turned-away", crate::contract::BUSY);
+    let mut r = rig_of("late-alone", &FakeBuilder::new(0, Gate::open()), true);
+    let (runner, starts) = named();
+    let trees = r.trees.clone();
+    relink(&mut r, runner.clone(), trees);
+    allow(&r, &[FMT]);
+    next_start(&starts, FMT);
+    runner.release(FMT, 1);
+    wait(&r.checks);
+    let told = the_notice(&r);
+    inbox(&r.checks).remove(&told.id);
+    r.checks
+        .start_job(&r.path(), job(FMT).unwrap(), None)
+        .expect("again by hand");
+    next_start(&starts, FMT);
+    assert!(notices(&r).is_empty(), "the job started by hand still runs");
+    runner.release(FMT, crate::contract::BUSY);
+    wait(&r.checks);
+    the_notice(&r);
 }
 
 #[test]
@@ -159,6 +184,11 @@ fn a_setup_with_one_job_asked(tag: &str) -> (Rig, Arc<Named>, Receiver<String>) 
     let (runner, starts) = named();
     relink(&mut r, runner.clone(), Arc::new(GitWorktrees));
     allow(&r, &[FMT, POLICY]);
+    r.acting.store(true, Ordering::SeqCst);
+    r.checks.resume_setup_queues();
+    next_start(&starts, FMT);
+    runner.release(FMT, 1);
+    next_start(&starts, POLICY);
     r.checks
         .call(
             &agent_caller(),
@@ -166,9 +196,6 @@ fn a_setup_with_one_job_asked(tag: &str) -> (Rig, Arc<Named>, Receiver<String>) 
             &json!({"path": r.path(), "job": FMT}),
         )
         .expect("its own card");
-    r.acting.store(true, Ordering::SeqCst);
-    r.checks.resume_setup_queues();
-    next_start(&starts, POLICY);
     runner.release(POLICY, 0);
     wait(&r.checks);
     (r, runner, starts)

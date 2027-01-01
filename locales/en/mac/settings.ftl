@@ -2133,6 +2133,22 @@ settings-checks-upgrades-put-off = You chose Not Now for this job.
 settings-checks-upgrades-not-on-card = This job is not on the setup card you allowed.
 settings-checks-upgrades-yes-old = Your yes is over 7 days old; run setup again.
 settings-checks-upgrades-on-base = { $item } is already present on the main branch.
+# Why a job of a setup did not run: the jobs of one setup build on each other, and one before it did this job's work too. $item is the scorecard item, like Dependency policy.
+settings-checks-upgrades-in-setup = An earlier job of this setup already added this: { $item }.
+# Shown beside a job of a setup that could not build on the job before it: that job's branch was deleted or merged, or it began at a commit the main branch no longer has. $branch is that earlier job's branch.
+settings-checks-upgrades-gone = The earlier branch { $branch } is gone, merged or no longer fits the main branch, so this job started from the main branch.
+# Why a job of a setup was not started: the jobs of one setup build on each other, so only one runs at a time.
+settings-checks-upgrades-behind = Another job of this setup still runs, or its commit isn't read yet. Start this one when that has ended.
+# Why a job of a setup is not ready: it was built on earlier jobs, and what they did is not in its commit. $jobs names those jobs, separated by commas.
+settings-checks-upgrades-lost = The work of { $jobs } is missing from this job's commit, so this job isn't ready.
+# Why a job is not ready: its branch no longer holds the commit it began with. $commit is the start of that commit's id, like 1a2b3c4.
+settings-checks-upgrades-off-base = The commit this job started from, { $commit }, is missing from its branch, so this job isn't ready.
+# The same, when that commit holds the work of earlier jobs of the setup. $jobs names those jobs, separated by commas.
+settings-checks-upgrades-off-base-held = The commit this job started from, { $commit }, with the work of { $jobs }, is missing from its branch, so this job isn't ready.
+# Shown beside a ready job, on its pull request card and in the pull request, when its branch was built on a job that was ready then and isn't now. $jobs names those jobs, separated by commas.
+settings-checks-upgrades-also-holds = { $branch } also holds work that is no longer ready: { $jobs }.
+# Why Open Pull Request was refused: one pull request holds all jobs of a setup.
+settings-checks-upgrades-setup-busy = Jobs of this setup still run or wait. Open the pull request when all of them have ended.
 settings-checks-upgrades-no-fit = { $job } does not fit this project.
 settings-checks-upgrades-no-data = Checks has no data folder.
 settings-checks-upgrades-no-builder = No builder on this daemon.
@@ -2164,6 +2180,16 @@ settings-checks-upgrades-never-read = The builder's commit couldn't be read for 
 settings-checks-upgrades-pull-asked = Asked on an Inbox card to open the pull request: { $card }
 # A filled upgrade's line once its pull request is open. $number is the pull request number.
 settings-checks-upgrades-pull = Pull request #{ $number }
+# In notchling checks upgrades, after the number of a pull request that holds more than one job. $jobs is how many. Not Now is the answer that puts a job off.
+settings-checks-upgrades-pull-put-off = { $jobs ->
+    [one] Not Now puts off its { $jobs } job
+   *[other] Not Now puts off all { $jobs } of its jobs
+}
+# The reply to Not Now on a job whose pull request holds more jobs: one answer puts them all off. $number is the pull request number, $names lists the jobs, separated by commas.
+settings-checks-upgrades-all-put-off = { $jobs ->
+    [one] Pull request #{ $number } holds { $jobs } job, which is now put off: { $names }
+   *[other] Pull request #{ $number } holds { $jobs } jobs. All of them are now put off: { $names }
+}
 # Button on a filled upgrade job: open its pull request on GitHub through the project's bot.
 settings-checks-upgrades-open-pull = Open Pull Request
 

@@ -71,8 +71,11 @@ impl ChecksOps {
         let root = Path::new(&row.project);
         let (loaded, scope) = self.nightly.bind_configuration(root, loaded);
         let asks = self.upgrades.asks.get().and_then(Weak::upgrade);
+        let held = row.holds().iter().map(|held| held.job.as_str());
+        let jobs: Vec<&str> = held.chain([row.job.as_str()]).collect();
+        let reason = t::inbox::upgrade_pull_review(&jobs.join(", "));
         for name in &row.changed_sets {
-            let args = json!({"set":name,"reason":t::inbox::upgrade_pull_review(&row.job)});
+            let args = json!({"set":name,"reason":reason});
             if let Some(asks) = &asks {
                 match asks.ask_own(&args, root, &loaded, scope.as_ref()) {
                     Ok(_) => continue,

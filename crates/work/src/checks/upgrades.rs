@@ -1,6 +1,7 @@
 use super::catalogue::{item_def, Src};
 use super::ledger::{BuildState, Builder};
 use super::model::{ItemState, Scorecard, Stack};
+use super::setup_branch::{at_work, lost, Base, Held};
 use notchling_locale as t;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -297,6 +298,10 @@ pub struct Row {
     pub unread: Option<Unread>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<Base>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alone: bool,
     pub updated_ms: i64,
 }
 
@@ -345,16 +350,17 @@ pub fn settle(row: &mut Row, job: &Job, outcome: Outcome, now_ms: i64) {
         .as_ref()
         .is_some_and(|card| flipped(row.before, job, card));
     row.unread = outcome.unread;
-    row.error = match row.unread {
-        Some(_) => outcome.error.clone(),
-        None => None,
-    };
     row.state = if outcome.code != 0 || row.unread.is_some() {
         JobState::Failed
     } else if filled {
         JobState::Filled
     } else {
         JobState::Unfilled
+    };
+    row.error = match (&row.unread, row.state) {
+        (Some(_), _) => outcome.error.clone(),
+        (None, JobState::Filled) => row.base.as_ref().and_then(Base::note),
+        _ => None,
     };
     if let Some(builder) = row.builder.as_mut() {
         builder.code = Some(outcome.code);
@@ -374,8 +380,30 @@ pub fn settle(row: &mut Row, job: &Job, outcome: Outcome, now_ms: i64) {
     }
 }
 
+fn settle_on(
+    row: &mut Row,
+    others: &BTreeMap<String, Row>,
+    job: &Job,
+    outcome: Outcome,
+    now_ms: i64,
+) {
+    let after = outcome.after.as_ref();
+    let missing = after.and_then(|card| lost(row, others.values(), card));
+    settle(row, job, outcome, now_ms);
+    let Some(why) = missing.filter(|_| row.state == JobState::Filled) else {
+        return;
+    };
+    row.state = JobState::Unfilled;
+    row.error = None;
+    if let Some(builder) = row.builder.as_mut() {
+        builder.state = BuildState::Failed;
+        builder.error = Some(why);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotStarted {
+    Behind,
     Refused(String),
     Store(String),
 }
@@ -383,6 +411,7 @@ pub enum NotStarted {
 impl std::fmt::Display for NotStarted {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            NotStarted::Behind => f.write_str(t::settings::checks_upgrades_behind()),
             NotStarted::Refused(why) | NotStarted::Store(why) => f.write_str(why),
         }
     }
@@ -459,7 +488,19 @@ impl Jobs {
         let mut rows = self.load()?;
         match rows.get_mut(&row_id(project, job)) {
             Some(row) if row.setup.as_deref() != Some(setup) => {
-                row.setup = Some(setup.to_string());
+                row.join(Some(setup.to_string()));
+                self.write(&rows)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub fn queued(&self, project: &str, job: &str) -> Result<(), String> {
+        let _held = self.guard();
+        let mut rows = self.load()?;
+        match rows.get_mut(&row_id(project, job)) {
+            Some(row) if row.state == JobState::Asked => {
+                row.state = JobState::Unfilled;
                 self.write(&rows)
             }
             _ => Ok(()),
@@ -469,6 +510,13 @@ impl Jobs {
     pub fn put<F>(&self, project: &str, job: &Job, change: F) -> Result<Row, String>
     where
         F: FnOnce(&mut Row) -> Result<(), String>,
+    {
+        self.put_among(project, job, |row, _| change(row))
+    }
+
+    fn put_among<F>(&self, project: &str, job: &Job, change: F) -> Result<Row, String>
+    where
+        F: FnOnce(&mut Row, &mut BTreeMap<String, Row>) -> Result<(), String>,
     {
         let _held = self.guard();
         let mut rows = self.load()?;
@@ -483,7 +531,7 @@ impl Jobs {
                 rows.remove(&oldest);
             }
         }
-        let row = rows.entry(id).or_insert_with(|| Row {
+        let mut row = rows.remove(&id).unwrap_or_else(|| Row {
             project: project.to_string(),
             job: job.id.clone(),
             item: job.item.clone(),
@@ -497,12 +545,14 @@ impl Jobs {
             changed_sets: Vec::new(),
             unread: None,
             setup: None,
+            base: None,
+            alone: false,
             updated_ms: 0,
         });
-        change(row)?;
-        let out = row.clone();
+        change(&mut row, &mut rows)?;
+        rows.insert(id, row.clone());
         self.write(&rows)?;
-        Ok(out)
+        Ok(row)
     }
 
     pub fn ask(
@@ -539,10 +589,11 @@ impl Jobs {
         plan: F,
     ) -> Result<Row, NotStarted>
     where
-        F: FnOnce(&Row) -> Builder,
+        F: FnOnce(&mut Row) -> Builder,
     {
         let mut refused = false;
-        let started = self.put(project, job, |row| {
+        let mut behind = false;
+        let started = self.put_among(project, job, |row, others| {
             let may = match put_off(row) {
                 true => Err(t::settings::checks_upgrades_put_off().to_string()),
                 false => startable(row),
@@ -551,7 +602,15 @@ impl Jobs {
             may?;
             row.error = None;
             row.unread = None;
+            row.base = None;
+            row.pull_url = None;
+            row.changed_sets.clear();
             let builder = plan(row);
+            let setup = row.setup.as_deref();
+            behind = setup.is_some_and(|setup| at_work(others.values(), project, setup));
+            if behind {
+                return Err(String::new());
+            }
             row.state = if builder.state == BuildState::Running {
                 JobState::Running
             } else {
@@ -563,9 +622,10 @@ impl Jobs {
             row.updated_ms = now_ms;
             Ok(())
         });
-        started.map_err(|why| match refused {
-            true => NotStarted::Refused(why),
-            false => NotStarted::Store(why),
+        started.map_err(|why| match (behind, refused) {
+            (true, _) => NotStarted::Behind,
+            (_, true) => NotStarted::Refused(why),
+            _ => NotStarted::Store(why),
         })
     }
 
@@ -593,17 +653,27 @@ impl Jobs {
         self.write(&rows)
     }
 
-    pub fn decline(&self, project: &str, job: &Job, now_ms: i64) -> Result<Row, String> {
-        self.put(project, job, |row| {
+    pub fn decline(
+        &self,
+        project: &str,
+        job: &Job,
+        now_ms: i64,
+    ) -> Result<(Row, Vec<String>), String> {
+        let mut with_it = Vec::new();
+        let row = self.put_among(project, job, |row, others| {
             match row.state {
                 JobState::Asked | JobState::Failed | JobState::Unfilled | JobState::Declined => {}
                 JobState::Running => return Err(t::settings::checks_upgrades_busy().to_string()),
-                JobState::Filled if row.builder.as_ref().is_some_and(|b| b.pull.is_some()) => {
-                    if let Some(builder) = row.builder.as_mut() {
-                        builder.pull = None;
+                JobState::Filled if row.pull().is_some() => {
+                    let on_it = |other: &&mut Row| {
+                        let same = other.project == row.project && other.pull() == row.pull();
+                        same && other.state == JobState::Filled
+                    };
+                    for other in others.values_mut().filter(on_it) {
+                        other.state = JobState::Declined;
+                        other.updated_ms = now_ms;
+                        with_it.push(other.job.clone());
                     }
-                    row.pull_url = None;
-                    row.changed_sets.clear();
                 }
                 JobState::Filled | JobState::Landed => {
                     return Err(t::settings::checks_upgrades_not_declinable().to_string())
@@ -613,7 +683,8 @@ impl Jobs {
             row.unread = None;
             row.updated_ms = now_ms;
             Ok(())
-        })
+        })?;
+        Ok((row, with_it))
     }
 
     pub fn refuse(
@@ -649,11 +720,11 @@ impl Jobs {
         outcome: Outcome,
         now_ms: i64,
     ) -> Result<Row, String> {
-        self.put(project, job, |row| {
+        self.put_among(project, job, |row, others| {
             if row.builder.as_ref().is_none_or(|b| b.branch != branch) {
                 return Err(t::settings::checks_upgrades_taken().to_string());
             }
-            settle(row, job, outcome, now_ms);
+            settle_on(row, others, job, outcome, now_ms);
             Ok(())
         })
     }
@@ -666,11 +737,11 @@ impl Jobs {
         outcome: Outcome,
         now_ms: i64,
     ) -> Result<Row, String> {
-        self.put(project, job, |row| {
+        self.put_among(project, job, |row, others| {
             if !row.to_judge() || row.builder.as_ref().is_none_or(|b| b.branch != branch) {
                 return Err(t::settings::checks_upgrades_taken().to_string());
             }
-            settle(row, job, outcome, now_ms);
+            settle_on(row, others, job, outcome, now_ms);
             Ok(())
         })
     }
@@ -684,19 +755,35 @@ impl Jobs {
         changed_sets: Vec<String>,
         now_ms: i64,
     ) -> Result<Row, String> {
-        self.put(project, job, |row| {
-            if pullable(row)? != head {
-                return Err(t::settings::checks_upgrades_taken().to_string());
-            }
+        let _held = self.guard();
+        let mut rows = self.load()?;
+        let note = |row: &mut Row| {
             if let Some(builder) = row.builder.as_mut() {
                 builder.pull = Some(pull.0);
             }
             row.pull_url = Some(pull.1.to_string());
-            row.changed_sets = changed_sets;
-            row.error = None;
+            row.error = row.base.as_ref().and_then(Base::note);
             row.updated_ms = now_ms;
-            Ok(())
-        })
+        };
+        let row = rows
+            .get_mut(&row_id(project, &job.id))
+            .ok_or_else(|| t::settings::checks_upgrades_not_filled().to_string())?;
+        if pullable(row)? != head {
+            return Err(t::settings::checks_upgrades_taken().to_string());
+        }
+        note(row);
+        row.changed_sets = changed_sets;
+        let out = row.clone();
+        for held in out.holds() {
+            let on_it = rows
+                .get_mut(&row_id(project, &held.job))
+                .filter(|row| row.is(held) && pullable(row).is_ok());
+            if let Some(row) = on_it {
+                note(row);
+            }
+        }
+        self.write(&rows)?;
+        Ok(out)
     }
 
     pub fn expire_asked(&self, now_ms: i64) -> Result<usize, String> {
@@ -721,6 +808,7 @@ impl Jobs {
         let mut stopped = 0;
         for row in rows.values_mut().filter(|r| r.state == JobState::Running) {
             row.state = JobState::Failed;
+            row.error = None;
             if let Some(builder) = row.builder.as_mut() {
                 builder.state = BuildState::Failed;
                 builder.error = Some(reason.to_string());
@@ -742,26 +830,42 @@ impl Jobs {
         let _held = self.guard();
         let mut rows = self.load()?;
         let mut landed = Vec::new();
-        for row in rows.values_mut() {
-            if row.state != JobState::Filled || !same_project(&row.project) {
-                continue;
-            }
-            let Some(builder) = row.builder.as_mut() else {
-                continue;
-            };
-            let Some(head) = builder.head.clone() else {
-                continue;
-            };
-            let opened = builder.pull;
+        let ready = |row: &Row| row.state == JobState::Filled;
+        let merged = |row: &Row| {
+            let head = row.builder.as_ref()?.head.as_ref()?;
             let found = members.iter().find(|(n, h)| {
-                opened == Some(*n) || (h.len() >= 7 && head.starts_with(h.as_str()))
+                let its_head = h.len() >= 7 && head.starts_with(h.as_str());
+                row.pull() == Some(*n) || (ready(row) && its_head)
             });
-            if let Some((number, _)) = found {
-                builder.pull = Some(*number);
-                row.state = JobState::Landed;
-                row.updated_ms = now_ms;
-                landed.push(row.clone());
+            found.map(|(number, _)| *number)
+        };
+        let waits = |row: &Row| row.state != JobState::Landed && same_project(&row.project);
+        let under: Vec<(String, Held, u64)> = rows
+            .values()
+            .filter(|row| waits(row))
+            .filter_map(|row| merged(row).map(|number| (row, number)))
+            .flat_map(|(row, number)| {
+                let held = row.holds().iter().cloned();
+                held.map(move |held| (row.project.clone(), held, number))
+            })
+            .collect();
+        for row in rows.values_mut().filter(|row| waits(row)) {
+            let on_it = || {
+                let on = |(project, held, _): &&(String, Held, u64)| {
+                    *project == row.project && row.is(held)
+                };
+                under.iter().find(on).map(|(_, _, number)| *number)
+            };
+            let Some(number) = merged(row).or_else(on_it) else {
+                continue;
+            };
+            if let Some(builder) = row.builder.as_mut() {
+                builder.pull = Some(number);
             }
+            row.error = row.base.as_ref().and_then(Base::note);
+            row.state = JobState::Landed;
+            row.updated_ms = now_ms;
+            landed.push(row.clone());
         }
         if !landed.is_empty() {
             self.write(&rows)?;
