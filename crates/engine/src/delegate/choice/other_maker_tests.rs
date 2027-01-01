@@ -54,7 +54,7 @@ fn urgent(job: &Job) -> Job {
 }
 
 fn run(job: &Job, seats: &[Seat]) -> Choice {
-    choose(job, seats, Host::default(), NOW)
+    choose(job, seats, NOW)
 }
 
 fn taken<'a>(job: &Job, seats: &'a [Seat]) -> Option<(&'a str, Why)> {
@@ -65,7 +65,7 @@ fn taken<'a>(job: &Job, seats: &'a [Seat]) -> Option<(&'a str, Why)> {
 }
 
 fn again(job: &Job, seats: &[Seat]) -> Again {
-    ask_again(job, seats, Host::default(), NOW, &run(job, seats))
+    ask_again(job, seats, NOW, &run(job, seats))
 }
 
 #[test]

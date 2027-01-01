@@ -786,10 +786,6 @@ pub mod delegate {
         say("delegate-choice-wait-job", &[Arg::Str(role)])
     }
 
-    pub fn choice_wait_mac(jobs: &str) -> String {
-        say("delegate-choice-wait-mac", &[Arg::Str(jobs)])
-    }
-
     pub fn choice_no_second(role: &str) -> String {
         say("delegate-choice-no-second", &[Arg::Str(role)])
     }

@@ -1,7 +1,7 @@
 use super::learn::{Learned, Special};
 use super::{
-    ask_again, choose, plain_usual, Again, Amount, Closed, Decision, Host, Job, Seat, Seen, Wait,
-    Window, Writer, DAY,
+    ask_again, choose, plain_usual, Again, Amount, Closed, Decision, Job, Seat, Seen, Wait, Window,
+    Writer, DAY,
 };
 use crate::delegate::options::Tool;
 use crate::delegate::pool::{next_login, settle, PoolAccount};
@@ -55,6 +55,7 @@ pub struct Score {
     pub done: u32,
     pub open: u32,
     pub refused: u32,
+    pub side_by_side: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,7 +103,7 @@ pub enum Worths {
     Exact,
 }
 
-pub type Chooser<'a> = &'a dyn Fn(&Job, &mut [Seat], Host, f64) -> Answer;
+pub type Chooser<'a> = &'a dyn Fn(&Job, &mut [Seat], f64) -> Answer;
 
 struct Live {
     session: f64,
@@ -358,11 +359,7 @@ pub fn replay_all(
                     own.seat(&plans[seat], left, own_jobs.count() as u32, worths)
                 })
                 .collect();
-            let host = Host {
-                running: running.len() as u32,
-                ..Host::default()
-            };
-            match pick(&asker.job(job), &mut seats, host, now) {
+            match pick(&asker.job(job), &mut seats, now) {
                 Ok((seat, offer)) => {
                     asker.start(now);
                     running.push(Running {
@@ -379,6 +376,7 @@ pub fn replay_all(
                 }
             }
         }
+        score.side_by_side = score.side_by_side.max(running.len() as u32);
     }
     let late = order[arrived..].iter().filter(|at| due[**at].at < to);
     waiting.extend(late.map(|at| Asker::of(*at, due[*at].at)));
@@ -411,11 +409,11 @@ pub fn new_choice<'a>(
     learned: &'a Learned,
     kinds: &'a [Special],
     main_maker: Option<&'a str>,
-) -> impl Fn(&Job, &mut [Seat], Host, f64) -> Answer + 'a {
-    move |job, seats, host, now| {
+) -> impl Fn(&Job, &mut [Seat], f64) -> Answer + 'a {
+    move |job, seats, now| {
         learned.fill(seats, kinds, main_maker, now);
         let job = learned.job(job.clone(), seats);
-        let choice = choose(&job, seats, host, now);
+        let choice = choose(&job, seats, now);
         let wait = match choice.decision {
             Decision::Take { seat, offer, .. } => return Ok((seat, offer)),
             Decision::Wait(wait) => Some(wait),
@@ -424,7 +422,7 @@ pub fn new_choice<'a>(
         let seen = choice.looked.iter().map(|one| (one.seat, one.seen));
         Err(Refusal {
             wait,
-            again: ask_again(&job, seats, host, now, &choice),
+            again: ask_again(&job, seats, now, &choice),
             seen: seen.collect(),
         })
     }
@@ -508,8 +506,8 @@ pub fn one_login(seats: &mut [Seat], in_use: &dyn Fn(&Seat) -> bool, now: f64) {
 
 pub fn old_choice<'a>(
     steps: impl Fn(&str) -> &'a [(&'a str, &'a str)] + 'a,
-) -> impl Fn(&Job, &mut [Seat], Host, f64) -> Answer + 'a {
-    move |job, seats, _, now| {
+) -> impl Fn(&Job, &mut [Seat], f64) -> Answer + 'a {
+    move |job, seats, now| {
         let taken = steps(&job.role).iter().find_map(|(tool, model)| {
             let of = Tool::from_name(tool)?;
             let offers = |seat: &&Seat| {

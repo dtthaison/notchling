@@ -116,14 +116,14 @@ fn a_learned_cost_never_makes_a_job_impossible() {
     };
     let learned = learn(&risen(&[(60.0, 40.0); 5]), NOW);
     let job = learned.job(base(), &mut seats);
-    let choice = choose(&job, &seats, Host::default(), NOW);
+    let choice = choose(&job, &seats, NOW);
     assert!(
         matches!(choice.decision, Decision::Take { .. }),
         "{choice:?}"
     );
     assert_eq!(choice.looked[0].room.unwrap().session_cost, 40.0);
     seats[0].session.as_mut().unwrap().used = 60.0;
-    let choice = choose(&job, &seats, Host::default(), NOW);
+    let choice = choose(&job, &seats, NOW);
     assert!(matches!(choice.decision, Decision::Wait(_)), "{choice:?}");
 }
 

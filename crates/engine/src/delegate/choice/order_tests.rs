@@ -83,7 +83,7 @@ fn review(of: &str, model: Option<&str>) -> Job {
 }
 
 fn run(job: &Job, seats: &[Seat]) -> Choice {
-    choose(job, seats, Host::default(), NOW)
+    choose(job, seats, NOW)
 }
 
 fn taken<'a>(choice: &Choice, seats: &'a [Seat]) -> Option<(&'a str, &'a str, Why)> {
@@ -371,12 +371,6 @@ fn the_guards_stay() {
     crowded.most = Some(2);
     crowded.running = 2;
     assert_eq!(seen(&run(&code(), &[crowded]), 0), Seen::Crowded);
-    let host = Host {
-        running: 5,
-        most: 5,
-    };
-    let choice = choose(&code(), &[seat("free", "red", 5.0, DAY)], host, NOW);
-    assert_eq!(choice.decision, Decision::Wait(Wait::Host));
 }
 
 #[test]

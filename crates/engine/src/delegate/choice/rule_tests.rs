@@ -56,7 +56,7 @@ fn urgent(role: &str) -> Job {
 }
 
 fn run(job: &Job, seats: &[Seat]) -> Choice {
-    choose(job, seats, Host::default(), NOW)
+    choose(job, seats, NOW)
 }
 
 fn who<'a>(job: &Job, seats: &'a [Seat]) -> Option<&'a str> {
@@ -271,7 +271,7 @@ fn without_a_known_time_none_is_named() {
 
 #[test]
 fn urgent_is_offered_only_when_it_helps() {
-    let helps = |job: &Job, seats: &[Seat]| urgent_helps(job, seats, Host::default(), NOW);
+    let helps = |job: &Job, seats: &[Seat]| urgent_helps(job, seats, NOW);
     let mut kept = seat("kept", "red", 60.0, 3.0 * DAY);
     kept.needed = Kept::Share(30.0);
     let kept = [kept];

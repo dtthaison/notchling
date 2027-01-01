@@ -46,11 +46,11 @@ fn review(waiting_since: Option<f64>) -> Job {
 }
 
 fn run(job: &Job, seats: &[Seat], now: f64) -> Choice {
-    choose(job, seats, Host::default(), now)
+    choose(job, seats, now)
 }
 
 fn again(job: &Job, seats: &[Seat], now: f64) -> Again {
-    ask_again(job, seats, Host::default(), now, &run(job, seats, now))
+    ask_again(job, seats, now, &run(job, seats, now))
 }
 
 fn taken<'a>(job: &Job, seats: &'a [Seat], now: f64) -> Option<(&'a str, Why)> {

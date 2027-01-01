@@ -1,7 +1,7 @@
 use super::room::{measure, used, week_reset};
 use super::{
-    Borrowed, Choice, Closed, Cost, Decision, Host, Job, Looked, Offer, Seat, Seen, Usual, Wait,
-    Why, MOST_WAIT,
+    Borrowed, Choice, Closed, Cost, Decision, Job, Looked, Offer, Seat, Seen, Usual, Wait, Why,
+    MOST_WAIT,
 };
 use crate::limits::logic::RESET_TIE;
 use std::cmp::Ordering;
@@ -260,9 +260,9 @@ fn next_try(looked: &[Looked]) -> Option<Wait> {
         .then_some(Wait::Unknown)
 }
 
-pub fn urgent_helps(job: &Job, seats: &[Seat], host: Host, now: f64) -> bool {
+pub fn urgent_helps(job: &Job, seats: &[Seat], now: f64) -> bool {
     let takes = |job: &Job| {
-        let decision = choose(job, seats, host, now).decision;
+        let decision = choose(job, seats, now).decision;
         matches!(decision, Decision::Take { .. })
     };
     let urgent = Job {
@@ -279,14 +279,14 @@ pub struct Again {
     pub waiting_since: Option<f64>,
 }
 
-pub fn ask_again(job: &Job, seats: &[Seat], host: Host, now: f64, choice: &Choice) -> Again {
+pub fn ask_again(job: &Job, seats: &[Seat], now: f64, choice: &Choice) -> Again {
     let reset = match choice.decision {
         Decision::Wait(Wait::Reset(at)) => Some(at),
         _ => None,
     };
     let waits = matches!(choice.decision, Decision::Wait(_));
     let waiting_since = (waits && !job.urgent).then(|| job.since(now));
-    if !urgent_helps(job, seats, host, now) {
+    if !urgent_helps(job, seats, now) {
         return Again {
             at: reset,
             urgent_from: None,
@@ -327,24 +327,21 @@ fn at_the_default(seats: &[Seat], looked: &[Looked]) -> Vec<Seat> {
     seats
 }
 
-pub fn choose(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
+pub fn choose(job: &Job, seats: &[Seat], now: f64) -> Choice {
     let job = &job.at(now);
-    let choice = weigh(job, seats, host, now);
-    let fits = matches!(
-        choice.decision,
-        Decision::Take { .. } | Decision::Wait(Wait::Host)
-    );
+    let choice = weigh(job, seats, now);
+    let fits = matches!(choice.decision, Decision::Take { .. });
     if fits || choice.looked.iter().all(|one| one.seen != Seen::TooBig) {
         return choice;
     }
-    let again = weigh(job, &at_the_default(seats, &choice.looked), host, now);
+    let again = weigh(job, &at_the_default(seats, &choice.looked), now);
     match again.decision {
-        Decision::Take { .. } | Decision::Wait(Wait::Host) => again,
+        Decision::Take { .. } => again,
         _ => choice,
     }
 }
 
-fn weigh(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
+fn weigh(job: &Job, seats: &[Seat], now: f64) -> Choice {
     let looked: Vec<Looked> = seats
         .iter()
         .enumerate()
@@ -359,7 +356,7 @@ fn weigh(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
         .collect();
     let may_have = |one: &Looked| one.seen == Seen::MayHaveWrittenIt;
     let barred = looked.iter().any(may_have);
-    let choice = decide(job, seats, host, now, looked);
+    let choice = decide(job, seats, now, looked);
     if !barred || settled_soon(job, choice.decision, now) {
         return choice;
     }
@@ -369,7 +366,7 @@ fn weigh(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
         true => look(&named, seats, (one.seat, one.offer), now),
         false => one,
     });
-    let mut choice = decide(job, seats, host, now, looked.collect());
+    let mut choice = decide(job, seats, now, looked.collect());
     if let Decision::Take { why, .. } = &mut choice.decision {
         *why = Why::NoOtherMaker;
         for one in &mut choice.looked {
@@ -383,14 +380,14 @@ fn weigh(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
 
 fn settled_soon(job: &Job, decision: Decision, now: f64) -> bool {
     match decision {
-        Decision::Take { .. } | Decision::Wait(Wait::Host) => true,
+        Decision::Take { .. } => true,
         Decision::Wait(Wait::JobEnds) => !job.urgent,
         Decision::Wait(Wait::Reset(at)) => !job.urgent && at - now <= MOST_WAIT,
         Decision::Wait(Wait::Unknown) | Decision::Nobody => false,
     }
 }
 
-fn decide(job: &Job, seats: &[Seat], host: Host, now: f64, mut looked: Vec<Looked>) -> Choice {
+fn decide(job: &Job, seats: &[Seat], now: f64, mut looked: Vec<Looked>) -> Choice {
     let queued = |fits: &dyn Fn(&Seen) -> bool| {
         in_order(
             looked
@@ -421,12 +418,6 @@ fn decide(job: &Job, seats: &[Seat], host: Host, now: f64, mut looked: Vec<Looke
         }
         None => None,
     };
-    if picked.is_some() && host.running >= host.most {
-        return Choice {
-            decision: Decision::Wait(Wait::Host),
-            looked,
-        };
-    }
     let decision = match picked {
         Some((at, why)) => {
             looked[at].seen = Seen::Taken(why);

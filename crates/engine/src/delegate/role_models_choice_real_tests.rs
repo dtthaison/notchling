@@ -488,8 +488,13 @@ fn a_replay_says_only_numbers_and_leaves_the_folder_as_it_was() {
     let text = run::replayed(&data.path("data"), 14.0, SPAN.1).unwrap();
     assert!(before == files(data.root()), "the folder changed");
     says_nothing_private(&text);
-    let plans = "accounts: 3, plans: 3";
-    for line in ["jobs: 40", "work not known: 10", plans, "account 3 (codex)"] {
+    for line in [
+        "jobs: 40",
+        "work not known: 10",
+        "accounts: 3, plans: 3",
+        "account 3 (codex)",
+        "most jobs side by side",
+    ] {
         assert!(text.contains(line), "{line} in {text}");
     }
     for side in ["old", "new"] {

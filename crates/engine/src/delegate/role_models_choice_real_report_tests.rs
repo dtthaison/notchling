@@ -1,4 +1,4 @@
-use super::jobs::{ByTool, Left};
+use super::jobs::{ByTool, Left, Stay};
 use super::run::Unpriced;
 use super::*;
 use crate::delegate::choice::replay::{Due, Plan, Replayed, Score};
@@ -107,6 +107,28 @@ fn trust(really: &[(Tool, bool)], old: &[Option<&str>]) -> String {
     )
 }
 
+fn side_by_side(asked: &[Asked]) -> usize {
+    let times = asked.iter().flat_map(|one| {
+        let unknown = one.stays.iter().all(|stay| stay.ended <= stay.began);
+        let ended = move |stay: &Stay| match unknown {
+            true => stay.began + one.due.takes,
+            false => stay.ended,
+        };
+        one.stays.iter().map(move |stay| (stay.began, ended(stay)))
+    });
+    let mut turns: Vec<(f64, bool)> = times
+        .filter(|(began, ended)| ended > began)
+        .flat_map(|(began, ended)| [(began, true), (ended, false)])
+        .collect();
+    turns.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let (mut running, mut most) = (0, 0);
+    for (_, began) in turns {
+        running = if began { running + 1 } else { running - 1 };
+        most = running.max(most);
+    }
+    most
+}
+
 impl Report<'_> {
     fn really(&self, wanted: impl Fn(&Asked) -> bool) -> usize {
         self.asked.iter().filter(|one| wanted(one)).count()
@@ -184,7 +206,8 @@ impl Report<'_> {
             "both choices: the role picks, tools and accounts of today's settings".to_string(),
             "both choices: a tool whose jobs take no account offers only its login in use, and a limit that was met closes the account until that window resets".to_string(),
             "the login in use is the one the tool's own log names; where it names none, the one that did the most jobs that day".to_string(),
-            "the old choice has no limit of jobs at a time, as today".to_string(),
+            "neither choice has a limit of its own for jobs at a time; the limits of each account stay".to_string(),
+            "the replays go in steps of 10 minutes, so a short job runs beside more others there than it really did".to_string(),
             "a delegated job is never held back: Notchling refuses it and says when to ask again; the replays count a job as refused when its first ask was".to_string(),
             "a refused job asks again every 10 minutes, with the new choice at the time it was told, and passes back the time of its first ask: five hours after it the job is urgent".to_string(),
             "really counts only jobs that finished, and a refused job once".to_string(),
@@ -248,6 +271,10 @@ impl Report<'_> {
             row(
                 "jobs left open",
                 count(Some(self.asked.len() - well), |score| score.open),
+            ),
+            row(
+                "most jobs side by side",
+                count(Some(side_by_side(self.asked)), |score| score.side_by_side),
             ),
             row("work done", money(|side| side.work)),
         ];
@@ -378,6 +405,7 @@ fn the_really_column_counts_finished_jobs_and_each_refused_job_once() {
         ("reviews by another maker", "1"),
         ("jobs done", "3"),
         ("jobs left open", "1"),
+        ("most jobs side by side", "1"),
         ("codex", "2"),
         ("account 1 (codex)", "2"),
     ] {
@@ -385,6 +413,20 @@ fn the_really_column_counts_finished_jobs_and_each_refused_job_once() {
         let told = table.iter().any(|line| line.starts_with(&cells));
         assert!(told, "{cells} in {table:#?}");
     }
+}
+
+#[test]
+fn jobs_are_side_by_side_while_both_run() {
+    let ran = |hours: f64| done("claude", "opus", START + hours * HOUR, 30.0);
+    let most = |jobs: Vec<Delegation>| side_by_side(&Case::of(jobs).asked());
+    assert_eq!(most(Vec::new()), 0);
+    assert_eq!(most(vec![ran(1.0), ran(1.5)]), 1, "one begins as one ends");
+    assert_eq!(most(vec![ran(1.0), ran(1.25), ran(1.5)]), 2);
+    let mut open = ran(1.0);
+    (open.ended, open.outcome) = (None, None);
+    let usual = "a job without an end runs as long as the others";
+    assert_eq!(most(vec![open.clone(), ran(9.0)]), 1, "{usual}");
+    assert_eq!(most(vec![open, ran(1.25)]), 2, "{usual}");
 }
 
 #[test]

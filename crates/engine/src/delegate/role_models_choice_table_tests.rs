@@ -316,6 +316,43 @@ fn without_a_known_time_the_answer_says_so() {
     assert!(v.get("tryAgainAt").is_none(), "{v}");
 }
 
+fn asked_in_a_row(seats: &mut [(Tool, PoolAccount)], jobs: usize) -> (Vec<String>, Vec<String>) {
+    let (mut given, mut refused) = (Vec::new(), Vec::new());
+    for _ in 0..jobs {
+        let (code, v) = ask(&rig(seats.to_vec()), &["--for", "code"]);
+        if code != 0 {
+            refused.push(v["error"].as_str().unwrap().to_string());
+            continue;
+        }
+        let id = v["picks"][0]["account"].as_str().unwrap().to_string();
+        let own = seats.iter_mut().find(|(_, own)| own.id == id).unwrap();
+        own.1.jobs += 1;
+        given.push(id);
+    }
+    (given, refused)
+}
+
+#[test]
+fn eight_jobs_asked_in_a_row_all_find_room_and_each_counts_the_ones_before_it() {
+    let mut seats = three();
+    let (given, refused) = asked_in_a_row(&mut seats, 8);
+    assert!(refused.is_empty(), "{given:?} {refused:?}");
+    let on = |id: &str| given.iter().filter(|own| *own == id).count();
+    assert_eq!((on("main"), on("second")), (2, 6), "{given:?}");
+}
+
+#[test]
+fn only_what_the_accounts_hold_ends_the_row_of_jobs() {
+    let mut seats = three();
+    for (_, other) in &mut seats[2..] {
+        other.off = true;
+    }
+    let (given, refused) = asked_in_a_row(&mut seats, 12);
+    assert_eq!(given.len(), 9, "{given:?}");
+    let told = words::choice_wait_job("code");
+    assert!(refused.iter().all(|said| *said == told), "{refused:?}");
+}
+
 #[test]
 fn a_logged_job_gives_its_readings_unless_the_person_chats_there() {
     let seen = |session: f64, chat: bool| {

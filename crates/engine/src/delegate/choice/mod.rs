@@ -9,7 +9,6 @@ pub use room::Room;
 pub const FULL_AT: f64 = super::pool::FULL_AT;
 pub const BUSY_AT: f64 = super::pool::BUSY_AT;
 pub const FRESH_SOON: f64 = 20.0 * 60.0;
-pub const MOST_JOBS: u32 = 5;
 pub const DAY: f64 = 86_400.0;
 pub const MOST_WAIT: f64 = 5.0 * 3_600.0;
 
@@ -196,21 +195,6 @@ impl Seat {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Host {
-    pub running: u32,
-    pub most: u32,
-}
-
-impl Default for Host {
-    fn default() -> Host {
-        Host {
-            running: 0,
-            most: MOST_JOBS,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Borrowed {
     pub needed: f64,
@@ -293,7 +277,6 @@ pub struct Looked {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Wait {
-    Host,
     JobEnds,
     Reset(f64),
     Unknown,
@@ -343,3 +326,7 @@ mod since_tests;
 #[cfg(test)]
 #[path = "fair_tests.rs"]
 mod fair_tests;
+
+#[cfg(test)]
+#[path = "together_tests.rs"]
+mod together_tests;

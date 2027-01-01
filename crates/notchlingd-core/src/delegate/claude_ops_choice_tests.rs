@@ -15,6 +15,18 @@ fn the_second_claim_counts_the_job_the_first_one_took() {
 }
 
 #[test]
+fn eight_claims_in_the_same_second_each_count_the_ones_before_them() {
+    let s = setup("choice-eight", vec![lane("a"), lane("b")], &["a", "b"]);
+    let asked = json!({"account": "auto", "model": "opus", "choice": "new", "write": true});
+    let replies: Vec<Value> = (0..8).map(|_| s.account(asked.clone(), T0)).collect();
+    let on = |id: &str| replies.iter().filter(|reply| reply["id"] == id).count();
+    assert_eq!((on("a"), on("b")), (1, 4), "{replies:#?}");
+    let refused = replies.iter().filter(|reply| reply["refused"].is_object());
+    assert_eq!(refused.count(), 3, "{replies:#?}");
+    assert_eq!(s.jobs().len(), 5);
+}
+
+#[test]
 fn a_claim_without_the_new_choice_picks_as_before() {
     let s = both("choice-off");
     let asked = json!({"account": "auto", "model": "opus", "write": true, "urgent": true});

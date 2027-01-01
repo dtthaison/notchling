@@ -1,6 +1,6 @@
 use super::*;
 use crate::delegate::choice::{
-    self, Again, Choice, Decision, Host, Job, Looked, Offer, Seat as Place, Seen, Wait, Why, Writer,
+    self, Again, Choice, Decision, Job, Looked, Offer, Seat as Place, Seen, Wait, Why, Writer,
 };
 use crate::words::delegate as words;
 
@@ -148,9 +148,8 @@ fn picks_wanted(role: &str, roles: &Roles) -> usize {
         .max(1)
 }
 
-fn no_room(role: &str, host: Host, decision: Decision, now: f64) -> String {
+fn no_room(role: &str, decision: Decision, now: f64) -> String {
     match decision {
-        Decision::Wait(Wait::Host) => words::choice_wait_mac(&host.running.to_string()),
         Decision::Wait(Wait::JobEnds) => words::choice_wait_job(role),
         Decision::Wait(Wait::Reset(at)) => words::choice_wait(role, &say::clock_at(at, now)),
         Decision::Wait(Wait::Unknown) => words::choice_wait_unknown(role),
@@ -158,15 +157,9 @@ fn no_room(role: &str, host: Host, decision: Decision, now: f64) -> String {
     }
 }
 
-fn refusal(
-    role: &str,
-    host: Host,
-    chosen: &Choice,
-    again: Again,
-    now: f64,
-) -> (String, Vec<String>) {
+fn refusal(role: &str, chosen: &Choice, again: Again, now: f64) -> (String, Vec<String>) {
     let reset = again.at.map(|at| Decision::Wait(Wait::Reset(at)));
-    let error = no_room(role, host, reset.unwrap_or(chosen.decision), now);
+    let error = no_room(role, reset.unwrap_or(chosen.decision), now);
     let since = again.waiting_since.map(|since| format!("{since:.0}"));
     let Some(from) = again.urgent_from else {
         let note = since.map(|since| words::choice_waiting_since(&since));
@@ -203,10 +196,6 @@ pub(super) fn find(
     };
     let mut found = Found::default();
     let mut table = Table::of(&role, roles, deps, &mut lives, now);
-    let mut host = Host {
-        running: table.running,
-        ..Host::default()
-    };
     let base = Job {
         role: role.clone(),
         needs: needs_of(&role),
@@ -221,7 +210,7 @@ pub(super) fn find(
     let mut rows: Vec<Looked> = Vec::new();
     let mut told = Again::default();
     for turn in 0..picks_wanted(&role, roles) {
-        let chosen = choice::choose(&job, &table.places, host, now);
+        let chosen = choice::choose(&job, &table.places, now);
         if turn == 0 {
             rows.clone_from(&chosen.looked);
         }
@@ -238,9 +227,9 @@ pub(super) fn find(
                 found.notes.push(words::choice_no_second(&role));
                 break;
             }
-            let again = choice::ask_again(&job, &table.places, host, now, &chosen);
+            let again = choice::ask_again(&job, &table.places, now, &chosen);
             told = again;
-            let (error, notes) = refusal(&role, host, &chosen, again, now);
+            let (error, notes) = refusal(&role, &chosen, again, now);
             if !chosen.looked.is_empty() {
                 found.room.refuse(error.clone());
             }
@@ -262,7 +251,6 @@ pub(super) fn find(
         let plan = table.places[seat].plan();
         let usual = table.learned.usual_on(&role, &picked.model, plan);
         table.places[seat].take(&usual);
-        host.running += 1;
         job.written_by.push(Writer {
             maker: picked.maker,
             model: Some(picked.model),

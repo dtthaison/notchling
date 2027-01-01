@@ -1,7 +1,7 @@
 use super::{Asker, PoolAccount, Ranking, Seat};
 use crate::delegate::choice::learn::UNKNOWN_KEPT;
 use crate::delegate::choice::{
-    choose, plain_usual, Closed, Decision, Host, Job, Kept, Offer, Seat as Place, Seen, Usual, Wait,
+    choose, plain_usual, Closed, Decision, Job, Kept, Offer, Seat as Place, Seen, Usual, Wait,
 };
 use crate::delegate::options::Tool;
 use crate::delegate::record::PlanUse;
@@ -95,7 +95,7 @@ pub(super) fn rank(tool: Tool, accounts: &[PoolAccount], asker: Asker<'_>, now: 
         usual: vec![usual],
         ..Job::default()
     };
-    let chosen = choose(&job, &places, Host::default(), now);
+    let chosen = choose(&job, &places, now);
     let (best, next_reset) = match chosen.decision {
         Decision::Take { seat, why, .. } => {
             let account = &accounts[seat];

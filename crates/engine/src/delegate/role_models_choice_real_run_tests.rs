@@ -415,16 +415,16 @@ fn learning<'a>(
     past: &'a Past<'a>,
     kinds: &'a [Special],
     main_maker: Option<&'a str>,
-) -> impl Fn(&Job, &mut [Place], Host, f64) -> Answer + 'a {
+) -> impl Fn(&Job, &mut [Place], f64) -> Answer + 'a {
     let kept: RefCell<Option<(f64, Learned)>> = RefCell::new(None);
-    move |job, seats, host, now| {
+    move |job, seats, now| {
         let cutoff = (now / HOUR).floor() * HOUR;
         let mut kept = kept.borrow_mut();
         if kept.as_ref().is_none_or(|(at, _)| *at != cutoff) {
             *kept = Some((cutoff, learn(&past.before(cutoff), cutoff)));
         }
         let (_, learned) = kept.as_ref().ok_or_else(Refusal::default)?;
-        let taken = new_choice(learned, kinds, main_maker)(job, seats, host, now);
+        let taken = new_choice(learned, kinds, main_maker)(job, seats, now);
         taken
     }
 }
@@ -540,13 +540,13 @@ pub(super) fn replayed(folder: &Path, days: f64, now: f64) -> Result<String, &'s
         learning(&past, &kinds, world.main_maker),
     );
     let due: Vec<Due> = asked.iter().map(|one| one.due.clone()).collect();
-    let old = |job: &Job, seats: &mut [Place], host: Host, now: f64| {
+    let old = |job: &Job, seats: &mut [Place], now: f64| {
         logins.for_the_old(seats, now);
-        old(job, seats, host, now)
+        old(job, seats, now)
     };
-    let new = |job: &Job, seats: &mut [Place], host: Host, now: f64| {
+    let new = |job: &Job, seats: &mut [Place], now: f64| {
         logins.for_the_new(seats, chat, now);
-        new(job, seats, host, now)
+        new(job, seats, now)
     };
     let run = |pick: Chooser<'_>| replay_all(&plans, &due, span, Worths::Shipped, pick);
     let (old, new) = (run(&old), run(&new));

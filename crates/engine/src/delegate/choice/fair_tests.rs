@@ -32,16 +32,20 @@ fn new_run(plans: &[Plan], due: &[Due], hours: f64) -> Replayed {
 }
 
 #[test]
-fn the_old_choice_has_no_limit_of_parallel_jobs() {
+fn neither_choice_has_a_limit_of_parallel_jobs_of_its_own() {
     let plans: Vec<Plan> = (0..8)
         .map(|at| plan("claude", &format!("seat-{at}"), 600.0, 3.0))
         .collect();
     let due = vec![code(START, 2.0 * HOUR, 1.0); 8];
-    let old = old_run(&plans, &due, 4.0);
-    assert_eq!((old.score.done, old.score.refused), (8, 0));
-    assert!(old.waited.iter().all(|one| one.secs == 0.0), "{old:?}");
-    let new = new_run(&plans, &due, 4.0);
-    assert_eq!(new.score.refused, 8 - MOST_JOBS, "the new one has it");
+    for (name, run) in [
+        ("old", old_run as fn(&[Plan], &[Due], f64) -> Replayed),
+        ("new", new_run),
+    ] {
+        let told = run(&plans, &due, 4.0);
+        assert_eq!((told.score.done, told.score.refused), (8, 0), "{name}");
+        assert_eq!(told.score.side_by_side, 8, "{name}");
+        assert!(told.waited.iter().all(|one| one.secs == 0.0), "{name}");
+    }
 }
 
 #[test]
@@ -67,7 +71,7 @@ fn a_met_limit_of_the_week_lasts_as_long_as_the_week() {
     only.week_used = 50.0;
     only.session_work = 100.0;
     let seen = RefCell::new(Vec::new());
-    let pick = |_: &Job, seats: &mut [Seat], _: Host, now: f64| {
+    let pick = |_: &Job, seats: &mut [Seat], now: f64| {
         seen.borrow_mut().push((now, seats[0].closed));
         match seats[0].closed {
             Some(_) => Err(Refusal::default()),
@@ -150,7 +154,7 @@ fn a_tool_that_takes_no_account_offers_the_login_in_use_while_it_has_room() {
 #[test]
 fn an_asker_keeps_the_first_time_when_a_later_refusal_names_none() {
     let seen = RefCell::new(Vec::new());
-    let pick = |job: &Job, _: &mut [Seat], _: Host, _: f64| {
+    let pick = |job: &Job, _: &mut [Seat], _: f64| {
         seen.borrow_mut().push(job.waiting_since);
         let first = seen.borrow().len() == 1;
         Err(Refusal {

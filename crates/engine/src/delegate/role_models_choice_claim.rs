@@ -91,7 +91,7 @@ impl Claim<'_> {
             role: CLAIM.to_string(),
             ..table.learned.job(base, &mut table.places)
         };
-        let chosen = choice::choose(&job, &table.places, Host::default(), now);
+        let chosen = choice::choose(&job, &table.places, now);
         let seen = |wanted: fn(&Seen) -> bool| chosen.looked.iter().any(|one| wanted(&one.seen));
         let mut ranking = Ranking {
             best: None,

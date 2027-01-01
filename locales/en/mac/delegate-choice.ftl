@@ -114,9 +114,6 @@ delegate-choice-waiting-since-wrong = --waiting-since takes the number a refusal
 # Said when no account has room for a job until a running job ends. { $role } is a kind of job, like code.
 delegate-choice-wait-job = no room for { $role } now; try again when a running job ends
 
-# Said when too many delegated jobs run on this Mac. { $jobs } is a number.
-delegate-choice-wait-mac = { $jobs } jobs already run on this Mac; try again when one ends
-
 # Said when a role takes two models and only one has room. { $role } is a kind of job, like review-secrets.
 delegate-choice-no-second = no second model for { $role } has room
 

@@ -214,7 +214,7 @@ fn a_replay_counts_what_a_weekly_reset_loses_and_what_a_limit_stops() {
         work,
     };
     let span = (START, START + 1.5 * DAY);
-    let first = |_: &Job, _: &mut [Seat], host: Host, _: f64| match host.running {
+    let first = |_: &Job, seats: &mut [Seat], _: f64| match seats[0].running {
         0 => Ok((0, 0)),
         _ => Err(Refusal::default()),
     };
@@ -242,7 +242,7 @@ fn a_week_begins_with_what_was_used_and_ends_at_its_real_resets() {
         ..plan("codex", "only", 60.0, 1.0)
     };
     let span = (START, START + 4.0 * DAY);
-    let none = |_: &Job, _: &mut [Seat], _: Host, _: f64| Err(Refusal::default());
+    let none = |_: &Job, _: &mut [Seat], _: f64| Err(Refusal::default());
     let score = replay(&[plan], &[], span, Worths::Shipped, &none);
     assert_eq!(score.lost, 40.0 + 60.0);
 }
@@ -262,8 +262,8 @@ fn the_old_order_looks_for_an_account_in_the_plan_that_has_the_model() {
         ..Job::default()
     };
     let choose = old_choice(steps);
-    let taken = choose(&job, &mut seats, Host::default(), START);
+    let taken = choose(&job, &mut seats, START);
     assert_eq!(taken, Ok((1, 0)));
     seats[1].closed = Some(Closed::Off);
-    assert!(choose(&job, &mut seats, Host::default(), START).is_err());
+    assert!(choose(&job, &mut seats, START).is_err());
 }

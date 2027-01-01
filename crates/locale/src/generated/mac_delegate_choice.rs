@@ -203,10 +203,6 @@ pub mod words {
             crate::format(Text(0xacbe605a), &[Arg::Str(role)])
         }
 
-        pub fn choice_wait_mac(jobs: &str) -> String {
-            crate::format(Text(0x9477e3c6), &[Arg::Str(jobs)])
-        }
-
         pub fn choice_no_second(role: &str) -> String {
             crate::format(Text(0x899f9909), &[Arg::Str(role)])
         }
@@ -277,7 +273,6 @@ pub(super) const MODULE: Module = Module {
         ("delegate-choice-claim-waiting-since", Body::Parts(&[Part::Lit("When you ask again for this job, add --waiting-since "), Part::Str(0), Part::Lit(".")])),
         ("delegate-choice-waiting-since-wrong", Body::Parts(&[Part::Lit("--waiting-since takes the number a refusal named, not \""), Part::Str(0), Part::Lit("\"")])),
         ("delegate-choice-wait-job", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now; try again when a running job ends")])),
-        ("delegate-choice-wait-mac", Body::Parts(&[Part::Str(0), Part::Lit(" jobs already run on this Mac; try again when one ends")])),
         ("delegate-choice-no-second", Body::Parts(&[Part::Lit("no second model for "), Part::Str(0), Part::Lit(" has room")])),
         ("delegate-choice-candidates", Body::Parts(&[Part::Lit("Looked at for "), Part::Str(0), Part::Lit(":")])),
         ("delegate-choice-candidates-only-shown", Body::Parts(&[Part::Lit("Looked at for "), Part::Str(0), Part::Lit(" by the new choice, which isn't in use yet:")])),

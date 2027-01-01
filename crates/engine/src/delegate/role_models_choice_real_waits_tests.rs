@@ -16,7 +16,6 @@ fn role_of(due: &Due) -> &'static str {
 
 fn named(wait: Option<Wait>) -> &'static str {
     match wait {
-        Some(Wait::Host) => "host",
         Some(Wait::JobEnds) => "job ends",
         Some(Wait::Reset(_)) => "reset",
         Some(Wait::Unknown) => "unknown",
