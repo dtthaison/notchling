@@ -5,6 +5,7 @@ pub use notchling_engine::checks::catalogue;
 pub use notchling_engine::checks::ci;
 pub use notchling_engine::checks::config;
 pub mod bot_box;
+mod ci_runs;
 #[cfg(unix)]
 pub mod clear;
 pub mod corrections;
@@ -18,6 +19,8 @@ pub mod gate;
 pub use notchling_engine::checks::gate_limits;
 pub mod last_runs;
 pub mod ledger;
+pub mod lessons;
+pub mod limits;
 pub use notchling_engine::checks::model;
 pub mod nightly;
 pub mod packages;
@@ -44,7 +47,7 @@ use std::path::Path;
 use notchling_engine::tools::acp::process::{Spawned, Spawner};
 
 use catalogue::{ItemDef, CATALOGUE};
-use detect::{evaluate, is_ci, package_scopes, repo_scope};
+use detect::{evaluate, is_ci, package_scopes, repo_scope, unsure};
 use files::{DiskFiles, Files};
 use model::{
     Evidence, FileKind, ItemCard, ItemState, Layer, LayerCard, LayerState, PackageCard,
@@ -109,6 +112,7 @@ pub fn scan_with(
     for def in CATALOGUE {
         let card = if def.repo {
             let (state, evidence) = evaluate(def, &repo, files);
+            let whole = state == ItemState::Present;
             let mut card = ItemCard {
                 item: def.id.to_string(),
                 core: def.core,
@@ -116,6 +120,7 @@ pub fn scan_with(
                 evidence,
                 packages_with: None,
                 packages_of: None,
+                unsure: (!whole).then(|| unsure(def, &repo, files)).flatten(),
             };
             reviewer::apply(&mut card, inputs);
             card
@@ -253,6 +258,7 @@ fn combine(def: &ItemDef, per_package: &PackageResults) -> ItemCard {
         evidence,
         packages_with: (of > 0).then_some(with),
         packages_of: (of > 0).then_some(of),
+        unsure: None,
     }
 }
 
@@ -278,6 +284,14 @@ pub fn layer_state(items: &[ItemCard]) -> LayerState {
         LayerState::None
     }
 }
+
+#[cfg(test)]
+#[path = "limits_tests.rs"]
+mod limits_tests;
+
+#[cfg(test)]
+#[path = "limits_review_tests.rs"]
+mod limits_review_tests;
 
 #[cfg(test)]
 #[path = "checks_tests.rs"]

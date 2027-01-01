@@ -1,6 +1,6 @@
 {
   "project": "go",
-  "detectorVersion": 2,
+  "detectorVersion": 3,
   "stacks": [
     "go"
   ],
@@ -299,6 +299,12 @@
           "item": "sanitizers",
           "core": false,
           "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "test-time-limit",
+          "core": false,
+          "state": "missing",
           "evidence": []
         },
         {

@@ -1,3 +1,4 @@
+use crate::checks_lessons::off_error;
 use crate::checks_mistakes::short_name;
 use crate::checks_mistakes_build::{local_clone, no_clone, BASE, GIT_SECS};
 use crate::checks_ops::ChecksOps;
@@ -13,9 +14,10 @@ use notchling_locale as t;
 use notchling_work::checks::config::{sha256_hex, Loaded};
 use notchling_work::checks::item_title;
 use notchling_work::checks::ledger::Builder;
+use notchling_work::checks::lessons::Off;
 use notchling_work::checks::repo::repo_of;
 use notchling_work::checks::setup_branch::{also_holds, at_work, open_pulls, pull_row, ready_on};
-use notchling_work::checks::upgrades::{job, pullable, Job, Jobs, Row, ASK_MS};
+use notchling_work::checks::upgrades::{job, pullable, Job, JobState, Jobs, Row, ASK_MS};
 use notchling_work::delivery::pull::{Failure, Opened};
 use notchling_work::delivery::pull_tree::{TreeFile, TreePull, MAX_BYTES, MAX_FILES};
 use notchling_work::github::Repo;
@@ -294,6 +296,20 @@ impl Unrecorded {
     }
 }
 
+pub(super) struct Opens<'a> {
+    ops: &'a ChecksOps,
+    root: &'a str,
+}
+
+impl Drop for Opens<'_> {
+    fn drop(&mut self) {
+        let mut opening = self.ops.opening();
+        if let Some(at) = opening.iter().position(|root| root == self.root) {
+            opening.remove(at);
+        }
+    }
+}
+
 struct Ready {
     repo: Repo,
     row: Row,
@@ -386,7 +402,7 @@ impl ChecksOps {
         }
     }
 
-    pub(super) fn close_pull_cards(&self, root: &str, job: &str, but: Option<&str>) {
+    pub(crate) fn close_pull_cards(&self, root: &str, job: &str, but: Option<&str>) {
         let (Some(inbox), Ok(jobs)) = (self.gate.inbox.get(), self.upgrade_jobs()) else {
             return;
         };
@@ -400,6 +416,24 @@ impl ChecksOps {
         for id in ids.filter(|id| but != Some(*id)) {
             inbox.withdraw(&pull_card_id(root, id));
         }
+    }
+
+    fn none_off(&self, root: &str, rows: &[Row], jobs: [&Job; 2]) -> Result<(), ApiError> {
+        let offs = self.lesson_offs(root).map_err(ApiError::internal)?;
+        let tip = rows.iter().find(|row| row.job == jobs[1].id);
+        let carried = tip.map(|tip| ready_on(rows, tip)).unwrap_or_default();
+        let carried = carried.iter().filter_map(|row| job(&row.job));
+        let landed = |job: &&Job| {
+            let mut rows = rows.iter().filter(|row| row.state == JobState::Landed);
+            rows.any(|row| row.job == job.id)
+        };
+        for job in jobs.into_iter().chain(carried).filter(|job| !landed(job)) {
+            let this = |off: &&Off| off.lesson == job.id && off.holds(job);
+            if let Some(off) = offs.iter().find(this) {
+                return Err(off_error(job, off));
+            }
+        }
+        Ok(())
     }
 
     fn ready_for_pull(&self, root: &str, rows: &[Row], job: &Job) -> Result<Ready, ApiError> {
@@ -450,6 +484,7 @@ impl ChecksOps {
             return Ok(json!({"upgrade": row_json(&row)}));
         }
         self.setup_ended(&root, &rows, pressed)?;
+        self.none_off(&root, &rows, [pressed, job])?;
         let ready = self.ready_for_pull(&root, &rows, job)?;
         let (_, files) = ready
             .pulls
@@ -489,6 +524,33 @@ impl ChecksOps {
             .unwrap_or_else(|e| e.into_inner())
     }
 
+    pub(crate) fn opening(&self) -> MutexGuard<'_, Vec<String>> {
+        let opening = self.upgrades.opening.lock();
+        opening.unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(super) fn opens<'a>(&'a self, root: &'a str) -> Opens<'a> {
+        self.opening().push(root.to_string());
+        Opens { ops: self, root }
+    }
+
+    pub(crate) fn pull_of(&self, rows: &[Row], row: &Row) -> Option<u64> {
+        if row.pull().is_some() {
+            return row.pull();
+        }
+        let kept = self.unrecorded();
+        let mut kept = kept.iter().filter(|pull| pull.root == row.project);
+        let holds = |pull: &&Unrecorded| {
+            let of_pull = |r: &&Row| {
+                let branch = r.builder.as_ref().map(|b| b.branch.as_str());
+                r.job == pull.job.id && branch == Some(pull.opened.branch.as_str())
+            };
+            let tip = rows.iter().find(of_pull);
+            tip.is_some_and(|tip| ready_on(rows, tip).iter().any(|r| r.job == row.job))
+        };
+        kept.find(holds).map(|pull| pull.opened.number)
+    }
+
     fn record_again(&self, root: &str, job: &Job) -> Result<Option<Row>, ApiError> {
         let jobs = self.upgrade_jobs()?;
         let built = jobs.get(root, &job.id).and_then(|row| row.builder);
@@ -512,6 +574,7 @@ impl ChecksOps {
         pressed: &'static Job,
         shown: Option<&Shown>,
     ) -> Result<Row, ApiError> {
+        let _opens = self.opens(root);
         let rows = self.upgrade_jobs()?.rows(Some(root));
         let job = tip_of(&rows, pressed);
         let of_pressed = |row: Row| {
@@ -527,6 +590,7 @@ impl ChecksOps {
             return Ok(row);
         }
         self.setup_ended(root, &rows, pressed)?;
+        self.none_off(root, &rows, [pressed, job])?;
         let ready = self.ready_for_pull(root, &rows, job)?;
         if ready.row.setup.is_some() && shown.is_some_and(|shown| *shown != ready.shown) {
             let words = t::inbox::refused_setup_changed();

@@ -104,6 +104,16 @@ consent-checks-rule-on = Turn the rule { $rule } on for { $project }.
 consent-checks-rule-off = Turn the rule { $rule } off for { $project }. Agents then work without it.
 # A second line on the card that turns a rule on, when the project doesn't have the bot that rule needs. $bot is the bot's short name, like verifier; $project is the project's name or folder.
 consent-checks-rule-adds-bot = The bot { $bot } will be added to { $project } for this rule.
+# The card on which an agent asks to turn one of a project's lessons off. A lesson is a good practice, like Format (Rust), that a setup can add to the project. $lesson is its title; $project is the project's folder.
+consent-checks-lesson-off = Turn the lesson { $lesson } off for { $project }. No setup offers it there until the lesson changes.
+# The card on which an agent asks to take that back. $lesson is the lesson's title; $project is the project's folder.
+consent-checks-lesson-on = Turn the lesson { $lesson } on again for { $project }. Setups may offer it then. Nothing starts now.
+# The second line of both cards: why the lesson is worth it. $why is one sentence.
+consent-checks-lesson-why = What it is for: { $why }
+# A line on the card that turns a lesson off, when a builder has finished the lesson's upgrade job and no pull request is open yet.
+consent-checks-lesson-ready = The finished work stays on its branch and isn't offered.
+# That line when another finished upgrade job was built on top of this one, so its branch has this work too.
+consent-checks-lesson-carried = The finished work stays on its branch. Another ready upgrade is built on it, so that one's pull request still carries it.
 # Footer line on the setup card with parts explaining how ticked upgrade jobs run.
 consent-checks-setup-jobs-note = Jobs run one at a time, each on top of the ready ones before it, so one branch holds them all. You are asked before a pull request opens. Nothing is merged.
 # Line on the setup card with parts when git could not read the project, so the card leaves the upgrade jobs out.
@@ -167,6 +177,7 @@ consent-checks-setup-job-why-agent-index = Gives agents a short map of the proje
 consent-checks-setup-job-why-ci-gate = Runs the full check set on pull requests.
 consent-checks-setup-job-why-dead-code = It misleads agents.
 consent-checks-setup-job-why-dependency-policy = Flags risky packages and licenses.
+consent-checks-setup-job-why-file-size-limit = Keeps files small enough to read; big ones only shrink.
 consent-checks-setup-job-why-format = Keeps diffs clean and consistent.
 consent-checks-setup-job-why-fuzz = Finds crashes on unexpected inputs.
 consent-checks-setup-job-why-golden = Catches unintended output changes.
@@ -181,6 +192,7 @@ consent-checks-setup-job-why-rules = Writes the project's rules for agents.
 consent-checks-setup-job-why-rules-evaluated = Checks whether an agent rule holds.
 consent-checks-setup-job-why-sanitizers = Catches memory bugs in C and C++.
 consent-checks-setup-job-why-strict-concurrency = Checks Swift data races at compile time.
+consent-checks-setup-job-why-test-time-limit = Ends a hung test instead of waiting on it.
 consent-checks-setup-job-why-toolchain-pin = Pins the compiler version CI expects.
 consent-checks-setup-job-why-types = Catches type mistakes earlier.
 # Title overrides for upgrade job parts on the setup card with parts.

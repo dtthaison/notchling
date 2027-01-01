@@ -370,10 +370,19 @@ fn upgrade_rows_merge_fitting_jobs_with_their_runs() {
         "runs": [{"job": "rust.insta-golden", "item": "golden", "state": "filled", "builder": {"pull": 12}}]
     }));
     assert!(!opened[0].pullable);
+    assert!(opened[0].declinable, "its pull request may be closed");
+    assert!(rows.iter().all(|row| !row.declinable));
     assert_eq!(
         opened[0].pull,
         Some(t::settings::checks_upgrades_pull("12"))
     );
+    let put_off = json!({"job": "rust.insta-golden", "state": "declined", "builder": {"pull": 12}});
+    let stays = Some(t::settings::checks_upgrades_pull_stays("12"));
+    let fits = json!([{"id": "rust.insta-golden", "item": "golden", "size": "S"}]);
+    for jobs in [fits, json!([])] {
+        let rows = upgrade_rows(&json!({"jobs": jobs, "runs": [put_off]}));
+        assert_eq!(rows[0].pull, stays, "Not Now closes nothing on GitHub");
+    }
     let again = |state: &str| {
         let reply = json!({
             "jobs": [{"id": "rust.cargo-deny", "item": "dependency-policy", "size": "S"}],

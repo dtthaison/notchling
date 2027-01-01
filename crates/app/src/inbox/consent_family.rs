@@ -650,6 +650,19 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             &clean(args, "bot", 64)?,
             &whole(args, "project", card::PROJECT)?,
         ),
+        "consent-checks-lesson-off" => t::consent::checks_lesson_off(
+            &whole(args, "lesson", card::LIST)?,
+            &whole(args, "project", card::PROJECT)?,
+        ),
+        "consent-checks-lesson-on" => t::consent::checks_lesson_on(
+            &whole(args, "lesson", card::LIST)?,
+            &whole(args, "project", card::PROJECT)?,
+        ),
+        "consent-checks-lesson-ready" => t::consent::checks_lesson_ready().to_owned(),
+        "consent-checks-lesson-carried" => t::consent::checks_lesson_carried().to_owned(),
+        "consent-checks-lesson-why" => {
+            t::consent::checks_lesson_why(&whole(args, "why", card::LIST)?)
+        }
         "consent-cost-apply" => t::consent::cost_apply(count(args)?),
         "consent-cost-undo" => t::consent::cost_undo(count(args)?, cost_tool(&arg(args, "tool")?)),
         "consent-cost-restore" => t::consent::cost_restore(&clean(args, "file", 120)?),

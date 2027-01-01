@@ -37,8 +37,14 @@ pub struct Job {
     pub stack: String,
     pub item: String,
     pub size: String,
+    #[serde(default = "first_rev")]
+    pub rev: u32,
     pub brief: String,
     pub accept: Vec<String>,
+}
+
+pub fn first_rev() -> u32 {
+    1
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +115,9 @@ pub fn validate(catalogue: &Catalogue) -> Vec<String> {
                 job.item, job.stack
             ));
         }
+        if job.rev == 0 {
+            errors.push(format!("{id}: rev starts at 1"));
+        }
         if !SIZES.contains(&job.size.as_str()) {
             errors.push(format!("{id}: size {} is not S, M or L", job.size));
         }
@@ -134,7 +143,42 @@ pub fn parse(text: &str) -> Result<Catalogue, String> {
     }
 }
 
+#[cfg(any(test, feature = "testkit"))]
+pub mod testkit {
+    use super::{jobs, Job};
+    use std::cell::Cell;
+
+    thread_local! {
+        static RAISED: Cell<Option<&'static [Job]>> = const { Cell::new(None) };
+    }
+
+    pub struct Raised;
+
+    impl Drop for Raised {
+        fn drop(&mut self) {
+            RAISED.set(None);
+        }
+    }
+
+    pub fn raise(id: &str, rev: u32) -> Raised {
+        let mut raised = jobs().to_vec();
+        for job in raised.iter_mut().filter(|job| job.id == id) {
+            job.rev = rev;
+        }
+        RAISED.set(Some(Vec::leak(raised)));
+        Raised
+    }
+
+    pub(super) fn raised() -> Option<&'static [Job]> {
+        RAISED.get()
+    }
+}
+
 pub fn jobs() -> &'static [Job] {
+    #[cfg(any(test, feature = "testkit"))]
+    if let Some(raised) = testkit::raised() {
+        return raised;
+    }
     static JOBS: OnceLock<Vec<Job>> = OnceLock::new();
     JOBS.get_or_init(|| parse(RAW).map(|c| c.jobs).unwrap_or_default())
 }
@@ -199,11 +243,18 @@ pub fn item_state(job: &Job, card: &Scorecard) -> ItemState {
         .unwrap_or(ItemState::NotApplicable)
 }
 
+pub fn unsure<'a>(job: &Job, card: &'a Scorecard) -> Option<&'a str> {
+    let items = card.layers.iter().flat_map(|l| &l.items);
+    let mut of_it = items.filter(|i| i.item == job.item);
+    of_it.find_map(|i| i.unsure.as_deref())
+}
+
 pub fn fits(job: &Job, card: &Scorecard) -> bool {
-    matches!(
-        item_state(job, card),
-        ItemState::Missing | ItemState::Partial
-    )
+    unsure(job, card).is_none()
+        && matches!(
+            item_state(job, card),
+            ItemState::Missing | ItemState::Partial
+        )
 }
 
 pub fn fitting(card: &Scorecard) -> Vec<&'static Job> {
@@ -427,6 +478,49 @@ fn row_id(project: &str, job: &str) -> String {
     format!("{project}\u{1f}{job}")
 }
 
+fn among<F>(
+    rows: &mut BTreeMap<String, Row>,
+    project: &str,
+    job: &Job,
+    change: F,
+) -> Result<Row, String>
+where
+    F: FnOnce(&mut Row, &mut BTreeMap<String, Row>) -> Result<(), String>,
+{
+    let id = row_id(project, &job.id);
+    if !rows.contains_key(&id) && rows.len() >= MAX_ROWS {
+        let oldest = rows
+            .iter()
+            .filter(|(_, r)| r.state != JobState::Running)
+            .min_by_key(|(_, r)| r.updated_ms)
+            .map(|(id, _)| id.clone());
+        if let Some(oldest) = oldest {
+            rows.remove(&oldest);
+        }
+    }
+    let mut row = rows.remove(&id).unwrap_or_else(|| Row {
+        project: project.to_string(),
+        job: job.id.clone(),
+        item: job.item.clone(),
+        state: JobState::Asked,
+        before: ItemState::Missing,
+        after: None,
+        card: None,
+        builder: None,
+        error: None,
+        pull_url: None,
+        changed_sets: Vec::new(),
+        unread: None,
+        setup: None,
+        base: None,
+        alone: false,
+        updated_ms: 0,
+    });
+    change(&mut row, rows)?;
+    rows.insert(id, row.clone());
+    Ok(row)
+}
+
 impl Jobs {
     pub fn new(data_dir: &Path) -> Jobs {
         Jobs {
@@ -520,37 +614,7 @@ impl Jobs {
     {
         let _held = self.guard();
         let mut rows = self.load()?;
-        let id = row_id(project, &job.id);
-        if !rows.contains_key(&id) && rows.len() >= MAX_ROWS {
-            let oldest = rows
-                .iter()
-                .filter(|(_, r)| r.state != JobState::Running)
-                .min_by_key(|(_, r)| r.updated_ms)
-                .map(|(id, _)| id.clone());
-            if let Some(oldest) = oldest {
-                rows.remove(&oldest);
-            }
-        }
-        let mut row = rows.remove(&id).unwrap_or_else(|| Row {
-            project: project.to_string(),
-            job: job.id.clone(),
-            item: job.item.clone(),
-            state: JobState::Asked,
-            before: ItemState::Missing,
-            after: None,
-            card: None,
-            builder: None,
-            error: None,
-            pull_url: None,
-            changed_sets: Vec::new(),
-            unread: None,
-            setup: None,
-            base: None,
-            alone: false,
-            updated_ms: 0,
-        });
-        change(&mut row, &mut rows)?;
-        rows.insert(id, row.clone());
+        let row = among(&mut rows, project, job, change)?;
         self.write(&rows)?;
         Ok(row)
     }
@@ -685,6 +749,34 @@ impl Jobs {
             Ok(())
         })?;
         Ok((row, with_it))
+    }
+
+    pub fn put_aside(
+        &self,
+        projects: &[String],
+        job: &Job,
+        now_ms: i64,
+    ) -> Result<Vec<Row>, String> {
+        let _held = self.guard();
+        let mut rows = self.load()?;
+        let mut aside = Vec::new();
+        for project in projects {
+            aside.push(among(&mut rows, project, job, |row, _| {
+                if row.busy() {
+                    return Err(t::settings::checks_upgrades_busy().to_string());
+                }
+                if row.state == JobState::Filled && row.pull().is_some() {
+                    return Err(t::settings::checks_upgrades_pull_open().to_string());
+                }
+                if row.state != JobState::Landed {
+                    row.state = JobState::Declined;
+                    row.updated_ms = now_ms;
+                }
+                Ok(())
+            })?);
+        }
+        self.write(&rows)?;
+        Ok(aside)
     }
 
     pub fn refuse(
@@ -849,6 +941,10 @@ impl Jobs {
                 held.map(move |held| (row.project.clone(), held, number))
             })
             .collect();
+        let links: Vec<(String, u64, String)> = rows
+            .values()
+            .filter_map(|row| Some((row.project.clone(), row.pull()?, row.pull_url.clone()?)))
+            .collect();
         for row in rows.values_mut().filter(|row| waits(row)) {
             let on_it = || {
                 let on = |(project, held, _): &&(String, Held, u64)| {
@@ -859,6 +955,12 @@ impl Jobs {
             let Some(number) = merged(row).or_else(on_it) else {
                 continue;
             };
+            if row.pull().is_some_and(|old| old != number) {
+                let its = |(project, n, _): &&(String, u64, String)| {
+                    *project == row.project && *n == number
+                };
+                row.pull_url = links.iter().find(its).map(|(_, _, link)| link.clone());
+            }
             if let Some(builder) = row.builder.as_mut() {
                 builder.pull = Some(number);
             }

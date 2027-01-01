@@ -1,7 +1,7 @@
-use gpui::{AppContext, Context, Entity};
+use gpui::{App, AppContext, Context, Div, Entity};
 
 use super::SettingsView;
-use crate::checks::view::ChecksView;
+use crate::checks::view::{lessons_view, ChecksView};
 use crate::sheets::agents::Page;
 
 impl SettingsView {
@@ -22,5 +22,9 @@ impl SettingsView {
 
     pub(super) fn checks_page(&self) -> Option<Entity<ChecksView>> {
         self.checks.clone().filter(|_| self.page == Page::Checks)
+    }
+
+    pub(super) fn checks_overlay(&self, cx: &App) -> Option<Div> {
+        lessons_view::overlay(&self.checks_page()?, cx)
     }
 }

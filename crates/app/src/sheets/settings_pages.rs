@@ -67,11 +67,12 @@ pub fn extras(read: &dyn Fn(&str) -> Option<Value>) -> Vec<(Page, Section)> {
     all
 }
 
-pub const CHECKS_ROWS: [&str; 4] = [
+pub const CHECKS_ROWS: [&str; 5] = [
     "checksScorecard",
     "checksSets",
     "checksApproval",
     "checksLastRun",
+    "checksLessons",
 ];
 
 fn read_only_rows(keys: &[&'static str], titles: &[&'static str]) -> Vec<Row> {
@@ -94,6 +95,7 @@ pub fn checks_section() -> Section {
         t::settings::checks_sets(),
         t::settings::checks_approval(),
         t::settings::checks_last_run(),
+        t::settings::checks_lessons_title(),
     ];
     Section {
         title: t::settings::page_checks(),

@@ -5,6 +5,7 @@ pub use super::build_files::uncommented;
 use super::build_files::{is_build_file, test_declaration};
 use super::catalogue::{ItemDef, Rule, Src, C_BUILD};
 use super::files::{Files, MAX_READ};
+use super::limits;
 use super::model::{Evidence, ItemState, Stack, EVIDENCE_TEXT_MAX};
 use super::packages::{base, c_own, folders_above, parent, vendored, Package};
 
@@ -254,6 +255,9 @@ fn hit(rule: &Rule, scope: &Scope, files: &dyn Files) -> Option<Evidence> {
             line: None,
             text: None,
         }),
+        Src::Ratchet { run } => limits::ratchet(scope, files, run),
+        Src::LinterLimit => limits::linter_limit(scope, files),
+        Src::TestLimit { every } => limits::test_limit(scope, files, every),
         Src::Later => None,
     }
 }
@@ -298,6 +302,14 @@ pub fn evaluate(def: &ItemDef, scope: &Scope, files: &dyn Files) -> (ItemState, 
         Some(found) => (ItemState::Partial, vec![found]),
         None => (ItemState::Missing, Vec::new()),
     }
+}
+
+pub fn unsure(def: &ItemDef, scope: &Scope, files: &dyn Files) -> Option<String> {
+    def.rules.iter().find_map(|rule| match rule.src {
+        Src::TestLimit { every: true } => limits::test_limit_elsewhere(scope, files),
+        Src::LinterLimit => limits::linter_limit_uncounted(scope, files),
+        _ => None,
+    })
 }
 
 fn config_folder(path: &str) -> &str {

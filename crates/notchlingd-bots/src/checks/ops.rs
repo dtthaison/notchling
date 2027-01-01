@@ -166,13 +166,14 @@ impl ChecksOps {
         roots.into_iter().collect()
     }
 
+    pub(crate) fn kept_card(&self, label: &str) -> Option<Scorecard> {
+        let kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        kept.get(label).cloned()
+    }
+
     fn usable(&self, label: &str) -> Option<Scorecard> {
-        self.kept
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(label)
-            .filter(|card| card.detector_version >= DETECTOR_VERSION || !card.stacks.is_empty())
-            .cloned()
+        self.kept_card(label)
+            .filter(|card| card.detector_version >= DETECTOR_VERSION)
     }
 
     fn scan_unseen(&self) {
@@ -251,6 +252,8 @@ impl OpGroup for ChecksOps {
             ops::CHECKS_MISTAKES_LIST => Some(OpSpec::AGENT_READ),
             ops::CHECKS_MISTAKES_PROPOSE | ops::CHECKS_MISTAKES_RECORD => Some(OpSpec::AGENT_ACTS),
             ops::CHECKS_MISTAKES_ANSWER => Some(OpSpec::APP),
+            ops::CHECKS_LESSONS_LIST => Some(OpSpec::AGENT_READ),
+            ops::CHECKS_LESSONS_SET => Some(OpSpec::APP),
             ops::CHECKS_EVALS_LIST => Some(OpSpec::AGENT_READ),
             ops::CHECKS_EVALS_SHOW => Some(OpSpec::AGENT_READ),
             ops::CHECKS_EVALS_RUN => Some(OpSpec::AGENT_ACTS),
@@ -284,6 +287,8 @@ impl OpGroup for ChecksOps {
             ops::CHECKS_MISTAKES_PROPOSE => self.mistake_for(caller, args, false),
             ops::CHECKS_MISTAKES_RECORD => self.mistake_for(caller, args, true),
             ops::CHECKS_MISTAKES_ANSWER => self.mistakes_answer(args),
+            ops::CHECKS_LESSONS_LIST => self.lessons_list(args),
+            ops::CHECKS_LESSONS_SET => self.lessons_set(args),
             ops::CHECKS_EVALS_LIST => self.evals_list(args),
             ops::CHECKS_EVALS_SHOW => self.evals_show(args),
             ops::CHECKS_EVALS_RUN => self.evals_run(caller, args),

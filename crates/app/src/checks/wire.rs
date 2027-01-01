@@ -1,5 +1,5 @@
 use notchling_local_api::ops;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::acting::Request;
 
@@ -35,6 +35,32 @@ pub fn rule_set(project: &str, rule: &str, on: bool, was: bool) -> Request {
     Request {
         op: ops::PROJECTS_RULES_SET,
         args: json!({ "project": project, "rule": rule, "on": on, "was": was }),
+    }
+}
+
+pub fn lessons(project: &str) -> Request {
+    Request {
+        op: ops::CHECKS_LESSONS_LIST,
+        args: json!({ "path": project }),
+    }
+}
+
+pub fn lesson_set(
+    project: &str,
+    lesson: &str,
+    off_because: Option<&str>,
+    expected: Option<&Value>,
+) -> Request {
+    let mut args = json!({ "path": project, "lesson": lesson, "on": off_because.is_none() });
+    if let Some(reason) = off_because {
+        args["reason"] = json!(reason);
+    }
+    if let Some(expected) = expected {
+        args["expected"] = expected.clone();
+    }
+    Request {
+        op: ops::CHECKS_LESSONS_SET,
+        args,
     }
 }
 
@@ -87,6 +113,13 @@ pub fn upgrade_open(project: &str, job: &str) -> Request {
     }
 }
 
+pub fn upgrade_not_now(project: &str, job: &str) -> Request {
+    Request {
+        op: ops::CHECKS_UPGRADES_ANSWER,
+        args: json!({ "path": project, "job": job, "answer": "not_now" }),
+    }
+}
+
 pub fn config(project: &str) -> Request {
     Request {
         op: ops::CHECKS_CONFIG_GET,
@@ -94,10 +127,14 @@ pub fn config(project: &str) -> Request {
     }
 }
 
-pub fn setup(project: &str) -> Request {
+pub fn setup(project: &str, lesson: Option<&str>) -> Request {
+    let mut args = json!({ "path": project, "ask": true, "reason": "Settings > Checks" });
+    if let Some(lesson) = lesson {
+        args["lesson"] = json!(lesson);
+    }
     Request {
         op: ops::CHECKS_SETUP_REQUEST,
-        args: json!({ "path": project, "ask": true, "reason": "Settings > Checks" }),
+        args,
     }
 }
 

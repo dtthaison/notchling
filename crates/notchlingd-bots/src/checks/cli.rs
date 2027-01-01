@@ -698,6 +698,12 @@ pub fn run(args: &[String]) -> i32 {
     if args.first().is_some_and(|a| a == "features") {
         return crate::checks_features_cli::run(&args[1..]);
     }
+    if args
+        .first()
+        .is_some_and(|a| a == "lessons" || a == "lesson")
+    {
+        return crate::checks_lessons_cli::run(args[0] == "lessons", &args[1..]);
+    }
     if args.first().is_some_and(|a| a == "mistakes") {
         return crate::checks_mistakes_cli::run(&args[1..]);
     }

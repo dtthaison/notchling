@@ -3509,6 +3509,12 @@ pub mod words {
             ABOUT_CHECKS_LAST_RUN.get()
         }
 
+        pub const ABOUT_CHECKS_LESSONS: Text = Text(0x80aac4de);
+
+        pub fn about_checks_lessons() -> &'static str {
+            ABOUT_CHECKS_LESSONS.get()
+        }
+
         pub const ABOUT_SKILLS_AUTO_UPDATE: Text = Text(0x27b7afbb);
 
         pub fn about_skills_auto_update() -> &'static str {
@@ -4073,6 +4079,198 @@ pub mod words {
             crate::format(Text(0x580c714c), &[Arg::Str(eval)])
         }
 
+        pub const CHECKS_LESSONS_NONE: Text = Text(0x2e770a3b);
+
+        pub fn checks_lessons_none() -> &'static str {
+            CHECKS_LESSONS_NONE.get()
+        }
+
+        pub const CHECKS_LESSONS_ON: Text = Text(0xc48af130);
+
+        pub fn checks_lessons_on() -> &'static str {
+            CHECKS_LESSONS_ON.get()
+        }
+
+        pub const CHECKS_LESSONS_OFFERED: Text = Text(0x772b0704);
+
+        pub fn checks_lessons_offered() -> &'static str {
+            CHECKS_LESSONS_OFFERED.get()
+        }
+
+        pub const CHECKS_LESSONS_OFF: Text = Text(0xaccd58ea);
+
+        pub fn checks_lessons_off() -> &'static str {
+            CHECKS_LESSONS_OFF.get()
+        }
+
+        pub const CHECKS_LESSONS_UNKNOWN: Text = Text(0xe87fa999);
+
+        pub fn checks_lessons_unknown() -> &'static str {
+            CHECKS_LESSONS_UNKNOWN.get()
+        }
+
+        pub fn checks_lessons_off_because(reason: &str) -> String {
+            crate::format(Text(0x05d701db), &[Arg::Str(reason)])
+        }
+
+        pub fn checks_lessons_by_agent(reason: &str) -> String {
+            crate::format(Text(0xddf129a8), &[Arg::Str(reason)])
+        }
+
+        pub fn checks_lessons_was_off(reason: &str) -> String {
+            crate::format(Text(0xf81cb052), &[Arg::Str(reason)])
+        }
+
+        pub fn checks_lessons_was_off_by_agent(reason: &str) -> String {
+            crate::format(Text(0x57267c40), &[Arg::Str(reason)])
+        }
+
+        pub fn checks_lessons_refused(title: &str, because: &str) -> String {
+            crate::format(Text(0x83f0a0c3), &[Arg::Str(title), Arg::Str(because)])
+        }
+
+        pub fn checks_lessons_has_it(title: &str) -> String {
+            crate::format(Text(0x0ef6b5f7), &[Arg::Str(title)])
+        }
+
+        pub const CHECKS_LESSONS_NEEDS_REASON: Text = Text(0xb1134d29);
+
+        pub fn checks_lessons_needs_reason() -> &'static str {
+            CHECKS_LESSONS_NEEDS_REASON.get()
+        }
+
+        pub fn checks_lessons_no_id(lesson: &str) -> String {
+            crate::format(Text(0xeede3230), &[Arg::Str(lesson)])
+        }
+
+        pub fn checks_lessons_pull_open(title: &str, folder: &str, number: &str, lesson: &str, path: &str) -> String {
+            crate::format(Text(0xaf48a455), &[Arg::Str(title), Arg::Str(folder), Arg::Str(number), Arg::Str(lesson), Arg::Str(path)])
+        }
+
+        pub const CHECKS_LESSONS_UNSHOWN: Text = Text(0x1da8e933);
+
+        pub fn checks_lessons_unshown() -> &'static str {
+            CHECKS_LESSONS_UNSHOWN.get()
+        }
+
+        pub fn checks_lessons_not_off(lesson: &str) -> String {
+            crate::format(Text(0x0ca7240a), &[Arg::Str(lesson)])
+        }
+
+        pub fn checks_lessons_off_already(title: &str) -> String {
+            crate::format(Text(0xa70e9677), &[Arg::Str(title)])
+        }
+
+        pub fn checks_lessons_not_off_now(title: &str) -> String {
+            crate::format(Text(0xc3696417), &[Arg::Str(title)])
+        }
+
+        pub const CHECKS_LESSONS_CHANGED: Text = Text(0xe92beb7b);
+
+        pub fn checks_lessons_changed() -> &'static str {
+            CHECKS_LESSONS_CHANGED.get()
+        }
+
+        pub fn checks_lessons_done_off(lesson: &str) -> String {
+            crate::format(Text(0xd4c91a39), &[Arg::Str(lesson)])
+        }
+
+        pub fn checks_lessons_done_on(lesson: &str) -> String {
+            crate::format(Text(0x1076117d), &[Arg::Str(lesson)])
+        }
+
+        pub fn checks_lessons_elsewhere(file: &str) -> String {
+            crate::format(Text(0x08f46b6b), &[Arg::Str(file)])
+        }
+
+        pub fn checks_lessons_kept(branch: &str) -> String {
+            crate::format(Text(0x66b4a5b9), &[Arg::Str(branch)])
+        }
+
+        pub const CHECKS_LESSONS_TITLE: Text = Text(0xfecfcbe9);
+
+        pub fn checks_lessons_title() -> &'static str {
+            CHECKS_LESSONS_TITLE.get()
+        }
+
+        pub const CHECKS_LESSONS_INTRO: Text = Text(0xadf5ef91);
+
+        pub fn checks_lessons_intro() -> &'static str {
+            CHECKS_LESSONS_INTRO.get()
+        }
+
+        pub const CHECKS_LESSONS_LOADING: Text = Text(0xb5d69297);
+
+        pub fn checks_lessons_loading() -> &'static str {
+            CHECKS_LESSONS_LOADING.get()
+        }
+
+        pub fn checks_lessons_read_failed(why: &str) -> String {
+            crate::format(Text(0x9f32eecd), &[Arg::Str(why)])
+        }
+
+        pub fn checks_lessons_on_count(count: impl Into<Num>) -> String {
+            crate::format(Text(0x759794de), &[Arg::Num(count.into())])
+        }
+
+        pub fn checks_lessons_since(day: &str) -> String {
+            crate::format(Text(0xef63427d), &[Arg::Str(day)])
+        }
+
+        pub fn checks_lessons_sheet_title(title: &str) -> String {
+            crate::format(Text(0x5efa8ff7), &[Arg::Str(title)])
+        }
+
+        pub const CHECKS_LESSONS_SHEET_HINT: Text = Text(0xf83c6d0e);
+
+        pub fn checks_lessons_sheet_hint() -> &'static str {
+            CHECKS_LESSONS_SHEET_HINT.get()
+        }
+
+        pub const CHECKS_LESSONS_REASON: Text = Text(0xacd86b79);
+
+        pub fn checks_lessons_reason() -> &'static str {
+            CHECKS_LESSONS_REASON.get()
+        }
+
+        pub const CHECKS_LESSONS_SHEET_READY: Text = Text(0x01bd6e2e);
+
+        pub fn checks_lessons_sheet_ready() -> &'static str {
+            CHECKS_LESSONS_SHEET_READY.get()
+        }
+
+        pub const CHECKS_LESSONS_SHEET_CARRIED: Text = Text(0x9d85d2e3);
+
+        pub fn checks_lessons_sheet_carried() -> &'static str {
+            CHECKS_LESSONS_SHEET_CARRIED.get()
+        }
+
+        pub fn checks_lessons_changed_now(state: &str) -> String {
+            crate::format(Text(0x1a3fbd52), &[Arg::Str(state)])
+        }
+
+        pub const CHECKS_LESSONS_BUSY: Text = Text(0xddcabae0);
+
+        pub fn checks_lessons_busy() -> &'static str {
+            CHECKS_LESSONS_BUSY.get()
+        }
+
+        pub const CHECKS_LESSONS_FAILED: Text = Text(0xae2cff14);
+
+        pub fn checks_lessons_failed() -> &'static str {
+            CHECKS_LESSONS_FAILED.get()
+        }
+
+        pub const CHECKS_LESSONS_NOTHING: Text = Text(0xcbbb096a);
+
+        pub fn checks_lessons_nothing() -> &'static str {
+            CHECKS_LESSONS_NOTHING.get()
+        }
+
+        pub fn checks_lessons_unread(why: &str) -> String {
+            crate::format(Text(0x962711c2), &[Arg::Str(why)])
+        }
+
         pub const CHECKS_UPGRADES_TITLE: Text = Text(0x9d1694d7);
 
         pub fn checks_upgrades_title() -> &'static str {
@@ -4179,6 +4377,10 @@ pub mod words {
             CHECKS_UPGRADES_NOT_DECLINABLE.get()
         }
 
+        pub fn checks_upgrades_none_here(job: &str, folder: &str) -> String {
+            crate::format(Text(0x4bd4d402), &[Arg::Str(job), Arg::Str(folder)])
+        }
+
         pub fn checks_upgrades_unflipped(item: &str) -> String {
             crate::format(Text(0x464f7f98), &[Arg::Str(item)])
         }
@@ -4259,6 +4461,10 @@ pub mod words {
 
         pub fn checks_upgrades_behind() -> &'static str {
             CHECKS_UPGRADES_BEHIND.get()
+        }
+
+        pub fn checks_upgrades_cannot_wait(why: &str) -> String {
+            crate::format(Text(0x3b111892), &[Arg::Str(why)])
         }
 
         pub fn checks_upgrades_lost(jobs: &str) -> String {
@@ -4391,6 +4597,10 @@ pub mod words {
 
         pub fn checks_upgrades_pull(number: &str) -> String {
             crate::format(Text(0xc4cd1190), &[Arg::Str(number)])
+        }
+
+        pub fn checks_upgrades_pull_stays(number: &str) -> String {
+            crate::format(Text(0xaf1dd7ef), &[Arg::Str(number)])
         }
 
         pub fn checks_upgrades_pull_put_off(jobs: impl Into<Num>) -> String {
@@ -4611,6 +4821,12 @@ pub mod words {
 
         pub fn checks_item_agent_index() -> &'static str {
             CHECKS_ITEM_AGENT_INDEX.get()
+        }
+
+        pub const CHECKS_ITEM_TEST_TIME_LIMIT: Text = Text(0x495a06c7);
+
+        pub fn checks_item_test_time_limit() -> &'static str {
+            CHECKS_ITEM_TEST_TIME_LIMIT.get()
         }
 
         pub const CHECKS_ITEM_FEATURE_MAP: Text = Text(0xccfaa7e6);
@@ -5698,6 +5914,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-about-checks-sets", Body::Plain("Lists each project's check sets from .notchling/checks.json and the steps they run.")),
         ("settings-about-checks-approval", Body::Plain("Shows whether a set is approved on this Mac, changed since, or never approved.")),
         ("settings-about-checks-last-run", Body::Plain("Shows each set's last run here: its result, when it ran and how long it took.")),
+        ("settings-about-checks-lessons", Body::Plain("Shows each lesson that fits a project, and turns one off or on there.")),
         ("settings-about-skills-auto-update", Body::Plain("Updates Notchling's skills and hooks when it starts.")),
         ("settings-checks-title", Body::Plain("Checks")),
         ("settings-checks-intro", Body::Plain("Which kinds of checks a project has, read from its files. Nothing is run.")),
@@ -5802,6 +6019,45 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-evals-already-ended", Body::Parts(&[Part::Lit("Already ended ("), Part::Str(0), Part::Lit(").")])),
         ("settings-checks-evals-bad", Body::Plain("This eval.json has a mistake. Run notchling checks evals to see it.")),
         ("settings-checks-evals-not-started", Body::Parts(&[Part::Lit("The eval didn't start. Run notchling checks eval "), Part::Str(0), Part::Lit(" to see why.")])),
+        ("settings-checks-lessons-none", Body::Plain("No lesson fits this project.")),
+        ("settings-checks-lessons-on", Body::Plain("On")),
+        ("settings-checks-lessons-offered", Body::Plain("Offered")),
+        ("settings-checks-lessons-off", Body::Plain("Off")),
+        ("settings-checks-lessons-unknown", Body::Plain("Can't tell")),
+        ("settings-checks-lessons-off-because", Body::Parts(&[Part::Lit("You said: "), Part::Str(0)])),
+        ("settings-checks-lessons-by-agent", Body::Parts(&[Part::Lit("Asked by an agent: "), Part::Str(0)])),
+        ("settings-checks-lessons-was-off", Body::Parts(&[Part::Lit("You turned this off: "), Part::Str(0)])),
+        ("settings-checks-lessons-was-off-by-agent", Body::Parts(&[Part::Lit("This was off, asked by an agent: "), Part::Str(0)])),
+        ("settings-checks-lessons-refused", Body::Parts(&[Part::Str(0), Part::Lit(" is off for this project. Turn it on first. "), Part::Str(1)])),
+        ("settings-checks-lessons-has-it", Body::Parts(&[Part::Lit("The project's files already have "), Part::Str(0), Part::Lit(", so there is nothing to turn off.")])),
+        ("settings-checks-lessons-needs-reason", Body::Plain("Say in one line why you turn it off.")),
+        ("settings-checks-lessons-no-id", Body::Parts(&[Part::Lit("No lesson "), Part::Str(0), Part::Lit(".")])),
+        ("settings-checks-lessons-pull-open", Body::Parts(&[Part::Str(0), Part::Lit(" can't be turned off now: its work in "), Part::Str(1), Part::Lit(" is in pull request #"), Part::Str(2), Part::Lit(". If that one was closed, press Not Now on its upgrade, or if Settings doesn't list it, run notchling checks upgrade not-now "), Part::Str(3), Part::Lit(" "), Part::Str(4), Part::Lit(", then turn it off.")])),
+        ("settings-checks-lessons-unshown", Body::Plain("A card can't show this project's path: it is too long or has characters that can't be shown. Ask the user to change the lesson in Settings > Checks.")),
+        ("settings-checks-lessons-not-off", Body::Parts(&[Part::Str(0), Part::Lit(" isn't off any more. It doesn't fit this project now, so no setup offers it.")])),
+        ("settings-checks-lessons-off-already", Body::Parts(&[Part::Str(0), Part::Lit(" is off already.")])),
+        ("settings-checks-lessons-not-off-now", Body::Parts(&[Part::Str(0), Part::Lit(" isn't off, so there is nothing to turn on.")])),
+        ("settings-checks-lessons-changed", Body::Plain("the lesson changed since the card was shown")),
+        ("settings-checks-lessons-done-off", Body::Parts(&[Part::Str(0), Part::Lit(" is off. No setup offers it in this project until the lesson changes.")])),
+        ("settings-checks-lessons-done-on", Body::Parts(&[Part::Str(0), Part::Lit(" isn't off any more.")])),
+        ("settings-checks-lessons-elsewhere", Body::Parts(&[Part::Str(0), Part::Lit(" takes this from another place, or is too large to read.")])),
+        ("settings-checks-lessons-kept", Body::Parts(&[Part::Lit("Its finished work is on the branch "), Part::Str(0), Part::Lit(".")])),
+        ("settings-checks-lessons-title", Body::Plain("Lessons")),
+        ("settings-checks-lessons-intro", Body::Plain("Good practices that fit this project. A setup offers the ones it lacks. Turn one off and no setup offers it here until the lesson changes.")),
+        ("settings-checks-lessons-loading", Body::Plain("Reading the lessons…")),
+        ("settings-checks-lessons-read-failed", Body::Parts(&[Part::Lit("The lessons couldn't be read: "), Part::Str(0)])),
+        ("settings-checks-lessons-on-count", Body::Plural(0, &[(Cat::One, &[Part::Int(0), Part::Lit(" lesson is on")]), (Cat::Other, &[Part::Int(0), Part::Lit(" lessons are on")])])),
+        ("settings-checks-lessons-since", Body::Parts(&[Part::Lit("Off since "), Part::Str(0)])),
+        ("settings-checks-lessons-sheet-title", Body::Parts(&[Part::Lit("Turn Off "), Part::Str(0)])),
+        ("settings-checks-lessons-sheet-hint", Body::Plain("No setup offers it in this project until the lesson changes or you turn it on again. Your reason is shown with it.")),
+        ("settings-checks-lessons-reason", Body::Plain("Why you turn it off")),
+        ("settings-checks-lessons-sheet-ready", Body::Plain("The finished work stays on its branch and isn't offered.")),
+        ("settings-checks-lessons-sheet-carried", Body::Plain("The finished work stays on its branch. Another ready upgrade is built on it, so that one's pull request still carries it.")),
+        ("settings-checks-lessons-changed-now", Body::Parts(&[Part::Lit("This lesson changed in the meantime, so nothing was saved. Now it is: "), Part::Str(0)])),
+        ("settings-checks-lessons-busy", Body::Plain("Another change is being saved. Try again in a moment.")),
+        ("settings-checks-lessons-failed", Body::Plain("That didn't work, and Notchling got no reason.")),
+        ("settings-checks-lessons-nothing", Body::Plain("There is nothing to set up now.")),
+        ("settings-checks-lessons-unread", Body::Parts(&[Part::Lit("Notchling can't tell which lessons are on. "), Part::Str(0)])),
         ("settings-checks-upgrades-title", Body::Plain("Upgrades")),
         ("settings-checks-upgrades-intro", Body::Plain("Jobs that fill a gap in the scorecard. A builder makes the change on its own branch; it is done only when the scan shows the item present.")),
         ("settings-checks-upgrades-none", Body::Plain("No upgrade fits this project.")),
@@ -5820,6 +6076,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-done", Body::Plain("This upgrade is already done or waiting to land.")),
         ("settings-checks-upgrades-open", Body::Plain("A card for this upgrade is already open.")),
         ("settings-checks-upgrades-not-declinable", Body::Plain("An upgrade cannot be put off while running, after landing or while waiting for its first pull request.")),
+        ("settings-checks-upgrades-none-here", Body::Parts(&[Part::Str(0), Part::Lit(" has no upgrade to put off in "), Part::Str(1), Part::Lit(".")])),
         ("settings-checks-upgrades-unflipped", Body::Parts(&[Part::Str(0), Part::Lit(" is still not present.")])),
         ("settings-checks-upgrades-no-commit", Body::Plain("The builder changed nothing.")),
         ("settings-checks-upgrades-dirty", Body::Plain("The builder left changes it did not commit.")),
@@ -5836,6 +6093,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-in-setup", Body::Parts(&[Part::Lit("An earlier job of this setup already added this: "), Part::Str(0), Part::Lit(".")])),
         ("settings-checks-upgrades-gone", Body::Parts(&[Part::Lit("The earlier branch "), Part::Str(0), Part::Lit(" is gone, merged or no longer fits the main branch, so this job started from the main branch.")])),
         ("settings-checks-upgrades-behind", Body::Plain("Another job of this setup still runs, or its commit isn't read yet. Start this one when that has ended.")),
+        ("settings-checks-upgrades-cannot-wait", Body::Parts(&[Part::Lit("Another job of this setup still runs, and this one can't wait for it: "), Part::Str(0)])),
         ("settings-checks-upgrades-lost", Body::Parts(&[Part::Lit("The work of "), Part::Str(0), Part::Lit(" is missing from this job's commit, so this job isn't ready.")])),
         ("settings-checks-upgrades-off-base", Body::Parts(&[Part::Lit("The commit this job started from, "), Part::Str(0), Part::Lit(", is missing from its branch, so this job isn't ready.")])),
         ("settings-checks-upgrades-off-base-held", Body::Parts(&[Part::Lit("The commit this job started from, "), Part::Str(0), Part::Lit(", with the work of "), Part::Str(1), Part::Lit(", is missing from its branch, so this job isn't ready.")])),
@@ -5863,6 +6121,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-never-read", Body::Plain("The builder's commit couldn't be read for 24 hours, so this job ended without a check.")),
         ("settings-checks-upgrades-pull-asked", Body::Parts(&[Part::Lit("Asked on an Inbox card to open the pull request: "), Part::Str(0)])),
         ("settings-checks-upgrades-pull", Body::Parts(&[Part::Lit("Pull request #"), Part::Str(0)])),
+        ("settings-checks-upgrades-pull-stays", Body::Parts(&[Part::Lit("Pull request #"), Part::Str(0), Part::Lit(" stays open unless you close it")])),
         ("settings-checks-upgrades-pull-put-off", Body::Plural(0, &[(Cat::One, &[Part::Lit("Not Now puts off its "), Part::Int(0), Part::Lit(" job")]), (Cat::Other, &[Part::Lit("Not Now puts off all "), Part::Int(0), Part::Lit(" of its jobs")])])),
         ("settings-checks-upgrades-all-put-off", Body::Plural(0, &[(Cat::One, &[Part::Lit("Pull request #"), Part::Str(1), Part::Lit(" holds "), Part::Int(0), Part::Lit(" job, which is now put off: "), Part::Str(2)]), (Cat::Other, &[Part::Lit("Pull request #"), Part::Str(1), Part::Lit(" holds "), Part::Int(0), Part::Lit(" jobs. All of them are now put off: "), Part::Str(2)])])),
         ("settings-checks-upgrades-open-pull", Body::Plain("Open Pull Request")),
@@ -5904,6 +6163,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-layer-l7", Body::Plain("Agent Judgment")),
         ("settings-checks-item-build-entry", Body::Plain("One Build Entry")),
         ("settings-checks-item-agent-index", Body::Plain("Agent Index")),
+        ("settings-checks-item-test-time-limit", Body::Plain("Test Time Limit")),
         ("settings-checks-item-feature-map", Body::Plain("Feature Map")),
         ("settings-checks-item-file-size-limit", Body::Plain("File Size Limit")),
         ("settings-checks-item-format", Body::Plain("Format")),

@@ -1,6 +1,6 @@
 {
   "project": "rust",
-  "detectorVersion": 2,
+  "detectorVersion": 3,
   "stacks": [
     "rust"
   ],
@@ -126,7 +126,7 @@
         {
           "item": "file-size-limit",
           "core": false,
-          "state": "present",
+          "state": "partial",
           "evidence": [
             {
               "file": "Cargo.toml",
@@ -297,6 +297,12 @@
           "item": "sanitizers",
           "core": false,
           "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "test-time-limit",
+          "core": false,
+          "state": "missing",
           "evidence": []
         },
         {

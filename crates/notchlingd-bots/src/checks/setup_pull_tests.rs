@@ -28,9 +28,19 @@ struct Sent {
 }
 
 #[derive(Default)]
-struct Forge {
+pub(super) struct Forge {
     sent: Mutex<Vec<Sent>>,
     then: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl Forge {
+    pub(super) fn count(&self) -> usize {
+        self.sent.lock().unwrap().len()
+    }
+
+    pub(super) fn then(&self, then: impl FnOnce() + Send + 'static) {
+        *self.then.lock().unwrap() = Some(Box::new(then));
+    }
 }
 
 impl Pulls for Forge {
@@ -64,7 +74,7 @@ impl Pulls for Forge {
     }
 }
 
-fn forge(s: &Set) -> Arc<Forge> {
+pub(super) fn forge(s: &Set) -> Arc<Forge> {
     let forge = Arc::new(Forge::default());
     s.ops.link_pulls(forge.clone());
     forge
@@ -351,7 +361,10 @@ fn a_second_pull_names_the_open_one_and_the_work_in_both() {
     assert!(answered.unwrap().answered);
     let sent = forge.sent.lock().unwrap().clone();
     assert_eq!(sent.len(), 2);
-    assert!(!sent[0].body.contains("already open"), "{}", sent[0].body);
+    let words = t::inbox::upgrade_pull_also_open("\t", "\t");
+    let words = words.split('\t').max_by_key(|piece| piece.len()).unwrap();
+    assert!(said.contains(words) && !words.trim().is_empty(), "{words}");
+    assert!(!sent[0].body.contains(words), "{}", sent[0].body);
     assert!(sent[1].body.contains(&said), "{}", sent[1].body);
     assert_eq!(pull_of(&s, &s.order[0]), Some(77));
     assert_eq!(pull_of(&s, &late), Some(78));

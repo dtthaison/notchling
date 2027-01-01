@@ -1,4 +1,5 @@
 use crate::checks_asks::setup_queue::{QueuedJob, SetupQueue};
+use crate::checks_lessons::{off_error, was_json, with_was};
 use crate::checks_mistakes::short_name;
 use crate::checks_mistakes_build::{
     delegate_args_for, folder_for, local_clone, no_clone, Worktrees, BASE,
@@ -11,6 +12,7 @@ use notchling_locale as t;
 use notchling_work::checks::config::sha256_hex;
 use notchling_work::checks::item_title;
 use notchling_work::checks::ledger::{BuildState, Builder};
+use notchling_work::checks::lessons::Offs;
 use notchling_work::checks::model::Scorecard;
 use notchling_work::checks::repo::repo_of;
 use notchling_work::checks::reviewer::overlay;
@@ -39,12 +41,14 @@ pub const BRIEFS: &str = "checks/upgrade-briefs";
 pub struct Upgrades {
     pub(crate) jobs: Option<Arc<Jobs>>,
     pub(crate) setup_queue: Option<Arc<SetupQueue>>,
+    pub(crate) offs: Option<Offs>,
     pub(crate) data_dir: Option<PathBuf>,
     pub(crate) asks: std::sync::OnceLock<Weak<crate::checks_asks::ChecksAsks>>,
     pub(crate) consent: std::sync::OnceLock<Weak<crate::consent_ops::ConsentOps>>,
     pub(crate) pulls: std::sync::OnceLock<Arc<dyn pull::Pulls>>,
     pub(crate) unsaved: std::sync::Mutex<Vec<judge::Ended>>,
     pub(crate) unrecorded: std::sync::Mutex<Vec<pull::Unrecorded>>,
+    pub(crate) opening: std::sync::Mutex<Vec<String>>,
 }
 
 impl Upgrades {
@@ -52,12 +56,14 @@ impl Upgrades {
         Upgrades {
             jobs: data_dir.map(|d| Arc::new(Jobs::new(d))),
             setup_queue: data_dir.map(|d| Arc::new(SetupQueue::new(d))),
+            offs: data_dir.map(Offs::new),
             data_dir: data_dir.map(Path::to_path_buf),
             asks: std::sync::OnceLock::new(),
             consent: std::sync::OnceLock::new(),
             pulls: std::sync::OnceLock::new(),
             unsaved: std::sync::Mutex::default(),
             unrecorded: std::sync::Mutex::default(),
+            opening: std::sync::Mutex::default(),
         }
     }
 }
@@ -425,12 +431,19 @@ impl ChecksOps {
         let project = root.display().to_string();
         let _ = store.expire_asked((self.clock)());
         let card = self.base_card(&root).map_err(ApiError::internal)?;
+        let offs = self.lesson_offs(&project).map_err(ApiError::internal)?;
+        let said = |job: &Job| offs.iter().find(|off| off.lesson == job.id);
+        let is_off = |job: &&Job| said(job).is_some_and(|off| off.holds(job));
         let fit: Vec<Value> = fitting(&card)
             .into_iter()
+            .filter(|job| !is_off(job))
             .map(|job| {
                 let mut out = job_json(job);
                 out["itemState"] = json!(item_state(job, &card));
                 out["packages"] = json!(packages_for(job, &card));
+                if let Some(off) = said(job) {
+                    out["was"] = was_json(off);
+                }
                 out
             })
             .collect();
@@ -458,6 +471,9 @@ impl ChecksOps {
                 &job.id,
             )));
         }
+        if let Some(off) = self.lesson_refusal(&root, job) {
+            return Err(off);
+        }
         let now = (self.clock)();
         let _ = store.expire_asked(now);
         let mut row = store
@@ -474,7 +490,9 @@ impl ChecksOps {
             });
             row = left.map_err(ApiError::internal)?;
         }
-        let item = card_item(job, &root, now);
+        let mut item = card_item(job, &root, now);
+        let offs = self.lesson_offs(&root).unwrap_or_default();
+        item.detail = with_was(item.detail, offs.iter().find(|off| off.lesson == job.id));
         let id = item.id.clone();
         if let Some(inbox) = self.gate.inbox.get() {
             inbox.raise(
@@ -503,6 +521,7 @@ impl ChecksOps {
                 Started::Waits(row) => self.waiting_json(*row),
             },
             "not_now" | "not-now" => {
+                self.has_upgrade(&root, job)?;
                 let declined = self.decline_job(&root, job)?;
                 with_it = declined.1;
                 row_json(&declined.0)
@@ -523,21 +542,74 @@ impl ChecksOps {
         Ok(reply)
     }
 
+    fn has_upgrade(&self, root: &str, job: &Job) -> Result<(), ApiError> {
+        let rows = self.upgrade_jobs()?.read(Some(root));
+        let rows = rows.map_err(ApiError::internal)?;
+        let here = rows.iter().any(|row| row.job == job.id)
+            || !self.left_queue(root, &job.id)
+            || self.opening().contains(&card_id(root, &job.id));
+        match here {
+            true => Ok(()),
+            false => Err(ApiError::bad_request(
+                t::settings::checks_upgrades_none_here(&job.id, root),
+            )),
+        }
+    }
+
+    fn put_off<T>(
+        &self,
+        root: &str,
+        job: &Job,
+        put: impl FnOnce(&Jobs) -> Result<T, String>,
+    ) -> Result<T, ApiError> {
+        let waited = match &self.upgrades.setup_queue {
+            Some(queue) => queue.take(root, &job.id).map_err(ApiError::internal)?,
+            None => None,
+        };
+        let done = put(self.upgrade_jobs()?);
+        if let Some(waited) = &waited {
+            self.claim_for_setup(waited);
+        }
+        let done = done.map_err(ApiError::bad_request)?;
+        self.note_job_setup(root, &job.id);
+        Ok(done)
+    }
+
     pub(crate) fn decline_job(
         &self,
         root: &str,
         job: &'static Job,
     ) -> Result<(Row, Vec<String>), ApiError> {
-        let waited = match &self.upgrades.setup_queue {
-            Some(queue) => queue.take(root, &job.id).map_err(ApiError::internal)?,
-            None => None,
-        };
-        let declined = self.upgrade_jobs()?.decline(root, job, (self.clock)());
-        if let Some(waited) = &waited {
-            self.claim_for_setup(waited);
+        let now = (self.clock)();
+        let (row, with_it) = self.put_off(root, job, |jobs| jobs.decline(root, job, now))?;
+        self.drop_attempt(root, &row)?;
+        Ok((row, with_it))
+    }
+
+    pub(crate) fn put_aside(&self, roots: &[String], job: &Job) -> Result<(), ApiError> {
+        if roots.is_empty() {
+            return Ok(());
         }
-        let (row, with_it) = declined.map_err(ApiError::bad_request)?;
-        self.note_job_setup(root, &job.id);
+        let aside = self
+            .upgrade_jobs()?
+            .put_aside(roots, job, (self.clock)())
+            .map_err(ApiError::bad_request)?;
+        for row in aside {
+            let queue = self.upgrades.setup_queue.as_ref();
+            let waited = queue.and_then(|queue| queue.take(&row.project, &job.id).ok()?);
+            if let Some(waited) = &waited {
+                self.claim_for_setup(waited);
+            }
+            self.note_job_setup(&row.project, &job.id);
+            let builder = row.builder.as_ref();
+            if builder.is_none_or(|b| b.state != BuildState::Done) {
+                let _ = self.drop_attempt(&row.project, &row);
+            }
+        }
+        Ok(())
+    }
+
+    fn drop_attempt(&self, root: &str, row: &Row) -> Result<(), ApiError> {
         let trees = self
             .mistakes
             .launcher
@@ -552,7 +624,7 @@ impl ChecksOps {
         if let Some((((builder, trees), clone), rows)) = made {
             clear_attempt(trees.as_ref(), &clone, builder, &rows, root);
         }
-        Ok((row, with_it))
+        Ok(())
     }
 
     fn dismiss_job(&self, root: &str, job: &'static Job) -> Result<(), ApiError> {
@@ -569,7 +641,7 @@ impl ChecksOps {
         declined.map_err(|error| for_card(error, words))
     }
 
-    fn left_queue(&self, root: &str, job: &str) -> bool {
+    pub(crate) fn left_queue(&self, root: &str, job: &str) -> bool {
         self.upgrades
             .setup_queue
             .as_ref()
@@ -606,6 +678,8 @@ impl ChecksOps {
         tool: Option<&str>,
         queued: Option<&QueuedJob>,
     ) -> Result<Row, NoStart> {
+        let starting = card_id(root, &job.id);
+        let _starts = self.opens(&starting);
         let missing = |what: &str| NoStart::Later {
             error: what.to_string(),
             leftover: None,
@@ -636,6 +710,11 @@ impl ChecksOps {
         let previous = rows.iter().find(|row| row.job == job.id).cloned();
         if let Some(previous) = &previous {
             startable(previous).map_err(|e| NoStart::Never(ApiError::bad_request(e)))?;
+        }
+        match self.lesson_off(root, job) {
+            Ok(None) => {}
+            Ok(Some(off)) => return Err(NoStart::Never(off_error(job, &off))),
+            Err(why) => return Err(missing(&why)),
         }
         let setup = match queued {
             Some(queued) => Some(queued.consent_id.clone()),
@@ -753,9 +832,13 @@ impl ChecksOps {
         let saved = save_brief(&data_dir, root, job, &text)
             .map_err(|e| later(e, undo()).worded(t::inbox::refused_brief()))?;
         let marks = judge::marks(&folder);
+        let said = std::cell::RefCell::new(Ok(None));
         let put_off = |row: &Row| {
             let since = previous.as_ref() != Some(row);
-            row.state == JobState::Declined && since
+            let off = self.lesson_off(root, job);
+            let stops = !matches!(off, Ok(None));
+            drop(said.replace(off));
+            (row.state == JobState::Declined && since) || stops
         };
         let row = store
             .start_with(root, job, before, now, put_off, |row| {
@@ -783,7 +866,14 @@ impl ChecksOps {
                 (left, NotStarted::Store(why)) => {
                     later(why, left).worded(t::inbox::refused_not_saved())
                 }
-                (_, NotStarted::Refused(why)) => NoStart::Never(ApiError::bad_request(why)),
+                (left, NotStarted::Refused(why)) => match said.replace(Ok(None)) {
+                    Ok(Some(off)) => NoStart::Never(off_error(job, &off)),
+                    Ok(None) => NoStart::Never(ApiError::bad_request(why)),
+                    Err(error) => NoStart::Later {
+                        error,
+                        leftover: left,
+                    },
+                },
             })?;
         let mut args = delegate_args_for(&pick, &folder, &saved, judge::reason_for(job));
         args.push("--json".to_string());

@@ -164,3 +164,39 @@ fn setup_card_with_long_title_fits_narrowest_inbox_width(cx: &mut gpui::TestAppC
         bounds.size.height
     );
 }
+
+#[test]
+fn a_lesson_card_says_what_changes_and_applies_exactly_that() {
+    let args = json!({"path": "work/app", "lesson": "rust.rustfmt", "on": false,
+        "reason": "by hand", "byAgent": true, "expected": {"state": "offered", "rev": 1}});
+    let of_work = |line: &str, work: &str| {
+        let change = json!({"action": "lesson_set", "project": "work/app",
+            "apply": {"op": "checks.lessons.set", "args": args}});
+        let facts = json!([
+            {"line": line, "args": {"project": "work/app", "lesson": "Format (Rust)"}},
+            {"line": work, "args": {}},
+            {"line": "consent-checks-lesson-why", "args": {"why": "One format."}},
+        ]);
+        let view = family("checks_approve", change, facts, Value::Null);
+        ConsentCard::build(&view, &env()).expect("a card")
+    };
+    let of = |line: &str| of_work(line, "consent-checks-lesson-ready");
+    let carried = of_work("consent-checks-lesson-off", "consent-checks-lesson-carried");
+    let said = notchling_locale::consent::checks_lesson_carried();
+    assert!(format!("{carried:?}").contains(said), "{carried:?}");
+    let card = of("consent-checks-lesson-off");
+    let said = notchling_locale::consent::checks_lesson_off("Format (Rust)", "work/app");
+    let why = notchling_locale::consent::checks_lesson_why("One format.");
+    let text = format!("{card:?}");
+    assert!(text.contains(&said) && text.contains(&why), "{text}");
+    let ready = notchling_locale::consent::checks_lesson_ready();
+    assert!(text.contains(ready), "{text}");
+    let apply = card.family_apply.expect("an Allow");
+    assert_eq!(
+        (apply.op.as_str(), &apply.args),
+        ("checks.lessons.set", &args)
+    );
+    let on = format!("{:?}", of("consent-checks-lesson-on"));
+    let said = notchling_locale::consent::checks_lesson_on("Format (Rust)", "work/app");
+    assert!(on.contains(&said), "{on}");
+}

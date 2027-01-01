@@ -1,6 +1,6 @@
 {
   "project": "swift",
-  "detectorVersion": 2,
+  "detectorVersion": 3,
   "stacks": [
     "swift"
   ],
@@ -122,7 +122,7 @@
         {
           "item": "file-size-limit",
           "core": false,
-          "state": "present",
+          "state": "partial",
           "evidence": [
             {
               "file": ".swiftlint.yml",
@@ -267,6 +267,12 @@
           "item": "sanitizers",
           "core": false,
           "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "test-time-limit",
+          "core": false,
+          "state": "missing",
           "evidence": []
         },
         {

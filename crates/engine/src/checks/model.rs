@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub const DETECTOR_VERSION: u32 = 2;
+pub const DETECTOR_VERSION: u32 = 3;
 pub const EVIDENCE_TEXT_MAX: usize = 120;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -123,6 +123,8 @@ pub struct ItemCard {
     pub packages_with: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub packages_of: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsure: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

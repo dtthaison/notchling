@@ -1824,6 +1824,8 @@ settings-about-checks-approval = Shows whether a set is approved on this Mac, ch
 
 # Under Last Run on the Checks page.
 settings-about-checks-last-run = Shows each set's last run here: its result, when it ran and how long it took.
+# Under Lessons on the Checks page. A lesson is an improvement Notchling can set up in a project.
+settings-about-checks-lessons = Shows each lesson that fits a project, and turns one off or on there.
 
 # Under Keep Notchling's skills up to date.
 settings-about-skills-auto-update = Updates { -brand-notchling }'s skills and hooks when it starts.
@@ -2085,6 +2087,85 @@ settings-checks-evals-bad = This eval.json has a mistake. Run notchling checks e
 
 # An eval run that didn't start for another reason. The command shows why.
 settings-checks-evals-not-started = The eval didn't start. Run notchling checks eval { $eval } to see why.
+# Lessons are good practices that fit a project, each of them on, offered or off; notchling checks lessons lists them. Shown when no lesson fits the project.
+settings-checks-lessons-none = No lesson fits this project.
+
+# A lesson's state, the first word of its line: the project's files have it, a setup can add it, the user turned it off, or Notchling couldn't tell from the files.
+settings-checks-lessons-on = On
+settings-checks-lessons-offered = Offered
+settings-checks-lessons-off = Off
+settings-checks-lessons-unknown = Can't tell
+
+# At the end of the line of a lesson that is off. $reason is the user's own words.
+settings-checks-lessons-off-because = You said: { $reason }
+
+# At the end of the line of a lesson that is off when an agent asked for it on a card and the user allowed it, and inside settings-checks-lessons-refused. $reason is the agent's words, not the user's.
+settings-checks-lessons-by-agent = Asked by an agent: { $reason }
+
+# At the end of the line of a lesson that changed since the user turned it off and is offered again, and on the setup card's line for it. $reason is the user's own words then.
+settings-checks-lessons-was-off = You turned this off: { $reason }
+# The same when an agent asked for it on a card and the user allowed it. $reason is the agent's words.
+settings-checks-lessons-was-off-by-agent = This was off, asked by an agent: { $reason }
+
+# Why a lesson can't be started or changed; shown by the command and returned to agents. $title is the lesson's title, $because is settings-checks-lessons-off-because or settings-checks-lessons-by-agent, $lesson an id like rust.rustfmt.
+settings-checks-lessons-refused = { $title } is off for this project. Turn it on first. { $because }
+settings-checks-lessons-has-it = The project's files already have { $title }, so there is nothing to turn off.
+settings-checks-lessons-needs-reason = Say in one line why you turn it off.
+settings-checks-lessons-no-id = No lesson { $lesson }.
+# Why a lesson can't be turned off now: Notchling opened a pull request with its work and doesn't read whether it was closed. $title is the lesson's title, $folder the path of the folder the work was started in (the project's or one of its worktrees), $number the pull request's, $lesson an id like rust.rustfmt, $path the folder's path again, in quotes for a shell. Not Now is the button inbox-upgrade-not-now on the lesson's upgrade in Settings > Checks, which doesn't list a worktree's upgrades; don't translate the command.
+settings-checks-lessons-pull-open = { $title } can't be turned off now: its work in { $folder } is in pull request #{ $number }. If that one was closed, press Not Now on its upgrade, or if Settings doesn't list it, run notchling checks upgrade not-now { $lesson } { $path }, then turn it off.
+# Why an agent's request about a lesson is refused before the user is asked: the card couldn't show which project it is for.
+settings-checks-lessons-unshown = A card can't show this project's path: it is too long or has characters that can't be shown. Ask the user to change the lesson in Settings > Checks.
+
+# The reply to notchling checks lesson on for a lesson that doesn't fit the project any more, or that Notchling no longer has. $lesson is an id like rust.rustfmt.
+settings-checks-lessons-not-off = { $lesson } isn't off any more. It doesn't fit this project now, so no setup offers it.
+# Why an agent's request about a lesson is refused: nothing would change. $title is the lesson's title.
+settings-checks-lessons-off-already = { $title } is off already.
+settings-checks-lessons-not-off-now = { $title } isn't off, so there is nothing to turn on.
+# Why Allow on a card about a lesson does nothing. It ends the sentence "It no longer fits: ".
+settings-checks-lessons-changed = the lesson changed since the card was shown
+# What notchling checks lesson prints once the user allowed the card. $lesson is an id like rust.rustfmt.
+settings-checks-lessons-done-off = { $lesson } is off. No setup offers it in this project until the lesson changes.
+settings-checks-lessons-done-on = { $lesson } isn't off any more.
+# At the end of the line of a lesson Notchling can't tell about, in one of two cases: $file takes the answer from another file that Notchling doesn't read, or $file is too large to count its lines. $file is the file's path, like .gitlab-ci.yml.
+settings-checks-lessons-elsewhere = { $file } takes this from another place, or is too large to read.
+# At the end of the line of a lesson that isn't on, and under it in Settings > Checks: a builder finished its upgrade job earlier, the job was put aside, and the work is still on its branch. $branch is that git branch.
+settings-checks-lessons-kept = Its finished work is on the branch { $branch }.
+
+# Settings > Checks: the heading of the lessons of the chosen project, and the line under it. Also a row that Settings search finds.
+settings-checks-lessons-title = Lessons
+settings-checks-lessons-intro = Good practices that fit this project. A setup offers the ones it lacks. Turn one off and no setup offers it here until the lesson changes.
+# Shown while the lessons are read for the first time.
+settings-checks-lessons-loading = Reading the lessons…
+# Shown when the lessons couldn't be read. $why is the reason.
+settings-checks-lessons-read-failed = The lessons couldn't be read: { $why }
+# The line that opens the lessons the project's files already have. $count is how many.
+settings-checks-lessons-on-count = { $count ->
+    [one] { $count } lesson is on
+   *[other] { $count } lessons are on
+}
+# Under a lesson that is off: the day it was turned off. $day is a date like Dec 28.
+settings-checks-lessons-since = Off since { $day }
+# The small sheet that asks why a lesson is turned off: its title, where $title is the lesson's title, the line under it, and the words in the empty field.
+settings-checks-lessons-sheet-title = Turn Off { $title }
+settings-checks-lessons-sheet-hint = No setup offers it in this project until the lesson changes or you turn it on again. Your reason is shown with it.
+settings-checks-lessons-reason = Why you turn it off
+# Under that line when a builder has finished the lesson's upgrade job and no pull request is open yet.
+settings-checks-lessons-sheet-ready = The finished work stays on its branch and isn't offered.
+# The same line when another finished upgrade job was built on top of this one, so its branch has this work too.
+settings-checks-lessons-sheet-carried = The finished work stays on its branch. Another ready upgrade is built on it, so that one's pull request still carries it.
+# On that sheet or on a lesson's row when the lesson changed after the page was read, so the press saved nothing and the page was read again. $state is what it is now, like Off or Offered, Ready for Delivery.
+settings-checks-lessons-changed-now = This lesson changed in the meantime, so nothing was saved. Now it is: { $state }
+# On that sheet when another change of a lesson is still being saved.
+settings-checks-lessons-busy = Another change is being saved. Try again in a moment.
+# On a lesson's row or sheet when a change failed and no reason was given.
+settings-checks-lessons-failed = That didn't work, and Notchling got no reason.
+# On a lesson's row after Set Up when the project lacks nothing a setup can add.
+settings-checks-lessons-nothing = There is nothing to set up now.
+
+# Above the lessons when the project's committed files couldn't be read. $why is the error.
+settings-checks-lessons-unread = Notchling can't tell which lessons are on. { $why }
+
 # Heading of the upgrade jobs on the Checks page: ready-made jobs that fill a gap in the scorecard.
 settings-checks-upgrades-title = Upgrades
 
@@ -2117,6 +2198,8 @@ settings-checks-upgrades-taken = Another builder took this upgrade.
 settings-checks-upgrades-done = This upgrade is already done or waiting to land.
 settings-checks-upgrades-open = A card for this upgrade is already open.
 settings-checks-upgrades-not-declinable = An upgrade cannot be put off while running, after landing or while waiting for its first pull request.
+# Why Not Now is refused: the job never ran or waited in that folder; it may have in another folder of the project. $job is an id like rust.rustfmt, $folder the folder's path, kept as written.
+settings-checks-upgrades-none-here = { $job } has no upgrade to put off in { $folder }.
 settings-checks-upgrades-unflipped = { $item } is still not present.
 settings-checks-upgrades-no-commit = The builder changed nothing.
 settings-checks-upgrades-dirty = The builder left changes it did not commit.
@@ -2139,13 +2222,15 @@ settings-checks-upgrades-in-setup = An earlier job of this setup already added t
 settings-checks-upgrades-gone = The earlier branch { $branch } is gone, merged or no longer fits the main branch, so this job started from the main branch.
 # Why a job of a setup was not started: the jobs of one setup build on each other, so only one runs at a time.
 settings-checks-upgrades-behind = Another job of this setup still runs, or its commit isn't read yet. Start this one when that has ended.
+# The same when the job couldn't be put in line behind the running one either. $why is the error.
+settings-checks-upgrades-cannot-wait = Another job of this setup still runs, and this one can't wait for it: { $why }
 # Why a job of a setup is not ready: it was built on earlier jobs, and what they did is not in its commit. $jobs names those jobs, separated by commas.
 settings-checks-upgrades-lost = The work of { $jobs } is missing from this job's commit, so this job isn't ready.
 # Why a job is not ready: its branch no longer holds the commit it began with. $commit is the start of that commit's id, like 1a2b3c4.
 settings-checks-upgrades-off-base = The commit this job started from, { $commit }, is missing from its branch, so this job isn't ready.
 # The same, when that commit holds the work of earlier jobs of the setup. $jobs names those jobs, separated by commas.
 settings-checks-upgrades-off-base-held = The commit this job started from, { $commit }, with the work of { $jobs }, is missing from its branch, so this job isn't ready.
-# Shown beside a ready job, on its pull request card and in the pull request, when its branch was built on a job that was ready then and isn't now. $jobs names those jobs, separated by commas.
+# Shown beside a ready job, on its pull request card and in the pull request, when its branch was built on a job that was ready then and isn't now. $branch is the ready job's branch, like agent/checks-rust-rustfmt. $jobs names those jobs, separated by commas.
 settings-checks-upgrades-also-holds = { $branch } also holds work that is no longer ready: { $jobs }.
 # Why Open Pull Request was refused: one pull request holds all jobs of a setup.
 settings-checks-upgrades-setup-busy = Jobs of this setup still run or wait. Open the pull request when all of them have ended.
@@ -2180,6 +2265,8 @@ settings-checks-upgrades-never-read = The builder's commit couldn't be read for 
 settings-checks-upgrades-pull-asked = Asked on an Inbox card to open the pull request: { $card }
 # A filled upgrade's line once its pull request is open. $number is the pull request number.
 settings-checks-upgrades-pull = Pull request #{ $number }
+# The same line once the user chose Not Now for the job, and the command's reply to that: Not Now closes nothing on GitHub, and Notchling doesn't read whether the user closed it. $number is the pull request number.
+settings-checks-upgrades-pull-stays = Pull request #{ $number } stays open unless you close it
 # In notchling checks upgrades, after the number of a pull request that holds more than one job. $jobs is how many. Not Now is the answer that puts a job off.
 settings-checks-upgrades-pull-put-off = { $jobs ->
     [one] Not Now puts off its { $jobs } job
@@ -2307,6 +2394,9 @@ settings-checks-item-build-entry = One Build Entry
 
 # Name of a check item: a file agents read first, like AGENTS.md or CLAUDE.md.
 settings-checks-item-agent-index = Agent Index
+
+# Name of a check item: a limit on how long a test run may take, so a hung test ends.
+settings-checks-item-test-time-limit = Test Time Limit
 
 # Name of a check item: a document that says where each feature's code and tests are.
 settings-checks-item-feature-map = Feature Map

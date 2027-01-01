@@ -1,7 +1,7 @@
 use crate::bots_review_real::MakeDeps;
 use crate::cluster_dispatch_delegate::DelegateRunner;
 use notchling_locale as t;
-use notchling_work::checks::files::{kept_path, Files, Listing, MAX_READ};
+use notchling_work::checks::files::{kept_path, Files, Listing, Tally, MAX_READ};
 use notchling_work::checks::ledger::{branch_for, BuildState, Builder, Ledger, Row};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -208,12 +208,13 @@ impl Files for GitTree {
     }
 
     fn read(&self, path: &str, max: usize) -> Option<String> {
-        if path.contains('\n') {
-            return None;
-        }
-        let mut bytes = self.ask(|tree| tree.blob(path)).flatten()?;
+        let mut bytes = self.blob(path)?.bytes;
         bytes.truncate(max);
         Some(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    fn lines(&self, path: &str) -> Option<usize> {
+        self.blob(path)?.lines
     }
 
     fn failed(&self) -> Option<String> {
@@ -248,22 +249,35 @@ impl GitTree {
         git_bytes(&self.repo, &args, GIT_SECS)
     }
 
-    fn blob(&self, path: &str) -> Result<Option<Vec<u8>>, String> {
+    fn blob(&self, path: &str) -> Option<Blob> {
+        if path.contains('\n') {
+            return None;
+        }
+        self.ask(|tree| tree.read_blob(path)).flatten()
+    }
+
+    fn read_blob(&self, path: &str) -> Result<Option<Blob>, String> {
         let mut held = self.blobs.borrow_mut();
         let mut blobs = held
             .take()
             .or_else(|| Blobs::open(&self.repo))
             .ok_or_else(|| "git cat-file did not start".to_string())?;
-        let bytes = blobs.read(&format!("{}:{path}\n", self.rev))?;
+        let blob = blobs.read(&format!("{}:{path}\n", self.rev))?;
         *held = Some(blobs);
-        Ok(bytes)
+        Ok(blob)
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Blob {
+    bytes: Vec<u8>,
+    lines: Option<usize>,
 }
 
 struct Blobs {
     child: Child,
     ask: ChildStdin,
-    got: Receiver<Option<Vec<u8>>>,
+    got: Receiver<Option<Blob>>,
 }
 
 impl Blobs {
@@ -290,7 +304,7 @@ impl Blobs {
         Some(Blobs { child, ask, got })
     }
 
-    fn read(&mut self, spec: &str) -> Result<Option<Vec<u8>>, String> {
+    fn read(&mut self, spec: &str) -> Result<Option<Blob>, String> {
         self.ask
             .write_all(spec.as_bytes())
             .map_err(|e| format!("git cat-file: {e}"))?;
@@ -307,7 +321,7 @@ impl Drop for Blobs {
     }
 }
 
-fn next_blob(out: &mut impl BufRead) -> std::io::Result<Option<Vec<u8>>> {
+fn next_blob(out: &mut impl BufRead) -> std::io::Result<Option<Blob>> {
     let cut = || std::io::Error::from(std::io::ErrorKind::UnexpectedEof);
     let mut head = String::new();
     out.read_line(&mut head)?;
@@ -320,11 +334,16 @@ fn next_blob(out: &mut impl BufRead) -> std::io::Result<Option<Vec<u8>>> {
     out.by_ref()
         .take(size.min(MAX_READ as u64))
         .read_to_end(&mut bytes)?;
-    let rest = size + 1 - bytes.len() as u64;
-    if std::io::copy(&mut out.by_ref().take(rest), &mut std::io::sink())? != rest {
+    let mut tally = Tally::default();
+    tally.write_all(&bytes)?;
+    let rest = size - bytes.len() as u64;
+    let counted = std::io::copy(&mut out.by_ref().take(rest), &mut tally)?;
+    let end = std::io::copy(&mut out.by_ref().take(1), &mut std::io::sink())?;
+    if (counted, end) != (rest, 1) {
         return Err(cut());
     }
-    Ok(blob.then_some(bytes))
+    let lines = tally.lines();
+    Ok(blob.then_some(Blob { bytes, lines }))
 }
 
 pub struct GitWorktrees;

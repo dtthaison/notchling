@@ -103,6 +103,26 @@ mod setup_pull_tests;
 mod setup_limit_tests;
 
 #[cfg(all(test, unix))]
+#[path = "setup_lessons_tests.rs"]
+mod setup_lessons_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_lessons_rev_tests.rs"]
+mod setup_lessons_rev_tests;
+
+#[cfg(all(test, unix))]
+#[path = "lessons_asks_tests.rs"]
+mod lessons_asks_tests;
+
+#[cfg(all(test, unix))]
+#[path = "lessons_off_tests.rs"]
+mod lessons_off_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_lesson_first_tests.rs"]
+mod setup_lesson_first_tests;
+
+#[cfg(all(test, unix))]
 #[path = "setup_untrusted_tests.rs"]
 mod setup_untrusted_tests;
 
@@ -116,6 +136,8 @@ pub(crate) mod gate_asks;
 pub(crate) mod corrections_asks;
 #[path = "features.rs"]
 pub(crate) mod features;
+#[path = "lessons_asks.rs"]
+pub(crate) mod lessons_asks;
 
 #[path = "../projects_rules.rs"]
 pub mod rules;
@@ -127,6 +149,7 @@ pub fn cites(op: &str, args: &Value) -> bool {
         | ops::CHECKS_GATE_SET
         | ops::CHECKS_GATE_PAUSE
         | ops::CHECKS_CORRECTIONS_SET
+        | ops::CHECKS_LESSONS_SET
         | ops::PROJECTS_RULES_SET => args.get("consentId").is_some_and(|id| !id.is_null()),
         _ => false,
     }
@@ -160,6 +183,11 @@ fn setup_failed(result: &Value) -> ApiError {
 
 fn bad(text: &str) -> ApiError {
     ApiError::bad_request(text.to_string())
+}
+
+fn refuses(error: &ApiError) -> bool {
+    let reason = error.data.as_ref().and_then(|data| data["reason"].as_str());
+    error.code == ErrorCode::BadRequest && reason.is_some()
 }
 
 pub fn step_lines(steps: &[config::Step]) -> String {
@@ -406,6 +434,7 @@ impl ChecksAsks {
             Some("corrections_set") => return self.corrections_fits(row),
             Some("features_set") => return self.features_fits(row),
             Some("rule_set") => return self.rule_set_fits(row),
+            Some("lesson_set") => return self.lesson_fits(row),
             _ => {}
         }
         if row.change["action"].as_str() != Some("approve") {
@@ -459,9 +488,15 @@ impl ChecksAsks {
         let row = self
             .consent
             .take_for_app(caller, id, CHECKS_APPROVE, Some(&stored.target))?;
-        if let Err(why) = self.still_fits(&row) {
+        let stale = |why: &str| {
             self.consent.withdraw_use(&row);
-            return Err(forbidden(&format!("It no longer fits: {why}."), "stale"));
+            Err(forbidden(&format!("It no longer fits: {why}."), "stale"))
+        };
+        let fits_as_it_runs = op == ops::CHECKS_LESSONS_SET;
+        if !fits_as_it_runs {
+            if let Err(why) = self.still_fits(&row) {
+                return stale(&why);
+            }
         }
         let outcome = if op == ops::CHECKS_SETUP_APPLY {
             self.setup_apply(caller, &given)
@@ -519,6 +554,13 @@ impl ChecksAsks {
                         "on": row.change["on"],
                         "done": true,
                     }),
+                    Some("lesson_set") => json!({
+                        "action": "lesson_set",
+                        "project": row.change["project"],
+                        "lesson": row.change["lesson"],
+                        "on": row.change["on"],
+                        "done": true,
+                    }),
                     Some("rule_set") => json!({
                         "action": "rule_set",
                         "project": row.change["project"],
@@ -536,6 +578,7 @@ impl ChecksAsks {
                 self.consent.finish_use(&row, Ok(note));
                 Ok(result)
             }
+            Err(e) if fits_as_it_runs && refuses(&e) => stale(e.message.trim_end_matches('.')),
             Err(e) => {
                 self.consent
                     .finish_use_failing(&row, Err(Failure::of_api(&e)));
@@ -584,6 +627,7 @@ impl OpGroup for ChecksAsks {
             | ops::CHECKS_GATE_REQUEST_PAUSE
             | ops::CHECKS_CORRECTIONS_REQUEST_SET
             | ops::CHECKS_FEATURES_REQUEST_SET
+            | ops::CHECKS_LESSONS_REQUEST_SET
             | ops::PROJECTS_RULES_REQUEST_SET => Some(OpSpec::AGENT_ACTS),
             ops::CHECKS_SETUP_APPLY
             | ops::CHECKS_CORRECTIONS_SET
@@ -612,6 +656,7 @@ impl OpGroup for ChecksAsks {
             ops::CHECKS_FEATURES => self.features_get(args),
             ops::CHECKS_FEATURES_DRAFT => self.features_draft(args),
             ops::CHECKS_FEATURES_REQUEST_SET => self.features_request(caller, args),
+            ops::CHECKS_LESSONS_REQUEST_SET => self.lessons_request(caller, args),
             ops::PROJECTS_RULES => self.checks.rules_read(args),
             ops::PROJECTS_RULES_REQUEST_SET => self.rules_request(caller, args),
             ops::PROJECTS_RULES_SET => self.checks.rules_set(args),

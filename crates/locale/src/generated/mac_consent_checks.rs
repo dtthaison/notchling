@@ -193,6 +193,30 @@ pub mod words {
             crate::format(Text(0xc57a5cb5), &[Arg::Str(bot), Arg::Str(project)])
         }
 
+        pub fn checks_lesson_off(lesson: &str, project: &str) -> String {
+            crate::format(Text(0x6b8f0b2c), &[Arg::Str(lesson), Arg::Str(project)])
+        }
+
+        pub fn checks_lesson_on(lesson: &str, project: &str) -> String {
+            crate::format(Text(0x1163805a), &[Arg::Str(lesson), Arg::Str(project)])
+        }
+
+        pub fn checks_lesson_why(why: &str) -> String {
+            crate::format(Text(0x155b46eb), &[Arg::Str(why)])
+        }
+
+        pub const CHECKS_LESSON_READY: Text = Text(0x2428b7ce);
+
+        pub fn checks_lesson_ready() -> &'static str {
+            CHECKS_LESSON_READY.get()
+        }
+
+        pub const CHECKS_LESSON_CARRIED: Text = Text(0x16860983);
+
+        pub fn checks_lesson_carried() -> &'static str {
+            CHECKS_LESSON_CARRIED.get()
+        }
+
         pub const CHECKS_SETUP_JOBS_NOTE: Text = Text(0x7fee1913);
 
         pub fn checks_setup_jobs_note() -> &'static str {
@@ -389,6 +413,12 @@ pub mod words {
             CHECKS_SETUP_JOB_WHY_DEPENDENCY_POLICY.get()
         }
 
+        pub const CHECKS_SETUP_JOB_WHY_FILE_SIZE_LIMIT: Text = Text(0x6ed758fb);
+
+        pub fn checks_setup_job_why_file_size_limit() -> &'static str {
+            CHECKS_SETUP_JOB_WHY_FILE_SIZE_LIMIT.get()
+        }
+
         pub const CHECKS_SETUP_JOB_WHY_FORMAT: Text = Text(0x2e723110);
 
         pub fn checks_setup_job_why_format() -> &'static str {
@@ -473,6 +503,12 @@ pub mod words {
             CHECKS_SETUP_JOB_WHY_STRICT_CONCURRENCY.get()
         }
 
+        pub const CHECKS_SETUP_JOB_WHY_TEST_TIME_LIMIT: Text = Text(0xd1dc03e1);
+
+        pub fn checks_setup_job_why_test_time_limit() -> &'static str {
+            CHECKS_SETUP_JOB_WHY_TEST_TIME_LIMIT.get()
+        }
+
         pub const CHECKS_SETUP_JOB_WHY_TOOLCHAIN_PIN: Text = Text(0x25fc351c);
 
         pub fn checks_setup_job_why_toolchain_pin() -> &'static str {
@@ -536,6 +572,11 @@ pub(super) const MODULE: Module = Module {
         ("consent-checks-rule-on", Body::Parts(&[Part::Lit("Turn the rule "), Part::Str(0), Part::Lit(" on for "), Part::Str(1), Part::Lit(".")])),
         ("consent-checks-rule-off", Body::Parts(&[Part::Lit("Turn the rule "), Part::Str(0), Part::Lit(" off for "), Part::Str(1), Part::Lit(". Agents then work without it.")])),
         ("consent-checks-rule-adds-bot", Body::Parts(&[Part::Lit("The bot "), Part::Str(0), Part::Lit(" will be added to "), Part::Str(1), Part::Lit(" for this rule.")])),
+        ("consent-checks-lesson-off", Body::Parts(&[Part::Lit("Turn the lesson "), Part::Str(0), Part::Lit(" off for "), Part::Str(1), Part::Lit(". No setup offers it there until the lesson changes.")])),
+        ("consent-checks-lesson-on", Body::Parts(&[Part::Lit("Turn the lesson "), Part::Str(0), Part::Lit(" on again for "), Part::Str(1), Part::Lit(". Setups may offer it then. Nothing starts now.")])),
+        ("consent-checks-lesson-why", Body::Parts(&[Part::Lit("What it is for: "), Part::Str(0)])),
+        ("consent-checks-lesson-ready", Body::Plain("The finished work stays on its branch and isn't offered.")),
+        ("consent-checks-lesson-carried", Body::Plain("The finished work stays on its branch. Another ready upgrade is built on it, so that one's pull request still carries it.")),
         ("consent-checks-setup-jobs-note", Body::Plain("Jobs run one at a time, each on top of the ready ones before it, so one branch holds them all. You are asked before a pull request opens. Nothing is merged.")),
         ("consent-checks-setup-jobs-unread", Body::Plain("The project's files couldn't be read, so this card offers no jobs. Run setup again to see them.")),
         ("consent-checks-setup-part-checks", Body::Plain("Check before done")),
@@ -572,6 +613,7 @@ pub(super) const MODULE: Module = Module {
         ("consent-checks-setup-job-why-ci-gate", Body::Plain("Runs the full check set on pull requests.")),
         ("consent-checks-setup-job-why-dead-code", Body::Plain("It misleads agents.")),
         ("consent-checks-setup-job-why-dependency-policy", Body::Plain("Flags risky packages and licenses.")),
+        ("consent-checks-setup-job-why-file-size-limit", Body::Plain("Keeps files small enough to read; big ones only shrink.")),
         ("consent-checks-setup-job-why-format", Body::Plain("Keeps diffs clean and consistent.")),
         ("consent-checks-setup-job-why-fuzz", Body::Plain("Finds crashes on unexpected inputs.")),
         ("consent-checks-setup-job-why-golden", Body::Plain("Catches unintended output changes.")),
@@ -586,6 +628,7 @@ pub(super) const MODULE: Module = Module {
         ("consent-checks-setup-job-why-rules-evaluated", Body::Plain("Checks whether an agent rule holds.")),
         ("consent-checks-setup-job-why-sanitizers", Body::Plain("Catches memory bugs in C and C++.")),
         ("consent-checks-setup-job-why-strict-concurrency", Body::Plain("Checks Swift data races at compile time.")),
+        ("consent-checks-setup-job-why-test-time-limit", Body::Plain("Ends a hung test instead of waiting on it.")),
         ("consent-checks-setup-job-why-toolchain-pin", Body::Plain("Pins the compiler version CI expects.")),
         ("consent-checks-setup-job-why-types", Body::Plain("Catches type mistakes earlier.")),
         ("consent-checks-setup-job-title-dead-code", Body::Plain("Find unused code")),

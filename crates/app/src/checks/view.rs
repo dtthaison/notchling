@@ -18,6 +18,8 @@ use crate::sheets::agents::Page;
 use crate::sheets::settings_view::SettingsView;
 use crate::sheets::view::Acts;
 
+#[path = "lessons_view.rs"]
+pub mod lessons_view;
 #[path = "rules_view.rs"]
 mod rules_view;
 #[path = "view_setup.rs"]
@@ -29,6 +31,7 @@ pub struct ChecksView {
     sets: SetsModel,
     actions: Option<Arc<Actions>>,
     rules: rules_view::RulesPane,
+    lessons: lessons_view::LessonsPane,
 }
 
 fn approval_dot(approval: Approval) -> Dot {
@@ -103,6 +106,7 @@ impl ChecksView {
             sets: SetsModel::default(),
             actions: Some(actions),
             rules: Default::default(),
+            lessons: Default::default(),
         };
         view.refresh(cx);
         view
@@ -114,6 +118,7 @@ impl ChecksView {
             sets: SetsModel::default(),
             actions: None,
             rules: Default::default(),
+            lessons: Default::default(),
         }
     }
 
@@ -150,6 +155,7 @@ impl ChecksView {
         if self.model.load == Load::Idle {
             self.model.load = Load::Loading;
         }
+        self.lessons.model.age();
         self.ask(wire::scorecards(), cx, |view, reply| match reply {
             Ok(reply) => view.model.set_cards(&reply),
             Err(failure) => view.model.failed(&failure.message),
@@ -364,6 +370,9 @@ impl ChecksView {
                 .await;
             let again = this
                 .update(cx, |view, cx| {
+                    if view.project().as_deref() != Some(&project) {
+                        return false;
+                    }
                     match reply {
                         Ok(reply) => view.model.set_upgrades(&project, &reply),
                         Err(e) => view.model.upgrades_failed(&project, &e.message),
@@ -407,6 +416,9 @@ impl ChecksView {
                 .spawn(async move { actions.send_full(&request) })
                 .await;
             this.update(cx, |view, cx| {
+                if view.project().as_deref() != Some(&project) {
+                    return;
+                }
                 if let Err(e) = sent {
                     view.model.upgrades_failed(&project, &e.message);
                 }
@@ -491,6 +503,7 @@ impl ChecksView {
                 }
                 line = line.child(open.flex_shrink_0());
             }
+            line = line.children(self.not_now_button(row, a, cx));
             if row.startable {
                 let state = if self.model.upgrade_busy || self.actions.is_none() {
                     PartState::Disabled
@@ -538,6 +551,7 @@ impl ChecksView {
                     view.load_upgrades(project.clone(), cx);
                 }
                 view.load_rules(project.clone(), cx);
+                view.load_lessons(project.clone(), cx);
                 view.sets.begin_load(&project);
                 cx.notify();
             })
@@ -836,35 +850,12 @@ impl ChecksView {
         cx.notify();
         self.ask(wire::scan(&project), cx, |view, reply| {
             view.model.scanned(reply.map_err(|f| f.message));
+            view.lessons.model.age();
         });
     }
 
     fn detached(&self) -> bool {
         matches!(&self.model.load, Load::Failed(why) if Some(why.as_str()) == Acting::Detached.message())
-    }
-
-    fn picker(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
-        let mut row = div().flex().flex_wrap().gap(px(6.0));
-        let chosen = self.model.chosen.clone();
-        for (i, project) in self.model.projects().into_iter().enumerate() {
-            let kind = if chosen.as_deref() == Some(project.as_str()) {
-                ButtonKind::Primary
-            } else {
-                ButtonKind::Secondary
-            };
-            let name = project.rsplit('/').next().unwrap_or(&project).to_owned();
-            let target = project.clone();
-            row = row.child(
-                button(("checks-project", i), &name, kind, PartState::Rest, a).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.model.choose(&target);
-                        this.load_sets(cx);
-                        cx.notify();
-                    }),
-                ),
-            );
-        }
-        row
     }
 }
 
@@ -957,6 +948,7 @@ impl Render for ChecksView {
         page = page.child(self.gate_card(&card.project, a, cx));
         page = page.child(self.mistakes_card(&card.project, a));
         page = page.child(self.evals_card(&card.project, a, cx));
+        page = page.children(self.lessons_card(a, cx));
         page = page.child(self.upgrades_card(a, cx));
         if self.model.scanning {
             page = page.child(label(
@@ -982,7 +974,10 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<AnyView> {
         actions: Arc::new(Actions::fixed(Acting::Off)),
         sessions: None,
     };
-    let checks = cx.new(|_| ChecksView::fixed(fixture()).with_sets(sets_fixture()));
+    let checks = cx.new(|cx| {
+        let view = ChecksView::fixed(fixture()).with_sets(sets_fixture());
+        view.with_lessons(name, cx)
+    });
     Some(
         cx.new(|_| {
             SettingsView::new(None, acts)

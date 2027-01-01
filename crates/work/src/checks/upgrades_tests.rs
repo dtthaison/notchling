@@ -38,6 +38,7 @@ fn job_of(id: &str, stack: &str, item: &str) -> Job {
         stack: stack.to_string(),
         item: item.to_string(),
         size: "S".to_string(),
+        rev: 1,
         brief: "Do it in {project}.".to_string(),
         accept: vec!["it passes".to_string()],
     }
@@ -117,6 +118,7 @@ fn schema_check_names_each_fault() {
             job_of("any.later", "any", "fast-loop"),
             Job {
                 size: "XL".to_string(),
+                rev: 0,
                 brief: "no placeholder".to_string(),
                 accept: Vec::new(),
                 ..job_of("go.y", "go", "lint")
@@ -132,6 +134,7 @@ fn schema_check_names_each_fault() {
         "not family.name",
         "no detector finds fast-loop",
         "size XL",
+        "rev starts at 1",
         "names {project}",
         "no acceptance checks",
     ] {
@@ -452,6 +455,68 @@ fn a_commit_that_was_not_read_waits_for_its_judgement() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!((row.state, row.unread), (JobState::Declined, None));
     assert!(store.judged("/p", deny, "b3", filled(), T0 + 5).is_err());
+}
+
+#[test]
+fn a_ready_job_is_put_aside_unless_it_runs_or_its_pull_request_is_open() {
+    let store = Jobs::new(&temp("aside"));
+    let deny = job("rust.cargo-deny").unwrap();
+    let be = |state: JobState, unread: Option<Unread>, pull: Option<u64>| {
+        let put = store.put("p", deny, |row| {
+            row.state = state;
+            row.unread = unread;
+            row.builder = Some(Builder {
+                pull,
+                ..builder("b")
+            });
+            Ok(())
+        });
+        put.unwrap();
+    };
+    let aside = || {
+        let rows = store.put_aside(&["p".to_string()], deny, T0 + 1);
+        rows.map(|mut rows| rows.remove(0))
+    };
+    be(JobState::Running, None, None);
+    assert!(aside().is_err());
+    be(JobState::Failed, Some(Unread { base: None }), None);
+    assert!(aside().is_err());
+    assert!(store.get("p", &deny.id).unwrap().to_judge());
+    be(JobState::Filled, None, Some(7));
+    assert!(aside().is_err());
+    let kept = store.get("p", &deny.id).unwrap();
+    assert_eq!(kept.state, JobState::Filled);
+    be(JobState::Filled, None, None);
+    let row = aside().unwrap();
+    assert_eq!((row.state, row.updated_ms), (JobState::Declined, T0 + 1));
+    assert_eq!(row.builder.unwrap().branch, "b");
+    be(JobState::Landed, None, Some(7));
+    assert_eq!(aside().unwrap().state, JobState::Landed);
+}
+
+#[test]
+fn a_job_is_put_aside_in_every_folder_or_in_none() {
+    let store = Jobs::new(&temp("aside-all"));
+    let deny = job("rust.cargo-deny").unwrap();
+    let be = |project: &str, state: JobState| {
+        let put = store.put(project, deny, |row| {
+            row.state = state;
+            Ok(())
+        });
+        put.unwrap();
+    };
+    let folders = ["a".to_string(), "b".to_string()];
+    let states = || {
+        let state = |project: &String| store.get(project, &deny.id).unwrap().state;
+        folders.each_ref().map(state)
+    };
+    be("a", JobState::Filled);
+    be("b", JobState::Running);
+    assert!(store.put_aside(&folders, deny, T0 + 1).is_err());
+    assert_eq!(states(), [JobState::Filled, JobState::Running]);
+    be("b", JobState::Filled);
+    store.put_aside(&folders, deny, T0 + 1).unwrap();
+    assert_eq!(states(), [JobState::Declined; 2]);
 }
 
 #[test]

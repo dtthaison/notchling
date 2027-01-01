@@ -1,6 +1,6 @@
 {
   "project": "c",
-  "detectorVersion": 2,
+  "detectorVersion": 3,
   "stacks": [
     "c"
   ],
@@ -258,6 +258,12 @@
           "evidence": [],
           "packagesWith": 0,
           "packagesOf": 1
+        },
+        {
+          "item": "test-time-limit",
+          "core": false,
+          "state": "missing",
+          "evidence": []
         },
         {
           "item": "contract",

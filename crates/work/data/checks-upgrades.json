@@ -138,6 +138,12 @@
       "accept": ["the rules file is in the folder"] },
     { "id": "agents.rules-evaluated", "stack": "any", "item": "rules-evaluated", "size": "M",
       "brief": "Add an eval under .notchling/evals/ for {project}'s most important rule: a task, a check that grades it, and the rule under test.",
-      "accept": ["the eval folder is there", "its grading is deterministic"] }
+      "accept": ["the eval folder is there", "its grading is deterministic"] },
+    { "id": "files.size-limit", "stack": "any", "item": "file-size-limit", "size": "M",
+      "brief": "Add a limit on the lines of a source file to {project} (1,000 is a good start): a script in tools/, scripts/, ci/, xtask/ or tests/ that fails when a file goes over it, named in a CI file, check set or git hook. Put today's files over the limit, with their line counts, in file-size-baseline.json, which says it may only shrink: the script fails when a listed file grows, another file goes over, or a count is higher than needed. With no file over the limit, the linter's own limit as an error is enough. Leave out generated files. Don't split files now.",
+      "accept": ["a file over the limit that isn't on the list fails the check", "a listed file that grows fails it", "CI runs the check on pull requests"] },
+    { "id": "tests.time-limit", "stack": "any", "item": "test-time-limit", "size": "S",
+      "brief": "Give every test run in {project} a time limit, so a hung test ends instead of blocking: timeout-minutes on each GitHub job that runs tests, timeout on GitLab, timeoutInMinutes on Azure, max-time on Bitbucket, timeout_in_minutes on Buildkite; on CircleCI, the timeout command before each test command. Add the test runner's own limit per test where it has one (nextest slow-timeout, pytest-timeout, jest testTimeout). Set each to about three times today's slowest run.",
+      "accept": ["every CI job that runs tests has a time limit", "the full set passes within the limits"] }
   ]
 }

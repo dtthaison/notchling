@@ -1,6 +1,6 @@
 {
   "project": "python",
-  "detectorVersion": 2,
+  "detectorVersion": 3,
   "stacks": [
     "python"
   ],
@@ -271,6 +271,12 @@
           "item": "sanitizers",
           "core": false,
           "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "test-time-limit",
+          "core": false,
+          "state": "missing",
           "evidence": []
         },
         {

@@ -1,6 +1,6 @@
 {
   "project": "dart",
-  "detectorVersion": 2,
+  "detectorVersion": 3,
   "stacks": [
     "dart"
   ],
@@ -275,6 +275,12 @@
           "item": "sanitizers",
           "core": false,
           "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "test-time-limit",
+          "core": false,
+          "state": "missing",
           "evidence": []
         },
         {

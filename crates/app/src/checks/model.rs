@@ -73,6 +73,7 @@ pub struct UpgradeRow {
     pub error: Option<String>,
     pub pull: Option<String>,
     pub pullable: bool,
+    pub declinable: bool,
 }
 
 pub fn upgrade_state(state: &str) -> &'static str {
@@ -138,10 +139,17 @@ pub fn upgrade_rows(reply: &Value) -> Vec<UpgradeRow> {
             .and_then(|r| r.get("builder").and_then(|b| b.get("pull")))
             .and_then(Value::as_u64)
     };
-    let pull_text =
-        |job: &str| pull_of(job).map(|n| t::settings::checks_upgrades_pull(&n.to_string()));
+    let pull_text = |state: Option<&str>, job: &str| {
+        let number = pull_of(job)?.to_string();
+        Some(match state {
+            Some("declined") => t::settings::checks_upgrades_pull_stays(&number),
+            _ => t::settings::checks_upgrades_pull(&number),
+        })
+    };
     let pullable =
         |state: Option<&str>, job: &str| state == Some("filled") && pull_of(job).is_none();
+    let declinable =
+        |state: Option<&str>, job: &str| state == Some("filled") && pull_of(job).is_some();
     let title = |item: &str| {
         item_title(item)
             .map(str::to_owned)
@@ -173,8 +181,9 @@ pub fn upgrade_rows(reply: &Value) -> Vec<UpgradeRow> {
             startable: startable(state.as_deref(), carded(id)),
             waiting: waiting(state.as_deref(), carded(id)),
             error: error_of(id),
-            pull: pull_text(id),
+            pull: pull_text(state.as_deref(), id),
             pullable: pullable(state.as_deref(), id),
+            declinable: declinable(state.as_deref(), id),
         });
     }
     for run in &runs {
@@ -194,8 +203,9 @@ pub fn upgrade_rows(reply: &Value) -> Vec<UpgradeRow> {
             startable: false,
             waiting: waiting(state, carded(id)),
             error: error_of(id),
-            pull: pull_text(id),
+            pull: pull_text(state, id),
             pullable: pullable(state, id),
+            declinable: declinable(state, id),
         });
     }
     rows
