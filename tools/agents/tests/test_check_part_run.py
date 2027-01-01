@@ -84,7 +84,7 @@ class PartTests(unittest.TestCase):
         name, only = runner_of(env["NOTCHLING_CHECK_TESTS"])
         self.assertEqual((name, only[0], only[2:]), ("target.'cfg(all())'.runner", "/bin/sh", ["nl-a", "nl_b", "--"]))
         self.assertEqual(env["NOTCHLING_CHECK_SUITES"], "ci try_build")
-        self.assertIn("The tests of 2 crates ran here: nl-a, nl_b. The other tests did not run here.\n", log)
+        self.assertIn("The tests of 2 crates ran here: nl-a, nl_b. The other crates' tests did not run here.\n", log)
 
     def test_a_change_without_a_crate_runs_no_crates_tests(self):
         shell = Scoped(code=0, part=part_of())
@@ -97,7 +97,7 @@ class PartTests(unittest.TestCase):
     def test_a_change_that_touches_every_crate_says_so(self):
         step, log = Parted(self).step(Scoped(code=0, part=part_of("nl-a", wide=True)))
         self.assertTrue(step["part"]["wide"])
-        self.assertIn("The tests of 1 crate ran here: nl-a. The other tests did not run here.\n"
+        self.assertIn("The tests of 1 crate ran here: nl-a. The other crates' tests did not run here.\n"
                       "This change can affect every crate.\n", log)
 
     def test_everything_runs_when_nothing_can_say_what_the_change_touches(self):

@@ -156,11 +156,15 @@ fn neutralize(text: &str) -> String {
         .into_owned()
 }
 
-fn part_line(part: &CheckPart) -> String {
+fn part_line(part: &CheckPart, node: &str) -> String {
     let mut line = match part.crates.len() {
-        0 => t::bots::publish_part_none().to_string(),
-        count => t::bots::publish_part(count),
+        0 => t::bots::publish_part_none(node),
+        count => t::bots::publish_part(count, node),
     };
+    if !part.all && !part.crates.is_empty() {
+        line.push(' ');
+        line.push_str(t::bots::publish_part_others());
+    }
     if part.wide {
         line.push(' ');
         line.push_str(t::bots::publish_part_wide());
@@ -178,7 +182,8 @@ fn first_of(names: &[String]) -> String {
 
 pub fn check_lines(check: &ProofCheck) -> Vec<String> {
     let (excused, again) = (&check.excused, &check.again);
-    let mut lines: Vec<String> = check.part.iter().map(part_line).collect();
+    let part = check.part.iter().map(|part| part_line(part, &check.node));
+    let mut lines: Vec<String> = part.collect();
     if !excused.is_empty() {
         lines.push(t::bots::publish_excused(excused.len(), &first_of(excused)));
     }

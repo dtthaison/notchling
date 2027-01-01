@@ -77,7 +77,7 @@ class BoxTests(Rooms, unittest.TestCase):
 
     def test_it_links_a_program_with_every_set_of_tools_this_mac_has(self):
         (self.room.repo / "one.c").write_text("int main(void) { return 0; }\n")
-        for link in runner.DEVELOPER[1:]:
+        for link in here.DEVELOPER[1:]:
             developer = here.developer_folder(link, (link,))
             if developer is None:
                 continue

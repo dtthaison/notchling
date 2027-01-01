@@ -136,7 +136,7 @@ bots-room-parked-wip = too many items run at once
 # Why an item is parked: no machine can run its checks.
 bots-room-parked-no-machine = no machine can run its checks
 # Why an item is parked: this Mac would run its checks and has too little free disk space.
-bots-room-parked-low-disk = this Mac has less than 30 GB free for its checks
+bots-room-parked-low-disk = this Mac has less than 35 GB free for its checks
 # Why an item is parked: this Mac would run its checks and has too little free memory.
 bots-room-parked-low-memory = this Mac is short of memory for its checks
 # Why an item is parked: its checks ran on this Mac and were stopped twice because they took too long.

@@ -73,7 +73,7 @@ class DiskTests(unittest.TestCase):
 
     def test_little_free_disk_ends_the_check_and_enough_does_not(self):
         folder = self.folder()
-        for free, found in ((15 * GB - 1, runner.DISK_FULL), (15 * GB, None)):
+        for free, found in ((8 * GB - 1, runner.DISK_FULL), (8 * GB, None)):
             self.assertEqual(here.Disk([folder], free=lambda _, free=free: free).look(), found)
 
     def test_a_disk_that_fills_during_a_long_measure_ends_the_check(self):
@@ -144,7 +144,7 @@ class DiskTests(unittest.TestCase):
             seen.append((watch is not None, limits is not None))
             inner = unboxed(argv)
             if inner[0] == runner.GIT:
-                return real([runner.own_git(), *inner[1:]], cwd, env, deadline)
+                return real([here.own_git(), *inner[1:]], cwd, env, deadline)
             return shell(inner, cwd, env, deadline)
 
         with mock.patch.object(runner, "run_process", process):
@@ -224,7 +224,7 @@ class ReasonTests(unittest.TestCase):
                 "--parent", "7", "--box", "b", "--mark", "m", "--short", "s", "--known", "k"]
         with mock.patch.object(here.pwd, "getpwuid", return_value=entry), \
                 mock.patch.object(here.os, "geteuid", return_value=501), \
-                mock.patch.object(runner, "follow"), mock.patch.object(here.signal, "signal"), \
+                mock.patch.object(here, "follow"), mock.patch.object(here.signal, "signal"), \
                 mock.patch.object(here, f"{step}_here", side_effect=error), \
                 mock.patch.object(here, "reachable", return_value=reached), \
                 redirect_stdout(io.StringIO()), redirect_stderr(said):

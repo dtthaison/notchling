@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import pwd
+import resource
 import secrets
 import shutil
 import signal
@@ -14,6 +15,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -22,6 +24,8 @@ import check_runner as runner  # noqa: E402
 from check_runner import DISK_FULL, TOO_BIG, Check, Deadline, Refused, Stopped, git_args  # noqa: E402
 
 XCODE_LINK = "/var/db/xcode_select_link"
+DEVELOPER = ("/var/db/xcode_select_link", "/Library/Developer/CommandLineTools",
+             "/Applications/Xcode.app/Contents/Developer")
 PREFIXES = ("/opt/homebrew", "/usr/local")
 PROGRAMS = ("bin", "Cellar", "opt", "lib")
 DENY_TOOL = "cargo-deny"
@@ -38,6 +42,7 @@ BY_PATH = 1
 TOOLCHAIN = "Toolchains/XcodeDefault.xctoolchain/usr/bin"
 OPENED = ("/dev/fd", "/private/var/select/developer_dir")
 APP_PARTS = ("SharedFrameworks", "Frameworks", "Info.plist")
+GIT_PARTS = ("libexec", "share")
 ROOM_PARTS = ("repo", "target", "home", "cargo", "note")
 CRATES = ":(glob)crates/*/**"
 STAGE_S = 600
@@ -45,11 +50,15 @@ WARM_S = 3600
 WINDOWS = "x86_64-pc-windows-msvc"
 SKIPS = {DENY_TOOL: "NOTCHLING_CHECK_DENY", ADVISORIES: "NOTCHLING_CHECK_ADVISORIES",
          WINDOWS: "NOTCHLING_CHECK_WINDOWS"}
-LEAST_FREE = 15 * 1024**3
+LEAST_FREE = 8 * 1024**3
 MOST_GROWN = 25 * 1024**3
 MEASURE_S = 10
 MEASURE_SHARE = 20
 LOOK_EVERY = 1000
+MOST_FILE_BYTES = 4 * 1024**3
+MOST_OPEN = 4096
+MORE_PROCESSES = 1024
+OF_THIS_USER = 5
 REGISTRY = "index.crates.io"
 WARM_DAMAGED = "warm_damaged"
 NOFOLLOW = 1
@@ -58,7 +67,23 @@ BAKED = b"# env-dep:"
 LEFT_OUT = b"No advisory database from the last 7 days is here, so cargo deny left the advisories out:\n"
 
 
-def developer_folder(link=XCODE_LINK, known=runner.DEVELOPER[1:]):
+def follow(parent, every=1.0, alive=None):
+    alive = alive or (lambda: os.getppid() == parent)
+
+    def watch():
+        while alive():
+            time.sleep(every)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def own_git(folders=DEVELOPER):
+    found = (Path(folder) / "usr/bin/git" for folder in folders)
+    return next((str(git) for git in found if git.is_file()), runner.GIT)
+
+
+def developer_folder(link=XCODE_LINK, known=DEVELOPER[1:]):
     try:
         chosen = os.readlink(link)
     except OSError:
@@ -93,7 +118,7 @@ def tool_path(home, developer):
 class Box:
     def __init__(self, text, home, mark=None, developer=None):
         self.text = text
-        wanted = [*runner.DEVELOPER[1:], *app_reads(developer), home / ".cargo/bin", home / ".rustup",
+        wanted = [*DEVELOPER[1:], *app_reads(developer), home / ".cargo/bin", home / ".rustup",
                   *(f"{prefix}/{part}" for prefix in PREFIXES for part in PROGRAMS)]
         self.reads = [Path(path) for path in wanted if os.path.exists(path)]
         if mark is not None:
@@ -134,6 +159,30 @@ def copy_tree(source, dest):
         if clone(os.fsencode(source), os.fsencode(dest), NOFOLLOW) == 0:
             return
     shutil.copytree(source, dest, symlinks=True)
+
+
+def own_processes():
+    if sys.platform != "darwin":
+        return None
+    listing = ctypes.CDLL(None).proc_listpids
+    listing.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_int]
+    room = (ctypes.c_int * 65536)()
+    found = listing(OF_THIS_USER, os.getuid(), room, ctypes.sizeof(room)) // ctypes.sizeof(ctypes.c_int)
+    return room[:found] if found > 0 else None
+
+
+def limits_for(own):
+    wanted = [(resource.RLIMIT_FSIZE, MOST_FILE_BYTES), (resource.RLIMIT_NOFILE, MOST_OPEN)]
+    if own is not None:
+        wanted.append((resource.RLIMIT_NPROC, len(own) + MORE_PROCESSES))
+
+    def lower():
+        for kind, most in wanted:
+            soft, hard = (most if now == resource.RLIM_INFINITY else min(most, now)
+                          for now in resource.getrlimit(kind))
+            resource.setrlimit(kind, (soft, hard))
+
+    return lower
 
 
 def free_bytes(folder):
@@ -270,7 +319,8 @@ def still_boxed(pids, mark, closed):
 def link_git(programs, developer):
     programs.mkdir()
     if developer:
-        (programs / "git").symlink_to(f"{developer}/usr/bin/git")
+        for part, link in (("bin/git", programs / "git"), *((part, programs.parent / part) for part in GIT_PARTS)):
+            link.symlink_to(f"{developer}/usr/{part}")
     return programs
 
 
@@ -325,7 +375,7 @@ class Here(Check):
 
     def watched(self, argv, cwd, env, deadline):
         return runner.run_process(argv, cwd, env, deadline, watch=self.disk.look,
-                                  limits=runner.limits_for(runner.own_processes()))
+                                  limits=limits_for(own_processes()))
 
     def git_box(self, argv, cwd, env, deadline):
         argv = self.box.fence(argv, [self.scratch], [self.folder / "code.bundle", self.scripts])
@@ -452,7 +502,7 @@ class Here(Check):
 
     def all_ended(self):
         until = time.monotonic() + ENDING_S
-        while still_boxed(runner.own_processes(), self.options.mark, self.options.home):
+        while still_boxed(own_processes(), self.options.mark, self.options.home):
             if time.monotonic() >= until:
                 return False
             time.sleep(0.05)
@@ -460,12 +510,14 @@ class Here(Check):
 
     def on_base(self):
         self.alone = self.all_ended()
-        base = self.own_room(self.manifest["base"])
-        return lambda argv: self.inside(base, argv)
+        return self.in_room(self.own_room(self.manifest["base"]), self.manifest["base"])
 
     def on_change(self):
         self.deadline = time.monotonic() + self.manifest["timeoutS"]
-        return lambda argv: self.inside(self.change, argv)
+        return self.in_room(self.change, self.manifest["sha"])
+
+    def in_room(self, room, revision):
+        return self.afresh(lambda argv: self.inside(room, argv), revision, room.repo, room.home, room.tmp)
 
     def failing(self, wanted):
         found = self.known(wanted)
@@ -485,9 +537,11 @@ class Here(Check):
 
     def known(self, wanted):
         try:
-            folder = runner.open_job(self.options.known)
+            name, folder = self.answer(wanted), runner.open_job(self.options.known)
             try:
-                found = json.loads(runner.read_file(folder, self.answer(wanted)))
+                if not 0 <= time.time() - os.lstat(name, dir_fd=folder).st_mtime < FRESH_S:
+                    return None
+                found = json.loads(runner.read_file(folder, name))
             finally:
                 os.close(folder)
         except (OSError, ValueError, Refused):
@@ -631,7 +685,7 @@ def main(argv=None):
         if os.geteuid() == 0 or pwd.getpwuid(os.geteuid()).pw_name == "notchling-agent":
             raise Refused("runner_error")
         signal.signal(signal.SIGTERM, runner.on_stop)
-        runner.follow(args.parent)
+        follow(args.parent)
         if args.step == "fetch":
             fetch_here(args.job, args.cache, args.home)
         else:
@@ -650,5 +704,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    runner.GIT = runner.own_git()
+    runner.GIT = own_git()
     sys.exit(main())

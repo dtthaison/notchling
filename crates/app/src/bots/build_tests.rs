@@ -206,15 +206,17 @@ fn a_proof_says_which_tests_ran_and_that_a_long_list_goes_on() {
             .collect()
     };
     let lines = under_the_check(json!({"crates": ["a", "b", "c"], "wide": false}), 21);
-    let part = "The tests of 3 crates ran here. The other tests did not run here.";
+    let part = "The tests of 3 crates ran on m1. The other crates' tests did not run there.";
     assert_eq!(lines[0], part);
     assert!(lines[1].starts_with("Also fail without this change: t0, "));
     assert!(lines[1].ends_with(", t19, …"), "{}", lines[1]);
     let lines = under_the_check(json!({"crates": [], "wide": true}), 0);
-    let none = "No crate's tests ran here.";
+    let none = "No crate's tests ran on m1.";
     assert_eq!(lines[0], none);
     let wide = "This change can affect every crate.";
     assert_eq!(lines[1], wide);
+    let lines = under_the_check(json!({"crates": ["a"], "wide": false, "all": true}), 0);
+    assert_eq!(lines[0], "The tests of 1 crate ran on m1.");
     let lines = under_the_check(json!("odd"), 20);
     assert!(lines[0].ends_with(", t19"), "{}", lines[0]);
 }

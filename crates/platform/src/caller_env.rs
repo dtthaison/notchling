@@ -52,10 +52,19 @@ pub fn pass_places(command: &mut Command) -> &mut Command {
 }
 
 fn pass_places_of(command: &mut Command, place: impl Fn(&str) -> Option<OsString>) -> &mut Command {
-    let known = |value: &OsString| DEVELOPER_FOLDERS.iter().any(|folder| value == folder);
+    let known = |value: OsString| {
+        let chosen = value.to_str()?.trim_end_matches('/');
+        let folder = DEVELOPER_FOLDERS.iter().find(|folder| **folder == chosen);
+        folder.map(OsString::from)
+    };
     command.envs(PLACES.iter().filter_map(|name| {
         let value = place(name)?;
-        (*name != DEVELOPER_DIR || known(&value)).then_some((name, value))
+        let value = if *name == DEVELOPER_DIR {
+            known(value)
+        } else {
+            Some(value)
+        };
+        value.map(|value| (name, value))
     }))
 }
 

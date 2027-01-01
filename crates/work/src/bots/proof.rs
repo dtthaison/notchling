@@ -77,6 +77,8 @@ pub struct CheckPart {
     pub crates: Vec<String>,
     #[serde(default)]
     pub wide: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -76,8 +76,13 @@ fn a_cleared_command_gets_the_two_places_that_are_set_and_nothing_else() {
                 own("TMPDIR", "a place"),
             ]
         );
+        let ends = format!("{folder}/");
+        assert_eq!(
+            passed(&[(DEVELOPER_DIR, &ends)]),
+            [own(DEVELOPER_DIR, folder), own("KEPT", "1")]
+        );
     }
-    for other in ["a folder of someone", "", "Applications/Xcode.app"] {
+    for other in ["a folder of someone", "", "/", "Applications/Xcode.app"] {
         let inside = format!("{}/usr", DEVELOPER_FOLDERS[1]);
         for folder in [other, inside.as_str()] {
             assert_eq!(passed(&[(DEVELOPER_DIR, folder)]), [own("KEPT", "1")]);

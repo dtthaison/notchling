@@ -148,6 +148,31 @@ class ScriptTests(unittest.TestCase):
                                   "sys.exit(101)", 1)):
             self.assertEqual(self.told(repo, lines, end)[0], code, (lines, end))
 
+    def test_the_end_names_the_suite_and_the_test_that_failed(self):
+        repo, _ = self.a_repo()
+        tests = {"guard": "test_a.A.test_b (at=1)", "ci": None, "sound": None}
+        body = ("import os, unittest\nclass A(unittest.TestCase):\n    def test_a(self): pass\n"
+                "    def test_b(self):\n        for at in (1, 2):\n            with self.subTest(at=at): self.fail()\n")
+        gone = "import os\nos._exit(7)\n"
+        for name in tests:
+            lanes.write_text(repo / "tools" / name / "tests/__init__.py", "")
+            lanes.write_text(repo / "tools" / name / "tests/test_a.py",
+                             {"guard": body, "ci": body.replace("self.fail()", "pass")}.get(name, gone))
+        for name in ("test-python.sh", "test-temp.sh"):
+            shutil.copy(lanes.ROOT / "tools" / name, repo / "tools" / name)
+        temp = tempfile.mkdtemp(prefix="nls-")
+        self.addCleanup(shutil.rmtree, temp, True)
+        env = self.base_env(NOTCHLING_CHECK_FLUTTER="0", NOTCHLING_CHECK_SUITES=" ".join(tests), NOTCHLING_TEST_TEMP=temp)
+        done = subprocess.run([lanes.BASH, str(lanes.CHECK), "--full"], cwd=repo, env=env, capture_output=True,
+                              text=True, timeout=60, stdin=subprocess.DEVNULL)
+        said, _, end = done.stdout.partition("\nFailed Python tests:\n")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn(" failed (total ", said.splitlines()[-1])
+        lines = end.splitlines()
+        self.assertEqual(len(lines), 2, end)
+        self.assertRegex(lines[0], r"^tools/guard: test_b \(tests\.test_a\.A(\.test_b)?\)$")
+        self.assertEqual(lines[1], "tools/sound")
+
     def test_named_suites_run_alone(self):
         tools = self.tmp / "tree/tools"
         for name in ("guard", "ci"):

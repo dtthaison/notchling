@@ -36,7 +36,7 @@ class AgainTests(Checked):
             step, log = self.check(shell)
             self.assertEqual((step["result"], step["again"], step.get("excused")), ("pass", ["x"], None))
             self.assertEqual(shell.runs, [("change", ["x"])] * tries)
-            self.assertTrue(log.endswith("\nFailed once and passed when run again:\nx\n"), log)
+            self.assertTrue(log.endswith("\nFailed, then passed when run again:\nx\n"), log)
 
     def test_only_what_fails_three_times_is_asked_of_the_base(self):
         shell = Shell(TWO, on_base=("x", "y"), passes={"y": 1})

@@ -179,7 +179,8 @@ def suites_of(files, root="."):
 def check(files, metadata):
     by_name, changed, wide = named([f for f in files if affects_rust(f)], metadata)
     users = {name for name, pkg in by_name.items() if any(d["name"] in changed for d in pkg.get("dependencies", []))}
-    return {"crates": sorted(changed | users), "suites": suites_of(files), "wide": wide}
+    crates = sorted(changed | users)
+    return {"crates": crates, "suites": suites_of(files), "wide": wide, "all": len(crates) == len(by_name)}
 
 
 SYSTEMS = ["macos-latest", "ubuntu-latest", "windows-latest"]

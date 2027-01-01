@@ -354,16 +354,22 @@ fn repro_line(proof: &Value, out: &mut Vec<ProofLine>) {
     });
 }
 
-fn part_lines(part: Option<&Value>, out: &mut Vec<ProofLine>) {
+fn part_lines(part: Option<&Value>, node: &str, out: &mut Vec<ProofLine>) {
     let list = part.and_then(|part| part.get("crates")?.as_array());
     let (Some(part), Some(crates)) = (part, list) else {
         return;
     };
+    let says = |key: &str| part.get(key).and_then(Value::as_bool) == Some(true);
     out.push(muted(match crates.len() {
-        0 => t::bots::publish_part_none().to_string(),
-        count => t::bots::publish_part(count),
+        0 => t::bots::publish_part_none(node),
+        count if says("all") => t::bots::publish_part(count, node),
+        count => format!(
+            "{} {}",
+            t::bots::publish_part(count, node),
+            t::bots::publish_part_others()
+        ),
     }));
-    if part.get("wide").and_then(Value::as_bool) == Some(true) {
+    if says("wide") {
         out.push(muted(t::bots::publish_part_wide().to_string()));
     }
 }
@@ -378,15 +384,16 @@ fn check_lines(proof: &Value, out: &mut Vec<ProofLine>) {
     {
         let result = word_of(check, "result", 12);
         let ms = check.get("ms").and_then(Value::as_i64).unwrap_or(0).max(0);
+        let node = word_of(check, "node", 24);
         out.push(ProofLine {
             text: t::bots::room_proof_check(
                 &word_of(check, "kind", 24),
-                &word_of(check, "node", 24),
+                &node,
                 &crate::chat::format::duration(ms as f64 / 1000.0),
             ),
             ink: result_ink(&result),
         });
-        part_lines(check.get("part"), out);
+        part_lines(check.get("part"), &node, out);
         let named = |key: &str| -> Vec<&str> {
             let all = check.get(key).and_then(Value::as_array).into_iter();
             let mut names: Vec<_> = all.flatten().filter_map(Value::as_str).collect();

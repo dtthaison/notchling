@@ -544,7 +544,7 @@ fn a_full_disk_or_memory_stops_a_check_before_it_starts() {
 }
 
 #[test]
-fn short_means_under_thirty_gigabytes_or_nearly_all_memory_used() {
+fn short_means_under_thirty_five_gigabytes_or_nearly_all_memory_used() {
     use notchling_platform::load::Load;
     let space = |gb: u64| {
         Some(Space {
@@ -559,10 +559,10 @@ fn short_means_under_thirty_gigabytes_or_nearly_all_memory_used() {
             mem_total_mb: 1000,
         })
     };
-    assert_eq!(short_of(space(29), load(100)), Some(Short::Disk));
-    assert_eq!(short_of(space(30), load(100)), None);
-    assert_eq!(short_of(space(30), load(850)), Some(Short::Memory));
-    assert_eq!(short_of(space(30), load(849)), None);
+    assert_eq!(short_of(space(34), load(100)), Some(Short::Disk));
+    assert_eq!(short_of(space(35), load(100)), None);
+    assert_eq!(short_of(space(35), load(850)), Some(Short::Memory));
+    assert_eq!(short_of(space(35), load(849)), None);
     assert_eq!(short_of(None, None), None);
 }
 

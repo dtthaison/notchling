@@ -143,6 +143,7 @@ fn that_ran(crates: &[&str]) -> Option<CheckPart> {
     Some(CheckPart {
         crates: crates.iter().map(|name| name.to_string()).collect(),
         wide: false,
+        all: false,
     })
 }
 

@@ -109,6 +109,7 @@ STEP_TIMES=()
 PASS_COUNT=0
 FAIL_COUNT=0
 ONLY_TESTS=1
+PYTHON_FAILED=""
 SUITE_START="$(date +%s)"
 
 count_passed() {
@@ -120,6 +121,14 @@ count_passed() {
       END { if (passed > 0) print "PASSED: " passed " tests of " name }
     ' "$2"
   fi
+}
+
+failed_python_tests() {
+  awk '
+    /^== tools\/[^ ]+$/ { suite = $2 }
+    /^(FAIL|ERROR): / && !seen[suite, $2, $3]++ { named[suite]++; if (shown++ < 50) print suite ": " $2 " " $3 }
+    /^== tools\/[^ ]+ failed$/ && !named[$2] { print $2 }
+  ' "$1"
 }
 
 record_step() {
@@ -146,6 +155,9 @@ record_step() {
     count_passed "$name" "$log_file"
     if [[ -f "$log_file" ]]; then
       tail -n 40 "$log_file"
+      if [[ "$name" == "test-python" ]]; then
+        PYTHON_FAILED="$(failed_python_tests "$log_file")"
+      fi
     fi
   fi
 }
@@ -579,6 +591,9 @@ while [[ $i -lt ${#STEP_NAMES[@]} ]]; do
   i=$((i + 1))
 done
 echo "$PASS_COUNT passed, $FAIL_COUNT failed (total ${SUITE_ELAPSED}s)"
+if [[ -n "$PYTHON_FAILED" ]]; then
+  printf '\nFailed Python tests:\n%s\n' "$PYTHON_FAILED"
+fi
 
 if [[ $FAIL_COUNT -gt 0 ]]; then
   if [[ $ONLY_TESTS -eq 1 && -n "${NOTCHLING_CHECK_FAILED:-}" ]]; then

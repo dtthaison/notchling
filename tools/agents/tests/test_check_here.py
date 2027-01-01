@@ -211,10 +211,11 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(shell.runs, [(place, names) for place in ("change", "base") for names in both])
 
     def test_a_list_never_helps_when_something_else_failed(self):
-        shell = Shell([("-p a --lib", "old")], on_base=("old",), code=1)
-        step, _, _ = self.check(shell)
-        self.assertEqual(step["result"], "fail")
-        self.assertFalse([c for c in shell.calls if c[:2] == ["cargo", "test"]])
+        for code in (1, 2, -9):
+            shell = Shell([("-p a --lib", "old"), ("-", "guard-lint")], on_base=("old",), code=code)
+            step, _, _ = self.check(shell)
+            self.assertEqual((step["result"], step.get("excused")), ("fail", None))
+            self.assertEqual(len(shell.runs), 4 if code == 1 else 0)
 
     def test_the_failed_tests_run_on_the_base_commit(self):
         heads = []
@@ -457,8 +458,8 @@ class GitTests(unittest.TestCase):
         real = rig.tmp / "tools/usr/bin/git"
         real.parent.mkdir(parents=True)
         real.write_text("")
-        self.assertEqual(runner.own_git([rig.tmp / "none", rig.tmp / "tools"]), str(real))
-        self.assertEqual(runner.own_git([rig.tmp / "none"]), runner.GIT)
+        self.assertEqual(here.own_git([rig.tmp / "none", rig.tmp / "tools"]), str(real))
+        self.assertEqual(here.own_git([rig.tmp / "none"]), runner.GIT)
         self.assertEqual(runner.git_args("status")[0], runner.GIT)
 
     def test_the_developer_folder_is_the_one_the_user_chose_when_it_is_a_known_one(self):
@@ -478,10 +479,10 @@ class GitTests(unittest.TestCase):
 class ParentTests(unittest.TestCase):
     def test_the_whole_group_ends_when_the_daemon_is_gone(self):
         marker = f"notchling-here-{os.getpid()}"
-        code = ("import signal, sys, time, check_runner as r\n"
+        code = ("import signal, sys, time, check_here as h, check_runner as r\n"
                 "signal.signal(signal.SIGTERM, r.on_stop)\n"
                 "soon = time.monotonic() + 1\n"
-                "r.follow(1, every=0.05, alive=lambda: time.monotonic() < soon)\n"
+                "h.follow(1, every=0.05, alive=lambda: time.monotonic() < soon)\n"
                 "try:\n"
                 f"    r.run_process([sys.executable, '-c', 'import time; time.sleep(30)  # {marker}'],"
                 " None, {}, time.monotonic() + 20)\n"
@@ -505,7 +506,7 @@ class MainHereTests(unittest.TestCase):
                 "--parent", "7", "--box", "b", "--mark", "m", "--short", "s", "--known", "k"]
         with mock.patch.object(here.pwd, "getpwuid", return_value=entry), \
                 mock.patch.object(here.os, "geteuid", return_value=uid), \
-                mock.patch.object(runner, "follow") as follow, \
+                mock.patch.object(here, "follow") as follow, \
                 mock.patch.object(here.signal, "signal"), \
                 mock.patch.object(here, "check_here", return_value={"job": "j"}, side_effect=error) as ran, \
                 redirect_stdout(out), redirect_stderr(io.StringIO()):

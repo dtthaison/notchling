@@ -358,12 +358,33 @@ fn a_test_that_passes_when_it_runs_again_passes_the_check_and_is_named() {
     let script = SCRIPT.replace("'-p far --lib' port", "'-p tiny --lib' it");
     r.save("tools/check.sh", &script);
     r.base = fixture_commit(&r.home, &r.repo, Some(&r.base));
-    let body = "let seen = concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/seen\");
-    assert!(std::fs::File::create_new(seen).is_err(), \"the first time\");";
+    let body =
+        "let left = std::path::PathBuf::from(std::env::var(\"HOME\").unwrap()).join(\"left\");
+    std::fs::create_dir(&left).unwrap();
+    std::fs::write(left.join(\"file\"), \"x\").unwrap();
+    let run = |program: &str, word: &str, at: &std::path::Path| {
+        let done = std::process::Command::new(program).arg(word).arg(at).status();
+        assert!(done.unwrap().success());
+    };
+    run(\"/usr/bin/chflags\", \"uchg\", &left.join(\"file\"));
+    run(\"/bin/chmod\", \"0\", &left);
+    let alone = std::env::args().any(|word| word == \"--exact\");
+    assert!(alone, \"not alone\");";
     let (result, excused, log) = r.check(1, body);
     assert_eq!(result, CheckResult::Pass, "{log}");
-    assert!(excused.is_empty() && log.contains("the first time"));
-    assert!(log.ends_with("passed when run again:\nit\n"), "{log}");
+    assert!(excused.is_empty() && log.contains("not alone"));
+    assert!(
+        log.ends_with("\nFailed, then passed when run again:\nit\n"),
+        "{log}"
+    );
+    let body = "let seen = concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/seen\");
+    assert!(std::fs::File::create_new(seen).is_err(), \"no file yet\");";
+    let (result, _, log) = r.check(2, body);
+    assert_eq!(result, CheckResult::Fail, "{log}");
+    assert!(
+        log.ends_with("not known to fail without this change:\nit\n"),
+        "{log}"
+    );
 }
 
 #[test]

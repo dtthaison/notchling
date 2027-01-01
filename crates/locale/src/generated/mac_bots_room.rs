@@ -660,7 +660,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-room-parked-budget", Body::Plain("the budget for the week is used")),
         ("bots-room-parked-wip", Body::Plain("too many items run at once")),
         ("bots-room-parked-no-machine", Body::Plain("no machine can run its checks")),
-        ("bots-room-parked-low-disk", Body::Plain("this Mac has less than 30 GB free for its checks")),
+        ("bots-room-parked-low-disk", Body::Plain("this Mac has less than 35 GB free for its checks")),
         ("bots-room-parked-low-memory", Body::Plain("this Mac is short of memory for its checks")),
         ("bots-room-parked-slow-here", Body::Plain("its checks take too long on this Mac")),
         ("bots-room-parked-leftover", Body::Plain("files of an earlier check on this Mac can't be removed")),

@@ -202,6 +202,13 @@ class CheckTests(unittest.TestCase):
         self.assertGreater(found, 20)
         self.assertEqual(missed, [], "add these to scope.SUITE_READERS")
 
+    def test_the_answer_says_whether_every_crate_is_in_it(self):
+        names, dirs = scope.workspace(metadata())
+        files = [f"{folder}/src/a.rs" for folder in dirs]
+        self.assertEqual(scope.check(files, metadata())["crates"], sorted(names))
+        self.assertTrue(scope.check(files, metadata())["all"])
+        self.assertFalse(scope.check(["Cargo.lock"], metadata())["all"])
+
     def test_the_answer_is_one_line_and_an_empty_change_has_none(self):
         with tempfile.TemporaryDirectory() as tmp:
             meta, files = os.path.join(tmp, "meta.json"), os.path.join(tmp, "files")
@@ -214,7 +221,8 @@ class CheckTests(unittest.TestCase):
                                        files, "--metadata", meta], cwd=ROOT, capture_output=True, text=True, timeout=30)
                 self.assertEqual(done.returncode, code, done.stderr)
                 lines = done.stdout.splitlines()
-                wanted = {"crates": ["notchling-app", "notchling-kit"], "suites": ["ci", "guard"], "wide": True}
+                wanted = {"crates": ["notchling-app", "notchling-kit"], "suites": ["ci", "guard"], "wide": True,
+                          "all": False}
                 self.assertEqual([json.loads(line) for line in lines], [] if code else [wanted])
 
 

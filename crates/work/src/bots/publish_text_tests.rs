@@ -1,6 +1,6 @@
 use super::*;
 
-const OTHERS: &str = "The other tests did not run here.";
+const OTHERS: &str = "The other crates' tests did not run there.";
 
 fn body_of(more: serde_json::Value) -> String {
     let mut check = serde_json::json!({"kind": "full", "node": "this Mac", "result": "pass",
@@ -34,11 +34,11 @@ fn the_pull_request_text_counts_the_excused_tests_and_names_ten_at_most() {
 #[test]
 fn the_pull_request_text_names_the_tests_that_passed_when_run_again() {
     let body = body_of(serde_json::json!({"again": ["net::slow"]}));
-    let one = "1 test failed once and passed when run again: net::slow.";
+    let one = "1 test failed, then passed when run again: net::slow.";
     assert!(body.contains(one), "{body}");
     let most: Vec<String> = (0..1_000).map(|n| format!("t{n:03}")).collect();
     let body = body_of(serde_json::json!({"again": most, "excused": ["net::port"]}));
-    let told = "1,000 tests failed once and passed when run again: t000, ";
+    let told = "1,000 tests failed, then passed when run again: t000, ";
     assert!(body.contains(told) && body.contains("t009, …."), "{body}");
     assert!(body.contains("net::port") && !body.contains("t010"));
     assert!(!body_of(serde_json::json!({})).contains("run again"));
@@ -50,15 +50,22 @@ fn the_pull_request_text_claims_only_the_tests_that_ran() {
         body_of(serde_json::json!({"part": {"crates": crates, "wide": wide}}))
     };
     let body = part(&["a", "b", "c"], false);
-    assert!(body.contains(&format!("The tests of 3 crates ran here. {OTHERS}")));
+    assert!(body.contains(&format!("The tests of 3 crates ran on this Mac. {OTHERS}")));
     let body = part(&["a"], false);
-    assert!(body.contains(&format!("The tests of 1 crate ran here. {OTHERS}")));
+    assert!(body.contains(&format!("The tests of 1 crate ran on this Mac. {OTHERS}")));
     let body = part(&[], false);
-    assert!(body.contains("No crate's tests ran here.") && !body.contains(OTHERS));
+    assert!(body.contains("No crate's tests ran on this Mac.") && !body.contains(OTHERS));
     let body = part(&["a", "b"], true);
     assert!(body.contains(&format!("{OTHERS} This change can affect every crate.")));
     assert!(!body.contains("GitHub"), "{body}");
-    assert!(!body_of(serde_json::json!({})).contains("ran here"));
+    assert!(!body_of(serde_json::json!({})).contains("ran on"));
+
+    let every = serde_json::json!({"crates": ["a", "b"], "wide": true, "all": true});
+    let body = body_of(serde_json::json!({"part": every, "node": "m1"}));
+    let told = "The tests of 2 crates ran on m1. This change can affect every crate.";
+    assert!(body.contains(told) && !body.contains(OTHERS), "{body}");
+    let some = body_of(serde_json::json!({"part": {"crates": ["a"], "all": false}}));
+    assert!(!some.contains("\"all\""), "{some}");
 }
 
 #[test]
@@ -67,7 +74,7 @@ fn a_proof_with_four_hundred_long_crate_names_still_fits() {
         .map(|n| format!("c{n:03}{}", "x".repeat(60)))
         .collect();
     let body = body_of(serde_json::json!({"part": {"crates": crates, "wide": true}}));
-    assert!(body.contains("The tests of 400 crates ran here"));
+    assert!(body.contains("The tests of 400 crates ran on this Mac"));
 }
 
 fn push_of(rig: &Rig, index: u32, sha: &'static str) {

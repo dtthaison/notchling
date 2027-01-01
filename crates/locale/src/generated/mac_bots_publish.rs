@@ -13,14 +13,18 @@ pub mod words {
             PUBLISH_PROOF.get()
         }
 
-        pub fn publish_part(count: impl Into<Num>) -> String {
-            crate::format(Text(0x49f0ede5), &[Arg::Num(count.into())])
+        pub fn publish_part(count: impl Into<Num>, node: &str) -> String {
+            crate::format(Text(0x49f0ede5), &[Arg::Num(count.into()), Arg::Str(node)])
         }
 
-        pub const PUBLISH_PART_NONE: Text = Text(0xc66e713a);
+        pub fn publish_part_none(node: &str) -> String {
+            crate::format(Text(0xc66e713a), &[Arg::Str(node)])
+        }
 
-        pub fn publish_part_none() -> &'static str {
-            PUBLISH_PART_NONE.get()
+        pub const PUBLISH_PART_OTHERS: Text = Text(0x7cec1bab);
+
+        pub fn publish_part_others() -> &'static str {
+            PUBLISH_PART_OTHERS.get()
         }
 
         pub const PUBLISH_PART_WIDE: Text = Text(0x5a41f857);
@@ -90,11 +94,12 @@ pub mod words {
 pub(super) const MODULE: Module = Module {
     words: &[
         ("bots-publish-proof", Body::Plain("## Proof")),
-        ("bots-publish-part", Body::Plural(0, &[(Cat::One, &[Part::Lit("The tests of 1 crate ran here. The other tests did not run here.")]), (Cat::Other, &[Part::Lit("The tests of "), Part::Int(0), Part::Lit(" crates ran here. The other tests did not run here.")])])),
-        ("bots-publish-part-none", Body::Plain("No crate's tests ran here.")),
+        ("bots-publish-part", Body::Plural(0, &[(Cat::One, &[Part::Lit("The tests of 1 crate ran on "), Part::Str(1), Part::Lit(".")]), (Cat::Other, &[Part::Lit("The tests of "), Part::Int(0), Part::Lit(" crates ran on "), Part::Str(1), Part::Lit(".")])])),
+        ("bots-publish-part-none", Body::Parts(&[Part::Lit("No crate's tests ran on "), Part::Str(0), Part::Lit(".")])),
+        ("bots-publish-part-others", Body::Plain("The other crates' tests did not run there.")),
         ("bots-publish-part-wide", Body::Plain("This change can affect every crate.")),
         ("bots-publish-excused", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 test also fails without this change, so it did not count: "), Part::Str(1), Part::Lit(".")]), (Cat::Other, &[Part::Int(0), Part::Lit(" tests also fail without this change, so they did not count: "), Part::Str(1), Part::Lit(".")])])),
-        ("bots-publish-again", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 test failed once and passed when run again: "), Part::Str(1), Part::Lit(".")]), (Cat::Other, &[Part::Int(0), Part::Lit(" tests failed once and passed when run again: "), Part::Str(1), Part::Lit(".")])])),
+        ("bots-publish-again", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 test failed, then passed when run again: "), Part::Str(1), Part::Lit(".")]), (Cat::Other, &[Part::Int(0), Part::Lit(" tests failed, then passed when run again: "), Part::Str(1), Part::Lit(".")])])),
         ("bots-publish-summary", Body::Plain("## Writer summary")),
         ("bots-publish-issue", Body::Plain("Review this proposal")),
         ("bots-publish-error", Body::Plain("The publisher could not finish this action.")),

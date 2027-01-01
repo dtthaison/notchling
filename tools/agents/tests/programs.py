@@ -4,11 +4,12 @@ import json
 import subprocess
 from pathlib import Path
 
+import check_here as here
 import check_runner as runner
 
 
 def head_of(cwd):
-    return subprocess.run([runner.own_git(), "-C", str(cwd), "rev-parse", "HEAD"], capture_output=True, text=True,
+    return subprocess.run([here.own_git(), "-C", str(cwd), "rev-parse", "HEAD"], capture_output=True, text=True,
                           timeout=10, check=True).stdout.strip()
 
 
@@ -35,7 +36,8 @@ def program(name="unittests src/lib.rs", failed=(), crate=None, told=None, ended
 def told(failed, crates=()):
     groups = {}
     for target, name in failed:
-        groups.setdefault(target, []).append(name)
+        if target != "-":
+            groups.setdefault(target, []).append(name)
     lines = []
     for target, names in groups.items():
         words = target.split()

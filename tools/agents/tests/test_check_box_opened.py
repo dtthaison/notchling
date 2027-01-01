@@ -172,15 +172,38 @@ class XcodeTests(Rooms, unittest.TestCase):
         self.assertIn("git version", done.stdout)
         self.assertIn("not permitted", self.denied(["/bin/ls", "/private/var/select/."], box=box))
 
+    def with_git(self, developer, name="scripts"):
+        scripts = self.tmp / name
+        scripts.mkdir()
+        programs = here.link_git(scripts / "bin", developer)
+        box = here.Box(RULES.read_text(encoding="utf-8"), self.home, developer=developer)
+        box.reads.append(scripts)
+        return box, programs
+
+    def test_a_linked_git_reaches_the_web_and_merges_two_branches_at_once(self):
+        developers = [here.developer_folder(link, (link,)) for link in here.DEVELOPER[1:]]
+        who = {f"GIT_{role}_{part}": "t" for role in ("AUTHOR", "COMMITTER") for part in ("NAME", "EMAIL")}
+        steps = ["test -x \"$(git --exec-path)/git-remote-https\"", "git init -q -b main .",
+                 "git commit -q --allow-empty -m first",
+                 "for side in one two; do git checkout -q -b $side main; echo $side > $side; git add $side; "
+                 "git commit -q -m $side; done",
+                 "git checkout -q main", "echo main > main", "git add main", "git commit -q -m main",
+                 "env -i PATH=\"$PATH\" HOME=\"$HOME\" git -c user.name=t -c user.email=t@example.com merge -q one two > said",
+                 "git log -1 --format=%P | wc -w", "rm said", "ls"]
+        for at, developer in enumerate(filter(None, developers)):
+            with self.subTest(developer):
+                name = f"scripts-{at}"
+                box, programs = self.with_git(developer, name)
+                done = self.run_in(["/bin/sh", "-ec", "\n".join(steps)], self.made_room(f"room-{name}"), box=box,
+                                   PATH=f"{programs}:/usr/bin:/bin", GIT_CONFIG_NOSYSTEM="1", **who)
+                self.assertEqual((done.returncode, done.stdout.split()), (0, ["3", "main", "one", "two"]), done.stderr)
+                self.assertEqual(done.stderr, "")
+
     def test_a_linked_git_finds_its_own_parts_and_starts_no_other_program(self):
         developer = here.developer_folder()
         if developer is None:
             self.skipTest("no developer tools")
-        programs = self.tmp / "programs"
-        programs.mkdir()
-        (programs / "git").symlink_to(f"{developer}/usr/bin/git")
-        box = here.Box(RULES.read_text(encoding="utf-8"), self.home, developer=developer)
-        box.reads.append(programs)
+        box, programs = self.with_git(developer)
         steps = ["command -v git", "git init -q one", "cd one", "git commit -q --allow-empty -m first", "cd ..",
                  "git clone -q --no-local one two", "git -C two submodule status", "git -C two log --format=%s"]
         who = {f"GIT_{role}_{part}": "t" for role in ("AUTHOR", "COMMITTER") for part in ("NAME", "EMAIL")}

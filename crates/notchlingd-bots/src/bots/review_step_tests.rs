@@ -442,7 +442,7 @@ fn review_step_checks_are_named_by_kind_result_and_node_only() {
     assert_eq!(
         checks_summary(&checks),
         "full pass on m1; 2 tests also fail without this change, so they did not count: \
-         net::port, net::other; 1 test failed once and passed when run again: net::slow; \
+         net::port, net::other; 1 test failed, then passed when run again: net::slow; \
          not on that machine, so not run: cargo-deny"
     );
     checks[0].missing = Vec::new();
@@ -450,9 +450,10 @@ fn review_step_checks_are_named_by_kind_result_and_node_only() {
     checks[0].part = Some(CheckPart {
         crates: vec!["a".into(), "b".into()],
         wide: false,
+        all: false,
     });
     let text = checks_summary(&checks);
-    assert!(text.contains("The tests of 2 crates ran here"), "{text}");
+    assert!(text.contains("The tests of 2 crates ran on m1"), "{text}");
     assert!(text.contains("2,000 tests also fail") && text.contains("t0009, …"));
     assert!(!text.contains("t0010"), "{text}");
 }

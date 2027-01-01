@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 import argparse
 import contextlib
-import ctypes
 import errno
 import hashlib
 import json
 import os
 import pwd
 import re
-import resource
 import select
 import selectors
 import shutil
@@ -17,7 +15,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from collections import Counter
 from dataclasses import dataclass, field
@@ -50,25 +47,31 @@ PROGRAM = re.compile(r" +(Running .+ \(.+\)|Doc-tests .+)")
 COUNTS = re.compile(r"test result: .*?(\d+) failed;")
 END = re.compile(r"test (\S+) \.\.\. (ok|FAILED)")
 FAILED = "FAILED"
-PASSED_AGAIN = "Failed once and passed when run again:"
+PASSED_AGAIN = "Failed, then passed when run again:"
 ON_BASE = "Also fails without this change:"
 ONLY_HERE = "Failed here and is not known to fail without this change:"
-UNCLEAR = "No failed test was excused, because it is not clear how these ended:"
+UNCLEAR = "No failed test was excused and the check can't pass, because it is not clear how these ended:"
 NO_PROGRAM = "The test programs: the log names none"
 NO_LIST = "The failed tests: their list is missing, damaged or too long"
 NOT_STARTED = "No test program of these crates started:"
+NO_TIME = "No time was left to find out whether these fail every time and without this change:"
+OTHERS = "The other crates' tests did not run here."
+EMPTIES = """find "$@" -type d ! -perm -700 -exec chmod u+rwx {} \\; 2>/dev/null
+find "$@" -flags +uchg -exec chflags nouchg {} + 2>/dev/null
+shift
+find "$@" -mindepth 1 -delete
+[ -z "$(find "$@" -mindepth 1 2>&1)" ]"""
 MORE_TRIES = 2
 FEW = 10
 ONLY_TESTS = 3
+ANY_STEP = 1
+LEADER_S = 0.1
+REST_S = 1.0
 NAME = re.compile(r"\w[\w:]*")
 CRATE = re.compile(r"[A-Za-z0-9_][\w-]*")
 MOST_NAMED = 2000
 MOST_NAMED_BYTES = 200_000
 MOST_CRATES = 400
-MOST_FILE_BYTES = 4 * 1024**3
-MOST_OPEN = 4096
-MORE_PROCESSES = 1024
-OF_THIS_USER = 5
 DISK_FULL = "disk_full"
 TOO_BIG = "too_big"
 GREW = b"\nThe check wrote more than 25 GB and was stopped.\n"
@@ -95,8 +98,6 @@ class Refused(Exception):
 
 
 GIT = "/usr/bin/git"
-DEVELOPER = ("/var/db/xcode_select_link", "/Library/Developer/CommandLineTools",
-             "/Applications/Xcode.app/Contents/Developer")
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 BWRAP = "/usr/bin/bwrap"
 SYSTEM = ("/bin", "/usr/bin", "/usr/lib", "/usr/libexec", "/usr/share", "/lib", "/lib64",
@@ -140,17 +141,6 @@ def on_stop(signum, frame):
     raise Stopped()
 
 
-def follow(parent, every=1.0, alive=None):
-    alive = alive or (lambda: os.getppid() == parent)
-
-    def watch():
-        while alive():
-            time.sleep(every)
-        os.kill(os.getpid(), signal.SIGTERM)
-
-    threading.Thread(target=watch, daemon=True).start()
-
-
 @dataclass
 class Process:
     code: int
@@ -164,30 +154,6 @@ class Program:
     failed: list = field(default_factory=list)
     told: object = None
     broken: bool = False
-
-
-def own_processes():
-    if sys.platform != "darwin":
-        return None
-    listing = ctypes.CDLL(None).proc_listpids
-    listing.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_int]
-    room = (ctypes.c_int * 65536)()
-    found = listing(OF_THIS_USER, os.getuid(), room, ctypes.sizeof(room)) // ctypes.sizeof(ctypes.c_int)
-    return room[:found] if found > 0 else None
-
-
-def limits_for(own):
-    wanted = [(resource.RLIMIT_FSIZE, MOST_FILE_BYTES), (resource.RLIMIT_NOFILE, MOST_OPEN)]
-    if own is not None:
-        wanted.append((resource.RLIMIT_NPROC, len(own) + MORE_PROCESSES))
-
-    def lower():
-        for kind, most in wanted:
-            soft, hard = (most if now == resource.RLIM_INFINITY else min(most, now)
-                          for now in resource.getrlimit(kind))
-            resource.setrlimit(kind, (soft, hard))
-
-    return lower
 
 
 def ended(pid, wait):
@@ -230,27 +196,30 @@ def run_process(argv, cwd, env, deadline, max_output=MAX_OUTPUT, watch=None, eve
         argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=limits,
     ) as child:
-        output = bytearray()
-        clipped = False
-        try:
-            with selectors.DefaultSelector() as reader:
-                reader.register(child.stdout, selectors.EVENT_READ)
-                while True:
-                    if not reader.select(look()):
-                        continue
-                    block = os.read(child.stdout.fileno(), 65536)
-                    if not block:
-                        break
-                    keep = max_output - len(output)
-                    output.extend(block[:keep])
-                    clipped |= len(block) > keep
-            while not ended(child.pid, look()):
-                continue
-        except (Deadline, Refused) as error:
-            error.output = bytes(output)
-            raise
-        finally:
-            end_group(child)
+        output, clipped, talks = bytearray(), False, True
+
+        def heard():
+            nonlocal clipped
+            block = os.read(child.stdout.fileno(), 65536)
+            keep = max_output - len(output)
+            output.extend(block[:keep])
+            clipped |= len(block) > keep
+            return bool(block)
+
+        with selectors.DefaultSelector() as reader:
+            reader.register(child.stdout, selectors.EVENT_READ)
+            try:
+                while not ended(child.pid, 0 if talks else look()):
+                    if talks and reader.select(min(look(), LEADER_S)):
+                        talks = heard()
+            except (Deadline, Refused) as error:
+                error.output = bytes(output)
+                raise
+            finally:
+                end_group(child)
+            until = time.monotonic() + REST_S
+            while talks and time.monotonic() < until and reader.select(0):
+                talks = heard()
         if clipped:
             output.extend(b"\n[output truncated]\n")
         return Process(child.returncode, bytes(output))
@@ -271,18 +240,22 @@ def output_of(error):
     return f"{type(error).__name__}: {error}\n".encode("utf-8", "replace")
 
 
-def named_tests(directory, name):
+def named_tests(directory, name, beside=False):
     try:
         lines = read_file(directory, name).decode("utf-8").splitlines()
+    except FileNotFoundError:
+        return {}
     except (OSError, ValueError, Refused):
         return None
     groups = {}
     for target, _, test in (line.partition("\t") for line in lines):
+        if beside and target == "-":
+            continue
         if not TARGET.fullmatch(target) or not NAME.fullmatch(test):
             return None
         groups.setdefault(target, {})[test] = None
     named = [test for tests in groups.values() for test in tests]
-    if not 0 < len(named) <= MOST_NAMED or sum(len(test.encode()) for test in named) > MOST_NAMED_BYTES:
+    if len(named) > MOST_NAMED or sum(len(test.encode()) for test in named) > MOST_NAMED_BYTES:
         return None
     return {target: list(tests) for target, tests in groups.items()}
 
@@ -297,7 +270,7 @@ def part_of(said):
     lists = [found.get(key) for key in ("crates", "suites")]
     good = all(isinstance(names, list) and len(names) <= MOST_CRATES
                and all(isinstance(name, str) and CRATE.fullmatch(name) for name in names) for names in lists)
-    return found if good else None
+    return {**found, "all": found.get("all") is True} if good else None
 
 
 def told(part):
@@ -305,7 +278,7 @@ def told(part):
     said = "No crate's tests ran here."
     if crates:
         count = f"{len(crates)} crate{'s' if len(crates) > 1 else ''}"
-        said = f"The tests of {count} ran here: {', '.join(crates)}. The other tests did not run here."
+        said = f"The tests of {count} ran here: {', '.join(crates)}." + (f" {OTHERS}" if not part.get("all") else "")
     wide = "This change can affect every crate.\n" if part["wide"] else ""
     return f"{said}\n{wide}".encode()
 
@@ -340,7 +313,17 @@ def programs_in(text):
     return found
 
 
+def ends_in(output, names):
+    found = {}
+    for end in map(END.fullmatch, output.decode("utf-8", "replace").partition("\nfailures:\n")[0].splitlines()):
+        if end and end.group(1) in names:
+            found.setdefault(end.group(1), set()).add(end.group(2))
+    return found
+
+
 def uncounted(failed, programs, narrowed):
+    if failed == {} and not programs:
+        return []
     if failed is None or not programs:
         return [NO_LIST if programs else NO_PROGRAM]
     listed = Counter(name for names in failed.values() for name in names)
@@ -358,11 +341,6 @@ def those(wanted, ends, fits):
 
 def names_of(wanted, without):
     return [name for target, names in wanted.items() for name in names if name not in without.get(target, ())]
-
-
-def own_git(folders=DEVELOPER):
-    found = (Path(folder) / "usr/bin/git" for folder in folders)
-    return next((str(git) for git in found if git.is_file()), GIT)
 
 
 def git_args(*args):
@@ -709,7 +687,7 @@ class Check:
         if part is None:
             return
         (self.script.parent / ONLY_FILE).write_text(ONLY, encoding="utf-8")
-        self.part = {name: part[name] for name in ("crates", "wide")}
+        self.part = {name: part[name] for name in ("crates", "wide", *(["all"] if part["all"] else []))}
         self.env[TESTS] = self.only(part["crates"])[1] if part["crates"] else "0"
         self.env[SUITES] = " ".join(part["suites"]) or "0"
 
@@ -722,54 +700,79 @@ class Check:
         return ["/bin/bash", str(self.script), *mode]
 
     def judge(self, kind, outcome, start, missing=()):
-        part = self.part if kind == "full" else None
-        output, clean, named, note = outcome.output, outcome.code == 0, ([], []), b""
-        if outcome.code in (0, ONLY_TESTS):
-            failed, programs = self.noted()
-            absent = sorted(set(part["crates"] if part else ()) - {program.crate for program in programs})
-            if absent:
-                clean, note = False, section(NOT_STARTED, absent)
-            elif not clean:
-                try:
-                    clean, named, note = self.excuse(failed, programs)
-                except Deadline as late:
+        part, code = self.part if kind == "full" else None, outcome.code
+        output, good, named, note = outcome.output, code in (0, ONLY_TESTS), ([], []), b""
+        failed, programs = self.noted(code)
+        absent = sorted(set(part["crates"] if part else ()) - {program.crate for program in programs})
+        if absent:
+            good, note, part = False, section(NOT_STARTED, absent) if good else b"", None
+        elif good or code == ANY_STEP:
+            try:
+                well, named, note = self.excuse(failed, programs, code)
+                good &= well
+            except Deadline as late:
+                if good:
                     late.output = output
                     raise
+                note = section(NO_TIME, names_of(failed, {}))
         head = told(part) if part else b""
-        self.step(kind, "pass" if clean else "fail",
+        self.step(kind, "pass" if good else "fail",
                   head + output[:MAX_OUTPUT - len(head) - len(note)] + note, start)
         again, excused = named
-        facts = {"again": again, "excused": excused if clean else [], "missing": list(missing), "part": part}
+        facts = {"again": again, "excused": excused if good else [], "missing": list(missing), "part": part}
         self.steps[-1].update({name: found for name, found in facts.items() if found})
 
     def notes(self):
         return open_job(self.failed.parent)
 
-    def noted(self):
+    def noted(self, code):
         notes = self.notes()
         try:
-            failed = named_tests(notes, self.failed.name)
-            try:
-                text = read_file(notes, PROGRAMS_FILE).decode("utf-8", "replace")
-            except (OSError, Refused):
-                text = ""
-            return failed, programs_in(text)
+            failed = named_tests(notes, self.failed.name, beside=code == ANY_STEP)
+            text = read_file(notes, PROGRAMS_FILE).decode("utf-8", "replace")
+        except (OSError, Refused):
+            text = ""
         finally:
             os.close(notes)
+        return (failed or None) if code == ONLY_TESTS else failed, programs_in(text)
+
+    def afresh(self, run, revision, repo, *folders):
+        steps = [["/bin/sh", "-c", EMPTIES, "sh", str(repo), *map(str, folders)],
+                 git_args("checkout", "--force", "--detach", revision), git_args("clean", "-ffdx")]
+
+        def clean(argv):
+            for step in steps:
+                done = run(step)
+                if done.code:
+                    return Process(-1, done.output)
+            return run(argv)
+
+        return clean
+
+    def apart(self, revision):
+        home, temp = folders = self.scratch / "home", self.scratch / "tmp"
+
+        def run(argv):
+            for folder in folders:
+                folder.mkdir(exist_ok=True)
+            return self.process(argv, self.repo, {**self.env, "HOME": str(home), "TMPDIR": str(temp)}, self.deadline)
+
+        return self.afresh(run, revision, self.repo, *folders)
 
     def on_base(self):
-        self.checkout(self.manifest["base"])
-        return self.call
+        return self.apart(self.manifest["base"])
 
     def on_change(self):
-        self.checkout(self.manifest["sha"])
-        return self.call
+        return self.apart(self.manifest["sha"])
 
-    def excuse(self, failed, programs):
+    def excuse(self, failed, programs, code):
+        if code == 0 and PROGRAMS.encode() not in self.script.read_bytes():
+            return True, ([], []), b""
         unclear = uncounted(failed, programs, self.part is not None)
         if unclear:
             return False, ([], []), section(UNCLEAR, unclear)
-        run, left = self.on_change(), failed
+        left = failed if code else {}
+        run = self.on_change() if left else None
         for _ in range(MORE_TRIES):
             left = those(left, self.results(run, left), lambda end: end != "ok")
         found = self.failing(left)[0] if left else left
@@ -783,12 +786,9 @@ class Check:
             found = ends[target] = {}
             for some in [[name] for name in names] if len(names) <= FEW else [names]:
                 ran = run(["cargo", "test", "--offline", "--locked", *self.target_words(target), "--", "--exact", *some])
-                said = {}
-                for end in map(END.fullmatch, ran.output.decode("utf-8", "replace").splitlines()):
-                    if end:
-                        said.setdefault(*end.groups())
-                if ran.code == (101 if FAILED in said.values() else 0):
-                    found.update(said)
+                said = ends_in(ran.output, some)
+                if ran.code == (101 if any(FAILED in both for both in said.values()) else 0):
+                    found.update({name: both.pop() for name, both in said.items() if len(both) == 1})
         return ends
 
     def failing(self, wanted):

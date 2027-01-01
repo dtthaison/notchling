@@ -12,16 +12,20 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest import mock
 
+import check_here as here
 import check_runner as runner
 from .programs import Asked
 from .test_check_runner import Fakes, Rig
 
 PLAIN = {"PATH": "/bin:/usr/bin"}
 DETACHES = """import os, sys
+near, far = os.pipe()
 if os.fork():
+    os.read(near, 1)
     os._exit(0)
 os.setsid()
 print('detached', flush=True)
+os.write(far, b'x')
 open(sys.argv[1]).read()
 """
 SHOWS = """import json, resource as r
@@ -106,20 +110,20 @@ class EndTests(unittest.TestCase):
                 runner.end_group(child)
             self.assertEqual(killed.call_args_list, ended)
 
-    def test_a_group_that_is_gone_already_is_still_a_timeout(self):
+    def test_a_program_that_left_the_group_never_keeps_its_leader_waiting(self):
         with tempfile.TemporaryDirectory() as tmp:
             wait = Path(tmp) / "wait"
             os.mkfifo(wait)
             for refusal in (None, PermissionError(errno.EPERM, "not permitted"), ProcessLookupError()):
                 killed = mock.patch.object(runner.os, "killpg", side_effect=refusal) if refusal else nullcontext()
                 try:
-                    with killed, self.assertRaises(runner.Deadline) as late:
-                        runner.run_process([sys.executable, "-c", DETACHES, str(wait)], tmp, dict(os.environ),
-                                           time.monotonic() + 1.0)
+                    with killed:
+                        done = runner.run_process([sys.executable, "-c", DETACHES, str(wait)], tmp, dict(os.environ),
+                                                  time.monotonic() + 20)
                 finally:
                     with open(wait, "w"):
                         pass
-                self.assertEqual(late.exception.output, b"detached\n")
+                self.assertEqual((done.code, done.output), (0, b"detached\n"))
 
     def test_what_the_watch_finds_ends_the_whole_group_and_keeps_the_output(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -154,26 +158,26 @@ class LimitTests(unittest.TestCase):
     def test_the_limits_hold_for_the_program_and_not_for_the_runner(self):
         kinds = (resource.RLIMIT_FSIZE, resource.RLIMIT_NOFILE, resource.RLIMIT_NPROC)
         before = [resource.getrlimit(kind) for kind in kinds]
-        own = runner.own_processes() or range(4096)
+        own = here.own_processes() or range(4096)
         with tempfile.TemporaryDirectory() as tmp:
             done = runner.run_process([sys.executable, "-c", SHOWS], tmp, dict(os.environ), time.monotonic() + 20,
-                                      limits=runner.limits_for(own))
-        wanted = [runner.MOST_FILE_BYTES, runner.MOST_OPEN, len(own) + runner.MORE_PROCESSES]
+                                      limits=here.limits_for(own))
+        wanted = [here.MOST_FILE_BYTES, here.MOST_OPEN, len(own) + here.MORE_PROCESSES]
         most = [hard for _, hard in before]
         self.assertEqual(json.loads(done.output),
                          [min(want, hard) if hard >= 0 else want for want, hard in zip(wanted, most)])
         self.assertEqual(before, [resource.getrlimit(kind) for kind in kinds])
 
     def test_a_file_over_the_limit_is_cut(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(runner, "MOST_FILE_BYTES", 65536):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(here, "MOST_FILE_BYTES", 65536):
             done = runner.run_process(["/bin/sh", "-c", "head -c 200000 /dev/zero > big"], tmp, PLAIN,
-                                      time.monotonic() + 20, limits=runner.limits_for(runner.own_processes()))
+                                      time.monotonic() + 20, limits=here.limits_for(here.own_processes()))
             self.assertNotEqual(done.code, 0)
             self.assertEqual((Path(tmp) / "big").stat().st_size, 65536)
 
     @unittest.skipUnless(sys.platform == "darwin", "the kernel is asked only on macOS")
     def test_the_processes_of_this_user_are_only_listed(self):
-        self.assertIn(os.getpid(), runner.own_processes())
+        self.assertIn(os.getpid(), here.own_processes())
 
 
 if __name__ == "__main__":
