@@ -144,6 +144,7 @@ fn a_notice_is_judged_by_what_it_is() {
         "bot-unreadable:claude:1",
         "bots-channel-paired-o-b-1",
         "checks-nightly:o:1",
+        "checks-setup:c1",
         "cluster-move-1700000000000",
         "delegate-claude:a:1",
         "delivery-train:landed:p:abc:1",

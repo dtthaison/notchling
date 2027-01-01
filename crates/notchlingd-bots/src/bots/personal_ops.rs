@@ -10,6 +10,7 @@ use notchling_work::bots::personal::brain::{Choice, Hold};
 use notchling_work::bots::personal::episodes::Episodes;
 use notchling_work::bots::personal::memory::{Core, MemError, Memory, Source, Written};
 use notchling_work::bots::personal::soul::{ASSISTANT_DEF, ASSISTANT_SOUL};
+use notchling_work::bots::personal::taint::RunMarks;
 use notchling_work::bots::personal::turns::{
     conversation_path, Conversation, NoBrain, Spawner, Turn, TurnError,
 };
@@ -351,6 +352,7 @@ impl PersonalOps {
         let all = personal::list(&self.store, &self.data).map_err(|e| refused(&e))?;
         let mut n = 0;
         for (home, _) in all.bots {
+            let _ = personal::media::given::clear(&home);
             let c = self.conversation(&home)?;
             let c = c.lock().map_err(|_| ApiError::internal("lock"))?;
             n += c
@@ -373,6 +375,7 @@ impl PersonalOps {
             Tier::App => None,
             _ => Some(self.org(caller, &Value::Null)?),
         };
+        let shown = self.reader(caller).is_none();
         let bots: Vec<Value> = all
             .bots
             .iter()
@@ -381,7 +384,7 @@ impl PersonalOps {
                 let mut row = bot_json(h, s);
                 row["working"] = json!(self.working(h));
                 row["place"] = json!(self.place_of(h));
-                if let Some(notes) = self.reach_notes(h) {
+                if let Some(notes) = self.reach_notes(h).filter(|_| shown) {
                     row["reach"] = notes;
                 }
                 row
@@ -494,7 +497,7 @@ impl PersonalOps {
             )?;
             return Ok(shown(self.consent()?, &row));
         }
-        let media = self.said_media(&home, args)?;
+        let (media, shown_marks) = self.said_media(&home, args)?;
         let initiator = text_of(args, "cardId").map(|_| "agent");
         let pooled = {
             let (home, st) =
@@ -512,9 +515,9 @@ impl PersonalOps {
         let def = personal::definition(&home).map_err(|e| refused(&e))?;
         let (model, effort) = pick_of(&def);
         let pins = personal::check_run(&home, &st, &model, &effort).map_err(|e| refused(&e))?;
-        self.memory_of(&home)?
-            .reconcile()
-            .map_err(|e| mem_refused(&e))?;
+        let mut mem = self.memory_of(&home)?;
+        mem.reconcile().map_err(|e| mem_refused(&e))?;
+        let notes = mem.core_notes();
         let conv = self.conversation(&home)?;
         let now = (self.now)();
         let id = format!("t{now}-{}", st.soul_version());
@@ -534,7 +537,8 @@ impl PersonalOps {
                 id
             };
             let last = c.moved_brain(now).map(str::to_string);
-            let picked = self.brain_for(&def, pooled.as_ref(), last.as_deref(), now)?;
+            let private = shown_marks.private || self.is_private(&home, &c, now);
+            let picked = self.brain_for(&def, pooled.as_ref(), last.as_deref(), (private, now))?;
             let t = c
                 .begin_as(&id, text, &pins, now, initiator)
                 .map_err(|e| turn_refused(&e))?;
@@ -552,21 +556,29 @@ impl PersonalOps {
         let placed = self.spawner_for(&home, reach_ops::TURN_LIMIT);
         let spawner = placed.spawner();
         let clock = self.now.clone();
-        let bot = home.bot().to_string();
+        let guard = self.guard_of(&home);
         let job_turn = turn.clone();
         let job_conv = conv.clone();
+        let data = self.data.clone();
         let sink = self.holds.get().cloned();
         let fetched = self.fetched.get().cloned();
         let job = move || {
             let marks = |t: &[Turn]| runner::marks_of(fetched.as_ref(), &home, t);
+            let own = turns::Own {
+                home: &home,
+                guard: &guard,
+                notes: &notes,
+                files: media_ops::turn_files(&data, &home, &job_conv, &job_turn),
+            };
             turns::drive(
                 &job_conv,
                 spawner.as_ref(),
-                (&home, &bot),
+                &own,
                 (&job_turn, &spare),
                 &clock,
                 &marks,
             );
+            drop(own);
             turns::report_hold(&job_conv, &job_turn.id, sink.as_ref());
             placed.done(&home, &job_turn.id, clock());
         };
@@ -578,22 +590,6 @@ impl PersonalOps {
         }
         (self.spawn)(Box::new(job));
         Ok(json!({"turn": turn_json(&turn)}))
-    }
-
-    fn turns(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let (home, _) = self.open(caller, args)?;
-        let conv = self.conversation(&home)?;
-        let c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
-        let limit = args
-            .get("limit")
-            .and_then(Value::as_u64)
-            .unwrap_or(50)
-            .min(500) as usize;
-        let all = c.turns();
-        let from = all.len().saturating_sub(limit);
-        let turns: Vec<Value> = all[from..].iter().map(turn_json).collect();
-        let current = c.current((self.now)()).first().map(|t| t.id.clone());
-        Ok(json!({"turns": turns, "currentFrom": current}))
     }
 
     fn new_chat(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -710,38 +706,13 @@ impl PersonalOps {
         Memory::open(&self.data, home, def.memory).map_err(|e| mem_refused(&e))
     }
 
-    fn memory_get(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let (home, _) = self.open(caller, args)?;
-        let lock = self.lock_of(&home)?;
-        let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
-        let mut mem = self.memory_of(&home)?;
-        self.sweep(&mut mem)?;
-        let foreign = mem.reconcile().map_err(|e| mem_refused(&e))?;
-        let entries: Vec<Value> = mem
-            .store
-            .entries
-            .iter()
-            .map(
-                |e| json!({"id": e.id, "core": e.core, "text": e.text, "from": e.from, "at": e.at}),
-            )
-            .collect();
-        let staged: Vec<Value> = mem
-            .store
-            .staged
-            .iter()
-            .map(
-                |e| json!({"id": e.id, "core": e.core, "text": e.text, "from": e.from, "at": e.at}),
-            )
-            .collect();
-        Ok(json!({"bot": home.bot(), "entries": entries, "staged": staged, "foreign": foreign}))
-    }
-
     fn memory_write(&self, caller: &Caller, args: &Value, owner: bool) -> Result<Value, ApiError> {
         if !owner {
             self.switch.check()?;
         }
         let (home, _) = self.open(caller, args)?;
         let agent = caller.tier != Tier::App;
+        let marks = self.written_with(caller, &home);
         let lock = self.lock_of(&home)?;
         if agent {
             self.consent()?;
@@ -759,7 +730,7 @@ impl PersonalOps {
                 let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
                 let mut mem = self.memory_of(&home)?;
                 self.sweep(&mut mem)?;
-                match self.write_of(&mut mem, args, false)? {
+                match self.write_of(&mut mem, args, (false, marks))? {
                     Written::Staged { entry } => entry,
                     Written::Applied { .. } => return Err(ApiError::internal("not staged")),
                 }
@@ -796,7 +767,7 @@ impl PersonalOps {
             (true, Some(entry)) => mem
                 .approve(entry, (self.now)())
                 .map_err(|e| mem_refused(&e))?,
-            _ => self.write_of(&mut mem, args, owner)?,
+            _ => self.write_of(&mut mem, args, (owner, marks))?,
         };
         Ok(match written {
             Written::Applied {
@@ -810,7 +781,12 @@ impl PersonalOps {
         })
     }
 
-    fn write_of(&self, mem: &mut Memory, args: &Value, owner: bool) -> Result<Written, ApiError> {
+    fn write_of(
+        &self,
+        mem: &mut Memory,
+        args: &Value,
+        (owner, marks): (bool, Vec<String>),
+    ) -> Result<Written, ApiError> {
         let text = text_of(args, "text").ok_or_else(|| bad(MEMORY_USAGE))?;
         let core = match text_of(args, "core").unwrap_or("memory") {
             "user" => Core::User,
@@ -822,8 +798,18 @@ impl PersonalOps {
             .and_then(Value::as_bool)
             .unwrap_or(false);
         let from = if owner { Source::Owner } else { Source::Bot };
-        mem.write(core, text, from, tainted || !owner, (self.now)())
-            .map_err(|e| mem_refused(&e))
+        let written = mem
+            .write(core, text, from, tainted || !owner, (self.now)())
+            .map_err(|e| mem_refused(&e))?;
+        if let Written::Staged { entry } = &written {
+            let told = RunMarks {
+                private: false,
+                tainted,
+            };
+            let marks = RunMarks::from_marks(&marks).and(told).marks();
+            mem.mark_staged(entry, marks).map_err(|e| mem_refused(&e))?;
+        }
+        Ok(written)
     }
 
     fn memory_undo(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -923,7 +909,7 @@ impl OpGroup for PersonalOps {
         Ok(if caller.tier == Tier::App {
             out
         } else {
-            more::masked(out)
+            self.text_given(caller, more::masked(out))?
         })
     }
 }
@@ -967,6 +953,8 @@ impl Cited for PersonalOps {
 mod actions_ops;
 #[path = "personal_channels.rs"]
 pub mod channels_ops;
+#[path = "personal_given.rs"]
+mod given_ops;
 #[path = "personal_media.rs"]
 mod media_ops;
 pub(crate) use media_ops::with_media_lock;

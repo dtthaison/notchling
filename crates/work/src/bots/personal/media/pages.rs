@@ -25,6 +25,8 @@ pub struct PageRow {
     pub source_output: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub published: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marks: Option<Vec<String>>,
 }
 
 pub struct Labels {
@@ -215,6 +217,7 @@ pub struct MakePage<'a> {
     pub media: &'a [String],
     pub source_output: Option<&'a str>,
     pub now: i64,
+    pub marks: Vec<String>,
 }
 
 impl Pages {
@@ -322,6 +325,7 @@ impl Pages {
             media: req.media.to_vec(),
             source_output: req.source_output.map(str::to_string),
             published: None,
+            marks: Some(req.marks),
         };
         self.rows.push(row.clone());
         self.save()?;

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub use super::patterns::{registrable, shared_provider, suggest_pattern, SHARED_PROVIDERS};
+use super::taint::RunMarks;
 
 pub const SHADOW_DAYS: i64 = 7;
 pub const DAY_MS: i64 = 86_400_000;
@@ -384,6 +385,15 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
+impl Action {
+    pub fn marks(&self) -> RunMarks {
+        RunMarks {
+            private: self.private,
+            tainted: self.tainted,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Grant {
@@ -395,6 +405,8 @@ pub struct Grant {
     pub at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marks: Option<Vec<String>>,
 }
 
 impl Grant {
@@ -548,6 +560,7 @@ pub fn new_grant(
         until,
         at: now,
         chat: chat.map(str::to_string),
+        marks: None,
     })
 }
 

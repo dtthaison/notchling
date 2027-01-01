@@ -352,12 +352,20 @@ impl ChecksOps {
             .collect())
     }
 
+    fn with_setups(&self, mut reply: Value, project: Option<&str>) -> Value {
+        let setups = self.setups(project).unwrap_or_default();
+        if !setups.is_empty() {
+            reply["setups"] = setups.iter().map(|setup| setup.json()).collect();
+        }
+        reply
+    }
+
     pub(crate) fn upgrades_list(&self, args: &Value) -> Result<Value, ApiError> {
         let store = self.upgrade_jobs()?;
         let Some(root) = project_path(args)? else {
             let runs: Vec<Value> = store.rows(None).iter().map(row_json).collect();
             let waiting = self.waiting_rows(store, None)?;
-            return Ok(json!({"runs": runs, "waiting": waiting}));
+            return Ok(self.with_setups(json!({"runs": runs, "waiting": waiting}), None));
         };
         let project = root.display().to_string();
         let _ = store.expire_asked((self.clock)());
@@ -373,7 +381,8 @@ impl ChecksOps {
             .collect();
         let runs: Vec<Value> = store.rows(Some(&project)).iter().map(row_json).collect();
         let waiting = self.waiting_rows(store, Some(&project))?;
-        Ok(json!({"project": project, "jobs": fit, "runs": runs, "waiting": waiting}))
+        let reply = json!({"project": project, "jobs": fit, "runs": runs, "waiting": waiting});
+        Ok(self.with_setups(reply, Some(&project)))
     }
 
     pub(crate) fn upgrades_start(&self, args: &Value) -> Result<Value, ApiError> {
@@ -436,13 +445,16 @@ impl ChecksOps {
     }
 
     pub(crate) fn decline_job(&self, root: &str, job: &'static Job) -> Result<Row, ApiError> {
-        if let Some(queue) = &self.upgrades.setup_queue {
-            queue.remove(root, &job.id).map_err(ApiError::internal)?;
+        let waited = match &self.upgrades.setup_queue {
+            Some(queue) => queue.take(root, &job.id).map_err(ApiError::internal)?,
+            None => None,
+        };
+        let declined = self.upgrade_jobs()?.decline(root, job, (self.clock)());
+        if let Some(waited) = &waited {
+            self.claim_for_setup(waited);
         }
-        let row = self
-            .upgrade_jobs()?
-            .decline(root, job, (self.clock)())
-            .map_err(ApiError::bad_request)?;
+        let row = declined.map_err(ApiError::bad_request)?;
+        self.note_job_setup(root, &job.id);
         let trees = self
             .mistakes
             .launcher
@@ -637,6 +649,9 @@ impl ChecksOps {
                 }
                 (_, NotStarted::Refused(why)) => NoStart::Never(ApiError::bad_request(why)),
             })?;
+        if let Some(queued) = queued {
+            self.claim_for_setup(queued);
+        }
         let mut args = delegate_args_for(&pick, &folder, &saved, judge::reason_for(job));
         args.push("--json".to_string());
         let clock = self.clock.clone();

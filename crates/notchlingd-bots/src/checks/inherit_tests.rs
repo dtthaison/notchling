@@ -7,7 +7,7 @@ use crate::consent_testkit::{agent_caller, app_caller, consent};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
-use notchling_engine::consent::CHECKS_APPROVE;
+use notchling_engine::consent::{CHECKS_APPROVE, CHECKS_SETUP};
 use notchling_engine::inbox::State;
 use notchling_events::MemorySink;
 use notchling_local_api::ops;
@@ -131,7 +131,8 @@ impl Rig {
             .open_rows()
             .unwrap_or_default()
             .into_iter()
-            .filter(|r| r.kind == CHECKS_APPROVE && r.state.open())
+            .filter(|r| r.kind == CHECKS_APPROVE || r.kind == CHECKS_SETUP)
+            .filter(|r| r.state.open())
             .filter(|r| r.change["project"] == json!(project))
             .count()
     }

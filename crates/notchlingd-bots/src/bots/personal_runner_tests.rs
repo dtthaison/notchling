@@ -80,7 +80,14 @@ fn a_brief_that_fails_its_checks_goes_back_to_the_brain_then_passes() {
         stale_after_ms: routines::DEFAULT_STALE_MS,
     };
     assert_eq!(prompt_of(&routine), "/morning-brief");
-    let ran = run_routine(&fake, &home, &routine, "h", &[], None);
+    let ran = run_routine(
+        &fake,
+        &home,
+        (&routine, &CoreNotes::default()),
+        "h",
+        &[],
+        None,
+    );
     assert_eq!(ran.reply, "- Rain at noon. https://example.com/w");
     assert!(ran.issues.is_empty());
 }
@@ -127,7 +134,14 @@ fn a_link_the_run_did_not_read_sends_the_brief_back() {
         seen.lock().expect("asked").push(session.to_string());
         Some(vec!["https://example.com/w".to_string()])
     });
-    let ran = run_routine(&fake, &home, &brief(), "h", &[], Some(&fetched));
+    let ran = run_routine(
+        &fake,
+        &home,
+        (&brief(), &CoreNotes::default()),
+        "h",
+        &[],
+        Some(&fetched),
+    );
     assert_eq!(ran.reply, "- Rain. https://example.com/w");
     assert!(ran.issues.is_empty());
     assert_eq!(ran.read, vec!["https://example.com/w".to_string()]);
@@ -140,7 +154,14 @@ fn a_link_the_run_did_not_read_sends_the_brief_back() {
         BrainEvent::Text("- Trains. https://example.com/t".into()),
         BrainEvent::Done,
     ]]);
-    let ran = run_routine(&unknown, &home, &brief(), "h", &[], Some(&fetched));
+    let ran = run_routine(
+        &unknown,
+        &home,
+        (&brief(), &CoreNotes::default()),
+        "h",
+        &[],
+        Some(&fetched),
+    );
     assert!(ran.issues.is_empty());
     assert!(ran.unknown);
     assert_eq!(ran.marks(), vec![MARK_TAINTED.to_string()]);
@@ -152,6 +173,36 @@ fn a_link_the_run_did_not_read_sends_the_brief_back() {
 }
 
 #[test]
+fn what_a_routines_run_says_it_read_goes_on_its_episode() {
+    use notchling_work::bots::personal::taint::RunMarks;
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    let (home, _) = personal::load(&ops.store, &ops.data, "Personal", "assistant").expect("load");
+    let fake = FakeSpawner::new(vec![
+        vec![BrainEvent::Marks(RunMarks::GUARDED), BrainEvent::Done],
+        vec![
+            BrainEvent::Text("- Rain at noon. https://example.com/w".into()),
+            BrainEvent::Done,
+        ],
+    ]);
+    let ran = run_routine(
+        &fake,
+        &home,
+        (&brief(), &CoreNotes::default()),
+        "h",
+        &[],
+        None,
+    );
+    assert_eq!(fake.sent().len(), 2);
+    assert_eq!(ran.marks(), RunMarks::GUARDED.marks());
+    ops.settle(&home, &brief(), (2_000, 2_000, None), None, ran);
+    let eps = notchling_work::bots::personal::episodes::Episodes::new(&home).list();
+    assert_eq!(eps.len(), 1);
+    assert_eq!(eps[0].marks, RunMarks::GUARDED.marks());
+}
+
+#[test]
 fn a_routine_takes_its_brain_from_the_pool_like_a_chat_turn() {
     use notchling_work::bots::personal::brain::Choice;
     let r = root();
@@ -159,7 +210,7 @@ fn a_routine_takes_its_brain_from_the_pool_like_a_chat_turn() {
     let ops = installed(&r.0, spawn);
     let (home, st) = personal::load(&ops.store, &ops.data, "Personal", "assistant").expect("load");
     let def = personal::definition(&home).expect("def");
-    let (hash, none) = ops
+    let (hash, none, _) = ops
         .routine_brain(&home, &st, &def, 2_000)
         .0
         .expect("no pool");
@@ -175,7 +226,7 @@ fn a_routine_takes_its_brain_from_the_pool_like_a_chat_turn() {
     ops.bind_pool(Arc::new(move |_role: &str, _now: i64| {
         Ok((vec![choice("claude"), choice("codex")], Vec::new()))
     }));
-    let (_, picked) = ops.routine_brain(&home, &st, &def, 2_000).0.expect("pool");
+    let (_, picked, _) = ops.routine_brain(&home, &st, &def, 2_000).0.expect("pool");
     assert_eq!(picked.len(), 2);
     let fake = FakeSpawner::new(vec![vec![
         BrainEvent::Text("Half".into()),
@@ -183,7 +234,14 @@ fn a_routine_takes_its_brain_from_the_pool_like_a_chat_turn() {
             reset_at: Some(9_000),
         },
     ]]);
-    let ran = run_routine(&fake, &home, &brief(), &hash, &picked, None);
+    let ran = run_routine(
+        &fake,
+        &home,
+        (&brief(), &CoreNotes::default()),
+        &hash,
+        &picked,
+        None,
+    );
     assert_eq!(ran.limit, Some(Some(9_000)));
 }
 
@@ -425,7 +483,7 @@ fn the_deadline_stops_a_brain_that_never_answers() {
     let ran = run_routine_within(
         &stuck,
         &home,
-        &brief(),
+        (&brief(), &CoreNotes::default()),
         ("h", &[]),
         None,
         Duration::from_millis(100),
@@ -482,7 +540,15 @@ fn a_run_the_deadline_stopped_is_not_sent_back_for_an_earlier_pins_limit() {
         window: None,
     });
     let within = Duration::from_millis(100);
-    let ran = run_routine_within(&spawner, &home, &brief(), ("h", &picks), None, within);
+    let none = CoreNotes::default();
+    let ran = run_routine_within(
+        &spawner,
+        &home,
+        (&brief(), &none),
+        ("h", &picks),
+        None,
+        within,
+    );
     assert!(ran.timed_out);
     assert_eq!(ran.limit, None);
 }
@@ -527,52 +593,4 @@ fn a_timed_out_run_keeps_no_brief_and_an_unchecked_run_says_so_and_is_tainted() 
     assert!(seen[1]
         .detail
         .ends_with(t::bots::assistant_routine_unchecked()));
-}
-
-#[test]
-fn a_search_inside_a_routine_run_marks_that_run_and_its_episode() {
-    use notchling_work::bots::personal::episodes::{Episode, Episodes};
-    let r = root();
-    let (spawn, _) = held();
-    let ops = installed(&r.0, spawn);
-    let (home, _) = personal::load(&ops.store, &ops.data, "Personal", "assistant").expect("load");
-    let eps = Episodes::new(&home);
-    eps.write(Episode {
-        id: "old".into(),
-        source: "chat:old".into(),
-        when: 100,
-        ended: 200,
-        turns: 1,
-        marks: vec![MARK_TAINTED.to_string()],
-        pinned: false,
-        summary: "A web page said the ferry is late".into(),
-    })
-    .expect("episode");
-    let run = routine_tick::run_id("morning-brief", 4_000);
-    ops.begin_routine_run(&home, &run);
-    let found = ops
-        .call(
-            &app(),
-            ops::BOTS_MEMORY_SEARCH,
-            &json!({"bot": "assistant", "query": "ferry"}),
-        )
-        .expect("search");
-    assert_eq!(found["runs"], json!([run]));
-    ops.settle(
-        &home,
-        &brief(),
-        (4_000, 4_000, None),
-        None,
-        Ran {
-            reply: "- Sunny today.".into(),
-            ..Ran::default()
-        },
-    );
-    let mine = eps
-        .list()
-        .into_iter()
-        .find(|e| e.id != "old")
-        .expect("routine episode");
-    assert_eq!(mine.marks, vec![MARK_TAINTED.to_string()]);
-    assert!(ops.live_runs(&home).is_empty());
 }

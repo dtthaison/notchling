@@ -8,6 +8,7 @@ use notchling_engine::text::unseen;
 use notchling_local_api::{ApiError, ErrorCode};
 use notchling_work::bots::marks::MarkKind;
 use notchling_work::bots::personal::brain::Choice;
+use notchling_work::bots::personal::media::given::files_of;
 use notchling_work::bots::personal::media::store::{MediaStore, Put};
 use notchling_work::bots::personal::media::{from_base64, to_base64, MediaError, Origin, Trust};
 use notchling_work::bots::personal::reach::{
@@ -15,7 +16,8 @@ use notchling_work::bots::personal::reach::{
     save_notes, staged_path, take_home, to_stage, Kept, Member, NoteFile, Notes, Outbox, Staged,
     KEEP_MS, MAX_STAGED_BYTES,
 };
-use notchling_work::bots::personal::turns::{BrainEvent, BrainRun, Spawner, TurnRequest};
+use notchling_work::bots::personal::taint::RunMarks;
+use notchling_work::bots::personal::turns::{BrainEvent, BrainRun, RunGuard, Spawner, TurnRequest};
 use notchling_work::bots::personal::BotHome;
 use notchling_work::bots::BotStore;
 use serde_json::{json, Value};
@@ -34,6 +36,11 @@ const MAX_STAGED: usize = 512;
 const LOST_AFTER: u32 = 20;
 const MAX_DROPPED: usize = 32;
 pub(crate) const FILE_WITHIN: Duration = Duration::from_secs(600);
+
+#[path = "reach_marks.rs"]
+mod marks;
+pub(crate) use marks::MARKS_UNKNOWN;
+use marks::{Teller, Told, TIMED_OUT};
 
 static MEMBER_BRAIN: Mutex<Option<Weak<dyn Spawner>>> = Mutex::new(None);
 static MEMBER_GATE: Mutex<Option<Arc<dyn MemberGate>>> = Mutex::new(None);
@@ -328,9 +335,12 @@ fn plain_pick(pick: Option<&Choice>) -> Option<Choice> {
 
 impl Spawner for NodeSpawner {
     fn start(&self, req: &TurnRequest<'_>) -> Result<Box<dyn BrainRun>, String> {
+        marks::known_by(self.fleet.as_ref(), &self.node, req)?;
         let home = BotHome::new(&self.data, &self.organization, req.bot)
             .map_err(|_| "bad_bot".to_string())?;
-        let files: Vec<Value> = to_stage(home.pinned().map_err(|e| e.to_string())?)
+        let mut own = home.pinned().map_err(|e| e.to_string())?;
+        own.extend(files_of(&home, req.guard.turn).map_err(|e| e.to_string())?);
+        let files: Vec<Value> = to_stage(own)
             .map_err(str::to_string)?
             .into_iter()
             .map(|(path, bytes)| json!({"path": path, "data": to_base64(&bytes)}))
@@ -343,7 +353,8 @@ impl Spawner for NodeSpawner {
                 NODE_BOT_START,
                 json!({"organization": self.organization, "bot": req.bot, "job": asked,
                     "prompt": req.prompt, "resume": req.resume, "configHash": req.config_hash,
-                    "pick": plain_pick(req.pick), "owner": req.owner, "files": files}),
+                    "pick": plain_pick(req.pick), "owner": req.owner, "files": files,
+                    "marks": req.guard.marks}),
             )
             .map_err(
                 |e| match e.data.as_ref().and_then(|d| d["reason"].as_str()) {
@@ -367,6 +378,7 @@ impl Spawner for NodeSpawner {
             job,
             from: 0,
             queue: VecDeque::new(),
+            teller: Teller::new(req.pick, req.guard.marks),
             done: false,
             misses: 0,
             poll: self.poll,
@@ -393,6 +405,7 @@ struct RemoteRun {
     job: String,
     from: usize,
     queue: VecDeque<BrainEvent>,
+    teller: Teller,
     done: bool,
     misses: u32,
     poll: Duration,
@@ -415,6 +428,14 @@ impl BrainRun for RemoteRun {
     fn next(&mut self) -> Option<BrainEvent> {
         loop {
             if let Some(event) = self.queue.pop_front() {
+                match self.teller.hear(&event) {
+                    Told::Pass => {}
+                    Told::Skip => continue,
+                    Told::First(marks) => {
+                        self.queue.push_front(event);
+                        return Some(BrainEvent::Marks(marks));
+                    }
+                }
                 if ends(&event) {
                     self.end();
                     self.queue.clear();
@@ -560,6 +581,7 @@ impl Homecoming {
                 let mut store = MediaStore::for_bot(&self.data, home, self.max_gb);
                 let mut put = Put::new(&bytes, Origin::Made, Trust::Bot, now);
                 put.name = Some(&kept.name);
+                put.private = kept.private.unwrap_or(true);
                 put.provenance.run = Some(run.to_string());
                 put.provenance.tool = Some(format!("machine:{}", self.node));
                 store.put(put)
@@ -623,6 +645,10 @@ pub struct MemberRuns {
 
 const MAX_STOPPED_EARLY: usize = 256;
 
+pub(crate) fn member_homes(root: &Path) -> PathBuf {
+    root.join("homes")
+}
+
 static SWEPT_HOMES: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
 fn sweep_homes_once(root: &Path) {
@@ -630,7 +656,7 @@ fn sweep_homes_once(root: &Path) {
         .get_or_insert_with(HashSet::new)
         .insert(root.to_path_buf());
     if first {
-        let _ = std::fs::remove_dir_all(root.join("homes"));
+        let _ = std::fs::remove_dir_all(member_homes(root));
     }
 }
 
@@ -638,6 +664,7 @@ struct Finish {
     jobs: Jobs,
     id: String,
     home: PathBuf,
+    marks: RunMarks,
     last: Option<Value>,
     ended: bool,
 }
@@ -645,12 +672,9 @@ struct Finish {
 impl Drop for Finish {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.home);
-        let last = if self.ended {
-            self.last.take()
-        } else {
-            Some(event_json(&BrainEvent::Failed {
-                reason: "crashed".into(),
-            }))
+        let last: Vec<Value> = match self.ended {
+            true => self.last.take().into_iter().collect(),
+            false => marks::crashed(self.marks).into(),
         };
         if let Some(entry) = lock(&self.jobs).get_mut(&self.id) {
             entry.events.extend(last);
@@ -729,6 +753,7 @@ impl MemberRuns {
         self.prune(now_ms());
         match op {
             NODE_BOT_START => self.start(args, caller),
+            NODE_BOT_STATUS if args["marks"] == json!(true) => Ok(json!({"marks": true})),
             NODE_BOT_STATUS => {
                 let job = args["job"].as_str().ok_or_else(|| bad("bad_job"))?;
                 let from = args["from"].as_u64().unwrap_or(0) as usize;
@@ -840,6 +865,7 @@ impl MemberRuns {
             .ok()
             .and_then(|c| plain_pick(Some(&c)));
         let owner = args["owner"] == json!(true);
+        let marks = marks::sent_with(args, pick.as_ref());
         let files = args["files"].as_array().cloned().unwrap_or_default();
         let brain = (self.brain)().ok_or_else(|| {
             ApiError::new(ErrorCode::Unavailable, "This machine has no bot brain.")
@@ -851,7 +877,7 @@ impl MemberRuns {
             Some(_) => return Err(bad("bad_job")),
             None => format!("b{now}-{}", self.next.fetch_add(1, Ordering::Relaxed)),
         };
-        let home = self.root.join("homes").join(&job);
+        let home = member_homes(&self.root).join(&job);
         let out = home.join("work").join("out");
         let stopped = Arc::new(AtomicBool::new(false));
         {
@@ -887,9 +913,11 @@ impl MemberRuns {
                 jobs: jobs.clone(),
                 id: id.clone(),
                 home: home.clone(),
+                marks,
                 last: None,
                 ended: false,
             };
+            let mut private = marks.private;
             let push = |event: Value| {
                 if let Some(entry) = lock(&jobs).get_mut(&id) {
                     entry.events.push(event);
@@ -903,7 +931,9 @@ impl MemberRuns {
                 config_hash: &config_hash,
                 pick: pick.as_ref(),
                 owner,
+                guard: RunGuard { turn: None, marks },
             };
+            push(event_json(&BrainEvent::Marks(marks)));
             let started = if stopped.load(Ordering::SeqCst) {
                 Err("stopped".to_string())
             } else {
@@ -915,6 +945,7 @@ impl MemberRuns {
                         brain.stop(&home);
                     }
                     while let Some(event) = run.next() {
+                        private |= matches!(&event, BrainEvent::Marks(read) if read.private);
                         if ends(&event) {
                             finish.last = Some(event_json(&event));
                             break;
@@ -922,11 +953,17 @@ impl MemberRuns {
                         push(event_json(&event));
                     }
                 }
-                Err(reason) => finish.last = Some(event_json(&BrainEvent::Failed { reason })),
+                Err(reason) => {
+                    if reason == TIMED_OUT {
+                        let read = marks.and(RunMarks::OUTSIDE);
+                        push(event_json(&BrainEvent::Marks(read)));
+                    }
+                    finish.last = Some(event_json(&BrainEvent::Failed { reason }));
+                }
             }
             if !stopped.load(Ordering::SeqCst) {
                 for made in made_files(&out) {
-                    let _ = outbox.keep_file(&bucket, &made.name, &made.path, now_ms());
+                    let _ = outbox.keep_file(&bucket, &made.name, &made.path, now_ms(), private);
                 }
             }
             finish.ended = true;
@@ -948,3 +985,7 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "reach_gone_tests.rs"]
 mod gone_tests;
+
+#[cfg(all(test, unix))]
+#[path = "reach_marks_tests.rs"]
+pub(crate) mod marks_tests;

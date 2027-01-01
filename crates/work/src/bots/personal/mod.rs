@@ -4,6 +4,7 @@ pub mod brain;
 pub use notchling_engine::bots::personal::chat_view;
 pub mod check_kit;
 pub mod connectors;
+pub mod core_notes;
 pub mod def;
 pub mod digest;
 pub mod episodes;
@@ -22,6 +23,7 @@ pub mod routine_tick;
 pub mod routines;
 pub mod secrets;
 pub mod session;
+pub mod session_marks;
 pub mod skills;
 pub use notchling_engine::bots::personal::slug;
 pub mod soul;
@@ -39,6 +41,8 @@ mod actions_tests;
 mod brain_tests;
 #[cfg(test)]
 mod check_kit_tests;
+#[cfg(test)]
+mod core_notes_tests;
 #[cfg(test)]
 mod def_tests;
 #[cfg(test)]
@@ -67,6 +71,8 @@ mod routine_tick_tests;
 mod routines_tests;
 #[cfg(test)]
 mod secrets_tests;
+#[cfg(test)]
+mod session_marks_tests;
 #[cfg(test)]
 mod session_tests;
 #[cfg(test)]

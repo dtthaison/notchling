@@ -975,3 +975,21 @@ fn skill_and_soul_cards_are_answered_on_the_mac_only() {
         assert!(shown.contains("Open the card on your Mac"), "{shown}");
     }
 }
+
+#[test]
+fn a_skill_an_agent_asked_for_is_kept_with_the_card_that_allowed_it() {
+    let r = root();
+    let cards = personal_cards("personal-skill-origin");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_SKILL_REQUEST,
+            &json!({"bot": "assistant", "from": "builtin:brief"}),
+        )
+        .expect("card");
+    let done = allow(&ops, &cards.consent, &opened["card"]).expect("allowed");
+    assert_eq!(done["skill"]["by"], "card");
+}

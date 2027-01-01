@@ -100,7 +100,39 @@ fn run_text(row: &Value) -> String {
     line.join("  ")
 }
 
+fn setup_text(setup: &Value) -> String {
+    let jobs = setup["jobs"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let ready = jobs
+        .iter()
+        .filter(|j| matches!(j["state"].as_str(), Some("filled" | "landed")))
+        .count()
+        .to_string();
+    let id = setup["consentId"].as_str().unwrap_or("?");
+    let project = setup["project"].as_str().unwrap_or("?");
+    let total = jobs.len() as u64;
+    match setup["ended"] == true {
+        true => t::settings::checks_upgrades_setup_ended(total, id, project, &ready),
+        false => t::settings::checks_upgrades_setup_working(total, id, project, &ready),
+    }
+}
+
 pub fn text_for(reply: &Value) -> String {
+    let setups: Vec<String> = reply["setups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(setup_text)
+        .collect();
+    let with_setups = |mut lines: Vec<String>| {
+        if !lines.is_empty() && !setups.is_empty() {
+            lines.push(String::new());
+        }
+        lines.extend(setups.iter().cloned());
+        lines.join("\n")
+    };
     let waiting = reply["waiting"].as_array().cloned().unwrap_or_default();
     if let Some(jobs) = reply["jobs"].as_array() {
         let mut lines: Vec<String> = jobs
@@ -133,7 +165,7 @@ pub fn text_for(reply: &Value) -> String {
             }
             lines.extend(waiting.iter().map(run_text));
         }
-        return lines.join("\n");
+        return with_setups(lines);
     }
     if let Some(runs) = reply["runs"].as_array() {
         let mut lines: Vec<String> = runs.iter().map(run_text).collect();
@@ -143,7 +175,7 @@ pub fn text_for(reply: &Value) -> String {
             }
             lines.extend(waiting.iter().map(run_text));
         }
-        return lines.join("\n");
+        return with_setups(lines);
     }
     let mut lines = vec![run_text(&reply["upgrade"])];
     if let Some(number) = reply["upgrade"]["builder"]["pull"].as_u64() {
@@ -232,6 +264,27 @@ mod tests {
         assert!(p(false, &["pr", "rust.cargo-deny", "--tool", "codex"]).is_err());
         assert!(p(false, &[]).is_err());
         assert!(p(false, &["rust.cargo-deny", "--tool", "codex"]).is_err());
+    }
+
+    #[test]
+    fn each_setup_gets_one_line() {
+        let job = |state: &str| json!({"job": "rust.x", "state": state});
+        let reply = json!({"runs": [], "waiting": [], "setups": [
+            {"consentId": "c2", "project": "web", "ended": false, "jobs": [job("waiting")]},
+            {"consentId": "c1", "project": "api", "ended": true, "jobs": [job("filled"), job("failed"), job("landed")]},
+        ]});
+        let working = t::settings::checks_upgrades_setup_working(1u64, "c2", "web", "0");
+        let ended = t::settings::checks_upgrades_setup_ended(3u64, "c1", "api", "2");
+        assert!(working.contains("web"), "{working}");
+        assert!(ended.contains("api"), "{ended}");
+        assert_eq!(text_for(&reply), format!("{working}\n{ended}"));
+        let mut listed = reply.clone();
+        listed["jobs"] = json!([]);
+        listed["runs"] = json!([{"job": "rust.x", "state": "filled"}]);
+        assert_eq!(
+            text_for(&listed),
+            format!("rust.x  filled\n\n{working}\n{ended}")
+        );
     }
 
     #[test]

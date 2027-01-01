@@ -37,6 +37,7 @@ fn a_local_page_is_self_contained_escaped_and_holds_its_media() {
                 media: std::slice::from_ref(&item.id),
                 source_output: Some("o-3"),
                 now: 5,
+                marks: Vec::new(),
             },
             &labels(),
         )
@@ -77,6 +78,7 @@ fn a_page_needs_a_title() {
                 media: &[],
                 source_output: None,
                 now: 1,
+                marks: Vec::new(),
             },
             &labels(),
         )
@@ -118,6 +120,7 @@ fn a_bot_keeps_at_most_max_pages() {
                 media: &[],
                 source_output: None,
                 now: n,
+                marks: Vec::new(),
             },
             &labels(),
         )
@@ -151,6 +154,7 @@ fn media_pages_hold_counts_against_a_share_of_the_store() {
             media,
             source_output: None,
             now: 1,
+            marks: Vec::new(),
         }
     }
     let first = pages
@@ -183,6 +187,7 @@ fn the_same_page_made_again_after_a_removal_gets_its_own_id() {
                     media: &[],
                     source_output: None,
                     now: 1,
+                    marks: Vec::new(),
                 },
                 &labels(),
             )

@@ -10,9 +10,11 @@ use notchling_work::bots::personal::actions::{
     family_of, wants_judge, Action, ActionError, Class, Grant, Initiator, Payload, Verdict, DAY_MS,
 };
 use notchling_work::bots::personal::journal::{self, Step};
+use notchling_work::bots::personal::taint::RunMarks;
 use notchling_work::bots::personal::{self as personal, BotHome, PersonalError};
 use serde_json::{json, Value};
 
+use super::given_ops::{noted, with_marks};
 use super::{refused, PersonalOps};
 use crate::bots_ops::{bad, text_of};
 
@@ -147,14 +149,24 @@ impl PersonalOps {
         found.unwrap_or(Class::Send)
     }
 
-    fn marks(&self, home: &BotHome) -> (bool, bool) {
-        match self.broker.get() {
-            Some(b) => {
-                let m = b.turn_marks(home.organization(), home.bot());
-                (m.tainted, m.private)
-            }
-            None => (false, false),
+    fn marks(&self, home: &BotHome) -> RunMarks {
+        let running = self
+            .broker
+            .get()
+            .map(|b| b.turn_of(home.organization(), home.bot()));
+        match running {
+            Some(Some(turn)) => turn.marks,
+            Some(None) => self.chat_marks(home),
+            None => RunMarks::default(),
         }
+    }
+
+    fn chat_marks(&self, home: &BotHome) -> RunMarks {
+        let Ok(conv) = self.conversation(home) else {
+            return RunMarks::GUARDED;
+        };
+        let keys = conv.lock().map(|c| c.current_keys((self.now)()));
+        keys.map_or(RunMarks::GUARDED, |keys| self.guard_of(home).of(&keys))
     }
 
     fn send_outside(
@@ -235,9 +247,13 @@ impl PersonalOps {
             .map(|a| as_seen(a, now))
             .filter(|a| !pending || a.state.open() || lost(a))
             .take(200)
-            .map(|a| action_json(&a, owner))
+            .map(|a| with_marks(caller, action_json(&a, owner), a.marks()))
             .collect();
-        let grants: Vec<Value> = g.live(now).iter().map(grant_json).collect();
+        let grants: Vec<Value> = g
+            .live(now)
+            .iter()
+            .map(|g| with_marks(caller, grant_json(g), noted(g.marks.as_deref())))
+            .collect();
         Ok(json!({"bot": home.bot(), "actions": actions, "grants": grants}))
     }
 
@@ -267,7 +283,8 @@ impl PersonalOps {
             Initiator::Agent
         };
         let flag = |k: &str| args.get(k).and_then(Value::as_bool).unwrap_or(false);
-        let (tainted, private) = self.marks(&home);
+        let writer = RunMarks::from_marks(&self.written_with(caller, &home));
+        let marks = self.marks(&home).and(writer);
         let now = (self.now)();
         let p = Proposal {
             id: id_of(
@@ -281,8 +298,8 @@ impl PersonalOps {
             target: target.to_string(),
             payload,
             initiator,
-            tainted: tainted || flag("tainted"),
-            private: private || flag("private"),
+            tainted: marks.tainted || flag("tainted"),
+            private: marks.private || flag("private"),
             chat: text_of(args, "chat").map(str::to_string),
             plan: text_of(args, "plan").unwrap_or("").to_string(),
             writer: text_of(args, "writer").unwrap_or("").to_string(),

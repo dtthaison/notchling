@@ -299,6 +299,9 @@
     {"name":"state","type":"choice","optional":false,"list":false,"choices":["queued","running","passed","failed","timeout","lost","no_machine","other"]},
     {"name":"attempt","type":"count","optional":false,"list":false,"choices":[]}
   ]},
+  {"name":"bot.guard","kv":1,"group":"agents","lock":"toggle","sinks":["activity","diagnostics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
+    {"name":"step","type":"choice","optional":false,"list":false,"choices":["start_refused","text_withheld","session_unmarked","clean_up_failed","other"]}
+  ]},
   {"name":"inbox.raised","kv":1,"group":"inbox","lock":"toggle","sinks":["activity"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
     {"name":"item_kind","type":"choice","optional":false,"list":false,"choices":["secret_approval","secret_request","limit_notice","action_failed","notice","setting_change","log_warning","other"]},
     {"name":"item","type":"ref:item","optional":false,"list":false,"choices":[]},

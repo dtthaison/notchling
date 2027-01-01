@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::home::{hex, write_atomic};
+use super::taint::RunMarks;
 
 pub const KEEP_MS: i64 = 86_400_000;
 pub const MAX_RETURN: u64 = 200 * 1024 * 1024;
@@ -126,6 +127,8 @@ pub struct Kept {
     pub sha256: String,
     pub size: u64,
     pub kept_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private: Option<bool>,
 }
 
 pub struct Outbox {
@@ -162,6 +165,7 @@ impl Outbox {
             sha256: hex(&Sha256::digest(bytes)),
             size: bytes.len() as u64,
             kept_ms: now,
+            private: None,
         };
         let meta = serde_json::to_vec(&kept).map_err(|_| "write_failed")?;
         write_atomic(&dir.join(format!("{}.bin", kept.sha256)), bytes)
@@ -177,6 +181,7 @@ impl Outbox {
         name: &str,
         src: &Path,
         now: i64,
+        private: bool,
     ) -> Result<Kept, &'static str> {
         let dir = self.dir(run)?;
         if !valid_name(name) {
@@ -206,6 +211,7 @@ impl Outbox {
             sha256: sha,
             size,
             kept_ms: now,
+            private: Some(private),
         };
         let meta = serde_json::to_vec(&kept).map_err(|_| "write_failed")?;
         fs::rename(&tmp, dir.join(format!("{}.bin", kept.sha256))).map_err(|_| {
@@ -517,7 +523,12 @@ pub fn event_json(event: &super::turns::BrainEvent) -> serde_json::Value {
         E::Lost => json!({"kind": "lost"}),
         E::Done => json!({"kind": "done"}),
         E::Failed { reason } => json!({"kind": "failed", "reason": reason}),
+        E::Marks(marks) => json!({"kind": "marks", "marks": marks}),
     }
+}
+
+pub fn told_marks(marks: &serde_json::Value) -> RunMarks {
+    serde_json::from_value(marks.clone()).unwrap_or(RunMarks::GUARDED)
 }
 
 pub fn event_of(value: &serde_json::Value) -> Option<super::turns::BrainEvent> {
@@ -543,6 +554,7 @@ pub fn event_of(value: &serde_json::Value) -> Option<super::turns::BrainEvent> {
         "failed" => E::Failed {
             reason: text("reason")?,
         },
+        "marks" => E::Marks(told_marks(&value["marks"])),
         _ => return None,
     })
 }
@@ -615,6 +627,8 @@ pub struct FellBack {
     pub node: String,
     pub reason: String,
     pub at_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

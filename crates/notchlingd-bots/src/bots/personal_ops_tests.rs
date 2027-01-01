@@ -39,7 +39,7 @@ fn agent() -> Caller {
     }
 }
 
-type Jobs = Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
+pub(crate) type Jobs = Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
 
 pub(crate) fn held() -> (Spawn, Jobs) {
     let jobs: Jobs = Arc::new(Mutex::new(Vec::new()));
@@ -993,7 +993,7 @@ mod media_tests;
 #[path = "personal_publish_tests.rs"]
 mod publish_tests;
 #[path = "personal_reach_tests.rs"]
-mod reach_tests;
+pub(crate) mod reach_tests;
 #[path = "personal_recall_tests.rs"]
 mod recall_tests;
 #[path = "personal_review_tests.rs"]

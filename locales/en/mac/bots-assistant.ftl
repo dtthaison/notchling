@@ -85,10 +85,22 @@ bots-assistant-back = The limit has reset. Back on { $brain }.
 bots-assistant-brain = { $tool } ({ $account })
 # Why a message to a bot was refused: every brain it may use is at its usage limit.
 bots-assistant-brain-held = Every brain this bot may use is at its limit.
+# Why a message to a bot was refused: this chat read private text, so only Claude Code may answer in it, and Claude Code is at its usage limit. $time is when the limit resets, such as "3:00 PM" or "Tue 3:00 PM". "New Chat" is the name of a button. Claude Code is a product name.
+bots-assistant-brain-held-private = This chat read private text, so only Claude Code can answer here, and it's at its limit until { $time }. Try again then, or start a New Chat.
 # Why a message to a bot was refused: no tool is turned on for it in the Delegation settings.
 bots-assistant-no-brain = This bot has no brain on in Delegation.
 # Why a message to a bot was refused: Notchling could not read the bot's brains from Delegation in time.
 bots-assistant-brain-unavailable = Couldn't reach the bot's brains. Try again.
+# Why a message to a bot was not answered: the chat had read text from outside (a mail, a web page), and Notchling could not write down that fact, which it needs to limit what the bot may do.
+bots-assistant-guard-unsaved = Couldn't note that this chat read outside text, so the bot didn't start. Check your free disk space, then try again.
+# Why a message to a bot was not answered: Notchling could not write the bot's own Claude Code settings (.claude/settings.json in the bot's folder), which hold the check that limits what web pages the bot may open. Keep the file name as it is.
+bots-assistant-guard-unset = Couldn't set up this bot's web check, so it didn't start. Check your free disk space and the bot's .claude/settings.json, then try again.
+# Why a message to a bot was not answered: the chat had read private text (a mail, for example), and the only brains left for the bot (Codex or Antigravity) can open web pages without Notchling's check. "New Chat" is the button's name. Claude Code is a product name.
+bots-assistant-guard-no-tool = This chat read private text, and the bot's brain can open web pages Notchling can't check. Give the bot a Claude Code brain, or start a New Chat.
+# What a bot is told when it asked for text from outside (a mail, a web page) and Notchling could not write down that it read it, so the text was kept back.
+bots-assistant-guard-text-withheld = Couldn't note that this run read outside text, so the text was kept back.
+# What a bot is told when it calls a Notchling command that isn't open to bots, such as reading the user's other sessions.
+bots-assistant-run-op-refused = A bot can't use this command.
 # Words for a turn's state, beside its dot.
 bots-assistant-turn-running = Running
 bots-assistant-turn-answered = Answered
@@ -399,6 +411,8 @@ bots-assistant-reach-refused-not-member = That machine doesn't see this Mac in i
 bots-assistant-reach-refused-symlink = The bot's folder has a symbolic link, which isn't sent to other machines. Remove the link, or unpin the bot.
 # Inbox notice detail: the bot's folder is larger than what is sent to another machine.
 bots-assistant-reach-refused-too-big = The bot's folder is too large to send to another machine. Make it smaller, or unpin the bot.
+# Inbox notice detail: the chat read private or outside text (a mail, a web page), and the pinned machine runs an older Notchling that can't limit what a bot does after that.
+bots-assistant-reach-refused-marks = This chat read private or outside text, and that machine's Notchling is too old to guard it. Update Notchling there, or unpin the bot.
 
 ## Replay cases of built-in skills (notchling bot eval)
 

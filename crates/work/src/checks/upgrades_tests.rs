@@ -188,6 +188,7 @@ fn done_only_when_the_item_flips_with_a_fake_builder() {
             pull_url: None,
             changed_sets: Vec::new(),
             unread: None,
+            setup: None,
             updated_ms: T0,
         };
         settle(
@@ -551,6 +552,20 @@ fn an_asked_row_holds_its_card_and_expires_with_it() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(row.state, JobState::Failed);
     assert_eq!(row.error.as_deref(), Some("no clone"));
+}
+
+#[test]
+fn a_setup_claims_only_a_job_that_has_a_row() {
+    let dir = temp("claim");
+    let store = Jobs::new(&dir);
+    let deny = job("rust.cargo-deny").unwrap_or_else(|| panic!("job"));
+    store.claim("/p", &deny.id, "c1").unwrap();
+    assert!(store.get("/p", &deny.id).is_none());
+    store.refuse("/p", deny, "no clone", T0).unwrap();
+    store.claim("/p", &deny.id, "c1").unwrap();
+    let row = store.get("/p", &deny.id).unwrap_or_else(|| panic!("row"));
+    assert_eq!(row.setup.as_deref(), Some("c1"));
+    assert_eq!(row.updated_ms, T0);
 }
 
 #[test]

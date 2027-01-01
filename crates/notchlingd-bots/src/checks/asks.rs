@@ -39,6 +39,9 @@ pub(crate) mod setup_parts;
 #[path = "setup_queue.rs"]
 pub(crate) mod setup_queue;
 
+#[path = "setup_end.rs"]
+pub(crate) mod setup_end;
+
 #[cfg(all(test, unix))]
 #[path = "setup_parts_tests.rs"]
 mod setup_parts_tests;
@@ -50,6 +53,10 @@ mod setup_parts_review_tests;
 #[cfg(all(test, unix))]
 #[path = "setup_queue_tests.rs"]
 mod setup_queue_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_end_tests.rs"]
+mod setup_end_tests;
 
 #[cfg(all(test, unix))]
 #[path = "setup_unread_tests.rs"]
@@ -420,6 +427,9 @@ impl ChecksAsks {
             .consent
             .get_row(id)
             .map_err(|_| forbidden("That request is gone.", "needs_consent"))?;
+        if op == ops::CHECKS_SETUP_APPLY && stored.kind == CHECKS_SETUP {
+            return self.setup_parts_apply(caller, &stored, args);
+        }
         if stored.kind != CHECKS_APPROVE
             || (op == ops::CHECKS_SETUP_APPLY && stored.change["action"] != "setup")
             || (op == ops::CHECKS_FEATURES_SET && stored.change["action"] != "features_set")
@@ -590,13 +600,6 @@ impl OpGroup for ChecksAsks {
             ops::PROJECTS_RULES_REQUEST_SET => self.rules_request(caller, args),
             ops::PROJECTS_RULES_SET => self.checks.rules_set(args),
             ops::CHECKS_SETUP_APPLY => {
-                if let Some(id) = args.get("consentId").and_then(Value::as_str) {
-                    if let Ok(stored) = self.consent.get_row(id) {
-                        if stored.kind == CHECKS_SETUP {
-                            return self.setup_parts_apply(caller, &stored, args);
-                        }
-                    }
-                }
                 self.apply(caller, op, args, &|given| self.setup_apply(caller, given))
             }
             ops::CHECKS_FEATURES_SET => {
