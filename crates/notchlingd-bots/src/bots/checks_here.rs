@@ -126,13 +126,13 @@ fn under(space: Option<Space>, gb: u64) -> bool {
 }
 
 pub(crate) fn short_of(space: Option<Space>, load: Option<Load>) -> Option<Short> {
-    if under(space, MIN_FREE_GB) {
-        return Some(Short::Disk);
-    }
-    load.is_some_and(|l| {
+    let full = load.is_some_and(|l| {
         l.mem_total_mb > 0 && l.mem_used_mb * 100 >= l.mem_total_mb * MEMORY_FULL_PCT
-    })
-    .then_some(Short::Memory)
+    });
+    if full {
+        return Some(Short::Memory);
+    }
+    under(space, MIN_FREE_GB).then_some(Short::Disk)
 }
 
 impl Room for MacRoom {
