@@ -83,6 +83,7 @@ fn a_reproduction_cant_spoil_the_marks_that_find_what_it_left_running() {
     }
 }
 
+#[cfg(target_os = "macos")]
 const LEAVES: &str = r#"
 use POSIX;
 my ($note, $seen) = @ARGV;
