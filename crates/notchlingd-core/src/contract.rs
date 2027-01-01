@@ -232,6 +232,7 @@ pub struct Failure {
     pub worktree: Option<String>,
     pub why: Option<String>,
     pub resets_at: Option<f64>,
+    pub waiting_since: Option<i64>,
 }
 
 fn code_for(exit: i32, wire: &str) -> String {
@@ -272,6 +273,7 @@ impl Failure {
             worktree: None,
             why: None,
             resets_at: None,
+            waiting_since: None,
         }
     }
 
@@ -382,6 +384,9 @@ impl Failure {
         }
         if let Some(resets_at) = &self.resets_at {
             body.insert("resetsAt".into(), json!(resets_at));
+        }
+        if let Some(since) = &self.waiting_since {
+            body.insert("waitingSince".into(), json!(since));
         }
         json!({ "error": Value::Object(body) })
     }

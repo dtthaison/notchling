@@ -56,7 +56,7 @@ fn urgent(role: &str) -> Job {
 }
 
 fn run(job: &Job, seats: &[Seat]) -> Choice {
-    choose(job, seats, Host::default(), NOW)
+    choose(job, seats, NOW)
 }
 
 fn who<'a>(job: &Job, seats: &'a [Seat]) -> Option<&'a str> {
@@ -256,6 +256,8 @@ fn the_time_to_try_again_is_when_nothing_else_stands_in_the_way() {
         model: None,
     }];
     let seats = [writer, seat("full", "red", 90.0, 2.0 * DAY)];
+    assert_eq!(waits(&review, &seats), hour, "it may review then");
+    review.written_by[0].model = Some("blue-1".into());
     let days = Some(Wait::Reset(NOW + 2.0 * DAY));
     assert_eq!(waits(&review, &seats), days);
 }
@@ -269,7 +271,7 @@ fn without_a_known_time_none_is_named() {
 
 #[test]
 fn urgent_is_offered_only_when_it_helps() {
-    let helps = |job: &Job, seats: &[Seat]| urgent_helps(job, seats, Host::default(), NOW);
+    let helps = |job: &Job, seats: &[Seat]| urgent_helps(job, seats, NOW);
     let mut kept = seat("kept", "red", 60.0, 3.0 * DAY);
     kept.needed = Kept::Share(30.0);
     let kept = [kept];
@@ -311,13 +313,18 @@ fn a_tool_without_a_named_model_counts_whole_as_the_writer() {
         }],
         ..job("review")
     };
-    let choice = run(&by("agy"), &[mixed.clone()]);
-    for looked in &choice.looked {
-        assert_eq!(looked.seen, Seen::MayHaveWrittenIt);
-    }
-    assert_eq!(choice.decision, Decision::Nobody);
+    let alone = run(&by("agy"), &[mixed.clone()]);
+    let other_model = Decision::Take {
+        seat: 0,
+        offer: 1,
+        why: Why::NoOtherMaker,
+    };
+    assert_eq!(alone.decision, other_model, "its model of another maker");
     let elsewhere = seat("elsewhere", "claude", 10.0, 3.0 * DAY);
     let seats = [mixed, elsewhere];
+    for looked in &run(&by("agy"), &seats).looked[..2] {
+        assert_eq!(looked.seen, Seen::MayHaveWrittenIt);
+    }
     assert_eq!(who(&by("agy"), &seats), Some("elsewhere"));
     assert_eq!(who(&by("claude"), &seats), Some("mixed"));
 }

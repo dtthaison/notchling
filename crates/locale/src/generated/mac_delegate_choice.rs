@@ -39,6 +39,12 @@ pub mod words {
             CHOICE_WHY_OTHER_MAKER.get()
         }
 
+        pub const CHOICE_WHY_NO_OTHER_MAKER: Text = Text(0x46638349);
+
+        pub fn choice_why_no_other_maker() -> &'static str {
+            CHOICE_WHY_NO_OTHER_MAKER.get()
+        }
+
         pub const CHOICE_WHY_MARKED: Text = Text(0x1a171a70);
 
         pub fn choice_why_marked() -> &'static str {
@@ -171,12 +177,46 @@ pub mod words {
             CHOICE_URGENT_HINT.get()
         }
 
-        pub fn choice_wait_job(role: &str) -> String {
-            crate::format(Text(0xacbe605a), &[Arg::Str(role)])
+        pub const CHOICE_URGENT_HINT_WRITER: Text = Text(0xe230457a);
+
+        pub fn choice_urgent_hint_writer() -> &'static str {
+            CHOICE_URGENT_HINT_WRITER.get()
         }
 
-        pub fn choice_wait_mac(jobs: &str) -> String {
-            crate::format(Text(0x9477e3c6), &[Arg::Str(jobs)])
+        pub fn choice_waiting_since(since: &str) -> String {
+            crate::format(Text(0x64132783), &[Arg::Str(since)])
+        }
+
+        pub fn choice_waiting_since_urgent(since: &str, when: &str) -> String {
+            crate::format(Text(0xde5757eb), &[Arg::Str(since), Arg::Str(when)])
+        }
+
+        pub fn choice_claim_waiting_since(since: &str) -> String {
+            crate::format(Text(0xa2f593be), &[Arg::Str(since)])
+        }
+
+        pub fn choice_bot_no_room(account: &str) -> String {
+            crate::format(Text(0xb55be252), &[Arg::Str(account)])
+        }
+
+        pub const CHOICE_BOT_NO_ROOM_ASK: Text = Text(0x2a82cafa);
+
+        pub fn choice_bot_no_room_ask() -> &'static str {
+            CHOICE_BOT_NO_ROOM_ASK.get()
+        }
+
+        pub const CHOICE_BUSY_ASK: Text = Text(0xfc4d9c14);
+
+        pub fn choice_busy_ask() -> &'static str {
+            CHOICE_BUSY_ASK.get()
+        }
+
+        pub fn choice_waiting_since_wrong(given: &str) -> String {
+            crate::format(Text(0x182db517), &[Arg::Str(given)])
+        }
+
+        pub fn choice_wait_job(role: &str) -> String {
+            crate::format(Text(0xacbe605a), &[Arg::Str(role)])
         }
 
         pub fn choice_no_second(role: &str) -> String {
@@ -217,6 +257,7 @@ pub(super) const MODULE: Module = Module {
         ("delegate-choice-why-cheaper", Body::Plain("the lower price per finished job")),
         ("delegate-choice-why-least-used", Body::Plain("the least used")),
         ("delegate-choice-why-other-maker", Body::Plain("from another provider than the writer")),
+        ("delegate-choice-why-no-other-maker", Body::Plain("no other provider has room in time")),
         ("delegate-choice-why-marked", Body::Plain("marked for this kind of job")),
         ("delegate-choice-why-known", Body::Plain("its use is known")),
         ("delegate-choice-why-spares-main", Body::Plain("leaves your main account alone")),
@@ -242,8 +283,15 @@ pub(super) const MODULE: Module = Module {
         ("delegate-choice-wait", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now; try again "), Part::Str(1)])),
         ("delegate-choice-wait-unknown", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now, and it isn't known when there will be")])),
         ("delegate-choice-urgent-hint", Body::Plain("if it can't wait, --urgent lets it use the room kept for other work")),
+        ("delegate-choice-urgent-hint-writer", Body::Plain("if it can't wait, --urgent lets the tool that wrote the code review it")),
+        ("delegate-choice-waiting-since", Body::Parts(&[Part::Lit("when you ask again for this job, add --waiting-since "), Part::Str(0)])),
+        ("delegate-choice-waiting-since-urgent", Body::Parts(&[Part::Lit("when you ask again for this job, add --waiting-since "), Part::Str(0), Part::Lit("; from "), Part::Str(1), Part::Lit(" on it counts as urgent by itself")])),
+        ("delegate-choice-claim-waiting-since", Body::Parts(&[Part::Lit("When you ask again for this job, add --waiting-since "), Part::Str(0), Part::Lit(".")])),
+        ("delegate-choice-bot-no-room", Body::Parts(&[Part::Str(0), Part::Lit(" has no room for a bot now: it hit a limit, what is left is kept for your own chat, reviews and images, a running job has to end first, or its use isn't known.")])),
+        ("delegate-choice-bot-no-room-ask", Body::Plain("Run the job again later.")),
+        ("delegate-choice-busy-ask", Body::Plain("Run the job again when a running job ends.")),
+        ("delegate-choice-waiting-since-wrong", Body::Parts(&[Part::Lit("--waiting-since takes the number a refusal named, not \""), Part::Str(0), Part::Lit("\"")])),
         ("delegate-choice-wait-job", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now; try again when a running job ends")])),
-        ("delegate-choice-wait-mac", Body::Parts(&[Part::Str(0), Part::Lit(" jobs already run on this Mac; try again when one ends")])),
         ("delegate-choice-no-second", Body::Parts(&[Part::Lit("no second model for "), Part::Str(0), Part::Lit(" has room")])),
         ("delegate-choice-candidates", Body::Parts(&[Part::Lit("Looked at for "), Part::Str(0), Part::Lit(":")])),
         ("delegate-choice-candidates-only-shown", Body::Parts(&[Part::Lit("Looked at for "), Part::Str(0), Part::Lit(" by the new choice, which isn't in use yet:")])),

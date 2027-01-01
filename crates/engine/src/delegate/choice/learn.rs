@@ -147,7 +147,12 @@ struct Spell<'a> {
     end: &'a ReadingRow,
 }
 
-fn rise(from: Option<f64>, to: Option<f64>, resets: [Option<f64>; 2], ended: f64) -> Option<f64> {
+pub(in crate::delegate) fn rise(
+    from: Option<f64>,
+    to: Option<f64>,
+    resets: [Option<f64>; 2],
+    ended: f64,
+) -> Option<f64> {
     let (from, to) = (from?, to?);
     let same = match resets {
         [Some(first), Some(last)] => first > ended && (last - first).abs() <= RESET_TIE,

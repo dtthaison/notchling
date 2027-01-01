@@ -83,7 +83,7 @@ fn review(of: &str, model: Option<&str>) -> Job {
 }
 
 fn run(job: &Job, seats: &[Seat]) -> Choice {
-    choose(job, seats, Host::default(), NOW)
+    choose(job, seats, NOW)
 }
 
 fn taken<'a>(choice: &Choice, seats: &'a [Seat]) -> Option<(&'a str, &'a str, Why)> {
@@ -191,7 +191,8 @@ fn the_model_that_wrote_the_code_never_reviews_it_even_when_only_it_is_left() {
         assert_eq!(seen(&choice, 1), Seen::Full(Some(NOW + 2.0 * DAY)));
     }
     let unnamed = run(&review("red", None), &seats);
-    assert_eq!(seen(&unnamed, 0), Seen::MayHaveWrittenIt);
+    let none = Seen::Taken(Why::NoOtherMaker);
+    assert_eq!(seen(&unnamed, 0), none, "only its tool is known");
 }
 
 #[test]
@@ -370,12 +371,6 @@ fn the_guards_stay() {
     crowded.most = Some(2);
     crowded.running = 2;
     assert_eq!(seen(&run(&code(), &[crowded]), 0), Seen::Crowded);
-    let host = Host {
-        running: 5,
-        most: 5,
-    };
-    let choice = choose(&code(), &[seat("free", "red", 5.0, DAY)], host, NOW);
-    assert_eq!(choice.decision, Decision::Wait(Wait::Host));
 }
 
 #[test]

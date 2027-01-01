@@ -662,6 +662,10 @@ pub mod delegate {
         text("delegate-choice-why-other-maker")
     }
 
+    pub fn choice_why_no_other_maker() -> &'static str {
+        text("delegate-choice-why-no-other-maker")
+    }
+
     pub fn choice_why_marked() -> &'static str {
         text("delegate-choice-why-marked")
     }
@@ -762,12 +766,36 @@ pub mod delegate {
         text("delegate-choice-urgent-hint")
     }
 
-    pub fn choice_wait_job(role: &str) -> String {
-        say("delegate-choice-wait-job", &[Arg::Str(role)])
+    pub fn choice_urgent_hint_writer() -> &'static str {
+        text("delegate-choice-urgent-hint-writer")
     }
 
-    pub fn choice_wait_mac(jobs: &str) -> String {
-        say("delegate-choice-wait-mac", &[Arg::Str(jobs)])
+    pub fn choice_waiting_since(since: &str) -> String {
+        say("delegate-choice-waiting-since", &[Arg::Str(since)])
+    }
+
+    pub fn choice_waiting_since_urgent(since: &str, when: &str) -> String {
+        say("delegate-choice-waiting-since-urgent", &[Arg::Str(since), Arg::Str(when)])
+    }
+
+    pub fn choice_bot_no_room(account: &str) -> String {
+        say("delegate-choice-bot-no-room", &[Arg::Str(account)])
+    }
+
+    pub fn choice_bot_no_room_ask() -> &'static str {
+        text("delegate-choice-bot-no-room-ask")
+    }
+
+    pub fn choice_busy_ask() -> &'static str {
+        text("delegate-choice-busy-ask")
+    }
+
+    pub fn choice_waiting_since_wrong(given: &str) -> String {
+        say("delegate-choice-waiting-since-wrong", &[Arg::Str(given)])
+    }
+
+    pub fn choice_wait_job(role: &str) -> String {
+        say("delegate-choice-wait-job", &[Arg::Str(role)])
     }
 
     pub fn choice_no_second(role: &str) -> String {

@@ -79,6 +79,23 @@ impl Refusal {
         }
     }
 
+    pub fn ask_by_choice(&self) -> String {
+        match self {
+            Refusal::Busy { .. } => crate::words::delegate::choice_busy_ask().to_string(),
+            Refusal::NoRoomForBots(_) => {
+                crate::words::delegate::choice_bot_no_room_ask().to_string()
+            }
+            _ => self.ask(),
+        }
+    }
+
+    pub fn message_by_choice(&self) -> String {
+        match self {
+            Refusal::NoRoomForBots(a) => crate::words::delegate::choice_bot_no_room(&a.email),
+            _ => self.message(),
+        }
+    }
+
     pub fn message(&self) -> String {
         match self {
             Refusal::NoneOn => crate::words::delegate::claude_none_on().to_string(),

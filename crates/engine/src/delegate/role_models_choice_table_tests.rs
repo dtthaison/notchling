@@ -135,6 +135,139 @@ fn a_writer_known_only_by_its_tool_bars_every_model_of_that_tool() {
 }
 
 #[test]
+fn a_review_stays_with_the_writers_tool_when_no_other_has_room_in_time() {
+    let mut seats = three();
+    used(&mut seats, Tool::Codex, 95.0);
+    used(&mut seats, Tool::Agy, 95.0);
+    let by_claude = ["--for", "review", "--written-by", "claude"];
+    let (code, v) = ask(&rig(seats), &by_claude);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["picks"][0]["tool"], "claude", "{v}");
+    let reason = v["picks"][0]["reason"].as_str().unwrap();
+    assert!(reason.contains(words::choice_why_no_other_maker()), "{v}");
+}
+
+#[test]
+fn a_review_waits_for_another_tool_only_until_it_is_told_to_ask_urgently() {
+    let mut seats = three();
+    used(&mut seats, Tool::Codex, 95.0);
+    for (_, account) in seats.iter_mut().filter(|(tool, _)| *tool == Tool::Agy) {
+        account.session = Some(84.0);
+    }
+    let rig = rig(seats);
+    let soon = NOW + 3.0 * 3_600.0;
+    let by_claude = ["--for", "review", "--written-by", "claude"];
+    let (code, v) = ask(&rig, &by_claude);
+    assert_eq!((code, &v["tryAgainAt"]), (1, &json!(soon)), "{v}");
+    assert_eq!(v["urgentFrom"], json!(NOW + 5.0 * 3_600.0), "{v}");
+    assert_eq!(v["waitingSince"], json!(NOW as i64), "{v}");
+    let (_, said) = text(&rig, &by_claude);
+    let to_copy = format!("--waiting-since {NOW:.0}");
+    for line in [words::choice_urgent_hint_writer(), to_copy.as_str()] {
+        assert!(said.contains(line), "{line} in {said}");
+    }
+    assert!(!said.contains(words::choice_urgent_hint()), "{said}");
+    let urgent = ["--for", "review", "--written-by", "claude", "--urgent"];
+    let (code, said) = text(&rig, &urgent);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.starts_with("claude "), "{said}");
+}
+
+#[test]
+fn an_answer_that_waits_for_a_job_names_the_urgent_time_of_the_first_ask() {
+    let mut seats = three();
+    used(&mut seats, Tool::Codex, 95.0);
+    used(&mut seats, Tool::Agy, 72.0);
+    for (_, account) in seats.iter_mut().filter(|(tool, _)| *tool == Tool::Agy) {
+        account.jobs = 1;
+    }
+    let rig = rig(seats);
+    let with = |since: &str| {
+        let by_claude = ["--for", "review", "--written-by", "claude"];
+        let args = [&by_claude[..], &["--waiting-since", since]].concat();
+        (ask(&rig, &args), text(&rig, &args))
+    };
+    let first = NOW - 2.0 * 3_600.0;
+    let since = format!("{first:.0}");
+    let ((code, v), _) = with(&since);
+    assert_eq!(code, 1, "{v}");
+    assert_eq!(v["error"], words::choice_wait_job("review"), "{v}");
+    assert!(v.get("tryAgainAt").is_none(), "{v}");
+    assert_eq!(v["urgentFrom"], json!(first + 5.0 * 3_600.0), "{v}");
+    assert_eq!(v["waitingSince"].to_string(), since, "{v}");
+    let since = format!("{:.0}", NOW - 5.0 * 3_600.0);
+    let (_, (code, said)) = with(&since);
+    assert_eq!(code, 0, "{said}");
+    let line = said.lines().next().unwrap();
+    let to_claim = format!(" --for review --waiting-since {since}");
+    assert!(
+        line.ends_with(&to_claim),
+        "the claim has to know it: {line}"
+    );
+    let urgent = ["--for", "review", "--written-by", "claude", "--urgent"];
+    let (_, urgent) = text(&rig, &urgent);
+    let as_urgent = line.replace(&format!("--waiting-since {since}"), "--urgent");
+    assert_eq!(urgent.lines().next(), Some(as_urgent.as_str()));
+    for wrong in ["soon", "", "NaN", "-5"] {
+        let (_, (code, said)) = with(wrong);
+        assert_eq!(code, 2, "{wrong}");
+        assert!(said.contains("--waiting-since"), "{said}");
+    }
+}
+
+#[test]
+fn with_the_switch_off_the_waiting_time_changes_nothing() {
+    let mut rig = rig(three());
+    rig.deps.new_choice = false;
+    for role in ["code", "review"] {
+        let plain = ["--for", role];
+        let with = ["--for", role, "--waiting-since", "1798000000"];
+        assert_eq!(text(&rig, &plain), text(&rig, &with));
+        assert_eq!(ask(&rig, &plain), ask(&rig, &with));
+    }
+}
+
+#[test]
+fn a_pick_in_json_carries_the_flags_of_its_line() {
+    let mut rig = rig(three());
+    let since = format!("{:.0}", NOW - 3_600.0);
+    let waited = ["--waiting-since", since.as_str()];
+    let both = ["--waiting-since", since.as_str(), "--urgent"];
+    let flags = |rig: &Rig, role: &str, more: &[&str]| {
+        let (code, v) = ask(rig, &[&["--for", role], more].concat());
+        assert_eq!(code, 0, "{v}");
+        ["role", "urgent", "waitingSince"].map(|key| v["picks"][0][key].clone())
+    };
+    let none = || Value::Null;
+    let at = json!(NOW as i64 - 3_600);
+    for (role, more, wanted) in [
+        ("code", &[][..], [none(), none(), none()]),
+        ("code", &["--urgent"], [none(), json!(true), none()]),
+        ("Review", &waited, [json!("review"), none(), at]),
+        ("image", &both, [json!("image"), json!(true), none()]),
+    ] {
+        assert_eq!(flags(&rig, role, more), wanted, "{role} {more:?}");
+    }
+    rig.deps.new_choice = false;
+    let off = flags(&rig, "review", &both);
+    assert_eq!(off, [none(), none(), none()]);
+}
+
+#[test]
+fn a_second_reviewer_is_never_of_the_tool_that_wrote_the_code() {
+    let mut seats = three();
+    used(&mut seats, Tool::Codex, 95.0);
+    used(&mut seats, Tool::Agy, 83.0);
+    let by_claude = ["--for", "review-secrets", "--written-by", "claude"];
+    let (code, v) = ask(&rig(seats), &by_claude);
+    assert_eq!(code, 0, "{v}");
+    let picks = v["picks"].as_array().unwrap();
+    assert!(picks.iter().all(|pick| pick["tool"] != "claude"), "{v}");
+    let missing = words::choice_no_second("review-secrets");
+    assert!(v["notes"].to_string().contains(&missing), "{v}");
+}
+
+#[test]
 fn with_every_tool_off_the_bots_get_an_empty_list() {
     let rig = rig(three());
     for key in ["delegateCodex", "delegateAgy", "delegateClaude"] {
@@ -207,6 +340,43 @@ fn without_a_known_time_the_answer_says_so() {
     assert_eq!(code, 1, "{v}");
     assert_eq!(v["error"], words::choice_wait_unknown("code"), "{v}");
     assert!(v.get("tryAgainAt").is_none(), "{v}");
+}
+
+fn asked_in_a_row(seats: &mut [(Tool, PoolAccount)], jobs: usize) -> (Vec<String>, Vec<String>) {
+    let (mut given, mut refused) = (Vec::new(), Vec::new());
+    for _ in 0..jobs {
+        let (code, v) = ask(&rig(seats.to_vec()), &["--for", "code"]);
+        if code != 0 {
+            refused.push(v["error"].as_str().unwrap().to_string());
+            continue;
+        }
+        let id = v["picks"][0]["account"].as_str().unwrap().to_string();
+        let own = seats.iter_mut().find(|(_, own)| own.id == id).unwrap();
+        own.1.jobs += 1;
+        given.push(id);
+    }
+    (given, refused)
+}
+
+#[test]
+fn eight_jobs_asked_in_a_row_all_find_room_and_each_counts_the_ones_before_it() {
+    let mut seats = three();
+    let (given, refused) = asked_in_a_row(&mut seats, 8);
+    assert!(refused.is_empty(), "{given:?} {refused:?}");
+    let on = |id: &str| given.iter().filter(|own| *own == id).count();
+    assert_eq!((on("main"), on("second")), (2, 6), "{given:?}");
+}
+
+#[test]
+fn only_what_the_accounts_hold_ends_the_row_of_jobs() {
+    let mut seats = three();
+    for (_, other) in &mut seats[2..] {
+        other.off = true;
+    }
+    let (given, refused) = asked_in_a_row(&mut seats, 12);
+    assert_eq!(given.len(), 9, "{given:?}");
+    let told = words::choice_wait_job("code");
+    assert!(refused.iter().all(|said| *said == told), "{refused:?}");
 }
 
 #[test]

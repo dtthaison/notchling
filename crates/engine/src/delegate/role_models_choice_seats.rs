@@ -14,7 +14,6 @@ pub(super) struct Table {
     pub places: Vec<Place>,
     pub accounts: Vec<(Tool, Option<PoolAccount>)>,
     pub learned: Learned,
-    pub running: u32,
     pub marked: bool,
     notes: Vec<(Tool, String, String)>,
     any_claude: Option<String>,
@@ -340,10 +339,9 @@ impl Table {
             chat,
             now,
         };
-        let (mut places, mut accounts, mut running) = (Vec::new(), Vec::new(), 0);
+        let (mut places, mut accounts) = (Vec::new(), Vec::new());
         for (tool, offers) in &offers {
             let pool = lives.pool(*tool, deps).to_vec();
-            running += pool.iter().map(|account| account.jobs).sum::<u32>();
             let hit = lives.quota(*tool, deps);
             for (account, place) in building.of_tool(*tool, &pool, offers, hit) {
                 accounts.push((*tool, account));
@@ -360,7 +358,6 @@ impl Table {
             places,
             accounts,
             learned,
-            running,
             marked,
             notes,
             any_claude: any_claude(deps),
@@ -474,3 +471,7 @@ fn add(
         stands_in: stand_in.then(|| role.to_string()).into_iter().collect(),
     });
 }
+
+#[cfg(test)]
+#[path = "role_models_choice_real_tests.rs"]
+mod real_tests;

@@ -1,10 +1,10 @@
 use super::*;
-use crate::delegate::choice::Seen;
+use crate::delegate::choice::{Closed, Seen};
 use crate::delegate::pool::{Asker, Ranking};
 use crate::delegate::real;
+use crate::delegate::target::{self, Availability};
 
 const CLAIM: &str = "claim";
-const CODE: &str = "code";
 const READ: &str = "read";
 
 pub struct Claim<'a> {
@@ -12,17 +12,36 @@ pub struct Claim<'a> {
     pub role: Option<&'a str>,
     pub write: bool,
     pub urgent: bool,
+    pub waiting_since: Option<f64>,
     pub chat: Option<Tool>,
     pub others: Vec<(Tool, Vec<PoolAccount>)>,
 }
 
 impl Claim<'_> {
+    pub fn counts(tool: Tool, deps: &Deps) -> bool {
+        let target = target::of(tool);
+        let gone = matches!(target.availability(deps), Availability::NotInstalled(_));
+        !gone || target.claims_account() || !live_of(tool, deps).models.is_empty()
+    }
+
     fn role(&self) -> &str {
-        match self.role {
+        match self.role.filter(|role| !role.is_empty()) {
+            Some(role) if !self.write || writes(role) => role,
             _ if self.write => CODE,
-            Some(role) if !role.is_empty() => role,
             _ => READ,
         }
+    }
+
+    fn base(&self) -> Job {
+        Job {
+            urgent: self.urgent,
+            waiting_since: self.waiting_since,
+            ..Job::default()
+        }
+    }
+
+    pub fn since(&self, now: f64) -> Option<f64> {
+        (!self.urgent).then(|| self.base().since(now))
     }
 
     fn lives(&self, tool: Tool, accounts: &[PoolAccount], caller: Option<&str>) -> Lives {
@@ -48,38 +67,49 @@ impl Claim<'_> {
         asker: Asker<'_>,
         now: f64,
     ) -> Ranking {
+        self.rank_on(None, tool, accounts, asker, now)
+    }
+
+    pub fn rank_on(
+        &self,
+        only: Option<&str>,
+        tool: Tool,
+        accounts: &[PoolAccount],
+        asker: Asker<'_>,
+        now: f64,
+    ) -> Ranking {
         let mut deps = real::deps_to_choose(self.catalog_file);
         deps.caller_tool = self.chat;
         let roles = Roles::load(deps.catalog_file.as_deref());
         let mut lives = self.lives(tool, accounts, asker.caller);
-        let none = |of: Tool| {
-            lives
-                .pools
-                .iter()
-                .all(|(own, rows)| *own != of || rows.is_empty())
-        };
+        let unknown = |of: Tool| lives.pools.iter().all(|(own, _)| *own != of);
         lives.off = switches::off_tools(&deps);
         lives.off.extend(
             [Tool::Codex, Tool::Agy, Tool::Claude]
                 .into_iter()
-                .filter(|of| none(*of)),
+                .filter(|of| unknown(*of)),
         );
         lives.off.retain(|off| *off != tool);
         let role = self.role();
         let claimed = Some((tool, asker.model, CLAIM));
         let mut table = Table::with(role, &roles, &deps, &mut lives, now, claimed);
+        for (place, (of, account)) in table.places.iter_mut().zip(&table.accounts) {
+            let id = account.as_ref().map(|account| account.id.as_str());
+            if *of == tool && only.is_some() && id != only {
+                place.closed = Some(Closed::Off);
+            }
+        }
         let base = Job {
             role: role.to_string(),
             special: special(role),
-            urgent: self.urgent,
             known_only: asker.caps.strict,
-            ..Job::default()
+            ..self.base()
         };
         let job = Job {
             role: CLAIM.to_string(),
             ..table.learned.job(base, &mut table.places)
         };
-        let chosen = choice::choose(&job, &table.places, Host::default(), now);
+        let chosen = choice::choose(&job, &table.places, now);
         let seen = |wanted: fn(&Seen) -> bool| chosen.looked.iter().any(|one| wanted(&one.seen));
         let mut ranking = Ranking {
             best: None,

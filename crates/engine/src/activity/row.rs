@@ -53,6 +53,14 @@ impl ActivityRow {
     pub fn fields(&self) -> serde_json::Value {
         serde_json::from_str(&self.f).unwrap_or(serde_json::Value::Null)
     }
+
+    pub fn went_to(&self) -> Option<String> {
+        self.fields()
+            .get("to")
+            .and_then(serde_json::Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

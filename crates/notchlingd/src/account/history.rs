@@ -54,14 +54,6 @@ impl DbSwitches {
     }
 }
 
-fn went_to(row: &ActivityRow) -> Option<String> {
-    row.fields()
-        .get("to")
-        .and_then(serde_json::Value::as_str)
-        .filter(|id| !id.is_empty())
-        .map(str::to_owned)
-}
-
 impl LastSwitched for DbSwitches {
     fn last(&self, provider: Provider) -> Result<Option<String>, Unread> {
         Ok(self
@@ -75,7 +67,7 @@ impl LastSwitched for DbSwitches {
                     .and_then(serde_json::Value::as_str)
                     == Some(provider.name())
             })
-            .find_map(went_to))
+            .find_map(ActivityRow::went_to))
     }
 }
 
@@ -92,7 +84,7 @@ impl AccountSwitches for DbSwitches {
             .filter_map(|row| {
                 Some(Entry {
                     at: row.ts as f64 / 1000.0,
-                    id: went_to(&row)?,
+                    id: row.went_to()?,
                 })
             })
             .collect();

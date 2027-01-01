@@ -152,7 +152,20 @@ pub fn run_with(
         outcome.seconds = started.elapsed().as_secs_f64();
         return finish(&outcome, parsed.json, out);
     };
-    if let Some(message) = quota_run::refusal(&options, &deps, &prepared) {
+    let turn = private_seat::turn_to_choose(options.tool, &deps, deadline);
+    let refused = quota_run::refusal(&options, &deps, &prepared).or_else(|| {
+        let claim = role_models::Claim {
+            catalog_file: deps.catalog_file.as_deref()?,
+            role: parsed.role.as_deref(),
+            write: options.write,
+            urgent: parsed.urgent,
+            waiting_since: parsed.waiting_since,
+            chat: deps.caller_tool,
+            others: Vec::new(),
+        };
+        private_seat::refused_by_the_new_choice(&options, claim, &deps, &prepared, deadline)
+    });
+    if let Some(message) = refused {
         let mut outcome = Outcome::new(options.tool);
         outcome.model = options.model.clone();
         outcome.effort = options.effort.clone();
@@ -161,7 +174,26 @@ pub fn run_with(
         outcome.reason = reason.clone();
         return finish(&outcome, parsed.json, out);
     }
-    let described = options.map.then(|| options.clone());
+    let recorder = ctx.record.as_ref().map(|to| {
+        let mut record = Delegation::new(
+            to.parent_session,
+            to.parent_cwd,
+            &options,
+            now_secs(),
+            to.pid,
+        );
+        record.account = deps
+            .claude_target
+            .as_ref()
+            .map(|t| t.named())
+            .or_else(|| prepared.account_id())
+            .or_else(|| gauge.account(options.tool));
+        record.account_label = deps.claude_target.as_ref().and_then(|t| t.label());
+        record.reason = reason.clone();
+        record.commands_from = commands_from.clone();
+        Arc::new(Recorder::start(to.dir, record, now_secs()))
+    });
+    drop(turn);
     if options.map {
         let built = map::build(
             &options,
@@ -177,25 +209,6 @@ pub fn run_with(
             );
         }
     }
-    let recorder = ctx.record.as_ref().map(|to| {
-        let mut record = Delegation::new(
-            to.parent_session,
-            to.parent_cwd,
-            described.as_ref().unwrap_or(&options),
-            now_secs(),
-            to.pid,
-        );
-        record.account = deps
-            .claude_target
-            .as_ref()
-            .map(|t| t.named())
-            .or_else(|| prepared.account_id())
-            .or_else(|| gauge.account(options.tool));
-        record.account_label = deps.claude_target.as_ref().and_then(|t| t.label());
-        record.reason = reason.clone();
-        record.commands_from = commands_from.clone();
-        Arc::new(Recorder::start(to.dir, record, now_secs()))
-    });
     deps.recorder = recorder.clone();
     let meter = |recorder| Arc::new(Meter::open(gauge, recorder, options.tool));
     deps.meter = recorder.clone().map(meter);

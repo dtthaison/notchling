@@ -18,6 +18,9 @@ delegate-choice-why-least-used = the least used
 # Why a model is picked for a review.
 delegate-choice-why-other-maker = from another provider than the writer
 
+# Why a model of the tool that wrote the code is picked for its review: no other provider has room before the review has waited long enough.
+delegate-choice-why-no-other-maker = no other provider has room in time
+
 # Why a model is picked: the user marked it for this kind of job, and the others only stand in for it.
 delegate-choice-why-marked = marked for this kind of job
 
@@ -93,11 +96,32 @@ delegate-choice-wait-unknown = no room for { $role } now, and it isn't known whe
 # Added when no account has room to spare for a job that isn't urgent, but an urgent one could start now. --urgent is typed as it is.
 delegate-choice-urgent-hint = if it can't wait, --urgent lets it use the room kept for other work
 
+# The same for a review that only the tool that wrote the code has room for now. --urgent is typed as it is.
+delegate-choice-urgent-hint-writer = if it can't wait, --urgent lets the tool that wrote the code review it
+
+# Added when no account has room for a job now. --waiting-since is typed as it is; { $since } is the number that goes with it, like 1798000000.
+delegate-choice-waiting-since = when you ask again for this job, add --waiting-since { $since }
+
+# The same when the job may use kept room later. --waiting-since is typed as it is; { $since } is the number that goes with it, like 1798000000; { $when } is a time of day, or a weekday and a time.
+delegate-choice-waiting-since-urgent = when you ask again for this job, add --waiting-since { $since }; from { $when } on it counts as urgent by itself
+
+# A sentence after one that says when to run the job again. --waiting-since is typed as it is; { $since } is the number that goes with it, like 1798000000.
+delegate-choice-claim-waiting-since = When you ask again for this job, add --waiting-since { $since }.
+
+# Refusal when a bot names a Claude account that has no room for its job. { $account } is the account's email.
+delegate-choice-bot-no-room = { $account } has no room for a bot now: it hit a limit, what is left is kept for your own chat, reviews and images, a running job has to end first, or its use isn't known.
+
+# Said with that refusal to the bot.
+delegate-choice-bot-no-room-ask = Run the job again later.
+
+# Said with the refusal, to an agent whose delegated Claude job was refused because every account with room already runs as many jobs as it takes.
+delegate-choice-busy-ask = Run the job again when a running job ends.
+
+# Said when the value of --waiting-since isn't a time. --waiting-since is typed as it is; { $given } is what was typed.
+delegate-choice-waiting-since-wrong = --waiting-since takes the number a refusal named, not "{ $given }"
+
 # Said when no account has room for a job until a running job ends. { $role } is a kind of job, like code.
 delegate-choice-wait-job = no room for { $role } now; try again when a running job ends
-
-# Said when too many delegated jobs run on this Mac. { $jobs } is a number.
-delegate-choice-wait-mac = { $jobs } jobs already run on this Mac; try again when one ends
 
 # Said when a role takes two models and only one has room. { $role } is a kind of job, like review-secrets.
 delegate-choice-no-second = no second model for { $role } has room

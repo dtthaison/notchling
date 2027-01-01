@@ -451,6 +451,28 @@ fn a_disk_wait_flag_and_no_wait_set_the_limit_and_travel_with_the_job() {
 }
 
 #[test]
+fn a_waiting_time_goes_with_every_tool_and_survives_to_args() {
+    let words = |list: &[String]| parse_in(&list.iter().map(String::as_str).collect::<Vec<_>>());
+    for tool in ["codex", "agy", "claude"] {
+        let p = parse_in(&[tool, "--waiting-since", "1798000000", "--", "go"]).unwrap();
+        assert_eq!(p.waiting_since, Some(1_798_000_000.0));
+        let list = to_args(&p);
+        let at = list.iter().position(|a| a == "--waiting-since").unwrap();
+        assert_eq!(list[at + 1], "1798000000");
+        assert_eq!(words(&list).unwrap(), p);
+    }
+    let plain = parse_in(&["codex", "--", "go"]).unwrap();
+    assert_eq!(plain.waiting_since, None);
+    assert!(!to_args(&plain).iter().any(|a| a == "--waiting-since"));
+    for wrong in ["soon", "inf", "-1"] {
+        let err = parse_in(&["codex", "--waiting-since", wrong, "--", "go"]).unwrap_err();
+        let said = err.message;
+        assert!(said.contains("--waiting-since"), "{said}");
+        assert!(!said.contains("Unknown option"), "{said}");
+    }
+}
+
+#[test]
 fn a_job_says_which_role_it_was_asked_for() {
     let p = parse_in(&["claude", "--for", "review", "--", "go"]).unwrap();
     assert_eq!(p.role.as_deref(), Some("review"));

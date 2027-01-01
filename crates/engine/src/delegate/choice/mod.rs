@@ -3,14 +3,14 @@ mod order;
 pub mod replay;
 mod room;
 
-pub use order::{choose, plain_usual, urgent_helps};
+pub use order::{ask_again, choose, plain_usual, urgent_helps, Again};
 pub use room::Room;
 
 pub const FULL_AT: f64 = super::pool::FULL_AT;
 pub const BUSY_AT: f64 = super::pool::BUSY_AT;
 pub const FRESH_SOON: f64 = 20.0 * 60.0;
-pub const MOST_JOBS: u32 = 5;
 pub const DAY: f64 = 86_400.0;
+pub const MOST_WAIT: f64 = 5.0 * 3_600.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Amount {
@@ -118,9 +118,24 @@ pub struct Job {
     pub needs: Vec<String>,
     pub special: bool,
     pub urgent: bool,
+    pub waiting_since: Option<f64>,
     pub known_only: bool,
     pub written_by: Vec<Writer>,
     pub usual: Vec<Usual>,
+}
+
+impl Job {
+    pub fn since(&self, now: f64) -> f64 {
+        let first = self.waiting_since.filter(|at| *at <= now);
+        first.unwrap_or(now).floor()
+    }
+
+    fn at(&self, now: f64) -> Job {
+        Job {
+            urgent: self.urgent || now >= self.since(now) + MOST_WAIT,
+            ..self.clone()
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -180,21 +195,6 @@ impl Seat {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Host {
-    pub running: u32,
-    pub most: u32,
-}
-
-impl Default for Host {
-    fn default() -> Host {
-        Host {
-            running: 0,
-            most: MOST_JOBS,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Borrowed {
     pub needed: f64,
@@ -208,6 +208,7 @@ pub enum Why {
     Cheaper,
     LeastUsed,
     OtherMaker,
+    NoOtherMaker,
     Marked,
     Known,
     SparesMain,
@@ -276,7 +277,6 @@ pub struct Looked {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Wait {
-    Host,
     JobEnds,
     Reset(f64),
     Unknown,
@@ -310,3 +310,23 @@ mod learn_tests;
 #[cfg(test)]
 #[path = "replay_tests.rs"]
 mod replay_tests;
+
+#[cfg(test)]
+#[path = "wait_tests.rs"]
+mod wait_tests;
+
+#[cfg(test)]
+#[path = "other_maker_tests.rs"]
+mod other_maker_tests;
+
+#[cfg(test)]
+#[path = "since_tests.rs"]
+mod since_tests;
+
+#[cfg(test)]
+#[path = "fair_tests.rs"]
+mod fair_tests;
+
+#[cfg(test)]
+#[path = "together_tests.rs"]
+mod together_tests;

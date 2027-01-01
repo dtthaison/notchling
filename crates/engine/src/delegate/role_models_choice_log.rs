@@ -65,7 +65,7 @@ fn row_of(job: &Delegation, costs: &HashMap<String, f64>, reviewers: &[String]) 
     }
 }
 
-fn times_of(job: &Delegation, now: f64) -> Vec<PlanTime> {
+pub(super) fn times_of(job: &Delegation, now: f64) -> Vec<PlanTime> {
     let read = job.use_at_start.as_ref().map(|seen| seen.account.clone());
     let last = PlanTime {
         account: read.or_else(|| job.account.clone()).unwrap_or_default(),
@@ -105,6 +105,10 @@ fn readings_of(time: &PlanTime, key: &dyn Fn(&str) -> String) -> Vec<ReadingRow>
     if seen().any(|one| one.chat || Some(plan(one)) != first) {
         return Vec::new();
     }
+    all_readings_of(time, key)
+}
+
+pub(super) fn all_readings_of(time: &PlanTime, key: &dyn Fn(&str) -> String) -> Vec<ReadingRow> {
     let row = |seen: &PlanUse| {
         Some(ReadingRow {
             at: seen.read_at?,
@@ -116,7 +120,7 @@ fn readings_of(time: &PlanTime, key: &dyn Fn(&str) -> String) -> Vec<ReadingRow>
             week_resets_at: seen.week_resets_at,
         })
     };
-    seen().filter_map(row).collect()
+    time.start.iter().chain(&time.end).filter_map(row).collect()
 }
 
 pub(super) fn rows_of(

@@ -21,6 +21,7 @@ fn claim<'a>(rig: &'a Rig, seats: &[(Tool, PoolAccount)]) -> Claim<'a> {
         role: None,
         write: true,
         urgent: false,
+        waiting_since: None,
         chat: None,
         others: others.to_vec(),
     }
@@ -90,6 +91,15 @@ fn a_claim_leaves_the_chat_its_share_unless_it_is_urgent_or_the_chat_is_elsewher
         ..claim(&rig, &seats)
     };
     assert_eq!(taken(&urgent, &rows).as_deref(), Some("main"));
+    let waited = |hours: f64| Claim {
+        waiting_since: Some(NOW - hours * 3_600.0),
+        ..claim(&rig, &seats)
+    };
+    assert_eq!(taken(&waited(4.0), &rows), None);
+    assert_eq!(taken(&waited(5.0), &rows).as_deref(), Some("main"));
+    assert_eq!(plain.since(NOW), Some(NOW), "a refusal names it");
+    assert_eq!(waited(4.0).since(NOW), Some(NOW - 4.0 * 3_600.0));
+    assert_eq!(urgent.since(NOW), None);
     let elsewhere = Claim {
         chat: Some(Tool::Codex),
         ..claim(&rig, &seats)

@@ -36,6 +36,9 @@ fn a_claim_by_the_new_choice_says_what_the_rule_needs() {
     wanted["role"] = json!("review");
     let review = ["claude", "--for", "review", "--", "go"];
     assert_eq!(sent(&review), wanted);
+    wanted["waiting_since"] = json!(1_798_000_000.0);
+    let again = ["claude", "--for", "review", "--waiting-since", "1798000000"];
+    assert_eq!(sent(&[&again[..], &["--", "go"]].concat()), wanted);
 }
 
 #[test]
@@ -80,6 +83,20 @@ fn a_refusal_that_knows_the_reset_prints_it_and_another_prints_none() {
     assert_eq!(known["reason"], "limit_reached");
     assert_eq!(known["resetsAt"], 1_800_000_000.0);
     assert!(refused(None).get("resetsAt").is_none());
+}
+
+#[test]
+fn a_refused_claim_prints_the_time_to_pass_back() {
+    let mut reply = json!({"refused": {
+        "code": "limit_reached",
+        "message": "Every account is at its limit.",
+        "ask": "Wait.",
+    }});
+    let printed = |reply: &Value| refusal_failure(reply).unwrap().to_value()["error"].clone();
+    assert!(printed(&reply).get("waitingSince").is_none());
+    reply["refused"]["waitingSince"] = json!(1_798_000_000);
+    let error = printed(&reply);
+    assert_eq!(error["waitingSince"].to_string(), "1798000000", "{error}");
 }
 
 #[test]

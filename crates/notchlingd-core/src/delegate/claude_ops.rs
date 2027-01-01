@@ -23,6 +23,7 @@ use notchling_events::kinds::accounts::{LaneAction, LaneChanged};
 use notchling_events::spec::Outcome;
 use notchling_events::{Event, Lane, Ref};
 use notchling_local_api::ApiError;
+use notchling_locale::delegate as words;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -638,6 +639,7 @@ impl ClaudeDelegate {
                 role: args.get("role").and_then(Value::as_str),
                 write: says("write"),
                 urgent: says("urgent"),
+                waiting_since: args.get("waiting_since").and_then(Value::as_f64),
                 chat: args
                     .get("chat")
                     .and_then(Value::as_str)
@@ -693,12 +695,30 @@ impl ClaudeDelegate {
             Ok(Choice::On(picked)) => picked,
             Ok(Choice::Refused(refusal)) => {
                 let refusal = names.refusal(refusal);
-                let mut reply = refused(refusal.code(), &refusal.message(), &refusal.ask(), None);
+                let (message, mut ask) = match by_rule {
+                    true => (refusal.message_by_choice(), refusal.ask_by_choice()),
+                    false => (refusal.message(), refusal.ask()),
+                };
+                let asks_again = matches!(
+                    refusal,
+                    Refusal::AllOut { .. } | Refusal::Busy { .. } | Refusal::NoRoomForBots(_)
+                );
+                let since = claim.as_ref().filter(|_| asks_again);
+                let since = since.and_then(|claim| claim.since(now));
+                let since = since.map(|since| since as i64);
+                if let Some(since) = since {
+                    let told = words::choice_claim_waiting_since(&since.to_string());
+                    ask = format!("{ask} {told}");
+                }
+                let mut reply = refused(refusal.code(), &message, &ask, None);
                 if let Refusal::AllOut {
                     earliest: Some(at), ..
                 } = refusal
                 {
                     reply["refused"]["resetsAt"] = json!(at);
+                }
+                if let Some(since) = since {
+                    reply["refused"]["waitingSince"] = json!(since);
                 }
                 return Ok(reply);
             }
