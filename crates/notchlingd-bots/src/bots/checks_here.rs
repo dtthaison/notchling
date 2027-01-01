@@ -40,6 +40,7 @@ const PYTHON: &str = "/usr/bin/python3";
 const PREFIXES: [&str; 2] = ["/opt/homebrew", "/usr/local"];
 const MADE_WITH: [&str; 3] = ["git", "python3", "clang"];
 const MIN_FREE_GB: u64 = 35;
+const MIN_FREE_ONCE_BUILT_GB: u64 = 28;
 const MEMORY_FULL_PCT: u64 = 85;
 const WARM_KEPT_MS: i64 = 7 * 86_400_000;
 const WARM_KEPT: usize = 2;
@@ -109,12 +110,23 @@ pub trait Sandbox: Send + Sync {
 
 pub trait Room: Send + Sync {
     fn short(&self, at: &Path) -> Option<Short>;
+    fn full_once_built(&self, at: &Path) -> bool {
+        self.short(at) == Some(Short::Disk)
+    }
 }
 
 pub struct MacRoom;
 
+pub(crate) fn full_once_built(space: Option<Space>) -> bool {
+    under(space, MIN_FREE_ONCE_BUILT_GB)
+}
+
+fn under(space: Option<Space>, gb: u64) -> bool {
+    space.is_some_and(|s| s.free < gb * GB)
+}
+
 pub(crate) fn short_of(space: Option<Space>, load: Option<Load>) -> Option<Short> {
-    if space.is_some_and(|s| s.free < MIN_FREE_GB * GB) {
+    if under(space, MIN_FREE_GB) {
         return Some(Short::Disk);
     }
     load.is_some_and(|l| {
@@ -126,6 +138,10 @@ pub(crate) fn short_of(space: Option<Space>, load: Option<Load>) -> Option<Short
 impl Room for MacRoom {
     fn short(&self, at: &Path) -> Option<Short> {
         short_of(Statvfs.space(at), LoadSampler::new().sample().ok())
+    }
+
+    fn full_once_built(&self, at: &Path) -> bool {
+        full_once_built(Statvfs.space(at))
     }
 }
 
@@ -642,7 +658,7 @@ impl MacChecks {
             return Ok(None);
         }
         prepared?;
-        if self.parts.room.short(root) == Some(Short::Disk) {
+        if self.parts.room.full_once_built(root) {
             return Err(failure(DISK_FULL).into());
         }
         let kinds = manifest.kinds.len() as u64;

@@ -593,6 +593,9 @@ fn short_means_under_thirty_five_gigabytes_or_nearly_all_memory_used() {
     assert_eq!(short_of(space(35), load(850)), Some(Short::Memory));
     assert_eq!(short_of(space(35), load(849)), None);
     assert_eq!(short_of(None, None), None);
+    assert!(full_once_built(space(27)));
+    assert!(!full_once_built(space(28)));
+    assert!(!full_once_built(None));
 }
 
 #[cfg(unix)]
