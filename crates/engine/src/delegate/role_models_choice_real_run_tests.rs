@@ -1,10 +1,13 @@
 use super::copy::{copied, Copied, BROKEN, EVENTS};
+use super::jobs::{work_of, ByTool};
+use super::plans::Covers;
 use super::report::{Report, Side};
 use super::*;
 use crate::activity::{DbQuery, EventsDb};
 use crate::catalog::Catalog;
 use crate::cost::account_log::{self, account_at, Entry};
 use crate::cost::ledger::{self, Call, Ledger, TOOL_ANTIGRAVITY, TOOL_CLAUDE, TOOL_CODEX};
+use crate::cost::prices;
 use crate::delegate::choice::learn::LOOK_BACK;
 use crate::delegate::choice::replay::{new_choice, old_choice, replay_all, Chooser, Due, Worths};
 use crate::delegate::pool::PoolUse;
@@ -70,13 +73,94 @@ fn offered(roles: &Roles, deps: &Deps) -> (Vec<(Tool, Vec<Offer>)>, Steps) {
     (offers, steps)
 }
 
-fn calls_of(copy: &Copied, since: f64) -> Result<Vec<Call>, &'static str> {
+struct Calls {
+    all: Vec<Call>,
+    read_until: Option<f64>,
+}
+
+fn calls_of(copy: &Copied, since: f64, catalog: &Catalog) -> Result<Calls, &'static str> {
     let Some(file) = copy.database(ledger::FILE) else {
-        return Ok(Vec::new());
+        return Ok(Calls {
+            all: Vec::new(),
+            read_until: None,
+        });
     };
-    let catalog = Arc::new(Catalog::built_in());
-    let ledger = Ledger::open(&file, Vec::new(), catalog).map_err(|_| BROKEN)?;
-    Ok(ledger.calls_since(since))
+    let ledger = Ledger::open(&file, Vec::new(), Arc::new(catalog.clone()));
+    let ledger = ledger.map_err(|_| BROKEN)?;
+    let all = ledger.calls_since(since);
+    let last = all.iter().map(|call| call.ts).fold(f64::MIN, f64::max);
+    Ok(Calls {
+        read_until: Some(ledger.scanned().map_or(last, |at| at.max(last))),
+        all,
+    })
+}
+
+fn covered(jobs: &[Delegation], calls: &Calls, now: f64) -> Covers {
+    let job = jobs.iter().map(|job| job.started).reduce(f64::min);
+    let call = calls.all.iter().map(|call| call.ts).reduce(f64::min);
+    let from = job.unwrap_or(now).max(call.unwrap_or(f64::MIN));
+    (from, calls.read_until.unwrap_or(now))
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Unpriced {
+    pub came: ByTool,
+    pub priced: ByTool,
+    pub said: ByTool,
+    pub left: ByTool,
+    pub unnamed: usize,
+}
+
+fn with_cost(logged: &[claude_log::Entry]) -> BTreeSet<&str> {
+    let paid = logged.iter().filter(|one| one.cost_usd.is_some());
+    paid.filter_map(|one| one.session.as_deref()).collect()
+}
+
+pub(super) fn priced(
+    calls: &mut [Call],
+    logged: &[claude_log::Entry],
+    jobs: &[Delegation],
+    catalog: &Catalog,
+) -> Unpriced {
+    let mut told = Unpriced::default();
+    let paid = with_cost(logged);
+    let models: HashMap<&str, &str> = jobs
+        .iter()
+        .filter_map(|job| Some((job.session.as_deref()?, job.model.as_deref()?)))
+        .collect();
+    for call in calls.iter_mut().filter(|call| call.cost.is_none()) {
+        let Some((tool, ..)) = TOOLS.iter().find(|(_, name, _)| *name == call.tool) else {
+            continue;
+        };
+        let count = |of: &mut ByTool| *of.entry(tool.raw()).or_default() += 1;
+        count(&mut told.came);
+        if paid.contains(call.session.as_str()) {
+            count(&mut told.said);
+            continue;
+        }
+        let named = ![call.tool.as_str(), tool.raw()].contains(&call.model.as_str());
+        let model = match named {
+            true => Some(call.model.as_str()),
+            false => models.get(call.session.as_str()).copied(),
+        };
+        let of = target::of(*tool).catalog_tool();
+        let Some(price) = model.and_then(|model| catalog.price(of, model)) else {
+            count(&mut told.left);
+            told.unnamed += usize::from(model.is_none());
+            continue;
+        };
+        let tokens = [
+            call.input,
+            call.output,
+            call.cache_read,
+            call.write_5m,
+            call.write_1h,
+        ];
+        let tokens = tokens.map(|count| count as f64);
+        call.cost = Some(prices::estimate(&price, &tokens));
+        count(&mut told.priced);
+    }
+    told
 }
 
 fn switches_of(copy: &Copied, keys: &Keys) -> Result<Switches, &'static str> {
@@ -119,12 +203,6 @@ fn switches_of(copy: &Copied, keys: &Keys) -> Result<Switches, &'static str> {
         .collect()
 }
 
-#[derive(Default)]
-pub(super) struct Missing {
-    pub chat: f64,
-    pub unpriced: usize,
-}
-
 pub(super) struct Bill<'a> {
     pub calls: &'a [Call],
     pub logged: &'a [claude_log::Entry],
@@ -147,84 +225,100 @@ impl Bill<'_> {
         all
     }
 
-    pub fn spent(&self, records: &Records<'_>) -> (Vec<Spent>, Missing) {
-        let mut stays: HashMap<&str, Vec<(f64, String)>> = HashMap::new();
-        let mut accounts: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
-        for job in records.jobs {
-            let Some(session) = job.session.as_deref() else {
-                continue;
-            };
-            for row in records.rows(job).jobs {
-                if !row.account.is_empty() {
-                    let own = accounts.entry(&job.tool).or_default();
-                    own.insert(row.account.clone());
-                }
-                stays
-                    .entry(session)
-                    .or_default()
-                    .push((row.began, row.account));
-            }
-        }
-        let (mut all, mut missing) = (Vec::new(), Missing::default());
-        let stay = |session: &str, at: f64| {
-            let own = stays.get(session)?;
-            let on = own.iter().rev().find(|(began, _)| *began <= at);
-            Some(on.or(own.first())?.1.clone())
-        };
-        let in_use = |tool: Tool, at: f64| {
-            let log = self.switches.iter().find(|(of, _)| *of == tool);
-            let own = log.map(|(_, log)| account_at(at, log)).unwrap_or_default();
-            let only = || {
-                let all = accounts.get(tool.raw()).filter(|all| all.len() == 1)?;
-                all.first().cloned()
-            };
-            match own.is_empty() {
-                true => only().unwrap_or_default(),
-                false => own,
-            }
-        };
-        for call in self.calls {
-            let Some((tool, ..)) = TOOLS.iter().find(|(_, name, _)| *name == call.tool) else {
-                continue;
-            };
-            let Some(work) = call.cost else {
-                missing.unpriced += 1;
-                continue;
-            };
-            let job = stay(&call.session, call.ts);
-            let chat = job.is_none();
-            let account = job.unwrap_or_else(|| in_use(*tool, call.ts));
-            if account.is_empty() {
-                missing.chat += if chat { work } else { 0.0 };
-                continue;
-            }
-            all.push(Spent {
-                tool: *tool,
-                account,
-                model: call.model.clone(),
-                at: call.ts,
-                work,
-                chat,
-            });
-        }
-        let seen: BTreeSet<&str> = self.calls.iter().map(|one| one.session.as_str()).collect();
-        for one in self.logged {
-            let session = one.session.as_deref().unwrap_or_default();
-            let Some(work) = one.cost_usd.filter(|_| !seen.contains(session)) else {
-                continue;
-            };
+    pub fn payers(&self, records: &Records<'_>) -> Payers<'_> {
+        let key = |one: &claude_log::Entry| {
             let tool = Tool::Claude;
-            let own = || records.keys.of_account(tool.raw(), &one.account);
+            records.keys.of_account(tool.raw(), &one.account)
+        };
+        let logged = self.logged.iter();
+        let logged = logged.filter_map(|one| Some((one.session.as_deref()?, key(one))));
+        let mut named: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for job in records.jobs {
+            let rows = records.rows(job).jobs.into_iter().map(|row| row.account);
+            let own = named.entry(job.tool.clone()).or_default();
+            own.extend(rows.filter(|account| !account.is_empty()));
+        }
+        Payers {
+            switches: self.switches,
+            logged: logged.filter(|(_, account)| !account.is_empty()).collect(),
+            named,
+        }
+    }
+
+    pub fn chat(&self, records: &Records<'_>, payers: &Payers<'_>) -> (Vec<Spent>, f64) {
+        let of_jobs = records.jobs.iter().filter_map(|job| job.session.as_deref());
+        let of_jobs: BTreeSet<&str> = of_jobs.collect();
+        let paid = with_cost(self.logged);
+        let (mut all, mut unplaced) = (Vec::new(), 0.0);
+        let mut add = |tool: Tool, account: String, model: String, at: f64, work: f64| {
+            if account.is_empty() {
+                unplaced += work;
+                return;
+            }
             all.push(Spent {
                 tool,
-                account: stay(session, one.at).unwrap_or_else(own),
-                model: one.model.clone().unwrap_or_default(),
-                at: one.at,
+                account,
+                model,
+                at,
                 work,
-                chat: false,
+                chat: true,
             });
+        };
+        for call in self.calls {
+            let session = call.session.as_str();
+            let tool = TOOLS.iter().find(|(_, name, _)| *name == call.tool);
+            let (Some((tool, ..)), Some(work)) = (tool, call.cost) else {
+                continue;
+            };
+            if of_jobs.contains(session) || paid.contains(session) {
+                continue;
+            }
+            let account = payers.logged.get(session).cloned();
+            let account = account.unwrap_or_else(|| payers.in_use(*tool, call.ts));
+            add(*tool, account, call.model.clone(), call.ts, work);
         }
-        (all, missing)
+        for one in self.logged {
+            let (Some(session), Some(work)) = (one.session.as_deref(), one.cost_usd) else {
+                continue;
+            };
+            if of_jobs.contains(session) {
+                continue;
+            }
+            let account = payers.logged.get(session).cloned().unwrap_or_default();
+            let model = one.model.clone().unwrap_or_default();
+            add(Tool::Claude, account, model, one.at, work);
+        }
+        (all, unplaced)
+    }
+}
+
+pub(super) struct Payers<'a> {
+    switches: &'a [(Tool, Vec<Entry>)],
+    logged: HashMap<&'a str, String>,
+    named: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Payers<'_> {
+    fn in_use(&self, tool: Tool, at: f64) -> String {
+        let log = self.switches.iter().find(|(of, _)| *of == tool);
+        let own = log.map(|(_, log)| account_at(at, log)).unwrap_or_default();
+        let only = || {
+            let all = self.named.get(tool.raw()).filter(|all| all.len() == 1)?;
+            all.first().cloned()
+        };
+        match own.is_empty() {
+            true => only().unwrap_or_default(),
+            false => own,
+        }
+    }
+
+    pub fn of_job(&self, job: &Delegation, at: f64) -> String {
+        let logged = job.session.as_deref().and_then(|own| self.logged.get(own));
+        let seats = Tool::from_name(&job.tool).filter(|tool| target::of(*tool).uses_seats());
+        logged
+            .cloned()
+            .or_else(|| seats.map(|tool| self.in_use(tool, at)))
+            .unwrap_or_default()
     }
 }
 
@@ -388,31 +482,38 @@ pub(super) fn replayed(folder: &Path, days: f64, now: f64) -> Result<String, &'s
         keys: &keys,
         now,
     };
-    let calls = calls_of(&copy, span.0 - LOOK_BACK)?;
+    let catalog = Catalog::load(&copy.data.join("catalog.json"));
+    let mut calls = calls_of(&copy, span.0 - LOOK_BACK, &catalog)?;
+    let unpriced = priced(&mut calls.all, &logged, &listed.list, &catalog);
+    let covers = covered(&listed.list, &calls, now);
     let switches = switches_of(&copy, &keys)?;
     let bill = Bill {
-        calls: &calls,
+        calls: &calls.all,
         logged: &logged,
         switches: &switches,
     };
     let chat = chat_tool(&deps);
     let of_sessions = bill.of_sessions();
+    let payers = bill.payers(&records);
     let world = World {
         offers: &offers,
         main_maker: chat.map(Tool::raw),
         spent: &of_sessions,
+        payer: &|job, at| payers.of_job(job, at),
     };
-    let (asked, without_plan) = asked(&records, &world, span);
+    let (ever, _) = asked(&records, &world, (f64::MIN, now));
+    let (asked, left) = asked(&records, &world, span);
     if asked.is_empty() {
         return Err(NO_JOBS);
     }
-    let (spent, missing) = bill.spent(&records);
+    let (mut spent, chat_unplaced) = bill.chat(&records, &payers);
+    spent.extend(work_of(&ever));
     let read = reads_of(&records);
     let accounts = accounts_of(&records, &spent, span);
     let seats = seats_of(&accounts, &offers, &read, (&deps, &keys, now));
     let known = asked.iter().filter(|one| one.known);
     let usual = plans::median(known.map(|one| one.due.work).collect()).unwrap_or(1.0);
-    let (plans, sizes) = plans_of(seats, &read, &spent, usual, span);
+    let (plans, sizes) = plans_of(seats, &read, &spent, usual, (span, covers));
 
     let mains = switches.iter().find(|(tool, _)| Some(*tool) == chat);
     let in_chat = |pick: Chooser<'_>, job: &Job, seats: &mut [Place], host: Host, now: f64| {
@@ -457,13 +558,16 @@ pub(super) fn replayed(folder: &Path, days: f64, now: f64) -> Result<String, &'s
     let report = Report {
         days,
         before,
-        without_plan,
+        log_days: ((now - covers.0) / DAY).max(0.0),
+        log_age: ((now - covers.1) / HOUR).max(0.0),
+        left: &left,
         unread: listed.unread,
         asked: &asked,
         accounts: &accounts,
         plans: &plans,
         sizes: &sizes,
-        missing: &missing,
+        chat_unplaced,
+        unpriced: &unpriced,
         old: Side::of(&old, &plans, &due),
         new: Side::of(&new, &plans, &due),
     };

@@ -3,6 +3,7 @@ use super::*;
 use crate::delegate::choice::learn::{learn, End, ReadingRow, Rows};
 use crate::delegate::claude_log;
 use crate::delegate::record::{self, Delegation, PlanUse};
+use crate::words::delegate::seat_full;
 use notchling_core::testutil::TempDir;
 use std::collections::HashMap;
 
@@ -18,6 +19,8 @@ mod plans;
 mod report;
 #[path = "role_models_choice_real_run_tests.rs"]
 mod run;
+#[path = "role_models_choice_real_size_tests.rs"]
+mod size;
 
 use jobs::{asked, Asked, Past, Records, World};
 use plans::{plans_of, resets, Found, Read, Sizes, Spent};
@@ -89,6 +92,7 @@ impl Case {
             offers: &offers(),
             main_maker: Some("claude"),
             spent: &self.costs,
+            payer: &|_, _| String::new(),
         };
         self.with(|records| asked(records, &world, SPAN).0)
     }
@@ -104,7 +108,8 @@ fn a_chain_of_retries_is_one_job_asked_for_once() {
     };
     let hour = |at: f64| START + at * HOUR;
     let mut first = again("claude", "opus", hour(1.0), record::End::Failed);
-    first.tried_accounts = vec!["one".into(), "two".into()];
+    first.attempt_accounts = vec!["one".into(), "two".into()];
+    first.skipped_accounts = ["one", "two"].map(seat_full).to_vec();
     let case = Case::of(vec![
         first,
         again("codex", "gpt-6-sol", hour(2.0), record::End::Stopped),
@@ -199,9 +204,10 @@ fn a_job_of_a_tool_without_a_plan_is_left_out_and_counted() {
         offers: &offers(),
         main_maker: None,
         spent: &HashMap::new(),
+        payer: &|_, _| String::new(),
     };
     let (asked, left) = case.with(|records| asked(records, &world, SPAN));
-    assert_eq!((asked.len(), left), (1, 1));
+    assert_eq!((asked.len(), left.without_plan), (1, 1));
 }
 
 fn used(session: f64, week: f64, at: f64) -> PlanUse {
@@ -307,6 +313,8 @@ fn spent(tool: Tool, account: &str, at: f64, work: f64, chat: bool) -> Spent {
     }
 }
 
+const NO_WINDOW_WHOLE: (f64, f64) = (START + 1.0, SPAN.1);
+
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-6
 }
@@ -325,15 +333,15 @@ fn a_plan_is_as_big_as_its_readings_and_the_known_work_say() {
         claude(START + 900.0, 8.0, false),
         claude(START + 1_200.0, 2.0, true),
         claude(START + 6.5 * HOUR, 10.0, false),
-        claude(START + 9.0 * HOUR, 500.0, false),
+        claude(START + 9.0 * HOUR, 20.0, false),
         spent(Tool::Codex, "one", START + 901.0, 500.0, false),
     ];
     let seats = vec![seat(Tool::Claude, "one")];
-    let (plans, sizes) = plans_of(seats, &all, &work, 1.0, SPAN);
+    let (plans, sizes) = plans_of(seats, &all, &work, 1.0, (SPAN, NO_WINDOW_WHOLE));
     assert!(close(plans[0].session_work, 50.0), "{plans:?}");
     assert!(close(plans[0].week_work, 250.0), "{plans:?}");
     assert!(close(plans[0].week_used, 2.5), "{plans:?}");
-    let found = (sizes.session.worked_out, sizes.week.worked_out);
+    let found = (sizes.session.rise, sizes.week.rise);
     assert_eq!(found, (1, 1));
     assert_eq!(plans[0].week_resets_at, START + 3.0 * DAY);
     assert_eq!(plans[0].chat, [(START + 1_200.0, 2.0)]);
@@ -348,7 +356,7 @@ fn a_reading_of_the_week_before_says_nothing_about_how_full_this_one_begins() {
         read(Tool::Claude, used(1.0, 10.0, START + 120.0), "one"),
     ];
     let seats = vec![seat(Tool::Claude, "one")];
-    let (plans, _) = plans_of(seats, &all, &[], 2.0, SPAN);
+    let (plans, _) = plans_of(seats, &all, &[], 2.0, (SPAN, NO_WINDOW_WHOLE));
     assert!(close(plans[0].week_work, 100.0), "{plans:?}");
     assert!(close(plans[0].week_used, 10.0), "{plans:?}");
 }
@@ -366,12 +374,12 @@ fn an_account_without_readings_gets_the_median_of_its_tool() {
         .map(|key| seat(Tool::Claude, key))
         .to_vec();
     seats.push(seat(Tool::Codex, "cx"));
-    let (plans, sizes) = plans_of(seats, &all, &work, 3.0, SPAN);
+    let (plans, sizes) = plans_of(seats, &all, &work, 3.0, (SPAN, NO_WINDOW_WHOLE));
     assert!(close(plans[3].session_work, 40.0), "{plans:?}");
     assert!(close(plans[3].week_work, 200.0), "{plans:?}");
     assert!(close(plans[4].session_work, 30.0), "a usual job is 10 %");
     assert!(close(plans[4].week_work, 150.0), "and 2 % of a week");
-    let found = |one: &Found| (one.worked_out, one.median, one.plain);
+    let found = |one: &Found| (one.rise, one.median, one.plain);
     assert_eq!(found(&sizes.session), (3, 1, 1));
     assert_eq!(found(&sizes.week), (3, 1, 1));
     assert_eq!(sizes.resets_unknown, 2);
@@ -480,6 +488,9 @@ fn a_replay_says_only_numbers_and_leaves_the_folder_as_it_was() {
     for line in ["jobs: 40", "work not known: 10", plans, "account 3 (codex)"] {
         assert!(text.contains(line), "{line} in {text}");
     }
+    let last = text.lines().last().unwrap();
+    let said = ["can be trusted: ", "can't be trusted: "];
+    assert!(said.iter().any(|said| last.starts_with(said)), "{last}");
 }
 
 #[test]

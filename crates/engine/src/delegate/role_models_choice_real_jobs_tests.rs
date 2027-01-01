@@ -1,6 +1,9 @@
 use super::plans::median;
 use super::*;
 use crate::delegate::choice::replay::{Due, STEP};
+use crate::delegate::quota::FULL_AT;
+use crate::words::delegate::seat_full;
+use std::collections::{BTreeMap, BTreeSet};
 
 const AGAIN_WITHIN: f64 = DAY;
 
@@ -25,18 +28,52 @@ pub(super) struct World<'a> {
     pub offers: &'a [(Tool, Vec<Offer>)],
     pub main_maker: Option<&'a str>,
     pub spent: &'a HashMap<String, f64>,
+    pub payer: &'a dyn Fn(&Delegation, f64) -> String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Stay {
+    pub account: String,
+    pub began: f64,
+    pub ended: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Asked {
     pub due: Due,
     pub tool: Tool,
+    pub model: String,
     pub maker: String,
     pub account: String,
+    pub stays: Vec<Stay>,
     pub limits: u32,
     pub well: bool,
     pub known: bool,
     pub writer: bool,
+}
+
+pub(super) type ByTool = BTreeMap<&'static str, usize>;
+
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Unnamed {
+    pub tools: ByTool,
+    pub refused: usize,
+    pub elsewhere: usize,
+    pub in_use: usize,
+    pub unplaced: usize,
+    pub work: f64,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Left {
+    pub without_plan: usize,
+    pub refused: usize,
+    pub refusals: usize,
+    pub elsewhere: usize,
+    pub again: usize,
+    pub again_work: f64,
+    pub unsaid: usize,
+    pub unnamed: Unnamed,
 }
 
 pub(super) struct Past<'a> {
@@ -119,9 +156,80 @@ fn takes(job: &Delegation, now: f64) -> Option<f64> {
     (all > 0.0).then_some(all)
 }
 
-fn limits(job: &Delegation, rows: &Rows) -> u32 {
-    let hit = rows.jobs.last().is_some_and(|row| row.end == End::Limit);
-    (job.tried_accounts.len() as u32).max(u32::from(hit))
+fn refused(job: &Delegation) -> bool {
+    job.outcome == Some(record::End::Failed)
+        && job.attempt_accounts.is_empty()
+        && !job.timed_out
+        && job.quiet_secs.is_none()
+        && (job.session.is_none() || !job.tried_accounts.is_empty())
+}
+
+fn never_started(job: &Delegation) -> bool {
+    refused(job) && job.session.is_none()
+}
+
+fn limits(job: &Delegation) -> u32 {
+    if refused(job) {
+        return 0;
+    }
+    let ran_on: BTreeSet<&String> = job.attempt_accounts.iter().collect();
+    let full = |account: &&String| job.skipped_accounts.contains(&seat_full(account));
+    let said = ran_on.into_iter().filter(full).count() as u32;
+    let read = job.use_at_end.as_ref().is_some_and(|seen| {
+        let windows = [seen.session, seen.week];
+        windows.into_iter().flatten().any(|used| used >= FULL_AT)
+    });
+    said.max(u32::from(read && job.outcome == Some(record::End::Failed)))
+}
+
+fn unsaid(job: &Delegation, tool: Tool) -> bool {
+    job.outcome == Some(record::End::Failed)
+        && !target::of(tool).uses_seats()
+        && !(refused(job) || job.timed_out)
+        && job.use_at_end.is_none()
+}
+
+fn stays(job: &Delegation, records: &Records<'_>, world: &World<'_>) -> (Vec<Stay>, bool) {
+    let times = log::times_of(job, records.now);
+    let key = |time: &record::PlanTime| records.keys.of_account(&job.tool, &time.account);
+    let named = times.last().is_some_and(|time| !key(time).is_empty());
+    let all = times.iter().map(|time| {
+        let own = key(time);
+        Stay {
+            account: match own.is_empty() {
+                true => (world.payer)(job, time.began),
+                false => own,
+            },
+            began: time.began,
+            ended: time.ended,
+        }
+    });
+    let placed = all.filter(|stay| !stay.account.is_empty()).collect();
+    (placed, named)
+}
+
+pub(super) fn work_of(asked: &[Asked]) -> Vec<Spent> {
+    let mut all = Vec::new();
+    for one in asked {
+        let lasts = |stay: &Stay| (stay.ended - stay.began).max(0.0);
+        let whole: f64 = one.stays.iter().map(lasts).sum();
+        for stay in &one.stays {
+            let share = match whole > 0.0 {
+                true => lasts(stay) / whole,
+                false => 1.0 / one.stays.len() as f64,
+            };
+            let pieces = (lasts(stay) / STEP).ceil().max(1.0);
+            all.extend((0..pieces as usize).map(|piece| Spent {
+                tool: one.tool,
+                account: stay.account.clone(),
+                model: one.model.clone(),
+                at: stay.began + (piece as f64 + 0.5) * lasts(stay) / pieces,
+                work: one.due.work * share / pieces,
+                chat: false,
+            }));
+        }
+    }
+    all
 }
 
 fn writer(job: &Delegation, jobs: &[Delegation], world: &World<'_>) -> Option<(String, String)> {
@@ -166,7 +274,7 @@ pub(super) fn asked(
     records: &Records<'_>,
     world: &World<'_>,
     (from, to): (f64, f64),
-) -> (Vec<Asked>, usize) {
+) -> (Vec<Asked>, Left) {
     let whole: Vec<Rows> = records.jobs.iter().map(|job| records.rows(job)).collect();
     let learned = learn(
         &Rows {
@@ -188,9 +296,11 @@ pub(super) fn asked(
             Some((role, (work(job), takes(job, records.now))))
         })
         .collect();
-    let (mut asked, mut without_plan) = (Vec::new(), 0);
+    let (mut asked, mut left) = (Vec::new(), Left::default());
     for chain in chains(records.jobs) {
-        let (Some(first), Some(last)) = (chain.first(), chain.last()) else {
+        let started = chain.iter().filter(|job| !never_started(job));
+        let ran: Vec<&Delegation> = started.copied().collect();
+        let (Some(first), Some(last)) = (chain.first(), ran.last().or(chain.last())) else {
             continue;
         };
         let at = match first.started >= from {
@@ -201,9 +311,36 @@ pub(super) fn asked(
             continue;
         }
         let Some(tool) = Tool::from_name(&last.tool) else {
-            without_plan += 1;
+            left.without_plan += 1;
             continue;
         };
+        left.refusals += chain.iter().filter(|job| refused(job)).count();
+        let (stays, named) = stays(last, records, world);
+        let unnamed = usize::from(!named);
+        if !named {
+            *left.unnamed.tools.entry(tool.raw()).or_default() += 1;
+        }
+        if ran.is_empty() {
+            left.refused += 1;
+            left.unnamed.refused += unnamed;
+            continue;
+        }
+        if last.machine.is_some() {
+            left.elsewhere += 1;
+            left.unnamed.elsewhere += unnamed;
+            continue;
+        }
+        let Some(stay) = stays.last() else {
+            left.unnamed.unplaced += 1;
+            left.unnamed.work += work(last).unwrap_or_default();
+            continue;
+        };
+        let account = stay.account.clone();
+        left.unnamed.in_use += unnamed;
+        left.unsaid += ran.iter().filter(|job| unsaid(job, tool)).count();
+        let earlier = &ran[..ran.len() - 1];
+        left.again += earlier.len();
+        left.again_work += earlier.iter().filter_map(|job| work(job)).sum::<f64>();
         let rows = records.rows(last);
         let Some(row) = rows.jobs.last() else {
             continue;
@@ -235,17 +372,16 @@ pub(super) fn asked(
                     .unwrap_or(1.0),
             },
             tool,
+            model: row.model.clone(),
             maker: row.maker.clone(),
-            account: row.account.clone(),
-            limits: chain
-                .iter()
-                .map(|job| limits(job, &records.rows(job)))
-                .sum(),
+            account,
+            stays,
+            limits: ran.iter().map(|job| limits(job)).sum(),
             well: last.outcome == Some(record::End::Ok),
             known: own.is_some(),
             writer: wrote.is_some(),
         });
     }
     asked.sort_by(|a, b| a.due.at.total_cmp(&b.due.at));
-    (asked, without_plan)
+    (asked, left)
 }

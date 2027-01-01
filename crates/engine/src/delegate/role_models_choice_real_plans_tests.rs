@@ -6,8 +6,12 @@ use crate::limits::logic::RESET_TIE;
 use std::collections::BTreeMap;
 
 const WEEK: f64 = 7.0 * DAY;
+const SESSION: f64 = 5.0 * HOUR;
 const WHOLE: f64 = 100.0;
 const LEAST_RISE: f64 = 5.0;
+const LEAST_USED: f64 = 10.0;
+
+pub(super) type Covers = (f64, f64);
 
 pub(super) struct Spent {
     pub tool: Tool,
@@ -25,9 +29,28 @@ pub(super) struct Read {
 
 #[derive(Debug, Default)]
 pub(super) struct Found {
-    pub worked_out: usize,
+    pub reading: usize,
+    pub rise: usize,
+    pub endless: usize,
     pub median: usize,
     pub plain: usize,
+    pub raised: usize,
+}
+
+#[derive(Clone, Copy)]
+enum Size {
+    Reading(f64),
+    Rise(f64),
+    Endless,
+}
+
+impl Size {
+    fn whole(self) -> f64 {
+        match self {
+            Size::Reading(size) | Size::Rise(size) => size,
+            Size::Endless => f64::INFINITY,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -97,9 +120,35 @@ impl Work {
         let before = |at: f64| self.at.partition_point(|own| *own <= at);
         (self.until[before(to)] - self.until[before(after)]).max(0.0)
     }
+
+    fn most_in(&self, length: f64, (from, to): (f64, f64)) -> f64 {
+        let before = |at: f64| self.at.partition_point(|own| *own < at);
+        (before(from)..before(to))
+            .map(|first| {
+                let end = before(to.min(self.at[first] + length));
+                self.until[end] - self.until[first]
+            })
+            .fold(0.0, f64::max)
+    }
 }
 
-fn worked_out(read: &[&ReadingRow], work: &Work) -> [Option<f64>; 2] {
+fn of_one_reading(read: &[&ReadingRow], work: &Work, covers: Covers) -> [Option<f64>; 2] {
+    let size = |used: Option<f64>, ends: Option<f64>, at: f64, length: f64| {
+        let (used, ends) = (used?, ends?);
+        let began = ends - length;
+        let inside = (began..ends).contains(&at);
+        let covered = covers.0 <= began && at <= covers.1;
+        let done = work.between(began, at);
+        (used >= LEAST_USED && inside && covered && done > 0.0).then(|| done / used * WHOLE)
+    };
+    let newest = || read.iter().rev();
+    [
+        newest().find_map(|one| size(one.session, one.session_resets_at, one.at, SESSION)),
+        newest().find_map(|one| size(one.week, one.week_resets_at, one.at, WEEK)),
+    ]
+}
+
+fn of_the_rise(read: &[&ReadingRow], work: &Work) -> [Option<f64>; 2] {
     let mut sums = [(0.0, 0.0); 2];
     for pair in read.windows(2) {
         let (a, b) = (pair[0], pair[1]);
@@ -133,34 +182,35 @@ fn seat_of(seats: &[Place], spent: &Spent) -> Option<usize> {
 }
 
 fn filled(
-    sizes: Vec<(String, Option<f64>)>,
+    sizes: Vec<(String, Option<Size>, f64)>,
     usual: f64,
     percent: f64,
     found: &mut Found,
 ) -> Vec<f64> {
     let mut of_tool: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
-    for (tool, size) in &sizes {
-        let known = size.filter(|size| size.is_finite());
+    for (tool, size, _) in &sizes {
+        let known = size.map(Size::whole).filter(|size| size.is_finite());
         of_tool.entry(tool).or_default().extend(known);
     }
     sizes
         .iter()
-        .map(|(tool, size)| {
+        .map(|(tool, size, most)| {
             let middle = || median(of_tool.get(tool.as_str())?.clone());
-            match (size, middle()) {
+            let (count, whole) = match (size, middle()) {
                 (Some(size), _) => {
-                    found.worked_out += 1;
-                    *size
+                    let count = match size {
+                        Size::Reading(_) => &mut found.reading,
+                        Size::Rise(_) => &mut found.rise,
+                        Size::Endless => &mut found.endless,
+                    };
+                    (count, size.whole())
                 }
-                (None, Some(middle)) => {
-                    found.median += 1;
-                    middle
-                }
-                (None, None) => {
-                    found.plain += 1;
-                    usual * WHOLE / percent
-                }
-            }
+                (None, Some(middle)) => (&mut found.median, middle),
+                (None, None) => (&mut found.plain, usual * WHOLE / percent),
+            };
+            *count += 1;
+            found.raised += usize::from(*most > whole);
+            whole.max(*most)
         })
         .collect()
 }
@@ -192,7 +242,7 @@ pub(super) fn plans_of(
     read: &[Read],
     spent: &[Spent],
     usual: f64,
-    span: (f64, f64),
+    (span, covers): ((f64, f64), Covers),
 ) -> (Vec<Plan>, Sizes) {
     let mut sizes = Sizes::default();
     let mut drawn: Vec<Vec<&Spent>> = seats.iter().map(|_| Vec::new()).collect();
@@ -219,13 +269,16 @@ pub(super) fn plans_of(
         .collect();
     let (mut sessions, mut weeks) = (Vec::new(), Vec::new());
     for ((seat, read), work) in seats.iter().zip(&reads).zip(&works) {
-        let [session, week] = worked_out(read, work);
+        let risen = of_the_rise(read, work).map(|size| size.map(Size::Rise));
+        let seen = of_one_reading(read, work, covers).map(|size| size.map(Size::Reading));
+        let [session, week] = [seen[0].or(risen[0]), seen[1].or(risen[1])];
         let endless = !read.is_empty() && read.iter().all(|one| one.session.is_none());
         sessions.push((
             seat.tool.clone(),
-            session.or(endless.then_some(f64::INFINITY)),
+            session.or(endless.then_some(Size::Endless)),
+            work.most_in(SESSION, span),
         ));
-        weeks.push((seat.tool.clone(), week));
+        weeks.push((seat.tool.clone(), week, work.most_in(WEEK, span)));
     }
     let usual_of = plain_usual("").middle;
     let sessions = filled(sessions, usual, usual_of.session, &mut sizes.session);

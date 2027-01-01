@@ -1,12 +1,16 @@
-use super::run::Missing;
+use super::jobs::{ByTool, Left};
+use super::run::Unpriced;
 use super::*;
 use crate::delegate::choice::replay::{Due, Plan, Replayed, Score};
 
 const TOOLS: [Tool; 3] = [Tool::Claude, Tool::Codex, Tool::Agy];
+const LEAST_FINISHED: f64 = 90.0;
+const LEAST_ON_THE_SAME_TOOL: f64 = 70.0;
 
 pub(super) struct Side {
     score: Score,
     work: f64,
+    jobs: Vec<usize>,
     seats: Vec<(String, String)>,
 }
 
@@ -16,6 +20,7 @@ impl Side {
         Side {
             score: replayed.score,
             work: finished().map(|one| due[one.due].work).sum(),
+            jobs: finished().map(|one| one.due).collect(),
             seats: finished()
                 .map(|one| {
                     let seat = &plans[one.seat].seat;
@@ -29,6 +34,14 @@ impl Side {
         self.seats.iter().filter(|(of, _)| of == tool.raw()).count()
     }
 
+    fn tools(&self, jobs: usize) -> Vec<Option<&str>> {
+        let mut all = vec![None; jobs];
+        for (job, (tool, _)) in self.jobs.iter().zip(&self.seats) {
+            all[*job] = Some(tool.as_str());
+        }
+        all
+    }
+
     fn of_account(&self, tool: Tool, account: &str) -> usize {
         let own = |(of, key): &&(String, String)| of == tool.raw() && key == account;
         self.seats.iter().filter(own).count()
@@ -38,13 +51,16 @@ impl Side {
 pub(super) struct Report<'a> {
     pub days: f64,
     pub before: f64,
-    pub without_plan: usize,
+    pub log_days: f64,
+    pub log_age: f64,
+    pub left: &'a Left,
     pub unread: bool,
     pub asked: &'a [Asked],
     pub accounts: &'a [(Tool, String)],
     pub plans: &'a [Plan],
     pub sizes: &'a Sizes,
-    pub missing: &'a Missing,
+    pub chat_unplaced: f64,
+    pub unpriced: &'a Unpriced,
     pub old: Side,
     pub new: Side,
 }
@@ -59,6 +75,36 @@ fn same_tool(really: &[usize], replayed: &[usize]) -> f64 {
             .sum::<f64>()
 }
 
+fn by_tool(counts: &ByTool) -> String {
+    let all = TOOLS.iter().map(|tool| {
+        let count = counts.get(tool.raw()).copied().unwrap_or_default();
+        format!("{} {count}", tool.raw())
+    });
+    all.collect::<Vec<String>>().join(", ")
+}
+
+fn trust(really: &[(Tool, bool)], old: &[Option<&str>]) -> String {
+    let well = || really.iter().zip(old).filter(|((_, well), _)| *well);
+    let done = || well().filter(|(_, by)| by.is_some());
+    let same = done().filter(|((tool, _), by)| **by == Some(tool.raw()));
+    if well().count() == 0 {
+        return "can't be trusted: no job really finished in these days".to_string();
+    }
+    let percent = |part: usize, whole: usize| 100.0 * part as f64 / whole.max(1) as f64;
+    let same = percent(same.count(), done().count());
+    let done = percent(done().count(), well().count());
+    let word = match done >= LEAST_FINISHED && same >= LEAST_ON_THE_SAME_TOOL {
+        true => "can",
+        false => "can't",
+    };
+    let shown = |percent: f64| (percent * 10.0).floor() / 10.0;
+    format!(
+        "{word} be trusted: the old choice's replay finished {:.1} % of the jobs that really finished (needs {LEAST_FINISHED} %), and did {:.1} % of those on the same tool (needs {LEAST_ON_THE_SAME_TOOL} %)",
+        shown(done),
+        shown(same),
+    )
+}
+
 impl Report<'_> {
     fn really(&self, wanted: impl Fn(&Asked) -> bool) -> usize {
         self.asked.iter().filter(|one| wanted(one)).count()
@@ -71,17 +117,28 @@ impl Report<'_> {
 
     fn about(&self) -> Vec<String> {
         let found = |found: &Found| {
-            let Found {
-                worked_out,
-                median,
-                plain,
-            } = found;
-            format!("worked out {worked_out}, median of the tool {median}, assumed {plain}")
+            format!(
+                "one reading {}, rise between readings {}, no such limit {}, median of the tool {}, assumed {}; raised to the most work really done {}",
+                found.reading, found.rise, found.endless, found.median, found.plain, found.raised
+            )
         };
+        let (left, unpriced) = (self.left, self.unpriced);
+        let unnamed = &left.unnamed;
         let reviews = self.really(|one| one.due.maker.is_some());
         let mut lines = vec![
             format!("days: {}, jobs: {}", self.days, self.asked.len()),
-            format!("jobs of a tool without a plan, left out: {}", self.without_plan),
+            format!("jobs of a tool without a plan, left out: {}", left.without_plan),
+            format!("jobs refused before they started, left out: {}", left.refused),
+            format!("jobs sent to another machine, left out: {}", left.elsewhere),
+            format!("jobs whose record names no account: {}", by_tool(&unnamed.tools)),
+            format!(
+                "of these: refused {}, sent to another machine {}, placed on the login in use then {}, can't be placed and left out {} (known work {:.2})",
+                unnamed.refused, unnamed.elsewhere, unnamed.in_use, unnamed.unplaced, unnamed.work
+            ),
+            format!(
+                "runs that were tried again, left out: {} (known work {:.2})",
+                left.again, left.again_work
+            ),
             format!(
                 "work not known: {} (they get the usual amount)",
                 self.really(|one| !one.known)
@@ -98,8 +155,30 @@ impl Report<'_> {
             format!("size of a session: {}", found(&self.sizes.session)),
             format!("size of a week: {}", found(&self.sizes.week)),
             format!("plans whose weekly reset isn't known: {}", self.sizes.resets_unknown),
-            format!("chat without an account, left out: {:.2}", self.missing.chat),
-            format!("calls without a price, left out: {}", self.missing.unpriced),
+            format!(
+                "the log of jobs and calls goes back {:.1} days and was read up to {:.1} hours ago",
+                self.log_days, self.log_age
+            ),
+            "a size counts the work the replay spends: each job as it is replayed, and the same chat; what is left out is in neither".to_string(),
+            format!("chat without an account, left out: {:.2}", self.chat_unplaced),
+            format!("calls that came without a price: {}", by_tool(&unpriced.came)),
+            format!(
+                "of these, priced now from their tokens and today's price list: {}",
+                by_tool(&unpriced.priced)
+            ),
+            format!(
+                "of these, in jobs whose cost the tool told: {}",
+                by_tool(&unpriced.said)
+            ),
+            format!(
+                "of these, still without a price, left out: {} (no model named: {})",
+                by_tool(&unpriced.left),
+                unpriced.unnamed
+            ),
+            format!(
+                "failed jobs whose record doesn't say if a limit stopped them: {}",
+                left.unsaid
+            ),
             "both choices: the role picks, tools and accounts of today's settings".to_string(),
             format!(
                 "the new choice learns each hour from what had ended by then; days of records before the first day: {:.1}",
@@ -144,6 +223,10 @@ impl Report<'_> {
                 "limits met by jobs",
                 count(Some(limits), |score| score.limits_met_by_jobs),
             ),
+            row(
+                "refused before they started",
+                [self.left.refusals.to_string(), none(), none()],
+            ),
             row("reviews", count(Some(reviews), |score| score.reviews)),
             row(
                 "reviews by another maker",
@@ -169,11 +252,6 @@ impl Report<'_> {
             let of = |side: &Side| side.of_account(*tool, account);
             lines.push(row(&name, sides(really, &of)));
         }
-        let unnamed = self.really(|one| one.account.is_empty());
-        lines.push(row(
-            "account not recorded",
-            [unnamed.to_string(), none(), none()],
-        ));
         lines
     }
 
@@ -182,7 +260,7 @@ impl Report<'_> {
         let old = TOOLS.map(|tool| self.old.of_tool(tool));
         let limits: u32 = self.asked.iter().map(|one| one.limits).sum();
         let near = format!(
-            "the old choice's replay and what happened: {:.0} % of the jobs on the same tool, limits met by jobs {} and {limits}",
+            "the old choice's replay and what happened: the tools' shares of the jobs overlap by {:.0} %, limits met by jobs {} and {limits}",
             same_tool(&really, &old),
             self.old.score.limits_met_by_jobs,
         );
@@ -191,9 +269,38 @@ impl Report<'_> {
         lines.push(String::new());
         lines.extend(self.table());
         lines.push(String::new());
-        lines.extend([near, amounts.to_string()]);
+        let jobs = self.asked.iter().map(|one| (one.tool, one.well));
+        let jobs: Vec<(Tool, bool)> = jobs.collect();
+        let trust = trust(&jobs, &self.old.tools(jobs.len()));
+        lines.extend([near, amounts.to_string(), trust]);
         lines.join("\n")
     }
+}
+
+#[test]
+fn a_replay_is_trusted_when_it_does_the_real_jobs_on_the_real_tools() {
+    let mut really = vec![(Tool::Claude, true); 10];
+    really.push((Tool::Claude, false));
+    let (same, other) = (Some(Tool::Claude.raw()), Some(Tool::Codex.raw()));
+    let told = |on_same: usize, on_other: usize, open: usize| {
+        let mut old = vec![same; on_same];
+        old.extend(vec![other; on_other]);
+        old.extend(vec![None; open]);
+        old.push(same);
+        assert_eq!(old.len(), really.len());
+        trust(&really, &old)
+    };
+    let good = told(7, 2, 1);
+    assert!(good.starts_with("can be trusted: "), "{good}");
+    assert!(good.contains("90.0 %") && good.contains("77.7 %"), "{good}");
+    let few = told(8, 0, 2);
+    assert!(few.starts_with("can't be trusted: "), "{few}");
+    assert!(few.contains("80.0 %") && few.contains("100.0 %"), "{few}");
+    let elsewhere = told(6, 4, 0);
+    assert!(elsewhere.starts_with("can't be trusted: "), "{elsewhere}");
+    assert!(elsewhere.contains("60.0 %"), "{elsewhere}");
+    let none = trust(&[(Tool::Claude, false)], &[same]);
+    assert!(none.starts_with("can't be trusted: "), "{none}");
 }
 
 #[test]

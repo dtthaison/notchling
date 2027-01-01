@@ -2,6 +2,7 @@ use super::copy::{copied, EVENTS};
 use super::run::{seats_of, Bill};
 use super::*;
 use crate::activity::{ActivityRow, EventsDb};
+use crate::catalog::Catalog;
 use crate::cost::account_log::Entry;
 use crate::cost::ledger::{self, Call, TOOL_CLAUDE, TOOL_CODEX};
 use crate::delegate::choice::Closed;
@@ -51,7 +52,8 @@ fn chat_is_paid_by_the_account_in_use_and_a_job_by_its_own() {
         switches: &[(Tool::Claude, log)],
     };
     assert_eq!(bill.of_sessions()[&session], 4.0);
-    let (spent, missing) = Case::of(jobs).with(|records| bill.spent(records));
+    let case = Case::of(jobs);
+    let (spent, unplaced) = case.with(|records| bill.chat(records, &bill.payers(records)));
     let told: Vec<(&str, f64, bool)> = spent
         .iter()
         .map(|one| (one.account.as_str(), one.work, one.chat))
@@ -59,11 +61,104 @@ fn chat_is_paid_by_the_account_in_use_and_a_job_by_its_own() {
     let paid = [
         ("first", 1.0, true),
         ("second", 2.0, true),
-        ("one", 4.0, false),
         ("one", 8.0, true),
     ];
     assert_eq!(told, paid, "the only account of a tool pays before the log");
-    assert_eq!((missing.chat, missing.unpriced), (16.0, 1));
+    assert_eq!(unplaced, 16.0);
+    let paid = jobs::work_of(&case.cost(0, 4.0).asked());
+    assert!(paid.iter().all(|one| one.account == "one" && !one.chat));
+    assert_eq!(paid.iter().map(|one| one.work).sum::<f64>(), 4.0);
+}
+
+fn logged(session: &str, account: &str, cost: Option<f64>) -> claude_log::Entry {
+    claude_log::Entry {
+        at: START + 3.0 * HOUR,
+        account: account.into(),
+        email: MAIL.into(),
+        model: None,
+        session: Some(session.into()),
+        tokens: None,
+        cost_usd: cost,
+        ok: true,
+        unknown: false,
+    }
+}
+
+#[test]
+fn a_job_only_the_log_knows_is_paid_once_by_the_account_it_names() {
+    let calls = [
+        call(TOOL_CLAUDE, "gone", START + HOUR, Some(1.0)),
+        call(TOOL_CLAUDE, "free", START + HOUR, Some(2.0)),
+    ];
+    let logged = [
+        logged("gone", "two", Some(5.0)),
+        logged("free", "two", None),
+    ];
+    let mut lost = done("claude", "opus", START + HOUR, 10.0);
+    (lost.account, lost.session) = (None, Some("gone".into()));
+    let mut seated = done("codex", "gpt-6-sol", START + HOUR, 10.0);
+    seated.account = None;
+    let none = Case::of(Vec::new());
+    let main = [(Tool::Claude, vec![to(START, "main")])];
+    let bill = Bill {
+        calls: &calls,
+        logged: &logged,
+        switches: &main,
+    };
+    none.with(|records| {
+        let payers = bill.payers(records);
+        let (spent, unplaced) = bill.chat(records, &payers);
+        let told: Vec<(&str, f64)> = spent
+            .iter()
+            .map(|one| (one.account.as_str(), one.work))
+            .collect();
+        assert_eq!((told, unplaced), (vec![("two", 2.0), ("two", 5.0)], 0.0));
+        assert_eq!(payers.of_job(&lost, START + HOUR), "two");
+        lost.session = None;
+        let own = payers.of_job(&lost, START + HOUR);
+        assert_eq!(own, "", "the login of the chat isn't the job's");
+        assert_eq!(payers.of_job(&seated, START + HOUR), "");
+    });
+    let seat = [(Tool::Codex, vec![to(START, "seat")])];
+    let bill = Bill {
+        switches: &seat,
+        ..bill
+    };
+    let placed = none.with(|records| bill.payers(records).of_job(&seated, START + HOUR));
+    assert_eq!(placed, "seat");
+}
+
+#[test]
+fn a_call_without_a_price_is_priced_from_its_tokens_or_left_out() {
+    let million = |tool: &str, session: &str, model: &str| Call {
+        model: model.into(),
+        input: 1_000_000,
+        output: 0,
+        ..call(tool, session, START, None)
+    };
+    let mut job = done("codex", "gpt-6.2-sol", START, 10.0);
+    job.session = Some("job".into());
+    let mut calls = [
+        million(TOOL_CODEX, "chat", "gpt-6.2-sol"),
+        million(TOOL_CODEX, "job", "codex"),
+        million(TOOL_CODEX, "chat", "codex"),
+        million(TOOL_CODEX, "job", "no-such-model"),
+        million(TOOL_CLAUDE, "told", "no-such-model"),
+        call(TOOL_CLAUDE, "chat", START, Some(7.0)),
+    ];
+    let logged = [logged("told", "one", Some(5.0))];
+    let told = run::priced(&mut calls, &logged, &[job], &Catalog::built_in());
+    let costs: Vec<Option<f64>> = calls.iter().map(|call| call.cost).collect();
+    let priced = [Some(2.0), Some(2.0), None, None, None, Some(7.0)];
+    assert_eq!(costs, priced, "a price is never made up");
+    let count = |of: &jobs::ByTool, tool: Tool| of.get(tool.raw()).copied().unwrap_or(0);
+    let counts = |tool: Tool| {
+        let all = [&told.came, &told.priced, &told.said, &told.left];
+        all.map(|of| count(of, tool))
+    };
+    assert_eq!(counts(Tool::Codex), [4, 2, 0, 2]);
+    assert_eq!(counts(Tool::Claude), [1, 0, 1, 0]);
+    assert_eq!(told.unnamed, 1);
 }
 
 #[cfg(unix)]
