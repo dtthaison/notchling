@@ -4143,8 +4143,8 @@ pub mod words {
             crate::format(Text(0xeede3230), &[Arg::Str(lesson)])
         }
 
-        pub fn checks_lessons_pull_open(title: &str, number: &str, lesson: &str) -> String {
-            crate::format(Text(0xaf48a455), &[Arg::Str(title), Arg::Str(number), Arg::Str(lesson)])
+        pub fn checks_lessons_pull_open(title: &str, folder: &str, number: &str, lesson: &str, path: &str) -> String {
+            crate::format(Text(0xaf48a455), &[Arg::Str(title), Arg::Str(folder), Arg::Str(number), Arg::Str(lesson), Arg::Str(path)])
         }
 
         pub const CHECKS_LESSONS_UNSHOWN: Text = Text(0x1da8e933);
@@ -4377,6 +4377,10 @@ pub mod words {
             CHECKS_UPGRADES_NOT_DECLINABLE.get()
         }
 
+        pub fn checks_upgrades_none_here(job: &str, folder: &str) -> String {
+            crate::format(Text(0x4bd4d402), &[Arg::Str(job), Arg::Str(folder)])
+        }
+
         pub fn checks_upgrades_unflipped(item: &str) -> String {
             crate::format(Text(0x464f7f98), &[Arg::Str(item)])
         }
@@ -4593,6 +4597,10 @@ pub mod words {
 
         pub fn checks_upgrades_pull(number: &str) -> String {
             crate::format(Text(0xc4cd1190), &[Arg::Str(number)])
+        }
+
+        pub fn checks_upgrades_pull_stays(number: &str) -> String {
+            crate::format(Text(0xaf1dd7ef), &[Arg::Str(number)])
         }
 
         pub fn checks_upgrades_pull_put_off(jobs: impl Into<Num>) -> String {
@@ -6024,7 +6032,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-lessons-has-it", Body::Parts(&[Part::Lit("The project's files already have "), Part::Str(0), Part::Lit(", so there is nothing to turn off.")])),
         ("settings-checks-lessons-needs-reason", Body::Plain("Say in one line why you turn it off.")),
         ("settings-checks-lessons-no-id", Body::Parts(&[Part::Lit("No lesson "), Part::Str(0), Part::Lit(".")])),
-        ("settings-checks-lessons-pull-open", Body::Parts(&[Part::Str(0), Part::Lit(" can't be turned off now: its work is in pull request #"), Part::Str(1), Part::Lit(". If that one was closed, press Not Now on its upgrade or run notchling checks upgrade not-now "), Part::Str(2), Part::Lit(", then turn it off.")])),
+        ("settings-checks-lessons-pull-open", Body::Parts(&[Part::Str(0), Part::Lit(" can't be turned off now: its work in "), Part::Str(1), Part::Lit(" is in pull request #"), Part::Str(2), Part::Lit(". If that one was closed, press Not Now on its upgrade, or if Settings doesn't list it, run notchling checks upgrade not-now "), Part::Str(3), Part::Lit(" "), Part::Str(4), Part::Lit(", then turn it off.")])),
         ("settings-checks-lessons-unshown", Body::Plain("A card can't show this project's path: it is too long or has characters that can't be shown. Ask the user to change the lesson in Settings > Checks.")),
         ("settings-checks-lessons-not-off", Body::Parts(&[Part::Str(0), Part::Lit(" isn't off any more. It doesn't fit this project now, so no setup offers it.")])),
         ("settings-checks-lessons-off-already", Body::Parts(&[Part::Str(0), Part::Lit(" is off already.")])),
@@ -6068,6 +6076,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-done", Body::Plain("This upgrade is already done or waiting to land.")),
         ("settings-checks-upgrades-open", Body::Plain("A card for this upgrade is already open.")),
         ("settings-checks-upgrades-not-declinable", Body::Plain("An upgrade cannot be put off while running, after landing or while waiting for its first pull request.")),
+        ("settings-checks-upgrades-none-here", Body::Parts(&[Part::Str(0), Part::Lit(" has no upgrade to put off in "), Part::Str(1), Part::Lit(".")])),
         ("settings-checks-upgrades-unflipped", Body::Parts(&[Part::Str(0), Part::Lit(" is still not present.")])),
         ("settings-checks-upgrades-no-commit", Body::Plain("The builder changed nothing.")),
         ("settings-checks-upgrades-dirty", Body::Plain("The builder left changes it did not commit.")),
@@ -6112,6 +6121,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-never-read", Body::Plain("The builder's commit couldn't be read for 24 hours, so this job ended without a check.")),
         ("settings-checks-upgrades-pull-asked", Body::Parts(&[Part::Lit("Asked on an Inbox card to open the pull request: "), Part::Str(0)])),
         ("settings-checks-upgrades-pull", Body::Parts(&[Part::Lit("Pull request #"), Part::Str(0)])),
+        ("settings-checks-upgrades-pull-stays", Body::Parts(&[Part::Lit("Pull request #"), Part::Str(0), Part::Lit(" stays open unless you close it")])),
         ("settings-checks-upgrades-pull-put-off", Body::Plural(0, &[(Cat::One, &[Part::Lit("Not Now puts off its "), Part::Int(0), Part::Lit(" job")]), (Cat::Other, &[Part::Lit("Not Now puts off all "), Part::Int(0), Part::Lit(" of its jobs")])])),
         ("settings-checks-upgrades-all-put-off", Body::Plural(0, &[(Cat::One, &[Part::Lit("Pull request #"), Part::Str(1), Part::Lit(" holds "), Part::Int(0), Part::Lit(" job, which is now put off: "), Part::Str(2)]), (Cat::Other, &[Part::Lit("Pull request #"), Part::Str(1), Part::Lit(" holds "), Part::Int(0), Part::Lit(" jobs. All of them are now put off: "), Part::Str(2)])])),
         ("settings-checks-upgrades-open-pull", Body::Plain("Open Pull Request")),

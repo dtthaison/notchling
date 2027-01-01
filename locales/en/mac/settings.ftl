@@ -2112,8 +2112,8 @@ settings-checks-lessons-refused = { $title } is off for this project. Turn it on
 settings-checks-lessons-has-it = The project's files already have { $title }, so there is nothing to turn off.
 settings-checks-lessons-needs-reason = Say in one line why you turn it off.
 settings-checks-lessons-no-id = No lesson { $lesson }.
-# Why a lesson can't be turned off now: Notchling opened a pull request with its work and doesn't read whether it was closed. $title is the lesson's title, $number the pull request's, $lesson an id like rust.rustfmt. Not Now is the button inbox-upgrade-not-now on the lesson's upgrade in Settings > Checks; don't translate the command.
-settings-checks-lessons-pull-open = { $title } can't be turned off now: its work is in pull request #{ $number }. If that one was closed, press Not Now on its upgrade or run notchling checks upgrade not-now { $lesson }, then turn it off.
+# Why a lesson can't be turned off now: Notchling opened a pull request with its work and doesn't read whether it was closed. $title is the lesson's title, $folder the path of the folder the work was started in (the project's or one of its worktrees), $number the pull request's, $lesson an id like rust.rustfmt, $path the folder's path again, in quotes for a shell. Not Now is the button inbox-upgrade-not-now on the lesson's upgrade in Settings > Checks, which doesn't list a worktree's upgrades; don't translate the command.
+settings-checks-lessons-pull-open = { $title } can't be turned off now: its work in { $folder } is in pull request #{ $number }. If that one was closed, press Not Now on its upgrade, or if Settings doesn't list it, run notchling checks upgrade not-now { $lesson } { $path }, then turn it off.
 # Why an agent's request about a lesson is refused before the user is asked: the card couldn't show which project it is for.
 settings-checks-lessons-unshown = A card can't show this project's path: it is too long or has characters that can't be shown. Ask the user to change the lesson in Settings > Checks.
 
@@ -2198,6 +2198,8 @@ settings-checks-upgrades-taken = Another builder took this upgrade.
 settings-checks-upgrades-done = This upgrade is already done or waiting to land.
 settings-checks-upgrades-open = A card for this upgrade is already open.
 settings-checks-upgrades-not-declinable = An upgrade cannot be put off while running, after landing or while waiting for its first pull request.
+# Why Not Now is refused: the job never ran or waited in that folder; it may have in another folder of the project. $job is an id like rust.rustfmt, $folder the folder's path, kept as written.
+settings-checks-upgrades-none-here = { $job } has no upgrade to put off in { $folder }.
 settings-checks-upgrades-unflipped = { $item } is still not present.
 settings-checks-upgrades-no-commit = The builder changed nothing.
 settings-checks-upgrades-dirty = The builder left changes it did not commit.
@@ -2263,6 +2265,8 @@ settings-checks-upgrades-never-read = The builder's commit couldn't be read for 
 settings-checks-upgrades-pull-asked = Asked on an Inbox card to open the pull request: { $card }
 # A filled upgrade's line once its pull request is open. $number is the pull request number.
 settings-checks-upgrades-pull = Pull request #{ $number }
+# The same line once the user chose Not Now for the job, and the command's reply to that: Not Now closes nothing on GitHub, and Notchling doesn't read whether the user closed it. $number is the pull request number.
+settings-checks-upgrades-pull-stays = Pull request #{ $number } stays open unless you close it
 # In notchling checks upgrades, after the number of a pull request that holds more than one job. $jobs is how many. Not Now is the answer that puts a job off.
 settings-checks-upgrades-pull-put-off = { $jobs ->
     [one] Not Now puts off its { $jobs } job

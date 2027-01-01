@@ -208,7 +208,11 @@ pub fn text_for(reply: &Value) -> String {
     }
     let mut lines = vec![run_text(&reply["upgrade"])];
     if let Some(number) = reply["upgrade"]["builder"]["pull"].as_u64() {
-        lines.push(t::settings::checks_upgrades_pull(&number.to_string()));
+        let number = number.to_string();
+        lines.push(match reply["upgrade"]["state"] == "declined" {
+            true => t::settings::checks_upgrades_pull_stays(&number),
+            false => t::settings::checks_upgrades_pull(&number),
+        });
     }
     if let Some(url) = reply["upgrade"]["pullUrl"].as_str() {
         lines.push(url.to_string());
@@ -338,6 +342,11 @@ mod tests {
         );
         assert!(opened.contains(&t::settings::checks_upgrades_pull("9")));
         assert!(opened.contains("https://github.com/o/r/pull/9"));
+        let put_off = text_for(
+            &json!({"upgrade": {"job": "rust.x", "state": "declined", "builder": {"pull": 9}}}),
+        );
+        let stays = t::settings::checks_upgrades_pull_stays("9");
+        assert_eq!(put_off, format!("rust.x  declined\n{stays}"));
         let waiting = text_for(
             &json!({"jobs": [], "runs": [], "waiting": [{"job": "rust.rustfmt", "state": "waiting"}]}),
         );

@@ -253,6 +253,57 @@ fn a_refused_not_now_says_why(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_answer_for_the_project_left_behind_leaves_the_upgrades_of_this_one(cx: &mut TestAppContext) {
+    let mut live = with_pull(cx);
+    let actions = live.view.read_with(live.cx, |view, _| view.actions.clone());
+    actions.unwrap().refresh();
+    let presses: [fn(&mut ChecksView, &mut Context<ChecksView>); 2] = [
+        |view, cx| view.put_off_upgrade(ROW.to_owned(), cx),
+        |view, cx| view.start_upgrade(ROW.to_owned(), false, cx),
+    ];
+    for (press, answer) in presses.into_iter().zip(["not_now", "start"]) {
+        for reply in [Ok(json!({})), Err(ApiError::internal("no answer"))] {
+            live.choose(APP);
+            live.daemon.will(reply);
+            live.daemon.lock().calls.clear();
+            live.view.clone().update(live.cx, |view, cx| {
+                press(view, cx);
+                view.model.choose(OTHER);
+                view.load_sets(cx);
+            });
+            live.settle();
+            let sent = live.daemon.sent(ops::CHECKS_UPGRADES_ANSWER);
+            assert_eq!(
+                (&sent[0]["path"], &sent[0]["answer"]),
+                (&json!(APP), &json!(answer))
+            );
+            let read = live.daemon.sent(ops::CHECKS_UPGRADES_LIST);
+            assert_eq!(read, [json!({ "path": OTHER })], "{answer}");
+            live.view.read_with(live.cx, |view, _| {
+                assert_eq!(view.model.upgrades_for.as_deref(), Some(OTHER), "{answer}");
+                assert_eq!(view.model.upgrade_error, None, "{answer}");
+                assert!(!view.model.upgrade_busy, "{answer}");
+            });
+        }
+    }
+}
+
+#[gpui::test(iterations = 20)]
+fn a_late_list_of_the_project_left_behind_is_dropped(cx: &mut TestAppContext) {
+    let mut live = with_pull(cx);
+    live.view.clone().update(live.cx, |view, cx| {
+        view.load_upgrades(APP.to_owned(), cx);
+        view.model.choose(OTHER);
+        view.load_upgrades(OTHER.to_owned(), cx);
+    });
+    live.settle();
+    let shown = live
+        .view
+        .read_with(live.cx, |view, _| view.model.upgrades_for.clone());
+    assert_eq!(shown.as_deref(), Some(OTHER));
+}
+
+#[gpui::test]
 fn turn_off_and_on_send_what_the_page_shows_while_sessions_is_off(cx: &mut TestAppContext) {
     let mut live = live(cx, row("offered", 0));
     live.daemon.will(Ok(json!({"id": ROW})));

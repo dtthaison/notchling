@@ -3,6 +3,7 @@ use crate::checks_asks::setup_parts::{job_title, job_why};
 use crate::checks_mistakes_build::local_clone;
 use crate::checks_ops::ChecksOps;
 use crate::checks_upgrades::{card_id, root_arg};
+use notchling_engine::lanes::quote;
 use notchling_local_api::ApiError;
 use notchling_locale as t;
 use notchling_work::checks::ledger::BuildState;
@@ -116,10 +117,14 @@ fn stopped_by(work: &[AtWork], job: &Job) -> Result<(), ApiError> {
         let said = t::settings::checks_upgrades_busy();
         return Err(ApiError::bad_request(said).with_reason("running"));
     }
-    match work.iter().find_map(|work| work.pull) {
-        Some(pull) => {
-            let (title, number) = (job_title(job), pull.to_string());
-            let said = t::settings::checks_lessons_pull_open(&title, &number, &job.id);
+    match work
+        .iter()
+        .find_map(|work| Some((&work.folder, work.pull?)))
+    {
+        Some((folder, pull)) => {
+            let (title, number, path) = (job_title(job), pull.to_string(), quote(folder));
+            let said =
+                t::settings::checks_lessons_pull_open(&title, folder, &number, &job.id, &path);
             Err(ApiError::bad_request(said).with_reason("pull_open"))
         }
         None => Ok(()),

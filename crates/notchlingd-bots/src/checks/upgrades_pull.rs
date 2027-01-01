@@ -17,7 +17,7 @@ use notchling_work::checks::ledger::Builder;
 use notchling_work::checks::lessons::Off;
 use notchling_work::checks::repo::repo_of;
 use notchling_work::checks::setup_branch::{also_holds, at_work, open_pulls, pull_row, ready_on};
-use notchling_work::checks::upgrades::{job, pullable, Job, Jobs, Row, ASK_MS};
+use notchling_work::checks::upgrades::{job, pullable, Job, JobState, Jobs, Row, ASK_MS};
 use notchling_work::delivery::pull::{Failure, Opened};
 use notchling_work::delivery::pull_tree::{TreeFile, TreePull, MAX_BYTES, MAX_FILES};
 use notchling_work::github::Repo;
@@ -296,7 +296,7 @@ impl Unrecorded {
     }
 }
 
-struct Opens<'a> {
+pub(super) struct Opens<'a> {
     ops: &'a ChecksOps,
     root: &'a str,
 }
@@ -423,7 +423,11 @@ impl ChecksOps {
         let tip = rows.iter().find(|row| row.job == jobs[1].id);
         let carried = tip.map(|tip| ready_on(rows, tip)).unwrap_or_default();
         let carried = carried.iter().filter_map(|row| job(&row.job));
-        for job in jobs.into_iter().chain(carried) {
+        let landed = |job: &&Job| {
+            let mut rows = rows.iter().filter(|row| row.state == JobState::Landed);
+            rows.any(|row| row.job == job.id)
+        };
+        for job in jobs.into_iter().chain(carried).filter(|job| !landed(job)) {
             let this = |off: &&Off| off.lesson == job.id && off.holds(job);
             if let Some(off) = offs.iter().find(this) {
                 return Err(off_error(job, off));
@@ -525,7 +529,7 @@ impl ChecksOps {
         opening.unwrap_or_else(|e| e.into_inner())
     }
 
-    fn opens<'a>(&'a self, root: &'a str) -> Opens<'a> {
+    pub(super) fn opens<'a>(&'a self, root: &'a str) -> Opens<'a> {
         self.opening().push(root.to_string());
         Opens { ops: self, root }
     }

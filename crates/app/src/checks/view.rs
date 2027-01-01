@@ -370,6 +370,9 @@ impl ChecksView {
                 .await;
             let again = this
                 .update(cx, |view, cx| {
+                    if view.project().as_deref() != Some(&project) {
+                        return false;
+                    }
                     match reply {
                         Ok(reply) => view.model.set_upgrades(&project, &reply),
                         Err(e) => view.model.upgrades_failed(&project, &e.message),
@@ -413,6 +416,9 @@ impl ChecksView {
                 .spawn(async move { actions.send_full(&request) })
                 .await;
             this.update(cx, |view, cx| {
+                if view.project().as_deref() != Some(&project) {
+                    return;
+                }
                 if let Err(e) = sent {
                     view.model.upgrades_failed(&project, &e.message);
                 }

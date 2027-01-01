@@ -14,6 +14,7 @@ use crate::consent_testkit::{agent_caller, app_caller};
 use crate::op_group::OpGroup;
 use notchling_engine::consent::Consent;
 use notchling_engine::inbox::State;
+use notchling_engine::lanes::quote;
 use notchling_local_api::{ops, ApiError};
 use notchling_locale as t;
 use notchling_work::checks::card;
@@ -126,7 +127,8 @@ fn a_job_whose_pull_request_is_open_names_it_and_stays() {
     s.answer(&s.order[1], "open").expect("opened");
     for id in &s.order {
         let refused = turn_off(&s, id).unwrap_err();
-        let said = t::settings::checks_lessons_pull_open(&title(id), "77", id);
+        let (title, at) = (title(id), s.r.path());
+        let said = t::settings::checks_lessons_pull_open(&title, &at, "77", id, &quote(&at));
         assert_eq!(refused.message, said);
         assert_eq!(reason_of(&refused), Some("pull_open"));
         let row = shown(&s, id);
@@ -367,6 +369,32 @@ fn not_now_frees_a_lesson_whose_pull_request_was_closed() {
 }
 
 #[test]
+fn a_closed_pull_request_of_a_worktree_is_put_off_in_its_folder() {
+    let s = set("off-tree-pull", &[PIN]);
+    s.run_all();
+    s.says_pull(&[PIN], 77);
+    let (main, at) = (s.r.path(), beside(&s.r));
+    let file = s.r.data.join(FILE);
+    let moved = std::fs::read_to_string(&file).unwrap();
+    let moved = moved.replace(&json!(main).to_string(), &json!(at).to_string());
+    std::fs::write(&file, moved).unwrap();
+    let refused = turn_off(&s, PIN).unwrap_err();
+    assert_eq!(reason_of(&refused), Some("pull_open"));
+    let command = format!("notchling checks upgrade not-now {PIN} {}", quote(&at));
+    assert!(refused.message.contains(&command), "{refused:?}");
+    let refused = s.answer(PIN, "not_now").unwrap_err();
+    let said = t::settings::checks_upgrades_none_here(PIN, &main);
+    assert_eq!(refused.message, said);
+    assert!(Jobs::new(&s.r.data).get(&main, PIN).is_none(), "no new row");
+    let args = json!({"path": at, "job": PIN, "answer": "not_now"});
+    let put_off = s
+        .ops
+        .call(&app_caller(), ops::CHECKS_UPGRADES_ANSWER, &args);
+    put_off.expect("not now");
+    turn_off(&s, PIN).expect("off");
+}
+
+#[test]
 fn the_jobs_of_all_folders_are_put_aside_together() {
     let s = set("off-folders", &[PIN]);
     let at = beside(&s.r);
@@ -413,6 +441,25 @@ fn no_pull_request_opens_with_a_lesson_that_is_off() {
     }
     assert_eq!(forge.count(), 0);
     turn_on(&s, &s.order[0], json!({})).expect("on");
+    s.answer(&s.order[1], "open").expect("opened");
+    assert_eq!(forge.count(), 1);
+}
+
+#[test]
+fn a_landed_lesson_that_is_off_stops_no_later_pull_request() {
+    let s = set("off-landed", &[PIN, POLICY]);
+    s.run_all();
+    let forge = forge(&s);
+    change(&s.r, &s.order[0], |row| row.state = JobState::Landed);
+    save_off(&s.r.data, &s.r.path(), &s.order[0]);
+    for id in &s.order {
+        let args = json!({"path": s.r.path(), "job": id});
+        let asked = s
+            .ops
+            .call(&agent_caller(), ops::CHECKS_UPGRADES_PULL, &args);
+        let card = pull_card_id(&s.r.path(), &s.order[1]);
+        assert_eq!(asked.expect("a card")["card"], card, "{id}");
+    }
     s.answer(&s.order[1], "open").expect("opened");
     assert_eq!(forge.count(), 1);
 }

@@ -94,6 +94,7 @@ pub fn call_timeout(op: &str) -> Duration {
         || op == api_ops::DELIVERY_CONFIG_SET
         || op == api_ops::DELIVERY_CONFIG_PREVIEW
         || op == api_ops::DELIVERY_TRAIN_RUN
+        || op == api_ops::CHECKS_SCORECARD
     {
         DELIVERY_CALL_TIMEOUT
     } else if op == api_ops::AGENT_ENDPOINT_TEST || op == api_ops::AGENT_ENDPOINT_SAVE {
@@ -492,6 +493,14 @@ mod tests {
         );
         assert!(CHECKS_RUN_CALL_TIMEOUT > longest);
         assert_eq!(call_timeout(api_ops::CHECKS_CONFIG_GET), CALL_TIMEOUT);
+    }
+
+    #[test]
+    fn the_scorecards_are_waited_for_while_every_older_one_is_scanned_again() {
+        assert_eq!(
+            call_timeout(api_ops::CHECKS_SCORECARD),
+            DELIVERY_CALL_TIMEOUT
+        );
     }
 
     #[test]

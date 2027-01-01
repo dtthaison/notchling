@@ -521,6 +521,7 @@ impl ChecksOps {
                 Started::Waits(row) => self.waiting_json(*row),
             },
             "not_now" | "not-now" => {
+                self.has_upgrade(&root, job)?;
                 let declined = self.decline_job(&root, job)?;
                 with_it = declined.1;
                 row_json(&declined.0)
@@ -539,6 +540,20 @@ impl ChecksOps {
             reply["alsoPutOff"] = json!(with_it);
         }
         Ok(reply)
+    }
+
+    fn has_upgrade(&self, root: &str, job: &Job) -> Result<(), ApiError> {
+        let rows = self.upgrade_jobs()?.read(Some(root));
+        let rows = rows.map_err(ApiError::internal)?;
+        let here = rows.iter().any(|row| row.job == job.id)
+            || !self.left_queue(root, &job.id)
+            || self.opening().contains(&card_id(root, &job.id));
+        match here {
+            true => Ok(()),
+            false => Err(ApiError::bad_request(
+                t::settings::checks_upgrades_none_here(&job.id, root),
+            )),
+        }
     }
 
     fn put_off<T>(
@@ -663,6 +678,8 @@ impl ChecksOps {
         tool: Option<&str>,
         queued: Option<&QueuedJob>,
     ) -> Result<Row, NoStart> {
+        let starting = card_id(root, &job.id);
+        let _starts = self.opens(&starting);
         let missing = |what: &str| NoStart::Later {
             error: what.to_string(),
             leftover: None,

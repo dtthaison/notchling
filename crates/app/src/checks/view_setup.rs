@@ -31,7 +31,7 @@ impl ChecksView {
         .detach();
     }
 
-    fn put_off_upgrade(&mut self, job: String, cx: &mut Context<Self>) {
+    pub(super) fn put_off_upgrade(&mut self, job: String, cx: &mut Context<Self>) {
         let (Some(actions), Some(project)) =
             (self.actions.clone(), self.model.upgrades_for.clone())
         else {
@@ -47,13 +47,14 @@ impl ChecksView {
                 .spawn(async move { actions.read_full(&request) })
                 .await;
             this.update(cx, |view, cx| {
+                view.lessons.model.age();
+                if view.project().as_deref() != Some(&project) {
+                    return;
+                }
                 if let Err(e) = sent {
                     view.model.upgrades_failed(&project, &e.message);
                 }
-                view.lessons.model.age();
-                if view.project().as_deref() == Some(&project) {
-                    view.load_lessons(project.clone(), cx);
-                }
+                view.load_lessons(project.clone(), cx);
                 view.load_upgrades(project, cx);
             })
             .ok();
