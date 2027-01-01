@@ -642,6 +642,9 @@ impl MacChecks {
             return Ok(None);
         }
         prepared?;
+        if self.parts.room.short(root) == Some(Short::Disk) {
+            return Err(failure(DISK_FULL).into());
+        }
         let kinds = manifest.kinds.len() as u64;
         let most = (kinds + 2) * (manifest.timeout_s + STAGE_S) + STAGE_S;
         let ran = self.step(Phase::Check, &job, root, most, cancel);

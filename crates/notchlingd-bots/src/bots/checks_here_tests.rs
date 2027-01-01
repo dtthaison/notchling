@@ -543,6 +543,35 @@ fn a_full_disk_or_memory_stops_a_check_before_it_starts() {
     assert!(r.sandbox.runs.lock().unwrap().is_empty());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_disk_the_base_filled_stops_the_check_before_it_runs() {
+    let r = rig("here-short-after");
+    r.item("w1");
+    let room = r.room.clone();
+    for (phase, short, runs) in [
+        (Phase::Warm, Short::Disk, 2),
+        (Phase::Warm, Short::Memory, 3),
+        (Phase::Check, Short::Disk, 3),
+    ] {
+        *r.room.0.lock().unwrap() = None;
+        r.sandbox.runs.lock().unwrap().clear();
+        let filled = room.clone();
+        *r.sandbox.hook.lock().unwrap() = Some(Box::new(move |run| {
+            if run.phase == phase {
+                *filled.0.lock().unwrap() = Some(short);
+            }
+        }));
+        let ran = r.here.check(request(vec![CheckKind::Full]));
+        assert_eq!(r.sandbox.runs.lock().unwrap().len(), runs, "{short:?}");
+        match ran {
+            Err(failed) => assert_eq!((runs, failed.reason), (2, DISK_FULL)),
+            Ok(done) => assert_eq!((runs, place_of(&done)), (3, "this Mac")),
+        }
+        assert!(r.left("jobs").is_empty());
+    }
+}
+
 #[test]
 fn short_means_under_thirty_five_gigabytes_or_nearly_all_memory_used() {
     use notchling_platform::load::Load;

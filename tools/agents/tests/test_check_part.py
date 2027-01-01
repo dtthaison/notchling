@@ -60,8 +60,7 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(self.cargo(calls, "test"), [f"test {WHOLE}"])
         self.assertEqual(self.suites.read_text(), "suites::\n")
 
-    def test_a_flaky_test_runs_again_with_the_same_build(self):
-        repo, _ = self.a_repo()
+    def flaky(self):
         calls = self.tmp / "calls"
         lanes.make_executable(self.stubs / "cargo", textwrap.dedent(f"""\
             #!/usr/bin/env python3
@@ -76,12 +75,43 @@ class ScriptTests(unittest.TestCase):
                 print("error: test failed, to rerun pass `-p notchling-alpha --test all`")
                 sys.exit(101)
             """))
+        return calls
+
+    def test_a_flaky_test_runs_again_with_the_same_build(self):
+        repo, _ = self.a_repo()
+        calls = self.flaky()
         for env, wanted in (({"NOTCHLING_CHECK_TESTS": ONLY}, f"--config {ONLY} --workspace --test all"),
                             ({}, "-p notchling-alpha --test all")):
             calls.write_text("")
             done = self.full(repo, **env)
             self.assertIn("FLAKY slow_session_does_not_hold_another", done.stdout)
             self.assertEqual(calls.read_text().splitlines()[1:], [f"test --locked {wanted} -- --exact {FLAKY}"])
+
+    def test_a_flaky_test_is_left_to_the_runner_that_asks_for_the_list(self):
+        repo, _ = self.a_repo()
+        calls, failed = self.flaky(), self.tmp / "failed.tsv"
+        calls.write_text("")
+        done = self.full(repo, NOTCHLING_CHECK_FAILED=str(failed))
+        self.assertEqual((done.returncode, len(calls.read_text().splitlines())), (3, 1), done.stdout)
+        self.assertEqual(failed.read_text(), f"-p notchling-alpha --test all\t{FLAKY}\n")
+        self.assertNotIn("FLAKY", done.stdout)
+
+    def test_what_was_built_for_windows_goes_before_a_runners_tests_start(self):
+        repo, _ = self.a_repo()
+        target, seen = self.tmp / "target", self.tmp / "seen"
+        lanes.write_text(repo / "tools/check-windows.sh", 'mkdir -p "$CARGO_TARGET_DIR/x86_64-pc-windows-msvc/debug"\n'
+                         'mkdir -p "$CARGO_TARGET_DIR/debug"\n')
+        lanes.make_executable(self.stubs / "cargo", textwrap.dedent(f"""\
+            #!/usr/bin/env python3
+            import os, sys
+            if sys.argv[1] == "test":
+                open({str(seen)!r}, "w").write(" ".join(sorted(os.listdir(os.environ["CARGO_TARGET_DIR"]))))
+            """))
+        for env, left in (({"NOTCHLING_CHECK_FAILED": str(self.tmp / "failed.tsv")}, "debug"),
+                          ({}, "debug x86_64-pc-windows-msvc")):
+            done = self.full(repo, CARGO_TARGET_DIR=str(target), **env)
+            self.assertEqual((done.returncode, seen.read_text()), (0, left), done.stdout)
+            self.assertIn("PASS check-windows ", done.stdout)
 
     def test_each_step_says_how_many_tests_passed(self):
         repo, _ = self.a_repo()

@@ -308,7 +308,7 @@ run_cargo_test_step() {
         noted="-p $default_pkg $target"
       fi
       note_failed "$noted" "$full_name"
-      if ! is_flaky_test "$full_name"; then
+      if [[ -n "${NOTCHLING_CHECK_FAILED:-}" ]] || ! is_flaky_test "$full_name"; then
         all_rescued=0
         continue
       fi
@@ -546,6 +546,9 @@ else
     cargo clippy --workspace --all-targets --locked -- -D warnings
   if [[ -f tools/check-windows.sh && "${NOTCHLING_CHECK_WINDOWS:-1}" == "1" ]]; then
     run_step "check-windows" "$CLIPPY_TIMEOUT" sh tools/check-windows.sh
+    if [[ -n "${NOTCHLING_CHECK_FAILED:-}" ]]; then
+      rm -rf "$CARGO_TARGET_DIR/x86_64-pc-windows-msvc"
+    fi
   fi
   if [[ "${NOTCHLING_CHECK_DENY:-1}" == "1" ]]; then
     DENY_PARTS=()

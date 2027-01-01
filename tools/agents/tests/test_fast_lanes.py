@@ -309,24 +309,21 @@ class FastLaneTests(unittest.TestCase):
             ),
         )
 
-        res = subprocess.run(
-            [BASH, str(CHECK), "--changed"],
-            cwd=repo,
-            env=self.base_env(NOTCHLING_CHECK_FAILED=str(self.tmp / "failed.tsv")),
-            capture_output=True,
-            text=True,
-            timeout=30,
-            stdin=subprocess.DEVNULL,
-        )
-        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
-        self.assertIn("FLAKY slow_session_does_not_hold_another", res.stdout)
-        self.assertIn("PASS test:notchling-alpha ", res.stdout)
-        self.assertIn("FAIL strip-comments ", res.stdout)
-        self.assertIn("PASS guard-lint ", res.stdout)
-        self.assertNotIn("bad-line-10\n", res.stdout)
-        self.assertIn("bad-line-11\n", res.stdout)
-        self.assertIn("bad-line-50\n", res.stdout)
-        self.assertEqual((self.tmp / "failed.tsv").read_text(),
+        failed = self.tmp / "failed.tsv"
+        for listed, rescued in (({}, True), ({"NOTCHLING_CHECK_FAILED": str(failed)}, False)):
+            state.unlink(missing_ok=True)
+            res = subprocess.run([BASH, str(CHECK), "--changed"], cwd=repo, env=self.base_env(**listed),
+                                 capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+            self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+            self.assertEqual("FLAKY slow_session_does_not_hold_another" in res.stdout, rescued, res.stdout)
+            self.assertIn(f"{'PASS' if rescued else 'FAIL'} test:notchling-alpha ", res.stdout)
+            self.assertIn("FAIL strip-comments ", res.stdout)
+            self.assertIn("PASS guard-lint ", res.stdout)
+            self.assertNotIn("bad-line-10\n", res.stdout)
+            self.assertIn("bad-line-11\n", res.stdout)
+            self.assertIn("bad-line-50\n", res.stdout)
+            self.assertEqual(failed.exists(), not rescued)
+        self.assertEqual(failed.read_text(),
                          "-p notchling-alpha --lib\tcluster::tests::slow_session_does_not_hold_another\n"
                          "-\tstrip-comments\n-\ttest-python\n")
 

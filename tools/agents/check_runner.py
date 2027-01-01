@@ -51,14 +51,15 @@ PASSED_AGAIN = "Failed, then passed when run again:"
 ON_BASE = "Also fails without this change:"
 ONLY_HERE = "Failed here and is not known to fail without this change:"
 UNCLEAR = "No failed test was excused and the check can't pass, because it is not clear how these ended:"
-NO_PROGRAM = "The test programs: the log names none"
+NO_PROGRAM = "The test programs: their list is missing, damaged, too long or names none"
 NO_LIST = "The failed tests: their list is missing, damaged or too long"
 NOT_STARTED = "No test program of these crates started:"
-NO_TIME = "No time was left to find out whether these fail every time and without this change:"
+NOT_COMPARED = "The check was stopped before it was clear whether these fail every time and without this change:"
 OTHERS = "The other crates' tests did not run here."
 EMPTIES = """find "$@" -type d ! -perm -700 -exec chmod u+rwx {} \\; 2>/dev/null
 find "$@" -flags +uchg -exec chflags nouchg {} + 2>/dev/null
 shift
+for at do [ -d "$at" ] && [ ! -L "$at" ] || { rm -f "$at"; mkdir -p "$at"; }; done
 find "$@" -mindepth 1 -delete
 [ -z "$(find "$@" -mindepth 1 2>&1)" ]"""
 MORE_TRIES = 2
@@ -240,7 +241,7 @@ def output_of(error):
     return f"{type(error).__name__}: {error}\n".encode("utf-8", "replace")
 
 
-def named_tests(directory, name, beside=False):
+def named_tests(directory, name, beside=None):
     try:
         lines = read_file(directory, name).decode("utf-8").splitlines()
     except FileNotFoundError:
@@ -249,7 +250,8 @@ def named_tests(directory, name, beside=False):
         return None
     groups = {}
     for target, _, test in (line.partition("\t") for line in lines):
-        if beside and target == "-":
+        if target == "-" and beside is not None:
+            beside.append(test)
             continue
         if not TARGET.fullmatch(target) or not NAME.fullmatch(test):
             return None
@@ -287,6 +289,16 @@ def section(title, names):
     return "\n".join(["", title, *names, ""]).encode() if names else b""
 
 
+def cleared(output, beside):
+    steps, mark, rows = output.rpartition(b"\nSummary:\n")
+    names = set(re.findall(rb"(?m)^FAIL +\d+s +(\S+)$", rows if mark else b"")) - set(map(str.encode, beside))
+    for name in map(re.escape, names):
+        steps = re.sub(rb"(?m)^FAIL(?= %s \d+s$)" % name, b"PASS", steps)
+        rows = re.sub(rb"(?m)^FAIL(?= +\d+s +%s$)" % name, b"PASS", rows)
+    return steps + mark + re.sub(rb"(?m)^(\d+) passed, (\d+) failed", lambda counts: b"%d passed, %d failed" % (
+        int(counts[1]) + len(names), int(counts[2]) - len(names)), rows, count=1)
+
+
 def programs_in(text):
     found, printed = [], False
     for line in text.splitlines():
@@ -309,7 +321,8 @@ def programs_in(text):
             last.failed += [end.group(1)] if end and end.group(2) == FAILED else []
             last.broken |= line.startswith("  process didn't exit successfully")
             if line.startswith(STARTED):
-                last.crate = line[len(STARTED):]
+                found += [Program(line)] if last.crate else []
+                found[-1].crate = line[len(STARTED):]
     return found
 
 
@@ -322,7 +335,7 @@ def ends_in(output, names):
 
 
 def uncounted(failed, programs, narrowed):
-    if failed == {} and not programs:
+    if failed == {} and programs == []:
         return []
     if failed is None or not programs:
         return [NO_LIST if programs else NO_PROGRAM]
@@ -702,19 +715,23 @@ class Check:
     def judge(self, kind, outcome, start, missing=()):
         part, code = self.part if kind == "full" else None, outcome.code
         output, good, named, note = outcome.output, code in (0, ONLY_TESTS), ([], []), b""
-        failed, programs = self.noted(code)
-        absent = sorted(set(part["crates"] if part else ()) - {program.crate for program in programs})
+        beside = [] if code == ANY_STEP else None
+        failed, programs = self.noted(kind, code, beside)
+        absent = sorted(set(part["crates"] if part else ()) - {program.crate for program in programs or ()})
         if absent:
             good, note, part = False, section(NOT_STARTED, absent) if good else b"", None
         elif good or code == ANY_STEP:
+            began = time.monotonic()
             try:
                 well, named, note = self.excuse(failed, programs, code)
-                good &= well
-            except Deadline as late:
+                output = cleared(output, beside or ()) if well and (good or beside) else output
+            except (Deadline, Refused, OSError) as error:
                 if good:
-                    late.output = output
+                    error.output = output if isinstance(error, Deadline) else output_of(error)
                     raise
-                note = section(NO_TIME, names_of(failed, {}))
+                well, note = False, section(NOT_COMPARED, names_of(failed, {}))
+            start += 0 if good else time.monotonic() - began
+            good &= well
         head = told(part) if part else b""
         self.step(kind, "pass" if good else "fail",
                   head + output[:MAX_OUTPUT - len(head) - len(note)] + note, start)
@@ -725,16 +742,18 @@ class Check:
     def notes(self):
         return open_job(self.failed.parent)
 
-    def noted(self, code):
+    def noted(self, kind, code, beside):
         notes = self.notes()
         try:
-            failed = named_tests(notes, self.failed.name, beside=code == ANY_STEP)
+            failed = named_tests(notes, self.failed.name, beside)
             text = read_file(notes, PROGRAMS_FILE).decode("utf-8", "replace")
-        except (OSError, Refused):
-            text = ""
+        except (OSError, Refused) as error:
+            text = "" if isinstance(error, FileNotFoundError) else None
         finally:
             os.close(notes)
-        return (failed or None) if code == ONLY_TESTS else failed, programs_in(text)
+        ran = kind == "full" and code == 0 and self.env.get(TESTS) != "0"
+        programs = programs_in(text or "") or (None if ran or text is None else [])
+        return (failed or None) if code == ONLY_TESTS else failed, programs
 
     def afresh(self, run, revision, repo, *folders):
         steps = [["/bin/sh", "-c", EMPTIES, "sh", str(repo), *map(str, folders)],
@@ -750,14 +769,10 @@ class Check:
         return clean
 
     def apart(self, revision):
-        home, temp = folders = self.scratch / "home", self.scratch / "tmp"
-
-        def run(argv):
-            for folder in folders:
-                folder.mkdir(exist_ok=True)
-            return self.process(argv, self.repo, {**self.env, "HOME": str(home), "TMPDIR": str(temp)}, self.deadline)
-
-        return self.afresh(run, revision, self.repo, *folders)
+        home, temp = self.scratch / "home", self.scratch / "tmp"
+        env = {**self.env, "HOME": str(home), "TMPDIR": str(temp)}
+        return self.afresh(lambda argv: self.process(argv, self.repo, env, self.deadline), revision, self.repo,
+                           home, temp, self.target / "tmp")
 
     def on_base(self):
         return self.apart(self.manifest["base"])
@@ -771,8 +786,7 @@ class Check:
         unclear = uncounted(failed, programs, self.part is not None)
         if unclear:
             return False, ([], []), section(UNCLEAR, unclear)
-        left = failed if code else {}
-        run = self.on_change() if left else None
+        left, run = failed, self.on_change() if failed else None
         for _ in range(MORE_TRIES):
             left = those(left, self.results(run, left), lambda end: end != "ok")
         found = self.failing(left)[0] if left else left
@@ -887,21 +901,7 @@ def open_job(folder):
     return os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 
 
-def own_vendor(vendor, tree, env, home, deadline, process):
-    links = [(home / ".cargo" / name, Path(env["CARGO_HOME"]) / name) for name in ("registry", "git")]
-    links = [(source, link) for source, link in links if source.is_dir()]
-    for source, link in links:
-        link.symlink_to(source)
-    done = process(["cargo", "vendor", "--offline", "--locked", str(vendor)], tree, env, deadline)
-    for _, link in links:
-        link.unlink()
-    if done.code == 0:
-        return done.output
-    shutil.rmtree(vendor, ignore_errors=True)
-    return None
-
-
-def prefetch(repo, cache, home, process=run_process, base=None):
+def prefetch(repo, cache, home, process=run_process, base=None, vendored=None):
     deadline = time.monotonic() + MAX_TIMEOUT
     with tempfile.TemporaryDirectory(prefix=".prefetch-", dir=cache) as temp:
         staging = Path(temp)
@@ -937,7 +937,7 @@ def prefetch(repo, cache, home, process=run_process, base=None):
             env["CARGO_HOME"] = str(cargo_home)
             env["RUSTUP_HOME"] = str(home / ".rustup")
             vendor = prepared / "vendor"
-            config = own_vendor(vendor, tree, env, home, deadline, process) if base else None
+            config = vendored(vendor, tree, env, home, deadline, process) if vendored else None
             if config is None:
                 config = call(["cargo", "vendor", "--locked", str(vendor)], tree)
             sources = SOURCES.search(config)

@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import errno
 import os
+import shutil
 import sys
+import tempfile
 import time
 import unittest
+from contextlib import suppress
 from pathlib import Path
 from unittest import mock
 
@@ -26,8 +30,14 @@ WAITS = "import time; time.sleep(60)"
 
 
 class Leaving:
-    def __init__(self, shell, folders):
-        self.shell, self.folders, self.seen = shell, folders, []
+    def __init__(self, case, shell, folders):
+        self.shell, self.folders, self.seen, self.shut = shell, folders, [], []
+        case.addCleanup(self.open)
+
+    def open(self):
+        for folder in self.shut:
+            with suppress(FileNotFoundError):
+                folder.chmod(0o700)
 
     def __call__(self, argv, cwd, env, deadline):
         inner = unboxed(argv)
@@ -36,13 +46,14 @@ class Leaving:
         done = self.shell(argv, cwd, env, deadline)
         if inner[0] == "/bin/bash" or "--exact" in inner:
             built, changed = Path(env["CARGO_TARGET_DIR"], "built"), Path(cwd) / "src.txt"
-            places = [Path(cwd), *(Path(env[name]) for name in self.folders)]
-            found = [sorted(os.listdir(place)) for place in places]
+            places = [Path(cwd), *(Path(env[name]) for name in self.folders), Path(env["CARGO_TARGET_DIR"], "tmp")]
+            found = [sorted(os.listdir(place)) if place.is_dir() else None for place in places]
             self.seen.append((found, changed.read_text() if changed.exists() else None, built.exists()))
             for place in places:
                 (place / "left/deep").mkdir(parents=True)
                 (place / "left/deep/file").write_text("left")
-                (place / "left/deep").chmod(0)
+                self.shut.append(place / "left/deep")
+                self.shut[-1].chmod(0)
                 (place / ".hidden").symlink_to("nowhere")
             changed.write_text("written by a test\n")
             built.parent.mkdir(exist_ok=True)
@@ -54,14 +65,14 @@ class CleanTests(unittest.TestCase):
     def test_every_run_after_the_first_starts_clean_and_keeps_what_was_built(self):
         rig = Here(self).ready()
         shell = Shell(ONE, on_base=("x",))
-        process = Leaving(shell, ("HOME", "TMPDIR"))
+        process = Leaving(self, shell, ("HOME", "TMPDIR"))
         content, _ = rig.here(process)
         self.assertEqual(content["steps"][0]["result"], "pass")
         self.assertEqual([place for place, _ in shell.runs], ["change", "change", "base", "base"])
         change, base = [".git", "Cargo.lock", "src.txt", "tools"], [".git", "Cargo.lock", "tools"]
         self.assertEqual(process.seen[1:], [
-            ([change, [], []], "change\n", True), ([change, [], []], "change\n", True),
-            ([base, [], []], None, False), ([base, [], []], None, True)])
+            ([change, [], [], []], "change\n", True), ([change, [], [], []], "change\n", True),
+            ([base, [], [], []], None, False), ([base, [], [], []], None, True)])
 
     def test_a_machine_gives_them_a_home_and_a_temp_folder_of_their_own(self):
         rig = Rig(self)
@@ -69,7 +80,7 @@ class CleanTests(unittest.TestCase):
         rig.warm_cache(rig.locks())
         (rig.home / "kept").write_text("the user's")
         shell = Shell(ONE, on_base=("x",))
-        process = Leaving(shell, ())
+        process = Leaving(self, shell, ())
         places = []
 
         def noted(argv, cwd, env, deadline):
@@ -86,7 +97,33 @@ class CleanTests(unittest.TestCase):
         self.assertEqual(len(set(places)), 1)
         self.assertNotIn(rig.home, places[0])
         self.assertEqual(os.listdir(rig.home), ["kept"])
-        self.assertEqual([built for *_, built in process.seen[1:]], [True] * 4)
+        self.assertEqual([(built, found[1]) for found, _, built in process.seen[1:]], [(True, [])] * 4)
+
+    def test_what_a_test_left_shut_can_be_removed_even_when_the_test_fails(self):
+        case, folder = unittest.TestCase(), Path(tempfile.mkdtemp(prefix="check-left-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        process = Leaving(case, lambda *_: runner.Process(0, b""), ())
+        (folder / "repo").mkdir()
+        process(["/bin/bash"], folder / "repo", {"CARGO_TARGET_DIR": str(folder / "target")}, 0)
+        case.doCleanups()
+        self.assertEqual(len(process.shut), 2)
+        shutil.rmtree(folder)
+
+    def test_a_link_in_the_place_of_a_folder_goes_and_a_missing_one_is_made(self):
+        tree = Path(tempfile.mkdtemp(prefix="check-empty-"))
+        self.addCleanup(shutil.rmtree, tree, True)
+        for name in ("repo", "home", "away"):
+            (tree / name).mkdir()
+            (tree / name / "kept").write_text("x")
+        (tree / "tmp").symlink_to(tree / "away")
+        (tree / "file").write_text("x")
+        folders = [str(tree / name) for name in ("home", "tmp", "file", "target/tmp")]
+        done = runner.run_process(["/bin/sh", "-c", runner.EMPTIES, "sh", str(tree / "repo"), *folders], None, PLAIN,
+                                  time.monotonic() + 20)
+        self.assertEqual(done.code, 0, done.output)
+        for folder in map(Path, folders):
+            self.assertEqual((folder.is_symlink(), os.listdir(folder)), (False, []), folder)
+        self.assertEqual([os.listdir(tree / name) for name in ("repo", "away")], [["kept"], ["kept"]])
 
     def test_a_folder_that_cant_be_emptied_passes_no_test(self):
         rig = Here(self).ready()
@@ -106,10 +143,10 @@ class RescuedTests(Checked):
         step, log = self.check(shell, rig)
         return step, log, shell.runs
 
-    def test_a_test_the_script_rescued_is_named_as_run_again(self):
+    def test_a_test_an_older_script_rescued_is_run_again_clean(self):
         step, log, runs = self.checked()
-        self.assertEqual((step["result"], step.get("again"), runs), ("pass", ["x"], []))
-        self.assertTrue(log.endswith("\nFailed, then passed when run again:\nx\n"), log)
+        self.assertEqual((step["result"], step["excused"]), ("pass", ["x"]), log)
+        self.assertEqual([place for place, _ in runs], ["change", "change", "base", "base"])
 
     def test_a_good_end_never_hides_a_program_that_did_not_end_well(self):
         silent = program("tests/net.rs", crate="b", ended=False)
@@ -120,7 +157,7 @@ class RescuedTests(Checked):
                 self.assertTrue(log.endswith(f"{runner.UNCLEAR}\n{NET}\n"), log)
 
     def test_a_good_end_with_nothing_to_count_passes(self):
-        for programs, failed, script in (("", (), SCRIPT), (lines(program()), (), SCRIPT), ("", ONE, "exit 0\n")):
+        for programs, failed, script in ((lines(program()), (), SCRIPT), ("", ONE, "exit 0\n")):
             step, log, _ = self.checked(programs, failed, script)
             self.assertEqual(step["result"], "pass", log)
 
@@ -146,19 +183,34 @@ class BesideTests(Checked):
             step, _ = self.check(shell, Parted(self, scope=None))
             self.assertEqual((step["result"], shell.runs), ("fail", []))
 
-    def test_no_time_to_run_them_again_leaves_a_failed_check_failed(self):
-        for code, result in ((1, "fail"), (runner.ONLY_TESTS, "timeout")):
-            shell = Shell(ONE, code=code)
+    def test_what_stops_the_comparison_leaves_a_failed_check_failed(self):
+        for error, name, result in ((runner.Deadline(), "full", "timeout"), (OSError(errno.ENOSPC, "x"), "disk_full", "fail"),
+                                    (runner.Refused(runner.DISK_FULL), "disk_full", "fail")):
+            for code in (runner.ANY_STEP, runner.ONLY_TESTS):
+                rig, shell, beside = Here(self).ready(), Shell(ONE, code=code), code == runner.ANY_STEP
 
-            def process(argv, cwd, env, deadline, shell=shell):
-                if "--exact" in argv:
-                    raise runner.Deadline()
+                def process(argv, cwd, env, deadline, shell=shell, error=error):
+                    if "--exact" in argv:
+                        raise error
+                    return shell(argv, cwd, env, deadline)
+
+                content, _ = rig.here(process)
+                [step] = content["steps"]
+                self.assertEqual((step["name"], step["result"]), ("full", "fail") if beside else (name, result))
+                log = (rig.root / "job-1/out" / step["log"]).read_text()
+                self.assertEqual(log.endswith(f"checks ran\n\n{runner.NOT_COMPARED}\nx\n"), beside, log)
+
+    def test_only_a_comparison_that_can_still_pass_the_check_counts_its_time(self):
+        for code, seconds in ((runner.ANY_STEP, 100), (runner.ONLY_TESTS, 140)):
+            shell, clock = Shell(ONE, on_base=("x",), code=code), [1000.0]
+
+            def process(argv, cwd, env, deadline, shell=shell, clock=clock):
+                clock[0] += {"/bin/bash": 100, "cargo": 10}.get(unboxed(argv)[0], 0)
                 return shell(argv, cwd, env, deadline)
 
-            step, log = self.check(process)
-            self.assertEqual(step["result"], result)
-            self.assertIn("checks ran", log)
-            self.assertEqual(runner.NO_TIME in log, code == 1)
+            with mock.patch.object(runner.time, "monotonic", lambda clock=clock: clock[0]):
+                step, _ = self.check(process)
+            self.assertEqual((len(shell.runs), step["ms"]), (4, seconds * 1000))
 
 
 class EndsTests(unittest.TestCase):

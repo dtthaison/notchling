@@ -43,7 +43,7 @@ def told(failed, crates=()):
         words = target.split()
         crate = words[1] if crates and words[0] == "-p" else None
         lines.extend(program(failed=names, crate=crate))
-    for crate in crates:
+    for crate in crates or (() if failed else (None,)):
         lines.extend(program(crate=crate))
     return "".join(f"{line}\n" for line in lines)
 
@@ -60,7 +60,7 @@ class Asked:
         self.head = head_of(cwd)
         Path(env["NOTCHLING_CHECK_FAILED"]).write_text("".join(f"{t}\t{n}\n" for t, n in self.failed))
         text = told(self.failed, crates_in(env)) if self.programs is None else self.programs
-        if runner.PROGRAMS in env:
+        if runner.PROGRAMS in env and env.get(runner.TESTS) != "0":
             Path(env[runner.PROGRAMS]).write_text(text)
 
     def end(self, place, name):

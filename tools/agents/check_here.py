@@ -517,7 +517,8 @@ class Here(Check):
         return self.in_room(self.change, self.manifest["sha"])
 
     def in_room(self, room, revision):
-        return self.afresh(lambda argv: self.inside(room, argv), revision, room.repo, room.home, room.tmp)
+        return self.afresh(lambda argv: self.inside(room, argv), revision, room.repo, room.home, room.tmp,
+                           room.target / "tmp")
 
     def failing(self, wanted):
         found = self.known(wanted)
@@ -623,6 +624,20 @@ def make_warm(here):
     return {"warm": here.warm.name, "made": True}
 
 
+def own_vendor(vendor, tree, env, home, deadline, process):
+    links = [(home / ".cargo" / name, Path(env["CARGO_HOME"]) / name) for name in ("registry", "git")]
+    links = [(source, link) for source, link in links if source.is_dir()]
+    for source, link in links:
+        link.symlink_to(source)
+    done = process(["cargo", "vendor", "--offline", "--locked", str(vendor)], tree, env, deadline)
+    for _, link in links:
+        link.unlink()
+    if done.code == 0:
+        return done.output
+    shutil.rmtree(vendor, ignore_errors=True)
+    return None
+
+
 def fetch_here(folder, cache, home, process=None):
     process = process or functools.partial(runner.run_process, watch=Disk([cache]).look)
     manifest = read_manifest(folder)
@@ -641,7 +656,7 @@ def fetch_here(folder, cache, home, process=None):
         if cloned.code:
             raise Refused("prefetch_failed", runner.said(["git", "clone"], cloned))
         if not kept:
-            ready = runner.prefetch(repo, cache, home, process, manifest["base"])
+            ready = runner.prefetch(repo, cache, home, process, manifest["base"], own_vendor)
         if asks:
             env["RUSTUP_HOME"] = str(home / ".rustup")
             fetch_advisories(repo, Path(temp) / "fetched", ready, manifest["base"], env, process)
