@@ -44,6 +44,8 @@ mod hub_tests;
 #[cfg(test)]
 mod inbox_tests;
 #[cfg(test)]
+mod live_agent_tests;
+#[cfg(test)]
 mod live_tests;
 #[cfg(test)]
 mod router_cluster_tests;

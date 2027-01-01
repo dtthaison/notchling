@@ -24,7 +24,11 @@ fn cut(item: &mut ChatItem) {
 impl Latest {
     fn trim(&mut self) {
         light::trim(&mut self.0.items, &mut self.0.open_calls);
-        self.0.items.iter_mut().for_each(cut);
+        let newest_first = self.0.items.iter_mut().rev();
+        newest_first
+            .filter(|item| matches!(item.kind, ItemKind::Assistant { .. }))
+            .skip(1)
+            .for_each(cut);
     }
 
     fn hand_over(&mut self) -> Conversation {

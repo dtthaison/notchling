@@ -83,6 +83,18 @@ fn the_notch_says_the_same_through_the_light_reader_over_the_fixtures() {
 }
 
 #[test]
+fn the_notch_says_the_same_for_a_last_reply_longer_than_it_shows() {
+    let s = Scratch::new("light-long-reply");
+    let reply = |n: usize| {
+        let text = format!("Reply {n} {}The end.", "word ".repeat(900));
+        json!({"v": 1, "t": "assistant", "ts": n, "id": format!("a{n}"), "turn": 1,
+            "blocks": [{"type": "text", "text": text}]})
+    };
+    let path = s.write("long.jsonl", &format!("{}\n{}\n", reply(1), reply(2)));
+    compare(&path.to_string_lossy());
+}
+
+#[test]
 fn the_notch_says_the_same_through_the_light_reader_for_a_long_conversation_as_it_grows() {
     let s = Scratch::new("light-long");
     let text = long_agent_transcript(500);
