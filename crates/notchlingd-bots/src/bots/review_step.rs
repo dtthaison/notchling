@@ -11,6 +11,7 @@ use notchling_engine::delegate::target::may_answer_outside_text;
 use notchling_locale as t;
 use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_work::bots::proof::{FindingCounts, ProofCheck, ReviewVerdict};
+use notchling_work::bots::publish_text::check_lines;
 use notchling_work::bots::review::{
     local_prompt, must_should, parse_local, report, Findings, LocalMeta, ParseError, ReportInput,
     Verdict, REPORT_KIND, REPORT_MIME,
@@ -53,13 +54,12 @@ pub fn checks_summary(checks: &[ProofCheck]) -> String {
         .iter()
         .map(|c| {
             let mut line = format!("{} {} on {}", word(&c.kind), word(&c.result), c.node);
-            for (names, says) in [
-                (&c.excused, "also fail without the change"),
-                (&c.missing, "not on that machine, so not run"),
-            ] {
-                if !names.is_empty() {
-                    line.push_str(&format!("; {says}: {}", names.join(", ")));
-                }
+            for said in check_lines(c) {
+                line.push_str(&format!("; {}", said.trim_end_matches('.')));
+            }
+            if !c.missing.is_empty() {
+                let missing = c.missing.join(", ");
+                line.push_str(&format!("; not on that machine, so not run: {missing}"));
             }
             line
         })

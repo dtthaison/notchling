@@ -2,7 +2,9 @@ use crate::attach::LiveLauncher;
 use crate::bots_build_ports::Checks;
 use crate::bots_build_wire::NoChecks;
 use crate::bots_checks::{Bundler, ClusterFleet, GitBundler, NodeChecks};
-use crate::bots_checks_here::{HereParts, MacChecks, MacRoom, MacSandbox, PlacedChecks};
+use crate::bots_checks_here::{
+    short_root, HereParts, MacChecks, MacRoom, MacSandbox, PlacedChecks,
+};
 use crate::bots_verify_repro::real::GitRun;
 use crate::daemon_wiring::Wired;
 use crate::layout::Layout;
@@ -86,6 +88,7 @@ impl BuilderChecks {
             )),
             room: Arc::new(MacRoom),
             root,
+            short: short_root(),
             home,
             now: Arc::new(crate::acting_ops::now_ms),
         });

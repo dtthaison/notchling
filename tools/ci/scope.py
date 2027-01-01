@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 FULL = None
 
@@ -51,6 +52,21 @@ READERS = {
     "crates/app/fixtures/": ["notchling-bridge", "notchling-engine"],
     "crates/engine/tests/fixtures/": ["notchling-transcript"],
     "crates/core/src/settings/keys/": ["notchling-events"],
+}
+
+SUITE_READERS = {
+    "": ["guard"],
+    ".github/": ["agents", "release"],
+    ".notchling/": ["ci"],
+    "ARCHITECTURE.md": ["agents"],
+    "Cargo.toml": ["ci"],
+    "crates/": ["ci"],
+    "crates/bridge/src/": ["protocol"],
+    "crates/work/src/checks/check_box.sb": ["agents"],
+    "docs/goals.md": ["agents"],
+    "docs/rules.md": ["agents"],
+    "locales/": ["locale"],
+    "protocol/": ["protocol"],
 }
 
 
@@ -110,6 +126,24 @@ def package_of(path, dirs):
     return best[1] if best else None
 
 
+def named(files, metadata):
+    by_name, dirs = workspace(metadata)
+    changed, wide = set(), False
+    for path in files:
+        owned = owners_of(path)
+        if path in EXACT_FULL or path.startswith(PREFIX_FULL) or os.path.basename(path) == "Cargo.toml":
+            wide = True
+            names = [package_of(path, dirs)]
+        elif owned is not None:
+            names = owned
+        else:
+            readers = [names for prefix, names in READERS.items() if path.startswith(prefix)]
+            names = [package_of(path, dirs), *(name for names in readers for name in names)]
+        wide |= any(name not in by_name for name in names)
+        changed.update(name for name in names if name in by_name)
+    return by_name, changed, wide
+
+
 def plan(files, metadata):
     files = [f for f in files if f]
     if not files:
@@ -117,27 +151,36 @@ def plan(files, metadata):
     relevant = [f for f in files if affects_rust(f)]
     if not relevant:
         return False, FULL
-    by_name, dirs = workspace(metadata)
-    changed = set()
-    for path in relevant:
-        if path in EXACT_FULL or path.startswith(PREFIX_FULL) or os.path.basename(path) == "Cargo.toml":
-            return True, FULL
-        owned = owners_of(path)
-        if owned is not None:
-            if any(name not in by_name for name in owned):
-                return True, FULL
-            changed.update(owned)
-            continue
-        name = package_of(path, dirs)
-        if name is None:
-            return True, FULL
-        changed.add(name)
-        for prefix, names in READERS.items():
-            if path == prefix or (prefix.endswith("/") and path.startswith(prefix)):
-                if any(n not in by_name for n in names):
-                    return True, FULL
-                changed.update(names)
-    return True, sorted(reverse_closure(by_name, changed))
+    by_name, changed, wide = named(relevant, metadata)
+    return True, FULL if wide else sorted(reverse_closure(by_name, changed))
+
+
+def names_file(suite, name):
+    if suite.name == os.path.splitext(name)[0].replace("-", "_"):
+        return True
+    return any(name in test.read_text(encoding="utf-8", errors="replace") for test in suite.glob("tests/**/*.py"))
+
+
+def suites_of(files, root="."):
+    suites = sorted(tests.parent for tests in Path(root, "tools").glob("*/tests"))
+    owned = set()
+    for path in files:
+        folder, _, rest = path.partition("/")
+        name, inner, _ = rest.partition("/")
+        if folder == "tools" and inner:
+            owned.add(name)
+        elif folder == "tools" and name and not name.endswith(".md"):
+            owned.update(suite.name for suite in suites if names_file(suite, name))
+        elif folder != "tools":
+            owned.update(name for prefix, names in SUITE_READERS.items() if path.startswith(prefix) for name in names)
+    return [suite.name for suite in suites if suite.name in owned]
+
+
+def check(files, metadata):
+    by_name, changed, wide = named([f for f in files if affects_rust(f)], metadata)
+    users = {name for name, pkg in by_name.items() if any(d["name"] in changed for d in pkg.get("dependencies", []))}
+    crates = sorted(changed | users)
+    return {"crates": crates, "suites": suites_of(files), "wide": wide, "all": len(crates) == len(by_name)}
 
 
 SYSTEMS = ["macos-latest", "ubuntu-latest", "windows-latest"]
@@ -326,7 +369,14 @@ def main(argv=None):
     ap.add_argument("--base", default="HEAD^1")
     ap.add_argument("--files-from")
     ap.add_argument("--metadata")
+    ap.add_argument("--check", action="store_true")
     ns = ap.parse_args(argv)
+    if ns.check:
+        files = [f for f in (read_files(ns.files_from) if ns.files_from else changed_files(ns.base)) if f]
+        if not files:
+            return 1
+        print(json.dumps(check(files, load_metadata(ns.metadata)), separators=(",", ":")))
+        return 0
     run, packages, why = decide(ns.event, ns.base, ns.files_from, ns.metadata)
     args = cargo_args(packages)
     if not valid_args(args):

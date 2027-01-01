@@ -64,7 +64,8 @@ impl Drop for Scene {
 
 #[test]
 fn the_peer_of_a_stream_is_the_last_process_that_used_the_socket() {
-    let dir = PathBuf::from(format!("/tmp/nl-peer-263-{}", std::process::id()));
+    let dir =
+        notchling_platform::files::short_temp().join(format!("nl-peer-263-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut scene = Scene {

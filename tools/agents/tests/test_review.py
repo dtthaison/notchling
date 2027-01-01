@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import review
+from .ports import serving
 
 ROOT = Path(__file__).resolve().parents[3]
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -146,7 +147,7 @@ def sha_n(n):
 class ReviewTestCase(unittest.TestCase):
     def setUp(self):
         self.fake = Fake()
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = serving(ThreadingHTTPServer, Handler)
         self.server.fake = self.fake
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.server.server_close)

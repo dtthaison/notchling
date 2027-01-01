@@ -274,7 +274,8 @@ fn a_pairing_is_asked_only_of_an_app_that_follows_the_bridge() {
         Allowlist, Client, ClientKind, ConnectOptions, Limits, Server, ServerConfig,
     };
     let dir = scratch("room");
-    let short = PathBuf::from(format!("/tmp/nl-pr-{}", std::process::id()));
+    let short =
+        notchling_platform::files::short_temp().join(format!("nl-pr-{}", std::process::id()));
     std::fs::create_dir_all(&short).unwrap();
     let socket = short.join("s.sock");
     let room = Arc::new(crate::daemon::LateRoom::default());

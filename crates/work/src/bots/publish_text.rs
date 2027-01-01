@@ -1,10 +1,14 @@
-use super::{issue_form::marker, proof::ProofV1, publish::Failure};
+use super::issue_form::marker;
+use super::proof::{CheckPart, ProofCheck, ProofV1};
+use super::publish::Failure;
+use notchling_locale as t;
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
 pub const BODY_MAX: usize = 60_000;
 const BRANCH_SLUG_MAX: usize = 40;
+const EXCUSED_NAMED: usize = 10;
 const ZWJ: &str = "\u{200d}";
 const WORDS: &str = include_str!("../../../../locales/en/mac/bots-publish.ftl");
 
@@ -152,6 +156,43 @@ fn neutralize(text: &str) -> String {
         .into_owned()
 }
 
+fn part_line(part: &CheckPart, node: &str) -> String {
+    let mut line = match part.crates.len() {
+        0 => t::bots::publish_part_none(node),
+        count => t::bots::publish_part(count, node),
+    };
+    if !part.all && !part.crates.is_empty() {
+        line.push(' ');
+        line.push_str(t::bots::publish_part_others());
+    }
+    if part.wide {
+        line.push(' ');
+        line.push_str(t::bots::publish_part_wide());
+    }
+    line
+}
+
+fn first_of(names: &[String]) -> String {
+    let mut named = names[..names.len().min(EXCUSED_NAMED)].join(", ");
+    if names.len() > EXCUSED_NAMED {
+        named.push_str(", …");
+    }
+    named
+}
+
+pub fn check_lines(check: &ProofCheck) -> Vec<String> {
+    let (excused, again) = (&check.excused, &check.again);
+    let part = check.part.iter().map(|part| part_line(part, &check.node));
+    let mut lines: Vec<String> = part.collect();
+    if !excused.is_empty() {
+        lines.push(t::bots::publish_excused(excused.len(), &first_of(excused)));
+    }
+    if !again.is_empty() {
+        lines.push(t::bots::publish_again(again.len(), &first_of(again)));
+    }
+    lines
+}
+
 pub fn draft_body(proof: &ProofV1, summary: Option<&str>) -> Result<String, Failure> {
     if !plain_id(&proof.item)
         || proof.issue == 0
@@ -161,12 +202,21 @@ pub fn draft_body(proof: &ProofV1, summary: Option<&str>) -> Result<String, Fail
     {
         return Err(Failure::Refused("bad_proof"));
     }
-    let value = serde_json::to_string_pretty(proof).map_err(|_| Failure::Refused("bad_proof"))?;
-    let mut body = format!(
-        "{}\n\n\x60\x60\x60json\n{}\n\x60\x60\x60",
-        word("bots-publish-proof"),
+    let mut body = word("bots-publish-proof").to_string();
+    for line in proof.checks.iter().flat_map(check_lines) {
+        body.push_str("\n\n");
+        body.push_str(&supplied(&line)?);
+    }
+    let mut shown = proof.clone();
+    for check in &mut shown.checks {
+        check.again.truncate(EXCUSED_NAMED);
+        check.excused.truncate(EXCUSED_NAMED);
+    }
+    let value = serde_json::to_string_pretty(&shown).map_err(|_| Failure::Refused("bad_proof"))?;
+    body.push_str(&format!(
+        "\n\n\x60\x60\x60json\n{}\n\x60\x60\x60",
         supplied(&value)?.replace('`', "\\u0060")
-    );
+    ));
     if let Some(summary) = summary {
         let text = supplied(summary)?;
         let text: String = text

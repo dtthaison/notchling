@@ -4,8 +4,9 @@ use std::time::Duration;
 
 use notchling_engine::text::safe_name;
 use notchling_locale as t;
+use notchling_platform::caller_env::DEVELOPER_FOLDERS;
 use notchling_platform::load::{Load, LoadSampler};
-use notchling_work::bots::check_job::{self, MAX_FILE, MAX_TIMEOUT_S};
+use notchling_work::bots::check_job::{self, MAX_FILE, MAX_TIMEOUT_S, RESULT_FILE};
 use notchling_work::bots::check_rows::CheckKey;
 use notchling_work::bots::outputs::OutputStore;
 use notchling_work::bots::proof::{CheckKind, CheckResult, CheckStep, CheckV1, ResultV1, TestKind};
@@ -24,19 +25,22 @@ use crate::bots_recipe::CancelToken;
 use crate::bots_verify_repro::real::fence_for;
 use crate::disk::{FreeSpace, Space, Statvfs, GB};
 
+#[path = "checks_here_short.rs"]
+mod short;
+
+pub use short::short_root;
+use short::{remove_left, ShortFolder};
+
 const RUNNER: &str = include_str!("../../../../tools/agents/check_runner.py");
 const RUN_HERE: &str = include_str!("../../../../tools/agents/check_here.py");
 const RUN_HERE_FILE: &str = "check_here.py";
 const RULES_FILE: &str = "box.sb";
 const NICE: &str = "/usr/bin/nice";
 const PYTHON: &str = "/usr/bin/python3";
-const DEVELOPER: [&str; 2] = [
-    "/Applications/Xcode.app/Contents/Developer",
-    "/Library/Developer/CommandLineTools",
-];
 const PREFIXES: [&str; 2] = ["/opt/homebrew", "/usr/local"];
 const MADE_WITH: [&str; 3] = ["git", "python3", "clang"];
-const MIN_FREE_GB: u64 = 30;
+const MIN_FREE_GB: u64 = 35;
+const MIN_FREE_ONCE_BUILT_GB: u64 = 24;
 const MEMORY_FULL_PCT: u64 = 85;
 const WARM_KEPT_MS: i64 = 7 * 86_400_000;
 const WARM_KEPT: usize = 2;
@@ -68,7 +72,8 @@ pub const NEEDS_PACKAGES: &str = "check_needs_packages";
 pub const OLD_CACHE: &str = "check_old_cache";
 const OFFLINE: &str = "offline";
 const TOO_BIG: &str = "too_big";
-const OWN_FOLDERS: [&str; 3] = ["jobs", "warm", "cache"];
+const SHORT_NOTES: &str = "short";
+const OWN_FOLDERS: [&str; 5] = ["jobs", "warm", "cache", "known", SHORT_NOTES];
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
@@ -105,23 +110,38 @@ pub trait Sandbox: Send + Sync {
 
 pub trait Room: Send + Sync {
     fn short(&self, at: &Path) -> Option<Short>;
+    fn full_once_built(&self, at: &Path) -> bool {
+        self.short(at) == Some(Short::Disk)
+    }
 }
 
 pub struct MacRoom;
 
+pub(crate) fn full_once_built(space: Option<Space>) -> bool {
+    under(space, MIN_FREE_ONCE_BUILT_GB)
+}
+
+fn under(space: Option<Space>, gb: u64) -> bool {
+    space.is_some_and(|s| s.free < gb * GB)
+}
+
 pub(crate) fn short_of(space: Option<Space>, load: Option<Load>) -> Option<Short> {
-    if space.is_some_and(|s| s.free < MIN_FREE_GB * GB) {
-        return Some(Short::Disk);
-    }
-    load.is_some_and(|l| {
+    let full = load.is_some_and(|l| {
         l.mem_total_mb > 0 && l.mem_used_mb * 100 >= l.mem_total_mb * MEMORY_FULL_PCT
-    })
-    .then_some(Short::Memory)
+    });
+    if full {
+        return Some(Short::Memory);
+    }
+    under(space, MIN_FREE_GB).then_some(Short::Disk)
 }
 
 impl Room for MacRoom {
     fn short(&self, at: &Path) -> Option<Short> {
         short_of(Statvfs.space(at), LoadSampler::new().sample().ok())
+    }
+
+    fn full_once_built(&self, at: &Path) -> bool {
+        full_once_built(Statvfs.space(at))
     }
 }
 
@@ -140,16 +160,10 @@ pub fn slow_here(step: &str) -> &'static str {
     known.map_or(SLOW_HERE, |(_, reason)| reason)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Again {
-    Longer,
-    Rebuilt,
-}
-
 struct Trouble {
     reason: &'static str,
     said: Option<(String, Vec<u8>)>,
-    again: Option<Again>,
+    rebuild: bool,
 }
 
 impl From<BuildFailure> for Trouble {
@@ -157,7 +171,7 @@ impl From<BuildFailure> for Trouble {
         Trouble {
             reason: failed.reason,
             said: None,
-            again: None,
+            rebuild: false,
         }
     }
 }
@@ -167,7 +181,7 @@ impl Trouble {
         Trouble {
             reason,
             said: Some((format!("{}.log", phase.word()), ran.output.into_bytes())),
-            again: None,
+            rebuild: false,
         }
     }
 }
@@ -277,7 +291,7 @@ impl MacSandbox {
 
 impl Sandbox for MacSandbox {
     fn missing(&self) -> Vec<&'static str> {
-        let developer = DEVELOPER.map(|d| Path::new(d).join("usr"));
+        let developer = DEVELOPER_FOLDERS.map(|d| Path::new(d).join("usr"));
         let mut cargo = vec![self.home.join(".cargo")];
         cargo.extend(PREFIXES.map(PathBuf::from));
         let mut missing = lacking(&["cargo"], &cargo);
@@ -304,6 +318,7 @@ pub struct HereParts {
     pub sandbox: Arc<dyn Sandbox>,
     pub room: Arc<dyn Room>,
     pub root: PathBuf,
+    pub short: PathBuf,
     pub home: PathBuf,
     pub now: Clock,
 }
@@ -324,17 +339,18 @@ impl Drop for Slot<'_> {
     }
 }
 
-struct Job(PathBuf);
+struct Job(PathBuf, ShortFolder);
 
 impl Job {
-    fn new(root: &Path) -> Result<Job, BuildFailure> {
+    fn new(root: &Path, parent: &Path) -> Result<Job, BuildFailure> {
+        let short = ShortFolder::new(&root.join(SHORT_NOTES), parent).map_err(scratch)?;
         let jobs = root.join("jobs");
         std::fs::create_dir_all(&jobs).map_err(scratch)?;
         let name = notchling_engine::bridge::net::crypto::uuid_v4()
             .map_err(|_| failure("scratch_failed"))?;
         let folder = jobs.join(name);
         std::fs::create_dir(&folder).map_err(scratch)?;
-        Ok(Job(folder))
+        Ok(Job(folder, short))
     }
 }
 
@@ -492,6 +508,7 @@ impl MacChecks {
         for own in OWN_FOLDERS.map(|name| root.join(name)) {
             gone &= !own.is_symlink() || remove_tree(&own).is_ok();
         }
+        gone &= remove_left(&root.join(SHORT_NOTES), &self.parts.short);
         let old_build = root.join("build");
         for left in entries(&root.join("jobs")).into_iter().chain([old_build]) {
             gone &= remove_tree(&left).is_ok();
@@ -511,13 +528,16 @@ impl MacChecks {
         if short != Short::Disk || entries(&warm).is_empty() {
             return Some(short);
         }
+        if !self.parts.room.full_once_built(root) {
+            return None;
+        }
         for built in entries(&warm) {
             let _ = remove_tree(&built);
         }
         self.parts.room.short(root)
     }
 
-    fn argv(&self, job: &Path, root: &Path, phase: Phase) -> Vec<String> {
+    fn argv(&self, Job(job, short): &Job, root: &Path, phase: Phase) -> Vec<String> {
         let half = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1));
         let mut argv: Vec<String> = [NICE, "-n", "10", PYTHON, "-I"]
             .iter()
@@ -526,12 +546,14 @@ impl MacChecks {
         argv.push(job.join(RUN_HERE_FILE).to_string_lossy().into_owned());
         argv.push(phase.word().to_string());
         for (flag, path) in [
-            ("--job", job.to_path_buf()),
+            ("--job", job.clone()),
             ("--cache", root.join("cache")),
             ("--warm", root.join("warm")),
+            ("--known", root.join("known")),
             ("--home", self.parts.home.clone()),
             ("--box", job.join(RULES_FILE)),
             ("--mark", mark_of(root)),
+            ("--short", short.at.clone()),
         ] {
             argv.extend([flag.to_string(), path.to_string_lossy().into_owned()]);
         }
@@ -577,7 +599,7 @@ impl MacChecks {
         let run = HereRun {
             phase,
             folder: &job.0,
-            argv: self.argv(&job.0, root, phase),
+            argv: self.argv(job, root, phase),
             writes: match phase {
                 Phase::Fetch => vec![root.join("cache")],
                 Phase::Warm | Phase::Check => Vec::new(),
@@ -596,7 +618,7 @@ impl MacChecks {
         match warm_trouble(&warmed) {
             Some(reason) => {
                 let mut failed = Trouble::of(reason, Phase::Warm, warmed);
-                failed.again = (reason == RUNNER_ERROR).then_some(Again::Rebuilt);
+                failed.rebuild = reason == RUNNER_ERROR;
                 Err(failed)
             }
             None => Ok(()),
@@ -606,27 +628,21 @@ impl MacChecks {
     fn own_trouble(&self, job: &Job, result: &ResultV1) -> Option<Trouble> {
         let late = |step: &&CheckStep| step.result == CheckResult::Timeout;
         let damaged = |step: &&CheckStep| step.name == check_job::WARM_DAMAGED;
-        let found = |reason, again, step: &CheckStep| Trouble {
+        let found = |reason, rebuild, step: &CheckStep| Trouble {
             reason,
             said: read_out(&job.0.join("out"), &step.log).map(|log| (step.log.clone(), log)),
-            again: Some(again),
+            rebuild,
         };
         let steps = &result.steps;
-        let slow = |step: &CheckStep| found(slow_here(&step.name), Again::Longer, step);
-        let broken = |step: &CheckStep| found(RUNNER_ERROR, Again::Rebuilt, step);
+        let slow = |step: &CheckStep| found(slow_here(&step.name), false, step);
+        let broken = |step: &CheckStep| found(RUNNER_ERROR, true, step);
         let late = steps.iter().find(late).map(slow);
         late.or_else(|| steps.iter().find(damaged).map(broken))
     }
 
-    fn run_in(
-        &self,
-        request: &CheckRequest,
-        root: &Path,
-        timeout_s: u64,
-        cancel: &CancelToken,
-    ) -> Ran {
+    fn run_in(&self, request: &CheckRequest, root: &Path, cancel: &CancelToken) -> Ran {
         let mut manifest = request.manifest.clone();
-        manifest.timeout_s = timeout_s;
+        manifest.timeout_s = (manifest.timeout_s * SLOW_TIMES).min(MAX_TIMEOUT_S);
         manifest.lock = self
             .parts
             .bundler
@@ -636,7 +652,7 @@ impl MacChecks {
             std::fs::create_dir_all(root.join(made)).map_err(scratch)?;
         }
         make_marks(root).map_err(scratch)?;
-        let job = Job::new(root)?;
+        let job = Job::new(root, &self.parts.short)?;
         self.stage(request, &manifest, &job.0)?;
         *self.preparing() = Some(request.item.item.clone());
         let prepared = self.prepare(&job, root, cancel);
@@ -645,8 +661,11 @@ impl MacChecks {
             return Ok(None);
         }
         prepared?;
+        if self.parts.room.full_once_built(root) {
+            return Err(failure(DISK_FULL).into());
+        }
         let kinds = manifest.kinds.len() as u64;
-        let most = (kinds + 2) * (timeout_s + STAGE_S) + STAGE_S;
+        let most = (kinds + 2) * (manifest.timeout_s + STAGE_S) + STAGE_S;
         let ran = self.step(Phase::Check, &job, root, most, cancel);
         if cancel.is_cancelled() {
             return Ok(None);
@@ -655,20 +674,15 @@ impl MacChecks {
             (Verdict::Pass, _) => {}
             (Verdict::Timeout, _) => {
                 let first = manifest.kinds.first().map_or("", |kind| kind.as_str());
-                let mut late = Trouble::of(slow_here(first), Phase::Check, ran);
-                late.again = Some(Again::Longer);
-                return Err(late);
+                return Err(Trouble::of(slow_here(first), Phase::Check, ran));
             }
             (_, check_job::DISK_FULL) => {
                 return Err(Trouble::of(DISK_FULL, Phase::Check, ran));
             }
             _ => return Err(Trouble::of(RUNNER_ERROR, Phase::Check, ran)),
         }
-        let result: ResultV1 = ran
-            .output
-            .lines()
-            .last()
-            .and_then(|line| serde_json::from_str(line).ok())
+        let result: ResultV1 = read_out(&job.0.join("out"), RESULT_FILE)
+            .and_then(|text| serde_json::from_slice(&text).ok())
             .ok_or(failure("bad_result"))?;
         result
             .validate_for(&manifest)
@@ -696,27 +710,19 @@ impl MacChecks {
         }
     }
 
-    fn run_twice(&self, request: &CheckRequest, root: &Path, cancel: &CancelToken) -> Ran {
-        let limit = request.manifest.timeout_s;
-        let first = self.run_in(request, root, limit, cancel);
-        let again = first.as_ref().err().and_then(|trouble| trouble.again);
-        let Some(again) = again else {
+    fn run_mended(&self, request: &CheckRequest, root: &Path, cancel: &CancelToken) -> Ran {
+        let first = self.run_in(request, root, cancel);
+        if !first.as_ref().is_err_and(|trouble| trouble.rebuild) {
             return first;
-        };
+        }
         let mut gone = self.clean((self.parts.now)());
-        if again == Again::Rebuilt {
-            for built in entries(&root.join("warm")) {
-                gone &= remove_tree(&built).is_ok();
-            }
+        for built in entries(&root.join("warm")) {
+            gone &= remove_tree(&built).is_ok();
         }
         if !gone {
             return Err(failure(LEFTOVER).into());
         }
-        let limit = match again {
-            Again::Longer => (limit * SLOW_TIMES).min(MAX_TIMEOUT_S),
-            Again::Rebuilt => limit,
-        };
-        self.run_in(request, root, limit, cancel)
+        self.run_in(request, root, cancel)
     }
 
     fn run_check(
@@ -766,7 +772,7 @@ impl MacChecks {
             return Ok(ChecksResult::NoMachine);
         }
         let _ = store.set_checks_running(key.organization, &manifest.job);
-        let ran = self.run_twice(request, &root, cancel);
+        let ran = self.run_mended(request, &root, cancel);
         let now = (self.parts.now)();
         let ended = |state: &'static str, logs: &[String]| {
             store

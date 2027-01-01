@@ -147,6 +147,28 @@ pub fn ensure_private_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(any(test, feature = "testkit"))]
+pub fn short_temp() -> PathBuf {
+    writable_or(Path::new("/tmp"), std::env::temp_dir())
+}
+
+#[cfg(all(unix, any(test, feature = "testkit")))]
+fn writable_or(usual: &Path, own: PathBuf) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    let open = std::ffi::CString::new(usual.as_os_str().as_bytes())
+        .is_ok_and(|path| unsafe { libc::access(path.as_ptr(), libc::W_OK) } == 0);
+    if open {
+        usual.to_path_buf()
+    } else {
+        own
+    }
+}
+
+#[cfg(all(not(unix), any(test, feature = "testkit")))]
+fn writable_or(_: &Path, own: PathBuf) -> PathBuf {
+    own
+}
+
 #[cfg(test)]
 pub(crate) mod testdir {
     use std::path::{Path, PathBuf};
@@ -184,6 +206,23 @@ pub(crate) mod testdir {
 mod tests {
     use super::testdir::TempDir;
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn tests_take_the_usual_short_folder_only_when_they_may_write_there() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new();
+        let own = dir.path().join("own");
+        let mode = |bits| {
+            fs::set_permissions(dir.path(), fs::Permissions::from_mode(bits)).unwrap();
+        };
+        assert_eq!(writable_or(dir.path(), own.clone()), dir.path());
+        mode(0o500);
+        let closed = writable_or(dir.path(), own.clone());
+        mode(0o700);
+        assert_eq!(closed, own);
+        assert_eq!(writable_or(&dir.path().join("none"), own.clone()), own);
+    }
 
     #[test]
     fn writes_and_replaces_content() {

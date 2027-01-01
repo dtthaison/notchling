@@ -175,6 +175,7 @@ fn a_proof_lists_the_commits_the_test_the_checks_and_the_review() {
 fn a_proof_names_the_tests_that_were_excused_and_what_the_mac_lacks() {
     let mut proof = proof_of("ready").expect("proof");
     proof["checks"][0]["excused"] = json!(["net::port", "net::other"]);
+    proof["checks"][0]["again"] = json!(["net::slow"]);
     proof["checks"][0]["missing"] = json!(["cargo-deny"]);
     let proof = Proof::from_reply(&proof).expect("proof");
     let at = proof
@@ -186,7 +187,38 @@ fn a_proof_names_the_tests_that_were_excused_and_what_the_mac_lacks() {
         proof.lines[at + 1].text,
         "Also fail without this change: net::port, net::other"
     );
-    assert_eq!(proof.lines[at + 2].text, "Ran without cargo-deny");
+    assert_eq!(proof.lines[at + 2].text, "Passed when run again: net::slow");
+    assert_eq!(proof.lines[at + 3].text, "Ran without cargo-deny");
+}
+
+#[test]
+fn a_proof_says_which_tests_ran_and_that_a_long_list_goes_on() {
+    let under_the_check = |part: serde_json::Value, excused: usize| -> Vec<String> {
+        let mut proof = proof_of("ready").expect("proof");
+        proof["checks"][0]["part"] = part;
+        let names: Vec<String> = (0..excused).map(|n| format!("t{n}")).collect();
+        proof["checks"][0]["excused"] = json!(names);
+        let proof = Proof::from_reply(&proof).expect("proof");
+        let lines = proof.lines.iter().map(|l| l.text.clone());
+        lines
+            .skip_while(|text| !text.starts_with("full on"))
+            .skip(1)
+            .collect()
+    };
+    let lines = under_the_check(json!({"crates": ["a", "b", "c"], "wide": false}), 21);
+    let part = "The tests of 3 crates ran on m1. The other crates' tests did not run there.";
+    assert_eq!(lines[0], part);
+    assert!(lines[1].starts_with("Also fail without this change: t0, "));
+    assert!(lines[1].ends_with(", t19, …"), "{}", lines[1]);
+    let lines = under_the_check(json!({"crates": [], "wide": true}), 0);
+    let none = "No crate's tests ran on m1.";
+    assert_eq!(lines[0], none);
+    let wide = "This change can affect every crate.";
+    assert_eq!(lines[1], wide);
+    let lines = under_the_check(json!({"crates": ["a"], "wide": false, "all": true}), 0);
+    assert_eq!(lines[0], "The tests of 1 crate ran on m1.");
+    let lines = under_the_check(json!("odd"), 20);
+    assert!(lines[0].ends_with(", t19"), "{}", lines[0]);
 }
 
 #[test]

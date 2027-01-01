@@ -3,7 +3,6 @@ import os
 import shutil
 import signal
 import subprocess
-import tempfile
 import threading
 import time
 import unittest
@@ -15,6 +14,7 @@ import model
 import procs
 import tools
 import world
+from .places import need_the_programs, short_folder
 
 HOME = "/tmp/nltry-a/01"
 LONG = 60
@@ -41,6 +41,7 @@ class Ours(unittest.TestCase):
         self.assertEqual(procs.ours(rows, HOME, {13: EARLY, 14: EARLY, 99: EARLY}), {10, 11, 13})
 
     def test_a_programs_start_reads_the_same_every_time(self):
+        need_the_programs()
         first = procs.table()[os.getpid()]
         time.sleep(1.1)
         self.assertEqual(procs.table()[os.getpid()].started, first.started)
@@ -103,7 +104,8 @@ class Stopping(unittest.TestCase):
 
 class Folder(unittest.TestCase):
     def setUp(self):
-        folder = os.path.realpath(tempfile.mkdtemp(dir="/tmp"))
+        need_the_programs()
+        folder = short_folder()
         self.addCleanup(shutil.rmtree, folder, True)
         with mock.patch.object(world, "real_home", return_value="/Users/nobody-here"):
             self.at = world.World(folder, "/bin/false")
@@ -202,7 +204,10 @@ class Answers(unittest.TestCase):
 
 class Models(unittest.TestCase):
     def setUp(self):
-        self.model = model.Model()
+        try:
+            self.model = model.Model()
+        except PermissionError:
+            self.skipTest("no port can be opened here")
         self.addCleanup(self.model.close)
 
     def ask(self, text):

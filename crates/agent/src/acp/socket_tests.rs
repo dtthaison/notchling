@@ -2,7 +2,8 @@ use super::*;
 use std::sync::mpsc::channel;
 
 fn home(name: &str) -> PathBuf {
-    let dir = PathBuf::from(format!("/tmp/nlsl-{name}-{}", std::process::id()));
+    let dir = notchling_engine::test_tmp::short_temp()
+        .join(format!("nlsl-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("run")).unwrap();
     dir
@@ -119,8 +120,8 @@ fn no_scratch_folder_is_left_behind() {
 #[test]
 fn every_home_that_gets_a_socket_path_can_bind_it() {
     for pad in 60..=100 {
-        let home = PathBuf::from(format!(
-            "/tmp/nlsl-{}-{}",
+        let home = notchling_engine::test_tmp::short_temp().join(format!(
+            "nlsl-{}-{}",
             std::process::id(),
             "h".repeat(pad)
         ));

@@ -4,7 +4,9 @@ if [ "$#" -eq 0 ]; then
     echo "usage: tools/check-tmp-clean.sh <command> [args...]" >&2
     exit 2
 fi
-root=$(mktemp -d "${NL_TMP_BASE:-/tmp}/nl-tc.XXXXXX") || exit 2
+base=${NL_TMP_BASE:-/tmp}
+[ -w "$base" ] || base=${TMPDIR:-/tmp}
+root=$(mktemp -d "$base/nl-tc.XXXXXX") || exit 2
 root=$(cd "$root" && pwd -P) || exit 2
 trap 'rm -rf "$root"' EXIT
 trap 'trap - INT; kill -INT $$' INT

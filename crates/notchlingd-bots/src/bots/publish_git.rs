@@ -1,4 +1,5 @@
 use notchling_engine::forge::links;
+use notchling_platform::caller_env;
 use notchling_work::bots::publish::{Failure, Head, Push};
 use notchling_work::bots::publish_text::{valid_base, valid_branch, valid_sha, word};
 use notchling_work::github::{write::Token, Repo};
@@ -171,7 +172,7 @@ impl Scratch {
 
     fn command(&self, args: &[&str], token: Option<&Token>) -> Command {
         let mut cmd = Command::new("/usr/bin/git");
-        cmd.env_clear()
+        caller_env::pass_places(cmd.env_clear())
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", self.space.path())
             .env("LANG", "C")

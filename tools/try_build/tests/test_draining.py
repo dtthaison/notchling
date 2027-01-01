@@ -3,17 +3,17 @@ import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
 
 import draining
+from .places import short_folder
 
 
 @unittest.skipUnless(sys.platform == "darwin", "libproc is macOS only")
 class Listener(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.mkdtemp(dir="/tmp")
+        folder = short_folder()
         self.addCleanup(shutil.rmtree, folder, True)
         self.path = os.path.join(folder, "a.sock")
         lower = [self.made() for _ in range(4)]

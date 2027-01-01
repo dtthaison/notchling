@@ -6,11 +6,7 @@ pub struct TempDir(PathBuf);
 impl TempDir {
     pub fn new(tag: &str) -> TempDir {
         static N: AtomicU32 = AtomicU32::new(0);
-        let base = if cfg!(unix) {
-            PathBuf::from("/tmp")
-        } else {
-            std::env::temp_dir()
-        };
+        let base = notchling_platform::files::short_temp();
         let n = N.fetch_add(1, Ordering::SeqCst);
         let path = base.join(format!("nl-{tag}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);

@@ -167,8 +167,10 @@ fn step(name: &str, result: CheckResult) -> CheckStep {
         result,
         ms: 1_000,
         log: format!("{name}.log"),
+        again: Vec::new(),
         excused: Vec::new(),
         missing: Vec::new(),
+        part: None,
     }
 }
 

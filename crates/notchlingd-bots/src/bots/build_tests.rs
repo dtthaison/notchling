@@ -312,8 +312,10 @@ fn step(name: &str, result: CheckResult) -> CheckStep {
         result,
         ms: 1_000,
         log: format!("{name}.log"),
+        again: vec!["net::slow".into()],
         excused: Vec::new(),
         missing: Vec::new(),
+        part: None,
     }
 }
 
@@ -373,6 +375,7 @@ fn bug_goes_from_the_plan_to_a_ready_draft_with_its_proof() {
     assert_eq!(proof.issue, 7);
     assert_eq!(proof.commits.len(), 2);
     assert_eq!(proof.checks.len(), 2);
+    assert_eq!(proof.checks[1].again, ["net::slow"; 2]);
     assert_eq!(proof.review.model, "gpt");
     assert_eq!(proof.scope.lines, 30);
     assert!(proof.repro.is_some());

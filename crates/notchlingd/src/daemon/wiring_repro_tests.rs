@@ -46,7 +46,7 @@ impl ReproWriter for Writes {
 
 fn git(at: &Path, args: &[&str]) {
     let mut git = Command::new("git");
-    git.env_clear()
+    notchling_platform::caller_env::pass_places(git.env_clear())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", at)
         .env("GIT_CONFIG_NOSYSTEM", "1")

@@ -135,6 +135,8 @@ impl Net {
 
 pub const LOOPBACK: &str = "(allow network-outbound (remote ip \"localhost:*\"))\n(allow network-bind network-inbound (local ip \"localhost:*\"))\n";
 
+const NAME_LOOKUP: &str = "(allow network-outbound (literal \"/private/var/run/mDNSResponder\"))\n";
+
 pub fn profile(writes: usize, deny: usize, network: bool) -> String {
     net_profile(writes, deny, if network { Net::On } else { Net::Off })
 }
@@ -157,9 +159,11 @@ pub fn net_profile(writes: usize, deny: usize, net: Net) -> String {
         ));
     }
     out.push_str("(deny network* (remote unix-socket))\n(deny network* (local unix-socket))\n");
-    if !network {
-        out.push_str("(deny network*)\n");
-    }
+    out.push_str(if network {
+        NAME_LOOKUP
+    } else {
+        "(deny network*)\n"
+    });
     if net == Net::Loopback {
         out.push_str(LOOPBACK);
     }
@@ -636,6 +640,23 @@ fn tail(file: &mut std::fs::File) -> (String, bool) {
 }
 
 #[cfg(unix)]
+fn ended(child: &mut std::process::Child) -> std::io::Result<bool> {
+    let flags = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+    unsafe {
+        let mut seen: libc::siginfo_t = std::mem::zeroed();
+        match libc::waitid(libc::P_PID, child.id() as libc::id_t, &mut seen, flags) {
+            0 => Ok(seen.si_pid() != 0),
+            _ => Err(std::io::Error::last_os_error()),
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn ended(child: &mut std::process::Child) -> std::io::Result<bool> {
+    child.try_wait().map(|status| status.is_some())
+}
+
+#[cfg(unix)]
 fn kill_group(pid: u32) {
     unsafe {
         libc::kill(-(pid as i32), libc::SIGKILL);
@@ -802,9 +823,12 @@ pub fn run_step_until(
     #[cfg(unix)]
     let mut scanned = Instant::now();
     let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if started.elapsed() >= limit || stop() => {
+        match ended(&mut child) {
+            Ok(true) => {
+                kill_group(pid);
+                break child.wait().ok();
+            }
+            Ok(false) if started.elapsed() >= limit || stop() => {
                 #[cfg(unix)]
                 if let Some(pids) = &plan.own {
                     seen.scan(pid, pids);
@@ -815,7 +839,7 @@ pub fn run_step_until(
                 let _ = child.wait();
                 break None;
             }
-            Ok(None) => {
+            Ok(false) => {
                 #[cfg(unix)]
                 if let Some(pids) = plan
                     .own
@@ -834,9 +858,6 @@ pub fn run_step_until(
             }
         }
     };
-    if status.is_some() {
-        kill_group(pid);
-    }
     #[cfg(unix)]
     if let Some(pids) = &plan.own {
         seen.kill();

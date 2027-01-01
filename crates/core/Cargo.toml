@@ -10,7 +10,7 @@ publish.workspace = true
 doctest = false
 
 [features]
-testkit = ["dep:libc"]
+testkit = ["dep:libc", "notchling-platform/testkit"]
 test-words = ["dep:notchling-locale"]
 
 [dependencies]

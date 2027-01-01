@@ -27,7 +27,8 @@ impl Drop for Dir {
 }
 
 fn scratch(tag: &str) -> Dir {
-    let dir = PathBuf::from(format!("/tmp/nl-hf-{tag}-{}", std::process::id()));
+    let dir =
+        notchling_platform::files::short_temp().join(format!("nl-hf-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("root/notchling/cluster")).unwrap();
     Dir(dir)

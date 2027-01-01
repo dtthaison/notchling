@@ -1,7 +1,7 @@
 use super::*;
 use crate::bots_ports::FakeClock;
 use crate::bots_review_ports::FakeDelegate;
-use notchling_work::bots::proof::{CheckKind, CheckResult};
+use notchling_work::bots::proof::{CheckKind, CheckPart, CheckResult};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -88,8 +88,10 @@ fn request(head: &str, diff: &str, writer_model: &str) -> StepReviewRequest {
             result: CheckResult::Pass,
             ms: 5,
             log: "SECRET LOG TEXT".into(),
+            again: Vec::new(),
             excused: Vec::new(),
             missing: Vec::new(),
+            part: None,
         }],
         writer: writer(writer_model),
     }
@@ -435,10 +437,23 @@ fn review_step_checks_are_named_by_kind_result_and_node_only() {
     assert_eq!(text, "full pass on m1");
     let mut checks = request("h", "d", "w").checks;
     checks[0].excused = vec!["net::port".into(), "net::other".into()];
+    checks[0].again = vec!["net::slow".into()];
     checks[0].missing = vec!["cargo-deny".into()];
     assert_eq!(
         checks_summary(&checks),
-        "full pass on m1; also fail without the change: net::port, net::other; \
+        "full pass on m1; 2 tests also fail without this change, so they did not count: \
+         net::port, net::other; 1 test failed, then passed when run again: net::slow; \
          not on that machine, so not run: cargo-deny"
     );
+    checks[0].missing = Vec::new();
+    checks[0].excused = (0..2_000).map(|n| format!("t{n:04}")).collect();
+    checks[0].part = Some(CheckPart {
+        crates: vec!["a".into(), "b".into()],
+        wide: false,
+        all: false,
+    });
+    let text = checks_summary(&checks);
+    assert!(text.contains("The tests of 2 crates ran on m1"), "{text}");
+    assert!(text.contains("2,000 tests also fail") && text.contains("t0009, …"));
+    assert!(!text.contains("t0010"), "{text}");
 }

@@ -12,6 +12,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 #[path = "checks_here_run_tests.rs"]
 mod run_tests;
 
+#[cfg(target_os = "macos")]
+#[path = "checks_here_try_tests.rs"]
+mod try_tests;
+
 #[path = "checks_here_trouble_tests.rs"]
 mod trouble_tests;
 
@@ -97,7 +101,9 @@ impl Sandbox for FakeSandbox {
             let doc = own.unwrap_or_else(
                 || json!({"job": manifest.job, "sha": manifest.sha, "steps": steps}),
             );
-            out.output = format!("noise\n{doc}\n");
+            let whole = run.folder.join("out").join(RESULT_FILE);
+            std::fs::write(whole, doc.to_string()).unwrap();
+            out.output = "only the end of it".into();
         }
         out
     }
@@ -136,6 +142,7 @@ fn rig(tag: &str) -> Rig {
         sandbox: sandbox.clone(),
         room: room.clone(),
         root: root.clone(),
+        short: dir.clone(),
         home: dir.join("home"),
         now: Arc::new(|| 1_000),
     });
@@ -283,6 +290,39 @@ fn a_pass_with_excused_tests_is_not_saved_as_a_plain_one() {
     assert_eq!(rows[0].state, "passed_excused");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_result_far_longer_than_the_kept_output_is_read_whole() {
+    let r = rig("here-long-result");
+    r.item("w1");
+    let names: Vec<String> = (0..2_000)
+        .map(|n| format!("t{n:04}::{}", "p".repeat(80)))
+        .collect();
+    *r.sandbox.excused.lock().unwrap() = names.clone();
+    let out = r.here.check(request(vec![CheckKind::Full])).unwrap();
+    let ChecksResult::Completed { result, .. } = out else {
+        panic!("{out:?}")
+    };
+    assert_eq!(result.steps[0].excused, names);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_result_that_points_elsewhere_is_never_read() {
+    let r = rig("here-link-result");
+    r.item("w1");
+    let away = r.dir.join("result");
+    *r.sandbox.hook.lock().unwrap() = Some(Box::new(move |run| {
+        if run.phase == Phase::Check {
+            std::fs::write(&away, "").unwrap();
+            let result = run.folder.join("out").join(RESULT_FILE);
+            std::os::unix::fs::symlink(&away, result).unwrap();
+        }
+    }));
+    let failed = r.here.check(request(vec![CheckKind::Full])).unwrap_err();
+    assert_eq!(failed.reason, "bad_result");
+}
+
 #[test]
 fn no_sandbox_or_a_phone_check_leaves_it_to_a_machine() {
     let r = rig("here-none");
@@ -325,9 +365,12 @@ fn the_check_runs_the_shared_runner_softly_with_half_the_cores() {
     let at = check.iter().position(|a| a == "--jobs").unwrap();
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     assert_eq!(check[at + 1], (cores / 2).max(1).to_string());
+    let at = check.iter().position(|a| a == "--known").unwrap();
+    assert_eq!(check[at + 1], r.root.join("known").to_string_lossy());
+    assert!(OWN_FOLDERS.contains(&"known"));
     assert_eq!(fetch_writes, &[r.root.join("cache")]);
     assert!(writes.is_empty());
-    let most = 3 * (60 + STAGE_S) + STAGE_S + WAIT_GRACE_S;
+    let most = 3 * (60 * SLOW_TIMES + STAGE_S) + STAGE_S + WAIT_GRACE_S;
     assert_eq!(*limit, Duration::from_secs(most));
     assert!(RUN_HERE.contains("class Box"));
 }
@@ -359,6 +402,39 @@ fn every_run_has_a_new_folder_that_nobody_can_name_before() {
     std::fs::create_dir_all(r.root.join("jobs/crashed/work/repo")).unwrap();
     r.here.tidy(1_000);
     assert!(r.left("jobs").is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn every_run_has_a_short_folder_of_its_own_and_a_crash_leaves_none() {
+    let r = rig("here-short-own");
+    r.item("w1");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    *r.sandbox.hook.lock().unwrap() = Some(Box::new(move |run| {
+        let at = run.argv.iter().position(|a| a == "--short").unwrap();
+        let short = PathBuf::from(&run.argv[at + 1]);
+        assert!(short.is_dir());
+        kept.lock().unwrap().push(short);
+    }));
+    for attempt in 1..=2 {
+        let mut wanted = request(vec![CheckKind::Full]);
+        wanted.attempt = attempt;
+        r.here.check(wanted).unwrap();
+    }
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 6);
+    assert!(seen[0] == seen[2] && seen[3] == seen[5] && seen[2] != seen[3]);
+    assert!(seen.iter().all(|short| !short.exists()));
+    assert!(r.left("short").is_empty());
+    let (left, other) = (r.dir.join("nl-0123456789ab"), r.dir.join("nl-ba9876543210"));
+    for folder in [&left, &other] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    std::fs::write(r.root.join("short/nl-0123456789ab"), "").unwrap();
+    r.here.tidy(1_000);
+    assert!(!left.exists() && other.exists());
+    assert!(r.left("short").is_empty());
 }
 
 #[cfg(unix)]
@@ -445,12 +521,47 @@ fn a_built_base_goes_first_when_the_disk_is_full() {
         sandbox: r.sandbox.clone(),
         room: Arc::new(Tight(built.clone())),
         root: r.root.clone(),
+        short: r.dir.clone(),
         home: r.dir.join("home"),
         now: Arc::new(|| 1_000),
     });
     let out = here.check(request(vec![CheckKind::Full])).unwrap();
     assert_eq!(place_of(&out), "this Mac");
     assert!(!built.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_built_base_stays_while_the_disk_has_room_for_a_check() {
+    struct Built;
+    impl Room for Built {
+        fn short(&self, _at: &Path) -> Option<Short> {
+            Some(Short::Disk)
+        }
+        fn full_once_built(&self, _at: &Path) -> bool {
+            false
+        }
+    }
+    let r = rig("here-stays");
+    r.item("w1");
+    let here = MacChecks::new(HereParts {
+        store: r.store.clone(),
+        outputs: r.outputs.clone(),
+        bundler: Arc::new(FakeBundler),
+        sandbox: r.sandbox.clone(),
+        room: Arc::new(Built),
+        root: r.root.clone(),
+        short: r.dir.clone(),
+        home: r.dir.join("home"),
+        now: Arc::new(|| 1_000),
+    });
+    let full = || here.check(request(vec![CheckKind::Full])).unwrap();
+    assert_eq!(full(), ChecksResult::Short(Short::Disk));
+    let built = r.root.join("warm/one");
+    std::fs::create_dir_all(&built).unwrap();
+    std::fs::write(built.join(WARM_FILE), "{}").unwrap();
+    assert_eq!(place_of(&full()), "this Mac");
+    assert!(built.exists());
 }
 
 #[cfg(unix)]
@@ -467,8 +578,37 @@ fn a_full_disk_or_memory_stops_a_check_before_it_starts() {
     assert!(r.sandbox.runs.lock().unwrap().is_empty());
 }
 
+#[cfg(unix)]
 #[test]
-fn short_means_under_thirty_gigabytes_or_nearly_all_memory_used() {
+fn a_disk_the_base_filled_stops_the_check_before_it_runs() {
+    let r = rig("here-short-after");
+    r.item("w1");
+    let room = r.room.clone();
+    for (phase, short, runs) in [
+        (Phase::Warm, Short::Disk, 2),
+        (Phase::Warm, Short::Memory, 3),
+        (Phase::Check, Short::Disk, 3),
+    ] {
+        *r.room.0.lock().unwrap() = None;
+        r.sandbox.runs.lock().unwrap().clear();
+        let filled = room.clone();
+        *r.sandbox.hook.lock().unwrap() = Some(Box::new(move |run| {
+            if run.phase == phase {
+                *filled.0.lock().unwrap() = Some(short);
+            }
+        }));
+        let ran = r.here.check(request(vec![CheckKind::Full]));
+        assert_eq!(r.sandbox.runs.lock().unwrap().len(), runs, "{short:?}");
+        match ran {
+            Err(failed) => assert_eq!((runs, failed.reason), (2, DISK_FULL)),
+            Ok(done) => assert_eq!((runs, place_of(&done)), (3, "this Mac")),
+        }
+        assert!(r.left("jobs").is_empty());
+    }
+}
+
+#[test]
+fn short_means_under_thirty_five_gigabytes_or_nearly_all_memory_used() {
     use notchling_platform::load::Load;
     let space = |gb: u64| {
         Some(Space {
@@ -483,11 +623,15 @@ fn short_means_under_thirty_gigabytes_or_nearly_all_memory_used() {
             mem_total_mb: 1000,
         })
     };
-    assert_eq!(short_of(space(29), load(100)), Some(Short::Disk));
-    assert_eq!(short_of(space(30), load(100)), None);
+    assert_eq!(short_of(space(34), load(100)), Some(Short::Disk));
+    assert_eq!(short_of(space(35), load(100)), None);
+    assert_eq!(short_of(space(35), load(850)), Some(Short::Memory));
+    assert_eq!(short_of(space(35), load(849)), None);
     assert_eq!(short_of(space(30), load(850)), Some(Short::Memory));
-    assert_eq!(short_of(space(30), load(849)), None);
     assert_eq!(short_of(None, None), None);
+    assert!(full_once_built(space(23)));
+    assert!(!full_once_built(space(24)));
+    assert!(!full_once_built(None));
 }
 
 #[cfg(unix)]
@@ -575,10 +719,14 @@ fn a_runner_that_ends_badly_or_late_is_a_failure_with_its_reason() {
 
 #[cfg(unix)]
 #[test]
-fn a_check_that_runs_out_of_time_gets_one_longer_try() {
+fn a_check_here_gets_all_its_time_in_one_try() {
     let r = rig("here-slow");
     r.item("w1");
     *r.sandbox.result.lock().unwrap() = Some(CheckResult::Timeout);
+    let usual = request(vec![CheckKind::Full]);
+    let mut longest = request(vec![CheckKind::Full]);
+    longest.attempt = 2;
+    longest.manifest.timeout_s = MAX_TIMEOUT_S;
     let times = Arc::new(Mutex::new(Vec::new()));
     let seen = times.clone();
     *r.sandbox.hook.lock().unwrap() = Some(Box::new(move |run| {
@@ -588,9 +736,11 @@ fn a_check_that_runs_out_of_time_gets_one_longer_try() {
             seen.lock().unwrap().push(manifest.timeout_s);
         }
     }));
-    let failed = r.here.check(request(vec![CheckKind::Full])).unwrap_err();
-    assert_eq!(failed.reason, slow_here("full"));
-    assert_eq!(*times.lock().unwrap(), [60, 60 * SLOW_TIMES]);
+    for wanted in [usual, longest] {
+        let failed = r.here.check(wanted).unwrap_err();
+        assert_eq!(failed.reason, slow_here("full"));
+    }
+    assert_eq!(*times.lock().unwrap(), [60 * SLOW_TIMES, MAX_TIMEOUT_S]);
 }
 
 #[cfg(unix)]

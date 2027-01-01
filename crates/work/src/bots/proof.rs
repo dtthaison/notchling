@@ -63,9 +63,22 @@ pub struct CheckStep {
     pub ms: u64,
     pub log: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub again: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excused: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<CheckPart>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckPart {
+    pub crates: Vec<String>,
+    #[serde(default)]
+    pub wide: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,9 +188,13 @@ pub struct ProofCheck {
     pub ms: u64,
     pub log: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub again: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excused: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<CheckPart>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

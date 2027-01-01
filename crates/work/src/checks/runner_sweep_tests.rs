@@ -83,6 +83,79 @@ fn a_reproduction_cant_spoil_the_marks_that_find_what_it_left_running() {
     }
 }
 
+#[cfg(target_os = "macos")]
+const LEAVES: &str = r#"
+use POSIX;
+my ($note, $seen) = @ARGV;
+my $kid = fork;
+if (!$kid) {
+    setsid;
+    chdir '/';
+    exec '/usr/bin/tail', '-f', '/dev/null';
+}
+open(F, ">$note") or die;
+print F $kid;
+close F;
+1 until -e $seen;
+"#;
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_program_whose_parent_ended_goes_with_the_job_that_knew_it_and_no_other_does() {
+    use crate::checks::procs::ident_of;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = temp("known-orphan");
+    let (note, seen) = (dir.join("kid.pid"), dir.join("seen"));
+    std::fs::write(dir.join("project").join("leaves.pl"), LEAVES).unwrap();
+    let mut other = std::process::Command::new("/bin/cat")
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (known, alone) = (
+        AtomicBool::new(false),
+        std::sync::Arc::new(AtomicBool::new(false)),
+    );
+    let (at, flag, went) = (note.clone(), seen.clone(), alone.clone());
+    let own = Pids::started_here(Vec::new());
+    let pids = Pids::of(move || {
+        if known.load(Ordering::SeqCst) {
+            std::fs::write(&flag, "").unwrap();
+        }
+        let list = own.list();
+        let kid = std::fs::read_to_string(&at).ok();
+        let kid: Option<u32> = kid.and_then(|text| text.trim().parse().ok());
+        if kid.is_some_and(|kid| list.contains(&kid)) {
+            known.store(true, Ordering::SeqCst);
+        }
+        if kid
+            .and_then(ident_of)
+            .is_some_and(|(_, parent)| parent == 1)
+        {
+            went.store(true, Ordering::SeqCst);
+        }
+        list
+    });
+    let script = format!(
+        "/usr/bin/perl \"$PWD/leaves.pl\" '{}' '{}'; exec /usr/bin/tail -f /dev/null",
+        note.display(),
+        seen.display()
+    );
+    let mut s = set(&[("hold", &["/bin/sh", "-c", &script], Some(5))], 5, false);
+    s.name = BOT_CHECK.into();
+    let limit = Duration::from_secs(5);
+    let own = plan(&dir, false).in_own_folders(pids);
+    let result = run_step_until(&s, 0, &own, &[], limit, &path_only, &|| false);
+    let gone = wait_gone(&note);
+    end_held(&[&note]);
+    let spared = other.try_wait().unwrap().is_none();
+    drop(other.stdin.take());
+    other.wait().unwrap();
+    assert_eq!(result.verdict, Verdict::Timeout, "{}", result.output);
+    assert!(alone.load(Ordering::SeqCst), "its parent never ended");
+    assert!(gone, "the program outlived the job");
+    assert!(spared, "a program the job never started was ended");
+}
+
 #[test]
 fn a_plan_can_keep_what_a_step_prints_apart_from_its_errors() {
     let dir = temp("apart");

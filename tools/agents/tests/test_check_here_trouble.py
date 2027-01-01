@@ -26,10 +26,7 @@ class MissingTests(unittest.TestCase):
         if files:
             rig.head = commit(rig.repo, files, "more")
         rig.ready(manifest)
-        tool = rig.home / ".cargo/bin/cargo-deny"
-        tool.parent.mkdir(parents=True)
-        tool.write_text("")
-        tool.chmod(0o755)
+        rig.has_deny()
         shell = Shell(code=0)
 
         def process(argv, cwd, env, deadline):
@@ -52,8 +49,9 @@ class MissingTests(unittest.TestCase):
         self.assertEqual((step["result"], step.get("missing"), asked), ("pass", None, None))
 
     def test_a_check_that_never_builds_for_windows_lacks_nothing(self):
-        step, _ = self.check({"kinds": ["docs"]}, installed=b"")
-        self.assertNotIn("missing", step)
+        for files, missing in ((None, None), (["crates/AGENTS.md"], None), (["crates/a/src/lib.rs"], [here.WINDOWS])):
+            step, _ = self.check(dict(kinds=["docs"]), installed=b"", files=dict.fromkeys(files or (), "x"))
+            self.assertEqual(step.get("missing"), missing, files)
         crate = {"crates/a/Cargo.toml": '[package]\nname = "a"\n', "crates/a/src/lib.rs": "\n"}
         step, asked = self.check({"kinds": ["docs"]}, installed=b"", files=crate)
         self.assertEqual((step["missing"], asked), ([here.WINDOWS], "0"))
@@ -67,32 +65,6 @@ class MissingTests(unittest.TestCase):
             self.assertIn('"${NOTCHLING_CHECK_WINDOWS:-1}" == "1"', lines[at - 1])
 
 
-class DocsTests(unittest.TestCase):
-    def test_a_docs_check_reruns_only_the_tests_of_the_changed_crates(self):
-        rig = Here(self)
-        git(rig.repo, "checkout", "-q", "main")
-        rig.base = commit(rig.repo, {
-            "crates/a/Cargo.toml": '[package]\nname = "one-a"\n', "crates/a/src/lib.rs": "\n",
-            "crates/a/tests/net.rs": "\n", "crates/a/tests/other.rs": "\n",
-            "crates/b/Cargo.toml": '[package]\nname = "b"\n', "crates/b/src/main.rs": "\n",
-            "crates/c/Cargo.toml": '[package]\nname = "c"\n', "crates/c/src/lib.rs": "\n",
-        }, "crates")
-        rig.head = commit(rig.repo, {"crates/a/tests/net.rs": "//\n", "crates/b/src/main.rs": "//\n"}, "head")
-        rig.drop(base=rig.base, head=rig.head, manifest={"kinds": ["docs"]})
-        rig.warm_cache(rig.locks())
-        shell = Shell([("-p one-a --lib", "x")], on_base=("x",))
-
-        def process(argv, cwd, env, deadline):
-            if "--list" in argv and "b" in argv:
-                return runner.Process(0, b"")
-            return shell(argv, cwd, env, deadline)
-
-        content, _ = rig.here(process)
-        self.assertEqual((content["steps"][0]["result"], content["steps"][0]["excused"]), ("pass", ["x"]))
-        rest = [c[4:c.index("--no-fail-fast")] for c in shell.calls if "--skip" in c]
-        self.assertEqual(rest, [["-p", "one-a", "--lib", "--test", "net"], ["-p", "b", "--bins"]])
-
-
 class DiskTests(unittest.TestCase):
     def folder(self):
         folder = Path(tempfile.mkdtemp(prefix="check-disk-")).resolve()
@@ -101,7 +73,7 @@ class DiskTests(unittest.TestCase):
 
     def test_little_free_disk_ends_the_check_and_enough_does_not(self):
         folder = self.folder()
-        for free, found in ((15 * GB - 1, runner.DISK_FULL), (15 * GB, None)):
+        for free, found in ((8 * GB - 1, runner.DISK_FULL), (8 * GB, None)):
             self.assertEqual(here.Disk([folder], free=lambda _, free=free: free).look(), found)
 
     def test_a_disk_that_fills_during_a_long_measure_ends_the_check(self):
@@ -171,7 +143,9 @@ class DiskTests(unittest.TestCase):
         def process(argv, cwd, env, deadline, watch=None, limits=None):
             seen.append((watch is not None, limits is not None))
             inner = unboxed(argv)
-            return (real if inner[0] == runner.GIT else shell)(inner, cwd, env, deadline)
+            if inner[0] == runner.GIT:
+                return real([here.own_git(), *inner[1:]], cwd, env, deadline)
+            return shell(inner, cwd, env, deadline)
 
         with mock.patch.object(runner, "run_process", process):
             here.check_here(rig.root / "job-1", rig.options)
@@ -247,10 +221,10 @@ class ReasonTests(unittest.TestCase):
         entry = SimpleNamespace(pw_name="someone", pw_dir="home")
         said = io.StringIO()
         argv = [step, "--job", "folder", "--cache", "cache", "--warm", "warm", "--jobs", "2", "--home", "h",
-                "--parent", "7", "--box", "b", "--mark", "m"]
+                "--parent", "7", "--box", "b", "--mark", "m", "--short", "s", "--known", "k"]
         with mock.patch.object(here.pwd, "getpwuid", return_value=entry), \
                 mock.patch.object(here.os, "geteuid", return_value=501), \
-                mock.patch.object(runner, "follow"), mock.patch.object(here.signal, "signal"), \
+                mock.patch.object(here, "follow"), mock.patch.object(here.signal, "signal"), \
                 mock.patch.object(here, f"{step}_here", side_effect=error), \
                 mock.patch.object(here, "reachable", return_value=reached), \
                 redirect_stdout(io.StringIO()), redirect_stderr(said):

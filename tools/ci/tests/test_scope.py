@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +12,7 @@ import scope
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKSPACE = "/w"
+SUITE_READ = re.compile(r'(?:\b(?:ROOT|REPO)|parents\[3\])((?: / "[^"]+")+)')
 
 CRATES = {
     "notchling-kit": [],
@@ -125,6 +127,103 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(scope.valid_args("-p notchling-app -p notchling_kit"))
         for bad in ("", "-p", "-p a;rm", "-p a b", "--workspace -p a", "-p $(x)"):
             self.assertFalse(scope.valid_args(bad), bad)
+
+
+class CheckTests(unittest.TestCase):
+    def crates(self, *files):
+        found = scope.check(list(files), metadata())
+        return found["crates"], found["wide"]
+
+    def test_a_crate_is_checked_with_the_crates_that_use_it_directly(self):
+        self.assertEqual(self.crates("crates/kit/src/a.rs"), (["notchling-app", "notchling-kit"], False))
+        self.assertEqual(self.crates("crates/engine/src/a.rs", "docs/x.md"),
+                         (["notchling-app", "notchling-embed", "notchling-engine", "notchling-notchlingd-core"], False))
+        self.assertEqual(self.crates("docs/x.md", "tools/guard/guard/lint.py"), ([], False))
+
+    def test_it_never_names_a_crate_the_pull_request_run_leaves_out(self):
+        for path in ("crates/events/src/a.rs", "assets/brand/a.png", "crates/engine/tests/fixtures/a.json",
+                     "tools/guard/zones.json", "tools/bots/replay/notchling.json", "docs/log-kinds.md"):
+            crates, wide = self.crates(path)
+            run, packages = scope.plan([path], metadata())
+            self.assertEqual((run, wide), (True, False), path)
+            self.assertTrue(crates and set(crates) <= set(packages), path)
+
+    def test_a_file_that_touches_everything_still_names_the_crates_it_can(self):
+        kit = ["notchling-app", "notchling-kit"]
+        self.assertEqual(self.crates("Cargo.lock"), ([], True))
+        self.assertEqual(self.crates("Cargo.lock", "crates/kit/src/a.rs"), (kit, True))
+        self.assertEqual(self.crates("crates/kit/Cargo.toml"), (kit, True))
+        self.assertEqual(self.crates("crates/newcrate/src/lib.rs"), ([], True))
+        self.assertEqual(self.crates("locales/en/app.ftl", "crates/embed/src/a.rs"), (["notchling-embed"], True))
+
+    def test_a_tool_is_checked_by_the_suite_beside_it_or_the_suites_that_name_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in (("one/tests/test_a.py", 'run("lane.sh")'), ("two/tests/deep/test_b.py", "x = 1"),
+                               ("try_it/tests/test_c.py", ""), ("plain/export.py", "")):
+                file = Path(tmp, "tools", name)
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(text)
+            for files, wanted in (
+                (["tools/two/a.py", "tools/one/b/c.py"], ["one", "two"]),
+                (["tools/lane.sh"], ["one"]),
+                (["tools/try-it.sh"], ["try_it"]),
+                (["tools/lane.md", "tools/plain/export.py", "tools/other.sh", "crates/two/a.rs", "tools"], []),
+            ):
+                self.assertEqual(scope.suites_of(files, tmp), wanted, files)
+            self.assertEqual(scope.suites_of(["tools/a.py"], Path(tmp, "tools")), [])
+
+    def test_a_file_outside_tools_is_checked_by_the_suites_that_read_it(self):
+        for path, wanted in (
+            (".github/workflows/release.yml", ["agents", "guard", "release"]),
+            (".notchling/checks.json", ["ci", "guard"]),
+            ("crates/bridge/src/hub.rs", ["ci", "guard", "protocol"]),
+            ("crates/work/src/checks/check_box.sb", ["agents", "ci", "guard"]),
+            ("crates/kit/src/a.rs", ["ci", "guard"]),
+            ("docs/goals.md", ["agents", "guard"]),
+            ("locales/en/mac/inbox.ftl", ["guard", "locale"]),
+            ("protocol/fixtures/a.json", ["guard", "protocol"]),
+            ("README.md", ["guard"]),
+        ):
+            self.assertEqual(scope.suites_of([path], ROOT), wanted, path)
+        self.assertEqual(scope.suites_of([], ROOT), [])
+
+    def test_every_file_a_suite_reads_outside_tools_is_named(self):
+        found, missed = 0, []
+        for test in sorted((ROOT / "tools").glob("*/tests/**/*.py")):
+            suite = test.relative_to(ROOT / "tools").parts[0]
+            for read in SUITE_READ.finditer(test.read_text()):
+                path = "/".join(re.findall('"([^"]+)"', read.group(1)))
+                if path.partition("/")[0] == "tools" or not (ROOT / path).exists():
+                    continue
+                found += 1
+                inside = path + "/x" if (ROOT / path).is_dir() else path
+                if suite not in scope.suites_of([inside], ROOT):
+                    missed.append("%s reads %s" % (suite, path))
+        self.assertGreater(found, 20)
+        self.assertEqual(missed, [], "add these to scope.SUITE_READERS")
+
+    def test_the_answer_says_whether_every_crate_is_in_it(self):
+        names, dirs = scope.workspace(metadata())
+        files = [f"{folder}/src/a.rs" for folder in dirs]
+        self.assertEqual(scope.check(files, metadata())["crates"], sorted(names))
+        self.assertTrue(scope.check(files, metadata())["all"])
+        self.assertFalse(scope.check(["Cargo.lock"], metadata())["all"])
+
+    def test_the_answer_is_one_line_and_an_empty_change_has_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            meta, files = os.path.join(tmp, "meta.json"), os.path.join(tmp, "files")
+            with open(meta, "w") as fh:
+                json.dump(metadata(), fh)
+            for text, code in (("crates/kit/src/a.rs\ntools/ci/scope.py\n", 0), ("", 1)):
+                with open(files, "w") as fh:
+                    fh.write(text)
+                done = subprocess.run([sys.executable, "-I", str(ROOT / "tools/ci/scope.py"), "--check", "--files-from",
+                                       files, "--metadata", meta], cwd=ROOT, capture_output=True, text=True, timeout=30)
+                self.assertEqual(done.returncode, code, done.stderr)
+                lines = done.stdout.splitlines()
+                wanted = {"crates": ["notchling-app", "notchling-kit"], "suites": ["ci", "guard"], "wide": True,
+                          "all": False}
+                self.assertEqual([json.loads(line) for line in lines], [] if code else [wanted])
 
 
 class DecideTests(unittest.TestCase):

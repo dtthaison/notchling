@@ -111,8 +111,10 @@ impl Host {
             result,
             ms: 1,
             log: String::new(),
+            again: Vec::new(),
             excused: Vec::new(),
             missing: Vec::new(),
+            part: None,
         };
         f.checks.enqueue(Ok(ChecksResult::Completed {
             node: "m1".into(),

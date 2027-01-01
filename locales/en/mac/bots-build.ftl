@@ -15,7 +15,7 @@ bots-build-parked-no-machine = No machine could run its checks. It tries again b
 # The line under that title when the machine marked for checks lacks packages that the project's main branch uses already, and this Mac can't take the checks.
 bots-build-parked-old-cache = The machine that runs its checks has an old package cache. Its change is not at fault. Download the project's packages again on that machine. It tries again by itself.
 # The line under that title when the checks would run on this Mac and its disk is nearly full.
-bots-build-parked-low-disk = This Mac's disk is too full for its checks: they need 30 GB free. It tries again by itself.
+bots-build-parked-low-disk = This Mac's disk is too full for its checks: they need 35 GB free. It tries again by itself.
 # The line under that title when the checks would run on this Mac and its memory is nearly full.
 bots-build-parked-low-memory = This Mac is short of memory, so its checks did not start. It tries again by itself.
 # The line under that title when the checks ran on this Mac and were stopped twice because they took too long.
@@ -61,7 +61,7 @@ bots-build-stuck-too-big-here = Building the project takes more than 25 GB on th
 # The line under that title when the program that runs the checks failed by itself four times. The change is not at fault. Bots is the name of a view.
 bots-build-stuck-runner = Its checks could not run: the program that runs them failed each time. Its change is not at fault. Read in Bots what it said. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # The line under that title when the disk was too full for the checks four times.
-bots-build-stuck-disk = The disk was too full for its checks each time. Free some space: a check needs 30 GB. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+bots-build-stuck-disk = The disk was too full for its checks each time. Free some space: a check needs 35 GB. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # The line under that title when the packages the project uses could not be downloaded, three times, although the network worked. Bots is the name of a view.
 bots-build-stuck-fetch = The packages its checks need could not be downloaded after three tries. Read in Bots what the download said. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # The line under that title when the change needs packages the checks don't have. Cargo.lock is a file name.

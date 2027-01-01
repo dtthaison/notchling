@@ -64,7 +64,8 @@ impl Running {
         prepare: &dyn Fn(&Layout),
     ) -> Running {
         let turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-        let root = PathBuf::from(format!("/tmp/nl-dt-{tag}-{}", std::process::id()));
+        let root = notchling_platform::files::short_temp()
+            .join(format!("nl-dt-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         copy_tree(
             &Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/fixtures/notch"),

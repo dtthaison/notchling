@@ -89,6 +89,26 @@ fn a_detached_process_of_a_box_is_found_by_its_sandbox_and_not_by_its_folder() {
 }
 
 #[test]
+fn a_box_that_may_hold_sockets_of_its_own_is_still_found() {
+    let own = root("sockets");
+    let rules = format!(
+        "{}(allow system-socket (socket-domain AF_UNIX))
+(allow network-bind (local unix-socket (subpath (param \"MARK\"))))
+(allow network-outbound (remote unix-socket (subpath (param \"MARK\"))))\n",
+        marked_rules()
+    );
+    let pid = left_behind(&own, &rules);
+    let (ident, _) = ident_of(pid).unwrap();
+    let (here, before) = (found(&own, pid), alive(pid));
+    let left = end_boxed(&own, &only(pid));
+    let after = alive(pid);
+    end(pid, ident);
+    assert_eq!(here, [pid]);
+    assert!(before && !after);
+    assert_eq!(left, 0);
+}
+
+#[test]
 fn a_process_in_another_programs_sandbox_is_never_found() {
     let own = root("others");
     let pid = left_behind(&own, "(version 1)(allow default)(deny network*)");

@@ -175,7 +175,8 @@ mod tests {
             }
         }
 
-        let folder = std::path::PathBuf::from(format!("/tmp/nl-cs-{}", std::process::id()));
+        let folder =
+            notchling_platform::files::short_temp().join(format!("nl-cs-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let socket = folder.join("s.sock");
         let asked = Arc::new(Mutex::new(Vec::new()));

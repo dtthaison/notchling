@@ -13,6 +13,7 @@ from unittest import mock
 
 import check_here as here
 import check_runner as runner
+from .programs import Asked
 from .test_check_runner import Fakes, Rig, commit, git
 
 RULES = "(version 1)\n(deny default)\n"
@@ -27,13 +28,19 @@ def grants(argv, tag):
     return [Path(a.split("=", 1)[1]) for a in argv if a.startswith(tag) and "=" in a and a[1:].split("=")[0].isdigit()]
 
 
+def advise(ready):
+    note = ready / "cargo-home/advisory-dbs/db-0/note"
+    note.parent.mkdir(parents=True)
+    note.write_text("old")
+    (ready / here.ADVISED).touch()
+    return ready / here.ADVISED
+
+
 class Shell(Fakes):
-    def __init__(self, failed=(), on_base=(), code=runner.ONLY_TESTS, rest=0, listed=None):
+    def __init__(self, failed=(), on_base=(), code=runner.ONLY_TESTS, **more):
         super().__init__({"bash": code})
-        self.failed = failed
-        self.on_base = on_base
-        self.rest = rest
-        self.listed = listed
+        self.asked_again = Asked(failed, on_base, **more)
+        self.runs = self.asked_again.runs
         self.boxes = []
 
     def __call__(self, argv, cwd, env, deadline):
@@ -41,20 +48,11 @@ class Shell(Fakes):
         argv = unboxed(argv)
         if argv[0] == "rustup":
             return runner.Process(0, here.WINDOWS.encode() + b"\n")
-        if "--skip" in argv:
-            super().__call__(argv, cwd, env, deadline)
-            return runner.Process(self.rest, b"the rest\n")
-        if "--list" in argv:
-            names = self.listed if self.listed is not None else [n for _, n in self.failed]
-            return runner.Process(0, "".join(f"{n}: test\n" for n in names).encode())
         done = super().__call__(argv, cwd, env, deadline)
         if argv[0] == "/bin/bash":
-            Path(env["NOTCHLING_CHECK_FAILED"]).write_text("".join(f"{t}\t{n}\n" for t, n in self.failed))
+            self.asked_again.note(cwd, env)
         if argv[:2] == ["cargo", "test"] and "--exact" in argv:
-            names = argv[argv.index("--exact") + 1:]
-            lines = [f"test {n} ... {'FAILED' if n in self.on_base else 'ok'}" for n in names]
-            failing = any(n in self.on_base for n in names)
-            return runner.Process(101 if failing else 0, "\n".join(lines).encode())
+            return self.asked_again.run(argv, cwd)
         return done
 
 
@@ -65,10 +63,20 @@ class Here(Rig):
         self.root, self.cache, self.home = (self.tmp / n for n in ("drop", "cache", "home"))
         self.box = self.tmp / "box.sb"
         self.box.write_text(RULES)
-        for name in ("warm", "mark"):
+        for name in ("warm", "mark", "short"):
             (self.tmp / name).mkdir()
         self.options = SimpleNamespace(cache=self.cache, warm=self.tmp / "warm", home=self.home, jobs=3,
-                                       box=self.box, mark=self.tmp / "mark")
+                                       box=self.box, mark=self.tmp / "mark", short=self.tmp / "short",
+                                       known=self.tmp / "known")
+        ended = mock.patch.object(here, "still_boxed", return_value=False)
+        self.still_boxed = ended.start()
+        case.addCleanup(ended.stop)
+
+    def has_deny(self):
+        tool = self.home / ".cargo/bin/cargo-deny"
+        tool.parent.mkdir(parents=True)
+        tool.write_text("")
+        tool.chmod(0o755)
 
     def here(self, process=None, job="job-1"):
         process = process or Shell(code=0)
@@ -84,7 +92,7 @@ class Here(Rig):
 
     def ready(self, manifest=FULL):
         self.drop(manifest=manifest)
-        self.warm_cache(self.locks())
+        advise(self.warm_cache(self.locks()))
         return self
 
 
@@ -96,10 +104,11 @@ class RunHereTests(unittest.TestCase):
         env = fakes.envs[[c[0] for c in fakes.calls].index("/bin/bash")]
         room = Path(env["HOME"]).parent
         self.assertEqual((room.parent.name, room.parent.parent.parent), ("rooms", rig.root / "job-1"))
-        for name, part in (("TMPDIR", "tmp"), ("CARGO_TARGET_DIR", "target"), ("CARGO_HOME", "cargo")):
+        for name, part in (("CARGO_TARGET_DIR", "target"), ("CARGO_HOME", "cargo")):
             self.assertEqual(env[name], str(room / part))
+        self.assertEqual(env["TMPDIR"], str(rig.options.short / "0"))
         self.assertEqual(env["RUSTUP_HOME"], str(rig.home / ".rustup"))
-        self.assertTrue(env["PATH"].startswith(str(rig.home / ".cargo/bin")))
+        self.assertIn(str(rig.home / ".cargo/bin"), env["PATH"].split(":")[:2])
         self.assertEqual((env["CARGO_BUILD_JOBS"], env["RUST_TEST_THREADS"]), ("3", "3"))
         self.assertTrue((rig.root / "job-1/out/full.log").is_file())
 
@@ -109,7 +118,8 @@ class RunHereTests(unittest.TestCase):
         self.assertTrue(all(argv[0] == runner.SANDBOX_EXEC for argv in fakes.boxes))
         for argv in fakes.boxes:
             for path in grants(argv, "W"):
-                self.assertTrue(path.name == "own" or path.parent.parent.name == "rooms", path)
+                own = path.name == "own" or path.parent == rig.options.short
+                self.assertTrue(own or path.parent.parent.name == "rooms", path)
         shell = next(argv for argv in fakes.boxes if unboxed(argv)[0] == "/bin/bash")
         scripts = Path(unboxed(shell)[1]).parent
         self.assertIn(scripts, grants(shell, "R"))
@@ -119,7 +129,7 @@ class RunHereTests(unittest.TestCase):
         rig = Here(self).ready()
         _, fakes = rig.here(Shell([("-p a --lib", "x")], on_base=("x",)))
         change = next(argv for argv in fakes.boxes if unboxed(argv)[0] == "/bin/bash")
-        base = next(argv for argv in fakes.boxes if unboxed(argv)[:2] == ["cargo", "test"])
+        base = [argv for argv in fakes.boxes if unboxed(argv)[:2] == ["cargo", "test"]][-1]
         self.assertFalse(set(grants(change, "W")) & set(grants(base, "W")))
 
     def test_a_repro_runs_each_commit_in_a_room_of_its_own(self):
@@ -175,10 +185,7 @@ class RunHereTests(unittest.TestCase):
         for there, missing, wanted in ((False, ["cargo-deny"], "0"), (True, None, None)):
             rig = Here(self).ready()
             if there:
-                tool = rig.home / ".cargo/bin/cargo-deny"
-                tool.parent.mkdir(parents=True)
-                tool.write_text("")
-                tool.chmod(0o755)
+                rig.has_deny()
             with mock.patch.object(here, "PREFIXES", ()):
                 content, fakes = rig.here()
             env = fakes.envs[[c[0] for c in fakes.calls].index("/bin/bash")]
@@ -200,25 +207,15 @@ class BaseTests(unittest.TestCase):
         ran = [c for c in shell.calls if c[:2] == ["cargo", "test"]]
         self.assertEqual(ran[0], ["cargo", "test", "--offline", "--locked", "-p", "a", "--lib", "--",
                                   "--exact", "net::binds"])
-        self.assertEqual(ran[-1][4:], ["--workspace", "--no-fail-fast", "--", "--exact", "--skip", "box",
-                                       "--skip", "net::binds"])
-
-    def test_a_list_that_hides_another_failure_excuses_nothing(self):
-        step, log, _ = self.check(Shell([("-p a --lib", "old")], on_base=("old",), rest=101))
-        self.assertEqual(step["result"], "fail")
-        self.assertNotIn("excused", step)
-        self.assertIn("The other tests did not pass on their own", log)
+        both = [["net::binds"], ["box"]] * 2
+        self.assertEqual(shell.runs, [(place, names) for place in ("change", "base") for names in both])
 
     def test_a_list_never_helps_when_something_else_failed(self):
-        shell = Shell([("-p a --lib", "old")], on_base=("old",), code=1)
-        step, _, _ = self.check(shell)
-        self.assertEqual(step["result"], "fail")
-        self.assertFalse([c for c in shell.calls if c[:2] == ["cargo", "test"]])
-
-    def test_a_name_that_two_tests_have_is_not_excused(self):
-        step, log, _ = self.check(Shell([("-p a --lib", "old")], on_base=("old",), listed=["old", "old"]))
-        self.assertEqual(step["result"], "fail")
-        self.assertIn("old is the name of more than one test", log)
+        for code in (1, 2, -9):
+            shell = Shell([("-p a --lib", "old"), ("-", "guard-lint")], on_base=("old",), code=code)
+            step, _, _ = self.check(shell)
+            self.assertEqual((step["result"], step.get("excused")), ("fail", None))
+            self.assertEqual(len(shell.runs), 4 if code == 1 else 0)
 
     def test_the_failed_tests_run_on_the_base_commit(self):
         heads = []
@@ -226,21 +223,21 @@ class BaseTests(unittest.TestCase):
 
         def process(argv, cwd, env, deadline):
             inner = unboxed(argv)
-            if inner[:2] == ["cargo", "test"] and "--workspace" not in inner:
+            if inner[:2] == ["cargo", "test"]:
                 heads.append(git(cwd, "rev-parse", "HEAD"))
             return shell(argv, cwd, env, deadline)
 
         _, _, rig = self.check(process)
-        self.assertEqual(heads, [rig.base])
+        self.assertEqual(heads, [rig.head] * 2 + [rig.base] * 2)
 
     def test_a_test_that_passes_on_the_base_stays_the_changes_fault(self):
         step, log, _ = self.check(Shell([("-p a --lib", "old"), ("-p a --lib", "new")], on_base=("old",)))
         self.assertEqual(step["result"], "fail")
-        self.assertIn("Also fails without this change:\nold", log)
-        self.assertNotIn("\nnew", log)
+        self.assertIn("Also fails without this change:\nold\n", log)
+        self.assertTrue(log.endswith("\nFailed here and is not known to fail without this change:\nnew\n"), log)
 
     def test_a_list_too_long_for_a_pull_request_excuses_nothing(self):
-        names = ["t" * 200 + str(n) for n in range(130)]
+        names = ["t" * 200 + str(n) for n in range(1000)]
         shell = Shell([("-p a --lib", name) for name in names], on_base=names)
         step, _, _ = self.check(shell)
         self.assertEqual(step["result"], "fail")
@@ -438,7 +435,7 @@ class FetchHereTests(unittest.TestCase):
 
     def test_a_kept_lock_is_not_fetched_again(self):
         rig = self.rig()
-        (rig.warm_cache(rig.locks()) / "cargo-home/advisory-dbs").mkdir()
+        advise(rig.warm_cache(rig.locks()))
         _, fakes = rig.fetch()
         self.assertEqual(fakes.calls, [])
 
@@ -461,8 +458,8 @@ class GitTests(unittest.TestCase):
         real = rig.tmp / "tools/usr/bin/git"
         real.parent.mkdir(parents=True)
         real.write_text("")
-        self.assertEqual(runner.own_git([rig.tmp / "none", rig.tmp / "tools"]), str(real))
-        self.assertEqual(runner.own_git([rig.tmp / "none"]), runner.GIT)
+        self.assertEqual(here.own_git([rig.tmp / "none", rig.tmp / "tools"]), str(real))
+        self.assertEqual(here.own_git([rig.tmp / "none"]), runner.GIT)
         self.assertEqual(runner.git_args("status")[0], runner.GIT)
 
     def test_the_developer_folder_is_the_one_the_user_chose_when_it_is_a_known_one(self):
@@ -482,10 +479,10 @@ class GitTests(unittest.TestCase):
 class ParentTests(unittest.TestCase):
     def test_the_whole_group_ends_when_the_daemon_is_gone(self):
         marker = f"notchling-here-{os.getpid()}"
-        code = ("import signal, sys, time, check_runner as r\n"
+        code = ("import signal, sys, time, check_here as h, check_runner as r\n"
                 "signal.signal(signal.SIGTERM, r.on_stop)\n"
                 "soon = time.monotonic() + 1\n"
-                "r.follow(1, every=0.05, alive=lambda: time.monotonic() < soon)\n"
+                "h.follow(1, every=0.05, alive=lambda: time.monotonic() < soon)\n"
                 "try:\n"
                 f"    r.run_process([sys.executable, '-c', 'import time; time.sleep(30)  # {marker}'],"
                 " None, {}, time.monotonic() + 20)\n"
@@ -494,7 +491,10 @@ class ParentTests(unittest.TestCase):
         done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=15,
                               env={**os.environ, "PYTHONPATH": str(Path(runner.__file__).parent)})
         self.assertEqual(done.stdout.strip(), "stopped", done.stderr)
-        listed = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True, timeout=10)
+        try:
+            listed = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True, timeout=10)
+        except PermissionError:
+            self.skipTest("the running programs can't be listed here")
         self.assertNotIn(marker, listed.stdout)
 
 
@@ -503,10 +503,10 @@ class MainHereTests(unittest.TestCase):
         entry = SimpleNamespace(pw_name=user, pw_dir="home")
         out = io.StringIO()
         argv = [step, "--job", "folder", "--cache", "cache", "--warm", "warm", "--jobs", "2", "--home", "h",
-                "--parent", "7", "--box", "b", "--mark", "m"]
+                "--parent", "7", "--box", "b", "--mark", "m", "--short", "s", "--known", "k"]
         with mock.patch.object(here.pwd, "getpwuid", return_value=entry), \
                 mock.patch.object(here.os, "geteuid", return_value=uid), \
-                mock.patch.object(runner, "follow") as follow, \
+                mock.patch.object(here, "follow") as follow, \
                 mock.patch.object(here.signal, "signal"), \
                 mock.patch.object(here, "check_here", return_value={"job": "j"}, side_effect=error) as ran, \
                 redirect_stdout(out), redirect_stderr(io.StringIO()):

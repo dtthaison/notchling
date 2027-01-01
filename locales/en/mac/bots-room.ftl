@@ -136,7 +136,7 @@ bots-room-parked-wip = too many items run at once
 # Why an item is parked: no machine can run its checks.
 bots-room-parked-no-machine = no machine can run its checks
 # Why an item is parked: this Mac would run its checks and has too little free disk space.
-bots-room-parked-low-disk = this Mac has less than 30 GB free for its checks
+bots-room-parked-low-disk = this Mac has less than 35 GB free for its checks
 # Why an item is parked: this Mac would run its checks and has too little free memory.
 bots-room-parked-low-memory = this Mac is short of memory for its checks
 # Why an item is parked: its checks ran on this Mac and were stopped twice because they took too long.
@@ -212,8 +212,10 @@ bots-room-proof-role-ci-fix = CI fix
 bots-room-proof-repro = The test on main: { $main }. On the branch: { $branch }.
 # A check's result line. $kind is the kind of check, $node is the machine, $time is a short time.
 bots-room-proof-check = { $kind } on { $node }, { $time }
-# Under a check's result line: tests that fail the same way on main, so they did not fail the check. $tests is a list of test names.
+# Under a check's result line: tests that also fail on main, so they did not fail the check. $tests is a list of test names.
 bots-room-proof-excused = Also fail without this change: { $tests }
+# Under a check's result line: tests that failed, then passed when they ran again on their own. $tests is a list of test names.
+bots-room-proof-again = Passed when run again: { $tests }
 # Under a check's result line: a tool the machine does not have, so its part of the check did not run. $tools is a list of tool names.
 bots-room-proof-missing = Ran without { $tools }
 # The zone check of a change. $result is its result.

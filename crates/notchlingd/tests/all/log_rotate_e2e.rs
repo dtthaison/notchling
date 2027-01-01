@@ -44,10 +44,8 @@ fn stop(socket: &Path) {
 
 #[test]
 fn a_daemon_that_starts_over_a_log_past_five_megabytes_moves_it_aside() {
-    let dir = Dir(PathBuf::from(format!(
-        "/tmp/nl-logrot-e2e-{}",
-        std::process::id()
-    )));
+    let dir = Dir(notchling_platform::files::short_temp()
+        .join(format!("nl-logrot-e2e-{}", std::process::id())));
     let _ = std::fs::remove_dir_all(&dir.0);
     let root = dir.0.join("root");
     copy_tree(

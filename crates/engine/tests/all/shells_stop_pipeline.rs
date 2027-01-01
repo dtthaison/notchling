@@ -213,8 +213,8 @@ fn assert_ended(rig: &mut Rig, pgid: i32, expected_writers: usize) {
         "the pipeline never came up: {writers:?}"
     );
     let outcome = rig.stop();
-    rig.reap();
     assert!(outcome.stopped(), "{outcome:?}");
+    rig.reap();
     assert!(outcome.targets >= expected_writers, "{outcome:?}");
     assert!(members(pgid).is_empty(), "left: {:?}", members(pgid));
     assert!(writers_of(rig.output()).is_empty());

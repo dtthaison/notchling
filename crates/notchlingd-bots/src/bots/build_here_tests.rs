@@ -5,6 +5,7 @@ use crate::bots_checks_here::{
     slow_here, DISK_FULL, FETCH_FAILED, NEEDS_NETWORK, OLD_CACHE, RUNNER_ERROR, SLOW_HERE,
     TOO_BIG_HERE,
 };
+use notchling_work::bots::proof::CheckPart;
 
 impl Rig {
     fn wait_out(&self) {
@@ -136,6 +137,48 @@ fn a_machines_old_package_cache_waits_on_and_is_told_once_as_what_it_is() {
     let told = [Told::Parked(Detail::NoMachine), Told::OldCache];
     assert_eq!(r.told(), told);
     assert_eq!(r.fakes.write.calls().len(), 1);
+}
+
+fn that_ran(crates: &[&str]) -> Option<CheckPart> {
+    Some(CheckPart {
+        crates: crates.iter().map(|name| name.to_string()).collect(),
+        wide: false,
+        all: false,
+    })
+}
+
+#[test]
+fn the_proof_says_which_tests_ran_and_only_for_the_last_check() {
+    let r = rig("here-part");
+    r.wrote("h1", false);
+    r.wrote("h2", false);
+    for (result, crates) in [
+        (CheckResult::Fail, &["notchling-work", "notchling"][..]),
+        (CheckResult::Pass, &["notchling-work"]),
+    ] {
+        let mut full = step("full", result);
+        full.part = that_ran(crates);
+        r.fakes.checks.enqueue(Ok(ChecksResult::Completed {
+            node: "this Mac".into(),
+            result: ResultV1 {
+                job: "j".into(),
+                sha: "h".into(),
+                steps: vec![full],
+                repro: None,
+            },
+            outputs: Vec::new(),
+        }));
+    }
+    r.reviewed(ReviewVerdict::Merge);
+    r.published(5);
+    r.ci.enqueue(Ok(Ci::Green));
+    assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Pass);
+    let draft = r.fakes.publish.calls().remove(1);
+    let PublishAction::DraftPr { proof, .. } = draft.action else {
+        panic!("not a draft")
+    };
+    let parts: Vec<_> = proof.checks.iter().map(|c| c.part.clone()).collect();
+    assert_eq!(parts, [None, that_ran(&["notchling-work"])]);
 }
 
 #[test]
