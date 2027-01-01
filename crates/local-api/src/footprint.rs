@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const FILE: &str = "footprint.json";
@@ -32,6 +33,30 @@ pub struct AppReport {
     pub surface_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub age_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<Held>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Held {
+    #[serde(default)]
+    pub stores: BTreeMap<String, Store>,
+    #[serde(default)]
+    pub picture_bytes: u64,
+    #[serde(default)]
+    pub terminal_tabs: u64,
+    #[serde(default)]
+    pub terminal_rows: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Store {
+    #[serde(default)]
+    pub entries: u64,
+    #[serde(default)]
+    pub bytes: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

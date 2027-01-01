@@ -726,6 +726,10 @@ impl ChatView {
         self.toggle_account_menu(cx);
     }
 
+    pub fn terminals_held(&self) -> (usize, usize) {
+        self.terminal.held()
+    }
+
     pub fn selected_session(&self) -> Option<&Session> {
         self.sessions
             .iter()

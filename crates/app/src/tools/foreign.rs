@@ -3,7 +3,7 @@ use std::path::Path;
 use notchling_engine::bridge::foreign::tool_summary;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::tools::agy::summaries::Row;
-use notchling_engine::transcript::codex::LATEST_ITEMS;
+use notchling_engine::transcript::light::{LATEST_ITEMS, REPLY_CHARS};
 use notchling_engine::transcript::model::{Conversation, ItemKind};
 use notchling_engine::transcript::snapshot::{ChatLine, LineKind, Snapshot};
 
@@ -12,7 +12,6 @@ use super::requests::RowTool;
 
 pub const MAX_AGE_MS: i64 = 12 * 3600 * 1000;
 pub const PER_TOOL: usize = 8;
-const REPLY_CHARS: usize = 3000;
 
 pub fn agy_agent(row: &Row) -> Agent {
     Agent {

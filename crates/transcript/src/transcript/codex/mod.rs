@@ -22,14 +22,16 @@ mod moved_tests;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testutil;
 
+pub use crate::transcript::light::LATEST_ITEMS;
 pub use calls::{call, diff, exit_code, output_text, patch_files};
 pub use ending::{ending, Ending};
 pub use glance::{context_tokens, peek, recent};
-pub use latest::{latest, LATEST_ITEMS};
+pub use latest::latest;
 pub use lineage::{lineage, of_payload as lineage_of_payload, started_in, Lineage};
 pub use turns::{last_end, turn_end, turn_open, TurnEnd};
 
 use super::conversation::held;
+use super::limits;
 use super::model::*;
 use super::tail::{Cursors, LineParser};
 use super::text::prefix_chars;
@@ -479,8 +481,6 @@ impl LineParser for Parser {
     }
 }
 
-const CONVERSATION_BYTES: usize = 32_000_000;
-
 fn cursors() -> &'static Cursors<Parser, Arc<Conversation>> {
     static CURSORS: OnceLock<Cursors<Parser, Arc<Conversation>>> = OnceLock::new();
     CURSORS.get_or_init(|| {
@@ -492,7 +492,7 @@ fn cursors() -> &'static Cursors<Parser, Arc<Conversation>> {
         .long_lines_free(64_000_000)
         .floor(fork::own_start)
         .going_elsewhere()
-        .weighing(CONVERSATION_BYTES, held::bytes)
+        .weighing(limits::current().codex_bytes, held::bytes)
     })
 }
 
@@ -506,6 +506,14 @@ pub fn read(path: &str) -> Conversation {
 
 pub fn is_current(path: &str) -> bool {
     cursors().is_current(path)
+}
+
+pub(crate) fn held() -> (usize, usize) {
+    cursors().held()
+}
+
+pub(crate) fn held_rows() -> (usize, usize) {
+    latest::held()
 }
 
 pub fn goes_on_in(from: &str, to: &str) {

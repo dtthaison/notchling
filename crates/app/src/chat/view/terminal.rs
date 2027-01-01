@@ -81,6 +81,14 @@ impl State {
     pub fn shown(&self) -> bool {
         self.open && !self.tabs.is_empty()
     }
+
+    pub fn held(&self) -> (usize, usize) {
+        let rows = self.tabs.iter().map(|(_, shell)| {
+            let screen = shell.screen.lock().unwrap_or_else(|e| e.into_inner());
+            screen.scrollback().len() + screen.cells().len()
+        });
+        rows.fold((0, 0), |(tabs, all), rows| (tabs + 1, all + rows))
+    }
 }
 
 fn start(cwd: &str, view: &ChatView, cx: &mut Context<ChatView>) -> Result<Shell, String> {

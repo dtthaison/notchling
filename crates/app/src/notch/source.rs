@@ -220,7 +220,7 @@ impl Source {
                 continue;
             }
             if let Some(path) = agent.transcript_path.as_deref() {
-                let conversation = transcript_agent::read_shared(path);
+                let conversation = transcript_agent::latest(path);
                 snapshots.insert(agent.id.clone(), foreign::snapshot(&conversation));
             }
             agents.push(agent);
@@ -286,6 +286,10 @@ pub fn now_ms() -> i64 {
 pub fn fixture_clock(agents: &[Agent]) -> i64 {
     agents.iter().map(|a| a.since_ms).max().unwrap_or(0) + 60_000
 }
+
+#[cfg(test)]
+#[path = "light_tests.rs"]
+mod light_tests;
 
 #[cfg(test)]
 mod tests {
@@ -677,6 +681,27 @@ mod tests {
         assert_eq!(shown.lines.len(), codex::LATEST_ITEMS);
         assert_eq!(shown.last_prompt.as_deref(), Some("Part 199"));
         assert_eq!(shown.last_prompt, whole.last_prompt);
+    }
+
+    #[test]
+    fn a_notchling_agent_row_shows_its_latest_lines_and_the_whole_conversation_is_not_kept() {
+        let s = held("notch-agent-rows");
+        let file = "agent-rows/long.jsonl";
+        s.write(file, &super::light_tests::long_agent_transcript(200));
+        let path = s.path().join(file);
+        let mut source = Source::keeping_everything(DataRoot::fixture(s.path()));
+        source.others = Some(Others::new(
+            vec![given("notchling:long", Some(path.clone()))],
+            Vec::new(),
+        ));
+        let shown = polled(&mut source).snapshots["notchling:long"].clone();
+        let path = path.to_string_lossy();
+        assert!(
+            !transcript_agent::is_current(&path),
+            "the notch kept all of it"
+        );
+        let whole = foreign::snapshot(&transcript_agent::read(&path));
+        super::light_tests::same_text(&shown, &whole);
     }
 
     #[test]

@@ -1,3 +1,4 @@
+use super::open;
 use super::same_start::{words_before, ReadSoFar, LAST_WORDS};
 use super::scan::{scan_lines, Line};
 use std::collections::HashMap;
@@ -688,7 +689,7 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
         let others = state
             .cursors
             .iter()
-            .filter(|(k, _)| k.as_str() != keep && Some(k.as_str()) != beside);
+            .filter(|(k, _)| k.as_str() != keep && Some(k.as_str()) != beside && !open::is_open(k));
         let oldest = others
             .min_by_key(|(_, c)| {
                 let stays = too_long(c) && c.span.used >= since;
@@ -715,7 +716,7 @@ impl<P: LineParser, O: Clone> Cursors<P, O> {
                 break;
             }
             let victim = parsers()
-                .filter(|(k, _)| k.as_str() != keep)
+                .filter(|(k, _)| k.as_str() != keep && !open::is_open(k))
                 .min_by_key(|(_, c)| (c.modified, c.span.used))
                 .map(|(k, _)| k.clone());
             let Some(c) = victim.and_then(|k| state.cursors.get_mut(&k)) else {

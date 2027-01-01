@@ -1,4 +1,5 @@
 pub mod landed;
+mod latest;
 pub(crate) mod past;
 mod status;
 
@@ -11,10 +12,12 @@ mod parser_tests;
 #[cfg(test)]
 mod status_tests;
 
+pub use latest::latest;
 pub use status::{state, tail, State, Tail};
 
 use super::codex::stamped::{Stamp, Stamped};
 use super::conversation::{clip, held, make_call, result_text, written_lines};
+use super::limits;
 use super::model::*;
 use super::tail::{Cursors, LineParser, LONG_LINE_SCAN, MAX_LINE_BYTES};
 use super::text::{one_line, prefix_chars};
@@ -568,7 +571,16 @@ fn cursors() -> &'static Cursors<Parser, Arc<Conversation>> {
             |p, shown| p.take_back(held::items(shown)),
         )
         .skipping_lines_over(MAX_LINE_BYTES, LONG_LINE_SCAN)
+        .weighing(limits::current().agent_bytes, held::bytes)
     })
+}
+
+pub(crate) fn held() -> (usize, usize) {
+    cursors().held()
+}
+
+pub(crate) fn held_rows() -> (usize, usize) {
+    latest::held()
 }
 
 pub fn read_shared(path: &str) -> Arc<Conversation> {
@@ -577,6 +589,10 @@ pub fn read_shared(path: &str) -> Arc<Conversation> {
 
 pub fn read(path: &str) -> Conversation {
     (*read_shared(path)).clone()
+}
+
+pub fn is_current(path: &str) -> bool {
+    cursors().is_current(path)
 }
 
 pub fn parse(text: &str) -> Conversation {

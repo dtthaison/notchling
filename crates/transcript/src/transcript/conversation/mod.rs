@@ -31,6 +31,7 @@ pub(crate) use tools::{clip, written_lines};
 pub use tools::{diff_lines, make_call, pretty, result_text};
 pub use user::{model_id_in_confirmation, user_item};
 
+use super::limits;
 use super::model::Conversation;
 use super::tail::{Cursors, LineParser, Spot, LONG_LINE_SCAN};
 use std::sync::{Arc, OnceLock};
@@ -61,10 +62,6 @@ const SESSIONS: usize = 60;
 
 const SUBAGENTS: usize = 30;
 
-const SESSION_BYTES: usize = 48_000_000;
-
-const SUBAGENT_BYTES: usize = 24_000_000;
-
 fn session_cursors() -> &'static Cursors<Parser, Arc<Conversation>> {
     static CURSORS: OnceLock<Cursors<Parser, Arc<Conversation>>> = OnceLock::new();
     CURSORS.get_or_init(|| {
@@ -74,8 +71,8 @@ fn session_cursors() -> &'static Cursors<Parser, Arc<Conversation>> {
             |p, shown| p.take_back(held::items(shown)),
         )
         .skipping_lines_over(MAX_LINE, LONG_LINE_SCAN)
-        .holding_tails(SESSION_TAILS)
-        .weighing(SESSION_BYTES, held::bytes)
+        .holding_tails(limits::current().session_tails)
+        .weighing(limits::current().session_bytes, held::bytes)
     })
 }
 
@@ -88,9 +85,25 @@ fn subagent_cursors() -> &'static Cursors<SubagentParser, Arc<Conversation>> {
             |p, shown| p.0.take_back(held::items(shown)),
         )
         .skipping_lines_over(MAX_LINE, LONG_LINE_SCAN)
-        .holding_tails(SUBAGENT_TAILS)
-        .weighing(SUBAGENT_BYTES, held::bytes)
+        .holding_tails(limits::current().subagent_tails)
+        .weighing(limits::current().subagent_bytes, held::bytes)
     })
+}
+
+pub fn weight(shown: &Arc<Conversation>) -> usize {
+    held::bytes(shown)
+}
+
+pub(crate) fn held_sessions() -> (usize, usize) {
+    session_cursors().held()
+}
+
+pub(crate) fn held_subagents() -> (usize, usize) {
+    subagent_cursors().held()
+}
+
+pub(crate) fn held_joined() -> (usize, usize) {
+    join::held()
 }
 
 pub fn read_shared(path: &str) -> Arc<Conversation> {
