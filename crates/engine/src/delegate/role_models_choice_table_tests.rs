@@ -135,6 +135,57 @@ fn a_writer_known_only_by_its_tool_bars_every_model_of_that_tool() {
 }
 
 #[test]
+fn a_review_stays_with_the_writers_tool_when_no_other_has_room_in_time() {
+    let mut seats = three();
+    used(&mut seats, Tool::Codex, 95.0);
+    used(&mut seats, Tool::Agy, 95.0);
+    let by_claude = ["--for", "review", "--written-by", "claude"];
+    let (code, v) = ask(&rig(seats), &by_claude);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["picks"][0]["tool"], "claude", "{v}");
+    let reason = v["picks"][0]["reason"].as_str().unwrap();
+    assert!(reason.contains(words::choice_why_no_other_maker()), "{v}");
+}
+
+#[test]
+fn a_review_waits_for_another_tool_only_until_it_is_told_to_ask_urgently() {
+    let mut seats = three();
+    used(&mut seats, Tool::Codex, 95.0);
+    for (_, account) in seats.iter_mut().filter(|(tool, _)| *tool == Tool::Agy) {
+        account.session = Some(84.0);
+    }
+    let rig = rig(seats);
+    let soon = NOW + 3.0 * 3_600.0;
+    let by_claude = ["--for", "review", "--written-by", "claude"];
+    let (code, v) = ask(&rig, &by_claude);
+    assert_eq!((code, &v["tryAgainAt"]), (1, &json!(soon)), "{v}");
+    let (_, said) = text(&rig, &by_claude);
+    let from = words::choice_urgent_from(&say::clock_at(soon, NOW));
+    for line in [words::choice_urgent_hint_writer(), from.as_str()] {
+        assert!(said.contains(line), "{line} in {said}");
+    }
+    assert!(!said.contains(words::choice_urgent_hint()), "{said}");
+    let urgent = ["--for", "review", "--written-by", "claude", "--urgent"];
+    let (code, said) = text(&rig, &urgent);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.starts_with("claude "), "{said}");
+}
+
+#[test]
+fn a_second_reviewer_is_never_of_the_tool_that_wrote_the_code() {
+    let mut seats = three();
+    used(&mut seats, Tool::Codex, 95.0);
+    used(&mut seats, Tool::Agy, 83.0);
+    let by_claude = ["--for", "review-secrets", "--written-by", "claude"];
+    let (code, v) = ask(&rig(seats), &by_claude);
+    assert_eq!(code, 0, "{v}");
+    let picks = v["picks"].as_array().unwrap();
+    assert!(picks.iter().all(|pick| pick["tool"] != "claude"), "{v}");
+    let missing = words::choice_no_second("review-secrets");
+    assert!(v["notes"].to_string().contains(&missing), "{v}");
+}
+
+#[test]
 fn with_every_tool_off_the_bots_get_an_empty_list() {
     let rig = rig(three());
     for key in ["delegateCodex", "delegateAgy", "delegateClaude"] {

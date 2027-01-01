@@ -1,5 +1,8 @@
 use super::learn::{Learned, Special};
-use super::{choose, plain_usual, Amount, Closed, Decision, Host, Job, Seat, Window, Writer, DAY};
+use super::{
+    ask_again, choose, plain_usual, Again, Amount, Closed, Decision, Host, Job, Seat, Seen, Wait,
+    Window, Writer, DAY,
+};
 use crate::delegate::options::Tool;
 use crate::delegate::pool::{settle, PoolAccount};
 use crate::delegate::quota::Verdict;
@@ -50,6 +53,7 @@ pub struct Score {
     pub reviews_elsewhere: u32,
     pub done: u32,
     pub open: u32,
+    pub refused: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,9 +64,34 @@ pub struct Finished {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+pub struct Refusal {
+    pub wait: Option<Wait>,
+    pub again: Again,
+    pub seen: Vec<(usize, Seen)>,
+}
+
+pub type Answer = Result<(usize, usize), Refusal>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Waited {
+    pub due: usize,
+    pub secs: f64,
+    pub refused: Option<Refusal>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct StillOpen {
+    pub due: usize,
+    pub age: f64,
+    pub refused: Option<Refusal>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Replayed {
     pub score: Score,
     pub finished: Vec<Finished>,
+    pub waited: Vec<Waited>,
+    pub open: Vec<StillOpen>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,7 +100,7 @@ pub enum Worths {
     Exact,
 }
 
-pub type Chooser<'a> = &'a dyn Fn(&Job, &mut [Seat], Host, f64) -> Option<(usize, usize)>;
+pub type Chooser<'a> = &'a dyn Fn(&Job, &mut [Seat], Host, f64) -> Answer;
 
 struct Live {
     session: f64,
@@ -81,11 +110,65 @@ struct Live {
 }
 
 struct Running {
-    due: usize,
+    asker: Asker,
     seat: usize,
     offer: usize,
     left: f64,
     rate: f64,
+}
+
+struct Asker {
+    due: usize,
+    since: f64,
+    waited: f64,
+    first: Option<Refusal>,
+    last: Option<Refusal>,
+    urgent_from: Option<f64>,
+    next: Option<f64>,
+}
+
+impl Asker {
+    fn of(due: usize, now: f64) -> Asker {
+        Asker {
+            due,
+            since: now,
+            waited: 0.0,
+            first: None,
+            last: None,
+            urgent_from: None,
+            next: None,
+        }
+    }
+
+    fn asks(&self, now: f64) -> bool {
+        self.next.is_none_or(|at| at <= now)
+    }
+
+    fn job(&self, due: &Due, now: f64) -> Job {
+        let mut job = job_of(due);
+        job.urgent |= self.urgent_from.is_some_and(|at| at <= now);
+        job
+    }
+
+    fn refuse(&mut self, refusal: Refusal) {
+        self.urgent_from = self.urgent_from.or(refusal.again.urgent_from);
+        self.next = refusal.again.at;
+        self.first.get_or_insert_with(|| refusal.clone());
+        self.last = Some(refusal);
+    }
+
+    fn start(&mut self, now: f64) {
+        self.waited += now - self.since;
+        (self.last, self.next) = (None, None);
+    }
+
+    fn told(self) -> Waited {
+        Waited {
+            due: self.due,
+            secs: self.waited,
+            refused: self.first,
+        }
+    }
 }
 
 impl Live {
@@ -187,7 +270,8 @@ pub fn replay_all(
     let mut finished = Vec::new();
     let mut live: Vec<Live> = plans.iter().map(Live::of).collect();
     let mut running: Vec<Running> = Vec::new();
-    let mut waiting: Vec<usize> = Vec::new();
+    let mut waiting: Vec<Asker> = Vec::new();
+    let mut waited: Vec<Waited> = Vec::new();
     let mut arrived = 0;
     let mut order: Vec<usize> = (0..due.len()).collect();
     order.sort_by(|a, b| due[*a].at.total_cmp(&due[*b].at));
@@ -209,7 +293,8 @@ pub fn replay_all(
             if !live[one.seat].spend(&plans[one.seat], work, now) {
                 score.limits_met += 1;
                 score.limits_met_by_jobs += 1;
-                waiting.push(one.due);
+                one.asker.since = now;
+                waiting.push(one.asker);
                 continue;
             }
             one.left -= work;
@@ -217,10 +302,10 @@ pub fn replay_all(
                 still.push(one);
                 continue;
             }
-            let job = &due[one.due];
+            let job = &due[one.asker.due];
             score.done += 1;
             finished.push(Finished {
-                due: one.due,
+                due: one.asker.due,
                 seat: one.seat,
                 offer: one.offer,
             });
@@ -229,13 +314,19 @@ pub fn replay_all(
                 score.reviews += 1;
                 score.reviews_elsewhere += u32::from(job.maker.as_ref() != Some(maker));
             }
+            waited.push(one.asker.told());
         }
         running = still;
         while order.get(arrived).is_some_and(|at| due[*at].at <= now) {
-            waiting.push(order[arrived]);
+            waiting.push(Asker::of(order[arrived], now));
             arrived += 1;
         }
-        for at in std::mem::take(&mut waiting) {
+        for mut asker in std::mem::take(&mut waiting) {
+            if !asker.asks(now) {
+                waiting.push(asker);
+                continue;
+            }
+            let job = &due[asker.due];
             let mut seats: Vec<Seat> = live
                 .iter()
                 .enumerate()
@@ -249,34 +340,69 @@ pub fn replay_all(
                 running: running.len() as u32,
                 ..Host::default()
             };
-            match pick(&job_of(&due[at]), &mut seats, host, now) {
-                Some((seat, offer)) => running.push(Running {
-                    due: at,
-                    seat,
-                    offer,
-                    left: due[at].work,
-                    rate: due[at].work / (due[at].takes / STEP).max(1.0),
-                }),
-                None => waiting.push(at),
+            match pick(&asker.job(job, now), &mut seats, host, now) {
+                Ok((seat, offer)) => {
+                    asker.start(now);
+                    running.push(Running {
+                        asker,
+                        seat,
+                        offer,
+                        left: job.work,
+                        rate: job.work / (job.takes / STEP).max(1.0),
+                    });
+                }
+                Err(refusal) => {
+                    asker.refuse(refusal);
+                    waiting.push(asker);
+                }
             }
         }
     }
     score.open = (waiting.len() + running.len()) as u32;
-    Replayed { score, finished }
+    for asker in &mut waiting {
+        asker.waited += to - asker.since;
+    }
+    let mut open = Vec::new();
+    for asker in waiting
+        .into_iter()
+        .chain(running.into_iter().map(|one| one.asker))
+    {
+        open.push(StillOpen {
+            due: asker.due,
+            age: to - due[asker.due].at,
+            refused: asker.last.clone(),
+        });
+        waited.push(asker.told());
+    }
+    score.refused = waited.iter().filter(|one| one.refused.is_some()).count() as u32;
+    Replayed {
+        score,
+        finished,
+        waited,
+        open,
+    }
 }
 
 pub fn new_choice<'a>(
     learned: &'a Learned,
     kinds: &'a [Special],
     main_maker: Option<&'a str>,
-) -> impl Fn(&Job, &mut [Seat], Host, f64) -> Option<(usize, usize)> + 'a {
+) -> impl Fn(&Job, &mut [Seat], Host, f64) -> Answer + 'a {
     move |job, seats, host, now| {
         learned.fill(seats, kinds, main_maker, now);
         let job = learned.job(job.clone(), seats);
-        match choose(&job, seats, host, now).decision {
-            Decision::Take { seat, offer, .. } => Some((seat, offer)),
-            _ => None,
-        }
+        let choice = choose(&job, seats, host, now);
+        let wait = match choice.decision {
+            Decision::Take { seat, offer, .. } => return Ok((seat, offer)),
+            Decision::Wait(wait) => Some(wait),
+            Decision::Nobody => None,
+        };
+        let seen = choice.looked.iter().map(|one| (one.seat, one.seen));
+        Err(Refusal {
+            wait,
+            again: ask_again(&job, seats, host, now, &choice),
+            seen: seen.collect(),
+        })
     }
 }
 
@@ -299,12 +425,15 @@ fn account(seat: &Seat) -> PoolAccount {
 
 pub fn old_choice<'a>(
     steps: impl Fn(&str) -> &'a [(&'a str, &'a str)] + 'a,
-) -> impl Fn(&Job, &mut [Seat], Host, f64) -> Option<(usize, usize)> + 'a {
+) -> impl Fn(&Job, &mut [Seat], Host, f64) -> Answer + 'a {
     move |job, seats, host, now| {
         if host.running >= host.most {
-            return None;
+            return Err(Refusal {
+                wait: Some(Wait::Host),
+                ..Refusal::default()
+            });
         }
-        steps(&job.role).iter().find_map(|(tool, model)| {
+        let taken = steps(&job.role).iter().find_map(|(tool, model)| {
             let of = Tool::from_name(tool)?;
             let offers = |seat: &&Seat| {
                 seat.tool == *tool && seat.offers.iter().any(|offer| offer.model == *model)
@@ -327,6 +456,7 @@ pub fn old_choice<'a>(
                 .iter()
                 .position(|offer| offer.model == *model)?;
             Some((seat, offer))
-        })
+        });
+        taken.ok_or_else(Refusal::default)
     }
 }

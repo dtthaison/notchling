@@ -256,6 +256,8 @@ fn the_time_to_try_again_is_when_nothing_else_stands_in_the_way() {
         model: None,
     }];
     let seats = [writer, seat("full", "red", 90.0, 2.0 * DAY)];
+    assert_eq!(waits(&review, &seats), hour, "it may review then");
+    review.written_by[0].model = Some("blue-1".into());
     let days = Some(Wait::Reset(NOW + 2.0 * DAY));
     assert_eq!(waits(&review, &seats), days);
 }
@@ -311,13 +313,18 @@ fn a_tool_without_a_named_model_counts_whole_as_the_writer() {
         }],
         ..job("review")
     };
-    let choice = run(&by("agy"), &[mixed.clone()]);
-    for looked in &choice.looked {
-        assert_eq!(looked.seen, Seen::MayHaveWrittenIt);
-    }
-    assert_eq!(choice.decision, Decision::Nobody);
+    let alone = run(&by("agy"), &[mixed.clone()]);
+    let other_model = Decision::Take {
+        seat: 0,
+        offer: 1,
+        why: Why::NoOtherMaker,
+    };
+    assert_eq!(alone.decision, other_model, "its model of another maker");
     let elsewhere = seat("elsewhere", "claude", 10.0, 3.0 * DAY);
     let seats = [mixed, elsewhere];
+    for looked in &run(&by("agy"), &seats).looked[..2] {
+        assert_eq!(looked.seen, Seen::MayHaveWrittenIt);
+    }
     assert_eq!(who(&by("agy"), &seats), Some("elsewhere"));
     assert_eq!(who(&by("claude"), &seats), Some("mixed"));
 }

@@ -97,10 +97,10 @@ pub const OWN_CHOICE: &str = r#"## Which tool for a job
 
 Don't choose the tool or the account yourself, and keep no order of tools: run `'{binary}' delegate-models --for <role>` right before each job and take the line it prints as it stands: its model, its effort and, where it has them, `--account` and `--urgent`. It knows the room every account has now.
 
-- `--written-by <tool>[:<model>]`: who wrote the code a review is for, so another model reviews it. Give the model when you know it: with the tool alone, every model of that tool counts as the writer.
-- `--urgent`: the job can't wait for the next reset.
+- `--written-by <tool>[:<model>]`: who wrote the code a review is for, so another model reviews it. Give the model when you know it: with the tool alone, every model of that tool counts as the writer and reviews only when no other tool has room in time.
+- `--urgent`: the job can't wait for the next reset, or it has waited until the time from which the text says to ask with it.
 - `--explain`: every candidate and why it was taken or not.
-- No line and exit 1: nothing has room. When the text names a time (`tryAgainAt` with `--json`), ask again then, or do the job yourself.
+- No line and exit 1: nothing has room. When the text names a time (`tryAgainAt` with `--json`), ask again then, with `--urgent` if it says so, or do the job yourself.
 
 "#;
 

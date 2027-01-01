@@ -48,6 +48,7 @@ pub fn why(why: Why, now: f64) -> String {
         Why::Cheaper => words::choice_why_cheaper().to_string(),
         Why::LeastUsed => words::choice_why_least_used().to_string(),
         Why::OtherMaker => words::choice_why_other_maker().to_string(),
+        Why::NoOtherMaker => words::choice_why_no_other_maker().to_string(),
         Why::Marked => words::choice_why_marked().to_string(),
         Why::Known => words::choice_why_known().to_string(),
         Why::SparesMain => words::choice_why_spares_main().to_string(),

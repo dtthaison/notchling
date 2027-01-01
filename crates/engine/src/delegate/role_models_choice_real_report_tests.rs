@@ -12,6 +12,7 @@ pub(super) struct Side {
     work: f64,
     jobs: Vec<usize>,
     seats: Vec<(String, String)>,
+    waits: Vec<String>,
 }
 
 impl Side {
@@ -27,6 +28,7 @@ impl Side {
                     (seat.tool.clone(), seat.key.clone())
                 })
                 .collect(),
+            waits: waits::of(replayed, plans, due),
         }
     }
 
@@ -180,6 +182,8 @@ impl Report<'_> {
                 left.unsaid
             ),
             "both choices: the role picks, tools and accounts of today's settings".to_string(),
+            "a delegated job is never held back: Notchling refuses it and says when to ask again; the replays count a job as refused when its first ask was".to_string(),
+            "a refused job asks again every 10 minutes, with the new choice at the time it was told, and as an urgent one from the time it was told".to_string(),
             format!(
                 "the new choice learns each hour from what had ended by then; days of records before the first day: {:.1}",
                 self.before
@@ -225,7 +229,7 @@ impl Report<'_> {
             ),
             row(
                 "refused before they started",
-                [self.left.refusals.to_string(), none(), none()],
+                count(Some(self.left.refusals), |score| score.refused),
             ),
             row("reviews", count(Some(reviews), |score| score.reviews)),
             row(
@@ -268,6 +272,11 @@ impl Report<'_> {
         let mut lines = self.about();
         lines.push(String::new());
         lines.extend(self.table());
+        for (name, side) in [("old", &self.old), ("new", &self.new)] {
+            lines.push(String::new());
+            lines.push(format!("how long the jobs waited, {name} choice, in hours (the median is of those that waited; an open job counts up to the end)"));
+            lines.extend(side.waits.iter().cloned());
+        }
         lines.push(String::new());
         let jobs = self.asked.iter().map(|one| (one.tool, one.well));
         let jobs: Vec<(Tool, bool)> = jobs.collect();

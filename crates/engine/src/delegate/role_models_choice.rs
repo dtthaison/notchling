@@ -1,6 +1,6 @@
 use super::*;
 use crate::delegate::choice::{
-    self, Decision, Host, Job, Looked, Offer, Seat as Place, Wait, Writer,
+    self, Again, Choice, Decision, Host, Job, Looked, Offer, Seat as Place, Seen, Wait, Why, Writer,
 };
 use crate::words::delegate as words;
 
@@ -154,6 +154,27 @@ fn no_room(role: &str, host: Host, decision: Decision, now: f64) -> String {
     }
 }
 
+fn refusal(
+    role: &str,
+    host: Host,
+    chosen: &Choice,
+    again: Again,
+    now: f64,
+) -> (String, Vec<String>) {
+    let reset = again.at.map(|at| Decision::Wait(Wait::Reset(at)));
+    let error = no_room(role, host, reset.unwrap_or(chosen.decision), now);
+    let Some(from) = again.urgent_from else {
+        return (error, Vec::new());
+    };
+    let by_tool = |one: &Looked| one.seen == Seen::MayHaveWrittenIt;
+    let hint = match chosen.looked.iter().any(by_tool) {
+        true => words::choice_urgent_hint_writer(),
+        false => words::choice_urgent_hint(),
+    };
+    let from = words::choice_urgent_from(&say::clock_at(from, now));
+    (error, vec![hint.to_string(), from])
+}
+
 pub(super) fn find(
     role: &str,
     roles: &Roles,
@@ -196,22 +217,24 @@ pub(super) fn find(
         if turn == 0 {
             rows.clone_from(&chosen.looked);
         }
-        let Decision::Take { seat, offer, why } = chosen.decision else {
+        let taken = match chosen.decision {
+            Decision::Take { why, .. } if turn > 0 && why == Why::NoOtherMaker => None,
+            Decision::Take { seat, offer, why } => Some((seat, offer, why)),
+            _ => None,
+        };
+        let Some((seat, offer, why)) = taken else {
             if turn > 0 {
                 found.notes.push(words::choice_no_second(&role));
                 break;
             }
-            if let Decision::Wait(Wait::Reset(at)) = chosen.decision {
-                until = Some(at);
-            }
-            let error = no_room(&role, host, chosen.decision, now);
+            let again = choice::ask_again(&job, &table.places, host, now, &chosen);
+            until = again.at;
+            let (error, notes) = refusal(&role, host, &chosen, again, now);
             if !chosen.looked.is_empty() {
                 found.room.refuse(error.clone());
             }
             found.error = Some(error);
-            if choice::urgent_helps(&job, &table.places, host, now) {
-                found.notes.push(words::choice_urgent_hint().to_string());
-            }
+            found.notes.extend(notes);
             break;
         };
         let taken = chosen

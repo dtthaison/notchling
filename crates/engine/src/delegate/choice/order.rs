@@ -8,6 +8,7 @@ use std::cmp::Ordering;
 
 pub const USUAL_SESSION: f64 = 10.0;
 pub const USUAL_WEEK: f64 = 2.0;
+pub const MOST_WAIT: f64 = 5.0 * 3_600.0;
 const LEAST_SHARE: f64 = 0.05;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -272,6 +273,38 @@ pub fn urgent_helps(job: &Job, seats: &[Seat], host: Host, now: f64) -> bool {
     !job.urgent && !takes(job) && takes(&urgent)
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Again {
+    pub at: Option<f64>,
+    pub urgent_from: Option<f64>,
+}
+
+pub fn ask_again(job: &Job, seats: &[Seat], host: Host, now: f64, choice: &Choice) -> Again {
+    let reset = match choice.decision {
+        Decision::Wait(Wait::Reset(at)) => Some(at),
+        _ => None,
+    };
+    if !urgent_helps(job, seats, host, now) {
+        return Again {
+            at: reset,
+            urgent_from: None,
+        };
+    }
+    let opens =
+        |one: &&Looked| matches!(one.seen, Seen::KeptBack { .. } | Seen::Busy | Seen::Crowded);
+    let session = |one: &Looked| seats[one.seat].session?.resets_at;
+    let resets = choice.looked.iter().filter(opens).filter_map(session);
+    let last = resets
+        .filter(|at| *at > now)
+        .chain(reset)
+        .fold(now + MOST_WAIT, f64::min);
+    let after_a_job = choice.decision == Decision::Wait(Wait::JobEnds);
+    Again {
+        at: (!after_a_job).then_some(last),
+        urgent_from: Some(last),
+    }
+}
+
 fn at_the_default(seats: &[Seat], looked: &[Looked]) -> Vec<Seat> {
     let plain = plain_usual("").mark;
     let mut seats = seats.to_vec();
@@ -306,7 +339,7 @@ pub fn choose(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
 }
 
 fn weigh(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
-    let mut looked: Vec<Looked> = seats
+    let looked: Vec<Looked> = seats
         .iter()
         .enumerate()
         .flat_map(|(at, seat)| {
@@ -318,6 +351,40 @@ fn weigh(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
         })
         .map(|at| look(job, seats, at, now))
         .collect();
+    let may_have = |one: &Looked| one.seen == Seen::MayHaveWrittenIt;
+    let barred = looked.iter().any(may_have);
+    let choice = decide(job, seats, host, now, looked);
+    if !barred || settled_soon(job, choice.decision, now) {
+        return choice;
+    }
+    let mut named = job.clone();
+    named.written_by.retain(|writer| writer.model.is_some());
+    let looked = choice.looked.into_iter().map(|one| match may_have(&one) {
+        true => look(&named, seats, (one.seat, one.offer), now),
+        false => one,
+    });
+    let mut choice = decide(job, seats, host, now, looked.collect());
+    if let Decision::Take { why, .. } = &mut choice.decision {
+        *why = Why::NoOtherMaker;
+        for one in &mut choice.looked {
+            if matches!(one.seen, Seen::Taken(_)) {
+                one.seen = Seen::Taken(*why);
+            }
+        }
+    }
+    choice
+}
+
+fn settled_soon(job: &Job, decision: Decision, now: f64) -> bool {
+    match decision {
+        Decision::Take { .. } | Decision::Wait(Wait::Host) => true,
+        Decision::Wait(Wait::JobEnds) => !job.urgent,
+        Decision::Wait(Wait::Reset(at)) => !job.urgent && at - now <= MOST_WAIT,
+        Decision::Wait(Wait::Unknown) | Decision::Nobody => false,
+    }
+}
+
+fn decide(job: &Job, seats: &[Seat], host: Host, now: f64, mut looked: Vec<Looked>) -> Choice {
     let queued = |fits: &dyn Fn(&Seen) -> bool| {
         in_order(
             looked

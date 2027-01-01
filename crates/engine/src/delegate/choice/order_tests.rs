@@ -191,7 +191,8 @@ fn the_model_that_wrote_the_code_never_reviews_it_even_when_only_it_is_left() {
         assert_eq!(seen(&choice, 1), Seen::Full(Some(NOW + 2.0 * DAY)));
     }
     let unnamed = run(&review("red", None), &seats);
-    assert_eq!(seen(&unnamed, 0), Seen::MayHaveWrittenIt);
+    let none = Seen::Taken(Why::NoOtherMaker);
+    assert_eq!(seen(&unnamed, 0), none, "only its tool is known");
 }
 
 #[test]

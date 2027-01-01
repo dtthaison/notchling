@@ -3,7 +3,7 @@ mod order;
 pub mod replay;
 mod room;
 
-pub use order::{choose, plain_usual, urgent_helps};
+pub use order::{ask_again, choose, plain_usual, urgent_helps, Again};
 pub use room::Room;
 
 pub const FULL_AT: f64 = super::pool::FULL_AT;
@@ -208,6 +208,7 @@ pub enum Why {
     Cheaper,
     LeastUsed,
     OtherMaker,
+    NoOtherMaker,
     Marked,
     Known,
     SparesMain,
@@ -310,3 +311,11 @@ mod learn_tests;
 #[cfg(test)]
 #[path = "replay_tests.rs"]
 mod replay_tests;
+
+#[cfg(test)]
+#[path = "wait_tests.rs"]
+mod wait_tests;
+
+#[cfg(test)]
+#[path = "other_maker_tests.rs"]
+mod other_maker_tests;

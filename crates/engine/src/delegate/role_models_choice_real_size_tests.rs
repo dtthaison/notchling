@@ -296,7 +296,7 @@ fn a_size_counts_the_very_work_the_replay_spends() {
     };
     let own: Vec<_> = asked.iter().map(|one| one.due.clone()).collect();
     let until = (START, hour(20.0));
-    let first = |_: &Job, _: &mut [Place], _: Host, _: f64| Some((0, 0));
+    let first = |_: &Job, _: &mut [Place], _: Host, _: f64| Ok((0, 0));
     let replayed = replay_all(&[here], &own, until, Worths::Shipped, &first);
     assert_eq!(replayed.score.done, 3);
     let used = plan.week_work - replayed.score.lost;

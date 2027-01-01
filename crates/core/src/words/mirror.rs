@@ -662,6 +662,10 @@ pub mod delegate {
         text("delegate-choice-why-other-maker")
     }
 
+    pub fn choice_why_no_other_maker() -> &'static str {
+        text("delegate-choice-why-no-other-maker")
+    }
+
     pub fn choice_why_marked() -> &'static str {
         text("delegate-choice-why-marked")
     }
@@ -760,6 +764,14 @@ pub mod delegate {
 
     pub fn choice_urgent_hint() -> &'static str {
         text("delegate-choice-urgent-hint")
+    }
+
+    pub fn choice_urgent_hint_writer() -> &'static str {
+        text("delegate-choice-urgent-hint-writer")
+    }
+
+    pub fn choice_urgent_from(when: &str) -> String {
+        say("delegate-choice-urgent-from", &[Arg::Str(when)])
     }
 
     pub fn choice_wait_job(role: &str) -> String {

@@ -18,6 +18,9 @@ delegate-choice-why-least-used = the least used
 # Why a model is picked for a review.
 delegate-choice-why-other-maker = from another provider than the writer
 
+# Why a model of the tool that wrote the code is picked for its review: no other provider has room before the review has waited long enough.
+delegate-choice-why-no-other-maker = no other provider has room in time
+
 # Why a model is picked: the user marked it for this kind of job, and the others only stand in for it.
 delegate-choice-why-marked = marked for this kind of job
 
@@ -92,6 +95,12 @@ delegate-choice-wait-unknown = no room for { $role } now, and it isn't known whe
 
 # Added when no account has room to spare for a job that isn't urgent, but an urgent one could start now. --urgent is typed as it is.
 delegate-choice-urgent-hint = if it can't wait, --urgent lets it use the room kept for other work
+
+# The same for a review that only the tool that wrote the code has room for now. --urgent is typed as it is.
+delegate-choice-urgent-hint-writer = if it can't wait, --urgent lets the tool that wrote the code review it
+
+# Added to the same answer: from this time on the job shouldn't wait any longer. --urgent is typed as it is; { $when } is a time of day, or a weekday and a time.
+delegate-choice-urgent-from = from { $when } on, ask with --urgent
 
 # Said when no account has room for a job until a running job ends. { $role } is a kind of job, like code.
 delegate-choice-wait-job = no room for { $role } now; try again when a running job ends

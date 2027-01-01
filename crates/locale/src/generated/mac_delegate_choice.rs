@@ -39,6 +39,12 @@ pub mod words {
             CHOICE_WHY_OTHER_MAKER.get()
         }
 
+        pub const CHOICE_WHY_NO_OTHER_MAKER: Text = Text(0x46638349);
+
+        pub fn choice_why_no_other_maker() -> &'static str {
+            CHOICE_WHY_NO_OTHER_MAKER.get()
+        }
+
         pub const CHOICE_WHY_MARKED: Text = Text(0x1a171a70);
 
         pub fn choice_why_marked() -> &'static str {
@@ -171,6 +177,16 @@ pub mod words {
             CHOICE_URGENT_HINT.get()
         }
 
+        pub const CHOICE_URGENT_HINT_WRITER: Text = Text(0xe230457a);
+
+        pub fn choice_urgent_hint_writer() -> &'static str {
+            CHOICE_URGENT_HINT_WRITER.get()
+        }
+
+        pub fn choice_urgent_from(when: &str) -> String {
+            crate::format(Text(0x6aaad757), &[Arg::Str(when)])
+        }
+
         pub fn choice_wait_job(role: &str) -> String {
             crate::format(Text(0xacbe605a), &[Arg::Str(role)])
         }
@@ -217,6 +233,7 @@ pub(super) const MODULE: Module = Module {
         ("delegate-choice-why-cheaper", Body::Plain("the lower price per finished job")),
         ("delegate-choice-why-least-used", Body::Plain("the least used")),
         ("delegate-choice-why-other-maker", Body::Plain("from another provider than the writer")),
+        ("delegate-choice-why-no-other-maker", Body::Plain("no other provider has room in time")),
         ("delegate-choice-why-marked", Body::Plain("marked for this kind of job")),
         ("delegate-choice-why-known", Body::Plain("its use is known")),
         ("delegate-choice-why-spares-main", Body::Plain("leaves your main account alone")),
@@ -242,6 +259,8 @@ pub(super) const MODULE: Module = Module {
         ("delegate-choice-wait", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now; try again "), Part::Str(1)])),
         ("delegate-choice-wait-unknown", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now, and it isn't known when there will be")])),
         ("delegate-choice-urgent-hint", Body::Plain("if it can't wait, --urgent lets it use the room kept for other work")),
+        ("delegate-choice-urgent-hint-writer", Body::Plain("if it can't wait, --urgent lets the tool that wrote the code review it")),
+        ("delegate-choice-urgent-from", Body::Parts(&[Part::Lit("from "), Part::Str(0), Part::Lit(" on, ask with --urgent")])),
         ("delegate-choice-wait-job", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now; try again when a running job ends")])),
         ("delegate-choice-wait-mac", Body::Parts(&[Part::Str(0), Part::Lit(" jobs already run on this Mac; try again when one ends")])),
         ("delegate-choice-no-second", Body::Parts(&[Part::Lit("no second model for "), Part::Str(0), Part::Lit(" has room")])),

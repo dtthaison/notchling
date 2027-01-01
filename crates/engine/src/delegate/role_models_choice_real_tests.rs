@@ -21,6 +21,8 @@ mod report;
 mod run;
 #[path = "role_models_choice_real_size_tests.rs"]
 mod size;
+#[path = "role_models_choice_real_waits_tests.rs"]
+mod waits;
 
 use jobs::{asked, Asked, Past, Records, World};
 use plans::{plans_of, resets, Found, Read, Sizes, Spent};
@@ -487,6 +489,10 @@ fn a_replay_says_only_numbers_and_leaves_the_folder_as_it_was() {
     let plans = "accounts: 3, plans: 3";
     for line in ["jobs: 40", "work not known: 10", plans, "account 3 (codex)"] {
         assert!(text.contains(line), "{line} in {text}");
+    }
+    for side in ["old", "new"] {
+        let waits = format!("how long the jobs waited, {side} choice, in hours");
+        assert!(text.contains(&waits), "{waits} in {text}");
     }
     let last = text.lines().last().unwrap();
     let said = ["can be trusted: ", "can't be trusted: "];

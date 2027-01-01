@@ -207,7 +207,7 @@ fn nothing_fits_says_when_to_try_again_and_an_urgent_job_borrows() {
     let rig = rig(seats);
     let (code, v) = ask(&rig, &["--for", "code"]);
     assert_eq!(code, 1, "{v}");
-    assert_eq!(v["tryAgainAt"], json!(NOW + DAY));
+    assert_eq!(v["tryAgainAt"], json!(NOW + 3.0 * 3_600.0), "{v}");
     assert!(v["error"].as_str().unwrap().contains("try again"), "{v}");
     let (code, v) = ask(&rig, &["--for", "code", "--urgent"]);
     assert_eq!(code, 0, "{v}");

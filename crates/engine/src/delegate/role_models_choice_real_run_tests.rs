@@ -9,7 +9,9 @@ use crate::cost::account_log::{self, account_at, Entry};
 use crate::cost::ledger::{self, Call, Ledger, TOOL_ANTIGRAVITY, TOOL_CLAUDE, TOOL_CODEX};
 use crate::cost::prices;
 use crate::delegate::choice::learn::LOOK_BACK;
-use crate::delegate::choice::replay::{new_choice, old_choice, replay_all, Chooser, Due, Worths};
+use crate::delegate::choice::replay::{
+    new_choice, old_choice, replay_all, Answer, Chooser, Due, Refusal, Worths,
+};
 use crate::delegate::pool::PoolUse;
 use crate::delegate::{claude_account, record_cache, test_support};
 use crate::settings::keys::{
@@ -413,7 +415,7 @@ fn learning<'a>(
     past: &'a Past<'a>,
     kinds: &'a [Special],
     main_maker: Option<&'a str>,
-) -> impl Fn(&Job, &mut [Place], Host, f64) -> Option<(usize, usize)> + 'a {
+) -> impl Fn(&Job, &mut [Place], Host, f64) -> Answer + 'a {
     let kept: RefCell<Option<(f64, Learned)>> = RefCell::new(None);
     move |job, seats, host, now| {
         let cutoff = (now / HOUR).floor() * HOUR;
@@ -421,7 +423,7 @@ fn learning<'a>(
         if kept.as_ref().is_none_or(|(at, _)| *at != cutoff) {
             *kept = Some((cutoff, learn(&past.before(cutoff), cutoff)));
         }
-        let (_, learned) = kept.as_ref()?;
+        let (_, learned) = kept.as_ref().ok_or_else(Refusal::default)?;
         let taken = new_choice(learned, kinds, main_maker)(job, seats, host, now);
         taken
     }
