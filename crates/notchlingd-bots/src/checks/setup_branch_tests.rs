@@ -124,6 +124,10 @@ impl Set {
         self.plan.fail.lock().unwrap().push(id.to_string());
     }
 
+    pub(super) fn plan_does_all(&self, id: &str) {
+        self.plan.both.lock().unwrap().push(id.to_string());
+    }
+
     pub(super) fn plan_works(&self) {
         self.plan.fail.lock().unwrap().clear();
     }
@@ -460,6 +464,7 @@ fn the_notice_names_the_one_branch_once_without_any_remote() {
     let notice = s.notice();
     let line = t::inbox::checks_setup_branch(&s.branch(second));
     assert!(notice.lines().any(|l| l == line), "{notice}");
+    assert_eq!(notice.matches(&s.branch(second)).count(), 1, "{notice}");
     assert!(!notice.contains(&s.branch(first)), "{notice}");
     assert_eq!(
         notice

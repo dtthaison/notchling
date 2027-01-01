@@ -1,6 +1,7 @@
 use super::setup_branch_tests::{builder, fill, job_in, set, subject, Set, FMT, PIN, POLICY};
 use super::setup_commit_tests::{editor, folder_of, trees};
 use super::setup_parts_review_tests::Pool;
+use super::setup_queue::FILE;
 use super::setup_queue_tests::{git, row};
 use super::setup_room_tests::{linked_in, sweep, waiting};
 use crate::checks_mistakes_build::Picker;
@@ -10,7 +11,7 @@ use crate::cluster_dispatch_delegate::DelegateRunner;
 use crate::consent_testkit::{agent_caller, app_caller};
 use crate::op_group::OpGroup;
 use notchling_engine::inbox::ActionId;
-use notchling_local_api::ops;
+use notchling_local_api::{ops, ErrorCode};
 use notchling_locale as t;
 use notchling_work::checks::upgrades::{job, JobState, Jobs, Row};
 use serde_json::{json, Value};
@@ -236,9 +237,23 @@ fn a_retry_the_queue_cannot_take_is_refused_in_plain_words() {
     }
     let before = row(&s.r, &failed);
     let refused = s.answer(&failed, "start").unwrap_err();
-    assert_eq!(refused.message, t::settings::checks_upgrades_behind());
+    let gone = "that waiting job's consent card was not found";
+    let said = t::settings::checks_upgrades_cannot_wait(gone);
+    assert_eq!(
+        (refused.code, refused.message),
+        (ErrorCode::BadRequest, said)
+    );
     assert_eq!(row(&s.r, &failed), before);
     assert!(queued(&s, &failed).is_empty());
+    let file = s.r.data.join(FILE);
+    std::fs::write(&file, "damaged").unwrap();
+    let spec = job(&failed).unwrap();
+    let unread = s.ops.wait_behind(&s.r.path(), spec, None, (&s.id, None));
+    let unread = unread.expect_err("the queue cannot be read");
+    assert_eq!(unread.code, ErrorCode::Internal);
+    assert!(unread.message.contains("does not parse"), "{unread:?}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "damaged");
+    std::fs::write(&file, "[]").unwrap();
     running.ends(&s);
 }
 

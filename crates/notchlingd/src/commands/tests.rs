@@ -136,6 +136,7 @@ fn every_via_names_an_op_an_agent_can_call() {
         "folder.trust",
         "cluster.follow",
         "cluster.return",
+        "checks.lessons.set",
         "checks.mistakes.answer",
         "bots.media.put",
         "shell.stop",

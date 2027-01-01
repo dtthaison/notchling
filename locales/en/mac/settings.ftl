@@ -2085,6 +2085,30 @@ settings-checks-evals-bad = This eval.json has a mistake. Run notchling checks e
 
 # An eval run that didn't start for another reason. The command shows why.
 settings-checks-evals-not-started = The eval didn't start. Run notchling checks eval { $eval } to see why.
+# Lessons are good practices that fit a project, each of them on, offered or off; notchling checks lessons lists them. Shown when no lesson fits the project.
+settings-checks-lessons-none = No lesson fits this project.
+
+# A lesson's state, the first word of its line: the project's files have it, a setup can add it, the user turned it off, or Notchling couldn't tell from the files.
+settings-checks-lessons-on = On
+settings-checks-lessons-offered = Offered
+settings-checks-lessons-off = Off
+settings-checks-lessons-unknown = Can't tell
+
+# At the end of the line of a lesson that is off. $reason is the user's own words.
+settings-checks-lessons-off-because = You said: { $reason }
+
+# At the end of the line of a lesson that changed since the user turned it off and is offered again, and on the setup card's line for it. $reason is the user's own words then.
+settings-checks-lessons-was-off = You turned this off: { $reason }
+
+# Why a lesson can't be started or changed; shown by the command and returned to agents. $title is the lesson's title, $reason the user's own words, $lesson an id like rust.rustfmt.
+settings-checks-lessons-refused = { $title } is off for this project. Turn it on first. You said: { $reason }
+settings-checks-lessons-has-it = The project's files already have { $title }, so there is nothing to turn off.
+settings-checks-lessons-needs-reason = Say in one line why you turn it off.
+settings-checks-lessons-no-id = No lesson { $lesson }.
+
+# Above the lessons when the project's committed files couldn't be read. $why is the error.
+settings-checks-lessons-unread = Notchling can't tell which lessons are on. { $why }
+
 # Heading of the upgrade jobs on the Checks page: ready-made jobs that fill a gap in the scorecard.
 settings-checks-upgrades-title = Upgrades
 
@@ -2139,13 +2163,15 @@ settings-checks-upgrades-in-setup = An earlier job of this setup already added t
 settings-checks-upgrades-gone = The earlier branch { $branch } is gone, merged or no longer fits the main branch, so this job started from the main branch.
 # Why a job of a setup was not started: the jobs of one setup build on each other, so only one runs at a time.
 settings-checks-upgrades-behind = Another job of this setup still runs, or its commit isn't read yet. Start this one when that has ended.
+# The same when the job couldn't be put in line behind the running one either. $why is the error.
+settings-checks-upgrades-cannot-wait = Another job of this setup still runs, and this one can't wait for it: { $why }
 # Why a job of a setup is not ready: it was built on earlier jobs, and what they did is not in its commit. $jobs names those jobs, separated by commas.
 settings-checks-upgrades-lost = The work of { $jobs } is missing from this job's commit, so this job isn't ready.
 # Why a job is not ready: its branch no longer holds the commit it began with. $commit is the start of that commit's id, like 1a2b3c4.
 settings-checks-upgrades-off-base = The commit this job started from, { $commit }, is missing from its branch, so this job isn't ready.
 # The same, when that commit holds the work of earlier jobs of the setup. $jobs names those jobs, separated by commas.
 settings-checks-upgrades-off-base-held = The commit this job started from, { $commit }, with the work of { $jobs }, is missing from its branch, so this job isn't ready.
-# Shown beside a ready job, on its pull request card and in the pull request, when its branch was built on a job that was ready then and isn't now. $jobs names those jobs, separated by commas.
+# Shown beside a ready job, on its pull request card and in the pull request, when its branch was built on a job that was ready then and isn't now. $branch is the ready job's branch, like agent/checks-rust-rustfmt. $jobs names those jobs, separated by commas.
 settings-checks-upgrades-also-holds = { $branch } also holds work that is no longer ready: { $jobs }.
 # Why Open Pull Request was refused: one pull request holds all jobs of a setup.
 settings-checks-upgrades-setup-busy = Jobs of this setup still run or wait. Open the pull request when all of them have ended.
@@ -2307,6 +2333,9 @@ settings-checks-item-build-entry = One Build Entry
 
 # Name of a check item: a file agents read first, like AGENTS.md or CLAUDE.md.
 settings-checks-item-agent-index = Agent Index
+
+# Name of a check item: a limit on how long a test run may take, so a hung test ends.
+settings-checks-item-test-time-limit = Test Time Limit
 
 # Name of a check item: a document that says where each feature's code and tests are.
 settings-checks-item-feature-map = Feature Map

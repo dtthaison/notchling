@@ -11,6 +11,7 @@ use notchling_locale as t;
 use notchling_work::checks::config::sha256_hex;
 use notchling_work::checks::item_title;
 use notchling_work::checks::ledger::{BuildState, Builder};
+use notchling_work::checks::lessons::Offs;
 use notchling_work::checks::model::Scorecard;
 use notchling_work::checks::repo::repo_of;
 use notchling_work::checks::reviewer::overlay;
@@ -39,6 +40,7 @@ pub const BRIEFS: &str = "checks/upgrade-briefs";
 pub struct Upgrades {
     pub(crate) jobs: Option<Arc<Jobs>>,
     pub(crate) setup_queue: Option<Arc<SetupQueue>>,
+    pub(crate) offs: Option<Offs>,
     pub(crate) data_dir: Option<PathBuf>,
     pub(crate) asks: std::sync::OnceLock<Weak<crate::checks_asks::ChecksAsks>>,
     pub(crate) consent: std::sync::OnceLock<Weak<crate::consent_ops::ConsentOps>>,
@@ -52,6 +54,7 @@ impl Upgrades {
         Upgrades {
             jobs: data_dir.map(|d| Arc::new(Jobs::new(d))),
             setup_queue: data_dir.map(|d| Arc::new(SetupQueue::new(d))),
+            offs: data_dir.map(Offs::new),
             data_dir: data_dir.map(Path::to_path_buf),
             asks: std::sync::OnceLock::new(),
             consent: std::sync::OnceLock::new(),
@@ -425,8 +428,11 @@ impl ChecksOps {
         let project = root.display().to_string();
         let _ = store.expire_asked((self.clock)());
         let card = self.base_card(&root).map_err(ApiError::internal)?;
+        let offs = self.lesson_offs(&project).map_err(ApiError::internal)?;
+        let is_off = |job: &&Job| offs.iter().any(|o| o.lesson == job.id && o.holds(job));
         let fit: Vec<Value> = fitting(&card)
             .into_iter()
+            .filter(|job| !is_off(job))
             .map(|job| {
                 let mut out = job_json(job);
                 out["itemState"] = json!(item_state(job, &card));
@@ -457,6 +463,9 @@ impl ChecksOps {
             return Err(ApiError::bad_request(t::settings::checks_upgrades_no_fit(
                 &job.id,
             )));
+        }
+        if let Some(off) = self.lesson_refusal(&root, job) {
+            return Err(off);
         }
         let now = (self.clock)();
         let _ = store.expire_asked(now);
@@ -569,7 +578,7 @@ impl ChecksOps {
         declined.map_err(|error| for_card(error, words))
     }
 
-    fn left_queue(&self, root: &str, job: &str) -> bool {
+    pub(crate) fn left_queue(&self, root: &str, job: &str) -> bool {
         self.upgrades
             .setup_queue
             .as_ref()
@@ -636,6 +645,9 @@ impl ChecksOps {
         let previous = rows.iter().find(|row| row.job == job.id).cloned();
         if let Some(previous) = &previous {
             startable(previous).map_err(|e| NoStart::Never(ApiError::bad_request(e)))?;
+        }
+        if let Some(off) = self.lesson_refusal(root, job) {
+            return Err(NoStart::Never(off));
         }
         let setup = match queued {
             Some(queued) => Some(queued.consent_id.clone()),
@@ -755,7 +767,7 @@ impl ChecksOps {
         let marks = judge::marks(&folder);
         let put_off = |row: &Row| {
             let since = previous.as_ref() != Some(row);
-            row.state == JobState::Declined && since
+            (row.state == JobState::Declined && since) || self.lesson_refusal(root, job).is_some()
         };
         let row = store
             .start_with(root, job, before, now, put_off, |row| {
@@ -783,7 +795,10 @@ impl ChecksOps {
                 (left, NotStarted::Store(why)) => {
                     later(why, left).worded(t::inbox::refused_not_saved())
                 }
-                (_, NotStarted::Refused(why)) => NoStart::Never(ApiError::bad_request(why)),
+                (_, NotStarted::Refused(why)) => {
+                    let off = self.lesson_refusal(root, job);
+                    NoStart::Never(off.unwrap_or_else(|| ApiError::bad_request(why)))
+                }
             })?;
         let mut args = delegate_args_for(&pick, &folder, &saved, judge::reason_for(job));
         args.push("--json".to_string());

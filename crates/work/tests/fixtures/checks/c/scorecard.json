@@ -260,6 +260,12 @@
           "packagesOf": 1
         },
         {
+          "item": "test-time-limit",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
           "item": "contract",
           "core": false,
           "state": "missing",

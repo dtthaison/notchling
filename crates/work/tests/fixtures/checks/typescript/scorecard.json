@@ -126,7 +126,7 @@
         {
           "item": "file-size-limit",
           "core": false,
-          "state": "present",
+          "state": "partial",
           "evidence": [
             {
               "file": "eslint.config.js",
@@ -287,6 +287,12 @@
           "item": "sanitizers",
           "core": false,
           "state": "n.a.",
+          "evidence": []
+        },
+        {
+          "item": "test-time-limit",
+          "core": false,
+          "state": "missing",
           "evidence": []
         },
         {

@@ -389,6 +389,12 @@ pub mod words {
             CHECKS_SETUP_JOB_WHY_DEPENDENCY_POLICY.get()
         }
 
+        pub const CHECKS_SETUP_JOB_WHY_FILE_SIZE_LIMIT: Text = Text(0x6ed758fb);
+
+        pub fn checks_setup_job_why_file_size_limit() -> &'static str {
+            CHECKS_SETUP_JOB_WHY_FILE_SIZE_LIMIT.get()
+        }
+
         pub const CHECKS_SETUP_JOB_WHY_FORMAT: Text = Text(0x2e723110);
 
         pub fn checks_setup_job_why_format() -> &'static str {
@@ -471,6 +477,12 @@ pub mod words {
 
         pub fn checks_setup_job_why_strict_concurrency() -> &'static str {
             CHECKS_SETUP_JOB_WHY_STRICT_CONCURRENCY.get()
+        }
+
+        pub const CHECKS_SETUP_JOB_WHY_TEST_TIME_LIMIT: Text = Text(0xd1dc03e1);
+
+        pub fn checks_setup_job_why_test_time_limit() -> &'static str {
+            CHECKS_SETUP_JOB_WHY_TEST_TIME_LIMIT.get()
         }
 
         pub const CHECKS_SETUP_JOB_WHY_TOOLCHAIN_PIN: Text = Text(0x25fc351c);
@@ -572,6 +584,7 @@ pub(super) const MODULE: Module = Module {
         ("consent-checks-setup-job-why-ci-gate", Body::Plain("Runs the full check set on pull requests.")),
         ("consent-checks-setup-job-why-dead-code", Body::Plain("It misleads agents.")),
         ("consent-checks-setup-job-why-dependency-policy", Body::Plain("Flags risky packages and licenses.")),
+        ("consent-checks-setup-job-why-file-size-limit", Body::Plain("Keeps files small enough to read; big ones only shrink.")),
         ("consent-checks-setup-job-why-format", Body::Plain("Keeps diffs clean and consistent.")),
         ("consent-checks-setup-job-why-fuzz", Body::Plain("Finds crashes on unexpected inputs.")),
         ("consent-checks-setup-job-why-golden", Body::Plain("Catches unintended output changes.")),
@@ -586,6 +599,7 @@ pub(super) const MODULE: Module = Module {
         ("consent-checks-setup-job-why-rules-evaluated", Body::Plain("Checks whether an agent rule holds.")),
         ("consent-checks-setup-job-why-sanitizers", Body::Plain("Catches memory bugs in C and C++.")),
         ("consent-checks-setup-job-why-strict-concurrency", Body::Plain("Checks Swift data races at compile time.")),
+        ("consent-checks-setup-job-why-test-time-limit", Body::Plain("Ends a hung test instead of waiting on it.")),
         ("consent-checks-setup-job-why-toolchain-pin", Body::Plain("Pins the compiler version CI expects.")),
         ("consent-checks-setup-job-why-types", Body::Plain("Catches type mistakes earlier.")),
         ("consent-checks-setup-job-title-dead-code", Body::Plain("Find unused code")),

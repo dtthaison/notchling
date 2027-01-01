@@ -398,3 +398,31 @@ fn put_off_work_lands_with_the_later_pull_that_holds_it() {
         .iter()
         .all(|(_, state)| *state == JobState::Landed));
 }
+
+#[test]
+fn work_that_lands_with_another_pull_links_to_that_one() {
+    for link in [Some("pull/78"), None] {
+        let mut later = row(POLICY, "filled", 2, &[FMT]);
+        later.builder.as_mut().unwrap().pull = Some(78);
+        later.pull_url = link.map(str::to_string);
+        let same = on_pull(PIN, "filled", 78);
+        let rows = match link {
+            Some(_) => vec![on_pull(FMT, "filled", 77), later],
+            None => vec![
+                on_pull(FMT, "filled", 77),
+                later,
+                on_pull("a", "filled", 79),
+            ],
+        };
+        let kept = store("landed-link", &rows);
+        kept.landed(&|_| true, &[(78, "elsewhere".to_string())], 10)
+            .unwrap();
+        let first = kept.get(P, FMT).unwrap();
+        assert_eq!(first.pull(), Some(78));
+        assert_eq!(first.pull_url.as_deref(), link, "never the link of 77");
+        let kept = store("landed-own-link", std::slice::from_ref(&same));
+        kept.landed(&|_| true, &[(78, "elsewhere".to_string())], 10)
+            .unwrap();
+        assert_eq!(kept.get(P, PIN).unwrap().pull_url, same.pull_url);
+    }
+}

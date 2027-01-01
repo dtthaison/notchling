@@ -10,6 +10,10 @@
 reason = "keep"
 why = "a file given as the owner is the owner's trusted input; from an agent it would be outside data wearing the owner's trust"
 
+[ops."checks.lessons.set"]
+reason = "keep"
+why = "turning a lesson off or on again is the user's own say on what a setup may offer, like Never of checks.mistakes.answer; an agent reads the list with checks.lessons.list"
+
 [ops."checks.mistakes.answer"]
 reason = "keep"
 why = "the answer to the Make it a check? card is the user's; an agent raises the card with checks.mistakes.propose"

@@ -37,8 +37,14 @@ pub struct Job {
     pub stack: String,
     pub item: String,
     pub size: String,
+    #[serde(default = "first_rev")]
+    pub rev: u32,
     pub brief: String,
     pub accept: Vec<String>,
+}
+
+pub fn first_rev() -> u32 {
+    1
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,6 +114,9 @@ pub fn validate(catalogue: &Catalogue) -> Vec<String> {
                 "{id}: no detector finds {} for {}",
                 job.item, job.stack
             ));
+        }
+        if job.rev == 0 {
+            errors.push(format!("{id}: rev starts at 1"));
         }
         if !SIZES.contains(&job.size.as_str()) {
             errors.push(format!("{id}: size {} is not S, M or L", job.size));
@@ -849,6 +858,10 @@ impl Jobs {
                 held.map(move |held| (row.project.clone(), held, number))
             })
             .collect();
+        let links: Vec<(String, u64, String)> = rows
+            .values()
+            .filter_map(|row| Some((row.project.clone(), row.pull()?, row.pull_url.clone()?)))
+            .collect();
         for row in rows.values_mut().filter(|row| waits(row)) {
             let on_it = || {
                 let on = |(project, held, _): &&(String, Held, u64)| {
@@ -859,6 +872,12 @@ impl Jobs {
             let Some(number) = merged(row).or_else(on_it) else {
                 continue;
             };
+            if row.pull().is_some_and(|old| old != number) {
+                let its = |(project, n, _): &&(String, u64, String)| {
+                    *project == row.project && *n == number
+                };
+                row.pull_url = links.iter().find(its).map(|(_, _, link)| link.clone());
+            }
             if let Some(builder) = row.builder.as_mut() {
                 builder.pull = Some(number);
             }

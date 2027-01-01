@@ -424,7 +424,12 @@ fn no_fitting_jobs_offers_checks_only_and_nothing_when_all_done() {
             ("docs/rules.md", "rules\n"),
             (
                 ".github/workflows/ci.yml",
-                "on: pull_request\njobs:\n  t:\n    steps:\n      - run: npm ci\n",
+                "on: pull_request\njobs:\n  t:\n    timeout-minutes: 5\n    steps:\n      - run: npm ci\n      - run: npm test\n",
+            ),
+            ("tools/size-baseline.json", "{\"note\": \"may only shrink\"}\n"),
+            (
+                "tools/size.py",
+                "LIST = 'tools/size-baseline.json'\nMAX_LINES = 1000\n",
             ),
             (".notchling/evals/a/eval.json", "{}\n"),
             (

@@ -138,6 +138,12 @@
       "accept": ["the rules file is in the folder"] },
     { "id": "agents.rules-evaluated", "stack": "any", "item": "rules-evaluated", "size": "M",
       "brief": "Add an eval under .notchling/evals/ for {project}'s most important rule: a task, a check that grades it, and the rule under test.",
-      "accept": ["the eval folder is there", "its grading is deterministic"] }
+      "accept": ["the eval folder is there", "its grading is deterministic"] },
+    { "id": "files.size-limit", "stack": "any", "item": "file-size-limit", "size": "M",
+      "brief": "Add a limit on the lines of a source file to {project} (1,000 is a good start), with a check that fails in CI when a file goes over it. Put today's files over the limit, with their line counts, in a list named like file-size-baseline.json that says it may only shrink: the check fails when a listed file grows, when another file goes over, and when a count is higher than it needs to be. Leave out generated files. Don't split files now.",
+      "accept": ["a file over the limit that isn't on the list fails the check", "a listed file that grows fails it", "CI runs the check on pull requests"] },
+    { "id": "tests.time-limit", "stack": "any", "item": "test-time-limit", "size": "S",
+      "brief": "Give every test run in {project} a time limit, so a hung test ends instead of blocking: a limit on each CI job that runs tests (timeout-minutes on GitHub), and the test runner's own limit per test where it has one (nextest slow-timeout, pytest-timeout, jest testTimeout, go test -timeout). Set each to about three times today's slowest run.",
+      "accept": ["every CI job that runs tests has a time limit", "the full set passes within the limits"] }
   ]
 }

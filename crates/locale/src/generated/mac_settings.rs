@@ -4073,6 +4073,66 @@ pub mod words {
             crate::format(Text(0x580c714c), &[Arg::Str(eval)])
         }
 
+        pub const CHECKS_LESSONS_NONE: Text = Text(0x2e770a3b);
+
+        pub fn checks_lessons_none() -> &'static str {
+            CHECKS_LESSONS_NONE.get()
+        }
+
+        pub const CHECKS_LESSONS_ON: Text = Text(0xc48af130);
+
+        pub fn checks_lessons_on() -> &'static str {
+            CHECKS_LESSONS_ON.get()
+        }
+
+        pub const CHECKS_LESSONS_OFFERED: Text = Text(0x772b0704);
+
+        pub fn checks_lessons_offered() -> &'static str {
+            CHECKS_LESSONS_OFFERED.get()
+        }
+
+        pub const CHECKS_LESSONS_OFF: Text = Text(0xaccd58ea);
+
+        pub fn checks_lessons_off() -> &'static str {
+            CHECKS_LESSONS_OFF.get()
+        }
+
+        pub const CHECKS_LESSONS_UNKNOWN: Text = Text(0xe87fa999);
+
+        pub fn checks_lessons_unknown() -> &'static str {
+            CHECKS_LESSONS_UNKNOWN.get()
+        }
+
+        pub fn checks_lessons_off_because(reason: &str) -> String {
+            crate::format(Text(0x05d701db), &[Arg::Str(reason)])
+        }
+
+        pub fn checks_lessons_was_off(reason: &str) -> String {
+            crate::format(Text(0xf81cb052), &[Arg::Str(reason)])
+        }
+
+        pub fn checks_lessons_refused(title: &str, reason: &str) -> String {
+            crate::format(Text(0x83f0a0c3), &[Arg::Str(title), Arg::Str(reason)])
+        }
+
+        pub fn checks_lessons_has_it(title: &str) -> String {
+            crate::format(Text(0x0ef6b5f7), &[Arg::Str(title)])
+        }
+
+        pub const CHECKS_LESSONS_NEEDS_REASON: Text = Text(0xb1134d29);
+
+        pub fn checks_lessons_needs_reason() -> &'static str {
+            CHECKS_LESSONS_NEEDS_REASON.get()
+        }
+
+        pub fn checks_lessons_no_id(lesson: &str) -> String {
+            crate::format(Text(0xeede3230), &[Arg::Str(lesson)])
+        }
+
+        pub fn checks_lessons_unread(why: &str) -> String {
+            crate::format(Text(0x962711c2), &[Arg::Str(why)])
+        }
+
         pub const CHECKS_UPGRADES_TITLE: Text = Text(0x9d1694d7);
 
         pub fn checks_upgrades_title() -> &'static str {
@@ -4259,6 +4319,10 @@ pub mod words {
 
         pub fn checks_upgrades_behind() -> &'static str {
             CHECKS_UPGRADES_BEHIND.get()
+        }
+
+        pub fn checks_upgrades_cannot_wait(why: &str) -> String {
+            crate::format(Text(0x3b111892), &[Arg::Str(why)])
         }
 
         pub fn checks_upgrades_lost(jobs: &str) -> String {
@@ -4611,6 +4675,12 @@ pub mod words {
 
         pub fn checks_item_agent_index() -> &'static str {
             CHECKS_ITEM_AGENT_INDEX.get()
+        }
+
+        pub const CHECKS_ITEM_TEST_TIME_LIMIT: Text = Text(0x495a06c7);
+
+        pub fn checks_item_test_time_limit() -> &'static str {
+            CHECKS_ITEM_TEST_TIME_LIMIT.get()
         }
 
         pub const CHECKS_ITEM_FEATURE_MAP: Text = Text(0xccfaa7e6);
@@ -5802,6 +5872,18 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-evals-already-ended", Body::Parts(&[Part::Lit("Already ended ("), Part::Str(0), Part::Lit(").")])),
         ("settings-checks-evals-bad", Body::Plain("This eval.json has a mistake. Run notchling checks evals to see it.")),
         ("settings-checks-evals-not-started", Body::Parts(&[Part::Lit("The eval didn't start. Run notchling checks eval "), Part::Str(0), Part::Lit(" to see why.")])),
+        ("settings-checks-lessons-none", Body::Plain("No lesson fits this project.")),
+        ("settings-checks-lessons-on", Body::Plain("On")),
+        ("settings-checks-lessons-offered", Body::Plain("Offered")),
+        ("settings-checks-lessons-off", Body::Plain("Off")),
+        ("settings-checks-lessons-unknown", Body::Plain("Can't tell")),
+        ("settings-checks-lessons-off-because", Body::Parts(&[Part::Lit("You said: "), Part::Str(0)])),
+        ("settings-checks-lessons-was-off", Body::Parts(&[Part::Lit("You turned this off: "), Part::Str(0)])),
+        ("settings-checks-lessons-refused", Body::Parts(&[Part::Str(0), Part::Lit(" is off for this project. Turn it on first. You said: "), Part::Str(1)])),
+        ("settings-checks-lessons-has-it", Body::Parts(&[Part::Lit("The project's files already have "), Part::Str(0), Part::Lit(", so there is nothing to turn off.")])),
+        ("settings-checks-lessons-needs-reason", Body::Plain("Say in one line why you turn it off.")),
+        ("settings-checks-lessons-no-id", Body::Parts(&[Part::Lit("No lesson "), Part::Str(0), Part::Lit(".")])),
+        ("settings-checks-lessons-unread", Body::Parts(&[Part::Lit("Notchling can't tell which lessons are on. "), Part::Str(0)])),
         ("settings-checks-upgrades-title", Body::Plain("Upgrades")),
         ("settings-checks-upgrades-intro", Body::Plain("Jobs that fill a gap in the scorecard. A builder makes the change on its own branch; it is done only when the scan shows the item present.")),
         ("settings-checks-upgrades-none", Body::Plain("No upgrade fits this project.")),
@@ -5836,6 +5918,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-in-setup", Body::Parts(&[Part::Lit("An earlier job of this setup already added this: "), Part::Str(0), Part::Lit(".")])),
         ("settings-checks-upgrades-gone", Body::Parts(&[Part::Lit("The earlier branch "), Part::Str(0), Part::Lit(" is gone, merged or no longer fits the main branch, so this job started from the main branch.")])),
         ("settings-checks-upgrades-behind", Body::Plain("Another job of this setup still runs, or its commit isn't read yet. Start this one when that has ended.")),
+        ("settings-checks-upgrades-cannot-wait", Body::Parts(&[Part::Lit("Another job of this setup still runs, and this one can't wait for it: "), Part::Str(0)])),
         ("settings-checks-upgrades-lost", Body::Parts(&[Part::Lit("The work of "), Part::Str(0), Part::Lit(" is missing from this job's commit, so this job isn't ready.")])),
         ("settings-checks-upgrades-off-base", Body::Parts(&[Part::Lit("The commit this job started from, "), Part::Str(0), Part::Lit(", is missing from its branch, so this job isn't ready.")])),
         ("settings-checks-upgrades-off-base-held", Body::Parts(&[Part::Lit("The commit this job started from, "), Part::Str(0), Part::Lit(", with the work of "), Part::Str(1), Part::Lit(", is missing from its branch, so this job isn't ready.")])),
@@ -5904,6 +5987,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-layer-l7", Body::Plain("Agent Judgment")),
         ("settings-checks-item-build-entry", Body::Plain("One Build Entry")),
         ("settings-checks-item-agent-index", Body::Plain("Agent Index")),
+        ("settings-checks-item-test-time-limit", Body::Plain("Test Time Limit")),
         ("settings-checks-item-feature-map", Body::Plain("Feature Map")),
         ("settings-checks-item-file-size-limit", Body::Plain("File Size Limit")),
         ("settings-checks-item-format", Body::Plain("Format")),

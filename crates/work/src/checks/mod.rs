@@ -18,6 +18,8 @@ pub mod gate;
 pub use notchling_engine::checks::gate_limits;
 pub mod last_runs;
 pub mod ledger;
+pub mod lessons;
+pub mod limits;
 pub use notchling_engine::checks::model;
 pub mod nightly;
 pub mod packages;
@@ -278,6 +280,10 @@ pub fn layer_state(items: &[ItemCard]) -> LayerState {
         LayerState::None
     }
 }
+
+#[cfg(test)]
+#[path = "limits_tests.rs"]
+mod limits_tests;
 
 #[cfg(test)]
 #[path = "checks_tests.rs"]

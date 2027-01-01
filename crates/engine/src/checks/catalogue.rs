@@ -12,6 +12,8 @@ pub enum Src {
     Locked(&'static str, &'static str),
     Language,
     Features,
+    Ratchet,
+    TestLimit { every: bool },
     Later,
 }
 
@@ -161,6 +163,15 @@ const FEATURES: Rule = Rule {
     skip_tests: false,
 };
 
+const fn whole(src: Src) -> Rule {
+    Rule {
+        stack: None,
+        src,
+        full: true,
+        skip_tests: false,
+    }
+}
+
 const LATER: Rule = Rule {
     stack: None,
     src: Src::Later,
@@ -222,11 +233,15 @@ pub const CATALOGUE: &[ItemDef] = &[
         "file-size-limit",
         Layer::Shape,
         false,
-        &[text(
-            ANY,
-            "clippy.toml|.clippy.toml|Cargo.toml|eslint.config.*|.eslintrc*|.swiftlint.yml|pyproject.toml|.pylintrc|.golangci.yml|.golangci.yaml|analysis_options.yaml",
-            &["too_many_lines", "too-many-lines", "max-lines", "file_length", "max-module-lines"],
-        )],
+        &[
+            whole(Src::Ratchet),
+            text(
+                ANY,
+                "clippy.toml|.clippy.toml|Cargo.toml|eslint.config.*|.eslintrc*|.swiftlint.yml|pyproject.toml|.pylintrc|.golangci.yml|.golangci.yaml|analysis_options.yaml",
+                &["too_many_lines", "too-many-lines", "max-lines", "file_length", "max-module-lines"],
+            )
+            .half(),
+        ],
     ),
     item(
         "format",
@@ -487,6 +502,15 @@ pub const CATALOGUE: &[ItemDef] = &[
                     "b_sanitize=thread",
                 ],
             ),
+        ],
+    ),
+    repo(
+        "test-time-limit",
+        Layer::Tests,
+        false,
+        &[
+            whole(Src::TestLimit { every: true }),
+            whole(Src::TestLimit { every: false }).half(),
         ],
     ),
     repo(

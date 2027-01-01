@@ -5,6 +5,7 @@ pub use super::build_files::uncommented;
 use super::build_files::{is_build_file, test_declaration};
 use super::catalogue::{ItemDef, Rule, Src, C_BUILD};
 use super::files::{Files, MAX_READ};
+use super::limits;
 use super::model::{Evidence, ItemState, Stack, EVIDENCE_TEXT_MAX};
 use super::packages::{base, c_own, folders_above, parent, vendored, Package};
 
@@ -254,6 +255,8 @@ fn hit(rule: &Rule, scope: &Scope, files: &dyn Files) -> Option<Evidence> {
             line: None,
             text: None,
         }),
+        Src::Ratchet => limits::ratchet(scope, files),
+        Src::TestLimit { every } => limits::test_limit(scope, files, every),
         Src::Later => None,
     }
 }

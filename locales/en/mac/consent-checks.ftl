@@ -167,6 +167,7 @@ consent-checks-setup-job-why-agent-index = Gives agents a short map of the proje
 consent-checks-setup-job-why-ci-gate = Runs the full check set on pull requests.
 consent-checks-setup-job-why-dead-code = It misleads agents.
 consent-checks-setup-job-why-dependency-policy = Flags risky packages and licenses.
+consent-checks-setup-job-why-file-size-limit = Keeps files small enough to read; big ones only shrink.
 consent-checks-setup-job-why-format = Keeps diffs clean and consistent.
 consent-checks-setup-job-why-fuzz = Finds crashes on unexpected inputs.
 consent-checks-setup-job-why-golden = Catches unintended output changes.
@@ -181,6 +182,7 @@ consent-checks-setup-job-why-rules = Writes the project's rules for agents.
 consent-checks-setup-job-why-rules-evaluated = Checks whether an agent rule holds.
 consent-checks-setup-job-why-sanitizers = Catches memory bugs in C and C++.
 consent-checks-setup-job-why-strict-concurrency = Checks Swift data races at compile time.
+consent-checks-setup-job-why-test-time-limit = Ends a hung test instead of waiting on it.
 consent-checks-setup-job-why-toolchain-pin = Pins the compiler version CI expects.
 consent-checks-setup-job-why-types = Catches type mistakes earlier.
 # Title overrides for upgrade job parts on the setup card with parts.

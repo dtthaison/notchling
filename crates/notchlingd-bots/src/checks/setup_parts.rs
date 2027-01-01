@@ -1,6 +1,7 @@
 use super::setup::{retries_of, warm_of, Missing, WriteSpec, NIGHTLY, SET_UP, WORKTREE_NO_FILE};
 use super::{bad, setup_failed, ChecksAsks, KEY_REUSED};
 use crate::checks_gate::GATE_SET;
+use crate::checks_lessons::{off_error, why_again};
 use crate::checks_sets::find;
 use crate::checks_upgrades::job_taken;
 use crate::consent_ops::{options, retry_of, ConsentOps, Failure, Opening};
@@ -14,7 +15,7 @@ use notchling_work::checks::config::{self, CONFIG_PATH};
 use notchling_work::checks::item_title;
 use notchling_work::checks::model::Stack;
 use notchling_work::checks::upgrades::{
-    brief, fitting, item_state, job, packages_for, stack_of, Job, VERSION,
+    brief, fitting, item_state, job, packages_for, stack_of, Job,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -76,7 +77,7 @@ fn stack_label(stack: Stack) -> &'static str {
     }
 }
 
-pub(super) fn job_title(spec: &Job) -> String {
+pub(crate) fn job_title(spec: &Job) -> String {
     let key = format!("consent-checks-setup-job-title-{}", spec.item);
     let base = t::lookup(&key)
         .map(|text| text.get().to_string())
@@ -88,7 +89,7 @@ pub(super) fn job_title(spec: &Job) -> String {
     }
 }
 
-fn job_why(spec: &Job) -> String {
+pub(crate) fn job_why(spec: &Job) -> String {
     let key = format!("consent-checks-setup-job-why-{}", spec.item);
     t::lookup(&key)
         .map(|text| text.get().to_string())
@@ -285,6 +286,14 @@ impl ChecksAsks {
                 Some(q) => q.queued_jobs(&project).map_err(ApiError::internal)?,
                 None => BTreeSet::new(),
             };
+            let offs = self.checks.lesson_offs(&project);
+            let offs = offs.map_err(ApiError::internal)?;
+            let off = |spec: &Job| offs.iter().find(|o| o.lesson == spec.id && o.holds(spec));
+            let named = filter.iter().flatten();
+            let named = named.filter_map(|id| job(id.strip_prefix(JOB_PART_PREFIX)?));
+            if let Some(refused) = named.into_iter().find_map(|s| Some(off_error(s, off(s)?))) {
+                return Err(refused);
+            }
             let card = self.checks.base_card(root);
             unread = card.as_ref().err().cloned();
             let map = crate::checks_mistakes::map_of(&project);
@@ -297,7 +306,7 @@ impl ChecksAsks {
                 if filter.as_ref().is_some_and(|wanted| !wanted.contains(&id)) {
                     continue;
                 }
-                if queued.contains(&spec.id) {
+                if queued.contains(&spec.id) || off(spec).is_some() {
                     continue;
                 }
                 if existing
@@ -324,10 +333,10 @@ impl ChecksAsks {
                     "job": spec.id,
                     "item": spec.item,
                     "title": job_title(spec),
-                    "why": job_why(spec),
+                    "why": why_again(spec, &offs),
                     "size": spec.size,
                     "ticked": ticked,
-                    "rev": VERSION,
+                    "rev": spec.rev,
                     "hash": hash,
                     "packages": packages,
                     "itemState": item_state(spec, card),
@@ -335,7 +344,7 @@ impl ChecksAsks {
                 job_meta.push(json!({
                     "id": id,
                     "job": spec.id,
-                    "rev": VERSION,
+                    "rev": spec.rev,
                     "hash": hash,
                     "size": spec.size,
                     "ticked": ticked,
@@ -557,7 +566,7 @@ impl ChecksAsks {
                 }));
                 continue;
             };
-            if rev != VERSION {
+            if rev != spec.rev {
                 results.push(json!({
                     "id": id,
                     "job": job_id,
@@ -566,6 +575,28 @@ impl ChecksAsks {
                     "error": "that job changed since the card was shown",
                 }));
                 continue;
+            }
+            match self.checks.lesson_off(&project, spec) {
+                Ok(None) => {}
+                Ok(Some(off)) => {
+                    results.push(json!({
+                        "id": id,
+                        "job": job_id,
+                        "state": "skipped",
+                        "reason": "off",
+                        "error": off_error(spec, &off).message,
+                    }));
+                    continue;
+                }
+                Err(why) => {
+                    results.push(json!({
+                        "id": id,
+                        "job": job_id,
+                        "state": "failed",
+                        "error": why,
+                    }));
+                    continue;
+                }
             }
             let card = match &card {
                 Ok(card) => card,

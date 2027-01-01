@@ -103,6 +103,10 @@ mod setup_pull_tests;
 mod setup_limit_tests;
 
 #[cfg(all(test, unix))]
+#[path = "setup_lessons_tests.rs"]
+mod setup_lessons_tests;
+
+#[cfg(all(test, unix))]
 #[path = "setup_untrusted_tests.rs"]
 mod setup_untrusted_tests;
 

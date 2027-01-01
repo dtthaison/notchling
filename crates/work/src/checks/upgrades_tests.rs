@@ -38,6 +38,7 @@ fn job_of(id: &str, stack: &str, item: &str) -> Job {
         stack: stack.to_string(),
         item: item.to_string(),
         size: "S".to_string(),
+        rev: 1,
         brief: "Do it in {project}.".to_string(),
         accept: vec!["it passes".to_string()],
     }
@@ -117,6 +118,7 @@ fn schema_check_names_each_fault() {
             job_of("any.later", "any", "fast-loop"),
             Job {
                 size: "XL".to_string(),
+                rev: 0,
                 brief: "no placeholder".to_string(),
                 accept: Vec::new(),
                 ..job_of("go.y", "go", "lint")
@@ -132,6 +134,7 @@ fn schema_check_names_each_fault() {
         "not family.name",
         "no detector finds fast-loop",
         "size XL",
+        "rev starts at 1",
         "names {project}",
         "no acceptance checks",
     ] {

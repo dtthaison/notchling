@@ -24,6 +24,10 @@ pub mod checks_gate_cli;
 pub mod checks_gate_run;
 #[path = "inherit.rs"]
 pub mod checks_inherit;
+#[path = "lessons.rs"]
+pub mod checks_lessons;
+#[path = "lessons_cli.rs"]
+pub mod checks_lessons_cli;
 #[path = "mistakes.rs"]
 pub mod checks_mistakes;
 #[path = "mistakes_build.rs"]
