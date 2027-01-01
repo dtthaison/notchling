@@ -94,18 +94,35 @@ fn writes(role: &str) -> bool {
     needs_of(role).iter().any(|need| need == WRITE)
 }
 
+fn flags(role: &str, ask: &Ask) -> (Option<String>, bool, Option<f64>) {
+    let role = Some(role.to_lowercase()).filter(|role| role != CODE);
+    let since = ask.waiting_since.filter(|_| !ask.urgent);
+    (role, ask.urgent, since)
+}
+
 pub(super) fn told(role: &str, ask: &Ask) -> String {
-    let role = role.to_lowercase();
-    let mut told = String::new();
-    if role != CODE {
-        told = format!(" --for {role}");
-    }
-    if ask.urgent {
+    let (role, urgent, since) = flags(role, ask);
+    let mut told = role.map_or_else(String::new, |role| format!(" --for {role}"));
+    if urgent {
         told.push_str(" --urgent");
-    } else if let Some(since) = ask.waiting_since {
+    }
+    if let Some(since) = since {
         told.push_str(&format!(" --waiting-since {since}"));
     }
     told
+}
+
+pub(super) fn add_told(role: &str, ask: &Ask, pick: &mut Value) {
+    let (role, urgent, since) = flags(role, ask);
+    if let Some(role) = role {
+        pick["role"] = role.into();
+    }
+    if urgent {
+        pick["urgent"] = true.into();
+    }
+    if let Some(since) = since {
+        pick["waitingSince"] = (since as i64).into();
+    }
 }
 
 fn writers(role: &str, ask: &Ask, deps: &Deps, table: &Table) -> Vec<Writer> {

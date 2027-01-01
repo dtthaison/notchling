@@ -1,5 +1,6 @@
+pub(super) use super::super::quota_tests::put;
 pub(super) use super::super::quota_tests::NOW;
-use super::super::quota_tests::{codex, put, room, setup};
+use super::super::quota_tests::{codex, room, setup};
 use super::*;
 use crate::delegate::addresses::Keys;
 use crate::delegate::command::{models_listing, models_listing_json};

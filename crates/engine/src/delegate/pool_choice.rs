@@ -11,7 +11,7 @@ use crate::delegate::target;
 const ANY: &str = "";
 
 impl PoolAccount {
-    fn closed(&self, tool: Tool, model: &str, now: f64) -> Option<Closed> {
+    pub(in crate::delegate) fn closed(&self, tool: Tool, model: &str, now: f64) -> Option<Closed> {
         if self.off {
             return Some(Closed::Off);
         }

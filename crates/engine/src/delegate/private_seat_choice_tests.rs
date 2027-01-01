@@ -1,8 +1,8 @@
 use super::*;
 use crate::delegate::command::{run, Context, RecordTo};
 use crate::delegate::outcome::NO_ROOM;
-use crate::delegate::quota::Source;
-use crate::delegate::quota_switch::{Progress, QuotaSwitch, Report};
+use crate::delegate::quota::{self, pool_name, Source};
+use crate::delegate::quota_switch::{ModelQuota, Progress, QuotaSwitch, Report};
 use crate::delegate::record;
 use crate::delegate::test_support::{rig, Rig};
 use crate::tools::acp::fake::FakeSpawner as AcpFake;
@@ -225,6 +225,109 @@ fn an_antigravity_start_on_the_login_in_use_is_checked_too() {
     let rig = rig_of(Tool::Agy, busy, Vec::new());
     let flags = ["--model", "gemini-4-hydrogen"];
     refused(&start(&rig, Tool::Agy, &flags, None), Some(NOW));
+}
+
+fn code_of(tool: Tool, row: &PoolAccount, new_choice: bool) -> Value {
+    let mut rig = rig_of(tool, vec![row.clone()], Vec::new());
+    rig.deps.new_choice = new_choice;
+    rig.agy.refuse_with("gone");
+    rig.codex.push(FakeRun::ok(&[SAID, DONE]));
+    let out = start(&rig, tool, &[], None);
+    if out["code"] != NO_ROOM {
+        assert_eq!(out["skippedAccounts"].as_array().map_or(0, Vec::len), 0);
+    }
+    out["code"].clone()
+}
+
+#[test]
+fn an_image_is_judged_by_the_pool_it_spends() {
+    let row = |gemini: f64, other: f64| {
+        let pools = [("Gemini Models", gemini), ("Claude and GPT models", other)];
+        PoolAccount {
+            week: Some(gemini.max(other)),
+            pools: pools
+                .map(|(name, week)| pool::PoolUse {
+                    name: name.into(),
+                    session: Some(5.0),
+                    week: Some(week),
+                    ..pool::PoolUse::default()
+                })
+                .to_vec(),
+            ..login("in-use", 5.0, 0)
+        }
+    };
+    assert_ne!(code_of(Tool::Agy, &row(20.0, 95.0), true), NO_ROOM);
+    assert_eq!(code_of(Tool::Agy, &row(95.0, 20.0), true), NO_ROOM);
+    assert_eq!(code_of(Tool::Agy, &row(20.0, 95.0), false), NO_ROOM);
+}
+
+fn resets_in(seconds: f64) -> PoolAccount {
+    PoolAccount {
+        session_resets_at: Some(NOW + seconds),
+        ..login("in-use", 90.0, 0)
+    }
+}
+
+#[test]
+fn five_hours_that_are_nearly_over_hold_no_start_back() {
+    for tool in [Tool::Codex, Tool::Agy] {
+        assert_ne!(code_of(tool, &resets_in(600.0), true), NO_ROOM);
+        assert_eq!(code_of(tool, &resets_in(2.0 * HOUR), true), NO_ROOM);
+        assert_eq!(code_of(tool, &resets_in(600.0), false), NO_ROOM);
+    }
+}
+
+#[test]
+fn a_login_that_is_off_signed_out_or_at_a_limit_it_met_never_starts() {
+    let hit = |tool: Tool| ModelQuota {
+        model: None,
+        out: Out {
+            pool: pool_name(tool, target::spends(tool, "")).unwrap().into(),
+            what: "5-hour quota used up".into(),
+            resets_at: Some(NOW + 600.0),
+        },
+        expires_at: NOW + 600.0,
+        recorded_at: Some(NOW),
+    };
+    for tool in [Tool::Codex, Tool::Agy] {
+        let closed: [fn(&mut PoolAccount, ModelQuota); 4] = [
+            |row, _| row.off = true,
+            |row, _| row.signed_out = true,
+            |row, _| row.reachable = false,
+            |row, hit| row.hits.push(hit),
+        ];
+        for (at, close) in closed.iter().enumerate() {
+            for used in [90.0, 20.0] {
+                let mut row = resets_in(600.0);
+                row.session = Some(used);
+                close(&mut row, hit(tool));
+                assert_eq!(code_of(tool, &row, true), NO_ROOM, "{tool:?} {at} {used}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_limit_in_the_last_reading_stops_an_image_too() {
+    let rig = rig_of(Tool::Agy, vec![login("in-use", 5.0, 0)], Vec::new());
+    let week = quota::Window {
+        label: "Week".into(),
+        percent: 97.0,
+        resets_at: Some(NOW + HOUR),
+        projected: false,
+    };
+    let reading = quota::Quota {
+        fetched: NOW,
+        signed_in: true,
+        reached: None,
+        pools: vec![quota::Pool {
+            name: "Gemini Models".into(),
+            windows: vec![week],
+        }],
+    };
+    quota::save(&rig.root.join("quota"), "antigravity", &reading);
+    rig.agy.refuse_with("gone");
+    assert_eq!(start(&rig, Tool::Agy, &[], None)["code"], NO_ROOM);
 }
 
 #[test]

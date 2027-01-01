@@ -877,6 +877,8 @@ pub fn models_asked(
                 }
                 if let Some(endpoint) = endpoint_of(&found, tool) {
                     one["endpoint"] = endpoint.into();
+                } else if deps.new_choice {
+                    chosen::add_told(role, ask, &mut one);
                 }
                 if let Some(account) = account_of(&found, at, tool) {
                     one["account"] = account.into();

@@ -3,8 +3,9 @@ use super::*;
 use crate::delegate::command::{run, Context};
 use crate::delegate::options;
 use crate::delegate::outcome::NO_ROOM;
-use crate::delegate::pool::{Asker, Caps};
-use crate::delegate::quota_switch::{Progress, QuotaSwitch, Report};
+use crate::delegate::pool::{Asker, Caps, PoolUse};
+use crate::delegate::quota;
+use crate::delegate::quota_switch::{ModelQuota, Progress, QuotaSwitch, Report};
 use crate::delegate::record::{self, PlanUse};
 use crate::delegate::target;
 use crate::delegate::test_support::Rig;
@@ -18,6 +19,45 @@ const TOOLS: [Tool; 3] = [Tool::Codex, Tool::Agy, Tool::Claude];
 const ROLES: [&str; 4] = ["code", "read", "review", "image"];
 
 type Logins = Vec<(Tool, PoolAccount)>;
+type Shape = fn(Tool, &mut Logins);
+
+fn as_they_are(_: Tool, _: &mut Logins) {}
+
+fn another_pool_is_full(_: Tool, rows: &mut Logins) {
+    for (_, own) in rows.iter_mut().filter(|(of, _)| *of == Tool::Agy) {
+        let pool = |name: &str, week: Option<f64>| PoolUse {
+            name: name.into(),
+            session: own.session,
+            week,
+            week_resets_at: own.week_resets_at,
+            session_resets_at: own.session_resets_at,
+        };
+        own.pools = vec![
+            pool("Gemini Models", own.week),
+            pool("Claude and GPT models", Some(95.0)),
+            pool("Gemini 4 Argon", Some(90.0)),
+        ];
+        own.week = Some(95.0);
+    }
+}
+
+fn five_hours_are_nearly_over(tool: Tool, rows: &mut Logins) {
+    for (_, own) in rows.iter_mut().filter(|(of, _)| *of == tool) {
+        own.session = Some(90.0);
+        own.session_resets_at = Some(NOW + 600.0);
+    }
+}
+
+fn the_others_list_no_login(tool: Tool, rows: &mut Logins) {
+    rows.retain(|(of, _)| *of == tool || target::of(*of).claims_account());
+}
+
+const SHAPES: [(&str, Shape); 4] = [
+    ("as they are", as_they_are),
+    ("another pool is full", another_pool_is_full),
+    ("five hours are nearly over", five_hours_are_nearly_over),
+    ("the others list no login", the_others_list_no_login),
+];
 
 struct InUse(Logins);
 
@@ -27,7 +67,7 @@ impl QuotaSwitch for InUse {
         let (_, account) = own.find(|(_, account)| account.active)?;
         Some(AccountQuota {
             account: account.id.clone(),
-            hits: Vec::new(),
+            hits: account.hits.clone(),
         })
     }
 
@@ -65,7 +105,31 @@ fn rig_of(rows: &Logins, chat: Option<Tool>) -> Rig {
     rig.deps.quota_switch = Some(Arc::new(InUse(rows.clone())));
     rig.deps.caller_tool = chat;
     rig.agy.refuse_with("gone");
+    for (tool, provider) in [(Tool::Codex, "codex"), (Tool::Agy, "antigravity")] {
+        if rows.iter().all(|(of, _)| *of != tool) {
+            put(&rig, provider, &nearly_used(tool));
+        }
+    }
     rig
+}
+
+fn nearly_used(tool: Tool) -> quota::Quota {
+    let week = quota::Window {
+        label: "Week".into(),
+        percent: 80.0,
+        resets_at: Some(NOW + 3.0 * DAY),
+        projected: false,
+    };
+    let model = target::spends(tool, "");
+    quota::Quota {
+        fetched: NOW,
+        signed_in: true,
+        reached: None,
+        pools: vec![quota::Pool {
+            name: quota::pool_name(tool, model).unwrap().into(),
+            windows: vec![week],
+        }],
+    }
 }
 
 fn claimed(rig: &Rig, rows: &Logins, parsed: &options::Parsed) -> bool {
@@ -127,48 +191,97 @@ fn asks() -> [Vec<String>; 3] {
     ]
 }
 
-fn named_lets_it_start(tool: Tool, roles: usize) {
+fn named_lets_it_start(tool: Tool, seen: usize) {
     let mut wrong: Vec<String> = Vec::new();
     let mut named = BTreeSet::new();
-    for (in_use, more, elsewhere, chat) in [
-        (20.0, &[][..], 95.0, None),
+    let states = [
+        (60.0, &[][..], 95.0, None),
         (72.0, &[40.0, 40.0], 95.0, None),
-        (83.0, &[95.0], 95.0, None),
         (72.0, &[], 40.0, Some(tool)),
+        (20.0, &[], 95.0, None),
+        (83.0, &[95.0], 95.0, None),
         (83.0, &[95.0, 95.0], 95.0, Some(tool)),
-    ] {
-        let rows = logins(tool, in_use, more, elsewhere);
+    ];
+    let plain = states.iter().map(|state| (&SHAPES[0], state));
+    let changed = SHAPES[1..].iter();
+    let changed = changed.flat_map(|shape| states[..3].iter().map(move |state| (shape, state)));
+    for ((shape, change), &(in_use, more, elsewhere, chat)) in plain.chain(changed) {
+        let mut rows = logins(tool, in_use, more, elsewhere);
+        change(tool, &mut rows);
         let rig = rig_of(&rows, chat);
         for (role, ask) in ROLES.iter().flat_map(|role| asks().map(|ask| (role, ask))) {
             let mut args = vec!["--for", role];
             args.extend(ask.iter().map(String::as_str));
             for line in lines_of(&rig, &args) {
                 if line.starts_with(tool.raw()) {
-                    named.insert(*role);
+                    named.insert((*shape, *role));
                 }
                 if let Some(why) = refused(&rig, &rows, &line, role) {
-                    wrong.push(format!("{in_use} {more:?} {ask:?}: {line}: {why}"));
+                    wrong.push(format!("{shape}: {in_use} {more:?} {ask:?}: {line}: {why}"));
                 }
             }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert_eq!(named.len(), roles, "{named:?}");
+    assert_eq!(named.len(), seen, "{named:?}");
 }
 
 #[test]
 fn a_codex_login_that_is_named_for_a_job_lets_it_start() {
-    named_lets_it_start(Tool::Codex, 4);
+    named_lets_it_start(Tool::Codex, 15);
 }
 
 #[test]
 fn an_antigravity_login_that_is_named_for_a_job_lets_it_start() {
-    named_lets_it_start(Tool::Agy, 4);
+    named_lets_it_start(Tool::Agy, 16);
 }
 
 #[test]
 fn a_claude_account_that_is_named_for_a_job_lets_it_start() {
-    named_lets_it_start(Tool::Claude, 3);
+    named_lets_it_start(Tool::Claude, 11);
+}
+
+#[test]
+fn a_tool_that_is_not_installed_is_no_reviewer_at_a_start_either() {
+    let mut rows = logins(Tool::Codex, 60.0, &[], 95.0);
+    the_others_list_no_login(Tool::Codex, &mut rows);
+    let mut rig = rig_of(&rows, None);
+    let named = lines_of(&rig, &["--for", "code"]);
+    assert_eq!(named, ["codex --model gpt-6-sol --effort high"]);
+    assert_eq!(refused(&rig, &rows, &named[0], "code"), None);
+    rig.deps.agy_binary = None;
+    assert!(lines_of(&rig, &["--for", "code"]).is_empty());
+    assert!(refused(&rig, &rows, &named[0], "code").is_some());
+}
+
+#[test]
+fn a_tool_whose_models_are_still_listed_is_a_reviewer_at_a_start_too() {
+    let mut rows = logins(Tool::Agy, 60.0, &[], 95.0);
+    the_others_list_no_login(Tool::Agy, &mut rows);
+    let mut rig = rig_of(&rows, None);
+    rig.deps.codex_binary = None;
+    let named = lines_of(&rig, &["--for", "code"]);
+    assert_eq!(named, ["agy --model gemini-4-hydrogen --effort high"]);
+    assert_eq!(refused(&rig, &rows, &named[0], "code"), None);
+}
+
+#[test]
+fn a_start_finds_the_login_that_was_named_after_an_old_limit() {
+    let mut rows = logins(Tool::Codex, 72.0, &[40.0], 95.0);
+    rows[0].1.hits = vec![ModelQuota {
+        model: None,
+        out: quota::Out {
+            pool: "Codex".into(),
+            what: "limit reached".into(),
+            resets_at: None,
+        },
+        expires_at: NOW + 1_800.0,
+        recorded_at: Some(NOW - 600.0),
+    }];
+    let rig = rig_of(&rows, None);
+    let named = lines_of(&rig, &["--for", "code"]);
+    assert_eq!(named, ["codex --model gpt-6-sol --effort high"]);
+    assert_eq!(refused(&rig, &rows, &named[0], "code"), None);
 }
 
 #[test]

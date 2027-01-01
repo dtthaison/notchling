@@ -2,6 +2,7 @@ use super::*;
 use crate::delegate::choice::{Closed, Seen};
 use crate::delegate::pool::{Asker, Ranking};
 use crate::delegate::real;
+use crate::delegate::target::{self, Availability};
 
 const CLAIM: &str = "claim";
 const READ: &str = "read";
@@ -17,6 +18,12 @@ pub struct Claim<'a> {
 }
 
 impl Claim<'_> {
+    pub fn counts(tool: Tool, deps: &Deps) -> bool {
+        let target = target::of(tool);
+        let gone = matches!(target.availability(deps), Availability::NotInstalled(_));
+        !gone || target.claims_account() || !live_of(tool, deps).models.is_empty()
+    }
+
     fn role(&self) -> &str {
         match self.role.filter(|role| !role.is_empty()) {
             Some(role) if !self.write || writes(role) => role,
@@ -75,17 +82,12 @@ impl Claim<'_> {
         deps.caller_tool = self.chat;
         let roles = Roles::load(deps.catalog_file.as_deref());
         let mut lives = self.lives(tool, accounts, asker.caller);
-        let none = |of: Tool| {
-            lives
-                .pools
-                .iter()
-                .all(|(own, rows)| *own != of || rows.is_empty())
-        };
+        let unknown = |of: Tool| lives.pools.iter().all(|(own, _)| *own != of);
         lives.off = switches::off_tools(&deps);
         lives.off.extend(
             [Tool::Codex, Tool::Agy, Tool::Claude]
                 .into_iter()
-                .filter(|of| none(*of)),
+                .filter(|of| unknown(*of)),
         );
         lives.off.retain(|off| *off != tool);
         let role = self.role();

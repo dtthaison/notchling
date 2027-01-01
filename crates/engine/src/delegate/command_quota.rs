@@ -86,7 +86,7 @@ pub(super) fn refusal(options: &Options, deps: &Deps, prepared: &Prepared) -> Op
         return None;
     }
     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
-    let model = options.model.as_deref().unwrap_or_default();
+    let model = private_seat::spent_model(options, deps);
     let cached = deps.quota.as_ref().and_then(|s| s.load(options.tool));
     let verdict = quota::verdict(cached.as_ref(), options.tool, model, now);
     let fresh_room_at = cached

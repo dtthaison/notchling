@@ -228,6 +228,32 @@ fn with_the_switch_off_the_waiting_time_changes_nothing() {
 }
 
 #[test]
+fn a_pick_in_json_carries_the_flags_of_its_line() {
+    let mut rig = rig(three());
+    let since = format!("{:.0}", NOW - 3_600.0);
+    let waited = ["--waiting-since", since.as_str()];
+    let both = ["--waiting-since", since.as_str(), "--urgent"];
+    let flags = |rig: &Rig, role: &str, more: &[&str]| {
+        let (code, v) = ask(rig, &[&["--for", role], more].concat());
+        assert_eq!(code, 0, "{v}");
+        ["role", "urgent", "waitingSince"].map(|key| v["picks"][0][key].clone())
+    };
+    let none = || Value::Null;
+    let at = json!(NOW as i64 - 3_600);
+    for (role, more, wanted) in [
+        ("code", &[][..], [none(), none(), none()]),
+        ("code", &["--urgent"], [none(), json!(true), none()]),
+        ("Review", &waited, [json!("review"), none(), at]),
+        ("image", &both, [json!("image"), json!(true), none()]),
+    ] {
+        assert_eq!(flags(&rig, role, more), wanted, "{role} {more:?}");
+    }
+    rig.deps.new_choice = false;
+    let off = flags(&rig, "review", &both);
+    assert_eq!(off, [none(), none(), none()]);
+}
+
+#[test]
 fn a_second_reviewer_is_never_of_the_tool_that_wrote_the_code() {
     let mut seats = three();
     used(&mut seats, Tool::Codex, 95.0);
