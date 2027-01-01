@@ -11,6 +11,7 @@ pub const BUSY_AT: f64 = super::pool::BUSY_AT;
 pub const FRESH_SOON: f64 = 20.0 * 60.0;
 pub const MOST_JOBS: u32 = 5;
 pub const DAY: f64 = 86_400.0;
+pub const MOST_WAIT: f64 = 5.0 * 3_600.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Amount {
@@ -118,9 +119,24 @@ pub struct Job {
     pub needs: Vec<String>,
     pub special: bool,
     pub urgent: bool,
+    pub waiting_since: Option<f64>,
     pub known_only: bool,
     pub written_by: Vec<Writer>,
     pub usual: Vec<Usual>,
+}
+
+impl Job {
+    pub fn since(&self, now: f64) -> f64 {
+        let first = self.waiting_since.filter(|at| *at <= now);
+        first.unwrap_or(now).floor()
+    }
+
+    fn at(&self, now: f64) -> Job {
+        Job {
+            urgent: self.urgent || now >= self.since(now) + MOST_WAIT,
+            ..self.clone()
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -319,3 +335,11 @@ mod wait_tests;
 #[cfg(test)]
 #[path = "other_maker_tests.rs"]
 mod other_maker_tests;
+
+#[cfg(test)]
+#[path = "since_tests.rs"]
+mod since_tests;
+
+#[cfg(test)]
+#[path = "fair_tests.rs"]
+mod fair_tests;

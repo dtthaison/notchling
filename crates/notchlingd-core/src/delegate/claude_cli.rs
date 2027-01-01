@@ -84,6 +84,7 @@ pub(crate) fn refusal_failure(reply: &Value) -> Option<Failure> {
     );
     failure.human = Some(format!("{message} {ask}"));
     failure.resets_at = refused.get("resetsAt").and_then(Value::as_f64);
+    failure.waiting_since = refused.get("waitingSince").and_then(Value::as_i64);
     let mut ask = json!({
         "kind": "settings",
         "key": KEY,
@@ -230,6 +231,7 @@ pub(crate) struct ByRule {
     pub role: Option<String>,
     pub write: bool,
     pub urgent: bool,
+    pub waiting_since: Option<f64>,
     pub chat: Option<Tool>,
 }
 
@@ -239,6 +241,7 @@ impl ByRule {
             role: parsed.role.clone(),
             write: parsed.options.write,
             urgent: parsed.urgent,
+            waiting_since: parsed.waiting_since,
             chat,
         }
     }
@@ -275,6 +278,9 @@ fn claim_args(account: Option<&str>, asked: &Asked, timeout: Duration) -> Value 
         args["urgent"] = json!(rule.urgent);
         if let Some(role) = &rule.role {
             args["role"] = json!(role);
+        }
+        if let Some(since) = rule.waiting_since {
+            args["waiting_since"] = json!(since);
         }
         if let Some(chat) = rule.chat {
             args["chat"] = json!(chat.raw());

@@ -74,6 +74,7 @@ pub struct Parsed {
     pub stall: Option<Duration>,
     pub disk_wait: Duration,
     pub urgent: bool,
+    pub waiting_since: Option<f64>,
     pub role: Option<String>,
 }
 
@@ -98,7 +99,7 @@ fn fail<T>(message: impl Into<String>) -> Result<T, ParseError> {
     })
 }
 
-pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c|none>] [--session <id>] [--timeout <seconds>] [--stall <minutes>] [--disk-wait <seconds>] [--no-wait] [--account <id|auto>] [--for <role>] [--urgent] [--reason <text>] [--no-checks] [--review-rounds <0-3>] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role> [--written-by <tool>[:<model>]] [--urgent] [--explain] [--json]";
+pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c|none>] [--session <id>] [--timeout <seconds>] [--stall <minutes>] [--disk-wait <seconds>] [--no-wait] [--account <id|auto>] [--for <role>] [--urgent] [--waiting-since <time>] [--reason <text>] [--no-checks] [--review-rounds <0-3>] [--clean] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role> [--written-by <tool>[:<model>]] [--urgent] [--waiting-since <time>] [--explain] [--json]";
 
 pub const MAX_REMOTE_TIMEOUT_SECS: u64 = 2_100;
 
@@ -186,6 +187,10 @@ pub fn to_args(parsed: &Parsed) -> Vec<String> {
     if parsed.urgent {
         list.push("--urgent".to_string());
     }
+    if let Some(since) = parsed.waiting_since {
+        list.push("--waiting-since".to_string());
+        list.push(since.to_string());
+    }
     if parsed.disk_wait != Duration::from_secs(DEFAULT_DISK_WAIT_SECS) {
         list.push("--disk-wait".to_string());
         list.push(parsed.disk_wait.as_secs_f64().to_string());
@@ -260,6 +265,14 @@ fn parse_commands(list: &str) -> Result<Vec<String>, ParseError> {
     Ok(commands)
 }
 
+pub fn waiting_since(given: &str) -> Result<f64, ParseError> {
+    let since = given.trim().parse::<f64>().ok();
+    match since.filter(|at| at.is_finite() && *at >= 0.0) {
+        Some(since) => Ok(since),
+        None => fail(crate::words::delegate::choice_waiting_since_wrong(given)),
+    }
+}
+
 pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed, ParseError> {
     let Some(tool) = args.first().and_then(|a| Tool::from_name(a)) else {
         return fail(format!(
@@ -283,6 +296,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
     let mut no_checks = false;
     let mut clean = false;
     let mut urgent = false;
+    let mut since: Option<f64> = None;
     let mut commands_given = false;
     let mut review_rounds = MAX_REVIEW_ROUNDS;
     let mut account: Option<String> = None;
@@ -308,7 +322,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
             "--no-wait" => disk_wait = Duration::ZERO,
             "--model" | "--effort" | "--folder" | "--out" | "--session" | "--timeout"
             | "--prompt-file" | "--account" | "--commands" | "--reason" | "--review-rounds"
-            | "--stall" | "--disk-wait" | "--for" => {
+            | "--stall" | "--disk-wait" | "--for" | "--waiting-since" => {
                 let Some(v) = args.get(i + 1).filter(|v| !v.starts_with("--")) else {
                     return fail(format!("{a} needs a value."));
                 };
@@ -320,6 +334,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
                     "--out" => options.out = Some(absolute(v, cwd, home)),
                     "--session" => options.session = Some(v.clone()),
                     "--for" => role = Some(v.trim().to_lowercase()).filter(|r| !r.is_empty()),
+                    "--waiting-since" => since = Some(waiting_since(v)?),
                     "--account" => {
                         if options.tool == Tool::Codex {
                             return fail("--account only goes with delegate claude or agy.");
@@ -402,6 +417,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         stall,
         disk_wait,
         urgent,
+        waiting_since: since,
         role,
     })
 }

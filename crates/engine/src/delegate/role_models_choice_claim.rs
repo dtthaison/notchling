@@ -12,6 +12,7 @@ pub struct Claim<'a> {
     pub role: Option<&'a str>,
     pub write: bool,
     pub urgent: bool,
+    pub waiting_since: Option<f64>,
     pub chat: Option<Tool>,
     pub others: Vec<(Tool, Vec<PoolAccount>)>,
 }
@@ -23,6 +24,18 @@ impl Claim<'_> {
             Some(role) if !role.is_empty() => role,
             _ => READ,
         }
+    }
+
+    fn base(&self) -> Job {
+        Job {
+            urgent: self.urgent,
+            waiting_since: self.waiting_since,
+            ..Job::default()
+        }
+    }
+
+    pub fn since(&self, now: f64) -> Option<f64> {
+        (!self.urgent).then(|| self.base().since(now))
     }
 
     fn lives(&self, tool: Tool, accounts: &[PoolAccount], caller: Option<&str>) -> Lives {
@@ -71,9 +84,8 @@ impl Claim<'_> {
         let base = Job {
             role: role.to_string(),
             special: special(role),
-            urgent: self.urgent,
             known_only: asker.caps.strict,
-            ..Job::default()
+            ..self.base()
         };
         let job = Job {
             role: CLAIM.to_string(),

@@ -1,5 +1,6 @@
 use super::copy::{copied, Copied, BROKEN, EVENTS};
 use super::jobs::{work_of, ByTool};
+use super::logins::{Logins, Switches};
 use super::plans::Covers;
 use super::report::{Report, Side};
 use super::*;
@@ -36,7 +37,6 @@ const TOOLS: [(Tool, &str, &str); 3] = [
 ];
 
 type Steps = Vec<(String, Vec<(String, String)>)>;
-type Switches = Vec<(Tool, Vec<Entry>)>;
 
 pub(super) fn days(given: Option<&str>) -> Result<f64, &'static str> {
     let Some(given) = given else {
@@ -515,17 +515,9 @@ pub(super) fn replayed(folder: &Path, days: f64, now: f64) -> Result<String, &'s
     let seats = seats_of(&accounts, &offers, &read, (&deps, &keys, now));
     let known = asked.iter().filter(|one| one.known);
     let usual = plans::median(known.map(|one| one.due.work).collect()).unwrap_or(1.0);
+    let logins = Logins::of(&switches, &seats, &asked);
     let (plans, sizes) = plans_of(seats, &read, &spent, usual, (span, covers));
 
-    let mains = switches.iter().find(|(tool, _)| Some(*tool) == chat);
-    let in_chat = |pick: Chooser<'_>, job: &Job, seats: &mut [Place], host: Host, now: f64| {
-        for seat in seats.iter_mut() {
-            seat.main = mains.is_some_and(|(tool, log)| {
-                tool.raw() == seat.tool && account_at(now, log) == seat.key
-            });
-        }
-        pick(job, seats, host, now)
-    };
     let order: Vec<(&str, Vec<(&str, &str)>)> = steps
         .iter()
         .map(|(role, own)| {
@@ -548,12 +540,15 @@ pub(super) fn replayed(folder: &Path, days: f64, now: f64) -> Result<String, &'s
         learning(&past, &kinds, world.main_maker),
     );
     let due: Vec<Due> = asked.iter().map(|one| one.due.clone()).collect();
-    let run = |pick: Chooser<'_>| {
-        let pick = |job: &Job, seats: &mut [Place], host: Host, now: f64| {
-            in_chat(pick, job, seats, host, now)
-        };
-        replay_all(&plans, &due, span, Worths::Shipped, &pick)
+    let old = |job: &Job, seats: &mut [Place], host: Host, now: f64| {
+        logins.for_the_old(seats, now);
+        old(job, seats, host, now)
     };
+    let new = |job: &Job, seats: &mut [Place], host: Host, now: f64| {
+        logins.for_the_new(seats, chat, now);
+        new(job, seats, host, now)
+    };
+    let run = |pick: Chooser<'_>| replay_all(&plans, &due, span, Worths::Shipped, pick);
     let (old, new) = (run(&old), run(&new));
     let first = records.jobs.iter().map(Delegation::began);
     let before = (span.0 - first.fold(span.0, f64::min)) / DAY;

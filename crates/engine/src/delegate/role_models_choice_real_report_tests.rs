@@ -182,8 +182,12 @@ impl Report<'_> {
                 left.unsaid
             ),
             "both choices: the role picks, tools and accounts of today's settings".to_string(),
+            "both choices: a tool whose jobs take no account offers only its login in use, and a limit that was met closes the account until that window resets".to_string(),
+            "the login in use is the one the tool's own log names; where it names none, the one that did the most jobs that day".to_string(),
+            "the old choice has no limit of jobs at a time, as today".to_string(),
             "a delegated job is never held back: Notchling refuses it and says when to ask again; the replays count a job as refused when its first ask was".to_string(),
-            "a refused job asks again every 10 minutes, with the new choice at the time it was told, and as an urgent one from the time it was told".to_string(),
+            "a refused job asks again every 10 minutes, with the new choice at the time it was told, and passes back the time of its first ask: five hours after it the job is urgent".to_string(),
+            "really counts only jobs that finished, and a refused job once".to_string(),
             format!(
                 "the new choice learns each hour from what had ended by then; days of records before the first day: {:.1}",
                 self.before
@@ -213,8 +217,12 @@ impl Report<'_> {
             [really, told(&self.old), told(&self.new)]
         };
         let limits = self.asked.iter().map(|one| one.limits as usize).sum();
-        let reviews = self.really(|one| one.due.maker.is_some());
-        let other = |one: &Asked| one.due.maker.as_ref().is_some_and(|by| *by != one.maker);
+        let reviews = self.really(|one| one.well && one.due.maker.is_some());
+        let other = |one: &Asked| {
+            let maker = one.due.maker.as_ref();
+            one.well && maker.is_some_and(|by| *by != one.maker)
+        };
+        let refused = self.really(|one| one.refused);
         let well = self.really(|one| one.well);
         let mut lines = vec![
             row("", ["really", "old", "new"].map(str::to_string)),
@@ -229,7 +237,7 @@ impl Report<'_> {
             ),
             row(
                 "refused before they started",
-                count(Some(self.left.refusals), |score| score.refused),
+                count(Some(refused), |score| score.refused),
             ),
             row("reviews", count(Some(reviews), |score| score.reviews)),
             row(
@@ -247,11 +255,12 @@ impl Report<'_> {
             [really, of(&self.old), of(&self.new)].map(|count| count.to_string())
         };
         for tool in TOOLS {
-            let really = self.really(|one| one.tool == tool);
+            let really = self.really(|one| one.well && one.tool == tool);
             lines.push(row(tool.raw(), sides(really, &|side| side.of_tool(tool))));
         }
         for (at, (tool, account)) in self.accounts.iter().enumerate() {
-            let really = self.really(|one| one.tool == *tool && one.account == *account);
+            let own = |one: &Asked| one.tool == *tool && one.account == *account;
+            let really = self.really(|one| one.well && own(one));
             let name = format!("account {} ({})", at + 1, tool.raw());
             let of = |side: &Side| side.of_account(*tool, account);
             lines.push(row(&name, sides(really, &of)));
@@ -260,7 +269,7 @@ impl Report<'_> {
     }
 
     pub fn text(&self) -> String {
-        let really = TOOLS.map(|tool| self.really(|one| one.tool == tool));
+        let really = TOOLS.map(|tool| self.really(|one| one.well && one.tool == tool));
         let old = TOOLS.map(|tool| self.old.of_tool(tool));
         let limits: u32 = self.asked.iter().map(|one| one.limits).sum();
         let near = format!(
@@ -310,6 +319,72 @@ fn a_replay_is_trusted_when_it_does_the_real_jobs_on_the_real_tools() {
     assert!(elsewhere.contains("60.0 %"), "{elsewhere}");
     let none = trust(&[(Tool::Claude, false)], &[same]);
     assert!(none.starts_with("can't be trusted: "), "{none}");
+}
+
+#[test]
+fn the_really_column_counts_finished_jobs_and_each_refused_job_once() {
+    let at = |hours: f64| START + hours * HOUR;
+    let review = |tool: &str, model: &str, hours: f64, end: record::End| {
+        let mut one = done(tool, model, at(hours), 10.0);
+        (one.write, one.outcome) = (false, Some(end));
+        one
+    };
+    let refusal = |hours: f64| {
+        let mut one = done("codex", "gpt-6-sol", at(hours), 0.1);
+        (one.session, one.outcome) = (None, Some(record::End::Failed));
+        one.description = PROMPT.into();
+        one
+    };
+    let mut ran = done("codex", "gpt-6-sol", at(3.0), 10.0);
+    ran.description = PROMPT.into();
+    let case = Case::of(vec![
+        refusal(1.0),
+        refusal(1.5),
+        refusal(2.0),
+        ran,
+        review("codex", "gpt-6-sol", 4.0, record::End::Ok),
+        review("codex", "gpt-6-sol", 5.0, record::End::Failed),
+        review("claude", "opus", 6.0, record::End::Ok),
+    ]);
+    let asked = case.asked();
+    assert_eq!(asked.len(), 4);
+    let side = || Side {
+        score: Score::default(),
+        work: 0.0,
+        jobs: Vec::new(),
+        seats: Vec::new(),
+        waits: Vec::new(),
+    };
+    let report = Report {
+        days: 14.0,
+        before: 0.0,
+        log_days: 0.0,
+        log_age: 0.0,
+        left: &Left::default(),
+        unread: false,
+        asked: &asked,
+        accounts: &[(Tool::Codex, "one".to_string())],
+        plans: &[],
+        sizes: &Sizes::default(),
+        chat_unplaced: 0.0,
+        unpriced: &Unpriced::default(),
+        old: side(),
+        new: side(),
+    };
+    let table = report.table();
+    for (name, count) in [
+        ("refused before they started", "1"),
+        ("reviews", "2"),
+        ("reviews by another maker", "1"),
+        ("jobs done", "3"),
+        ("jobs left open", "1"),
+        ("codex", "2"),
+        ("account 1 (codex)", "2"),
+    ] {
+        let cells = format!("{name:<34}{count:>10}");
+        let told = table.iter().any(|line| line.starts_with(&cells));
+        assert!(told, "{cells} in {table:#?}");
+    }
 }
 
 #[test]

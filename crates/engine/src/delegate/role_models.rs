@@ -635,7 +635,14 @@ pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
 }
 
 pub fn find_elsewhere(role: &str, roles: &Roles, deps: &Deps, away_from: Tool) -> Found {
-    find_with(role, roles, deps, &[away_from], None)
+    if deps.new_choice {
+        let ask = Ask {
+            another_maker: true,
+            ..Ask::default()
+        };
+        return chosen::find(role, roles, deps, (&[away_from], false), &ask);
+    }
+    find_in_order(role, roles, deps, &[away_from], None)
 }
 
 pub(super) fn find_with(
@@ -903,7 +910,7 @@ pub fn models_asked(
     }
     let only_one = enabled_claude(deps).len() == 1;
     let told = |tool: &str| match super::target::claims_account(tool) {
-        true if deps.new_choice => chosen::told(role, ask.urgent),
+        true if deps.new_choice => chosen::told(role, ask),
         _ => String::new(),
     };
     let mut lines: Vec<String> = found

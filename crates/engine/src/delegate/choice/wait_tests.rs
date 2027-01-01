@@ -6,7 +6,6 @@ use super::*;
 const DAYS: f64 = 7.0;
 const REVIEWS: usize = 680;
 const OTHERS: usize = 740;
-const MOST_WAIT: f64 = 5.0 * HOUR;
 
 fn busy_week(not_known: f64) -> Vec<Plan> {
     let claude =

@@ -33,6 +33,8 @@ pub struct Ask {
     pub authors: Vec<String>,
     pub written_by: Vec<Writer>,
     pub urgent: bool,
+    pub waiting_since: Option<f64>,
+    pub another_maker: bool,
     pub explain: bool,
 }
 
@@ -87,14 +89,16 @@ fn needs_of(role: &str) -> Vec<String> {
     vec![need.to_string()]
 }
 
-pub(super) fn told(role: &str, urgent: bool) -> String {
+pub(super) fn told(role: &str, ask: &Ask) -> String {
     let role = role.to_lowercase();
     let mut told = String::new();
     if !needs_of(&role).iter().any(|need| need == WRITE) {
         told = format!(" --for {role}");
     }
-    if urgent {
+    if ask.urgent {
         told.push_str(" --urgent");
+    } else if let Some(since) = ask.waiting_since {
+        told.push_str(&format!(" --waiting-since {since}"));
     }
     told
 }
@@ -163,16 +167,19 @@ fn refusal(
 ) -> (String, Vec<String>) {
     let reset = again.at.map(|at| Decision::Wait(Wait::Reset(at)));
     let error = no_room(role, host, reset.unwrap_or(chosen.decision), now);
+    let since = again.waiting_since.map(|since| format!("{since:.0}"));
     let Some(from) = again.urgent_from else {
-        return (error, Vec::new());
+        let note = since.map(|since| words::choice_waiting_since(&since));
+        return (error, note.into_iter().collect());
     };
     let by_tool = |one: &Looked| one.seen == Seen::MayHaveWrittenIt;
     let hint = match chosen.looked.iter().any(by_tool) {
         true => words::choice_urgent_hint_writer(),
         false => words::choice_urgent_hint(),
     };
-    let from = words::choice_urgent_from(&say::clock_at(from, now));
-    (error, vec![hint.to_string(), from])
+    let from = say::clock_at(from, now);
+    let note = since.map(|since| words::choice_waiting_since_urgent(&since, &from));
+    (error, [hint.to_string()].into_iter().chain(note).collect())
 }
 
 pub(super) fn find(
@@ -205,20 +212,24 @@ pub(super) fn find(
         needs: needs_of(&role),
         special: special(&role),
         urgent: ask.urgent,
+        waiting_since: ask.waiting_since,
         known_only: false,
         written_by: writers(&role, ask, deps, &table),
         usual: Vec::new(),
     };
     let mut job = table.learned.job(base, &mut table.places);
     let mut rows: Vec<Looked> = Vec::new();
-    let mut until = None;
+    let mut told = Again::default();
     for turn in 0..picks_wanted(&role, roles) {
         let chosen = choice::choose(&job, &table.places, host, now);
         if turn == 0 {
             rows.clone_from(&chosen.looked);
         }
         let taken = match chosen.decision {
-            Decision::Take { why, .. } if turn > 0 && why == Why::NoOtherMaker => None,
+            Decision::Take {
+                why: Why::NoOtherMaker,
+                ..
+            } if turn > 0 || ask.another_maker => None,
             Decision::Take { seat, offer, why } => Some((seat, offer, why)),
             _ => None,
         };
@@ -228,7 +239,7 @@ pub(super) fn find(
                 break;
             }
             let again = choice::ask_again(&job, &table.places, host, now, &chosen);
-            until = again.at;
+            told = again;
             let (error, notes) = refusal(&role, host, &chosen, again, now);
             if !chosen.looked.is_empty() {
                 found.room.refuse(error.clone());
@@ -260,7 +271,7 @@ pub(super) fn find(
     if !table.marked {
         found.error = Some(unmarked(&role, roles));
     }
-    found.explained = Some(say::explain(&role, &table, &rows, until, ask.explain, now));
+    found.explained = Some(say::explain(&role, &table, &rows, told, ask.explain, now));
     if listed {
         match agent_first(&role, deps, &mut found) {
             Ok(true) => found.error = None,

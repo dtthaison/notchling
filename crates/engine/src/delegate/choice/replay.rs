@@ -4,8 +4,9 @@ use super::{
     Window, Writer, DAY,
 };
 use crate::delegate::options::Tool;
-use crate::delegate::pool::{settle, PoolAccount};
-use crate::delegate::quota::Verdict;
+use crate::delegate::pool::{next_login, settle, PoolAccount};
+use crate::delegate::quota::{Out, Verdict};
+use crate::delegate::quota_switch::ModelQuota;
 use crate::delegate::target;
 use serde::{Deserialize, Serialize};
 
@@ -83,6 +84,7 @@ pub struct Waited {
 pub struct StillOpen {
     pub due: usize,
     pub age: f64,
+    pub runs: bool,
     pub refused: Option<Refusal>,
 }
 
@@ -107,6 +109,7 @@ struct Live {
     session_ends: Option<f64>,
     week: f64,
     week_ends: f64,
+    closed: Option<f64>,
 }
 
 struct Running {
@@ -121,9 +124,10 @@ struct Asker {
     due: usize,
     since: f64,
     waited: f64,
+    started: bool,
     first: Option<Refusal>,
     last: Option<Refusal>,
-    urgent_from: Option<f64>,
+    waiting_since: Option<f64>,
     next: Option<f64>,
 }
 
@@ -133,9 +137,10 @@ impl Asker {
             due,
             since: now,
             waited: 0.0,
+            started: false,
             first: None,
             last: None,
-            urgent_from: None,
+            waiting_since: None,
             next: None,
         }
     }
@@ -144,21 +149,25 @@ impl Asker {
         self.next.is_none_or(|at| at <= now)
     }
 
-    fn job(&self, due: &Due, now: f64) -> Job {
-        let mut job = job_of(due);
-        job.urgent |= self.urgent_from.is_some_and(|at| at <= now);
-        job
+    fn job(&self, due: &Due) -> Job {
+        Job {
+            waiting_since: self.waiting_since,
+            ..job_of(due)
+        }
     }
 
     fn refuse(&mut self, refusal: Refusal) {
-        self.urgent_from = self.urgent_from.or(refusal.again.urgent_from);
+        self.waiting_since = refusal.again.waiting_since.or(self.waiting_since);
         self.next = refusal.again.at;
-        self.first.get_or_insert_with(|| refusal.clone());
+        if !self.started {
+            self.first.get_or_insert_with(|| refusal.clone());
+        }
         self.last = Some(refusal);
     }
 
     fn start(&mut self, now: f64) {
         self.waited += now - self.since;
+        self.started = true;
         (self.last, self.next) = (None, None);
     }
 
@@ -178,6 +187,7 @@ impl Live {
             session_ends: None,
             week: plan.week_used,
             week_ends: plan.week_resets_at,
+            closed: None,
         }
     }
 
@@ -186,6 +196,7 @@ impl Live {
             self.session = 0.0;
             self.session_ends = None;
         }
+        self.closed = self.closed.filter(|at| *at > now);
         let mut lost = 0.0;
         while self.week_ends <= now {
             lost += (plan.week_work - self.week).max(0.0);
@@ -197,13 +208,19 @@ impl Live {
     }
 
     fn spend(&mut self, plan: &Plan, work: f64, now: f64) -> bool {
-        let fits = self.session + work <= plan.session_work && self.week + work <= plan.week_work;
-        if fits {
-            self.session += work;
-            self.week += work;
-            self.session_ends = self.session_ends.or(Some(now + SESSION));
+        let ends = [
+            (self.session + work > plan.session_work)
+                .then(|| self.session_ends.unwrap_or(now + SESSION)),
+            (self.week + work > plan.week_work).then_some(self.week_ends),
+        ];
+        if let Some(until) = ends.into_iter().flatten().reduce(f64::max) {
+            self.closed = Some(self.closed.map_or(until, |at| at.max(until)));
+            return false;
         }
-        fits
+        self.session += work;
+        self.week += work;
+        self.session_ends = self.session_ends.or(Some(now + SESSION));
+        true
     }
 
     fn seat(&self, plan: &Plan, left: f64, running: u32, worths: Worths) -> Seat {
@@ -225,6 +242,10 @@ impl Live {
             held_session: held(usual.in_session()),
             held_week: held(usual.in_week()),
             running,
+            closed: plan
+                .seat
+                .closed
+                .or(self.closed.map(|at| Closed::Until(Some(at)))),
             ..plan.seat.clone()
         }
     }
@@ -236,6 +257,7 @@ fn job_of(due: &Due) -> Job {
         needs: due.needs.clone(),
         special: due.special,
         urgent: due.urgent,
+        waiting_since: None,
         known_only: false,
         written_by: due
             .maker
@@ -340,7 +362,7 @@ pub fn replay_all(
                 running: running.len() as u32,
                 ..Host::default()
             };
-            match pick(&asker.job(job, now), &mut seats, host, now) {
+            match pick(&asker.job(job), &mut seats, host, now) {
                 Ok((seat, offer)) => {
                     asker.start(now);
                     running.push(Running {
@@ -358,18 +380,20 @@ pub fn replay_all(
             }
         }
     }
+    let late = order[arrived..].iter().filter(|at| due[**at].at < to);
+    waiting.extend(late.map(|at| Asker::of(*at, due[*at].at)));
     score.open = (waiting.len() + running.len()) as u32;
     for asker in &mut waiting {
         asker.waited += to - asker.since;
     }
     let mut open = Vec::new();
-    for asker in waiting
-        .into_iter()
-        .chain(running.into_iter().map(|one| one.asker))
-    {
+    let waiting = waiting.into_iter().map(|asker| (asker, false));
+    let running = running.into_iter().map(|one| (one.asker, true));
+    for (asker, runs) in waiting.chain(running) {
         open.push(StillOpen {
             due: asker.due,
             age: to - due[asker.due].at,
+            runs,
             refused: asker.last.clone(),
         });
         waited.push(asker.told());
@@ -406,6 +430,22 @@ pub fn new_choice<'a>(
     }
 }
 
+fn met(seat: &Seat) -> Option<ModelQuota> {
+    let Some(Closed::Until(resets_at)) = seat.closed else {
+        return None;
+    };
+    Some(ModelQuota {
+        model: None,
+        out: Out {
+            pool: Tool::from_name(&seat.tool)?.title().to_string(),
+            what: String::new(),
+            resets_at,
+        },
+        expires_at: resets_at.unwrap_or(f64::MAX),
+        recorded_at: None,
+    })
+}
+
 fn account(seat: &Seat) -> PoolAccount {
     PoolAccount {
         id: seat.id.clone(),
@@ -413,6 +453,7 @@ fn account(seat: &Seat) -> PoolAccount {
         active: seat.main,
         reachable: true,
         off: seat.closed == Some(Closed::Off),
+        hits: met(seat).into_iter().collect(),
         session: seat.session.map(|window| window.used),
         week: seat.week.map(|window| window.used),
         jobs: seat.running,
@@ -423,16 +464,52 @@ fn account(seat: &Seat) -> PoolAccount {
     }
 }
 
+pub fn one_login(seats: &mut [Seat], in_use: &dyn Fn(&Seat) -> bool, now: f64) {
+    let offers = |seat: &Seat, tool: Tool, model: &str| {
+        let own = seat.offers.iter().any(|offer| offer.model == model);
+        own && seat.tool == tool.raw()
+    };
+    let mut named: Vec<(Tool, String, String)> = Vec::new();
+    for seat in seats.iter() {
+        let tool = Tool::from_name(&seat.tool);
+        let Some(tool) = tool.filter(|tool| !target::of(*tool).takes_account()) else {
+            continue;
+        };
+        for offer in &seat.offers {
+            let model = &offer.model;
+            if named.iter().any(|(of, own, _)| *of == tool && own == model) {
+                continue;
+            }
+            let logins: Vec<PoolAccount> = seats
+                .iter()
+                .filter(|seat| offers(seat, tool, model))
+                .map(|seat| PoolAccount {
+                    active: in_use(seat),
+                    ..account(seat)
+                })
+                .collect();
+            let active = logins.iter().find(|login| login.active);
+            let login = next_login(tool, model, &logins, true, now)
+                .or_else(|| active.map(|login| login.id.clone()));
+            named.extend(login.map(|login| (tool, model.clone(), login)));
+        }
+    }
+    for seat in seats {
+        for offer in &mut seat.offers {
+            let other = named.iter().any(|(tool, model, login)| {
+                tool.raw() == seat.tool && *model == offer.model && *login != seat.id
+            });
+            if other {
+                offer.roles.clear();
+            }
+        }
+    }
+}
+
 pub fn old_choice<'a>(
     steps: impl Fn(&str) -> &'a [(&'a str, &'a str)] + 'a,
 ) -> impl Fn(&Job, &mut [Seat], Host, f64) -> Answer + 'a {
-    move |job, seats, host, now| {
-        if host.running >= host.most {
-            return Err(Refusal {
-                wait: Some(Wait::Host),
-                ..Refusal::default()
-            });
-        }
+    move |job, seats, _, now| {
         let taken = steps(&job.role).iter().find_map(|(tool, model)| {
             let of = Tool::from_name(tool)?;
             let offers = |seat: &&Seat| {

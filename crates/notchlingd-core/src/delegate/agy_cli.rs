@@ -500,7 +500,7 @@ pub(crate) fn limit_hit(outcome: Option<&Outcome>) -> bool {
 
 pub(crate) type Rerun<'a> = dyn FnMut(&Seat, Duration, bool) -> Result<i32, Failure> + 'a;
 
-const VALUE_FLAGS: [&str; 14] = [
+const VALUE_FLAGS: [&str; 15] = [
     "--model",
     "--effort",
     "--folder",
@@ -515,6 +515,7 @@ const VALUE_FLAGS: [&str; 14] = [
     "--stall",
     "--disk-wait",
     "--for",
+    "--waiting-since",
 ];
 
 pub(crate) fn without_session(args: &[String]) -> Vec<String> {

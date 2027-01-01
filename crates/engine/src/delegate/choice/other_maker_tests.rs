@@ -108,7 +108,8 @@ fn a_review_waits_for_another_maker_that_has_room_soon_but_only_once() {
     );
     assert_eq!(run(&job, &seats).looked[1].seen, Seen::MayHaveWrittenIt);
     let told = again(&job, &seats);
-    assert_eq!((told.at, told.urgent_from), (Some(soon), Some(soon)));
+    let last = NOW + MOST_WAIT;
+    assert_eq!((told.at, told.urgent_from), (Some(soon), Some(last)));
     let own = Some(("own", Why::NoOtherMaker));
     assert_eq!(taken(&urgent(&job), &seats), own);
     let free = [seat("other", "blue", 10.0, 60.0), seats[1].clone()];
@@ -122,13 +123,12 @@ fn a_review_waits_for_a_running_job_of_another_maker_at_most_five_hours() {
     let mut other = seat("other", "blue", 0.0, 10.0);
     (other.most, other.running) = (Some(1), 1);
     let job = review("red", None);
-    for (session, hours) in [(window(0.0, 2.0 * HOUR), 2.0), (None, 5.0)] {
+    for session in [window(0.0, 2.0 * HOUR), None] {
         other.session = session;
         let seats = [other.clone(), seat("own", "red", 0.0, 10.0)];
         assert_eq!(run(&job, &seats).decision, Decision::Wait(Wait::JobEnds));
         let told = again(&job, &seats);
-        let last = NOW + hours * HOUR;
-        assert_eq!((told.at, told.urgent_from), (None, Some(last)));
+        assert_eq!((told.at, told.urgent_from), (None, Some(NOW + MOST_WAIT)));
     }
 }
 
@@ -165,21 +165,22 @@ fn an_account_of_the_writer_without_room_stays_closed() {
 }
 
 #[test]
-fn a_job_waits_for_kept_room_no_longer_than_the_next_session_reset() {
+fn a_job_that_waits_for_kept_room_asks_again_at_the_next_session_reset() {
     let mut kept = seat("kept", "red", 10.0, 60.0);
     kept.needed = Kept::Share(30.0);
     let days = Wait::Reset(NOW + 3.0 * DAY);
     let job = code();
-    for (session, last) in [
+    let last = NOW + MOST_WAIT;
+    for (session, next) in [
         (window(10.0, 2.0 * HOUR), NOW + 2.0 * HOUR),
-        (window(10.0, 9.0 * HOUR), NOW + 5.0 * HOUR),
-        (None, NOW + 5.0 * HOUR),
+        (window(10.0, 9.0 * HOUR), last),
+        (None, last),
     ] {
         kept.session = session;
         let seats = [kept.clone()];
         assert_eq!(run(&job, &seats).decision, Decision::Wait(days));
         let told = again(&job, &seats);
-        assert_eq!((told.at, told.urgent_from), (Some(last), Some(last)));
+        assert_eq!((told.at, told.urgent_from), (Some(next), Some(last)));
         let borrowed = taken(&urgent(&job), &seats).map(|taken| taken.1);
         assert!(matches!(borrowed, Some(Why::Borrowed(_))), "{borrowed:?}");
     }

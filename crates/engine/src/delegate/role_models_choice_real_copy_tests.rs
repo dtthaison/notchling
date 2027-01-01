@@ -3,6 +3,7 @@ use crate::accounts::ids::KEY_FILE;
 use crate::cost::account_log;
 use crate::cost::ledger;
 use notchling_platform::files;
+use std::fs::File;
 use std::io::Read as _;
 use std::path::PathBuf;
 use std::time::SystemTime;
@@ -16,9 +17,38 @@ const DAEMON: &str = "daemon";
 const TRIES: usize = 20;
 const WAL_HEAD: usize = 32;
 
+const COPY: &str = "replay-real-copy";
+const MARK: &str = "made-by-the-replay";
+
 pub(super) struct Copied {
+    _held: File,
     _all: TempDir,
     pub data: PathBuf,
+}
+
+fn marked(folder: &Path) -> std::io::Result<File> {
+    let unlocked = folder.join(format!("{MARK}-unlocked"));
+    let mark = File::create_new(&unlocked)?;
+    mark.lock()?;
+    std::fs::rename(&unlocked, folder.join(MARK))?;
+    Ok(mark)
+}
+
+fn is_left_over(folder: &Path) -> bool {
+    let own = std::fs::symlink_metadata(folder).is_ok_and(|meta| meta.is_dir());
+    let mark = || File::open(folder.join(MARK)).ok();
+    own && mark().is_some_and(|mark| mark.try_lock().is_ok())
+}
+
+pub(super) fn sweep(root: &Path) -> usize {
+    let entries = std::fs::read_dir(root).into_iter().flatten().flatten();
+    let ours = entries.filter(|entry| {
+        let name = entry.file_name();
+        let named = name.to_string_lossy();
+        named.starts_with(&format!("notchling-{COPY}-")) && is_left_over(&entry.path())
+    });
+    ours.filter(|entry| std::fs::remove_dir_all(entry.path()).is_ok())
+        .count()
 }
 
 impl Copied {
@@ -75,7 +105,8 @@ pub(super) fn copied(folder: &Path) -> Result<Copied, &'static str> {
     if !folder.is_dir() {
         return Err(UNREADABLE);
     }
-    let all = TempDir::new("replay-real-copy");
+    let all = TempDir::new(COPY);
+    let held = marked(all.root()).map_err(|_| NO_COPY)?;
     let data = all.path("data");
     for dir in [data.clone(), data.join(DAEMON), data.join(record::FOLDER)] {
         files::ensure_private_dir(&dir).map_err(|_| NO_COPY)?;
@@ -109,5 +140,47 @@ pub(super) fn copied(folder: &Path) -> Result<Copied, &'static str> {
             }
         }
     }
-    Ok(Copied { _all: all, data })
+    Ok(Copied {
+        _held: held,
+        _all: all,
+        data,
+    })
+}
+
+#[cfg(unix)]
+#[test]
+fn only_a_copy_this_test_made_and_nobody_uses_is_swept() {
+    let root = TempDir::new("replay-real-sweep");
+    let named = |tail: &str| format!("notchling-{COPY}-{tail}");
+    let folder = |name: &str| {
+        root.write(&format!("{name}/data/jobs.json"), PROMPT);
+        root.path(name)
+    };
+    let (left, used) = (folder(&named("1-0")), folder(&named("2-0")));
+    drop(marked(&left).unwrap());
+    let held = marked(&used).unwrap();
+    let unmarked = folder(&named("3-0"));
+    let other = folder("somebody-else");
+    drop(marked(&other).unwrap());
+    let link = root.path(&named("4-0"));
+    std::os::unix::fs::symlink(&other, &link).unwrap();
+    assert_eq!(sweep(root.root()), 1);
+    assert!(!left.exists(), "a run that was ended left it");
+    for kept in [&used, &unmarked, &other, &link] {
+        assert!(kept.join("data/jobs.json").is_file(), "{kept:?}");
+    }
+    drop(held);
+    assert_eq!(sweep(root.root()), 1);
+    assert!(!used.exists());
+}
+
+#[test]
+fn a_copy_is_held_while_it_is_used() {
+    let data = TempDir::new("replay-real-held");
+    let copy = copied(data.root()).unwrap();
+    let folder = copy.data.parent().unwrap().to_path_buf();
+    assert!(folder.join(MARK).is_file());
+    assert!(!is_left_over(&folder));
+    drop(copy);
+    assert!(!folder.exists());
 }

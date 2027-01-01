@@ -183,8 +183,20 @@ pub mod words {
             CHOICE_URGENT_HINT_WRITER.get()
         }
 
-        pub fn choice_urgent_from(when: &str) -> String {
-            crate::format(Text(0x6aaad757), &[Arg::Str(when)])
+        pub fn choice_waiting_since(since: &str) -> String {
+            crate::format(Text(0x64132783), &[Arg::Str(since)])
+        }
+
+        pub fn choice_waiting_since_urgent(since: &str, when: &str) -> String {
+            crate::format(Text(0xde5757eb), &[Arg::Str(since), Arg::Str(when)])
+        }
+
+        pub fn choice_claim_waiting_since(since: &str) -> String {
+            crate::format(Text(0xa2f593be), &[Arg::Str(since)])
+        }
+
+        pub fn choice_waiting_since_wrong(given: &str) -> String {
+            crate::format(Text(0x182db517), &[Arg::Str(given)])
         }
 
         pub fn choice_wait_job(role: &str) -> String {
@@ -260,7 +272,10 @@ pub(super) const MODULE: Module = Module {
         ("delegate-choice-wait-unknown", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now, and it isn't known when there will be")])),
         ("delegate-choice-urgent-hint", Body::Plain("if it can't wait, --urgent lets it use the room kept for other work")),
         ("delegate-choice-urgent-hint-writer", Body::Plain("if it can't wait, --urgent lets the tool that wrote the code review it")),
-        ("delegate-choice-urgent-from", Body::Parts(&[Part::Lit("from "), Part::Str(0), Part::Lit(" on, ask with --urgent")])),
+        ("delegate-choice-waiting-since", Body::Parts(&[Part::Lit("when you ask again for this job, add --waiting-since "), Part::Str(0)])),
+        ("delegate-choice-waiting-since-urgent", Body::Parts(&[Part::Lit("when you ask again for this job, add --waiting-since "), Part::Str(0), Part::Lit("; from "), Part::Str(1), Part::Lit(" on it counts as urgent by itself")])),
+        ("delegate-choice-claim-waiting-since", Body::Parts(&[Part::Lit("When you ask again for this job, add --waiting-since "), Part::Str(0), Part::Lit(".")])),
+        ("delegate-choice-waiting-since-wrong", Body::Parts(&[Part::Lit("--waiting-since takes the number a refusal named, not \""), Part::Str(0), Part::Lit("\"")])),
         ("delegate-choice-wait-job", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now; try again when a running job ends")])),
         ("delegate-choice-wait-mac", Body::Parts(&[Part::Str(0), Part::Lit(" jobs already run on this Mac; try again when one ends")])),
         ("delegate-choice-no-second", Body::Parts(&[Part::Lit("no second model for "), Part::Str(0), Part::Lit(" has room")])),

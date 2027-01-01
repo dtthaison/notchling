@@ -1,14 +1,13 @@
 use super::room::{measure, used, week_reset};
 use super::{
     Borrowed, Choice, Closed, Cost, Decision, Host, Job, Looked, Offer, Seat, Seen, Usual, Wait,
-    Why,
+    Why, MOST_WAIT,
 };
 use crate::limits::logic::RESET_TIE;
 use std::cmp::Ordering;
 
 pub const USUAL_SESSION: f64 = 10.0;
 pub const USUAL_WEEK: f64 = 2.0;
-pub const MOST_WAIT: f64 = 5.0 * 3_600.0;
 const LEAST_SHARE: f64 = 0.05;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -270,13 +269,14 @@ pub fn urgent_helps(job: &Job, seats: &[Seat], host: Host, now: f64) -> bool {
         urgent: true,
         ..job.clone()
     };
-    !job.urgent && !takes(job) && takes(&urgent)
+    !job.at(now).urgent && !takes(job) && takes(&urgent)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Again {
     pub at: Option<f64>,
     pub urgent_from: Option<f64>,
+    pub waiting_since: Option<f64>,
 }
 
 pub fn ask_again(job: &Job, seats: &[Seat], host: Host, now: f64, choice: &Choice) -> Again {
@@ -284,24 +284,29 @@ pub fn ask_again(job: &Job, seats: &[Seat], host: Host, now: f64, choice: &Choic
         Decision::Wait(Wait::Reset(at)) => Some(at),
         _ => None,
     };
+    let waits = matches!(choice.decision, Decision::Wait(_));
+    let waiting_since = (waits && !job.urgent).then(|| job.since(now));
     if !urgent_helps(job, seats, host, now) {
         return Again {
             at: reset,
             urgent_from: None,
+            waiting_since,
         };
     }
+    let urgent_from = job.since(now) + MOST_WAIT;
     let opens =
         |one: &&Looked| matches!(one.seen, Seen::KeptBack { .. } | Seen::Busy | Seen::Crowded);
     let session = |one: &Looked| seats[one.seat].session?.resets_at;
     let resets = choice.looked.iter().filter(opens).filter_map(session);
-    let last = resets
+    let next = resets
         .filter(|at| *at > now)
         .chain(reset)
-        .fold(now + MOST_WAIT, f64::min);
+        .fold(urgent_from, f64::min);
     let after_a_job = choice.decision == Decision::Wait(Wait::JobEnds);
     Again {
-        at: (!after_a_job).then_some(last),
-        urgent_from: Some(last),
+        at: (!after_a_job).then_some(next),
+        urgent_from: Some(urgent_from),
+        waiting_since,
     }
 }
 
@@ -323,6 +328,7 @@ fn at_the_default(seats: &[Seat], looked: &[Looked]) -> Vec<Seat> {
 }
 
 pub fn choose(job: &Job, seats: &[Seat], host: Host, now: f64) -> Choice {
+    let job = &job.at(now);
     let choice = weigh(job, seats, host, now);
     let fits = matches!(
         choice.decision,

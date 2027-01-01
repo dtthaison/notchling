@@ -1,4 +1,5 @@
 use super::*;
+use crate::delegate::options::waiting_since;
 
 pub fn wants_for(args: &[String]) -> bool {
     args.iter().any(|a| a == "--for" || a.starts_with("--for="))
@@ -15,6 +16,7 @@ pub fn run_for(args: &[String], json: bool, deps: &Deps, out: &mut dyn Write) ->
     let mut extra: Option<&String> = None;
     let mut ask = Ask::default();
     let mut writers: Vec<String> = Vec::new();
+    let mut since: Option<String> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if a == "--for" {
@@ -27,6 +29,10 @@ pub fn run_for(args: &[String], json: bool, deps: &Deps, out: &mut dyn Write) ->
             ask.explain = true;
         } else if a == "--urgent" {
             ask.urgent = true;
+        } else if a == "--waiting-since" {
+            since = Some(it.next().cloned().unwrap_or_default());
+        } else if let Some(given) = a.strip_prefix("--waiting-since=") {
+            since = Some(given.to_string());
         } else if a == "--written-by" {
             writers.push(it.next().cloned().unwrap_or_default());
         } else if let Some(writer) = a.strip_prefix("--written-by=") {
@@ -43,6 +49,15 @@ pub fn run_for(args: &[String], json: bool, deps: &Deps, out: &mut dyn Write) ->
     if let Some(extra) = extra {
         let _ = writeln!(out, "--for takes only a role, not {extra}");
         return 2;
+    }
+    if let Some(given) = since {
+        ask.waiting_since = match waiting_since(&given) {
+            Ok(since) => Some(since),
+            Err(wrong) => {
+                let _ = writeln!(out, "{wrong}");
+                return 2;
+            }
+        };
     }
     for given in writers {
         let Some(writer) = chosen::writer_of(&given) else {

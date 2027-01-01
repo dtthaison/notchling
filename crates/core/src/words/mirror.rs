@@ -770,8 +770,16 @@ pub mod delegate {
         text("delegate-choice-urgent-hint-writer")
     }
 
-    pub fn choice_urgent_from(when: &str) -> String {
-        say("delegate-choice-urgent-from", &[Arg::Str(when)])
+    pub fn choice_waiting_since(since: &str) -> String {
+        say("delegate-choice-waiting-since", &[Arg::Str(since)])
+    }
+
+    pub fn choice_waiting_since_urgent(since: &str, when: &str) -> String {
+        say("delegate-choice-waiting-since-urgent", &[Arg::Str(since), Arg::Str(when)])
+    }
+
+    pub fn choice_waiting_since_wrong(given: &str) -> String {
+        say("delegate-choice-waiting-since-wrong", &[Arg::Str(given)])
     }
 
     pub fn choice_wait_job(role: &str) -> String {

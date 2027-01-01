@@ -114,7 +114,11 @@ fn still_open(open: &[StillOpen], plans: &[Plan], due: &[Due]) -> Vec<String> {
     for one in open {
         let role = role_of(&due[one.due]);
         let Some(refused) = &one.refused else {
-            add(role, "still runs".to_string(), one.age);
+            let what = match one.runs {
+                true => "still runs",
+                false => "came after the last step",
+            };
+            add(role, what.to_string(), one.age);
             continue;
         };
         add(role, "waits".to_string(), one.age);
@@ -206,6 +210,7 @@ fn the_waits_are_told_by_role_and_the_open_jobs_by_what_stands_in_their_way() {
     let open = |due: usize, hours: f64, refused: Option<Refusal>| StillOpen {
         due,
         age: hours * HOUR,
+        runs: due == 3,
         refused,
     };
     let replayed = Replayed {
@@ -215,7 +220,11 @@ fn the_waits_are_told_by_role_and_the_open_jobs_by_what_stands_in_their_way() {
             waited(2, 5.0),
             waited(3, 0.5),
         ],
-        open: vec![open(1, 30.0, Some(refused.clone())), open(3, 1.0, None)],
+        open: vec![
+            open(1, 30.0, Some(refused.clone())),
+            open(3, 1.0, None),
+            open(0, 0.1, None),
+        ],
         ..Replayed::default()
     };
     let text = of(&replayed, &plans, &due).join("\n");
@@ -232,7 +241,8 @@ fn the_waits_are_told_by_role_and_the_open_jobs_by_what_stands_in_their_way() {
     assert_eq!(cells("other "), others, "{text}");
     for line in [
         "refused when first asked: reset 3",
-        "open at the end: 2",
+        "open at the end: 3",
+        "code, came after the last step: 1 (",
         "review, waits: 1 (asked 30.0 h ago, the oldest 30.0 h)",
         "review, waits, decision: reset: 1 (",
         "review, waits, writer's model not known: 1 (",

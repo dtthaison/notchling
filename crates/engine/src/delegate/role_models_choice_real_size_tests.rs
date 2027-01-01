@@ -198,7 +198,11 @@ fn only_a_limit_met_while_working_counts_as_one() {
     let (asked, left) = asked_with(&case, &nobody);
     let limits: Vec<u32> = asked.iter().map(|one| one.limits).collect();
     assert_eq!(limits, [0, 1, 0, 2, 0, 1, 0]);
-    assert_eq!((left.refused, left.refusals, left.unsaid), (1, 1, 1));
+    assert_eq!((left.refused, left.unsaid), (1, 1));
+    assert!(
+        asked.iter().all(|one| !one.refused),
+        "each of them ran first"
+    );
 }
 
 #[test]
@@ -210,7 +214,8 @@ fn a_refusal_before_a_job_that_ran_is_counted_apart_and_not_replayed() {
     assert_eq!(asked.len(), 1);
     let one = &asked[0];
     assert_eq!((one.due.at, one.limits, one.well), (START + HOUR, 0, true));
-    assert_eq!((left.refused, left.refusals, left.again), (0, 1, 0));
+    assert!(one.refused, "its first ask was");
+    assert_eq!((left.refused, left.again), (0, 0));
 }
 
 #[test]

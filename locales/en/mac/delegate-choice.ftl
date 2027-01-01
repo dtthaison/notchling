@@ -99,8 +99,17 @@ delegate-choice-urgent-hint = if it can't wait, --urgent lets it use the room ke
 # The same for a review that only the tool that wrote the code has room for now. --urgent is typed as it is.
 delegate-choice-urgent-hint-writer = if it can't wait, --urgent lets the tool that wrote the code review it
 
-# Added to the same answer: from this time on the job shouldn't wait any longer. --urgent is typed as it is; { $when } is a time of day, or a weekday and a time.
-delegate-choice-urgent-from = from { $when } on, ask with --urgent
+# Added when no account has room for a job now. --waiting-since is typed as it is; { $since } is the number that goes with it, like 1798000000.
+delegate-choice-waiting-since = when you ask again for this job, add --waiting-since { $since }
+
+# The same when the job may use kept room later. --waiting-since is typed as it is; { $since } is the number that goes with it, like 1798000000; { $when } is a time of day, or a weekday and a time.
+delegate-choice-waiting-since-urgent = when you ask again for this job, add --waiting-since { $since }; from { $when } on it counts as urgent by itself
+
+# A sentence after "Wait for the first reset and run the job again." --waiting-since is typed as it is; { $since } is the number that goes with it, like 1798000000.
+delegate-choice-claim-waiting-since = When you ask again for this job, add --waiting-since { $since }.
+
+# Said when the value of --waiting-since isn't a time. --waiting-since is typed as it is; { $given } is what was typed.
+delegate-choice-waiting-since-wrong = --waiting-since takes the number a refusal named, not "{ $given }"
 
 # Said when no account has room for a job until a running job ends. { $role } is a kind of job, like code.
 delegate-choice-wait-job = no room for { $role } now; try again when a running job ends

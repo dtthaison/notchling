@@ -19,7 +19,7 @@ pub struct Explained {
     role: String,
     shown: bool,
     in_use: bool,
-    until: Option<f64>,
+    again: Again,
     rows: Vec<Row>,
 }
 
@@ -27,7 +27,7 @@ impl Explained {
     pub fn only_shown(self) -> Explained {
         Explained {
             in_use: false,
-            until: None,
+            again: Again::default(),
             ..self
         }
     }
@@ -122,7 +122,7 @@ pub(super) fn explain(
     role: &str,
     table: &Table,
     looked: &[Looked],
-    until: Option<f64>,
+    again: Again,
     shown: bool,
     now: f64,
 ) -> Explained {
@@ -148,7 +148,7 @@ pub(super) fn explain(
         role: role.to_string(),
         shown,
         in_use: true,
-        until,
+        again,
         rows,
     }
 }
@@ -186,8 +186,16 @@ pub fn add_json(found: &Found, into: &mut Value) {
     let Some(explained) = &found.explained else {
         return;
     };
-    if let Some(until) = explained.until.filter(|_| found.error.is_some()) {
-        into["tryAgainAt"] = until.into();
+    if found.error.is_some() {
+        let again = explained.again;
+        for (name, at) in [("tryAgainAt", again.at), ("urgentFrom", again.urgent_from)] {
+            if let Some(at) = at {
+                into[name] = at.into();
+            }
+        }
+        if let Some(since) = again.waiting_since {
+            into["waitingSince"] = (since as i64).into();
+        }
     }
     if explained.shown {
         into["candidates"] = explained.rows.iter().map(row_json).collect();

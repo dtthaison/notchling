@@ -13,6 +13,8 @@ mod bill;
 mod copy;
 #[path = "role_models_choice_real_jobs_tests.rs"]
 mod jobs;
+#[path = "role_models_choice_real_logins_tests.rs"]
+mod logins;
 #[path = "role_models_choice_real_plans_tests.rs"]
 mod plans;
 #[path = "role_models_choice_real_report_tests.rs"]
@@ -540,6 +542,7 @@ fn replay_real_jobs() -> Result<(), &'static str> {
         return Ok(());
     };
     let days = run::days(std::env::var("NOTCHLING_REPLAY_DAYS").ok().as_deref())?;
+    copy::sweep(&std::env::temp_dir());
     let now = crate::transcript::util::now_secs();
     println!("{}", run::replayed(Path::new(&folder), days, now)?);
     Ok(())

@@ -47,6 +47,7 @@ pub(super) struct Asked {
     pub account: String,
     pub stays: Vec<Stay>,
     pub limits: u32,
+    pub refused: bool,
     pub well: bool,
     pub known: bool,
     pub writer: bool,
@@ -68,7 +69,6 @@ pub(super) struct Unnamed {
 pub(super) struct Left {
     pub without_plan: usize,
     pub refused: usize,
-    pub refusals: usize,
     pub elsewhere: usize,
     pub again: usize,
     pub again_work: f64,
@@ -314,7 +314,6 @@ pub(super) fn asked(
             left.without_plan += 1;
             continue;
         };
-        left.refusals += chain.iter().filter(|job| refused(job)).count();
         let (stays, named) = stays(last, records, world);
         let unnamed = usize::from(!named);
         if !named {
@@ -377,6 +376,7 @@ pub(super) fn asked(
             account,
             stays,
             limits: ran.iter().map(|job| limits(job)).sum(),
+            refused: refused(first),
             well: last.outcome == Some(record::End::Ok),
             known: own.is_some(),
             writer: wrote.is_some(),

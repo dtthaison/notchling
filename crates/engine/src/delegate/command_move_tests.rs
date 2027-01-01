@@ -196,6 +196,24 @@ fn a_stalled_job_moves_only_to_a_tool_that_can_run_it() {
     assert_eq!(next.tool, Tool::Claude);
 }
 
+const REVIEWERS: &str = r#"{"codex":{"picks":[{"model":"gpt-6-astra","effort":"xhigh","roles":["review"]}]},"antigravity":{"picks":[{"model":"gemini-4-hydrogen","effort":"high","roles":["review"]}]}}"#;
+
+#[test]
+fn a_stalled_review_never_moves_to_the_tool_that_may_have_written_the_code() {
+    let mut rig = stocked();
+    std::fs::write(rig.deps.catalog_file.as_ref().unwrap(), REVIEWERS).unwrap();
+    rig.deps.new_choice = true;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let review = rig.options(Tool::Agy, "review this");
+    let mut moved_to = |chat: Tool| {
+        rig.deps.caller_tool = Some(chat);
+        let moved = other_tool(&review, &rig.deps, deadline, true);
+        moved.map(|(next, _)| next.tool)
+    };
+    assert_eq!(moved_to(Tool::Claude), Some(Tool::Codex));
+    assert_eq!(moved_to(Tool::Codex), None, "it may be the writer");
+}
+
 fn silent() -> Responder {
     Arc::new(|message: &Value, handle: &FakeHandle| {
         let id = message["id"].clone();

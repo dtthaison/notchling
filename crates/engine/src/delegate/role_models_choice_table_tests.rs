@@ -159,9 +159,11 @@ fn a_review_waits_for_another_tool_only_until_it_is_told_to_ask_urgently() {
     let by_claude = ["--for", "review", "--written-by", "claude"];
     let (code, v) = ask(&rig, &by_claude);
     assert_eq!((code, &v["tryAgainAt"]), (1, &json!(soon)), "{v}");
+    assert_eq!(v["urgentFrom"], json!(NOW + 5.0 * 3_600.0), "{v}");
+    assert_eq!(v["waitingSince"], json!(NOW as i64), "{v}");
     let (_, said) = text(&rig, &by_claude);
-    let from = words::choice_urgent_from(&say::clock_at(soon, NOW));
-    for line in [words::choice_urgent_hint_writer(), from.as_str()] {
+    let to_copy = format!("--waiting-since {NOW:.0}");
+    for line in [words::choice_urgent_hint_writer(), to_copy.as_str()] {
         assert!(said.contains(line), "{line} in {said}");
     }
     assert!(!said.contains(words::choice_urgent_hint()), "{said}");
@@ -169,6 +171,60 @@ fn a_review_waits_for_another_tool_only_until_it_is_told_to_ask_urgently() {
     let (code, said) = text(&rig, &urgent);
     assert_eq!(code, 0, "{said}");
     assert!(said.starts_with("claude "), "{said}");
+}
+
+#[test]
+fn an_answer_that_waits_for_a_job_names_the_urgent_time_of_the_first_ask() {
+    let mut seats = three();
+    used(&mut seats, Tool::Codex, 95.0);
+    used(&mut seats, Tool::Agy, 72.0);
+    for (_, account) in seats.iter_mut().filter(|(tool, _)| *tool == Tool::Agy) {
+        account.jobs = 1;
+    }
+    let rig = rig(seats);
+    let with = |since: &str| {
+        let by_claude = ["--for", "review", "--written-by", "claude"];
+        let args = [&by_claude[..], &["--waiting-since", since]].concat();
+        (ask(&rig, &args), text(&rig, &args))
+    };
+    let first = NOW - 2.0 * 3_600.0;
+    let since = format!("{first:.0}");
+    let ((code, v), _) = with(&since);
+    assert_eq!(code, 1, "{v}");
+    assert_eq!(v["error"], words::choice_wait_job("review"), "{v}");
+    assert!(v.get("tryAgainAt").is_none(), "{v}");
+    assert_eq!(v["urgentFrom"], json!(first + 5.0 * 3_600.0), "{v}");
+    assert_eq!(v["waitingSince"].to_string(), since, "{v}");
+    let since = format!("{:.0}", NOW - 5.0 * 3_600.0);
+    let (_, (code, said)) = with(&since);
+    assert_eq!(code, 0, "{said}");
+    let line = said.lines().next().unwrap();
+    let to_claim = format!(" --for review --waiting-since {since}");
+    assert!(
+        line.ends_with(&to_claim),
+        "the claim has to know it: {line}"
+    );
+    let urgent = ["--for", "review", "--written-by", "claude", "--urgent"];
+    let (_, urgent) = text(&rig, &urgent);
+    let as_urgent = line.replace(&format!("--waiting-since {since}"), "--urgent");
+    assert_eq!(urgent.lines().next(), Some(as_urgent.as_str()));
+    for wrong in ["soon", "", "NaN", "-5"] {
+        let (_, (code, said)) = with(wrong);
+        assert_eq!(code, 2, "{wrong}");
+        assert!(said.contains("--waiting-since"), "{said}");
+    }
+}
+
+#[test]
+fn with_the_switch_off_the_waiting_time_changes_nothing() {
+    let mut rig = rig(three());
+    rig.deps.new_choice = false;
+    for role in ["code", "review"] {
+        let plain = ["--for", role];
+        let with = ["--for", role, "--waiting-since", "1798000000"];
+        assert_eq!(text(&rig, &plain), text(&rig, &with));
+        assert_eq!(ask(&rig, &plain), ask(&rig, &with));
+    }
 }
 
 #[test]
