@@ -35,7 +35,7 @@ pub struct Said(String);
 pub struct LessonSheet {
     title: String,
     expected: Option<Value>,
-    keeps_work: bool,
+    keeps_work: Option<&'static str>,
     reason: Entity<TextEditor>,
     busy: bool,
     error: Option<String>,
@@ -139,8 +139,7 @@ impl Render for LessonSheet {
             label(why, TypeRole::Meta, Ink::Needs, a)
                 .debug_selector(|| "checks-lesson-error".into())
         });
-        let ready = self.keeps_work.then(|| {
-            let text = t::settings::checks_lessons_sheet_ready();
+        let ready = self.keeps_work.map(|text| {
             label(text, TypeRole::Meta, Ink::TextMuted, a)
                 .debug_selector(|| "checks-lesson-sheet-ready".into())
         });

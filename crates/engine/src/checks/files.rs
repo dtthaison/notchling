@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 pub const MAX_PATHS: usize = 200_000;
 pub const MAX_READ: usize = 64 * 1024;
+pub const MAX_COUNTED: usize = 4 * 1024 * 1024;
 
 const SKIPPED_DIRS: &[&str] = &[
     "node_modules",
@@ -52,8 +53,44 @@ const FINDER_FILE: &str = ".DS_Store";
 pub trait Files {
     fn list(&self) -> Listing;
     fn read(&self, path: &str, max: usize) -> Option<String>;
+    fn lines(&self, path: &str) -> Option<usize> {
+        let text = self.read(path, MAX_READ)?;
+        (text.len() < MAX_READ).then(|| text.lines().count())
+    }
     fn failed(&self) -> Option<String> {
         None
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Tally {
+    read: u64,
+    ends: usize,
+    open: bool,
+}
+
+impl Tally {
+    pub fn of(from: impl Read) -> Option<usize> {
+        let mut tally = Tally::default();
+        std::io::copy(&mut from.take(MAX_COUNTED as u64 + 1), &mut tally).ok()?;
+        tally.lines()
+    }
+
+    pub fn lines(&self) -> Option<usize> {
+        (self.read <= MAX_COUNTED as u64).then_some(self.ends + usize::from(self.open))
+    }
+}
+
+impl Write for Tally {
+    fn write(&mut self, part: &[u8]) -> std::io::Result<usize> {
+        self.read += part.len() as u64;
+        self.ends += part.iter().filter(|byte| **byte == b'\n').count();
+        self.open = part.last().map_or(self.open, |last| *last != b'\n');
+        Ok(part.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }
 
@@ -155,6 +192,10 @@ impl Files for DiskFiles {
         let buf = read_bytes_under(&self.root, path, max.min(MAX_READ))?;
         Some(String::from_utf8_lossy(&buf).into_owned())
     }
+
+    fn lines(&self, path: &str) -> Option<usize> {
+        Tally::of(file_under(&self.root, path)?)
+    }
 }
 
 pub const MAX_SCRIPT: usize = 4 * 1024 * 1024;
@@ -184,14 +225,16 @@ fn bad_path(path: &str) -> bool {
             .any(|part| part == ".." || part == "." || part.is_empty())
 }
 
-pub fn read_bytes_under(root: &Path, path: &str, max: usize) -> Option<Vec<u8>> {
+fn file_under(root: &Path, path: &str) -> Option<std::fs::File> {
     if bad_path(path) {
         return None;
     }
     let file = open_entry(root, path).ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
+    file.metadata().ok()?.is_file().then_some(file)
+}
+
+pub fn read_bytes_under(root: &Path, path: &str, max: usize) -> Option<Vec<u8>> {
+    let file = file_under(root, path)?;
     let mut buf = Vec::new();
     file.take(max as u64).read_to_end(&mut buf).ok()?;
     Some(buf)
@@ -332,6 +375,10 @@ impl Files for MemFiles {
             end -= 1;
         }
         Some(text[..end].to_string())
+    }
+
+    fn lines(&self, path: &str) -> Option<usize> {
+        Tally::of(self.files.get(path)?.as_bytes())
     }
 }
 

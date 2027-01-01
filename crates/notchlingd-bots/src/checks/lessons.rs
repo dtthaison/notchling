@@ -1,13 +1,16 @@
 use crate::checks_asks::setup::resolve_project;
 use crate::checks_asks::setup_parts::{job_title, job_why};
+use crate::checks_mistakes_build::local_clone;
 use crate::checks_ops::ChecksOps;
 use crate::checks_upgrades::{card_id, root_arg};
 use notchling_local_api::ApiError;
 use notchling_locale as t;
+use notchling_work::checks::ledger::BuildState;
 use notchling_work::checks::lessons::{of_card, reason, unread, Lesson, Off, Offs, State};
 use notchling_work::checks::model::{Scorecard, Stack};
 use notchling_work::checks::repo;
-use notchling_work::checks::upgrades::{job, Job, JobState};
+use notchling_work::checks::setup_branch::Held;
+use notchling_work::checks::upgrades::{job, Job, JobState, Row};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -42,6 +45,7 @@ pub(crate) fn was_json(off: &Off) -> Value {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Work {
+    Kept,
     Asked,
     Waiting,
     Ready,
@@ -51,7 +55,7 @@ enum Work {
 impl Work {
     fn word(self) -> Option<&'static str> {
         match self {
-            Work::Asked => None,
+            Work::Kept | Work::Asked => None,
             Work::Waiting => Some("waiting"),
             Work::Ready => Some("filled"),
             Work::Running => Some("running"),
@@ -65,6 +69,7 @@ pub(crate) struct Asked {
     pub(crate) why: Option<String>,
     pub(crate) same: bool,
     pub(crate) ready: bool,
+    pub(crate) carried: bool,
     pub(crate) now: Value,
     reason: Option<String>,
     seen: Seen,
@@ -89,6 +94,21 @@ struct AtWork {
     job: String,
     state: Work,
     pull: Option<u64>,
+    kept: Option<Held>,
+    carried: bool,
+}
+
+fn kept(row: &Row) -> Option<Held> {
+    let builder = row.builder.as_ref()?;
+    let done = builder.state == BuildState::Done && row.state == JobState::Declined;
+    row.held().filter(|_| done)
+}
+
+fn carried(rows: &[Row], row: &Row) -> bool {
+    let on_it = |other: &Row| other.holds().iter().any(|held| row.is(held));
+    rows.iter()
+        .filter(|other| other.project == row.project && other.state == JobState::Filled)
+        .any(on_it)
 }
 
 fn stopped_by(work: &[AtWork], job: &Job) -> Result<(), ApiError> {
@@ -98,26 +118,33 @@ fn stopped_by(work: &[AtWork], job: &Job) -> Result<(), ApiError> {
     }
     match work.iter().find_map(|work| work.pull) {
         Some(pull) => {
-            let said = t::settings::checks_lessons_pull_open(&job_title(job), &pull.to_string());
+            let (title, number) = (job_title(job), pull.to_string());
+            let said = t::settings::checks_lessons_pull_open(&title, &number, &job.id);
             Err(ApiError::bad_request(said).with_reason("pull_open"))
         }
         None => Ok(()),
     }
 }
 
-fn now_json(
+fn now_json<'a>(
     state: Option<State>,
     job: Option<&Job>,
     off: Option<&Off>,
-    work: Option<Work>,
+    mut work: impl Iterator<Item = &'a AtWork> + Clone,
 ) -> Value {
     let mut out = json!({
         "state": state,
         "rev": job.map(|job| job.rev),
         "offMs": off.map(|off| off.at_ms),
     });
-    if work == Some(Work::Ready) && state != Some(State::Off) {
+    if state == Some(State::Off) {
+        return out;
+    }
+    if work.clone().map(|work| work.state).max() == Some(Work::Ready) {
         out["job"] = json!(Work::Ready.word());
+    }
+    if work.any(|work| work.carried) {
+        out["carried"] = json!(true);
     }
     out
 }
@@ -140,7 +167,7 @@ fn lesson_json(lesson: &Lesson, offs: &[Off], work: &[AtWork]) -> Value {
     let job = lesson.job;
     let work = work.iter().filter(|work| work.job == job.id);
     let pull = work.clone().find_map(|work| work.pull);
-    let at_work = work.map(|work| work.state).max();
+    let at_work = work.clone().map(|work| work.state).max();
     let off = offs.iter().find(|off| off.lesson == job.id);
     let mut out = json!({
         "id": job.id,
@@ -151,13 +178,20 @@ fn lesson_json(lesson: &Lesson, offs: &[Off], work: &[AtWork]) -> Value {
         "size": job.size,
         "rev": job.rev,
         "state": lesson.state,
-        "expected": now_json(Some(lesson.state), Some(job), off, at_work),
+        "expected": now_json(Some(lesson.state), Some(job), off, work.clone()),
     });
     if let Some(at_work) = at_work.and_then(Work::word) {
         out["job"] = json!(at_work);
     }
     if let Some(pull) = pull {
         out["pull"] = json!(pull);
+    }
+    if work.clone().any(|work| work.carried) {
+        out["carried"] = json!(true);
+    }
+    let kept = work.clone().find_map(|work| work.kept.as_ref());
+    if let Some(kept) = kept.filter(|_| lesson.state != State::On) {
+        out["keptBranch"] = json!(kept.branch);
     }
     if let Some(file) = &lesson.unread {
         out["unread"] = json!(file);
@@ -215,6 +249,8 @@ impl ChecksOps {
                 job: row.job,
                 state: Work::Waiting,
                 pull: None,
+                kept: None,
+                carried: false,
             }));
         }
         let rows = match &self.upgrades.jobs {
@@ -222,10 +258,12 @@ impl ChecksOps {
             None => Vec::new(),
         };
         out.extend(rows.iter().filter_map(|row| {
+            let kept = kept(row);
             let state = match row.state {
                 JobState::Asked => Work::Asked,
                 JobState::Filled => Work::Ready,
                 _ if row.busy() => Work::Running,
+                _ if kept.is_some() => Work::Kept,
                 _ => return None,
             };
             let ready = state == Work::Ready;
@@ -234,6 +272,8 @@ impl ChecksOps {
                 job: row.job.clone(),
                 state,
                 pull: ready.then(|| self.pull_of(&rows, row)).flatten(),
+                kept,
+                carried: ready && carried(&rows, row),
             })
         }));
         let mut ours: BTreeMap<String, bool> = BTreeMap::new();
@@ -250,7 +290,7 @@ impl ChecksOps {
         let card = self.base_card(Path::new(project));
         let kept = match &card {
             Ok(_) => None,
-            Err(_) => self.usable(project),
+            Err(_) => self.kept_card(project),
         };
         Seen {
             card,
@@ -258,9 +298,22 @@ impl ChecksOps {
         }
     }
 
+    fn still_there(&self, folder: &str, kept: &Held) -> bool {
+        let launcher = self.mistakes.launcher.as_ref();
+        let trees = launcher.and_then(|l| l.worktrees.get());
+        let clone = local_clone(Path::new(folder));
+        trees.zip(clone).is_some_and(|(trees, clone)| {
+            trees.carries(&clone, &kept.branch, &kept.head, None) == Ok(true)
+        })
+    }
+
     fn lesson_rows(&self, project: &str, seen: &Seen) -> Result<Vec<Value>, ApiError> {
         let offs = self.lesson_offs(project).map_err(ApiError::internal)?;
-        let work = self.work_on(project).map_err(ApiError::internal)?;
+        let mut work = self.work_on(project).map_err(ApiError::internal)?;
+        work.retain(|work| {
+            let kept = work.kept.as_ref();
+            kept.is_none_or(|kept| self.still_there(&work.folder, kept))
+        });
         let lessons = seen.lessons(&offs);
         let row = |lesson: &Lesson| lesson_json(lesson, &offs, &work);
         Ok(lessons.iter().map(row).collect())
@@ -302,14 +355,14 @@ impl ChecksOps {
         let off = offs.iter().find(this);
         let lessons = seen.lessons(&offs);
         let found = lessons.iter().find(|lesson| lesson.job.id == id);
-        let (reason, work) = match (on, job) {
+        let work = self.at_work_on(&project, id)?;
+        let reason = match (on, job) {
             (false, Some(job)) => {
                 let reason = may_turn_off(job, found, &args["reason"])?;
-                let work = self.at_work_on(&project, id)?;
                 stopped_by(&work, job)?;
-                (Some(reason), work.iter().map(|work| work.state).max())
+                Some(reason)
             }
-            _ => (None, None),
+            _ => None,
         };
         let state = found.map(|lesson| lesson.state);
         Ok(Asked {
@@ -319,8 +372,9 @@ impl ChecksOps {
                 true => off.is_none(),
                 false => state == Some(State::Off),
             },
-            ready: work == Some(Work::Ready),
-            now: now_json(state, job, off, work),
+            ready: !on && work.iter().any(|work| work.state == Work::Ready),
+            carried: !on && work.iter().any(|work| work.carried),
+            now: now_json(state, job, off, work.iter()),
             project,
             reason,
             seen,
@@ -379,7 +433,7 @@ impl ChecksOps {
     }
 
     fn put_work_aside(&self, project: &str, job: &Job) -> Result<(), ApiError> {
-        let mut folders = BTreeSet::new();
+        let folders: Vec<String>;
         {
             let opening = self.opening();
             let work = self.at_work_on(project, &job.id)?;
@@ -389,10 +443,10 @@ impl ChecksOps {
                 let said = t::settings::checks_lessons_busy();
                 return Err(ApiError::bad_request(said).with_reason("running"));
             }
-            folders.extend(work.into_iter().map(|work| work.folder));
-            for folder in &folders {
-                self.put_aside(folder, job)?;
-            }
+            let work = work.into_iter().filter(|work| work.state != Work::Kept);
+            let once: BTreeSet<String> = work.map(|work| work.folder).collect();
+            folders = once.into_iter().collect();
+            self.put_aside(&folders, job)?;
         }
         for folder in &folders {
             if let Some(inbox) = self.gate.inbox.get() {

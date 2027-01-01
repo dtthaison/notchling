@@ -2112,8 +2112,8 @@ settings-checks-lessons-refused = { $title } is off for this project. Turn it on
 settings-checks-lessons-has-it = The project's files already have { $title }, so there is nothing to turn off.
 settings-checks-lessons-needs-reason = Say in one line why you turn it off.
 settings-checks-lessons-no-id = No lesson { $lesson }.
-# Why a lesson can't be turned off now: a pull request with its work is open. $title is the lesson's title, $number the pull request's.
-settings-checks-lessons-pull-open = { $title } can't be turned off now: its pull request #{ $number } is open.
+# Why a lesson can't be turned off now: Notchling opened a pull request with its work and doesn't read whether it was closed. $title is the lesson's title, $number the pull request's, $lesson an id like rust.rustfmt. Not Now is the button inbox-upgrade-not-now on the lesson's upgrade in Settings > Checks; don't translate the command.
+settings-checks-lessons-pull-open = { $title } can't be turned off now: its work is in pull request #{ $number }. If that one was closed, press Not Now on its upgrade or run notchling checks upgrade not-now { $lesson }, then turn it off.
 # Why an agent's request about a lesson is refused before the user is asked: the card couldn't show which project it is for.
 settings-checks-lessons-unshown = A card can't show this project's path: it is too long or has characters that can't be shown. Ask the user to change the lesson in Settings > Checks.
 
@@ -2127,8 +2127,10 @@ settings-checks-lessons-changed = the lesson changed since the card was shown
 # What notchling checks lesson prints once the user allowed the card. $lesson is an id like rust.rustfmt.
 settings-checks-lessons-done-off = { $lesson } is off. No setup offers it in this project until the lesson changes.
 settings-checks-lessons-done-on = { $lesson } isn't off any more.
-# At the end of the line of a lesson Notchling can't tell about: another file than the ones it reads decides it. $file names the file it read, like .gitlab-ci.yml.
-settings-checks-lessons-elsewhere = { $file } takes this from another place, which Notchling doesn't read.
+# At the end of the line of a lesson Notchling can't tell about, in one of two cases: $file takes the answer from another file that Notchling doesn't read, or $file is too large to count its lines. $file is the file's path, like .gitlab-ci.yml.
+settings-checks-lessons-elsewhere = { $file } takes this from another place, or is too large to read.
+# At the end of the line of a lesson that isn't on, and under it in Settings > Checks: a builder finished its upgrade job earlier, the job was put aside, and the work is still on its branch. $branch is that git branch.
+settings-checks-lessons-kept = Its finished work is on the branch { $branch }.
 
 # Settings > Checks: the heading of the lessons of the chosen project, and the line under it. Also a row that Settings search finds.
 settings-checks-lessons-title = Lessons
@@ -2150,6 +2152,8 @@ settings-checks-lessons-sheet-hint = No setup offers it in this project until th
 settings-checks-lessons-reason = Why you turn it off
 # Under that line when a builder has finished the lesson's upgrade job and no pull request is open yet.
 settings-checks-lessons-sheet-ready = The finished work stays on its branch and isn't offered.
+# The same line when another finished upgrade job was built on top of this one, so its branch has this work too.
+settings-checks-lessons-sheet-carried = The finished work stays on its branch. Another ready upgrade is built on it, so that one's pull request still carries it.
 # On that sheet or on a lesson's row when the lesson changed after the page was read, so the press saved nothing and the page was read again. $state is what it is now, like Off or Offered, Ready for Delivery.
 settings-checks-lessons-changed-now = This lesson changed in the meantime, so nothing was saved. Now it is: { $state }
 # On that sheet when another change of a lesson is still being saved.

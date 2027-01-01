@@ -473,7 +473,10 @@ fn a_ready_job_is_put_aside_unless_it_runs_or_its_pull_request_is_open() {
         });
         put.unwrap();
     };
-    let aside = || store.put_aside("p", deny, T0 + 1);
+    let aside = || {
+        let rows = store.put_aside(&["p".to_string()], deny, T0 + 1);
+        rows.map(|mut rows| rows.remove(0))
+    };
     be(JobState::Running, None, None);
     assert!(aside().is_err());
     be(JobState::Failed, Some(Unread { base: None }), None);
@@ -489,6 +492,31 @@ fn a_ready_job_is_put_aside_unless_it_runs_or_its_pull_request_is_open() {
     assert_eq!(row.builder.unwrap().branch, "b");
     be(JobState::Landed, None, Some(7));
     assert_eq!(aside().unwrap().state, JobState::Landed);
+}
+
+#[test]
+fn a_job_is_put_aside_in_every_folder_or_in_none() {
+    let store = Jobs::new(&temp("aside-all"));
+    let deny = job("rust.cargo-deny").unwrap();
+    let be = |project: &str, state: JobState| {
+        let put = store.put(project, deny, |row| {
+            row.state = state;
+            Ok(())
+        });
+        put.unwrap();
+    };
+    let folders = ["a".to_string(), "b".to_string()];
+    let states = || {
+        let state = |project: &String| store.get(project, &deny.id).unwrap().state;
+        folders.each_ref().map(state)
+    };
+    be("a", JobState::Filled);
+    be("b", JobState::Running);
+    assert!(store.put_aside(&folders, deny, T0 + 1).is_err());
+    assert_eq!(states(), [JobState::Filled, JobState::Running]);
+    be("b", JobState::Filled);
+    store.put_aside(&folders, deny, T0 + 1).unwrap();
+    assert_eq!(states(), [JobState::Declined; 2]);
 }
 
 #[test]

@@ -95,6 +95,7 @@ fn the_text_puts_off_and_offered_first_and_says_why() {
         row("d", "offered", json!({ "was": was })),
         row("e", "unknown", json!({})),
         row("f", "unknown", json!({"unread": ".gitlab-ci.yml"})),
+        row("g", "unknown", json!({"keptBranch": "upgrade/g"})),
     ]});
     let lines = [
         format!(
@@ -117,6 +118,11 @@ fn the_text_puts_off_and_offered_first_and_says_why() {
             "{}  f  Title f  {}",
             t::settings::checks_lessons_unknown(),
             t::settings::checks_lessons_elsewhere(".gitlab-ci.yml")
+        ),
+        format!(
+            "{}  g  Title g  {}",
+            t::settings::checks_lessons_unknown(),
+            t::settings::checks_lessons_kept("upgrade/g")
         ),
         format!("{}  a  Title a", t::settings::checks_lessons_on()),
     ];

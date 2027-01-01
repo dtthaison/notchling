@@ -211,6 +211,12 @@ pub mod words {
             CHECKS_LESSON_READY.get()
         }
 
+        pub const CHECKS_LESSON_CARRIED: Text = Text(0x16860983);
+
+        pub fn checks_lesson_carried() -> &'static str {
+            CHECKS_LESSON_CARRIED.get()
+        }
+
         pub const CHECKS_SETUP_JOBS_NOTE: Text = Text(0x7fee1913);
 
         pub fn checks_setup_jobs_note() -> &'static str {
@@ -570,6 +576,7 @@ pub(super) const MODULE: Module = Module {
         ("consent-checks-lesson-on", Body::Parts(&[Part::Lit("Turn the lesson "), Part::Str(0), Part::Lit(" on again for "), Part::Str(1), Part::Lit(". Setups may offer it then. Nothing starts now.")])),
         ("consent-checks-lesson-why", Body::Parts(&[Part::Lit("What it is for: "), Part::Str(0)])),
         ("consent-checks-lesson-ready", Body::Plain("The finished work stays on its branch and isn't offered.")),
+        ("consent-checks-lesson-carried", Body::Plain("The finished work stays on its branch. Another ready upgrade is built on it, so that one's pull request still carries it.")),
         ("consent-checks-setup-jobs-note", Body::Plain("Jobs run one at a time, each on top of the ready ones before it, so one branch holds them all. You are asked before a pull request opens. Nothing is merged.")),
         ("consent-checks-setup-jobs-unread", Body::Plain("The project's files couldn't be read, so this card offers no jobs. Run setup again to see them.")),
         ("consent-checks-setup-part-checks", Body::Plain("Check before done")),

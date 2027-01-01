@@ -77,7 +77,11 @@ impl ChecksAsks {
             json!({"project": project, "lesson": asked.title}),
         )];
         if asked.ready {
-            facts.push(fact("consent-checks-lesson-ready", json!({})));
+            let line = match asked.carried {
+                true => "consent-checks-lesson-carried",
+                false => "consent-checks-lesson-ready",
+            };
+            facts.push(fact(line, json!({})));
         }
         if let Some(why) = &asked.why {
             facts.push(fact("consent-checks-lesson-why", json!({ "why": why })));

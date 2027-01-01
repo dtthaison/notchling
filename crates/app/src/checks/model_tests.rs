@@ -370,6 +370,8 @@ fn upgrade_rows_merge_fitting_jobs_with_their_runs() {
         "runs": [{"job": "rust.insta-golden", "item": "golden", "state": "filled", "builder": {"pull": 12}}]
     }));
     assert!(!opened[0].pullable);
+    assert!(opened[0].declinable, "its pull request may be closed");
+    assert!(rows.iter().all(|row| !row.declinable));
     assert_eq!(
         opened[0].pull,
         Some(t::settings::checks_upgrades_pull("12"))

@@ -497,6 +497,7 @@ impl ChecksView {
                 }
                 line = line.child(open.flex_shrink_0());
             }
+            line = line.children(self.not_now_button(row, a, cx));
             if row.startable {
                 let state = if self.model.upgrade_busy || self.actions.is_none() {
                     PartState::Disabled

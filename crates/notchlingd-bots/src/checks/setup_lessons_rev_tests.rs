@@ -33,7 +33,7 @@ fn card(r: &Rig, path: &str, id: &str) -> (State, String) {
     (item.state, item.detail)
 }
 
-fn beside(r: &Rig) -> String {
+pub(super) fn beside(r: &Rig) -> String {
     let beside = r.project.with_file_name("beside");
     let folder = beside.display().to_string();
     let args = ["worktree", "add", "-q", "-b", "side", &folder, "main"];

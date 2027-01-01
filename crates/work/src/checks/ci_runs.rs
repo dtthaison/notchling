@@ -123,6 +123,7 @@ const SYSTEMS: &[System] = &[
 ];
 const GITLAB_DEFAULT: (&str, &str) = ("default:", "timeout:");
 const UPLOAD: &str = "pipeline upload";
+const MATRIX: &str = "matrix.";
 
 pub(super) struct Run {
     pub sure: bool,
@@ -349,11 +350,8 @@ fn told(path: &str, line: &Line) -> Run {
     }
 }
 
-fn github_runs(path: &str, lines: &[Line], scope: &Scope) -> Vec<Run> {
-    let read_here = |called: &str| {
-        let file = called.trim_matches(['"', '\'']).strip_prefix("./");
-        file.is_some_and(|file| is_ci(file) && scope.entries.iter().any(|(path, _)| *path == file))
-    };
+fn github_runs(path: &str, lines: &[Line], scope: &Scope, outside: &mut Vec<Run>) -> Vec<Run> {
+    let read_here = |file: &str| is_ci(file) && scope.entries.iter().any(|(path, _)| *path == file);
     let Some(from) = lines
         .iter()
         .position(|line| line.indent == 0 && line.text == "jobs:")
@@ -371,8 +369,14 @@ fn github_runs(path: &str, lines: &[Line], scope: &Scope) -> Vec<Run> {
             inner.filter(|line| line.indent == keys && !line.is_entry())
         };
         let whole = own().any(limit);
-        let calls = own().find(|line| line.value("uses:").is_some_and(|file| !read_here(file)));
-        runs.extend(calls.map(|line| told(path, line)));
+        let called = own().find_map(|line| Some((line, line.value("uses:")?)));
+        if let Some((line, file)) = called {
+            match file.trim_matches(['"', '\'']).strip_prefix("./") {
+                Some(file) if read_here(file) => {}
+                Some(_) => runs.push(told(path, line)),
+                None => outside.push(told(path, line)),
+            }
+        }
         let Some(steps) = job.iter().position(|line| line.text == "steps:") else {
             continue;
         };
@@ -480,6 +484,43 @@ pub(super) fn listed(text: &str, keys: &[&str]) -> Vec<(String, bool)> {
         .collect()
 }
 
+fn matrix_values(lines: &[Line], name: &str) -> String {
+    let in_matrix = |at: usize| {
+        let mut above = chain(lines, at).into_iter().skip(1);
+        above.any(|at| lines[at].key() == Some("matrix"))
+    };
+    let mut values = String::new();
+    for (at, line) in lines.iter().enumerate() {
+        if line.key() != Some(name) || !in_matrix(at) {
+            continue;
+        }
+        let inline = line.bare().split_once(':').map_or("", |(_, value)| value);
+        let below = children(lines, at).iter().map(Line::bare);
+        for value in std::iter::once(inline).chain(below) {
+            values.push(' ');
+            values.push_str(&value.replace(['[', ']', ','], " "));
+        }
+    }
+    values
+}
+
+pub(super) fn with_matrix(text: &str, command: &str) -> String {
+    if !command.contains(MATRIX) {
+        return command.to_string();
+    }
+    let lines = lines(text);
+    let named = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    let mut out = String::new();
+    let mut rest = command;
+    while let Some((before, after)) = rest.split_once(MATRIX) {
+        let end = after.find(|c| !named(c)).unwrap_or(after.len());
+        let (name, left) = after.split_at(end);
+        out.extend([before, MATRIX, name, &matrix_values(&lines, name), " "]);
+        rest = left;
+    }
+    out + rest
+}
+
 fn commands_of<'a>(lines: &[Line<'a>], key: usize, name: &str) -> Vec<(Line<'a>, String)> {
     let line = lines[key];
     let inline = line.value(name).unwrap_or_default();
@@ -567,6 +608,7 @@ fn set_runs(path: &str, text: &str) -> Option<Run> {
 
 pub(super) fn test_runs(scope: &Scope, files: &dyn Files) -> Runs {
     let mut runs = Runs::default();
+    let mut outside = Vec::new();
     for (path, _) in &scope.entries {
         if *path != CHECK_SETS && !is_ci(path) {
             continue;
@@ -584,13 +626,16 @@ pub(super) fn test_runs(scope: &Scope, files: &dyn Files) -> Runs {
         let system = SYSTEMS.iter().find(|system| path.starts_with(system.files));
         let found = match system {
             Some(system) => system_runs(path, system, &lines),
-            None => github_runs(path, &lines, scope),
+            None => github_runs(path, &lines, scope, &mut outside),
         };
         runs.all.extend(found.into_iter().map(|run| Run {
             sure: run.sure && whole,
             free: run.free && whole,
             ..run
         }));
+    }
+    if runs.all.iter().all(|run| run.elsewhere) {
+        runs.all.extend(outside);
     }
     runs
 }

@@ -1,7 +1,7 @@
 use super::limits_tests::{card, found, runs, workflow, CHECK, CI, LIMITED, LIST, SIZE, TIME};
-use crate::checks::files::MAX_READ;
+use crate::checks::files::{MAX_COUNTED, MAX_READ};
 use crate::checks::lessons::{of_card, State};
-use crate::checks::model::{ItemState, DETECTOR_VERSION};
+use crate::checks::model::ItemState;
 use crate::checks::upgrades::{fits, job, unsure};
 
 const ESLINT: (&str, &str) = (
@@ -17,14 +17,32 @@ fn lesson(id: &str, files: &[(&str, &str)]) -> (State, Option<String>) {
 }
 
 #[test]
-fn a_file_that_was_read_only_in_part_does_not_fit() {
+fn a_big_file_is_counted_to_its_end() {
     let ci = runs("npm run lint");
-    let line = format!("{}\n", "x".repeat(69));
-    let state = |source: &str| found(SIZE, &[ESLINT, ("src/a.ts", source), (CI, &ci)]);
-    let big = line.repeat(1200);
-    assert!(big.len() > MAX_READ && big[..MAX_READ].lines().count() < 1000);
-    assert_eq!(state(&big), ItemState::Partial);
-    assert_eq!(state(&line.repeat(900)), ItemState::Present);
+    let lines = |width: usize, count: usize| format!("{}\n", "x".repeat(width)).repeat(count);
+    let state = |source: &str| lesson(SIZE, &[ESLINT, ("src/a.ts", source), (CI, &ci)]);
+    let over = lines(69, 1200);
+    assert!(over.len() > MAX_READ && over[..MAX_READ].lines().count() < 1000);
+    assert_eq!(state(&over), (State::Offered, None));
+    let under = lines(199, 900);
+    assert!(under.len() > 2 * MAX_READ);
+    assert_eq!(state(&under), (State::On, None));
+}
+
+#[test]
+fn a_file_too_big_to_count_is_not_told_unless_another_is_over_the_limit() {
+    let ci = runs("npm run lint");
+    let huge = "x".repeat(MAX_COUNTED + 1);
+    let files = [ESLINT, ("src/a.ts", huge.as_str()), (CI, ci.as_str())];
+    let told = (State::Unknown, Some("src/a.ts".to_string()));
+    assert_eq!(lesson(SIZE, &files), told);
+    assert!(!fits(job(SIZE).unwrap(), &card(&files)), "no setup adds it");
+    let over = "x\n".repeat(1001);
+    let beside = [&files[..], &[("src/b.ts", over.as_str())]].concat();
+    assert_eq!(lesson(SIZE, &beside), (State::Offered, None));
+    let unnamed = runs("npm run build");
+    let unrun = [files[0], files[1], (CI, unnamed.as_str())];
+    assert_eq!(lesson(SIZE, &unrun), (State::Offered, None));
 }
 
 #[test]
@@ -43,6 +61,9 @@ fn only_the_linter_of_the_config_or_a_lint_script_counts() {
         "pip install pylint",
         "python3 -m pip install pylint",
         "npm install eslint",
+        "brew install swiftlint pylint eslint",
+        "uv add pylint eslint",
+        "mise install",
         "echo lint",
     ] {
         for config in [PYLINT, ESLINT] {
@@ -59,6 +80,11 @@ fn only_the_linter_of_the_config_or_a_lint_script_counts() {
         "bash scripts/run-lint.sh",
         "./scripts/lint.sh",
         "sudo tox -e lint",
+        "uvx pylint src",
+        "uvx pylint@3.3 src",
+        "pipx run pylint==3.3.1 src",
+        "mise run lint",
+        "docker run --rm -v .:/src registry.example/pylint:3 src",
     ] {
         assert_eq!(state(PYLINT, command), ItemState::Present, "{command}");
     }
@@ -76,6 +102,49 @@ fn only_the_linter_of_the_config_or_a_lint_script_counts() {
 }
 
 #[test]
+fn swiftlint_counts_through_mint_and_docker() {
+    let config = (
+        ".swiftlint.yml",
+        "file_length:\n  warning: 400\n  error: 500\n",
+    );
+    let state = |command: &str| {
+        let source = ("Sources/A.swift", "let x = 1\n");
+        found(SIZE, &[config, source, (CI, &runs(command))])
+    };
+    for command in [
+        "mint run swiftlint --strict",
+        "docker run --rm -v .:/work ghcr.io/realm/swiftlint:0.57.0",
+    ] {
+        assert_eq!(state(command), ItemState::Present, "{command}");
+    }
+    assert_eq!(state("mint install swiftlint"), ItemState::Partial);
+}
+
+#[test]
+fn a_lint_script_named_by_the_matrix_counts() {
+    let state = |matrix: &str| {
+        let job = "  check:\n    strategy:\n      matrix:\n";
+        let steps = "    steps:\n      - run: npm run ${{ matrix.task }}\n";
+        let ci = workflow(&format!("{job}{matrix}{steps}"));
+        found(SIZE, &[ESLINT, ("src/a.ts", "x\n"), (CI, &ci)])
+    };
+    for matrix in [
+        "        task:\n          - lint\n          - test\n",
+        "        task: [lint, test]\n",
+        "        task: [\n          test,\n          lint\n        ]\n",
+        "        include:\n          - os: linux\n            task: lint\n",
+    ] {
+        assert_eq!(state(matrix), ItemState::Present, "{matrix}");
+    }
+    for matrix in [
+        "        task: [build, test]\n",
+        "        other: [lint]\n        task: [build]\n",
+    ] {
+        assert_eq!(state(matrix), ItemState::Partial, "{matrix}");
+    }
+}
+
+#[test]
 fn a_linter_step_that_only_has_the_name_does_not_count() {
     let ci = runs("actionlint").replace("- run:", "- id: lint\n        run:");
     let files = [PYLINT, ("src/a.py", "x = 1\n"), (CI, ci.as_str())];
@@ -87,11 +156,17 @@ const CALLS: &str =
 const FREE: &str = "  web:\n    steps:\n      - run: npm test\n";
 
 #[test]
-fn a_reusable_workflow_from_another_repository_is_not_told() {
+fn a_reusable_workflow_from_another_repository_is_not_told_without_tests_of_our_own() {
     let time = |jobs: &str| lesson(TIME, &[(CI, &workflow(jobs))]);
     let told = (State::Unknown, Some(CI.to_string()));
     assert_eq!(time(CALLS), told);
-    assert_eq!(time(&format!("{LIMITED}{CALLS}")), told);
+    let build = "  build:\n    steps:\n      - run: cargo build\n";
+    assert_eq!(time(&format!("{build}{CALLS}")), told);
+    assert_eq!(time(&format!("{LIMITED}{CALLS}")), (State::On, None));
+    let (own, release) = (workflow(LIMITED), workflow(CALLS));
+    let other = ".github/workflows/a-release.yml";
+    let apart = lesson(TIME, &[(CI, &own), (other, &release)]);
+    assert_eq!(apart, (State::On, None), "in a file of its own");
     assert_eq!(time(&format!("{CALLS}{FREE}")), (State::Offered, None));
     assert_eq!(time(LIMITED), (State::On, None));
 }
@@ -226,9 +301,4 @@ fn a_plain_run_without_a_limit_decides_beside_what_was_not_read() {
     }
     let cut = format!("{include}{free}{}", "# more\n".repeat(MAX_READ / 7 + 1));
     assert_eq!(time(&cut), told, "a file read in part is not plain");
-}
-
-#[test]
-fn a_saved_scorecard_is_older_than_these_rules() {
-    assert_eq!(DETECTOR_VERSION, 3);
 }

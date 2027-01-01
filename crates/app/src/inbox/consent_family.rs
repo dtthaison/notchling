@@ -659,6 +659,7 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             &whole(args, "project", card::PROJECT)?,
         ),
         "consent-checks-lesson-ready" => t::consent::checks_lesson_ready().to_owned(),
+        "consent-checks-lesson-carried" => t::consent::checks_lesson_carried().to_owned(),
         "consent-checks-lesson-why" => {
             t::consent::checks_lesson_why(&whole(args, "why", card::LIST)?)
         }

@@ -97,6 +97,7 @@ fn line(lesson: &Value) -> String {
     let off = lesson["reason"].as_str();
     let was = lesson["was"]["reason"].as_str();
     let unread = lesson["unread"].as_str();
+    let kept = lesson["keptBranch"].as_str();
     let more = [
         at_work.map(str::to_string),
         off.map(|why| match lesson["byAgent"] == json!(true) {
@@ -108,6 +109,7 @@ fn line(lesson: &Value) -> String {
             false => t::settings::checks_lessons_was_off(why),
         }),
         unread.map(t::settings::checks_lessons_elsewhere),
+        kept.map(t::settings::checks_lessons_kept),
     ];
     let id = lesson["id"].as_str().unwrap_or("?");
     let title = lesson["title"].as_str().unwrap_or("?");

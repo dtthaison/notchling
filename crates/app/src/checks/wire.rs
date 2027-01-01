@@ -113,6 +113,13 @@ pub fn upgrade_open(project: &str, job: &str) -> Request {
     }
 }
 
+pub fn upgrade_not_now(project: &str, job: &str) -> Request {
+    Request {
+        op: ops::CHECKS_UPGRADES_ANSWER,
+        args: json!({ "path": project, "job": job, "answer": "not_now" }),
+    }
+}
+
 pub fn config(project: &str) -> Request {
     Request {
         op: ops::CHECKS_CONFIG_GET,

@@ -117,6 +117,19 @@ fn a_lesson_offered_again_shows_the_old_reason_and_its_job() {
 }
 
 #[test]
+fn work_that_was_put_aside_is_named_by_its_branch() {
+    let of = |state: &str| {
+        let row = json!({ "id": "a", "state": state, "keptBranch": "upgrade/a" });
+        loaded(json!({ "lessons": [row] })).rows[0].notes.clone()
+    };
+    let kept = [t::settings::checks_lessons_kept("upgrade/a")];
+    for state in ["off", "offered", "unknown"] {
+        assert_eq!(of(state), kept, "{state}");
+    }
+    assert!(of("on").is_empty());
+}
+
+#[test]
 fn a_refused_turn_off_is_said_on_the_sheet_and_changes_nothing() {
     let mut lessons = all();
     let before = lessons.rows.clone();
@@ -136,9 +149,12 @@ fn a_finished_job_keeps_its_work_until_its_pull_request_is_open() {
         {"id": "a", "state": "offered", "job": "filled", "expected": now},
         {"id": "b", "state": "offered", "job": "filled", "pull": 7},
         {"id": "c", "state": "offered", "job": "running"},
+        {"id": "d", "state": "offered", "job": "filled", "carried": true},
     ]}));
-    let keeps: Vec<bool> = lessons.rows.iter().map(|row| row.keeps_work).collect();
-    assert_eq!(keeps, [true, false, false]);
+    let keeps: Vec<Option<&str>> = lessons.rows.iter().map(|row| row.keeps_work).collect();
+    let ready = t::settings::checks_lessons_sheet_ready();
+    let carried = t::settings::checks_lessons_sheet_carried();
+    assert_eq!(keeps, [Some(ready), None, None, Some(carried)]);
     assert_eq!(lessons.rows[0].expected, Some(now));
     assert_eq!(lessons.rows[1].expected, None);
 }

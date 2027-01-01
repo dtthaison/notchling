@@ -305,11 +305,11 @@ pub fn evaluate(def: &ItemDef, scope: &Scope, files: &dyn Files) -> (ItemState, 
 }
 
 pub fn unsure(def: &ItemDef, scope: &Scope, files: &dyn Files) -> Option<String> {
-    let limit = |rule: &Rule| matches!(rule.src, Src::TestLimit { .. });
-    def.rules
-        .iter()
-        .any(limit)
-        .then(|| limits::test_limit_elsewhere(scope, files))?
+    def.rules.iter().find_map(|rule| match rule.src {
+        Src::TestLimit { every: true } => limits::test_limit_elsewhere(scope, files),
+        Src::LinterLimit => limits::linter_limit_uncounted(scope, files),
+        _ => None,
+    })
 }
 
 fn config_folder(path: &str) -> &str {

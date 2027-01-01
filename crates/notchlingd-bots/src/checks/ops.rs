@@ -166,13 +166,14 @@ impl ChecksOps {
         roots.into_iter().collect()
     }
 
-    pub(crate) fn usable(&self, label: &str) -> Option<Scorecard> {
-        self.kept
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(label)
-            .filter(|card| card.detector_version >= DETECTOR_VERSION || !card.stacks.is_empty())
-            .cloned()
+    pub(crate) fn kept_card(&self, label: &str) -> Option<Scorecard> {
+        let kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        kept.get(label).cloned()
+    }
+
+    fn usable(&self, label: &str) -> Option<Scorecard> {
+        self.kept_card(label)
+            .filter(|card| card.detector_version >= DETECTOR_VERSION)
     }
 
     fn scan_unseen(&self) {

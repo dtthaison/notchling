@@ -186,3 +186,26 @@ fn an_old_card_that_found_no_stack_is_scanned_again() {
         assert_eq!(reply["scorecards"][0]["stacks"], json!(["c"]), "{args}");
     }
 }
+
+#[test]
+fn a_card_of_older_rules_is_scanned_again_and_one_of_these_rules_is_kept() {
+    let checks = ops_at(0);
+    let path = fixture("rust");
+    let scanned = checks
+        .call(&agent(), ops::CHECKS_SCAN, &json!({"path": path}))
+        .expect("a card");
+    let layers = &scanned["scorecard"]["layers"];
+    assert!(layers.as_array().is_some_and(|layers| !layers.is_empty()));
+    for version in [DETECTOR_VERSION - 1, DETECTOR_VERSION] {
+        for args in [json!({"path": path}), json!({})] {
+            for card in checks.kept.lock().unwrap().values_mut() {
+                card.detector_version = version;
+                card.layers.clear();
+            }
+            let reply = checks.call(&agent(), ops::CHECKS_SCORECARD, &args);
+            let shown = reply.expect("cards")["scorecards"][0]["layers"].clone();
+            let again = version < DETECTOR_VERSION;
+            assert_eq!(shown == *layers, again, "{version} {args}");
+        }
+    }
+}

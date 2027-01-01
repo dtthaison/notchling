@@ -52,7 +52,7 @@ pub struct LessonRow {
     pub notes: Vec<String>,
     pub at_work: Option<&'static str>,
     pub expected: Option<Value>,
-    pub keeps_work: bool,
+    pub keeps_work: Option<&'static str>,
 }
 
 impl LessonRow {
@@ -200,6 +200,8 @@ fn notes(row: &Value, state: State, cut: bool, today: Today) -> Vec<String> {
             false => t::settings::checks_lessons_was_off(&why),
         });
     }
+    let kept = text(row, "keptBranch").filter(|_| state != State::On);
+    out.extend(kept.map(|branch| t::settings::checks_lessons_kept(&branch)));
     out
 }
 
@@ -218,7 +220,12 @@ fn row_of(row: &Value, cut: bool, today: Today) -> Option<LessonRow> {
             _ => None,
         },
         expected: row.get("expected").filter(|now| !now.is_null()).cloned(),
-        keeps_work: job == Some("filled") && row["pull"].is_null(),
+        keeps_work: match (job, row["carried"] == true) {
+            (Some("filled"), _) if !row["pull"].is_null() => None,
+            (Some("filled"), true) => Some(t::settings::checks_lessons_sheet_carried()),
+            (Some("filled"), false) => Some(t::settings::checks_lessons_sheet_ready()),
+            _ => None,
+        },
         id,
         state,
     })

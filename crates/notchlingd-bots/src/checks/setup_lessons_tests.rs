@@ -3,12 +3,14 @@ use super::setup_parts_review_tests::{part_of, rig_with, rust_files, FakeBuilder
 use super::setup_queue_tests::{allow, git, part, real_rig, rig_of, row};
 use super::setup_room_tests::waiting;
 use crate::checks_mistakes_build::GitWorktrees;
+use crate::checks_ops::SCORECARDS_FILE;
 use crate::consent_testkit::{agent_caller, app_caller};
 use crate::op_group::OpGroup;
 use notchling_local_api::{ops, ApiError, OpSpec};
 use notchling_locale as t;
 use notchling_work::checks::item_title;
 use notchling_work::checks::lessons::{Off, Offs, FILE, MAX_REASON};
+use notchling_work::checks::model::DETECTOR_VERSION;
 use notchling_work::checks::runner::Verdict;
 use notchling_work::checks::upgrades::{job, JobState, Jobs};
 use serde_json::{json, Value};
@@ -405,10 +407,11 @@ fn an_off_holds_in_every_worktree_of_its_project_and_in_no_other() {
 
 #[test]
 fn files_that_cannot_be_read_are_never_shown_as_on() {
-    let r = real_rig(
+    let builder = FakeBuilder::new(0, Gate::open());
+    let mut r = real_rig(
         "lessons-unread",
         &[("rustfmt.toml", "max_width = 100\n")],
-        &FakeBuilder::new(0, Gate::open()),
+        &builder,
         false,
     );
     off(&r, DENY);
@@ -429,6 +432,14 @@ fn files_that_cannot_be_read_are_never_shown_as_on() {
     assert_eq!(found(&list, DENY)["state"], "off");
     let states = list["lessons"].as_array().unwrap().iter();
     assert!(states.clone().all(|l| l["state"] != "on"), "{list}");
+    let file = r.data.join(SCORECARDS_FILE);
+    let saved = std::fs::read_to_string(&file).unwrap();
+    let now = format!("\"detectorVersion\":{DETECTOR_VERSION}");
+    assert!(saved.contains(&now), "{saved}");
+    std::fs::write(&file, saved.replace(&now, "\"detectorVersion\":1")).unwrap();
+    r.checks = r.linked(builder, Arc::new(|| false), Arc::new(GitWorktrees));
+    let older = list_at(&r, &r.path()).expect("a list");
+    assert_eq!(older, list, "the stacks of an older scorecard still count");
 }
 
 #[test]

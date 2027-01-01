@@ -1,6 +1,6 @@
 use super::{delete_branch, next_blob, AddError, Adding, GitWorktrees, Worktrees, BASE};
 use crate::limits_ops_tests::TempDir;
-use notchling_work::checks::files::{Files, Listing, MAX_READ};
+use notchling_work::checks::files::{Files, Listing, MAX_COUNTED, MAX_READ};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -393,7 +393,8 @@ fn lose_objects(project: &Path) -> impl Fn() {
 }
 
 fn blob(bytes: &[u8]) -> std::io::Result<Option<Vec<u8>>> {
-    next_blob(&mut std::io::BufReader::new(bytes))
+    let next = next_blob(&mut std::io::BufReader::new(bytes))?;
+    Ok(next.map(|blob| blob.bytes))
 }
 
 #[test]
@@ -424,6 +425,28 @@ fn only_a_blob_reads_as_a_file() {
     for other in ["0a tree 3\nabc\n", "0a commit 3\nabc\n", "0a tag 3\nabc\n"] {
         assert_eq!(blob(other.as_bytes()).unwrap(), None, "{other}");
     }
+}
+
+#[test]
+fn a_big_file_of_the_tree_is_counted_to_its_end() {
+    let repo = Repo::new("big-blob");
+    let line = "let x = 1;\n";
+    let huge = MAX_COUNTED / line.len() + 1;
+    for (name, lines) in [("big.rs", 10_000), ("huge.rs", huge)] {
+        std::fs::write(repo.project.join(name), line.repeat(lines)).unwrap();
+    }
+    git(&repo.project, &["add", "-A"]);
+    git(&repo.project, &["commit", "-q", "-m", "big"]);
+    let base = ["update-ref", "refs/remotes/origin/main", "HEAD"];
+    git(&repo.project, &base);
+    let tree = GitWorktrees.tree(&repo.project, BASE).expect("a tree");
+    assert_eq!(tree.lines("big.rs"), Some(10_000));
+    assert_eq!(tree.lines("huge.rs"), None);
+    assert_eq!(tree.lines("none.rs"), None);
+    assert_eq!(tree.lines("Cargo.toml"), Some(1));
+    let read = tree.read("big.rs", MAX_READ).unwrap();
+    assert_eq!(read.len(), MAX_READ);
+    assert_eq!(tree.failed(), None);
 }
 
 #[test]

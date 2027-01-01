@@ -571,14 +571,27 @@ impl ChecksOps {
         Ok((row, with_it))
     }
 
-    pub(crate) fn put_aside(&self, root: &str, job: &Job) -> Result<(), ApiError> {
-        let now = (self.clock)();
-        let row = self.put_off(root, job, |jobs| jobs.put_aside(root, job, now))?;
-        let builder = row.builder.as_ref();
-        match builder.is_some_and(|b| b.state == BuildState::Done) {
-            true => Ok(()),
-            false => self.drop_attempt(root, &row),
+    pub(crate) fn put_aside(&self, roots: &[String], job: &Job) -> Result<(), ApiError> {
+        if roots.is_empty() {
+            return Ok(());
         }
+        let aside = self
+            .upgrade_jobs()?
+            .put_aside(roots, job, (self.clock)())
+            .map_err(ApiError::bad_request)?;
+        for row in aside {
+            let queue = self.upgrades.setup_queue.as_ref();
+            let waited = queue.and_then(|queue| queue.take(&row.project, &job.id).ok()?);
+            if let Some(waited) = &waited {
+                self.claim_for_setup(waited);
+            }
+            self.note_job_setup(&row.project, &job.id);
+            let builder = row.builder.as_ref();
+            if builder.is_none_or(|b| b.state != BuildState::Done) {
+                let _ = self.drop_attempt(&row.project, &row);
+            }
+        }
+        Ok(())
     }
 
     fn drop_attempt(&self, root: &str, row: &Row) -> Result<(), ApiError> {

@@ -1,6 +1,6 @@
 use super::build_files::uncommented;
 use super::ci_runs::{
-    after_runner, evidence, installs, listed, parts, program, test_runs, CHECK_SETS,
+    after_runner, evidence, installs, listed, parts, program, test_runs, with_matrix, CHECK_SETS,
 };
 use super::detect::{commands, is_ci, matches, Scope, MAX_READS_PER_RULE};
 use super::files::{Files, MAX_READ};
@@ -47,7 +47,7 @@ const MAX_CHECKERS: usize = 400;
 const LINTERS: &str = "eslint.config.*|.eslintrc*|.swiftlint.yml|pyproject.toml|.pylintrc";
 const LINT: &str = "lint";
 const TASKS: &[&str] = &[
-    "next", "turbo", "nx", "ng", "lerna", "tox", "nox", "hatch", "pdm",
+    "next", "turbo", "nx", "ng", "lerna", "tox", "nox", "hatch", "pdm", "mise",
 ];
 const OTHER_LINTERS: &[&str] = &["golangci-lint", "ansible-lint", "cfn-lint"];
 const ESLINT_MAX: usize = 300;
@@ -96,7 +96,9 @@ fn file_commands(path: &str, text: &str) -> Vec<String> {
             plain.map(|(_, line)| (line, true)).collect()
         }
     };
-    let command = |(line, listed): &(String, bool)| command_in(line, *listed).map(str::to_string);
+    let command = |(line, listed): &(String, bool)| {
+        command_in(line, *listed).map(|command| with_matrix(text, command))
+    };
     lines.iter().filter_map(command).collect()
 }
 
@@ -120,6 +122,10 @@ fn packages_run<'a>(words: &[&'a str]) -> Vec<&'a str> {
 fn tool(word: &str) -> &str {
     let name = base(word);
     name.split('@').next().unwrap_or(name)
+}
+
+fn is_linter(word: &str, linter: &str) -> bool {
+    base(word).split(['@', ':', '=']).next() == Some(linter)
 }
 
 fn lint_script(word: &str) -> bool {
@@ -199,16 +205,18 @@ impl Named {
     }
 
     fn lints(&self, linter: &str) -> bool {
-        let named = |word: &str| tool(word) == linter || lint_script(word);
         let of_it = |words: Vec<&str>| {
             let after = after_runner(&words);
-            let by_runner = !installs(&after) && after.iter().any(|word| named(word));
+            if installs(&after) || installs(&words) {
+                return false;
+            }
             let itself = program(&words).is_some_and(|(first, rest)| {
-                tool(first) == linter
-                    || (first.contains(['/', '.']) && lint_script(first))
-                    || (TASKS.contains(&base(first)) && rest.iter().any(|word| named(word)))
+                (first.contains(['/', '.']) && lint_script(first))
+                    || (TASKS.contains(&base(first)) && rest.iter().any(|word| lint_script(word)))
             });
-            by_runner || itself
+            itself
+                || after.iter().any(|word| lint_script(word))
+                || words.iter().any(|word| is_linter(word, linter))
         };
         self.commands.iter().any(|line| parts(line).any(of_it))
     }
@@ -316,7 +324,7 @@ fn linter_of(path: &str) -> &'static str {
     }
 }
 
-pub fn linter_limit(scope: &Scope, files: &dyn Files) -> Option<Evidence> {
+fn enforced(scope: &Scope, files: &dyn Files) -> Option<Result<Evidence, String>> {
     let paths = || scope.entries.iter().map(|(path, _)| *path);
     let (limit, at, linter) = paths()
         .filter(|path| matches(LINTERS, path))
@@ -338,11 +346,26 @@ pub fn linter_limit(scope: &Scope, files: &dyn Files) -> Option<Evidence> {
         return None;
     }
     let sources = || paths().filter(|p| matches(SOURCES, p) && !vendored(p));
-    let fits = |path: &str| {
-        let text = files.read(path, MAX_READ);
-        text.is_some_and(|text| text.len() < MAX_READ && text.lines().count() <= limit)
-    };
-    (sources().count() <= MAX_READS_PER_RULE && sources().all(fits)).then_some(at)
+    if sources().count() > MAX_READS_PER_RULE {
+        return None;
+    }
+    let mut uncounted = None;
+    for path in sources() {
+        match files.lines(path) {
+            Some(lines) if lines > limit => return None,
+            Some(_) => {}
+            None => uncounted = uncounted.or(Some(path)),
+        }
+    }
+    Some(uncounted.map_or(Ok(at), |path| Err(path.to_string())))
+}
+
+pub fn linter_limit(scope: &Scope, files: &dyn Files) -> Option<Evidence> {
+    enforced(scope, files)?.ok()
+}
+
+pub fn linter_limit_uncounted(scope: &Scope, files: &dyn Files) -> Option<String> {
+    enforced(scope, files)?.err()
 }
 
 pub fn test_limit(scope: &Scope, files: &dyn Files, every: bool) -> Option<Evidence> {

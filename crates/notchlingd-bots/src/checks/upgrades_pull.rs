@@ -1,3 +1,4 @@
+use crate::checks_lessons::off_error;
 use crate::checks_mistakes::short_name;
 use crate::checks_mistakes_build::{local_clone, no_clone, BASE, GIT_SECS};
 use crate::checks_ops::ChecksOps;
@@ -13,6 +14,7 @@ use notchling_locale as t;
 use notchling_work::checks::config::{sha256_hex, Loaded};
 use notchling_work::checks::item_title;
 use notchling_work::checks::ledger::Builder;
+use notchling_work::checks::lessons::Off;
 use notchling_work::checks::repo::repo_of;
 use notchling_work::checks::setup_branch::{also_holds, at_work, open_pulls, pull_row, ready_on};
 use notchling_work::checks::upgrades::{job, pullable, Job, Jobs, Row, ASK_MS};
@@ -416,6 +418,20 @@ impl ChecksOps {
         }
     }
 
+    fn none_off(&self, root: &str, rows: &[Row], jobs: [&Job; 2]) -> Result<(), ApiError> {
+        let offs = self.lesson_offs(root).map_err(ApiError::internal)?;
+        let tip = rows.iter().find(|row| row.job == jobs[1].id);
+        let carried = tip.map(|tip| ready_on(rows, tip)).unwrap_or_default();
+        let carried = carried.iter().filter_map(|row| job(&row.job));
+        for job in jobs.into_iter().chain(carried) {
+            let this = |off: &&Off| off.lesson == job.id && off.holds(job);
+            if let Some(off) = offs.iter().find(this) {
+                return Err(off_error(job, off));
+            }
+        }
+        Ok(())
+    }
+
     fn ready_for_pull(&self, root: &str, rows: &[Row], job: &Job) -> Result<Ready, ApiError> {
         let pulls = self
             .upgrades
@@ -464,6 +480,7 @@ impl ChecksOps {
             return Ok(json!({"upgrade": row_json(&row)}));
         }
         self.setup_ended(&root, &rows, pressed)?;
+        self.none_off(&root, &rows, [pressed, job])?;
         let ready = self.ready_for_pull(&root, &rows, job)?;
         let (_, files) = ready
             .pulls
@@ -569,6 +586,7 @@ impl ChecksOps {
             return Ok(row);
         }
         self.setup_ended(root, &rows, pressed)?;
+        self.none_off(root, &rows, [pressed, job])?;
         let ready = self.ready_for_pull(root, &rows, job)?;
         if ready.row.setup.is_some() && shown.is_some_and(|shown| *shown != ready.shown) {
             let words = t::inbox::refused_setup_changed();

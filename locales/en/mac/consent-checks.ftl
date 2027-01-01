@@ -112,6 +112,8 @@ consent-checks-lesson-on = Turn the lesson { $lesson } on again for { $project }
 consent-checks-lesson-why = What it is for: { $why }
 # A line on the card that turns a lesson off, when a builder has finished the lesson's upgrade job and no pull request is open yet.
 consent-checks-lesson-ready = The finished work stays on its branch and isn't offered.
+# That line when another finished upgrade job was built on top of this one, so its branch has this work too.
+consent-checks-lesson-carried = The finished work stays on its branch. Another ready upgrade is built on it, so that one's pull request still carries it.
 # Footer line on the setup card with parts explaining how ticked upgrade jobs run.
 consent-checks-setup-jobs-note = Jobs run one at a time, each on top of the ready ones before it, so one branch holds them all. You are asked before a pull request opens. Nothing is merged.
 # Line on the setup card with parts when git could not read the project, so the card leaves the upgrade jobs out.

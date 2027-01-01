@@ -19,6 +19,7 @@ const ROW: &str = "a";
 #[derive(Default)]
 struct Daemon {
     lessons: BTreeMap<String, Value>,
+    upgrade: Value,
     unread: Option<&'static str>,
     answers: VecDeque<Result<Value, ApiError>>,
     calls: Vec<(String, Value)>,
@@ -74,7 +75,8 @@ impl Transport for Shared {
                 let row = daemon.lessons.get(project).cloned();
                 Ok(json!({"project": project, "lessons": row.into_iter().collect::<Vec<_>>()}))
             }
-            ops::CHECKS_LESSONS_SET | ops::CHECKS_SETUP_REQUEST => {
+            ops::CHECKS_UPGRADES_LIST => Ok(json!({ "runs": [daemon.upgrade] })),
+            ops::CHECKS_LESSONS_SET | ops::CHECKS_UPGRADES_ANSWER | ops::CHECKS_SETUP_REQUEST => {
                 let answer = daemon.answers.pop_front().expect("an answer");
                 answer.map_err(ClientError::Api)
             }
@@ -160,6 +162,25 @@ impl Live<'_> {
         sheet.read_with(self.cx, |sheet, _| sheet.error.clone())
     }
 
+    fn keeps(&mut self) -> Option<&'static str> {
+        let sheet = self.sheet().expect("a sheet");
+        sheet.read_with(self.cx, |sheet, _| sheet.keeps_work)
+    }
+
+    fn declinable(&mut self) -> Vec<bool> {
+        self.view.read_with(self.cx, |view, _| {
+            let rows = view.model.upgrades.iter();
+            rows.map(|row| row.declinable).collect()
+        })
+    }
+
+    fn refresh(&mut self) {
+        self.view
+            .clone()
+            .update(self.cx, |view, cx| view.refresh(cx));
+        self.settle();
+    }
+
     fn note(&mut self) -> Option<String> {
         self.view.read_with(self.cx, |view, _| {
             let note = view.lessons.model.note_for(ROW);
@@ -176,30 +197,59 @@ impl Live<'_> {
     }
 }
 
-#[gpui::test]
-fn the_list_is_read_once_when_the_page_opens_and_again_each_time(cx: &mut TestAppContext) {
-    let mut live = live(cx, row("offered", 0));
-    assert_eq!(live.daemon.lists(), 1);
-    assert!(live.shows("checks-lesson-off-a") && live.shows("checks-lesson-set-up-a"));
-    live.daemon.has(APP, row("off", 5));
+fn with_pull<'a>(cx: &'a mut TestAppContext) -> Live<'a> {
+    let mut ready = row("offered", 0);
+    ready["job"] = json!("filled");
+    ready["pull"] = json!(7);
+    let mut live = live(cx, ready);
+    live.daemon.lock().upgrade = run("filled");
     live.view
         .clone()
-        .update(live.cx, |view, cx| view.refresh(cx));
+        .update(live.cx, |view, cx| view.load_upgrades(APP.to_owned(), cx));
     live.settle();
-    assert_eq!(live.daemon.lists(), 2);
-    assert!(live.shows("checks-lesson-on-a"));
+    live
+}
+
+fn run(state: &str) -> Value {
+    let builder = json!({ "pull": 7 });
+    json!({ "job": ROW, "item": "format", "state": state, "builder": builder })
 }
 
 #[gpui::test]
-fn an_empty_reason_is_refused_on_the_sheet(cx: &mut TestAppContext) {
-    let mut live = live(cx, row("offered", 0));
-    live.click("checks-lesson-off-a");
-    assert!(!live.shows("checks-lesson-error"));
-    live.say("  ");
-    assert!(live.shows("checks-lesson-error"));
-    let needs = t::settings::checks_lessons_needs_reason();
-    assert_eq!(live.sheet_error().as_deref(), Some(needs));
-    assert!(live.daemon.sent(ops::CHECKS_LESSONS_SET).is_empty());
+fn not_now_frees_the_lesson_of_a_closed_pull_request(cx: &mut TestAppContext) {
+    let mut live = with_pull(cx);
+    assert_eq!(live.declinable(), [true]);
+    let lists = live.daemon.lists();
+    let mut aside = row("offered", 0);
+    aside["keptBranch"] = json!("upgrade/a");
+    live.daemon.will(Ok(json!({})));
+    live.daemon.has(APP, aside);
+    live.daemon.lock().upgrade = run("declined");
+    live.click("checks-upgrade-not-now-a");
+    let sent = live.daemon.sent(ops::CHECKS_UPGRADES_ANSWER);
+    assert_eq!(
+        sent,
+        [json!({ "path": APP, "job": ROW, "answer": "not_now" })]
+    );
+    assert_eq!(live.declinable(), [false], "the upgrades are read again");
+    assert_eq!(live.daemon.lists(), lists + 1, "the lesson is read again");
+    let notes = live.view.read_with(live.cx, |view, _| {
+        view.lessons.model.row(ROW).map(|row| row.notes.clone())
+    });
+    let kept = t::settings::checks_lessons_kept("upgrade/a");
+    assert_eq!(notes, Some(vec![kept]));
+}
+
+#[gpui::test]
+fn a_refused_not_now_says_why(cx: &mut TestAppContext) {
+    let mut live = with_pull(cx);
+    live.daemon.will(Err(ApiError::internal("no answer")));
+    live.click("checks-upgrade-not-now-a");
+    let said = live
+        .view
+        .read_with(live.cx, |view, _| view.model.upgrade_error.clone());
+    assert_eq!(said.as_deref(), Some("no answer"));
+    assert_eq!(live.declinable(), [true], "it can be tried again");
 }
 
 #[gpui::test]
@@ -207,6 +257,10 @@ fn turn_off_and_on_send_what_the_page_shows_while_sessions_is_off(cx: &mut TestA
     let mut live = live(cx, row("offered", 0));
     live.daemon.will(Ok(json!({"id": ROW})));
     live.click("checks-lesson-off-a");
+    live.say("  ");
+    let needs = t::settings::checks_lessons_needs_reason();
+    assert_eq!(live.sheet_error().as_deref(), Some(needs));
+    assert_eq!(live.daemon.lists(), 1, "nothing was sent");
     live.daemon.has(APP, row("off", 5));
     live.say("by hand");
     let sent = live.daemon.sent(ops::CHECKS_LESSONS_SET);
@@ -237,15 +291,19 @@ fn the_sheet_says_what_happens_to_finished_work(cx: &mut TestAppContext) {
     assert!(live.shows("checks-lesson-sheet-ready"));
     live.click("checks-lesson-close");
     ready["pull"] = json!(7);
-    live.daemon.has(APP, ready);
-    live.view
-        .clone()
-        .update(live.cx, |view, cx| view.refresh(cx));
-    live.settle();
+    live.daemon.has(APP, ready.clone());
+    live.refresh();
     live.click("checks-lesson-off-a");
-    let sheet = live.sheet().unwrap();
-    let keeps = sheet.read_with(live.cx, |sheet, _| sheet.keeps_work);
-    assert!(!keeps, "its pull request is open");
+    assert_eq!(live.keeps(), None, "its pull request is open");
+    live.click("checks-lesson-close");
+    ready["pull"] = json!(null);
+    ready["carried"] = json!(true);
+    live.daemon.has(APP, ready);
+    live.refresh();
+    live.click("checks-lesson-off-a");
+    let carried = t::settings::checks_lessons_sheet_carried();
+    assert_eq!(live.keeps(), Some(carried));
+    assert!(live.shows("checks-lesson-sheet-ready"));
 }
 
 #[gpui::test]

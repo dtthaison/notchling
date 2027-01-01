@@ -112,6 +112,7 @@ pub fn scan_with(
     for def in CATALOGUE {
         let card = if def.repo {
             let (state, evidence) = evaluate(def, &repo, files);
+            let whole = state == ItemState::Present;
             let mut card = ItemCard {
                 item: def.id.to_string(),
                 core: def.core,
@@ -119,7 +120,7 @@ pub fn scan_with(
                 evidence,
                 packages_with: None,
                 packages_of: None,
-                unsure: unsure(def, &repo, files),
+                unsure: (!whole).then(|| unsure(def, &repo, files)).flatten(),
             };
             reviewer::apply(&mut card, inputs);
             card

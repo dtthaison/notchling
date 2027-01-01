@@ -1,9 +1,12 @@
 use super::lessons_asks_tests::{apply, card_of};
 use super::setup_branch_tests::{set, Set, PIN, POLICY};
+use super::setup_lessons_rev_tests::beside;
 use super::setup_lessons_tests::{found, lesson, off, reason_of, save_off, say, FMT, WHY};
 use super::setup_parts_review_tests::{FakeBuilder, Gate, Rig};
 use super::setup_pull_tests::forge;
+use super::setup_queue::FILE as QUEUE;
 use super::setup_queue_tests::{git, rig_of, row};
+use super::setup_room_tests::{sweep, waiting};
 use super::ChecksAsks;
 use crate::checks_ops::ChecksOps;
 use crate::checks_upgrades::pull::pull_card_id;
@@ -15,6 +18,7 @@ use notchling_local_api::{ops, ApiError};
 use notchling_locale as t;
 use notchling_work::checks::card;
 use notchling_work::checks::lessons::{Off, Offs};
+use notchling_work::checks::upgrades::testkit::raise;
 use notchling_work::checks::upgrades::{job, JobState, Jobs, Row, Unread, FILE};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -31,6 +35,14 @@ fn press(ops: &ChecksOps, path: &str, id: &str, more: Value) -> Result<Value, Ap
 
 fn turn_off(s: &Set, id: &str) -> Result<Value, ApiError> {
     press(&s.ops, &s.r.path(), id, json!({}))
+}
+
+fn turn_on(s: &Set, id: &str, more: Value) -> Result<Value, ApiError> {
+    let mut args = more;
+    args["path"] = json!(s.r.path());
+    args["lesson"] = json!(id);
+    args["on"] = json!(true);
+    s.ops.call(&app_caller(), ops::CHECKS_LESSONS_SET, &args)
 }
 
 fn shown(s: &Set, id: &str) -> Value {
@@ -114,7 +126,7 @@ fn a_job_whose_pull_request_is_open_names_it_and_stays() {
     s.answer(&s.order[1], "open").expect("opened");
     for id in &s.order {
         let refused = turn_off(&s, id).unwrap_err();
-        let said = t::settings::checks_lessons_pull_open(&title(id), "77");
+        let said = t::settings::checks_lessons_pull_open(&title(id), "77", id);
         assert_eq!(refused.message, said);
         assert_eq!(reason_of(&refused), Some("pull_open"));
         let row = shown(&s, id);
@@ -232,6 +244,13 @@ fn the_card_says_what_happens_to_the_finished_work() {
     let id = s.order[1].clone();
     let card = card_of(&s.r, &ask(&s.r.asks, &s.r.path(), &id).expect("a card"));
     assert!(lines(&card).contains(&"consent-checks-lesson-ready".to_string()));
+    assert!(!lines(&card).contains(&"consent-checks-lesson-carried".to_string()));
+    let under = card_of(
+        &s.r,
+        &ask(&s.r.asks, &s.r.path(), &s.order[0]).expect("a card"),
+    );
+    assert!(lines(&under).contains(&"consent-checks-lesson-carried".to_string()));
+    assert!(!lines(&under).contains(&"consent-checks-lesson-ready".to_string()));
     let other = card_of(&s.r, &ask(&s.r.asks, &s.r.path(), FMT).expect("a card"));
     assert!(!lines(&other).contains(&"consent-checks-lesson-ready".to_string()));
     let mut args = card.change["apply"]["args"].clone();
@@ -323,4 +342,129 @@ fn a_job_that_could_not_be_put_off_is_said_and_keeps_the_lesson() {
     std::fs::remove_dir(&blocker).unwrap();
     assert_eq!(row(&s.r, &id).state, JobState::Filled);
     turn_off(&s, &id).expect("the next try works");
+}
+
+#[test]
+fn not_now_frees_a_lesson_whose_pull_request_was_closed() {
+    let s = set("off-closed-pull", &[PIN, POLICY]);
+    s.run_all();
+    let (first, last) = (s.order[0].as_str(), s.order[1].as_str());
+    s.says_pull(&[first, last], 77);
+    for id in [first, last] {
+        let refused = turn_off(&s, id).unwrap_err();
+        assert_eq!(reason_of(&refused), Some("pull_open"));
+        let command = format!("notchling checks upgrade not-now {id}");
+        for part in ["#77", t::inbox::upgrade_not_now(), &command] {
+            assert!(refused.message.contains(part), "{part}: {refused:?}");
+        }
+    }
+    s.answer(last, "not_now").expect("not now");
+    for id in [first, last] {
+        assert!(shown(&s, id).get("pull").is_none());
+        let reply = turn_off(&s, id).expect("off");
+        assert_eq!(reply["lesson"]["state"], "off", "{reply}");
+    }
+}
+
+#[test]
+fn the_jobs_of_all_folders_are_put_aside_together() {
+    let s = set("off-folders", &[PIN]);
+    let at = beside(&s.r);
+    let jobs = Jobs::new(&s.r.data);
+    let ready = |row: &mut Row| {
+        row.state = JobState::Filled;
+        Ok(())
+    };
+    jobs.put(&at, job(PIN).unwrap(), ready).unwrap();
+    let blocker = s.r.data.join(QUEUE).with_extension("json.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    let pressed = turn_off(&s, PIN);
+    std::fs::remove_dir(&blocker).unwrap();
+    pressed.expect("the queue drops its job later");
+    for path in [&s.r.path(), &at] {
+        let state = jobs.get(path, PIN).map(|row| row.state);
+        assert_eq!(state, Some(JobState::Declined), "{path}");
+    }
+    assert_eq!(saved(&s.r).len(), 1);
+    assert_eq!(waiting(&s.r).len(), 1);
+    sweep(&s.ops);
+    assert!(waiting(&s.r).is_empty());
+    assert!(row(&s.r, PIN).builder.is_none(), "nothing was built");
+}
+
+#[test]
+fn no_pull_request_opens_with_a_lesson_that_is_off() {
+    let s = set("off-no-pull", &[PIN, POLICY]);
+    s.run_all();
+    let forge = forge(&s);
+    save_off(&s.r.data, &s.r.path(), &s.order[0]);
+    for id in &s.order {
+        let args = json!({"path": s.r.path(), "job": id});
+        let asked = s
+            .ops
+            .call(&agent_caller(), ops::CHECKS_UPGRADES_PULL, &args);
+        for refused in [asked, s.answer(id, "open")] {
+            let refused = refused.unwrap_err();
+            assert_eq!(reason_of(&refused), Some("lesson_off"), "{id}");
+            let title = title(&s.order[0]);
+            assert!(refused.message.contains(&title), "{refused:?}");
+        }
+        assert!(s.inbox().own_item(&pull_card_id(&s.r.path(), id)).is_none());
+    }
+    assert_eq!(forge.count(), 0);
+    turn_on(&s, &s.order[0], json!({})).expect("on");
+    s.answer(&s.order[1], "open").expect("opened");
+    assert_eq!(forge.count(), 1);
+}
+
+#[test]
+fn finished_work_that_was_put_aside_names_its_branch() {
+    let s = set("off-kept", &[PIN, POLICY]);
+    s.run_all();
+    let (first, last) = (&s.order[0], &s.order[1]);
+    let kept = |id: &str| shown(&s, id).get("keptBranch").cloned();
+    assert_eq!(kept(last), None);
+    let branch = json!(s.branch(last));
+    let reply = turn_off(&s, last).expect("off");
+    assert_eq!(reply["lesson"]["keptBranch"], branch);
+    let reply = turn_on(&s, last, json!({})).expect("on");
+    assert_eq!(reply["lesson"]["state"], "offered");
+    assert_eq!(reply["lesson"]["keptBranch"], branch);
+    assert!(reply["lesson"].get("job").is_none(), "{reply}");
+    assert_eq!((kept(first), kept(last)), (None, Some(branch)));
+    let built = row(&s.r, last).builder.unwrap();
+    let folder = built.folder.as_str();
+    git(&s.r.project, &["worktree", "remove", "--force", folder]);
+    git(&s.r.project, &["branch", "-q", "-D", &built.branch]);
+    assert_eq!(kept(last), None, "the branch is gone");
+}
+
+#[test]
+fn work_under_another_ready_job_says_so() {
+    let s = set("off-carried", &[PIN, POLICY]);
+    s.run_all();
+    let (first, last) = (&s.order[0], &s.order[1]);
+    let before = shown(&s, first);
+    assert_eq!(before["carried"], true);
+    assert!(shown(&s, last).get("carried").is_none());
+    turn_off(&s, last).expect("off");
+    assert!(shown(&s, first).get("carried").is_none());
+    let old = json!({"expected": before["expected"]});
+    let refused = press(&s.ops, &s.r.path(), first, old).unwrap_err();
+    assert_eq!(reason_of(&refused), Some("stale"));
+}
+
+#[test]
+fn a_changed_lesson_with_a_ready_job_is_turned_on_from_its_row() {
+    let s = set("off-older", &[PIN]);
+    s.run_all();
+    save_off(&s.r.data, &s.r.path(), PIN);
+    let _raised = raise(PIN, 2);
+    let seen = shown(&s, PIN);
+    assert_eq!(
+        (&seen["state"], &seen["job"], &seen["was"]["rev"]),
+        (&json!("offered"), &json!("filled"), &json!(1))
+    );
+    turn_on(&s, PIN, json!({"expected": seen["expected"]})).expect("on");
+    assert!(saved(&s.r).is_empty());
 }
