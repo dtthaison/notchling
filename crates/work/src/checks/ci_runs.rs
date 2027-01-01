@@ -67,6 +67,7 @@ const DISPLAY: &str = "xvfb-run";
 const TIMERS: &[&str] = &["timeout", "gtimeout"];
 const BUILTINS: &[&str] = &["test", "["];
 const INSTALLS: &[&str] = &["add", "ci", "i"];
+const SIGNAL_FLAGS: &[&str] = &["-s", "--signal"];
 const MAX_WORDS: usize = 6;
 
 struct System {
@@ -186,6 +187,14 @@ impl<'a> Line<'a> {
     }
 }
 
+fn unanchored(value: &str) -> &str {
+    let Some(anchored) = value.strip_prefix('&') else {
+        return value;
+    };
+    let after = anchored.split_once(char::is_whitespace);
+    after.map_or("", |(_, value)| value.trim_start())
+}
+
 fn no_time(value: &str) -> bool {
     let value = value.trim_matches(['"', '\'']);
     let nothing = |c: char| matches!(c, '0' | '.' | 's' | 'm' | 'h' | 'd');
@@ -279,7 +288,17 @@ fn test_run(words: &[&str], limited: bool) -> Option<bool> {
     if TIMERS.contains(first) {
         let number =
             |w: &str| w.starts_with(['-', '$']) || w.starts_with(|c: char| c.is_ascii_digit());
-        let args = rest.iter().take_while(|w| number(w)).count();
+        let mut args = 0;
+        while let Some(word) = rest.get(args) {
+            if SIGNAL_FLAGS.contains(word) {
+                args += 2;
+            } else if number(word) {
+                args += 1;
+            } else {
+                break;
+            }
+        }
+        let args = args.min(rest.len());
         let limit = rest[..args].last().is_some_and(|time| !no_time(time));
         return test_run(&rest[args..], limited || limit);
     }
@@ -377,7 +396,8 @@ fn github_runs(path: &str, lines: &[Line], scope: &Scope, outside: &mut Vec<Run>
                 None => outside.push(told(path, line)),
             }
         }
-        let Some(steps) = job.iter().position(|line| line.text == "steps:") else {
+        let heads = |line: &Line| line.value("steps:").map(unanchored) == Some("");
+        let Some(steps) = job.iter().position(heads) else {
             continue;
         };
         for step in blocks(&job[steps + 1..]) {
@@ -386,7 +406,7 @@ fn github_runs(path: &str, lines: &[Line], scope: &Scope, outside: &mut Vec<Run>
                 let Some(inline) = line.value("run:") else {
                     continue;
                 };
-                runs.extend(runs_in(path, line, inline, limited));
+                runs.extend(runs_in(path, line, unanchored(inline), limited));
                 let inner = &step[i + 1..];
                 let to = inner.iter().take_while(|l| l.indent > line.inside());
                 for (line, command) in joined(&inner[..to.count()]) {
@@ -523,7 +543,7 @@ pub(super) fn with_matrix(text: &str, command: &str) -> String {
 
 fn commands_of<'a>(lines: &[Line<'a>], key: usize, name: &str) -> Vec<(Line<'a>, String)> {
     let line = lines[key];
-    let inline = line.value(name).unwrap_or_default();
+    let inline = unanchored(line.value(name).unwrap_or_default());
     if inline.is_empty() && name == "run:" {
         return Vec::new();
     }
@@ -563,17 +583,18 @@ fn system_runs(path: &str, system: &System, lines: &[Line]) -> Vec<Run> {
             continue;
         };
         let above = chain(lines, at);
-        let any = |keys: &[&str]| {
-            let of = |&key: &usize| siblings(lines, key).any(|line| line.sets(keys));
-            above.iter().any(of)
+        let any = |of: &dyn Fn(&Line) -> bool| {
+            let among = |&key: &usize| siblings(lines, key).any(of);
+            above.iter().any(among)
         };
-        let limited = whole || any(system.limit);
+        let limited = whole || any(&|line| line.sets(system.limit));
         let hidden = gitlab
             && above
                 .last()
                 .is_some_and(|&top| lines[top].text.starts_with('.'));
-        let elsewhere = !limited && (hidden || any(INHERITS));
-        let half = half || any(system.half);
+        let inherits = |line: &Line| INHERITS.iter().any(|key| line.value(key).is_some());
+        let elsewhere = !limited && (hidden || any(&inherits));
+        let half = half || any(&|line| line.sets(system.half));
         for (line, command) in commands_of(lines, at, name) {
             let found = runs_in(path, &line, &command, limited);
             runs.extend(found.into_iter().map(|run| Run {

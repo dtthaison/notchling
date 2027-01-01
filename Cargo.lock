@@ -4761,6 +4761,7 @@ name = "notchling-work"
 version = "2.10.0"
 dependencies = [
  "base64 0.22.1",
+ "ignore",
  "image",
  "libc",
  "notchling-engine",

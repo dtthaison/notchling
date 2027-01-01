@@ -6040,7 +6040,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-lessons-changed", Body::Plain("the lesson changed since the card was shown")),
         ("settings-checks-lessons-done-off", Body::Parts(&[Part::Str(0), Part::Lit(" is off. No setup offers it in this project until the lesson changes.")])),
         ("settings-checks-lessons-done-on", Body::Parts(&[Part::Str(0), Part::Lit(" isn't off any more.")])),
-        ("settings-checks-lessons-elsewhere", Body::Parts(&[Part::Str(0), Part::Lit(" takes this from another place, or is too large to read.")])),
+        ("settings-checks-lessons-elsewhere", Body::Parts(&[Part::Str(0), Part::Lit(" takes this from another place, or is too large or unclear to read.")])),
         ("settings-checks-lessons-kept", Body::Parts(&[Part::Lit("Its finished work is on the branch "), Part::Str(0), Part::Lit(".")])),
         ("settings-checks-lessons-title", Body::Plain("Lessons")),
         ("settings-checks-lessons-intro", Body::Plain("Good practices that fit this project. A setup offers the ones it lacks. Turn one off and no setup offers it here until the lesson changes.")),

@@ -4,13 +4,13 @@ use crate::checks::lessons::{of_card, State};
 use crate::checks::model::ItemState;
 use crate::checks::upgrades::{fits, job, unsure};
 
-const ESLINT: (&str, &str) = (
+pub(super) const ESLINT: (&str, &str) = (
     "eslint.config.js",
     "export default [{ rules: {\n \"max-lines\": [\"error\", 1000]\n } }];\n",
 );
-const PYLINT: (&str, &str) = (".pylintrc", "[FORMAT]\nmax-module-lines = 1000\n");
+pub(super) const PYLINT: (&str, &str) = (".pylintrc", "[FORMAT]\nmax-module-lines = 1000\n");
 
-fn lesson(id: &str, files: &[(&str, &str)]) -> (State, Option<String>) {
+pub(super) fn lesson(id: &str, files: &[(&str, &str)]) -> (State, Option<String>) {
     let lessons = of_card(&card(files), &[]);
     let lesson = lessons.into_iter().find(|l| l.job.id == id).unwrap();
     (lesson.state, lesson.unread)

@@ -312,7 +312,7 @@ pub fn unsure(def: &ItemDef, scope: &Scope, files: &dyn Files) -> Option<String>
     })
 }
 
-fn config_folder(path: &str) -> &str {
+pub(super) fn config_folder(path: &str) -> &str {
     let mut folder = parent(path);
     while base(folder).starts_with('.') {
         folder = parent(folder);

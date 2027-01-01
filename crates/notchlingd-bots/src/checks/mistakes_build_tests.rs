@@ -450,6 +450,13 @@ fn a_big_file_of_the_tree_is_counted_to_its_end() {
 }
 
 #[test]
+fn a_committed_tree_says_git_tracks_all_it_lists() {
+    let repo = Repo::new("tracked");
+    let tree = GitWorktrees.tree(&repo.project, BASE).expect("a tree");
+    assert!(tree.tracked(), "no .gitignore may hide a committed file");
+}
+
+#[test]
 fn a_read_that_failed_is_told_apart_from_a_missing_file() {
     let repo = Repo::new("broken-blob");
     let tree = GitWorktrees.tree(&repo.project, BASE).expect("a tree");

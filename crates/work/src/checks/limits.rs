@@ -2,11 +2,14 @@ use super::build_files::uncommented;
 use super::ci_runs::{
     after_runner, evidence, installs, listed, parts, program, test_runs, with_matrix, CHECK_SETS,
 };
-use super::detect::{commands, is_ci, matches, Scope, MAX_READS_PER_RULE};
-use super::files::{Files, MAX_READ};
+use super::detect::{commands, config_folder, is_ci, matches, Scope, MAX_READS_PER_RULE};
+use super::files::{kept_path, Files, MAX_READ};
 use super::model::Evidence;
 use super::packages::{base, parent, vendored};
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use ignore::Match;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 const LISTS: &str =
     "*baseline*.json|*baseline*.txt|*baseline*.toml|*baseline*.yml|*baseline*.yaml|*baseline*.csv";
@@ -51,6 +54,8 @@ const TASKS: &[&str] = &[
 ];
 const OTHER_LINTERS: &[&str] = &["golangci-lint", "ansible-lint", "cfn-lint"];
 const ESLINT_MAX: usize = 300;
+const IGNORE_FILE: &str = ".gitignore";
+const VALUE_ELSEWHERE: [char; 3] = ['-', '&', '*'];
 const SOURCES: &str = "*.rs|*.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py|*.go|*.dart|*.swift|*.c|*.cc|*.cpp|*.h|*.hpp|*.kt|*.java|*.rb|*.php";
 
 fn line_limit(text: &str) -> Option<(usize, &str)> {
@@ -134,6 +139,60 @@ fn lint_script(word: &str) -> bool {
     !OTHER_LINTERS.contains(&name) && parts.any(|part| part == LINT)
 }
 
+struct Own<'a> {
+    ignores: BTreeMap<&'a str, Gitignore>,
+}
+
+impl<'a> Own<'a> {
+    fn read(scope: &Scope<'a>, files: &dyn Files) -> Own<'a> {
+        let walked = !files.tracked();
+        let paths = scope.entries.iter().map(|(path, _)| *path);
+        let found = paths.filter(|path| {
+            walked && base(path) == IGNORE_FILE && kept_path(path) && !vendored(path)
+        });
+        let rules = found.take(MAX_CHECKERS).filter_map(|path| {
+            let mut builder = GitignoreBuilder::new("");
+            for line in files.read(path, MAX_READ)?.lines() {
+                builder.add_line(None, line).ok();
+            }
+            Some((parent(path), builder.build().ok()?))
+        });
+        Own {
+            ignores: rules.collect(),
+        }
+    }
+
+    fn holds(&self, path: &str) -> bool {
+        kept_path(path) && !vendored(path) && !self.ignored(path)
+    }
+
+    fn ignored(&self, path: &str) -> bool {
+        let mut folders = std::iter::successors(Some(parent(path)), |folder| {
+            (!folder.is_empty()).then(|| parent(folder))
+        });
+        let said = folders.find_map(|folder| {
+            let rules = self.ignores.get(folder)?;
+            let rest = path[folder.len()..].trim_start_matches('/');
+            match rules.matched_path_or_any_parents(rest, false) {
+                Match::Ignore(_) => Some(true),
+                Match::Whitelist(_) => Some(false),
+                Match::None => None,
+            }
+        });
+        said.unwrap_or(false)
+    }
+}
+
+fn ends_at(path: &str, end: &str) -> bool {
+    let head = path.strip_suffix(end);
+    head.is_some_and(|head| head.is_empty() || head.ends_with('/'))
+}
+
+fn same_file(word: &str, path: &str) -> bool {
+    let word = word.trim_start_matches("./");
+    word.contains('/') && (ends_at(path, word) || (path.contains('/') && ends_at(word, path)))
+}
+
 struct Named {
     commands: Vec<String>,
     tests: bool,
@@ -173,7 +232,7 @@ impl Named {
         }
     }
 
-    fn runs(&self, checker: &str) -> bool {
+    fn runs(&self, checker: &str, alone: bool) -> bool {
         if is_ci(checker) || matches(HOOKS, checker) {
             return true;
         }
@@ -186,14 +245,19 @@ impl Named {
         let folders: Vec<&str> = folders
             .filter(|dir| !dir.is_empty() && !PLAIN_DIRS.contains(dir))
             .collect();
-        let script = match PLAIN_STEMS.contains(&stem) {
+        let plain = PLAIN_STEMS.contains(&stem);
+        let script = match plain {
             true => folders.last().copied(),
             false => Some(stem),
+        };
+        let is_it = |word: &&str| match plain {
+            true => same_file(word, checker) || (alone && word.trim_start_matches("./") == file),
+            false => base(word) == file,
         };
         let of_it = |words: Vec<&str>| {
             let after = after_runner(&words);
             let packages = || packages_run(&words);
-            words.iter().any(|word| base(word) == file)
+            words.iter().any(is_it)
                 || after.iter().any(|word| script == Some(word.as_str()))
                 || (!after.is_empty() && packages().iter().any(|name| folders.contains(name)))
         };
@@ -201,6 +265,15 @@ impl Named {
             let line = line.replace([',', '[', ']'], " ");
             let mut found = parts(&line).map(of_it);
             found.any(|found| found)
+        })
+    }
+
+    fn names(&self, config: &str) -> bool {
+        let of_it = |word: &str| same_file(word.rsplit('=').next().unwrap_or(word), config);
+        self.commands.iter().any(|line| {
+            let line = line.replace([',', '[', ']'], " ");
+            let mut words = parts(&line).flatten();
+            words.any(of_it)
         })
     }
 
@@ -223,8 +296,14 @@ impl Named {
 }
 
 pub fn ratchet(scope: &Scope, files: &dyn Files, run: bool) -> Option<Evidence> {
+    let own = Own::read(scope, files);
     let paths = || scope.entries.iter().map(|(path, _)| *path);
-    let lists: Vec<(&str, bool)> = likely_first(paths().filter(|p| matches(LISTS, p)))
+    let alone = |file: &str| {
+        let mut same = paths().filter(|p| base(p) == base(file) && own.holds(p));
+        same.nth(1).is_none()
+    };
+    let listed = paths().filter(|p| matches(LISTS, p) && own.holds(p));
+    let lists: Vec<(&str, bool)> = likely_first(listed)
         .into_iter()
         .take(MAX_LISTS)
         .filter_map(|path| Some((path, shrinks(&files.read(path, MAX_READ)?))))
@@ -241,14 +320,16 @@ pub fn ratchet(scope: &Scope, files: &dyn Files, run: bool) -> Option<Evidence> 
         parent(path).is_empty() || CHECKER_DIRS.contains(&top) || lists.iter().any(beside)
     };
     let named = run.then(|| Named::read(scope, files));
-    let checkers = likely_first(paths().filter(|p| matches(CHECKERS, p) && near(p)));
+    let checkers = paths().filter(|p| matches(CHECKERS, p) && near(p) && own.holds(p));
+    let checkers = likely_first(checkers);
     checkers.into_iter().take(MAX_CHECKERS).find_map(|path| {
         let text = files.read(path, MAX_READ)?;
         let (at, line) = line_limit(&text)?;
         let held = |(list, shrink): &(&str, bool)| {
             *list != path && text.contains(base(list)) && (*shrink || shrinks(&text))
         };
-        let found = lists.iter().any(held) && named.as_ref().is_none_or(|n| n.runs(path));
+        let run_here = |named: &Named| named.runs(path, alone(path));
+        let found = lists.iter().any(held) && named.as_ref().is_none_or(run_here);
         found.then(|| evidence(path, at, line))
     })
 }
@@ -258,12 +339,15 @@ fn numbers(text: &str) -> impl Iterator<Item = usize> + '_ {
         .filter_map(|digits| digits.parse().ok())
 }
 
-fn eslint_limit(text: &str) -> Option<usize> {
+fn eslint_limit(text: &str) -> Option<(usize, Option<usize>)> {
     let rule = "max-lines";
     text.match_indices(rule).find_map(|(at, _)| {
         let after = &text[at + rule.len()..];
         let value = after.trim_start_matches(['"', '\'']).trim_start();
         let value = value.strip_prefix(':')?.trim_start();
+        if value.starts_with(VALUE_ELSEWHERE) {
+            return Some((at, None));
+        }
         let end = match value.starts_with('[') {
             true => value.find(']'),
             false => value.find([',', '\n', '}']),
@@ -274,29 +358,33 @@ fn eslint_limit(text: &str) -> Option<usize> {
         if !by_word && found.next() != Some(2) {
             return None;
         }
-        Some(found.next().unwrap_or(ESLINT_MAX))
+        Some((at, Some(found.next().unwrap_or(ESLINT_MAX))))
     })
 }
 
-fn swiftlint_limit(text: &str) -> Option<usize> {
-    let mut lines = text.lines().skip_while(|l| !l.starts_with("file_length:"));
-    lines.next()?;
-    let inner = lines.take_while(|l| l.starts_with(char::is_whitespace));
-    let errors = inner.filter_map(|l| l.trim().strip_prefix("error:"));
-    errors.filter_map(|v| v.trim().parse().ok()).next()
+fn swiftlint_limit(text: &str) -> Option<(usize, usize)> {
+    let numbered = text.lines().enumerate();
+    let mut lines = numbered.skip_while(|(_, l)| !l.starts_with("file_length:"));
+    let (at, _) = lines.next()?;
+    let inner = lines.take_while(|(_, l)| l.starts_with(char::is_whitespace));
+    let mut errors = inner.filter_map(|(_, l)| l.trim().strip_prefix("error:"));
+    let limit = errors.find_map(|v| v.trim().parse().ok())?;
+    Some((at, limit))
 }
 
-fn pylint_limit(text: &str) -> Option<usize> {
+fn pylint_limit(text: &str) -> Option<(usize, usize)> {
     if text.contains("too-many-lines") || text.contains("C0302") {
         return None;
     }
-    let line = text
+    let (at, line) = text
         .lines()
-        .find_map(|l| l.trim().strip_prefix("max-module-lines"))?;
-    line.trim().strip_prefix('=')?.trim().parse().ok()
+        .enumerate()
+        .find_map(|(at, l)| Some((at, l.trim().strip_prefix("max-module-lines")?)))?;
+    let limit = line.trim().strip_prefix('=')?.trim().parse().ok()?;
+    Some((at, limit))
 }
 
-fn linter_error(path: &str, text: &str) -> Option<(usize, usize)> {
+fn linter_error(path: &str, text: &str) -> Option<(usize, Option<usize>)> {
     let name = base(path);
     let yaml = name.ends_with(".yml") || name.ends_with(".yaml");
     let marker = match yaml || !name.contains("eslint") {
@@ -305,15 +393,15 @@ fn linter_error(path: &str, text: &str) -> Option<(usize, usize)> {
     };
     let code: Vec<&str> = text.lines().map(|l| uncommented(l, marker)).collect();
     let code = code.join("\n");
-    let (limit, word) = if name.contains("eslint") {
-        (eslint_limit(&code)?, "max-lines")
-    } else if name == ".swiftlint.yml" {
-        (swiftlint_limit(&code)?, "file_length")
-    } else {
-        (pylint_limit(&code)?, "max-module-lines")
-    };
-    let at = code.lines().position(|line| line.contains(word))?;
-    Some((limit, at))
+    let read = |(at, limit)| (at, Some(limit));
+    match linter_of(path) {
+        "eslint" => {
+            let (at, limit) = eslint_limit(&code)?;
+            Some((code[..at].matches('\n').count(), limit))
+        }
+        "swiftlint" => swiftlint_limit(&code).map(read),
+        _ => pylint_limit(&code).map(read),
+    }
 }
 
 fn linter_of(path: &str) -> &'static str {
@@ -324,40 +412,102 @@ fn linter_of(path: &str) -> &'static str {
     }
 }
 
+fn language(linter: &str) -> &'static str {
+    match linter {
+        "eslint" => "*.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs",
+        "swiftlint" => "*.swift",
+        _ => "*.py",
+    }
+}
+
+struct Limit<'a> {
+    folder: &'a str,
+    linter: &'static str,
+    lines: Option<usize>,
+    at: Evidence,
+}
+
+fn configured<'a>(path: &'a str, files: &dyn Files) -> Option<Limit<'a>> {
+    let text = files.read(path, MAX_READ)?;
+    let (at, lines) = linter_error(path, &text)?;
+    let line = text.lines().nth(at).unwrap_or_default();
+    Some(Limit {
+        folder: config_folder(path),
+        linter: linter_of(path),
+        lines,
+        at: evidence(path, at, line),
+    })
+}
+
+fn inside(path: &str, folder: &str) -> bool {
+    let rest = path.strip_prefix(folder);
+    folder.is_empty() || rest.is_some_and(|rest| rest.starts_with('/'))
+}
+
+fn applying<'l, 'a>(limits: &'l [Limit<'a>], source: &str) -> Vec<&'l Limit<'a>> {
+    let covering: Vec<&Limit> = limits
+        .iter()
+        .filter(|limit| inside(source, limit.folder))
+        .collect();
+    let of_language = |limit: &&Limit| matches(language(limit.linter), source);
+    let mut applying: Vec<&Limit> = covering.iter().copied().filter(of_language).collect();
+    if applying.is_empty() {
+        applying = covering;
+    }
+    let nearest = applying.iter().map(|limit| limit.folder.len()).max();
+    applying.retain(|limit| Some(limit.folder.len()) == nearest);
+    applying
+}
+
 fn enforced(scope: &Scope, files: &dyn Files) -> Option<Result<Evidence, String>> {
+    let own = Own::read(scope, files);
     let paths = || scope.entries.iter().map(|(path, _)| *path);
-    let (limit, at, linter) = paths()
-        .filter(|path| matches(LINTERS, path))
-        .take(MAX_LISTS)
-        .find_map(|path| {
-            let text = files.read(path, MAX_READ)?;
-            let (limit, at) = linter_error(path, &text)?;
-            let line = text.lines().nth(at).unwrap_or_default();
-            Some((limit, evidence(path, at, line), linter_of(path)))
-        })?;
-    if !Named::read(scope, files).lints(linter) {
+    let mut limits: Vec<Limit> = paths()
+        .filter(|path| matches(LINTERS, path) && own.holds(path))
+        .take(MAX_CHECKERS)
+        .filter_map(|path| configured(path, files))
+        .collect();
+    if limits.is_empty() {
         return None;
     }
+    let named = Named::read(scope, files);
+    limits.retain(|limit| named.lints(limit.linter));
+    for limit in &mut limits {
+        if !limit.folder.is_empty() && named.names(&limit.at.file) {
+            (limit.folder, limit.lines) = ("", None);
+        }
+    }
+    let first = limits.first()?.at.clone();
     let listed = |path: &str| {
         let list = files.read(path, MAX_READ);
         list.is_none_or(|text| text.contains("\"max-lines\""))
     };
-    if paths().filter(|p| base(p) == ESLINT_LIST).any(listed) {
+    let mut suppressions = paths().filter(|p| base(p) == ESLINT_LIST && own.holds(p));
+    if suppressions.any(listed) {
         return None;
     }
-    let sources = || paths().filter(|p| matches(SOURCES, p) && !vendored(p));
+    let sources = || paths().filter(|p| matches(SOURCES, p) && own.holds(p));
     if sources().count() > MAX_READS_PER_RULE {
         return None;
     }
-    let mut uncounted = None;
+    let mut unread = None;
     for path in sources() {
+        let applying = applying(&limits, path);
+        if applying.is_empty() {
+            return None;
+        }
+        if let Some(limit) = applying.iter().find(|limit| limit.lines.is_none()) {
+            unread = unread.or(Some(limit.at.file.as_str()));
+            continue;
+        }
+        let lowest = applying.iter().filter_map(|limit| limit.lines).min();
         match files.lines(path) {
-            Some(lines) if lines > limit => return None,
+            Some(lines) if lowest.is_some_and(|limit| lines > limit) => return None,
             Some(_) => {}
-            None => uncounted = uncounted.or(Some(path)),
+            None => unread = unread.or(Some(path)),
         }
     }
-    Some(uncounted.map_or(Ok(at), |path| Err(path.to_string())))
+    Some(unread.map_or(Ok(first), |path| Err(path.to_string())))
 }
 
 pub fn linter_limit(scope: &Scope, files: &dyn Files) -> Option<Evidence> {

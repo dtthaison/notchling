@@ -19,7 +19,7 @@ pub(super) fn found(id: &str, files: &[(&str, &str)]) -> ItemState {
     item_state(job(id).unwrap(), &card(files))
 }
 
-fn evidence(id: &str, card: &Scorecard) -> Vec<Evidence> {
+pub(super) fn evidence(id: &str, card: &Scorecard) -> Vec<Evidence> {
     let item = &job(id).unwrap().item;
     let items = card.layers.iter().flat_map(|l| &l.items);
     let mut of_it = items.filter(|i| i.item == *item);

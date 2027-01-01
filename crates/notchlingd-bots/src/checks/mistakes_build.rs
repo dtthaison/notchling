@@ -220,6 +220,10 @@ impl Files for GitTree {
     fn failed(&self) -> Option<String> {
         self.failed.borrow().clone()
     }
+
+    fn tracked(&self) -> bool {
+        true
+    }
 }
 
 impl GitTree {
