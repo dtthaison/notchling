@@ -396,9 +396,12 @@ fn check_lines(proof: &Value, out: &mut Vec<ProofLine>) {
             }
             names
         };
-        let (excused, missing) = (named("excused"), named("missing"));
+        let (excused, again, missing) = (named("excused"), named("again"), named("missing"));
         if !excused.is_empty() {
             out.push(muted(t::bots::room_proof_excused(&excused.join(", "))));
+        }
+        if !again.is_empty() {
+            out.push(muted(t::bots::room_proof_again(&again.join(", "))));
         }
         if !missing.is_empty() {
             out.push(muted(t::bots::room_proof_missing(&missing.join(", "))));

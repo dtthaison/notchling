@@ -156,7 +156,7 @@ fn neutralize(text: &str) -> String {
         .into_owned()
 }
 
-pub fn part_line(part: &CheckPart) -> String {
+fn part_line(part: &CheckPart) -> String {
     let mut line = match part.crates.len() {
         0 => t::bots::publish_part_none().to_string(),
         count => t::bots::publish_part(count),
@@ -168,17 +168,24 @@ pub fn part_line(part: &CheckPart) -> String {
     line
 }
 
-pub fn excused_line(names: &[String]) -> Option<String> {
+fn first_of(names: &[String]) -> String {
     let mut named = names[..names.len().min(EXCUSED_NAMED)].join(", ");
     if names.len() > EXCUSED_NAMED {
         named.push_str(", …");
     }
-    (!names.is_empty()).then(|| t::bots::publish_excused(names.len(), &named))
+    named
 }
 
-fn check_lines(check: &ProofCheck) -> impl Iterator<Item = String> {
-    let part = check.part.as_ref().map(part_line);
-    part.into_iter().chain(excused_line(&check.excused))
+pub fn check_lines(check: &ProofCheck) -> Vec<String> {
+    let (excused, again) = (&check.excused, &check.again);
+    let mut lines: Vec<String> = check.part.iter().map(part_line).collect();
+    if !excused.is_empty() {
+        lines.push(t::bots::publish_excused(excused.len(), &first_of(excused)));
+    }
+    if !again.is_empty() {
+        lines.push(t::bots::publish_again(again.len(), &first_of(again)));
+    }
+    lines
 }
 
 pub fn draft_body(proof: &ProofV1, summary: Option<&str>) -> Result<String, Failure> {
@@ -197,6 +204,7 @@ pub fn draft_body(proof: &ProofV1, summary: Option<&str>) -> Result<String, Fail
     }
     let mut shown = proof.clone();
     for check in &mut shown.checks {
+        check.again.truncate(EXCUSED_NAMED);
         check.excused.truncate(EXCUSED_NAMED);
     }
     let value = serde_json::to_string_pretty(&shown).map_err(|_| Failure::Refused("bad_proof"))?;

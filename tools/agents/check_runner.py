@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import contextlib
 import ctypes
 import errno
 import hashlib
@@ -8,6 +9,7 @@ import os
 import pwd
 import re
 import resource
+import select
 import selectors
 import shutil
 import signal
@@ -17,7 +19,8 @@ import sys
 import tempfile
 import threading
 import time
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 
 DROP_ROOT = Path("/Users/Shared/notchling-checks")
@@ -38,14 +41,27 @@ SCOPE = "scope.py"
 ONLY_FILE = "only.sh"
 TESTS = "NOTCHLING_CHECK_TESTS"
 SUITES = "NOTCHLING_CHECK_SUITES"
+PROGRAMS = "NOTCHLING_CHECK_PROGRAMS"
+PROGRAMS_FILE = "programs.txt"
 TARGET = re.compile(r"(?:-p [A-Za-z0-9_][\w.@-]* )?--(?:lib|(?:bin|test|example|bench) [A-Za-z0-9_][\w-]*)\Z")
 SOURCES = re.compile(rb"^\[source", re.MULTILINE)
-ON_BASE = "\nAlso fails without this change:\n"
+STARTED = "Started the tests of "
+PROGRAM = re.compile(r" +(Running .+ \(.+\)|Doc-tests .+)")
+COUNTS = re.compile(r"test result: .*?(\d+) failed;")
+END = re.compile(r"test (\S+) \.\.\. (ok|FAILED)")
+FAILED = "FAILED"
+PASSED_AGAIN = "Failed once and passed when run again:"
+ON_BASE = "Also fails without this change:"
+ONLY_HERE = "Failed here and is not known to fail without this change:"
+UNCLEAR = "No failed test was excused, because it is not clear how these ended:"
+NO_PROGRAM = "The test programs: the log names none"
+NO_LIST = "The failed tests: their list is missing, damaged or too long"
+NOT_STARTED = "No test program of these crates started:"
+MORE_TRIES = 2
+FEW = 10
 ONLY_TESTS = 3
 NAME = re.compile(r"\w[\w:]*")
 CRATE = re.compile(r"[A-Za-z0-9_][\w-]*")
-PACKAGE = re.compile(r'^\[package\]$(?:\n(?!\[).*)*?\nname[ \t]*=[ \t]*"([^"\n]*)"', re.MULTILINE)
-LIB = re.compile(r"^\[lib\]", re.MULTILINE)
 MOST_NAMED = 2000
 MOST_NAMED_BYTES = 200_000
 MOST_CRATES = 400
@@ -55,7 +71,6 @@ MORE_PROCESSES = 1024
 OF_THIS_USER = 5
 DISK_FULL = "disk_full"
 TOO_BIG = "too_big"
-NOT_ALONE = b"\nThe other tests did not pass on their own:\n"
 GREW = b"\nThe check wrote more than 25 GB and was stopped.\n"
 ONLY = """#!/bin/sh
 chosen=
@@ -68,6 +83,7 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 [ -n "$chosen" ] || exit 0
+echo "Started the tests of $CARGO_PKG_NAME"
 exec "$@"
 """
 
@@ -141,6 +157,15 @@ class Process:
     output: bytes
 
 
+@dataclass
+class Program:
+    name: str
+    crate: str = ""
+    failed: list = field(default_factory=list)
+    told: object = None
+    broken: bool = False
+
+
 def own_processes():
     if sys.platform != "darwin":
         return None
@@ -148,13 +173,13 @@ def own_processes():
     listing.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_int]
     room = (ctypes.c_int * 65536)()
     found = listing(OF_THIS_USER, os.getuid(), room, ctypes.sizeof(room)) // ctypes.sizeof(ctypes.c_int)
-    return found if found > 0 else None
+    return room[:found] if found > 0 else None
 
 
 def limits_for(own):
     wanted = [(resource.RLIMIT_FSIZE, MOST_FILE_BYTES), (resource.RLIMIT_NOFILE, MOST_OPEN)]
     if own is not None:
-        wanted.append((resource.RLIMIT_NPROC, own + MORE_PROCESSES))
+        wanted.append((resource.RLIMIT_NPROC, len(own) + MORE_PROCESSES))
 
     def lower():
         for kind, most in wanted:
@@ -165,12 +190,20 @@ def limits_for(own):
     return lower
 
 
+def ended(pid, wait):
+    if not hasattr(select, "kqueue"):
+        time.sleep(min(wait, 0.05))
+        return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is not None
+    with contextlib.closing(select.kqueue()) as queue, contextlib.suppress(ProcessLookupError):
+        end = select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)
+        return bool(queue.control([end], 1, wait))
+    return True
+
+
 def end_group(child):
-    try:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         if child.returncode is None:
             os.killpg(child.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
     child.wait(timeout=5)
 
 
@@ -199,7 +232,6 @@ def run_process(argv, cwd, env, deadline, max_output=MAX_OUTPUT, watch=None, eve
     ) as child:
         output = bytearray()
         clipped = False
-        code = None
         try:
             with selectors.DefaultSelector() as reader:
                 reader.register(child.stdout, selectors.EVENT_READ)
@@ -212,19 +244,16 @@ def run_process(argv, cwd, env, deadline, max_output=MAX_OUTPUT, watch=None, eve
                     keep = max_output - len(output)
                     output.extend(block[:keep])
                     clipped |= len(block) > keep
-            while code is None:
-                try:
-                    code = child.wait(timeout=look())
-                except subprocess.TimeoutExpired:
-                    continue
-        except BaseException as error:
-            end_group(child)
-            if isinstance(error, (Deadline, Refused)):
-                error.output = bytes(output)
+            while not ended(child.pid, look()):
+                continue
+        except (Deadline, Refused) as error:
+            error.output = bytes(output)
             raise
+        finally:
+            end_group(child)
         if clipped:
             output.extend(b"\n[output truncated]\n")
-        return Process(code, bytes(output))
+        return Process(child.returncode, bytes(output))
 
 
 def reason_of(error):
@@ -273,31 +302,62 @@ def part_of(said):
 
 def told(part):
     crates = part["crates"]
-    count = f"The tests of {len(crates)} crate{'s' if len(crates) > 1 else ''}" if crates else "No crate's tests"
-    names = f": {', '.join(crates)}" if crates else ""
-    wide = "This change can affect every crate: only GitHub tests the others.\n" if part["wide"] else ""
-    return f"{count} ran here{names}. GitHub runs the whole suite.\n{wide}".encode()
+    said = "No crate's tests ran here."
+    if crates:
+        count = f"{len(crates)} crate{'s' if len(crates) > 1 else ''}"
+        said = f"The tests of {count} ran here: {', '.join(crates)}. The other tests did not run here."
+    wide = "This change can affect every crate.\n" if part["wide"] else ""
+    return f"{said}\n{wide}".encode()
 
 
-def crate_targets(crate, manifest, changed, files):
-    package = PACKAGE.search(manifest)
-    if package is None or not CRATE.fullmatch(package.group(1)):
-        return None
-    targets = ["--lib" if f"{crate}/src/lib.rs" in files or LIB.search(manifest) else "--bins"]
-    tests = f"{crate}/tests/"
+def section(title, names):
+    return "\n".join(["", title, *names, ""]).encode() if names else b""
 
-    def stem_of(path):
-        first, inner, _ = path[len(tests):].partition("/")
-        if inner:
-            return first if f"{tests}{first}/main.rs" in files else None
-        return first[:-3] if first.endswith(".rs") else None
 
-    stems = [stem_of(path) for path in changed if path.startswith(tests)]
-    if None in stems:
-        stems = [stem_of(path) for path in sorted(files) if path.startswith(tests)]
-    for stem in dict.fromkeys(stem for stem in stems if stem):
-        targets.extend(["--test", stem])
-    return ["-p", package.group(1), *targets]
+def programs_in(text):
+    found, printed = [], False
+    for line in text.splitlines():
+        last = found[-1] if found else None
+        begins = PROGRAM.fullmatch(line)
+        if begins and not (printed and last.told != len(last.failed)):
+            found.append(Program(begins.group(1)))
+            printed = False
+        elif last is None:
+            continue
+        elif line.startswith("test result: "):
+            counts = COUNTS.match(line)
+            last.told = int(counts.group(1)) if counts else None
+        elif line.startswith("error: "):
+            printed = False
+        elif line == "failures:":
+            printed = True
+        elif not printed:
+            end = END.fullmatch(line)
+            last.failed += [end.group(1)] if end and end.group(2) == FAILED else []
+            last.broken |= line.startswith("  process didn't exit successfully")
+            if line.startswith(STARTED):
+                last.crate = line[len(STARTED):]
+    return found
+
+
+def uncounted(failed, programs, narrowed):
+    if failed is None or not programs:
+        return [NO_LIST if programs else NO_PROGRAM]
+    listed = Counter(name for names in failed.values() for name in names)
+    left = Counter(name for program in programs for name in program.failed)
+    left.subtract(listed)
+    return [program.name for program in programs if program.broken or any(left[name] > 0 for name in program.failed)
+            or program.told != len(program.failed) and (program.told is not None or program.crate or not narrowed)
+            ] or [NO_LIST] * any(left.values())
+
+
+def those(wanted, ends, fits):
+    found = {target: [name for name in names if fits(ends[target].get(name))] for target, names in wanted.items()}
+    return {target: names for target, names in found.items() if names}
+
+
+def names_of(wanted, without):
+    return [name for target, names in wanted.items() for name in names if name not in without.get(target, ())]
 
 
 def own_git(folders=DEVELOPER):
@@ -536,6 +596,7 @@ class Check:
         self.env.update({
             **self.offline(self.ready), "CARGO_HOME": str(cargo_home), "RUSTUP_HOME": str(self.home / ".rustup"),
             "CARGO_TARGET_DIR": str(self.target), "NOTCHLING_CHECK_FAILED": str(self.failed),
+            PROGRAMS: str(self.failed.with_name(PROGRAMS_FILE)),
         })
         self.save_scripts()
         self.checkout(self.manifest["sha"])
@@ -633,13 +694,15 @@ class Check:
                     break
             self.step(kind, "pass" if outcome.code == 0 else "fail", bytes(combined), start)
             return
-        self.failed.unlink(missing_ok=True)
+        for name in (self.failed.name, PROGRAMS_FILE):
+            self.failed.with_name(name).unlink(missing_ok=True)
         self.narrow(kind, self.call)
         self.judge(kind, self.call(self.script_for(kind)), start)
 
     def narrow(self, kind, run):
         scope = self.script.parent / SCOPE
-        if kind != "full" or not scope.is_file() or TESTS.encode() not in self.script.read_bytes():
+        script = self.script.read_bytes()
+        if kind != "full" or not scope.is_file() or not all(word.encode() in script for word in (TESTS, PROGRAMS)):
             return
         ran = run([sys.executable, "-I", str(scope), "--check", "--base", self.manifest["base"]])
         part = part_of(ran.output) if ran.code == 0 else None
@@ -659,27 +722,40 @@ class Check:
         return ["/bin/bash", str(self.script), *mode]
 
     def judge(self, kind, outcome, start, missing=()):
-        output, clean, excused = outcome.output, outcome.code == 0, []
-        if outcome.code == ONLY_TESTS:
-            try:
-                clean, excused, note = self.excuse(kind)
-            except Deadline as late:
-                late.output = output
-                raise
-            output = output[:MAX_OUTPUT - len(note)] + note
         part = self.part if kind == "full" else None
-        if part is not None:
-            output = told(part) + output
-        self.step(kind, "pass" if clean else "fail", output, start)
-        facts = {"excused": excused if clean else [], "missing": list(missing), "part": part}
+        output, clean, named, note = outcome.output, outcome.code == 0, ([], []), b""
+        if outcome.code in (0, ONLY_TESTS):
+            failed, programs = self.noted()
+            absent = sorted(set(part["crates"] if part else ()) - {program.crate for program in programs})
+            if absent:
+                clean, note = False, section(NOT_STARTED, absent)
+            elif not clean:
+                try:
+                    clean, named, note = self.excuse(failed, programs)
+                except Deadline as late:
+                    late.output = output
+                    raise
+        head = told(part) if part else b""
+        self.step(kind, "pass" if clean else "fail",
+                  head + output[:MAX_OUTPUT - len(head) - len(note)] + note, start)
+        again, excused = named
+        facts = {"again": again, "excused": excused if clean else [], "missing": list(missing), "part": part}
         self.steps[-1].update({name: found for name, found in facts.items() if found})
 
-    def listed(self):
-        note = open_job(self.failed.parent)
+    def notes(self):
+        return open_job(self.failed.parent)
+
+    def noted(self):
+        notes = self.notes()
         try:
-            return named_tests(note, self.failed.name)
+            failed = named_tests(notes, self.failed.name)
+            try:
+                text = read_file(notes, PROGRAMS_FILE).decode("utf-8", "replace")
+            except (OSError, Refused):
+                text = ""
+            return failed, programs_in(text)
         finally:
-            os.close(note)
+            os.close(notes)
 
     def on_base(self):
         self.checkout(self.manifest["base"])
@@ -689,85 +765,44 @@ class Check:
         self.checkout(self.manifest["sha"])
         return self.call
 
-    def excuse(self, kind):
-        wanted = self.listed()
-        if wanted is None:
-            return False, [], b""
-        found = self.known(wanted)
-        if found is None:
-            found = self.failing(wanted)
-        both = [name for target, names in wanted.items() for name in names if name in set(found[target])]
-        if not both:
-            return False, [], b""
-        note = (ON_BASE + "\n".join(both) + "\n").encode()
-        if len(both) < sum(map(len, wanted.values())):
-            return False, both, note
-        clean, said = self.rest_passes(self.on_change(), self.tested(kind), wanted)
-        return clean, both, note + said
+    def excuse(self, failed, programs):
+        unclear = uncounted(failed, programs, self.part is not None)
+        if unclear:
+            return False, ([], []), section(UNCLEAR, unclear)
+        run, left = self.on_change(), failed
+        for _ in range(MORE_TRIES):
+            left = those(left, self.results(run, left), lambda end: end != "ok")
+        found = self.failing(left)[0] if left else left
+        again, excused, here = names_of(failed, left), names_of(found, {}), names_of(left, found)
+        note = section(PASSED_AGAIN, again) + section(ON_BASE, excused) + section(ONLY_HERE, here)
+        return not here, (again, excused), note
+
+    def results(self, run, wanted):
+        ends = {}
+        for target, names in wanted.items():
+            found = ends[target] = {}
+            for some in [[name] for name in names] if len(names) <= FEW else [names]:
+                ran = run(["cargo", "test", "--offline", "--locked", *self.target_words(target), "--", "--exact", *some])
+                said = {}
+                for end in map(END.fullmatch, ran.output.decode("utf-8", "replace").splitlines()):
+                    if end:
+                        said.setdefault(*end.groups())
+                if ran.code == (101 if FAILED in said.values() else 0):
+                    found.update(said)
+        return ends
 
     def failing(self, wanted):
-        run, found, clear = self.on_base(), {}, True
-        for target, names in wanted.items():
-            outcome = run(["cargo", "test", "--offline", "--locked", *self.target_words(target), "--", "--exact",
-                           *names])
-            failed = {line[5:-11].decode("utf-8", "replace") for line in outcome.output.splitlines()
-                      if line.startswith(b"test ") and line.endswith(b" ... FAILED")}
-            found[target] = [name for name in names if name in failed] if outcome.code == 101 else []
-            clear &= outcome.code == 0 or bool(found[target])
-        if clear:
-            self.know(wanted, found)
-        return found
-
-    def known(self, wanted):
-        return None
-
-    def know(self, wanted, found):
-        pass
+        run = self.on_base()
+        first = self.results(run, wanted)
+        once = those(wanted, first, lambda end: end == FAILED)
+        twice = those(once, self.results(run, once), lambda end: end == FAILED)
+        return twice, twice == once and not those(wanted, first, lambda end: end is None)
 
     def target_words(self, target):
         words = target.split()
         if self.part is None or words[0] != "-p":
             return words
         return [*self.only(words[1:2]), "--workspace", *words[2:]]
-
-    def tested(self, kind):
-        if kind != "docs":
-            if self.part is None:
-                return [["--workspace"]]
-            return [[*self.only(self.part["crates"]), "--workspace"]] if self.part["crates"] else []
-        base, sha = self.manifest["base"], self.manifest["sha"]
-
-        def names(*args):
-            return [name for name in self.git(*args).decode("utf-8", "surrogateescape").split("\0") if name]
-
-        changed = names("diff", "--name-only", "-z", f"{base}...{sha}")
-        files = set(names("ls-tree", "-r", "--name-only", "-z", sha, "--", "crates/"))
-        crates = dict.fromkeys("/".join(path.split("/")[:2]) for path in changed if path.count("/") > 1)
-        scopes = []
-        for crate in crates:
-            if f"{crate}/Cargo.toml" in files:
-                manifest = self.git("show", f"{sha}:{crate}/Cargo.toml").decode("utf-8", "replace")
-                scopes.append(crate_targets(crate, manifest, changed, files))
-        return [scope for scope in scopes if scope]
-
-    def rest_passes(self, run, scopes, wanted):
-        names = sorted({name for found in wanted.values() for name in found})
-        commands = [["cargo", "test", "--offline", "--locked", *scope, "--no-fail-fast", "--"] for scope in scopes]
-        known = []
-        for command in commands:
-            shown = run([*command, "--list", "--format", "terse"])
-            if shown.code:
-                return False, NOT_ALONE + shown.output[-MAX_EVIDENCE:]
-            known.extend(shown.output.decode("utf-8", "replace").splitlines())
-        for name in names:
-            there = known.count(f"{name}: test")
-            if there > sum(name in found for found in wanted.values()):
-                return False, f"\n{name} is the name of more than one test.\n".encode()
-        for command in commands:
-            rest = run([*command, "--exact", *(word for name in names for word in ("--skip", name))])
-            if rest.code:
-                return False, NOT_ALONE + rest.output[-MAX_EVIDENCE:]
-        return bool(commands), b""
 
     def execute(self):
         kind = self.manifest["kinds"][0]

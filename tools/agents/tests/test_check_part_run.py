@@ -16,6 +16,7 @@ from . import test_check_here as rigs
 from .test_check_runner import commit, git
 
 TOOLS = "/Library/Developer/CommandLineTools"
+SCRIPT = "echo $NOTCHLING_CHECK_TESTS $NOTCHLING_CHECK_PROGRAMS\n"
 
 
 class Scoped(rigs.Shell):
@@ -32,8 +33,8 @@ class Scoped(rigs.Shell):
             self.asked.append((inner, Path(inner[2]).read_text(), git(cwd, "rev-parse", "HEAD")))
             return runner.Process(self.scoped, self.says.encode())
         done = super().__call__(argv, cwd, env, deadline)
-        exact = inner[:2] == ["cargo", "test"] and "--exact" in inner and "--skip" not in inner
-        return runner.Process(self.base_code, done.output) if exact and self.base_code is not None else done
+        based = "--exact" in inner and self.runs[-1][0] == "base"
+        return runner.Process(self.base_code, done.output) if based and self.base_code is not None else done
 
 
 def part_of(*crates, suites=(), wide=False):
@@ -41,7 +42,7 @@ def part_of(*crates, suites=(), wide=False):
 
 
 class Parted(rigs.Here):
-    def __init__(self, case, script="echo $NOTCHLING_CHECK_TESTS\n", scope="the base's rule\n"):
+    def __init__(self, case, script=SCRIPT, scope="the base's rule\n"):
         super().__init__(case)
         git(self.repo, "checkout", "-q", "main")
         files = {"tools/check.sh": script}
@@ -83,7 +84,7 @@ class PartTests(unittest.TestCase):
         name, only = runner_of(env["NOTCHLING_CHECK_TESTS"])
         self.assertEqual((name, only[0], only[2:]), ("target.'cfg(all())'.runner", "/bin/sh", ["nl-a", "nl_b", "--"]))
         self.assertEqual(env["NOTCHLING_CHECK_SUITES"], "ci try_build")
-        self.assertIn("The tests of 2 crates ran here: nl-a, nl_b. GitHub runs the whole suite.\n", log)
+        self.assertIn("The tests of 2 crates ran here: nl-a, nl_b. The other tests did not run here.\n", log)
 
     def test_a_change_without_a_crate_runs_no_crates_tests(self):
         shell = Scoped(code=0, part=part_of())
@@ -91,13 +92,13 @@ class PartTests(unittest.TestCase):
         self.assertEqual(step["part"], {"crates": [], "wide": False})
         env = env_of(shell)
         self.assertEqual((env["NOTCHLING_CHECK_TESTS"], env["NOTCHLING_CHECK_SUITES"]), ("0", "0"))
-        self.assertIn("No crate's tests ran here. GitHub runs the whole suite.\n", log)
+        self.assertIn("No crate's tests ran here.\n", log)
 
-    def test_a_change_that_touches_every_crate_says_what_only_github_covers(self):
+    def test_a_change_that_touches_every_crate_says_so(self):
         step, log = Parted(self).step(Scoped(code=0, part=part_of("nl-a", wide=True)))
         self.assertTrue(step["part"]["wide"])
-        self.assertIn("The tests of 1 crate ran here: nl-a. GitHub runs the whole suite.\n"
-                      "This change can affect every crate: only GitHub tests the others.\n", log)
+        self.assertIn("The tests of 1 crate ran here: nl-a. The other tests did not run here.\n"
+                      "This change can affect every crate.\n", log)
 
     def test_everything_runs_when_nothing_can_say_what_the_change_touches(self):
         part = part_of("nl-a")
@@ -105,6 +106,7 @@ class PartTests(unittest.TestCase):
                  json.dumps(part_of("-a")), json.dumps(part_of("a", suites=["../x"])), json.dumps(part_of(1)),
                  json.dumps(part_of(wide="yes"))]
         tried = [(Parted(self, script="cargo test\n"), Scoped(code=0, part=part)),
+                 (Parted(self, script="echo $NOTCHLING_CHECK_TESTS\n"), Scoped(code=0, part=part)),
                  (Parted(self, scope=None), Scoped(code=0, part=part)),
                  (Parted(self), Scoped(code=0, part=part, scoped=1)),
                  *((Parted(self), Scoped(code=0, says=says)) for says in wrong)]
@@ -112,9 +114,9 @@ class PartTests(unittest.TestCase):
             step, log = rig.step(process)
             self.assertEqual((step["result"], step.get("part")), ("pass", None), process.says)
             self.assertNotIn("NOTCHLING_CHECK_TESTS", env_of(process))
-            self.assertNotIn("GitHub", log)
+            self.assertNotIn("ran here", log)
 
-    def test_the_base_and_the_rest_run_with_the_build_of_the_whole_workspace(self):
+    def test_a_failed_test_runs_again_with_the_build_of_the_whole_workspace(self):
         shell = Scoped([("-p nl-a --test all", "x")], on_base=("x",), part=part_of("nl-a", "nl-b"))
         step, log = Parted(self).step(shell)
         self.assertEqual((step["result"], step["excused"]), ("pass", ["x"]), log)
@@ -122,17 +124,15 @@ class PartTests(unittest.TestCase):
         for argv in tests_of(SimpleNamespace(calls=map(rigs.unboxed, shell.boxes))):
             at = argv.index("--config")
             found.append((argv[2:at], runner_of(argv[at + 1])[1][2:-1], argv[at + 2:]))
-        plain = ["--offline", "--locked"]
-        rest = ["--workspace", "--no-fail-fast", "--"]
-        self.assertEqual(found, [(plain, ["nl-a"], ["--workspace", "--test", "all", "--", "--exact", "x"]),
-                                 (plain, ["nl-a", "nl-b"], [*rest, "--list", "--format", "terse"]),
-                                 (plain, ["nl-a", "nl-b"], [*rest, "--exact", "--skip", "x"])])
+        again = (["--offline", "--locked"], ["nl-a"], ["--workspace", "--test", "all", "--", "--exact", "x"])
+        self.assertEqual(found, [again] * 4)
+        self.assertEqual([place for place, _ in shell.runs], ["change", "change", "base", "base"])
 
     def test_only_the_tests_of_a_named_crate_start(self):
         with tempfile.TemporaryDirectory(prefix="nl only ") as folder:
             script = Path(folder) / "only.sh"
             script.write_text(runner.ONLY)
-            for crate, said in (("nl-a", "ran two words\n"), ("nl", ""), ("nl-a nl-b", ""), ("--", ""), (None, "")):
+            for crate, said in (("nl-a", "Started the tests of nl-a\nran two words\n"), ("nl", ""), ("nl-a nl-b", ""), ("--", ""), (None, "")):
                 env = {"PATH": "/usr/bin:/bin"}
                 if crate:
                     env["CARGO_PKG_NAME"] = crate
@@ -148,7 +148,7 @@ class KnownTests(unittest.TestCase):
         return Scoped(self.failed if failed is None else failed, on_base=on_base, part=part_of("nl-a"), **more)
 
     def on_base(self, shell):
-        return [c for c in tests_of(shell) if "--exact" in c and "--skip" not in c]
+        return [names for place, names in shell.runs if place == "base"]
 
     def kept(self, rig):
         return sorted(rig.options.known.iterdir()) if rig.options.known.is_dir() else []
@@ -158,9 +158,8 @@ class KnownTests(unittest.TestCase):
         self.assertEqual(rig.step(first)[0]["excused"], ["x", "y"])
         step, log = rig.step(second, "job-2")
         self.assertEqual((step["result"], step["excused"]), ("pass", ["x", "y"]))
-        self.assertEqual((len(self.on_base(first)), len(self.on_base(second))), (1, 0))
+        self.assertEqual((self.on_base(first), self.on_base(second)), ([["x"], ["y"]] * 2, []))
         self.assertIn("\nx\ny\n", log)
-        self.assertEqual(len([c for c in tests_of(second) if "--skip" in c]), 1)
         self.assertEqual(len(self.kept(rig)), 1)
         known = rig.options.known
         for argv in [*first.boxes, *second.boxes]:
@@ -172,16 +171,16 @@ class KnownTests(unittest.TestCase):
         rig.step(self.shell())
         other = self.shell(self.failed[:1])
         rig.step(other, "job-2")
-        self.assertEqual(len(self.on_base(other)), 1)
+        self.assertEqual(self.on_base(other), [["x"]] * 2)
         rig.box.write_text(rigs.RULES + "\n")
         newer = self.shell()
         rig.step(newer, "job-3")
-        self.assertEqual(len(self.on_base(newer)), 1)
-        rig.base = commit(rig.repo, {"tools/check.sh": "true $NOTCHLING_CHECK_TESTS\n"}, "next base")
+        self.assertEqual(len(self.on_base(newer)), 4)
+        rig.base = commit(rig.repo, {"tools/check.sh": f"true; {SCRIPT}"}, "next base")
         rig.head = commit(rig.repo, {"b.txt": "b\n"}, "next change")
         later = self.shell()
         rig.step(later, "job-4")
-        self.assertEqual(len(self.on_base(later)), 1)
+        self.assertEqual(len(self.on_base(later)), 4)
         self.assertEqual(len(self.kept(rig)), 4)
 
     def test_a_base_that_gave_no_clear_answer_is_not_kept(self):
@@ -205,7 +204,7 @@ class KnownTests(unittest.TestCase):
                 file.write_text(text)
             shell = self.shell()
             rig.step(shell, f"job-{n + 2}")
-            self.assertEqual(len(self.on_base(shell)), 1, text)
+            self.assertEqual(len(self.on_base(shell)), 4, text)
             self.assertEqual((file.read_bytes(), file.is_symlink(), away.read_bytes()), (good, False, good))
 
     def test_only_the_newest_answers_stay(self):

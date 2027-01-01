@@ -41,6 +41,7 @@ fn proof() -> ProofV1 {
             result: CheckResult::Pass,
             ms: 1,
             log: String::new(),
+            again: Vec::new(),
             excused: Vec::new(),
             missing: Vec::new(),
             part: None,

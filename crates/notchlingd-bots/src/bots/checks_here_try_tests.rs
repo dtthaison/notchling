@@ -193,6 +193,7 @@ fn parts_of(log: &str) -> Vec<Part> {
 fn step_lines(step: &CheckStep, log: &str) -> Vec<String> {
     let mut lines = vec![row(&format!("check/{}", step.name), step.ms, step.result)];
     let facts = [
+        ("passed when run again", &step.again),
         ("excused, they fail on the base too", &step.excused),
         ("not on this Mac", &step.missing),
     ];

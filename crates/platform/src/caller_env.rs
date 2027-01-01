@@ -23,7 +23,12 @@ pub const SESSION_VARIABLES: [&str; 18] = [
 ];
 
 const CLAUDE_CODE_PREFIX: &str = "CLAUDE_CODE_";
-const PLACES: [&str; 2] = ["TMPDIR", "DEVELOPER_DIR"];
+pub const DEVELOPER_DIR: &str = "DEVELOPER_DIR";
+pub const DEVELOPER_FOLDERS: [&str; 2] = [
+    "/Applications/Xcode.app/Contents/Developer",
+    "/Library/Developer/CommandLineTools",
+];
+const PLACES: [&str; 2] = ["TMPDIR", DEVELOPER_DIR];
 
 pub fn is_session(name: impl AsRef<OsStr>) -> bool {
     SESSION_VARIABLES
@@ -47,7 +52,11 @@ pub fn pass_places(command: &mut Command) -> &mut Command {
 }
 
 fn pass_places_of(command: &mut Command, place: impl Fn(&str) -> Option<OsString>) -> &mut Command {
-    command.envs(PLACES.iter().filter_map(|name| Some((name, place(name)?))))
+    let known = |value: &OsString| DEVELOPER_FOLDERS.iter().any(|folder| value == folder);
+    command.envs(PLACES.iter().filter_map(|name| {
+        let value = place(name)?;
+        (*name != DEVELOPER_DIR || known(&value)).then_some((name, value))
+    }))
 }
 
 pub fn drop_own() {

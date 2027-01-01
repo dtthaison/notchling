@@ -185,6 +185,17 @@ fn a_loopback_profile_allows_localhost_and_still_denies_unix_sockets() {
 }
 
 #[test]
+fn only_a_step_with_the_network_can_ask_for_the_address_of_a_name() {
+    let on = net_profile(0, 0, Net::On);
+    let deny = on.find("(deny network* (remote unix-socket))").unwrap();
+    let allow = on.find(NAME_LOOKUP).unwrap();
+    assert!(allow > deny, "{on}");
+    for net in [Net::Off, Net::Loopback] {
+        assert!(!net_profile(0, 0, net).contains(NAME_LOOKUP));
+    }
+}
+
+#[test]
 fn network_loopback_is_read_per_set_and_hashed_only_when_used() {
     let text = r#"{"version":1,"sets":{
         "fast":{"steps":[{"id":"a","run":["cargo","fmt"]}]},

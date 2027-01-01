@@ -11,7 +11,7 @@ use notchling_engine::delegate::target::may_answer_outside_text;
 use notchling_locale as t;
 use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_work::bots::proof::{FindingCounts, ProofCheck, ReviewVerdict};
-use notchling_work::bots::publish_text::{excused_line, part_line};
+use notchling_work::bots::publish_text::check_lines;
 use notchling_work::bots::review::{
     local_prompt, must_should, parse_local, report, Findings, LocalMeta, ParseError, ReportInput,
     Verdict, REPORT_KIND, REPORT_MIME,
@@ -54,8 +54,7 @@ pub fn checks_summary(checks: &[ProofCheck]) -> String {
         .iter()
         .map(|c| {
             let mut line = format!("{} {} on {}", word(&c.kind), word(&c.result), c.node);
-            let part = c.part.as_ref().map(part_line);
-            for said in part.into_iter().chain(excused_line(&c.excused)) {
+            for said in check_lines(c) {
                 line.push_str(&format!("; {}", said.trim_end_matches('.')));
             }
             if !c.missing.is_empty() {

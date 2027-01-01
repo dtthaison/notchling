@@ -1,5 +1,7 @@
 use super::*;
 
+const OTHERS: &str = "The other tests did not run here.";
+
 fn body_of(more: serde_json::Value) -> String {
     let mut check = serde_json::json!({"kind": "full", "node": "this Mac", "result": "pass",
         "ms": 1, "log": "x"});
@@ -14,8 +16,7 @@ fn body_of(more: serde_json::Value) -> String {
 #[test]
 fn the_pull_request_text_counts_the_excused_tests_and_names_ten_at_most() {
     let body = body_of(serde_json::json!({"excused": ["net::port"], "missing": ["cargo-deny"]}));
-    let one = "1 test also fails without this change, so it did not count here: net::port. \
-               GitHub runs it.";
+    let one = "1 test also fails without this change, so it did not count: net::port.";
     assert!(body.contains(one), "{body}");
     assert!(body.contains("cargo-deny"));
 
@@ -23,11 +24,24 @@ fn the_pull_request_text_counts_the_excused_tests_and_names_ten_at_most() {
         .map(|n| format!("t{n:03}_{}", "p".repeat(195)))
         .collect();
     let body = body_of(serde_json::json!({"excused": most}));
-    let told = "1,000 tests also fail without this change, so they did not count here: t000_";
+    let told = "1,000 tests also fail without this change, so they did not count: t000_";
     assert!(body.contains(told));
-    assert!(body.contains(", …. GitHub runs them."));
+    assert!(body.contains(", …."));
     assert!(body.contains("t009_") && !body.contains("t010_"));
     assert!(!body_of(serde_json::json!({})).contains("without this change"));
+}
+
+#[test]
+fn the_pull_request_text_names_the_tests_that_passed_when_run_again() {
+    let body = body_of(serde_json::json!({"again": ["net::slow"]}));
+    let one = "1 test failed once and passed when run again: net::slow.";
+    assert!(body.contains(one), "{body}");
+    let most: Vec<String> = (0..1_000).map(|n| format!("t{n:03}")).collect();
+    let body = body_of(serde_json::json!({"again": most, "excused": ["net::port"]}));
+    let told = "1,000 tests failed once and passed when run again: t000, ";
+    assert!(body.contains(told) && body.contains("t009, …."), "{body}");
+    assert!(body.contains("net::port") && !body.contains("t010"));
+    assert!(!body_of(serde_json::json!({})).contains("run again"));
 }
 
 #[test]
@@ -36,17 +50,15 @@ fn the_pull_request_text_claims_only_the_tests_that_ran() {
         body_of(serde_json::json!({"part": {"crates": crates, "wide": wide}}))
     };
     let body = part(&["a", "b", "c"], false);
-    assert!(body.contains("The tests of 3 crates ran here; GitHub runs the whole suite."));
+    assert!(body.contains(&format!("The tests of 3 crates ran here. {OTHERS}")));
     let body = part(&["a"], false);
-    assert!(body.contains("The tests of 1 crate ran here; GitHub runs the whole suite."));
+    assert!(body.contains(&format!("The tests of 1 crate ran here. {OTHERS}")));
     let body = part(&[], false);
-    assert!(body.contains("No crate's tests ran here; GitHub runs the whole suite."));
+    assert!(body.contains("No crate's tests ran here.") && !body.contains(OTHERS));
     let body = part(&["a", "b"], true);
-    assert!(body.contains(
-        "The tests of 2 crates ran here; GitHub runs the whole suite. This change can affect \
-         every crate, and only GitHub tests the others."
-    ));
-    assert!(!body_of(serde_json::json!({})).contains("the whole suite"));
+    assert!(body.contains(&format!("{OTHERS} This change can affect every crate.")));
+    assert!(!body.contains("GitHub"), "{body}");
+    assert!(!body_of(serde_json::json!({})).contains("ran here"));
 }
 
 #[test]

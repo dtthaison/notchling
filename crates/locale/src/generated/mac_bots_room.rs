@@ -509,6 +509,10 @@ pub mod words {
             crate::format(Text(0x26ca5e88), &[Arg::Str(tests)])
         }
 
+        pub fn room_proof_again(tests: &str) -> String {
+            crate::format(Text(0xb712d3f3), &[Arg::Str(tests)])
+        }
+
         pub fn room_proof_missing(tools: &str) -> String {
             crate::format(Text(0x902e9563), &[Arg::Str(tools)])
         }
@@ -691,6 +695,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-room-proof-repro", Body::Parts(&[Part::Lit("The test on main: "), Part::Str(0), Part::Lit(". On the branch: "), Part::Str(1), Part::Lit(".")])),
         ("bots-room-proof-check", Body::Parts(&[Part::Str(0), Part::Lit(" on "), Part::Str(1), Part::Lit(", "), Part::Str(2)])),
         ("bots-room-proof-excused", Body::Parts(&[Part::Lit("Also fail without this change: "), Part::Str(0)])),
+        ("bots-room-proof-again", Body::Parts(&[Part::Lit("Passed when run again: "), Part::Str(0)])),
         ("bots-room-proof-missing", Body::Parts(&[Part::Lit("Ran without "), Part::Str(0)])),
         ("bots-room-proof-zone", Body::Parts(&[Part::Lit("Zone: "), Part::Str(0)])),
         ("bots-room-proof-protected", Body::Parts(&[Part::Lit("Protected: "), Part::Str(0)])),

@@ -370,7 +370,7 @@ fn the_check_runs_the_shared_runner_softly_with_half_the_cores() {
     assert!(OWN_FOLDERS.contains(&"known"));
     assert_eq!(fetch_writes, &[r.root.join("cache")]);
     assert!(writes.is_empty());
-    let most = 3 * (60 + STAGE_S) + STAGE_S + WAIT_GRACE_S;
+    let most = 3 * (60 * SLOW_TIMES + STAGE_S) + STAGE_S + WAIT_GRACE_S;
     assert_eq!(*limit, Duration::from_secs(most));
     assert!(RUN_HERE.contains("class Box"));
 }
@@ -651,10 +651,14 @@ fn a_runner_that_ends_badly_or_late_is_a_failure_with_its_reason() {
 
 #[cfg(unix)]
 #[test]
-fn a_check_that_runs_out_of_time_gets_one_longer_try() {
+fn a_check_here_gets_all_its_time_in_one_try() {
     let r = rig("here-slow");
     r.item("w1");
     *r.sandbox.result.lock().unwrap() = Some(CheckResult::Timeout);
+    let usual = request(vec![CheckKind::Full]);
+    let mut longest = request(vec![CheckKind::Full]);
+    longest.attempt = 2;
+    longest.manifest.timeout_s = MAX_TIMEOUT_S;
     let times = Arc::new(Mutex::new(Vec::new()));
     let seen = times.clone();
     *r.sandbox.hook.lock().unwrap() = Some(Box::new(move |run| {
@@ -664,9 +668,11 @@ fn a_check_that_runs_out_of_time_gets_one_longer_try() {
             seen.lock().unwrap().push(manifest.timeout_s);
         }
     }));
-    let failed = r.here.check(request(vec![CheckKind::Full])).unwrap_err();
-    assert_eq!(failed.reason, slow_here("full"));
-    assert_eq!(*times.lock().unwrap(), [60, 60 * SLOW_TIMES]);
+    for wanted in [usual, longest] {
+        let failed = r.here.check(wanted).unwrap_err();
+        assert_eq!(failed.reason, slow_here("full"));
+    }
+    assert_eq!(*times.lock().unwrap(), [60 * SLOW_TIMES, MAX_TIMEOUT_S]);
 }
 
 #[cfg(unix)]

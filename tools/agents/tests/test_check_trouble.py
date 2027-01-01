@@ -13,7 +13,8 @@ from pathlib import Path
 from unittest import mock
 
 import check_runner as runner
-from .test_check_runner import Fakes, Rig, git
+from .programs import Asked
+from .test_check_runner import Fakes, Rig
 
 PLAIN = {"PATH": "/bin:/usr/bin"}
 DETACHES = """import os, sys
@@ -29,69 +30,47 @@ print(json.dumps([r.getrlimit(k)[1] for k in (r.RLIMIT_FSIZE, r.RLIMIT_NOFILE, r
 
 
 class Failing(Fakes):
-    def __init__(self, failed, on_base, rest=0, shown=True):
-        super().__init__({"bash": runner.ONLY_TESTS})
-        self.failed, self.on_base, self.rest, self.shown = failed, on_base, rest, shown
-        self.heads = []
+    def __init__(self, failed, on_base, listed=True):
+        super().__init__(dict(bash=runner.ONLY_TESTS))
+        self.again, self.listed = Asked(failed, on_base), listed
 
-    def note(self, listed):
-        text = "".join(f"{target}\t{name}\n" for target, name in self.failed)
-        if self.shown is None:
-            away = listed.parent / "away"
-            away.write_text(text)
+    def note(self, cwd, env):
+        self.again.note(cwd, env)
+        listed = Path(env["NOTCHLING_CHECK_FAILED"])
+        if self.listed is None:
+            away = listed.rename(listed.parent / "away")
             listed.symlink_to(away)
-        else:
-            listed.write_text(text if self.shown else "")
+        elif not self.listed:
+            listed.write_text("")
 
     def __call__(self, argv, cwd, env, deadline):
         done = super().__call__(argv, cwd, env, deadline)
         if argv[0] == "/bin/bash":
-            self.note(Path(env["NOTCHLING_CHECK_FAILED"]))
-        if argv[:2] != ["cargo", "test"]:
-            return done
-        kind = "rest" if "--skip" in argv else "list" if "--list" in argv else "base"
-        self.heads.append((kind, git(cwd, "rev-parse", "HEAD")))
-        if kind == "rest":
-            return runner.Process(self.rest, b"the rest\n")
-        if kind == "list":
-            return runner.Process(0, "".join(f"{name}: test\n" for _, name in self.failed).encode())
-        names = argv[argv.index("--exact") + 1:]
-        failing = [name for name in names if name in self.on_base]
-        lines = "".join(f"test {name} ... {'FAILED' if name in failing else 'ok'}\n" for name in names)
-        return runner.Process(101 if failing else 0, lines.encode())
+            self.note(cwd, env)
+        return self.again.run(argv, cwd) if argv[:2] == ["cargo", "test"] else done
 
 
 class ExcusedTests(unittest.TestCase):
     def check(self, failed, on_base, **more):
         rig = Rig(self)
-        rig.drop(manifest={"kinds": ["full"]})
+        rig.drop(manifest=dict(kinds=["full"]))
         rig.warm_cache(rig.locks())
         fakes = Failing(failed, on_base, **more)
         result, _ = rig.run(process=fakes)
-        return result["steps"][0], (rig.root / "job-1/out/full.log").read_text(), fakes, rig
+        return result["steps"][0], (rig.root / "job-1/out/full.log").read_text(), fakes
 
     def test_a_machine_names_the_tests_it_excused(self):
-        step, log, fakes, _ = self.check([("-p a --lib", "net::binds")], ("net::binds",))
+        step, log, fakes = self.check([("-p a --lib", "net::binds")], ("net::binds",))
         self.assertEqual((step["result"], step.get("excused")), ("pass", ["net::binds"]))
-        self.assertIn("Also fails without this change:\nnet::binds", log)
-        rest = next(call for call in fakes.calls if "--skip" in call)
-        self.assertEqual(rest[-2:], ["--skip", "net::binds"])
-
-    def test_a_list_that_hides_another_failure_excuses_nothing_on_a_machine(self):
-        step, log, _, _ = self.check([("-p a --lib", "old")], ("old",), rest=101)
-        self.assertEqual(step["result"], "fail")
-        self.assertNotIn("excused", step)
-        self.assertIn("The other tests did not pass on their own", log)
-
-    def test_the_rest_runs_on_the_change_and_the_failed_tests_on_the_base(self):
-        _, _, fakes, rig = self.check([("-p a --lib", "old")], ("old",))
-        self.assertEqual(fakes.heads, [("base", rig.base), ("list", rig.head), ("rest", rig.head)])
+        self.assertTrue(log.endswith("Also fails without this change:\nnet::binds\n"), log)
+        self.assertEqual(fakes.again.runs, [(place, ["net::binds"]) for place in ("change", "change", "base", "base")])
 
     def test_a_list_that_is_empty_or_a_link_excuses_nothing(self):
-        for shown in (False, None):
-            step, _, fakes, _ = self.check([("-p a --lib", "old")], ("old",), shown=shown)
+        for listed in (False, None):
+            step, log, fakes = self.check([("-p a --lib", "old")], ("old",), listed=listed)
             self.assertEqual(step["result"], "fail")
-            self.assertFalse([call for call in fakes.calls if call[:2] == ["cargo", "test"]])
+            self.assertEqual(fakes.again.runs, [])
+            self.assertTrue(log.endswith(f"{runner.NO_LIST}\n"), log)
 
 
 class TroubleTests(unittest.TestCase):
@@ -175,11 +154,11 @@ class LimitTests(unittest.TestCase):
     def test_the_limits_hold_for_the_program_and_not_for_the_runner(self):
         kinds = (resource.RLIMIT_FSIZE, resource.RLIMIT_NOFILE, resource.RLIMIT_NPROC)
         before = [resource.getrlimit(kind) for kind in kinds]
-        own = runner.own_processes() or 4096
+        own = runner.own_processes() or range(4096)
         with tempfile.TemporaryDirectory() as tmp:
             done = runner.run_process([sys.executable, "-c", SHOWS], tmp, dict(os.environ), time.monotonic() + 20,
                                       limits=runner.limits_for(own))
-        wanted = [runner.MOST_FILE_BYTES, runner.MOST_OPEN, own + runner.MORE_PROCESSES]
+        wanted = [runner.MOST_FILE_BYTES, runner.MOST_OPEN, len(own) + runner.MORE_PROCESSES]
         most = [hard for _, hard in before]
         self.assertEqual(json.loads(done.output),
                          [min(want, hard) if hard >= 0 else want for want, hard in zip(wanted, most)])
@@ -193,8 +172,8 @@ class LimitTests(unittest.TestCase):
             self.assertEqual((Path(tmp) / "big").stat().st_size, 65536)
 
     @unittest.skipUnless(sys.platform == "darwin", "the kernel is asked only on macOS")
-    def test_the_processes_of_this_user_are_only_counted(self):
-        self.assertGreater(runner.own_processes(), 1)
+    def test_the_processes_of_this_user_are_only_listed(self):
+        self.assertIn(os.getpid(), runner.own_processes())
 
 
 if __name__ == "__main__":

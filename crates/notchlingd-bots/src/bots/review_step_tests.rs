@@ -88,6 +88,7 @@ fn request(head: &str, diff: &str, writer_model: &str) -> StepReviewRequest {
             result: CheckResult::Pass,
             ms: 5,
             log: "SECRET LOG TEXT".into(),
+            again: Vec::new(),
             excused: Vec::new(),
             missing: Vec::new(),
             part: None,
@@ -436,11 +437,12 @@ fn review_step_checks_are_named_by_kind_result_and_node_only() {
     assert_eq!(text, "full pass on m1");
     let mut checks = request("h", "d", "w").checks;
     checks[0].excused = vec!["net::port".into(), "net::other".into()];
+    checks[0].again = vec!["net::slow".into()];
     checks[0].missing = vec!["cargo-deny".into()];
     assert_eq!(
         checks_summary(&checks),
-        "full pass on m1; 2 tests also fail without this change, so they did not count here: \
-         net::port, net::other. GitHub runs them; \
+        "full pass on m1; 2 tests also fail without this change, so they did not count: \
+         net::port, net::other; 1 test failed once and passed when run again: net::slow; \
          not on that machine, so not run: cargo-deny"
     );
     checks[0].missing = Vec::new();

@@ -49,8 +49,9 @@ class MissingTests(unittest.TestCase):
         self.assertEqual((step["result"], step.get("missing"), asked), ("pass", None, None))
 
     def test_a_check_that_never_builds_for_windows_lacks_nothing(self):
-        step, _ = self.check({"kinds": ["docs"]}, installed=b"")
-        self.assertNotIn("missing", step)
+        for files, missing in ((None, None), (["crates/AGENTS.md"], None), (["crates/a/src/lib.rs"], [here.WINDOWS])):
+            step, _ = self.check(dict(kinds=["docs"]), installed=b"", files=dict.fromkeys(files or (), "x"))
+            self.assertEqual(step.get("missing"), missing, files)
         crate = {"crates/a/Cargo.toml": '[package]\nname = "a"\n', "crates/a/src/lib.rs": "\n"}
         step, asked = self.check({"kinds": ["docs"]}, installed=b"", files=crate)
         self.assertEqual((step["missing"], asked), ([here.WINDOWS], "0"))
@@ -62,32 +63,6 @@ class MissingTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         for at in calls:
             self.assertIn('"${NOTCHLING_CHECK_WINDOWS:-1}" == "1"', lines[at - 1])
-
-
-class DocsTests(unittest.TestCase):
-    def test_a_docs_check_reruns_only_the_tests_of_the_changed_crates(self):
-        rig = Here(self)
-        git(rig.repo, "checkout", "-q", "main")
-        rig.base = commit(rig.repo, {
-            "crates/a/Cargo.toml": '[package]\nname = "one-a"\n', "crates/a/src/lib.rs": "\n",
-            "crates/a/tests/net.rs": "\n", "crates/a/tests/other.rs": "\n",
-            "crates/b/Cargo.toml": '[package]\nname = "b"\n', "crates/b/src/main.rs": "\n",
-            "crates/c/Cargo.toml": '[package]\nname = "c"\n', "crates/c/src/lib.rs": "\n",
-        }, "crates")
-        rig.head = commit(rig.repo, {"crates/a/tests/net.rs": "//\n", "crates/b/src/main.rs": "//\n"}, "head")
-        rig.drop(base=rig.base, head=rig.head, manifest={"kinds": ["docs"]})
-        rig.warm_cache(rig.locks())
-        shell = Shell([("-p one-a --lib", "x")], on_base=("x",))
-
-        def process(argv, cwd, env, deadline):
-            if "--list" in argv and "b" in argv:
-                return runner.Process(0, b"")
-            return shell(argv, cwd, env, deadline)
-
-        content, _ = rig.here(process)
-        self.assertEqual((content["steps"][0]["result"], content["steps"][0]["excused"]), ("pass", ["x"]))
-        rest = [c[4:c.index("--no-fail-fast")] for c in shell.calls if "--skip" in c]
-        self.assertEqual(rest, [["-p", "one-a", "--lib", "--test", "net"], ["-p", "b", "--bins"]])
 
 
 class DiskTests(unittest.TestCase):

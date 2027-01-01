@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use notchling_engine::text::safe_name;
 use notchling_locale as t;
+use notchling_platform::caller_env::DEVELOPER_FOLDERS;
 use notchling_platform::load::{Load, LoadSampler};
 use notchling_work::bots::check_job::{self, MAX_FILE, MAX_TIMEOUT_S, RESULT_FILE};
 use notchling_work::bots::check_rows::CheckKey;
@@ -36,10 +37,6 @@ const RUN_HERE_FILE: &str = "check_here.py";
 const RULES_FILE: &str = "box.sb";
 const NICE: &str = "/usr/bin/nice";
 const PYTHON: &str = "/usr/bin/python3";
-const DEVELOPER: [&str; 2] = [
-    "/Applications/Xcode.app/Contents/Developer",
-    "/Library/Developer/CommandLineTools",
-];
 const PREFIXES: [&str; 2] = ["/opt/homebrew", "/usr/local"];
 const MADE_WITH: [&str; 3] = ["git", "python3", "clang"];
 const MIN_FREE_GB: u64 = 30;
@@ -147,16 +144,10 @@ pub fn slow_here(step: &str) -> &'static str {
     known.map_or(SLOW_HERE, |(_, reason)| reason)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Again {
-    Longer,
-    Rebuilt,
-}
-
 struct Trouble {
     reason: &'static str,
     said: Option<(String, Vec<u8>)>,
-    again: Option<Again>,
+    rebuild: bool,
 }
 
 impl From<BuildFailure> for Trouble {
@@ -164,7 +155,7 @@ impl From<BuildFailure> for Trouble {
         Trouble {
             reason: failed.reason,
             said: None,
-            again: None,
+            rebuild: false,
         }
     }
 }
@@ -174,7 +165,7 @@ impl Trouble {
         Trouble {
             reason,
             said: Some((format!("{}.log", phase.word()), ran.output.into_bytes())),
-            again: None,
+            rebuild: false,
         }
     }
 }
@@ -284,7 +275,7 @@ impl MacSandbox {
 
 impl Sandbox for MacSandbox {
     fn missing(&self) -> Vec<&'static str> {
-        let developer = DEVELOPER.map(|d| Path::new(d).join("usr"));
+        let developer = DEVELOPER_FOLDERS.map(|d| Path::new(d).join("usr"));
         let mut cargo = vec![self.home.join(".cargo")];
         cargo.extend(PREFIXES.map(PathBuf::from));
         let mut missing = lacking(&["cargo"], &cargo);
@@ -608,7 +599,7 @@ impl MacChecks {
         match warm_trouble(&warmed) {
             Some(reason) => {
                 let mut failed = Trouble::of(reason, Phase::Warm, warmed);
-                failed.again = (reason == RUNNER_ERROR).then_some(Again::Rebuilt);
+                failed.rebuild = reason == RUNNER_ERROR;
                 Err(failed)
             }
             None => Ok(()),
@@ -618,27 +609,21 @@ impl MacChecks {
     fn own_trouble(&self, job: &Job, result: &ResultV1) -> Option<Trouble> {
         let late = |step: &&CheckStep| step.result == CheckResult::Timeout;
         let damaged = |step: &&CheckStep| step.name == check_job::WARM_DAMAGED;
-        let found = |reason, again, step: &CheckStep| Trouble {
+        let found = |reason, rebuild, step: &CheckStep| Trouble {
             reason,
             said: read_out(&job.0.join("out"), &step.log).map(|log| (step.log.clone(), log)),
-            again: Some(again),
+            rebuild,
         };
         let steps = &result.steps;
-        let slow = |step: &CheckStep| found(slow_here(&step.name), Again::Longer, step);
-        let broken = |step: &CheckStep| found(RUNNER_ERROR, Again::Rebuilt, step);
+        let slow = |step: &CheckStep| found(slow_here(&step.name), false, step);
+        let broken = |step: &CheckStep| found(RUNNER_ERROR, true, step);
         let late = steps.iter().find(late).map(slow);
         late.or_else(|| steps.iter().find(damaged).map(broken))
     }
 
-    fn run_in(
-        &self,
-        request: &CheckRequest,
-        root: &Path,
-        timeout_s: u64,
-        cancel: &CancelToken,
-    ) -> Ran {
+    fn run_in(&self, request: &CheckRequest, root: &Path, cancel: &CancelToken) -> Ran {
         let mut manifest = request.manifest.clone();
-        manifest.timeout_s = timeout_s;
+        manifest.timeout_s = (manifest.timeout_s * SLOW_TIMES).min(MAX_TIMEOUT_S);
         manifest.lock = self
             .parts
             .bundler
@@ -658,7 +643,7 @@ impl MacChecks {
         }
         prepared?;
         let kinds = manifest.kinds.len() as u64;
-        let most = (kinds + 2) * (timeout_s + STAGE_S) + STAGE_S;
+        let most = (kinds + 2) * (manifest.timeout_s + STAGE_S) + STAGE_S;
         let ran = self.step(Phase::Check, &job, root, most, cancel);
         if cancel.is_cancelled() {
             return Ok(None);
@@ -667,9 +652,7 @@ impl MacChecks {
             (Verdict::Pass, _) => {}
             (Verdict::Timeout, _) => {
                 let first = manifest.kinds.first().map_or("", |kind| kind.as_str());
-                let mut late = Trouble::of(slow_here(first), Phase::Check, ran);
-                late.again = Some(Again::Longer);
-                return Err(late);
+                return Err(Trouble::of(slow_here(first), Phase::Check, ran));
             }
             (_, check_job::DISK_FULL) => {
                 return Err(Trouble::of(DISK_FULL, Phase::Check, ran));
@@ -705,27 +688,19 @@ impl MacChecks {
         }
     }
 
-    fn run_twice(&self, request: &CheckRequest, root: &Path, cancel: &CancelToken) -> Ran {
-        let limit = request.manifest.timeout_s;
-        let first = self.run_in(request, root, limit, cancel);
-        let again = first.as_ref().err().and_then(|trouble| trouble.again);
-        let Some(again) = again else {
+    fn run_mended(&self, request: &CheckRequest, root: &Path, cancel: &CancelToken) -> Ran {
+        let first = self.run_in(request, root, cancel);
+        if !first.as_ref().is_err_and(|trouble| trouble.rebuild) {
             return first;
-        };
+        }
         let mut gone = self.clean((self.parts.now)());
-        if again == Again::Rebuilt {
-            for built in entries(&root.join("warm")) {
-                gone &= remove_tree(&built).is_ok();
-            }
+        for built in entries(&root.join("warm")) {
+            gone &= remove_tree(&built).is_ok();
         }
         if !gone {
             return Err(failure(LEFTOVER).into());
         }
-        let limit = match again {
-            Again::Longer => (limit * SLOW_TIMES).min(MAX_TIMEOUT_S),
-            Again::Rebuilt => limit,
-        };
-        self.run_in(request, root, limit, cancel)
+        self.run_in(request, root, cancel)
     }
 
     fn run_check(
@@ -775,7 +750,7 @@ impl MacChecks {
             return Ok(ChecksResult::NoMachine);
         }
         let _ = store.set_checks_running(key.organization, &manifest.job);
-        let ran = self.run_twice(request, &root, cancel);
+        let ran = self.run_mended(request, &root, cancel);
         let now = (self.parts.now)();
         let ended = |state: &'static str, logs: &[String]| {
             store

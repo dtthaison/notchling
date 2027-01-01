@@ -12,6 +12,7 @@ import scope
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKSPACE = "/w"
+SUITE_READ = re.compile(r'(?:\b(?:ROOT|REPO)|parents\[3\])((?: / "[^"]+")+)')
 
 CRATES = {
     "notchling-kit": [],
@@ -169,7 +170,37 @@ class CheckTests(unittest.TestCase):
                 (["tools/lane.md", "tools/plain/export.py", "tools/other.sh", "crates/two/a.rs", "tools"], []),
             ):
                 self.assertEqual(scope.suites_of(files, tmp), wanted, files)
-        self.assertEqual(scope.suites_of(["tools/a.py"], ROOT / "docs"), [])
+            self.assertEqual(scope.suites_of(["tools/a.py"], Path(tmp, "tools")), [])
+
+    def test_a_file_outside_tools_is_checked_by_the_suites_that_read_it(self):
+        for path, wanted in (
+            (".github/workflows/release.yml", ["agents", "guard", "release"]),
+            (".notchling/checks.json", ["ci", "guard"]),
+            ("crates/bridge/src/hub.rs", ["ci", "guard", "protocol"]),
+            ("crates/work/src/checks/check_box.sb", ["agents", "ci", "guard"]),
+            ("crates/kit/src/a.rs", ["ci", "guard"]),
+            ("docs/goals.md", ["agents", "guard"]),
+            ("locales/en/mac/inbox.ftl", ["guard", "locale"]),
+            ("protocol/fixtures/a.json", ["guard", "protocol"]),
+            ("README.md", ["guard"]),
+        ):
+            self.assertEqual(scope.suites_of([path], ROOT), wanted, path)
+        self.assertEqual(scope.suites_of([], ROOT), [])
+
+    def test_every_file_a_suite_reads_outside_tools_is_named(self):
+        found, missed = 0, []
+        for test in sorted((ROOT / "tools").glob("*/tests/**/*.py")):
+            suite = test.relative_to(ROOT / "tools").parts[0]
+            for read in SUITE_READ.finditer(test.read_text()):
+                path = "/".join(re.findall('"([^"]+)"', read.group(1)))
+                if path.partition("/")[0] == "tools" or not (ROOT / path).exists():
+                    continue
+                found += 1
+                inside = path + "/x" if (ROOT / path).is_dir() else path
+                if suite not in scope.suites_of([inside], ROOT):
+                    missed.append("%s reads %s" % (suite, path))
+        self.assertGreater(found, 20)
+        self.assertEqual(missed, [], "add these to scope.SUITE_READERS")
 
     def test_the_answer_is_one_line_and_an_empty_change_has_none(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -183,7 +214,7 @@ class CheckTests(unittest.TestCase):
                                        files, "--metadata", meta], cwd=ROOT, capture_output=True, text=True, timeout=30)
                 self.assertEqual(done.returncode, code, done.stderr)
                 lines = done.stdout.splitlines()
-                wanted = {"crates": ["notchling-app", "notchling-kit"], "suites": ["ci"], "wide": True}
+                wanted = {"crates": ["notchling-app", "notchling-kit"], "suites": ["ci", "guard"], "wide": True}
                 self.assertEqual([json.loads(line) for line in lines], [] if code else [wanted])
 
 

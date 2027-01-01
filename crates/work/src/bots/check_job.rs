@@ -135,7 +135,7 @@ const MOST_EXCUSED_BYTES: usize = 200_000;
 const MOST_CRATES: usize = 400;
 
 impl CheckStep {
-    fn excused_well(&self) -> bool {
+    fn names_well(&self) -> bool {
         let named = |name: &String| {
             !name.is_empty()
                 && name.len() <= 240
@@ -143,7 +143,7 @@ impl CheckStep {
                     .chars()
                     .all(|c| c.is_alphanumeric() || "_:-".contains(c))
         };
-        let lists = [&self.excused, &self.missing];
+        let lists = [&self.again, &self.excused, &self.missing];
         let short = |list: &Vec<String>| {
             list.len() <= MOST_EXCUSED
                 && list.iter().map(String::len).sum::<usize>() <= MOST_EXCUSED_BYTES
@@ -177,7 +177,7 @@ impl ResultV1 {
                 !out_name(&step.log)
                     || !step.log.ends_with(".log")
                     || step.ms > 86_400_000
-                    || !step.excused_well()
+                    || !step.names_well()
                     || !step.part.as_ref().is_none_or(CheckPart::well)
                     || self.steps[..i].iter().any(|s| s.name == step.name)
                     || (!manifest.kinds.iter().any(|kind| kind.as_str() == step.name)
@@ -229,8 +229,9 @@ mod tests {
 
     #[test]
     fn excused_tests_need_a_pass_plain_names_and_a_short_list() {
-        let valid = |result: CheckResult, excused: Vec<String>, missing: Vec<String>| {
+        let valid_with = |again, result, excused, missing| {
             let step = CheckStep {
+                again,
                 name: "full".into(),
                 result,
                 ms: 1,
@@ -247,7 +248,13 @@ mod tests {
             };
             result.validate_for(&manifest()).is_ok()
         };
+        let valid = |result: CheckResult, excused: Vec<String>, missing: Vec<String>| {
+            valid_with(Vec::new(), result, excused, missing)
+        };
         let one = |name: &str| vec![name.to_string()];
+        let again = |name: &str, result| valid_with(one(name), result, Vec::new(), Vec::new());
+        assert!(again("net::slow", CheckResult::Pass) && again("net::slow", CheckResult::Fail));
+        assert!(!again("a b", CheckResult::Pass));
         assert!(valid(
             CheckResult::Pass,
             one("net::port"),

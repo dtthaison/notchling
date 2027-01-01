@@ -54,6 +54,21 @@ READERS = {
     "crates/core/src/settings/keys/": ["notchling-events"],
 }
 
+SUITE_READERS = {
+    "": ["guard"],
+    ".github/": ["agents", "release"],
+    ".notchling/": ["ci"],
+    "ARCHITECTURE.md": ["agents"],
+    "Cargo.toml": ["ci"],
+    "crates/": ["ci"],
+    "crates/bridge/src/": ["protocol"],
+    "crates/work/src/checks/check_box.sb": ["agents"],
+    "docs/goals.md": ["agents"],
+    "docs/rules.md": ["agents"],
+    "locales/": ["locale"],
+    "protocol/": ["protocol"],
+}
+
 
 def owners_of(path):
     for key, names in OWNERS.items():
@@ -156,6 +171,8 @@ def suites_of(files, root="."):
             owned.add(name)
         elif folder == "tools" and name and not name.endswith(".md"):
             owned.update(suite.name for suite in suites if names_file(suite, name))
+        elif folder != "tools":
+            owned.update(name for prefix, names in SUITE_READERS.items() if path.startswith(prefix) for name in names)
     return [suite.name for suite in suites if suite.name in owned]
 
 

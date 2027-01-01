@@ -49,9 +49,10 @@ fn the_wide_test_takes_every_claude_code_variable_and_leaves_the_folder() {
 
 #[test]
 fn a_cleared_command_gets_the_two_places_that_are_set_and_nothing_else() {
-    let passed = |set: &[&str]| -> Vec<(String, String)> {
+    let passed = |set: &[(&str, &str)]| -> Vec<(String, String)> {
         let mut command = Command::new("x");
-        let place = |name: &str| set.contains(&name).then(|| format!("of {name}").into());
+        let found = |name: &str| set.iter().find(|(known, _)| *known == name);
+        let place = |name: &str| found(name).map(|(_, value)| value.into());
         pass_places_of(command.env_clear().env("KEPT", "1"), place);
         let text = |of: &OsStr| of.to_string_lossy().into_owned();
         let all = command.get_envs();
@@ -59,14 +60,29 @@ fn a_cleared_command_gets_the_two_places_that_are_set_and_nothing_else() {
             .collect()
     };
     let own = |name: &str, value: &str| (name.to_string(), value.to_string());
-    assert_eq!(
-        passed(&["TMPDIR", "DEVELOPER_DIR", "CLAUDE_PID", "PATH", "SDKROOT"]),
-        [
-            own("DEVELOPER_DIR", "of DEVELOPER_DIR"),
-            own("KEPT", "1"),
-            own("TMPDIR", "of TMPDIR"),
-        ]
-    );
+    for folder in DEVELOPER_FOLDERS {
+        let set = [
+            ("TMPDIR", "a place"),
+            (DEVELOPER_DIR, folder),
+            ("CLAUDE_PID", "1"),
+            ("PATH", "a path"),
+            ("SDKROOT", "an sdk"),
+        ];
+        assert_eq!(
+            passed(&set),
+            [
+                own(DEVELOPER_DIR, folder),
+                own("KEPT", "1"),
+                own("TMPDIR", "a place"),
+            ]
+        );
+    }
+    for other in ["a folder of someone", "", "Applications/Xcode.app"] {
+        let inside = format!("{}/usr", DEVELOPER_FOLDERS[1]);
+        for folder in [other, inside.as_str()] {
+            assert_eq!(passed(&[(DEVELOPER_DIR, folder)]), [own("KEPT", "1")]);
+        }
+    }
     assert_eq!(passed(&[]), [own("KEPT", "1")]);
 }
 

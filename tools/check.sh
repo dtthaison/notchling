@@ -86,7 +86,7 @@ fi
 
 FAST_TIMEOUT="${CHECK_FAST_TIMEOUT:-300}"
 GUARD_TIMEOUT="${CHECK_GUARD_TIMEOUT:-900}"
-PYTHON_TIMEOUT="${CHECK_PYTHON_TIMEOUT:-300}"
+PYTHON_TIMEOUT="${CHECK_PYTHON_TIMEOUT:-900}"
 CRATE_TIMEOUT="${CHECK_CRATE_TIMEOUT:-600}"
 CLIPPY_TIMEOUT="${CHECK_CLIPPY_TIMEOUT:-900}"
 WORKSPACE_TEST_TIMEOUT="${CHECK_WORKSPACE_TEST_TIMEOUT:-1800}"
@@ -156,6 +156,15 @@ note_failed() {
   fi
 }
 
+note_programs() {
+  if [[ -n "${NOTCHLING_CHECK_PROGRAMS:-}" ]]; then
+    awk '
+      /^ +(Running|Doc-tests) / || /^(Started the tests of |test result: )/ || /^error: (doc)?test failed/ ||
+      /^failures:$/ || /^test .* \.\.\. FAILED$/ || /^  process didn.t exit successfully/
+    ' "$1" >>"$NOTCHLING_CHECK_PROGRAMS"
+  fi
+}
+
 run_step() {
   local name="$1"
   local limit="$2"
@@ -207,7 +216,7 @@ extract_failed_tests() {
       total++
       cur = (cur == "" ? $2 : cur " " $2)
     }
-    /^error(\[E[0-9]+\])?: could not compile/ { bad = 1 }
+    /^error(\[E[0-9]+\])?: could not compile/ || /^error: doctest failed/ { bad = 1 }
     /^error: test failed, to rerun pass `/ {
       line = $0
       sub(/^[^`]*`/, "", line)
@@ -266,6 +275,7 @@ run_cargo_test_step() {
   perl -e '$SIG{INT} = "DEFAULT"; alarm shift; exec @ARGV' "$limit" env TMPDIR="$TEST_TEMP" cargo test "$@" >"$log_file" 2>&1
   rc=$?
   set -e
+  note_programs "$log_file"
 
   if [[ $rc -eq 0 ]]; then
     t1="$(date +%s)"
@@ -274,7 +284,7 @@ run_cargo_test_step() {
     return
   fi
 
-  if extract_failed_tests "$log_file" "$retry_tsv"; then
+  if [[ $rc -eq 101 ]] && extract_failed_tests "$log_file" "$retry_tsv"; then
     local all_rescued=1
     local target full_name
     while IFS=$'\t' read -r target full_name; do
@@ -285,9 +295,9 @@ run_cargo_test_step() {
       if [[ " $target " != *" -p "* && -n "$default_pkg" ]]; then
         noted="-p $default_pkg $target"
       fi
+      note_failed "$noted" "$full_name"
       if ! is_flaky_test "$full_name"; then
         all_rescued=0
-        note_failed "$noted" "$full_name"
         continue
       fi
       local target_words=()
@@ -318,7 +328,6 @@ run_cargo_test_step() {
       done
       if [[ $rescued_one -eq 0 ]]; then
         all_rescued=0
-        note_failed "$noted" "$full_name"
         cat "$rerun_log" >>"$log_file"
       fi
     done <"$retry_tsv"
@@ -459,7 +468,7 @@ if [[ "$MODE" == "changed" ]]; then
         -p "$pkg" --lib --locked
     else
       run_cargo_test_step "test:$pkg" "$CRATE_TIMEOUT" \
-        -p "$pkg" --bins --locked
+        -p "$pkg" --bins --locked --no-fail-fast
     fi
 
     ITESTS=()

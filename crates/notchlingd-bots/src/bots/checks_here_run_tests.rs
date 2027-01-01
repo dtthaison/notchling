@@ -3,7 +3,6 @@ use crate::bots_checks::tests::fixture_commit;
 use crate::bots_checks::GitBundler;
 use crate::cluster_workspace_testkit::{git_in, Isolated};
 use notchling_work::bots::outputs::OutputQuery;
-use notchling_work::checks::bot_box::boxed_in;
 use std::os::unix::fs::PermissionsExt;
 
 pub(super) struct Tiny {
@@ -18,13 +17,16 @@ pub(super) struct Tiny {
 
 const LIB: &str = "#[test]\nfn it() {\n    BODY\n}\n";
 const SCRIPT: &str =
-    "cargo test --offline --locked --workspace --no-fail-fast --lib -- --nocapture && exit 0
+    "cargo test --offline --locked --workspace --no-fail-fast --lib -- --show-output 2>&1 \
+    | tee -a \"$NOTCHLING_CHECK_PROGRAMS\"
+[ \"${PIPESTATUS[0]}\" -eq 0 ] && exit 0
 printf '%s\\t%s\\n' '-p far --lib' port >> \"$NOTCHLING_CHECK_FAILED\"
 exit 3
 ";
 
 const NARROW: &str = "cargo test --offline --locked --workspace --no-fail-fast --lib \
-    --config \"$NOTCHLING_CHECK_TESTS\" -- --nocapture\n";
+    --config \"$NOTCHLING_CHECK_TESTS\" -- --show-output 2>&1 | tee -a \"$NOTCHLING_CHECK_PROGRAMS\"\n\
+    exit \"${PIPESTATUS[0]}\"\n";
 const SCOPE: &str = include_str!("../../../../tools/ci/scope.py");
 
 fn own_programs() -> Pids {
@@ -168,12 +170,7 @@ impl Tiny {
         else {
             panic!("{out:?}")
         };
-        let query = OutputQuery {
-            item: Some("w1".into()),
-            limit: 50,
-            ..OutputQuery::default()
-        };
-        let rows = self.store.outputs(&query).unwrap();
+        let rows = self.store.outputs(&of_item()).unwrap();
         let row = rows.iter().find(|row| row.id() == outputs[0]).unwrap();
         let log = self.outputs.read(&row.sha).unwrap();
         assert_eq!(
@@ -185,6 +182,14 @@ impl Tiny {
             result.steps[0].excused.clone(),
             String::from_utf8_lossy(&log).into_owned(),
         )
+    }
+}
+
+fn of_item() -> OutputQuery {
+    OutputQuery {
+        item: Some("w1".into()),
+        limit: 50,
+        ..OutputQuery::default()
     }
 }
 
@@ -216,20 +221,30 @@ fn a_second_attempt_builds_only_what_changed_and_knows_its_own_place() {
 }
 
 #[test]
-fn a_run_that_never_ends_is_tried_once_more_and_stopped_with_all_it_started() {
+fn a_run_that_never_ends_is_stopped_with_a_program_that_left_its_group() {
     if !sandbox_available() {
         return;
     }
     let r = tiny("here-endless");
-    let leaves = "use POSIX; exit 0 if fork; setsid; exec '/usr/bin/tail', '-f', '/dev/null'";
+    let leaves = "use POSIX; setsid() > 0 or exit 1; exec '/usr/bin/tail', '-f', '/dev/null'";
     let body = format!(
-        "let left = std::process::Command::new(\"/usr/bin/perl\").args([\"-e\", {leaves:?}]).status();
-    assert!(left.unwrap().success());
+        "use std::io::Write;
+    let left = std::process::Command::new(\"/usr/bin/perl\").args([\"-e\", {leaves:?}]).spawn().unwrap();
+    writeln!(std::io::stderr(), \"LEFT {{}}.\", left.id()).unwrap();
     loop {{ std::thread::yield_now(); }}"
     );
-    let failed = r.start(1, &body, 4).unwrap_err();
+    let failed = r.start(1, &body, 20 / SLOW_TIMES).unwrap_err();
     assert_eq!(failed.reason, slow_here("full"));
-    assert!(boxed_in(&r.root, &own_programs()).is_empty());
+    let rows = r.store.outputs(&of_item()).unwrap();
+    let log = r.outputs.read(&rows[0].sha).unwrap();
+    let log = String::from_utf8_lossy(&log);
+    let left = log.split("LEFT ").nth(1).and_then(|t| t.split('.').next());
+    let left: i32 = left.and_then(|id| id.parse().ok()).expect("its id");
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while unsafe { libc::kill(left, 0) } == 0 {
+        assert!(std::time::Instant::now() < until, "{left} still runs");
+        std::thread::yield_now();
+    }
 }
 
 #[test]
@@ -335,6 +350,23 @@ fn only_the_tests_the_change_can_reach_run_and_the_result_says_so() {
 }
 
 #[test]
+fn a_test_that_passes_when_it_runs_again_passes_the_check_and_is_named() {
+    if !sandbox_available() {
+        return;
+    }
+    let mut r = tiny("here-again");
+    let script = SCRIPT.replace("'-p far --lib' port", "'-p tiny --lib' it");
+    r.save("tools/check.sh", &script);
+    r.base = fixture_commit(&r.home, &r.repo, Some(&r.base));
+    let body = "let seen = concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/seen\");
+    assert!(std::fs::File::create_new(seen).is_err(), \"the first time\");";
+    let (result, excused, log) = r.check(1, body);
+    assert_eq!(result, CheckResult::Pass, "{log}");
+    assert!(excused.is_empty() && log.contains("the first time"));
+    assert!(log.ends_with("passed when run again:\nit\n"), "{log}");
+}
+
+#[test]
 fn a_test_that_fails_on_the_base_too_is_excused_by_name_and_hides_nothing_else() {
     if !sandbox_available() {
         return;
@@ -351,5 +383,5 @@ fn a_test_that_fails_on_the_base_too_is_excused_by_name_and_hides_nothing_else()
     let (result, excused, log) = r.check(2, "panic!(\"broken here\");");
     assert_eq!(result, CheckResult::Fail, "{log}");
     assert!(excused.is_empty());
-    assert!(log.contains("did not pass on their own"), "{log}");
+    assert!(log.contains("it is not clear how these ended"), "{log}");
 }

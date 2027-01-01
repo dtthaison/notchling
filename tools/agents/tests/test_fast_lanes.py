@@ -237,6 +237,16 @@ class FastLaneTests(unittest.TestCase):
             self.assertEqual(target_dir, "/tmp/nl-target-agent-my-feat")
             self.assertEqual(incr, "0")
 
+    def test_check_changed_runs_every_program_of_a_crate_without_a_library(self) -> None:
+        repo, calls = self._setup_check_repo()
+        (repo / "crates/alpha/src/lib.rs").unlink()
+        write_text(repo / "crates/alpha/src/main.rs", "fn main() {}\n")
+        res = subprocess.run([BASH, str(CHECK), "--changed"], cwd=repo, env=self.base_env(), capture_output=True,
+                             text=True, timeout=30, stdin=subprocess.DEVNULL)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        tests = [row.split("|", 2)[2] for row in calls.read_text(encoding="utf-8").splitlines() if "|test " in row]
+        self.assertEqual(tests, ["test -p notchling-alpha --bins --locked --no-fail-fast"])
+
     def test_check_changed_runs_the_folded_test_binary_for_a_file_in_tests_all(self) -> None:
         repo, _ = self._setup_check_repo()
         write_text(repo / "crates/alpha/tests/all/main.rs", "mod foo;\n")
@@ -317,6 +327,7 @@ class FastLaneTests(unittest.TestCase):
         self.assertIn("bad-line-11\n", res.stdout)
         self.assertIn("bad-line-50\n", res.stdout)
         self.assertEqual((self.tmp / "failed.tsv").read_text(),
+                         "-p notchling-alpha --lib\tcluster::tests::slow_session_does_not_hold_another\n"
                          "-\tstrip-comments\n-\ttest-python\n")
 
     def test_a_step_that_passed_says_how_many_of_its_tests_did_not_run(self) -> None:

@@ -13,6 +13,7 @@ from unittest import mock
 
 import check_here as here
 import check_runner as runner
+from .programs import Asked
 from .test_check_runner import Fakes, Rig, commit, git
 
 RULES = "(version 1)\n(deny default)\n"
@@ -36,12 +37,10 @@ def advise(ready):
 
 
 class Shell(Fakes):
-    def __init__(self, failed=(), on_base=(), code=runner.ONLY_TESTS, rest=0, listed=None):
+    def __init__(self, failed=(), on_base=(), code=runner.ONLY_TESTS, **more):
         super().__init__({"bash": code})
-        self.failed = failed
-        self.on_base = on_base
-        self.rest = rest
-        self.listed = listed
+        self.asked_again = Asked(failed, on_base, **more)
+        self.runs = self.asked_again.runs
         self.boxes = []
 
     def __call__(self, argv, cwd, env, deadline):
@@ -49,20 +48,11 @@ class Shell(Fakes):
         argv = unboxed(argv)
         if argv[0] == "rustup":
             return runner.Process(0, here.WINDOWS.encode() + b"\n")
-        if "--skip" in argv:
-            super().__call__(argv, cwd, env, deadline)
-            return runner.Process(self.rest, b"the rest\n")
-        if "--list" in argv:
-            names = self.listed if self.listed is not None else [n for _, n in self.failed]
-            return runner.Process(0, "".join(f"{n}: test\n" for n in names).encode())
         done = super().__call__(argv, cwd, env, deadline)
         if argv[0] == "/bin/bash":
-            Path(env["NOTCHLING_CHECK_FAILED"]).write_text("".join(f"{t}\t{n}\n" for t, n in self.failed))
+            self.asked_again.note(cwd, env)
         if argv[:2] == ["cargo", "test"] and "--exact" in argv:
-            names = argv[argv.index("--exact") + 1:]
-            lines = [f"test {n} ... {'FAILED' if n in self.on_base else 'ok'}" for n in names]
-            failing = any(n in self.on_base for n in names)
-            return runner.Process(101 if failing else 0, "\n".join(lines).encode())
+            return self.asked_again.run(argv, cwd)
         return done
 
 
@@ -78,6 +68,9 @@ class Here(Rig):
         self.options = SimpleNamespace(cache=self.cache, warm=self.tmp / "warm", home=self.home, jobs=3,
                                        box=self.box, mark=self.tmp / "mark", short=self.tmp / "short",
                                        known=self.tmp / "known")
+        ended = mock.patch.object(here, "still_boxed", return_value=False)
+        self.still_boxed = ended.start()
+        case.addCleanup(ended.stop)
 
     def has_deny(self):
         tool = self.home / ".cargo/bin/cargo-deny"
@@ -136,7 +129,7 @@ class RunHereTests(unittest.TestCase):
         rig = Here(self).ready()
         _, fakes = rig.here(Shell([("-p a --lib", "x")], on_base=("x",)))
         change = next(argv for argv in fakes.boxes if unboxed(argv)[0] == "/bin/bash")
-        base = next(argv for argv in fakes.boxes if unboxed(argv)[:2] == ["cargo", "test"])
+        base = [argv for argv in fakes.boxes if unboxed(argv)[:2] == ["cargo", "test"]][-1]
         self.assertFalse(set(grants(change, "W")) & set(grants(base, "W")))
 
     def test_a_repro_runs_each_commit_in_a_room_of_its_own(self):
@@ -214,14 +207,8 @@ class BaseTests(unittest.TestCase):
         ran = [c for c in shell.calls if c[:2] == ["cargo", "test"]]
         self.assertEqual(ran[0], ["cargo", "test", "--offline", "--locked", "-p", "a", "--lib", "--",
                                   "--exact", "net::binds"])
-        self.assertEqual(ran[-1][4:], ["--workspace", "--no-fail-fast", "--", "--exact", "--skip", "box",
-                                       "--skip", "net::binds"])
-
-    def test_a_list_that_hides_another_failure_excuses_nothing(self):
-        step, log, _ = self.check(Shell([("-p a --lib", "old")], on_base=("old",), rest=101))
-        self.assertEqual(step["result"], "fail")
-        self.assertNotIn("excused", step)
-        self.assertIn("The other tests did not pass on their own", log)
+        both = [["net::binds"], ["box"]] * 2
+        self.assertEqual(shell.runs, [(place, names) for place in ("change", "base") for names in both])
 
     def test_a_list_never_helps_when_something_else_failed(self):
         shell = Shell([("-p a --lib", "old")], on_base=("old",), code=1)
@@ -229,29 +216,24 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(step["result"], "fail")
         self.assertFalse([c for c in shell.calls if c[:2] == ["cargo", "test"]])
 
-    def test_a_name_that_two_tests_have_is_not_excused(self):
-        step, log, _ = self.check(Shell([("-p a --lib", "old")], on_base=("old",), listed=["old", "old"]))
-        self.assertEqual(step["result"], "fail")
-        self.assertIn("old is the name of more than one test", log)
-
     def test_the_failed_tests_run_on_the_base_commit(self):
         heads = []
         shell = Shell([("-p a --lib", "x")], on_base=("x",))
 
         def process(argv, cwd, env, deadline):
             inner = unboxed(argv)
-            if inner[:2] == ["cargo", "test"] and "--workspace" not in inner:
+            if inner[:2] == ["cargo", "test"]:
                 heads.append(git(cwd, "rev-parse", "HEAD"))
             return shell(argv, cwd, env, deadline)
 
         _, _, rig = self.check(process)
-        self.assertEqual(heads, [rig.base])
+        self.assertEqual(heads, [rig.head] * 2 + [rig.base] * 2)
 
     def test_a_test_that_passes_on_the_base_stays_the_changes_fault(self):
         step, log, _ = self.check(Shell([("-p a --lib", "old"), ("-p a --lib", "new")], on_base=("old",)))
         self.assertEqual(step["result"], "fail")
-        self.assertIn("Also fails without this change:\nold", log)
-        self.assertNotIn("\nnew", log)
+        self.assertIn("Also fails without this change:\nold\n", log)
+        self.assertTrue(log.endswith("\nFailed here and is not known to fail without this change:\nnew\n"), log)
 
     def test_a_list_too_long_for_a_pull_request_excuses_nothing(self):
         names = ["t" * 200 + str(n) for n in range(1000)]

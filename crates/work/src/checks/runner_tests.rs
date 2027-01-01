@@ -349,6 +349,43 @@ fn the_sandbox_denies_unix_sockets_even_with_the_network_on() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn the_sandbox_opens_the_socket_that_finds_names_only_with_the_network_on() {
+    if !sandbox_available() {
+        return;
+    }
+    let dir = temp("sandbox-names");
+    let socket = NAME_LOOKUP.split('"').nth(1).unwrap();
+    let script = format!(
+        "import socket,sys\ntry:\n socket.socket(socket.AF_UNIX).connect({socket:?})\nexcept PermissionError:\n sys.exit(7)"
+    );
+    let probe = ["/usr/bin/python3", "-I", "-c", script.as_str()];
+    for (network, exit) in [(false, 7), (true, 0)] {
+        let result = sandboxed(&dir, &[("names", &probe, Some(20))], network);
+        assert_eq!(result.steps[0].exit, Some(exit), "{:?}", result.steps[0]);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_finished_program_keeps_its_id_until_it_is_waited_for() {
+    let mut child = std::process::Command::new("sh")
+        .args(["-c", "read line; exit 4"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    assert!(!ended(&mut child).unwrap());
+    drop(child.stdin.take());
+    let until = Instant::now() + Duration::from_secs(20);
+    while !ended(&mut child).unwrap() {
+        assert!(Instant::now() < until);
+        std::thread::yield_now();
+    }
+    assert_eq!(unsafe { libc::kill(child.id() as i32, 0) }, 0);
+    assert_eq!(child.wait().unwrap().code(), Some(4));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn the_sandbox_denies_reads_of_notchlings_data_folder() {
     if !sandbox_available() {
         return;

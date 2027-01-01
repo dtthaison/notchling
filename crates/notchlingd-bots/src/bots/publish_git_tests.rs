@@ -493,10 +493,18 @@ fn the_token_is_only_in_the_environment_never_in_the_arguments() {
     assert!(!bare
         .get_envs()
         .any(|(k, _)| k.to_string_lossy().starts_with("GIT_CONFIG_KEY_")));
-    for name in ["TMPDIR", "DEVELOPER_DIR"] {
+    let known =
+        |value: &std::ffi::OsString| caller_env::DEVELOPER_FOLDERS.iter().any(|f| value == f);
+    for (name, wanted) in [
+        ("TMPDIR", std::env::var_os("TMPDIR")),
+        (
+            caller_env::DEVELOPER_DIR,
+            std::env::var_os(caller_env::DEVELOPER_DIR).filter(known),
+        ),
+    ] {
         let passed = bare.get_envs().find(|(k, _)| *k == name);
         let passed = passed.and_then(|(_, v)| v.map(|v| v.to_owned()));
-        assert_eq!(passed, std::env::var_os(name), "{name}");
+        assert_eq!(passed, wanted, "{name}");
     }
 }
 

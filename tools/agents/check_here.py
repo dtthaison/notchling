@@ -30,11 +30,16 @@ DATABASES = "cargo-home/advisory-dbs"
 ADVISED = "advisories.ok"
 UNADVISED = "advisories.log"
 FRESH_S = 86400
+ADVISED_S = 7 * 86400
 ADVISORY_S = 300
+ENDING_S = 5
+READS = b"file-read-data"
+BY_PATH = 1
 TOOLCHAIN = "Toolchains/XcodeDefault.xctoolchain/usr/bin"
 OPENED = ("/dev/fd", "/private/var/select/developer_dir")
 APP_PARTS = ("SharedFrameworks", "Frameworks", "Info.plist")
 ROOM_PARTS = ("repo", "target", "home", "cargo", "note")
+CRATES = ":(glob)crates/*/**"
 STAGE_S = 600
 WARM_S = 3600
 WINDOWS = "x86_64-pc-windows-msvc"
@@ -50,7 +55,7 @@ WARM_DAMAGED = "warm_damaged"
 NOFOLLOW = 1
 MOST_KNOWN = 20
 BAKED = b"# env-dep:"
-LEFT_OUT = b"The advisory database could not be fetched, so cargo deny left the advisories out:\n"
+LEFT_OUT = b"No advisory database from the last 7 days is here, so cargo deny left the advisories out:\n"
 
 
 def developer_folder(link=XCODE_LINK, known=runner.DEVELOPER[1:]):
@@ -244,11 +249,29 @@ def forget_old_place(target, at):
                     shutil.rmtree(prints)
 
 
-def advised(ready, since=0):
+def advised(ready, within):
     try:
-        return (ready / ADVISED).stat().st_mtime >= since and any((ready / DATABASES).iterdir())
+        return (ready / ADVISED).stat().st_mtime >= time.time() - within and any((ready / DATABASES).iterdir())
     except OSError:
         return False
+
+
+def may_read(pid, path):
+    ask = ctypes.CDLL(None).sandbox_check
+    ask.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+    return ask(pid, READS, BY_PATH, ctypes.c_char_p(os.fsencode(path))) == 0
+
+
+def still_boxed(pids, mark, closed):
+    can_tell = pids is not None and all(may_read(os.getpid(), path) for path in (mark, closed))
+    return not can_tell or any(may_read(pid, mark) and not may_read(pid, closed) for pid in pids)
+
+
+def link_git(programs, developer):
+    programs.mkdir()
+    if developer:
+        (programs / "git").symlink_to(f"{developer}/usr/bin/git")
+    return programs
 
 
 class Room:
@@ -278,11 +301,9 @@ class Here(Check):
         self.rooms = place / "rooms"
         self.scripts = place / "scripts"
         self.script = self.scripts / runner.SCRIPT
-        programs = self.scripts / "bin"
-        for path in (place, scratch, scratch / "home", scratch / "tmp", self.rooms, self.scripts, programs):
+        for path in (place, scratch, scratch / "home", scratch / "tmp", self.rooms, self.scripts):
             path.mkdir()
-        if developer:
-            (programs / "git").symlink_to(f"{developer}/usr/bin/git")
+        programs = link_git(self.scripts / "bin", developer)
         self.disk = Disk([place, self.short])
         self.raw = process or self.watched
         self.process = self.git_box
@@ -290,6 +311,7 @@ class Here(Check):
         self.count = 0
         self.at = None
         self.change = None
+        self.alone = False
         self.env.update({"HOME": str(scratch / "home"), "TMPDIR": str(scratch / "tmp"),
                          "PATH": f"{programs}:{tool_path(options.home, developer)}",
                          "RUSTUP_HOME": str(options.home / ".rustup"),
@@ -311,7 +333,8 @@ class Here(Check):
 
     def inside(self, room, argv, cwd=None):
         env = {**self.env, "HOME": str(room.home), "TMPDIR": str(room.tmp), "CARGO_HOME": str(room.cargo),
-               "CARGO_TARGET_DIR": str(room.target), "NOTCHLING_CHECK_FAILED": str(room.listed)}
+               "CARGO_TARGET_DIR": str(room.target), "NOTCHLING_CHECK_FAILED": str(room.listed),
+               runner.PROGRAMS: str(room.listed.with_name(runner.PROGRAMS_FILE))}
         reads = [self.repo, self.scripts, self.ready]
         fenced = self.box.fence(argv, room.writes, reads, sockets=room.writes)
         return self.raw(fenced, cwd or room.repo, env, self.deadline)
@@ -394,12 +417,13 @@ class Here(Check):
 
     def missing(self, kind):
         docs = kind == "docs"
-        if not self.manifest["lock"]["cargo"] or docs and not self.tested(kind):
+        change = f"{self.manifest['base']}...{self.manifest['sha']}"
+        if not self.manifest["lock"]["cargo"] or docs and not self.git("diff", "--name-only", change, "--", CRATES):
             return []
         lacks = []
         if not docs and not shutil.which(DENY_TOOL, path=self.env["PATH"]):
             lacks.append(DENY_TOOL)
-        elif not docs and not advised(self.ready):
+        elif not docs and not advised(self.ready, ADVISED_S):
             lacks.append(ADVISORIES)
         targets = self.inside(self.change, ["rustup", "target", "list", "--installed"])
         if targets.code or WINDOWS.encode() not in targets.output.split():
@@ -423,16 +447,34 @@ class Here(Check):
         except OSError:
             return b""
 
-    def listed(self):
-        return runner.named_tests(self.change.note, self.change.listed.name)
+    def notes(self):
+        return os.dup(self.change.note)
+
+    def all_ended(self):
+        until = time.monotonic() + ENDING_S
+        while still_boxed(runner.own_processes(), self.options.mark, self.options.home):
+            if time.monotonic() >= until:
+                return False
+            time.sleep(0.05)
+        return True
 
     def on_base(self):
+        self.alone = self.all_ended()
         base = self.own_room(self.manifest["base"])
         return lambda argv: self.inside(base, argv)
 
     def on_change(self):
         self.deadline = time.monotonic() + self.manifest["timeoutS"]
         return lambda argv: self.inside(self.change, argv)
+
+    def failing(self, wanted):
+        found = self.known(wanted)
+        if found is not None:
+            return found, False
+        found, sure = super().failing(wanted)
+        if sure and self.alone:
+            self.know(wanted, found)
+        return found, sure
 
     def answer(self, wanted):
         files = (runner.__file__, __file__, self.options.box)
@@ -450,8 +492,8 @@ class Here(Check):
                 os.close(folder)
         except (OSError, ValueError, Refused):
             return None
-        good = isinstance(found, dict) and found.keys() == wanted.keys() and all(
-            isinstance(names, list) and all(name in wanted[target] for name in names)
+        good = isinstance(found, dict) and all(
+            target in wanted and isinstance(names, list) and all(name in wanted[target] for name in names)
             for target, names in found.items())
         return found if good else None
 
@@ -533,12 +575,13 @@ def fetch_here(folder, cache, home, process=None):
     ready = cache / runner.lock_key(manifest["lock"])
     kept = (ready / "locks.json").is_file()
     denies = manifest["lock"]["cargo"] and shutil.which(DENY_TOOL, path=tool_path(home, None))
-    asks = denies and not advised(ready, time.time() - FRESH_S)
+    asks = denies and not advised(ready, FRESH_S)
     if kept and not asks:
         return ready
     with tempfile.TemporaryDirectory(prefix=".clone-", dir=cache) as temp:
         repo = Path(temp) / "repo"
         env = dict(runner.base_env(home, temp), HOME=temp)
+        env["PATH"] = f"{link_git(Path(temp) / 'bin', developer_folder())}:{env['PATH']}"
         cloned = process(git_args("clone", "--no-checkout", "--no-tags", "--", str(folder / "code.bundle"),
                                   str(repo)), Path(temp), env, time.monotonic() + runner.MAX_TIMEOUT)
         if cloned.code:
@@ -566,13 +609,11 @@ def fetch_advisories(repo, fetched, ready, base, env, process):
     found, kept = fetched / DATABASES, ready / DATABASES
     if not why and not (found.is_dir() and any(found.iterdir())):
         why = b"cargo deny left no database\n"
-    if why and advised(ready):
-        return
-    (ready / ADVISED).unlink(missing_ok=True)
-    shutil.rmtree(kept, ignore_errors=True)
     if why:
         (ready / UNADVISED).write_bytes(why)
         return
+    (ready / ADVISED).unlink(missing_ok=True)
+    shutil.rmtree(kept, ignore_errors=True)
     found.rename(kept)
     (ready / UNADVISED).unlink(missing_ok=True)
     (ready / ADVISED).touch()

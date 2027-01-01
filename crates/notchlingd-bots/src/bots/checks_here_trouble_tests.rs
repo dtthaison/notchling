@@ -222,7 +222,7 @@ fn a_disk_that_fills_during_the_check_is_named() {
 
 #[cfg(unix)]
 #[test]
-fn the_step_that_ran_out_of_time_twice_is_named_and_its_log_kept() {
+fn the_step_that_ran_out_of_time_is_named_and_its_log_kept() {
     let r = rig("here-named-step");
     r.item("w1");
     *r.sandbox.result.lock().unwrap() = Some(CheckResult::Timeout);

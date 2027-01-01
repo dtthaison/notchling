@@ -105,6 +105,49 @@ class ScriptTests(unittest.TestCase):
         self.assertIn("PASSED: 15 tests of test-python", lines)
         self.assertEqual(sum(line.startswith("PASSED") for line in lines), 2)
 
+    def told(self, repo, lines, end="sys.exit(101)"):
+        said = self.tmp / "said"
+        said.write_text("".join(f"{line}\n" for line in lines))
+        lanes.make_executable(self.stubs / "cargo", textwrap.dedent(f"""\
+            #!/usr/bin/env python3
+            import os, signal, sys
+            if sys.argv[1] == "test":
+                sys.stdout.write(open({str(said)!r}).read())
+                sys.stdout.flush()
+                {end}
+            """))
+        failed, programs = self.tmp / "failed.tsv", self.tmp / "programs.txt"
+        done = self.full(repo, NOTCHLING_CHECK_FAILED=str(failed), NOTCHLING_CHECK_PROGRAMS=str(programs))
+        named = failed.read_text().splitlines() if failed.exists() else []
+        return done.returncode, named, programs.read_text().splitlines()
+
+    def test_what_each_test_program_said_of_itself_is_kept_for_the_runner(self):
+        kept = ["     Running unittests src/lib.rs (target/debug/deps/alpha-1)", "Started the tests of notchling-alpha",
+                "test a::b ... FAILED", "failures:", "failures:",
+                "test result: FAILED. 30 passed; 1 failed; 0 ignored",
+                "error: test failed, to rerun pass `-p notchling-alpha --lib`",
+                "  process didn't exit successfully: `alpha-1` (signal: 6)", "   Doc-tests notchling_alpha",
+                "test result: ok. 2 passed; 0 failed; 0 ignored"]
+        others = ["   Compiling notchling-alpha v1", "running 31 tests", "test a::c ... ok", "", "    a::b",
+                  "---- a::b stdout ----", "said test a::d ... FAILED", "error: 1 target failed:"]
+        lines = [line for pair in zip(kept, [*others, "", ""]) for line in pair]
+        repo, _ = self.a_repo()
+        code, named, programs = self.told(repo, lines)
+        self.assertEqual((code, named), (3, ["-p notchling-alpha --lib\ta::b"]))
+        self.assertEqual(programs, kept)
+        passed = ["test result: ok. 2 passed; 0 failed"]
+        self.assertEqual(self.told(repo, passed, end="sys.exit(0)")[2], [*kept, *passed])
+
+    def test_only_a_run_that_came_to_its_end_is_about_its_failed_tests_alone(self):
+        failed = ["     Running unittests src/lib.rs (target/debug/deps/alpha-1)", "test a::b ... FAILED",
+                  "error: test failed, to rerun pass `-p notchling-alpha --lib`"]
+        stopped = "os.kill(os.getpid(), signal.SIGALRM)"
+        repo, _ = self.a_repo()
+        for lines, end, code in ((failed, "sys.exit(101)", 3), (failed, stopped, 1), (failed, "sys.exit(1)", 1),
+                                 ([*failed, "error: doctest failed, to rerun pass `-p notchling-alpha --doc`"],
+                                  "sys.exit(101)", 1)):
+            self.assertEqual(self.told(repo, lines, end)[0], code, (lines, end))
+
     def test_named_suites_run_alone(self):
         tools = self.tmp / "tree/tools"
         for name in ("guard", "ci"):

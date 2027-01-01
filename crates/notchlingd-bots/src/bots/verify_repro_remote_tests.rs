@@ -140,6 +140,7 @@ fn completed(result: CheckResult, log: &str) -> Result<ChecksResult, BuildFailur
                 result,
                 ms: 10,
                 log: "repro_main.log".into(),
+                again: Vec::new(),
                 excused: Vec::new(),
                 missing: Vec::new(),
                 part: None,

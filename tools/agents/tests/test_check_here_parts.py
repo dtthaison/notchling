@@ -11,7 +11,7 @@ from .test_check_here import FULL, Here, Shell, advise, grants, unboxed
 from .test_check_runner import Fakes
 
 XCODE = "Applications/Some.app/Contents/Developer"
-MONTH = 30 * 86400
+DAY = 86400
 
 
 def rules_of(argv):
@@ -137,7 +137,7 @@ class AdvisoryTests(unittest.TestCase):
         process, fakes = self.fetches(rig)
         rig.fetch(process)
         self.assertEqual([call[1] for call in fakes.calls if call[0] == "cargo"], ["deny"])
-        self.assertTrue(here.advised(ready))
+        self.assertTrue(here.advised(ready, here.FRESH_S))
         fakes.calls.clear()
         rig.fetch(process)
         self.assertEqual(fakes.calls, [])
@@ -147,7 +147,7 @@ class AdvisoryTests(unittest.TestCase):
             rig = self.rig()
             ready = rig.warm_cache(rig.locks())
             kept = advise(ready)
-            os.utime(kept, (kept.stat().st_mtime - MONTH,) * 2)
+            os.utime(kept, (kept.stat().st_mtime - 30 * DAY,) * 2)
             process, fakes = self.fetches(rig, code=code)
             rig.fetch(process)
             self.assertEqual(len(self.denies(fakes)), 1)
@@ -170,9 +170,35 @@ class AdvisoryTests(unittest.TestCase):
         step = content["steps"][0]
         self.assertEqual((step["result"], step["missing"]), ("pass", ["advisory-db"]))
         log = (rig.root / "job-1/out/full.log").read_text()
-        self.assertIn("The advisory database could not be fetched", log)
+        self.assertIn("No advisory database from the last 7 days is here", log)
         self.assertIn("no route to the database", log)
         self.assertIn("checks ran", log)
+
+    def test_a_database_older_than_a_week_counts_as_left_out_and_the_log_says_why(self):
+        for days, missing in ((6, None), (8, ["advisory-db"])):
+            rig = self.rig()
+            kept = advise(rig.warm_cache(rig.locks()))
+            os.utime(kept, (kept.stat().st_mtime - days * DAY,) * 2)
+            process, _ = self.fetches(rig, code=1)
+            rig.fetch(process)
+            step = rig.here()[0]["steps"][0]
+            log = (rig.root / "job-1/out/full.log").read_text()
+            self.assertEqual((step["result"], step.get("missing")), ("pass", missing))
+            for said in ("No advisory database from the last 7 days", "no route to the database"):
+                self.assertEqual(said in log, missing is not None, log)
+
+    def test_the_fetch_uses_the_real_git_too(self):
+        rig, seen = self.rig(), []
+        process, _ = self.fetches(rig)
+
+        def noted(argv, cwd, env, deadline):
+            if argv[:2] == ["cargo", "deny"]:
+                seen.append(os.readlink(Path(env["PATH"].split(":")[0]) / "git"))
+            return process(argv, cwd, env, deadline)
+
+        with mock.patch.object(here, "developer_folder", return_value="Tools"):
+            rig.fetch(noted)
+        self.assertEqual(seen, ["Tools/usr/bin/git"])
 
     def test_time_running_out_on_the_database_fails_no_fetch(self):
         rig = self.rig()
@@ -183,7 +209,7 @@ class AdvisoryTests(unittest.TestCase):
             return Fakes()(argv, cwd, env, deadline)
 
         ready, _ = rig.fetch(process)
-        self.assertFalse(here.advised(ready))
+        self.assertFalse(here.advised(ready, here.ADVISED_S))
 
     def test_a_mac_without_the_tool_asks_for_no_database(self):
         rig = self.rig(tool=False)

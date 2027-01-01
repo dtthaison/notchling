@@ -512,6 +512,7 @@ impl Flow {
             },
             ms: result.steps.iter().map(|s| s.ms).sum(),
             log: log_of("repro_branch"),
+            again: Vec::new(),
             excused: Vec::new(),
             missing: Vec::new(),
             part: None,
@@ -567,6 +568,7 @@ impl Flow {
                 .iter()
                 .find(|s| matches!(s.result, CheckResult::Fail | CheckResult::Timeout));
             for earlier in &mut self.proof.checks {
+                earlier.again.clear();
                 earlier.excused.clear();
                 earlier.part = None;
             }
@@ -582,6 +584,7 @@ impl Flow {
                     .or(result.steps.last())
                     .map(|s| s.log.clone())
                     .unwrap_or_default(),
+                again: all(|step| &step.again),
                 excused: all(|step| &step.excused),
                 missing: all(|step| &step.missing),
                 part: result.steps.iter().find_map(|step| step.part.clone()),

@@ -63,6 +63,8 @@ pub struct CheckStep {
     pub ms: u64,
     pub log: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub again: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excused: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<String>,
@@ -183,6 +185,8 @@ pub struct ProofCheck {
     pub result: CheckResult,
     pub ms: u64,
     pub log: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub again: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excused: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
