@@ -1,5 +1,6 @@
 use super::*;
 use crate::acting_ops_tests::FakeRoom;
+use crate::bots_first_asks::tests::Waiting;
 use crate::checks_asks::ChecksAsks;
 use crate::cited::Cited;
 use crate::consent_ops::ConsentOps;
@@ -795,4 +796,25 @@ fn delegate_args_add_the_account_only_for_claude() {
     let args = delegate_args(&pick, Path::new("/d"), Path::new("/d/p.md"));
     assert_eq!(&args[..3], ["codex", "--effort", "low"]);
     assert!(!args.contains(&"--account".to_string()));
+}
+
+#[test]
+fn a_read_that_found_no_room_goes_on_waiting() {
+    let tmp = TempDir::new("checks-corrections-waits");
+    for (code, kept) in [("no_room", true), ("limit_hit", false)] {
+        let reply = json!({"tool": "codex", "ok": false, "code": code, "error": "no", "reply": ""});
+        let runner = Arc::new(FakeRunner {
+            out: reply.to_string(),
+            code: 1,
+            ..Default::default()
+        });
+        let pool = Arc::new(Waiting::default());
+        let classifier = DelegateClassifier::new(runner, pool.clone(), &tmp.path("data"));
+        let job = on_job("corrections p");
+        let read = classifier.classify("p", "codex gpt-6-sol", &two(), &[]);
+        drop(job);
+        assert_eq!(read.expect_err("failed"), DELEGATE_FAILED);
+        assert_eq!(*pool.told.lock().unwrap(), [true]);
+        assert_eq!(pool.still("corrections p", ROLE), kept, "{code}");
+    }
 }

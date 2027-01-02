@@ -1,5 +1,5 @@
 use crate::acting_ops::now_ms;
-use crate::bots_first_asks::FirstAsks;
+use crate::bots_first_asks::{Decided, FirstAsks, Said};
 use crate::bots_ports::LimitsGate;
 use crate::bots_recipe::CancelToken;
 pub use crate::bots_review_ports::Pick;
@@ -15,7 +15,7 @@ use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::quota;
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::review_loop::same_model;
-use notchling_engine::delegate::role_models;
+use notchling_engine::delegate::role_models::{self, Asked};
 use notchling_engine::delegate::target::may_answer_outside_text;
 use notchling_locale as t;
 use notchling_work::bots::review::{self, Meta};
@@ -226,14 +226,31 @@ pub fn delegate_args(pick: &Pick, folder: &Path, prompt_file: &Path) -> Vec<Stri
 }
 
 impl RealReviewer {
-    fn picks_in_order(&self, stop: &Arc<AtomicBool>) -> Vec<Pick> {
+    fn asked_in_order(&self, stop: &Arc<AtomicBool>) -> Said {
         tool_free::drop_on_new_settings(&self.picks, &self.picked_under, &self.settings_file());
-        self.picks.get(PICK_TTL, || {
+        let find = || {
             let deps = (self.make)(stop.clone());
             let ask =
                 |deps: &Deps| tool_free::every_tool(&REVIEWER_ROLES, deps, may_answer_outside_text);
-            self.asks.asking(ROLE, &deps, ask, Vec::is_empty)
-        })
+            self.asks.asking(ROLE, &deps, ask)
+        };
+        self.picks.get(PICK_TTL, || self.asks.key(ROLE), find)
+    }
+
+    fn picks_in_order(&self, stop: &Arc<AtomicBool>) -> Vec<Pick> {
+        self.asked_in_order(stop).plain()
+    }
+
+    fn told(&self, pick: &Pick, new_choice: bool) -> Decided {
+        let decided = self.asks.decided(|own| own == pick);
+        let asked = decided.filter(|_| new_choice).unwrap_or_else(|| Asked {
+            role: Some(ROLE.to_string()),
+            ..Asked::default()
+        });
+        Decided {
+            pick: pick.clone(),
+            asked,
+        }
     }
 
     fn settings_file(&self) -> PathBuf {
@@ -242,10 +259,6 @@ impl RealReviewer {
 
     fn keep_note(&self, note: Option<String>) {
         *self.note.lock().unwrap_or_else(|e| e.into_inner()) = note;
-    }
-
-    fn pick(&self, stop: &Arc<AtomicBool>) -> Option<Pick> {
-        self.picks_in_order(stop).into_iter().next()
     }
 
     fn begin_hit(&self, tool: &str) -> Option<RecordHit> {
@@ -401,7 +414,7 @@ impl RealReviewer {
                 t::bots::review_note_prompt_unwritten().to_string(),
             )
         })?;
-        let args = delegate_args(pick, &empty, &prompt_file);
+        let mut args = delegate_args(pick, &empty, &prompt_file);
         let ctx = Context {
             cwd: &empty,
             home: Some(&self.folders.home),
@@ -410,8 +423,11 @@ impl RealReviewer {
         };
         let mut deps = confine_for(&pick.0, (self.make)(stop.clone()));
         let timeout = Duration::from_secs(TIMEOUT_SECS);
-        let asked = (pick.0.as_str(), pick.1.as_str(), Some("review"));
-        let _seat = tool_free::seat(self.claude.as_ref(), asked, &mut deps, timeout)
+        let decided = self.told(pick, deps.new_choice);
+        if deps.new_choice {
+            args.extend(decided.asked.flags());
+        }
+        let _seat = tool_free::seat(self.claude.as_ref(), &decided, &mut deps, timeout)
             .map_err(|unseated| tool_free::refusal(unseated, now_ms()))?;
         let done = AtomicBool::new(false);
         let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -428,6 +444,9 @@ impl RealReviewer {
             done.store(true, Ordering::SeqCst);
         });
         drop(dir);
+        if !tool_free::never_started(&out) {
+            self.asks.starts();
+        }
         if cancel.is_cancelled() {
             return Err((
                 ReviewError::Cancelled,
@@ -448,8 +467,8 @@ impl Delegate for RealReviewer {
         }
         let deps = (self.make)(Arc::new(AtomicBool::new(false)));
         let roles = Roles::load(deps.catalog_file.as_deref());
-        let ask = |deps: &Deps| role_models::find(role, &roles, deps).picks;
-        self.asks.asking(role, &deps, ask, Vec::is_empty)
+        let ask = |deps: &Deps| Said::of(role, deps, role_models::find(role, &roles, deps));
+        self.asks.asking(role, &deps, ask).plain()
     }
 
     fn allowed(&self, pick: &Pick) -> Result<(), String> {
@@ -460,7 +479,12 @@ impl Delegate for RealReviewer {
         if role == ROLE {
             return self.picks(role);
         }
-        let key = format!("{role} {}", tool_free::settings_key(&self.settings_file()));
+        let settings = tool_free::settings_key(&self.settings_file());
+        let job = self.asks.key(role);
+        let key = match &job {
+            Some(job) => format!("{role} {settings} {job:?}"),
+            None => format!("{role} {settings}"),
+        };
         let mut others = self.others.lock().unwrap_or_else(|e| e.into_inner());
         others.retain(|_, (at, _)| at.elapsed() < PICK_TTL);
         others
@@ -516,7 +540,13 @@ impl Reviewer for RealReviewer {
     }
 
     fn ready(&self) -> bool {
-        self.pick(&Arc::new(AtomicBool::new(false))).is_some()
+        let said = self.asked_in_order(&Arc::new(AtomicBool::new(false)));
+        said.can_start_later()
+    }
+
+    fn has_room(&self) -> bool {
+        let said = self.asked_in_order(&Arc::new(AtomicBool::new(false)));
+        !said.waits || !said.picks.is_empty()
     }
 
     fn refusals(&self) -> Option<String> {

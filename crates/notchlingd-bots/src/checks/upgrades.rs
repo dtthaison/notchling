@@ -1,3 +1,4 @@
+use crate::bots_first_asks::on_job;
 use crate::checks_asks::setup_queue::{QueuedJob, SetupQueue};
 use crate::checks_lessons::{off_error, was_json, with_was};
 use crate::checks_mistakes::short_name;
@@ -111,6 +112,10 @@ pub(crate) fn job_taken(row: &Row, now_ms: i64) -> bool {
         JobState::Running | JobState::Filled | JobState::Landed
     ) || (row.state == JobState::Asked && now_ms - row.updated_ms < ASK_MS)
         || row.to_judge()
+}
+
+pub fn upgrade_of(root: &str, job: &Job) -> String {
+    format!("upgrade {root} {}", job.id)
 }
 
 pub fn card_id(project: &str, job: &str) -> String {
@@ -679,6 +684,7 @@ impl ChecksOps {
         queued: Option<&QueuedJob>,
     ) -> Result<Row, NoStart> {
         let starting = card_id(root, &job.id);
+        let _job = on_job(upgrade_of(root, job));
         let _starts = self.opens(&starting);
         let missing = |what: &str| NoStart::Later {
             error: what.to_string(),
@@ -895,8 +901,10 @@ impl ChecksOps {
             queued: queued.is_some(),
             before: previous,
         };
+        let began = launcher.ends_the_wait(upgrade_of(root, job));
         let handle = std::thread::spawn(move || {
             if let Some(said) = judge::caught(|| runner.run(&args)) {
+                began(&said.1);
                 if said.0 != 0 || !runner.stopped() {
                     ended.hear(said);
                 }

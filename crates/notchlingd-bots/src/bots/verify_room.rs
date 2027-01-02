@@ -1,5 +1,6 @@
 use super::{key, JUDGE_FAILED, MAC, NO_PICK, REPRO_FAILED, TRIES, WRITER_LIMIT};
 use super::{lock, revision, Candidate, Class, Outcome, Target, Trust, Verifier};
+use crate::bots_first_asks::{on_job, OnJob};
 use crate::bots_review::MAX_WALLS;
 use crate::bots_review_ports::{held_reason, open_or_first, Pick};
 use crate::bots_review_real::{DEFAULT_WAIT_MS, ROLE};
@@ -24,6 +25,10 @@ pub(super) struct Waits {
 pub(super) enum Unasked {
     Limit { answered: bool },
     Why(&'static str),
+}
+
+pub(super) fn on_bug(target: &Target, number: u64) -> OnJob {
+    on_job(format!("bug {}#{number}", target.repo.full()))
 }
 
 fn waiting(target: &Target, issue: &Issue) -> (String, u64, String) {
@@ -62,6 +67,7 @@ impl Verifier {
         allowed: bool,
         asked: bool,
     ) -> bool {
+        let _job = on_bug(target, issue.number);
         if !allowed && self.trust(target, issue) == Trust::Stranger.as_str() {
             return false;
         }
@@ -231,6 +237,7 @@ impl Verifier {
         others: &[Candidate],
         allowed: bool,
     ) -> Option<VerdictRow> {
+        let _job = on_bug(target, issue.number);
         let cancel = self.token(&target.repo, issue.number);
         let failed = |why| Some(self.row(target, issue, Class::Other, Outcome::Failed, why));
         if cancel.is_cancelled() {

@@ -2,6 +2,7 @@ use notchling_work::bots::personal::brain::Hold;
 use notchling_work::bots::personal::reach::Member;
 
 use super::*;
+use crate::bots_first_asks::FirstAsks;
 use crate::bots_reach::marks_tests::OldMachine;
 
 type Before = Box<dyn Fn(&PersonalOps) + Send + Sync>;
@@ -221,4 +222,50 @@ fn a_private_chat_waits_for_claude_and_says_until_when() {
         );
         assert!(held.message.contains(&when), "{}", held.message);
     }
+}
+
+struct Asking {
+    asks: FirstAsks,
+    at_the_pool: Mutex<Vec<bool>>,
+    at_the_turn: Mutex<Vec<bool>>,
+}
+
+impl Asking {
+    fn waits(&self) -> bool {
+        self.asks.of("r", 1.0).is_some()
+    }
+}
+
+impl Spawner for Asking {
+    fn start(&self, _: &TurnRequest<'_>) -> Result<Box<dyn BrainRun>, String> {
+        self.at_the_turn.lock().expect("turns").push(self.waits());
+        Ok(Box::new(AwayRun(hello(None).into_iter())))
+    }
+}
+
+#[test]
+fn a_question_waits_for_itself_only_from_the_pool_to_its_turn() {
+    let m = machine();
+    let ops = ops_on(&m.root.0, true, held().0);
+    let asking = Arc::new(Asking {
+        asks: FirstAsks::default(),
+        at_the_pool: Mutex::default(),
+        at_the_turn: Mutex::default(),
+    });
+    ops.bind_spawner(asking.clone());
+    let pool = asking.clone();
+    ops.bind_pool(Arc::new(move |_: &str, _: i64| {
+        pool.at_the_pool.lock().expect("pool").push(pool.waits());
+        pool.asks.waits("r", 1.0);
+        Ok((vec![choice("codex", "home")], Vec::new()))
+    }));
+    for text in ["x", "x", "y"] {
+        let args = json!({"bot": BOT, "text": text, "wait": true});
+        ops.call(&app(), ops::BOTS_SAY, &args).expect("said");
+    }
+    assert_eq!(
+        *asking.at_the_pool.lock().expect("pool"),
+        [false, true, false]
+    );
+    assert_eq!(*asking.at_the_turn.lock().expect("turns"), [true; 3]);
 }

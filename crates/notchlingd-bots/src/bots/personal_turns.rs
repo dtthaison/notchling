@@ -19,7 +19,7 @@ use notchling_work::bots::personal::BotHome;
 use serde_json::json;
 
 use self::guard::Guard;
-use super::{HoldSink, PersonalOps, Pooled, Shared};
+use super::{sha256_hex, HoldSink, PersonalOps, Pooled, Shared};
 use crate::bots_ops::Clock;
 use crate::bots_reach::MARKS_UNKNOWN;
 use crate::reads_ops::mask_email;
@@ -320,6 +320,11 @@ fn run_turn(
 pub(super) struct Picked {
     pub first: Option<(Choice, Move)>,
     pub spare: Vec<Choice>,
+}
+
+pub(super) fn question_of(home: &BotHome, text: &str) -> String {
+    let asked = sha256_hex(text.as_bytes());
+    format!("question {} {asked}", home.root().display())
 }
 
 impl PersonalOps {

@@ -1,4 +1,5 @@
-use crate::checks_mistakes_build::{local_clone, Launcher, Unstarted};
+use crate::bots_first_asks::on_job;
+use crate::checks_mistakes_build::{build_of, local_clone, Launcher, Unstarted};
 use crate::checks_ops::{project_path, ChecksOps, Clock};
 use crate::inbox_ops::{Responder, Why};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
@@ -298,6 +299,7 @@ pub fn apply(
         Answer::NotNow => Ok((ledger.decline(project, fingerprint, now_ms)?, None, None)),
         Answer::Never => Ok((ledger.never(project, fingerprint)?, None, None)),
         Answer::Write => {
+            let _job = on_job(build_of(project, fingerprint));
             if launcher.is_some_and(Launcher::ready) && local_clone(Path::new(want.root)).is_none()
             {
                 return Err(crate::checks_mistakes_build::no_clone(project));

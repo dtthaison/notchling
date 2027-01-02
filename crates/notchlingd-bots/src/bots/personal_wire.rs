@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use notchling_engine::catalog::Tool as CatalogTool;
 use notchling_engine::delegate::options::Tool;
+use notchling_engine::delegate::role_models::Asked;
 use notchling_engine::delegate::target::claims_account;
 use notchling_engine::transcript::util::now_secs;
 use notchling_events::Emit;
@@ -10,13 +11,14 @@ use notchling_work::bots::personal::brain::{Choice, Hold};
 use notchling_work::bots::personal::turns::Spawner;
 use serde_json::Value;
 
-use crate::bots_first_asks::FirstAsks;
+use crate::bots_first_asks::{Decided, FirstAsks};
 use crate::bots_personal_brain::{
     choices_of, hold_of, key_of, process_run, DelegateBrain, Procs, Run, TurnEdge, TurnSink,
     POOL_TIMEOUT_SECS, TURN_TIMEOUT_SECS,
 };
 use crate::bots_personal_ops::HoldSink;
 use crate::bots_personal_ops::PersonalOps;
+use crate::bots_tool_free::never_started;
 use crate::late_emit::{Events, LateSalt};
 pub use crate::launch_spawn::own_exe;
 use crate::layout::Layout;
@@ -48,8 +50,21 @@ pub fn pool_args(role: &str) -> Vec<String> {
     ]
 }
 
-fn turn_key(tool: &str, model: &str) -> String {
-    format!("{tool} {model}")
+fn decided_of(picks: &Value) -> Vec<Decided> {
+    let all = picks["picks"].as_array().into_iter().flatten();
+    let decided = |one: &Value| {
+        let text = |key: &str| one[key].as_str().map(str::to_string);
+        let named = |key: &str| text(key).unwrap_or_default();
+        Decided {
+            pick: (named("tool"), named("model"), String::new()),
+            asked: Asked {
+                role: text("role"),
+                urgent: one["urgent"].as_bool().unwrap_or(false),
+                waiting_since: one["waitingSince"].as_f64(),
+            },
+        }
+    };
+    all.map(decided).collect()
 }
 
 pub fn pool_from(
@@ -58,33 +73,39 @@ pub fn pool_from(
     (asks, now): (&FirstAsks, f64),
     window: &dyn Fn(&str, &str) -> Option<u64>,
 ) -> Result<Vec<Choice>, String> {
-    let first = asks.of(role, now);
-    let args = [pool_args(role), asks.flag(role, now)].concat();
+    let asked = Asked {
+        waiting_since: asks.of(role, now),
+        ..Asked::default()
+    };
+    let args = [pool_args(role), asked.flags()].concat();
     let out = run(&args, &|_| {})?;
     let picks: Value = serde_json::from_str(out.trim()).unwrap_or(Value::Null);
     let choices = choices_of(&picks, window);
-    if !choices.is_empty() {
-        asks.opens(role, now);
-        for (since, choice) in first
-            .iter()
-            .flat_map(|at| choices.iter().map(move |c| (at, c)))
-        {
-            let turn = turn_key(&choice.tool, &choice.model);
-            asks.waits(&turn, *since, now);
-            asks.opens(&turn, now);
+    asks.decides(role, &decided_of(&picks), now);
+    if choices.is_empty() {
+        match picks["waitingSince"].is_number() {
+            true => asks.waits(role, now),
+            false => asks.forgets(role),
         }
-    } else if let Some(since) = picks["waitingSince"].as_f64() {
-        asks.waits(role, since, now);
     }
     Ok(choices)
 }
 
-pub fn telling_first_ask(run: Run, asks: Arc<FirstAsks>, clock: fn() -> f64) -> Run {
+pub fn telling_first_ask(run: Run, asks: Arc<FirstAsks>) -> Run {
     Arc::new(move |args: &[String], started: &(dyn Fn(u32) + Sync)| {
         let model = args.iter().skip_while(|arg| *arg != "--model").nth(1);
-        let turn = args.get(1).zip(model);
-        let first = turn.map(|(tool, model)| asks.flag(&turn_key(tool, model), clock()));
-        run(&[args, &first.unwrap_or_default()].concat(), started)
+        let asked = args.get(1).zip(model).and_then(|(tool, model)| {
+            asks.decided(|(its_tool, its_model, _)| its_tool == tool && its_model == model)
+        });
+        let out = run(
+            &[args, &asked.unwrap_or_default().flags()].concat(),
+            started,
+        );
+        let refused = out.as_ref().is_ok_and(|out| never_started(out.as_bytes()));
+        if !refused {
+            asks.starts();
+        }
+        out
     })
 }
 
@@ -142,7 +163,7 @@ pub fn bind_brain(
     let procs = Procs::default();
     let prompts = layout.data_dir.join("bots").join("prompts");
     let asks = Arc::new(FirstAsks::default());
-    let telling = |run: Run| telling_first_ask(run, asks.clone(), now_secs);
+    let telling = |run: Run| telling_first_ask(run, asks.clone());
     let brain: Arc<dyn Spawner> = Arc::new(
         DelegateBrain::new(
             telling(process_run(exe.clone(), TURN_TIMEOUT_SECS + 60)),

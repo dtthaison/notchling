@@ -6,6 +6,7 @@ use notchling_work::bots::personal::actions::{family_of, Action, Verdict};
 use notchling_work::bots::personal::brain::Choice;
 use serde_json::Value;
 
+use crate::bots_first_asks::on_job;
 use crate::bots_personal_brain::{write_private, Run, ACTIVE_ACCOUNT, PROMPT_FILE};
 use crate::bots_personal_ops::Judge;
 
@@ -155,6 +156,7 @@ fn fresh(dir: &Path, n: u64) -> Option<(PathBuf, String)> {
 pub fn delegate_judge(run: Run, pool: Pool, dir: PathBuf) -> Judge {
     let next = Arc::new(AtomicU64::new(0));
     Arc::new(move |a: &Action| {
+        let _job = on_job(format!("action {}", a.id));
         let choice = pick(&a.writer, &pool())?;
         let n = next.fetch_add(1, Ordering::SeqCst);
         let (folder, fence) = fresh(&dir, n)?;

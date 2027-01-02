@@ -11,6 +11,7 @@ use crate::bots_build_ports::{
 use crate::bots_checks::LOG_KIND;
 use crate::bots_checks_here::{DISK_FULL, NEEDS_PACKAGES, RUNNER_ERROR};
 use crate::bots_recipe::RecipeOutcome;
+use crate::bots_review_step::on_item;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_work::bots::build_caps::{
     checks_spent, docs_only, may_write, next_fix, FixStep, CI_FIX_ROUNDS, REVIEW_FIX_ROUNDS,
@@ -685,6 +686,8 @@ impl Flow {
 
     fn review_waits(&self) -> bool {
         let now = self.ctx.clock.now_ms();
+        let item = self.build_item();
+        let _job = on_item(&item.project, &item.item);
         super::review_capped(&self.ctx.store, &self.ctx.instance.project, now).unwrap_or(false)
             || self
                 .parts

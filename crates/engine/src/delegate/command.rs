@@ -2,7 +2,7 @@ use super::agy_evidence::EditEvidence;
 use super::agy_trust::{self, Trusted};
 use super::deps::{Deps, Ended, GateAsk};
 use super::options::{self, Tool};
-use super::outcome::{render, to_json, Outcome, NO_ROOM};
+use super::outcome::{render, to_json, Outcome, NO_ROOM, NO_TURN};
 use super::plan_use::{Gauge, Meter};
 use super::record::{Delegation, Recorder};
 use super::watchdog::Watch;
@@ -126,11 +126,7 @@ pub fn run_with(
         Err(message) => return usage_error(err, &message),
     };
     deps.clean = parsed.clean;
-    deps.asked = role_models::Asked {
-        role: parsed.role.clone(),
-        urgent: parsed.urgent,
-        waiting_since: parsed.waiting_since,
-    };
+    deps.asked = role_models::Asked::of(&parsed);
     let gauge = Gauge::of(&deps);
     if parsed
         .account
@@ -160,25 +156,36 @@ pub fn run_with(
         return finish(&outcome, parsed.json, out);
     }
     let started = Instant::now();
-    let deadline = started + options.timeout;
+    let by_timeout = started + options.timeout;
+    let deadline = deps.until.map_or(by_timeout, |until| until.min(by_timeout));
     let Some(prepared) = quota_run::prepare(&options, &deps, deadline) else {
         let mut outcome = Outcome::new(options.tool);
         outcome.timed_out = true;
         outcome.seconds = started.elapsed().as_secs_f64();
         return finish(&outcome, parsed.json, out);
     };
-    let turn = deps
-        .turn
-        .take()
-        .or_else(|| private_seat::turn_to_choose(options.tool, &deps, deadline).map(Arc::new));
-    let refused = quota_run::refusal(&options, &deps, &prepared)
-        .or_else(|| private_seat::refused_by_the_new_choice(&options, &deps, &prepared, deadline));
-    if let Some(message) = refused {
+    let turn = match deps.turn.take() {
+        Some(turn) => Ok(Some(turn)),
+        None => private_seat::turn_to_choose(options.tool, &deps, deadline)
+            .map(|turn| turn.map(Arc::new)),
+    };
+    let refused = match &turn {
+        Err(private_seat::NoTurn) => {
+            let word = crate::words::delegate::choice_no_turn();
+            Some((word.to_string(), NO_TURN))
+        }
+        Ok(_) => quota_run::refusal(&options, &deps, &prepared)
+            .or_else(|| {
+                private_seat::refused_by_the_new_choice(&options, &deps, &prepared, deadline)
+            })
+            .map(|message| (message, NO_ROOM)),
+    };
+    if let Some((message, code)) = refused {
         let mut outcome = Outcome::new(options.tool);
         outcome.model = options.model.clone();
         outcome.effort = options.effort.clone();
         outcome.error = Some(message);
-        outcome.code = Some(NO_ROOM.into());
+        outcome.code = Some(code.into());
         outcome.reason = reason.clone();
         return finish(&outcome, parsed.json, out);
     }

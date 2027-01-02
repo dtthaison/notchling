@@ -77,7 +77,26 @@ fn tool_gate(deps: &Deps, tool: Tool, deadline: Instant) -> Option<Gate> {
 enum Retry {
     Seat(Prepared),
     Unclean,
+    Refused(String),
     Never,
+}
+
+fn again(
+    options: &Options,
+    deps: &Deps,
+    avoid: &[String],
+    deadline: Instant,
+    said: &mut Vec<String>,
+) -> Option<Prepared> {
+    if !private_seat::by_the_new_choice(deps) {
+        return prepare(options, deps, deadline);
+    }
+    match other_seat(options, deps, avoid, deadline, true) {
+        Retry::Seat(next) => return Some(next),
+        Retry::Refused(why) => said.push(why),
+        Retry::Unclean | Retry::Never => {}
+    }
+    None
 }
 
 pub(super) fn refusal(options: &Options, deps: &Deps, prepared: &Prepared) -> Option<String> {
@@ -219,6 +238,7 @@ pub(super) fn run(
                     target.run(&options, deps, err)
                 }
             } else {
+                drop(turn);
                 target.run(&options, deps, err)
             }
         };
@@ -270,7 +290,8 @@ pub(super) fn run(
             }
         }
         if let Some(quiet) = stalled.filter(|_| first_stall.is_none()) {
-            match other_seat(&options, deps, &attempts, deadline, ended_clean) {
+            let retry = other_seat(&options, deps, &attempts, deadline, ended_clean);
+            match retry {
                 Retry::Seat(next) => {
                     let mut missed = outcome.clone();
                     missed.account.clone_from(&account_id);
@@ -293,26 +314,37 @@ pub(super) fn run(
                             &(quiet.as_secs() / 60).to_string(),
                         ));
                 }
-                Retry::Never => {
-                    if let Some((fresh, next)) = other_tool(&options, deps, deadline, ended_clean) {
-                        let mut missed = outcome.clone();
-                        missed.account.clone_from(&account_id);
-                        missed.attempt_accounts.clone_from(&attempts);
-                        misses.push(missed);
-                        first_stall = Some((account_id.clone().unwrap_or_default(), quiet));
-                        moved_to = Some(fresh.tool);
-                        retried_on = next
-                            .account_id()
-                            .or_else(|| Some(fresh.tool.raw().to_string()));
-                        restart = None;
-                        options = fresh;
-                        resumed = false;
-                        attempts = Vec::new();
-                        if let Some(recorder) = &deps.recorder {
-                            recorder.drop_account();
+                Retry::Refused(_) | Retry::Never => {
+                    match other_tool(&options, deps, deadline, ended_clean) {
+                        Ok((fresh, next)) => {
+                            let mut missed = outcome.clone();
+                            missed.account.clone_from(&account_id);
+                            missed.attempt_accounts.clone_from(&attempts);
+                            misses.push(missed);
+                            first_stall = Some((account_id.clone().unwrap_or_default(), quiet));
+                            moved_to = Some(fresh.tool);
+                            retried_on = next
+                                .account_id()
+                                .or_else(|| Some(fresh.tool.raw().to_string()));
+                            restart = None;
+                            options = fresh;
+                            resumed = false;
+                            attempts = Vec::new();
+                            match &deps.recorder {
+                                Some(recorder) if deps.new_choice => recorder.moves_to(&options),
+                                Some(recorder) => recorder.drop_account(),
+                                None => {}
+                            }
+                            prepared = next;
+                            continue;
                         }
-                        prepared = next;
-                        continue;
+                        Err(elsewhere) => {
+                            let here = match retry {
+                                Retry::Refused(why) => Some(why),
+                                _ => None,
+                            };
+                            outcome.warnings.extend(elsewhere.or(here));
+                        }
                     }
                 }
             }
@@ -324,7 +356,9 @@ pub(super) fn run(
                 && !deps.stop.load(Ordering::SeqCst)
                 && Instant::now() < deadline
             {
-                if let Some(next) = prepare(&restart, deps, deadline) {
+                let before = &attempts[..attempts.len().saturating_sub(1)];
+                let said = &mut outcome.warnings;
+                if let Some(next) = again(&restart, deps, before, deadline, said) {
                     options = restart;
                     resumed = false;
                     prepared = next;
@@ -351,12 +385,14 @@ pub(super) fn run(
                 if options.model.is_none() {
                     options.model.clone_from(&outcome.model);
                 }
-                if let Some(next) = prepare(&options, deps, deadline) {
+                let said = &mut outcome.warnings;
+                if let Some(next) = again(&options, deps, &attempts, deadline, said) {
                     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
+                    let chosen = private_seat::by_the_new_choice(deps) || next.choice.private;
                     let seat = next
                         .account
                         .as_ref()
-                        .filter(|a| a.account == account || next.choice.private)
+                        .filter(|a| a.account == account || chosen)
                         .map(|a| a.account.clone());
                     if next.account.as_ref().is_some_and(|a| {
                         seat.as_deref() == Some(a.account.as_str())
@@ -444,35 +480,59 @@ fn other_tool(
     deps: &Deps,
     deadline: Instant,
     clean: bool,
-) -> Option<(Options, Prepared)> {
+) -> Result<(Options, Prepared), Option<String>> {
     if !clean || deps.stop.load(Ordering::SeqCst) || Instant::now() >= deadline {
-        return None;
+        return Err(None);
     }
     if !options.write && options.out.is_some() {
-        return None;
+        return Err(None);
     }
-    let role = if options.write { "code" } else { "review" };
+    let guess = if options.write { "code" } else { "review" };
+    let named = deps.asked.role.as_deref().filter(|role| !role.is_empty());
+    let role = named.filter(|_| deps.new_choice).unwrap_or(guess);
+    let scoped = deps.new_choice.then(|| Deps {
+        asked: role_models::Asked {
+            role: Some(role.to_string()),
+            ..deps.asked.clone()
+        },
+        ..deps.clone()
+    });
+    let deps = scoped.as_ref().unwrap_or(deps);
     let roles = Roles::load(deps.catalog_file.as_deref());
     let found = role_models::find_elsewhere(role, &roles, deps, options.tool);
     if found.error.is_some() {
-        return None;
+        let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
+        return Err(found.waits.then(|| private_seat::no_room(deps, now)));
     }
-    let (tool, model, effort) = found.picks.iter().find_map(|(name, model, effort)| {
+    let picked = found.picks.iter().find_map(|(name, model, effort)| {
         Tool::from_name(name)
             .filter(|tool| *tool != options.tool)
             .filter(|tool| target::of(*tool).availability(deps).is_ready())
             .map(|tool| (tool, model.clone(), effort.clone()))
-    })?;
+    });
+    let Some((tool, model, effort)) = picked else {
+        return Err(None);
+    };
     let mut next = options.clone();
     next.tool = tool;
     next.model = Some(model).filter(|m| !m.is_empty());
     next.effort = Some(effort).filter(|e| !e.is_empty());
     next.session = None;
-    let prepared = prepare(&next, deps, deadline)?;
-    if prepared.choice.no_room {
-        return None;
+    let has_logins = |pool: &dyn pool::Pool| !pool.accounts(tool, deadline).is_empty();
+    if private_seat::by_the_new_choice(deps)
+        && target::of(tool).uses_seats()
+        && deps.pool.as_deref().is_some_and(has_logins)
+    {
+        return match other_seat(&next, deps, &[], deadline, true) {
+            Retry::Seat(prepared) => Ok((next, prepared)),
+            Retry::Refused(why) => Err(Some(why)),
+            Retry::Unclean | Retry::Never => Err(None),
+        };
     }
-    Some((next, prepared))
+    match prepare(&next, deps, deadline) {
+        Some(prepared) if !prepared.choice.no_room => Ok((next, prepared)),
+        _ => Err(None),
+    }
 }
 
 fn other_seat(
@@ -492,7 +552,10 @@ fn other_seat(
         return Retry::Never;
     }
     let tool = options.tool;
-    let turn = private_seat::turn_to_choose(tool, deps, deadline);
+    let Ok(turn) = private_seat::turn_to_choose(tool, deps, deadline) else {
+        let word = crate::words::delegate::choice_no_turn();
+        return Retry::Refused(word.to_string());
+    };
     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
     let model = private_seat::spent_model(options, deps);
     let all = pool.accounts(tool, deadline);
@@ -516,6 +579,7 @@ fn other_seat(
         };
         refusal(options, deps, &on_active).is_none()
     });
+    let waits = deps.new_choice && rows.iter().any(|row| row.may_have_room(tool, model, now));
     let free: Vec<PoolAccount> = rows
         .into_iter()
         .filter(|row| private_seat::open(tool, row, (model, room), now, deps))
@@ -531,7 +595,10 @@ fn other_seat(
         }
     };
     let Some(row) = best.and_then(|id| free.into_iter().find(|row| row.id == id)) else {
-        return Retry::Never;
+        return match waits {
+            true => Retry::Refused(private_seat::no_room(deps, now)),
+            false => Retry::Never,
+        };
     };
     if !clean {
         return Retry::Unclean;
@@ -657,3 +724,7 @@ mod move_tests;
 #[cfg(test)]
 #[path = "command_again_tests.rs"]
 mod again_tests;
+
+#[cfg(test)]
+#[path = "command_turn_tests.rs"]
+mod turn_tests;

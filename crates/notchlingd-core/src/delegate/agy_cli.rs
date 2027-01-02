@@ -5,7 +5,7 @@ use notchling_engine::bridge::net::crypto::{hex, random_bytes};
 use notchling_engine::delegate::agy_trust::Files;
 use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::options::Tool;
-use notchling_engine::delegate::outcome::Outcome;
+use notchling_engine::delegate::outcome::{Outcome, NO_TURN};
 use notchling_engine::delegate::role_models::NEW_CHOICE;
 use notchling_engine::delegate::watchdog::STALLED;
 use notchling_local_api::wire::ops::{DELEGATE_AGY_ACCOUNT, DELEGATE_AGY_DONE};
@@ -18,6 +18,7 @@ use std::time::Duration;
 
 pub(crate) const CALL: Duration = Duration::from_secs(30);
 const CLAIM_BUSY_WAIT: Duration = Duration::from_secs(10);
+const BUSY: &str = "busy";
 const EMPTY_SETTINGS: &str = "{}\n";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -112,22 +113,33 @@ impl Turn {
     pub(crate) fn hold<'a>(
         &self,
         mut call: impl FnMut(&str, Value) -> Result<Value, Failure> + 'a,
-        wait: impl Fn() -> Option<Arc<File>> + 'a,
+        wait: impl Fn() -> Result<Option<Arc<File>>, Failure> + 'a,
     ) -> impl FnMut(&str, Value) -> Result<Value, Failure> + 'a {
         let kept = self.clone();
+        let mut asking_again = None;
         move |op, args| {
             if op != DELEGATE_AGY_ACCOUNT || args["choice"] != NEW_CHOICE {
                 return call(op, args);
             }
             drop(kept.take());
-            let turn = wait();
+            let turn = match asking_again.take() {
+                Some(turn) => turn,
+                None => wait()?,
+            };
             let reply = call(op, args)?;
-            if reply.get("refused").is_none() {
-                *kept.0.lock().unwrap_or_else(|e| e.into_inner()) = turn;
+            match reply.get("refused") {
+                None => *kept.0.lock().unwrap_or_else(|e| e.into_inner()) = turn,
+                Some(refused) if refused["code"] == BUSY => asking_again = Some(turn),
+                Some(_) => {}
             }
             Ok(reply)
         }
     }
+}
+
+pub(crate) fn no_turn() -> Failure {
+    let word = notchling_locale::delegate::choice_no_turn();
+    Failure::new(contract::REFUSED, NO_TURN, word)
 }
 
 pub(crate) const LEASE_MARGIN: Duration = Duration::from_secs(300);
@@ -217,10 +229,12 @@ pub(crate) fn seat(
     lease: Duration,
 ) -> Result<Seat, Failure> {
     let asked = (account, job.model.as_deref(), job.rule.as_ref());
-    let deadline = std::time::Instant::now() + lease.min(CLAIM_BUSY_WAIT);
+    let allowed = || std::time::Instant::now() + lease.min(CLAIM_BUSY_WAIT);
+    let mut until = job.rule.is_none().then(allowed);
     let reply = loop {
         let reply = call(DELEGATE_AGY_ACCOUNT, ask_args(asked, skip, lease))?;
-        if reply["refused"]["code"] != "busy" || std::time::Instant::now() >= deadline {
+        let deadline = *until.get_or_insert_with(allowed);
+        if reply["refused"]["code"] != BUSY || std::time::Instant::now() >= deadline {
             break reply;
         }
         std::thread::park_timeout(
@@ -648,17 +662,18 @@ pub(crate) fn follow_seat(
             );
             return code;
         }
-        let next = if stop {
-            None
-        } else {
-            seat(call, ("auto", job), &tried, left).ok()
-        };
-        let Some(next) = next else {
-            if !hit {
-                return code;
+        let next = (!stop).then(|| seat(call, ("auto", job), &tried, left));
+        let next = match next {
+            Some(Ok(next)) => next,
+            refused => {
+                if hit {
+                    let _ = writeln!(note, "{}", notchling_locale::delegate::agy_limit_hit(&from));
+                }
+                if let (Some(Err(why)), true) = (refused, job.rule.is_some()) {
+                    let _ = writeln!(note, "{}", why.message);
+                }
+                return if hit { contract::BUSY } else { code };
             }
-            let _ = writeln!(note, "{}", notchling_locale::delegate::agy_limit_hit(&from));
-            return contract::BUSY;
         };
         let to = next.email();
         let said = match quiet {

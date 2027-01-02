@@ -1,6 +1,7 @@
 use crate::bots_build_ports::{
     BuildFailure, BuildItem, ModelPick, StepReview, StepReviewRequest, StepReviewResult,
 };
+use crate::bots_first_asks::{on_job, OnJob};
 use crate::bots_ports::Clock;
 use crate::bots_recipe::CancelToken;
 use crate::bots_review::{MAX_WALLS, QUOTA_KIND, REVIEW_DAILY_CAP};
@@ -65,6 +66,10 @@ pub fn checks_summary(checks: &[ProofCheck]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+pub(crate) fn on_item(project: &str, item: &str) -> OnJob {
+    on_job(format!("item {project} {item}"))
 }
 
 enum Failed {
@@ -310,6 +315,7 @@ impl StepReview for StepReviewer {
         request: StepReviewRequest,
         cancel: &CancelToken,
     ) -> Result<StepReviewResult, BuildFailure> {
+        let _job = on_item(&request.item.project, &request.item.item);
         let picks = self.candidates(&request.writer);
         if picks.is_empty() {
             return Err(fail("no_pick"));

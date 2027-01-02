@@ -131,10 +131,35 @@ pub(super) fn spent_model<'a>(options: &'a Options, deps: &Deps) -> &'a str {
     }
 }
 
-pub(super) fn turn_to_choose(tool: Tool, deps: &Deps, deadline: Instant) -> Option<File> {
-    let checked = deps.new_choice && deps.pool.is_some();
-    let source = deps.quota.as_ref().filter(|_| checked)?;
-    turn_at(&source.dir, tool, &deps.stop, deadline)
+pub(super) struct NoTurn;
+
+pub(super) fn by_the_new_choice(deps: &Deps) -> bool {
+    deps.new_choice && deps.pool.is_some()
+}
+
+pub(super) fn turn_to_choose(
+    tool: Tool,
+    deps: &Deps,
+    deadline: Instant,
+) -> Result<Option<File>, NoTurn> {
+    let Some(source) = deps.quota.as_ref().filter(|_| by_the_new_choice(deps)) else {
+        return Ok(None);
+    };
+    match turn_at(&source.dir, tool, &deps.stop, deadline) {
+        None if !deps.stop.load(Ordering::SeqCst) => Err(NoTurn),
+        turn => Ok(turn),
+    }
+}
+
+pub(super) fn no_room(deps: &Deps, now: f64) -> String {
+    let none = words::pool_none_has_room();
+    match deps.asked.since(now) {
+        Some(since) => {
+            let again = words::choice_waiting_since(&format!("{since:.0}"));
+            format!("{none}; {again}")
+        }
+        None => none.to_string(),
+    }
 }
 
 pub(super) fn turn_at(
@@ -151,10 +176,8 @@ fn claim<'a>(options: &Options, deps: &'a Deps, deadline: Instant) -> Option<Cla
     let others = target::TOOLS.iter().map(|target| target.tool());
     Some(Claim {
         catalog_file: deps.catalog_file.as_deref()?,
-        role: deps.asked.role.as_deref(),
+        asked: deps.asked.clone(),
         write: options.write,
-        urgent: deps.asked.urgent,
-        waiting_since: deps.asked.waiting_since,
         chat: deps.caller_tool,
         others: others
             .filter(|tool| *tool != options.tool)
@@ -209,7 +232,9 @@ pub(super) fn chosen_again(
     (now, deadline): (f64, Instant),
 ) -> Option<String> {
     let claim = claim(options, deps, deadline)?;
-    let counted_on = deps.recorder.as_ref().and_then(|r| r.kept().account);
+    let kept = deps.recorder.as_ref().map(|recorder| recorder.kept());
+    let own = kept.filter(|kept| kept.tool == options.tool.raw());
+    let counted_on = own.and_then(|kept| kept.account);
     let mut rows = rows.to_vec();
     for row in &mut rows {
         if counted_on.as_ref() == Some(&row.id) {
@@ -240,17 +265,8 @@ pub(super) fn refused_by_the_new_choice(
     let rows = pool.accounts(options.tool, deadline);
     rows.iter().find(|row| row.id == own)?;
     let claim = claim(options, deps, deadline)?;
-    if has_room(options, &claim, (&own, &rows), now) {
-        return None;
-    }
-    let none = words::pool_none_has_room();
-    Some(match claim.since(now) {
-        Some(since) => {
-            let again = words::choice_waiting_since(&format!("{since:.0}"));
-            format!("{none}; {again}")
-        }
-        None => none.to_string(),
-    })
+    let refused = !has_room(options, &claim, (&own, &rows), now);
+    refused.then(|| no_room(deps, now))
 }
 
 pub(super) fn skipped(

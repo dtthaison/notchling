@@ -709,6 +709,19 @@ impl Recorder {
         self.save(|r| (r.account, r.account_label) = (None, None));
     }
 
+    pub(super) fn moves_to(&self, next: &super::options::Options) {
+        self.save(|r| {
+            r.tool = next.tool.raw().to_string();
+            r.earlier.unknown |= r.write && r.model.is_none();
+            match &next.model {
+                Some(model) => r.set_model(model),
+                None => r.model = None,
+            }
+            r.effort.clone_from(&next.effort);
+            (r.session, r.account, r.account_label) = (None, None, None);
+        });
+    }
+
     pub fn stamp(&self, found: GitHead) {
         self.save(|r| {
             if let Some(old) = r.branch.take().filter(|b| found.branch.as_ref() != Some(b)) {

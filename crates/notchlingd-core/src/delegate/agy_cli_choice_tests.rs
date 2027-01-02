@@ -91,7 +91,7 @@ fn a_login_is_asked_for_in_turn_and_the_turn_is_kept_for_the_start() {
     let free = || try_gate(&quota.join("choosing"), Tool::Agy, true).is_ok();
     let stop = AtomicBool::new(false);
     let until = Instant::now() + Duration::from_secs(30);
-    let wait = || turn_at(&quota, Tool::Agy, &stop, until);
+    let wait = || Ok(turn_at(&quota, Tool::Agy, &stop, until));
     let reply = std::cell::RefCell::new(active());
     let during = std::cell::Cell::new(true);
     let answer = |_: &str, _: Value| -> Result<Value, Failure> {
@@ -117,6 +117,111 @@ fn a_login_is_asked_for_in_turn_and_the_turn_is_kept_for_the_start() {
     *reply.borrow_mut() = active();
     call(DELEGATE_AGY_ACCOUNT, json!({"account": "auto"})).unwrap();
     assert!(during.get(), "as before with the choice off");
+}
+
+#[test]
+fn a_job_that_never_gets_its_turn_is_refused_without_asking() {
+    let root = TempDir::new("agy-no-turn");
+    let asked = std::cell::Cell::new(0);
+    let answer = |_: &str, _: Value| -> Result<Value, Failure> {
+        asked.set(asked.get() + 1);
+        Ok(active())
+    };
+    let mut call = Turn::default().hold(answer, || Err(no_turn()));
+    let refused = |new_choice: bool, call: &mut Call<'_>| {
+        let job = job(&root, "auto", new_choice);
+        seat(call, ("auto", &job), &[], job.timeout).err()
+    };
+    let failure = refused(true, &mut call).expect("a refusal");
+    assert_eq!(failure.exit, contract::REFUSED);
+    assert_eq!(failure.reason, NO_TURN);
+    let word = notchling_locale::delegate::choice_no_turn();
+    assert_eq!(failure.message, word);
+    assert_eq!(asked.get(), 0);
+    assert_eq!(refused(false, &mut call), None, "as before");
+    assert_eq!(asked.get(), 1);
+}
+
+#[test]
+fn a_job_that_queued_for_its_turn_still_has_the_whole_time_for_a_busy_answer() {
+    let root = TempDir::new("agy-busy");
+    let lease = Duration::from_millis(60);
+    let busy = json!({"refused": {"code": "busy", "message": "busy"}});
+    let asked = |new_choice: bool| {
+        let (job, queued, turns) = (
+            job(&root, "auto", new_choice),
+            std::cell::Cell::new(false),
+            std::cell::Cell::new(0),
+        );
+        let began = Instant::now();
+        let queue = || {
+            while !queued.get() && began.elapsed() <= lease {
+                std::thread::park_timeout(lease);
+            }
+            queued.set(true);
+        };
+        let replies = std::cell::RefCell::new(vec![active(), busy.clone()]);
+        let answer = |_: &str, _: Value| -> Result<Value, Failure> {
+            if !new_choice {
+                queue();
+            }
+            Ok(replies.borrow_mut().pop().unwrap_or_else(active))
+        };
+        let wait = || {
+            turns.set(turns.get() + 1);
+            queue();
+            Ok(None)
+        };
+        let mut call = Turn::default().hold(answer, wait);
+        let got = seat(&mut call, ("auto", &job), &[], lease);
+        (got.is_ok(), turns.get())
+    };
+    assert_eq!(asked(true), (true, 1), "and it queues once");
+    assert_eq!(asked(false), (false, 0), "as before");
+}
+
+#[test]
+fn a_job_that_finds_no_second_login_says_why() {
+    let root = TempDir::new("agy-why");
+    let home = root.path("home");
+    let places = Places {
+        real_home: &home,
+        agy_dir: &home,
+        cargo_home: None,
+    };
+    let why = format!("no account has room; add --waiting-since {SINCE}");
+    let stalled = || {
+        let mut outcome = Outcome::new(Tool::Agy);
+        outcome.code = Some(STALLED.into());
+        outcome.quiet_secs = Some(600);
+        outcome
+    };
+    let said = |new_choice: bool, last: Outcome| {
+        let job = job(&root, "auto", new_choice);
+        let mut call = |_: &str, _: Value| -> Result<Value, Failure> {
+            Ok(json!({"refused": {"code": "limit_reached", "message": why}}))
+        };
+        let first = Seat::Active {
+            id: None,
+            email: "first@example.com".into(),
+        };
+        let runner = Runner {
+            last: &|| Some(last.clone()),
+            run: &mut |_: &Seat, _: Duration, _: bool| unreachable!("no login"),
+            left: &|| Duration::from_secs(60),
+        };
+        let mut note = Vec::new();
+        let code = follow_seat(&mut call, &job, (first, 1), &places, runner, &mut note);
+        (code, String::from_utf8(note).unwrap())
+    };
+    let (code, note) = said(true, stalled());
+    assert_eq!(code, 1);
+    assert!(note.contains(&why), "{note}");
+    let (code, note) = said(true, limited());
+    assert_eq!(code, contract::BUSY);
+    assert!(note.contains(&why), "{note}");
+    assert_eq!(said(false, stalled()), (1, String::new()), "as before");
+    assert!(!said(false, limited()).1.contains(&why), "as before");
 }
 
 #[test]

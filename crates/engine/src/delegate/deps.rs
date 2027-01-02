@@ -127,6 +127,7 @@ pub struct Deps {
     pub caller_tool: Option<super::options::Tool>,
     pub asked: super::role_models::Asked,
     pub turn: Option<Arc<std::fs::File>>,
+    pub until: Option<std::time::Instant>,
 }
 
 impl Deps {

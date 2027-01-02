@@ -284,6 +284,7 @@ pub struct Found {
     pub notes: Vec<String>,
     pub error: Option<String>,
     pub endpoint: Option<String>,
+    pub waits: bool,
     room: room::Room,
     explained: Option<chosen::Explained>,
 }

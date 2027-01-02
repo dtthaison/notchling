@@ -159,17 +159,6 @@ fn pick_by(
     Err(reply)
 }
 
-fn of_this_login(error: RefreshError) -> bool {
-    !matches!(
-        error,
-        RefreshError::NoAgy
-            | RefreshError::AgyTooOld
-            | RefreshError::NotIsolated
-            | RefreshError::UnsupportedOs
-            | RefreshError::Cancelled
-    )
-}
-
 pub(crate) fn pick(
     rows: &[(String, PoolAccount)],
     busy: &[String],
@@ -296,7 +285,7 @@ pub(crate) fn account_by(
             Err(error) => error,
         };
         let refusal = store_refusal(error);
-        if rule.is_none() || named(wanted).is_some() || !of_this_login(error) {
+        if rule.is_none() || named(wanted).is_some() || !error.of_one_login() {
             return Ok(refusal);
         }
         first.get_or_insert(refusal);

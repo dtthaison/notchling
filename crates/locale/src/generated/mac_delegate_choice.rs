@@ -215,6 +215,12 @@ pub mod words {
             CHOICE_BUSY_ASK.get()
         }
 
+        pub const CHOICE_NO_TURN: Text = Text(0xd3c6c34e);
+
+        pub fn choice_no_turn() -> &'static str {
+            CHOICE_NO_TURN.get()
+        }
+
         pub fn choice_waiting_since_wrong(given: &str) -> String {
             crate::format(Text(0x182db517), &[Arg::Str(given)])
         }
@@ -295,6 +301,7 @@ pub(super) const MODULE: Module = Module {
         ("delegate-choice-login-no-room", Body::Parts(&[Part::Str(0), Part::Lit(" has no room for this job now.")])),
         ("delegate-choice-bot-no-room-ask", Body::Plain("Run the job again later.")),
         ("delegate-choice-busy-ask", Body::Plain("Run the job again when a running job ends.")),
+        ("delegate-choice-no-turn", Body::Plain("other jobs were still choosing an account when this job's time ran out, so it didn't start; run it again")),
         ("delegate-choice-waiting-since-wrong", Body::Parts(&[Part::Lit("--waiting-since takes the number a refusal named, not \""), Part::Str(0), Part::Lit("\"")])),
         ("delegate-choice-wait-job", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now; try again when a running job ends")])),
         ("delegate-choice-no-second", Body::Parts(&[Part::Lit("no second model for "), Part::Str(0), Part::Lit(" has room")])),

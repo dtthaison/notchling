@@ -11,7 +11,7 @@ use notchling_engine::delegate::options::{Tool, DEFAULT_TIMEOUT_SECS, MAX_CLAUDE
 use notchling_engine::delegate::pool::{Asker, Caps, PoolAccount};
 use notchling_engine::delegate::quota;
 use notchling_engine::delegate::quota_switch::{Progress, Report};
-use notchling_engine::delegate::role_models::{self, Claim, NEW_CHOICE};
+use notchling_engine::delegate::role_models::{self, Asked, Claim, NEW_CHOICE};
 use notchling_engine::delegate::switches;
 use notchling_engine::limits::delegate_quota::DelegateQuota;
 use notchling_engine::limits::logic::Candidate;
@@ -771,10 +771,12 @@ pub(crate) fn claim_of<'a>(
     let text = |key: &str| args.get(key).and_then(Value::as_str);
     Claim {
         catalog_file,
-        role: text("role"),
+        asked: Asked {
+            role: text("role").map(String::from),
+            urgent: says("urgent"),
+            waiting_since: args.get("waiting_since").and_then(Value::as_f64),
+        },
         write: says("write"),
-        urgent: says("urgent"),
-        waiting_since: args.get("waiting_since").and_then(Value::as_f64),
         chat: text("chat").and_then(Tool::from_name),
         others,
     }

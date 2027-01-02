@@ -1,4 +1,5 @@
 use super::head::HeadVerdict;
+use super::room::on_bug;
 use super::stranger::Approval;
 use super::{key, lock, revision, Class, Hold, Outcome, Place, Refusal, Target, Verifier};
 use super::{GITHUB_FAILED, NO_PICK, TRIES};
@@ -43,6 +44,7 @@ impl Verifier {
     }
 
     fn take_turn(&self, target: &Target, queued: &Issue, why: Why) -> HeadVerdict {
+        let _job = on_bug(target, queued.number);
         let grant = match &why {
             Why::Approved(grant) => Some(grant),
             _ => None,

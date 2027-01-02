@@ -1,3 +1,5 @@
+use crate::bots_first_asks::on_job;
+use crate::bots_tool_free::never_started;
 use crate::checks_mistakes::{ledger_key, print_of};
 use crate::checks_mistakes_build::{Pick, Picker, TOOLS};
 use crate::checks_ops::{project_path, ChecksOps};
@@ -178,6 +180,9 @@ impl Classifier for DelegateClassifier {
         let mut args = delegate_args(&pick, &self.folder, &file);
         args.extend(self.picker.first_ask(ROLE));
         let (code, out, _) = self.runner.run(&args);
+        if !never_started(out.as_bytes()) {
+            self.picker.started();
+        }
         let _ = std::fs::remove_file(&file);
         let answer = Answer::parse(&out).ok_or_else(|| NO_ANSWER.to_string())?;
         if code != 0 || !answer.ok {
@@ -396,6 +401,7 @@ impl ChecksOps {
                 chats: &chats,
                 now_ms: (self.clock)(),
             };
+            let _job = on_job(format!("corrections {project}"));
             let scanned = scan.project(&project, &ledger_key(&project));
             if store.get(&project).on {
                 for row in &scanned.raised {

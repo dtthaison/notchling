@@ -1,4 +1,4 @@
-use crate::bots_first_asks::FirstAsks;
+use crate::bots_first_asks::{FirstAsks, Said};
 use crate::bots_ports::LimitsGate;
 use crate::bots_recipe::CancelToken;
 use crate::bots_review_ports::ReviewError;
@@ -6,7 +6,7 @@ use crate::bots_review_real::{confine, reply_text, MakeDeps, Pick, RunDir, PICK_
 use crate::bots_tool_free::{self as tool_free, Kept, WRITER_ROLES};
 use crate::bots_verify::{ReproError, ReproRequest};
 use crate::bots_verify_repro::{ReproRun, ReproTrees, ReproWriter, TestRun};
-use crate::delegate_claude_seat::ClaudeCall;
+use crate::delegate_claude_seat::{ClaudeCall, Unseated};
 use notchling_engine::delegate::command::{self, Context};
 use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::real::{self, Folders};
@@ -620,6 +620,8 @@ impl ReproRun for GitRun {
     }
 }
 
+const ROLE: &str = WRITER_ROLES[0];
+
 pub struct DelegateWriter {
     folders: Folders,
     make: MakeDeps,
@@ -665,13 +667,14 @@ impl DelegateWriter {
         self.folders.catalog_file.with_file_name("settings.json")
     }
 
-    fn picks(&self) -> Vec<Pick> {
+    fn picks(&self) -> Said {
         tool_free::drop_on_new_settings(&self.picks, &self.picked_under, &self.settings_file());
-        self.picks.get(PICK_TTL, || {
+        let find = || {
             let deps = writer_deps((self.make)(Arc::new(AtomicBool::new(false))));
             let ask = |deps: &Deps| tool_free::every_tool(&WRITER_ROLES, deps, keeps_tools_off);
-            self.asks.asking(WRITER_ROLES[0], &deps, ask, Vec::is_empty)
-        })
+            self.asks.asking(ROLE, &deps, ask)
+        };
+        self.picks.get(PICK_TTL, || self.asks.key(ROLE), find)
     }
 }
 
@@ -842,13 +845,15 @@ pub fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproErro
 
 impl ReproWriter for DelegateWriter {
     fn enforced(&self) -> bool {
-        !self.picks().is_empty()
+        self.picks().can_start_later()
     }
 
     fn held(&self) -> Option<String> {
-        let picks = self.picks();
+        let said = self.picks();
+        let picks = said.plain();
         if picks.is_empty() {
-            return None;
+            let none = t::delegate::pool_none_has_room();
+            return said.waits.then(|| none.to_string());
         }
         let cant = tool_free::CantDo {
             confine: t::bots::verify_held_cant_confine(),
@@ -867,7 +872,7 @@ impl ReproWriter for DelegateWriter {
         budget: Duration,
         cancel: &CancelToken,
     ) -> Result<(), ReproError> {
-        let picks = self.picks();
+        let picks = self.picks().picks;
         if picks.is_empty() {
             return Err(ReproError::Unavailable);
         }
@@ -880,7 +885,8 @@ impl ReproWriter for DelegateWriter {
             .map_err(|_| ReproError::Failed)?;
         let started = std::time::Instant::now();
         let (mut refused, mut hit, mut ran) = (false, false, false);
-        for pick in &picks {
+        for decided in &picks {
+            let pick = &decided.pick;
             if tool_free::start_check(self.limits.as_ref(), pick).is_err() {
                 refused = true;
                 continue;
@@ -891,11 +897,15 @@ impl ReproWriter for DelegateWriter {
             }
             let stop = Arc::new(AtomicBool::new(false));
             let mut deps = writer_deps((self.make)(stop.clone()));
-            let named = (pick.0.as_str(), pick.1.as_str(), None);
-            let Ok(_seat) = tool_free::seat(self.claude.as_ref(), named, &mut deps, left) else {
-                continue;
+            let _seat = match tool_free::seat(self.claude.as_ref(), decided, &mut deps, left) {
+                Ok(seat) => seat,
+                Err(full) => {
+                    refused |= deps.new_choice && matches!(full, Unseated::Limit { .. });
+                    continue;
+                }
             };
-            let args = writer_args(pick, &empty, &prompt, left);
+            let mut args = writer_args(pick, &empty, &prompt, left);
+            args.extend(decided.asked.flags());
             let ctx = Context {
                 cwd: &empty,
                 home: Some(&self.folders.home),
@@ -923,8 +933,16 @@ impl ReproWriter for DelegateWriter {
                 done.store(true, Ordering::SeqCst);
                 code
             });
+            let no_turn = decided.asked.role.is_some() && tool_free::never_started(&out);
+            if !no_turn {
+                self.asks.starts();
+            }
             if cancel.is_cancelled() {
                 return Err(ReproError::Cancelled);
+            }
+            if no_turn {
+                refused = true;
+                continue;
             }
             if over.load(Ordering::SeqCst) {
                 return Err(ReproError::Failed);

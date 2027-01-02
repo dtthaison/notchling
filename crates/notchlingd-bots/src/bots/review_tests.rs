@@ -1,4 +1,5 @@
 use crate::bots_digest::{digest_id, digest_item, Digest, DigestSink, ReviewDigest, Summary};
+use crate::bots_first_asks::FirstAsks;
 use crate::bots_ports::{Clock, FakeClock};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_review::{wanted, ReviewHeads, REVIEW_DAILY_CAP};
@@ -16,7 +17,7 @@ use notchling_work::github::{
     Error, FakeGitHub, GitHub, PollState, Pull, Repo, GH_NOT_FOUND, GH_SIGNED_OUT,
 };
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 const SHA_A: &str = "1111111111111111111111111111111111111111";
@@ -733,6 +734,54 @@ fn without_a_model_pick_nothing_is_spent_and_one_notice_a_day_is_raised() {
     assert_eq!(notices.seen().len(), 2);
     reviewer.set_ready(true);
     assert_eq!(rig.tick(&recipe, "r4"), RecipeOutcome::Issues);
+}
+
+struct FullNow {
+    inner: FakeReviewer,
+    asks: FirstAsks,
+    waited: Mutex<Vec<bool>>,
+    room: AtomicBool,
+}
+
+impl Reviewer for FullNow {
+    fn has_room(&self) -> bool {
+        let waited = self.asks.of("review", 1.0).is_some();
+        self.waited.lock().unwrap().push(waited);
+        self.asks.waits("review", 1.0);
+        self.room.load(Ordering::SeqCst)
+    }
+
+    fn review(
+        &self,
+        request: &ReviewRequest,
+        cancel: &CancelToken,
+    ) -> Result<Reviewed, ReviewError> {
+        self.inner.review(request, cancel)
+    }
+}
+
+#[test]
+fn each_pull_request_waits_for_room_by_itself_and_costs_nothing_meanwhile() {
+    let rig = Rig::new();
+    rig.list(&[spec(7, SHA_A), spec(8, SHA_A)], Some("W/\"e1\""));
+    for number in [7, 8] {
+        rig.diff(number, DIFF);
+    }
+    let reviewer = Arc::new(FullNow {
+        inner: FakeReviewer::new(vec![reviewed(&[Severity::High])]),
+        asks: FirstAsks::default(),
+        waited: Mutex::default(),
+        room: AtomicBool::new(false),
+    });
+    let recipe = rig.recipe(reviewer.clone());
+    rig.tick(&recipe, "r1");
+    rig.tick(&recipe, "r2");
+    assert!(reviewer.inner.calls().is_empty());
+    assert_eq!(rig.diff_requests(), 0);
+    let waited = reviewer.waited.lock().unwrap().clone();
+    assert_eq!(waited, [false, false, true, true]);
+    reviewer.room.store(true, Ordering::SeqCst);
+    assert_eq!(rig.tick(&recipe, "r3"), RecipeOutcome::Issues);
 }
 
 #[test]

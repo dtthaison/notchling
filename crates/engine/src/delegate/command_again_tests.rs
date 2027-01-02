@@ -63,7 +63,7 @@ fn again_on(rig: &Rig, tool: Tool, avoid: &[&str]) -> Option<(String, bool)> {
     let deadline = Instant::now() + Duration::from_secs(30);
     match other_seat(&options, &rig.deps, &avoid, deadline, true) {
         Retry::Seat(next) => Some((next.account_id()?, next.choice.private)),
-        Retry::Unclean | Retry::Never => None,
+        Retry::Unclean | Retry::Refused(_) | Retry::Never => None,
     }
 }
 

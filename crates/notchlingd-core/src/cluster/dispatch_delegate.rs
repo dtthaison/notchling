@@ -17,6 +17,7 @@ use notchling_engine::delegate::outcome::{render, to_json, Outcome, NO_ACCOUNT, 
 use notchling_engine::delegate::real;
 use notchling_engine::delegate::record::{self, Delegation, Recorder};
 use notchling_engine::delegate::record_cache;
+use notchling_engine::delegate::role_models::Asked;
 use notchling_engine::delegate::target::claims_account;
 use notchling_local_api::{ops, ApiError, Client, ClientError, ClientKind};
 use serde_json::{json, Value};
@@ -215,10 +216,15 @@ impl RealDelegate {
             return self.run_once(args, deps);
         };
         let started_at = Instant::now();
+        let told = match deps.new_choice {
+            true => Asked::of(&job),
+            false => Asked::default(),
+        };
         let ask = Ask {
             model: job.options.model.as_deref(),
             bot: false,
-            role: None,
+            write: job.options.write,
+            told: &told,
         };
         let seat = match claim(call, &mut deps, job.options.timeout, ask) {
             Ok(seat) => seat,
@@ -230,7 +236,8 @@ impl RealDelegate {
             real: self,
             call,
             base: to_args(&job),
-            model: job.options.model.clone(),
+            job: &job,
+            told: &told,
             stop,
             seat: Some(seat),
             next: None,
@@ -253,7 +260,8 @@ struct JobSeats<'a> {
     real: &'a RealDelegate,
     call: &'a ClaudeCall,
     base: Vec<String>,
-    model: Option<String>,
+    job: &'a Parsed,
+    told: &'a Asked,
     stop: Arc<AtomicBool>,
     seat: Option<Seat>,
     next: Option<(Seat, Deps)>,
@@ -277,9 +285,10 @@ impl Seats for JobSeats<'_> {
         let mut deps = (self.real.make)(self.stop.clone());
         deps.pool = None;
         let ask = Ask {
-            model: self.model.as_deref(),
+            model: self.job.options.model.as_deref(),
             bot: false,
-            role: None,
+            write: self.job.options.write,
+            told: self.told,
         };
         let seat = claim(self.call, &mut deps, left, ask).map_err(|refused| match refused {
             Unseated::Limit { .. } => NoSeat::Full(refused),

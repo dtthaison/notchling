@@ -1,5 +1,8 @@
 use crate::acting_ops_tests::FakeRoom;
+use crate::bots_first_asks::on_job;
+use crate::bots_first_asks::tests::Waiting;
 use crate::checks_mistakes::card_id;
+use crate::checks_mistakes_build::{build_of, Picker};
 use crate::checks_ops::ChecksOps;
 use crate::inbox_ops::InboxOps;
 use crate::op_group::OpGroup;
@@ -221,14 +224,21 @@ impl crate::checks_mistakes_build::Picker for FakePool {
 }
 
 fn builders(r: &Rig, code: i32) -> (Arc<FakeDelegate>, Arc<FakeWorktrees>) {
+    builders_of(r, code, Arc::new(FakePool))
+}
+
+fn builders_of(
+    r: &Rig,
+    code: i32,
+    pool: Arc<dyn Picker>,
+) -> (Arc<FakeDelegate>, Arc<FakeWorktrees>) {
     let delegate = Arc::new(FakeDelegate {
         seen: std::sync::Mutex::new(Vec::new()),
         code,
     });
     std::fs::create_dir_all(r.dir.join("project").join(".git")).unwrap();
     let trees = Arc::new(FakeWorktrees::default());
-    r.checks
-        .link_builder(delegate.clone(), trees.clone(), Arc::new(FakePool));
+    r.checks.link_builder(delegate.clone(), trees.clone(), pool);
     (delegate, trees)
 }
 
@@ -289,6 +299,32 @@ fn write_it_on_the_card_starts_a_builder_in_a_new_worktree() {
     assert_eq!(builder["tool"], "agy");
     assert_eq!(builder["model"], "gemini-4-carbon");
     assert_eq!(builder["head"], HEAD);
+}
+
+#[test]
+fn a_builders_wait_ends_when_its_run_starts_and_not_when_it_is_refused() {
+    let r = rig("builder-waits");
+    let pool = Arc::new(Waiting::default());
+    builders_of(&r, 0, pool.clone());
+    for job in ["a", "b", "a"] {
+        r.record(job);
+    }
+    let rule = "clippy:needless_borrow";
+    let id = card_id(&r.project(), rule);
+    r.inbox.decide(&id, ActionId::Choice1, "mac").unwrap();
+    wait(&r);
+    assert_eq!(*pool.told.lock().unwrap(), [true]);
+    let job = build_of(&r.project(), rule);
+    assert!(!pool.still(&job, "code"));
+    let launcher = r.checks.mistakes.launcher.clone().unwrap();
+    let on_it = on_job(&job);
+    pool.asks.waits("code", 1.0);
+    drop(on_it);
+    let refused = json!({"tool": "codex", "ok": false, "code": "no_room", "error": "no"});
+    launcher.ends_the_wait(job.clone())(&refused.to_string());
+    assert!(pool.still(&job, "code"));
+    launcher.ends_the_wait(job.clone())("");
+    assert!(!pool.still(&job, "code"));
 }
 
 #[test]

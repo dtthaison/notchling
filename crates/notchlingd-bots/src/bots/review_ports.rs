@@ -53,6 +53,10 @@ pub trait Reviewer: Send + Sync {
         true
     }
 
+    fn has_room(&self) -> bool {
+        true
+    }
+
     fn take_note(&self) -> Option<String> {
         None
     }

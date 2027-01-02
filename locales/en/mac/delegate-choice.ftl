@@ -120,6 +120,9 @@ delegate-choice-bot-no-room-ask = Run the job again later.
 # Said with the refusal, to an agent whose delegated Claude job was refused because every account with room already runs as many jobs as it takes.
 delegate-choice-busy-ask = Run the job again when a running job ends.
 
+# Said when a job was refused because other jobs were choosing an account all the time it was allowed to wait. Nothing was started.
+delegate-choice-no-turn = other jobs were still choosing an account when this job's time ran out, so it didn't start; run it again
+
 # Said when the value of --waiting-since isn't a time. --waiting-since is typed as it is; { $given } is what was typed.
 delegate-choice-waiting-since-wrong = --waiting-since takes the number a refusal named, not "{ $given }"
 
