@@ -178,16 +178,21 @@ fn a_linter_limit_as_an_error_with_no_file_over_it_is_there() {
         "file_length:\n  warning: 400\n  error: 500\n",
     );
     let lint = runs("swiftlint --strict");
-    assert_eq!(state(swift, &small, &lint), ItemState::Present);
+    let swift_state = |config: (&str, &str)| {
+        let source = ("Sources/A.swift", small.as_str());
+        found(SIZE, &[config, source, (CI, &lint)])
+    };
+    assert_eq!(swift_state(swift), ItemState::Present);
     let warns = (".swiftlint.yml", "file_length: 500\n");
-    assert_eq!(state(warns, &small, &lint), ItemState::Partial);
+    assert_eq!(swift_state(warns), ItemState::Partial);
     let pylint = (
         "pyproject.toml",
         "[tool.pylint.format]\nmax-module-lines = 500\n",
     );
     let lint = runs("pylint src");
-    assert_eq!(state(pylint, &small, &lint), ItemState::Present);
-    assert_eq!(state(pylint, &big, &lint), ItemState::Partial);
+    let python_state = |source: &str| found(SIZE, &[pylint, ("src/a.py", source), (CI, &lint)]);
+    assert_eq!(python_state(&small), ItemState::Present);
+    assert_eq!(python_state(&big), ItemState::Partial);
 }
 
 #[test]

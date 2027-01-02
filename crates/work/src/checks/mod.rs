@@ -298,6 +298,10 @@ mod limits_review_tests;
 mod limits_reading_tests;
 
 #[cfg(test)]
+#[path = "limits_points_tests.rs"]
+mod limits_points_tests;
+
+#[cfg(test)]
 #[path = "checks_tests.rs"]
 mod checks_tests;
 

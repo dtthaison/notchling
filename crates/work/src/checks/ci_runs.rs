@@ -125,6 +125,20 @@ const SYSTEMS: &[System] = &[
 const GITLAB_DEFAULT: (&str, &str) = ("default:", "timeout:");
 const UPLOAD: &str = "pipeline upload";
 const MATRIX: &str = "matrix.";
+const ALIASED: &[&str] = &[
+    "steps:",
+    "run:",
+    "command:",
+    "commands:",
+    "script:",
+    "before_script:",
+    "after_script:",
+    "bash:",
+    "pwsh:",
+    "powershell:",
+];
+const MAX_UNALIASED: usize = 10_000;
+const MAX_ALIAS_DEPTH: usize = 4;
 
 pub(super) struct Run {
     pub sure: bool,
@@ -193,6 +207,99 @@ fn unanchored(value: &str) -> &str {
     };
     let after = anchored.split_once(char::is_whitespace);
     after.map_or("", |(_, value)| value.trim_start())
+}
+
+fn flow(value: &str) -> Vec<&str> {
+    let list = value.strip_prefix('[').and_then(|v| v.strip_suffix(']'));
+    list.map_or_else(
+        || vec![value],
+        |list| list.split(',').map(str::trim).collect(),
+    )
+}
+
+fn alias(item: &str) -> Option<&str> {
+    let name = item.strip_prefix('*')?;
+    (!name.is_empty() && !name.contains(char::is_whitespace)).then_some(name)
+}
+
+fn anchor<'a>(line: &Line<'a>, name: &str) -> Option<&'a str> {
+    let bare = line.bare();
+    let value = match bare.starts_with('&') {
+        true => bare,
+        false => bare.split_once(": ").map_or("", |(_, v)| v.trim_start()),
+    };
+    let rest = value.strip_prefix('&')?.strip_prefix(name)?;
+    (rest.is_empty() || rest.starts_with(char::is_whitespace)).then(|| rest.trim_start())
+}
+
+struct Unaliased<'a, 'b> {
+    all: &'b [Line<'a>],
+    out: Vec<Line<'a>>,
+    lost: Vec<Line<'a>>,
+    copies: usize,
+}
+
+impl<'a> Unaliased<'a, '_> {
+    fn put(&mut self, line: Line<'a>, depth: usize) {
+        let keyed = ALIASED.iter().find_map(|key| line.value(key));
+        let value = keyed.or_else(|| line.is_entry().then(|| line.bare()));
+        let value = value.unwrap_or_default();
+        let items = flow(value);
+        if !items.iter().any(|item| alias(item).is_some()) {
+            return self.out.push(line);
+        }
+        let head = line.text[..line.text.len() - value.len()].trim_end();
+        self.out.push(Line { text: head, ..line });
+        let indent = line.inside() + 2;
+        for text in items {
+            match alias(text) {
+                Some(name) => self.copy(line, name, indent, depth),
+                None => self.out.push(Line {
+                    indent,
+                    text,
+                    ..line
+                }),
+            }
+        }
+    }
+
+    fn copy(&mut self, from: Line<'a>, name: &str, indent: usize, depth: usize) {
+        self.copies += 1;
+        if depth >= MAX_ALIAS_DEPTH || self.out.len() + self.copies > MAX_UNALIASED {
+            return self.lost.push(from);
+        }
+        let all = self.all;
+        let mut above = all.iter().enumerate().rev();
+        let found = above.find_map(|(at, line)| {
+            let rest = anchor(line, name).filter(|_| line.at < from.at)?;
+            Some((at, *line, rest))
+        });
+        let Some((at, found, rest)) = found else {
+            return self.lost.push(from);
+        };
+        for text in flow(rest) {
+            if !text.is_empty() && !text.starts_with(['|', '>']) {
+                let line = Line {
+                    indent,
+                    text,
+                    ..found
+                };
+                self.put(line, depth + 1);
+            }
+        }
+        let body = match found.is_entry() && found.bare().starts_with('&') {
+            true => {
+                let below = all[at + 1..].iter();
+                let count = below.take_while(|l| l.indent > found.indent).count();
+                &all[at + 1..at + 1 + count]
+            }
+            false => children(all, at),
+        };
+        for line in body {
+            let indent = indent + line.indent.saturating_sub(found.inside());
+            self.put(Line { indent, ..*line }, depth + 1);
+        }
+    }
 }
 
 fn no_time(value: &str) -> bool {
@@ -555,7 +662,7 @@ fn commands_of<'a>(lines: &[Line<'a>], key: usize, name: &str) -> Vec<(Line<'a>,
         return vec![(line, inline.to_string())];
     }
     let bare = |line: &Line<'a>| Line {
-        text: line.bare(),
+        text: unanchored(line.bare()),
         ..*line
     };
     let inner: Vec<Line> = children(lines, key).iter().map(bare).collect();
@@ -643,7 +750,17 @@ pub(super) fn test_runs(scope: &Scope, files: &dyn Files) -> Runs {
             continue;
         }
         let whole = text.len() < MAX_READ;
-        let lines = lines(&text);
+        let all = lines(&text);
+        let mut read = Unaliased {
+            all: &all,
+            out: Vec::new(),
+            lost: Vec::new(),
+            copies: 0,
+        };
+        all.iter().for_each(|line| read.put(*line, 0));
+        let lines = read.out;
+        runs.all
+            .extend(read.lost.iter().map(|line| told(path, line)));
         let system = SYSTEMS.iter().find(|system| path.starts_with(system.files));
         let found = match system {
             Some(system) => system_runs(path, system, &lines),

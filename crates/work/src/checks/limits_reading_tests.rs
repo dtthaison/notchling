@@ -55,14 +55,14 @@ fn commands_under_an_anchor_are_read() {
         found(TIME, &[(".gitlab-ci.yml", &text)])
     };
     for script in [
-        " &run_tests\n    - npm test\n",
-        " &run_tests |\n    npm test\n",
-        " &run_tests npm test\n",
-        " &run_tests [npm test]\n",
+        " &t\n    - npm test\n",
+        " &t |\n    npm test\n",
+        " &t npm test\n",
+        " &t [npm test]\n",
     ] {
         assert_eq!(gitlab(script), ItemState::Present, "{script}");
     }
-    let free = "more:\n  script: &run_tests\n    - npm test\n";
+    let free = "more:\n  script: &t\n    - npm test\n";
     let limited = "test:\n  timeout: 5m\n  script:\n    - npm test\n";
     let both = format!("{limited}{free}");
     assert_eq!(
@@ -86,8 +86,8 @@ fn commands_under_an_anchor_are_read() {
 fn a_limit_written_over_other_lines_or_by_name_is_not_told() {
     let ci = runs("npm run lint");
     for rule in [
-        "  max-lines:\n    - error\n    - 500\n",
-        "  max-lines:\n  - 2\n  - max: 500\n",
+        "  max-lines:\n    - error\n    - *limit\n",
+        "  max-lines:\n  - 2\n  - max: *limit\n",
         "  max-lines: *limit\n",
     ] {
         let text = format!("rules:\n{rule}");
@@ -210,10 +210,10 @@ fn every_linter_that_runs_counts_not_only_the_first_config() {
         let ci = runs(command);
         found(SIZE, &[SWIFT, ESLINT, PYLINT, source, (CI, &ci)])
     };
-    for command in ["swiftlint", "npx eslint .", "pylint src"] {
-        assert_eq!(state(command), ItemState::Present, "{command}");
+    assert_eq!(state("swiftlint"), ItemState::Present);
+    for command in ["npx eslint .", "pylint src", "npm run build"] {
+        assert_eq!(state(command), ItemState::Partial, "{command}");
     }
-    assert_eq!(state("npm run build"), ItemState::Partial);
 }
 
 #[test]
@@ -276,9 +276,11 @@ fn the_evidence_points_at_the_rule_that_was_read() {
         ".swiftlint.yml",
         "disabled_rules:\n  - file_length_of_old\nfile_length:\n  error: 500\n",
     );
-    for (config, command) in [(eslint, "npx eslint ."), (swift, "swiftlint")] {
+    let script = (eslint, "src/a.ts", "npx eslint .");
+    let app = (swift, "Sources/A.swift", "swiftlint");
+    for (config, source, command) in [script, app] {
         let ci = runs(command);
-        let files = [config, ("src/a.ts", "x\n"), (CI, ci.as_str())];
+        let files = [config, (source, "x\n"), (CI, ci.as_str())];
         let at = &evidence(SIZE, &card(&files))[0];
         assert_eq!((at.file.as_str(), at.line), (config.0, Some(3)));
     }

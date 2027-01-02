@@ -2127,8 +2127,8 @@ settings-checks-lessons-changed = the lesson changed since the card was shown
 # What notchling checks lesson prints once the user allowed the card. $lesson is an id like rust.rustfmt.
 settings-checks-lessons-done-off = { $lesson } is off. No setup offers it in this project until the lesson changes.
 settings-checks-lessons-done-on = { $lesson } isn't off any more.
-# At the end of the line of a lesson Notchling can't tell about, in one of three cases: $file takes the answer from another file that Notchling doesn't read, $file is too large to count its lines, or $file is a linter's settings file that says its limit in a way Notchling can't read. $file is the file's path, like .gitlab-ci.yml.
-settings-checks-lessons-elsewhere = { $file } takes this from another place, or is too large or unclear to read.
+# At the end of the line of a lesson Notchling can't tell about. $file is the file the doubt comes from: it may take the answer from another file, be too large to count, say a limit in a way Notchling can't read, or be a linter's settings file that doesn't settle the answer for the project's files. $file is the file's path, like .gitlab-ci.yml.
+settings-checks-lessons-elsewhere = Notchling can't tell this for sure from { $file }.
 # At the end of the line of a lesson that isn't on, and under it in Settings > Checks: a builder finished its upgrade job earlier, the job was put aside, and the work is still on its branch. $branch is that git branch.
 settings-checks-lessons-kept = Its finished work is on the branch { $branch }.
 

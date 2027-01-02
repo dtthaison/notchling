@@ -181,10 +181,13 @@ impl ChecksOps {
         roots.extend(self.kept_projects().into_iter().map(PathBuf::from));
         roots.sort();
         roots.dedup();
-        for root in roots {
-            if root.is_dir() && self.usable(&root.display().to_string()).is_none() {
-                self.scan_path(&root);
-            }
+        let label = |root: &PathBuf| root.display().to_string();
+        let (older, unseen): (Vec<PathBuf>, Vec<PathBuf>) = roots
+            .into_iter()
+            .filter(|root| root.is_dir() && self.usable(&label(root)).is_none())
+            .partition(|root| self.kept_card(&label(root)).is_some());
+        for root in unseen.iter().chain(older.first()) {
+            self.scan_path(root);
         }
     }
 

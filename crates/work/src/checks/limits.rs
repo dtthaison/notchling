@@ -339,15 +339,37 @@ fn numbers(text: &str) -> impl Iterator<Item = usize> + '_ {
         .filter_map(|digits| digits.parse().ok())
 }
 
-fn eslint_limit(text: &str) -> Option<(usize, Option<usize>)> {
+fn block_list(text: &str) -> Option<String> {
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let mut lines = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .peekable();
+    let column = indent(lines.peek()?);
+    let of_it = |line: &&str| {
+        indent(line) > column || (indent(line) == column && line.trim_start().starts_with("- "))
+    };
+    let mut items = lines.take_while(of_it).map(|line| {
+        let item = line.trim();
+        item.strip_prefix("- ").unwrap_or(item).trim()
+    });
+    let first = items.next().filter(|item| !item.starts_with('*'))?;
+    let rest: String = items.map(|item| format!(", {item}")).collect();
+    Some(format!("[{first}{rest}"))
+}
+
+fn eslint_limit(text: &str) -> Option<(usize, Option<usize>, bool)> {
     let rule = "max-lines";
     text.match_indices(rule).find_map(|(at, _)| {
         let after = &text[at + rule.len()..];
         let value = after.trim_start_matches(['"', '\'']).trim_start();
-        let value = value.strip_prefix(':')?.trim_start();
-        if value.starts_with(VALUE_ELSEWHERE) {
-            return Some((at, None));
+        let under = value.strip_prefix(':')?;
+        let value = under.trim_start();
+        let block = value.starts_with("- ").then(|| block_list(under)).flatten();
+        if block.is_none() && value.starts_with(VALUE_ELSEWHERE) {
+            return Some((at, None, false));
         }
+        let value = block.as_deref().unwrap_or(value);
         let end = match value.starts_with('[') {
             true => value.find(']'),
             false => value.find([',', '\n', '}']),
@@ -358,8 +380,25 @@ fn eslint_limit(text: &str) -> Option<(usize, Option<usize>)> {
         if !by_word && found.next() != Some(2) {
             return None;
         }
-        Some((at, Some(found.next().unwrap_or(ESLINT_MAX))))
+        let second = value
+            .split_once(',')
+            .map_or("", |(_, second)| second.trim());
+        let options = second.starts_with('{') || second.contains(':');
+        let named = !second.is_empty() && (!options || second.contains("max"));
+        let limit = found.next().or((!named).then_some(ESLINT_MAX));
+        Some((at, limit, skips(value)))
     })
+}
+
+fn skips(value: &str) -> bool {
+    let on = |key: &&str| {
+        let mut after = value.split(*key).skip(1);
+        after.any(|rest| {
+            let set = rest.trim_start_matches(['"', '\'', ':', ' ']);
+            !set.starts_with("false")
+        })
+    };
+    ["skipBlankLines", "skipComments"].iter().any(on)
 }
 
 fn swiftlint_limit(text: &str) -> Option<(usize, usize)> {
@@ -384,7 +423,7 @@ fn pylint_limit(text: &str) -> Option<(usize, usize)> {
     Some((at, limit))
 }
 
-fn linter_error(path: &str, text: &str) -> Option<(usize, Option<usize>)> {
+fn linter_error(path: &str, text: &str) -> Option<(usize, Option<usize>, bool)> {
     let name = base(path);
     let yaml = name.ends_with(".yml") || name.ends_with(".yaml");
     let marker = match yaml || !name.contains("eslint") {
@@ -393,11 +432,11 @@ fn linter_error(path: &str, text: &str) -> Option<(usize, Option<usize>)> {
     };
     let code: Vec<&str> = text.lines().map(|l| uncommented(l, marker)).collect();
     let code = code.join("\n");
-    let read = |(at, limit)| (at, Some(limit));
+    let read = |(at, limit)| (at, Some(limit), false);
     match linter_of(path) {
         "eslint" => {
-            let (at, limit) = eslint_limit(&code)?;
-            Some((code[..at].matches('\n').count(), limit))
+            let (at, limit, skips) = eslint_limit(&code)?;
+            Some((code[..at].matches('\n').count(), limit, skips))
         }
         "swiftlint" => swiftlint_limit(&code).map(read),
         _ => pylint_limit(&code).map(read),
@@ -424,17 +463,19 @@ struct Limit<'a> {
     folder: &'a str,
     linter: &'static str,
     lines: Option<usize>,
+    skips: bool,
     at: Evidence,
 }
 
 fn configured<'a>(path: &'a str, files: &dyn Files) -> Option<Limit<'a>> {
     let text = files.read(path, MAX_READ)?;
-    let (at, lines) = linter_error(path, &text)?;
+    let (at, lines, skips) = linter_error(path, &text)?;
     let line = text.lines().nth(at).unwrap_or_default();
     Some(Limit {
         folder: config_folder(path),
         linter: linter_of(path),
         lines,
+        skips,
         at: evidence(path, at, line),
     })
 }
@@ -472,11 +513,29 @@ fn enforced(scope: &Scope, files: &dyn Files) -> Option<Result<Evidence, String>
     }
     let named = Named::read(scope, files);
     limits.retain(|limit| named.lints(limit.linter));
+    let rooted = limits.iter().filter(|limit| limit.folder.is_empty());
+    let rooted: Vec<&str> = rooted.map(|limit| limit.linter).collect();
+    let mut outside = Vec::new();
     for limit in &mut limits {
-        if !limit.folder.is_empty() && named.names(&limit.at.file) {
+        if limit.folder.is_empty() || rooted.contains(&limit.linter) {
+            continue;
+        }
+        let beside = |path: &str| {
+            let of_it = inside(path, limit.folder) && matches(language(limit.linter), path);
+            of_it && path != limit.at.file && own.holds(path)
+        };
+        if !paths().any(beside) {
             (limit.folder, limit.lines) = ("", None);
+        } else if named.names(&limit.at.file) {
+            outside.push(Limit {
+                folder: "",
+                lines: None,
+                at: limit.at.clone(),
+                ..*limit
+            });
         }
     }
+    limits.extend(outside);
     let first = limits.first()?.at.clone();
     let listed = |path: &str| {
         let list = files.read(path, MAX_READ);
@@ -488,26 +547,43 @@ fn enforced(scope: &Scope, files: &dyn Files) -> Option<Result<Evidence, String>
     }
     let sources = || paths().filter(|p| matches(SOURCES, p) && own.holds(p));
     if sources().count() > MAX_READS_PER_RULE {
-        return None;
+        return Some(Err(first.file));
     }
     let mut unread = None;
+    let mut unheld = 0_isize;
     for path in sources() {
         let applying = applying(&limits, path);
         if applying.is_empty() {
             return None;
         }
+        let held = applying
+            .iter()
+            .any(|limit| matches(language(limit.linter), path));
+        if !matches(LINTERS, path) {
+            unheld += if held { -1 } else { 1 };
+        }
         if let Some(limit) = applying.iter().find(|limit| limit.lines.is_none()) {
-            unread = unread.or(Some(limit.at.file.as_str()));
+            if held {
+                unread = unread.or(Some(limit.at.file.as_str()));
+            }
             continue;
         }
-        let lowest = applying.iter().filter_map(|limit| limit.lines).min();
-        match files.lines(path) {
-            Some(lines) if lowest.is_some_and(|limit| lines > limit) => return None,
-            Some(_) => {}
-            None => unread = unread.or(Some(path)),
+        let Some(lines) = files.lines(path) else {
+            unread = unread.or(Some(path));
+            continue;
+        };
+        let over = |limit: &&&Limit| limit.lines.is_some_and(|most| lines > most);
+        let mut over = applying.iter().filter(over).peekable();
+        if over.peek().is_some() {
+            if over.any(|limit| !limit.skips) {
+                return None;
+            }
+            unread = unread.or(Some(path));
         }
     }
-    Some(unread.map_or(Ok(first), |path| Err(path.to_string())))
+    let unread = unread.or((unheld > 0).then_some(first.file.as_str()));
+    let unread = unread.map(String::from);
+    Some(unread.map_or(Ok(first), Err))
 }
 
 pub fn linter_limit(scope: &Scope, files: &dyn Files) -> Option<Evidence> {

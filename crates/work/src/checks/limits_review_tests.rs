@@ -48,7 +48,10 @@ fn a_file_too_big_to_count_is_not_told_unless_another_is_over_the_limit() {
 #[test]
 fn only_the_linter_of_the_config_or_a_lint_script_counts() {
     let state = |config: (&str, &str), command: &str| {
-        let source = ("src/a.py", "x = 1\n");
+        let source = match config == ESLINT {
+            true => ("src/a.ts", "x\n"),
+            false => ("src/a.py", "x = 1\n"),
+        };
         found(SIZE, &[config, source, (CI, &runs(command))])
     };
     for command in [

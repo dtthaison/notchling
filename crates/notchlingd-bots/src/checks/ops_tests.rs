@@ -164,6 +164,27 @@ fn a_project_with_only_an_approved_set_is_scanned_on_its_own() {
 }
 
 #[test]
+fn one_call_scans_only_one_of_the_older_cards_again() {
+    let checks = ops_at(0);
+    for name in ["go", "rust"] {
+        let args = json!({"path": fixture(name)});
+        checks
+            .call(&agent(), ops::CHECKS_SCAN, &args)
+            .expect("a card");
+    }
+    for card in checks.kept.lock().unwrap().values_mut() {
+        card.detector_version = DETECTOR_VERSION - 1;
+    }
+    for newer in [1, 2, 2] {
+        let reply = checks.call(&agent(), ops::CHECKS_SCORECARD, &json!({}));
+        let reply = reply.expect("cards");
+        let cards = reply["scorecards"].as_array().expect("a list");
+        let now = |card: &&Value| card["detectorVersion"] == json!(DETECTOR_VERSION);
+        assert_eq!((cards.len(), cards.iter().filter(now).count()), (2, newer));
+    }
+}
+
+#[test]
 fn an_old_card_that_found_no_stack_is_scanned_again() {
     let checks = ops_at(0);
     let path = fixture("c");
