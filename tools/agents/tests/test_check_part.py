@@ -42,6 +42,14 @@ class ScriptTests(unittest.TestCase):
         for step in ("cargo-fmt", "rust-deny", "rust-test", "test-python", "guard-lint", "guard-rules", "locale-gen"):
             self.assertIn(f"PASS {step} ", done.stdout)
 
+    def test_the_tests_it_is_told_to_run_take_the_place_of_the_repositorys_own_runner(self):
+        repo, calls = self.a_repo()
+        lanes.write_text(repo / ".cargo/config.toml", "[target.'cfg(unix)']\nrunner = [\"tools/test-run.pl\"]\n")
+        done = self.full(repo, NOTCHLING_CHECK_TESTS=ONLY)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        same_key = ONLY.replace("cfg(all())", "cfg(unix)")
+        self.assertEqual(self.cargo(calls, "test"), [f"test --config {same_key} {WHOLE}"])
+
     def test_a_full_check_without_tests_of_its_own_still_runs_every_other_step(self):
         repo, calls = self.a_repo()
         done = self.full(repo, NOTCHLING_CHECK_TESTS="0", NOTCHLING_CHECK_SUITES="0")
