@@ -197,6 +197,19 @@ impl ChecksAsks {
     }
 }
 
+pub(crate) fn leftover_of(data: &Path, row: &QueuedJob) -> Option<Kept> {
+    let branch = row.leftover.clone()?;
+    let name = format!("{}-{branch}", project_key(&row.project));
+    let folder = folder_for(data, &name).display().to_string();
+    Some(Kept { branch, folder })
+}
+
+pub(crate) struct Empty {
+    trees: Arc<dyn Worktrees>,
+    clone: PathBuf,
+    build: Option<PathBuf>,
+}
+
 impl ChecksOps {
     pub fn link_programs(&self, programs: Pids) {
         let _ = self.upgrades.programs.set(programs);
@@ -256,12 +269,7 @@ impl ChecksOps {
         if moving.is_empty() {
             return;
         }
-        let place = |row: &QueuedJob| {
-            let branch = row.leftover.clone()?;
-            let name = format!("{}-{branch}", project_key(&row.project));
-            let folder = folder_for(data, &name).display().to_string();
-            Some(Kept { branch, folder })
-        };
+        let place = |row: &QueuedJob| leftover_of(data, row);
         let mut left: Vec<Kept> = Vec::new();
         for row in &waiting {
             if let Some((home, place)) = moving.get(&row.project).zip(place(row)) {
@@ -276,7 +284,7 @@ impl ChecksOps {
         }
     }
 
-    fn pump_later(&self, project: String) {
+    pub(crate) fn pump_later(&self, project: String) {
         let Some(ops) = self.me.upgrade() else {
             return;
         };
@@ -289,7 +297,7 @@ impl ChecksOps {
         self.mistakes.launcher.as_ref()?.worktrees.get().cloned()
     }
 
-    fn is_there(&self, project: &str, place: &Kept) -> bool {
+    pub(crate) fn is_there(&self, project: &str, place: &Kept) -> bool {
         let asked = self.checkouts().zip(clone_of(project));
         Path::new(&place.folder).exists()
             || asked.is_none_or(|(trees, clone)| !trees.branch_gone(&clone, &place.branch))
@@ -313,33 +321,51 @@ impl ChecksOps {
         }
     }
 
-    fn drop_empty(&self, project: &str, place: &Kept, rows: &[Row], open: &[PathBuf]) {
-        let (Some(trees), Some(data)) = (self.checkouts(), &self.upgrades.data_dir) else {
-            return;
+    pub(crate) fn drop_empty(
+        &self,
+        project: &str,
+        place: &Kept,
+        rows: &[Row],
+        open: &[PathBuf],
+    ) -> bool {
+        let Some(empty) = self.empty(project, place, rows, open) else {
+            return false;
         };
+        if let Some(build) = empty.build {
+            let _ = std::fs::remove_dir_all(build);
+        }
+        let folder = Path::new(&place.folder);
+        let gone = empty.trees.remove(&empty.clone, &place.branch, folder);
+        gone.is_ok()
+    }
+
+    pub(crate) fn empty(
+        &self,
+        project: &str,
+        place: &Kept,
+        rows: &[Row],
+        open: &[PathBuf],
+    ) -> Option<Empty> {
+        let (trees, data) = (self.checkouts()?, self.upgrades.data_dir.as_ref()?);
         let folder = PathBuf::from(&place.folder);
         let clone = main_root(&folder).or_else(|| clone_of(project));
-        let Some(clone) = clone.filter(|_| is_own_checkout(data, &folder)) else {
-            return;
-        };
+        let clone = clone.filter(|_| is_own_checkout(data, &folder))?;
         let shared = self.upgrades.build_root.get().cloned();
         let shared = shared.unwrap_or_else(build_target::shared_root);
         let build = crate::checks_sets::job_build(&shared, &folder, Some(&place.folder));
         let home = project_of_worktree(project);
         let built_on = |project: &str| stood_on(rows, project, &place.branch);
-        if built_on(project)
+        let held = built_on(project)
             || home.as_deref().is_some_and(built_on)
             || trees.holds_work(&clone, &place.branch, &folder)
             || self.in_use(&folder, open)
             || build
                 .as_deref()
-                .is_some_and(|build| self.in_use(build, &[]))
-        {
-            return;
-        }
-        if let Some(build) = build {
-            let _ = std::fs::remove_dir_all(build);
-        }
-        let _ = trees.remove(&clone, &place.branch, &folder);
+                .is_some_and(|build| self.in_use(build, &[]));
+        (!held).then_some(Empty {
+            trees,
+            clone,
+            build,
+        })
     }
 }

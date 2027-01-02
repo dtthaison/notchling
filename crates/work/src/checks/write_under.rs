@@ -232,6 +232,37 @@ mod unix {
         let _ = std::fs::File::from(at).sync_all();
         Ok(())
     }
+
+    pub fn remove_in(at: &OwnedFd, name: &str) -> Result<(), WriteFail> {
+        let name = c_str(name.as_bytes())?;
+        check_file(at, &name)?;
+        match unsafe { libc::unlinkat(at.as_raw_fd(), name.as_ptr(), 0) } {
+            0 => Ok(()),
+            _ => Err(last()),
+        }
+    }
+
+    pub fn drop_empty(at: &OwnedFd, name: &str) {
+        if let Ok(name) = c_str(name.as_bytes()) {
+            unsafe { libc::unlinkat(at.as_raw_fd(), name.as_ptr(), libc::AT_REMOVEDIR) };
+        }
+    }
+}
+
+#[cfg(unix)]
+pub fn remove_under(root: &Path, dir: &str, name: &str, with_dir: bool) -> Result<(), WriteFail> {
+    if !ok_part(dir) || !ok_part(name) {
+        return Err(WriteFail::Io(
+            "the path is not a plain relative path".to_string(),
+        ));
+    }
+    let top = unix::open_root(root)?;
+    let at = unix::open_dir(&top, dir)?;
+    unix::remove_in(&at, name)?;
+    if with_dir {
+        unix::drop_empty(&top, dir);
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -274,5 +305,10 @@ pub fn write_under(_: &Path, _: &[&str], _: &str, _: &[u8]) -> Result<(), WriteF
 
 #[cfg(not(unix))]
 pub fn write_under_new(_: &Path, _: &[&str], _: &str, _: &[u8]) -> Result<(), WriteFail> {
+    Err(WriteFail::Unsupported)
+}
+
+#[cfg(not(unix))]
+pub fn remove_under(_: &Path, _: &str, _: &str, _: bool) -> Result<(), WriteFail> {
     Err(WriteFail::Unsupported)
 }

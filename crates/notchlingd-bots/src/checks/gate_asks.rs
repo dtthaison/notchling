@@ -40,7 +40,7 @@ fn owns(who: &AgentIdentity, project: &Path) -> bool {
     own_root(who).is_some_and(|root| same_place(&root, project))
 }
 
-fn tool_name(tool: Option<TurnTool>) -> &'static str {
+pub(super) fn tool_name(tool: Option<TurnTool>) -> &'static str {
     tool.and_then(|t| notchling_engine::contract::Tool::parse(t.as_str()))
         .map_or("", notchling_engine::contract::Tool::title)
 }

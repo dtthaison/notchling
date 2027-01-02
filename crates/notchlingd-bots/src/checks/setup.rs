@@ -1,7 +1,7 @@
 use super::features::project_lock;
 use super::setup_pending::PendingGate;
 use super::{bad, card_vars, ChecksAsks, KEY_REUSED};
-use crate::checks_gate::GATE_SET;
+use crate::checks_gate::{edited, GATE_SET};
 use crate::checks_projects::project_root;
 use crate::checks_sets::{find, required_folder, required_path, state_of};
 use crate::consent_ops::{options, retry_of, Opening};
@@ -17,6 +17,7 @@ use notchling_work::checks::draft::{
 use notchling_work::checks::files::{probe_under, DiskFiles, Probe, MAX_SCRIPT};
 use notchling_work::checks::gate::RETRIES_RANGE;
 use notchling_work::checks::turn_gate_judge;
+use notchling_work::checks::undo::Written;
 use notchling_work::checks::write_under::{self, WriteFail};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -759,9 +760,15 @@ impl ChecksAsks {
         Ok(())
     }
 
-    pub(super) fn setup_apply(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+    pub(super) fn setup_apply(
+        &self,
+        caller: &Caller,
+        args: &Value,
+        setup: &str,
+    ) -> Result<Value, ApiError> {
         let root = required_path(args, ops::CHECKS_SETUP_APPLY)?;
         let project = root.display().to_string();
+        let noted = self.checks.noted(setup);
         let mut steps = Vec::new();
         let mut done = true;
         let sets_arg = args["sets"].as_array().cloned().unwrap_or_default();
@@ -774,6 +781,11 @@ impl ChecksAsks {
             let source = file["source"].as_str().unwrap_or_default();
             let want_stack = file["stackHash"].as_str();
             let want_dir = file["dirStamp"].as_str();
+            let ours = Written {
+                sha256: sha256.to_string(),
+                new_folder: want_dir.is_none(),
+            };
+            noted.note(|r| r.file = Some(ours));
             let write_result = verify_write_target(
                 &root, content, sha256, source, want_stack, want_dir, &sets_arg,
             )
@@ -795,6 +807,9 @@ impl ChecksAsks {
             );
             steps.push(row);
             done = ok;
+            if !ok {
+                noted.note(|r| r.file = None);
+            }
         }
 
         if done {
@@ -803,7 +818,7 @@ impl ChecksAsks {
                 let (row, ok) = step(
                     "approve",
                     json!({"set": shown["set"], "hash": shown["hash"]}),
-                    self.checks.approve_op(caller, &body),
+                    self.checks.approve_noted(caller, &body, &noted),
                 );
                 steps.push(row);
                 if !ok {
@@ -876,6 +891,7 @@ impl ChecksAsks {
                 .get("gate")
                 .cloned()
                 .unwrap_or_else(|| json!({"on": true}));
+            noted.note(|r| r.pending = Some(want_sets.clone()));
             if let Some(store) = &self.checks.gate.pending {
                 let _ = store.put(
                     &project,
@@ -909,7 +925,15 @@ impl ChecksAsks {
             let was = self.checks.gate_settings_of(&project).ok();
             let mut body = gate.clone();
             body["path"] = json!(project);
+            if let Some(before) = was.clone() {
+                if let Ok(after) = edited(before.clone(), &body) {
+                    noted.gate(before, after);
+                }
+            }
             let (row, ok) = step("gate", json!({}), self.checks.gate_set(&body));
+            if !ok {
+                noted.note(|r| r.gate = None);
+            }
             if ok
                 && was.as_ref().is_some_and(|g| !g.on)
                 && self.checks.gate_settings_of(&project).is_ok_and(|g| g.on)
@@ -921,7 +945,7 @@ impl ChecksAsks {
         }
         if done && args.get("hook").and_then(Value::as_bool) == Some(true) {
             let result = match self.checks.gate.install_hook.get() {
-                Some(install) => install().and_then(check_hook_reply),
+                Some(install) => self.checks.hook_noted(install, &noted),
                 None => Err(ApiError::internal("no installer for the Stop hook")),
             };
             let (row, ok) = step("hook", json!({}), result);

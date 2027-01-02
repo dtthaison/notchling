@@ -185,6 +185,13 @@ pub(crate) fn checks_rows() -> Vec<Example> {
         .sub("[--file <checks.json>]", "")
         .sub("<text>", "gate")
         .parse_only("it asks the user to set up checks"),
+        ex(
+            GENERAL,
+            "checks setup undo [<path>] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        )
+        .sub("[<path>]", "")
+        .sub("<text>", "unwanted")
+        .parse_only("it asks the user to undo a checks setup"),
         ex(GENERAL, "checks offers [<path>] [--json] [--socket <path>]").sub("[<path>]", ""),
         ex(GENERAL, "checks features [<path>] [--json] [--socket <path>]").sub("[<path>]", ""),
         ex(

@@ -4659,6 +4659,184 @@ pub mod words {
             crate::format(Text(0xb7f948e9), &[Arg::Str(folder), Arg::Str(project), Arg::Str(set)])
         }
 
+        pub const CHECKS_UNDO_BUSY: Text = Text(0x16389be7);
+
+        pub fn checks_undo_busy() -> &'static str {
+            CHECKS_UNDO_BUSY.get()
+        }
+
+        pub const CHECKS_UNDO_TOO_OLD: Text = Text(0x8c592980);
+
+        pub fn checks_undo_too_old() -> &'static str {
+            CHECKS_UNDO_TOO_OLD.get()
+        }
+
+        pub const CHECKS_UNDO_NOTHING: Text = Text(0x5f50fe3b);
+
+        pub fn checks_undo_nothing() -> &'static str {
+            CHECKS_UNDO_NOTHING.get()
+        }
+
+        pub const CHECKS_UNDO_CHANGED: Text = Text(0x1a341c86);
+
+        pub fn checks_undo_changed() -> &'static str {
+            CHECKS_UNDO_CHANGED.get()
+        }
+
+        pub fn checks_undo_failed(parts: &str) -> String {
+            crate::format(Text(0x4d367d83), &[Arg::Str(parts)])
+        }
+
+        pub fn checks_undo_failed_part(what: &str, why: &str) -> String {
+            crate::format(Text(0x513a07eb), &[Arg::Str(what), Arg::Str(why)])
+        }
+
+        pub const CHECKS_UNDO_STILL_RUNNING: Text = Text(0xfe408552);
+
+        pub fn checks_undo_still_running() -> &'static str {
+            CHECKS_UNDO_STILL_RUNNING.get()
+        }
+
+        pub const CHECKS_UNDO_MOVED: Text = Text(0x7d8ef871);
+
+        pub fn checks_undo_moved() -> &'static str {
+            CHECKS_UNDO_MOVED.get()
+        }
+
+        pub const CHECKS_UNDO_NO_INSTALLER: Text = Text(0x22ddc0f4);
+
+        pub fn checks_undo_no_installer() -> &'static str {
+            CHECKS_UNDO_NO_INSTALLER.get()
+        }
+
+        pub const CHECKS_UNDO_UNSHOWN: Text = Text(0x2436daa2);
+
+        pub fn checks_undo_unshown() -> &'static str {
+            CHECKS_UNDO_UNSHOWN.get()
+        }
+
+        pub fn checks_undo_plan(project: &str) -> String {
+            crate::format(Text(0x3920d439), &[Arg::Str(project)])
+        }
+
+        pub fn checks_undo_done(project: &str) -> String {
+            crate::format(Text(0xe6aacc7a), &[Arg::Str(project)])
+        }
+
+        pub fn checks_undo_goes_back(what: &str) -> String {
+            crate::format(Text(0xd69ae2e4), &[Arg::Str(what)])
+        }
+
+        pub fn checks_undo_stays(what: &str, why: &str) -> String {
+            crate::format(Text(0xb897c174), &[Arg::Str(what), Arg::Str(why)])
+        }
+
+        pub fn checks_undo_back_waiting(job: &str) -> String {
+            crate::format(Text(0x0638289b), &[Arg::Str(job)])
+        }
+
+        pub fn checks_undo_back_running(job: &str) -> String {
+            crate::format(Text(0x36014533), &[Arg::Str(job)])
+        }
+
+        pub fn checks_undo_back_branch(branch: &str, folder: &str) -> String {
+            crate::format(Text(0x12ebd1fc), &[Arg::Str(branch), Arg::Str(folder)])
+        }
+
+        pub fn checks_undo_back_gate(value: &str, from: &str, to: &str) -> String {
+            crate::format(Text(0xa3425453), &[Arg::Str(value), Arg::Str(from), Arg::Str(to)])
+        }
+
+        pub const CHECKS_UNDO_BACK_HOOK: Text = Text(0x61f7da93);
+
+        pub fn checks_undo_back_hook() -> &'static str {
+            CHECKS_UNDO_BACK_HOOK.get()
+        }
+
+        pub fn checks_undo_back_approval(set: &str) -> String {
+            crate::format(Text(0x6a8cadaf), &[Arg::Str(set)])
+        }
+
+        pub fn checks_undo_back_file(path: &str) -> String {
+            crate::format(Text(0xa07343a2), &[Arg::Str(path)])
+        }
+
+        pub fn checks_undo_what_branch(branch: &str, folder: &str) -> String {
+            crate::format(Text(0x4d11851f), &[Arg::Str(branch), Arg::Str(folder)])
+        }
+
+        pub const CHECKS_UNDO_WHAT_HOOK: Text = Text(0xfd2e1218);
+
+        pub fn checks_undo_what_hook() -> &'static str {
+            CHECKS_UNDO_WHAT_HOOK.get()
+        }
+
+        pub fn checks_undo_what_approval(set: &str) -> String {
+            crate::format(Text(0x48145dec), &[Arg::Str(set)])
+        }
+
+        pub const CHECKS_UNDO_GATE_ON: Text = Text(0xf4333969);
+
+        pub fn checks_undo_gate_on() -> &'static str {
+            CHECKS_UNDO_GATE_ON.get()
+        }
+
+        pub const CHECKS_UNDO_GATE_RETRIES: Text = Text(0xebf50552);
+
+        pub fn checks_undo_gate_retries() -> &'static str {
+            CHECKS_UNDO_GATE_RETRIES.get()
+        }
+
+        pub const CHECKS_UNDO_GATE_TIMEOUT: Text = Text(0x88af7313);
+
+        pub fn checks_undo_gate_timeout() -> &'static str {
+            CHECKS_UNDO_GATE_TIMEOUT.get()
+        }
+
+        pub const CHECKS_UNDO_GATE_WARM: Text = Text(0xc980b7c5);
+
+        pub fn checks_undo_gate_warm() -> &'static str {
+            CHECKS_UNDO_GATE_WARM.get()
+        }
+
+        pub fn checks_undo_gate_feedback(tool: &str) -> String {
+            crate::format(Text(0x31ce9277), &[Arg::Str(tool)])
+        }
+
+        pub const CHECKS_UNDO_WHY_CHANGED: Text = Text(0xda778931);
+
+        pub fn checks_undo_why_changed() -> &'static str {
+            CHECKS_UNDO_WHY_CHANGED.get()
+        }
+
+        pub const CHECKS_UNDO_WHY_TRACKED: Text = Text(0xb951a13b);
+
+        pub fn checks_undo_why_tracked() -> &'static str {
+            CHECKS_UNDO_WHY_TRACKED.get()
+        }
+
+        pub fn checks_undo_why_pull(pull: &str) -> String {
+            crate::format(Text(0x4eee7134), &[Arg::Str(pull)])
+        }
+
+        pub const CHECKS_UNDO_WHY_WORK: Text = Text(0xccf4baa6);
+
+        pub fn checks_undo_why_work() -> &'static str {
+            CHECKS_UNDO_WHY_WORK.get()
+        }
+
+        pub const CHECKS_UNDO_WHY_NEEDED: Text = Text(0xc30c064e);
+
+        pub fn checks_undo_why_needed() -> &'static str {
+            CHECKS_UNDO_WHY_NEEDED.get()
+        }
+
+        pub const CHECKS_UNDO_WHY_UNREAD: Text = Text(0x13969c10);
+
+        pub fn checks_undo_why_unread() -> &'static str {
+            CHECKS_UNDO_WHY_UNREAD.get()
+        }
+
         pub fn checks_sets_failed(why: &str) -> String {
             crate::format(Text(0xd58e644e), &[Arg::Str(why)])
         }
@@ -6142,6 +6320,41 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-setup-opened", Body::Plain("Opened a setup card in the Inbox.")),
         ("settings-checks-setup-failed", Body::Parts(&[Part::Lit("Couldn't open the setup card: "), Part::Str(0)])),
         ("settings-checks-setup-worktree-file", Body::Parts(&[Part::Lit("Only the worktree "), Part::Str(0), Part::Lit(" has .notchling/checks.json; "), Part::Str(1), Part::Lit(" doesn't, so nothing was written. In that worktree, run: notchling checks request-approval --set "), Part::Str(2), Part::Lit(". Do the same for each other set. Gate on Stop stays off until the user runs there: notchling checks gate on")])),
+        ("settings-checks-undo-busy", Body::Plain("A setup or an undo is running for this project. Try again when it ends.")),
+        ("settings-checks-undo-too-old", Body::Plain("This setup is too old to undo")),
+        ("settings-checks-undo-nothing", Body::Plain("No setup is left to undo in this project.")),
+        ("settings-checks-undo-changed", Body::Plain("Something changed since this was shown, so nothing was undone. Ask again.")),
+        ("settings-checks-undo-failed", Body::Parts(&[Part::Lit("Some of it couldn't be undone: "), Part::Str(0), Part::Lit(". Undo again to finish the rest.")])),
+        ("settings-checks-undo-failed-part", Body::Parts(&[Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit(")")])),
+        ("settings-checks-undo-still-running", Body::Plain("it is still stopping")),
+        ("settings-checks-undo-moved", Body::Plain("it changed just now")),
+        ("settings-checks-undo-no-installer", Body::Plain("the Stop hook can't be removed from here")),
+        ("settings-checks-undo-unshown", Body::Plain("The card can't show every line of this undo in full, so it wasn't asked.")),
+        ("settings-checks-undo-plan", Body::Parts(&[Part::Lit("Undo the setup of "), Part::Str(0), Part::Lit(":")])),
+        ("settings-checks-undo-done", Body::Parts(&[Part::Lit("Undid the setup of "), Part::Str(0), Part::Lit(":")])),
+        ("settings-checks-undo-goes-back", Body::Parts(&[Part::Lit("Goes back: "), Part::Str(0)])),
+        ("settings-checks-undo-stays", Body::Parts(&[Part::Lit("Stays: "), Part::Str(0), Part::Lit(", because "), Part::Str(1)])),
+        ("settings-checks-undo-back-waiting", Body::Parts(&[Part::Lit("take the job "), Part::Str(0), Part::Lit(" out of the queue")])),
+        ("settings-checks-undo-back-running", Body::Parts(&[Part::Lit("stop the running job "), Part::Str(0), Part::Lit(", and delete its branch when it has no work")])),
+        ("settings-checks-undo-back-branch", Body::Parts(&[Part::Lit("delete the empty branch "), Part::Str(0), Part::Lit(" and its checkout "), Part::Str(1)])),
+        ("settings-checks-undo-back-gate", Body::Parts(&[Part::Str(0), Part::Lit(" from "), Part::Str(1), Part::Lit(" to "), Part::Str(2)])),
+        ("settings-checks-undo-back-hook", Body::Plain("remove Claude Code's Stop hook")),
+        ("settings-checks-undo-back-approval", Body::Parts(&[Part::Lit("take back the approval of the "), Part::Str(0), Part::Lit(" set")])),
+        ("settings-checks-undo-back-file", Body::Parts(&[Part::Lit("delete "), Part::Str(0)])),
+        ("settings-checks-undo-what-branch", Body::Parts(&[Part::Lit("the branch "), Part::Str(0), Part::Lit(" in "), Part::Str(1)])),
+        ("settings-checks-undo-what-hook", Body::Plain("Claude Code's Stop hook")),
+        ("settings-checks-undo-what-approval", Body::Parts(&[Part::Lit("the approval of the "), Part::Str(0), Part::Lit(" set")])),
+        ("settings-checks-undo-gate-on", Body::Plain("Gate on Stop")),
+        ("settings-checks-undo-gate-retries", Body::Plain("Gate on Stop's retries")),
+        ("settings-checks-undo-gate-timeout", Body::Plain("Gate on Stop's answer when the checks run out of time")),
+        ("settings-checks-undo-gate-warm", Body::Plain("Gate on Stop's warm start")),
+        ("settings-checks-undo-gate-feedback", Body::Parts(&[Part::Lit("check-failure replies for "), Part::Str(0)])),
+        ("settings-checks-undo-why-changed", Body::Plain("it changed since the setup")),
+        ("settings-checks-undo-why-tracked", Body::Plain("git tracks it")),
+        ("settings-checks-undo-why-pull", Body::Parts(&[Part::Lit("it has pull request #"), Part::Str(0)])),
+        ("settings-checks-undo-why-work", Body::Plain("it has work on it")),
+        ("settings-checks-undo-why-needed", Body::Plain("another project's gate needs it")),
+        ("settings-checks-undo-why-unread", Body::Plain("git couldn't say whether it tracks it")),
         ("settings-checks-sets-failed", Body::Parts(&[Part::Lit("Couldn't read the check sets: "), Part::Str(0)])),
         ("settings-checks-set-approved", Body::Plain("Approved")),
         ("settings-checks-set-changed", Body::Plain("Changed Since Approval")),

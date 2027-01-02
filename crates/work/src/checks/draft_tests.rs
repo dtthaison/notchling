@@ -318,6 +318,38 @@ fn draft_dir_ignores_symlinks_and_write_under_new_never_overwrites() {
     assert!(!outside.0.join("checks.json").exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_file_is_removed_without_following_links_and_its_folder_only_when_empty() {
+    let remove =
+        |at: &Scratch, all| write_under::remove_under(&at.0, ".notchling", "checks.json", all);
+    let project = Scratch::new("remove");
+    let folder = project.0.join(".notchling");
+    std::fs::create_dir(&folder).unwrap();
+    for (beside, with_dir, left) in [
+        (true, true, true),
+        (false, false, true),
+        (false, true, false),
+    ] {
+        std::fs::write(folder.join("checks.json"), "{}").unwrap();
+        let other = folder.join("features.json");
+        match beside {
+            true => std::fs::write(&other, "{}").unwrap(),
+            false => drop(std::fs::remove_file(&other)),
+        }
+        assert_eq!(remove(&project, with_dir), Ok(()));
+        assert!(!folder.join("checks.json").exists());
+        assert_eq!((folder.exists(), other.exists()), (left, beside));
+    }
+
+    let outside = Scratch::new("outside-remove");
+    std::fs::write(outside.0.join("checks.json"), "theirs").unwrap();
+    let linked = Scratch::new("linked-remove");
+    std::os::unix::fs::symlink(&outside.0, linked.0.join(".notchling")).unwrap();
+    assert_eq!(remove(&linked, true), Err(WriteFail::Link));
+    assert!(outside.0.join("checks.json").exists());
+}
+
 #[test]
 fn skips_unsafe_package_scripts_placeholder_and_vitest_watch() {
     let cases = [

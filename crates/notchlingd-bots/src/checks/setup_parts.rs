@@ -1,4 +1,5 @@
 use super::setup::{retries_of, warm_of, Missing, WriteSpec, NIGHTLY, SET_UP, WORKTREE_NO_FILE};
+use super::setup_noted::Busy;
 use super::{bad, setup_failed, ChecksAsks, KEY_REUSED};
 use crate::checks_gate::GATE_SET;
 use crate::checks_lessons::{off_error, with_was};
@@ -464,6 +465,8 @@ impl ChecksAsks {
                 "needs_consent",
             ));
         }
+        let of_project = stored.change["project"].as_str().unwrap_or_default();
+        let _held = self.checks.hold_setup(of_project, Busy::Setup)?;
         let row = self.consent.take_for_app_keeping(
             caller,
             &stored.id,
@@ -492,6 +495,7 @@ impl ChecksAsks {
             .as_str()
             .unwrap_or_default()
             .to_string();
+        self.checks.begin_noted(&row.id, &project);
         let root = Path::new(&project);
         let offered: BTreeMap<String, Value> = row
             .parts
@@ -521,7 +525,7 @@ impl ChecksAsks {
                     }));
                     continue;
                 }
-                match self.setup_apply(caller, &Value::Object(given.clone())) {
+                match self.setup_apply(caller, &Value::Object(given.clone()), &row.id) {
                     Ok(reply) if reply["done"] == json!(true) => {
                         for key in ["gateOn", "pendingGate", "failedStep", "firstLines", "steps"] {
                             if let Some(v) = reply.get(key) {

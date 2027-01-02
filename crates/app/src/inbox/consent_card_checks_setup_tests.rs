@@ -166,6 +166,40 @@ fn setup_card_with_long_title_fits_narrowest_inbox_width(cx: &mut gpui::TestAppC
 }
 
 #[test]
+fn an_undo_card_shows_every_line_of_its_plan_and_applies_exactly_that() {
+    let args = json!({"path": "work/app", "setup": "c1", "plan": "aaaa"});
+    let of = |line: &str| {
+        let change = json!({"action": "setup_undo", "project": "work/app", "setup": "c1",
+            "apply": {"op": "checks.setup.undo.apply", "args": args}});
+        let facts = json!([
+            {"line": "consent-checks-undo", "args": {"project": "work/app"}},
+            {"line": "consent-checks-undo-line", "args": {"line": line}},
+        ]);
+        let view = family("checks_approve", change, facts, Value::Null);
+        ConsentCard::build(&view, &env())
+    };
+    let card = of("Goes back: remove the hook").expect("a card");
+    let said = notchling_locale::consent::checks_undo("work/app");
+    let text = format!("{card:?}");
+    assert!(text.contains(&said), "{text}");
+    assert!(text.contains("Goes back: remove the hook"), "{text}");
+    assert!(card.allow.enabled() && card.blocked.is_none());
+    let apply = card.family_apply.expect("an Allow");
+    assert_eq!(
+        (apply.op.as_str(), &apply.args),
+        ("checks.setup.undo.apply", &args)
+    );
+    for unseen in ["long ".repeat(200), "Goes back: \u{200B}branch".to_owned()] {
+        let card = of(&unseen).expect("a card");
+        assert!(!card.allow.enabled(), "{unseen:?}");
+        assert_eq!(
+            card.blocked.as_deref(),
+            Some(notchling_locale::consent::bots_unreadable())
+        );
+    }
+}
+
+#[test]
 fn a_lesson_card_says_what_changes_and_applies_exactly_that() {
     let args = json!({"path": "work/app", "lesson": "rust.rustfmt", "on": false,
         "reason": "by hand", "byAgent": true, "expected": {"state": "offered", "rev": 1}});

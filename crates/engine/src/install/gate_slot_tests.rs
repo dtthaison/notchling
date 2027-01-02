@@ -69,6 +69,21 @@ fn install_and_remove_keep_the_users_other_hooks() {
 }
 
 #[test]
+fn the_slots_mark_follows_its_own_entry_and_nothing_else() {
+    let mark = |text: &str| super::gate_slot_mark(text);
+    assert_eq!(mark(NO_HOOKS), None);
+    let added = plan_hooks(NO_HOOKS, &only_gate(Want::Install)).unwrap();
+    let ours = mark(&added.text).expect("a mark");
+    let beside = plan_hooks(USER_HOOKS, &only_gate(Want::Install)).unwrap();
+    assert_eq!(mark(&beside.text).as_ref(), Some(&ours), "others' hooks");
+    let slower = added
+        .text
+        .replace(&GATE_TIMEOUT.to_string(), &(GATE_TIMEOUT + 1).to_string());
+    assert_ne!(slower, added.text);
+    assert!(mark(&slower).is_some_and(|edited| edited != ours));
+}
+
+#[test]
 fn another_tools_stop_hook_is_not_the_gate() {
     let theirs = r#"{"hooks":{"Stop":[{"matcher":"*","hooks":[{"type":"command","command":"/usr/local/bin/other --gate","timeout":10}]}]}}"#;
     assert!(!gate_slot_present(theirs));

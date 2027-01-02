@@ -54,6 +54,7 @@ pub struct Upgrades {
     pub(crate) opening: std::sync::Mutex<Vec<String>>,
     pub(crate) build_root: std::sync::OnceLock<PathBuf>,
     pub(crate) programs: std::sync::OnceLock<Pids>,
+    pub(crate) undo: crate::checks_asks::setup_noted::Undo,
 }
 
 impl Upgrades {
@@ -71,6 +72,7 @@ impl Upgrades {
             opening: std::sync::Mutex::default(),
             build_root: std::sync::OnceLock::new(),
             programs: std::sync::OnceLock::new(),
+            undo: crate::checks_asks::setup_noted::Undo::new(data_dir),
         }
     }
 }
@@ -718,6 +720,9 @@ impl ChecksOps {
             error: what.to_string(),
             leftover: None,
         };
+        if queued.is_some_and(|waited| self.undoes(waited)) {
+            return Err(missing(t::settings::checks_undo_busy()));
+        }
         let (Some(store), Some(data_dir)) =
             (self.upgrades.jobs.clone(), self.upgrades.data_dir.clone())
         else {
@@ -930,10 +935,12 @@ impl ChecksOps {
             before: previous,
         };
         let began = launcher.ends_the_wait(upgrade_of(root, job));
+        let stop = self.upgrades.undo.stops.enter(&starting);
         let handle = std::thread::spawn(move || {
-            if let Some(said) = judge::caught(|| runner.run(&args)) {
+            let runs = || runner.run_stoppable(&args, stop.flag.clone());
+            if let Some(said) = judge::caught(runs) {
                 began(&said.1);
-                if said.0 != 0 || !runner.stopped() {
+                if said.0 != 0 || !(runner.stopped() || stop.stopped()) {
                     ended.hear(said);
                 }
             }

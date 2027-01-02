@@ -327,7 +327,7 @@ impl ChecksAsks {
             .map(|m| m.is_empty())
     }
 
-    fn offer_target(&self, folder: &Path) -> Option<(PathBuf, String, bool)> {
+    pub(super) fn offer_target(&self, folder: &Path) -> Option<(PathBuf, String, bool)> {
         let home = self.checks.sets.home.as_deref();
         let temp_roots = self.checks.offers.temp_roots();
         let root = resolve_project(folder, home, &temp_roots)?;

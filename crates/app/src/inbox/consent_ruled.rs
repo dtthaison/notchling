@@ -104,8 +104,13 @@ pub fn unreadable(view: &Value) -> bool {
         .any(|fact| {
             let line = fact.get("line").and_then(Value::as_str);
             let args = fact.get("args").unwrap_or(&Value::Null);
-            matches!(line, Some("consent-bots-skill" | "consent-bots-soul"))
-                && parts(args).is_none()
-                && args.get("text").and_then(Value::as_str).is_none()
+            let unseen = |line: &str| super::consent_family::fact_line(line, args).is_none();
+            match line {
+                Some("consent-bots-skill" | "consent-bots-soul") => {
+                    parts(args).is_none() && args.get("text").and_then(Value::as_str).is_none()
+                }
+                Some(line @ ("consent-checks-undo" | "consent-checks-undo-line")) => unseen(line),
+                _ => false,
+            }
         })
 }

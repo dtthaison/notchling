@@ -1,3 +1,4 @@
+use super::setup_noted::Busy;
 use super::setup_parts::job_title;
 use super::setup_queue::QueuedJob;
 use crate::checks_fold::project_of_worktree;
@@ -331,11 +332,12 @@ impl ChecksOps {
         else {
             return Ok(Vec::new());
         };
+        let undone = self.upgrades.undo.undone();
         let cards: Vec<Consent> = consent
             .store()
             .all()?
             .into_iter()
-            .filter(allowed_setup)
+            .filter(|card| allowed_setup(card) && !undone.contains(&card.id))
             .collect();
         if cards.is_empty() {
             return Ok(Vec::new());
@@ -402,7 +404,8 @@ impl ChecksOps {
         let Some(inbox) = self.gate.inbox.get() else {
             return;
         };
-        if !setup.ended() {
+        let undoes = self.upgrades.undo.busy(&setup.project) == Some(Busy::Undo);
+        if undoes || !setup.ended() {
             return;
         }
         let id = format!("{CHECKS_SETUP_ID_PREFIX}{}", setup.consent_id);

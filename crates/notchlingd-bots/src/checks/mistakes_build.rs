@@ -460,7 +460,7 @@ fn run_git(mut git: Command, secs: u64, max: usize) -> Result<Vec<u8>, String> {
     }
 }
 
-fn git_words(dir: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn git_words(dir: &Path, args: &[&str]) -> Result<String, String> {
     let args: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_ref()).collect();
     git_within(dir, &args, GIT_SECS)
 }

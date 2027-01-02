@@ -89,7 +89,7 @@ impl Gate {
         }
     }
 
-    fn settings(&self) -> Result<&GateSettings, ApiError> {
+    pub(crate) fn settings(&self) -> Result<&GateSettings, ApiError> {
         self.settings
             .as_ref()
             .ok_or_else(|| ApiError::internal("checks has no data folder"))
@@ -242,6 +242,12 @@ impl ChecksOps {
 
     pub(crate) fn gate_settings_of(&self, project: &str) -> Result<ProjectGate, ApiError> {
         Ok(self.gate.settings()?.get(project))
+    }
+
+    pub(crate) fn gate_mark(&self) -> Option<String> {
+        let path = self.gate.claude_settings.get()?;
+        let text = std::fs::read_to_string(path).ok()?;
+        notchling_engine::install::gate_slot_mark(&text)
     }
 
     fn slot(&self) -> Option<bool> {
@@ -683,11 +689,13 @@ impl ChecksOps {
             return false;
         }
         let after = self.gate_settings_of(project).ok();
+        let noted = self.noted_pending(project, &pending.sets);
+        if let Some((before, after)) = before.clone().zip(after.clone()) {
+            noted.gate(before, after);
+        }
         if pending.hook && self.gate_slot() == Some(false) {
             let hooked = match self.gate.install_hook.get() {
-                Some(install) => install()
-                    .and_then(crate::checks_asks::setup::check_hook_reply)
-                    .is_ok(),
+                Some(install) => self.hook_noted(install, &noted).is_ok(),
                 None => false,
             };
             if !hooked {
@@ -702,6 +710,7 @@ impl ChecksOps {
         if let Some(store) = &self.gate.pending {
             let _ = store.remove(project);
         }
+        noted.note(|r| r.pending = None);
         true
     }
 

@@ -85,7 +85,10 @@ pub fn call_timeout(op: &str) -> Duration {
         CLAUDE_MCP_CALL_TIMEOUT
     } else if op == api_ops::MODELS_UPDATE || op == api_ops::MODELS_CHECK {
         MODELS_CALL_TIMEOUT
-    } else if op == api_ops::CHECKS_RUN || op == api_ops::CHECKS_SETUP_APPLY {
+    } else if op == api_ops::CHECKS_RUN
+        || op == api_ops::CHECKS_SETUP_APPLY
+        || op == api_ops::CHECKS_SETUP_UNDO_APPLY
+    {
         CHECKS_RUN_CALL_TIMEOUT
     } else if op == api_ops::DELIVERY_CONFIG_PROPOSE {
         DELIVERY_PROPOSE_CALL_TIMEOUT
@@ -489,6 +492,10 @@ mod tests {
         assert_eq!(call_timeout(api_ops::CHECKS_RUN), CHECKS_RUN_CALL_TIMEOUT);
         assert_eq!(
             call_timeout(api_ops::CHECKS_SETUP_APPLY),
+            CHECKS_RUN_CALL_TIMEOUT
+        );
+        assert_eq!(
+            call_timeout(api_ops::CHECKS_SETUP_UNDO_APPLY),
             CHECKS_RUN_CALL_TIMEOUT
         );
         assert!(CHECKS_RUN_CALL_TIMEOUT > longest);

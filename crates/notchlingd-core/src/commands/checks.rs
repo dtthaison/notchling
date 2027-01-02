@@ -264,6 +264,16 @@ pub const ROWS: &[Row] = &[
         ACT_EXITS,
         "notchling",
     )),
+    waits(row(
+        "checks setup undo",
+        "notchling checks setup undo [<path>] --reason <text> [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        "ask the user, on a card listing what goes back and what stays, to take back a project's newest checks setup (its check file, approvals, Gate on Stop, Stop hook, queued and running upgrade jobs and their empty branches); what the user changed since, a file git tracks, a branch with work and pull requests stay and are named; --dry-run prints that plan and asks nobody",
+        &[read("checks.setup.undo.plan"), acts("checks.setup.undo.request")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling",
+    )),
     row(
         "checks offers",
         "notchling checks offers [<path>] [--json] [--socket <path>]",

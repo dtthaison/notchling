@@ -2307,6 +2307,77 @@ settings-checks-setup-failed = Couldn't open the setup card: { $why }
 # Why setup was refused: only the branch of a git worktree has .notchling/checks.json, and setup would have written a second, different one. Shown by the command, in Settings and to agents. $folder is the worktree's folder, $project the repository's main folder, $set the check set's name, like fast. The last two sentences name the steps that are left: approving the other check sets, and turning on Gate on Stop, which only the user can do. Don't translate the file name and the commands.
 settings-checks-setup-worktree-file = Only the worktree { $folder } has .notchling/checks.json; { $project } doesn't, so nothing was written. In that worktree, run: notchling checks request-approval --set { $set }. Do the same for each other set. Gate on Stop stays off until the user runs there: notchling checks gate on
 
+# Undo Setup takes back what setting up checks did in a project. Why it was refused: a setup or an undo of the same project is running.
+settings-checks-undo-busy = A setup or an undo is running for this project. Try again when it ends.
+# Why Undo Setup was refused: the setup was done by an older Notchling, which kept no record of what it changed.
+settings-checks-undo-too-old = This setup is too old to undo
+# Why Undo Setup was refused: no setup is left to undo.
+settings-checks-undo-nothing = No setup is left to undo in this project.
+# Why Undo Setup was refused: the plan the user was shown no longer fits.
+settings-checks-undo-changed = Something changed since this was shown, so nothing was undone. Ask again.
+# Why Undo Setup stopped short. $parts lists each part that failed with its reason.
+settings-checks-undo-failed = Some of it couldn't be undone: { $parts }. Undo again to finish the rest.
+# A part that failed, in the list of settings-checks-undo-failed. $what is the line of the plan, $why the reason.
+settings-checks-undo-failed-part = { $what } ({ $why })
+# Why a job wasn't stopped by Undo Setup yet.
+settings-checks-undo-still-running = it is still stopping
+# Why a part failed: it changed in the moment the undo reached it.
+settings-checks-undo-moved = it changed just now
+# Why the Stop hook wasn't removed: this daemon can't change Claude Code's settings.
+settings-checks-undo-no-installer = the Stop hook can't be removed from here
+# Why an undo wasn't asked: a line of its plan is too long for the card or holds hidden characters.
+settings-checks-undo-unshown = The card can't show every line of this undo in full, so it wasn't asked.
+# First line of notchling checks setup undo --dry-run. $project is the project's folder.
+settings-checks-undo-plan = Undo the setup of { $project }:
+# First line once the setup was undone. $project is the project's folder.
+settings-checks-undo-done = Undid the setup of { $project }:
+# A line of the plan, also on the card: what the undo does. $what is one of the settings-checks-undo-back lines.
+settings-checks-undo-goes-back = Goes back: { $what }
+# A line of the plan, also on the card: what the undo leaves alone. $what names the part, $why the reason.
+settings-checks-undo-stays = Stays: { $what }, because { $why }
+# What the undo does to a job that waits. $job is the job's id, like rust.rustfmt.
+settings-checks-undo-back-waiting = take the job { $job } out of the queue
+# What the undo does to a job that runs. $job is the job's id.
+settings-checks-undo-back-running = stop the running job { $job }, and delete its branch when it has no work
+# What the undo does to a job's branch without work. $branch is the git branch, $folder its checkout's folder.
+settings-checks-undo-back-branch = delete the empty branch { $branch } and its checkout { $folder }
+# What the undo does to one value of Gate on Stop. $value names it, $from is the value now, $to the value before the setup.
+settings-checks-undo-back-gate = { $value } from { $from } to { $to }
+# What the undo does to the hook the setup installed.
+settings-checks-undo-back-hook = remove Claude Code's Stop hook
+# What the undo does to an approval. $set is the check set's name, like fast.
+settings-checks-undo-back-approval = take back the approval of the { $set } set
+# What the undo does to the check file. $path is the file, kept as written.
+settings-checks-undo-back-file = delete { $path }
+# A part the undo leaves alone: a job's branch. $branch is the git branch, $folder its checkout's folder.
+settings-checks-undo-what-branch = the branch { $branch } in { $folder }
+# A part the undo leaves alone: the hook.
+settings-checks-undo-what-hook = Claude Code's Stop hook
+# A part the undo leaves alone: an approval. $set is the check set's name.
+settings-checks-undo-what-approval = the approval of the { $set } set
+# A value of Gate on Stop: whether it is on.
+settings-checks-undo-gate-on = Gate on Stop
+# A value of Gate on Stop: how many times an agent is sent back.
+settings-checks-undo-gate-retries = Gate on Stop's retries
+# A value of Gate on Stop: what happens when the checks run out of time.
+settings-checks-undo-gate-timeout = Gate on Stop's answer when the checks run out of time
+# A value of Gate on Stop: whether the checks start early.
+settings-checks-undo-gate-warm = Gate on Stop's warm start
+# A value of Gate on Stop: whether a tool gets failing checks as a reply. $tool is a tool's name, like Codex.
+settings-checks-undo-gate-feedback = check-failure replies for { $tool }
+# Why a part stays: the user changed it after the setup.
+settings-checks-undo-why-changed = it changed since the setup
+# Why the check file stays: it is part of the repository.
+settings-checks-undo-why-tracked = git tracks it
+# Why a branch stays. $pull is the pull request's number.
+settings-checks-undo-why-pull = it has pull request #{ $pull }
+# Why a branch stays: a job's work is on it.
+settings-checks-undo-why-work = it has work on it
+# Why the hook stays: another project's gate runs through it.
+settings-checks-undo-why-needed = another project's gate needs it
+# Why the check file stays: git gave no answer about it.
+settings-checks-undo-why-unread = git couldn't say whether it tracks it
+
 # Under Check Sets when the sets couldn't be read; $why is the reason.
 settings-checks-sets-failed = Couldn't read the check sets: { $why }
 

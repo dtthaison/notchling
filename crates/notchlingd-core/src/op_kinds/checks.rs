@@ -45,6 +45,12 @@ pub const FAMILY: Family = Family {
         (ops::CHECKS_SCORECARD, Home::Quiet),
         (ops::CHECKS_SETUP_APPLY, Home::Called),
         (ops::CHECKS_SETUP_REQUEST, Home::Kind("agent.consent")),
+        (ops::CHECKS_SETUP_UNDO_APPLY, Home::Called),
+        (ops::CHECKS_SETUP_UNDO_PLAN, Home::Quiet),
+        (
+            ops::CHECKS_SETUP_UNDO_REQUEST,
+            Home::Kind("agent.consent"),
+        ),
         (ops::CHECKS_UPGRADES_ANSWER, Home::Called),
         (ops::CHECKS_UPGRADES_LIST, Home::Quiet),
         (ops::CHECKS_UPGRADES_PULL, Home::Called),
@@ -66,6 +72,7 @@ pub const FAMILY: Family = Family {
         ops::CHECKS_QUEUE,
         ops::CHECKS_SCAN,
         ops::CHECKS_SCORECARD,
+        ops::CHECKS_SETUP_UNDO_PLAN,
         ops::CHECKS_UPGRADES_LIST,
     ],
     own_quiet: &[
@@ -84,6 +91,7 @@ pub const FAMILY: Family = Family {
         ops::CHECKS_QUEUE,
         ops::CHECKS_SCAN,
         ops::CHECKS_SCORECARD,
+        ops::CHECKS_SETUP_UNDO_PLAN,
         ops::CHECKS_UPGRADES_LIST,
     ],
     never_quiet: &[
@@ -111,6 +119,8 @@ pub const FAMILY: Family = Family {
         ops::CHECKS_RUN,
         ops::CHECKS_SETUP_APPLY,
         ops::CHECKS_SETUP_REQUEST,
+        ops::CHECKS_SETUP_UNDO_APPLY,
+        ops::CHECKS_SETUP_UNDO_REQUEST,
         ops::CHECKS_UPGRADES_ANSWER,
         ops::CHECKS_UPGRADES_PULL,
         ops::CHECKS_UPGRADES_START,
@@ -131,6 +141,7 @@ pub const FAMILY: Family = Family {
         ops::CHECKS_QUEUE,
         ops::CHECKS_SCAN,
         ops::CHECKS_SCORECARD,
+        ops::CHECKS_SETUP_UNDO_PLAN,
         ops::CHECKS_UPGRADES_LIST,
     ],
     acts: &[
@@ -149,6 +160,7 @@ pub const FAMILY: Family = Family {
         ops::CHECKS_NIGHTLY_WINDOW,
         ops::CHECKS_RUN,
         ops::CHECKS_SETUP_REQUEST,
+        ops::CHECKS_SETUP_UNDO_REQUEST,
         ops::CHECKS_UPGRADES_PULL,
         ops::CHECKS_UPGRADES_START,
     ],
