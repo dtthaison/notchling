@@ -159,11 +159,15 @@ fn a_row_that_goes_away_while_it_is_read_opens_all_the_same(cx: &mut TestAppCont
         assert!(view.model.agent(&id).is_none());
     });
     cx.run_until_parked();
-    view.read_with(cx, |view, _| {
-        assert_eq!(view.model.state, NotchState::Detail(id.clone()));
-        let agent = view.model.agent(&id).expect("the row's name and buttons");
-        assert_eq!(agent.id, id);
-        assert_eq!(lines(view, &id), said);
+    view.update(cx, |view, _| {
+        for _ in 0..3 {
+            assert_eq!(view.model.state, NotchState::Detail(id.clone()));
+            let agent = view.model.agent(&id).expect("the row's name and buttons");
+            assert_eq!(agent.id, id);
+            assert_eq!(lines(view, &id), said);
+            let agents = view.model.agents.clone();
+            view.model.update(agents, HashMap::new(), HashMap::new());
+        }
     });
 }
 

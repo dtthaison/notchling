@@ -2,16 +2,15 @@ mod asked;
 mod folder;
 
 use super::model::Timestamp;
-use super::util::modified_secs;
+use super::util::{modified_secs, now_secs};
 use asked::Asked;
-use folder::{search, Way};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-pub use folder::{looked_on_this_thread, Looked};
+pub use folder::{looked_on_this_thread, search_at, Looked, Search, Way};
 
 pub fn project_folder(cwd: &str) -> String {
     cwd.chars()
@@ -238,15 +237,15 @@ pub fn job_transcript_on_disk(
 const HEAD_WINDOW: usize = 16_384;
 
 pub fn successor(path: &str, name: &str) -> Option<String> {
-    search(path, name, Way::After).found
+    search_at(path, name, Way::After, now_secs).found
 }
 
 pub fn successor_pending(path: &str, name: &str) -> bool {
-    !search(path, name, Way::After).settled
+    !search_at(path, name, Way::After, now_secs).settled
 }
 
 pub fn predecessor(path: &str, name: &str) -> Option<String> {
-    search(path, name, Way::Before).found
+    search_at(path, name, Way::Before, now_secs).found
 }
 
 fn head_of(path: &Path) -> Option<(String, bool)> {

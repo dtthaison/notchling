@@ -1,7 +1,7 @@
 use super::asked::Asked;
 use super::head_of;
 use crate::transcript::model::Timestamp;
-use crate::transcript::util::{now_secs, system_time_secs};
+use crate::transcript::util::system_time_secs;
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
@@ -11,6 +11,8 @@ use std::time::{Instant, SystemTime};
 const HEAD_PENDING_FOR: f64 = 60.0;
 const MAX_HOPS: usize = 32;
 const SAME_CLOCK_TICK: f64 = 0.02;
+const SLOWEST_CLOCK_TICK: f64 = 2.0;
+const SHORT_AGAIN_AFTER: f64 = 2.0;
 const NAME_KEY: &str = "\"agentName\":";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -104,13 +106,13 @@ struct File {
     head: Option<Head>,
 }
 
-pub(super) struct Search {
+pub struct Search {
     pub found: Option<String>,
     pub settled: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Way {
+pub enum Way {
     Before,
     After,
 }
@@ -137,11 +139,15 @@ struct Trail {
 
 #[derive(Default)]
 struct Folder {
+    now: Timestamp,
     changed: Option<SystemTime>,
     may_miss_one: bool,
+    list_again_at: Option<Timestamp>,
+    short_seen: Timestamp,
     files: Vec<File>,
     unread: BTreeSet<usize>,
     open: BTreeSet<usize>,
+    short: BTreeSet<usize>,
     cleared: HashMap<Box<str>, BTreeSet<usize>>,
     answers: HashMap<String, Option<Box<str>>>,
 }
@@ -159,7 +165,7 @@ fn folder(dir: &Path) -> Arc<Mutex<Folder>> {
     folder
 }
 
-pub(super) fn search(path: &str, name: &str, way: Way) -> Search {
+pub fn search_at(path: &str, name: &str, way: Way, clock: impl FnOnce() -> Timestamp) -> Search {
     let path = Path::new(path);
     let place = path.parent().zip(path.file_name());
     let quoted = serde_json::to_string(name).ok();
@@ -172,6 +178,7 @@ pub(super) fn search(path: &str, name: &str, way: Way) -> Search {
     };
     let folder = folder(dir);
     let mut folder = folder.lock().unwrap_or_else(|e| e.into_inner());
+    folder.now = clock();
     let answer = folder.answer(dir, &file.to_string_lossy(), &quoted, way);
     let found = answer.file.map(|file| dir.join(&*file));
     Search {
@@ -184,6 +191,12 @@ impl Folder {
     fn answer(&mut self, dir: &Path, file: &str, quoted: &str, way: Way) -> Answer {
         if !self.follow(dir) {
             return Answer::nothing(true);
+        }
+        if (self.now - self.short_seen).abs() >= SHORT_AGAIN_AFTER {
+            self.short_seen = self.now;
+            for at in self.short.clone() {
+                self.forget_if_grown(dir, at);
+            }
         }
         let key = format!("{way:?}\n{file}\n{quoted}");
         if let Some(file) = self.answers.get(&key) {
@@ -204,11 +217,12 @@ impl Folder {
 
     fn follow(&mut self, dir: &Path) -> bool {
         let changed = stat(dir).map(|stat| stat.modified);
-        if changed.is_some() && changed == self.changed && !self.may_miss_one {
+        let same = changed.is_some() && changed == self.changed;
+        let again = self.list_again_at.is_some_and(|at| self.now >= at);
+        if same && !self.may_miss_one && !again {
             return true;
         }
-        let now = now_secs();
-        self.changed = None;
+        let was_known = self.changed.take().is_some();
         let Some(changed) = changed else {
             return false;
         };
@@ -217,8 +231,15 @@ impl Folder {
             return false;
         };
         self.changed = Some(changed);
-        self.may_miss_one =
-            system_time_secs(changed).is_some_and(|at| (now - at).abs() < SAME_CLOCK_TICK);
+        let age = system_time_secs(changed).map(|at| (self.now - at).abs());
+        self.may_miss_one = age.is_some_and(|age| age < SAME_CLOCK_TICK);
+        if !same {
+            let just_now = was_known || age.is_some_and(|age| age < SLOWEST_CLOCK_TICK);
+            self.list_again_at = just_now.then_some(self.now + SLOWEST_CLOCK_TICK);
+        } else if again {
+            self.list_again_at = None;
+        }
+        self.short_seen = self.now;
         let known = std::mem::take(&mut self.files).into_iter();
         let mut known: HashMap<Box<str>, File> = known.map(|f| (f.name.clone(), f)).collect();
         self.files = entries
@@ -240,6 +261,7 @@ impl Folder {
         });
         self.unread.clear();
         self.open.clear();
+        self.short.clear();
         self.cleared.clear();
         self.answers.clear();
         for at in 0..self.files.len() {
@@ -251,6 +273,7 @@ impl Folder {
     fn place(&mut self, at: usize) {
         self.unread.remove(&at);
         self.open.remove(&at);
+        self.short.remove(&at);
         let Some(file) = self.files.get(at) else {
             return;
         };
@@ -258,35 +281,49 @@ impl Folder {
             self.unread.insert(at);
             return;
         };
-        if !head.full && now_secs() - file.stat.created < HEAD_PENDING_FOR {
-            self.open.insert(at);
+        if !head.full {
+            self.short.insert(at);
+            if self.now - file.stat.created < HEAD_PENDING_FOR {
+                self.open.insert(at);
+            }
         }
         for name in head.names.iter().filter(|_| head.clear) {
             self.cleared.entry(name.clone()).or_default().insert(at);
         }
     }
 
-    fn look(&mut self, dir: &Path, at: usize) {
+    fn forget_if_grown(&mut self, dir: &Path, at: usize) {
         let Some(file) = self.files.get_mut(at) else {
             return;
         };
-        let path = dir.join(&*file.name);
-        if file.head.is_some() {
-            let now = self.open.contains(&at).then(|| stat(&path)).flatten();
-            let Some(now) = now else {
-                return;
-            };
-            if (now.size, now.modified) != (file.stat.size, file.stat.modified) {
-                file.stat.size = now.size;
-                file.stat.modified = now.modified;
-                file.head = None;
-                for files in self.cleared.values_mut() {
-                    files.remove(&at);
-                }
-            }
+        let Some(now) = stat(&dir.join(&*file.name)) else {
+            return;
+        };
+        if (now.size, now.modified) == (file.stat.size, file.stat.modified) {
+            return;
         }
+        file.stat.size = now.size;
+        file.stat.modified = now.modified;
+        file.head = None;
+        for files in self.cleared.values_mut() {
+            files.remove(&at);
+        }
+        self.answers.clear();
+        self.place(at);
+    }
+
+    fn look(&mut self, dir: &Path, at: usize) {
+        let open = self.open.contains(&at);
+        if open {
+            self.forget_if_grown(dir, at);
+        }
+        let Some(file) = self.files.get_mut(at) else {
+            return;
+        };
         if file.head.is_none() {
-            file.head = Head::read(&path);
+            file.head = Head::read(&dir.join(&*file.name));
+        } else if !open {
+            return;
         }
         self.place(at);
     }

@@ -258,10 +258,13 @@ fn the_first_polls_over_every_old_row_take_little_at_once() {
     let again = PARSED_BYTES.load(Ordering::Relaxed) - parsed;
     assert_eq!(again, 0, "every row is held, so nothing is read twice");
     let now = looked_on_this_thread();
-    assert_eq!((now.lists, now.heads), (looked.lists, looked.heads));
+    let listed = now.lists - looked.lists;
+    assert!(listed <= 1, "a new folder is listed once more after 2 s");
+    assert_eq!(now.heads, looked.heads);
     let stats = now.stats - looked.stats;
     let rows = LISTED + OLD;
-    assert!(stats < 2 * rows, "{stats} stats for {rows} rows");
+    let most = (2 + 2 * listed) * rows;
+    assert!(stats < most, "{stats} stats for {rows} rows");
     assert_eq!(model.agents.len(), LISTED + OLD);
     for (cost, new_words) in [(first, held.bytes), (second, 0)] {
         let beside = cost.peak_mb - new_words as f64 / 1e6;

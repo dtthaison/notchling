@@ -381,6 +381,7 @@ impl NotchModel {
         self.go(NotchState::Detail(id.to_owned()));
     }
 
+    #[cfg(target_os = "macos")]
     pub(super) fn wait_for_read(&mut self) {
         self.pending = None;
     }
@@ -415,8 +416,8 @@ impl NotchModel {
         let Some((id, whole)) = opened else {
             return;
         };
-        if let Some(held) = self.snapshots.get_mut(&id).filter(|s| s.brief) {
-            *held = whole;
+        if self.snapshots.get(&id).is_none_or(|held| held.brief) {
+            self.snapshots.insert(id, whole);
         }
     }
 

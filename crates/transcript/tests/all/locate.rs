@@ -1,12 +1,12 @@
 use super::memory::fixture::Folder;
 use notchling_transcript::transcript::locate::{
-    find_transcript, folder_walks_on_this_thread, looked_on_this_thread, predecessor, successor,
-    successor_pending,
+    find_transcript, folder_walks_on_this_thread, looked_on_this_thread, predecessor, search_at,
+    successor, successor_pending, Way,
 };
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const WHOLE_HEAD: u64 = 20_000;
 
@@ -31,6 +31,21 @@ fn append(path: &Path, text: &str) {
     file.write_all(text.as_bytes()).expect("append");
 }
 
+fn clock(ahead: f64) -> f64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.expect("the time").as_secs_f64() + ahead
+}
+
+fn found(path: &Path, name: &str, way: Way, now: f64) -> Option<PathBuf> {
+    let found = search_at(&path.to_string_lossy(), name, way, || now).found;
+    found.map(PathBuf::from)
+}
+
+fn set_time(dir: &Path, at: SystemTime) {
+    let dir = File::open(dir).expect("open the folder");
+    dir.set_modified(at).expect("the folder's time");
+}
+
 #[cfg(unix)]
 mod polls {
     use super::*;
@@ -46,10 +61,11 @@ mod polls {
         _root: Folder,
         rows: Vec<Row>,
         changes: u64,
+        now: f64,
     }
 
     impl Projects {
-        fn new(test: &str, folders: usize, each: usize) -> Projects {
+        fn new(test: &str, folders: usize, each: usize, whole: bool) -> Projects {
             let root = Folder::new(test);
             let mut rows = Vec::new();
             for folder in 0..folders {
@@ -58,7 +74,7 @@ mod polls {
                 for n in 0..each {
                     let path = dir.join(format!("{n:04}.jsonl"));
                     let name = format!("row {folder} {n}");
-                    write(&path, &named(&name), true);
+                    write(&path, &named(&name), whole);
                     rows.push(Row {
                         path,
                         name,
@@ -70,9 +86,10 @@ mod polls {
                 _root: root,
                 rows,
                 changes: 0,
+                now: clock(0.0),
             };
             for folder in 0..folders {
-                projects.clear(folder * each, "after", true);
+                projects.clear(folder * each, "after", whole);
             }
             projects
         }
@@ -90,15 +107,14 @@ mod polls {
             self.changes += 1;
             let at =
                 SystemTime::now() - Duration::from_secs(3_600) + Duration::from_secs(self.changes);
-            let dir = File::open(dir).expect("open the folder");
-            dir.set_modified(at).expect("the folder's time");
+            set_time(dir, at);
         }
 
         fn poll(&self, pass: &str) -> Looked {
             let before = looked_on_this_thread();
             for row in &self.rows {
-                let found = successor(&row.path.to_string_lossy(), &row.name);
-                assert_eq!(found.map(PathBuf::from), row.now_in, "{pass}: {}", row.name);
+                let found = found(&row.path, &row.name, Way::After, self.now);
+                assert_eq!(found, row.now_in, "{pass}: {}", row.name);
             }
             let now = looked_on_this_thread();
             let looked = Looked {
@@ -112,7 +128,7 @@ mod polls {
     }
 
     fn polls_look_at_little(test: &str, folders: usize, each: usize) {
-        let mut projects = Projects::new(test, folders, each);
+        let mut projects = Projects::new(test, folders, each, true);
         let rows = projects.rows.len();
         let files = rows + folders;
 
@@ -140,6 +156,16 @@ mod polls {
         append(&new, "{}\n");
         let fifth = projects.poll("the young file grew");
         assert_eq!((fifth.lists, fifth.heads), (0, 1));
+
+        projects.now += 100.0;
+        let sixth = projects.poll("the changed folder once more");
+        assert_eq!((sixth.lists, sixth.heads), (1, 0));
+        assert!(sixth.stats <= 2 * rows + 5 * each, "{sixth:?}");
+
+        projects.now += 2.0;
+        let seventh = projects.poll("nothing changed, one short file");
+        assert_eq!((seventh.lists, seventh.heads), (0, 0));
+        assert!(seventh.stats <= rows + 1, "{seventh:?}");
     }
 
     #[test]
@@ -151,6 +177,78 @@ mod polls {
     fn polls_over_600_rows_in_one_folder_look_at_little() {
         polls_look_at_little("locate-one", 1, 600);
     }
+
+    #[test]
+    fn short_quiet_files_are_looked_at_once_every_two_seconds() {
+        let mut projects = Projects::new("locate-short", 50, 50, false);
+        let rows = projects.rows.len();
+        projects.now += 100.0;
+        projects.poll("the first poll, short files");
+        for (later, files) in [(1.0, 0), (1.5, rows + 50), (1.0, 0), (1.5, rows + 50)] {
+            projects.now += later;
+            let looked = projects.poll("nothing changed, short files");
+            assert_eq!((looked.lists, looked.heads), (0, 0));
+            assert!(looked.stats <= rows + files, "{looked:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_made_right_after_a_listing_is_found_where_folder_times_are_coarse() {
+        for server_is_off in [-3_600.0, 0.0, 3_600.0] {
+            let root = Folder::new("locate-coarse");
+            let (dir, now) = (root.0.as_path(), clock(0.0));
+            let [old, other, new] = ["old", "other", "new"].map(|n| dir.join(format!("{n}.jsonl")));
+            let server = UNIX_EPOCH + Duration::from_secs_f64(now + server_is_off);
+            let look = |later: f64| found(&old, "worker", Way::After, now + later);
+            write(&old, &named("worker"), true);
+            set_time(dir, server - Duration::from_secs(60));
+            assert_eq!(look(0.0), None);
+            write(&other, &cleared("other"), true);
+            set_time(dir, server);
+            assert_eq!(look(0.1), None);
+            write(&new, &cleared("worker"), true);
+            set_time(dir, server);
+            assert_eq!(look(2.2), Some(new.clone()), "{server_is_off}");
+            let before = looked_on_this_thread().lists;
+            assert_eq!(look(9.0), Some(new));
+            assert_eq!(looked_on_this_thread().lists, before, "only once more");
+        }
+    }
+}
+
+fn made_after(first: &Path, text: &str) -> PathBuf {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let first_made = seen(first.to_path_buf()).created;
+    for n in 0.. {
+        let path = first.with_file_name(format!("later-{n}.jsonl"));
+        write(&path, text, false);
+        if seen(path.clone()).created > first_made {
+            return path;
+        }
+        std::fs::remove_file(path).expect("remove");
+        assert!(Instant::now() < deadline, "the disk's clock stands still");
+    }
+    unreachable!("a file is made later in the end")
+}
+
+#[test]
+fn a_name_written_after_a_minute_is_found_though_the_folder_stays_as_it_is() {
+    let root = Folder::new("locate-late");
+    let old = root.0.join("old.jsonl");
+    write(&old, &named("worker"), true);
+    let new = made_after(&old, "{\"content\":\"SessionStart:clear\"}\n");
+    let now = clock(0.0);
+    let look = |later: f64| {
+        let after = found(&old, "worker", Way::After, now + later);
+        (after, found(&new, "worker", Way::Before, now + later))
+    };
+    assert_eq!(look(0.0), (None, None));
+    assert_eq!(look(100.0), (None, None));
+    append(&new, &named("worker"));
+    let before = looked_on_this_thread();
+    assert_eq!(look(102.0), (Some(new.clone()), Some(old.clone())));
+    let after = looked_on_this_thread();
+    assert_eq!((after.lists, after.heads), (before.lists, before.heads + 1));
 }
 
 #[test]
@@ -229,7 +327,7 @@ fn listed(dir: &Path) -> Vec<Seen> {
     files
 }
 
-fn searched_after(files: &[Seen], path: &Path, name: &str) -> (Option<PathBuf>, bool) {
+fn searched_after(files: &[Seen], path: &Path, name: &str, old: bool) -> (Option<PathBuf>, bool) {
     let (mut been, mut settled) = (vec![path.to_path_buf()], true);
     while let Some(current) = files.iter().find(|f| Some(&f.path) == been.last()) {
         let since = current.modified - Duration::from_secs(10);
@@ -240,7 +338,7 @@ fn searched_after(files: &[Seen], path: &Path, name: &str) -> (Option<PathBuf>, 
                 next = Some(file.path.clone());
                 break;
             }
-            settled &= file.whole;
+            settled &= file.whole || old;
         }
         let Some(next) = next else { break };
         been.push(next);
@@ -266,7 +364,10 @@ fn the_answers_are_those_of_a_search_from_scratch_after_every_change() {
         (dice >> 9) % sides
     };
     let (mut moved, mut came_from) = (0, 0);
-    for step in 0..160 {
+    for step in 0..if cfg!(unix) { 260 } else { 160 } {
+        let old = step >= 160;
+        let now = clock(if old { 3.0 * f64::from(step) } else { 0.0 });
+        let had = files.len();
         let name = NAMES[roll(NAMES.len())];
         let quoted = serde_json::json!(name).to_string();
         let quoted = quoted.trim_matches('"');
@@ -277,8 +378,8 @@ fn the_answers_are_those_of_a_search_from_scratch_after_every_change() {
             }
             0..=3 => {
                 let path = dir.join(format!("{:03}-{step}.jsonl", roll(1_000)));
-                let text = [named(quoted), cleared(quoted)];
-                write(&path, &text[roll(2)], roll(2) == 0);
+                let text = [named(quoted), cleared(quoted), "{}\n".to_owned()];
+                write(&path, &text[roll(2 + usize::from(old))], roll(2) == 0);
                 files.push((path, name));
             }
             4 | 5 if !files.is_empty() => {
@@ -288,16 +389,20 @@ fn the_answers_are_those_of_a_search_from_scratch_after_every_change() {
             }
             _ => {}
         }
+        if old && files.len() != had {
+            set_time(dir, UNIX_EPOCH + Duration::from_secs_f64(now - 1.0));
+        }
         let scratch = listed(dir);
         for (path, own) in &files {
             let asked = path.to_string_lossy();
-            for name in [*own, NAMES[step % NAMES.len()]] {
-                let (after, settled) = searched_after(&scratch, path, name);
+            for name in [*own, NAMES[step as usize % NAMES.len()]] {
+                let (after, settled) = searched_after(&scratch, path, name, old);
                 let before = searched_before(&scratch, path, name);
                 let at = format!("step {step}, {asked}, {name}");
-                assert_eq!(successor(&asked, name).map(PathBuf::from), after, "{at}");
-                assert_eq!(successor_pending(&asked, name), !settled, "{at}");
-                assert_eq!(predecessor(&asked, name).map(PathBuf::from), before, "{at}");
+                let looked = search_at(&asked, name, Way::After, || now);
+                assert_eq!(looked.found.map(PathBuf::from), after, "{at}");
+                assert_eq!(looked.settled, settled, "{at}");
+                assert_eq!(found(path, name, Way::Before, now), before, "{at}");
                 moved += usize::from(after.is_some());
                 came_from += usize::from(before.is_some());
             }
