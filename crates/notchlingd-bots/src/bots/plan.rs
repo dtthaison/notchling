@@ -1,9 +1,11 @@
-use crate::bots_build_outside::{PULL_CLOSED, STORE_UNREAD};
-use crate::bots_plan_card_port::{PlanCardInput, PlanCards};
+use crate::bots_build::BUILT_SIZE;
+use crate::bots_build_outside::{unread, PULL_CLOSED, STORE_UNREAD};
+use crate::bots_plan_card::is_split;
+use crate::bots_plan_card_port::{NoPlanCards, PlanCardInput, PlanCards};
 use crate::bots_plan_notices::{Blocked, NoPlanNotices, PlanNotices};
 use crate::bots_plan_session::{begin, FenceDir, Opened, PlanError, PlanSession, PlanStart};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
-use crate::bots_verify::post::queue::{auto_queued, Unread};
+use crate::bots_verify::post::queue::{QueuedIssue, StoreUnread};
 use crate::bots_worktrees::PlanWorktrees;
 use notchling_work::bots::dedupe::item_id;
 use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
@@ -14,10 +16,10 @@ use notchling_work::bots::publish_text::{branch_name, check_names};
 use notchling_work::bots::reports::Report;
 use notchling_work::bots::spec::{Plan as Planned, PlanInput, Spec, Tracked};
 use notchling_work::bots::templates::{self, PLAN_QUEUE_RECIPE, PLAN_RECIPE};
-use notchling_work::bots::worktrees::Worktree;
+use notchling_work::bots::worktrees::{Worktree, WorktreeError};
 use notchling_work::bots::zone::{ZoneSet, ZONES_FILE};
 use notchling_work::bots::{Actor, ItemEvent, State, WorkItem};
-use notchling_work::github::{Error, GitHub, Page, Repo};
+use notchling_work::github::{Error, GitHub, Issue, Page, Repo};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -31,8 +33,12 @@ pub const POLL: Duration = Duration::from_secs(2);
 pub const FAILS_BEFORE_BLOCK: i64 = 2;
 const MAX_NEW: usize = 20;
 const GRACE_MS: i64 = 10 * 60_000;
+const DAY_MS: i64 = 86_400_000;
 const BAD_TITLE: &str = "bad_title";
+pub(crate) const TOO_BIG: &str = "too_big";
 const UNREAD: &str = "github_read";
+const NO_REPOSITORY: &str = "no_repository";
+const NO_REPORT: &str = "no_report";
 const SPEC_KIND: &str = "spec";
 const REPORT_KIND: &str = "report";
 const REPORT_MIME: &str = "text/markdown";
@@ -53,21 +59,44 @@ fn store_unread(ctx: &RunCtx) -> RecipeOutcome {
     RecipeOutcome::Offline
 }
 
+fn asks_the_user(reason: Reason) -> bool {
+    !reason.closes() && reason != Reason::Stuck
+}
+
+pub(crate) fn needs_key(error: &Error) -> bool {
+    matches!(
+        unread(error),
+        Some("vault_off" | "key_not_released" | "key_denied" | "key_invalid" | "no_app_id")
+    )
+}
+
+fn tree_reason(error: WorktreeError) -> &'static str {
+    match error {
+        WorktreeError::Path => "worktree_path",
+        WorktreeError::Clone => "worktree_clone",
+        WorktreeError::Fetch => "worktree_fetch",
+        WorktreeError::Base => "worktree_base",
+        WorktreeError::Checkout => "worktree_checkout",
+    }
+}
+
 fn waits_for_new_text(item: &WorkItem) -> bool {
     matches!(item.state, State::Blocked(_))
         && matches!(
             item.detail.as_deref(),
-            Some("edited" | "renamed" | "text_changed" | BAD_TITLE)
+            Some("edited" | "renamed" | "text_changed" | BAD_TITLE | TOO_BIG)
         )
 }
 
 fn has_new_text(item: &WorkItem, text_sha: &str) -> bool {
-    item.detail.as_deref() != Some(BAD_TITLE) || item.pinned_sha.as_deref() != Some(text_sha)
+    !matches!(item.detail.as_deref(), Some(BAD_TITLE | TOO_BIG))
+        || item.pinned_sha.as_deref() != Some(text_sha)
 }
 
 pub struct PlanQueue {
     github: Arc<dyn GitHub>,
     notices: Arc<dyn PlanNotices>,
+    cards: Arc<dyn PlanCards>,
 }
 
 impl PlanQueue {
@@ -75,7 +104,13 @@ impl PlanQueue {
         PlanQueue {
             github,
             notices: Arc::new(NoPlanNotices),
+            cards: Arc::new(NoPlanCards),
         }
+    }
+
+    pub fn with_cards(mut self, cards: Arc<dyn PlanCards>) -> PlanQueue {
+        self.cards = cards;
+        self
     }
 
     pub fn with_notices(mut self, notices: Arc<dyn PlanNotices>) -> PlanQueue {
@@ -123,6 +158,29 @@ impl PlanQueue {
             }))
     }
 
+    fn leaves(&self, project: &str, issue: &Issue, reason: Reason) {
+        let key = format!(
+            "issue:{}:{}:{}",
+            issue.number, issue.title_hash, issue.body_hash
+        );
+        let id = item_id(project, &key, 0);
+        let item = WorkItem::new(&id, project, kind_of(&issue.labels), "", 0);
+        self.notices
+            .blocked(&item, Blocked::Refused(issue.number, reason));
+    }
+
+    fn cannot_look(&self, project: &str, error: &Error, now: i64) {
+        let (name, why) = match error {
+            Error::Forbidden | Error::NotFound => ("access", Blocked::Access),
+            error if needs_key(error) => ("key", Blocked::Key),
+            _ => return,
+        };
+        let day = now.div_euclid(DAY_MS);
+        let id = item_id(project, &format!("{name}:{day}"), 0);
+        let item = WorkItem::new(&id, project, "feature", "", 0);
+        self.notices.blocked(&item, why);
+    }
+
     fn pull_closed(&self, ctx: &RunCtx, repo: &Repo, item: &WorkItem) -> Result<bool, String> {
         let unread = |_| STORE_UNREAD.to_string();
         let built = ctx.store.build_state(&item.id).map_err(unread)?;
@@ -162,13 +220,16 @@ impl PlanQueue {
             if value.state == "open" && kept {
                 continue;
             }
-            let _ = ctx.store.apply_by(
+            let closed = ctx.store.apply_by(
                 &item.id,
                 ItemEvent::Closed,
                 ctx.clock.now_ms(),
                 Some(&ctx.run.id),
                 &Actor::code().detail("unqueued"),
             );
+            if closed.is_ok() {
+                self.cards.withdraw(&item.id);
+            }
         }
     }
 }
@@ -187,10 +248,8 @@ impl Recipe for PlanQueue {
         let Ok(mapped) = ctx.store.project_repo(&project) else {
             return store_unread(&ctx);
         };
-        let Some(mapped) = mapped else {
-            return RecipeOutcome::Blocked;
-        };
-        let Ok(repo) = Repo::parse(&mapped.repo) else {
+        let Some(repo) = mapped.and_then(|m| Repo::parse(&m.repo).ok()) else {
+            ctx.keep_reason(NO_REPOSITORY);
             return RecipeOutcome::Blocked;
         };
         if ctx
@@ -203,7 +262,10 @@ impl Recipe for PlanQueue {
         let issues = match self.github.issues_with_label(&repo, QUEUED, None) {
             Ok(Page::Fresh { value, .. }) => value,
             Ok(_) => return RecipeOutcome::Failed,
-            Err(error) => return ctx.failed(&error.to_string()),
+            Err(error) => {
+                self.cannot_look(&project, &error, ctx.clock.now_ms());
+                return ctx.failed(&error.to_string());
+            }
         };
         let Ok(items) = ctx.store.list_items(Some(&project), None) else {
             return RecipeOutcome::Failed;
@@ -249,26 +311,15 @@ impl Recipe for PlanQueue {
             if old.is_some() && issue.has_label(STUCK) {
                 continue;
             }
-            let missed = Unread::default();
-            let filed = |n: u64| {
-                let organization = &ctx.instance.organization;
-                let found = ctx
-                    .store
-                    .filed_issue(organization, &project, &repo, n, None);
-                missed.or_false(found.map(|id| id.is_some()))
+            let queued = QueuedIssue {
+                store: &ctx.store,
+                organization: &ctx.instance.organization,
+                project: &project,
+                repo: &repo,
+                number: issue.number,
             };
-            let by_policy =
-                |n: u64| missed.or_false(ctx.store.issue_queued_by_policy(&repo.full(), n));
-            let auto_queued = |actor: &str, n: u64| {
-                missed.or_false(auto_queued(&ctx.store, &project, &repo, actor, n))
-            };
-            let adders = preflight::Adders {
-                filed: &filed,
-                by_policy: &by_policy,
-                auto_queued: &auto_queued,
-            };
-            match preflight::check_filed(&*self.github, &repo, issue.number, None, &adders) {
-                Preflight::Ready(checked) => {
+            match queued.check(&*self.github, None) {
+                Ok(Preflight::Ready(checked)) => {
                     let labeled_ms = i64::try_from(checked.labeled_at)
                         .unwrap_or(i64::MAX)
                         .saturating_mul(1000);
@@ -361,12 +412,19 @@ impl Recipe for PlanQueue {
                         Err(_) => failed = true,
                     }
                 }
-                Preflight::Refused(_) if missed.seen() => {
+                Err(StoreUnread) => {
                     ctx.keep_reason(STORE_UNREAD);
                     failed = true;
                 }
-                Preflight::Refused(_) => {}
-                Preflight::Failed(error) => {
+                Ok(Preflight::Refused(reason)) => {
+                    if !failed {
+                        ctx.keep_reason(&format!("#{} {}", issue.number, reason.code()));
+                    }
+                    if old.is_none() && asks_the_user(reason) {
+                        self.leaves(&project, issue, reason);
+                    }
+                }
+                Ok(Preflight::Failed(error)) => {
                     ctx.keep_reason(&error.to_string());
                     failed = true;
                 }
@@ -437,13 +495,19 @@ impl PlanRecipe {
         } else {
             ItemEvent::Refused
         };
-        let _ = ctx.store.apply_by(
+        let refused = ctx.store.apply_by(
             &item.id,
             event,
             ctx.clock.now_ms(),
             Some(&ctx.run.id),
             &Actor::by(&ctx.instance.bot).detail(reason.code()),
         );
+        let number = item.issue.and_then(|n| u64::try_from(n).ok());
+        if let Some(number) = number.filter(|_| refused.is_ok() && asks_the_user(reason)) {
+            self.parts
+                .notices
+                .blocked(item, Blocked::Refused(number, reason));
+        }
         RecipeOutcome::Blocked
     }
 
@@ -474,7 +538,8 @@ impl PlanRecipe {
         RecipeOutcome::Blocked
     }
 
-    fn failed(&self, ctx: &RunCtx, item: &WorkItem) -> RecipeOutcome {
+    fn failed(&self, ctx: &RunCtx, item: &WorkItem, why: &str) -> RecipeOutcome {
+        ctx.keep_reason(why);
         self.failed_with_reason(ctx, item, None)
     }
 
@@ -591,8 +656,9 @@ impl PlanRecipe {
             }
             return RecipeOutcome::Blocked;
         }
-        let Some(plan) = self.read_plan(report, (repo, tree, number), checked) else {
-            return self.failed(ctx, item);
+        let plan = match self.read_plan(report, (repo, tree, number), checked) {
+            Ok(plan) => plan,
+            Err(why) => return self.failed(ctx, item, &why),
         };
         let mut json = plan.to_json();
         json["base"] = serde_json::json!(tree.base);
@@ -602,7 +668,7 @@ impl PlanRecipe {
             .set_spec(&item.id, Some(&json.to_string()), Some(size), now)
             .is_err()
         {
-            return self.failed(ctx, item);
+            return self.failed(ctx, item, STORE_UNREAD);
         }
         let new = NewOutput {
             kind: REPORT_KIND,
@@ -625,15 +691,30 @@ impl PlanRecipe {
                 Trust::Outside,
             );
         }
+        if !is_split(&json) && size != BUILT_SIZE {
+            let run = Some(ctx.run.id.as_str());
+            let by = by.detail(TOO_BIG);
+            return match ctx
+                .store
+                .apply_by(&item.id, ItemEvent::Question, now, run, &by)
+            {
+                Ok(_) => {
+                    let why = Blocked::TooBig(plan.issue_number);
+                    self.parts.notices.blocked(item, why);
+                    RecipeOutcome::Blocked
+                }
+                Err(_) => self.failed(ctx, item, STORE_UNREAD),
+            };
+        }
         if ctx
             .store
             .apply_by(&item.id, ItemEvent::PlanReady, now, Some(&ctx.run.id), &by)
             .is_err()
         {
-            return self.failed(ctx, item);
+            return self.failed(ctx, item, STORE_UNREAD);
         }
         let Some(fresh) = ctx.store.get_item(&item.id).ok().flatten() else {
-            return self.failed(ctx, item);
+            return self.failed(ctx, item, STORE_UNREAD);
         };
         if self.shortcut(ctx, &item.project, &json) {
             let approved = ctx.store.apply_by(
@@ -663,7 +744,7 @@ impl PlanRecipe {
             let _ =
                 ctx.store
                     .apply_by(&item.id, ItemEvent::PlanEdited, now, Some(&ctx.run.id), &by);
-            return self.failed(ctx, item);
+            return self.failed(ctx, item, "plan_card");
         }
         RecipeOutcome::Pass
     }
@@ -678,25 +759,24 @@ impl PlanRecipe {
         report: &Report,
         (repo, tree, number): (&Repo, &Worktree, u64),
         checked: &preflight::Checked,
-    ) -> Option<Planned> {
-        if report.outcome != "pass" {
-            return None;
-        }
-        let bytes = self
-            .parts
-            .outputs
-            .read(report.result_sha.as_deref()?)
-            .ok()?;
-        let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-        let files = self.parts.worktrees.tracked(tree)?;
+    ) -> Result<Planned, String> {
+        let sha = report
+            .result_sha
+            .as_deref()
+            .filter(|_| report.outcome == "pass")
+            .ok_or(NO_REPORT)?;
+        let bytes = self.parts.outputs.read(sha).map_err(|_| "plan_unread")?;
+        let value: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|_| "bad_plan: shape")?;
+        let files = self.parts.worktrees.tracked(tree).ok_or("worktree_files")?;
         let tracked = Tracked::from_files(files.iter().map(String::as_str));
-        let spec = Spec::parse(&value, &tracked).ok()?;
+        let spec = Spec::parse(&value, &tracked).map_err(|e| format!("bad_plan: {}", e.code()))?;
         let zones_file = tree.root.join(ZONES_FILE);
         let zones = std::fs::canonicalize(&zones_file)
             .ok()
             .filter(|path| path == &zones_file && path.is_file())
             .and_then(|_| ZoneSet::load(&tree.root));
-        Some(Planned::build(
+        Ok(Planned::build(
             spec,
             &PlanInput {
                 zones: zones.as_ref(),
@@ -738,41 +818,23 @@ impl Recipe for PlanRecipe {
         let Ok(mapped) = ctx.store.project_repo(&item.project) else {
             return store_unread(&ctx);
         };
-        let Some(mapped) = mapped else {
+        let Some(repo) = mapped.and_then(|m| Repo::parse(&m.repo).ok()) else {
+            ctx.keep_reason(NO_REPOSITORY);
             return RecipeOutcome::Blocked;
         };
-        let Ok(repo) = Repo::parse(&mapped.repo) else {
-            return RecipeOutcome::Blocked;
-        };
-        let missed = Unread::default();
-        let filed = |n: u64| {
-            let found = ctx
-                .store
-                .filed_issue(&item.organization, &item.project, &repo, n, None);
-            missed.or_false(found.map(|id| id.is_some()))
-        };
-        let by_policy = |n: u64| missed.or_false(ctx.store.issue_queued_by_policy(&repo.full(), n));
-        let checked = match preflight::check_filed(
-            &*self.parts.github,
-            &repo,
+        let queued = QueuedIssue {
+            store: &ctx.store,
+            organization: &item.organization,
+            project: &item.project,
+            repo: &repo,
             number,
-            item.pinned_sha.as_deref(),
-            &preflight::Adders {
-                filed: &filed,
-                by_policy: &by_policy,
-                auto_queued: &|actor: &str, n: u64| {
-                    missed.or_false(auto_queued(&ctx.store, &item.project, &repo, actor, n))
-                },
-            },
-        ) {
-            Preflight::Ready(checked) => checked,
-            Preflight::Refused(_) if missed.seen() => return store_unread(&ctx),
-            Preflight::Refused(reason) => return self.refuse(&ctx, &item, reason),
-            Preflight::Failed(error) if offline(&error) => return RecipeOutcome::Offline,
-            Preflight::Failed(error) => {
-                ctx.keep_reason(&error.to_string());
-                return self.failed(&ctx, &item);
-            }
+        };
+        let checked = match queued.check(&*self.parts.github, item.pinned_sha.as_deref()) {
+            Ok(Preflight::Ready(checked)) => checked,
+            Err(StoreUnread) => return store_unread(&ctx),
+            Ok(Preflight::Refused(reason)) => return self.refuse(&ctx, &item, reason),
+            Ok(Preflight::Failed(error)) if offline(&error) => return RecipeOutcome::Offline,
+            Ok(Preflight::Failed(error)) => return self.failed(&ctx, &item, &error.to_string()),
         };
         let title = checked.title.expose();
         if check_names(&branch_name(number, title), number, title).is_err() {
@@ -807,24 +869,26 @@ impl Recipe for PlanRecipe {
             body: checked.body.expose(),
             notes: &notes,
         }) else {
-            return self.failed(&ctx, &item);
+            return self.failed(&ctx, &item, "brief");
         };
         let Ok(base) = ctx.store.plan_base(&item.id) else {
-            return self.failed(&ctx, &item);
+            return self.failed(&ctx, &item, STORE_UNREAD);
         };
         let record = |tree: &Worktree| {
             ctx.store
                 .record_plan_worktree(&item.id, tree)
                 .is_ok_and(|recorded| recorded)
         };
-        let Ok(tree) = self.parts.worktrees.prepare(
+        let prepared = self.parts.worktrees.prepare(
             &item.organization,
             &repo,
             &item.id,
             base.as_deref(),
             &record,
-        ) else {
-            return self.failed(&ctx, &item);
+        );
+        let tree = match prepared {
+            Ok(tree) => tree,
+            Err(error) => return self.failed(&ctx, &item, tree_reason(error)),
         };
         let start = self.start_of(&ctx, &item, &tree.root);
         let bind = |session: &str, tool: &str, pid: Option<u32>| ctx.bind(session, tool, pid);
@@ -840,14 +904,20 @@ impl Recipe for PlanRecipe {
             Err(PlanError::Cancelled) => return RecipeOutcome::Blocked,
             Err(PlanError::Limit { resets_at }) => return RecipeOutcome::LimitHit { resets_at },
             Err(PlanError::Failed { reason }) => {
-                return self.failed_with_reason(&ctx, &item, reason)
+                ctx.keep_reason(reason.as_deref().unwrap_or("session_start"));
+                return self.failed_with_reason(&ctx, &item, reason);
             }
-            Err(_) => return self.failed(&ctx, &item),
+            Err(PlanError::NoSession) => return self.failed(&ctx, &item, "no_session"),
+            Err(PlanError::Refused) => return self.failed(&ctx, &item, "session_refused"),
         };
         let waited = self.wait(&ctx, &item.id, &opened, &cancel);
         let limit = match waited {
             Wait::Gone | Wait::Timeout => self.parts.session.limit_hit(&opened),
             _ => None,
+        };
+        let why = match waited {
+            Wait::Timeout => "out_of_time",
+            _ => NO_REPORT,
         };
         self.parts.session.stop(&opened);
         match waited {
@@ -857,7 +927,7 @@ impl Recipe for PlanRecipe {
             Wait::Cancelled => RecipeOutcome::Blocked,
             Wait::Gone | Wait::Timeout => match limit {
                 Some(resets_at) => RecipeOutcome::LimitHit { resets_at },
-                None => self.failed(&ctx, &item),
+                None => self.failed(&ctx, &item, why),
             },
         }
     }

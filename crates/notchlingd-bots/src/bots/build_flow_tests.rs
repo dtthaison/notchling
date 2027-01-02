@@ -69,6 +69,10 @@ fn git(cwd: &Path, args: &[&str]) -> String {
 struct FakeKeys;
 
 impl Keys for FakeKeys {
+    fn check_upload(&self, _: &[&[u8]]) -> Result<(), Failure> {
+        Ok(())
+    }
+
     fn jwt(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Zeroizing<String>, Failure> {
         Ok(Zeroizing::new(FAKE_JWT.to_string()))
     }
@@ -89,6 +93,7 @@ impl LimitsGate for Usable {
 }
 
 type Before = Box<dyn Fn(u32) + Send + Sync>;
+type Hook = Box<dyn Fn() + Send + Sync>;
 
 struct Model {
     store: Arc<BotStore>,
@@ -366,6 +371,7 @@ fn build_with(checks: &[&str]) -> Flow {
             remote,
             sent: Mutex::new(Vec::new()),
             ends: Mutex::new(None),
+            pushed: Mutex::new(None),
         }),
         write,
         github,
@@ -429,6 +435,14 @@ impl Flow {
             outcome: None,
         };
         self.store.start_run(&run).unwrap();
+        if self
+            .store
+            .list_instances(Some("proj"), None)
+            .unwrap()
+            .is_empty()
+        {
+            self.store.upsert_instance(&instance).unwrap();
+        }
         let ctx = RunCtx {
             run,
             trigger,
@@ -543,6 +557,9 @@ use rig::{branch_at, Ends, Wire};
 
 #[path = "build_path_tests.rs"]
 mod path;
+
+#[path = "docs_path_tests.rs"]
+mod docs_path;
 
 #[path = "build_restart_tests.rs"]
 mod restart;

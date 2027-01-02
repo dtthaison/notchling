@@ -1,8 +1,13 @@
 use crate::acting_ops_tests::FakeRoom;
+use crate::bots_first_asks::tests::{set_up, taken_meanwhile, Waiting};
 use crate::checks_mistakes::card_id;
+use crate::checks_mistakes_build::{build_of, Picker};
 use crate::checks_ops::ChecksOps;
+use crate::cluster_dispatch_delegate::RealDelegate;
 use crate::inbox_ops::InboxOps;
 use crate::op_group::OpGroup;
+use notchling_engine::delegate::options::Tool;
+use notchling_engine::delegate::outcome::{to_json, Outcome};
 use notchling_engine::inbox::{ActionId, State};
 use notchling_local_api::{ops, Caller, ClientKind, OpSpec, Tier};
 use notchling_work::checks::ledger::{DAY_MS, DECLINE_DAYS};
@@ -183,6 +188,7 @@ impl crate::checks_mistakes_build::Worktrees for FakeWorktrees {
         folder: &std::path::Path,
         base: &str,
     ) -> Result<(), crate::checks_mistakes_build::AddError> {
+        std::fs::create_dir_all(folder).unwrap();
         self.bases.lock().unwrap().push(base.to_string());
         self.added.lock().unwrap().push((
             project.to_path_buf(),
@@ -214,17 +220,28 @@ impl crate::checks_mistakes_build::Picker for FakePool {
         .map(|(t, m, e)| (t.to_string(), m.to_string(), e.to_string()))
         .collect()
     }
+
+    fn first_ask(&self, _role: &str) -> Vec<String> {
+        ["--waiting-since", "1800000000"].map(String::from).to_vec()
+    }
 }
 
 fn builders(r: &Rig, code: i32) -> (Arc<FakeDelegate>, Arc<FakeWorktrees>) {
+    builders_of(r, code, Arc::new(FakePool))
+}
+
+fn builders_of(
+    r: &Rig,
+    code: i32,
+    pool: Arc<dyn Picker>,
+) -> (Arc<FakeDelegate>, Arc<FakeWorktrees>) {
     let delegate = Arc::new(FakeDelegate {
         seen: std::sync::Mutex::new(Vec::new()),
         code,
     });
     std::fs::create_dir_all(r.dir.join("project").join(".git")).unwrap();
     let trees = Arc::new(FakeWorktrees::default());
-    r.checks
-        .link_builder(delegate.clone(), trees.clone(), Arc::new(FakePool));
+    r.checks.link_builder(delegate.clone(), trees.clone(), pool);
     (delegate, trees)
 }
 
@@ -266,6 +283,11 @@ fn write_it_on_the_card_starts_a_builder_in_a_new_worktree() {
             &added[0].2.display().to_string()
         ]
     );
+    assert!(
+        seen[0].ends_with(&crate::checks_mistakes_build::Picker::first_ask(
+            &FakePool, "code"
+        ))
+    );
     let at = seen[0].iter().position(|a| a == "--prompt-file").unwrap();
     let brief = &seen[0][at + 1];
     assert!(std::fs::read_to_string(brief)
@@ -280,6 +302,77 @@ fn write_it_on_the_card_starts_a_builder_in_a_new_worktree() {
     assert_eq!(builder["tool"], "agy");
     assert_eq!(builder["model"], "gemini-4-carbon");
     assert_eq!(builder["head"], HEAD);
+}
+
+#[test]
+fn a_builders_wait_ends_when_its_run_starts_and_not_when_it_is_refused() {
+    let r = rig("builder-waits");
+    let pool = Arc::new(Waiting::default());
+    builders_of(&r, 0, pool.clone());
+    for job in ["a", "b", "a"] {
+        r.record(job);
+    }
+    let rule = "clippy:needless_borrow";
+    let id = card_id(&r.project(), rule);
+    r.inbox.decide(&id, ActionId::Choice1, "mac").unwrap();
+    wait(&r);
+    assert_eq!(*pool.told.lock().unwrap(), [true]);
+    assert!(!pool.still(&build_of(&r.project(), rule), "code"));
+
+    let r = rig("builder-refused");
+    let own = r.dir.join("own");
+    let real = RealDelegate::with_deps(own.join("records"), own.clone(), set_up(&own, true));
+    let (runner, trees) = (
+        real.with_account(taken_meanwhile().0),
+        FakeWorktrees::default(),
+    );
+    let pool = Arc::new(Waiting::default());
+    r.checks
+        .link_builder(Arc::new(runner), Arc::new(trees), pool.clone());
+    r.record("a");
+    let write =
+        json!({"path": r.project(), "fingerprint": rule, "answer": "write", "tool": "claude"});
+    r.call(ops::CHECKS_MISTAKES_ANSWER, write);
+    wait(&r);
+    let one = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
+    assert_eq!(one["mistakes"][0]["builder"]["error"], "No room.");
+    assert!(pool.still(&build_of(&r.project(), rule), "code"));
+}
+
+struct Says(String, String);
+
+impl crate::cluster_dispatch_delegate::DelegateRunner for Says {
+    fn run(&self, _: &[String]) -> (i32, String, String) {
+        (1, self.0.clone(), self.1.clone())
+    }
+}
+
+#[test]
+fn a_failed_builder_says_why_from_json_and_from_plain_text() {
+    let mut failed = Outcome::new(Tool::Agy);
+    failed.error = Some("Signed out halfway.".into());
+    let json = to_json(&failed);
+    failed.error = None;
+    failed.timed_out = true;
+    for (at, out, err, why) in [
+        ("json", &json, "", "Signed out halfway."),
+        ("both", &json, "Still working.\n", "Signed out halfway."),
+        ("late", &to_json(&failed), "Out of time.\n", "Out of time."),
+        ("plain", &String::new(), "It broke.\n", "It broke."),
+    ] {
+        let r = rig(&format!("builder-says-{at}"));
+        std::fs::create_dir_all(r.dir.join("project").join(".git")).unwrap();
+        let (says, trees) = (Says(out.clone(), err.into()), FakeWorktrees::default());
+        r.checks
+            .link_builder(Arc::new(says), Arc::new(trees), Arc::new(FakePool));
+        r.record("a");
+        let rule = "clippy:needless_borrow";
+        let write = json!({"path": r.project(), "fingerprint": rule, "answer": "write"});
+        r.call(ops::CHECKS_MISTAKES_ANSWER, write);
+        wait(&r);
+        let one = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
+        assert_eq!(one["mistakes"][0]["builder"]["error"], why, "{at}");
+    }
 }
 
 #[test]

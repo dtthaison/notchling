@@ -1,7 +1,8 @@
 use super::{opaque, said_of, Dispatcher, TickReport, Why};
 use crate::bots_recipe::Recipe;
 use notchling_events::kinds::bots::{BotStep, BotWhy};
-use notchling_work::bots::{Level, RunStart};
+use notchling_work::bots::templates::level_allows;
+use notchling_work::bots::RunStart;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -63,7 +64,7 @@ impl Dispatcher {
             .list_instances(Some(project), None)
             .map_err(skipped)?
             .into_iter()
-            .find(|i| i.bot == bot && i.level != Level::Off)
+            .find(|i| i.bot == bot && level_allows(bot, recipe, i.level))
             .ok_or(NowRefusal::NoBot)?;
         if store.paused(bot, project).map_err(skipped)? {
             return Err(NowRefusal::Paused);
@@ -89,7 +90,7 @@ impl Dispatcher {
             self.record_hold(&trigger.id, now, why, said_of(why, recipe.as_ref()));
             return Err(NowRefusal::Skipped(why));
         }
-        if !self.permitted(&instance, generation) {
+        if !self.permitted(&instance, &trigger, generation) {
             return Err(NowRefusal::Off);
         }
         let id = format!("run-{}-now-{now}", opaque(&trigger.id));

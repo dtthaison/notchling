@@ -800,16 +800,17 @@ fn the_queue_closes_an_item_whose_issue_lost_the_label() {
         .to_string(),
         None,
     );
-    let queue = PlanQueue::new(Arc::new(gone));
+    let queue = PlanQueue::new(Arc::new(gone)).with_cards(r.cards.clone());
     assert_eq!(queue.run(ctx(&r), CancelToken::new()), RecipeOutcome::Pass);
     assert_eq!(state(&r, "w-1"), State::Closed);
+    assert_eq!(r.cards.taken(), ["w-1"]);
     assert_eq!(detail(&r, "w-1").as_deref(), Some("unqueued"));
 }
 
 #[test]
-fn the_planner_template_has_three_triggers_and_stays_off() {
+fn the_planner_template_has_three_triggers_and_runs() {
     let planner = templates::planner();
-    assert!(!planner.enabled);
+    assert!(planner.enabled);
     let triggers = planner.triggers("p", 0);
     assert_eq!(triggers.len(), 3);
     let events: Vec<&str> = triggers
@@ -821,8 +822,7 @@ fn the_planner_template_has_three_triggers_and_stays_off() {
         .collect();
     assert_eq!(events, vec!["item.state:queued", "item.state:planning"]);
     let maintainer = templates::find("maintainer").unwrap();
-    assert!(!maintainer.runs("planner"));
-    assert!(!maintainer.enabled_bots().contains(&"planner"));
+    assert!(maintainer.runs("planner") && !maintainer.runs("scout"));
 }
 
 const T1_MS: i64 = 1_794_132_000_000;
@@ -992,3 +992,6 @@ mod filing;
 
 #[path = "plan_again_tests.rs"]
 mod again;
+
+#[path = "plan_silent_tests.rs"]
+mod silent;

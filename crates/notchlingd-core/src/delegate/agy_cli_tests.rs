@@ -128,6 +128,7 @@ fn job(account: &str) -> Job {
         model: Some("gemini-3.8-flash".to_string()),
         base: args(&["agy", "--timeout", "600", "--", "x"]),
         timeout: Duration::from_secs(600),
+        rule: None,
     }
 }
 
@@ -791,7 +792,7 @@ fn a_busy_store_is_asked_again_until_the_claim_is_made() {
             staged_reply(Path::new("/d/home"))
         })
     };
-    let seat = seat(&mut call, ("2", None), &[], Duration::from_secs(5)).unwrap();
+    let seat = seat(&mut call, ("2", &job("2")), &[], Duration::from_secs(5)).unwrap();
     assert!(matches!(seat, Seat::Login(target) if target.id == "2"));
     assert_eq!(asked, 3);
 }
@@ -802,7 +803,7 @@ fn a_store_that_stays_busy_refuses_within_the_jobs_time() {
     let mut call = |_: &str, _: Value| -> Result<Value, Failure> {
         Ok(json!({"refused": {"code": "busy", "message": "busy", "ask": ""}}))
     };
-    assert!(seat(&mut call, ("2", None), &[], Duration::from_millis(200)).is_err());
+    assert!(seat(&mut call, ("2", &job("2")), &[], Duration::from_millis(200)).is_err());
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 

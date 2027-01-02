@@ -75,16 +75,22 @@ pub(super) fn resets(mut ends: Vec<f64>, (from, _): (f64, f64)) -> Option<Vec<f6
             _ => windows.push(end),
         }
     }
-    let next = windows.iter().skip(1).map(|end| end - WEEK);
-    let next: Vec<f64> = next.chain([f64::MAX]).collect();
-    let mut all: Vec<f64> = windows
-        .iter()
-        .zip(next)
-        .map(|(end, began)| match end - began > RESET_TIE {
-            true => began,
-            false => *end,
-        })
-        .collect();
+    let mut all: Vec<f64> = Vec::new();
+    for end in windows {
+        let mut began = end - WEEK;
+        match all.last_mut() {
+            Some(last) if *last - began > RESET_TIE => *last = began,
+            Some(last) => {
+                let (last, next) = (*last, all.len());
+                while began - last > RESET_TIE {
+                    all.insert(next, began);
+                    began -= WEEK;
+                }
+            }
+            None => {}
+        }
+        all.push(end);
+    }
     let mut first = *all.first()?;
     while first - WEEK > from {
         first -= WEEK;

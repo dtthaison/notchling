@@ -139,10 +139,8 @@ fn claimed(rig: &Rig, rows: &Logins, parsed: &options::Parsed) -> bool {
     };
     let claim = Claim {
         catalog_file: rig.deps.catalog_file.as_deref().unwrap(),
-        role: parsed.role.as_deref(),
+        asked: Asked::of(parsed),
         write: parsed.options.write,
-        urgent: parsed.urgent,
-        waiting_since: parsed.waiting_since,
         chat: rig.deps.caller_tool,
         others: [Tool::Codex, Tool::Agy].map(|tool| (tool, of(tool))).into(),
     };

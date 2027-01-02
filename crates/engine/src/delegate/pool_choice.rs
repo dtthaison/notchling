@@ -25,6 +25,11 @@ impl PoolAccount {
             .map(|at| Closed::Until(Some(at)))
     }
 
+    pub(in crate::delegate) fn may_have_room(&self, tool: Tool, model: &str, now: f64) -> bool {
+        let closed = self.closed(tool, model, now);
+        !matches!(closed, Some(Closed::Off | Closed::SignedOut))
+    }
+
     pub(in crate::delegate) fn plan_use(&self, tool: Tool, model: &str) -> Option<PlanUse> {
         let model = target::spends(tool, model);
         let [session, week] = self.both_windows(tool, model);

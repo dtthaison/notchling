@@ -39,7 +39,56 @@ pub struct Ask {
     pub explain: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Asked {
+    pub role: Option<String>,
+    pub urgent: bool,
+    pub waiting_since: Option<f64>,
+}
+
+impl Asked {
+    pub fn of(parsed: &crate::delegate::options::Parsed) -> Asked {
+        Asked {
+            role: parsed.role.clone(),
+            urgent: parsed.urgent,
+            waiting_since: parsed.waiting_since,
+        }
+    }
+
+    fn base(&self) -> Job {
+        Job {
+            urgent: self.urgent,
+            waiting_since: self.waiting_since,
+            ..Job::default()
+        }
+    }
+
+    pub fn since(&self, now: f64) -> Option<f64> {
+        (!self.urgent).then(|| self.base().since(now))
+    }
+
+    pub fn flags(&self) -> Vec<String> {
+        let since = self.waiting_since.map(|since| format!("{since:.0}"));
+        let pairs = [("--for", self.role.clone()), ("--waiting-since", since)];
+        let told = pairs
+            .into_iter()
+            .filter_map(|(flag, told)| Some((flag, told?)));
+        let urgent = self.urgent.then(|| "--urgent".to_string());
+        told.flat_map(|(flag, told)| [flag.to_string(), told])
+            .chain(urgent)
+            .collect()
+    }
+}
+
 impl Ask {
+    pub(super) fn told(asked: &Asked) -> Ask {
+        Ask {
+            urgent: asked.urgent,
+            waiting_since: asked.waiting_since,
+            ..Ask::default()
+        }
+    }
+
     pub fn by(authors: &[String]) -> Ask {
         Ask {
             authors: authors.to_vec(),
@@ -251,6 +300,7 @@ pub(super) fn find(
             }
             let again = choice::ask_again(&job, &table.places, now, &chosen);
             told = again;
+            found.waits = matches!(chosen.decision, Decision::Wait(_));
             let (error, notes) = refusal(&role, &chosen, again, now);
             if !chosen.looked.is_empty() {
                 found.room.refuse(error.clone());

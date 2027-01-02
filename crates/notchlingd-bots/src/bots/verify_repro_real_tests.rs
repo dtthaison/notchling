@@ -813,7 +813,12 @@ fn wrote_after(said: &str) -> Result<(), ReproError> {
     let writer =
         DelegateWriter::with_deps(folders(), make, at("work"), None).with_limits(Arc::new(OneOut));
     let pick = |model: &str| ("claude".to_string(), model.to_string(), "high".to_string());
-    let kept = Some((std::time::Instant::now(), vec![pick("out"), pick("opus")]));
+    let picks = ["out", "opus"].map(|model| pick(model).into()).to_vec();
+    let said = Said {
+        picks,
+        waits: false,
+    };
+    let kept = Some((std::time::Instant::now(), said, None));
     *writer.picks.0.lock().unwrap() = kept;
     let budget = Duration::from_secs(30);
     let wrote = writer.write(root.path(), "t1", "brief", budget, &CancelToken::new());
@@ -831,4 +836,54 @@ fn a_writer_that_ran_and_failed_counts_even_when_another_was_refused() {
 fn a_writer_that_hit_its_usage_limit_says_so() {
     let wrote = wrote_after("You've hit your 5-hour limit");
     assert_eq!(wrote, Err(ReproError::Limited));
+}
+
+#[test]
+fn the_writer_claims_by_what_its_pick_was_decided_on() {
+    use crate::bots_first_asks::Decided;
+    use notchling_engine::delegate::role_models::Asked;
+    let root = tempfile::tempdir().unwrap();
+    let at = |name: &str| root.path().join(name);
+    let folders = Folders {
+        home: at("home"),
+        codex_home: at("codex"),
+        antigravity: at("agy"),
+        claude_json: at("claude.json"),
+        path: String::new(),
+        network: false,
+        continue_after_network: false,
+        catalog_file: at("catalog.json"),
+        quota_dir: None,
+    };
+    let claims = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = claims.clone();
+    let call: ClaudeCall = Arc::new(move |_, args| {
+        seen.lock().unwrap().push(args.clone());
+        Ok(serde_json::json!({"refused": {"code": "limit_reached", "message": "No room."}}))
+    });
+    let made = folders.clone();
+    let make: MakeDeps = Arc::new(move |stop| {
+        let mut deps = real::deps(&made, stop);
+        deps.new_choice = true;
+        deps
+    });
+    let writer = DelegateWriter::with_deps(folders, make, at("work"), Some(call));
+    let asked = Asked {
+        role: Some("code".into()),
+        urgent: false,
+        waiting_since: Some(1_800_000_000.0),
+    };
+    let pick = ("claude".into(), "opus".into(), "high".into());
+    let said = Said {
+        picks: vec![Decided { pick, asked }],
+        waits: false,
+    };
+    *writer.picks.0.lock().unwrap() = Some((std::time::Instant::now(), said, None));
+    let budget = Duration::from_secs(30);
+    let wrote = writer.write(root.path(), "t1", "brief", budget, &CancelToken::new());
+    assert!(wrote.is_err(), "the login was taken meanwhile");
+    let claim = claims.lock().unwrap().remove(0);
+    assert_eq!(claim["role"], "code", "{claim}");
+    assert_eq!(claim["waiting_since"], 1_800_000_000.0, "{claim}");
+    assert_eq!(claim["urgent"], false, "{claim}");
 }

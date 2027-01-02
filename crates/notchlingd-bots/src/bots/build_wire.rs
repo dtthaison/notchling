@@ -79,7 +79,7 @@ pub fn parts(edges: BuildEdges) -> Arc<BuildParts> {
         write: Arc::new(write),
         review: Arc::new(review),
         budget: Arc::new(RealBudget::with_usage(edges.limits, edges.usage)),
-        preflight: Arc::new(GithubPreflight(edges.github.clone(), Some(edges.store))),
+        preflight: Arc::new(GithubPreflight(edges.github.clone(), edges.store)),
         diffs: Arc::new(GitDiffs),
         ci: Arc::new(GithubCi(edges.github)),
         notices: edges.notices,

@@ -256,6 +256,11 @@ impl QuotaOps {
         self.rows(tool, accounts, config, None, now)
     }
 
+    pub(crate) fn catalog_file(&self) -> Option<PathBuf> {
+        let dir = self.data_dir.as_ref()?;
+        Some(dir.join(crate::delegate_claude_ops::CATALOG_FILE))
+    }
+
     pub(crate) fn codex_scope(&self) -> Option<&str> {
         self.codex_scope.as_deref()
     }

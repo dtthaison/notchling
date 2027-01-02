@@ -1,6 +1,9 @@
 use super::*;
+use crate::bots_first_asks::tests as first_asks;
 use crate::bots_ports::FakeClock;
 use crate::bots_review_ports::FakeDelegate;
+use crate::bots_review_real::RealReviewer;
+use notchling_engine::delegate::options::Tool;
 use notchling_work::bots::proof::{CheckKind, CheckPart, CheckResult};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -108,6 +111,36 @@ fn review_step_takes_review_final_first() {
     assert_eq!(done.pick.tool, "claude");
     assert_eq!(done.pick.model, "opus-x");
     assert_eq!(rig.delegate.asked()[0].0, pick("claude", "opus-x"));
+}
+
+#[test]
+fn review_step_claims_under_the_role_that_gave_the_pick() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let claims = |new_choice: bool| {
+        let make = first_asks::beside(root, Tool::Codex, new_choice);
+        first_asks::at(root, 0.0);
+        let (call, told) = first_asks::taken_meanwhile();
+        let real = RealReviewer::with_deps(first_asks::folders(root), make, root.join("work"));
+        (Arc::new(real.with_account(call)), told)
+    };
+    let (real, told) = claims(true);
+    let reviewer = StepReviewer::new(
+        real,
+        Arc::new(BotStore::in_memory_for_tests()),
+        Arc::new(OutputStore::new(root)),
+        FakeClock::at(1_000),
+        CancelToken::new(),
+    );
+    let failed = reviewer.review(request("h1", "+x\n", "gemini-w"));
+    assert_eq!(failed.expect_err("no login").reason, "limit");
+    assert_eq!(told.lock().unwrap()[0]["role"], "review-final");
+
+    let (real, told) = claims(false);
+    let own = pick("claude", "opus");
+    let failed = real.ask_as("review-final", &own, "review", &CancelToken::new());
+    assert!(failed.is_err());
+    assert_eq!(told.lock().unwrap()[0]["role"], "review", "as before");
 }
 
 #[test]

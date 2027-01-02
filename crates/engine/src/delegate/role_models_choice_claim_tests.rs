@@ -18,10 +18,8 @@ fn claim<'a>(rig: &'a Rig, seats: &[(Tool, PoolAccount)]) -> Claim<'a> {
     });
     Claim {
         catalog_file: rig.deps.catalog_file.as_deref().unwrap(),
-        role: None,
+        asked: Asked::default(),
         write: true,
-        urgent: false,
-        waiting_since: None,
         chat: None,
         others: others.to_vec(),
     }
@@ -86,14 +84,20 @@ fn a_claim_leaves_the_chat_its_share_unless_it_is_urgent_or_the_chat_is_elsewher
     let refused = plain.rank(Tool::Claude, &rows, own(Caps::OWN), NOW);
     assert!(refused.best.is_none());
     assert_eq!(refused.next_reset, Some(NOW + 2.0 * DAY));
-    let urgent = Claim {
-        urgent: true,
+    let asking = |asked: Asked| Claim {
+        asked,
         ..claim(&rig, &seats)
     };
+    let urgent = asking(Asked {
+        urgent: true,
+        ..Asked::default()
+    });
     assert_eq!(taken(&urgent, &rows).as_deref(), Some("main"));
-    let waited = |hours: f64| Claim {
-        waiting_since: Some(NOW - hours * 3_600.0),
-        ..claim(&rig, &seats)
+    let waited = |hours: f64| {
+        asking(Asked {
+            waiting_since: Some(NOW - hours * 3_600.0),
+            ..Asked::default()
+        })
     };
     assert_eq!(taken(&waited(4.0), &rows), None);
     assert_eq!(taken(&waited(5.0), &rows).as_deref(), Some("main"));
@@ -130,7 +134,10 @@ fn a_job_that_only_reads_is_no_review_unless_it_says_so() {
     let rows = claude(&seats);
     let of = |role: Option<&'static str>, write: bool| {
         let claim = Claim {
-            role,
+            asked: Asked {
+                role: role.map(String::from),
+                ..Asked::default()
+            },
             write,
             ..claim(&rig, &seats)
         };

@@ -105,7 +105,8 @@ impl<'a> Past<'a> {
             if job.began() > cutoff {
                 continue;
             }
-            let own = match job.ended.is_some_and(|ended| ended > cutoff) {
+            let moved = job.earlier_plans.iter().any(|on| on.ended > cutoff);
+            let own = match moved || job.ended.is_some_and(|ended| ended > cutoff) {
                 true => self.records.rows(&as_of(job, cutoff)),
                 false => whole.clone(),
             };

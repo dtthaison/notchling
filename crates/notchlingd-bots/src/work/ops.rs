@@ -363,6 +363,13 @@ impl BotsOps {
         if let Some(progress) = self.progress_json(&item)? {
             out["progress"] = progress;
         }
+        if let Some(w) = self.dispatcher().and_then(|d| d.wait_of(&item.id)) {
+            out["heldSinceMs"] = json!(w.since);
+            out["heldReason"] = json!(w.text);
+            if let Some(until) = w.until {
+                out["heldUntilMs"] = json!(until);
+            }
+        }
         out["taskList"] = json!(tasks.iter().map(task_json).collect::<Vec<_>>());
         out["notes"] = json!(notes);
         out["events"] = json!(shown);

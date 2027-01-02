@@ -78,6 +78,7 @@ pub(crate) const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("bot_outputs", "generated", "INTEGER DEFAULT 0"),
     ("bot_outputs", "check_id", "TEXT"),
     ("bot_instances", "plan_shortcut", "INTEGER DEFAULT 0"),
+    ("bot_instances", "had_triggers", "INTEGER"),
     ("bot_verdicts", "trust", "TEXT"),
     ("bot_verdicts", "confidence", "TEXT"),
     ("bot_verdicts", "ran_on", "TEXT"),

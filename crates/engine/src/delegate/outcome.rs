@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 pub const NO_ROOM: &str = "no_room";
 pub const LOGIN_NOT_PREPARED: &str = "login_prepare_failed";
 pub const NO_ACCOUNT: &str = "no_account";
+pub const NO_TURN: &str = "no_turn";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
@@ -203,7 +204,7 @@ impl Outcome {
     }
 
     pub fn never_started(&self) -> bool {
-        let refused = [NO_ROOM, LOGIN_NOT_PREPARED, NO_ACCOUNT];
+        let refused = [NO_ROOM, LOGIN_NOT_PREPARED, NO_ACCOUNT, NO_TURN];
         self.attempt_accounts.is_empty()
             && self.quiet_secs.is_none()
             && self.code.as_deref().is_some_and(|c| refused.contains(&c))
@@ -470,7 +471,7 @@ mod tests {
         let mut o = Outcome::new(Tool::Codex);
         o.error = Some("no_room".into());
         assert!(!o.never_started(), "the words of an error are not typed");
-        for code in [NO_ROOM, LOGIN_NOT_PREPARED, NO_ACCOUNT] {
+        for code in [NO_ROOM, LOGIN_NOT_PREPARED, NO_ACCOUNT, NO_TURN] {
             o.code = Some(code.into());
             o.attempt_accounts.clear();
             assert!(from_json(&to_json(&o)).unwrap().never_started(), "{code}");

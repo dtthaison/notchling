@@ -6,6 +6,7 @@ use super::setup_commit_tests::trees;
 use super::setup_parts_review_tests::Pool;
 use super::setup_queue_tests::{git, row};
 use super::setup_room_tests::{linked_in, sweep, waiting};
+use crate::bots_first_asks::tests::Waiting;
 use crate::checks_mistakes_build::{Pick, Picker};
 use crate::checks_ops::ChecksOps;
 use crate::checks_upgrades::card_id;
@@ -154,4 +155,16 @@ fn asking_for_a_job_that_already_waits_changes_nothing() {
     assert_eq!(kept(), before);
     running.ends(&s);
     chain(&s, &[&first, &second, &third]);
+}
+
+#[test]
+fn a_set_up_jobs_wait_ends_when_its_run_starts() {
+    let mut s = set("hand-waits", &[PIN]);
+    let pool = Arc::new(Waiting::default());
+    s.ops = linked_in(&s.r, builder(&s.plan), pool.clone(), trees(&s.r));
+    sweep(&s.ops);
+    chain(&s, &[&PIN.to_string()]);
+    assert_eq!(*pool.told.lock().unwrap(), [true]);
+    let job = format!("upgrade {} {PIN}", s.r.path());
+    assert!(!pool.still(&job, "code"));
 }

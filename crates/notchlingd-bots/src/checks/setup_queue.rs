@@ -1,7 +1,8 @@
+use crate::bots_first_asks::on_job;
 use crate::checks_fold::project_of_worktree;
 use crate::checks_lessons::off_error;
 use crate::checks_ops::ChecksOps;
-use crate::checks_upgrades::{job_taken, NoStart, Started};
+use crate::checks_upgrades::{job_taken, upgrade_of, NoStart, Started};
 use crate::inbox_ops::for_card;
 use notchling_engine::consent::{
     AnswerOn, Consent, State as ConsentState, CHECKS_SETUP, KEEP_CLOSED_MS,
@@ -754,6 +755,7 @@ impl ChecksOps {
         (setup, leftover): (&str, Option<String>),
     ) -> Result<Started, ApiError> {
         if let (Some(launcher), Some(_)) = (&self.mistakes.launcher, tool) {
+            let _job = on_job(upgrade_of(root, job));
             let named = launcher.pick(tool);
             let known = named.or_else(|_| launcher.pick_with_room(tool));
             known

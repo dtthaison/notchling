@@ -27,6 +27,10 @@ struct Key {
 struct Keyed(Shown, Arc<Key>);
 
 impl Keys for Keyed {
+    fn check_upload(&self, _: &[&[u8]]) -> Result<(), Failure> {
+        Ok(())
+    }
+
     fn jwt(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Zeroizing<String>, Failure> {
         self.1.asked.fetch_add(1, Ordering::SeqCst);
         if lock(&self.0).id.is_none() {

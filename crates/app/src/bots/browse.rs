@@ -99,7 +99,7 @@ pub fn entries(board: Option<&Board>, personal: &Personal, query: &str) -> Vec<E
                     group,
                     title: bot.bot.clone(),
                     subtitle: project.name.clone(),
-                    ink: if bot.paused || bot.level == "off" || !board.on {
+                    ink: if !bot.works() || !board.on {
                         Ink::TextFaint
                     } else if project.runs.is_empty()
                         && project.waiting == 0

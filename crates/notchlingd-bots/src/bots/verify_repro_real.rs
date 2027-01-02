@@ -1,3 +1,4 @@
+use crate::bots_first_asks::{FirstAsks, Said};
 use crate::bots_ports::LimitsGate;
 use crate::bots_recipe::CancelToken;
 use crate::bots_review_ports::ReviewError;
@@ -5,8 +6,9 @@ use crate::bots_review_real::{confine, reply_text, MakeDeps, Pick, RunDir, PICK_
 use crate::bots_tool_free::{self as tool_free, Kept, WRITER_ROLES};
 use crate::bots_verify::{ReproError, ReproRequest};
 use crate::bots_verify_repro::{ReproRun, ReproTrees, ReproWriter, TestRun};
-use crate::delegate_claude_seat::ClaudeCall;
+use crate::delegate_claude_seat::{ClaudeCall, Unseated};
 use notchling_engine::delegate::command::{self, Context};
+use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::target::keeps_tools_off;
 use notchling_engine::machines::runner::{Call, Runner};
@@ -618,6 +620,8 @@ impl ReproRun for GitRun {
     }
 }
 
+const ROLE: &str = WRITER_ROLES[0];
+
 pub struct DelegateWriter {
     folders: Folders,
     make: MakeDeps,
@@ -625,6 +629,7 @@ pub struct DelegateWriter {
     claude: Option<ClaudeCall>,
     limits: Option<Arc<dyn LimitsGate>>,
     picks: Kept,
+    asks: FirstAsks,
     picked_under: Mutex<Option<String>>,
 }
 
@@ -648,6 +653,7 @@ impl DelegateWriter {
             claude,
             limits: None,
             picks: Kept::default(),
+            asks: FirstAsks::default(),
             picked_under: Mutex::default(),
         }
     }
@@ -661,12 +667,14 @@ impl DelegateWriter {
         self.folders.catalog_file.with_file_name("settings.json")
     }
 
-    fn picks(&self) -> Vec<Pick> {
+    fn picks(&self) -> Said {
         tool_free::drop_on_new_settings(&self.picks, &self.picked_under, &self.settings_file());
-        self.picks.get(PICK_TTL, || {
+        let find = || {
             let deps = writer_deps((self.make)(Arc::new(AtomicBool::new(false))));
-            tool_free::every_tool(&WRITER_ROLES, &deps, keeps_tools_off)
-        })
+            let ask = |deps: &Deps| tool_free::every_tool(&WRITER_ROLES, deps, keeps_tools_off);
+            self.asks.asking(ROLE, &deps, ask)
+        };
+        self.picks.get(PICK_TTL, || self.asks.key(ROLE), find)
     }
 }
 
@@ -837,13 +845,15 @@ pub fn install_test(dir: &Path, test: &str, reply: &str) -> Result<(), ReproErro
 
 impl ReproWriter for DelegateWriter {
     fn enforced(&self) -> bool {
-        !self.picks().is_empty()
+        self.picks().can_start_later()
     }
 
     fn held(&self) -> Option<String> {
-        let picks = self.picks();
+        let said = self.picks();
+        let picks = said.plain();
         if picks.is_empty() {
-            return None;
+            let none = t::delegate::pool_none_has_room();
+            return said.waits.then(|| none.to_string());
         }
         let cant = tool_free::CantDo {
             confine: t::bots::verify_held_cant_confine(),
@@ -862,9 +872,12 @@ impl ReproWriter for DelegateWriter {
         budget: Duration,
         cancel: &CancelToken,
     ) -> Result<(), ReproError> {
-        let picks = self.picks();
+        let Said { picks, waits } = self.picks();
         if picks.is_empty() {
-            return Err(ReproError::Unavailable);
+            return Err(match waits {
+                true => ReproError::NoRoom,
+                false => ReproError::Unavailable,
+            });
         }
         let run = fence_token()
             .and_then(|token| RunDir::create(&self.work_root, &token))
@@ -874,8 +887,9 @@ impl ReproWriter for DelegateWriter {
             .and_then(|mut file| file.write_all(brief.as_bytes()))
             .map_err(|_| ReproError::Failed)?;
         let started = std::time::Instant::now();
-        let (mut refused, mut hit, mut ran) = (false, false, false);
-        for pick in &picks {
+        let (mut refused, mut full, mut hit, mut ran) = (false, false, false, false);
+        for decided in &picks {
+            let pick = &decided.pick;
             if tool_free::start_check(self.limits.as_ref(), pick).is_err() {
                 refused = true;
                 continue;
@@ -886,11 +900,15 @@ impl ReproWriter for DelegateWriter {
             }
             let stop = Arc::new(AtomicBool::new(false));
             let mut deps = writer_deps((self.make)(stop.clone()));
-            let named = (pick.0.as_str(), pick.1.as_str(), None);
-            let Ok(_seat) = tool_free::seat(self.claude.as_ref(), named, &mut deps, left) else {
-                continue;
+            let _seat = match tool_free::seat(self.claude.as_ref(), decided, &mut deps, left) {
+                Ok(seat) => seat,
+                Err(why) => {
+                    full |= deps.new_choice && matches!(why, Unseated::Limit { .. });
+                    continue;
+                }
             };
-            let args = writer_args(pick, &empty, &prompt, left);
+            let mut args = writer_args(pick, &empty, &prompt, left);
+            args.extend(decided.asked.flags());
             let ctx = Context {
                 cwd: &empty,
                 home: Some(&self.folders.home),
@@ -918,8 +936,16 @@ impl ReproWriter for DelegateWriter {
                 done.store(true, Ordering::SeqCst);
                 code
             });
+            let no_turn = decided.asked.role.is_some() && tool_free::never_started(&out);
+            if !no_turn {
+                self.asks.starts();
+            }
             if cancel.is_cancelled() {
                 return Err(ReproError::Cancelled);
+            }
+            if no_turn {
+                full = true;
+                continue;
             }
             if over.load(Ordering::SeqCst) {
                 return Err(ReproError::Failed);
@@ -939,8 +965,12 @@ impl ReproWriter for DelegateWriter {
             let reply = reply.map_err(|_| ReproError::Failed)?;
             return install_test(dir, test, &reply);
         }
+        if full {
+            *self.picks.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
         Err(match (ran, hit, refused) {
             (false, true, _) => ReproError::Limited,
+            (false, false, _) if full => ReproError::NoRoom,
             (false, false, true) => ReproError::Unavailable,
             _ => ReproError::Failed,
         })

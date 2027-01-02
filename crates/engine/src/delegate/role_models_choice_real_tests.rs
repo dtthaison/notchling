@@ -280,6 +280,16 @@ fn a_running_job_is_learned_on_the_account_it_had_then() {
     };
     assert_eq!(accounts(START + 600.0), ["one"]);
     assert_eq!(accounts(START + 2_400.0), ["one", "two"]);
+
+    let mut without_end = case.jobs.clone();
+    without_end[0].ended = None;
+    let case = Case::of(without_end);
+    let accounts = |cutoff: f64| -> Vec<String> {
+        let rows = case.with(|records| Past::of(records).before(cutoff));
+        rows.jobs.into_iter().map(|row| row.account).collect()
+    };
+    assert_eq!(accounts(START + 600.0), ["one"], "no end was recorded");
+    assert_eq!(accounts(START + 2_400.0), ["one", "two"]);
 }
 
 fn seat(tool: Tool, key: &str) -> Place {
@@ -397,6 +407,17 @@ fn a_week_ends_when_the_readings_say_so() {
     let early = "a window that began early ended the one before";
     assert_eq!(ends(&[5.0, 9.0]).unwrap(), [day(2.0), day(9.0)], "{early}");
     assert_eq!(ends(&[12.0]).unwrap(), [day(5.0), day(12.0)]);
+    let unread = "no reading for over a week";
+    assert_eq!(
+        ends(&[3.0, 12.0]).unwrap(),
+        [3.0, 5.0, 12.0].map(day),
+        "{unread}"
+    );
+    assert_eq!(
+        ends(&[3.0, 25.0]).unwrap(),
+        [3.0, 4.0, 11.0, 18.0, 25.0].map(day),
+        "{unread}"
+    );
     assert_eq!(ends(&[]), None);
 }
 
@@ -504,6 +525,15 @@ fn a_replay_says_only_numbers_and_leaves_the_folder_as_it_was() {
     let last = text.lines().last().unwrap();
     let said = ["can be trusted: ", "can't be trusted: "];
     assert!(said.iter().any(|said| last.starts_with(said)), "{last}");
+}
+
+#[test]
+fn a_ledger_that_was_never_filled_counts_like_none() {
+    let data = folder_with_jobs();
+    let replay = || run::replayed(&data.path("data"), 14.0, SPAN.1).unwrap();
+    let without = replay();
+    data.write("data/daemon/usage.db", "");
+    assert_eq!(replay(), without);
 }
 
 #[test]

@@ -14,6 +14,7 @@ use serde_json::json;
 
 use super::BotNotice;
 use crate::acting_ops_tests::FakeRoom;
+use crate::bots_first_asks::FirstAsks;
 use crate::bots_personal_ops::tests::{app, root};
 use crate::bots_personal_ops::turns::pins_tests::{answered, full_until, refused, wire};
 use crate::bots_personal_ops::PersonalOps;
@@ -347,4 +348,21 @@ fn closing_takes_only_an_open_notice_out_of_the_inbox() {
     }
     assert!(inbox.own_item("routine-due-1").is_none());
     assert!(inbox.own_item("routine-due-2").is_some());
+}
+
+#[test]
+fn a_routine_waits_for_each_of_its_times_apart() {
+    let r = root();
+    let world = World::scheduled(&r.0, HOURLY);
+    let waited: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let (asks, seen) = (FirstAsks::default(), waited.clone());
+    world.ops.bind_pool(Arc::new(move |_: &str, _: i64| {
+        let waits = asks.of("r", 1.0).is_some();
+        seen.lock().expect("seen").push(waits);
+        asks.waits("r", 1.0);
+        Err("brain_timeout".to_string())
+    }));
+    world.minutes(0..=60);
+    let waited = waited.lock().expect("waited");
+    assert_eq!(*waited, [false, true, true, true, true, true, true, false]);
 }

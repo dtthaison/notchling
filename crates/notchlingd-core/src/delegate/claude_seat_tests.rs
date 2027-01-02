@@ -79,6 +79,105 @@ fn ops(calls: &Calls) -> Vec<String> {
         .collect()
 }
 
+fn plain(told: &Asked) -> Ask<'_> {
+    Ask {
+        model: None,
+        bot: false,
+        write: false,
+        told,
+    }
+}
+
+#[test]
+fn a_claim_is_judged_by_all_that_was_asked_at_the_pick() {
+    let told = Asked {
+        role: Some("code".into()),
+        urgent: false,
+        waiting_since: Some(1_800_000_000.0),
+    };
+    let root = tempfile::tempdir().unwrap();
+    let sent = |new_choice: bool, told: &Asked| {
+        let (call, calls) = answering(Ok(picked()));
+        let mut deps = deps(root.path(), Arc::new(FakeSpawner::new()));
+        deps.new_choice = new_choice;
+        let ask = Ask {
+            bot: true,
+            ..plain(told)
+        };
+        claim(&call, &mut deps, Duration::from_secs(900), ask).expect("an account");
+        let first = calls.lock().unwrap()[0].1.clone();
+        first
+    };
+    let mut wanted = json!({"account": "auto", "timeout_secs": 900, "bot": true,
+                            "choice": "new", "role": "code", "write": false,
+                            "urgent": false, "waiting_since": 1_800_000_000.0});
+    assert_eq!(sent(true, &told), wanted);
+    let read = crate::delegate_claude_ops::claim_of(&wanted, root.path(), Vec::new());
+    assert_eq!(read.asked, told);
+    let urgent = Asked {
+        urgent: true,
+        ..told.clone()
+    };
+    wanted["urgent"] = json!(true);
+    assert_eq!(sent(true, &urgent), wanted);
+    let before = json!({"account": "auto", "timeout_secs": 900, "bot": true});
+    assert_eq!(sent(false, &Asked::default()), before);
+}
+
+#[test]
+fn a_job_from_another_program_claims_by_what_it_was_given_each_time() {
+    use crate::cluster_dispatch_delegate::{DelegateRunner, RealDelegate};
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(root.path().join("home")).unwrap();
+    let folder = [root.path().to_str().unwrap()];
+    let line = ["claude", "--json", "--write", "--no-checks", "--folder"];
+    let rest = ["--for", "fix", "--waiting-since", "1800000000", "--", "fix"];
+    let args = line.iter().chain(&folder).chain(&rest);
+    let args: Vec<String> = args.map(|word| word.to_string()).collect();
+    let sent = |new_choice: bool| {
+        let (call, calls) = answering(Ok(picked()));
+        let spawner = Arc::new(FakeSpawner::new());
+        for _ in 0..2 {
+            let mut run = FakeRun::ok(&[
+                r#"{"type":"system","subtype":"init","tools":[],"mcp_servers":[]}"#,
+                r#"{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached|1800086400"}"#,
+            ]);
+            run.exit.code = Some(1);
+            run.pid = Some(4242);
+            spawner.push(run);
+        }
+        let (base, claude) = (root.path().to_path_buf(), spawner.clone());
+        let make = Arc::new(move |_| {
+            let mut made = deps(&base, claude.clone());
+            made.new_choice = new_choice;
+            made.tools_off = false;
+            made
+        });
+        let home = root.path().join("home");
+        let runner = RealDelegate::with_deps(root.path().join("records"), home, make);
+        let said = runner.with_account(call).run(&args);
+        let calls = calls.lock().unwrap();
+        let claims = calls.iter().filter(|(op, _)| op == DELEGATE_CLAUDE_ACCOUNT);
+        let claims = claims.map(|(_, args)| args.clone());
+        (claims.collect::<Vec<Value>>(), said)
+    };
+    let (claims, said) = sent(true);
+    assert!(claims.len() > 1, "a second login after the limit: {said:?}");
+    for claim in &claims {
+        assert_eq!(claim["choice"], "new", "{claim}");
+        assert_eq!(claim["role"], "fix", "{claim}");
+        assert_eq!(claim["write"], true, "{claim}");
+        assert_eq!(claim["waiting_since"], json!(1_800_000_000.0), "{claim}");
+    }
+    let (claims, said) = sent(false);
+    assert!(claims.len() > 1, "as many with the switch off: {said:?}");
+    for claim in claims {
+        for key in ["choice", "role", "write", "urgent", "waiting_since"] {
+            assert!(claim.get(key).is_none(), "{key} as before: {claim}");
+        }
+    }
+}
+
 #[test]
 fn a_run_that_ends_well_reports_started_and_done_once() {
     let (call, calls) = answering(Ok(picked()));
@@ -91,8 +190,13 @@ fn a_run_that_ends_well_reports_started_and_done_once() {
     spawner.push(run);
     let root = tempfile::tempdir().unwrap();
     let mut deps = deps(root.path(), spawner);
-    let seat =
-        claim(&call, &mut deps, Duration::from_secs(900), Ask::default()).expect("an account");
+    let seat = claim(
+        &call,
+        &mut deps,
+        Duration::from_secs(900),
+        plain(&Asked::default()),
+    )
+    .expect("an account");
     let outcome = claude_run::run(&options(), &deps);
     drop(seat);
     assert_eq!(outcome.error, None);
@@ -118,8 +222,13 @@ fn a_run_that_never_starts_closes_the_claim() {
     let root = tempfile::tempdir().unwrap();
     let mut deps = deps(root.path(), spawner.clone());
     deps.claude_binary = None;
-    let seat =
-        claim(&call, &mut deps, Duration::from_secs(900), Ask::default()).expect("an account");
+    let seat = claim(
+        &call,
+        &mut deps,
+        Duration::from_secs(900),
+        plain(&Asked::default()),
+    )
+    .expect("an account");
     claude_run::run(&options(), &deps);
     assert_eq!(ops(&calls), [DELEGATE_CLAUDE_ACCOUNT]);
     drop(seat);
@@ -168,7 +277,13 @@ fn a_refused_claim_keeps_its_code_and_fills_nothing() {
         let (call, calls) = answering(reply);
         let root = tempfile::tempdir().unwrap();
         let mut deps = deps(root.path(), Arc::new(FakeSpawner::new()));
-        let refused = claim(&call, &mut deps, Duration::from_secs(900), Ask::default()).err();
+        let refused = claim(
+            &call,
+            &mut deps,
+            Duration::from_secs(900),
+            plain(&Asked::default()),
+        )
+        .err();
         assert_eq!(refused, Some(wanted));
         assert!(deps.claude_target.is_none());
         assert_eq!(ops(&calls), [DELEGATE_CLAUDE_ACCOUNT]);

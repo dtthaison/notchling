@@ -20,6 +20,7 @@ impl Wired {
         }
         self.bridge.release();
         self.outbox.release();
+        self.consent.release();
     }
 }
 

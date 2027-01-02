@@ -2,7 +2,9 @@ use super::{Flavor, Flow, Next, CUT_RUNS_GIVEN_BACK};
 use crate::bots_build_ci::{wait_ci, with_log, CiWait, LOG_UNREAD};
 use crate::bots_build_gates::{scope_gate, Gate0};
 use crate::bots_build_notices::Told;
-use crate::bots_build_outside::{lasting, CHECK_TIMEOUT, STORE_UNREAD, TOO_LARGE, UNSAVED};
+use crate::bots_build_outside::{
+    lasting, Lasting, CHECK_TIMEOUT, CI_TIMEOUT, STORE_UNREAD, TOO_LARGE, UNSAVED,
+};
 use crate::bots_build_ports::{
     BuildItem, CheckKind, CheckLock, CheckRequest, CheckResult, CheckStep, CheckTest, CheckV1,
     ChecksResult, ModelPick, PublishAction, PublishRequest, PublishResult, Short,
@@ -11,6 +13,7 @@ use crate::bots_build_ports::{
 use crate::bots_checks::LOG_KIND;
 use crate::bots_checks_here::{DISK_FULL, NEEDS_PACKAGES, RUNNER_ERROR};
 use crate::bots_recipe::RecipeOutcome;
+use crate::bots_review_step::on_item;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_work::bots::build_caps::{
     checks_spent, docs_only, may_write, next_fix, FixStep, CI_FIX_ROUNDS, REVIEW_FIX_ROUNDS,
@@ -138,7 +141,13 @@ impl Flow {
                     );
                 }
                 let why = self.waits.as_deref().and_then(lasting);
-                let told = why.map_or(Told::Stuck, Told::StuckOn);
+                let entry = (why == Some(Lasting::Secret))
+                    .then(|| self.parts.publish.secret_found(&item.id))
+                    .flatten();
+                let told = match entry {
+                    Some(entry) => Told::StuckOnEntry(entry),
+                    None => why.map_or(Told::Stuck, Told::StuckOn),
+                };
                 self.parts.notices.told(&item, told);
             }
         }
@@ -189,17 +198,18 @@ impl Flow {
         step: Detail,
         action: PublishAction,
     ) -> Result<PublishResult, &'static str> {
+        let request = PublishRequest {
+            item: self.build_item(),
+            repo: self.repo.clone(),
+            state,
+            attempt: self.attempt(),
+            step,
+            ordinal: None,
+            action,
+        };
         self.parts
             .publish
-            .publish(PublishRequest {
-                item: self.build_item(),
-                repo: self.repo.clone(),
-                state,
-                attempt: self.attempt(),
-                step,
-                ordinal: None,
-                action,
-            })
+            .publish_while(request, &|| self.may_act())
             .map_err(|failure| failure.reason)
     }
 
@@ -685,6 +695,8 @@ impl Flow {
 
     fn review_waits(&self) -> bool {
         let now = self.ctx.clock.now_ms();
+        let item = self.build_item();
+        let _job = on_item(&item.project, &item.item);
         super::review_capped(&self.ctx.store, &self.ctx.instance.project, now).unwrap_or(false)
             || self
                 .parts
@@ -769,7 +781,7 @@ impl Flow {
                 Next::Continue
             }
             CiWait::Unread(reason) => self.not_done(reason),
-            CiWait::Timeout => self.not_done("ci_timeout"),
+            CiWait::Timeout => self.not_done(CI_TIMEOUT),
             CiWait::Cancelled => Next::Done(RecipeOutcome::Failed),
         }
     }

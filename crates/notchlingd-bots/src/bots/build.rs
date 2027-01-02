@@ -2,13 +2,14 @@ use crate::bots_build_budget::{gate, Gated};
 use crate::bots_build_ci::CiRead;
 use crate::bots_build_gates::{Diffs, Gate0, Preflights, SpecView};
 use crate::bots_build_notices::{BuildNotices, Told};
-use crate::bots_build_outside::STORE_UNREAD;
+use crate::bots_build_outside::{BOT_LEVEL, STORE_UNREAD};
 use crate::bots_build_ports::{
     Budget, BuildItem, Checks, ModelPick, ProofV1, Publish, StepReview, Write,
 };
 use crate::bots_dispatch::Why;
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, ReviewWait, RunCtx};
 use crate::bots_review::{QUOTA_KIND, REVIEW_DAILY_CAP};
+use crate::bots_review_step::on_item;
 use notchling_work::bots::build_caps::BUILD_RUN_FAILURES;
 use notchling_work::bots::build_state::BuildState;
 use notchling_work::bots::grants;
@@ -26,6 +27,7 @@ pub use crate::bots_build_reads::{recipe_fits, PROOF_KIND};
 pub const RESUME_KIND: &str = "resume";
 const CUT_RUNS_GIVEN_BACK: u32 = 3;
 const ATTEMPTS_A_ROUND: u32 = 10;
+pub(crate) const BUILT_SIZE: &str = "S";
 const PROOF_MIME: &str = "application/json";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,6 +157,7 @@ impl Recipe for BuildRecipe {
             || self.parts.picks.writer.clone(),
             |proof| writer_of(&proof),
         );
+        let _job = on_item(&found.project, item);
         let held = self.parts.review.held(&writer);
         Some(held.map_or(Ok(()), |said| Err((Why::LimitReached, said))))
     }
@@ -237,7 +240,7 @@ pub(crate) struct Flow {
     pub(crate) lost: u32,
 }
 
-fn empty_proof(id: &str, issue: u64, spec_sha: &str) -> ProofV1 {
+pub(crate) fn empty_proof(id: &str, issue: u64, spec_sha: &str) -> ProofV1 {
     use notchling_work::bots::proof::*;
     ProofV1 {
         item: id.to_string(),
@@ -517,8 +520,7 @@ impl Flow {
     }
 
     fn asked(&self, item: &WorkItem) -> Gate0 {
-        let pinned = item.pinned_sha.as_deref();
-        self.parts.preflight.check(&self.repo, self.issue, pinned)
+        self.parts.preflight.check(item, &self.repo, self.issue)
     }
 
     fn g0(&mut self, item: &WorkItem) -> Option<Next> {
@@ -573,7 +575,31 @@ impl Flow {
         }
     }
 
+    pub(crate) fn may_act(&self) -> Result<(), &'static str> {
+        if self.cancel.is_cancelled() {
+            return Err("stopped");
+        }
+        let (bot, project) = (&self.ctx.instance.bot, &self.ctx.instance.project);
+        let recipe = &self.ctx.trigger.recipe;
+        match self.ctx.store.level_allows(bot, project, recipe) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(BOT_LEVEL),
+            Err(_) => Err(STORE_UNREAD),
+        }
+    }
+
+    fn held_back(&mut self) -> Option<RecipeOutcome> {
+        let reason = self.may_act().err()?;
+        match self.not_done(reason) {
+            Next::Done(out) => Some(out),
+            Next::Continue => Some(RecipeOutcome::Offline),
+        }
+    }
+
     pub(crate) fn drive(&mut self) -> RecipeOutcome {
+        if let Some(out) = self.held_back() {
+            return out;
+        }
         let first = match self.read_item() {
             Ok(Some(first)) => first,
             Ok(None) => return RecipeOutcome::Pass,
@@ -598,10 +624,16 @@ impl Flow {
             if let Some(Next::Done(out)) = self.landed(first.state) {
                 return out;
             }
+            if self.spec.size != BUILT_SIZE {
+                return match self.needs_you(Detail::TooBig) {
+                    Next::Done(out) => out,
+                    Next::Continue => RecipeOutcome::Blocked,
+                };
+            }
         }
         loop {
-            if self.cancel.is_cancelled() {
-                return RecipeOutcome::Failed;
+            if let Some(out) = self.held_back() {
+                return out;
             }
             let item = match self.read_item() {
                 Ok(Some(item)) => item,

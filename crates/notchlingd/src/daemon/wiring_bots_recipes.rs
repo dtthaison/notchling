@@ -64,12 +64,14 @@ pub fn recipes(
         session: session.clone(),
         fences: fences.clone(),
         outputs: Arc::new(OutputStore::new(&layout.data_dir)),
-        cards,
+        cards: cards.clone(),
         notices: plan_notices.clone(),
         worktrees: worktrees.clone(),
         hook_command: hook_command(),
     });
-    let queue = PlanQueue::new(github.clone()).with_notices(plan_notices);
+    let queue = PlanQueue::new(github.clone())
+        .with_notices(plan_notices)
+        .with_cards(cards);
     let recipes = Recipes::new()
         .with(heads)
         .with(Arc::new(digest))

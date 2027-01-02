@@ -62,6 +62,7 @@ impl BotsOps {
     }
 
     fn renew_grant_of(&self, bot: &str, project: &str) -> Result<Grant, ApiError> {
+        crate::bots_locked::must_run(bot)?;
         if bot == BUILDER {
             return Err(bad(BUILDER_RENEWS).with_reason("use_grant"));
         }

@@ -265,7 +265,7 @@ impl BotStore {
                 bot: r.get(0)?,
                 project: r.get(1)?,
                 organization: r.get(2)?,
-                level: parsed(3, Level::parse(&r.get::<_, String>(3)?))?,
+                level: Level::parse(&r.get::<_, String>(3)?).unwrap_or(Level::Off),
                 follow: parsed(4, Follow::parse(&r.get::<_, String>(4)?))?,
                 template: TemplateRef {
                     id: r.get(5)?,
@@ -326,9 +326,15 @@ impl BotStore {
     }
 
     pub fn add_trigger(&self, t: &Trigger) -> Result<(), StoreError> {
-        validate_trigger(t).map_err(StoreError::Trigger)?;
         let mut db = self.lock();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        Self::add_trigger_in(&tx, t)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(super) fn add_trigger_in(tx: &Connection, t: &Trigger) -> Result<(), StoreError> {
+        validate_trigger(t).map_err(StoreError::Trigger)?;
         let (count, shares): (i64, i64) = tx.query_row(
             "SELECT COUNT(*), COALESCE(SUM(budget_share), 0) FROM bot_triggers
              WHERE bot = ?1 AND project = ?2",
@@ -373,8 +379,7 @@ impl BotStore {
                 t.since
             ],
         )?;
-        tx.commit()?;
-        Ok(())
+        Self::mark_had_triggers(tx, &t.bot, &t.project)
     }
 
     fn trigger_of(r: &Row<'_>) -> rusqlite::Result<Trigger> {
@@ -447,10 +452,20 @@ impl BotStore {
     }
 
     pub fn remove_trigger(&self, id: &str) -> Result<bool, StoreError> {
-        Ok(self
-            .lock()
-            .execute("DELETE FROM bot_triggers WHERE id = ?1", params![id])?
-            > 0)
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let owner: Option<(String, String)> = tx
+            .query_row(
+                "DELETE FROM bot_triggers WHERE id = ?1 RETURNING bot, project",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((bot, project)) = &owner {
+            Self::mark_had_triggers(&tx, bot, project)?;
+        }
+        tx.commit()?;
+        Ok(owner.is_some())
     }
 
     pub fn set_trigger_on(&self, id: &str, on: bool) -> Result<bool, StoreError> {

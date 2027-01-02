@@ -1,8 +1,11 @@
-use crate::delegate_claude_cli::{done_args, limit_hit, started_args, target_of, DID_NOT_RUN};
+use crate::delegate_claude_cli::{
+    done_args, limit_hit, started_args, target_of, ByRule, DID_NOT_RUN,
+};
 use crate::limits_ops::LimitsOps;
 use notchling_engine::delegate::deps::{ClaudeTarget, Deps};
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::outcome::Outcome;
+use notchling_engine::delegate::role_models::Asked;
 use notchling_local_api::wire::ops::{
     DELEGATE_CLAUDE_ACCOUNT, DELEGATE_CLAUDE_DONE, DELEGATE_CLAUDE_STARTED,
 };
@@ -78,11 +81,12 @@ fn unseated(refused: &Value) -> Unseated {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct Ask<'a> {
     pub model: Option<&'a str>,
     pub bot: bool,
-    pub role: Option<&'a str>,
+    pub write: bool,
+    pub told: &'a Asked,
 }
 
 pub fn claim(
@@ -98,7 +102,14 @@ pub fn claim(
     if ask.bot {
         args["bot"] = json!(true);
     }
-    if let Some(role) = ask.role {
+    if deps.new_choice {
+        let rule = ByRule {
+            told: ask.told.clone(),
+            write: ask.write,
+            chat: deps.caller_tool,
+        };
+        rule.tell(&mut args);
+    } else if let Some(role) = &ask.told.role {
         args["role"] = json!(role);
     }
     let reply = call(DELEGATE_CLAUDE_ACCOUNT, &args).map_err(|e| Unseated::Refused(e.message))?;

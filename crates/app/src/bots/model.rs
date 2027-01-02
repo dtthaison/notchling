@@ -33,10 +33,25 @@ pub struct Raw {
 pub struct BotRow {
     pub bot: String,
     pub level: String,
+    pub can_run: bool,
     pub paused: bool,
     pub ends_ms: Option<i64>,
     pub checks_run: Option<String>,
     pub(super) schedule: Option<Vec<ScheduleRow>>,
+}
+
+impl BotRow {
+    pub fn standing(&self) -> String {
+        if self.can_run {
+            level_word(&self.level)
+        } else {
+            t::bots::board_level_cannot_run().to_owned()
+        }
+    }
+
+    pub fn works(&self) -> bool {
+        self.can_run && !self.paused && self.level != "off"
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -168,6 +183,7 @@ fn card_of(raw: &Raw, name: String, now_ms: i64) -> ProjectCard {
                 bot,
                 checks_run,
                 level: text(b, "level").unwrap_or_default(),
+                can_run: b.get("canRun").and_then(Value::as_bool) != Some(false),
                 paused: b.get("paused").and_then(Value::as_bool) == Some(true),
                 ends_ms: b.get("grantEnds").and_then(Value::as_i64),
                 schedule,

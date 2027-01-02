@@ -4,7 +4,8 @@ use notchling_engine::accounts::antigravity::scoped_home::{self, Proc};
 use notchling_engine::accounts::antigravity::store::delegate::{Holder, Staged};
 use notchling_engine::accounts::antigravity::AntigravityStore;
 use notchling_engine::delegate::options::Tool;
-use notchling_engine::delegate::pool::{self, PoolAccount};
+use notchling_engine::delegate::pool::{self, Asker, Caps, PoolAccount};
+use notchling_engine::delegate::role_models::Claim;
 use notchling_engine::tools::codex::process::start_of;
 use notchling_local_api::{ApiError, ErrorCode};
 use notchling_locale::delegate as words;
@@ -93,6 +94,71 @@ impl AgyClaims for AntigravityStore {
     }
 }
 
+fn named(wanted: Option<&str>) -> Option<&str> {
+    wanted
+        .map(str::trim)
+        .filter(|w| !w.is_empty() && *w != "auto")
+}
+
+fn row_named<'a>(
+    rows: &'a [(String, PoolAccount)],
+    name: &str,
+) -> Option<&'a (String, PoolAccount)> {
+    rows.iter()
+        .find(|(raw, row)| raw == name || row.id == name || row.label.eq_ignore_ascii_case(name))
+}
+
+fn pick_by(
+    rule: &Claim<'_>,
+    rows: &[(String, PoolAccount)],
+    busy: &[String],
+    (wanted, model): (Option<&str>, &str),
+    now: f64,
+) -> Result<Pick, Value> {
+    let own = match named(wanted) {
+        Some(name) => {
+            pick(rows, busy, Some(name), model, now)?;
+            row_named(rows, name).map(|(_, row)| row)
+        }
+        None => None,
+    };
+    let logins: Vec<PoolAccount> = rows
+        .iter()
+        .map(|(raw, row)| PoolAccount {
+            reachable: !row.signed_out && !row.off,
+            held: row.held || busy.contains(raw),
+            ..row.clone()
+        })
+        .collect();
+    let asker = Asker {
+        caller: None,
+        model,
+        caps: Caps::OWN,
+    };
+    let only = own.map(|row| row.id.as_str());
+    let ranking = rule.rank_on(only, Tool::Agy, &logins, asker, now);
+    if let Some(best) = ranking.best {
+        return pick(rows, busy, Some(&best.id), model, now);
+    }
+    let mut message = match own {
+        Some(row) => words::choice_login_no_room(&row.label),
+        None => words::agy_no_room().to_string(),
+    };
+    let since = rule.since(now).map(|since| since as i64);
+    if let Some(since) = since {
+        let again = words::choice_claim_waiting_since(&since.to_string());
+        message = format!("{message} {again}");
+    }
+    let mut reply = refused("limit_reached", &message);
+    if let Some(since) = since {
+        reply["refused"]["waitingSince"] = json!(since);
+    }
+    if let Some(at) = ranking.next_reset {
+        reply["refused"]["resetsAt"] = json!(at);
+    }
+    Err(reply)
+}
+
 pub(crate) fn pick(
     rows: &[(String, PoolAccount)],
     busy: &[String],
@@ -100,9 +166,7 @@ pub(crate) fn pick(
     model: &str,
     now: f64,
 ) -> Result<Pick, Value> {
-    let wanted = wanted
-        .map(str::trim)
-        .filter(|w| !w.is_empty() && *w != "auto");
+    let wanted = named(wanted);
     let seat = |raw: &str, row: &PoolAccount| {
         if row.active {
             Pick::Active(row.label.clone())
@@ -111,9 +175,7 @@ pub(crate) fn pick(
         }
     };
     if let Some(name) = wanted {
-        let Some((raw, row)) = rows.iter().find(|(raw, row)| {
-            raw == name || row.id == name || row.label.eq_ignore_ascii_case(name)
-        }) else {
+        let Some((raw, row)) = row_named(rows, name) else {
             return Err(refused("unknown_account", &words::agy_unknown(name)));
         };
         if row.off {
@@ -159,10 +221,20 @@ pub(crate) fn store_refusal(error: RefreshError) -> Value {
     refused(error.code(), message)
 }
 
+#[cfg(test)]
 pub(crate) fn account(
     claims: Option<&dyn AgyClaims>,
     rows: &[(String, PoolAccount)],
     args: &Value,
+    now: f64,
+) -> Result<Value, ApiError> {
+    account_by(claims, rows, (args, None), now)
+}
+
+pub(crate) fn account_by(
+    claims: Option<&dyn AgyClaims>,
+    rows: &[(String, PoolAccount)],
+    (args, rule): (&Value, Option<&Claim<'_>>),
     now: f64,
 ) -> Result<Value, ApiError> {
     let wanted = args.get("account").and_then(Value::as_str);
@@ -172,7 +244,7 @@ pub(crate) fn account(
     }
     let busy = claims.map(|c| c.claimed()).unwrap_or_default();
     let skip = skipped(args);
-    let rows: Vec<(String, PoolAccount)> = rows
+    let mut rows: Vec<(String, PoolAccount)> = rows
         .iter()
         .filter(|(raw, row)| {
             !skip
@@ -181,45 +253,55 @@ pub(crate) fn account(
         })
         .cloned()
         .collect();
-    let raw = match pick(&rows, &busy, wanted, model, now) {
-        Ok(Pick::Active(email)) => {
-            let active = rows.iter().find(|(_, row)| row.active);
-            let id = active.map(|(_, row)| row.id.as_str());
-            return Ok(json!({"active": true, "id": id, "email": email}));
+    let mut first: Option<Value> = None;
+    loop {
+        let picked = match rule {
+            Some(rule) => pick_by(rule, &rows, &busy, (wanted, model), now),
+            None => pick(&rows, &busy, wanted, model, now),
+        };
+        let raw = match picked {
+            Ok(Pick::Active(email)) => {
+                let active = rows.iter().find(|(_, row)| row.active);
+                let id = active.map(|(_, row)| row.id.as_str());
+                return Ok(json!({"active": true, "id": id, "email": email}));
+            }
+            Ok(Pick::Inactive(raw)) => raw,
+            Err(refusal) => return Ok(first.unwrap_or(refusal)),
+        };
+        let Some(claims) = claims else {
+            return Ok(store_refusal(RefreshError::Failed));
+        };
+        let error = match claims.claim(&raw, holder_of(args, now, &start_of)) {
+            Ok(staged) => {
+                return Ok(json!({
+                    "active": false,
+                    "program": staged.program,
+                    "id": staged.id,
+                    "email": staged.email,
+                    "home": staged.home.to_string_lossy(),
+                    "claim": staged.claim,
+                }))
+            }
+            Err(error) => error,
+        };
+        let refusal = store_refusal(error);
+        if rule.is_none() || named(wanted).is_some() || !error.of_one_login() {
+            return Ok(refusal);
         }
-        Ok(Pick::Inactive(raw)) => raw,
-        Err(refusal) => return Ok(refusal),
-    };
-    let Some(claims) = claims else {
-        return Ok(store_refusal(RefreshError::Failed));
-    };
-    match claims.claim(&raw, holder_of(args, now, &start_of)) {
-        Ok(staged) => Ok(json!({
-            "active": false,
-            "program": staged.program,
-            "id": staged.id,
-            "email": staged.email,
-            "home": staged.home.to_string_lossy(),
-            "claim": staged.claim,
-        })),
-        Err(error) => Ok(store_refusal(error)),
+        first.get_or_insert(refusal);
+        rows.retain(|(own, _)| *own != raw);
     }
 }
 
 pub(crate) fn account_for_agent(
     claims: Option<&dyn AgyClaims>,
     rows: &[(String, PoolAccount)],
-    args: &Value,
+    (args, rule): (&Value, Option<&Claim<'_>>),
     now: f64,
 ) -> Result<Value, ApiError> {
     let on: Vec<&(String, PoolAccount)> = rows.iter().filter(|(_, row)| !row.off).collect();
     let mut args = args.clone();
-    let wanted = args
-        .get("account")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|w| !w.is_empty() && *w != "auto")
-        .map(str::to_string);
+    let wanted = named(args.get("account").and_then(Value::as_str)).map(str::to_string);
     if let Some(name) = wanted {
         let found = on.iter().find(|(raw, row)| {
             *raw == name || row.id == name || row.label.eq_ignore_ascii_case(&name)
@@ -253,7 +335,7 @@ pub(crate) fn account_for_agent(
             .collect();
         args["skip"] = json!(skip);
     }
-    let mut reply = account(claims, &shown, &args, now)?;
+    let mut reply = account_by(claims, &shown, (&args, rule), now)?;
     let picked = if reply["active"] == true {
         active
     } else {
@@ -293,3 +375,7 @@ pub(crate) fn done(
 #[cfg(test)]
 #[path = "agy_ops_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "agy_ops_choice_tests.rs"]
+mod choice_tests;

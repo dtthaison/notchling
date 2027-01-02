@@ -12,6 +12,10 @@ const HEAD: &str = "2222222222222222222222222222222222222222";
 pub(crate) struct FakeKeys;
 
 impl Keys for FakeKeys {
+    fn check_upload(&self, _: &[&[u8]]) -> Result<(), Failure> {
+        Ok(())
+    }
+
     fn jwt(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Zeroizing<String>, Failure> {
         Ok(Zeroizing::new(FAKE_JWT.to_string()))
     }

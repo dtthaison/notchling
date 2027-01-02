@@ -1,4 +1,5 @@
 use crate::bots_dispatch::check_reading;
+use crate::bots_first_asks::{Decided, JobKey, Said};
 use crate::bots_ports::LimitsGate;
 use crate::bots_recipe::CancelToken;
 use crate::bots_review_ports::{Pick, ReviewError};
@@ -11,12 +12,14 @@ use notchling_engine::cost_profile::model::{KEY_PICKS, KEY_PRESET, KEY_TOOLS};
 use notchling_engine::delegate::claude_account;
 use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::options::Tool;
-use notchling_engine::delegate::role_models;
+use notchling_engine::delegate::outcome;
+use notchling_engine::delegate::role_models::Found;
 use notchling_engine::delegate::role_picks;
 use notchling_engine::delegate::switches;
 use notchling_engine::delegate::target::claims_account;
 use notchling_engine::settings::Settings;
 use notchling_locale as t;
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -26,24 +29,38 @@ pub const REVIEWER_ROLES: [&str; 3] = ["review", "judge", "code"];
 pub const WRITER_ROLES: [&str; 2] = ["code", "review"];
 const MAX_WHY: usize = 200;
 
-pub fn usable(found: impl IntoIterator<Item = Pick>, may: fn(&str) -> bool) -> Vec<Pick> {
-    let mut picks: Vec<Pick> = Vec::new();
-    for pick in found {
-        if may(&pick.0) && !picks.iter().any(|p| p.0 == pick.0 && p.1 == pick.1) {
-            picks.push(pick);
+impl Borrow<Pick> for Decided {
+    fn borrow(&self) -> &Pick {
+        &self.pick
+    }
+}
+
+pub fn usable<T: Borrow<Pick>>(
+    found: impl IntoIterator<Item = T>,
+    may: fn(&str) -> bool,
+) -> Vec<T> {
+    let mut picks: Vec<T> = Vec::new();
+    for one in found {
+        let pick = one.borrow();
+        let known = |own: &T| own.borrow().0 == pick.0 && own.borrow().1 == pick.1;
+        if may(&pick.0) && !picks.iter().any(known) {
+            picks.push(one);
         }
     }
     picks
 }
 
-pub fn picks(order: &[&str], deps: &Deps, may: fn(&str) -> bool) -> Vec<Pick> {
+pub fn picks(order: &[&str], deps: &Deps, may: fn(&str) -> bool) -> Said {
     let roles = Roles::load(deps.catalog_file.as_deref());
-    usable(
-        order
-            .iter()
-            .flat_map(|role| role_models::find(role, &roles, deps).picks),
-        may,
-    )
+    let found = order.iter().map(|role| {
+        let found = role_picks::of_tools(role, &roles, deps, may);
+        Said::of(role, deps, found)
+    });
+    let said: Vec<Said> = found.collect();
+    Said {
+        waits: said.iter().any(|said| said.waits),
+        picks: usable(said.into_iter().flat_map(|said| said.picks), may),
+    }
 }
 
 fn asking_once(deps: &Deps) -> Deps {
@@ -61,25 +78,31 @@ fn asking_once(deps: &Deps) -> Deps {
     deps
 }
 
-pub fn every_tool(order: &[&str], deps: &Deps, may: fn(&str) -> bool) -> Vec<Pick> {
+pub fn every_tool(order: &[&str], deps: &Deps, may: fn(&str) -> bool) -> Said {
     let deps = &asking_once(deps);
     let roles = Roles::load(deps.catalog_file.as_deref());
-    let mut found = picks(order, deps, may);
+    let mut said = picks(order, deps, may);
+    if deps.new_choice && said.picks.is_empty() {
+        return said;
+    }
     for tool in switches::TOOLS {
-        if !may(tool.raw()) || found.iter().any(|pick| pick.0 == tool.raw()) {
+        let known = |one: &Decided| one.pick.0 == tool.raw();
+        if !may(tool.raw()) || said.picks.iter().any(known) {
             continue;
         }
-        let own = order
-            .iter()
-            .map(|role| role_picks::of_tool(role, &roles, deps, tool))
-            .find(|own| !own.is_empty());
-        found.extend(own.into_iter().flatten().take(1));
+        let own = order.iter().map(|role| {
+            let mut found = Found::default();
+            found.picks = role_picks::of_tool(role, &roles, deps, tool);
+            Said::of(role, deps, found).picks
+        });
+        let own = own.into_iter().find(|own| !own.is_empty());
+        said.picks.extend(own.into_iter().flatten().take(1));
     }
-    found
+    said
 }
 
 #[derive(Default)]
-pub struct Kept(pub(crate) Mutex<Option<(Instant, Vec<Pick>)>>);
+pub struct Kept(pub(crate) Mutex<Option<(Instant, Said, JobKey)>>);
 
 pub fn start_check(limits: Option<&Arc<dyn LimitsGate>>, pick: &Pick) -> Result<(), String> {
     let Some(limits) = limits else {
@@ -154,34 +177,48 @@ pub fn drop_on_new_settings(kept: &Kept, under: &Mutex<Option<String>>, file: &P
 }
 
 impl Kept {
-    pub fn get(&self, ttl: Duration, find: impl FnOnce() -> Vec<Pick>) -> Vec<Pick> {
+    pub fn get(
+        &self,
+        ttl: Duration,
+        job: impl Fn() -> JobKey,
+        find: impl FnOnce() -> Said,
+    ) -> Said {
         let mut kept = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((at, picks)) = kept.as_ref() {
-            if at.elapsed() < ttl {
+        if let Some((at, picks, of)) = kept.as_ref() {
+            if at.elapsed() < ttl && *of == job() {
                 return picks.clone();
             }
         }
         let picks = find();
-        *kept = Some((Instant::now(), picks.clone()));
+        *kept = Some((Instant::now(), picks.clone(), job()));
         picks
     }
 }
 
 pub fn seat(
     call: Option<&ClaudeCall>,
-    (tool, model, role): (&str, &str, Option<&str>),
+    decided: &Decided,
     deps: &mut Deps,
     timeout: Duration,
 ) -> Result<Option<Seat>, Unseated> {
+    let (tool, model, _) = &decided.pick;
     let ask = Ask {
         model: Some(model),
         bot: true,
-        role,
+        write: false,
+        told: &decided.asked,
     };
     match call {
         Some(call) if claims_account(tool) => claim(call, deps, timeout, ask).map(Some),
         _ => Ok(None),
     }
+}
+
+pub fn never_started(out: &[u8]) -> bool {
+    let out = String::from_utf8_lossy(out);
+    let claim = serde_json::from_str::<serde_json::Value>(out.trim()).unwrap_or_default();
+    let refused = claim["error"]["reason"].is_string() && claim["result"].is_null();
+    refused || outcome::from_json(&out).is_some_and(|outcome| outcome.never_started())
 }
 
 pub fn refusal(unseated: Unseated, now: i64) -> (ReviewError, String) {
@@ -247,6 +284,7 @@ impl ReproWriter for FirstWriter {
                 Ok(()) => return Ok(()),
                 Err(ReproError::Cancelled) => return Err(ReproError::Cancelled),
                 Err(ReproError::Unavailable) => {}
+                Err(ReproError::NoRoom) if failed != ReproError::Unavailable => {}
                 Err(ReproError::Limited) if failed == ReproError::Failed => {}
                 Err(error) => failed = error,
             }

@@ -478,6 +478,36 @@ impl GitPush {
         scratch.with_objects(&self.clone)?;
         scratch.fork_point(base_branch, sha, token)
     }
+
+    pub fn published(&self, base: &str, sha: &str) -> Result<[Vec<u8>; 2], Failure> {
+        if !valid_sha(base) || !valid_sha(sha) {
+            return Err(objects_bad());
+        }
+        let scratch = self.scratch(if sha.len() == 64 { "sha256" } else { "sha1" })?;
+        scratch.with_objects(&self.clone)?;
+        let range = format!("{base}..{sha}");
+        let said = scratch.local(&["log", "--format=%an%n%ae%n%cn%n%ce%n%B", &range, "--"])?;
+        let changes = scratch.local(&[
+            "log",
+            "-p",
+            "-m",
+            "--text",
+            "--unified=0",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--format=",
+            &range,
+            "--",
+        ])?;
+        let added = changes
+            .split(|byte| *byte == b'\n')
+            .filter_map(|line| line.strip_prefix(b"+"))
+            .flat_map(|line| line.iter().copied().chain(*b"\n"))
+            .collect();
+        Ok([said, added])
+    }
 }
 
 impl Push for GitPush {

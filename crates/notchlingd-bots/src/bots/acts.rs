@@ -1,3 +1,4 @@
+use crate::bots_locked as locked;
 use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
 use crate::bots_verify_repro::remote::project_organization;
 use change_asks::{bare, changed_meanwhile, no_trigger, on_word, power, Widening};
@@ -201,6 +202,7 @@ impl BotsOps {
         {
             return Err(bad(&format!("The template has no bot {missing}.")).with_reason("no_bot"));
         }
+        let chosen = locked::chosen(template, &only)?;
         let organization = text_of(args, "organization").unwrap_or(PERSONAL_ID);
         if self
             .store
@@ -216,27 +218,27 @@ impl BotsOps {
         }
         let card = text_of(args, "cardId").unwrap_or("app").to_string();
         let now = self.now();
-        let pairs = template.instances(&project, organization, &only);
-        let first = template
-            .bots
-            .iter()
-            .find(|b| pairs.iter().any(|(i, _)| i.bot == b.bot));
+        let pairs = template.instances(&project, organization, &chosen.bots);
+        let first = template.bots.iter().find(|b| chosen.has(b.bot));
         let scheduled = args.get("schedule").is_some_and(|s| !s.is_null());
         let mut triggers: Vec<Trigger> = template
             .bots
             .iter()
-            .filter(|b| b.enabled && pairs.iter().any(|(i, _)| i.bot == b.bot))
+            .filter(|b| chosen.has(b.bot))
             .flat_map(|b| b.triggers(&project, now))
             .collect();
         if let (Some(schedule), Some(first)) =
             (args.get("schedule").filter(|s| !s.is_null()), first)
         {
             let custom = schedule_trigger(first.bot, &project, first.recipe, schedule, now)?;
-            match triggers
-                .iter_mut()
-                .find(|t| t.recipe == templates::HEADS_RECIPE)
-            {
-                Some(heads) => heads.kind = custom.kind,
+            let timed =
+                |t: &Trigger| t.bot == first.bot && matches!(t.kind, TriggerKind::Cron { .. });
+            let at = triggers
+                .iter()
+                .position(|t| t.recipe == templates::HEADS_RECIPE)
+                .or_else(|| triggers.iter().position(timed));
+            match at.and_then(|at| triggers.get_mut(at)) {
+                Some(found) => found.kind = custom.kind,
                 None => triggers.push(custom),
             }
         }
@@ -265,11 +267,11 @@ impl BotsOps {
             }
             trigger_ids.push(trigger.id);
         }
-        Ok(
+        Ok(chosen.told(
             json!({"installed": installed, "project": project, "template": name,
             "grantExpiresAt": now + GRANT_TTL_MS, "trigger": trigger_ids.first(),
             "triggers": trigger_ids}),
-        )
+        ))
     }
 
     pub fn install_for_rule(
@@ -322,9 +324,7 @@ impl BotsOps {
             self.visible(caller, &project)?;
         }
         self.known_bot(bot, &project)?;
-        if !templates::bot_runs(bot) {
-            return Err(bad("That bot is off.").with_reason("bot_off"));
-        }
+        locked::must_run(bot)?;
         let kind = match text_of(args, "kind").ok_or_else(|| bad(TRIGGER_USAGE))? {
             "cron" => TriggerKind::Cron {
                 expr: need(args, "expr", TRIGGER_USAGE)?.to_string(),
@@ -421,6 +421,12 @@ impl BotsOps {
             return Err(no_trigger());
         }
         if let Some((bot, project)) = &owner {
+            if on && locked::must_run(bot).is_err() {
+                if caller.tier != Tier::App {
+                    self.visible(caller, project)?;
+                }
+                locked::must_run(bot)?;
+            }
             let now_on = self.trigger_on(bot, project, id)?;
             if caller.tier == Tier::App {
                 if args
@@ -512,6 +518,11 @@ impl BotsOps {
             })
             .map(|i| (i.bot, i.level))
             .collect();
+        let left_out = locked::not_raised(&current, level, bot.is_some())?;
+        let current: Vec<(String, Level)> = current
+            .into_iter()
+            .filter(|(b, _)| !left_out.contains(b))
+            .collect();
         let was: serde_json::Map<String, Value> = current
             .iter()
             .map(|(b, l)| (b.clone(), json!(l.as_str())))
@@ -537,7 +548,7 @@ impl BotsOps {
                 if let Some(b) = bot {
                     apply["bot"] = json!(b);
                 }
-                return self.ask_change(
+                let asked = self.ask_change(
                     caller,
                     args,
                     Widening {
@@ -548,21 +559,40 @@ impl BotsOps {
                         text,
                         fact: None,
                     },
-                );
+                )?;
+                return Ok(locked::told(&left_out, asked));
             }
         } else {
             return Err(bad("There is no such bot.").with_reason("no_bot"));
         }
-        self.free_change(caller, args, ops::BOTS_LEVEL_SET, || {
-            let count = self
-                .store
-                .set_level(bot, &project, level)
-                .map_err(store_error)?;
+        let done = self.free_change(caller, args, ops::BOTS_LEVEL_SET, || {
+            let count = self.set_levels(&current, &project, level)?;
             if count == 0 {
                 return Err(bad("There is no such bot.").with_reason("no_bot"));
             }
             Ok(json!({"updated": count, "level": level.as_str()}))
-        })
+        })?;
+        Ok(locked::told(&left_out, done))
+    }
+
+    fn set_levels(
+        &self,
+        bots: &[(String, Level)],
+        project: &str,
+        level: Level,
+    ) -> Result<usize, ApiError> {
+        let mut count = 0;
+        let mut failed = None;
+        for (bot, _) in bots {
+            match self.store.set_level(Some(bot), project, level) {
+                Ok(saved) => count += saved,
+                Err(e) => failed = failed.or(Some(e)),
+            }
+        }
+        if let Some(stopper) = self.stopper.get() {
+            stopper.stop_lowered(project);
+        }
+        failed.map_or(Ok(count), |e| Err(store_error(e)))
     }
 
     pub(crate) fn projects_set(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -617,6 +647,19 @@ impl BotsOps {
         if gated {
             self.gate()?;
         }
+        let mut levels: Vec<(String, Level)> = Vec::new();
+        let mut left_out = Vec::new();
+        if let Some(level) = level {
+            levels = self
+                .store
+                .list_instances(Some(&project), None)
+                .map_err(store_error)?
+                .into_iter()
+                .map(|i| (i.bot, i.level))
+                .collect();
+            left_out = locked::not_raised(&levels, level, false)?;
+            levels.retain(|(b, _)| !left_out.contains(b));
+        }
         let mapping = self.mapping_of(&project, repo, root)?;
         if let Some(mapping) = &mapping {
             self.store.set_project_repo(mapping).map_err(store_error)?;
@@ -627,9 +670,7 @@ impl BotsOps {
                 .map_err(store_error)?;
         }
         if let Some(level) = level {
-            self.store
-                .set_level(None, &project, level)
-                .map_err(store_error)?;
+            self.set_levels(&levels, &project, level)?;
         }
         if let Some(paused) = paused {
             self.store
@@ -641,11 +682,12 @@ impl BotsOps {
                 .set_issue_policy(&project, policy)
                 .map_err(store_error)?;
         }
-        Ok(
+        Ok(locked::told(
+            &left_out,
             json!({"project": project, "priority": priority, "level": level.map(|l| l.as_str()), "paused": paused,
             "issuePolicy": issue_policy.map(Policy::as_str),
             "repo": mapping.as_ref().map(|m| m.repo.clone()), "root": mapping.as_ref().map(|m| m.root.clone())}),
-        )
+        ))
     }
 
     fn one_organization(&self, project: &str, repo: &str) -> Result<(), ApiError> {

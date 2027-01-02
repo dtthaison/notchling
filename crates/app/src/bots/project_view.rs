@@ -8,8 +8,7 @@ use notchling_locale as t;
 use super::issue_pick;
 use super::items_view::dot;
 use super::model::{
-    grant_line, level_word, outcome_ink, outcome_word, parked_line, project_dot, run_line, BotRow,
-    ProjectCard,
+    grant_line, outcome_ink, outcome_word, parked_line, project_dot, run_line, BotRow, ProjectCard,
 };
 use super::reviews::{finding_line, precision_line, rateable, summary_line, ReviewRow, Reviews};
 use super::verdicts::{verdict_facts, verdict_line, verdict_note, Verdicts};
@@ -121,12 +120,7 @@ impl BotsView {
             .flex_col()
             .gap(px(8.0))
             .child(label(&bot.bot, TypeRole::Heading, Ink::Text, a))
-            .child(label(
-                &level_word(&bot.level),
-                TypeRole::Body,
-                Ink::TextMuted,
-                a,
-            ));
+            .child(label(&bot.standing(), TypeRole::Body, Ink::TextMuted, a));
         if let Some(ends) = bot.ends_ms {
             details = details.child(label(
                 &grant_line(ends, self.now()),

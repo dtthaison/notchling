@@ -2,7 +2,7 @@ use super::agy_evidence::EditEvidence;
 use super::agy_trust::{self, Trusted};
 use super::deps::{Deps, Ended, GateAsk};
 use super::options::{self, Tool};
-use super::outcome::{render, to_json, Outcome, NO_ROOM};
+use super::outcome::{render, to_json, Outcome, NO_ROOM, NO_TURN};
 use super::plan_use::{Gauge, Meter};
 use super::record::{Delegation, Recorder};
 use super::watchdog::Watch;
@@ -14,9 +14,10 @@ use crate::catalog::roles::Roles;
 use crate::tools::codex::models;
 use crate::tools::codex::process::RealSpawner;
 use crate::transcript::util::now_secs;
+use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -63,9 +64,19 @@ mod codex_seat;
 
 #[path = "private_seat.rs"]
 mod private_seat;
+pub use private_seat::NoTurn;
 
 #[path = "command_quota.rs"]
 mod quota_run;
+
+pub fn turn_at(
+    quota_dir: &Path,
+    tool: Tool,
+    stop: &AtomicBool,
+    deadline: Instant,
+) -> Result<Option<Arc<File>>, NoTurn> {
+    private_seat::turn_at(quota_dir, tool, stop, deadline).map(|turn| turn.map(Arc::new))
+}
 
 pub struct Context<'a> {
     pub cwd: &'a Path,
@@ -116,6 +127,7 @@ pub fn run_with(
         Err(message) => return usage_error(err, &message),
     };
     deps.clean = parsed.clean;
+    deps.asked = role_models::Asked::of(&parsed);
     let gauge = Gauge::of(&deps);
     if parsed
         .account
@@ -145,32 +157,33 @@ pub fn run_with(
         return finish(&outcome, parsed.json, out);
     }
     let started = Instant::now();
-    let deadline = started + options.timeout;
+    let by_timeout = started + options.timeout;
+    let deadline = deps.until.map_or(by_timeout, |until| until.min(by_timeout));
     let Some(prepared) = quota_run::prepare(&options, &deps, deadline) else {
         let mut outcome = Outcome::new(options.tool);
         outcome.timed_out = true;
         outcome.seconds = started.elapsed().as_secs_f64();
         return finish(&outcome, parsed.json, out);
     };
-    let turn = private_seat::turn_to_choose(options.tool, &deps, deadline);
-    let refused = quota_run::refusal(&options, &deps, &prepared).or_else(|| {
-        let claim = role_models::Claim {
-            catalog_file: deps.catalog_file.as_deref()?,
-            role: parsed.role.as_deref(),
-            write: options.write,
-            urgent: parsed.urgent,
-            waiting_since: parsed.waiting_since,
-            chat: deps.caller_tool,
-            others: Vec::new(),
-        };
-        private_seat::refused_by_the_new_choice(&options, claim, &deps, &prepared, deadline)
-    });
-    if let Some(message) = refused {
+    let turn = match deps.turn.take() {
+        Some(turn) => Ok(Some(turn)),
+        None => private_seat::turn_to_choose(options.tool, &deps, deadline)
+            .map(|turn| turn.map(Arc::new)),
+    };
+    let refused = match &turn {
+        Err(none) => Some((none.why().to_string(), NO_TURN)),
+        Ok(_) => quota_run::refusal(&options, &deps, &prepared)
+            .or_else(|| {
+                private_seat::refused_by_the_new_choice(&options, &deps, &prepared, deadline)
+            })
+            .map(|message| (message, NO_ROOM)),
+    };
+    if let Some((message, code)) = refused {
         let mut outcome = Outcome::new(options.tool);
         outcome.model = options.model.clone();
         outcome.effort = options.effort.clone();
         outcome.error = Some(message);
-        outcome.code = Some(NO_ROOM.into());
+        outcome.code = Some(code.into());
         outcome.reason = reason.clone();
         return finish(&outcome, parsed.json, out);
     }
