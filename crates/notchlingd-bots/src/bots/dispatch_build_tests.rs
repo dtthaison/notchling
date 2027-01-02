@@ -62,6 +62,18 @@ fn grant(bot: &str) -> Grant {
 
 fn assemble(recipes: Recipes, planner: bool) -> (Arc<BotStore>, Arc<Dispatcher>) {
     let store = Arc::new(BotStore::in_memory_for_tests());
+    let clock = FakeClock::at(10 * HOUR);
+    let dispatcher = assemble_in(&store, recipes, planner, clock, Arc::new(Room));
+    (store, dispatcher)
+}
+
+fn assemble_in(
+    store: &Arc<BotStore>,
+    recipes: Recipes,
+    planner: bool,
+    clock: Arc<FakeClock>,
+    limits: Arc<dyn LimitsGate>,
+) -> Arc<Dispatcher> {
     store.upsert_instance(&instance("builder")).unwrap();
     store.upsert_grant(&grant("builder")).unwrap();
     for t in templates::builder().triggers("p", 0) {
@@ -80,8 +92,8 @@ fn assemble(recipes: Recipes, planner: bool) -> (Arc<BotStore>, Arc<Dispatcher>)
     switches.bots.set(true);
     let dispatcher = Dispatcher::new(Parts {
         store: store.clone(),
-        clock: FakeClock::at(10 * HOUR),
-        limits: Arc::new(Room),
+        clock,
+        limits,
         recipes: Arc::new(recipes),
         notices: Arc::new(NoNotices),
         cards: Arc::new(NoCards),
@@ -91,7 +103,7 @@ fn assemble(recipes: Recipes, planner: bool) -> (Arc<BotStore>, Arc<Dispatcher>)
         events: None,
     });
     dispatcher.listen();
-    (store, dispatcher)
+    dispatcher
 }
 
 #[test]
@@ -201,3 +213,9 @@ fn a_grant_whose_writer_the_builder_cannot_run_is_no_grant() {
 
 #[path = "dispatch_leaving_tests.rs"]
 mod leaving;
+
+#[path = "dispatch_level_tests.rs"]
+mod levels;
+
+#[path = "dispatch_slot_tests.rs"]
+mod slots;

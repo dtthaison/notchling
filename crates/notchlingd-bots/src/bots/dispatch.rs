@@ -8,6 +8,7 @@ use notchling_events::kinds::bots::{BotStep, BotWhy, BotsStep};
 use notchling_events::spec::Outcome as LogOutcome;
 use notchling_events::{Count, Event, Job, Ref};
 use notchling_locale as t;
+use notchling_work::bots::templates::level_allows;
 use notchling_work::bots::{
     due, BotStore, Decision, Due, EventKind, Instance, ItemEvent, Level, LogEvent, Outcome, Run,
     RunStart, Trigger,
@@ -397,6 +398,7 @@ impl Dispatcher {
         let generation = self.generation.load(Ordering::SeqCst);
         let now = self.parts.clock.now_ms();
         self.beat(now);
+        self.stop_lowered(None);
         let resumed = self.release_holds(now, generation, &mut report);
         match self.parts.store.list_instances(None, None) {
             Ok(instances) => {
@@ -549,6 +551,9 @@ impl Dispatcher {
             .copied()
             .unwrap_or(i64::MIN);
         for trigger in triggers {
+            if !level_allows(&instance.bot, &trigger.recipe, instance.level) {
+                continue;
+            }
             let last = self.parts.store.last_fired(&trigger.id).ok().flatten();
             let running = self
                 .parts
@@ -704,19 +709,12 @@ impl Dispatcher {
         if tool != crate::bots_digest::TOOL {
             self.check_limits_for(&tool, &model, recipe.delegated(), now)?;
         }
-        {
-            let inner = self.lock();
-            if inner.live.len() >= SESSIONS_TOTAL {
-                return Err(Why::Sessions);
-            }
-            let here = inner
-                .live
-                .values()
-                .filter(|l| l.instance.project == instance.project)
-                .count();
-            if here >= SESSIONS_PER_PROJECT {
-                return Err(Why::SessionsInProject);
-            }
+        let (total, here) = self.slots_taken(&instance.project, recipe.name());
+        if total >= SESSIONS_TOTAL {
+            return Err(Why::Sessions);
+        }
+        if here >= SESSIONS_PER_PROJECT {
+            return Err(Why::SessionsInProject);
         }
         if self.parts.cards.open() >= CARDS_OPEN {
             return Err(Why::Cards);
@@ -760,7 +758,7 @@ impl Dispatcher {
             self.record_hold(&trigger.id, now, why, said_of(why, recipe.as_ref()));
             return;
         }
-        if !self.permitted(instance, generation) {
+        if !self.permitted(instance, trigger, generation) {
             self.note_skip(trigger, now, Why::Held, report);
             return;
         }
@@ -835,7 +833,7 @@ impl Dispatcher {
             bound: bound.clone(),
         };
         let mut inner = self.lock();
-        if !self.permitted(instance, generation) {
+        if !self.permitted(instance, trigger, generation) {
             drop(inner);
             self.abandon(&run.id, &ctx.items(), now);
             return false;

@@ -9,6 +9,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 struct FakeKeys(AtomicU32);
 
 impl Keys for FakeKeys {
+    fn check_upload(&self, _: &[&[u8]]) -> Result<(), Failure> {
+        Ok(())
+    }
+
     fn jwt(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Zeroizing<String>, Failure> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(Zeroizing::new(FAKE_JWT.to_string()))

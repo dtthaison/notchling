@@ -1,7 +1,9 @@
+use crate::bots_acts::change_asks::power;
 use crate::bots_ops::bad;
 use notchling_local_api::ApiError;
 use notchling_locale::bots as words;
 use notchling_work::bots::templates::{self, Template};
+use notchling_work::bots::Level;
 use serde_json::{json, Value};
 
 pub const REASON: &str = "bot_off";
@@ -58,6 +60,32 @@ pub(crate) fn chosen(template: &Template, only: &[String]) -> Result<Chosen, Api
             .collect(),
         left_out,
     })
+}
+
+pub(crate) fn not_raised(
+    current: &[(String, Level)],
+    level: Level,
+    named: bool,
+) -> Result<Vec<String>, ApiError> {
+    let left: Vec<String> = current
+        .iter()
+        .filter(|(bot, old)| power(level) < power(*old) && !templates::bot_runs(bot))
+        .map(|(bot, _)| bot.clone())
+        .collect();
+    if let Some(first) = left
+        .first()
+        .filter(|_| named || left.len() == current.len())
+    {
+        must_run(first)?;
+    }
+    Ok(left)
+}
+
+pub(crate) fn told(left_out: &[String], mut reply: Value) -> Value {
+    if !left_out.is_empty() {
+        reply["cannotRun"] = json!(left_out);
+    }
+    reply
 }
 
 pub(crate) fn mark(row: &mut Value, bot: &str) {

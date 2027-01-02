@@ -17,6 +17,7 @@ impl Rig {
         let repo = self.store.project_repo("proj").unwrap().unwrap();
         store.set_project_repo(&repo).unwrap();
         store.insert_item(&item).unwrap();
+        store.upsert_instance(&the_builder()).unwrap();
         self.store = Arc::new(store);
         rusqlite::Connection::open(dir.join(notchling_engine::store::DB_NAME)).unwrap()
     }

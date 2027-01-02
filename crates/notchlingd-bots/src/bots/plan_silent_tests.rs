@@ -1,6 +1,5 @@
 use super::*;
 use crate::bots_plan_notices::blocked_item;
-use crate::github_watch::read::{KEY_DENIED, VAULT_OFF};
 use notchling_work::bots::preflight::{Reason, STUCK};
 
 struct NoTree(WorktreeError);
@@ -134,39 +133,6 @@ fn a_refused_issue_is_named_with_what_to_do() {
     assert_ne!(said(Reason::NotFiled).detail, said(Reason::Edited).detail);
 }
 
-fn no_answer(r: &Rig, run: &str, why: &'static str) {
-    let gh = FakeGitHub::fake();
-    gh.transport().fail(
-        "repos/dtthaison/r/issues?labels=notchling:queued",
-        Error::Unavailable(why),
-    );
-    let mut ctx = ctx(r);
-    ctx.run.id = run.to_string();
-    ctx.run.idem_key = run.to_string();
-    r.store.start_run(&ctx.run).unwrap();
-    let queue = PlanQueue::new(Arc::new(gh)).with_notices(r.notices.clone());
-    assert_eq!(queue.run(ctx, CancelToken::new()), RecipeOutcome::Failed);
-}
-
-#[test]
-fn a_queue_without_the_bots_key_is_told_once_a_day() {
-    let r = rig("silent-key", setup());
-    no_answer(&r, "run-1", VAULT_OFF);
-    r.clock.advance(5 * 60_000);
-    no_answer(&r, "run-2", VAULT_OFF);
-    r.clock.advance(24 * HOUR);
-    no_answer(&r, "run-3", KEY_DENIED);
-    let told = r.notices.told();
-    assert_eq!(told.len(), 3);
-    assert!(told.iter().all(|(_, why)| *why == Blocked::Key));
-    assert_eq!(told[0].0, told[1].0);
-    assert_ne!(told[1].0, told[2].0);
-    no_answer(&r, "run-4", "the network");
-    assert_eq!(r.notices.told().len(), 3);
-    let card = blocked_item(&WorkItem::new("w-1", "p", "docs", "", 1), Blocked::Key, 1);
-    assert!(card.detail.contains("Secret Vault"), "{}", card.detail);
-}
-
 #[test]
 fn a_project_without_a_repository_leaves_its_reason_with_the_run() {
     let r = rig("silent-repo", setup());
@@ -221,3 +187,6 @@ fn a_session_that_ends_without_a_plan_says_so() {
     let note = plan_once(&r, recipe).unwrap();
     assert!(["no_report", "out_of_time"].contains(&&*note), "{note}");
 }
+
+#[path = "plan_size_tests.rs"]
+mod size;

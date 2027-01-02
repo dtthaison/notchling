@@ -396,13 +396,18 @@ fn a_held_plan_a_plan_of_another_organization_and_other_states_get_no_card() {
 }
 
 #[test]
-fn an_off_instance_reopens_no_plan_card() {
-    let r = rig(Level::Off, 1);
-    r.store
-        .insert_item(&waiting_plan("w-1", "personal"))
-        .unwrap();
-    tick(&r);
-    assert!(r.plans.opened().is_empty());
+fn a_planner_below_active_reopens_no_plan_card() {
+    for level in [Level::ReviewOnly, Level::Watch, Level::Off] {
+        let r = rig(level, 1);
+        r.store
+            .insert_item(&waiting_plan("w-1", "personal"))
+            .unwrap();
+        tick(&r);
+        assert!(r.plans.opened().is_empty(), "{level:?}");
+        r.store.set_level(None, "p", Level::Active).unwrap();
+        tick(&r);
+        assert_eq!(r.plans.opened().len(), 1, "{level:?}");
+    }
 }
 
 #[test]

@@ -3,7 +3,7 @@ use crate::work_ops::same_org;
 use notchling_work::bots::build_caps::{admit_new, Capped};
 use notchling_work::bots::build_state::build_run_key;
 use notchling_work::bots::plan_runs::run_key;
-use notchling_work::bots::templates::ITEM_STATE_PREFIX;
+use notchling_work::bots::templates::{self, level_allows, ITEM_STATE_PREFIX, PLAN_RECIPE};
 use notchling_work::bots::{Ask, Instance, Level, RunStart, State, Trigger, TriggerKind, WorkItem};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -36,7 +36,7 @@ impl Dispatcher {
         report: &mut TickReport,
     ) {
         for instance in instances {
-            if instance.level == notchling_work::bots::Level::Off {
+            if instance.level == Level::Off {
                 continue;
             }
             match self.parts.store.paused(&instance.bot, &instance.project) {
@@ -55,7 +55,8 @@ impl Dispatcher {
                 report.skip(Why::Store);
                 continue;
             };
-            for trigger in triggers.iter().filter(|t| t.on) {
+            let allowed = |t: &&Trigger| level_allows(&instance.bot, &t.recipe, instance.level);
+            for trigger in triggers.iter().filter(|t| t.on).filter(allowed) {
                 let Some(state) = state_of(trigger) else {
                     continue;
                 };
@@ -93,7 +94,9 @@ impl Dispatcher {
     pub(super) fn reopen_plans(&self, instances: &[Instance]) {
         let mut seen = HashSet::new();
         for instance in instances {
-            if instance.level == Level::Off || !seen.insert(instance.project.as_str()) {
+            let plans = instance.bot == templates::planner().bot
+                && level_allows(&instance.bot, PLAN_RECIPE, instance.level);
+            if !plans || !seen.insert(instance.project.as_str()) {
                 continue;
             }
             let Ok(items) = self.parts.store.list_items(
@@ -239,7 +242,7 @@ impl Dispatcher {
             self.skip_fire(trigger, now, why, report);
             return;
         }
-        if !self.permitted(instance, generation) {
+        if !self.permitted(instance, trigger, generation) {
             self.note_skip(trigger, now, Why::Held, report);
             return;
         }

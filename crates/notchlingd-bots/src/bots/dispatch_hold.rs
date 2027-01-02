@@ -1,16 +1,53 @@
 use super::*;
+use crate::bots_dispatch::items::BUILD_PREFIX;
 use notchling_work::bots::plan_runs::KEY_PREFIX;
-use notchling_work::bots::templates::PLAN_RECIPE;
+use notchling_work::bots::templates::{only_active, PLAN_RECIPE};
+use notchling_work::bots::{Detail, State};
 
 impl Dispatcher {
-    pub(super) fn permitted(&self, instance: &Instance, generation: u64) -> bool {
+    pub(super) fn permitted(
+        &self,
+        instance: &Instance,
+        trigger: &Trigger,
+        generation: u64,
+    ) -> bool {
+        let (store, bot, project) = (&self.parts.store, &instance.bot, &instance.project);
         self.parts.switches.bots.is_on()
             && self.generation.load(Ordering::SeqCst) == generation
-            && !self
-                .parts
-                .store
-                .paused(&instance.bot, &instance.project)
+            && !store.paused(bot, project).unwrap_or(false)
+            && store
+                .level_allows(bot, project, &trigger.recipe)
                 .unwrap_or(false)
+    }
+
+    pub(super) fn slots_taken(&self, project: &str, recipe: &str) -> (usize, usize) {
+        let live: Vec<(String, Vec<String>)> = self
+            .lock()
+            .live
+            .values()
+            .map(|l| {
+                let held = l.held.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                (l.instance.project.clone(), held)
+            })
+            .collect();
+        let builds = recipe.starts_with(BUILD_PREFIX);
+        let taken: Vec<&str> = live
+            .iter()
+            .filter(|(_, held)| builds || !self.only_waits_for_ci(held))
+            .map(|(project, _)| project.as_str())
+            .collect();
+        let here = taken.iter().filter(|p| **p == project).count();
+        (taken.len(), here)
+    }
+
+    fn only_waits_for_ci(&self, held: &[String]) -> bool {
+        !held.is_empty()
+            && held.iter().all(|id| {
+                let item = self.parts.store.get_item(id).ok().flatten();
+                item.is_some_and(|i| {
+                    i.state == State::Review && i.detail.as_deref() == Some(Detail::Ci.as_str())
+                })
+            })
     }
 
     pub(super) fn abandon(&self, run: &str, items: &[String], now: i64) {
@@ -244,7 +281,8 @@ impl Dispatcher {
         };
         let level_on = instances
             .iter()
-            .any(|i| i.bot == hold.instance.bot && i.level != Level::Off);
+            .filter(|i| i.bot == hold.instance.bot)
+            .any(|i| level_allows(&i.bot, &hold.trigger.recipe, i.level));
         if !level_on {
             return false;
         }
@@ -278,7 +316,7 @@ impl Dispatcher {
             report.skip(why);
             return false;
         }
-        if !self.permitted(&hold.instance, generation) {
+        if !self.permitted(&hold.instance, &hold.trigger, generation) {
             return false;
         }
         let cycle = hold.cycle + 1;
@@ -427,6 +465,37 @@ impl Dispatcher {
         count
     }
 
+    pub fn stop_lowered(&self, project: Option<&str>) -> usize {
+        let working: Vec<(String, Instance, String)> = self
+            .lock()
+            .live
+            .iter()
+            .map(|(id, l)| (id.clone(), l.instance.clone(), l.trigger.recipe.clone()))
+            .collect();
+        let lowered: Vec<String> = working
+            .into_iter()
+            .filter(|(_, i, recipe)| {
+                project.is_none_or(|p| p == i.project)
+                    && only_active(&i.bot, recipe)
+                    && matches!(
+                        self.parts.store.level_allows(&i.bot, &i.project, recipe),
+                        Ok(false)
+                    )
+            })
+            .map(|(id, _, _)| id)
+            .collect();
+        let stopped: Vec<(String, Live)> = {
+            let mut inner = self.lock();
+            lowered
+                .into_iter()
+                .filter_map(|id| inner.take_out(&id).map(|l| (id, l)))
+                .collect()
+        };
+        let count = stopped.len();
+        self.end_stopped(stopped);
+        count
+    }
+
     pub(super) fn end_stopped(&self, stopped: Vec<(String, Live)>) {
         let now = self.parts.clock.now_ms();
         for (id, live) in &stopped {
@@ -517,5 +586,9 @@ impl crate::bots_ports::ProjectStop for Dispatcher {
 
     fn stop_item(&self, item: &str) -> bool {
         Dispatcher::stop_item(self, item)
+    }
+
+    fn stop_lowered(&self, project: &str) -> usize {
+        Dispatcher::stop_lowered(self, Some(project))
     }
 }

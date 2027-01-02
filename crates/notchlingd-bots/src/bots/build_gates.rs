@@ -1,9 +1,9 @@
 use crate::bots_build_outside::{unread, STORE_UNREAD};
 use crate::bots_build_ports::BuildFailure;
-use crate::bots_verify::post::queue::{auto_queued, Unread};
+use crate::bots_verify::post::queue::{QueuedIssue, StoreUnread};
 use notchling_work::bots::build_caps::{self, Scope};
-use notchling_work::bots::preflight::{self, Preflight, Reason};
-use notchling_work::bots::{BotStore, Detail, StoreError};
+use notchling_work::bots::preflight::{Preflight, Reason};
+use notchling_work::bots::{BotStore, Detail, WorkItem};
 use notchling_work::github::{Error, GitHub, Page, Repo};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -74,42 +74,35 @@ pub enum Gate0 {
 }
 
 pub trait Preflights: Send + Sync {
-    fn check(&self, repo: &str, number: u64, pinned: Option<&str>) -> Gate0;
+    fn check(&self, item: &WorkItem, repo: &str, number: u64) -> Gate0;
 
     fn merged(&self, _repo: &str, _pull: u64) -> Result<bool, &'static str> {
         Ok(false)
     }
 }
 
-pub struct GithubPreflight(pub Arc<dyn GitHub>, pub Option<Arc<BotStore>>);
+pub struct GithubPreflight(pub Arc<dyn GitHub>, pub Arc<BotStore>);
 
 impl Preflights for GithubPreflight {
-    fn check(&self, repo: &str, number: u64, pinned: Option<&str>) -> Gate0 {
+    fn check(&self, item: &WorkItem, repo: &str, number: u64) -> Gate0 {
         let Ok(repo) = Repo::parse(repo) else {
             return Gate0::Failed;
         };
-        let missed = Unread::default();
-        let auto_queued = |actor: &str, n: u64| {
-            let Some(store) = self.1.as_deref() else {
-                return false;
-            };
-            let Ok(projects) = store.projects_for_repo(&repo.full()) else {
-                return missed.or_false(Err(StoreError::Missing));
-            };
-            projects
-                .iter()
-                .any(|p| missed.or_false(auto_queued(store, p, &repo, actor, n)))
+        if self.1.project_repo(&item.project).is_err() {
+            return Gate0::Outside(STORE_UNREAD);
+        }
+        let queued = QueuedIssue {
+            store: &self.1,
+            organization: &item.organization,
+            project: &item.project,
+            repo: &repo,
+            number,
         };
-        let adders = preflight::Adders {
-            filed: &|_| false,
-            by_policy: &|_| false,
-            auto_queued: &auto_queued,
-        };
-        match preflight::check_filed(&*self.0, &repo, number, pinned, &adders) {
-            Preflight::Ready(_) => Gate0::Ready,
-            Preflight::Refused(_) if missed.seen() => Gate0::Outside(STORE_UNREAD),
-            Preflight::Refused(reason) => Gate0::Refused(reason),
-            Preflight::Failed(error) => unread(&error).map_or(Gate0::Failed, Gate0::Outside),
+        match queued.check(&*self.0, item.pinned_sha.as_deref()) {
+            Ok(Preflight::Ready(_)) => Gate0::Ready,
+            Ok(Preflight::Refused(reason)) => Gate0::Refused(reason),
+            Ok(Preflight::Failed(error)) => unread(&error).map_or(Gate0::Failed, Gate0::Outside),
+            Err(StoreUnread) => Gate0::Outside(STORE_UNREAD),
         }
     }
 
@@ -150,11 +143,11 @@ impl FakePreflight {
 }
 
 impl Preflights for FakePreflight {
-    fn check(&self, _repo: &str, number: u64, pinned: Option<&str>) -> Gate0 {
+    fn check(&self, item: &WorkItem, _repo: &str, number: u64) -> Gate0 {
         self.asked
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .push((number, pinned.map(str::to_string)));
+            .push((number, item.pinned_sha.clone()));
         let mut script = self.script.lock().unwrap_or_else(|e| e.into_inner());
         if script.len() > 1 {
             script.pop_front().unwrap_or(Gate0::Failed)

@@ -172,4 +172,7 @@ pub trait ProjectStop: Send + Sync {
     fn stop_item(&self, _item: &str) -> bool {
         false
     }
+    fn stop_lowered(&self, _project: &str) -> usize {
+        0
+    }
 }

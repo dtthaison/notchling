@@ -1,3 +1,4 @@
+use crate::bots_locked as locked;
 use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
 use crate::bots_verify_repro::remote::project_organization;
 use change_asks::{bare, changed_meanwhile, no_trigger, on_word, power, Widening};
@@ -201,7 +202,7 @@ impl BotsOps {
         {
             return Err(bad(&format!("The template has no bot {missing}.")).with_reason("no_bot"));
         }
-        let chosen = crate::bots_locked::chosen(template, &only)?;
+        let chosen = locked::chosen(template, &only)?;
         let organization = text_of(args, "organization").unwrap_or(PERSONAL_ID);
         if self
             .store
@@ -323,7 +324,7 @@ impl BotsOps {
             self.visible(caller, &project)?;
         }
         self.known_bot(bot, &project)?;
-        crate::bots_locked::must_run(bot)?;
+        locked::must_run(bot)?;
         let kind = match text_of(args, "kind").ok_or_else(|| bad(TRIGGER_USAGE))? {
             "cron" => TriggerKind::Cron {
                 expr: need(args, "expr", TRIGGER_USAGE)?.to_string(),
@@ -420,6 +421,12 @@ impl BotsOps {
             return Err(no_trigger());
         }
         if let Some((bot, project)) = &owner {
+            if on && locked::must_run(bot).is_err() {
+                if caller.tier != Tier::App {
+                    self.visible(caller, project)?;
+                }
+                locked::must_run(bot)?;
+            }
             let now_on = self.trigger_on(bot, project, id)?;
             if caller.tier == Tier::App {
                 if args
@@ -511,6 +518,11 @@ impl BotsOps {
             })
             .map(|i| (i.bot, i.level))
             .collect();
+        let left_out = locked::not_raised(&current, level, bot.is_some())?;
+        let current: Vec<(String, Level)> = current
+            .into_iter()
+            .filter(|(b, _)| !left_out.contains(b))
+            .collect();
         let was: serde_json::Map<String, Value> = current
             .iter()
             .map(|(b, l)| (b.clone(), json!(l.as_str())))
@@ -536,7 +548,7 @@ impl BotsOps {
                 if let Some(b) = bot {
                     apply["bot"] = json!(b);
                 }
-                return self.ask_change(
+                let asked = self.ask_change(
                     caller,
                     args,
                     Widening {
@@ -547,21 +559,39 @@ impl BotsOps {
                         text,
                         fact: None,
                     },
-                );
+                )?;
+                return Ok(locked::told(&left_out, asked));
             }
         } else {
             return Err(bad("There is no such bot.").with_reason("no_bot"));
         }
-        self.free_change(caller, args, ops::BOTS_LEVEL_SET, || {
-            let count = self
-                .store
-                .set_level(bot, &project, level)
-                .map_err(store_error)?;
+        let done = self.free_change(caller, args, ops::BOTS_LEVEL_SET, || {
+            let count = self.set_levels(&current, &project, level)?;
             if count == 0 {
                 return Err(bad("There is no such bot.").with_reason("no_bot"));
             }
             Ok(json!({"updated": count, "level": level.as_str()}))
-        })
+        })?;
+        Ok(locked::told(&left_out, done))
+    }
+
+    fn set_levels(
+        &self,
+        bots: &[(String, Level)],
+        project: &str,
+        level: Level,
+    ) -> Result<usize, ApiError> {
+        let mut count = 0;
+        for (bot, _) in bots {
+            count += self
+                .store
+                .set_level(Some(bot), project, level)
+                .map_err(store_error)?;
+        }
+        if let Some(stopper) = self.stopper.get() {
+            stopper.stop_lowered(project);
+        }
+        Ok(count)
     }
 
     pub(crate) fn projects_set(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -616,6 +646,19 @@ impl BotsOps {
         if gated {
             self.gate()?;
         }
+        let mut levels: Vec<(String, Level)> = Vec::new();
+        let mut left_out = Vec::new();
+        if let Some(level) = level {
+            levels = self
+                .store
+                .list_instances(Some(&project), None)
+                .map_err(store_error)?
+                .into_iter()
+                .map(|i| (i.bot, i.level))
+                .collect();
+            left_out = locked::not_raised(&levels, level, false)?;
+            levels.retain(|(b, _)| !left_out.contains(b));
+        }
         let mapping = self.mapping_of(&project, repo, root)?;
         if let Some(mapping) = &mapping {
             self.store.set_project_repo(mapping).map_err(store_error)?;
@@ -626,9 +669,7 @@ impl BotsOps {
                 .map_err(store_error)?;
         }
         if let Some(level) = level {
-            self.store
-                .set_level(None, &project, level)
-                .map_err(store_error)?;
+            self.set_levels(&levels, &project, level)?;
         }
         if let Some(paused) = paused {
             self.store
@@ -640,11 +681,12 @@ impl BotsOps {
                 .set_issue_policy(&project, policy)
                 .map_err(store_error)?;
         }
-        Ok(
+        Ok(locked::told(
+            &left_out,
             json!({"project": project, "priority": priority, "level": level.map(|l| l.as_str()), "paused": paused,
             "issuePolicy": issue_policy.map(Policy::as_str),
             "repo": mapping.as_ref().map(|m| m.repo.clone()), "root": mapping.as_ref().map(|m| m.root.clone())}),
-        )
+        ))
     }
 
     fn one_organization(&self, project: &str, repo: &str) -> Result<(), ApiError> {

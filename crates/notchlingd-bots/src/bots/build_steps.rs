@@ -189,17 +189,18 @@ impl Flow {
         step: Detail,
         action: PublishAction,
     ) -> Result<PublishResult, &'static str> {
+        let request = PublishRequest {
+            item: self.build_item(),
+            repo: self.repo.clone(),
+            state,
+            attempt: self.attempt(),
+            step,
+            ordinal: None,
+            action,
+        };
         self.parts
             .publish
-            .publish(PublishRequest {
-                item: self.build_item(),
-                repo: self.repo.clone(),
-                state,
-                attempt: self.attempt(),
-                step,
-                ordinal: None,
-                action,
-            })
+            .publish_while(request, &|| self.may_act())
             .map_err(|failure| failure.reason)
     }
 

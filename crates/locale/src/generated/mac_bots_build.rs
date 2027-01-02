@@ -193,6 +193,12 @@ pub mod words {
             BUILD_STUCK_PACKAGES.get()
         }
 
+        pub const BUILD_STUCK_SECRET: Text = Text(0x4c5c75be);
+
+        pub fn build_stuck_secret() -> &'static str {
+            BUILD_STUCK_SECRET.get()
+        }
+
         pub fn build_waiting_title(project: &str) -> String {
             crate::format(Text(0x42780163), &[Arg::Str(project)])
         }
@@ -287,10 +293,11 @@ pub(super) const MODULE: Module = Module {
         ("bots-build-stuck-disk", Body::Plain("The disk was too full for its checks each time. Free some space: a check needs 35 GB. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-stuck-fetch", Body::Plain("The packages its checks need could not be downloaded after three tries. Read in Bots what the download said. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-stuck-packages", Body::Plain("Its checks need packages that aren't here, for example because the change edits Cargo.lock. Checks run without the network, so they can't get them. Add the packages to the main branch yourself. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
+        ("bots-build-stuck-secret", Body::Plain("Its change holds a value saved in your Secret Vault, so it was not sent to GitHub. Change the issue so that the work doesn't need that value. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-waiting-title", Body::Parts(&[Part::Lit("The Builder needs you on an item in "), Part::Str(0)])),
         ("bots-build-waiting-edited", Body::Plain("The issue was changed after it was queued. Read the new text. To build it, close the Builder's pull request if there is one, then remove and add the label notchling:queued.")),
         ("bots-build-waiting-blocked", Body::Plain("The issue can't be built as it is. Read in Bots why. To start over, take the labels notchling:queued and notchling:stuck off the issue, wait until Bots shows the item as closed, then add notchling:queued again.")),
-        ("bots-build-waiting-too-big", Body::Plain("The Builder makes only small changes: a plan of size S, at most 400 lines and 15 files. Split the plan.")),
+        ("bots-build-waiting-too-big", Body::Plain("The Builder makes only small changes: a plan of size S, at most 400 lines and 15 files. Ask for less in the issue, or split it. Take the label notchling:queued off, wait until Bots shows the item as closed, then add it again.")),
         ("bots-build-waiting-protected", Body::Plain("The change touches a path that needs your review. Check the plan.")),
         ("bots-build-waiting-repro-unclear", Body::Plain("The new test did not fail before the fix. Check the plan.")),
         ("bots-build-waiting-review-split", Body::Plain("The review still wants changes after one fix. Take a look.")),

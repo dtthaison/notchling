@@ -172,3 +172,6 @@ fn a_planner_installed_with_a_schedule_looks_at_the_queue_on_that_schedule() {
         }
     );
 }
+
+#[path = "locked_raise_tests.rs"]
+mod raise;

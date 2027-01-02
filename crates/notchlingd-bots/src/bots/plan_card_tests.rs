@@ -1,6 +1,7 @@
 use super::*;
 use crate::acting_ops_tests::FakeRoom;
 use crate::ask_testkit::until;
+use crate::bots_plan_notices::FakePlanNotices;
 use crate::inbox_ops::InboxOps;
 use crate::late_emit::Events;
 use crate::limits_ops_tests::TempDir;
@@ -13,6 +14,9 @@ use notchling_work::bots::Resume;
 use notchling_work::github::FakeGitHub;
 use std::sync::atomic::{AtomicI64, Ordering};
 
+#[path = "plan_next_tests.rs"]
+mod next;
+
 const TITLE: &str = "Fix the thing";
 const BODY: &str = "text";
 const ITEM: &str = "w-1";
@@ -21,6 +25,8 @@ struct Rig {
     tmp: TempDir,
     store: Arc<BotStore>,
     consent: Arc<ConsentOps>,
+    notices: Arc<FakePlanNotices>,
+    bots: Arc<SwitchFlag>,
     pub clock: Arc<AtomicI64>,
     cards: RealPlanCards,
 }
@@ -59,6 +65,10 @@ fn serve_from(actor: &str, github: &FakeGitHub, body: &str, labels: &[&str]) {
     t.ok("graphql", &edits.to_string(), None);
 }
 
+fn bots_on() -> Arc<SwitchFlag> {
+    SwitchFlag::in_memory("bots", "Bots are off.", true)
+}
+
 fn rig(tag: &str, served_body: &str) -> Rig {
     rig_serving(tag, &|github| serve(github, served_body))
 }
@@ -89,7 +99,9 @@ fn rig_serving(tag: &str, serving: &dyn Fn(&FakeGitHub)) -> Rig {
         .unwrap();
     let github = Arc::new(FakeGitHub::fake());
     serving(&github);
-    consent.register(PLAN, PlanApply::new(store.clone(), github, now));
+    let (notices, bots) = (FakePlanNotices::new(), bots_on());
+    let apply = PlanApply::new(store.clone(), github, notices.clone(), bots.clone(), now);
+    consent.register(PLAN, apply);
     let item = WorkItem {
         state: State::WaitingForYou(Ask::Plan),
         origin: "issue".to_string(),
@@ -103,6 +115,8 @@ fn rig_serving(tag: &str, serving: &dyn Fn(&FakeGitHub)) -> Rig {
         store,
         cards: RealPlanCards::new(consent.clone()),
         consent,
+        notices,
+        bots,
         clock,
     }
 }
@@ -260,6 +274,8 @@ fn an_agent_view_of_the_card_has_no_model_words() {
     PlanApply::new(
         r.store.clone(),
         Arc::new(FakeGitHub::fake()),
+        FakePlanNotices::new(),
+        bots_on(),
         Arc::new(|| 0),
     )
     .shape(&row, &mut view, true);
@@ -365,6 +381,8 @@ fn rereview_a_rejected_parent_closes_new_and_matching_split_children() {
     let handler = PlanApply::new(
         r.store.clone(),
         Arc::new(FakeGitHub::fake()),
+        FakePlanNotices::new(),
+        bots_on(),
         Arc::new(move || {
             store
                 .apply(ITEM, ItemEvent::Closed, 1_000_001, None)
@@ -565,7 +583,13 @@ fn a_store_that_cannot_be_read_at_approve_refuses_nothing() {
         .unwrap();
     let github = Arc::new(FakeGitHub::fake());
     serve_from("helper", &github, BODY, &[QUEUED]);
-    let handler = PlanApply::new(store.clone(), github, Arc::new(|| 1_000_001));
+    let handler = PlanApply::new(
+        store.clone(),
+        github,
+        FakePlanNotices::new(),
+        bots_on(),
+        Arc::new(|| 1_000_001),
+    );
     assert_eq!(handler.recheck(&row), Err("unreadable".to_string()));
     let kept = store.get_item(ITEM).unwrap().unwrap();
     assert_eq!(kept.state, State::WaitingForYou(Ask::Plan));

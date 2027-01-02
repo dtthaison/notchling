@@ -76,22 +76,41 @@ fn a_bot_installed_with_its_triggers_and_then_stripped_stays_stripped() {
     assert!(ids(&s, "planner").is_empty());
 }
 
-#[test]
-fn a_bot_that_could_always_run_lost_its_triggers_to_the_user() {
-    let s = BotStore::in_memory_for_tests();
-    install(&s, "reviewer", "p");
-    install(&s, "verifier", "p");
-    assert!(s.give_first_triggers(1).unwrap().is_empty());
-    assert!(ids(&s, "reviewer").is_empty());
-    assert!(ids(&s, "verifier").is_empty());
+fn marked(s: &BotStore, bot: &str) -> bool {
+    let sql = "SELECT had_triggers IS NOT NULL FROM bot_instances WHERE bot = ?1";
+    s.lock().query_row(sql, [bot], |r| r.get(0)).unwrap()
+}
+
+fn only_the_planner() -> Vec<(String, String)> {
+    vec![("p".to_string(), "planner".to_string())]
 }
 
 #[test]
-fn a_bot_that_still_cannot_run_gets_nothing() {
+fn a_bot_that_could_always_run_lost_its_triggers_to_the_user() {
     let s = BotStore::in_memory_for_tests();
-    install(&s, "scout", "p");
-    assert!(s.give_first_triggers(1).unwrap().is_empty());
+    for bot in ["reviewer", "planner", "verifier"] {
+        install(&s, bot, "p");
+        assert!(!marked(&s, bot), "{bot}");
+    }
+    assert_eq!(s.give_first_triggers(1).unwrap(), only_the_planner());
+    assert_eq!(ids(&s, "planner"), PLANNER);
+    for bot in ["reviewer", "verifier"] {
+        assert!(ids(&s, bot).is_empty(), "{bot}");
+        assert!(marked(&s, bot), "{bot}");
+    }
+}
+
+#[test]
+fn a_bot_that_still_cannot_run_gets_nothing_and_stays_first_in_line() {
+    let s = BotStore::in_memory_for_tests();
+    for bot in ["scout", "planner"] {
+        install(&s, bot, "p");
+    }
+    assert_eq!(s.give_first_triggers(1).unwrap(), only_the_planner());
+    assert_eq!(ids(&s, "planner"), PLANNER);
+    assert!(marked(&s, "planner"));
     assert!(ids(&s, "scout").is_empty());
+    assert!(!marked(&s, "scout"));
 }
 
 #[test]

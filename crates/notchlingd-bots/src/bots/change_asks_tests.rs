@@ -1,10 +1,13 @@
 use crate::bots_ops::tests::{reason, rig, run_apply, Rig};
+use crate::bots_ports::ProjectStop;
 use crate::consent_testkit::{agent_caller, item_for};
 use crate::op_group::OpGroup;
 use notchling_engine::consent::BOT_CHANGE;
 use notchling_local_api::{ops, ErrorCode};
 use notchling_work::bots::review_state::ProjectRepo;
+use notchling_work::bots::{BotStore, Level};
 use serde_json::{json, Value};
+use std::sync::{Arc, Mutex, OnceLock};
 
 fn mapped(r: &Rig, project: &str) {
     r.store
@@ -83,6 +86,45 @@ fn lowering_a_level_in_its_own_project_is_free() {
     assert_eq!(out["level"], "watch");
     assert_eq!(level_of(&r, "builder", "p"), "watch");
     assert_eq!(waiting(&r, ops::BOTS_LEVEL_SET, "p", "builder"), 0);
+}
+
+#[derive(Default)]
+struct Stops {
+    store: OnceLock<Arc<BotStore>>,
+    told: Mutex<Vec<(String, Level)>>,
+}
+
+impl ProjectStop for Stops {
+    fn stop_project(&self, _project: &str) -> usize {
+        0
+    }
+
+    fn stop_lowered(&self, project: &str) -> usize {
+        let store = self.store.get().unwrap();
+        let found = store.list_instances(Some(project), None).unwrap();
+        let builder = found.iter().find(|i| i.bot == "builder").unwrap();
+        let mut told = self.told.lock().unwrap();
+        told.push((project.to_string(), builder.level));
+        0
+    }
+}
+
+#[test]
+fn every_way_to_lower_a_level_stops_the_work_at_once_and_after_it_is_saved() {
+    let r = own("lowered-stops");
+    r.store.set_level(None, "p", Level::Active).unwrap();
+    let stops = Arc::new(Stops::default());
+    let _ = stops.store.set(r.store.clone());
+    r.ops.bind_stopper(stops.clone());
+    let lower = |level: &str| json!({"project": "p", "level": level});
+    r.agent(ops::BOTS_LEVEL_SET, lower("review_only")).unwrap();
+    r.app(ops::BOTS_LEVEL_SET, lower("watch")).unwrap();
+    r.app(ops::PROJECTS_SET, lower("off")).unwrap();
+    let seen = [Level::ReviewOnly, Level::Watch, Level::Off];
+    assert_eq!(
+        *stops.told.lock().unwrap(),
+        seen.map(|level| ("p".to_string(), level))
+    );
 }
 
 #[test]

@@ -1,9 +1,10 @@
+use crate::bots_build::BUILT_SIZE;
 use crate::bots_build_outside::{unread, PULL_CLOSED, STORE_UNREAD};
 use crate::bots_plan_card_port::{PlanCardInput, PlanCards};
 use crate::bots_plan_notices::{Blocked, NoPlanNotices, PlanNotices};
 use crate::bots_plan_session::{begin, FenceDir, Opened, PlanError, PlanSession, PlanStart};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
-use crate::bots_verify::post::queue::{auto_queued, Unread};
+use crate::bots_verify::post::queue::{QueuedIssue, StoreUnread};
 use crate::bots_worktrees::PlanWorktrees;
 use notchling_work::bots::dedupe::item_id;
 use notchling_work::bots::outputs::{NewOutput, OutputStore, Trust};
@@ -33,6 +34,7 @@ const MAX_NEW: usize = 20;
 const GRACE_MS: i64 = 10 * 60_000;
 const DAY_MS: i64 = 86_400_000;
 const BAD_TITLE: &str = "bad_title";
+const TOO_BIG: &str = "too_big";
 const UNREAD: &str = "github_read";
 const NO_REPOSITORY: &str = "no_repository";
 const NO_REPORT: &str = "no_report";
@@ -81,12 +83,13 @@ fn waits_for_new_text(item: &WorkItem) -> bool {
     matches!(item.state, State::Blocked(_))
         && matches!(
             item.detail.as_deref(),
-            Some("edited" | "renamed" | "text_changed" | BAD_TITLE)
+            Some("edited" | "renamed" | "text_changed" | BAD_TITLE | TOO_BIG)
         )
 }
 
 fn has_new_text(item: &WorkItem, text_sha: &str) -> bool {
-    item.detail.as_deref() != Some(BAD_TITLE) || item.pinned_sha.as_deref() != Some(text_sha)
+    !matches!(item.detail.as_deref(), Some(BAD_TITLE | TOO_BIG))
+        || item.pinned_sha.as_deref() != Some(text_sha)
 }
 
 pub struct PlanQueue {
@@ -158,10 +161,16 @@ impl PlanQueue {
             .blocked(&item, Blocked::Refused(issue.number, reason));
     }
 
-    fn wants_key(&self, project: &str, now: i64) {
-        let id = item_id(project, &format!("key:{}", now.div_euclid(DAY_MS)), 0);
+    fn cannot_look(&self, project: &str, error: &Error, now: i64) {
+        let (name, why) = match error {
+            Error::Forbidden | Error::NotFound => ("access", Blocked::Access),
+            error if needs_key(error) => ("key", Blocked::Key),
+            _ => return,
+        };
+        let day = now.div_euclid(DAY_MS);
+        let id = item_id(project, &format!("{name}:{day}"), 0);
         let item = WorkItem::new(&id, project, "feature", "", 0);
-        self.notices.blocked(&item, Blocked::Key);
+        self.notices.blocked(&item, why);
     }
 
     fn pull_closed(&self, ctx: &RunCtx, repo: &Repo, item: &WorkItem) -> Result<bool, String> {
@@ -243,9 +252,7 @@ impl Recipe for PlanQueue {
             Ok(Page::Fresh { value, .. }) => value,
             Ok(_) => return RecipeOutcome::Failed,
             Err(error) => {
-                if needs_key(&error) {
-                    self.wants_key(&project, ctx.clock.now_ms());
-                }
+                self.cannot_look(&project, &error, ctx.clock.now_ms());
                 return ctx.failed(&error.to_string());
             }
         };
@@ -293,26 +300,15 @@ impl Recipe for PlanQueue {
             if old.is_some() && issue.has_label(STUCK) {
                 continue;
             }
-            let missed = Unread::default();
-            let filed = |n: u64| {
-                let organization = &ctx.instance.organization;
-                let found = ctx
-                    .store
-                    .filed_issue(organization, &project, &repo, n, None);
-                missed.or_false(found.map(|id| id.is_some()))
+            let queued = QueuedIssue {
+                store: &ctx.store,
+                organization: &ctx.instance.organization,
+                project: &project,
+                repo: &repo,
+                number: issue.number,
             };
-            let by_policy =
-                |n: u64| missed.or_false(ctx.store.issue_queued_by_policy(&repo.full(), n));
-            let auto_queued = |actor: &str, n: u64| {
-                missed.or_false(auto_queued(&ctx.store, &project, &repo, actor, n))
-            };
-            let adders = preflight::Adders {
-                filed: &filed,
-                by_policy: &by_policy,
-                auto_queued: &auto_queued,
-            };
-            match preflight::check_filed(&*self.github, &repo, issue.number, None, &adders) {
-                Preflight::Ready(checked) => {
+            match queued.check(&*self.github, None) {
+                Ok(Preflight::Ready(checked)) => {
                     let labeled_ms = i64::try_from(checked.labeled_at)
                         .unwrap_or(i64::MAX)
                         .saturating_mul(1000);
@@ -405,11 +401,11 @@ impl Recipe for PlanQueue {
                         Err(_) => failed = true,
                     }
                 }
-                Preflight::Refused(_) if missed.seen() => {
+                Err(StoreUnread) => {
                     ctx.keep_reason(STORE_UNREAD);
                     failed = true;
                 }
-                Preflight::Refused(reason) => {
+                Ok(Preflight::Refused(reason)) => {
                     if !failed {
                         ctx.keep_reason(&format!("#{} {}", issue.number, reason.code()));
                     }
@@ -417,7 +413,7 @@ impl Recipe for PlanQueue {
                         self.leaves(&project, issue, reason);
                     }
                 }
-                Preflight::Failed(error) => {
+                Ok(Preflight::Failed(error)) => {
                     ctx.keep_reason(&error.to_string());
                     failed = true;
                 }
@@ -684,6 +680,21 @@ impl PlanRecipe {
                 Trust::Outside,
             );
         }
+        if plan.spec.split.is_empty() && size != BUILT_SIZE {
+            let run = Some(ctx.run.id.as_str());
+            let by = by.detail(TOO_BIG);
+            return match ctx
+                .store
+                .apply_by(&item.id, ItemEvent::Question, now, run, &by)
+            {
+                Ok(_) => {
+                    let why = Blocked::TooBig(plan.issue_number);
+                    self.parts.notices.blocked(item, why);
+                    RecipeOutcome::Blocked
+                }
+                Err(_) => self.failed(ctx, item, STORE_UNREAD),
+            };
+        }
         if ctx
             .store
             .apply_by(&item.id, ItemEvent::PlanReady, now, Some(&ctx.run.id), &by)
@@ -800,32 +811,19 @@ impl Recipe for PlanRecipe {
             ctx.keep_reason(NO_REPOSITORY);
             return RecipeOutcome::Blocked;
         };
-        let missed = Unread::default();
-        let filed = |n: u64| {
-            let found = ctx
-                .store
-                .filed_issue(&item.organization, &item.project, &repo, n, None);
-            missed.or_false(found.map(|id| id.is_some()))
-        };
-        let by_policy = |n: u64| missed.or_false(ctx.store.issue_queued_by_policy(&repo.full(), n));
-        let checked = match preflight::check_filed(
-            &*self.parts.github,
-            &repo,
+        let queued = QueuedIssue {
+            store: &ctx.store,
+            organization: &item.organization,
+            project: &item.project,
+            repo: &repo,
             number,
-            item.pinned_sha.as_deref(),
-            &preflight::Adders {
-                filed: &filed,
-                by_policy: &by_policy,
-                auto_queued: &|actor: &str, n: u64| {
-                    missed.or_false(auto_queued(&ctx.store, &item.project, &repo, actor, n))
-                },
-            },
-        ) {
-            Preflight::Ready(checked) => checked,
-            Preflight::Refused(_) if missed.seen() => return store_unread(&ctx),
-            Preflight::Refused(reason) => return self.refuse(&ctx, &item, reason),
-            Preflight::Failed(error) if offline(&error) => return RecipeOutcome::Offline,
-            Preflight::Failed(error) => return self.failed(&ctx, &item, &error.to_string()),
+        };
+        let checked = match queued.check(&*self.parts.github, item.pinned_sha.as_deref()) {
+            Ok(Preflight::Ready(checked)) => checked,
+            Err(StoreUnread) => return store_unread(&ctx),
+            Ok(Preflight::Refused(reason)) => return self.refuse(&ctx, &item, reason),
+            Ok(Preflight::Failed(error)) if offline(&error) => return RecipeOutcome::Offline,
+            Ok(Preflight::Failed(error)) => return self.failed(&ctx, &item, &error.to_string()),
         };
         let title = checked.title.expose();
         if check_names(&branch_name(number, title), number, title).is_err() {

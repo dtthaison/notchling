@@ -161,7 +161,8 @@ fn the_preflight_and_ci_ports_ask_github() {
         let t = g.github.transport();
         t.requests().len() + t.graphql_requests().len()
     };
-    let _ = g.parts.preflight.check("owner/repo", 7, None);
+    let item = WorkItem::new("w-1", "proj", "bug", "Fix it", 1);
+    let _ = g.parts.preflight.check(&item, "owner/repo", 7);
     let after_preflight = seen();
     assert!(after_preflight >= 1);
     let _ = g.parts.ci.ci("owner/repo", &"a".repeat(40));

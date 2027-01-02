@@ -2,6 +2,7 @@ use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 use super::model::{EventKind, Level, LogEvent, Outcome, Run};
 use super::store::{BotStore, StoreError};
+use super::templates;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Note {
@@ -323,6 +324,20 @@ impl BotStore {
             )
             .optional()?
             .is_some_and(|p| p != 0))
+    }
+
+    pub fn level_allows(&self, bot: &str, project: &str, recipe: &str) -> Result<bool, StoreError> {
+        let found: Option<String> = self
+            .lock()
+            .query_row(
+                "SELECT level FROM bot_instances WHERE bot = ?1 AND project = ?2",
+                params![bot, project],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(found
+            .and_then(|level| Level::parse(&level))
+            .is_some_and(|level| templates::level_allows(bot, recipe, level)))
     }
 
     pub fn set_level(

@@ -1107,8 +1107,114 @@ pub mod words {
             BOTS_PLAN_BAD_TITLE_DETAIL.get()
         }
 
+        pub fn bots_plan_starts_title(project: &str) -> String {
+            crate::format(Text(0x1e7d7171), &[Arg::Str(project)])
+        }
+
+        pub const BOTS_PLAN_STARTS_DETAIL: Text = Text(0xa111c38c);
+
+        pub fn bots_plan_starts_detail() -> &'static str {
+            BOTS_PLAN_STARTS_DETAIL.get()
+        }
+
+        pub fn bots_plan_split_title(project: &str) -> String {
+            crate::format(Text(0x10419ab6), &[Arg::Str(project)])
+        }
+
+        pub const BOTS_PLAN_SPLIT_DETAIL: Text = Text(0xe17360a1);
+
+        pub fn bots_plan_split_detail() -> &'static str {
+            BOTS_PLAN_SPLIT_DETAIL.get()
+        }
+
+        pub fn bots_plan_waits_title(project: &str) -> String {
+            crate::format(Text(0xd94e6480), &[Arg::Str(project)])
+        }
+
+        pub const BOTS_PLAN_LACKS_SWITCH: Text = Text(0xbe352746);
+
+        pub fn bots_plan_lacks_switch() -> &'static str {
+            BOTS_PLAN_LACKS_SWITCH.get()
+        }
+
+        pub fn bots_plan_lacks_builder(project: &str) -> String {
+            crate::format(Text(0xc9b84f11), &[Arg::Str(project)])
+        }
+
+        pub fn bots_plan_lacks_level(project: &str) -> String {
+            crate::format(Text(0x8d069b1c), &[Arg::Str(project)])
+        }
+
+        pub const BOTS_PLAN_LACKS_RESUME: Text = Text(0x86b27b19);
+
+        pub fn bots_plan_lacks_resume() -> &'static str {
+            BOTS_PLAN_LACKS_RESUME.get()
+        }
+
+        pub fn bots_plan_lacks_powers(project: &str) -> String {
+            crate::format(Text(0x3021b7d4), &[Arg::Str(project)])
+        }
+
+        pub fn bots_plan_lacks_trigger(project: &str) -> String {
+            crate::format(Text(0x88a04966), &[Arg::Str(project)])
+        }
+
+        pub const BOTS_PLAN_LACKS_UNREAD: Text = Text(0x60251c2d);
+
+        pub fn bots_plan_lacks_unread() -> &'static str {
+            BOTS_PLAN_LACKS_UNREAD.get()
+        }
+
+        pub const BOTS_PLAN_LACKS_THEN: Text = Text(0xd0912331);
+
+        pub fn bots_plan_lacks_then() -> &'static str {
+            BOTS_PLAN_LACKS_THEN.get()
+        }
+
+        pub const BOTS_PLAN_LACKS_MORE: Text = Text(0xe4c17fbf);
+
+        pub fn bots_plan_lacks_more() -> &'static str {
+            BOTS_PLAN_LACKS_MORE.get()
+        }
+
+        pub fn bots_plan_gone_title(number: &str, project: &str) -> String {
+            crate::format(Text(0xea200203), &[Arg::Str(number), Arg::Str(project)])
+        }
+
+        pub const BOTS_PLAN_GONE_DETAIL: Text = Text(0x0ad0ac82);
+
+        pub fn bots_plan_gone_detail() -> &'static str {
+            BOTS_PLAN_GONE_DETAIL.get()
+        }
+
+        pub fn bots_plan_not_yet_title(project: &str) -> String {
+            crate::format(Text(0x44db7a74), &[Arg::Str(project)])
+        }
+
+        pub const BOTS_PLAN_NOT_YET_DETAIL: Text = Text(0x989d7f43);
+
+        pub fn bots_plan_not_yet_detail() -> &'static str {
+            BOTS_PLAN_NOT_YET_DETAIL.get()
+        }
+
         pub fn bots_plan_key_title(project: &str) -> String {
             crate::format(Text(0x29c0430d), &[Arg::Str(project)])
+        }
+
+        pub const BOTS_PLAN_ACCESS_DETAIL: Text = Text(0x12a68491);
+
+        pub fn bots_plan_access_detail() -> &'static str {
+            BOTS_PLAN_ACCESS_DETAIL.get()
+        }
+
+        pub fn bots_plan_too_big_title(number: &str, project: &str) -> String {
+            crate::format(Text(0x5a18d3e7), &[Arg::Str(number), Arg::Str(project)])
+        }
+
+        pub const BOTS_PLAN_TOO_BIG_DETAIL: Text = Text(0xc31b470e);
+
+        pub fn bots_plan_too_big_detail() -> &'static str {
+            BOTS_PLAN_TOO_BIG_DETAIL.get()
         }
 
         pub fn bots_plan_refused_title(number: &str, project: &str) -> String {
@@ -1672,10 +1778,31 @@ pub(super) const MODULE: Module = Module {
         ("inbox-bots-plan-pull-open-detail", Body::Parts(&[Part::Lit("The issue starts over, but pull request #"), Part::Str(0), Part::Lit(" is still open. Close it. The new work then starts by itself.")])),
         ("inbox-bots-plan-bad-title-title", Body::Parts(&[Part::Lit("The title of an issue in "), Part::Str(0), Part::Lit(" can't be used")])),
         ("inbox-bots-plan-bad-title-detail", Body::Plain("A pull request can't have it: it has hidden characters, such as those in a joined emoji, or text that looks like a key. Rename the issue, then remove and add notchling:queued.")),
+        ("inbox-bots-plan-starts-title", Body::Parts(&[Part::Lit("The Builder starts on a plan in "), Part::Str(0)])),
+        ("inbox-bots-plan-starts-detail", Body::Plain("It writes the change, checks it and opens a pull request for you to merge. At a limit it waits and goes on later. Bots shows how far it is.")),
+        ("inbox-bots-plan-split-title", Body::Parts(&[Part::Lit("A plan in "), Part::Str(0), Part::Lit(" is now split into parts")])),
+        ("inbox-bots-plan-split-detail", Body::Plain("Nothing is built yet. Open Bots and approve each part you want.")),
+        ("inbox-bots-plan-waits-title", Body::Parts(&[Part::Lit("The Builder can't start on a plan in "), Part::Str(0), Part::Lit(" yet")])),
+        ("inbox-bots-plan-lacks-switch", Body::Plain("Bots are off: turn them on in Settings.")),
+        ("inbox-bots-plan-lacks-builder", Body::Parts(&[Part::Lit("It isn't installed. Ask an agent to run: notchling bot propose maintainer --project \""), Part::Str(0), Part::Lit("\" --only builder")])),
+        ("inbox-bots-plan-lacks-level", Body::Parts(&[Part::Lit("It isn't set to Active. Ask an agent to run: notchling bot level active --project \""), Part::Str(0), Part::Lit("\" --bot builder")])),
+        ("inbox-bots-plan-lacks-resume", Body::Plain("It is paused: open Bots and press Resume.")),
+        ("inbox-bots-plan-lacks-powers", Body::Parts(&[Part::Lit("It may not build yet. Ask an agent to run: notchling bot grant builder --project \""), Part::Str(0), Part::Lit("\"")])),
+        ("inbox-bots-plan-lacks-trigger", Body::Parts(&[Part::Lit("Its trigger is off or gone. Ask an agent to find it with notchling bot triggers builder --project \""), Part::Str(0), Part::Lit("\" and to run: notchling bot trigger on")])),
+        ("inbox-bots-plan-lacks-unread", Body::Plain("Notchling couldn't read how it is set up. Check in Bots that it starts.")),
+        ("inbox-bots-plan-lacks-then", Body::Plain("It starts by itself after that.")),
+        ("inbox-bots-plan-lacks-more", Body::Plain("More is missing: ask an agent what else it needs.")),
+        ("inbox-bots-plan-gone-title", Body::Parts(&[Part::Lit("Nothing starts on issue #"), Part::Str(0), Part::Lit(" in "), Part::Str(1)])),
+        ("inbox-bots-plan-gone-detail", Body::Plain("It was closed, or lost the label notchling:queued, while its plan waited for you. To build it, open the issue and add the label again.")),
+        ("inbox-bots-plan-not-yet-title", Body::Parts(&[Part::Lit("A plan you allowed in "), Part::Str(0), Part::Lit(" didn't start")])),
+        ("inbox-bots-plan-not-yet-detail", Body::Plain("Notchling couldn't read its issue on GitHub, or couldn't save your answer. The plan's card comes back while the Planner is on. Allow it again.")),
         ("inbox-bots-plan-key-title", Body::Parts(&[Part::Lit("The Planner can't read the issues of "), Part::Str(0)])),
+        ("inbox-bots-plan-access-detail", Body::Plain("GitHub says the repository isn't there, or the bot may not read its issues. Check the repository's name in Bots. On GitHub, check that the bot's app is installed on it and may read issues.")),
+        ("inbox-bots-plan-too-big-title", Body::Parts(&[Part::Lit("Issue #"), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(" is too big for the Builder")])),
+        ("inbox-bots-plan-too-big-detail", Body::Plain("The Builder makes only small changes, and this plan is larger. Ask for less in the issue, or split it into smaller issues. Then remove the label notchling:queued and add it again.")),
         ("inbox-bots-plan-refused-title", Body::Parts(&[Part::Lit("The Planner leaves issue #"), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(" alone")])),
         ("inbox-bots-plan-refused-edited", Body::Plain("The issue was changed after it got the label notchling:queued. Read the new text, then remove the label and add it again.")),
-        ("inbox-bots-plan-refused-not-maintainer", Body::Plain("Only the repository's owner can queue an issue, and somebody else added the label. To plan it, remove notchling:queued and add it yourself.")),
+        ("inbox-bots-plan-refused-not-maintainer", Body::Plain("Only the account that owns the repository can add this label. If that is yours, remove notchling:queued and add it again from it. If a GitHub organization owns the repository, nobody can add it by hand yet: ask an agent to open the issue with notchling bot issue open.")),
         ("inbox-bots-plan-refused-not-filed", Body::Plain("The bot's GitHub account wrote this issue and Notchling has no record of it. Bots never build an issue of their own. To plan it, write the issue yourself.")),
         ("inbox-github-watch-signed-out-title", Body::Parts(&[Part::Lit("The bot can't sign in to GitHub for "), Part::Str(0)])),
         ("inbox-github-watch-signed-out-detail", Body::Plain("The bots stop reading this repository until the bot is checked again in Accounts.")),

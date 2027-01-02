@@ -17,6 +17,8 @@ pub const STATUSES_FORBIDDEN: &str = "statuses_forbidden";
 pub const TOO_LARGE: &str = "too_large";
 pub const UNSAVED: &str = "unsaved";
 pub const STORE_UNREAD: &str = "store_unread";
+pub const BOT_LEVEL: &str = "bot_level";
+pub const SECRET_IN_CHANGE: &str = "secret_in_change";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Outside {
@@ -67,6 +69,7 @@ pub enum Lasting {
     Disk,
     Fetch,
     Packages,
+    Secret,
 }
 
 pub fn lasting(reason: &str) -> Option<Lasting> {
@@ -85,6 +88,7 @@ pub fn lasting(reason: &str) -> Option<Lasting> {
         DISK_FULL => Some(Lasting::Disk),
         FETCH_FAILED => Some(Lasting::Fetch),
         NEEDS_PACKAGES => Some(Lasting::Packages),
+        SECRET_IN_CHANGE => Some(Lasting::Secret),
         slow => SLOW_STEPS
             .iter()
             .find(|(_, known)| *known == slow)
@@ -157,6 +161,7 @@ mod tests {
             ("pull_closed", Lasting::Closed),
             ("check_timeout", Lasting::Slow),
             ("too_large", Lasting::Large),
+            ("secret_in_change", Lasting::Secret),
         ] {
             assert_eq!(lasting(reason), Some(why), "{reason}");
             assert_eq!(outside(reason), None, "{reason}");

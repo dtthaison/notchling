@@ -42,7 +42,8 @@ fn the_shortcut_skips_the_card_only_for_a_small_zone_only_plan_from_his_own_issu
     let mut medium = good();
     medium["size"] = json!("M");
     let r = shortcut_run("shortcut-medium", true, OWNER, medium);
-    assert_eq!(state(&r, "w-1"), State::WaitingForYou(Ask::Plan));
+    assert_eq!(state(&r, "w-1").as_text(), "blocked:planning");
+    assert!(r.cards.opened().is_empty());
 
     let mut outside_zone = good();
     outside_zone["adds"] = json!([".github/workflows/new.yml"]);

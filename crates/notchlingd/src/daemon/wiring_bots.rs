@@ -368,6 +368,8 @@ pub fn wire_plan_cards(wired: &Wired, store: &Arc<BotStore>) -> Arc<RealPlanCard
         PlanApply::new(
             store.clone(),
             Arc::new(GhCli::gh()),
+            Arc::new(InboxPlanNotices::new(wired.inbox.clone())),
+            wired.switches.bots.clone(),
             Arc::new(crate::acting_ops::now_ms),
         ),
     );

@@ -5,7 +5,8 @@ use crate::bots_build_notices::Told;
 use crate::bots_dispatch::{Dispatcher, Parts};
 use crate::bots_plan::{PlanParts, PlanQueue, PlanRecipe, PlanTiming};
 use crate::bots_plan_card::{PlanApply, RealPlanCards};
-use crate::bots_plan_notices::FakePlanNotices;
+use crate::bots_plan_next::Next;
+use crate::bots_plan_notices::{Blocked, FakePlanNotices};
 use crate::bots_ports::{FixedJitter, NoCards, NoNotices};
 use crate::bots_worktrees::PlanWorktrees;
 use crate::consent_ops::ConsentOps;
@@ -21,6 +22,9 @@ use notchling_work::github::GitHub;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::time::Duration;
+
+#[path = "level_path_tests.rs"]
+mod levels;
 
 const MINUTE: i64 = 60_000;
 const WAIT: Duration = Duration::from_secs(30);
@@ -135,6 +139,8 @@ struct WriterModel {
     seat: Seat,
     store: Arc<BotStore>,
     also: Option<&'static str>,
+    then: Mutex<Option<Hook>>,
+    read: Mutex<String>,
 }
 
 impl PlanSession for WriterModel {
@@ -150,6 +156,7 @@ impl PlanSession for WriterModel {
             .and_then(|rest| rest.split_whitespace().next())
             .expect("the brief names the marker")
             .to_string();
+        *self.read.lock().unwrap() = text.to_string();
         std::fs::write(start.folder.join("README.md"), AFTER).unwrap();
         if let Some(path) = self.also {
             std::fs::write(start.folder.join(path), "more\n").unwrap();
@@ -163,6 +170,9 @@ impl PlanSession for WriterModel {
                 order: 1,
             })
             .unwrap();
+        if let Some(then) = &*self.then.lock().unwrap() {
+            then();
+        }
         Ok(())
     }
 
@@ -327,6 +337,7 @@ fn office(plan: Value, also: Option<&'static str>) -> Office {
         remote,
         sent: Mutex::new(Vec::new()),
         ends: Mutex::new(None),
+        pushed: Mutex::new(None),
     });
     let clock = FakeClock::at(36_000_000);
     let ticking = clock.clone();
@@ -340,10 +351,16 @@ fn office(plan: Value, also: Option<&'static str>) -> Office {
         now.clone(),
     );
     consent.start();
-    consent.register(
-        PLAN,
-        PlanApply::new(store.clone(), github.clone(), now.clone()),
+    let plan_notices = FakePlanNotices::new();
+    let bots_on = SwitchFlag::in_memory("bots", "Bots are off.", true);
+    let allowed = PlanApply::new(
+        store.clone(),
+        github.clone(),
+        plan_notices.clone(),
+        bots_on.clone(),
+        now.clone(),
     );
+    consent.register(PLAN, allowed);
     let cards = Arc::new(RealPlanCards::new(consent.clone()));
 
     let outputs = Arc::new(OutputStore::new(&data));
@@ -358,8 +375,9 @@ fn office(plan: Value, also: Option<&'static str>) -> Office {
         seat: Seat::default(),
         store: store.clone(),
         also,
+        then: Mutex::new(None),
+        read: Mutex::new(String::new()),
     });
-    let plan_notices = FakePlanNotices::new();
     let build_notices = FakeBuildNotices::new();
     let machine = Arc::new(Machine::default());
     let delegate = Arc::new(FakeDelegate::default().with_picks(
@@ -374,7 +392,7 @@ fn office(plan: Value, also: Option<&'static str>) -> Office {
         AppClient::new(wire.clone()),
         Arc::new(FakeKeys),
         [
-            SwitchFlag::in_memory("bots", "Bots are off.", true),
+            bots_on,
             SwitchFlag::in_memory("vault", "The vault is off.", true),
         ],
         root.join("publish"),
@@ -573,7 +591,10 @@ fn a_labelled_docs_issue_becomes_one_changed_line_in_a_ready_pull_request() {
         acts.iter().all(|(_, route)| !route.contains("merge")),
         "{acts:?}"
     );
-    assert!(o.plan_notices.told().is_empty());
+    assert_eq!(
+        o.plan_notices.told(),
+        [(item.id.clone(), Blocked::Allowed(Next::Starts))]
+    );
     assert!(o.build_notices.told().is_empty());
 
     assert_eq!(o.go(5 * MINUTE), 1);
@@ -582,10 +603,36 @@ fn a_labelled_docs_issue_becomes_one_changed_line_in_a_ready_pull_request() {
 }
 
 #[test]
-fn a_plan_too_large_for_the_builder_comes_back_to_the_user() {
+fn a_plan_too_large_for_the_builder_is_told_before_anyone_is_asked_to_allow_it() {
     let o = office(docs_plan("M"), None);
+    o.dispatcher.reconcile();
+    o.go(0);
+    for _ in 0..3 {
+        o.go(5 * MINUTE);
+    }
+    let item = o.item();
+    assert_eq!(item.state.as_text(), "blocked:planning", "{item:?}");
+    assert_eq!(item.detail.as_deref(), Some("too_big"));
+    assert!(o.consent.store().open_rows().unwrap().is_empty());
+    assert_eq!(
+        o.plan_notices.told(),
+        [(item.id.clone(), Blocked::TooBig(7))]
+    );
+    assert_eq!(o.planner.seat.count(), 1);
+    assert_eq!(o.writer.seat.count(), 0);
+    assert!(o.untouched());
+}
+
+#[test]
+fn a_larger_plan_allowed_before_this_version_is_still_never_built() {
+    let o = office(docs_plan("S"), None);
     let card = o.planned();
     o.allow(&card);
+    let item = o.item();
+    let large = docs_plan("M").to_string();
+    o.store
+        .set_spec(&item.id, Some(&large), Some("M"), 2)
+        .unwrap();
     o.go(MINUTE / 2);
     let item = o.item();
     assert_eq!(item.state, State::WaitingForYou(Ask::Plan), "{item:?}");
@@ -599,20 +646,21 @@ fn a_plan_too_large_for_the_builder_comes_back_to_the_user() {
 }
 
 #[test]
-fn a_docs_change_that_reaches_another_file_is_never_pushed() {
+fn a_docs_change_that_reaches_another_file_is_refused_at_the_commit_and_never_pushed() {
     for path in ["LICENSE", "AGENTS.md"] {
         let o = office(docs_plan("S"), Some(path));
         let card = o.planned();
         o.allow(&card);
         o.go(MINUTE / 2);
         let item = o.item();
+        assert_eq!(item.state, State::Stuck, "{path} {item:?}");
         let told = o.build_notices.told();
-        assert_eq!(told.len(), 1, "{path} {item:?}");
-        assert_eq!(told[0].0, item.id);
-        assert!(
-            matches!(item.state, State::Stuck | State::WaitingForYou(Ask::Plan)),
-            "{path} {item:?}"
-        );
+        assert_eq!(told, [(item.id.clone(), Told::Stuck)], "{path}");
+        assert_eq!(o.writer.seat.count(), 4, "{path}");
+        let again = o.writer.read.lock().unwrap().clone();
+        let refused = format!("{path}: the Builder may not change this file");
+        assert!(again.contains(&refused), "{path} {again}");
+        assert!(o.delegate.asked().is_empty(), "{path}");
         assert!(branch_at(&o.wire.remote).is_none(), "{path}");
         assert!(o.write.pulls().is_empty(), "{path}");
         assert_eq!(o.main_in_remote(), o.base);

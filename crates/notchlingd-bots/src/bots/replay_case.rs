@@ -91,7 +91,7 @@ impl Publish for Recorder {
 struct Open;
 
 impl Preflights for Open {
-    fn check(&self, _repo: &str, _number: u64, _pinned: Option<&str>) -> Gate0 {
+    fn check(&self, _item: &WorkItem, _repo: &str, _number: u64) -> Gate0 {
         Gate0::Ready
     }
 }
@@ -231,7 +231,7 @@ pub fn run_case(env: &CaseEnv<'_>, case: &ReplayCase, n: u32) -> CaseResult {
         ended: None,
         outcome: None,
     };
-    if store.start_run(&run).is_err() {
+    if store.upsert_instance(&instance).is_err() || store.start_run(&run).is_err() {
         return failed(case, "store", elapsed());
     }
     let recorder = Arc::new(Recorder::default());

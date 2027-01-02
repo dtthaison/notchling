@@ -408,14 +408,56 @@ inbox-bots-plan-pull-open-detail = The issue starts over, but pull request #{ $n
 inbox-bots-plan-bad-title-title = The title of an issue in { $project } can't be used
 # The line under that title: why, and what to do.
 inbox-bots-plan-bad-title-detail = A pull request can't have it: it has hidden characters, such as those in a joined emoji, or text that looks like a key. Rename the issue, then remove and add notchling:queued.
+# Title of an Inbox notice, right after the user allowed a plan: the Builder begins with it. $project is the project's name.
+inbox-bots-plan-starts-title = The Builder starts on a plan in { $project }
+# The line under that title: what the Builder does next. Bots is the name of a view.
+inbox-bots-plan-starts-detail = It writes the change, checks it and opens a pull request for you to merge. At a limit it waits and goes on later. Bots shows how far it is.
+# Title of an Inbox notice, right after the user allowed a plan that was split into smaller parts. $project is the project's name.
+inbox-bots-plan-split-title = A plan in { $project } is now split into parts
+# The line under that title: what to do. Bots is the name of a view.
+inbox-bots-plan-split-detail = Nothing is built yet. Open Bots and approve each part you want.
+# Title of an Inbox notice, right after the user allowed a plan: the Builder lacks something. The lines named bots-plan-lacks stand under it. $project is the project's name.
+inbox-bots-plan-waits-title = The Builder can't start on a plan in { $project } yet
+# Something the Builder lacks: the switch for all bots is off.
+inbox-bots-plan-lacks-switch = Bots are off: turn them on in Settings.
+# Something the Builder lacks: it is not installed in this project. Keep the command as it is. $project is the project's name.
+inbox-bots-plan-lacks-builder = It isn't installed. Ask an agent to run: notchling bot propose maintainer --project "{ $project }" --only builder
+# Something the Builder lacks: its level lets it change nothing. Active is the name of a level. Keep the command as it is. $project is the project's name.
+inbox-bots-plan-lacks-level = It isn't set to Active. Ask an agent to run: notchling bot level active --project "{ $project }" --bot builder
+# Something the Builder lacks: the bots of the project are paused. Bots is the name of a view and Resume a button in it.
+inbox-bots-plan-lacks-resume = It is paused: open Bots and press Resume.
+# Something the Builder lacks: the permission to write, check and open pull requests. Keep the command as it is. $project is the project's name.
+inbox-bots-plan-lacks-powers = It may not build yet. Ask an agent to run: notchling bot grant builder --project "{ $project }"
+# Something the Builder lacks: nothing tells it about such a plan. Keep the commands as they are. $project is the project's name.
+inbox-bots-plan-lacks-trigger = Its trigger is off or gone. Ask an agent to find it with notchling bot triggers builder --project "{ $project }" and to run: notchling bot trigger on
+# Notchling could not read whether the Builder lacks something. Bots is the name of a view.
+inbox-bots-plan-lacks-unread = Notchling couldn't read how it is set up. Check in Bots that it starts.
+# After the lines about what the Builder lacks.
+inbox-bots-plan-lacks-then = It starts by itself after that.
+# After the first lines about what the Builder lacks, when not all of them fit.
+inbox-bots-plan-lacks-more = More is missing: ask an agent what else it needs.
+# Title of an Inbox notice, right after the user allowed a plan: the issue is closed or no longer queued. $number is the issue's number and $project is the project's name.
+inbox-bots-plan-gone-title = Nothing starts on issue #{ $number } in { $project }
+# The line under that title: why, and what to do.
+inbox-bots-plan-gone-detail = It was closed, or lost the label notchling:queued, while its plan waited for you. To build it, open the issue and add the label again.
+# Title of an Inbox notice, right after the user allowed a plan: Notchling could not go on with it now. $project is the project's name.
+inbox-bots-plan-not-yet-title = A plan you allowed in { $project } didn't start
+# The line under that title: why, and what to do.
+inbox-bots-plan-not-yet-detail = Notchling couldn't read its issue on GitHub, or couldn't save your answer. The plan's card comes back while the Planner is on. Allow it again.
 # Title of an Inbox notice: the Planner can't use the bot's GitHub key, so it can't look for issues with the label notchling:queued. $project is the project's name.
 inbox-bots-plan-key-title = The Planner can't read the issues of { $project }
+# The line under that title when GitHub refuses to show the repository's issues: what to check. Bots is the name of a view.
+inbox-bots-plan-access-detail = GitHub says the repository isn't there, or the bot may not read its issues. Check the repository's name in Bots. On GitHub, check that the bot's app is installed on it and may read issues.
+# Title of an Inbox notice: the plan of an issue is larger than what the Builder makes, so no plan is shown. $number is the issue's number and $project is the project's name.
+inbox-bots-plan-too-big-title = Issue #{ $number } in { $project } is too big for the Builder
+# The line under that title: why, and what to do.
+inbox-bots-plan-too-big-detail = The Builder makes only small changes, and this plan is larger. Ask for less in the issue, or split it into smaller issues. Then remove the label notchling:queued and add it again.
 # Title of an Inbox notice: an issue has the label notchling:queued, but the Planner does not start on it. $number is the issue's number and $project is the project's name.
 inbox-bots-plan-refused-title = The Planner leaves issue #{ $number } in { $project } alone
 # The line under that title when the issue's title or text changed after the label was added.
 inbox-bots-plan-refused-edited = The issue was changed after it got the label notchling:queued. Read the new text, then remove the label and add it again.
-# The line under that title when somebody other than the repository's owner added the label.
-inbox-bots-plan-refused-not-maintainer = Only the repository's owner can queue an issue, and somebody else added the label. To plan it, remove notchling:queued and add it yourself.
+# The line under that title when somebody other than the repository's owner added the label. Keep the command as it is.
+inbox-bots-plan-refused-not-maintainer = Only the account that owns the repository can add this label. If that is yours, remove notchling:queued and add it again from it. If a GitHub organization owns the repository, nobody can add it by hand yet: ask an agent to open the issue with notchling bot issue open.
 # The line under that title when the bots' own GitHub account wrote the issue and Notchling has no record of filing it.
 inbox-bots-plan-refused-not-filed = The bot's GitHub account wrote this issue and Notchling has no record of it. Bots never build an issue of their own. To plan it, write the issue yourself.
 # Title of an Inbox notice: GitHub refused the bots' sign-in for a repository, so the bots stop reading it. $repo is owner/name.

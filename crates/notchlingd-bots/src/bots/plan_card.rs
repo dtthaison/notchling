@@ -1,13 +1,16 @@
 use crate::bots_plan_card_port::{PlanCardInput, PlanCards};
-use crate::bots_verify::post::queue::{auto_queued, Unread};
+use crate::bots_plan_next::{after_allow, Next};
+use crate::bots_plan_notices::{Blocked, PlanNotices};
+use crate::bots_verify::post::queue::{QueuedIssue, StoreUnread};
 use crate::consent_ops::{Clock, ConsentOps, Handler, Opening};
 use crate::setup_cards::fact;
+use crate::switches::SwitchFlag;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{Consent, MAX_EXPIRY_MS, PLAN};
 use notchling_events::kinds::choices::{Answerer, ConsentThen};
 use notchling_work::bots::notes::STEER_CHARS;
 use notchling_work::bots::outputs::Trust;
-use notchling_work::bots::preflight::{check_filed, Adders, Preflight, Reason};
+use notchling_work::bots::preflight::{Preflight, Reason};
 use notchling_work::bots::propose::{Proposal, Proposed};
 use notchling_work::bots::{Actor, Ask, BotStore, ItemEvent, State, WorkItem};
 use notchling_work::github::{GitHub, Repo};
@@ -115,12 +118,70 @@ impl PlanCards for RealPlanCards {
 pub struct PlanApply {
     store: Arc<BotStore>,
     github: Arc<dyn GitHub>,
+    notices: Arc<dyn PlanNotices>,
+    bots: Arc<SwitchFlag>,
     now: Clock,
 }
 
 impl PlanApply {
-    pub fn new(store: Arc<BotStore>, github: Arc<dyn GitHub>, now: Clock) -> Arc<PlanApply> {
-        Arc::new(PlanApply { store, github, now })
+    pub fn new(
+        store: Arc<BotStore>,
+        github: Arc<dyn GitHub>,
+        notices: Arc<dyn PlanNotices>,
+        bots: Arc<SwitchFlag>,
+        now: Clock,
+    ) -> Arc<PlanApply> {
+        Arc::new(PlanApply {
+            store,
+            github,
+            notices,
+            bots,
+            now,
+        })
+    }
+
+    fn tell(&self, row: &Consent, why: Blocked) {
+        let text = |key: &str| row.change[key].as_str().unwrap_or_default();
+        let kept = self.store.get_item(text("item")).ok().flatten();
+        let item =
+            kept.unwrap_or_else(|| WorkItem::new(text("item"), text("project"), "feature", "", 0));
+        self.notices.blocked(&item, why);
+    }
+
+    fn checked(&self, row: &Consent) -> Result<(), (String, Blocked)> {
+        let not_yet = |why: String| (why, Blocked::Allowed(Next::NotYet));
+        let item = self.item_of(row).map_err(not_yet)?;
+        Self::fits(&item, row).map_err(not_yet)?;
+        let project = row.change["project"].as_str().unwrap_or_default();
+        let number = row.change["issue"]["number"].as_u64().unwrap_or_default();
+        let sha = row.change["issue"]["sha256"].as_str().unwrap_or_default();
+        let mapped = self
+            .store
+            .project_repo(project)
+            .map_err(|_| not_yet("the project can't be read".to_string()))?;
+        let repo = mapped
+            .and_then(|m| Repo::parse(&m.repo).ok())
+            .ok_or_else(|| not_yet("no_repository".to_string()))?;
+        let queued = QueuedIssue {
+            store: &self.store,
+            organization: &item.organization,
+            project,
+            repo: &repo,
+            number,
+        };
+        match queued.check(self.github.as_ref(), Some(sha)) {
+            Ok(Preflight::Ready(_)) => Ok(()),
+            Ok(Preflight::Refused(reason)) => {
+                self.refuse(row, reason);
+                let told = match reason {
+                    Reason::Stuck => Blocked::Allowed(Next::Stuck),
+                    _ if reason.closes() => Blocked::Allowed(Next::Gone(number)),
+                    _ => Blocked::Refused(number, reason),
+                };
+                Err((reason.code().to_string(), told))
+            }
+            Ok(Preflight::Failed(_)) | Err(StoreUnread) => Err(not_yet("unreadable".to_string())),
+        }
     }
 
     fn item_of(&self, row: &Consent) -> Result<WorkItem, String> {
@@ -287,47 +348,10 @@ impl PlanApply {
 
 impl Handler for PlanApply {
     fn recheck(&self, row: &Consent) -> Result<(), String> {
-        Self::fits(&self.item_of(row)?, row)?;
-        let project = row.change["project"].as_str().unwrap_or_default();
-        let number = row.change["issue"]["number"].as_u64().unwrap_or_default();
-        let sha = row.change["issue"]["sha256"].as_str().unwrap_or_default();
-        let mapped = self
-            .store
-            .project_repo(project)
-            .map_err(|_| "the project can't be read".to_string())?
-            .ok_or_else(|| "no_repository".to_string())?;
-        let repo = Repo::parse(&mapped.repo).map_err(|_| "no_repository".to_string())?;
-        let item = self.item_of(row)?;
-        let missed = Unread::default();
-        let filed = |n: u64| {
-            let found = self
-                .store
-                .filed_issue(&item.organization, project, &repo, n, None);
-            missed.or_false(found.map(|id| id.is_some()))
-        };
-        let by_policy =
-            |n: u64| missed.or_false(self.store.issue_queued_by_policy(&repo.full(), n));
-        match check_filed(
-            self.github.as_ref(),
-            &repo,
-            number,
-            Some(sha),
-            &Adders {
-                filed: &filed,
-                by_policy: &by_policy,
-                auto_queued: &|actor: &str, n: u64| {
-                    missed.or_false(auto_queued(&self.store, project, &repo, actor, n))
-                },
-            },
-        ) {
-            Preflight::Ready(_) => Ok(()),
-            Preflight::Refused(_) if missed.seen() => Err("unreadable".to_string()),
-            Preflight::Refused(reason) => {
-                self.refuse(row, reason);
-                Err(reason.code().to_string())
-            }
-            Preflight::Failed(_) => Err("unreadable".to_string()),
-        }
+        self.checked(row).map_err(|(why, told)| {
+            self.tell(row, told);
+            why
+        })
     }
 
     fn apply(
@@ -359,6 +383,12 @@ impl Handler for PlanApply {
         let _ =
             self.store
                 .set_latest_item_outputs_trust(&item.id, &["spec", "report"], Trust::Owner);
+        let next = if parts {
+            Next::Split
+        } else {
+            after_allow(&self.store, self.bots.is_on(), &item, now)
+        };
+        self.tell(row, Blocked::Allowed(next));
         Ok(
             json!({"done": true, "result": {"id": item.id, "state": state.as_text(),
             "shown": state.shown()}}),
@@ -366,8 +396,10 @@ impl Handler for PlanApply {
     }
 
     fn ended(&self, row: &Consent, then: ConsentThen, device: Option<&str>) {
-        if then == ConsentThen::Denied {
-            self.edit_or_reject(row, device);
+        match then {
+            ConsentThen::Denied => self.edit_or_reject(row, device),
+            ConsentThen::Failed => self.tell(row, Blocked::Allowed(Next::NotYet)),
+            _ => {}
         }
     }
 

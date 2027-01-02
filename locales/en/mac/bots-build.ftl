@@ -66,6 +66,8 @@ bots-build-stuck-disk = The disk was too full for its checks each time. Free som
 bots-build-stuck-fetch = The packages its checks need could not be downloaded after three tries. Read in Bots what the download said. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # The line under that title when the change needs packages the checks don't have. Cargo.lock is a file name.
 bots-build-stuck-packages = Its checks need packages that aren't here, for example because the change edits Cargo.lock. Checks run without the network, so they can't get them. Add the packages to the main branch yourself. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+# The line under that title when a value from the Secret Vault is in the change or in its text, so nothing was sent to GitHub.
+bots-build-stuck-secret = Its change holds a value saved in your Secret Vault, so it was not sent to GitHub. Change the issue so that the work doesn't need that value. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # Title of an Inbox notice: a Builder item needs a decision. $project is the project's name.
 bots-build-waiting-title = The Builder needs you on an item in { $project }
 # The line under that title when the issue's title or text changed after it was queued, so the Builder stopped.
@@ -73,7 +75,7 @@ bots-build-waiting-edited = The issue was changed after it was queued. Read the 
 # The line under that title when the issue can't be built as it is, for example because somebody else queued it or its plan can't be read. Bots is the name of a view.
 bots-build-waiting-blocked = The issue can't be built as it is. Read in Bots why. To start over, take the labels notchling:queued and notchling:stuck off the issue, wait until Bots shows the item as closed, then add notchling:queued again.
 # The line under that title when the plan or the change made from it is too big for one pull request. S is the smallest size a plan can have.
-bots-build-waiting-too-big = The Builder makes only small changes: a plan of size S, at most 400 lines and 15 files. Split the plan.
+bots-build-waiting-too-big = The Builder makes only small changes: a plan of size S, at most 400 lines and 15 files. Ask for less in the issue, or split it. Take the label notchling:queued off, wait until Bots shows the item as closed, then add it again.
 # The line under that title when the change touches a path the plan did not name as protected.
 bots-build-waiting-protected = The change touches a path that needs your review. Check the plan.
 # The line under that title when a test did not fail before the fix.

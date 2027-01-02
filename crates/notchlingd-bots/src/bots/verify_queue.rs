@@ -1,5 +1,5 @@
 use super::{limit_word, Poster, Target};
-use notchling_work::bots::preflight::QUEUED;
+use notchling_work::bots::preflight::{check_filed, Adders, Preflight, QUEUED};
 use notchling_work::bots::publish::Failure;
 use notchling_work::bots::publish_verdict::{github_failure, VerdictPublisher, MISSING};
 use notchling_work::bots::verdict_state::VerdictRow;
@@ -8,7 +8,7 @@ use notchling_work::bots::verify_post::{auto_queue, small_issue, Card};
 use notchling_work::bots::verify_settings::VerifySettings;
 use notchling_work::bots::verify_trust::{Confidence, Trust};
 use notchling_work::bots::{BotStore, StoreError};
-use notchling_work::github::Repo;
+use notchling_work::github::{GitHub, Repo};
 use std::cell::Cell;
 
 pub const ADDED: &str = "added";
@@ -114,20 +114,54 @@ impl Poster {
 }
 
 #[derive(Default)]
-pub struct Unread(Cell<bool>);
+struct Unread(Cell<bool>);
 
 impl Unread {
-    pub fn or_false(&self, read: Result<bool, StoreError>) -> bool {
+    fn or_false(&self, read: Result<bool, StoreError>) -> bool {
         self.0.set(self.0.get() || read.is_err());
         read.unwrap_or(false)
     }
+}
 
-    pub fn seen(&self) -> bool {
-        self.0.get()
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoreUnread;
+
+pub struct QueuedIssue<'a> {
+    pub store: &'a BotStore,
+    pub organization: &'a str,
+    pub project: &'a str,
+    pub repo: &'a Repo,
+    pub number: u64,
+}
+
+impl QueuedIssue<'_> {
+    pub fn check(
+        &self,
+        github: &dyn GitHub,
+        pinned: Option<&str>,
+    ) -> Result<Preflight, StoreUnread> {
+        let missed = Unread::default();
+        let (store, repo) = (self.store, self.repo);
+        let filed = |n: u64| {
+            let found = store.filed_issue(self.organization, self.project, repo, n, None);
+            missed.or_false(found.map(|id| id.is_some()))
+        };
+        let by_policy = |n: u64| missed.or_false(store.issue_queued_by_policy(&repo.full(), n));
+        let auto_queued =
+            |actor: &str, n: u64| missed.or_false(auto_queued(store, self.project, repo, actor, n));
+        let adders = Adders {
+            filed: &filed,
+            by_policy: &by_policy,
+            auto_queued: &auto_queued,
+        };
+        match check_filed(github, repo, self.number, pinned, &adders) {
+            Preflight::Refused(_) if missed.0.get() => Err(StoreUnread),
+            checked => Ok(checked),
+        }
     }
 }
 
-pub fn auto_queued(
+pub(crate) fn auto_queued(
     store: &BotStore,
     project: &str,
     repo: &Repo,

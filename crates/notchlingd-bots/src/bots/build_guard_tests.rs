@@ -328,7 +328,7 @@ fn an_issue_github_does_not_show_the_bot_names_the_access_after_three_tries() {
         let run = |outcome: Outcome| {
             let mut parts = r.parts(None);
             Arc::get_mut(&mut parts).unwrap().preflight =
-                Arc::new(GithubPreflight(github.clone(), None));
+                Arc::new(GithubPreflight(github.clone(), r.store.clone()));
             let ran = r.run_on(Flavor::Feature, parts, CancelToken::new());
             let run = format!("run-{}", r.runs.lock().unwrap());
             let now = r.clock.now_ms_for_tests();

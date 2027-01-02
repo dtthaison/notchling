@@ -566,3 +566,6 @@ fn the_fork_point_is_found_from_the_remote_base() {
     );
     assert!(scratch.fork_point("../x", &w.head, &w.token).is_err());
 }
+
+#[path = "publish_hold_tests.rs"]
+mod hold;

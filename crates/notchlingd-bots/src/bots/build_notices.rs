@@ -110,6 +110,7 @@ fn stuck_detail(why: Lasting) -> String {
         Lasting::Disk => t::bots::build_stuck_disk(),
         Lasting::Fetch => t::bots::build_stuck_fetch(),
         Lasting::Packages => t::bots::build_stuck_packages(),
+        Lasting::Secret => t::bots::build_stuck_secret(),
         Lasting::Key => t::bots::build_stuck_key(),
         Lasting::Access => t::bots::build_stuck_access(),
         Lasting::Closed => t::bots::build_stuck_closed(),

@@ -103,6 +103,8 @@ pub mod bots_plan;
 pub mod bots_plan_card;
 #[path = "plan_card_port.rs"]
 pub mod bots_plan_card_port;
+#[path = "plan_next.rs"]
+pub mod bots_plan_next;
 #[path = "plan_notices.rs"]
 pub mod bots_plan_notices;
 #[path = "plan_session.rs"]

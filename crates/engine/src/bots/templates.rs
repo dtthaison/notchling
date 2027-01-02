@@ -41,6 +41,7 @@ pub struct BotSpec {
     pub recipe: &'static str,
     pub enabled: bool,
     pub was_locked: bool,
+    pub only_active: bool,
     pub tools: &'static [&'static str],
     pub commands: &'static [&'static str],
     pub project_paths: bool,
@@ -62,6 +63,7 @@ const REVIEWER: BotSpec = BotSpec {
     recipe: HEADS_RECIPE,
     enabled: true,
     was_locked: false,
+    only_active: false,
     tools: REVIEW_TOOLS,
     commands: &[],
     project_paths: false,
@@ -84,6 +86,7 @@ const PLANNER: BotSpec = BotSpec {
     recipe: "plan",
     enabled: true,
     was_locked: true,
+    only_active: true,
     tools: &["Read", "Grep", "Glob"],
     commands: &[
         "git log",
@@ -117,6 +120,7 @@ const BUILDER: BotSpec = BotSpec {
     recipe: "build",
     enabled: true,
     was_locked: true,
+    only_active: true,
     tools: &["Read", "Grep", "Glob", "Edit", "Write"],
     commands: &[
         "notchling work task",
@@ -148,6 +152,7 @@ const SCOUT: BotSpec = BotSpec {
     recipe: "scout",
     enabled: false,
     was_locked: true,
+    only_active: true,
     tools: &["Read", "Grep", "Glob"],
     commands: &["notchling work note", "notchling work propose"],
     project_paths: true,
@@ -159,6 +164,7 @@ const VERIFIER: BotSpec = BotSpec {
     recipe: VERIFY_HEADS_RECIPE,
     enabled: true,
     was_locked: false,
+    only_active: false,
     tools: &[],
     commands: &[],
     project_paths: false,
@@ -210,6 +216,22 @@ pub fn bot_runs(bot: &str) -> bool {
     !seen
 }
 
+pub fn only_active(bot: &str, recipe: &str) -> bool {
+    TEMPLATES
+        .iter()
+        .flat_map(|t| t.bots.iter())
+        .filter(|spec| spec.only_active)
+        .any(|spec| spec.bot == bot || spec.has_recipe(recipe))
+}
+
+pub fn level_allows(bot: &str, recipe: &str, level: Level) -> bool {
+    match level {
+        Level::Active => true,
+        Level::ReviewOnly | Level::Watch => !only_active(bot, recipe),
+        Level::Off => false,
+    }
+}
+
 pub fn find(id: &str) -> Option<&'static Template> {
     TEMPLATES.iter().find(|t| t.id == id)
 }
@@ -229,6 +251,12 @@ pub fn hash_of(template: &Template) -> String {
 }
 
 impl BotSpec {
+    fn has_recipe(&self, recipe: &str) -> bool {
+        self.recipe == recipe
+            || self.schedules.iter().any(|s| s.recipe == recipe)
+            || self.items.iter().any(|i| i.recipe == recipe)
+    }
+
     pub fn triggers(&self, project: &str, since: i64) -> Vec<Trigger> {
         let mut out: Vec<Trigger> = self
             .schedules
