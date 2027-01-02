@@ -560,6 +560,11 @@ impl OutboxStore {
         if gone.is_empty() {
             return Ok(gone);
         }
+        let count: i64 = gone
+            .iter()
+            .chain([&head])
+            .map(|r| i64::from(r.messages()))
+            .sum();
         let mut text = head.text;
         for row in &gone {
             text.push_str(JOIN);
@@ -567,7 +572,6 @@ impl OutboxStore {
             tx.execute("DELETE FROM outbox WHERE id = ?1", [&row.id])
                 .map_err(db_err)?;
         }
-        let count = i64::try_from(gone.len() + 1).unwrap_or(i64::MAX);
         tx.execute(
             "UPDATE outbox SET text = ?2, joined = ?3 WHERE id = ?1",
             params![id, text, count],
@@ -898,16 +902,19 @@ impl OutboxStore {
         Ok(rows)
     }
 
-    pub fn discard_rows(&self, ids: &[String]) -> Result<Vec<Row>, String> {
+    pub fn discard_rows(&self, shown: &[(String, String)]) -> Result<Option<Vec<Row>>, String> {
         let mut db = self.lock();
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_err)?;
         let mut gone = Vec::new();
-        for id in ids {
+        for (id, digest) in shown {
             let Some(row) = fetch(&tx, id)? else {
                 continue;
             };
+            if row.digest() != *digest {
+                return Ok(None);
+            }
             if row.state == State::Sending {
                 continue;
             }
@@ -916,7 +923,7 @@ impl OutboxStore {
             gone.push(row);
         }
         tx.commit().map_err(db_err)?;
-        Ok(gone)
+        Ok(Some(gone))
     }
 
     pub fn rekey(&self, from: &str, to: &str) -> Result<usize, String> {

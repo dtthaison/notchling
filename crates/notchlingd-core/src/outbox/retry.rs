@@ -105,6 +105,7 @@ impl Postman {
             return false;
         }
         self.inner.ops.set_note(&taken.id, note.clone());
+        self.inner.ops.count_failure(&taken.id);
         let _ = self.inner.ops.store().set_unsent(&taken.id, true);
         let next = Some(ended + backoff_ms(taken.tries));
         let (from, to) = (State::Sending, State::Waiting);

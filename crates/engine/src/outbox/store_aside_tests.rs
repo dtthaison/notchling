@@ -70,7 +70,8 @@ fn removing_or_discarding_other_rows_does_not_end_the_streak() {
     let another = store.insert(&new("s", "another"), 1_200).unwrap();
     assert_eq!(store.delete(&another.id), Ok(true));
     let third = store.insert(&new("s", "third"), 1_300).unwrap();
-    assert_eq!(store.discard_rows(&[third.id]).unwrap().len(), 1);
+    let shown = [(third.id.clone(), third.digest())];
+    assert_eq!(store.discard_rows(&shown).unwrap().unwrap().len(), 1);
     store.insert(&new("t", "elsewhere"), 1_400).unwrap();
     assert_eq!(store.discard_session("t").unwrap().len(), 1);
     let next = make_unsure(&store, "s", "two", 2_000);

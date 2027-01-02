@@ -51,6 +51,14 @@ fn tone_ink(tone: Tone) -> Ink {
     }
 }
 
+pub fn detail(row: &Row, a: Appearance) -> Div {
+    let words = label(&row.detail, TypeRole::Meta, Ink::TextMuted, a).w_full();
+    match row.kind {
+        Kind::OutboxUnsent => words,
+        _ => words.elide(),
+    }
+}
+
 pub fn pill(pill: &Pill, a: Appearance) -> Div {
     let ink = tone_ink(pill.tone);
     let mut column = div()

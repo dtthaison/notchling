@@ -40,6 +40,35 @@ fn the_rows_right_behind_the_head_go_with_it_in_order_after_a_blank_line() {
 }
 
 #[test]
+fn a_later_try_adds_to_the_messages_an_earlier_one_put_together() {
+    for &tool in Tool::ALL {
+        let store = OutboxStore::in_memory_for_tests();
+        let add = |text: &str, at: i64| {
+            let row = New {
+                tool,
+                ..new("s", text)
+            };
+            store.insert(&row, at).unwrap()
+        };
+        let head = add("one", 10);
+        add("two", 11);
+        add("three", 12);
+        let mut whole = 1;
+        for at in [100, 200] {
+            store.take(&head.id, at).unwrap().expect("taken");
+            whole += store.join_behind(&head.id, at).unwrap().len();
+            let joined = store.get(&head.id).unwrap().unwrap().joined;
+            assert_eq!(joined as usize, whole, "{tool:?} at {at}");
+            let (from, why) = ([State::Sending], Some(Why::Retry));
+            store
+                .set_state(&head.id, &from, State::Waiting, why, None, at)
+                .unwrap();
+            add("four", at);
+        }
+    }
+}
+
+#[test]
 fn a_head_with_nothing_behind_it_stays_one_message() {
     let store = OutboxStore::in_memory_for_tests();
     let made = head_of(&store, &["one"]);

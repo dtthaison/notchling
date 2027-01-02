@@ -132,6 +132,17 @@ fn a_row_whose_owner_changed_counts_as_moved() {
 }
 
 #[test]
+fn discard_rows_drops_nothing_when_the_words_of_one_changed() {
+    let store = OutboxStore::in_memory_for_tests();
+    let first = store.insert(&new("idle0001", "one"), 1_000).unwrap();
+    let later = store.insert(&new("idle0001", "two"), 2_000).unwrap();
+    let shown = [&first, &later].map(|row| (row.id.clone(), row.digest()));
+    store.edit(&later.id, "changed", 3_000).unwrap();
+    assert_eq!(store.discard_rows(&shown).unwrap(), None);
+    assert_eq!(store.list(Some("idle0001")).unwrap().len(), 2);
+}
+
+#[test]
 fn discard_shown_drops_nothing_when_the_queue_moved() {
     let store = OutboxStore::in_memory_for_tests();
     let first = store.insert(&new("idle0001", "one"), 1_000).unwrap();

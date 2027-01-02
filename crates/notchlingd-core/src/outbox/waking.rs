@@ -1,15 +1,16 @@
 use super::{lock, ClaudeCourier};
-use crate::outbox_ops::Press;
+use crate::outbox_ops::{OutboxOps, Press};
 use crate::outbox_respawn::{shown, Refusal};
 use notchling_engine::control::run::{is_untrusted, ControlError};
 use notchling_engine::outbox::{Row, Tried};
 use notchling_engine::reply::exec::Failure;
-use notchling_engine::sessions::fresh::Ended;
+use notchling_engine::sessions::fresh::{Ended, StopId};
 use notchling_engine::sessions::Agent;
 use notchling_events::kinds::agents::RespawnEnd;
 use notchling_events::kinds::choices::FailWhy;
 use notchling_local_api::{ApiError, ErrorCode};
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 impl ClaudeCourier {
     pub(super) fn refused(&self, row: &Row, agent: &Agent, why: String) -> Failure {
@@ -59,21 +60,46 @@ impl ClaudeCourier {
         }
     }
 
+    pub fn wakes_for(self: &Arc<Self>, outbox: &OutboxOps) {
+        let courier = self.clone();
+        outbox.set_resume(Arc::new(move |row, press| courier.resume(row, press)));
+        let courier = self.clone();
+        outbox.set_stopped_at(Arc::new(move |session| courier.stopped_at(session)));
+    }
+
+    fn stopped_at(&self, session: &str) -> Option<StopId> {
+        (self.ended(session) == Ended::Stopped)
+            .then(|| self.stop_id(session))
+            .flatten()
+    }
+
     pub fn resume(&self, row: &Row, press: Press) -> Result<(), ApiError> {
-        if press == Press::Card && self.ended(&row.session) == Ended::Stopped {
-            let stopped = notchling_locale::chat::outbox_stopped();
-            return Err(ApiError::new(ErrorCode::Failed, stopped));
-        }
+        let woken = matches!(press, Press::Woken(_));
         let stop = match press {
             Press::Button => self.stop_id(&row.session),
-            Press::Card => None,
+            Press::Card(shown) | Press::Woken(shown)
+                if self.ended(&row.session) == Ended::Stopped =>
+            {
+                let now = self.stop_id(&row.session);
+                if now.is_none() || now != shown {
+                    let stopped = notchling_locale::chat::outbox_stopped();
+                    return Err(ApiError::new(ErrorCode::Failed, stopped));
+                }
+                now
+            }
+            Press::Card(_) | Press::Woken(_) => None,
         };
         {
             let mut memos = lock(&self.memos);
             let memo = memos.entry(row.session.clone()).or_default();
-            memo.respawn = None;
+            if !woken {
+                memo.respawn = None;
+            }
             memo.resumed.remove(&row.id);
             memo.resumed.extend(stop.map(|stop| (row.id.clone(), stop)));
+        }
+        if woken {
+            return Ok(());
         }
         self.start_for(row).inspect_err(|_| self.forget_resume(row))
     }
