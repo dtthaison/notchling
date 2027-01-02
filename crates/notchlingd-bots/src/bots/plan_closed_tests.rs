@@ -113,8 +113,8 @@ fn a_store_that_cannot_be_read_refuses_no_issue() {
         let item = store.get_item("w-1").unwrap().unwrap();
         assert_eq!(item.state, State::Queued, "{table}");
 
-        let preflight = GithubPreflight(r.gh.clone(), Some(store));
-        let said = preflight.check("dtthaison/r", 5, None);
+        let preflight = GithubPreflight(r.gh.clone(), store);
+        let said = preflight.check(&item, "dtthaison/r", 5);
         assert_eq!(said, Gate0::Outside("store_unread"), "{table}");
     }
 }

@@ -1,6 +1,7 @@
 use std::fmt;
 
 use super::model::{ActiveHours, Trigger, TriggerKind};
+use super::templates::TEMPLATES;
 
 pub const MAX_TRIGGERS: usize = 10;
 const MINUTE_MS: i64 = 60_000;
@@ -133,6 +134,22 @@ fn parse_field(
 }
 
 pub fn parse_cron(expr: &str) -> Result<CronSpec, TriggerError> {
+    let spec = read_cron(expr)?;
+    if spec.minute.count_ones() != 1 {
+        return Err(TriggerError::TooFrequent);
+    }
+    Ok(spec)
+}
+
+fn ships_with_a_bot(recipe: &str, expr: &str) -> bool {
+    TEMPLATES
+        .iter()
+        .flat_map(|t| t.bots.iter())
+        .flat_map(|b| b.schedules.iter())
+        .any(|s| s.recipe == recipe && s.cron == expr)
+}
+
+fn read_cron(expr: &str) -> Result<CronSpec, TriggerError> {
     let fields: Vec<&str> = expr.split_whitespace().collect();
     if fields.len() != 5 {
         return Err(TriggerError::Cron("needs 5 fields".to_string()));
@@ -143,9 +160,6 @@ pub fn parse_cron(expr: &str) -> Result<CronSpec, TriggerError> {
     let (month, _) = parse_field(fields[3], 1, 12, MONTHS, 1)?;
     let (dow7, dow_star) = parse_field(fields[4], 0, 7, WEEKDAYS, 0)?;
     let dow = (dow7 & 0x7f) | ((dow7 >> 7) & 1);
-    if minute.count_ones() != 1 {
-        return Err(TriggerError::TooFrequent);
-    }
     Ok(CronSpec {
         minute,
         hour,
@@ -245,7 +259,6 @@ fn next_cron(spec: &CronSpec, offset_min: i64, after: i64) -> Option<i64> {
     let local_min = (after.div_euclid(MINUTE_MS) + 1) + offset_min;
     let first_day = local_min.div_euclid(1440);
     let from_minute = local_min.rem_euclid(1440);
-    let minute = spec.minute.trailing_zeros() as i64;
     for step in 0..DAY_SEARCH {
         let day = first_day + step;
         if !day_matches(spec, day) {
@@ -256,8 +269,11 @@ fn next_cron(spec: &CronSpec, offset_min: i64, after: i64) -> Option<i64> {
             if spec.hour & (1u64 << hour) == 0 {
                 continue;
             }
-            let at = hour * 60 + minute;
-            if at >= start {
+            let found = (0..60i64)
+                .filter(|minute| spec.minute & (1u64 << minute) != 0)
+                .map(|minute| hour * 60 + minute)
+                .find(|at| *at >= start);
+            if let Some(at) = found {
                 return Some((day * 1440 + at - offset_min) * MINUTE_MS);
             }
         }
@@ -295,7 +311,11 @@ pub fn validate_trigger(trigger: &Trigger) -> Result<(), TriggerError> {
     }
     match &trigger.kind {
         TriggerKind::Cron { expr, tz } => {
-            parse_cron(expr)?;
+            if ships_with_a_bot(&trigger.recipe, expr) {
+                read_cron(expr)?;
+            } else {
+                parse_cron(expr)?;
+            }
             parse_tz(tz)?;
         }
         TriggerKind::Event { name } if name.is_empty() => return Err(TriggerError::Empty("event")),
@@ -307,7 +327,7 @@ pub fn validate_trigger(trigger: &Trigger) -> Result<(), TriggerError> {
 pub fn next_fire(trigger: &Trigger, after: i64) -> Option<i64> {
     match &trigger.kind {
         TriggerKind::Cron { expr, tz } => {
-            let spec = parse_cron(expr).ok()?;
+            let spec = read_cron(expr).ok()?;
             let offset = parse_tz(tz).ok()?;
             let mut cursor = after;
             for _ in 0..WINDOW_RETRIES {
@@ -469,6 +489,47 @@ mod tests {
             next_fire(&t, ms(2026, 11, 29, 0, 0)),
             Some(ms(2026, 12, 4, 0, 0))
         );
+    }
+
+    #[test]
+    fn a_schedule_that_ships_with_a_bot_may_fire_more_than_once_an_hour() {
+        let queue = crate::bots::templates::planner()
+            .triggers("p", ms(2026, 11, 29, 8, 3))
+            .remove(0);
+        assert_eq!(validate_trigger(&queue), Ok(()));
+        assert_eq!(
+            next_fire(&queue, ms(2026, 11, 29, 8, 3)),
+            Some(ms(2026, 11, 29, 8, 5))
+        );
+        assert_eq!(
+            next_fire(&queue, ms(2026, 11, 29, 8, 55)),
+            Some(ms(2026, 11, 29, 9, 0))
+        );
+        assert_eq!(
+            next_fire(&queue, ms(2026, 11, 29, 23, 58)),
+            Some(ms(2026, 11, 30, 0, 0))
+        );
+        let mut own = queue.clone();
+        own.recipe = "mine".to_string();
+        assert_eq!(validate_trigger(&own), Err(TriggerError::TooFrequent));
+        let mut faster = queue;
+        faster.kind = TriggerKind::Cron {
+            expr: "* * * * *".to_string(),
+            tz: "UTC".to_string(),
+        };
+        assert_eq!(validate_trigger(&faster), Err(TriggerError::TooFrequent));
+    }
+
+    #[test]
+    fn every_trigger_that_ships_with_a_bot_is_accepted() {
+        for spec in crate::bots::templates::TEMPLATES
+            .iter()
+            .flat_map(|t| t.bots.iter())
+        {
+            for trigger in spec.triggers("p", 0) {
+                assert_eq!(validate_trigger(&trigger), Ok(()), "{}", trigger.id);
+            }
+        }
     }
 
     #[test]

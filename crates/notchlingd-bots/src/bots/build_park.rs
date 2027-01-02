@@ -1,7 +1,9 @@
 use super::{Flow, Next, CUT_RUNS_GIVEN_BACK};
 use crate::bots_build_budget::{park, BUDGET_PARK_MS};
 use crate::bots_build_notices::{BuildNotices, Told};
-use crate::bots_build_outside::{most_parks, outside, PULL_CLOSED, STORE_UNREAD};
+use crate::bots_build_outside::{
+    most_parks, outside, BOT_LEVEL, PULL_CLOSED, SECRET_IN_CHANGE, STORE_UNREAD,
+};
 use crate::bots_checks_here::{NEEDS_PACKAGES, OLD_CACHE, TOO_BIG_HERE};
 use crate::bots_recipe::{CancelToken, RecipeOutcome, RunCtx};
 use notchling_work::bots::publish::Failure;
@@ -35,10 +37,11 @@ impl Flow {
         if self.cancel.is_cancelled() {
             return Next::Done(RecipeOutcome::Failed);
         }
-        if reason == Failure::Busy.reason() || reason == "switch_off" {
+        if reason == Failure::Busy.reason() || ["switch_off", BOT_LEVEL].contains(&reason) {
             return Next::Done(RecipeOutcome::Pass);
         }
-        let final_now = [PULL_CLOSED, TOO_BIG_HERE, NEEDS_PACKAGES].contains(&reason);
+        let final_now =
+            [PULL_CLOSED, TOO_BIG_HERE, NEEDS_PACKAGES, SECRET_IN_CHANGE].contains(&reason);
         if final_now || self.parked_enough(reason) {
             return self.stuck_for(reason);
         }

@@ -577,6 +577,10 @@ fn the_file_host_reads_a_set_from_the_data_folder_and_never_escapes_it() {
 struct JwtKeys;
 
 impl Keys for JwtKeys {
+    fn check_upload(&self, _: &[&[u8]]) -> Result<(), Failure> {
+        Ok(())
+    }
+
     fn jwt(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Zeroizing<String>, Failure> {
         Ok(Zeroizing::new(FAKE_JWT.to_string()))
     }
@@ -585,7 +589,7 @@ impl Keys for JwtKeys {
 struct Never;
 
 impl Preflights for Never {
-    fn check(&self, _repo: &str, _number: u64, _pinned: Option<&str>) -> Gate0 {
+    fn check(&self, _item: &notchling_work::bots::WorkItem, _repo: &str, _number: u64) -> Gate0 {
         Gate0::Ready
     }
 }

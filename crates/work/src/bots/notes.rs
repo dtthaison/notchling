@@ -2,6 +2,7 @@ use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 use super::model::{EventKind, Level, LogEvent, Outcome, Run};
 use super::store::{BotStore, StoreError};
+use super::templates;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Note {
@@ -323,6 +324,30 @@ impl BotStore {
             )
             .optional()?
             .is_some_and(|p| p != 0))
+    }
+
+    pub fn level_allows(&self, bot: &str, project: &str, recipe: &str) -> Result<bool, StoreError> {
+        let found: Option<String> = self
+            .lock()
+            .query_row(
+                "SELECT level FROM bot_instances WHERE bot = ?1 AND project = ?2",
+                params![bot, project],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(found
+            .and_then(|level| Level::parse(&level))
+            .is_some_and(|level| templates::level_allows(bot, recipe, level)))
+    }
+
+    pub fn unknown_levels(&self) -> Result<Vec<(String, String)>, StoreError> {
+        let db = self.lock();
+        let mut query =
+            db.prepare("SELECT bot, project, level FROM bot_instances ORDER BY project, bot")?;
+        let rows = query.query_map([], |r| Ok(((r.get(0)?, r.get(1)?), r.get::<_, String>(2)?)))?;
+        let rows = rows.collect::<Result<Vec<_>, _>>()?;
+        let unknown = rows.into_iter().filter(|(_, l)| Level::parse(l).is_none());
+        Ok(unknown.map(|(bot, _)| bot).collect())
     }
 
     pub fn set_level(

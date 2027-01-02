@@ -14,8 +14,8 @@ use notchling_work::bots::proof::{CommitRole, FindingCounts, ProofCommit, Repro,
 use notchling_work::bots::review_state::ProjectRepo;
 use notchling_work::bots::templates;
 use notchling_work::bots::{
-    Ask, BotStore, CatchUp, Detail, ItemEvent, Overlap, Resume, Run, State, Trigger, TriggerKind,
-    WorkItem,
+    Ask, BotStore, CatchUp, Detail, Instance, ItemEvent, Overlap, Resume, Run, State, Trigger,
+    TriggerKind, WorkItem,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -64,6 +64,12 @@ fn stat(lines: u32) -> DiffStat {
     }
 }
 
+fn the_builder() -> Instance {
+    let only = ["builder".to_string()];
+    let found = templates::find("maintainer").unwrap();
+    found.instances("proj", "org", &only).remove(0).0
+}
+
 fn rig(name: &str) -> Rig {
     rig_with(name, SPEC)
 }
@@ -95,6 +101,7 @@ fn rig_titled(name: &str, spec: &str, issue: Option<i64>, title: &str) -> Rig {
     item.issue = issue;
     item.spec = Some(spec.into());
     store.insert_item(&item).unwrap();
+    store.upsert_instance(&the_builder()).unwrap();
     let diffs = FakeDiffs::new();
     diffs.enqueue(Ok(stat(30)));
     Rig {
@@ -145,10 +152,7 @@ impl Rig {
             *runs += 1;
             *runs
         };
-        let (instance, _) = templates::find("maintainer")
-            .unwrap()
-            .instances("proj", "org", &["builder".to_string()])
-            .remove(0);
+        let instance = the_builder();
         let trigger = Trigger {
             id: "proj:builder:build_bug:building".into(),
             bot: "builder".into(),

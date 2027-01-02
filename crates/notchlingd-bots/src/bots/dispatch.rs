@@ -8,6 +8,7 @@ use notchling_events::kinds::bots::{BotStep, BotWhy, BotsStep};
 use notchling_events::spec::Outcome as LogOutcome;
 use notchling_events::{Count, Event, Job, Ref};
 use notchling_locale as t;
+use notchling_work::bots::templates::level_allows;
 use notchling_work::bots::{
     due, BotStore, Decision, Due, EventKind, Instance, ItemEvent, Level, LogEvent, Outcome, Run,
     RunStart, Trigger,
@@ -99,24 +100,24 @@ impl Why {
     pub(crate) fn plain(self) -> &'static str {
         match self {
             Why::NoGrant => "No active grant allows this bot to run.",
-            Why::FiveHour => "The 5-hour usage limit reached 60%.",
-            Why::Weekly => "The weekly usage limit reached 70%.",
+            Why::FiveHour => t::bots::wait_five_hour(),
+            Why::Weekly => t::bots::wait_weekly(),
             Why::Unusable => "Usage limits could not be trusted.",
             Why::Stale => "Usage limits are out of date.",
-            Why::LimitReached => "The tool's usage limit is reached.",
+            Why::LimitReached => t::bots::wait_limit_reached(),
             Why::NoReading => "Usage limits could not be read.",
-            Why::NoAccount => "No free account is available.",
+            Why::NoAccount => t::bots::wait_no_account(),
             Why::SignIn => t::bots::review_held_sign_in(),
             Why::AccountHit => t::bots::review_held_hit(),
-            Why::Sessions => "Too many bot sessions are already running.",
-            Why::SessionsInProject => "Too many bot sessions are already running in this project.",
-            Why::Cards => "Too many bot cards are waiting in the Inbox.",
+            Why::Sessions => t::bots::wait_sessions(),
+            Why::SessionsInProject => t::bots::wait_sessions_in_project(),
+            Why::Cards => t::bots::wait_cards(),
             Why::Lease => "The work item is already held by another run.",
             Why::Held => "This trigger is waiting for a previous hold to clear.",
             Why::Overlap => "A previous run of this trigger is still running.",
-            Why::Capped => "The daily limit is reached.",
-            Why::Building => "As many builds as allowed are already running.",
-            Why::PrsWaiting => "As many pull requests as allowed wait for you to merge them.",
+            Why::Capped => t::bots::wait_capped(),
+            Why::Building => t::bots::wait_building(),
+            Why::PrsWaiting => t::bots::wait_prs_waiting(),
             Why::Budget => "The project budget is reached.",
             Why::Store => "Could not read or write bot state.",
         }
@@ -180,6 +181,7 @@ struct Inner {
     last_skips: Vec<(Why, u32)>,
     trigger_skips: HashMap<String, (i64, Why)>,
     trigger_holds: HashMap<String, (i64, Why, Option<String>)>,
+    waits: waits::Waits,
     busy: usize,
 }
 
@@ -390,13 +392,15 @@ impl Dispatcher {
 
     pub fn tick(self: &Arc<Self>) -> TickReport {
         let mut report = TickReport::default();
+        let now = self.parts.clock.now_ms();
         if !self.parts.switches.bots.is_on() {
+            self.tell_waits(now);
             return report;
         }
         report.ran = true;
         let generation = self.generation.load(Ordering::SeqCst);
-        let now = self.parts.clock.now_ms();
         self.beat(now);
+        self.stop_lowered(None);
         let resumed = self.release_holds(now, generation, &mut report);
         match self.parts.store.list_instances(None, None) {
             Ok(instances) => {
@@ -429,6 +433,10 @@ impl Dispatcher {
             }
             Err(_) => report.skip(Why::Store),
         }
+        if let Ok(unknown) = self.parts.store.unknown_levels() {
+            self.parts.notices.unknown_levels(&unknown);
+        }
+        self.tell_waits(now);
         self.record(&report);
         report
     }
@@ -549,6 +557,9 @@ impl Dispatcher {
             .copied()
             .unwrap_or(i64::MIN);
         for trigger in triggers {
+            if !level_allows(&instance.bot, &trigger.recipe, instance.level) {
+                continue;
+            }
             let last = self.parts.store.last_fired(&trigger.id).ok().flatten();
             let running = self
                 .parts
@@ -704,19 +715,12 @@ impl Dispatcher {
         if tool != crate::bots_digest::TOOL {
             self.check_limits_for(&tool, &model, recipe.delegated(), now)?;
         }
-        {
-            let inner = self.lock();
-            if inner.live.len() >= SESSIONS_TOTAL {
-                return Err(Why::Sessions);
-            }
-            let here = inner
-                .live
-                .values()
-                .filter(|l| l.instance.project == instance.project)
-                .count();
-            if here >= SESSIONS_PER_PROJECT {
-                return Err(Why::SessionsInProject);
-            }
+        let (total, here) = self.slots_taken(&instance.project, recipe.name());
+        if total >= SESSIONS_TOTAL {
+            return Err(Why::Sessions);
+        }
+        if here >= SESSIONS_PER_PROJECT {
+            return Err(Why::SessionsInProject);
         }
         if self.parts.cards.open() >= CARDS_OPEN {
             return Err(Why::Cards);
@@ -760,7 +764,7 @@ impl Dispatcher {
             self.record_hold(&trigger.id, now, why, said_of(why, recipe.as_ref()));
             return;
         }
-        if !self.permitted(instance, generation) {
+        if !self.permitted(instance, trigger, generation) {
             self.note_skip(trigger, now, Why::Held, report);
             return;
         }
@@ -835,7 +839,7 @@ impl Dispatcher {
             bound: bound.clone(),
         };
         let mut inner = self.lock();
-        if !self.permitted(instance, generation) {
+        if !self.permitted(instance, trigger, generation) {
             drop(inner);
             self.abandon(&run.id, &ctx.items(), now);
             return false;
@@ -902,3 +906,5 @@ mod now;
 pub use now::NowRefusal;
 #[path = "dispatch_items.rs"]
 mod items;
+#[path = "dispatch_waits.rs"]
+mod waits;

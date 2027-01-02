@@ -82,7 +82,7 @@ impl Unreadable {
 }
 
 impl Preflights for Unreadable {
-    fn check(&self, _: &str, _: u64, _: Option<&str>) -> Gate0 {
+    fn check(&self, _: &WorkItem, _: &str, _: u64) -> Gate0 {
         self.renames("bot_projects", "away");
         Gate0::Ready
     }

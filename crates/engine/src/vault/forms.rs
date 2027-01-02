@@ -1,6 +1,7 @@
 use super::redact::{wipe_string, MIN_HIDDEN};
 use std::collections::BTreeMap;
 
+const PEM_RULE: &str = "-----";
 const HTML_UNSAFE: [char; 5] = ['<', '>', '&', '\u{2028}', '\u{2029}'];
 const GSON_ONLY: [(char, &str); 2] = [('=', "\\u003d"), ('\'', "\\u0027")];
 const DOTNET: [(char, &str); 7] = [
@@ -153,4 +154,28 @@ pub fn hide_forms(value: &str, mask: &str) -> BTreeMap<String, String> {
         }
     }
     hidden
+}
+
+fn pem_header(line: &str) -> bool {
+    let inner = line
+        .strip_prefix(PEM_RULE)
+        .and_then(|rest| rest.strip_suffix(PEM_RULE));
+    inner.is_some_and(|label| {
+        (label.starts_with("BEGIN ") || label.starts_with("END "))
+            && label
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == ' ')
+    })
+}
+
+pub(super) fn telling_forms(value: &str) -> Vec<String> {
+    let mut forms = Vec::new();
+    let lines = value.split(['\n', '\r']).filter(|line| *line != value);
+    for text in std::iter::once(value).chain(lines) {
+        let bare = text.trim();
+        if bare.len() >= MIN_HIDDEN && !pem_header(bare) {
+            with_trimmed(text, &mut forms);
+        }
+    }
+    forms
 }

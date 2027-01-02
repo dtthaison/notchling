@@ -1,7 +1,7 @@
 use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
 use crate::bots_recipe::told;
 use notchling_local_api::{ApiError, Caller};
-use notchling_work::bots::templates::TEMPLATES;
+use notchling_work::bots::templates::{bot_runs, TEMPLATES};
 use notchling_work::bots::{next_fire, Instance, Level, Run, State, Trigger, TriggerKind};
 use serde_json::{json, Value};
 
@@ -125,7 +125,10 @@ impl BotsOps {
         out["grants"] = json!(grants);
         out["triggers"] = json!(triggers.len());
         if self.switch.is_on() && found.level != Level::Off && !paused {
-            if let Some((at, reason)) = self.dispatcher().and_then(|d| {
+            if let Some((at, reason, until)) = self.dispatcher().and_then(|d| {
+                if let Some(w) = d.longest_wait(&found.bot, &found.project) {
+                    return Some((w.since, w.text, w.until));
+                }
                 let watched =
                     (found.bot == crate::bots_verify::BOT).then(|| d.verifier_held(&found.project));
                 triggers
@@ -134,9 +137,13 @@ impl BotsOps {
                     .filter_map(|t| d.hold_of(t))
                     .chain(watched.flatten())
                     .min_by_key(|(at, _)| *at)
+                    .map(|(at, reason)| (at, reason, None))
             }) {
                 out["heldSinceMs"] = json!(at);
                 out["heldReason"] = json!(reason);
+                if let Some(until) = until {
+                    out["heldUntilMs"] = json!(until);
+                }
             }
         }
         let failed = self
@@ -228,8 +235,10 @@ impl BotsOps {
         let list: Vec<Value> = TEMPLATES
             .iter()
             .map(|t| {
+                let mut locked = t.bot_names();
+                locked.retain(|b| !bot_runs(b));
                 json!({"id": t.id, "version": t.version, "level": t.level.as_str(),
-                    "bots": t.bot_names()})
+                    "bots": t.bot_names(), "cannotRun": locked})
             })
             .collect();
         json!({"templates": list})
@@ -276,7 +285,7 @@ impl BotsOps {
         Ok(json!({
             "project": project,
             "organization": instances.first().map(|i| i.organization.clone()),
-            "bots": instances.iter().map(|i| json!({"bot": i.bot, "level": i.level.as_str()})).collect::<Vec<_>>(),
+            "bots": instances.iter().map(|i| json!({"bot": i.bot, "level": i.level.as_str(), "canRun": bot_runs(&i.bot)})).collect::<Vec<_>>(),
             "priority": self.store.project_priority(project).map_err(store_error)?,
             "paused": paused,
             "planShortcut": self.store.plan_shortcut(project).map_err(store_error)?,

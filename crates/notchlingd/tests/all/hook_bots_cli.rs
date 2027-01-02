@@ -96,6 +96,7 @@ fn reason(out: &Output) -> String {
 fn a_fenced_session_is_denied_a_write_with_no_daemon() {
     let dir = scratch("write");
     put_fence(&dir.0, "run-1", far_future());
+    hook_args(&dir.0, &["help"], b"");
     let (out, took) = hook(&dir.0, &pre("s-1", "Write", json!({"file_path": "x"})));
     println!("notchling hook, bot fence deny: {took:?}");
     assert!(!reason(&out).is_empty());

@@ -927,6 +927,11 @@ impl ConsentOps {
         self.applies.close();
     }
 
+    pub fn release(&self) {
+        let handlers = std::mem::take(&mut *lock(&self.handlers));
+        drop(handlers);
+    }
+
     pub fn app_attached(&self) -> bool {
         self.room.can_answer()
     }

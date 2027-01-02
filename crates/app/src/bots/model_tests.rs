@@ -381,3 +381,30 @@ fn the_stop_requests_are_the_documented_ones() {
         ("projects.set", json!({"project": "p", "paused": false}))
     );
 }
+
+#[test]
+fn a_bot_this_version_never_starts_does_not_read_as_active() {
+    let raw = Raw {
+        on: true,
+        bots: json!({"bots": [
+            {"bot": "scout", "project": "p", "level": "active", "canRun": false},
+            {"bot": "planner", "project": "p", "level": "active", "canRun": true},
+            {"bot": "reviewer", "project": "p", "level": "active"}
+        ]}),
+        ..Raw::default()
+    };
+    let board = Board::from_raw(&raw, NOW_MS);
+    let words: Vec<(String, bool)> = card(&board, "p")
+        .bots
+        .iter()
+        .map(|b| (b.standing(), b.works()))
+        .collect();
+    assert_eq!(
+        words,
+        [
+            ("Doesn't run in this version".to_string(), false),
+            ("Active".to_string(), true),
+            ("Active".to_string(), true)
+        ]
+    );
+}

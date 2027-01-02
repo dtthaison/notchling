@@ -362,12 +362,18 @@ pub struct BuilderEdges {
     pub checks: Arc<dyn Checks>,
 }
 
-pub fn wire_plan_cards(wired: &Wired, store: &Arc<BotStore>) -> Arc<RealPlanCards> {
+pub fn wire_plan_cards(
+    wired: &Wired,
+    store: &Arc<BotStore>,
+    reads: Arc<dyn GitHub>,
+) -> Arc<RealPlanCards> {
     wired.consent.register(
         PLAN,
         PlanApply::new(
             store.clone(),
-            Arc::new(GhCli::gh()),
+            reads,
+            Arc::new(InboxPlanNotices::new(wired.inbox.clone())),
+            [wired.switches.bots.clone(), wired.switches.vault.clone()],
             Arc::new(crate::acting_ops::now_ms),
         ),
     );
@@ -704,7 +710,8 @@ pub fn wire(
     let gate_board = Arc::new(GateBoard::default());
     let ops = ops.with_group(DeliveryGateOps::new(train.clone(), gate_board.clone()));
     let gate_sweep = Arc::new(GateSweep::new(train.clone(), host, gate_board));
-    let plan_cards = wire_plan_cards(wired, &store);
+    let reads = app_reads(&store, wired, layout);
+    let plan_cards = wire_plan_cards(wired, &store, reads.clone());
     let events = Events::new(wired.events.clone(), wired.salt.clone());
     let fences = Arc::new(FenceDir::new(&layout.data_dir));
     let worktrees = Arc::new(BotWorktrees::new(&layout.data_dir));
@@ -718,7 +725,6 @@ pub fn wire(
         checks: made_checks.placed(),
     });
     let replay_builder = OnceLock::new();
-    let reads = app_reads(&store, wired, layout);
     let review_poster = review_poster(&store, wired, layout);
     let heads_slot = OnceLock::new();
     let verify_heads = Arc::new(VerifyHeads::new(reads.clone(), bug_repro_of_folder()));

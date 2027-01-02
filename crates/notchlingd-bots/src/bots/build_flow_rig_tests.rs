@@ -11,6 +11,7 @@ pub(super) struct Wire {
     pub(super) remote: std::path::PathBuf,
     pub(super) sent: Mutex<Vec<&'static str>>,
     pub(super) ends: Mutex<Option<Ends>>,
+    pub(super) pushed: Mutex<Option<Hook>>,
 }
 
 impl Wire {
@@ -42,6 +43,9 @@ impl WriteTransport for Wire {
         };
         self.end_if(Ends::Before(n));
         if let Some(sha) = branch_at(&self.remote) {
+            if let Some(hook) = self.pushed.lock().unwrap().take() {
+                hook();
+            }
             for pull in self.write.pulls() {
                 self.write
                     .set_pull_head(pull["number"].as_u64().unwrap(), &sha);

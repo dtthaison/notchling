@@ -625,14 +625,50 @@ fn publish_scan_checks_each_blob_including_binary_data_and_escaped_values() {
             "t",
         )
         .unwrap();
-    assert!(!store.contains_secret(&[b"fixture", b"\"marker"]).unwrap());
-    assert!(store
-        .contains_secret(&[b"plain", b"\xfffixture\"marker\0"])
-        .unwrap());
-    assert!(store.contains_secret(&[br#"fixture\"marker"#]).unwrap());
+    let named = Some("sample".to_string());
+    assert_eq!(store.secret_in(&[b"fixture", b"\"marker"]).unwrap(), None);
+    assert_eq!(
+        store
+            .secret_in(&[b"plain", b"\xfffixture\"marker\0"])
+            .unwrap(),
+        named
+    );
+    assert_eq!(store.secret_in(&[br#"fixture\"marker"#]).unwrap(), named);
     store.forget();
     *item.fail_reads.lock().unwrap() = Some(KeychainError::Denied);
-    assert!(store.contains_secret(&[b"plain"]).is_err());
+    assert!(store.secret_in(&[b"plain"]).is_err());
+}
+
+#[test]
+fn publish_scan_skips_what_any_text_holds_and_names_the_entry_it_found() {
+    let (_temp, _item, store) = store("publish-short");
+    let begin = ["-----BEGIN RSA ", "PRIVATE KEY-----"].concat();
+    let end = ["-----END RSA ", "PRIVATE KEY-----"].concat();
+    let key = format!("{begin}\r\nfakekeyline0001\r\n{end}\r\n");
+    let one_line = format!("{begin}fakekeyline0002{end}");
+    for (name, secret) in [
+        ("letter", "a"),
+        ("space", " "),
+        ("blanks", "      "),
+        ("padded", "  ab  "),
+        ("quoted", " a\"b"),
+        ("Deploy-Key", key.as_str()),
+        ("flat-key", one_line.as_str()),
+    ] {
+        store
+            .save(
+                &VaultEntry::new(name, Kind::Token),
+                Some(value(secret)),
+                None,
+                "t",
+            )
+            .unwrap();
+    }
+    let found = |text: &str| store.secret_in(&[text.as_bytes()]).unwrap();
+    let plain = format!("a  ab  b       a\"b a\\\"b {begin}\n  {end}\n");
+    assert_eq!(found(&plain), None);
+    assert_eq!(found("x fakekeyline0001 y").as_deref(), Some("Deploy-Key"));
+    assert_eq!(found(&one_line).as_deref(), Some("flat-key"));
 }
 
 #[test]

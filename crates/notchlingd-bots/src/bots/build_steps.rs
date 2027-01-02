@@ -2,7 +2,9 @@ use super::{Flavor, Flow, Next, CUT_RUNS_GIVEN_BACK};
 use crate::bots_build_ci::{wait_ci, with_log, CiWait, LOG_UNREAD};
 use crate::bots_build_gates::{scope_gate, Gate0};
 use crate::bots_build_notices::Told;
-use crate::bots_build_outside::{lasting, CHECK_TIMEOUT, STORE_UNREAD, TOO_LARGE, UNSAVED};
+use crate::bots_build_outside::{
+    lasting, Lasting, CHECK_TIMEOUT, CI_TIMEOUT, STORE_UNREAD, TOO_LARGE, UNSAVED,
+};
 use crate::bots_build_ports::{
     BuildItem, CheckKind, CheckLock, CheckRequest, CheckResult, CheckStep, CheckTest, CheckV1,
     ChecksResult, ModelPick, PublishAction, PublishRequest, PublishResult, Short,
@@ -138,7 +140,13 @@ impl Flow {
                     );
                 }
                 let why = self.waits.as_deref().and_then(lasting);
-                let told = why.map_or(Told::Stuck, Told::StuckOn);
+                let entry = (why == Some(Lasting::Secret))
+                    .then(|| self.parts.publish.secret_found(&item.id))
+                    .flatten();
+                let told = match entry {
+                    Some(entry) => Told::StuckOnEntry(entry),
+                    None => why.map_or(Told::Stuck, Told::StuckOn),
+                };
                 self.parts.notices.told(&item, told);
             }
         }
@@ -189,17 +197,18 @@ impl Flow {
         step: Detail,
         action: PublishAction,
     ) -> Result<PublishResult, &'static str> {
+        let request = PublishRequest {
+            item: self.build_item(),
+            repo: self.repo.clone(),
+            state,
+            attempt: self.attempt(),
+            step,
+            ordinal: None,
+            action,
+        };
         self.parts
             .publish
-            .publish(PublishRequest {
-                item: self.build_item(),
-                repo: self.repo.clone(),
-                state,
-                attempt: self.attempt(),
-                step,
-                ordinal: None,
-                action,
-            })
+            .publish_while(request, &|| self.may_act())
             .map_err(|failure| failure.reason)
     }
 
@@ -769,7 +778,7 @@ impl Flow {
                 Next::Continue
             }
             CiWait::Unread(reason) => self.not_done(reason),
-            CiWait::Timeout => self.not_done("ci_timeout"),
+            CiWait::Timeout => self.not_done(CI_TIMEOUT),
             CiWait::Cancelled => Next::Done(RecipeOutcome::Failed),
         }
     }

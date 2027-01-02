@@ -72,6 +72,13 @@ fn the_app_can_ask_on_a_card_too_and_unknown_bots_are_refused() {
             json!({"bot": "scout", "project": "p"}),
         )
         .unwrap_err();
+    assert_eq!(e.data.unwrap()["reason"], "bot_off");
+    let e = r
+        .agent(
+            ops::BOTS_RENEW_REQUEST,
+            json!({"bot": "nobody", "project": "p"}),
+        )
+        .unwrap_err();
     assert_eq!(e.data.unwrap()["reason"], "no_bot");
     let e = r
         .agent(

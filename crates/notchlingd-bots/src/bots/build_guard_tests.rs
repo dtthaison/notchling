@@ -328,7 +328,7 @@ fn an_issue_github_does_not_show_the_bot_names_the_access_after_three_tries() {
         let run = |outcome: Outcome| {
             let mut parts = r.parts(None);
             Arc::get_mut(&mut parts).unwrap().preflight =
-                Arc::new(GithubPreflight(github.clone(), None));
+                Arc::new(GithubPreflight(github.clone(), r.store.clone()));
             let ran = r.run_on(Flavor::Feature, parts, CancelToken::new());
             let run = format!("run-{}", r.runs.lock().unwrap());
             let now = r.clock.now_ms_for_tests();
@@ -453,3 +453,57 @@ mod stop_tests;
 
 #[path = "build_here_tests.rs"]
 mod here_tests;
+
+struct Finds(Arc<BuildFakes>);
+
+impl Publish for Finds {
+    fn publish(&self, request: PublishRequest) -> Result<PublishResult, BuildFailure> {
+        self.0.publish(request)
+    }
+
+    fn secret_found(&self, item: &str) -> Option<String> {
+        (item == ITEM).then(|| "mail-login".to_string())
+    }
+}
+
+#[test]
+fn a_secret_in_the_change_is_told_with_the_name_of_its_entry() {
+    for named in [true, false] {
+        let r = rig(&format!("secret-{named}"));
+        r.wrote("h1", false);
+        r.full(None);
+        r.reviewed(ReviewVerdict::Merge);
+        r.fakes.publish.enqueue(Err(BuildFailure {
+            reason: "secret_in_change",
+        }));
+        let finds = named.then(|| Arc::new(Finds(r.fakes.clone())) as Arc<dyn Publish>);
+        let parts = r.parts(finds);
+        let outcome = r.run_on(Flavor::Feature, parts, CancelToken::new());
+        assert_eq!(outcome, RecipeOutcome::Blocked);
+        assert_eq!(r.item().state, State::Stuck);
+        let told = match named {
+            true => Told::StuckOnEntry("mail-login".to_string()),
+            false => Told::StuckOn(Lasting::Secret),
+        };
+        assert_eq!(r.told(), [told]);
+    }
+}
+
+#[test]
+fn a_ci_that_never_reports_is_told_as_that() {
+    let r = rig("ci-silent");
+    r.wrote("h1", false);
+    r.full(None);
+    r.reviewed(ReviewVerdict::Merge);
+    for n in 0..3 {
+        r.published(2);
+        for _ in 0..500 {
+            r.ci.enqueue(Ok(Ci::Pending));
+        }
+        assert_eq!(r.run_and_end(), RecipeOutcome::Failed, "{n}");
+        assert!(r.told().is_empty(), "{n}");
+    }
+    assert_eq!(r.run_and_end(), RecipeOutcome::Blocked);
+    assert_eq!(r.item().state, State::Stuck);
+    assert_eq!(r.told(), [Told::StuckOn(Lasting::Ci)]);
+}

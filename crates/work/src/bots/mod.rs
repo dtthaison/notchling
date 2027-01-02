@@ -9,6 +9,7 @@ pub mod cost;
 pub mod dedupe;
 pub mod diff_scan;
 pub mod evals;
+mod first_triggers;
 pub mod grants;
 pub mod issue_form;
 pub mod issue_policy;
@@ -71,6 +72,8 @@ pub mod zone;
 mod build_queue_tests;
 #[cfg(test)]
 mod evals_tests;
+#[cfg(test)]
+mod first_triggers_tests;
 #[cfg(test)]
 mod outputs_mask_tests;
 #[cfg(test)]

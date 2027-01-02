@@ -111,11 +111,11 @@ fn the_shortcut_skips_the_card_only_for_a_small_zone_only_plan_of_his_own() {
 }
 
 #[test]
-fn the_builder_template_has_three_recipes_on_building_and_stays_off() {
+fn the_builder_template_has_three_recipes_on_building_and_runs() {
     use crate::bots::templates;
     let builder = templates::builder();
-    assert!(!builder.enabled);
-    assert!(!templates::bot_runs("builder"));
+    assert!(builder.enabled);
+    assert!(templates::bot_runs("builder"));
     let recipes: Vec<&str> = builder.items.iter().map(|i| i.recipe).collect();
     assert_eq!(recipes, ["build_bug", "build_feature", "build_docs"]);
     assert!(builder.items.iter().all(|i| i.state == "building"));
@@ -123,4 +123,13 @@ fn the_builder_template_has_three_recipes_on_building_and_stays_off() {
     assert_eq!(triggers.len(), 3);
     assert_eq!(triggers[0].id, "p:builder:build_bug:building");
     assert!(builder.commands.iter().all(|c| !c.contains("git push")));
+}
+
+#[test]
+fn the_planner_and_the_builder_run_and_the_scout_stays_locked() {
+    use crate::bots::templates;
+    for bot in ["planner", "builder", "reviewer", "verifier"] {
+        assert!(templates::bot_runs(bot), "{bot}");
+    }
+    assert!(!templates::bot_runs("scout"));
 }

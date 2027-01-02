@@ -199,22 +199,32 @@ impl VaultStore {
         Ok(())
     }
 
-    pub fn contains_secret(&self, parts: &[&[u8]]) -> Result<bool, VaultError> {
-        let values = {
+    pub fn secret_in(&self, parts: &[&[u8]]) -> Result<Option<String>, VaultError> {
+        let (values, index) = {
             let _held = self.lock();
-            self.load(self.generation())?
+            (
+                self.load(self.generation())?,
+                self.index.read().unwrap_or_default(),
+            )
         };
-        let mut forms = BTreeMap::new();
-        for value in values.into_values() {
-            forms.extend(super::hide_forms(&value.secret, ""));
+        let texts: Vec<_> = parts.iter().map(|p| String::from_utf8_lossy(p)).collect();
+        let mut found = None;
+        for (id, value) in values {
+            let forms = super::forms::telling_forms(&value.secret);
             super::wipe_string(value.secret);
+            let hit = found.is_none()
+                && texts
+                    .iter()
+                    .any(|text| forms.iter().any(|form| text.contains(form)));
+            forms.into_iter().for_each(super::wipe_string);
+            if hit {
+                found = Some(id);
+            }
         }
-        let found = parts.iter().any(|part| {
-            let text = String::from_utf8_lossy(part);
-            forms.keys().any(|value| text.contains(value))
-        });
-        super::wipe_forms(forms);
-        Ok(found)
+        Ok(found.map(|id| {
+            let named = index.into_iter().find(|entry| entry.id() == id);
+            named.map_or(id, |entry| entry.name)
+        }))
     }
 
     pub fn value(&self, entry: &VaultEntry) -> Result<Option<VaultValue>, VaultError> {

@@ -80,8 +80,23 @@ pub struct PublishResult {
     pub url: Option<String>,
 }
 
+pub type Still<'a> = &'a dyn Fn() -> Result<(), &'static str>;
+
 pub trait Publish: Send + Sync {
     fn publish(&self, request: PublishRequest) -> Result<PublishResult, BuildFailure>;
+
+    fn publish_while(
+        &self,
+        request: PublishRequest,
+        still: Still<'_>,
+    ) -> Result<PublishResult, BuildFailure> {
+        still().map_err(|reason| BuildFailure { reason })?;
+        self.publish(request)
+    }
+
+    fn secret_found(&self, _item: &str) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

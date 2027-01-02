@@ -14,6 +14,8 @@ fn at(day: i64, hour: i64, minute: i64) -> i64 {
 fn common_cron_times_are_local_and_other_schedules_keep_their_zone() {
     assert_eq!(cron_line("0 * * * *", "UTC", 7 * 3600), "Every hour at :00");
     assert_eq!(cron_line("15 * * * *", "UTC+05:30", 0), "Every hour at :45");
+    assert_eq!(cron_line("*/5 * * * *", "UTC", 7 * 3600), "Every 5 min");
+    assert_eq!(cron_line("*/7 * * * *", "UTC", 0), "*/7 * * * * (UTC)");
     assert_eq!(
         cron_line("0 9 * * 1-5", "UTC", 7 * 3600),
         "Weekdays at 16:00"

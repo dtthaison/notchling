@@ -136,7 +136,9 @@ impl BotsOps {
 
     fn grant_input(&self, args: &Value) -> Result<(String, BotPowers), ApiError> {
         let project = project_of(args, GRANT_USAGE)?;
-        if text_of(args, "bot") != Some(BUILDER) {
+        let bot = text_of(args, "bot");
+        bot.map_or(Ok(()), crate::bots_locked::must_run)?;
+        if bot != Some(BUILDER) {
             return Err(bad("Only the Builder takes a grant.").with_reason("no_bot"));
         }
         let known = self

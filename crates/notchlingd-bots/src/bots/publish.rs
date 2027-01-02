@@ -1,5 +1,6 @@
+use crate::bots_build_outside::SECRET_IN_CHANGE;
 use crate::bots_build_ports::{
-    BuildFailure, BuildItem, Publish, PublishAction, PublishRequest, PublishResult,
+    BuildFailure, BuildItem, Publish, PublishAction, PublishRequest, PublishResult, Still,
 };
 use crate::bots_publish_git::GitPush;
 use crate::bots_publish_probe::ProbePort;
@@ -14,6 +15,7 @@ use notchling_work::bots::BotStore;
 use notchling_work::github::write::{AppClient, Token};
 use notchling_work::github::Repo;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
@@ -32,6 +34,10 @@ pub struct ProbePush {
 pub trait Keys: Send + Sync {
     fn check_upload(&self, _parts: &[&[u8]]) -> Result<(), Failure> {
         Err(Failure::Refused("vault_unavailable"))
+    }
+
+    fn entry_in(&self, _parts: &[&[u8]]) -> Option<String> {
+        None
     }
 
     fn jwt(
@@ -84,11 +90,15 @@ fn key_failure(error: &ApiError) -> Failure {
 
 impl Keys for VaultKeys {
     fn check_upload(&self, parts: &[&[u8]]) -> Result<(), Failure> {
-        match self.vault.store().contains_secret(parts) {
-            Ok(false) => Ok(()),
-            Ok(true) => Err(Failure::Refused("secret_in_change")),
+        match self.vault.store().secret_in(parts) {
+            Ok(None) => Ok(()),
+            Ok(Some(_)) => Err(Failure::Refused(SECRET_IN_CHANGE)),
             Err(_) => Err(Failure::Refused("vault_unavailable")),
         }
+    }
+
+    fn entry_in(&self, parts: &[&[u8]]) -> Option<String> {
+        self.vault.store().secret_in(parts).ok().flatten()
     }
 
     fn jwt(
@@ -123,6 +133,7 @@ pub struct RealPublish {
     root: PathBuf,
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
     busy: Mutex<()>,
+    found: Mutex<HashMap<String, String>>,
     #[cfg(test)]
     remote: Option<String>,
 }
@@ -158,6 +169,7 @@ impl RealPublish {
             root,
             now,
             busy: Mutex::new(()),
+            found: Mutex::default(),
             #[cfg(test)]
             remote: None,
         }
@@ -169,7 +181,7 @@ impl RealPublish {
         self
     }
 
-    fn gate(&self) -> Result<(), Failure> {
+    fn gate(&self, still: Still<'_>) -> Result<(), Failure> {
         let [bots, vault] = &self.switches;
         if !bots.is_on() {
             return Err(Failure::Refused("switch_off"));
@@ -177,7 +189,22 @@ impl RealPublish {
         if !vault.is_on() {
             return Err(Failure::Refused("vault_off"));
         }
-        Ok(())
+        still().map_err(Failure::Refused)
+    }
+
+    fn check_upload(&self, item: &str, parts: &[&[u8]]) -> Result<(), Failure> {
+        let checked = self.keys.check_upload(parts);
+        if matches!(checked, Err(Failure::Refused(SECRET_IN_CHANGE))) {
+            if let Some(entry) = self.keys.entry_in(parts) {
+                let mut found = self.found.lock().unwrap_or_else(|e| e.into_inner());
+                found.insert(item.to_string(), entry);
+            }
+        }
+        checked
+    }
+
+    fn holds_secret(&self, item: &str, text: &str) -> Result<bool, Failure> {
+        self.check_upload(item, &[text.as_bytes()]).map(|()| false)
     }
 
     fn pull_head(&self, request: &PublishRequest, pull: u64) -> Result<String, Failure> {
@@ -212,6 +239,7 @@ impl RealPublish {
         item: &BuildItem,
         repo_text: &str,
         push: bool,
+        still: Still<'_>,
     ) -> Result<Arc<Token>, Failure> {
         let keep = if push {
             PUSH_TOKEN_LIFE
@@ -224,7 +252,7 @@ impl RealPublish {
             repo,
             keep,
             || self.keys.jwt(&item.project, &item.item, repo_text, action),
-            || self.gate(),
+            || self.gate(still),
         )
     }
 
@@ -245,7 +273,8 @@ impl RealPublish {
         issue: u64,
         ordinal: u32,
     ) -> Result<ProbePush, Failure> {
-        self.gate()?;
+        let still: Still<'_> = &|| Ok(());
+        self.gate(still)?;
         let repo = Repo::parse(repo_text).map_err(|_| Failure::Refused("bad_publish_target"))?;
         let git = self.git(&repo, PathBuf::new());
         let scratch = git.scratch("sha1")?;
@@ -275,20 +304,20 @@ impl RealPublish {
             index: Some(ordinal),
             run: item.run.as_deref(),
         };
-        let token = |push: bool| self.token_for(&repo, item, repo_text, push);
+        let token = |push: bool| self.token_for(&repo, item, repo_text, push, still);
         let publisher = Publisher {
             store: &self.store,
             app: &self.app,
             repo: &repo,
             git: &scratch,
             token: &token,
-            gate: &|| self.gate(),
-            holds_vault_value: &|_| Ok(false),
+            gate: &|| self.gate(still),
+            holds_vault_value: &|text| self.holds_secret(&item.item, text),
             now: &|| (self.now)(),
         };
         let installation = token(true)?;
         let default = publisher.default_branch(&installation)?;
-        self.gate()?;
+        self.gate(still)?;
         let base = scratch.fetch_base(&default, &installation)?;
         let sha = match done {
             Some(sha) => sha,
@@ -307,7 +336,7 @@ impl RealPublish {
         Ok(ProbePush { branch, base, sha })
     }
 
-    fn run(&self, request: PublishRequest) -> Result<PublishResult, Failure> {
+    fn run(&self, request: PublishRequest, still: Still<'_>) -> Result<PublishResult, Failure> {
         let repo =
             Repo::parse(&request.repo).map_err(|_| Failure::Refused("bad_publish_target"))?;
         let state = slug(&request.state.as_text());
@@ -329,15 +358,15 @@ impl RealPublish {
                 _ => PathBuf::new(),
             },
         );
-        let token = |push: bool| self.token_for(&repo, &request.item, &request.repo, push);
+        let token = |push: bool| self.token_for(&repo, &request.item, &request.repo, push, still);
         let publisher = Publisher {
             store: &self.store,
             app: &self.app,
             repo: &repo,
             git: &git,
             token: &token,
-            gate: &|| self.gate(),
-            holds_vault_value: &|_| Ok(false),
+            gate: &|| self.gate(still),
+            holds_vault_value: &|text| self.holds_secret(&request.item.item, text),
             now: &|| (self.now)(),
         };
         let action = match &request.action {
@@ -347,7 +376,13 @@ impl RealPublish {
                     issue_of(branch),
                     branch,
                     sha,
-                    |base, token| git.base_of(sha, base, token),
+                    |base, token| {
+                        let base = git.base_of(sha, base, token)?;
+                        let parts = git.published(&base, sha)?;
+                        let parts: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
+                        self.check_upload(&request.item.item, &parts)?;
+                        Ok(base)
+                    },
                 )?);
             }
             PublishAction::DraftPr {
@@ -435,10 +470,23 @@ fn one_at_a_time(busy: &Mutex<()>) -> Result<MutexGuard<'_, ()>, BuildFailure> {
 
 impl Publish for RealPublish {
     fn publish(&self, request: PublishRequest) -> Result<PublishResult, BuildFailure> {
+        self.publish_while(request, &|| Ok(()))
+    }
+
+    fn publish_while(
+        &self,
+        request: PublishRequest,
+        still: Still<'_>,
+    ) -> Result<PublishResult, BuildFailure> {
         let _one = one_at_a_time(&self.busy)?;
-        self.run(request).map_err(|failure| BuildFailure {
+        self.run(request, still).map_err(|failure| BuildFailure {
             reason: failure.reason(),
         })
+    }
+
+    fn secret_found(&self, item: &str) -> Option<String> {
+        let mut found = self.found.lock().unwrap_or_else(|e| e.into_inner());
+        found.remove(item)
     }
 }
 

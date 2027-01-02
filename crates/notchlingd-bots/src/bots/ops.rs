@@ -71,7 +71,7 @@ pub(crate) fn store_error(e: StoreError) -> ApiError {
 }
 
 pub(crate) fn instance_json(i: &Instance, paused: bool) -> Value {
-    json!({
+    let mut out = json!({
         "bot": i.bot,
         "project": i.project,
         "organization": i.organization,
@@ -79,7 +79,9 @@ pub(crate) fn instance_json(i: &Instance, paused: bool) -> Value {
         "follow": i.follow.as_str(),
         "template": {"id": i.template.id, "version": i.template.version, "hash": i.template.hash},
         "paused": paused,
-    })
+    });
+    crate::bots_locked::mark(&mut out, &i.bot);
+    out
 }
 
 const READS: [&str; 6] = [

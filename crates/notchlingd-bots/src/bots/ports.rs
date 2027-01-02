@@ -109,12 +109,26 @@ pub trait Cards: Send + Sync {
     fn open(&self) -> usize;
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    pub key: String,
+    pub item: String,
+    pub project: String,
+    pub why: String,
+    pub since: i64,
+    pub until: Option<i64>,
+    pub more: usize,
+    pub told_at: i64,
+}
+
 pub trait Notices: Send + Sync {
     fn limit_reached(&self, tool: &str, day: i64, resets_at: i64, parked: usize);
     fn unreadable(&self, _tool: &str, _day: i64) {}
     fn grant_ending(&self, _bot: &str, _project: &str, _card: &str, _today: bool) {}
     fn budget_spent(&self, _project: &str, _resets_at: u64) {}
     fn budget_unknown(&self, _project: &str, _day: i64) {}
+    fn unknown_levels(&self, _bots: &[(String, String)]) {}
+    fn waits(&self, _open: &[Waiting], _now: i64) {}
 }
 
 pub trait Jitter: Send + Sync {
@@ -171,5 +185,8 @@ pub trait ProjectStop: Send + Sync {
     fn stop_project(&self, project: &str) -> usize;
     fn stop_item(&self, _item: &str) -> bool {
         false
+    }
+    fn stop_lowered(&self, _project: &str) -> usize {
+        0
     }
 }
