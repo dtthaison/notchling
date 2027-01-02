@@ -1,5 +1,6 @@
 use crate::checks_ops::ChecksOps;
-use crate::checks_sets::{files_of, find, required_path, set_name, state_of};
+use crate::checks_projects::project_root;
+use crate::checks_sets::{files_of, find, required_folder, set_name, state_of};
 use crate::cited::Cited;
 use crate::consent_ops::{options, retry_of, ConsentOps, Failure, Handler, Opening};
 use crate::op_group::OpGroup;
@@ -24,7 +25,7 @@ const NEEDS_CONSENT: &str = "That needs a request the user has allowed.";
 pub struct ChecksAsks {
     me: Weak<ChecksAsks>,
     consent: Arc<ConsentOps>,
-    checks: Arc<ChecksOps>,
+    pub(crate) checks: Arc<ChecksOps>,
 }
 
 #[path = "setup.rs"]
@@ -284,7 +285,7 @@ impl ChecksAsks {
     fn request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let who = self.consent.who(caller);
         session_of(&who)?;
-        let root = required_path(args, ops::CHECKS_APPROVAL_REQUEST)?;
+        let root = required_folder(args, ops::CHECKS_APPROVAL_REQUEST)?;
         self.checks.inherit(&root);
         let (loaded, scope) = self.checks.nightly.configuration(&root);
         self.request_for(caller, args, &root, &loaded, scope.as_ref())
@@ -299,7 +300,7 @@ impl ChecksAsks {
         scope: Option<&crate::checks_nightly::Scope>,
     ) -> Result<Value, ApiError> {
         let name = set_name(args)?;
-        let project = root.display().to_string();
+        let project = project_root(root).display().to_string();
         let (set, hash) = find(loaded, &name)?;
         let approved = self
             .checks
@@ -311,7 +312,7 @@ impl ChecksAsks {
             return Err(bad(ALREADY).with_reason("already_approved"));
         }
         let (reason, expires_in_ms, key) = options(args);
-        let inner = json!({"path": project, "set": name, "hash": hash});
+        let inner = json!({"path": root.display().to_string(), "set": name, "hash": hash});
         let request = json!({"op": ops::CHECKS_APPROVAL_REQUEST, "project": project, "set": name, "hash": hash});
         if !dry_run(args) {
             if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
@@ -443,7 +444,10 @@ impl ChecksAsks {
         let project = row.change["project"].as_str().unwrap_or_default();
         let name = row.change["set"].as_str().unwrap_or_default();
         let shown_hash = row.change["hash"].as_str().unwrap_or_default();
-        let (loaded, _) = self.checks.nightly.configuration(&PathBuf::from(project));
+        let from = row.change["apply"]["args"]["path"]
+            .as_str()
+            .unwrap_or(project);
+        let (loaded, _) = self.checks.nightly.configuration(&PathBuf::from(from));
         match find(&loaded, name) {
             Ok((_, hash)) if hash == shown_hash => Ok(()),
             Ok(_) => Err(format!("the {name} set changed since the card was shown")),

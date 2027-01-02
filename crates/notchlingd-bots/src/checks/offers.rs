@@ -172,7 +172,7 @@ impl Offers {
         lock(&self.book).clone()
     }
 
-    fn change(&self, edit: impl FnOnce(&mut Book)) {
+    pub(crate) fn change(&self, edit: impl FnOnce(&mut Book)) {
         let mut book = lock(&self.book);
         edit(&mut book);
         if let Some(path) = &self.file {
@@ -201,17 +201,18 @@ pub fn working_folders(agents: &[Agent]) -> Vec<PathBuf> {
         .collect()
 }
 
-pub fn offer_item(project_name: &str, mark: &Mark) -> Item {
+pub fn offer_item(project_name: &str, folder: &str, mark: &Mark) -> Item {
     let detail = if mark.draft {
         t::inbox::checks_offer_detail_draft_jobs()
     } else {
         t::inbox::checks_offer_detail_jobs()
     };
+    let folder = t::inbox::checks_offer_folder(folder);
     Item {
         id: mark.item.clone(),
         kind: Kind::Notice,
         title: t::inbox::checks_offer_title(project_name),
-        detail: detail.to_string(),
+        detail: format!("{folder}\n{detail}"),
         created_ms: mark.at,
         expires_ms: None,
         actions: vec![
@@ -342,6 +343,7 @@ impl ChecksAsks {
                 targets.entry(root).or_insert((hash, is_draft));
             }
         }
+        self.fold_worktrees(inbox);
         let states: HashMap<String, State> = inbox
             .items()
             .into_iter()
@@ -458,7 +460,7 @@ impl ChecksAsks {
             if (row.kind == CHECKS_APPROVE || row.kind == CHECKS_SETUP)
                 && waiting
                 && row.expires_ms > now
-                && gone(project)
+                && (gone(project) || crate::checks_fold::project_of_worktree(project).is_some())
             {
                 self.consent.withdraw_use(&row);
             }
@@ -486,7 +488,8 @@ impl ChecksAsks {
             hash: mark.hash.clone(),
             why: Why::default(),
         });
-        inbox.raise(offer_item(&name, mark), Some(responder));
+        let folder = root.display().to_string();
+        inbox.raise(offer_item(&name, &folder, mark), Some(responder));
         let open = inbox
             .items()
             .iter()
@@ -624,3 +627,7 @@ impl ChecksAsks {
 #[cfg(test)]
 #[path = "offers_tests.rs"]
 mod checks_offers_tests;
+
+#[cfg(all(test, unix))]
+#[path = "one_project_tests.rs"]
+mod checks_one_project_tests;

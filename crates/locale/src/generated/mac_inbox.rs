@@ -463,6 +463,10 @@ pub mod words {
             crate::format(Text(0x9a84bbf3), &[Arg::Str(project)])
         }
 
+        pub fn checks_offer_folder(folder: &str) -> String {
+            crate::format(Text(0x0a207127), &[Arg::Str(folder)])
+        }
+
         pub const CHECKS_OFFER_DETAIL_JOBS: Text = Text(0x7c3f5ea5);
 
         pub fn checks_offer_detail_jobs() -> &'static str {
@@ -1520,6 +1524,7 @@ pub(super) const MODULE: Module = Module {
         ("inbox-checks-gate-slow-title", Body::Parts(&[Part::Lit("Fast checks too slow · "), Part::Str(0)])),
         ("inbox-checks-gate-slow-detail", Body::Parts(&[Part::Lit("The fast set ran past "), Part::Str(0), Part::Lit(" s three times in a row, so agents ended their turns before it finished. Move the slowest step to the full set.")])),
         ("inbox-checks-offer-title", Body::Parts(&[Part::Lit("Set up checks for "), Part::Str(0), Part::Lit("?")])),
+        ("inbox-checks-offer-folder", Body::Parts(&[Part::Lit("Project folder: "), Part::Str(0)])),
         ("inbox-checks-offer-detail-jobs", Body::Plain("An agent is working here. Set Up shows one card to approve its check sets, turn on Gate on Stop and add the Stop hook, as needed. It also lists upgrade jobs: up to three small ones are ticked, and each one left ticked starts an agent.")),
         ("inbox-checks-offer-detail-draft-jobs", Body::Plain("An agent is working here. Set Up shows one card to write .notchling/checks.json, approve and run its checks, and turn on Gate on Stop. It also lists upgrade jobs: up to three small ones are ticked, and each one left ticked starts an agent.")),
         ("inbox-checks-offer-set-up", Body::Plain("Set Up")),

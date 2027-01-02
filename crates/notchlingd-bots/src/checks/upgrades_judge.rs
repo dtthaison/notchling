@@ -247,7 +247,9 @@ impl ChecksOps {
             }
         }
         let refused = ended.refused;
-        let _ = self.save_end(store, trees, ended);
+        if let Ok(row) = self.save_end(store, trees, ended) {
+            self.drop_leftover(&row, &store.rows(None));
+        }
         if refused {
             self.note_job_setup(&project, &job.id);
         } else {

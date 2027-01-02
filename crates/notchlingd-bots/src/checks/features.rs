@@ -1,5 +1,6 @@
 use super::{bad, ChecksAsks};
-use crate::checks_sets::required_path;
+use crate::checks_projects::project_root;
+use crate::checks_sets::required_folder;
 use crate::consent_ops::{retry_of, Opening};
 use crate::setup_cards::{fact, forbidden, session_of};
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
@@ -205,7 +206,7 @@ pub fn replace(root: &Path, bytes: &[u8], before: &Value) -> Result<(), ApiError
 
 impl ChecksAsks {
     pub(super) fn features_get(&self, args: &Value) -> Result<Value, ApiError> {
-        let root = required_path(args, ops::CHECKS_FEATURES)?;
+        let root = required_folder(args, ops::CHECKS_FEATURES)?;
         let loaded = features::load(&root);
         let mut reply = shape(&loaded);
         reply["project"] = json!(root.display().to_string());
@@ -214,7 +215,7 @@ impl ChecksAsks {
     }
 
     pub(super) fn features_draft(&self, args: &Value) -> Result<Value, ApiError> {
-        let root = required_path(args, ops::CHECKS_FEATURES_DRAFT)?;
+        let root = required_folder(args, ops::CHECKS_FEATURES_DRAFT)?;
         let proposal = draft(&DiskFiles::new(&root));
         let current = features::load(&root);
         Ok(json!({
@@ -253,11 +254,12 @@ impl ChecksAsks {
     ) -> Result<Value, ApiError> {
         let who = self.consent.who(caller);
         session_of(&who)?;
-        let root = required_path(args, ops::CHECKS_FEATURES_REQUEST_SET)?;
+        let root = required_folder(args, ops::CHECKS_FEATURES_REQUEST_SET)?;
         if !write_under::SUPPORTED {
             return Err(unsupported());
         }
-        let project = root.display().to_string();
+        let folder = root.display().to_string();
+        let project = project_root(&root).display().to_string();
         let expect = expected(args)?;
         let file = self.proposed(&root, args)?;
         let bytes = file.to_bytes();
@@ -279,14 +281,14 @@ impl ChecksAsks {
         if current.sha256.as_deref() == Some(sha.as_str()) {
             return Err(bad(NO_CHANGE).with_reason("no_change"));
         }
-        if !card::fits(&project, card::PROJECT) {
+        if !card::fits(&folder, card::PROJECT) {
             return Err(
                 bad("The project path is too long to show on a card.").with_reason("too_long")
             );
         }
         let content = serde_json::to_value(&file).map_err(|e| ApiError::internal(e.to_string()))?;
         let inner = json!({
-            "path": project,
+            "path": folder,
             "content": content,
             "sha256": sha,
             "before": current.sha256,
@@ -302,7 +304,7 @@ impl ChecksAsks {
         } else {
             "consent-checks-features-new"
         };
-        let facts = card_facts(line, &project, &file, &sha)?;
+        let facts = card_facts(line, &folder, &file, &sha)?;
         self.open_card(
             caller,
             args,
@@ -333,7 +335,10 @@ impl ChecksAsks {
 
     pub(super) fn features_fits(&self, row: &Consent) -> Result<(), String> {
         let project = row.change["project"].as_str().unwrap_or_default();
-        let now = features::load(&PathBuf::from(project));
+        let folder = row.change["apply"]["args"]["path"]
+            .as_str()
+            .unwrap_or(project);
+        let now = features::load(&PathBuf::from(folder));
         if json!(now.sha256) == row.change["before"] {
             Ok(())
         } else {
@@ -342,7 +347,7 @@ impl ChecksAsks {
     }
 
     pub(super) fn features_set(&self, args: &Value) -> Result<Value, ApiError> {
-        let root = required_path(args, ops::CHECKS_FEATURES_SET)?;
+        let root = required_folder(args, ops::CHECKS_FEATURES_SET)?;
         let file = features::parse_value(&args["content"])
             .map_err(|e| bad(&format!("{NOT_A_FILE}: {e}")).with_reason("invalid"))?;
         let bytes = file.to_bytes();

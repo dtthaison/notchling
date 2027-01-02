@@ -2,7 +2,8 @@ use super::features::project_lock;
 use super::setup_pending::PendingGate;
 use super::{bad, card_vars, ChecksAsks, KEY_REUSED};
 use crate::checks_gate::GATE_SET;
-use crate::checks_sets::{find, required_path, state_of};
+use crate::checks_projects::project_root;
+use crate::checks_sets::{find, required_folder, required_path, state_of};
 use crate::consent_ops::{options, retry_of, Opening};
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown, switch_off};
 use crate::switches::INSTALL_OFF;
@@ -160,20 +161,10 @@ pub(crate) fn resolve_project(
         stop_at.push(std::fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf()));
     }
     let repo = crate::checks_project::repo_or_dir(folder, &stop_at)?;
-    if let Some(existing) = crate::checks_project::project_of(folder) {
-        if existing.starts_with(&repo) {
-            return Some(existing);
-        }
-    }
-    if repo.join(".git").is_file() {
-        if let Some(main) = notchling_work::checks::repo::main_root(&repo)
-            .map(|m| std::fs::canonicalize(&m).unwrap_or(m))
-            .filter(|m| m.is_dir())
-        {
-            return Some(main);
-        }
-    }
-    Some(repo)
+    let found = crate::checks_project::project_of(folder)
+        .filter(|existing| existing.starts_with(&repo))
+        .unwrap_or(repo);
+    Some(project_root(&found))
 }
 
 pub(crate) fn script_facts(root: &Path, set: &config::ResolvedSet) -> (Vec<Value>, bool) {
@@ -498,7 +489,7 @@ impl ChecksAsks {
         }
         let who = self.consent.who(caller);
         session_of(&who)?;
-        let given_root = required_path(args, ops::CHECKS_SETUP_REQUEST)?;
+        let given_root = required_folder(args, ops::CHECKS_SETUP_REQUEST)?;
         let temp_roots = self.checks.offers.temp_roots();
         let home = self.checks.sets.home.as_deref();
         let root =

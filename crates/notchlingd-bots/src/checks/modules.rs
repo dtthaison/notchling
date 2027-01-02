@@ -16,6 +16,11 @@ pub mod checks_evals;
 pub mod checks_evals_cli;
 #[path = "features_cli.rs"]
 pub mod checks_features_cli;
+#[cfg(test)]
+#[path = "fixture_copy_tests.rs"]
+pub(crate) mod checks_fixture_copy;
+#[path = "fold.rs"]
+pub mod checks_fold;
 #[path = "gate.rs"]
 pub mod checks_gate;
 #[path = "gate_cli.rs"]

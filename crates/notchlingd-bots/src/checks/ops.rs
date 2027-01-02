@@ -127,8 +127,9 @@ impl ChecksOps {
     }
 
     fn scan_path(&self, root: &Path) -> Scorecard {
-        let label = project_root(root).display().to_string();
-        let mut card = scan(&label, &DiskFiles::new(root), &NoSpawn);
+        let root = project_root(root);
+        let label = root.display().to_string();
+        let mut card = scan(&label, &DiskFiles::new(&root), &NoSpawn);
         card.scanned_at = Some(iso8601((self.clock)()));
         let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
         if !kept.contains_key(&label) && kept.len() >= MAX_KEPT {
@@ -219,6 +220,10 @@ impl ChecksOps {
 }
 
 pub fn project_path(args: &Value) -> Result<Option<PathBuf>, ApiError> {
+    Ok(folder_path(args)?.map(|folder| project_root(&folder)))
+}
+
+pub fn folder_path(args: &Value) -> Result<Option<PathBuf>, ApiError> {
     let Some(raw) = args.get("path") else {
         return Ok(None);
     };

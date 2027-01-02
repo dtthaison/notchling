@@ -1,6 +1,7 @@
 use crate::checks_gate::saved::Turn;
 use crate::checks_gate::{project_of, GATE_WAIT};
 use crate::checks_ops::ChecksOps;
+use crate::checks_projects::project_root;
 use notchling_engine::sessions::Agent;
 use notchling_engine::transcript::codex::{last_end, TurnEnd};
 use notchling_local_api::ApiError;
@@ -202,7 +203,7 @@ impl ChecksOps {
         let root = Some(Path::new(&ended.cwd))
             .filter(|p| p.is_absolute())
             .and_then(project_of)?;
-        let project = root.display().to_string();
+        let project = project_root(&root).display().to_string();
         let settings = self.gate.settings.as_ref()?.get(&project);
         if !settings.on {
             return None;

@@ -759,6 +759,8 @@ fn guard_rows_from_a_worktree_land_on_the_main_project() {
     let tree = main.join(".claude").join("worktrees").join("w1");
     std::fs::create_dir_all(&tree).unwrap();
     std::fs::write(tree.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+    let back = tree.join(".git").display().to_string();
+    std::fs::write(gitdir.join("gitdir"), back).unwrap();
     let row = |session: &str| Logged {
         ts: 1_800_000_000.0,
         session: session.to_string(),

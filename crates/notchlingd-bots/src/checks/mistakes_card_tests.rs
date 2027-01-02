@@ -32,6 +32,8 @@ fn worktree(main: &Path, tree: &Path) -> PathBuf {
     std::fs::write(gitdir.join("commondir"), "../..\n").unwrap();
     std::fs::create_dir_all(tree).unwrap();
     std::fs::write(tree.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+    let back = tree.join(".git").display().to_string();
+    std::fs::write(gitdir.join("gitdir"), back).unwrap();
     tree.to_path_buf()
 }
 

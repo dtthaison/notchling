@@ -986,6 +986,9 @@ pub fn job_json(job: &Job) -> serde_json::Value {
     })
 }
 
+#[path = "upgrades_fold.rs"]
+mod fold;
+
 #[cfg(test)]
 #[path = "upgrades_tests.rs"]
 mod upgrades_tests;

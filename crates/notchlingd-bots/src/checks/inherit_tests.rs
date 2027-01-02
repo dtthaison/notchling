@@ -40,12 +40,29 @@ fn with_checks(folder: &Path, file: &str) {
     std::fs::write(folder.join(".notchling/checks.json"), file).expect("checks");
 }
 
+fn store(tmp: &TempDir) -> PathBuf {
+    tmp.path("store.git")
+}
+
+fn linked(tmp: &TempDir, name: &str, file: &str) -> PathBuf {
+    let gitdir = store(tmp).join("worktrees").join(name);
+    std::fs::create_dir_all(&gitdir).expect("gitdir");
+    std::fs::write(gitdir.join("commondir"), "../..\n").expect("commondir");
+    let tree = tmp.path(name);
+    std::fs::create_dir_all(&tree).expect("tree");
+    std::fs::write(tree.join(".git"), format!("gitdir: {}\n", gitdir.display())).expect("dot git");
+    std::fs::write(
+        gitdir.join("gitdir"),
+        format!("{}\n", tree.join(".git").display()),
+    )
+    .expect("back link");
+    with_checks(&tree, file);
+    std::fs::canonicalize(&tree).expect("tree")
+}
+
 fn rig(tag: &str) -> Rig {
     let tmp = TempDir::new(&format!("checks-inherit-{tag}"));
-    let main = tmp.path("main");
-    std::fs::create_dir_all(main.join(".git").join("worktrees")).expect("git");
-    with_checks(&main, FILE);
-    let main = std::fs::canonicalize(&main).expect("main");
+    let main = linked(&tmp, "main", FILE);
     let data = tmp.path("data");
     std::fs::create_dir_all(&data).expect("data");
     let room = Arc::new(FakeRoom::default());
@@ -66,20 +83,7 @@ fn rig(tag: &str) -> Rig {
 
 impl Rig {
     fn worktree(&self, name: &str, file: &str) -> PathBuf {
-        let gitdir = self.main.join(".git").join("worktrees").join(name);
-        std::fs::create_dir_all(&gitdir).expect("gitdir");
-        std::fs::write(gitdir.join("commondir"), "../..\n").expect("commondir");
-        let tree = self.tmp.path(name);
-        std::fs::create_dir_all(&tree).expect("tree");
-        std::fs::write(tree.join(".git"), format!("gitdir: {}\n", gitdir.display()))
-            .expect("dot git");
-        std::fs::write(
-            gitdir.join("gitdir"),
-            format!("{}\n", tree.join(".git").display()),
-        )
-        .expect("back link");
-        with_checks(&tree, file);
-        std::fs::canonicalize(&tree).expect("tree")
+        linked(&self.tmp, name, file)
     }
 
     fn config(&self, folder: &Path) -> Value {
@@ -364,7 +368,7 @@ fn a_folder_claiming_another_worktrees_git_folder_still_asks() {
     let r = rig("fake");
     r.set_up(&r.main);
     let real = r.worktree("w1", CHANGED);
-    let gitdir = r.main.join(".git").join("worktrees").join("w1");
+    let gitdir = store(&r.tmp).join("worktrees").join("w1");
     let fake = r.tmp.path("fake");
     std::fs::create_dir_all(&fake).expect("fake");
     std::fs::write(fake.join(".git"), format!("gitdir: {}\n", gitdir.display())).expect("dot git");

@@ -129,21 +129,17 @@ fn a_changed_lesson_says_the_old_reason_on_its_card_and_in_the_list() {
 }
 
 #[test]
-fn an_off_takes_back_the_start_cards_of_every_worktree() {
+fn an_off_takes_back_the_start_cards_asked_from_a_worktree() {
     let builder = FakeBuilder::new(0, Gate::open());
     let mut r = real_rig("lessons-cards", &[], &builder, true);
     r.checks = r.linked(builder.clone(), Arc::new(|| true), Arc::new(GitWorktrees));
     let at = beside(&r);
-    for path in [&r.path(), &at] {
-        start_card(&r, path, FMT);
-        assert_eq!(card(&r, path, FMT).0, State::Open);
-    }
+    start_card(&r, &at, FMT);
     start_card(&r, &at, DENY);
+    assert_eq!(card(&r, &r.path(), FMT).0, State::Open);
     off(&r, FMT);
-    for path in [&r.path(), &at] {
-        assert_ne!(card(&r, path, FMT).0, State::Open, "{path}");
-    }
-    assert_eq!(card(&r, &at, DENY).0, State::Open);
+    assert_ne!(card(&r, &r.path(), FMT).0, State::Open);
+    assert_eq!(card(&r, &r.path(), DENY).0, State::Open);
 }
 
 #[test]

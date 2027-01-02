@@ -1,4 +1,5 @@
-use crate::checks_ops::{project_path, ChecksOps};
+use crate::checks_ops::{folder_path, ChecksOps};
+use crate::checks_projects::project_root;
 use notchling_engine::delegate::build_target;
 use notchling_local_api::{ApiError, Caller, ClientKind, ErrorCode};
 use notchling_work::checks::approvals::{Approval, Approvals, SetState};
@@ -144,7 +145,11 @@ impl Drop for RunningGuard<'_> {
 }
 
 pub(crate) fn required_path(args: &Value, op: &str) -> Result<PathBuf, ApiError> {
-    project_path(args)?.ok_or_else(|| {
+    required_folder(args, op).map(|folder| project_root(&folder))
+}
+
+pub(crate) fn required_folder(args: &Value, op: &str) -> Result<PathBuf, ApiError> {
+    folder_path(args)?.ok_or_else(|| {
         ApiError::bad_request(format!(
             "{op} takes {{\"path\": an absolute project folder}}"
         ))
@@ -190,6 +195,14 @@ pub(crate) fn find<'a>(
         .with_data(json!({"reason": "no_set"})))
 }
 
+fn how_to_approve(name: &str, lane: bool, again: &str) -> String {
+    if lane {
+        format!("Ask from this worktree: notchling checks request-approval --set {name}")
+    } else {
+        format!("Approve it{again} in Settings > Checks.")
+    }
+}
+
 pub(crate) fn state_of(approved: Option<&Approval>, hash: &str) -> &'static str {
     SetState::of(approved, hash).as_str()
 }
@@ -213,8 +226,8 @@ fn answerer(caller: &Caller) -> &'static str {
 
 impl ChecksOps {
     pub(crate) fn config_op(&self, args: &Value) -> Result<Value, ApiError> {
-        let root = required_path(args, "checks.config.get")?;
-        let project = root.display().to_string();
+        let root = required_folder(args, "checks.config.get")?;
+        let project = project_root(&root).display().to_string();
         let reuse = self.reusable(&root);
         let (loaded, scope) = self.nightly.configuration(&root);
         let approvals = self.sets.approvals()?;
@@ -314,14 +327,14 @@ impl ChecksOps {
     }
 
     pub(crate) fn approve_op(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let root = required_path(args, "checks.config.approve")?;
+        let root = required_folder(args, "checks.config.approve")?;
         let name = set_name(args)?;
         let Some(want) = args.get("hash").and_then(Value::as_str) else {
             return Err(ApiError::bad_request(
                 "checks.config.approve takes the hash shown with the set",
             ));
         };
-        let project = root.display().to_string();
+        let project = project_root(&root).display().to_string();
         let (loaded, _) = self.nightly.configuration(&root);
         let (_, hash) = find(&loaded, &name)?;
         if hash != want {
@@ -357,32 +370,40 @@ impl ChecksOps {
         warm: bool,
         session: Option<&str>,
     ) -> Result<Value, ApiError> {
-        let main = required_path(args, "checks.run")?;
+        let given = required_folder(args, "checks.run")?;
         let name = set_name(args)?;
+        let main = project_root(&given);
         let project = main.display().to_string();
         if name == "nightly" {
             return Err(ApiError::bad_request("use_nightly_run_now"));
         }
-        let root = worktree_of(args, &main)?;
+        let root = worktree_of(args, &given)?;
         let loaded = config::load(&root);
         let (set, hash) = find(&loaded, &name)?;
         let mut approved = self.sets.approvals()?.get(&project, &name);
         if state_of(approved.as_ref(), hash) != "approved" && !self.inherit(&main).is_empty() {
             approved = self.sets.approvals()?.get(&project, &name);
         }
+        let lane = root != main;
         match state_of(approved.as_ref(), hash) {
             "approved" => {}
             "changed" => {
                 return Err(ApiError::new(
                     ErrorCode::NeedsApproval,
-                    format!("The {name} set changed since it was approved. Approve it again in Settings > Checks."),
+                    format!(
+                        "The {name} set changed since it was approved. {}",
+                        how_to_approve(&name, lane, " again")
+                    ),
                 )
                 .with_data(json!({"reason": "hash_changed", "set": name, "hash": hash})))
             }
             _ => {
                 return Err(ApiError::new(
                     ErrorCode::NeedsApproval,
-                    format!("The {name} set isn't approved on this Mac. Approve it in Settings > Checks."),
+                    format!(
+                        "The {name} set isn't approved on this Mac. {}",
+                        how_to_approve(&name, lane, "")
+                    ),
                 )
                 .with_data(json!({"reason": "not_approved", "set": name, "hash": hash})))
             }
@@ -390,12 +411,13 @@ impl ChecksOps {
         if !self.sets.sandbox.load(Ordering::Relaxed) {
             return Err(ApiError::new(ErrorCode::Forbidden, NO_SANDBOX).with_reason("no_sandbox"));
         }
+        let running_at = root.display().to_string();
         if !self
             .sets
             .running
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(project.clone())
+            .insert(running_at.clone())
         {
             return Err(
                 ApiError::new(ErrorCode::Unavailable, "Checks are already running here.")
@@ -404,7 +426,7 @@ impl ChecksOps {
         }
         let _guard = RunningGuard {
             sets: &self.sets,
-            project: project.clone(),
+            project: running_at,
         };
         let _permit = if self.heavy_set(set, &root) {
             Some(self.cargo_permit(&project, &root, cancel, session)?)
@@ -436,7 +458,8 @@ impl ChecksOps {
             match find(&now, &name) {
                 Ok((_, h)) if h == hash => Ok(()),
                 _ => Err(format!(
-                    "The {name} set or a file it runs changed since it was approved. Approve it again in Settings > Checks."
+                    "The {name} set or a file it runs changed since it was approved. {}",
+                    how_to_approve(&name, lane, " again")
                 )),
             }
         };

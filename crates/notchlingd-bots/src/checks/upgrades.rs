@@ -49,6 +49,7 @@ pub struct Upgrades {
     pub(crate) unsaved: std::sync::Mutex<Vec<judge::Ended>>,
     pub(crate) unrecorded: std::sync::Mutex<Vec<pull::Unrecorded>>,
     pub(crate) opening: std::sync::Mutex<Vec<String>>,
+    pub(crate) build_root: std::sync::OnceLock<PathBuf>,
 }
 
 impl Upgrades {
@@ -64,6 +65,7 @@ impl Upgrades {
             unsaved: std::sync::Mutex::default(),
             unrecorded: std::sync::Mutex::default(),
             opening: std::sync::Mutex::default(),
+            build_root: std::sync::OnceLock::new(),
         }
     }
 }
@@ -330,7 +332,13 @@ fn start_point(
     })
 }
 
-fn clear_attempt(trees: &dyn Worktrees, clone: &Path, old: &Builder, rows: &[Row], root: &str) {
+pub(crate) fn clear_attempt(
+    trees: &dyn Worktrees,
+    clone: &Path,
+    old: &Builder,
+    rows: &[Row],
+    root: &str,
+) {
     let folder = Path::new(&old.folder);
     if !stood_on(rows, root, &old.branch) && !trees.holds_work(clone, &old.branch, folder) {
         let _ = trees.remove(clone, &old.branch, folder);

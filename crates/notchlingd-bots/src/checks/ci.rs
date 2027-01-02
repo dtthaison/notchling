@@ -123,8 +123,10 @@ pub(crate) fn reply(
 
 impl ChecksOps {
     pub(crate) fn ci_op(&self, args: &Value) -> Result<Value, ApiError> {
-        let root = crate::checks_sets::required_path(args, "checks.ci")?;
-        let project = root.display().to_string();
+        let root = crate::checks_sets::required_folder(args, "checks.ci")?;
+        let project = crate::checks_projects::project_root(&root)
+            .display()
+            .to_string();
         let loaded = config::load(&root);
         let approvals = self
             .sets

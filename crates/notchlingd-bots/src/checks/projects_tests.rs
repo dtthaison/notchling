@@ -7,6 +7,7 @@ use notchling_local_api::{ops, Caller, ClientKind, Tier};
 use notchling_work::checks::files::DiskFiles;
 use notchling_work::checks::{scan, NoSpawn};
 use serde_json::{json, Value};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 fn agent() -> Caller {
@@ -76,7 +77,7 @@ fn scan_in(checks: &ChecksOps, folder: &Path) {
 }
 
 #[test]
-fn cards_group_by_project_and_the_newest_wins() {
+fn cards_group_by_project_and_its_own_card_wins() {
     let root_of = |key: &str| {
         let name = key.split('/').next().unwrap_or(key);
         (name != "gone").then(|| name.to_string())
@@ -104,7 +105,7 @@ fn cards_group_by_project_and_the_newest_wins() {
     assert_eq!(grouped["app"].project, "app");
     assert_eq!(
         grouped["app"].scanned_at.as_deref(),
-        Some("2026-12-03T00:00:00Z")
+        Some("2026-12-01T00:00:00Z")
     );
 }
 

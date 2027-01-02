@@ -2,6 +2,7 @@ use crate::acting_ops::Room;
 use crate::checks_gate_run::{post, GateBoard, Runs, Tree, Waited};
 use crate::checks_ops::{project_path, ChecksOps};
 pub use crate::checks_project::project_of;
+use crate::checks_projects::project_root;
 use crate::checks_turn_end::set_feedback;
 use crate::inbox_ops::{InboxOps, Responder};
 use notchling_engine::bridge::model::SessionGate;
@@ -288,7 +289,7 @@ impl ChecksOps {
         else {
             return Ok(self.quiet(session, "", event, PassReason::NoConfig));
         };
-        let project = root.display().to_string();
+        let project = project_root(&root).display().to_string();
         let mut settings = self.gate.settings()?.get(&project);
         if !settings.on && !self.inherit(&root).is_empty() {
             settings = self.gate.settings()?.get(&project);
@@ -332,19 +333,20 @@ impl ChecksOps {
         let max = settings.retries();
         let snapshot = self.gate.tree.get().and_then(|tree| tree(root));
         let tree = snapshot.as_ref().map(|t| t.key.clone());
+        let at = root.display().to_string();
         if settings.warm {
-            self.warm_stop(session, project, tree.as_deref());
+            self.warm_stop(session, &at, tree.as_deref());
         }
-        let waited = match self.finished_run(project, tree.as_deref()) {
+        let waited = match self.finished_run(&at, tree.as_deref()) {
             Some(Waited::Done(result, busy)) => Waited::Done(result, busy),
-            Some(_) => self.gate_run(project, tree.clone(), wait, Some(session)),
+            Some(_) => self.gate_run(&at, tree.clone(), wait, Some(session)),
             None => {
                 if let Some(tree) = tree.as_deref() {
                     if self.book().unchanged(session, tree) {
                         return Ok(Outcome::Pass(PassReason::Unchanged));
                     }
                 }
-                self.gate_run(project, tree.clone(), wait, Some(session))
+                self.gate_run(&at, tree.clone(), wait, Some(session))
             }
         };
         Ok(match waited {
@@ -374,7 +376,7 @@ impl ChecksOps {
                     } else if self.gate.runs.timed_out(project) {
                         self.raise_slow(project, wait.as_secs());
                     }
-                    self.warm_seen(project, tree.as_deref());
+                    self.warm_seen(&at, tree.as_deref());
                     let mut book = self.book();
                     let outcome = if busy {
                         book.busy(session)
@@ -595,6 +597,7 @@ impl ChecksOps {
         root: &Path,
     ) -> Option<crate::checks_asks::setup_pending::PendingGate> {
         let store = self.gate.pending.as_ref()?;
+        let root = &project_root(root);
         let project = root.display().to_string();
         let pending = store.get(&project)?;
         if self.gate_settings_of(&project).is_ok_and(|g| g.on) {
@@ -630,7 +633,9 @@ impl ChecksOps {
         let Some(store) = &self.gate.pending else {
             return false;
         };
-        store.remove(&root.display().to_string()).unwrap_or(false)
+        store
+            .remove(&project_root(root).display().to_string())
+            .unwrap_or(false)
     }
 
     pub(crate) fn gate_set(&self, args: &Value) -> Result<Value, ApiError> {
