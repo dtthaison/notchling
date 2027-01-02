@@ -64,6 +64,7 @@ mod codex_seat;
 
 #[path = "private_seat.rs"]
 mod private_seat;
+pub use private_seat::NoTurn;
 
 #[path = "command_quota.rs"]
 mod quota_run;
@@ -73,8 +74,8 @@ pub fn turn_at(
     tool: Tool,
     stop: &AtomicBool,
     deadline: Instant,
-) -> Option<Arc<File>> {
-    private_seat::turn_at(quota_dir, tool, stop, deadline).map(Arc::new)
+) -> Result<Option<Arc<File>>, NoTurn> {
+    private_seat::turn_at(quota_dir, tool, stop, deadline).map(|turn| turn.map(Arc::new))
 }
 
 pub struct Context<'a> {
@@ -170,10 +171,7 @@ pub fn run_with(
             .map(|turn| turn.map(Arc::new)),
     };
     let refused = match &turn {
-        Err(private_seat::NoTurn) => {
-            let word = crate::words::delegate::choice_no_turn();
-            Some((word.to_string(), NO_TURN))
-        }
+        Err(none) => Some((none.why().to_string(), NO_TURN)),
         Ok(_) => quota_run::refusal(&options, &deps, &prepared)
             .or_else(|| {
                 private_seat::refused_by_the_new_choice(&options, &deps, &prepared, deadline)

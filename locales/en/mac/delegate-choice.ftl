@@ -123,6 +123,12 @@ delegate-choice-busy-ask = Run the job again when a running job ends.
 # Said when a job was refused because other jobs were choosing an account all the time it was allowed to wait. Nothing was started.
 delegate-choice-no-turn = other jobs were still choosing an account when this job's time ran out, so it didn't start; run it again
 
+# Said when a job was refused because the file that lets one job at a time choose an account can't be opened. Nothing was started.
+delegate-choice-turn-closed = Notchling couldn't open the lock that lets one job at a time choose an account, so this job didn't start; check that its data folder can be written to
+
+# Said at the end of a job that stopped and could only have gone on with an account that another job is using.
+delegate-choice-logins-taken = other jobs use every account this job could go on with, so it ended here; run it again when a running job ends
+
 # Said when the value of --waiting-since isn't a time. --waiting-since is typed as it is; { $given } is what was typed.
 delegate-choice-waiting-since-wrong = --waiting-since takes the number a refusal named, not "{ $given }"
 

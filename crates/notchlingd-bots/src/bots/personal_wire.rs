@@ -95,7 +95,8 @@ pub fn telling_first_ask(run: Run, asks: Arc<FirstAsks>) -> Run {
     Arc::new(move |args: &[String], started: &(dyn Fn(u32) + Sync)| {
         let model = args.iter().skip_while(|arg| *arg != "--model").nth(1);
         let asked = args.get(1).zip(model).and_then(|(tool, model)| {
-            asks.decided(|(its_tool, its_model, _)| its_tool == tool && its_model == model)
+            let is = |(its_tool, its_model, _): &_| its_tool == tool && its_model == model;
+            asks.decided(None, is)
         });
         let out = run(
             &[args, &asked.unwrap_or_default().flags()].concat(),

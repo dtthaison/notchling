@@ -4,6 +4,7 @@ use crate::bots_personal_wire::{pool_from, telling_first_ask};
 use crate::bots_recipe::CancelToken;
 use crate::bots_review_ports::{Delegate, ReviewRequest, Reviewer};
 use crate::bots_review_real::{MakeDeps, RealReviewer, ROLE as REVIEW};
+use crate::bots_verify::ReproError;
 use crate::bots_verify_repro::real::DelegateWriter;
 use crate::bots_verify_repro::ReproWriter;
 use crate::checks_mistakes_build::{Pick, Picker, PoolPicker};
@@ -28,10 +29,12 @@ const PICKS: &str = "code.claude=opus high; review.claude=opus high; judge.claud
                      code.antigravity=gemini-4-hydrogen high; \
                      review.antigravity=gemini-4-hydrogen high; \
                      judge.antigravity=gemini-4-hydrogen high; code.codex=gpt-6-sol high; \
-                     review.codex=gpt-6-sol high; judge.codex=gpt-6-sol high";
+                     review.codex=gpt-6-sol high; judge.codex=gpt-6-sol high; \
+                     review-final.claude=opus high";
 
 thread_local! {
     static CLOCK: Cell<f64> = const { Cell::new(NOW) };
+    static USED: Cell<f64> = const { Cell::new(74.9) };
 }
 
 struct Logins(Tool);
@@ -49,14 +52,14 @@ impl Pool for Logins {
             ..PoolAccount::default()
         };
         match tool {
-            Tool::Claude => vec![own(IN_USE, 74.9)],
+            Tool::Claude => vec![own(IN_USE, USED.get())],
             other if other == self.0 => vec![own(IN_USE, 100.0)],
             _ => Vec::new(),
         }
     }
 }
 
-fn folders(root: &Path) -> Folders {
+pub(crate) fn folders(root: &Path) -> Folders {
     Folders {
         home: root.join("home"),
         codex_home: root.join("codex"),
@@ -70,11 +73,11 @@ fn folders(root: &Path) -> Folders {
     }
 }
 
-fn set_up(root: &Path, new_choice: bool) -> MakeDeps {
+pub(crate) fn set_up(root: &Path, new_choice: bool) -> MakeDeps {
     beside(root, Tool::Agy, new_choice)
 }
 
-fn beside(root: &Path, other: Tool, new_choice: bool) -> MakeDeps {
+pub(crate) fn beside(root: &Path, other: Tool, new_choice: bool) -> MakeDeps {
     std::fs::create_dir_all(root.join("codex")).unwrap();
     let models = r#"{"models":[{"slug":"gpt-6-sol","priority":1,"visibility":"list"}]}"#;
     std::fs::write(root.join("codex/models_cache.json"), models).unwrap();
@@ -103,7 +106,7 @@ fn beside(root: &Path, other: Tool, new_choice: bool) -> MakeDeps {
     })
 }
 
-fn at(root: &Path, hours: f64) {
+pub(crate) fn at(root: &Path, hours: f64) {
     CLOCK.set(NOW + hours * HOUR);
     let mut settings = Settings::open(&root.join("settings.json")).unwrap();
     let asked_at = format!("{PICKS}{}", " ".repeat((hours * 10.0) as usize));
@@ -122,7 +125,7 @@ const AFTER_FIVE: [bool; 4] = [false, false, false, true];
 
 type Told = Arc<Mutex<Vec<Value>>>;
 
-fn taken_meanwhile() -> (ClaudeCall, Told) {
+pub(crate) fn taken_meanwhile() -> (ClaudeCall, Told) {
     let told = Told::default();
     let seen = told.clone();
     let call: ClaudeCall = Arc::new(move |op, args| {
@@ -186,10 +189,16 @@ fn a_bug_checks_writer_claims_under_the_role_it_was_picked_for() {
     at(root, 0.0);
     let (_job, budget) = (on_job("bug o/r#7"), Duration::from_secs(30));
     let wrote = writer.write(root, "t1", "brief", budget, &CancelToken::new());
-    assert!(wrote.is_err(), "the login was taken meanwhile");
+    assert_eq!(wrote, Err(ReproError::NoRoom));
     let claim = told.lock().unwrap().remove(0);
     assert_eq!(claim["role"], REVIEW, "{claim}");
     assert_eq!(claim["write"], false, "{claim}");
+    assert_eq!(writer.held(), None);
+    USED.set(100.0);
+    writer
+        .write(root, "t1", "brief", budget, &CancelToken::new())
+        .expect_err("the login was taken meanwhile");
+    assert!(writer.held().is_some(), "asks again after a refused claim");
 }
 
 #[test]
@@ -340,7 +349,8 @@ impl Waiting {
 impl Picker for Waiting {
     fn picks(&self, role: &str) -> Vec<Pick> {
         self.asks.waits(role, 1.0);
-        vec![["codex", "gpt-6-sol", "high"].map(String::from).into()]
+        let picks = [["codex", "gpt-6-sol", "high"], ["claude", "opus", "high"]];
+        picks.map(|pick| pick.map(String::from).into()).to_vec()
     }
 
     fn first_ask(&self, role: &str) -> Vec<String> {

@@ -864,6 +864,7 @@ impl Launcher {
             .map_err(|e| worktree(e.into()))?;
         let base = worktrees.head(folder);
         let mut args = delegate_args(pick, folder, brief, &row.fingerprint);
+        args.push("--json".to_string());
         let job = build_of(&row.project, &row.fingerprint);
         let on_it = on_job(job.clone());
         args.extend(self.first_ask());

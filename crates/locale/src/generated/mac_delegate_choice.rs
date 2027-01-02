@@ -221,6 +221,18 @@ pub mod words {
             CHOICE_NO_TURN.get()
         }
 
+        pub const CHOICE_TURN_CLOSED: Text = Text(0x3010ff49);
+
+        pub fn choice_turn_closed() -> &'static str {
+            CHOICE_TURN_CLOSED.get()
+        }
+
+        pub const CHOICE_LOGINS_TAKEN: Text = Text(0x33e6dfa9);
+
+        pub fn choice_logins_taken() -> &'static str {
+            CHOICE_LOGINS_TAKEN.get()
+        }
+
         pub fn choice_waiting_since_wrong(given: &str) -> String {
             crate::format(Text(0x182db517), &[Arg::Str(given)])
         }
@@ -302,6 +314,8 @@ pub(super) const MODULE: Module = Module {
         ("delegate-choice-bot-no-room-ask", Body::Plain("Run the job again later.")),
         ("delegate-choice-busy-ask", Body::Plain("Run the job again when a running job ends.")),
         ("delegate-choice-no-turn", Body::Plain("other jobs were still choosing an account when this job's time ran out, so it didn't start; run it again")),
+        ("delegate-choice-turn-closed", Body::Plain("Notchling couldn't open the lock that lets one job at a time choose an account, so this job didn't start; check that its data folder can be written to")),
+        ("delegate-choice-logins-taken", Body::Plain("other jobs use every account this job could go on with, so it ended here; run it again when a running job ends")),
         ("delegate-choice-waiting-since-wrong", Body::Parts(&[Part::Lit("--waiting-since takes the number a refusal named, not \""), Part::Str(0), Part::Lit("\"")])),
         ("delegate-choice-wait-job", Body::Parts(&[Part::Lit("no room for "), Part::Str(0), Part::Lit(" now; try again when a running job ends")])),
         ("delegate-choice-no-second", Body::Parts(&[Part::Lit("no second model for "), Part::Str(0), Part::Lit(" has room")])),

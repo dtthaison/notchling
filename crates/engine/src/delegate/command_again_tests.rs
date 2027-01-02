@@ -112,6 +112,34 @@ fn a_stalled_job_starts_again_only_where_the_new_choice_sees_room() {
 }
 
 #[test]
+fn a_login_that_another_job_uses_is_passed_over_for_the_next_one() {
+    let soon = PoolAccount {
+        week_resets_at: Some(NOW + HOUR),
+        ..login("soon", 10.0, 0)
+    };
+    let rows = vec![login("in-use", 10.0, 1), login("other", 10.0, 0), soon];
+    let mut rig = rig_of(AcpFake::new(), Tool::Codex, rows);
+    let to = |id: &str| Some((id.to_string(), true));
+    assert_eq!(again_on(&rig, Tool::Codex, &["in-use"]), to("soon"));
+    let quota = rig.root.join("quota");
+    let seat = |id: &str| {
+        let dir = seat_dir(&quota, Tool::Codex, id).unwrap();
+        try_gate(&dir, Tool::Codex, true).unwrap()
+    };
+    let soon = seat("soon");
+    assert_eq!(again_on(&rig, Tool::Codex, &["in-use"]), to("other"));
+    let other = seat("other");
+    let options = rig.options(Tool::Codex, "build this");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let none = other_seat(&options, &rig.deps, &["in-use".into()], deadline, true);
+    assert!(matches!(none, Retry::Unclean), "none is left");
+    drop((soon, other));
+    let _soon = seat("soon");
+    rig.deps.new_choice = false;
+    assert_eq!(again_on(&rig, Tool::Codex, &["in-use"]), None, "as before");
+}
+
+#[test]
 fn a_stalled_job_tells_the_new_choice_how_long_it_waited_and_if_it_is_urgent() {
     let moved = |asked: Asked| {
         let rows = vec![login("in-use", 74.9, 0), login("other", 10.0, 1)];

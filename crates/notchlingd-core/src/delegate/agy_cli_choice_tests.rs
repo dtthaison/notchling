@@ -91,7 +91,7 @@ fn a_login_is_asked_for_in_turn_and_the_turn_is_kept_for_the_start() {
     let free = || try_gate(&quota.join("choosing"), Tool::Agy, true).is_ok();
     let stop = AtomicBool::new(false);
     let until = Instant::now() + Duration::from_secs(30);
-    let wait = || Ok(turn_at(&quota, Tool::Agy, &stop, until));
+    let wait = || turn_at(&quota, Tool::Agy, &stop, until).map_err(no_turn);
     let reply = std::cell::RefCell::new(active());
     let during = std::cell::Cell::new(true);
     let answer = |_: &str, _: Value| -> Result<Value, Failure> {
@@ -127,7 +127,7 @@ fn a_job_that_never_gets_its_turn_is_refused_without_asking() {
         asked.set(asked.get() + 1);
         Ok(active())
     };
-    let mut call = Turn::default().hold(answer, || Err(no_turn()));
+    let mut call = Turn::default().hold(answer, || Err(no_turn(NoTurn::Late)));
     let refused = |new_choice: bool, call: &mut Call<'_>| {
         let job = job(&root, "auto", new_choice);
         seat(call, ("auto", &job), &[], job.timeout).err()
@@ -137,6 +137,8 @@ fn a_job_that_never_gets_its_turn_is_refused_without_asking() {
     assert_eq!(failure.reason, NO_TURN);
     let word = notchling_locale::delegate::choice_no_turn();
     assert_eq!(failure.message, word);
+    let closed = no_turn(NoTurn::Closed).message;
+    assert_eq!(closed, notchling_locale::delegate::choice_turn_closed());
     assert_eq!(asked.get(), 0);
     assert_eq!(refused(false, &mut call), None, "as before");
     assert_eq!(asked.get(), 1);

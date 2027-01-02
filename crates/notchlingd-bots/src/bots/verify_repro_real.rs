@@ -884,7 +884,7 @@ impl ReproWriter for DelegateWriter {
             .and_then(|mut file| file.write_all(brief.as_bytes()))
             .map_err(|_| ReproError::Failed)?;
         let started = std::time::Instant::now();
-        let (mut refused, mut hit, mut ran) = (false, false, false);
+        let (mut refused, mut full, mut hit, mut ran) = (false, false, false, false);
         for decided in &picks {
             let pick = &decided.pick;
             if tool_free::start_check(self.limits.as_ref(), pick).is_err() {
@@ -899,8 +899,8 @@ impl ReproWriter for DelegateWriter {
             let mut deps = writer_deps((self.make)(stop.clone()));
             let _seat = match tool_free::seat(self.claude.as_ref(), decided, &mut deps, left) {
                 Ok(seat) => seat,
-                Err(full) => {
-                    refused |= deps.new_choice && matches!(full, Unseated::Limit { .. });
+                Err(why) => {
+                    full |= deps.new_choice && matches!(why, Unseated::Limit { .. });
                     continue;
                 }
             };
@@ -941,7 +941,7 @@ impl ReproWriter for DelegateWriter {
                 return Err(ReproError::Cancelled);
             }
             if no_turn {
-                refused = true;
+                full = true;
                 continue;
             }
             if over.load(Ordering::SeqCst) {
@@ -962,8 +962,12 @@ impl ReproWriter for DelegateWriter {
             let reply = reply.map_err(|_| ReproError::Failed)?;
             return install_test(dir, test, &reply);
         }
+        if full {
+            *self.picks.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
         Err(match (ran, hit, refused) {
             (false, true, _) => ReproError::Limited,
+            (false, false, _) if full => ReproError::NoRoom,
             (false, false, true) => ReproError::Unavailable,
             _ => ReproError::Failed,
         })

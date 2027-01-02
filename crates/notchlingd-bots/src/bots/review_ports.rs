@@ -214,6 +214,16 @@ pub trait Delegate: Send + Sync {
     }
 
     fn ask(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<String, ReviewError>;
+
+    fn ask_as(
+        &self,
+        _role: &str,
+        pick: &Pick,
+        prompt: &str,
+        cancel: &CancelToken,
+    ) -> Result<String, ReviewError> {
+        self.ask(pick, prompt, cancel)
+    }
 }
 
 pub fn open_or_first<D: Delegate + ?Sized>(delegate: &D, picks: Vec<Pick>) -> Option<Pick> {

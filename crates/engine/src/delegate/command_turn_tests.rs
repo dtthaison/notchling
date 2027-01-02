@@ -233,6 +233,8 @@ fn a_lock_that_cannot_be_opened_refuses_too() {
     std::fs::write(&desk.lock, "in the way").unwrap();
     let out = desk.run(HITS);
     assert_eq!(out.code.as_deref(), Some(NO_TURN), "{out:?}");
+    let word = crate::words::delegate::choice_turn_closed();
+    assert_eq!(out.error.as_deref(), Some(word));
     assert!(desk.starts().is_empty());
 }
 
@@ -320,4 +322,56 @@ fn a_job_at_its_limit_goes_on_only_where_the_new_choice_sees_room() {
     let (out, starts) = hits_its_limit(login("other", 62.0, 3), false);
     assert_eq!(starts.len(), 2, "as before");
     assert_eq!(out.reply, "Built.", "{out:?}");
+}
+
+fn beside_a_login_in_use(tool: Tool, free: PoolAccount) -> (Desk, std::fs::File) {
+    let soon = PoolAccount {
+        week_resets_at: Some(NOW + 3_600.0),
+        ..login("soon", 10.0, 0)
+    };
+    let rows = vec![
+        (tool, login("in-use", 10.0, 0)),
+        (Tool::Codex, soon),
+        (Tool::Codex, free),
+    ];
+    let desk = Desk::new(rows, Some("other"));
+    let dir = seat_dir(&desk.rig.root.join("quota"), Tool::Codex, "soon").unwrap();
+    (desk, try_gate(&dir, Tool::Codex, true).unwrap())
+}
+
+#[test]
+fn a_job_goes_on_beside_a_login_that_another_job_uses() {
+    let (desk, _seat) = beside_a_login_in_use(Tool::Codex, login("other", 10.0, 0));
+    desk.rig.codex.push(FakeRun::ok(&[LIMIT]).exiting(1));
+    desk.rig.codex.push(FakeRun::ok(&[SAID, DONE]));
+    let out = desk.run(HITS);
+    assert_eq!(out.reply, "Built.", "{out:?}");
+    assert_eq!(out.retried_on.as_deref(), Some("other"));
+
+    let free = PoolAccount {
+        active: true,
+        ..login("other", 10.0, 0)
+    };
+    let (desk, _seat) = beside_a_login_in_use(Tool::Agy, free);
+    desk.rig.codex.push(FakeRun::ok(&[SAID, DONE]));
+    let out = desk.run(STALLS);
+    assert_eq!(out.reply, "Built.", "{out:?}");
+    assert_eq!(out.retried_on.as_deref(), Some("other"));
+}
+
+#[test]
+fn a_job_says_when_other_jobs_use_every_login_it_could_go_on_with() {
+    for (tool, args) in [(Tool::Codex, HITS), (Tool::Agy, STALLS)] {
+        let off = PoolAccount {
+            active: tool == Tool::Agy,
+            off: true,
+            ..login("other", 10.0, 0)
+        };
+        let (desk, _seat) = beside_a_login_in_use(tool, off);
+        desk.rig.codex.push(FakeRun::ok(&[LIMIT]).exiting(1));
+        let out = desk.run(args);
+        let word = crate::words::delegate::choice_logins_taken().to_string();
+        assert!(out.warnings.contains(&word), "{out:?}");
+        assert_eq!(out.retried_on, None);
+    }
 }

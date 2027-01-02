@@ -374,7 +374,7 @@ fn a_job_that_already_has_the_turn_keeps_it_until_it_is_counted() {
     let quota = rig.root.join("quota");
     let turn = command::turn_at(&quota, Tool::Codex, &rig.deps.stop, Instant::now() + WAIT);
     assert!(try_gate(&quota.join(CHOOSING), Tool::Codex, true).is_err());
-    rig.deps.turn = turn;
+    rig.deps.turn = turn.unwrap();
     counted_before_the_map(rig);
 }
 

@@ -94,7 +94,8 @@ fn again(
     match other_seat(options, deps, avoid, deadline, true) {
         Retry::Seat(next) => return Some(next),
         Retry::Refused(why) => said.push(why),
-        Retry::Unclean | Retry::Never => {}
+        Retry::Unclean => said.push(crate::words::delegate::choice_logins_taken().to_string()),
+        Retry::Never => {}
     }
     None
 }
@@ -526,7 +527,10 @@ fn other_tool(
         return match other_seat(&next, deps, &[], deadline, true) {
             Retry::Seat(prepared) => Ok((next, prepared)),
             Retry::Refused(why) => Err(Some(why)),
-            Retry::Unclean | Retry::Never => Err(None),
+            Retry::Unclean => Err(Some(
+                crate::words::delegate::choice_logins_taken().to_string(),
+            )),
+            Retry::Never => Err(None),
         };
     }
     match prepare(&next, deps, deadline) {
@@ -552,9 +556,9 @@ fn other_seat(
         return Retry::Never;
     }
     let tool = options.tool;
-    let Ok(turn) = private_seat::turn_to_choose(tool, deps, deadline) else {
-        let word = crate::words::delegate::choice_no_turn();
-        return Retry::Refused(word.to_string());
+    let turn = match private_seat::turn_to_choose(tool, deps, deadline) {
+        Ok(turn) => turn,
+        Err(none) => return Retry::Refused(none.why().to_string()),
     };
     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
     let model = private_seat::spent_model(options, deps);
@@ -624,6 +628,14 @@ fn other_seat(
         };
         match try_gate(&dir, tool, true) {
             Ok(seat) => Some(seat),
+            Err(TryLockError::WouldBlock) if deps.new_choice => {
+                drop((turn, gate));
+                let avoid = [avoid, &[row.id]].concat();
+                return match other_seat(options, deps, &avoid, deadline, clean) {
+                    Retry::Never => Retry::Unclean,
+                    next => next,
+                };
+            }
             Err(_) => return Retry::Unclean,
         }
     };

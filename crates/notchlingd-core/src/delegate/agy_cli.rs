@@ -3,6 +3,7 @@ use crate::delegate_agent_view::from_session;
 use crate::delegate_claude_cli::ByRule;
 use notchling_engine::bridge::net::crypto::{hex, random_bytes};
 use notchling_engine::delegate::agy_trust::Files;
+use notchling_engine::delegate::command::NoTurn;
 use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::outcome::{Outcome, NO_TURN};
@@ -137,9 +138,8 @@ impl Turn {
     }
 }
 
-pub(crate) fn no_turn() -> Failure {
-    let word = notchling_locale::delegate::choice_no_turn();
-    Failure::new(contract::REFUSED, NO_TURN, word)
+pub(crate) fn no_turn(none: NoTurn) -> Failure {
+    Failure::new(contract::REFUSED, NO_TURN, none.why())
 }
 
 pub(crate) const LEASE_MARGIN: Duration = Duration::from_secs(300);

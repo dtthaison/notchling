@@ -80,6 +80,7 @@ pub enum Repro {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReproError {
     Unavailable,
+    NoRoom,
     Refused,
     Limited,
     Failed,
@@ -546,6 +547,7 @@ impl Verifier {
                 row
             }
             Err(ReproError::Limited) => return self.writer_limited(target, issue),
+            Err(ReproError::NoRoom) => return None,
             Err(ReproError::Unavailable) if self.reproducer.held().is_some() => return None,
             Err(ReproError::Unavailable) => {
                 self.row(target, issue, Class::Bug, Outcome::Unverified, "")

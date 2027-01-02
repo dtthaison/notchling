@@ -131,7 +131,20 @@ pub(super) fn spent_model<'a>(options: &'a Options, deps: &Deps) -> &'a str {
     }
 }
 
-pub(super) struct NoTurn;
+#[derive(Debug)]
+pub enum NoTurn {
+    Late,
+    Closed,
+}
+
+impl NoTurn {
+    pub fn why(&self) -> &'static str {
+        match self {
+            NoTurn::Late => words::choice_no_turn(),
+            NoTurn::Closed => words::choice_turn_closed(),
+        }
+    }
+}
 
 pub(super) fn by_the_new_choice(deps: &Deps) -> bool {
     deps.new_choice && deps.pool.is_some()
@@ -145,10 +158,7 @@ pub(super) fn turn_to_choose(
     let Some(source) = deps.quota.as_ref().filter(|_| by_the_new_choice(deps)) else {
         return Ok(None);
     };
-    match turn_at(&source.dir, tool, &deps.stop, deadline) {
-        None if !deps.stop.load(Ordering::SeqCst) => Err(NoTurn),
-        turn => Ok(turn),
-    }
+    turn_at(&source.dir, tool, &deps.stop, deadline)
 }
 
 pub(super) fn no_room(deps: &Deps, now: f64) -> String {
@@ -167,7 +177,7 @@ pub(super) fn turn_at(
     tool: Tool,
     stop: &AtomicBool,
     deadline: Instant,
-) -> Option<File> {
+) -> Result<Option<File>, NoTurn> {
     take(tool, &quota_dir.join(CHOOSING), stop, deadline)
 }
 
@@ -294,19 +304,27 @@ pub(super) fn skipped(
     }
 }
 
-fn take(tool: Tool, dir: &Path, stop: &AtomicBool, deadline: Instant) -> Option<File> {
-    while Instant::now() < deadline && !stop.load(Ordering::SeqCst) {
+fn take(
+    tool: Tool,
+    dir: &Path,
+    stop: &AtomicBool,
+    deadline: Instant,
+) -> Result<Option<File>, NoTurn> {
+    while !stop.load(Ordering::SeqCst) {
+        if Instant::now() >= deadline {
+            return Err(NoTurn::Late);
+        }
         match try_gate(dir, tool, true) {
-            Ok(file) => return Some(file),
+            Ok(file) => return Ok(Some(file)),
             Err(TryLockError::WouldBlock) => std::thread::park_timeout(
                 deadline
                     .saturating_duration_since(Instant::now())
                     .min(Duration::from_millis(50)),
             ),
-            Err(TryLockError::Error(_)) => break,
+            Err(TryLockError::Error(_)) => return Err(NoTurn::Closed),
         }
     }
-    None
+    Ok(None)
 }
 
 pub(super) fn run_private(
@@ -339,7 +357,8 @@ pub(super) fn run_private(
     else {
         return failure();
     };
-    let Some(seat) = seat.or_else(|| take(options.tool, &dir, &deps.stop, deadline)) else {
+    let waited = || take(options.tool, &dir, &deps.stop, deadline);
+    let Some(seat) = seat.or_else(|| waited().ok().flatten()) else {
         return failure();
     };
     if options.tool == Tool::Agy {

@@ -241,10 +241,11 @@ impl RealReviewer {
         self.asked_in_order(stop).plain()
     }
 
-    fn told(&self, pick: &Pick, new_choice: bool) -> Decided {
-        let decided = self.asks.decided(|own| own == pick);
+    fn told(&self, role: &str, pick: &Pick, new_choice: bool) -> Decided {
+        let role = if new_choice { role } else { ROLE };
+        let decided = self.asks.decided(Some(role), |own| own == pick);
         let asked = decided.filter(|_| new_choice).unwrap_or_else(|| Asked {
-            role: Some(ROLE.to_string()),
+            role: Some(role.to_string()),
             ..Asked::default()
         });
         Decided {
@@ -396,6 +397,7 @@ fn ensure_base(base: &Path) -> Option<()> {
 impl RealReviewer {
     fn run_model(
         &self,
+        role: &str,
         pick: &Pick,
         prompt: &str,
         cancel: &CancelToken,
@@ -423,7 +425,7 @@ impl RealReviewer {
         };
         let mut deps = confine_for(&pick.0, (self.make)(stop.clone()));
         let timeout = Duration::from_secs(TIMEOUT_SECS);
-        let decided = self.told(pick, deps.new_choice);
+        let decided = self.told(role, pick, deps.new_choice);
         if deps.new_choice {
             args.extend(decided.asked.flags());
         }
@@ -516,8 +518,19 @@ impl Delegate for RealReviewer {
     }
 
     fn ask(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<String, ReviewError> {
+        self.ask_as(ROLE, pick, prompt, cancel)
+    }
+
+    fn ask_as(
+        &self,
+        role: &str,
+        pick: &Pick,
+        prompt: &str,
+        cancel: &CancelToken,
+    ) -> Result<String, ReviewError> {
         let record = self.begin_hit(&pick.0);
-        let (text, _) = self.run_model(pick, prompt, cancel).map_err(|(e, _)| e)?;
+        let ran = self.run_model(role, pick, prompt, cancel);
+        let (text, _) = ran.map_err(|(e, _)| e)?;
         let result = reply_text(&text, now_ms());
         if matches!(
             result,
@@ -594,7 +607,7 @@ impl Reviewer for RealReviewer {
                 continue;
             }
             let record = self.begin_hit(&pick.0);
-            let result = match self.run_model(pick, &text, cancel) {
+            let result = match self.run_model(ROLE, pick, &text, cancel) {
                 Ok((out, err)) => {
                     let parsed = interpret(&out, pick.1.clone(), now_ms());
                     if matches!(

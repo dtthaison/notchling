@@ -23,6 +23,7 @@ const SAME: &str = r#"{"same":true}"#;
 struct Writer {
     held: Mutex<Option<String>>,
     refuses: AtomicBool,
+    taken: AtomicBool,
     limited: AtomicBool,
 }
 
@@ -35,6 +36,9 @@ impl Reproducer for Writer {
         if self.refuses.load(Ordering::SeqCst) {
             *self.held.lock().unwrap() = Some("Claude: no room to write.".into());
             return Err(ReproError::Unavailable);
+        }
+        if self.taken.load(Ordering::SeqCst) {
+            return Err(ReproError::NoRoom);
         }
         if self.limited.load(Ordering::SeqCst) {
             return Err(ReproError::Limited);
@@ -405,6 +409,15 @@ fn a_writer_refused_between_the_check_and_the_write_is_waited_for() {
     j.look();
     assert!(j.row().is_none());
     assert_eq!(j.held().as_deref(), Some("Claude: no room to write."));
+}
+
+#[test]
+fn a_bug_whose_writer_lost_its_login_is_left_for_later() {
+    let mut j = judged("verify-writer-taken");
+    j.writer.taken.store(true, Ordering::SeqCst);
+    j.w.claude.push(claude_reply(BUG));
+    j.look();
+    assert!(j.row().is_none());
 }
 
 #[test]

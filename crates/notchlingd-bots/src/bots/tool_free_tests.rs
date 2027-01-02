@@ -511,6 +511,16 @@ fn a_writer_that_fails_gives_the_next_one_its_turn() {
             Err(ReproError::Unavailable),
             Err(ReproError::Unavailable),
         ),
+        (
+            ReproError::NoRoom,
+            Err(ReproError::Unavailable),
+            Err(ReproError::NoRoom),
+        ),
+        (
+            ReproError::Limited,
+            Err(ReproError::NoRoom),
+            Err(ReproError::Limited),
+        ),
         (ReproError::Limited, Ok(()), Ok(())),
         (
             ReproError::Limited,

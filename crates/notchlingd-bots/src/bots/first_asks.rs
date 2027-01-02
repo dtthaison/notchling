@@ -190,10 +190,11 @@ impl FirstAsks {
         });
     }
 
-    pub fn decided(&self, is: impl Fn(&Pick) -> bool) -> Option<Asked> {
+    pub fn decided(&self, role: Option<&str>, is: impl Fn(&Pick) -> bool) -> Option<Asked> {
         let ((job, _), _) = this_job("")?;
         let kept = self.all();
-        let made = kept.made.iter().rev().filter(|made| made.job.0 == job);
+        let of_it = |(own, its): &Job| *own == job && role.is_none_or(|role| role == its);
+        let made = kept.made.iter().rev().filter(|made| of_it(&made.job));
         let mut picks = made.flat_map(|made| &made.picks);
         let own = picks.find(|one| is(&one.pick));
         own.map(|one| one.asked.clone())

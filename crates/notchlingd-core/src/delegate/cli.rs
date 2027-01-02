@@ -292,10 +292,7 @@ pub fn run(args: &[String]) -> i32 {
         let Some(dir) = quota_dir.as_deref() else {
             return Ok(None);
         };
-        match command::turn_at(dir, Tool::Agy, &stopped, agy_until) {
-            None if !stopped.load(Ordering::SeqCst) => Err(agy_delegate::no_turn()),
-            turn => Ok(turn),
-        }
+        command::turn_at(dir, Tool::Agy, &stopped, agy_until).map_err(agy_delegate::no_turn)
     };
     let socket_call = agy_delegate::socket_call(&layout.socket, agy_delegate::CALL);
     let mut agy_call = agy_turn.hold(socket_call, wait);

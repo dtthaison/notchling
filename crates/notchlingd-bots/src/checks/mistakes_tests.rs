@@ -1,9 +1,9 @@
 use crate::acting_ops_tests::FakeRoom;
-use crate::bots_first_asks::on_job;
-use crate::bots_first_asks::tests::Waiting;
+use crate::bots_first_asks::tests::{set_up, taken_meanwhile, Waiting};
 use crate::checks_mistakes::card_id;
 use crate::checks_mistakes_build::{build_of, Picker};
 use crate::checks_ops::ChecksOps;
+use crate::cluster_dispatch_delegate::RealDelegate;
 use crate::inbox_ops::InboxOps;
 use crate::op_group::OpGroup;
 use notchling_engine::inbox::{ActionId, State};
@@ -186,6 +186,7 @@ impl crate::checks_mistakes_build::Worktrees for FakeWorktrees {
         folder: &std::path::Path,
         base: &str,
     ) -> Result<(), crate::checks_mistakes_build::AddError> {
+        std::fs::create_dir_all(folder).unwrap();
         self.bases.lock().unwrap().push(base.to_string());
         self.added.lock().unwrap().push((
             project.to_path_buf(),
@@ -314,17 +315,26 @@ fn a_builders_wait_ends_when_its_run_starts_and_not_when_it_is_refused() {
     r.inbox.decide(&id, ActionId::Choice1, "mac").unwrap();
     wait(&r);
     assert_eq!(*pool.told.lock().unwrap(), [true]);
-    let job = build_of(&r.project(), rule);
-    assert!(!pool.still(&job, "code"));
-    let launcher = r.checks.mistakes.launcher.clone().unwrap();
-    let on_it = on_job(&job);
-    pool.asks.waits("code", 1.0);
-    drop(on_it);
-    let refused = json!({"tool": "codex", "ok": false, "code": "no_room", "error": "no"});
-    launcher.ends_the_wait(job.clone())(&refused.to_string());
-    assert!(pool.still(&job, "code"));
-    launcher.ends_the_wait(job.clone())("");
-    assert!(!pool.still(&job, "code"));
+    assert!(!pool.still(&build_of(&r.project(), rule), "code"));
+
+    let r = rig("builder-refused");
+    let own = r.dir.join("own");
+    let real = RealDelegate::with_deps(own.join("records"), own.clone(), set_up(&own, true));
+    let (runner, trees) = (
+        real.with_account(taken_meanwhile().0),
+        FakeWorktrees::default(),
+    );
+    let pool = Arc::new(Waiting::default());
+    r.checks
+        .link_builder(Arc::new(runner), Arc::new(trees), pool.clone());
+    r.record("a");
+    let write =
+        json!({"path": r.project(), "fingerprint": rule, "answer": "write", "tool": "claude"});
+    r.call(ops::CHECKS_MISTAKES_ANSWER, write);
+    wait(&r);
+    let one = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
+    assert_eq!(one["mistakes"][0]["builder"]["error"], "No room.");
+    assert!(pool.still(&build_of(&r.project(), rule), "code"));
 }
 
 #[test]
