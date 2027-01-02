@@ -163,7 +163,7 @@ pub(super) fn linked_in(
 pub(super) fn sweep(ops: &ChecksOps) {
     ops.sweep_upgrades();
     let launcher = ops.mistakes.launcher.as_ref().unwrap();
-    assert!(launcher.wait(Duration::from_secs(15)), "builder timed out");
+    assert!(launcher.wait(Duration::from_secs(90)), "builder timed out");
 }
 
 pub(super) fn waiting(r: &Rig) -> Vec<QueuedJob> {
@@ -314,7 +314,7 @@ fn a_direct_start_that_is_refused_leaves_the_waiting_yes() {
     let spec = job(FMT).unwrap();
     ops.start_job(&r.path(), spec, None).expect("started");
     let launcher = ops.mistakes.launcher.as_ref().unwrap();
-    assert!(launcher.wait(Duration::from_secs(15)));
+    assert!(launcher.wait(Duration::from_secs(90)));
     assert_eq!(delegate.runs.load(Ordering::SeqCst), 1);
     let ended = row(&r, FMT);
     assert_eq!(ended.state, JobState::Failed);

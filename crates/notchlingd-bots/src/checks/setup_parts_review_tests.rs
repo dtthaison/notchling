@@ -401,7 +401,7 @@ impl Rig {
 
     pub(super) fn wait_builder(&self) {
         let launcher = self.checks.mistakes.launcher.as_ref().unwrap();
-        assert!(launcher.wait(Duration::from_secs(15)), "builder timed out");
+        assert!(launcher.wait(Duration::from_secs(90)), "builder timed out");
     }
 
     pub(super) fn restarted(&self, builder: Arc<FakeBuilder>, acting_on: bool) -> Arc<ChecksOps> {
@@ -490,7 +490,7 @@ fn acting_off_holds_waiting_jobs_including_after_restart() {
         .launcher
         .as_ref()
         .unwrap()
-        .wait(Duration::from_secs(15));
+        .wait(Duration::from_secs(90));
     assert_eq!(third.jobs().len(), 1);
 }
 

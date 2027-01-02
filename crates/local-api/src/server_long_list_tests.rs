@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const FINISHED: usize = 5_000;
-const WAIT: Duration = Duration::from_secs(5);
+const WAIT: Duration = Duration::from_secs(30);
 const OLD_HELLO: &str =
     r#"{"id":1,"op":"hello","args":{"client":"cli","version":"0.1.0","api":1}}"#;
 

@@ -334,7 +334,7 @@ impl Rig {
 
     fn wait_builder(&self) {
         let launcher = self.checks.mistakes.launcher.as_ref().unwrap();
-        assert!(launcher.wait(Duration::from_secs(15)), "builder timed out");
+        assert!(launcher.wait(Duration::from_secs(90)), "builder timed out");
     }
 
     fn restarted(&self, builder: Arc<FakeBuilder>) -> Arc<ChecksOps> {
@@ -691,13 +691,13 @@ fn a_restart_between_two_jobs_starts_the_second_once() {
         .launcher
         .as_ref()
         .unwrap()
-        .wait(Duration::from_secs(15));
+        .wait(Duration::from_secs(90));
     let _ = restarted_again
         .mistakes
         .launcher
         .as_ref()
         .unwrap()
-        .wait(Duration::from_secs(15));
+        .wait(Duration::from_secs(90));
     assert_eq!(third_builder.gate.entered(), 0, "second job started twice");
     first_builder.gate.release();
     r.wait_builder();

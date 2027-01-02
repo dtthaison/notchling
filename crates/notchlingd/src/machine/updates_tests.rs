@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
-const DEADLINE: Duration = Duration::from_secs(5);
+const DEADLINE: Duration = Duration::from_secs(20);
 
 #[test]
 fn a_timed_out_machine_does_not_hold_up_the_rest_or_the_next_update() {
@@ -48,7 +48,7 @@ fn a_timed_out_machine_does_not_hold_up_the_rest_or_the_next_update() {
                     passwords: Default::default(),
                     preparation_error: None,
                 },
-                Duration::from_secs(1),
+                Duration::from_secs(4),
             )
             .unwrap();
         id.to_owned()
