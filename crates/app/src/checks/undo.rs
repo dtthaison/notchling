@@ -28,6 +28,8 @@ pub struct Undo {
     shows_plan: bool,
     moved: bool,
     stale: bool,
+    reading: bool,
+    unread: Option<String>,
     round: u64,
     running: BTreeSet<String>,
     said: Said,
@@ -90,6 +92,7 @@ impl Undo {
             };
         }
         self.stale = false;
+        self.reading = true;
         self.round += 1;
         self.round
     }
@@ -98,25 +101,36 @@ impl Undo {
         if round != self.round {
             return;
         }
+        self.reading = false;
         if self.shows_plan || self.is_running() {
             self.stale = true;
             return;
         }
-        let (plan, why) = match reply {
-            Ok(reply) => (
-                plan_of(&reply),
-                reply["message"].as_str().map(str::to_owned),
-            ),
-            Err(failure) => (None, Some(failure.message)),
+        let reply = match reply {
+            Ok(reply) => reply,
+            Err(failure) => {
+                self.plan = None;
+                self.unread = Some(failure.message);
+                return;
+            }
         };
-        self.plan = plan;
+        self.unread = None;
+        self.plan = plan_of(&reply);
         if std::mem::take(&mut self.moved) {
             self.shows_plan = self.plan.is_some();
             self.said.note = match self.shows_plan {
                 true => Some(t::settings::checks_undo_new_plan().to_owned()),
-                false => why,
+                false => reply["message"].as_str().map(str::to_owned),
             };
         }
+    }
+
+    pub fn unread(&self) -> Option<&str> {
+        self.unread.as_deref()
+    }
+
+    pub fn can_read_again(&self) -> bool {
+        self.unread.is_some() && !self.reading && !self.is_running()
     }
 
     pub fn is_running(&self) -> bool {
@@ -133,7 +147,8 @@ impl Undo {
     }
 
     pub fn shown(&self) -> bool {
-        self.plan.is_some() || self.is_running() || self.said != Said::default()
+        let read = self.plan.is_some() || self.unread.is_some();
+        read || self.is_running() || self.said != Said::default()
     }
 
     pub fn shows_plan(&self) -> bool {

@@ -51,10 +51,6 @@ fn nothing_shows_until_a_plan_says_a_setup_can_be_undone() {
     assert!(!Undo::default().shown());
     assert!(!with(nothing()).shown());
     assert!(!with(json!({})).shown());
-    let mut failed = Undo::default();
-    let round = failed.begin(APP);
-    failed.loaded(round, Err(refused("busy", json!({}))));
-    assert!(!failed.shown());
     let mut undo = with(plan("h1"));
     assert!(undo.shown() && undo.can_open());
     assert!(undo.lines().is_empty(), "the plan shows before a press");
@@ -73,6 +69,42 @@ fn the_plan_is_read_once_per_project_and_again_when_the_page_opens() {
     assert!(undo.wants(OTHER));
     undo.age();
     assert!(undo.wants(APP));
+}
+
+#[test]
+fn a_plan_that_could_not_be_read_says_why_until_one_is_read() {
+    let mut undo = Undo::default();
+    let round = undo.begin(APP);
+    assert!(!undo.can_read_again());
+    undo.loaded(round, Err(refused("late", json!({}))));
+    assert!(undo.shown() && !undo.can_open());
+    assert_eq!(undo.unread(), Some("why: late"));
+    assert!(undo.can_read_again());
+
+    undo.age();
+    let round = undo.begin(APP);
+    assert!(!undo.can_read_again(), "one read is on its way");
+    assert_eq!(undo.unread(), Some("why: late"), "the card went");
+    undo.loaded(round, Ok(plan("h1")));
+    assert!(undo.can_open() && !undo.can_read_again());
+    assert_eq!(undo.unread(), None);
+}
+
+#[test]
+fn a_new_plan_that_could_not_be_read_still_opens_once_it_is() {
+    let mut undo = with(plan("h1"));
+    sent(&mut undo);
+    undo.finished(APP, Err(refused("changed", json!({}))));
+    let round = undo.begin(APP);
+    undo.loaded(round, Err(refused("late", json!({}))));
+    assert!(undo.can_read_again() && undo.lines().is_empty());
+    assert_eq!(undo.said().note.as_deref(), Some("why: changed"));
+
+    undo.age();
+    read_again(&mut undo, plan("h2"));
+    assert_eq!(undo.lines().len(), 2, "the new plan is hidden");
+    let note = t::settings::checks_undo_new_plan();
+    assert_eq!(undo.said().note.as_deref(), Some(note));
 }
 
 #[test]

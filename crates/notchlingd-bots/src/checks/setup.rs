@@ -760,6 +760,22 @@ impl ChecksAsks {
         Ok(())
     }
 
+    fn failing_sets(&self, root: &Path) -> BTreeMap<String, String> {
+        let project = root.display().to_string();
+        let (loaded, _) = self.checks.nightly.configuration(root);
+        let mut failed = false;
+        let sets = loaded.sets.iter().filter_map(|entry| entry.as_ref().ok());
+        let ran = sets.filter(|(set, _)| set.name != NIGHTLY);
+        let ran = ran.filter_map(|(set, hash)| {
+            let last = self.checks.sets.last_run(&project, &set.name);
+            failed |= last.filter(|last| last.hash == *hash)?.verdict != "pass";
+            Some((set.name.clone(), hash.clone()))
+        });
+        let mut ran: BTreeMap<_, _> = ran.collect();
+        ran.retain(|_, _| failed);
+        ran
+    }
+
     pub(super) fn setup_apply(
         &self,
         caller: &Caller,
@@ -877,8 +893,11 @@ impl ChecksAsks {
         }
 
         let hook = args.get("hook").and_then(Value::as_bool) == Some(true);
-        if done && run_failed {
-            let want_sets: BTreeMap<String, String> = sets_arg
+        let turns_on = done && args.get("gate").is_some_and(Value::is_object);
+        let failing = turns_on.then(|| self.failing_sets(&root));
+        let failing = failing.unwrap_or_default();
+        if done && (run_failed || !failing.is_empty()) {
+            let mut want_sets: BTreeMap<String, String> = sets_arg
                 .iter()
                 .filter_map(|s| {
                     Some((
@@ -887,6 +906,7 @@ impl ChecksAsks {
                     ))
                 })
                 .collect();
+            want_sets.extend(failing);
             let gate_value = args
                 .get("gate")
                 .cloned()

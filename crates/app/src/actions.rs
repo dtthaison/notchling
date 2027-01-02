@@ -98,6 +98,7 @@ pub fn call_timeout(op: &str) -> Duration {
         || op == api_ops::DELIVERY_CONFIG_PREVIEW
         || op == api_ops::DELIVERY_TRAIN_RUN
         || op == api_ops::CHECKS_SCORECARD
+        || op == api_ops::CHECKS_SETUP_UNDO_PLAN
     {
         DELIVERY_CALL_TIMEOUT
     } else if op == api_ops::AGENT_ENDPOINT_TEST || op == api_ops::AGENT_ENDPOINT_SAVE {
@@ -500,6 +501,14 @@ mod tests {
         );
         assert!(CHECKS_RUN_CALL_TIMEOUT > longest);
         assert_eq!(call_timeout(api_ops::CHECKS_CONFIG_GET), CALL_TIMEOUT);
+    }
+
+    #[test]
+    fn the_undo_plan_is_waited_for_while_git_reads_every_job_branch() {
+        assert_eq!(
+            call_timeout(api_ops::CHECKS_SETUP_UNDO_PLAN),
+            DELIVERY_CALL_TIMEOUT
+        );
     }
 
     #[test]

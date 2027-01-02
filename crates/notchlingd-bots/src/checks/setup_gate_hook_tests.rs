@@ -2,6 +2,7 @@ use super::setup_parts_review_tests::{FakeBuilder, Gate};
 use super::setup_undo_meanwhile_tests::pass_all;
 use super::setup_undo_tests::{bench, bench_by, has, parts_of, Bench, HOOKED};
 use notchling_local_api::ops;
+use notchling_work::checks::last_runs::LastRun;
 use notchling_work::checks::write_under::aside_name;
 use serde_json::{json, Value};
 use std::sync::mpsc::channel;
@@ -27,6 +28,27 @@ impl Bench {
     fn names_hook(&self, id: &str) -> bool {
         let row = self.r.consent.get_row(id).unwrap();
         row.change["apply"]["args"]["hook"] == json!(true)
+    }
+
+    fn sets_of(&self, id: &str) -> Vec<(String, String)> {
+        let row = self.r.consent.get_row(id).unwrap();
+        let sets = row.change["apply"]["args"]["sets"].as_array().cloned();
+        let text = |value: &Value| value.as_str().unwrap().to_string();
+        let sets = sets.unwrap_or_default().into_iter();
+        sets.map(|set| (text(&set["set"]), text(&set["hash"])))
+            .collect()
+    }
+
+    fn ran(&self, set: &str, hash: &str, verdict: &str) {
+        let run = LastRun {
+            at: self.r.checks.now_iso(),
+            hash: hash.to_string(),
+            verdict: verdict.to_string(),
+            ms: 5,
+            sandboxed: true,
+            steps: Vec::new(),
+        };
+        assert_eq!(self.r.checks.sets.keep_run(&self.r.path(), set, run), None);
     }
 
     fn part(&self, id: &str) -> Value {
@@ -96,6 +118,39 @@ fn the_next_card_names_the_hook_and_turns_the_gate_on() {
     let part = b.part(&id);
     assert_eq!(part["state"], "done", "{part}");
     assert!(b.gate().on && b.hooked());
+}
+
+#[test]
+fn the_card_after_a_stale_one_still_waits_for_checks_that_failed() {
+    for (tag, verdict, same, waits) in [
+        ("stale-failed", "fail", true, true),
+        ("stale-passed", "pass", true, false),
+        ("stale-edited", "fail", false, false),
+    ] {
+        let b = failing(tag);
+        b.hook_is(HOOKED);
+        let id = b.card();
+        let sets = b.sets_of(&id);
+        b.hook_is("{}");
+        assert_eq!(b.part(&id)["reason"], "stale");
+        for (set, hash) in &sets {
+            b.ran(set, if same { hash } else { "edited since" }, verdict);
+        }
+
+        let id = b.card();
+        assert!(b.names_hook(&id));
+        assert!(b.sets_of(&id).is_empty(), "{tag}: approved already");
+        let part = b.part(&id);
+        if !waits {
+            assert_eq!(part["state"], "done", "{tag}: {part}");
+            assert!(b.gate().on && b.hooked() && !b.waits(), "{tag}");
+            continue;
+        }
+        assert_eq!(part["state"], "pending", "{tag}: {part}");
+        assert!(!b.gate().on && !b.hooked() && b.waits(), "{tag}");
+        assert!(b.passes(), "{tag}: the checks pass now");
+        assert!(b.gate().on && b.hooked() && !b.waits(), "{tag}");
+    }
 }
 
 #[test]

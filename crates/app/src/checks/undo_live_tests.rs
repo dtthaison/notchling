@@ -1,7 +1,10 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use gpui::{px, size, Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{
+    px, size, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext,
+    VisualTestContext,
+};
 use notchling_local_api::{ops, ApiError, ClientError, ErrorCode};
 use serde_json::{json, Value};
 
@@ -16,6 +19,7 @@ struct Daemon {
     plan: Value,
     answers: VecDeque<Result<Value, ApiError>>,
     calls: Vec<(String, Value)>,
+    slow_reads: usize,
 }
 
 #[derive(Clone, Default)]
@@ -52,6 +56,10 @@ impl Transport for Shared {
     fn call(&self, op: &str, args: Value) -> Result<Value, ClientError> {
         let mut daemon = self.lock();
         daemon.calls.push((op.to_owned(), args.clone()));
+        if op == ops::CHECKS_SETUP_UNDO_PLAN && daemon.slow_reads > 0 {
+            daemon.slow_reads -= 1;
+            return Err(ClientError::Timeout);
+        }
         match op {
             ops::CHECKS_SCORECARD => {
                 let text = include_str!("fixtures/scorecard.json");
@@ -92,8 +100,13 @@ struct Live<'a> {
 }
 
 fn live(cx: &mut TestAppContext, first: Value) -> Live<'_> {
+    live_slow(cx, first, 0)
+}
+
+fn live_slow(cx: &mut TestAppContext, first: Value, slow_reads: usize) -> Live<'_> {
     let daemon = Shared::default();
     daemon.lock().plan = first;
+    daemon.lock().slow_reads = slow_reads;
     let actions = Arc::new(Actions::over(Box::new(daemon.clone())));
     let (view, cx) = cx.add_window_view(|_, cx| ChecksView::live(actions, cx));
     cx.simulate_resize(size(px(620.0), px(3000.0)));
@@ -120,6 +133,25 @@ impl Live<'_> {
     fn click(&mut self, name: &'static str) {
         let bounds = self.cx.debug_bounds(name).expect(name);
         self.cx.simulate_click(bounds.center(), Modifiers::none());
+        self.settle();
+    }
+
+    fn click_twice_second(&mut self, name: &'static str) {
+        let position = self.cx.debug_bounds(name).expect(name).center();
+        let (button, modifiers) = (MouseButton::Left, Modifiers::none());
+        self.cx.simulate_event(MouseDownEvent {
+            position,
+            button,
+            modifiers,
+            click_count: 2,
+            first_mouse: false,
+        });
+        self.cx.simulate_event(MouseUpEvent {
+            position,
+            button,
+            modifiers,
+            click_count: 2,
+        });
         self.settle();
     }
 
@@ -199,4 +231,35 @@ fn a_failed_part_offers_another_try_with_two_presses(cx: &mut TestAppContext) {
     live.click("checks-undo-yes");
     assert_eq!(live.daemon.undone()[0]["plan"], "h2");
     assert_eq!(live.failed(), 0);
+}
+
+#[gpui::test]
+fn a_plan_that_could_not_be_read_offers_to_read_again(cx: &mut TestAppContext) {
+    let mut live = live_slow(cx, plan("h1"), 2);
+    assert!(live.cx.debug_bounds("checks-undo").is_none());
+    assert_eq!(live.daemon.reads(), 1);
+    live.click("checks-undo-read");
+    assert_eq!(live.daemon.reads(), 2);
+    assert!(!live.offers(), "it was slow again");
+    live.click("checks-undo-read");
+    assert_eq!(live.daemon.reads(), 3);
+    assert!(live.offers() && !live.asks());
+    let unread = |view: &ChecksView, _: &_| view.undo.unread().map(str::to_owned);
+    assert_eq!(live.view.read_with(live.cx, unread), None);
+}
+
+#[gpui::test]
+fn the_second_click_of_a_double_click_confirms_nothing(cx: &mut TestAppContext) {
+    let mut live = live(cx, plan("h1"));
+    let changed = ApiError::bad_request("changed").with_reason("changed");
+    live.daemon.will(plan("h2"), Err(changed));
+    live.click("checks-undo");
+    live.click("checks-undo-yes");
+    assert!(live.asks(), "the new plan is hidden");
+    live.daemon.will(nothing(), Ok(json!({"done": true})));
+    live.click_twice_second("checks-undo-yes");
+    assert!(live.daemon.undone().is_empty(), "nobody read that plan");
+    assert!(live.asks());
+    live.click("checks-undo-yes");
+    assert_eq!(live.daemon.undone()[0]["plan"], "h2");
 }
