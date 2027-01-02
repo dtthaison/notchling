@@ -317,6 +317,10 @@ mod limits_tree_tests;
 mod limits_projects_tests;
 
 #[cfg(test)]
+#[path = "limits_last_tests.rs"]
+mod limits_last_tests;
+
+#[cfg(test)]
 #[path = "checks_tests.rs"]
 mod checks_tests;
 

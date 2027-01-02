@@ -1,4 +1,4 @@
-use super::yaml_tree::{parse, Kind, Node, MAX_DEPTH, MAX_WEIGHT};
+use super::yaml_tree::{parse, Entry, Kind, Node, MAX_DEPTH, MAX_WEIGHT};
 use std::rc::Rc;
 
 fn root(text: &str) -> Rc<Node> {
@@ -21,7 +21,7 @@ fn said(node: &Node) -> String {
                 .collect();
             format!("{{{}}}", each.join(","))
         }
-        Kind::Unknown => "?".to_string(),
+        Kind::Unknown(_) => "?".to_string(),
     }
 }
 
@@ -92,7 +92,10 @@ fn what_is_broken_or_too_much_is_not_read() {
 #[test]
 fn a_key_is_found_wherever_it_is() {
     let node = root("a:\n  - b: 1\n  - c:\n      d: [5]\n");
-    let found = node.find("d").unwrap();
-    assert_eq!((found.line, found.value.texts()), (3, vec!["5"]));
-    assert!(node.find("e").is_none());
+    let of = |found: &Entry| Some((found.line, found.value.texts().concat()));
+    assert_eq!(node.find("d", &of), Some((3, "5".to_string())));
+    assert!(node.find("e", &of).is_none());
+    let twice = root("a:\n  d: no\nb:\n  d: yes\n");
+    let yes = |found: &Entry| (found.value.text() == Some("yes")).then_some(found.line);
+    assert_eq!(twice.find("d", &yes), Some(3), "it goes on after a no");
 }

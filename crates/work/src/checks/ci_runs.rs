@@ -1,4 +1,4 @@
-use super::ci_walk::{Ci, Held};
+use super::ci_walk::{Ci, Held, What};
 use super::detect::{clip, Scope};
 use super::files::{Files, MAX_READ};
 use super::model::Evidence;
@@ -201,11 +201,20 @@ fn held_set(path: &str, text: &str) -> Option<Run> {
 pub(super) fn test_runs(ci: &Ci, scope: &Scope, files: &dyn Files) -> Vec<Run> {
     let unknown = |at: &Evidence| (Held::Unknown, at.clone());
     let mut runs = Vec::new();
+    let mut hidden = Vec::new();
     for said in &ci.said {
         let limited = said.held == Held::Yes;
-        let Some(text) = &said.text else {
-            runs.extend((!limited).then(|| unknown(&said.at)));
-            continue;
+        let text = match &said.what {
+            What::Command(text) => text,
+            What::Tests => {
+                runs.push((said.held, said.at.clone()));
+                continue;
+            }
+            What::Hidden => {
+                let to = if limited { &mut hidden } else { &mut runs };
+                to.push(unknown(&said.at));
+                continue;
+            }
         };
         let held = |limited: bool| if limited { Held::Yes } else { said.held };
         let found = parts(text).filter_map(|words| test_run(&words, limited));
@@ -217,6 +226,9 @@ pub(super) fn test_runs(ci: &Ci, scope: &Scope, files: &dyn Files) -> Vec<Run> {
             Some(text) => runs.extend(held_set(path, &text)),
             None => runs.push(unknown(&evidence(path, 0, ""))),
         }
+    }
+    if runs.is_empty() {
+        runs = hidden;
     }
     if runs.iter().all(|(held, _)| *held == Held::Unknown) {
         runs.extend(ci.outside.iter().map(unknown));

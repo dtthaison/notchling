@@ -13,7 +13,7 @@ pub(super) enum Kind {
     Text(String),
     List(Vec<Rc<Node>>),
     Map(Vec<Entry>),
-    Unknown,
+    Unknown(Vec<String>),
 }
 
 #[derive(Clone)]
@@ -42,7 +42,7 @@ impl Node {
             Kind::Text(text) => (text.len() / TEXT_PER_NODE, 0),
             Kind::List(items) => sum(items.iter()),
             Kind::Map(entries) => sum(entries.iter().map(|entry| &entry.value)),
-            Kind::Unknown => (0, 0),
+            Kind::Unknown(path) => (path.len(), 0),
         };
         Node {
             line,
@@ -81,10 +81,11 @@ impl Node {
         self.entry(key).map(|entry| &*entry.value)
     }
 
-    pub fn find(&self, key: &str) -> Option<&Entry> {
-        self.entry(key).or_else(|| match &self.kind {
-            Kind::List(items) => items.iter().find_map(|item| item.find(key)),
-            _ => self.entries().iter().find_map(|e| e.value.find(key)),
+    pub fn find<T>(&self, key: &str, of: &dyn Fn(&Entry) -> Option<T>) -> Option<T> {
+        let own = self.entry(key).and_then(of);
+        own.or_else(|| match &self.kind {
+            Kind::List(items) => items.iter().find_map(|item| item.find(key, of)),
+            _ => self.entries().iter().find_map(|e| e.value.find(key, of)),
         })
     }
 }
@@ -146,7 +147,10 @@ pub(super) fn parse(text: &str) -> Option<Vec<Rc<Node>>> {
                 let kind = match known {
                     true if ends_map => map(&items, &mut spent)?,
                     true => Kind::List(items),
-                    false => Kind::Unknown,
+                    false => {
+                        let path = items.iter().map(|i| i.text().map(str::to_string));
+                        Kind::Unknown(path.collect::<Option<_>>().unwrap_or_default())
+                    }
                 };
                 (anchor, Rc::new(Node::new(line, kind)))
             }
@@ -155,7 +159,7 @@ pub(super) fn parse(text: &str) -> Option<Vec<Rc<Node>>> {
                 let kind = match known(tag) {
                     true if nothing => Kind::Text(String::new()),
                     true => Kind::Text(value.into_owned()),
-                    false => Kind::Unknown,
+                    false => Kind::Unknown(Vec::new()),
                 };
                 let line = line + usize::from(style == ScalarStyle::Literal);
                 (anchor, Rc::new(Node::new(line, kind)))

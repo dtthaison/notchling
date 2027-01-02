@@ -1,7 +1,5 @@
-use super::ci_runs::{
-    after_runner, evidence, installs, parts, program, test_runs, Run, CHECK_SETS,
-};
-use super::ci_walk::{Ci, Held};
+use super::ci_runs::{after_runner, evidence, installs, parts, program, CHECK_SETS};
+use super::ci_walk::{Ci, Held, What};
 use super::detect::{commands, is_ci, matches, Scope};
 use super::files::{kept_path, Files, MAX_READ};
 use super::model::Evidence;
@@ -100,6 +98,14 @@ fn lint_script(word: &str) -> bool {
     !OTHER_LINTERS.contains(&name) && parts.any(|part| part == LINT)
 }
 
+pub(super) fn ignoring<'t>(lines: impl Iterator<Item = &'t str>) -> Gitignore {
+    let mut builder = GitignoreBuilder::new("");
+    for line in lines {
+        builder.add_line(None, line).ok();
+    }
+    builder.build().unwrap_or_else(|_| Gitignore::empty())
+}
+
 pub(super) struct Own<'a> {
     ignores: BTreeMap<&'a str, Gitignore>,
 }
@@ -112,11 +118,8 @@ impl<'a> Own<'a> {
             walked && base(path) == IGNORE_FILE && kept_path(path) && !vendored(path)
         });
         let rules = found.take(MAX_CHECKERS).filter_map(|path| {
-            let mut builder = GitignoreBuilder::new("");
-            for line in files.read(path, MAX_READ)?.lines() {
-                builder.add_line(None, line).ok();
-            }
-            Some((parent(path), builder.build().ok()?))
+            let text = files.read(path, MAX_READ)?;
+            Some((parent(path), ignoring(text.lines())))
         });
         Own {
             ignores: rules.collect(),
@@ -194,11 +197,20 @@ fn by_package(words: &[&str]) -> bool {
     words.any(|word| matches(SCRIPT_RUNNERS, tool(word)))
 }
 
+fn runs_scripts(words: &[&str]) -> bool {
+    let clean = |pair: &[&str]| matches!(pair, ["npm" | "pnpm" | "bun", "ci"]);
+    by_package(words) && !words.windows(2).any(clean)
+}
+
 impl Named {
-    pub fn read(scope: &Scope, files: &dyn Files) -> Named {
-        let mut ci = Ci::read(scope, files);
-        let runs = test_runs(&ci, scope, files);
-        let tests = runs.iter().any(|(held, _)| *held != Held::Unknown);
+    pub fn of<'s>(scope: &'s Scope, files: &dyn Files) -> &'s Named {
+        scope.named.get_or_init(|| Named::read(scope, files))
+    }
+
+    fn read(scope: &Scope, files: &dyn Files) -> Named {
+        let ci = Ci::of(scope, files);
+        let mut hooks = Ci::after(ci);
+        let tests = ci.runs.iter().any(|(held, _)| *held != Held::Unknown);
         let mut all = Vec::new();
         let mut scripts: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for path in scope.entries.iter().map(|(path, _)| *path) {
@@ -212,18 +224,25 @@ impl Named {
             match path {
                 CHECK_SETS => all.extend(set_commands(&text)),
                 _ if package => package_scripts(&text, &mut scripts),
-                _ if matches(TREES, path) => ci.add(path, &text, scope),
+                _ if matches(TREES, path) => hooks.add(path, &text, scope),
                 _ => all.extend(commands(&text).into_iter().map(|(_, line)| line)),
             }
         }
-        let hidden = ci.said.iter().filter(|said| said.text.is_none());
+        let said = || ci.said.iter().chain(&hooks.said);
+        let hidden = said().filter(|said| matches!(said.what, What::Hidden));
         let hidden = hidden.map(|said| &said.at).chain(&ci.outside).next();
         let unseen = hidden.map(|at| at.file.clone());
-        all.extend(ci.said.into_iter().filter_map(|said| said.text));
+        let commands = said().filter_map(|said| match &said.what {
+            What::Command(text) => Some(text),
+            _ => None,
+        });
+        let mut seen = BTreeSet::new();
+        let commands = commands.chain(&ci.given).filter(|text| seen.insert(*text));
+        all.extend(commands.cloned());
         let mut left: BTreeSet<String> = scripts.keys().cloned().collect();
         let mut at = 0;
         while let Some(line) = all.get(at) {
-            let words = parts(line).filter(|words| by_package(words)).flatten();
+            let words = parts(line).filter(|words| runs_scripts(words)).flatten();
             let run = words.filter(|word| left.remove(*word));
             let run = run.filter_map(|name| scripts.get(name)).flatten();
             let run: Vec<String> = run.cloned().collect();
@@ -233,7 +252,7 @@ impl Named {
         Named {
             commands: all,
             scripts,
-            actions: ci.actions,
+            actions: [&ci.actions[..], &hooks.actions].concat(),
             unseen,
             tests,
         }
@@ -291,8 +310,9 @@ impl Named {
             let mut all = texts.flat_map(|text| parts(text));
             all.any(|words| TOOLS.split('|').any(|tool| has(&words, tool)))
         };
-        let by_name = |word: &str| lint_script(word) && !explained(word);
         let of_it = |words: Vec<&str>| {
+            let package = by_package(&words);
+            let by_name = |word: &str| lint_script(word) && !(package && explained(word));
             let after = after_runner(&words);
             if installs(&after) || installs(&words) {
                 return None;
@@ -306,19 +326,15 @@ impl Named {
             });
             (itself || after.iter().any(|word| by_name(word))).then_some(Use::ByName)
         };
-        let uses = || {
-            self.commands
-                .iter()
-                .flat_map(|line| parts(line))
-                .filter_map(of_it)
-        };
-        let named = uses().find(|found| *found == Use::ByName);
+        let all = self.commands.iter().flat_map(|line| parts(line));
+        let uses: Vec<Use> = all.filter_map(of_it).collect();
+        let named = uses.iter().find(|found| **found == Use::ByName);
         let in_action = |action: &String| {
             let mut parts = action.split(|c: char| !c.is_ascii_alphanumeric());
             parts.any(|part| part == linter)
         };
         let action = self.actions.iter().any(in_action).then_some(Use::ByAction);
-        named.or_else(|| uses().next()).or(action)
+        named.or(uses.first()).copied().or(action)
     }
 }
 
@@ -346,7 +362,7 @@ pub fn ratchet(scope: &Scope, files: &dyn Files, run: bool) -> Option<Evidence> 
         };
         parent(path).is_empty() || CHECKER_DIRS.contains(&top) || lists.iter().any(beside)
     };
-    let named = run.then(|| Named::read(scope, files));
+    let named = run.then(|| Named::of(scope, files));
     let checkers = paths().filter(|p| matches(CHECKERS, p) && near(p) && own.holds(p));
     let checkers = likely_first(checkers);
     checkers.into_iter().take(MAX_CHECKERS).find_map(|path| {
@@ -356,24 +372,24 @@ pub fn ratchet(scope: &Scope, files: &dyn Files, run: bool) -> Option<Evidence> 
             *list != path && text.contains(base(list)) && (*shrink || shrinks(&text))
         };
         let run_here = |named: &Named| named.runs(path, alone(path));
-        let found = lists.iter().any(held) && named.as_ref().is_none_or(run_here);
+        let found = lists.iter().any(held) && named.is_none_or(run_here);
         found.then(|| evidence(path, at, line))
     })
 }
 
 pub fn test_limit(scope: &Scope, files: &dyn Files, every: bool) -> Option<Evidence> {
-    let runs = test_runs(&Ci::read(scope, files), scope, files);
+    let runs = &Ci::of(scope, files).runs;
     if every && !runs.iter().all(|(held, _)| *held == Held::Yes) {
         return None;
     }
-    let mut runs = runs.into_iter();
+    let mut runs = runs.iter();
     let some = runs.find(|(held, _)| matches!(held, Held::Yes | Held::Half));
-    some.map(|(_, at)| at)
+    some.map(|(_, at)| at.clone())
 }
 
 pub fn test_limit_elsewhere(scope: &Scope, files: &dyn Files) -> Option<String> {
-    let runs = test_runs(&Ci::read(scope, files), scope, files);
-    let decided = |(held, _): &Run| matches!(held, Held::No | Held::Half);
+    let runs = &Ci::of(scope, files).runs;
+    let decided = |(held, _): &(Held, Evidence)| matches!(held, Held::No | Held::Half);
     let hidden = runs.iter().find(|(held, _)| *held == Held::Unknown);
     let hidden = hidden.filter(|_| !runs.iter().any(decided));
     hidden.map(|(_, at)| at.file.clone())

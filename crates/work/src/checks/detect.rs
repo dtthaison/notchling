@@ -1,9 +1,11 @@
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::ops::Bound;
 
 pub use super::build_files::uncommented;
 use super::build_files::{is_build_file, test_declaration};
 use super::catalogue::{ItemDef, Rule, Src, C_BUILD};
+use super::ci_walk::Ci;
 use super::files::{Files, MAX_READ};
 use super::limits;
 use super::linters;
@@ -18,6 +20,8 @@ pub struct Scope<'a> {
     pub ci: &'a [String],
     pub stack: Option<Stack>,
     pub marker: Option<&'a str>,
+    pub(super) walked: OnceCell<Ci>,
+    pub(super) named: OnceCell<limits::Named>,
 }
 
 pub fn wildcard(pattern: &str, text: &str) -> bool {
@@ -386,6 +390,8 @@ pub fn package_scopes<'a>(
             ci,
             stack: Some(package.stack),
             marker: Some(package.marker.as_str()),
+            walked: OnceCell::new(),
+            named: OnceCell::new(),
         })
         .collect()
 }
@@ -396,5 +402,7 @@ pub fn repo_scope<'a>(paths: &'a [String], ci: &'a [String]) -> Scope<'a> {
         ci,
         stack: None,
         marker: None,
+        walked: OnceCell::new(),
+        named: OnceCell::new(),
     }
 }

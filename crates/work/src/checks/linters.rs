@@ -2,10 +2,13 @@ use super::build_files::uncommented;
 use super::ci_runs::evidence;
 use super::detect::{config_folder, matches, Scope, MAX_READS_PER_RULE};
 use super::files::{Files, MAX_READ};
-use super::limits::{Named, Own, Use, MAX_CHECKERS, PACKAGE};
+use super::limits::{ignoring, Named, Own, Use, MAX_CHECKERS, PACKAGE};
 use super::model::Evidence;
-use super::packages::{base, parent};
-use super::yaml_tree::{parse, Kind, Node};
+use super::packages::base;
+use super::yaml_tree::{parse, Entry, Kind, Node};
+use ignore::gitignore::Gitignore;
+use serde_json::Value;
+use std::collections::BTreeMap;
 
 const CONFIGS: &str = "eslint.config.*|.eslintrc*|.swiftlint.yml|pyproject.toml|.pylintrc";
 const SHARED: &str = "*lint*/*.js|*lint*/*.cjs|*lint*/*.mjs|*lint*/*.ts|*lint*/*.json|*eslint*.js|*eslint*.cjs|*eslint*.mjs|*eslint*.json";
@@ -14,6 +17,10 @@ const ESLINT_LIST: &str = "eslint-suppressions.json";
 const ESLINT_MAX: usize = 300;
 const MAX_LINES: &str = "max-lines";
 const FILE_LENGTH: &str = "file_length";
+const FILES: &str = "files";
+const IGNORES: &str = "ignores";
+const LEFT_OUT: &[&str] = &[IGNORES, "ignorePatterns", "globalIgnores"];
+const MAX_LEFT_OUT: usize = 200;
 const SOURCES: &str = "*.rs|*.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py|*.go|*.dart|*.swift|*.c|*.cc|*.cpp|*.h|*.hpp|*.kt|*.java|*.rb|*.php";
 
 type Rule = (usize, Option<usize>, bool);
@@ -41,8 +48,9 @@ fn eslint_rule(line: usize, value: &Node) -> Option<Rule> {
     Some((line, most, skips))
 }
 
-fn eslint_code(code: &str) -> Option<Rule> {
-    code.match_indices(MAX_LINES).find_map(|(at, _)| {
+fn eslint_values(code: &str) -> impl Iterator<Item = (usize, Option<Rule>)> + '_ {
+    let all = code.match_indices(MAX_LINES).take(MAX_LEFT_OUT);
+    all.filter_map(|(at, _)| {
         let value = code[at + MAX_LINES.len()..].trim_start_matches(['"', '\'']);
         let value = value.trim_start().strip_prefix(':')?.trim_start();
         let end = match value.starts_with('[') {
@@ -51,11 +59,70 @@ fn eslint_code(code: &str) -> Option<Rule> {
         };
         let line = code[..at].matches('\n').count();
         let value = value[..end.unwrap_or(value.len())].replace(':', ": ");
-        match parse(&value) {
+        let rule = match parse(&value) {
             Some(docs) => eslint_rule(line, docs.first()?),
             None => Some((line, None, false)),
-        }
+        };
+        Some((at, rule))
     })
+}
+
+fn list(code: &str) -> Option<(impl Iterator<Item = &str>, &str)> {
+    let code = code.trim_start_matches(|c: char| c.is_whitespace() || "\"':(".contains(c));
+    let (inside, rest) = code.strip_prefix('[')?.split_once(']')?;
+    Some((inside.split(['"', '\'', '`']).skip(1).step_by(2), rest))
+}
+
+fn eslint_left_out(code: &str, flat: bool) -> Vec<&str> {
+    let mut all = Vec::new();
+    let blank = |c: char| c.is_whitespace() || "\"',".contains(c);
+    for word in LEFT_OUT {
+        for (at, _) in code.match_indices(word).take(MAX_LEFT_OUT) {
+            let opens = code[..at].trim_end_matches(blank).ends_with('{');
+            let alone = |rest: &str| opens && rest.trim_start_matches(blank).starts_with('}');
+            let found = list(&code[at + word.len()..]);
+            let found = found.filter(|(_, rest)| *word != IGNORES || alone(rest));
+            all.extend(found.into_iter().flat_map(|(paths, _)| paths));
+        }
+    }
+    let values = eslint_values(code).skip_while(|(_, rule)| flat && rule.is_none());
+    for (at, _) in values.filter(|(_, rule)| rule.is_none()) {
+        let Some(files) = code[..at].rfind(FILES) else {
+            continue;
+        };
+        let mut deep = 0;
+        let same_object = code[files..at].chars().all(|c| {
+            deep += i32::from(c == '{') - i32::from(c == '}');
+            deep >= 0
+        });
+        let found = list(&code[files + FILES.len()..]).filter(|_| same_object);
+        all.extend(found.into_iter().flat_map(|(paths, _)| paths));
+    }
+    all
+}
+
+fn left_out(path: &str, text: &str) -> Gitignore {
+    let (docs, code);
+    let any_depth = base(path).starts_with(".eslintrc");
+    let all: Vec<&str> = match linter_of(path) {
+        "swiftlint" => {
+            docs = parse(text).unwrap_or_default();
+            let excluded = docs.iter().filter_map(|config| config.get("excluded"));
+            excluded.flat_map(Node::texts).collect()
+        }
+        "eslint" if !is_yaml(path) => {
+            code = code_of(text, "eslint");
+            eslint_left_out(&code, !any_depth)
+        }
+        _ => Vec::new(),
+    };
+    let from_here = |path: &&str| match (any_depth, path.strip_prefix('!')) {
+        (true, _) => path.to_string(),
+        (_, Some(path)) => format!("!/{}", path.trim_start_matches("./")),
+        (_, None) => format!("/{}", path.trim_start_matches("./")),
+    };
+    let named: Vec<String> = all.iter().take(MAX_LEFT_OUT).map(from_here).collect();
+    ignoring(named.iter().map(String::as_str))
 }
 
 fn swiftlint_rule(config: &Node) -> Option<Rule> {
@@ -85,15 +152,17 @@ fn pylint_rule(code: &str) -> Option<Rule> {
 
 fn rule_of(path: &str, text: &str) -> Option<Rule> {
     let linter = linter_of(path);
-    let yaml = path.ends_with(".yml") || path.ends_with(".yaml");
+    let yaml = is_yaml(path);
     if yaml || base(path) == ".eslintrc" {
         let docs = parse(text);
         let config = docs.iter().flatten().next();
         let found = config.and_then(|config| match linter {
             "swiftlint" => swiftlint_rule(config),
             _ => {
-                let rule = config.find(MAX_LINES)?;
-                eslint_rule(rule.line, &rule.value)
+                let of = |rule: &Entry| eslint_rule(rule.line, &rule.value);
+                let rules = config.get("rules");
+                let top = rules.and_then(|rules| rules.find(MAX_LINES, &of));
+                top.or_else(|| config.find(MAX_LINES, &of))
             }
         });
         if docs.is_none() && yaml {
@@ -104,12 +173,38 @@ fn rule_of(path: &str, text: &str) -> Option<Rule> {
             return found;
         }
     }
+    let code = code_of(text, linter);
+    match linter {
+        "eslint" => eslint_values(&code).find_map(|(_, rule)| rule),
+        _ => pylint_rule(&code),
+    }
+}
+
+fn code_of(text: &str, linter: &str) -> String {
     let marker = if linter == "eslint" { "//" } else { "#" };
     let code: Vec<&str> = text.lines().map(|l| uncommented(l, marker)).collect();
-    match linter {
-        "eslint" => eslint_code(&code.join("\n")),
-        _ => pylint_rule(&code.join("\n")),
-    }
+    code.join("\n")
+}
+
+fn is_yaml(path: &str) -> bool {
+    path.ends_with(".yml") || path.ends_with(".yaml")
+}
+
+fn is_flat(path: &str) -> bool {
+    matches("eslint.config.*", path)
+}
+
+fn under(path: &str, folder: &str) -> bool {
+    let rest = path.strip_prefix(folder);
+    folder.is_empty() || rest.is_some_and(|rest| rest.starts_with('/'))
+}
+
+fn package_name(folder: &str, files: &dyn Files) -> Option<String> {
+    let path = format!("{folder}/{PACKAGE}");
+    let text = files.read(path.trim_start_matches('/'), MAX_READ)?;
+    let package: Value = serde_json::from_str(&text).ok()?;
+    let name = package["name"].as_str().filter(|name| !name.is_empty());
+    name.map(str::to_string)
 }
 
 fn linter_of(path: &str) -> &'static str {
@@ -128,6 +223,8 @@ struct Limit<'a> {
     at: Evidence,
     used: Use,
     wide: bool,
+    package: Option<String>,
+    left_out: Gitignore,
 }
 
 impl<'a> Limit<'a> {
@@ -141,6 +238,8 @@ impl<'a> Limit<'a> {
             at: evidence(path, line, text.lines().nth(line).unwrap_or("")),
             used: Use::ByName,
             wide: false,
+            package: None,
+            left_out: left_out(path, text),
         })
     }
 
@@ -154,13 +253,32 @@ impl<'a> Limit<'a> {
     }
 
     fn covers(&self, source: &str) -> bool {
-        let rest = source.strip_prefix(self.folder);
-        let under = self.folder.is_empty() || rest.is_some_and(|rest| rest.starts_with('/'));
-        under && matches(CONFIGS, self.path)
+        under(source, self.folder) && matches(CONFIGS, self.path)
+    }
+
+    fn leaves_out(&self, source: &str) -> bool {
+        let rest = source[self.folder.len()..].trim_start_matches('/');
+        let found = self.left_out.matched_path_or_any_parents(rest, false);
+        found.is_ignore()
+    }
+
+    fn given_to(&self, text: &str) -> bool {
+        let by_name = |name: &String| {
+            let short = name.replace("eslint-config-", "");
+            let short = short.replace("/eslint-config", "");
+            let mut words = text.split(|c: char| c.is_whitespace() || "\"'`[],".contains(c));
+            words.any(|word| word == name || word == short || under(word, name))
+        };
+        text.contains(base(self.folder)) || self.package.as_ref().is_some_and(by_name)
     }
 }
 
-fn held(source: &str, limits: &[Limit], files: &dyn Files) -> Option<(bool, Option<String>)> {
+fn held(
+    source: &str,
+    limits: &[Limit],
+    loose: &[&str],
+    files: &dyn Files,
+) -> Option<(isize, Option<String>)> {
     let near = |mine: bool| -> Vec<&Limit> {
         let of_it = |limit: &&Limit| limit.reads(source) == mine && limit.covers(source);
         let folder = limits.iter().filter(of_it).map(|l| l.folder.len()).max();
@@ -179,6 +297,15 @@ fn held(source: &str, limits: &[Limit], files: &dyn Files) -> Option<(bool, Opti
     ]
     .into_iter()
     .find(|(.., by)| !by.is_empty())?;
+    if mine && sure && by.iter().all(|limit| limit.leaves_out(source)) {
+        return Some((0, None));
+    }
+    let nearer = |config: &&&str| {
+        let folder = config_folder(config);
+        let far = |limit: &&Limit| is_flat(limit.path) && limit.folder.len() < folder.len();
+        under(source, folder) && !matches(CONFIGS, source) && by.iter().all(far)
+    };
+    let nearer = loose.iter().filter(|_| mine && sure).find(nearer);
     let lines = files.lines(source);
     let over = |limit: &&Limit| matches!((lines, limit.most), (Some(n), Some(most)) if n > most);
     let broken = |limit: &&Limit| over(limit) && !(mine && limit.skips);
@@ -191,7 +318,9 @@ fn held(source: &str, limits: &[Limit], files: &dyn Files) -> Option<(bool, Opti
         Some(limit) if mine => Some(limit.path),
         _ => (uncounted || by.iter().any(over)).then_some(source),
     };
-    Some((mine, unsure.map(str::to_string)))
+    let unsure = unsure.or(nearer.copied());
+    let side = if mine { -1 } else { 1 };
+    Some((side, unsure.map(str::to_string)))
 }
 
 fn enforced(scope: &Scope, files: &dyn Files) -> Option<Result<Evidence, String>> {
@@ -210,14 +339,17 @@ fn enforced(scope: &Scope, files: &dyn Files) -> Option<Result<Evidence, String>
     if limits.is_empty() {
         return None;
     }
-    let named = Named::read(scope, files);
+    let named = Named::of(scope, files);
+    let mut uses = BTreeMap::new();
     limits.retain_mut(|limit| {
-        let used = named.lints(linter_of(limit.path));
+        let linter = linter_of(limit.path);
+        let used = *uses.entry(linter).or_insert_with(|| named.lints(linter));
         limit.used = used.unwrap_or(Use::ByName);
+        limit.package = package_name(limit.folder, files);
         used.is_some()
     });
     let Some(first) = limits.first().map(|limit| limit.at.clone()) else {
-        return named.unseen.map(Err);
+        return named.unseen.clone().map(Err);
     };
     let listed = |path: &str| {
         let list = files.read(path, MAX_READ);
@@ -235,33 +367,40 @@ fn enforced(scope: &Scope, files: &dyn Files) -> Option<Result<Evidence, String>
     let free: Vec<&str> = sources.iter().filter(free).copied().collect();
     for limit in &mut limits {
         let code = |path: &&str| limit.reads(path) && limit.covers(path);
-        let of_package = |path: &str| base(path) == PACKAGE && parent(path) == limit.folder;
         let takes_it = |(path, text): &(&str, String)| {
             let same = *path != limit.path && linter_of(path) == linter_of(limit.path);
-            same && text.contains(base(limit.folder))
+            same && limit.given_to(text)
         };
         let may_reach = || {
             limit.used != Use::Spelled
-                || paths().any(of_package)
                 || !sources.iter().any(|p| code(p) && !matches(ONLY_CONFIG, p))
                 || configs.iter().any(takes_it)
         };
         limit.wide =
             named.names(limit.path) || (free.iter().any(|path| limit.reads(path)) && may_reach());
     }
+    let loose = |(path, text): &&(&str, String)| {
+        let has = |l: &Limit| l.path == *path || (!l.folder.is_empty() && l.given_to(text));
+        is_flat(path) && !text.contains("../") && !limits.iter().any(has)
+    };
+    let loose: Vec<&str> = configs
+        .iter()
+        .filter(loose)
+        .map(|(path, _)| *path)
+        .collect();
     let by_action = limits.iter().find(|limit| limit.used == Use::ByAction);
     let mut unsure = by_action.map(|limit| limit.at.file.clone());
-    let mut strays = 0_isize;
+    let (mut strays, mut left_out) = (0, false);
     for path in &sources {
-        let (mine, open) = held(path, &limits, files)?;
+        let (side, open) = held(path, &limits, &loose, files)?;
         unsure = unsure.or(open);
-        strays += match matches(CONFIGS, path) {
-            true => 0,
-            false if mine => -1,
-            false => 1,
-        };
+        if !matches(CONFIGS, path) {
+            strays += side;
+            left_out |= side == 0;
+        }
     }
-    let unsure = unsure.or((strays > 0).then(|| first.file.clone()));
+    let most = strays + isize::from(left_out) > 0;
+    let unsure = unsure.or(most.then(|| first.file.clone()));
     Some(unsure.map_or(Ok(first), Err))
 }
 
