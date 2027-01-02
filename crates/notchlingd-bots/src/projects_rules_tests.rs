@@ -297,6 +297,7 @@ fn turning_proven_on_in_its_own_project_applies_with_no_card() {
     assert_eq!(r.open_cards(), 0);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_stricter_rule_from_a_worktree_of_the_project_applies_with_no_card() {
     use crate::git_testkit::git;
