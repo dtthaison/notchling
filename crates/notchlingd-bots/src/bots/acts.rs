@@ -582,16 +582,17 @@ impl BotsOps {
         level: Level,
     ) -> Result<usize, ApiError> {
         let mut count = 0;
+        let mut failed = None;
         for (bot, _) in bots {
-            count += self
-                .store
-                .set_level(Some(bot), project, level)
-                .map_err(store_error)?;
+            match self.store.set_level(Some(bot), project, level) {
+                Ok(saved) => count += saved,
+                Err(e) => failed = failed.or(Some(e)),
+            }
         }
         if let Some(stopper) = self.stopper.get() {
             stopper.stop_lowered(project);
         }
-        Ok(count)
+        failed.map_or(Ok(count), |e| Err(store_error(e)))
     }
 
     pub(crate) fn projects_set(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {

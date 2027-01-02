@@ -173,19 +173,15 @@ fn a_plan_that_can_not_be_read_says_which_part() {
 }
 
 #[test]
-fn a_session_that_ends_without_a_plan_says_so() {
-    let r = rig(
-        "silent-session",
-        Setup {
-            script: vec![Step::Silent],
-            ..setup()
-        },
-    );
-    seed(&r, "w-1", State::Queued);
-    let trees = Arc::new(FakeWorktrees(r._dir.0.join("data")));
-    let recipe = recipe_over(&r, trees);
-    let note = plan_once(&r, recipe).unwrap();
-    assert!(["no_report", "out_of_time"].contains(&&*note), "{note}");
+fn a_session_without_a_plan_says_whether_it_ended_or_ran_out_of_time() {
+    for (step, says) in [(Step::Silent, "no_report"), (Step::Hang, "out_of_time")] {
+        let script = vec![step];
+        let r = rig(says, Setup { script, ..setup() });
+        seed(&r, "w-1", State::Queued);
+        let trees = Arc::new(FakeWorktrees(r._dir.0.join("data")));
+        let recipe = recipe_over(&r, trees);
+        assert_eq!(plan_once(&r, recipe).as_deref(), Some(says));
+    }
 }
 
 #[path = "plan_size_tests.rs"]

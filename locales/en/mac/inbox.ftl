@@ -385,7 +385,7 @@ inbox-bots-grant-detail = { $bot } in { $project } stops working when it ends. I
 # Title of an Inbox notice: the saved level of one maintainer bot is a word Notchling doesn't know. $project is the project.
 inbox-bots-level-title = A bot in { $project } has an unknown level
 # The line under that title. $bot is the bot. "notchling bot level" is a command.
-inbox-bots-level-detail = The saved level of { $bot } is not one Notchling knows, so this bot stays off. The other bots go on. Set its level again in Bots, or with notchling bot level.
+inbox-bots-level-detail = The saved level of { $bot } is not one Notchling knows, so this bot stays off. The other bots go on. Set its level again with notchling bot level.
 # Title of an Inbox notice: work of a maintainer bot has waited for an hour or more.
 inbox-bots-wait-title = Bot work is waiting
 # The line under that title. $why is a sentence that says what it waits for; $item is the id of the work; $project is the project; $since is a time; $next is one of the two sentences below. "notchling work show" is a command.

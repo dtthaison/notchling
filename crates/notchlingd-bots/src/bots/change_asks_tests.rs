@@ -1,6 +1,7 @@
-use crate::bots_ops::tests::{reason, rig, run_apply, Rig};
+use crate::bots_ops::tests::{reason, rig, rig_over, run_apply, Rig};
 use crate::bots_ports::ProjectStop;
 use crate::consent_testkit::{agent_caller, item_for};
+use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
 use notchling_engine::consent::BOT_CHANGE;
 use notchling_local_api::{ops, ErrorCode};
@@ -25,7 +26,10 @@ fn working_in(r: &Rig, project: &str) {
 }
 
 fn own(tag: &str) -> Rig {
-    let r = rig(tag, true);
+    owned(rig(tag, true))
+}
+
+fn owned(r: Rig) -> Rig {
     r.install("maintainer", "p");
     r.install("maintainer", "q");
     mapped(&r, "p");
@@ -102,9 +106,9 @@ impl ProjectStop for Stops {
     fn stop_lowered(&self, project: &str) -> usize {
         let store = self.store.get().unwrap();
         let found = store.list_instances(Some(project), None).unwrap();
-        let builder = found.iter().find(|i| i.bot == "builder").unwrap();
+        let last = found.last().unwrap();
         let mut told = self.told.lock().unwrap();
-        told.push((project.to_string(), builder.level));
+        told.push((project.to_string(), last.level));
         0
     }
 }
@@ -125,6 +129,47 @@ fn every_way_to_lower_a_level_stops_the_work_at_once_and_after_it_is_saved() {
         *stops.told.lock().unwrap(),
         seen.map(|level| ("p".to_string(), level))
     );
+}
+
+#[test]
+fn a_level_that_cannot_be_saved_keeps_no_other_bot_at_work() {
+    for (op, by_agent) in [(ops::BOTS_LEVEL_SET, true), (ops::PROJECTS_SET, false)] {
+        let dir = TempDir::new("level-unsaved");
+        let store = BotStore::open(&dir.path("db")).unwrap();
+        let r = owned(rig_over("level-unsaved", true, store));
+        r.store.set_level(None, "p", Level::Active).unwrap();
+        let levels = || -> Vec<(String, Level)> {
+            let found = r.store.list_instances(Some("p"), None).unwrap();
+            found.into_iter().map(|i| (i.bot, i.level)).collect()
+        };
+        let mut wanted = levels();
+        assert!(wanted.len() > 2, "{wanted:?}");
+        let file = dir.path("db").join(notchling_engine::store::DB_NAME);
+        let fails = format!(
+            "CREATE TRIGGER no_room BEFORE UPDATE OF level ON bot_instances
+             WHEN NEW.bot = '{}' BEGIN SELECT RAISE(FAIL, 'no room'); END;",
+            wanted[1].0
+        );
+        let db = rusqlite::Connection::open(file).unwrap();
+        db.execute_batch(&fails).unwrap();
+        let stops = Arc::new(Stops::default());
+        let _ = stops.store.set(r.store.clone());
+        r.ops.bind_stopper(stops.clone());
+
+        let lower = json!({"project": "p", "level": "watch"});
+        let asked = if by_agent {
+            r.agent(op, lower)
+        } else {
+            r.app(op, lower)
+        };
+        assert_eq!(asked.unwrap_err().code, ErrorCode::Internal, "{op}");
+        for (n, (_, level)) in wanted.iter_mut().enumerate() {
+            *level = if n == 1 { Level::Active } else { Level::Watch };
+        }
+        assert_eq!(levels(), wanted, "{op}");
+        let told = stops.told.lock().unwrap().clone();
+        assert_eq!(told, [("p".to_string(), Level::Watch)], "{op}");
+    }
 }
 
 #[test]

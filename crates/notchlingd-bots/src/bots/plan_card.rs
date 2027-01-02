@@ -39,8 +39,8 @@ pub fn card_key(item: &str, spec: &Value) -> String {
     format!("plan:{item}:{}", &hash[..KEY_HASH_CHARS])
 }
 
-fn is_split(row: &Consent) -> bool {
-    row.change["split"].as_array().map_or(0, Vec::len) >= 2
+pub(crate) fn is_split(plan: &Value) -> bool {
+    plan["split"].as_array().map_or(0, Vec::len) >= 2
 }
 
 fn pick(spec: &Value, key: &str, empty: Value) -> Value {
@@ -184,7 +184,9 @@ impl PlanApply {
             number,
         };
         match queued.check(self.github.as_ref(), Some(sha)) {
-            Ok(Preflight::Ready(_)) if !is_split(row) && row.change["size"] != BUILT_SIZE => {
+            Ok(Preflight::Ready(_))
+                if !is_split(&row.change) && row.change["size"] != BUILT_SIZE =>
+            {
                 self.refuse(row, ItemEvent::Refused, TOO_BIG);
                 Err((TOO_BIG.to_string(), Blocked::TooBig(number)))
             }
@@ -385,7 +387,7 @@ impl Handler for PlanApply {
         Self::fits(&item, row)?;
         let now = (self.now)();
         let actor = Self::actor(row, by.map_or("app", |a| a.name()), device);
-        let parts = is_split(row);
+        let parts = is_split(&row.change);
         let (event, made) = if parts {
             (
                 ItemEvent::SplitApproved,

@@ -1809,7 +1809,7 @@ pub(super) const MODULE: Module = Module {
         ("inbox-bots-grant-today-title", Body::Plain("The permission of a maintainer bot ends today")),
         ("inbox-bots-grant-detail", Body::Parts(&[Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(" stops working when it ends. Install the bot again to renew it.")])),
         ("inbox-bots-level-title", Body::Parts(&[Part::Lit("A bot in "), Part::Str(0), Part::Lit(" has an unknown level")])),
-        ("inbox-bots-level-detail", Body::Parts(&[Part::Lit("The saved level of "), Part::Str(0), Part::Lit(" is not one Notchling knows, so this bot stays off. The other bots go on. Set its level again in Bots, or with notchling bot level.")])),
+        ("inbox-bots-level-detail", Body::Parts(&[Part::Lit("The saved level of "), Part::Str(0), Part::Lit(" is not one Notchling knows, so this bot stays off. The other bots go on. Set its level again with notchling bot level.")])),
         ("inbox-bots-wait-title", Body::Plain("Bot work is waiting")),
         ("inbox-bots-wait-detail", Body::Parts(&[Part::Str(0), Part::Lit(" "), Part::Str(1), Part::Lit(" in "), Part::Str(2), Part::Lit(" has waited since "), Part::Str(3), Part::Lit(". "), Part::Str(4), Part::Lit(" To see it: notchling work show "), Part::Str(1), Part::Lit(".")])),
         ("inbox-bots-wait-next", Body::Plain("It goes on by itself when that changes.")),

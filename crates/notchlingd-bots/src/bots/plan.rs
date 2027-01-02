@@ -1,5 +1,6 @@
 use crate::bots_build::BUILT_SIZE;
 use crate::bots_build_outside::{unread, PULL_CLOSED, STORE_UNREAD};
+use crate::bots_plan_card::is_split;
 use crate::bots_plan_card_port::{NoPlanCards, PlanCardInput, PlanCards};
 use crate::bots_plan_notices::{Blocked, NoPlanNotices, PlanNotices};
 use crate::bots_plan_session::{begin, FenceDir, Opened, PlanError, PlanSession, PlanStart};
@@ -690,7 +691,7 @@ impl PlanRecipe {
                 Trust::Outside,
             );
         }
-        if plan.spec.split.is_empty() && size != BUILT_SIZE {
+        if !is_split(&json) && size != BUILT_SIZE {
             let run = Some(ctx.run.id.as_str());
             let by = by.detail(TOO_BIG);
             return match ctx

@@ -19,8 +19,12 @@ pub struct Rig {
 }
 
 pub fn rig(tag: &str, on: bool) -> Rig {
+    rig_over(tag, on, BotStore::in_memory_for_tests())
+}
+
+pub fn rig_over(tag: &str, on: bool, store: BotStore) -> Rig {
     let c = cards(tag);
-    let store = Arc::new(BotStore::in_memory_for_tests());
+    let store = Arc::new(store);
     let switch = SwitchFlag::in_memory(crate::switches::BOTS, crate::switches::BOTS_OFF, on);
     let clock = Arc::new(AtomicI64::new(1_000_000));
     let seen = clock.clone();

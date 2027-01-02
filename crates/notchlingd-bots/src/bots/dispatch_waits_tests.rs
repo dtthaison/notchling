@@ -8,11 +8,13 @@ use crate::bots_real::{InboxNotices, LEVEL_PREFIX, WAIT_PREFIX};
 use crate::bots_recipe::{FakeRecipe, RecipeOutcome, Recipes, Script};
 use crate::consent_testkit::app_caller;
 use crate::inbox_ops::InboxOps;
+use crate::late_emit::Events;
 use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
 use crate::switches::Switches;
 use notchling_engine::inbox::{ActionId, Item, State as Shown};
 use notchling_engine::limits::text::{clock, Zone};
+use notchling_events::{FieldValue, MemorySink, Salt};
 use notchling_local_api::ops;
 use notchling_work::bots::templates;
 use notchling_work::bots::{
@@ -60,6 +62,7 @@ struct Rig {
     cards: Arc<Open>,
     switches: Arc<Switches>,
     inbox: Arc<InboxOps>,
+    logged: Arc<MemorySink>,
     dispatcher: Arc<Dispatcher>,
 }
 
@@ -87,6 +90,7 @@ fn rig(scripts: Vec<Script>) -> Rig {
     let cards = Arc::new(Open::default());
     let switches = Arc::new(Switches::off());
     switches.bots.set(true);
+    let logged = Arc::new(MemorySink::new());
     let recipe = FakeRecipe::new(templates::PLAN_RECIPE, scripts);
     let dispatcher = Dispatcher::new(Parts {
         store: store.clone(),
@@ -98,7 +102,7 @@ fn rig(scripts: Vec<Script>) -> Rig {
         plans: Arc::new(NoPlanCards),
         jitter: Arc::new(FixedJitter(JITTER_LOW_MS)),
         switches: switches.clone(),
-        events: None,
+        events: Some(Events::fixed(logged.clone(), Salt([3; 32]))),
     });
     dispatcher.listen();
     let r = Rig {
@@ -109,6 +113,7 @@ fn rig(scripts: Vec<Script>) -> Rig {
         cards,
         switches,
         inbox,
+        logged,
         dispatcher,
     };
     r.planner("p");
@@ -116,6 +121,11 @@ fn rig(scripts: Vec<Script>) -> Rig {
 }
 
 impl Rig {
+    fn db(&self) -> rusqlite::Connection {
+        let file = self.dir.path("db").join(notchling_engine::store::DB_NAME);
+        rusqlite::Connection::open(file).unwrap()
+    }
+
     fn planner(&self, project: &str) {
         self.store
             .upsert_instance(&Instance {
@@ -365,9 +375,7 @@ fn a_bot_with_an_unknown_level_stays_off_and_is_reported_while_the_others_run() 
     r.planner("q");
     r.accept("w-1", "p");
     r.accept("w-2", "q");
-    let file = r.dir.path("db").join(notchling_engine::store::DB_NAME);
-    let db = rusqlite::Connection::open(file);
-    db.unwrap()
+    r.db()
         .execute(
             "UPDATE bot_instances SET level = '' WHERE project = 'p'",
             [],
@@ -383,6 +391,8 @@ fn a_bot_with_an_unknown_level_stays_off_and_is_reported_while_the_others_run() 
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].title.contains("in p "), "{}", told[0].title);
     assert!(told[0].detail.contains("planner"), "{}", told[0].detail);
+    let fix = "Set its level again with notchling bot level.";
+    assert!(told[0].detail.ends_with(fix), "{}", told[0].detail);
     r.after(MINUTE);
     assert_eq!(levels(), told);
     r.store
@@ -390,4 +400,36 @@ fn a_bot_with_an_unknown_level_stays_off_and_is_reported_while_the_others_run() 
         .unwrap();
     r.after(MINUTE);
     assert!(levels().is_empty());
+}
+
+#[test]
+fn first_triggers_that_cannot_be_saved_are_logged_and_given_the_next_time() {
+    let r = rig(Vec::new());
+    let chosen = ["builder".to_string()];
+    let template = templates::find("maintainer").unwrap();
+    for (builder, _) in template.instances("p", "personal", &chosen) {
+        r.store.upsert_instance(&builder).unwrap();
+    }
+    let given = || r.store.list_triggers("builder", "p").unwrap().len();
+    let failed = || {
+        let events = r.logged.events();
+        let is = |field: Option<&FieldValue>, name: &str| matches!(field, Some(FieldValue::Name(n)) if *n == name);
+        let steps = events
+            .iter()
+            .filter(|e| is(e.fields.get("step"), "failed") && is(e.fields.get("why"), "store"));
+        steps.count()
+    };
+    r.db()
+        .execute_batch(
+            "CREATE TRIGGER no_room BEFORE INSERT ON bot_triggers
+             BEGIN SELECT RAISE(FAIL, 'no room'); END;",
+        )
+        .unwrap();
+    r.dispatcher.reconcile();
+    assert_eq!((given(), failed()), (0, 1));
+
+    r.db().execute_batch("DROP TRIGGER no_room").unwrap();
+    r.dispatcher.reconcile();
+    assert_eq!(given(), templates::builder().triggers("p", 0).len());
+    assert_eq!(failed(), 1);
 }

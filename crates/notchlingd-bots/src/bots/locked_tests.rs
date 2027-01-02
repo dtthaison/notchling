@@ -142,7 +142,9 @@ fn the_reads_say_which_installed_bot_cannot_run() {
 fn the_templates_say_which_bots_cannot_run() {
     let r = rig("locked-templates", true);
     let out = r.agent(ops::BOTS_TEMPLATES, json!({})).unwrap();
-    for (row, template) in out["templates"].as_array().unwrap().iter().zip(TEMPLATES) {
+    let rows = out["templates"].as_array().unwrap();
+    assert_eq!(rows.len(), TEMPLATES.len());
+    for (row, template) in rows.iter().zip(TEMPLATES) {
         let locked: Vec<&str> = template
             .bots
             .iter()

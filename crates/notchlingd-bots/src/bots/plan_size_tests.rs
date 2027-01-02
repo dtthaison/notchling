@@ -119,7 +119,8 @@ fn a_queue_that_may_not_read_the_issues_tells_it_once_a_day_in_the_inbox() {
         assert_eq!(look(&Error::Unavailable("the network")), 0, "{name}");
         assert_eq!(look(&error), 1, "{name}");
         let first = open_notices(&inbox).remove(0);
-        assert!(first.title.contains('p'), "{}", first.title);
+        let names_it = first.title.split(' ').any(|word| word == "p");
+        assert!(names_it, "{}", first.title);
         assert!(first.detail.contains(says), "{name}: {}", first.detail);
         r.clock.advance(5 * 60_000);
         assert_eq!(look(&error), 1, "{name}");

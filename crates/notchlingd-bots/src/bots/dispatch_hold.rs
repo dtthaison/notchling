@@ -512,7 +512,9 @@ impl Dispatcher {
 
     pub fn reconcile(&self) {
         let now = self.parts.clock.now_ms();
-        let _ = self.parts.store.give_first_triggers(now);
+        if self.parts.store.give_first_triggers(now).is_err() {
+            self.log(BotStep::Failed, Some(Why::Store), 1, None);
+        }
         let mut interrupted = 0u64;
         let stop = self.session_stop.get();
         let mut sessions = Vec::new();

@@ -32,8 +32,12 @@ fn builder_in(r: &Rig) {
 
 fn allowed(r: &Rig, spec: Value, ends: &str) -> Vec<Blocked> {
     let card = open(r, spec);
-    r.consent.decide(&card, true, None, "mac", None).unwrap();
-    settled(r, &card, ends);
+    answered(r, &card, ends)
+}
+
+fn answered(r: &Rig, card: &str, ends: &str) -> Vec<Blocked> {
+    r.consent.decide(card, true, None, "mac", None).unwrap();
+    settled(r, card, ends);
     until("the user is told", || !r.notices.told().is_empty());
     r.notices.told().into_iter().map(|(_, why)| why).collect()
 }
@@ -173,9 +177,7 @@ fn allow_of_a_closed_item_says_that_nothing_starts() {
     r.store
         .apply_by(ITEM, ItemEvent::Closed, 2, None, &by)
         .unwrap();
-    r.consent.decide(&card, true, None, "mac", None).unwrap();
-    settled(&r, &card, "withdrawn");
-    let told: Vec<Blocked> = r.notices.told().into_iter().map(|(_, why)| why).collect();
+    let told = answered(&r, &card, "withdrawn");
     assert_eq!(told, [Blocked::Allowed(Next::Gone(5))]);
 }
 
