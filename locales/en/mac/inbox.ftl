@@ -7,8 +7,22 @@ inbox-question-by-main = main session
 inbox-worker-switch-gone = That machine is no longer in the cluster.
 # Title of a request from another machine in the cluster to turn on one of its switches. $switch is what it asks, such as "Turn on Act on Sessions"; $machine is the start of that machine's id.
 inbox-worker-switch-title = { $switch } on machine { $machine }
-# Added to the card "Messages Not Sent" when Send was pressed on it and messages stayed because their session is stopped. Resume and Send is the button on the message in Chat (chat-outbox-resume-send).
-inbox-outbox-still-stopped = The session is stopped. Use Resume and Send in Chat.
+# The first sentence on the card "Messages Not Sent" when it comes back because the session was stopped after the card appeared, so the press woke nothing. Resume and Send is the button on this card (chat-outbox-resume-send).
+inbox-outbox-stopped-since = The session was stopped after this card appeared. Press Resume and Send to wake it.
+# The first sentence on the card "Messages Not Sent" when the session could not be started again. $why is what Claude Code said, on one line and cut when long.
+inbox-outbox-wake = Couldn't wake the session: { $why }.
+# The first sentence on the card "Messages Not Sent" when the session could not be started again and gave no reason.
+inbox-outbox-not-woken = Couldn't wake the session. Open Chat to see why.
+# The first sentence on the card "Messages Not Sent" when the session's folder is not trusted. Trust Folder is the button on the message in Chat (chat-outbox-trust-folder).
+inbox-outbox-untrusted = The session's folder isn't trusted. Use Trust Folder in Chat.
+# The first sentence on the card "Messages Not Sent" when the session's login expired. The messages are sent once the person signs in.
+inbox-outbox-signed-out = The session is signed out. Sign in and the messages go by themselves.
+# The first sentence on the card "Messages Not Sent" when the session's terminal input box holds other text.
+inbox-outbox-box = The session's input box has other text. Open Chat to see it.
+# The first sentence on the card "Messages Not Sent" when a message could not be confirmed and may have arrived.
+inbox-outbox-unsure = A message may already be in the session. Check Chat before sending it again.
+# The first sentence on the card "Messages Not Sent" when the session no longer exists.
+inbox-outbox-gone = The session wasn't found.
 
 ## Notchling Agent's card for one tool call
 

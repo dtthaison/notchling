@@ -208,7 +208,9 @@ impl Shared {
         let Some(row) = self.row(pick) else {
             return;
         };
-        let sent = self.at(&row.session, || self.daemon().r.ops.resend_row(&row.id));
+        let sent = self.at(&row.session, || {
+            self.daemon().r.ops.resend_row(&row.id, None)
+        });
         if sent.is_ok() {
             let mut book = self.book.lock().unwrap();
             book.sent_again(&words_in(&row.text), row.state);

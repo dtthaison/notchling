@@ -39,10 +39,50 @@ pub mod words {
             crate::format(Text(0xb9d16c0c), &[Arg::Str(switch), Arg::Str(machine)])
         }
 
-        pub const OUTBOX_STILL_STOPPED: Text = Text(0x207f7050);
+        pub const OUTBOX_STOPPED_SINCE: Text = Text(0x336c07f8);
 
-        pub fn outbox_still_stopped() -> &'static str {
-            OUTBOX_STILL_STOPPED.get()
+        pub fn outbox_stopped_since() -> &'static str {
+            OUTBOX_STOPPED_SINCE.get()
+        }
+
+        pub fn outbox_wake(why: &str) -> String {
+            crate::format(Text(0xf34db2fa), &[Arg::Str(why)])
+        }
+
+        pub const OUTBOX_NOT_WOKEN: Text = Text(0x452f791a);
+
+        pub fn outbox_not_woken() -> &'static str {
+            OUTBOX_NOT_WOKEN.get()
+        }
+
+        pub const OUTBOX_UNTRUSTED: Text = Text(0x824d17f0);
+
+        pub fn outbox_untrusted() -> &'static str {
+            OUTBOX_UNTRUSTED.get()
+        }
+
+        pub const OUTBOX_SIGNED_OUT: Text = Text(0x1d1f21bb);
+
+        pub fn outbox_signed_out() -> &'static str {
+            OUTBOX_SIGNED_OUT.get()
+        }
+
+        pub const OUTBOX_BOX: Text = Text(0xce9f2df7);
+
+        pub fn outbox_box() -> &'static str {
+            OUTBOX_BOX.get()
+        }
+
+        pub const OUTBOX_UNSURE: Text = Text(0x01b9edb4);
+
+        pub fn outbox_unsure() -> &'static str {
+            OUTBOX_UNSURE.get()
+        }
+
+        pub const OUTBOX_GONE: Text = Text(0x8cfb1fb5);
+
+        pub fn outbox_gone() -> &'static str {
+            OUTBOX_GONE.get()
         }
 
         pub fn agent_card_title(tool: &str) -> String {
@@ -1441,7 +1481,14 @@ pub(super) const MODULE: Module = Module {
         ("inbox-question-by-main", Body::Plain("main session")),
         ("inbox-worker-switch-gone", Body::Plain("That machine is no longer in the cluster.")),
         ("inbox-worker-switch-title", Body::Parts(&[Part::Str(0), Part::Lit(" on machine "), Part::Str(1)])),
-        ("inbox-outbox-still-stopped", Body::Plain("The session is stopped. Use Resume and Send in Chat.")),
+        ("inbox-outbox-stopped-since", Body::Plain("The session was stopped after this card appeared. Press Resume and Send to wake it.")),
+        ("inbox-outbox-wake", Body::Parts(&[Part::Lit("Couldn't wake the session: "), Part::Str(0), Part::Lit(".")])),
+        ("inbox-outbox-not-woken", Body::Plain("Couldn't wake the session. Open Chat to see why.")),
+        ("inbox-outbox-untrusted", Body::Plain("The session's folder isn't trusted. Use Trust Folder in Chat.")),
+        ("inbox-outbox-signed-out", Body::Plain("The session is signed out. Sign in and the messages go by themselves.")),
+        ("inbox-outbox-box", Body::Plain("The session's input box has other text. Open Chat to see it.")),
+        ("inbox-outbox-unsure", Body::Plain("A message may already be in the session. Check Chat before sending it again.")),
+        ("inbox-outbox-gone", Body::Plain("The session wasn't found.")),
         ("inbox-agent-card-title", Body::Parts(&[Part::Lit("Notchling Agent wants to use "), Part::Str(0)])),
         ("inbox-agent-card-folder", Body::Parts(&[Part::Lit("Folder: "), Part::Str(0)])),
         ("inbox-agent-card-why", Body::Parts(&[Part::Lit("Why: "), Part::Str(0)])),

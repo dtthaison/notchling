@@ -1,17 +1,40 @@
 use super::*;
+use notchling_engine::sessions::fresh::StopId;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Press {
     Button,
-    Card,
+    Card(Option<StopId>),
 }
 
 pub type Resume = Arc<dyn Fn(&Row, Press) -> Result<(), ApiError> + Send + Sync>;
 
+pub type StoppedAt = Arc<dyn Fn(&str) -> Option<StopId> + Send + Sync>;
+
 impl OutboxOps {
-    pub fn resend_row(&self, id: &str) -> Result<Value, ApiError> {
+    pub fn set_stopped_at(&self, stopped_at: StoppedAt) {
+        *lock(&self.stopped_at) = Some(stopped_at);
+    }
+
+    pub fn stopped_at(&self, session: &str) -> Option<StopId> {
+        let read = lock(&self.stopped_at).clone();
+        read.and_then(|read| read(session))
+    }
+
+    pub fn resend_row(&self, id: &str, shown: Option<StopId>) -> Result<Value, ApiError> {
         let args = json!({"id": id, "clear_box": true, "resume": true});
-        self.resend_by(&args, &Whose::User, Press::Card)
+        self.resend_by(&args, &Whose::User, Press::Card(shown))
+    }
+
+    pub fn wake_row(&self, id: &str, shown: StopId) -> Result<(), ApiError> {
+        let row = self.row(&json!({"id": id}))?;
+        if self.behind_a_stopped_one(&row)? {
+            return Ok(());
+        }
+        let resume = lock(&self.resume)
+            .clone()
+            .ok_or_else(|| failed("Resume isn't available."))?;
+        resume(&row, Press::Card(Some(shown)))
     }
 
     pub(super) fn resend(&self, args: &Value, whose: &Whose) -> Result<Value, ApiError> {

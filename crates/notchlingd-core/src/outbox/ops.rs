@@ -79,6 +79,7 @@ pub struct OutboxOps {
     wake: Mutex<Option<Wake>>,
     forget: Mutex<Option<Wake>>,
     resume: Mutex<Option<Resume>>,
+    stopped_at: Mutex<Option<StoppedAt>>,
     looks: Mutex<Option<earlier::Looks>>,
     tell: Mutex<Option<Tell>>,
     remote: Mutex<Option<Arc<dyn RemoteRows>>>,
@@ -208,6 +209,7 @@ impl OutboxOps {
             wake: Mutex::new(None),
             forget: Mutex::new(None),
             resume: Mutex::new(None),
+            stopped_at: Mutex::new(None),
             looks: Mutex::new(None),
             tell: Mutex::new(None),
             remote: Mutex::new(None),
@@ -335,6 +337,7 @@ impl OutboxOps {
         lock(&self.wake).take();
         lock(&self.forget).take();
         lock(&self.resume).take();
+        lock(&self.stopped_at).take();
         lock(&self.looks).take();
         lock(&self.tell).take();
         lock(&self.remote).take();
@@ -973,7 +976,7 @@ mod listing;
 mod mine_tests;
 #[path = "resend.rs"]
 mod resend;
-pub use resend::{Press, Resume};
+pub use resend::{Press, Resume, StoppedAt};
 #[path = "earlier.rs"]
 mod earlier;
 #[path = "repeat.rs"]

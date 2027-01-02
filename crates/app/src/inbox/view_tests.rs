@@ -366,3 +366,36 @@ fn return_in_a_note_field_on_screen_sends_though_most_of_its_card_is_not(cx: &mu
     press(cx, "enter");
     assert!(acted(&view, cx, &id));
 }
+
+fn row_height(kind: &str, detail: &str, cx: &mut TestAppContext) -> gpui::Pixels {
+    let mut item = raw("a", "open", json!({}));
+    item["kind"] = json!(kind);
+    item["detail"] = json!(detail);
+    item["open"] = Value::Null;
+    let (view, cx) = panel(vec![item], cx);
+    view.update(cx, |view, _| {
+        view.scroll
+            .bounds_for_item(1)
+            .expect("the first card")
+            .size
+            .height
+    })
+}
+
+fn long_detail() -> String {
+    "Could not wake the session: the folder is gone and nothing can start there. ".repeat(4)
+}
+
+#[gpui::test]
+fn an_unsent_messages_card_shows_its_whole_detail(cx: &mut TestAppContext) {
+    let short = row_height("outbox_unsent", "Short.", cx);
+    let long = row_height("outbox_unsent", &long_detail(), cx);
+    assert!(long > short + gpui::px(20.0), "{short:?} {long:?}");
+}
+
+#[gpui::test]
+fn a_card_of_another_kind_keeps_its_detail_to_one_line(cx: &mut TestAppContext) {
+    let short = row_height("notice", "Short.", cx);
+    let long = row_height("notice", &long_detail(), cx);
+    assert_eq!(short, long);
+}
