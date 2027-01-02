@@ -1,10 +1,10 @@
 use super::ci_runs::evidence;
 use super::detect::{matches, Scope, MAX_READS_PER_RULE};
 use super::files::{Files, MAX_READ};
-use super::limits::{ignoring, Named, Own, MAX_CHECKERS};
+use super::limits::{ignoring, Named, Own, MAX_CHECKERS, MAX_TRIED};
 use super::lint_runs::{joined, under, Run, Use};
 use super::model::Evidence;
-use super::packages::{base, folders_above, parent};
+use super::packages::{base, extension, folders_above, parent, OTHER_CODE};
 use super::plain::{self, anywhere, Plain};
 use std::collections::BTreeSet;
 
@@ -42,6 +42,7 @@ pub(super) struct Linter {
     ignores: Option<&'static str>,
     rule: &'static str,
     usual: Option<usize>,
+    pub built_by: Option<&'static str>,
     plain: fn(&str, &str) -> Option<Plain>,
 }
 
@@ -57,13 +58,14 @@ const LINTERS: &[Linter] = &[
         hooked: "*.js|*.mjs|*.cjs",
         configs: "eslint.config.*|.eslintrc*",
         homes: "package.json",
-        home_marks: &["\"eslintConfig\""],
+        home_marks: &["\"eslintConfig\"", "\"eslintIgnore\""],
         shared: "*lint*/*.js|*lint*/*.cjs|*lint*/*.mjs|*lint*/*.ts|*lint*/*.json|*eslint*.js|*eslint*.cjs|*eslint*.mjs|*eslint*.json",
         language: "*.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs",
         package: None,
         ignores: Some(".eslintignore"),
         rule: "max-lines",
         usual: None,
+        built_by: None,
         plain: plain::eslint,
     },
     Linter {
@@ -87,6 +89,7 @@ const LINTERS: &[Linter] = &[
         ignores: None,
         rule: "file_length",
         usual: Some(1000),
+        built_by: Some("xcodebuild"),
         plain: plain::swiftlint,
     },
     Linter {
@@ -107,6 +110,7 @@ const LINTERS: &[Linter] = &[
         ignores: None,
         rule: "max-module-lines",
         usual: Some(1000),
+        built_by: None,
         plain: plain::pylint,
     },
 ];
@@ -130,6 +134,7 @@ fn taken(path: &str, text: &str) -> BTreeSet<String> {
 }
 
 type Limit = Option<(usize, Evidence)>;
+type Runs = [(Run, Evidence)];
 
 struct Setup<'a> {
     linter: &'static Linter,
@@ -212,7 +217,7 @@ impl<'a> Setup<'a> {
         })
     }
 
-    fn held(&self, runs: &[(Run, Evidence)], sources: &[&str], own: &BTreeSet<&str>) -> Limit {
+    fn held(&self, named: &Named, runs: &Runs, sources: &[&str], own: &BTreeSet<&str>) -> Limit {
         let (plain, at) = self.plain.as_ref()?;
         let left_out = ignoring(plain.left_out.iter().map(String::as_str));
         let is_in = |path: &str, all: &[String]| all.iter().any(|folder| under(path, folder));
@@ -221,9 +226,13 @@ impl<'a> Setup<'a> {
             let inside = plain.inside.as_ref();
             let near = under(path, parent(self.said));
             let mut runs = runs.iter().filter(|(run, _)| near || run.named);
+            let bare = self.linter.package.and_then(|mark| {
+                let marked = |folder: &str| own.contains(format!("{folder}/{mark}").as_str());
+                folders_above(path).find(|folder| !named.spend(1) || !marked(folder))
+            });
             !out.is_ignore()
                 && inside.is_none_or(|all| is_in(path, all))
-                && runs.any(|(run, _)| self.reads(run, plain, path, own))
+                && runs.any(|(run, _)| named.spend(run.cost()) && reads(run, plain, path, bare))
         };
         let mine = |path: &&&str| matches(self.linter.language, path) && **path != self.said;
         let mut mine = sources.iter().filter(mine).peekable();
@@ -231,22 +240,20 @@ impl<'a> Setup<'a> {
         let at = at.as_ref().or(runs.first().map(|(_, at)| at))?;
         (counted && mine.all(|path| read(path))).then_some((plain.most?, at.clone()))
     }
+}
 
-    fn reads(&self, run: &Run, plain: &Plain, path: &str, own: &BTreeSet<&str>) -> bool {
-        let ends = run.ends.as_deref().unwrap_or(plain.usual);
-        let known = plain.reads.iter().any(|all| matches(all, path)) || matches(ends, path);
-        let given = run.only.as_ref().is_none_or(|only| matches(only, path));
-        let deep = plain.deep || run.deep || run.only.is_some();
-        let package = self.linter.package.filter(|_| !deep);
-        let reached = |from: &String| {
-            let mut between = folders_above(path).take_while(|folder| folder != from);
-            let inside = |mark: &str| {
-                between.all(|folder| own.contains(format!("{folder}/{mark}").as_str()))
-            };
-            path == from || (under(path, from) && package.is_none_or(inside))
-        };
-        known && given && run.paths.iter().any(reached)
-    }
+fn reads(run: &Run, plain: &Plain, path: &str, bare: Option<&str>) -> bool {
+    let ends = run.ends.as_deref().unwrap_or(plain.usual);
+    let replaced = run.ends.is_some() && !plain.usual.is_empty();
+    let usual = plain.reads.iter().any(|all| matches(all, path)) && !replaced;
+    let known = usual || matches(ends, path);
+    let given = run.only.as_ref().is_none_or(|only| matches(only, path));
+    let deep = plain.deep || run.deep || run.only.is_some();
+    let bare = bare.filter(|_| !deep);
+    let reached = |from: &String| {
+        path == from || (under(path, from) && bare.is_none_or(|bare| under(from, bare)))
+    };
+    known && given && run.paths.iter().any(reached)
 }
 
 fn enforced(scope: &Scope, files: &dyn Files) -> Option<Result<Evidence, String>> {
@@ -261,6 +268,7 @@ fn enforced(scope: &Scope, files: &dyn Files) -> Option<Result<Evidence, String>
     let sources = own.iter().filter(|path| matches(SOURCES, path)).copied();
     let sources: Vec<&str> = sources.collect();
     let named = Named::of(scope, files);
+    named.left.set(MAX_TRIED);
     let mut plain = Vec::new();
     let mut doubts = Vec::new();
     for setup in &setups {
@@ -273,7 +281,7 @@ fn enforced(scope: &Scope, files: &dyn Files) -> Option<Result<Evidence, String>
             Use::No if setup.said.is_empty() => {}
             Use::No => doubts.extend(named.unseen.iter().map(|file| (linter, file.clone()))),
             Use::Unsure(file) => doubts.push((linter, blamed(&file))),
-            Use::Runs(runs) => match setup.held(&runs, &sources, &own) {
+            Use::Runs(runs) => match setup.held(named, &runs, &sources, &own) {
                 Some((most, at)) => plain.push((setup, most, at)),
                 None => {
                     let file = runs.first().map_or("", |(_, at)| &at.file);
@@ -288,7 +296,11 @@ fn enforced(scope: &Scope, files: &dyn Files) -> Option<Result<Evidence, String>
     };
     let least = plain.iter().map(|(_, most, _)| *most).min()?;
     let reads = |linter: &Linter, path: &str| matches(linter.language, path);
-    let (mut uncounted, mut strays) = (None, 0_isize);
+    let other = |path: &&&str| {
+        let code = extension(path).is_some_and(|end| OTHER_CODE.contains(&end));
+        code && !matches(SOURCES, path)
+    };
+    let (mut uncounted, mut strays) = (None, own.iter().filter(other).count() as isize);
     for path in sources {
         if doubts.iter().any(|(linter, _)| reads(linter, path)) {
             continue;

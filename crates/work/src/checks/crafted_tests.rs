@@ -1,6 +1,8 @@
 use super::ci_walk::{Ci, What, MAX_WALK};
-use super::limits_review_tests::{lesson, ESLINT};
+use super::limits::{Named, MAX_TRIED};
+use super::limits_review_tests::{lesson, ESLINT, PYLINT};
 use super::limits_tests::{runs, workflow, CI, LIMITED, SIZE, TIME};
+use super::linters::linter_limit;
 use crate::checks::detect::repo_scope;
 use crate::checks::files::{MemFiles, MAX_READ};
 use crate::checks::lessons::State;
@@ -209,6 +211,65 @@ fn hooks_are_read_within_the_same_budget() {
     assert!(file.as_ref().unwrap().starts_with(".husky/"), "{file:?}");
     let one = &many_hooks()[..1].to_vec();
     assert_eq!(lesson(SIZE, &files(one)), (State::Offered, None));
+}
+
+const OLD: (&str, &str) = (
+    ".eslintrc.json",
+    "{\"rules\": {\"max-lines\": [\"error\", 1000]}}\n",
+);
+
+fn linted(config: (&str, &str), many: &str, last: &str, source: &str) -> Project {
+    let mut project = many_files_of(|n| if n < 24 { many } else { last }.to_string());
+    project.push((config.0.to_string(), config.1.to_string()));
+    let file = |n: usize| (source.replace("{n}", &n.to_string()), "x\n".to_string());
+    project.extend((0..3000).map(file));
+    project
+}
+
+fn tried(project: &Project) -> (usize, bool) {
+    let paths: Vec<String> = project.iter().map(|(path, _)| path.clone()).collect();
+    let files = project.iter().map(|(path, text)| {
+        assert!(text.len() < MAX_READ, "{path}: {}", text.len());
+        (path.as_str(), text.as_str())
+    });
+    let files = MemFiles::new(&files.collect::<Vec<_>>());
+    let scope = repo_scope(&paths, &paths);
+    let on = linter_limit(&scope, &files).is_some();
+    (MAX_TRIED - Named::of(&scope, &files).left.get(), on)
+}
+
+#[test]
+fn a_repeated_extension_or_glob_is_tried_once() {
+    let ends = format!("npx eslint . --ext {}a", "a,".repeat(18_000));
+    let ends = linted(OLD, &ends, "npx eslint . --ext .ts", "src/{n}.ts");
+    let globs = format!("pylint $(git ls-files{})", " '*.a'".repeat(6000));
+    let all = "pylint $(git ls-files '*.py')";
+    let globs = linted(PYLINT, &globs, all, "app/{n}.py");
+    for project in [ends, globs] {
+        let (spent, on) = tried(&project);
+        assert!(on && spent < MAX_TRIED / 16, "{spent} tries, on: {on}");
+    }
+}
+
+#[test]
+fn too_many_extensions_are_not_told() {
+    let ends: Vec<String> = (0..5000).map(|n| format!("a{n}")).collect();
+    let many = format!("npx eslint . --ext {}", ends.join(","));
+    let project = linted(OLD, &many, "npx eslint . --ext .ts", "src/{n}.ts");
+    assert_eq!(tried(&project), (MAX_TRIED, false));
+}
+
+#[test]
+fn the_packages_above_a_file_are_looked_up_once() {
+    let folder = |depth: usize| format!("app{}", "/d".repeat(depth));
+    let above: Vec<String> = (0..30).map(folder).collect();
+    let many = format!("pylint {}", above.join(" "));
+    let source = format!("{}/{{n}}.py", folder(60));
+    let mut project = linted(PYLINT, &many, "pylint $(git ls-files '*.py')", &source);
+    let marked = (31..=60).map(|depth| format!("{}/__init__.py", folder(depth)));
+    project.extend(marked.map(|path| (path, String::new())));
+    let (spent, on) = tried(&project);
+    assert!(on && spent < MAX_TRIED / 4, "{spent} tries, on: {on}");
 }
 
 #[test]

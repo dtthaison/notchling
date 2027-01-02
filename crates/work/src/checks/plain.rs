@@ -293,6 +293,7 @@ fn settings(path: &str, text: &str) -> Vec<(String, String)> {
         }
         let starts = !line.starts_with(char::is_whitespace);
         if let Some((key, value)) = bare.split_once(['=', ':']).filter(|_| starts) {
+            let key = key.rsplit('.').next().unwrap_or(key);
             all.push((key.to_string(), value.to_string()));
         } else if let Some((_, value)) = all.last_mut() {
             value.extend([",", &bare]);

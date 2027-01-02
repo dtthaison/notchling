@@ -72,6 +72,13 @@ pub(super) struct Run {
     pub deep: bool,
 }
 
+impl Run {
+    pub fn cost(&self) -> usize {
+        let size = |all: &Option<String>| all.as_ref().map_or(0, String::len);
+        1 + self.paths.len() + size(&self.only) + size(&self.ends)
+    }
+}
+
 pub(super) enum Use {
     Runs(Vec<(Run, Evidence)>),
     Unsure(String),
@@ -475,7 +482,7 @@ fn launched(head: &[&str]) -> bool {
 }
 
 fn arguments(args: &[&str], linter: &Linter, folder: &str, config: &str) -> Option<Run> {
-    let mut run = Run::default();
+    let (mut run, mut ends) = (Run::default(), BTreeSet::new());
     let mut args = args.iter().copied().filter(|arg| *arg != JUST_ARGS);
     while let Some(arg) = args.next() {
         let (flag, value) = match arg.split_once('=') {
@@ -499,12 +506,7 @@ fn arguments(args: &[&str], linter: &Linter, folder: &str, config: &str) -> Opti
                 run.named = true;
             } else if flag == EXTENSIONS {
                 (!value.contains('*')).then_some(())?;
-                let ends = value.split(',').map(|end| end.trim_start_matches('.'));
-                let ends = run
-                    .ends
-                    .into_iter()
-                    .chain(ends.map(|end| format!("*.{end}")));
-                run.ends = Some(ends.collect::<Vec<_>>().join("|"));
+                ends.extend(value.split(',').map(|end| end.trim_start_matches('.')));
             } else if flag == RECURSIVE {
                 run.deep = matches!(value, "y" | "yes" | "true");
             }
@@ -514,14 +516,14 @@ fn arguments(args: &[&str], linter: &Linter, folder: &str, config: &str) -> Opti
             run.paths.push(folder.to_string());
             run.only = Some(linter.hooked.to_string());
         } else if arg == LISTED[0] && args.next() == Some(LISTED[1]) {
-            let globs: Vec<&str> = args.by_ref().collect();
+            let globs: BTreeSet<&str> = args.by_ref().collect();
             let plain = |glob: &&str| glob.starts_with("*.") && !glob.contains('/');
             globs.iter().all(plain).then_some(())?;
             run.paths.push(folder.to_string());
             run.only = Some(if globs.is_empty() {
                 "*".into()
             } else {
-                globs.join("|")
+                Vec::from_iter(globs).join("|")
             });
         } else if linter.verb != Some(arg) {
             (!linter.not_runs.contains(&arg)).then_some(())?;
@@ -532,6 +534,10 @@ fn arguments(args: &[&str], linter: &Linter, folder: &str, config: &str) -> Opti
         linter.bare.filter(|bare| matches(bare, config))?;
         run.paths.push(folder.to_string());
     }
+    let ends = Vec::from_iter(ends.iter().map(|end| format!("*.{end}")));
+    run.ends = (!ends.is_empty()).then(|| ends.join("|"));
+    run.paths.sort();
+    run.paths.dedup();
     run.paths.truncate(MAX_NAMED);
     Some(run)
 }

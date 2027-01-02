@@ -531,7 +531,7 @@ fn a_linter_before_a_script_or_in_an_action_is_not_told() {
         ("super-linter/super-linter@v7", told(ESLINT.0)),
         ("github/super-linter/slim@v5", told(ESLINT.0)),
         ("./.github/actions/lint", told(ESLINT.0)),
-        ("./.github/actions/setup", OFFERED),
+        ("./.github/actions/setup", told(ESLINT.0)),
         ("actions/checkout@v4", OFFERED),
         ("golangci/golangci-lint-action@v6", OFFERED),
     ] {

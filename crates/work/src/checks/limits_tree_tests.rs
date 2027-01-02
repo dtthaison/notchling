@@ -1,5 +1,5 @@
 use super::limits_review_tests::{lesson, ESLINT, PYLINT};
-use super::limits_tests::{workflow, CI, LIMITED, SIZE, TIME};
+use super::limits_tests::{runs, workflow, CI, LIMITED, SIZE, TIME};
 use crate::checks::lessons::State;
 
 type Told = (State, Option<String>);
@@ -161,16 +161,21 @@ fn a_test_action_of_this_repository_is_not_told_without_a_limit() {
 }
 
 #[test]
-fn a_hook_of_claude_that_lints_is_a_lint_run() {
-    let hooks = |command: &str| {
+fn a_hook_of_claude_is_no_ci_for_a_linter() {
+    let hooks = |command: &str, more: &[(&str, &str)]| {
         let hook = format!("{{\"type\": \"command\", \"command\": \"{command}\"}}");
         let list = format!("[{{\n\t\"matcher\": \"Edit\",\n\t\"hooks\": [{hook}]\n}}]");
         let text = format!("{{\n\t\"hooks\": {{\"PostToolUse\": {list}}}\n}}\n");
         let hook = (".claude/settings.json", text.as_str());
-        lesson(SIZE, &[ESLINT, ("src/a.ts", "x\n"), hook])
+        let package = ("package.json", "{\"scripts\": {\"lint\": \"eslint .\"}}");
+        let files = [ESLINT, ("src/a.ts", "x\n"), package, hook];
+        lesson(SIZE, &[&files, more].concat())
     };
-    assert_eq!(hooks("npx eslint ."), ON);
-    assert_eq!(hooks("npx tsc"), OFFERED);
+    for command in ["npx eslint .", "npm run lint", "make lint", "npx tsc"] {
+        assert_eq!(hooks(command, &[]), OFFERED, "{command}");
+    }
+    let ci = runs("npx eslint .");
+    assert_eq!(hooks("npm run lint", &[(CI, &ci)]), ON);
 }
 
 #[test]

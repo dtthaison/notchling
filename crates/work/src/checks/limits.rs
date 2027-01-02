@@ -2,13 +2,14 @@ use super::ci_runs::{after_runner, evidence, parts, CHECK_SETS};
 use super::ci_walk::{Ci, Held, What};
 use super::detect::{is_ci, matches, Scope};
 use super::files::{kept_path, Files, MAX_READ};
-use super::lint_runs::{lint_script, lints, Books, Step, Use};
+use super::lint_runs::{lints, Books, Step, Use};
 use super::linters::Linter;
 use super::model::Evidence;
 use super::packages::{base, parent, vendored};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use ignore::Match;
 use serde_json::Value;
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 const LISTS: &str =
@@ -22,6 +23,7 @@ const PLAIN_DIRS: &[&str] = &[
 ];
 const PLAIN_STEMS: &[&str] = &["main", "mod", "lib", "index", "__main__", "__init__"];
 const HOOKS: &str = "/.husky/*|/githooks/*|/.pre-commit-config.yaml|/lefthook.yml|/lefthook.yaml|/.lefthook.yml|/.lefthook.yaml|/.claude/settings.json";
+const ASSISTANT: &str = ".claude/settings.json";
 const EVERY_LINTER: &[&str] = &["super-linter", "megalinter"];
 const LINE_LIMITS: &[&str] = &[
     "max_lines",
@@ -35,6 +37,7 @@ const PACKAGE_FLAGS: &[&str] = &["-m", "-p", "--package", "--bin"];
 const LIKELY: &[&str] = &["size", "line", "length", "loc"];
 const MAX_LISTS: usize = 20;
 pub(super) const MAX_CHECKERS: usize = 400;
+pub(super) const MAX_TRIED: usize = 1 << 24;
 const IGNORE_FILE: &str = ".gitignore";
 
 fn line_limit(text: &str) -> Option<(usize, &str)> {
@@ -144,6 +147,8 @@ fn same_file(word: &str, path: &str) -> bool {
 
 pub(super) struct Named {
     steps: Vec<Step>,
+    assistant: Vec<Step>,
+    pub left: Cell<usize>,
     lost: bool,
     actions: Vec<String>,
     pub unseen: Option<String>,
@@ -199,11 +204,18 @@ impl Named {
         });
         let mut seen = BTreeSet::new();
         let found = found.chain(&ci.given).filter(|step| seen.insert(*step));
-        steps.extend(found.cloned());
+        let found = found.cloned();
+        let (mut assistant, found): (Vec<Step>, Vec<Step>) =
+            found.partition(|step| step.file == ASSISTANT);
+        steps.extend(found);
         let own = Own::paths(scope, files);
-        let lost = Books::new(&own, files).follow(&mut steps);
+        let mut books = Books::new(&own, files);
+        let lost = books.follow(&mut steps);
+        books.follow(&mut assistant);
         Named {
             steps,
+            assistant,
+            left: Cell::new(MAX_TRIED),
             lost,
             actions: [&ci.actions[..], &hooks.actions].concat(),
             unseen,
@@ -241,11 +253,16 @@ impl Named {
                 || after.iter().any(|word| script == Some(word.as_str()))
                 || (!after.is_empty() && packages().iter().any(|name| folders.contains(name)))
         };
-        self.steps.iter().any(|step| {
+        self.steps.iter().chain(&self.assistant).any(|step| {
             let line = step.line.replace([',', '[', ']'], " ");
             let mut found = parts(&line).map(of_it);
             found.any(|found| found)
         })
+    }
+
+    pub fn spend(&self, cost: usize) -> bool {
+        self.left.set(self.left.get().saturating_sub(cost));
+        self.left.get() > 0
     }
 
     pub fn lints(&self, linter: &Linter, config: &str) -> Use {
@@ -254,8 +271,11 @@ impl Named {
             parts.any(|part| part == linter.name)
                 || EVERY_LINTER.iter().any(|every| action.contains(every))
         };
-        let own = |action: &String| action.starts_with("./") && lint_script(action);
-        let may_run = !config.is_empty() && (self.lost || self.actions.iter().any(own));
+        let own = |action: &String| action.starts_with("./");
+        let builds = |word: &str| Some(base(word)) == linter.built_by;
+        let built = |step: &Step| parts(&step.line).flatten().any(builds);
+        let hidden = self.lost || self.actions.iter().any(own) || self.steps.iter().any(built);
+        let may_run = !config.is_empty() && hidden;
         match lints(&self.steps, linter, config) {
             Use::No if may_run || self.actions.iter().any(by_name) => Use::Unsure(self.ci.clone()),
             found => found,

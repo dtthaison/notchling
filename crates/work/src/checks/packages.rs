@@ -8,7 +8,7 @@ use super::model::Stack;
 
 const C_SOURCES: &[&str] = &["c", "cc", "cpp", "cxx"];
 const C_HEADERS: &[&str] = &["h", "hh", "hpp", "hxx"];
-const OTHER_CODE: &[&str] = &[
+pub(super) const OTHER_CODE: &[&str] = &[
     "rs", "go", "ts", "tsx", "js", "jsx", "mjs", "cjs", "vue", "svelte", "py", "ipynb", "dart",
     "swift", "kt", "kts", "java", "scala", "groovy", "clj", "m", "mm", "rb", "php", "pl", "lua",
     "ex", "exs", "erl", "hs", "ml", "cs", "zig", "nim", "cr", "jl", "r", "R", "f90", "sol",

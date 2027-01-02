@@ -36,7 +36,8 @@ const SYSTEMS: &[System] = &[
 const HALF: &str = "no_output_timeout";
 const HOLD_JOBS: &str = "jobs|commands|workflows|orbs|pipelines|stages|steps|extends";
 const NOT_JOBS: &str = "default|include|stages|types|variables|workflow|image|services|cache|before_script|after_script|spec";
-const EXTENDED: &[&str] = &["script", "before_script", "after_script", "run", "trigger"];
+const EXTENDED: &[&str] = &["before_script", "script", "after_script", "run", "trigger"];
+const WINDOWS: &str = "windows";
 const UPLOAD: &str = "buildkite-agent pipeline upload";
 const MATRIX: &str = "matrix.";
 const GIVEN: &[(&str, &str)] = &[("${{", "}}"), ("<<", ">>"), ("$[[", "]]")];
@@ -286,6 +287,14 @@ fn lets_pass(map: &Node) -> bool {
     map.entries().iter().any(|e| passes(&e.key, &e.value))
 }
 
+fn moved_checkout(steps: &Node) -> bool {
+    let path = |step: &Node| {
+        step.get("checkout")
+            .is_some_and(|c| c.get("path").is_some())
+    };
+    matches!(&steps.kind, Kind::List(steps) if steps.iter().any(|step| path(step)))
+}
+
 fn given(command: &str) -> bool {
     GIVEN.iter().any(|(open, close)| {
         let inner = command.strip_prefix(open).and_then(|c| c.split_once(close));
@@ -314,9 +323,10 @@ impl<'a> Walk<'a> {
 
     fn folder_of(&self, map: &Node) -> Folder {
         let way = FOLDERS.iter().find_map(|key| map.get(key));
-        match way.filter(|_| map.get("steps").is_none()) {
-            Some(way) => joined("", way.text()?),
-            None => self.folder.clone(),
+        match (way, map.get("steps")) {
+            (_, Some(steps)) if moved_checkout(steps) => None,
+            (Some(way), None) => joined("", way.text()?),
+            _ => self.folder.clone(),
         }
     }
 
@@ -383,14 +393,20 @@ impl<'a> Walk<'a> {
             }
             let usual = |map: &'a Node| map.get("defaults")?.get("run");
             self.start(lets_pass(&job.value));
-            if let Some(usual) = usual(&job.value).or_else(|| usual(top)) {
-                self.folder = self.folder_of(usual);
-                self.shell = self.shell_of(usual);
-            }
             self.matrix.clear();
             let strategy = job.value.get("strategy");
             if let Some(matrix) = strategy.and_then(|strategy| strategy.get("matrix")) {
                 values("", matrix, &mut self.matrix, &mut self.out.left);
+            }
+            let machine = job.value.get("runs-on");
+            let machine = machine.map(|on| on.get("labels").unwrap_or(on).texts());
+            let machine = machine.unwrap_or_default().join(" ");
+            let machines = filled(&machine, &self.matrix, &mut self.out.left);
+            let windows = |name: &String| name.to_lowercase().contains(WINDOWS);
+            self.shell.stops = !machines.iter().all(windows);
+            if let Some(usual) = usual(&job.value).or_else(|| usual(top)) {
+                self.folder = self.folder_of(usual);
+                self.shell = self.shell_of(usual);
             }
             if let Some(steps) = job.value.get("steps") {
                 self.node(steps, self.held(&job.value, Held::No), false);
@@ -555,9 +571,15 @@ impl<'a> Walk<'a> {
         let all = commands(text);
         let end = all.iter().rposition(|(_, line)| !line.trim().is_empty());
         let last = self.shell.last;
+        let mut inside = Shell::ALONE;
         for (at, (below, command)) in all.into_iter().enumerate() {
             self.shell = self.shell.after(&command);
             self.shell.last = last && Some(at) == end;
+            inside = inside.after(&command);
+            let mut shell = self.shell;
+            if self.system[0] == GITLAB && (Some(at) != end || command.contains(';')) {
+                shell.stops &= inside.stops;
+            }
             for text in filled(&command, &self.matrix, &mut self.out.left) {
                 if !spend(&mut self.out.left, cost(text.len())) {
                     return;
@@ -572,7 +594,7 @@ impl<'a> Walk<'a> {
                             file: self.path.to_string(),
                             folder: self.folder.clone(),
                             line: text.to_string(),
-                            shell: self.shell,
+                            shell,
                         }),
                     };
                     self.say(line + below, what, held);

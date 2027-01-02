@@ -331,6 +331,10 @@ mod linters_tests;
 mod linters_proof_tests;
 
 #[cfg(test)]
+#[path = "linters_doubt_tests.rs"]
+mod linters_doubt_tests;
+
+#[cfg(test)]
 #[path = "crafted_tests.rs"]
 mod crafted_tests;
 
