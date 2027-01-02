@@ -1,3 +1,4 @@
+use crate::bots_first_asks::on_job;
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_review_ports::{NoSetupNotices, Reviewed, Reviewer, Setup, SetupNotices};
 use crate::bots_review_post::AfterReview;
@@ -317,6 +318,7 @@ enum Step {
     Capped,
     PullCapped,
     Short,
+    Waits,
     Stopped,
 }
 
@@ -409,6 +411,7 @@ impl Pass<'_> {
     fn step(&self, pull: &Pull) -> Step {
         self.said.on(Some(pull.number));
         let repo = self.repo.full();
+        let _job = on_job(format!("pull {repo}#{}", pull.number));
         let key: Key = (
             self.instance().project.clone(),
             repo.clone(),
@@ -450,6 +453,10 @@ impl Pass<'_> {
             }
             Ok(_) => {}
             Err(_) => return self.skip(t::bots::review_note_limit_unread()),
+        }
+        if !self.recipe.reviewer.has_room() {
+            self.say(t::delegate::pool_none_has_room());
+            return Step::Waits;
         }
         let diff = match self.recipe.github.review_diff(&self.repo, pull.number) {
             Ok(page) => match page.fresh() {
@@ -798,7 +805,7 @@ impl Recipe for ReviewHeads {
                     complete = false;
                     pull_capped += 1;
                 }
-                Step::Short => {
+                Step::Short | Step::Waits => {
                     complete = false;
                     short = true;
                 }
@@ -901,7 +908,7 @@ impl ReviewHeads {
         }
         match pass.step(&pull) {
             Step::Saved { .. } => OneReview::Reviewed,
-            Step::Skipped { .. } => OneReview::Skipped,
+            Step::Skipped { .. } | Step::Waits => OneReview::Skipped,
             Step::Busy => {
                 ctx.keep_reason(t::bots::review_note_busy());
                 OneReview::Skipped

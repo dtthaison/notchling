@@ -63,6 +63,17 @@ impl RefreshError {
     pub fn from_code(code: &str) -> Option<RefreshError> {
         ALL.into_iter().find(|e| e.code() == code)
     }
+
+    pub fn of_one_login(self) -> bool {
+        !matches!(
+            self,
+            RefreshError::NoAgy
+                | RefreshError::AgyTooOld
+                | RefreshError::NotIsolated
+                | RefreshError::UnsupportedOs
+                | RefreshError::Cancelled
+        )
+    }
 }
 
 pub const ALL: [RefreshError; 21] = [

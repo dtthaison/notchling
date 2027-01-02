@@ -5,6 +5,14 @@ use super::switches;
 use super::target::claims_account;
 use crate::catalog::roles::Roles;
 
+pub fn of_tools(role: &str, roles: &Roles, deps: &Deps, may: fn(&str) -> bool) -> Found {
+    let away = switches::TOOLS.into_iter();
+    let away: Vec<Tool> = away
+        .filter(|tool| deps.new_choice && !may(tool.raw()))
+        .collect();
+    find_with(role, roles, deps, &away, None)
+}
+
 pub fn of_tool(
     role: &str,
     roles: &Roles,

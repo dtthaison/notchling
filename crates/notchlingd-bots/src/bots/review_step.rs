@@ -1,6 +1,7 @@
 use crate::bots_build_ports::{
     BuildFailure, BuildItem, ModelPick, StepReview, StepReviewRequest, StepReviewResult,
 };
+use crate::bots_first_asks::{on_job, OnJob};
 use crate::bots_ports::Clock;
 use crate::bots_recipe::CancelToken;
 use crate::bots_review::{MAX_WALLS, QUOTA_KIND, REVIEW_DAILY_CAP};
@@ -37,6 +38,7 @@ pub struct StepReviewer {
 }
 
 type Head = (String, String, String, u32);
+type Candidate = (&'static str, Pick);
 
 fn fail(reason: &'static str) -> BuildFailure {
     BuildFailure { reason }
@@ -65,6 +67,10 @@ pub fn checks_summary(checks: &[ProofCheck]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+pub(crate) fn on_item(project: &str, item: &str) -> OnJob {
+    on_job(format!("item {project} {item}"))
 }
 
 enum Failed {
@@ -96,14 +102,16 @@ impl StepReviewer {
         self
     }
 
-    fn candidates(&self, writer: &ModelPick) -> Vec<Pick> {
-        let mut found: Vec<Pick> = Vec::new();
-        for pick in ROLES.iter().flat_map(|role| self.delegate.kept_picks(role)) {
-            if may_answer_outside_text(&pick.0)
-                && !same_model(&pick.1, &writer.model)
-                && !found.contains(&pick)
-            {
-                found.push(pick);
+    fn candidates(&self, writer: &ModelPick) -> Vec<Candidate> {
+        let mut found: Vec<Candidate> = Vec::new();
+        for role in ROLES {
+            for pick in self.delegate.kept_picks(role) {
+                if may_answer_outside_text(&pick.0)
+                    && !same_model(&pick.1, &writer.model)
+                    && !found.iter().any(|(_, own)| *own == pick)
+                {
+                    found.push((role, pick));
+                }
             }
         }
         found
@@ -134,10 +142,15 @@ impl StepReviewer {
         self.walls().get(head).is_some_and(|n| *n >= MAX_WALLS)
     }
 
-    fn once(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<Findings, Failed> {
+    fn once(
+        &self,
+        (role, pick): &Candidate,
+        prompt: &str,
+        cancel: &CancelToken,
+    ) -> Result<Findings, Failed> {
         let reply = self
             .delegate
-            .ask(pick, prompt, cancel)
+            .ask_as(role, pick, prompt, cancel)
             .map_err(Failed::Other)?;
         match parse_local(&reply) {
             Ok(found) => Ok(found),
@@ -153,7 +166,7 @@ impl StepReviewer {
     fn turn(
         &self,
         head: &Head,
-        pick: &Pick,
+        pick: &Candidate,
         prompt: &str,
         cancel: &CancelToken,
     ) -> Result<Findings, &'static str> {
@@ -191,20 +204,20 @@ impl StepReviewer {
     fn first_reviewed(
         &self,
         head: &Head,
-        picks: Vec<Pick>,
+        picks: Vec<Candidate>,
         prompt: &str,
         cancel: &CancelToken,
     ) -> Result<(Pick, Findings), &'static str> {
         let mut broke = false;
         let mut unread = false;
         for pick in picks {
-            if self.delegate.allowed(&pick).is_err() {
+            if self.delegate.allowed(&pick.1).is_err() {
                 continue;
             }
             match self.turn(head, &pick, prompt, cancel) {
                 Ok(found) => {
                     self.walls().remove(head);
-                    return Ok((pick, found));
+                    return Ok((pick.1, found));
                 }
                 Err("failed") => broke = true,
                 Err("unparsable") => unread = true,
@@ -288,7 +301,8 @@ fn notes_of(found: &Findings) -> Vec<String> {
 
 impl StepReview for StepReviewer {
     fn held(&self, writer: &ModelPick) -> Option<String> {
-        let picks = self.candidates(writer);
+        let found = self.candidates(writer).into_iter();
+        let picks: Vec<Pick> = found.map(|(_, pick)| pick).collect();
         if !picks.is_empty() {
             return held_reason(self.delegate.as_ref(), &picks);
         }
@@ -310,6 +324,7 @@ impl StepReview for StepReviewer {
         request: StepReviewRequest,
         cancel: &CancelToken,
     ) -> Result<StepReviewResult, BuildFailure> {
+        let _job = on_item(&request.item.project, &request.item.item);
         let picks = self.candidates(&request.writer);
         if picks.is_empty() {
             return Err(fail("no_pick"));

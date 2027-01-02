@@ -12,7 +12,7 @@ use crate::transcript::util::now_secs;
 use crate::words::delegate as words;
 use std::fs::{File, TryLockError};
 use std::path::Path;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const CHOOSING: &str = "choosing";
@@ -20,9 +20,11 @@ const CHOOSING: &str = "choosing";
 #[derive(Default)]
 pub(super) struct Choice {
     pub private: bool,
+    pub chosen: bool,
     pub no_room: bool,
     pub skipped: Vec<(String, String)>,
     pub seat: Option<File>,
+    pub turn: Option<File>,
     pub out: Option<Out>,
 }
 
@@ -130,25 +132,93 @@ pub(super) fn spent_model<'a>(options: &'a Options, deps: &Deps) -> &'a str {
     }
 }
 
-pub(super) fn turn_to_choose(tool: Tool, deps: &Deps, deadline: Instant) -> Option<File> {
-    let checked = deps.new_choice && deps.pool.is_some();
-    let source = deps.quota.as_ref().filter(|_| checked)?;
-    take(tool, &source.dir.join(CHOOSING), deps, deadline)
+#[derive(Debug)]
+pub enum NoTurn {
+    Late,
+    Closed,
 }
 
-pub(super) fn refused_by_the_new_choice(
-    options: &Options,
-    claim: Claim<'_>,
+impl NoTurn {
+    pub fn why(&self) -> &'static str {
+        match self {
+            NoTurn::Late => words::choice_no_turn(),
+            NoTurn::Closed => words::choice_turn_closed(),
+        }
+    }
+}
+
+pub(super) fn by_the_new_choice(deps: &Deps) -> bool {
+    deps.new_choice && deps.pool.is_some()
+}
+
+pub(super) fn turn_to_choose(
+    tool: Tool,
     deps: &Deps,
-    prepared: &Prepared,
     deadline: Instant,
-) -> Option<String> {
-    let pool = deps.pool.as_ref().filter(|_| deps.new_choice)?;
-    let own = prepared.account_id()?;
-    let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
-    let mut rows = pool.accounts(options.tool, deadline);
-    rows.iter().find(|row| row.id == own)?;
+) -> Result<Option<File>, NoTurn> {
+    let Some(source) = deps.quota.as_ref().filter(|_| by_the_new_choice(deps)) else {
+        return Ok(None);
+    };
+    turn_at(&source.dir, tool, &deps.stop, deadline)
+}
+
+pub(super) fn no_room(deps: &Deps, now: f64) -> String {
+    let none = words::pool_none_has_room();
+    match deps.asked.since(now) {
+        Some(since) => {
+            let again = words::choice_waiting_since(&format!("{since:.0}"));
+            format!("{none}; {again}")
+        }
+        None => none.to_string(),
+    }
+}
+
+pub(super) fn turn_at(
+    quota_dir: &Path,
+    tool: Tool,
+    stop: &AtomicBool,
+    deadline: Instant,
+) -> Result<Option<File>, NoTurn> {
+    take(tool, &quota_dir.join(CHOOSING), stop, deadline)
+}
+
+fn claim<'a>(options: &Options, deps: &'a Deps, deadline: Instant) -> Option<Claim<'a>> {
+    let pool = deps.pool.as_ref()?;
+    let others = target::TOOLS.iter().map(|target| target.tool());
+    Some(Claim {
+        catalog_file: deps.catalog_file.as_deref()?,
+        asked: deps.asked.clone(),
+        write: options.write,
+        chat: deps.caller_tool,
+        others: others
+            .filter(|tool| *tool != options.tool)
+            .map(|tool| (tool, pool.accounts(tool, deadline)))
+            .filter(|(tool, rows)| !rows.is_empty() || Claim::counts(*tool, deps))
+            .collect(),
+    })
+}
+
+pub(super) fn open(
+    tool: Tool,
+    row: &PoolAccount,
+    (model, room): (&str, bool),
+    now: f64,
+    deps: &Deps,
+) -> bool {
+    match deps.new_choice {
+        true => (room || !row.active) && row.closed(tool, model, now).is_none(),
+        false => skipped(tool, row, model, room, now).is_none(),
+    }
+}
+
+fn has_room(
+    options: &Options,
+    claim: &Claim<'_>,
+    (own, rows): (&str, &[PoolAccount]),
+    now: f64,
+) -> bool {
     let one_at_a_time = !target::of(options.tool).takes_account();
+    let mut rows = rows.to_vec();
     for row in &mut rows {
         if row.id == own {
             row.hits.clear();
@@ -156,32 +226,62 @@ pub(super) fn refused_by_the_new_choice(
             row.off |= one_at_a_time;
         }
     }
-    let others = target::TOOLS.iter().map(|target| target.tool());
-    let claim = Claim {
-        others: others
-            .filter(|tool| *tool != options.tool)
-            .map(|tool| (tool, pool.accounts(tool, deadline)))
-            .filter(|(tool, rows)| !rows.is_empty() || Claim::counts(*tool, deps))
-            .collect(),
-        ..claim
-    };
     let asker = Asker {
         caller: None,
         model: options.model.as_deref().unwrap_or_default(),
         caps: Caps::OWN,
     };
-    let ranking = claim.rank_on(Some(&own), options.tool, &rows, asker, now);
-    if ranking.best.is_some() {
-        return None;
-    }
-    let none = words::pool_none_has_room();
-    Some(match claim.since(now) {
-        Some(since) => {
-            let again = words::choice_waiting_since(&format!("{since:.0}"));
-            format!("{none}; {again}")
+    let ranking = claim.rank_on(Some(own), options.tool, &rows, asker, now);
+    ranking.best.is_some()
+}
+
+pub(super) fn chosen_again(
+    options: &Options,
+    deps: &Deps,
+    (rows, mut open): (&[PoolAccount], Vec<PoolAccount>),
+    room: bool,
+    (now, deadline): (f64, Instant),
+) -> Option<String> {
+    let model = spent_model(options, deps);
+    let Some(claim) = claim(options, deps, deadline) else {
+        open.retain(|row| skipped(options.tool, row, model, room, now).is_none());
+        let best = pool::rank(options.tool, model, &open, None, room, now).best;
+        return best.map(|best| best.id);
+    };
+    let kept = deps.recorder.as_ref().map(|recorder| recorder.kept());
+    let own = kept.filter(|kept| kept.tool == options.tool.raw());
+    let counted_on = own.and_then(|kept| kept.account);
+    let mut rows = rows.to_vec();
+    for row in &mut rows {
+        if counted_on.as_ref() == Some(&row.id) {
+            row.jobs = row.jobs.saturating_sub(1);
         }
-        None => none.to_string(),
-    })
+    }
+    while let Some(first) = open.first() {
+        let best = pool::rank(options.tool, model, &open, None, room, now).best;
+        let next = best.map_or_else(|| first.id.clone(), |best| best.id);
+        if has_room(options, &claim, (&next, &rows), now) {
+            return Some(next);
+        }
+        open.retain(|row| row.id != next);
+    }
+    None
+}
+
+pub(super) fn refused_by_the_new_choice(
+    options: &Options,
+    deps: &Deps,
+    prepared: &Prepared,
+    deadline: Instant,
+) -> Option<String> {
+    let pool = deps.pool.as_ref().filter(|_| deps.new_choice)?;
+    let own = prepared.account_id()?;
+    let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
+    let rows = pool.accounts(options.tool, deadline);
+    rows.iter().find(|row| row.id == own)?;
+    let claim = claim(options, deps, deadline)?;
+    let refused = !has_room(options, &claim, (&own, &rows), now);
+    refused.then(|| no_room(deps, now))
 }
 
 pub(super) fn skipped(
@@ -209,19 +309,27 @@ pub(super) fn skipped(
     }
 }
 
-fn take(tool: Tool, dir: &Path, deps: &Deps, deadline: Instant) -> Option<File> {
-    while Instant::now() < deadline && !deps.stop.load(Ordering::SeqCst) {
+fn take(
+    tool: Tool,
+    dir: &Path,
+    stop: &AtomicBool,
+    deadline: Instant,
+) -> Result<Option<File>, NoTurn> {
+    while !stop.load(Ordering::SeqCst) {
+        if Instant::now() >= deadline {
+            return Err(NoTurn::Late);
+        }
         match try_gate(dir, tool, true) {
-            Ok(file) => return Some(file),
+            Ok(file) => return Ok(Some(file)),
             Err(TryLockError::WouldBlock) => std::thread::park_timeout(
                 deadline
                     .saturating_duration_since(Instant::now())
                     .min(Duration::from_millis(50)),
             ),
-            Err(TryLockError::Error(_)) => break,
+            Err(TryLockError::Error(_)) => return Err(NoTurn::Closed),
         }
     }
-    None
+    Ok(None)
 }
 
 pub(super) fn run_private(
@@ -254,7 +362,8 @@ pub(super) fn run_private(
     else {
         return failure();
     };
-    let Some(seat) = seat.or_else(|| take(options.tool, &dir, deps, deadline)) else {
+    let waited = || take(options.tool, &dir, &deps.stop, deadline);
+    let Some(seat) = seat.or_else(|| waited().ok().flatten()) else {
         return failure();
     };
     if options.tool == Tool::Agy {

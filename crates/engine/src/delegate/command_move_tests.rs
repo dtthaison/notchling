@@ -49,8 +49,10 @@ fn writing(rig: &Rig, tool: Tool) -> Options {
 fn a_stalled_job_with_no_other_account_moves_to_another_tool_the_role_allows() {
     let rig = stocked();
     let deadline = Instant::now() + Duration::from_secs(60);
-    let (next, prepared) =
-        other_tool(&writing(&rig, Tool::Agy), &rig.deps, deadline, true).expect("a move");
+    let Ok((next, prepared)) = other_tool(&writing(&rig, Tool::Agy), &rig.deps, deadline, true)
+    else {
+        panic!("a move");
+    };
     assert_eq!(next.tool, Tool::Codex);
     assert_eq!(next.model.as_deref(), Some("gpt-6-astra"));
     assert_eq!(next.session, None);
@@ -63,9 +65,9 @@ fn a_job_that_could_not_be_ended_cleanly_or_is_stopped_does_not_move() {
     let rig = stocked();
     let deadline = Instant::now() + Duration::from_secs(60);
     let stalled_on = writing(&rig, Tool::Agy);
-    assert!(other_tool(&stalled_on, &rig.deps, deadline, false).is_none());
+    assert!(other_tool(&stalled_on, &rig.deps, deadline, false).is_err());
     rig.deps.stop.store(true, Ordering::SeqCst);
-    assert!(other_tool(&stalled_on, &rig.deps, deadline, true).is_none());
+    assert!(other_tool(&stalled_on, &rig.deps, deadline, true).is_err());
 }
 
 #[test]
@@ -79,7 +81,7 @@ fn a_role_with_only_the_stalled_tool_has_nowhere_to_move() {
     .unwrap();
     rig.deps.catalog_file = Some(file);
     let deadline = Instant::now() + Duration::from_secs(60);
-    assert!(other_tool(&writing(&rig, Tool::Agy), &rig.deps, deadline, true).is_none());
+    assert!(other_tool(&writing(&rig, Tool::Agy), &rig.deps, deadline, true).is_err());
 }
 
 #[test]
@@ -89,7 +91,7 @@ fn a_job_that_is_neither_a_write_nor_a_review_restarts_on_another_account_only()
     let mut options = writing(&rig, Tool::Agy);
     options.write = false;
     options.out = Some(rig.root.join("out").display().to_string());
-    assert!(other_tool(&options, &rig.deps, deadline, true).is_none());
+    assert!(other_tool(&options, &rig.deps, deadline, true).is_err());
 }
 
 fn moved_to_codex(account: Option<&str>) -> record::Delegation {
@@ -190,9 +192,11 @@ fn a_stalled_job_moves_only_to_a_tool_that_can_run_it() {
     only_claude_is_left(&rig);
     let deadline = Instant::now() + Duration::from_secs(60);
     let stalled_on = writing(&rig, Tool::Agy);
-    assert!(other_tool(&stalled_on, &rig.deps, deadline, true).is_none());
+    assert!(other_tool(&stalled_on, &rig.deps, deadline, true).is_err());
     rig.deps.claude_target = Some(claude_seat());
-    let (next, _) = other_tool(&stalled_on, &rig.deps, deadline, true).expect("a seat");
+    let Ok((next, _)) = other_tool(&stalled_on, &rig.deps, deadline, true) else {
+        panic!("a seat");
+    };
     assert_eq!(next.tool, Tool::Claude);
 }
 
@@ -208,7 +212,7 @@ fn a_stalled_review_never_moves_to_the_tool_that_may_have_written_the_code() {
     let mut moved_to = |chat: Tool| {
         rig.deps.caller_tool = Some(chat);
         let moved = other_tool(&review, &rig.deps, deadline, true);
-        moved.map(|(next, _)| next.tool)
+        moved.ok().map(|(next, _)| next.tool)
     };
     assert_eq!(moved_to(Tool::Claude), Some(Tool::Codex));
     assert_eq!(moved_to(Tool::Codex), None, "it may be the writer");

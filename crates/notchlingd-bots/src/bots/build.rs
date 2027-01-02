@@ -9,6 +9,7 @@ use crate::bots_build_ports::{
 use crate::bots_dispatch::Why;
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, ReviewWait, RunCtx};
 use crate::bots_review::{QUOTA_KIND, REVIEW_DAILY_CAP};
+use crate::bots_review_step::on_item;
 use notchling_work::bots::build_caps::BUILD_RUN_FAILURES;
 use notchling_work::bots::build_state::BuildState;
 use notchling_work::bots::grants;
@@ -156,6 +157,7 @@ impl Recipe for BuildRecipe {
             || self.parts.picks.writer.clone(),
             |proof| writer_of(&proof),
         );
+        let _job = on_item(&found.project, item);
         let held = self.parts.review.held(&writer);
         Some(held.map_or(Ok(()), |said| Err((Why::LimitReached, said))))
     }

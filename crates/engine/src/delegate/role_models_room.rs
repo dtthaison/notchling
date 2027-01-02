@@ -37,16 +37,19 @@ impl Room {
     }
 }
 
-pub fn with_room(
-    role: &str,
-    roles: &Roles,
-    deps: &Deps,
-) -> Result<Vec<(String, String, String)>, Vec<String>> {
-    let room = find(role, roles, deps).room;
-    match room.open.is_empty() && !room.full.is_empty() {
-        true => Err(room.full),
-        false => Ok(room.open),
-    }
+pub type WithRoom = Result<Vec<(String, String, String)>, Vec<String>>;
+
+pub fn with_room(role: &str, roles: &Roles, deps: &Deps) -> WithRoom {
+    ask_with_room(role, roles, deps).0
+}
+
+pub fn ask_with_room(role: &str, roles: &Roles, deps: &Deps) -> (WithRoom, bool) {
+    let found = find(role, roles, deps);
+    let room = match found.room.open.is_empty() && !found.room.full.is_empty() {
+        true => Err(found.room.full),
+        false => Ok(found.room.open),
+    };
+    (room, found.waits)
 }
 
 #[cfg(test)]

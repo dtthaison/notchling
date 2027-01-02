@@ -84,6 +84,9 @@ pub fn deps(folders: &Folders, stop: Arc<AtomicBool>) -> Deps {
         tools_off: false,
         new_choice: super::role_models::new_choice_is_on(),
         caller_tool: None,
+        asked: super::role_models::Asked::default(),
+        turn: None,
+        until: None,
     }
 }
 

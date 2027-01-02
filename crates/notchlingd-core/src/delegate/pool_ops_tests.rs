@@ -441,6 +441,35 @@ fn delegate_agy_account_ranks_every_login_and_claims_an_inactive_one() {
     assert_eq!(done["ok"], true);
 }
 
+#[test]
+fn the_new_choice_is_asked_for_an_antigravity_login_only_when_the_job_says_so() {
+    use crate::delegate_agy_ops::tests::FakeClaims;
+    use notchling_local_api::wire::ops::DELEGATE_AGY_ACCOUNT;
+    let (_tmp, limits) = agy_rig(json!([]));
+    limits.set_agy_claims(Arc::new(FakeClaims::default()));
+    let since = json!(NOW - 60.0);
+    let asked = |choice: &str| {
+        let args = json!({
+            "account": "first@example.invalid", "choice": choice, "chat": "agy",
+            "model": "gemini-4-hydrogen", "waiting_since": since,
+        });
+        let mine = limits.call(DELEGATE_AGY_ACCOUNT, &args).unwrap();
+        (mine, as_agent(&limits, DELEGATE_AGY_ACCOUNT, args))
+    };
+    let (mine, agents) = asked("new");
+    for reply in [&mine, &agents] {
+        assert_eq!(reply["refused"]["code"], "limit_reached", "{reply}");
+        let told = reply["refused"]["waitingSince"].as_f64();
+        assert_eq!(told, Some((NOW - 60.0).trunc()), "{reply}");
+    }
+    no_address(&agents);
+    let (mine, agents) = asked("");
+    assert_eq!(
+        (&mine["active"], &agents["active"]),
+        (&json!(true), &json!(true))
+    );
+}
+
 fn as_agent(limits: &crate::limits_ops::LimitsOps, op: &str, args: Value) -> Value {
     use notchling_local_api::{bind_identity, AgentIdentity, Caller, ClientKind, Tier};
     let _bound = bind_identity(Some(AgentIdentity {

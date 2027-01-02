@@ -189,3 +189,29 @@ fn a_job_that_waits_for_kept_room_asks_again_at_the_next_session_reset() {
     assert_eq!(told.at, Some(NOW + 3.0 * DAY), "no account has real room");
     assert_eq!(told.urgent_from, None);
 }
+
+fn too_big(mut seat: Seat) -> Seat {
+    let mut usual = plain_usual(&seat.offers[0].model);
+    usual.mark.session = 95.0;
+    seat.usual = vec![usual];
+    seat
+}
+
+#[test]
+fn a_review_goes_to_another_maker_at_the_default_effort_before_the_writers_own_tool() {
+    let own = seat("own", "red", 0.0, 10.0);
+    let job = review("red", None);
+    let seats = [too_big(seat("other", "blue", 0.0, 10.0)), own.clone()];
+    for job in [job.clone(), urgent(&job)] {
+        let (to, why) = taken(&job, &seats).unwrap();
+        assert_eq!(to, "other", "{why:?}");
+        assert_ne!(why, Why::NoOtherMaker);
+    }
+    let soon = [too_big(seat("other", "blue", 84.0, 10.0)), own.clone()];
+    let reset = Wait::Reset(NOW + 2.0 * HOUR);
+    assert_eq!(run(&job, &soon).decision, Decision::Wait(reset));
+    let writer = Some(("own", Why::NoOtherMaker));
+    assert_eq!(taken(&urgent(&job), &soon), writer);
+    let full = [too_big(seat("other", "blue", 0.0, 90.0)), own];
+    assert_eq!(taken(&job, &full), writer);
+}

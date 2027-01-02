@@ -790,6 +790,18 @@ pub mod delegate {
         text("delegate-choice-busy-ask")
     }
 
+    pub fn choice_no_turn() -> &'static str {
+        text("delegate-choice-no-turn")
+    }
+
+    pub fn choice_turn_closed() -> &'static str {
+        text("delegate-choice-turn-closed")
+    }
+
+    pub fn choice_logins_taken() -> &'static str {
+        text("delegate-choice-logins-taken")
+    }
+
     pub fn choice_waiting_since_wrong(given: &str) -> String {
         say("delegate-choice-waiting-since-wrong", &[Arg::Str(given)])
     }

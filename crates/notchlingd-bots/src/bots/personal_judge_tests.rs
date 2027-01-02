@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use notchling_work::bots::personal::actions::{Action, Class, Initiator, Level, Payload, State};
 use notchling_work::bots::personal::brain::Choice;
 
+use crate::bots_first_asks::FirstAsks;
 use crate::bots_personal_brain::Run;
 use crate::bots_personal_judge::{args_of, delegate_judge, pick, prompt_of, verdict_of, Pool};
 
@@ -236,4 +237,24 @@ fn a_run_of_the_judge_is_no_session_of_the_users() {
     let folder = seen.lock().expect("log")[0].clone();
     assert!(is_own_run(&folder), "{folder}");
     let _ = std::fs::remove_dir_all(&data);
+}
+
+#[test]
+fn the_judge_waits_for_each_action_apart() {
+    let waited: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let (asks, seen) = (FirstAsks::default(), waited.clone());
+    let pool: Pool = Arc::new(move || {
+        let waits = asks.of("review", 1.0).is_some();
+        seen.lock().unwrap().push(waits);
+        asks.waits("review", 1.0);
+        Vec::new()
+    });
+    let run: Run = Arc::new(|_: &[String], _: &(dyn Fn(u32) + Sync)| Err("unused".into()));
+    let judge = delegate_judge(run, pool, temp());
+    for id in ["act-1", "act-1", "act-2"] {
+        let mut action = draft("claude:claude-opus");
+        action.id = id.into();
+        assert!(judge(&action).is_none());
+    }
+    assert_eq!(*waited.lock().unwrap(), [false, true, false]);
 }

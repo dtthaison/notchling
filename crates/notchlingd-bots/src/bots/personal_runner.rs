@@ -22,6 +22,7 @@ use notchling_work::bots::personal::{self as personal, BotHome};
 
 use super::turns::guard::has_no_gate;
 use super::PersonalOps;
+use crate::bots_first_asks::on_job;
 use crate::bots_loop::Sweep;
 
 pub const ROUTINE_SWEEP_MS: i64 = 60_000;
@@ -644,7 +645,12 @@ impl PersonalOps {
         fire_at: i64,
         started: i64,
     ) {
-        let (found, reset) = self.routine_brain(&home, st, def, started);
+        let run = routine_tick::run_id(&routine.id, fire_at);
+        let asked = format!("routine {} {run}", home.root().display());
+        let (found, reset) = {
+            let _job = on_job(&asked);
+            self.routine_brain(&home, st, def, started)
+        };
         let (hash, picks, notes) = match found {
             Ok(brain) => brain,
             Err(why) => {
@@ -655,6 +661,7 @@ impl PersonalOps {
         };
         let me = self.clone();
         let job = move || {
+            let _job = on_job(asked);
             let placed = me.spawner_for(&home, super::reach_ops::ROUTINE_LIMIT);
             let spawner = placed.spawner();
             me.begin_routine_run(&home, &routine_tick::run_id(&routine.id, fire_at));

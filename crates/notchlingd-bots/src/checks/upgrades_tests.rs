@@ -238,6 +238,10 @@ impl crate::checks_mistakes_build::Picker for Pool {
             "high".to_string(),
         )]
     }
+
+    fn first_ask(&self, _role: &str) -> Vec<String> {
+        ["--waiting-since", "1800000000"].map(String::from).to_vec()
+    }
 }
 
 struct Rig {
@@ -371,6 +375,11 @@ fn an_agent_start_raises_a_card_and_start_on_it_runs_the_builder_until_the_item_
     let seen = r.builder.seen.lock().unwrap().clone();
     assert_eq!(&seen[0][..3], &["codex", "--model", "gpt-6.2-sol"]);
     assert!(seen[0].contains(&"--write".to_string()));
+    assert!(
+        seen[0].ends_with(&crate::checks_mistakes_build::Picker::first_ask(
+            &Pool, "code"
+        ))
+    );
     let run = r.run();
     assert_eq!(run["state"], "filled");
     assert_eq!(run["after"], "present");

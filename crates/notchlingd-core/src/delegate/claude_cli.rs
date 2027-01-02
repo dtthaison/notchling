@@ -5,7 +5,7 @@ use notchling_engine::delegate::deps::ClaudeTarget;
 use notchling_engine::delegate::options::{Parsed, Tool, BOT_VARIABLE};
 use notchling_engine::delegate::outcome::Outcome;
 use notchling_engine::delegate::quota;
-use notchling_engine::delegate::role_models::NEW_CHOICE;
+use notchling_engine::delegate::role_models::{self, NEW_CHOICE};
 use notchling_engine::delegate::switches;
 use notchling_local_api::wire::ops::{
     DELEGATE_CLAUDE_ACCOUNT, DELEGATE_CLAUDE_DONE, DELEGATE_CLAUDE_STARTED,
@@ -228,21 +228,32 @@ pub(crate) struct Asked {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct ByRule {
-    pub role: Option<String>,
+    pub told: role_models::Asked,
     pub write: bool,
-    pub urgent: bool,
-    pub waiting_since: Option<f64>,
     pub chat: Option<Tool>,
 }
 
 impl ByRule {
     pub(crate) fn of(parsed: &Parsed, chat: Option<Tool>) -> ByRule {
         ByRule {
-            role: parsed.role.clone(),
+            told: role_models::Asked::of(parsed),
             write: parsed.options.write,
-            urgent: parsed.urgent,
-            waiting_since: parsed.waiting_since,
             chat,
+        }
+    }
+
+    pub(crate) fn tell(&self, args: &mut Value) {
+        args["choice"] = json!(NEW_CHOICE);
+        args["write"] = json!(self.write);
+        args["urgent"] = json!(self.told.urgent);
+        if let Some(role) = &self.told.role {
+            args["role"] = json!(role);
+        }
+        if let Some(since) = self.told.waiting_since {
+            args["waiting_since"] = json!(since);
+        }
+        if let Some(chat) = self.chat {
+            args["chat"] = json!(chat.raw());
         }
     }
 }
@@ -273,18 +284,7 @@ fn claim_args(account: Option<&str>, asked: &Asked, timeout: Duration) -> Value 
         args["bot"] = json!(true);
     }
     if let Some(rule) = &asked.choice {
-        args["choice"] = json!(NEW_CHOICE);
-        args["write"] = json!(rule.write);
-        args["urgent"] = json!(rule.urgent);
-        if let Some(role) = &rule.role {
-            args["role"] = json!(role);
-        }
-        if let Some(since) = rule.waiting_since {
-            args["waiting_since"] = json!(since);
-        }
-        if let Some(chat) = rule.chat {
-            args["chat"] = json!(chat.raw());
-        }
+        rule.tell(&mut args);
     }
     args
 }

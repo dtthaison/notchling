@@ -1,5 +1,10 @@
+use crate::bots_first_asks::{clock, on_job, FirstAsks, Said};
 use crate::bots_review_real::MakeDeps;
+use crate::bots_tool_free::never_started;
 use crate::cluster_dispatch_delegate::DelegateRunner;
+use notchling_engine::delegate::deps::Deps;
+use notchling_engine::delegate::outcome::from_json;
+use notchling_engine::delegate::role_models::{self, Found};
 use notchling_locale as t;
 use notchling_work::checks::files::{kept_path, Files, Listing, Tally, MAX_READ};
 use notchling_work::checks::ledger::{branch_for, BuildState, Builder, Ledger, Row};
@@ -8,6 +13,7 @@ use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
@@ -29,6 +35,10 @@ pub trait Picker: Send + Sync {
     fn with_room(&self, role: &str) -> Result<Vec<Pick>, String> {
         Ok(self.picks(role))
     }
+    fn first_ask(&self, _role: &str) -> Vec<String> {
+        Vec::new()
+    }
+    fn started(&self) {}
     fn turned_off(&self) -> bool {
         false
     }
@@ -40,6 +50,11 @@ pub trait Picker: Send + Sync {
 pub struct PoolPicker {
     make: MakeDeps,
     pooled: MakeDeps,
+    asks: FirstAsks,
+}
+
+pub fn build_of(project: &str, fingerprint: &str) -> String {
+    format!("build {project} {fingerprint}")
 }
 
 impl PoolPicker {
@@ -55,7 +70,11 @@ impl PoolPicker {
     }
 
     pub fn with_deps(make: MakeDeps, pooled: MakeDeps) -> PoolPicker {
-        PoolPicker { make, pooled }
+        PoolPicker {
+            make,
+            pooled,
+            asks: FirstAsks::default(),
+        }
     }
 }
 
@@ -63,14 +82,30 @@ impl Picker for PoolPicker {
     fn picks(&self, role: &str) -> Vec<Pick> {
         let deps = (self.make)(Arc::new(std::sync::atomic::AtomicBool::new(false)));
         let roles = notchling_engine::catalog::roles::Roles::load(deps.catalog_file.as_deref());
-        notchling_engine::delegate::role_models::find(role, &roles, &deps).picks
+        let ask = |deps: &Deps| Said::of(role, deps, role_models::find(role, &roles, deps));
+        self.asks.asking(role, &deps, ask).plain()
     }
 
     fn with_room(&self, role: &str) -> Result<Vec<Pick>, String> {
         let deps = (self.pooled)(Arc::new(std::sync::atomic::AtomicBool::new(false)));
         let roles = notchling_engine::catalog::roles::Roles::load(deps.catalog_file.as_deref());
-        notchling_engine::delegate::role_models::room::with_room(role, &roles, &deps)
-            .map_err(|why| t::settings::checks_upgrades_no_room(&why.join("; ")))
+        let mut room = Ok(Vec::new());
+        self.asks.asking(role, &deps, |deps| {
+            let mut found = Found::default();
+            (room, found.waits) = role_models::room::ask_with_room(role, &roles, deps);
+            found.picks = room.clone().unwrap_or_default();
+            Said::of(role, deps, found)
+        });
+        room.map_err(|why| t::settings::checks_upgrades_no_room(&why.join("; ")))
+    }
+
+    fn first_ask(&self, role: &str) -> Vec<String> {
+        let now = clock(&(self.make)(Arc::new(AtomicBool::new(false))));
+        self.asks.flags(role, now)
+    }
+
+    fn started(&self) {
+        self.asks.starts();
     }
 
     fn turned_off(&self) -> bool {
@@ -711,6 +746,21 @@ impl Launcher {
             .map_err(|why| with_off(pool.as_ref(), tool, why))
     }
 
+    pub fn first_ask(&self) -> Vec<String> {
+        let picker = self.picker.get();
+        picker.map_or_else(Vec::new, |picker| picker.first_ask(ROLE))
+    }
+
+    pub fn ends_the_wait(&self, job: String) -> impl FnOnce(&str) + Send + 'static {
+        let picker = self.picker.get().cloned();
+        move |out| {
+            if let Some(picker) = picker.filter(|_| !never_started(out.as_bytes())) {
+                let _job = on_job(job);
+                picker.started();
+            }
+        }
+    }
+
     pub fn turned_off(&self) -> bool {
         self.picker.get().is_some_and(|picker| picker.turned_off())
     }
@@ -814,11 +864,18 @@ impl Launcher {
             .add(&root, branch, folder, BASE)
             .map_err(|e| worktree(e.into()))?;
         let base = worktrees.head(folder);
-        let args = delegate_args(pick, folder, brief, &row.fingerprint);
+        let mut args = delegate_args(pick, folder, brief, &row.fingerprint);
+        args.push("--json".to_string());
+        let job = build_of(&row.project, &row.fingerprint);
+        let on_it = on_job(job.clone());
+        args.extend(self.first_ask());
+        drop(on_it);
+        let began = self.ends_the_wait(job);
         let (project, fingerprint) = (row.project.clone(), row.fingerprint.clone());
         let (folder, mine) = (folder.to_path_buf(), branch.to_string());
         let handle = std::thread::spawn(move || {
-            let (mut code, _, mut err) = runner.run(&args);
+            let (mut code, out, mut err) = runner.run(&args);
+            began(&out);
             if code == 0 && runner.stopped() {
                 (code, err) = (-1, t::settings::checks_upgrades_stopped().to_string());
             }
@@ -847,7 +904,8 @@ impl Launcher {
                     builder.state = BuildState::Done;
                 } else {
                     builder.state = BuildState::Failed;
-                    let said = crate::search_redact::mask(&err);
+                    let said = from_json(&out).and_then(|outcome| outcome.error);
+                    let said = crate::search_redact::mask(said.as_deref().unwrap_or(&err));
                     builder.error = said.lines().last().map(|l| l.chars().take(300).collect());
                 }
                 Ok(())

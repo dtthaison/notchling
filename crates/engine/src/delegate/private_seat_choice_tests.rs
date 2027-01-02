@@ -1,5 +1,5 @@
 use super::*;
-use crate::delegate::command::{run, Context, RecordTo};
+use crate::delegate::command::{self, run, Context, RecordTo};
 use crate::delegate::outcome::NO_ROOM;
 use crate::delegate::quota::{self, pool_name, Source};
 use crate::delegate::quota_switch::{ModelQuota, Progress, QuotaSwitch, Report};
@@ -364,7 +364,21 @@ impl std::io::Write for AtFirstWord {
 
 #[test]
 fn a_job_makes_its_map_after_it_is_counted_and_lets_the_next_one_choose() {
-    let rig = rig_with(vec![login("in-use", 10.0, 0)], Vec::new());
+    counted_before_the_map(rig_with(vec![login("in-use", 10.0, 0)], Vec::new()));
+}
+
+#[test]
+fn a_job_that_already_has_the_turn_keeps_it_until_it_is_counted() {
+    let mut rig = rig_with(Vec::new(), Vec::new());
+    (rig.deps.pool, rig.deps.quota_switch) = (None, None);
+    let quota = rig.root.join("quota");
+    let turn = command::turn_at(&quota, Tool::Codex, &rig.deps.stop, Instant::now() + WAIT);
+    assert!(try_gate(&quota.join(CHOOSING), Tool::Codex, true).is_err());
+    rig.deps.turn = turn.unwrap();
+    counted_before_the_map(rig);
+}
+
+fn counted_before_the_map(mut rig: Rig) {
     std::fs::write(rig.folder.join("parser.rs"), "fn parser() {}").unwrap();
     rig.codex.push(FakeRun::ok(&[SAID, DONE]));
     let (lock, records) = (
@@ -393,7 +407,12 @@ fn a_job_makes_its_map_after_it_is_counted_and_lets_the_next_one_choose() {
         said: Vec::new(),
     };
     let args = ["codex", "--map", "--", "review", "parser.rs"].map(String::from);
-    run(&args, &ctx, rig.deps.clone(), &mut Vec::new(), &mut err);
+    let turn = rig.deps.turn.take();
+    let deps = Deps {
+        turn,
+        ..rig.deps.clone()
+    };
+    run(&args, &ctx, deps, &mut Vec::new(), &mut err);
     let said = String::from_utf8(err.said).unwrap();
     assert!(said.starts_with("Task map saved to "), "{said}");
     assert_eq!(err.seen, Some((true, 1)), "{said}");

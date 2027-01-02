@@ -1,4 +1,5 @@
 use super::*;
+use crate::bots_first_asks::JobKey;
 use notchling_engine::sessions::own_runs::{is_own_run, REVIEW_ROOT, VERIFY_ROOT};
 use std::sync::atomic::AtomicU32;
 use std::time::Instant;
@@ -43,6 +44,18 @@ fn reviewer(root: &Path) -> RealReviewer {
 
 fn agy_pick() -> Pick {
     ("agy".into(), "gemini-x".into(), "high".into())
+}
+
+fn kept(at: Instant) -> Option<(Instant, Said, JobKey)> {
+    let picks = vec![agy_pick().into()];
+    Some((
+        at,
+        Said {
+            picks,
+            waits: false,
+        },
+        None,
+    ))
 }
 
 fn request() -> ReviewRequest {
@@ -136,20 +149,20 @@ fn the_review_pick_is_kept_for_the_ttl_and_resolved_again_after() {
     claude_off(&root);
     let r = reviewer(&root);
     let stop = Arc::new(AtomicBool::new(false));
-    *r.picks.0.lock().unwrap() = Some((Instant::now(), vec![agy_pick()]));
-    assert_eq!(r.pick(&stop), Some(agy_pick()));
+    *r.picks.0.lock().unwrap() = kept(Instant::now());
+    assert_eq!(r.picks_in_order(&stop), [agy_pick()]);
     let old = Instant::now()
         .checked_sub(PICK_TTL + Duration::from_secs(1))
         .expect("an old instant");
-    *r.picks.0.lock().unwrap() = Some((old, vec![agy_pick()]));
-    assert_eq!(r.pick(&stop), None);
+    *r.picks.0.lock().unwrap() = kept(old);
+    assert!(r.picks_in_order(&stop).is_empty());
     assert!(r
         .picks
         .0
         .lock()
         .unwrap()
         .as_ref()
-        .is_some_and(|(at, _)| at.elapsed() < PICK_TTL));
+        .is_some_and(|(at, _, _)| at.elapsed() < PICK_TTL));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -246,7 +259,7 @@ fn a_base_folder_that_is_a_link_is_refused_and_one_too_open_is_closed() {
 fn a_finished_run_leaves_nothing_behind() {
     let root = temp_dir();
     let r = reviewer(&root);
-    *r.picks.0.lock().unwrap() = Some((Instant::now(), vec![agy_pick()]));
+    *r.picks.0.lock().unwrap() = kept(Instant::now());
     let cancel = CancelToken::new();
     assert_eq!(r.review(&request(), &cancel), Err(ReviewError::Failed));
     assert!(std::fs::read_dir(root.join("work"))

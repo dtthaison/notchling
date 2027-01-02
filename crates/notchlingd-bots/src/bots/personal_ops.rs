@@ -19,6 +19,7 @@ use notchling_work::bots::BotStore;
 use serde_json::{json, Value};
 
 use crate::bots_asks::{apply_card, KEY_REUSED};
+use crate::bots_first_asks::on_job;
 use crate::bots_ops::{bad, refuse, text_of, Clock};
 use crate::cited::Cited;
 use crate::consent_ops::{options, ConsentOps};
@@ -498,8 +499,10 @@ impl PersonalOps {
             return Ok(shown(self.consent()?, &row));
         }
         let (media, shown_marks) = self.said_media(&home, args)?;
+        let question = turns::question_of(&home, text);
         let initiator = text_of(args, "cardId").map(|_| "agent");
         let pooled = {
+            let _job = on_job(&question);
             let (home, st) =
                 personal::load(&self.store, &self.data, home.organization(), home.bot())
                     .map_err(|e| refused(&e))?;
@@ -563,6 +566,7 @@ impl PersonalOps {
         let sink = self.holds.get().cloned();
         let fetched = self.fetched.get().cloned();
         let job = move || {
+            let _job = on_job(question);
             let marks = |t: &[Turn]| runner::marks_of(fetched.as_ref(), &home, t);
             let own = turns::Own {
                 home: &home,

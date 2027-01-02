@@ -9,10 +9,8 @@ const READ: &str = "read";
 
 pub struct Claim<'a> {
     pub catalog_file: &'a Path,
-    pub role: Option<&'a str>,
+    pub asked: Asked,
     pub write: bool,
-    pub urgent: bool,
-    pub waiting_since: Option<f64>,
     pub chat: Option<Tool>,
     pub others: Vec<(Tool, Vec<PoolAccount>)>,
 }
@@ -25,23 +23,16 @@ impl Claim<'_> {
     }
 
     fn role(&self) -> &str {
-        match self.role.filter(|role| !role.is_empty()) {
+        let role = self.asked.role.as_deref();
+        match role.filter(|role| !role.is_empty()) {
             Some(role) if !self.write || writes(role) => role,
             _ if self.write => CODE,
             _ => READ,
         }
     }
 
-    fn base(&self) -> Job {
-        Job {
-            urgent: self.urgent,
-            waiting_since: self.waiting_since,
-            ..Job::default()
-        }
-    }
-
     pub fn since(&self, now: f64) -> Option<f64> {
-        (!self.urgent).then(|| self.base().since(now))
+        self.asked.since(now)
     }
 
     fn lives(&self, tool: Tool, accounts: &[PoolAccount], caller: Option<&str>) -> Lives {
@@ -103,7 +94,7 @@ impl Claim<'_> {
             role: role.to_string(),
             special: special(role),
             known_only: asker.caps.strict,
-            ..self.base()
+            ..self.asked.base()
         };
         let job = Job {
             role: CLAIM.to_string(),
