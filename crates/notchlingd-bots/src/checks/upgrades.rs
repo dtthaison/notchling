@@ -759,7 +759,8 @@ impl ChecksOps {
             Some(queued) => Some(queued.consent_id.clone()),
             None => self
                 .waits_in(root, &job.id)
-                .or_else(|| previous.as_ref().and_then(|row| row.setup.clone())),
+                .or_else(|| previous.as_ref().and_then(|row| row.setup.clone()))
+                .filter(|setup| !self.upgrades.undo.undone().contains(setup)),
         };
         let behind = |leftover: Option<String>| NoStart::Behind {
             setup: setup.clone().unwrap_or_default(),

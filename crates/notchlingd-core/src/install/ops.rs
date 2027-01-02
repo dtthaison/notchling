@@ -157,7 +157,10 @@ pub struct InstallOps {
     events: Option<Events>,
     history: Option<PathBuf>,
     auto_updated: OnceLock<Vec<automatic::Updated>>,
+    gate_moved: OnceLock<GateMoved>,
 }
+
+pub type GateMoved = Box<dyn Fn(&str, &str) + Send + Sync>;
 
 fn system_ms() -> u64 {
     std::time::SystemTime::now()
@@ -180,7 +183,12 @@ impl InstallOps {
             events: None,
             history: None,
             auto_updated: OnceLock::new(),
+            gate_moved: OnceLock::new(),
         }
+    }
+
+    pub fn link_gate_moved(&self, told: GateMoved) {
+        let _ = self.gate_moved.set(told);
     }
 
     pub fn with_events(mut self, events: Events) -> InstallOps {
@@ -427,6 +435,11 @@ impl InstallOps {
             match install::apply_expecting(&self.setup.settings, &wanted, (self.clock)(), expect) {
                 Ok(done) => {
                     self.record_hooks(&done.plan.hooks.text, &wanted);
+                    if let (Some(told), Some((was, now))) =
+                        (self.gate_moved.get(), &done.gate_moved)
+                    {
+                        told(was, now);
+                    }
                     if request.guard == Want::Install {
                         if let Some(data) = self.setup.guard_data.as_deref() {
                             notchling_engine::cost_profile::guard::ensure_policy(data);

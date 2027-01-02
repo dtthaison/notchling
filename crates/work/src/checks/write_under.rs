@@ -24,6 +24,19 @@ impl WriteFail {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoveFail {
+    Changed,
+    Aside(String),
+    Write(WriteFail),
+}
+
+impl From<WriteFail> for RemoveFail {
+    fn from(fail: WriteFail) -> RemoveFail {
+        RemoveFail::Write(fail)
+    }
+}
+
 pub const SUPPORTED: bool = cfg!(unix);
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -49,7 +62,7 @@ fn ok_part(part: &str) -> bool {
 
 #[cfg(unix)]
 mod unix {
-    use super::WriteFail;
+    use super::{RemoveFail, WriteFail};
     use std::ffi::CString;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
@@ -233,13 +246,50 @@ mod unix {
         Ok(())
     }
 
-    pub fn remove_in(at: &OwnedFd, name: &str) -> Result<(), WriteFail> {
-        let name = c_str(name.as_bytes())?;
-        check_file(at, &name)?;
+    fn unlink(at: &OwnedFd, name: &CString) -> Result<(), WriteFail> {
         match unsafe { libc::unlinkat(at.as_raw_fd(), name.as_ptr(), 0) } {
             0 => Ok(()),
             _ => Err(last()),
         }
+    }
+
+    fn read_in(at: &OwnedFd, name: &CString) -> Option<Vec<u8>> {
+        use std::io::Read;
+        let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
+        let raw = unsafe { libc::openat(at.as_raw_fd(), name.as_ptr(), flags) };
+        if raw < 0 {
+            return None;
+        }
+        let mut file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(raw) });
+        let mut bytes = Vec::new();
+        let plain = file.metadata().is_ok_and(|held| held.is_file());
+        (plain && file.read_to_end(&mut bytes).is_ok()).then_some(bytes)
+    }
+
+    pub fn remove_in(
+        at: &OwnedFd,
+        name: &str,
+        ours: &dyn Fn(&[u8]) -> bool,
+    ) -> Result<(), RemoveFail> {
+        let aside = super::temp_name(name);
+        let (name, tmp) = (c_str(name.as_bytes())?, c_str(aside.as_bytes())?);
+        check_file(at, &name)?;
+        let fd = at.as_raw_fd();
+        if unsafe { libc::renameat(fd, name.as_ptr(), fd, tmp.as_ptr()) } < 0 {
+            return Err(last().into());
+        }
+        let fail = match read_in(at, &tmp).is_some_and(|bytes| ours(&bytes)) {
+            true => match unlink(at, &tmp) {
+                Ok(()) => return Ok(()),
+                Err(fail) => fail.into(),
+            },
+            false => RemoveFail::Changed,
+        };
+        if unsafe { libc::linkat(fd, tmp.as_ptr(), fd, name.as_ptr(), 0) } < 0 {
+            return Err(RemoveFail::Aside(aside));
+        }
+        let _ = unlink(at, &tmp);
+        Err(fail)
     }
 
     pub fn drop_empty(at: &OwnedFd, name: &str) {
@@ -250,15 +300,20 @@ mod unix {
 }
 
 #[cfg(unix)]
-pub fn remove_under(root: &Path, dir: &str, name: &str, with_dir: bool) -> Result<(), WriteFail> {
+pub fn remove_under(
+    root: &Path,
+    dir: &str,
+    name: &str,
+    with_dir: bool,
+    ours: &dyn Fn(&[u8]) -> bool,
+) -> Result<(), RemoveFail> {
     if !ok_part(dir) || !ok_part(name) {
-        return Err(WriteFail::Io(
-            "the path is not a plain relative path".to_string(),
-        ));
+        let why = "the path is not a plain relative path".to_string();
+        return Err(WriteFail::Io(why).into());
     }
     let top = unix::open_root(root)?;
     let at = unix::open_dir(&top, dir)?;
-    unix::remove_in(&at, name)?;
+    unix::remove_in(&at, name, ours)?;
     if with_dir {
         unix::drop_empty(&top, dir);
     }
@@ -309,6 +364,12 @@ pub fn write_under_new(_: &Path, _: &[&str], _: &str, _: &[u8]) -> Result<(), Wr
 }
 
 #[cfg(not(unix))]
-pub fn remove_under(_: &Path, _: &str, _: &str, _: bool) -> Result<(), WriteFail> {
-    Err(WriteFail::Unsupported)
+pub fn remove_under(
+    _: &Path,
+    _: &str,
+    _: &str,
+    _: bool,
+    _: &dyn Fn(&[u8]) -> bool,
+) -> Result<(), RemoveFail> {
+    Err(WriteFail::Unsupported.into())
 }

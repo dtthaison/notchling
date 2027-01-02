@@ -1,4 +1,4 @@
-use super::hooks::{plan_hooks_using, HookMarks, HookPlan, Refused, Wanted};
+use super::hooks::{gate_slot_mark, plan_hooks_using, HookMarks, HookPlan, Refused, Wanted};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -157,6 +157,7 @@ pub struct Applied {
     pub plan: FilePlan,
     pub wrote: bool,
     pub backup: Option<PathBuf>,
+    pub gate_moved: Option<(String, String)>,
 }
 
 pub fn apply(path: &Path, wanted: &Wanted, stamp: u64) -> Result<Applied, FileError> {
@@ -212,6 +213,7 @@ fn apply_hooks(
             plan,
             wrote: false,
             backup: None,
+            gate_moved: None,
         });
     }
     if loaded.read_only {
@@ -233,10 +235,12 @@ fn apply_hooks(
     if let Some(dir) = path.parent() {
         prune_backups(dir, path);
     }
+    let marks = gate_slot_mark(&loaded.text).zip(gate_slot_mark(&plan.hooks.text));
     Ok(Applied {
         plan,
         wrote: true,
         backup,
+        gate_moved: marks.filter(|(was, now)| was != now),
     })
 }
 

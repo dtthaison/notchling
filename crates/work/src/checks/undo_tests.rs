@@ -375,3 +375,45 @@ fn a_store_that_does_not_parse_is_left_as_it_is() {
     assert!(setups.begin("c1", "shop", 1).is_err());
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "{");
 }
+
+#[test]
+fn a_hook_goes_over_to_the_newest_setup_that_needs_it() {
+    let at = Folder::new("heir");
+    let setups = Setups::new(&at.0);
+    for setup in ["c1", "old", "new", "undone", "idle"] {
+        setups.begin(setup, setup, 1).unwrap();
+    }
+    let hook = record().hook;
+    setups.change("c1", |r| r.hook.clone_from(&hook)).unwrap();
+    setups.change("undone", |r| r.undone_ms = Some(3)).unwrap();
+    let held = || {
+        let rows = setups.all().unwrap().into_iter();
+        let held = rows.filter(|r| r.hook.is_some());
+        held.map(|r| (r.setup, r.hook)).collect::<Vec<_>>()
+    };
+
+    setups.pass_hook("c1", |_| false).unwrap();
+    setups.pass_hook("c1", |r| r.setup == "c1").unwrap();
+    assert_eq!(held(), [("c1".to_string(), hook.clone())]);
+    setups.pass_hook("c1", |r| r.setup != "idle").unwrap();
+    assert_eq!(held(), [("new".to_string(), hook)]);
+    setups.pass_hook("c1", |r| r.setup == "old").unwrap();
+    assert_eq!(held().len(), 1, "c1 has no hook left to pass on");
+}
+
+#[test]
+fn a_mark_follows_only_the_hook_it_was_taken_of() {
+    let at = Folder::new("mark");
+    let setups = Setups::new(&at.0);
+    for (setup, mark) in [("c1", "m1"), ("c2", "theirs")] {
+        setups.begin(setup, "shop", 1).unwrap();
+        let mark = Some(mark.to_string());
+        setups
+            .change(setup, |r| r.hook = Some(Hooked { mark }))
+            .unwrap();
+    }
+    setups.hook_moved("m1", "m2").unwrap();
+    let marks = setups.all().unwrap().into_iter();
+    let marks: Vec<_> = marks.filter_map(|r| r.hook?.mark).collect();
+    assert_eq!(marks, ["m2", "theirs"]);
+}

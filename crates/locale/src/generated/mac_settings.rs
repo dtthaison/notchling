@@ -4703,6 +4703,10 @@ pub mod words {
             CHECKS_UNDO_MOVED.get()
         }
 
+        pub fn checks_undo_kept_aside(file: &str) -> String {
+            crate::format(Text(0x673e7af3), &[Arg::Str(file)])
+        }
+
         pub const CHECKS_UNDO_NO_INSTALLER: Text = Text(0x22ddc0f4);
 
         pub fn checks_undo_no_installer() -> &'static str {
@@ -6328,6 +6332,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-undo-failed-part", Body::Parts(&[Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit(")")])),
         ("settings-checks-undo-still-running", Body::Plain("it is still stopping")),
         ("settings-checks-undo-moved", Body::Plain("it changed just now")),
+        ("settings-checks-undo-kept-aside", Body::Parts(&[Part::Lit("it changed just now; what was in it is kept as "), Part::Str(0)])),
         ("settings-checks-undo-no-installer", Body::Plain("the Stop hook can't be removed from here")),
         ("settings-checks-undo-unshown", Body::Plain("The card can't show every line of this undo in full, so it wasn't asked.")),
         ("settings-checks-undo-plan", Body::Parts(&[Part::Lit("Undo the setup of "), Part::Str(0), Part::Lit(":")])),

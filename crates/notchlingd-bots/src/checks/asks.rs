@@ -59,6 +59,14 @@ pub(crate) mod setup_back;
 mod setup_undo_tests;
 
 #[cfg(all(test, unix))]
+#[path = "setup_undo_meanwhile_tests.rs"]
+mod setup_undo_meanwhile_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_undo_hook_tests.rs"]
+mod setup_undo_hook_tests;
+
+#[cfg(all(test, unix))]
 #[path = "setup_parts_tests.rs"]
 mod setup_parts_tests;
 
@@ -722,7 +730,7 @@ impl OpGroup for ChecksAsks {
             ops::CHECKS_SETUP_UNDO_APPLY if cites(op, args) => {
                 self.apply(caller, op, args, &|given| self.undo_held(given))
             }
-            ops::CHECKS_SETUP_UNDO_APPLY => self.undo_apply(args),
+            ops::CHECKS_SETUP_UNDO_APPLY => self.undo_apply(caller, args),
             ops::CHECKS_FEATURES_SET => {
                 self.apply(caller, op, args, &|given| self.features_set(given))
             }

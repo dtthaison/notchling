@@ -224,6 +224,7 @@ impl ChecksOps {
             let _ = approvals.fold(&project_of_worktree);
         }
         if let Some(settings) = self.gate.settings.as_ref() {
+            let _held = self.hook_held();
             for (folder, gate) in settings.all() {
                 let Some(project) = project_of_worktree(&folder) else {
                     continue;

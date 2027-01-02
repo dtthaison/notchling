@@ -7,7 +7,7 @@ use crate::consent_ops::{retry_of, Opening};
 use crate::setup_cards::{fact, forbidden, session_of};
 use notchling_engine::consent::{Consent, State as ConsentState, CHECKS_APPROVE, CHECKS_SETUP};
 use notchling_engine::inbox::CHECKS_SETUP_ID_PREFIX;
-use notchling_local_api::{ops, ApiError, Caller, ErrorCode};
+use notchling_local_api::{ops, ApiError, Caller, ErrorCode, Tier};
 use notchling_locale as t;
 use notchling_work::checks::card;
 use notchling_work::checks::turn_end::TurnTool;
@@ -234,7 +234,10 @@ impl ChecksAsks {
         )
     }
 
-    pub(super) fn undo_apply(&self, args: &Value) -> Result<Value, ApiError> {
+    pub(super) fn undo_apply(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        if caller.tier != Tier::App {
+            return Err(forbidden(super::NEEDS_CONSENT, "needs_consent"));
+        }
         let project = self.undo_project(args, ops::CHECKS_SETUP_UNDO_APPLY)?;
         let _held = self.checks.hold_setup(&project, Busy::Undo)?;
         self.undo_held(args)

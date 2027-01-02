@@ -893,6 +893,7 @@ impl ChecksAsks {
                 .unwrap_or_else(|| json!({"on": true}));
             noted.note(|r| r.pending = Some(want_sets.clone()));
             if let Some(store) = &self.checks.gate.pending {
+                let _held = self.checks.hook_held();
                 let _ = store.put(
                     &project,
                     PendingGate {

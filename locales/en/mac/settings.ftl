@@ -2323,6 +2323,8 @@ settings-checks-undo-failed-part = { $what } ({ $why })
 settings-checks-undo-still-running = it is still stopping
 # Why a part failed: it changed in the moment the undo reached it.
 settings-checks-undo-moved = it changed just now
+# Why the check file wasn't deleted: someone edited it in the moment the undo reached it, and the edit couldn't go back under its own name. $file is the file that holds the edit.
+settings-checks-undo-kept-aside = it changed just now; what was in it is kept as { $file }
 # Why the Stop hook wasn't removed: this daemon can't change Claude Code's settings.
 settings-checks-undo-no-installer = the Stop hook can't be removed from here
 # Why an undo wasn't asked: a line of its plan is too long for the card or holds hidden characters.

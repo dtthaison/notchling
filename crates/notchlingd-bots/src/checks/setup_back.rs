@@ -9,12 +9,15 @@ use crate::checks_ops::ChecksOps;
 use crate::checks_upgrades::card_id;
 use notchling_local_api::ApiError;
 use notchling_locale as t;
+use notchling_work::checks::approvals::Approval;
 use notchling_work::checks::config::{sha256_hex, CONFIG_PATH};
 use notchling_work::checks::files::{probe_under, Probe};
 use notchling_work::checks::repo::main_root;
-use notchling_work::checks::undo::{self, JobNow, Left, Now, Part, PlaceNow, Plan, Record, Stay};
+use notchling_work::checks::undo::{
+    self, GateWrote, JobNow, Left, Now, Part, PlaceNow, Plan, Reason, Record, Stay,
+};
 use notchling_work::checks::upgrades::{JobState, Kept, Row};
-use notchling_work::checks::write_under;
+use notchling_work::checks::write_under::{self, RemoveFail};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Duration;
@@ -34,6 +37,15 @@ impl Taken {
             Ok(()) => self.went.push(part.clone()),
             Err(why) => self.failed.push((part.clone(), why)),
         }
+    }
+
+    fn unread(&mut self, why: &str) {
+        let ran =
+            |part: &Part| matches!(part, Part::Job { state, .. } if *state == JobNow::Running);
+        let (ran, went) = std::mem::take(&mut self.went).into_iter().partition(ran);
+        self.went = went;
+        let named = |part: Part| (part, why.to_string());
+        self.failed.extend(Vec::into_iter(ran).map(named));
     }
 }
 
@@ -133,13 +145,6 @@ impl ChecksOps {
 
     pub(crate) fn undo_now(&self, record: &Record) -> Result<Now, ApiError> {
         let root = Path::new(&record.project);
-        let other = |project: &String| *project != record.project;
-        let gates = self.gate.settings()?.all();
-        let waits = |project: &String| {
-            let pending = self.gate.pending.as_ref().and_then(|all| all.get(project));
-            other(project) && pending.is_some_and(|gate| gate.hook)
-        };
-        let waiting = self.gate.pending.as_ref().map(|all| all.keys());
         let rows = self.undo_rows()?;
         let queue = self.undo_queue(record)?;
         let running: Vec<&Row> = rows.iter().filter(|row| runs(record, row)).collect();
@@ -156,13 +161,10 @@ impl ChecksOps {
             tracked: file.as_ref().and_then(|_| tracked(root)),
             file,
             approvals: of_project.filter(|a| a.project == record.project).collect(),
-            gate: gates.get(&record.project).cloned().unwrap_or_default(),
+            gate: self.gate_settings_of(&record.project)?,
             pending: self.pending_sets(&record.project),
             hook: self.gate_mark(),
-            hook_needed: gates
-                .iter()
-                .any(|(project, gate)| other(project) && gate.on)
-                || waiting.unwrap_or_default().iter().any(waits),
+            hook_needed: self.hook_needed_but_for(&record.project)?,
             jobs,
             places: self.undo_places(record, &rows, &queue),
         })
@@ -206,11 +208,13 @@ impl ChecksOps {
     }
 
     fn take_gate(&self, record: &Record, now: &Now) -> Result<(), String> {
-        if let Some(store) = &self.gate.pending {
-            let sets = store.get(&record.project).map(|pending| pending.sets);
-            if record.pending.is_some() && record.pending == sets {
-                store.remove(&record.project)?;
+        let _held = self.hook_held();
+        let waited = record.pending.is_some() && record.pending == now.pending;
+        if let Some(store) = self.gate.pending.as_ref().filter(|_| waited) {
+            if self.pending_sets(&record.project) != record.pending {
+                return Err(moved());
             }
+            store.remove(&record.project)?;
         }
         let Some(wrote) = &record.gate else {
             return Ok(());
@@ -223,35 +227,97 @@ impl ChecksOps {
         }
     }
 
-    fn take_hook(&self) -> Result<(), String> {
+    fn hook_needed_but_for(&self, project: &str) -> Result<bool, ApiError> {
+        let gates = self.gate.settings()?.all();
+        let waiting = self.gate.pending.as_ref().map(|all| all.keys());
+        let on = gates.iter().filter(|(_, gate)| gate.on);
+        let mut all = on.map(|(other, _)| other).chain(waiting.iter().flatten());
+        Ok(all.any(|other| other != project))
+    }
+
+    fn pass_hook(&self, record: &Record) -> Result<(), String> {
+        let Some(records) = &self.upgrades.undo.records else {
+            return Ok(());
+        };
+        let gates = self.gate.settings().map_err(|e| e.message)?.all();
+        records.pass_hook(&record.setup, |other| {
+            let on = gates.get(&other.project).is_some_and(|gate| gate.on);
+            let turned_on = |wrote: &GateWrote| wrote.after.on && !wrote.before.on;
+            let waits = other.pending.is_some();
+            (on && other.gate.as_ref().is_some_and(turned_on))
+                || (waits && other.pending == self.pending_sets(&other.project))
+        })
+    }
+
+    fn keep_hook(&self, record: &Record) -> Result<(), String> {
+        let _held = self.hook_held();
+        let needed = self.hook_needed_but_for(&record.project);
+        match needed.map_err(|e| e.message)? {
+            true => self.pass_hook(record),
+            false => Err(moved()),
+        }
+    }
+
+    fn take_hook(&self, record: &Record, now: &Now) -> Result<bool, String> {
+        let _held = self.hook_held();
+        let of_api = |e: ApiError| e.message;
+        let edited = self.gate_mark().is_some_and(|m| now.hook != Some(m));
+        let wrote = record.gate.as_ref();
+        let left = wrote.map_or(now.gate.on, |wrote| undo::gate_back(wrote, &now.gate).on);
+        let gate = self.gate_settings_of(&record.project).map_err(of_api)?;
+        if edited || (gate.on && !left) {
+            return Err(moved());
+        }
+        if self.hook_needed_but_for(&record.project).map_err(of_api)? {
+            return self.pass_hook(record).map(|()| false);
+        }
         let remove = self.upgrades.undo.remove_hook.get();
         let remove = remove.ok_or_else(|| t::settings::checks_undo_no_installer().to_string())?;
-        remove().and_then(check_hook_reply).map_err(|e| e.message)?;
+        remove().and_then(check_hook_reply).map_err(of_api)?;
         match self.gate_mark() {
-            None => Ok(()),
+            None => Ok(true),
             Some(_) => Err(moved()),
         }
     }
 
-    fn take_approval(&self, record: &Record, set: &str, hash: &str) -> Result<(), String> {
+    fn take_approval(
+        &self,
+        record: &Record,
+        now: &Now,
+        set: &str,
+        hash: &str,
+    ) -> Result<(), String> {
         let Some(approvals) = self.sets.approvals_ref() else {
             return Err(t::settings::checks_upgrades_no_data().to_string());
         };
-        let given = approvals
-            .remove_where(|a| a.project == record.project && a.set == set && a.hash == hash);
-        given.map(drop)
+        let same = |a: &Approval| a.project == record.project && a.set == set && a.hash == hash;
+        approvals.remove_where(|a| same(a) && now.approvals.contains(a))?;
+        match approvals.all().iter().any(same) {
+            true => Err(moved()),
+            false => Ok(()),
+        }
     }
 
     fn take_file(&self, record: &Record) -> Result<(), String> {
         let root = Path::new(&record.project);
         let lock = project_lock(root);
         let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
-        let ours = record.file.as_ref();
+        let ours = record
+            .file
+            .as_ref()
+            .filter(|_| tracked(root) == Some(false));
         let ours = ours.filter(|ours| file_now(root).as_ref() == Some(&ours.sha256));
-        let ours = ours.filter(|_| tracked(root) == Some(false));
         let (ours, (folder, name)) = ours.zip(CONFIG_PATH.split_once('/')).ok_or_else(moved)?;
-        write_under::remove_under(root, folder, name, ours.new_folder)
-            .map_err(|fail| fail.reason().to_string())
+        let same = |bytes: &[u8]| sha256_hex(bytes) == ours.sha256;
+        write_under::remove_under(root, folder, name, ours.new_folder, &same).map_err(|fail| {
+            match fail {
+                RemoveFail::Changed => moved(),
+                RemoveFail::Aside(file) => {
+                    t::settings::checks_undo_kept_aside(&format!("{folder}/{file}"))
+                }
+                RemoveFail::Write(fail) => fail.reason().to_string(),
+            }
+        })
     }
 
     pub(crate) fn take_back(&self, chosen: &Chosen) -> Taken {
@@ -275,25 +341,48 @@ impl ChecksOps {
                 _ => back.back.push(part.clone()),
             }
         }
-        if let Ok(rows) = self.undo_rows() {
-            let ended = self.undo_places(record, &rows, &[]);
-            for place in ended.iter().filter(|place| !places.contains(&left(place))) {
-                back.place(place);
+        match self.undo_rows() {
+            Ok(rows) => {
+                let ended = self.undo_places(record, &rows, &[]);
+                for place in ended.iter().filter(|place| !places.contains(&left(place))) {
+                    back.place(place);
+                }
             }
+            Err(why) => taken.unread(&why.message),
         }
         taken.stays.append(&mut back.stays);
         let gate = back.back.iter().any(|p| matches!(p, Part::Gate { .. }));
-        let gate = gate.then(|| self.take_gate(record, now));
+        let gate = match gate {
+            true => self.take_gate(record, now),
+            false => Ok(()),
+        };
         for part in &back.back {
             let done = match part {
                 Part::Job { .. } => continue,
                 Part::Branch { branch, folder, .. } => self.drop_place(record, branch, folder),
-                Part::Gate { .. } => gate.clone().unwrap_or(Ok(())),
-                Part::Hook => self.take_hook(),
-                Part::Approval { set, hash } => self.take_approval(record, set, hash),
+                Part::Gate { .. } => gate.clone(),
+                Part::Hook => match gate.clone().and_then(|()| self.take_hook(record, now)) {
+                    Ok(false) => {
+                        taken.stays.push(Stay {
+                            what: Part::Hook,
+                            reason: Reason::Needed,
+                            pull: None,
+                        });
+                        continue;
+                    }
+                    done => done.map(drop),
+                },
+                Part::Approval { set, hash } => self.take_approval(record, now, set, hash),
                 Part::File { .. } => self.take_file(record),
             };
             taken.add(part, done);
+        }
+        let stays = &chosen.plan.stays;
+        if stays.iter().any(|stay| stay.reason == Reason::Needed) {
+            if let Err(why) = self.keep_hook(record) {
+                taken.stays.retain(|stay| stay.what != Part::Hook);
+                taken.failed.push((Part::Hook, why));
+            }
         }
         taken
     }

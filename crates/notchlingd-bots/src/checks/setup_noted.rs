@@ -1,6 +1,7 @@
 use super::setup::{check_hook_reply, Installer};
 use super::setup_queue::QueuedJob;
 use crate::checks_ops::ChecksOps;
+use crate::install_ops::InstallOps;
 use crate::setup_cards::forbidden;
 use notchling_local_api::{ApiError, Caller};
 use notchling_locale as t;
@@ -214,7 +215,28 @@ impl ChecksOps {
         done
     }
 
+    pub fn follow_hook(&self, install: &InstallOps) {
+        let me = self.me.clone();
+        install.link_gate_moved(Box::new(move |was, now| {
+            let Some(checks) = me.upgrade() else {
+                return;
+            };
+            if let Some(records) = &checks.upgrades.undo.records {
+                let _ = records.hook_moved(was, now);
+            }
+        }));
+    }
+
     pub(crate) fn hook_noted(
+        &self,
+        install: &Installer,
+        noted: &Noted<'_>,
+    ) -> Result<Value, ApiError> {
+        let _held = self.hook_held();
+        self.hook_noted_held(install, noted)
+    }
+
+    pub(crate) fn hook_noted_held(
         &self,
         install: &Installer,
         noted: &Noted<'_>,

@@ -19,6 +19,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         )?;
         crate::checks_asks::setup::require_applied(reply)
     }));
+    checks.follow_hook(&wired.install);
     let ops = crate::daemon_wiring_checks::wire(ops, wired.consent.clone(), checks.clone());
     let ops = crate::daemon_wiring_embed::wire(ops, wired, layout);
     let ops = crate::daemon_wiring_machines::wire(ops, wired, layout);

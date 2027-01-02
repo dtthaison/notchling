@@ -394,6 +394,37 @@ impl Setups {
         edit(row);
         self.write(&rows)
     }
+
+    pub fn pass_hook(&self, from: &str, needs: impl Fn(&Record) -> bool) -> Result<(), String> {
+        let _held = self.hold();
+        let mut rows = self.load()?;
+        let heir = |r: &Record| r.setup != from && r.undone_ms.is_none() && needs(r);
+        let Some(heir) = rows.iter().rposition(heir) else {
+            return Ok(());
+        };
+        let ours = rows.iter_mut().find(|r| r.setup == from);
+        let Some(hook) = ours.and_then(|r| r.hook.take()) else {
+            return Ok(());
+        };
+        rows[heir].hook.get_or_insert(hook);
+        self.write(&rows)
+    }
+
+    pub fn hook_moved(&self, was: &str, now: &str) -> Result<(), String> {
+        let _held = self.hold();
+        let mut rows = self.load()?;
+        let mut moved = false;
+        for hook in rows.iter_mut().filter_map(|r| r.hook.as_mut()) {
+            if hook.mark.as_deref() == Some(was) {
+                hook.mark = Some(now.to_string());
+                moved = true;
+            }
+        }
+        match moved {
+            true => self.write(&rows),
+            false => Ok(()),
+        }
+    }
 }
 
 #[cfg(test)]

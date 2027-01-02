@@ -115,6 +115,7 @@ impl ChecksOps {
             adopted.push(reuse.set);
         }
         if let (Some(from), Some(settings)) = (gate_from, self.gate.settings.as_ref()) {
+            let _held = self.hook_held();
             let theirs = settings.get(&from);
             let mine = settings.get(&project);
             if theirs.on && !mine.on && !mine.turned_off {

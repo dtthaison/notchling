@@ -19,14 +19,14 @@ use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const FMT: &str = "rust.rustfmt";
-const LINT: &str = "rust.clippy-deny";
-const HOOKED: &str = r#"{"hooks":{"Stop":[{"matcher":"*","hooks":[{"type":"command","command":"notchling hook --gate"}]}]}}"#;
-const WAIT: Duration = Duration::from_secs(15);
+pub(super) const FMT: &str = "rust.rustfmt";
+pub(super) const LINT: &str = "rust.clippy-deny";
+pub(super) const HOOKED: &str = r#"{"hooks":{"Stop":[{"matcher":"*","hooks":[{"type":"command","command":"notchling hook --gate"}]}]}}"#;
+pub(super) const WAIT: Duration = Duration::from_secs(15);
 
-struct Bench {
-    r: Rig,
-    unhook: Arc<AtomicBool>,
+pub(super) struct Bench {
+    pub(super) r: Rig,
+    pub(super) unhook: Arc<AtomicBool>,
 }
 
 fn link(r: &Rig, passes: bool) -> Arc<AtomicBool> {
@@ -46,6 +46,11 @@ fn link(r: &Rig, passes: bool) -> Arc<AtomicBool> {
         std::fs::write(&settings, "{}").unwrap();
         Ok(json!({"applied": true}))
     }));
+    link_runs(r, passes);
+    works
+}
+
+pub(super) fn link_runs(r: &Rig, passes: bool) {
     let verdict = if passes { "pass" } else { "fail" };
     r.checks.link_setup_runner(Arc::new(move |_, set| {
         Ok(
@@ -54,23 +59,32 @@ fn link(r: &Rig, passes: bool) -> Arc<AtomicBool> {
         )
     }));
     r.checks.offers.set_temp_roots(Vec::new());
-    works
 }
 
-fn bench_by(tag: &str, runner: Arc<dyn DelegateRunner>, acting: bool, passes: bool) -> Bench {
+pub(super) fn bare(tag: &str, runner: Arc<dyn DelegateRunner>, acting: bool) -> Rig {
     let mut r = real_rig(tag, &[], &FakeBuilder::new(0, Gate::open()), false);
     r.checks = r.linked(runner, Arc::new(move || acting), Arc::new(GitWorktrees));
     r.asks = ChecksAsks::new(r.consent.clone(), r.checks.clone());
+    r
+}
+
+pub(super) fn bench_by(
+    tag: &str,
+    runner: Arc<dyn DelegateRunner>,
+    acting: bool,
+    passes: bool,
+) -> Bench {
+    let r = bare(tag, runner, acting);
     let unhook = link(&r, passes);
     Bench { r, unhook }
 }
 
-fn bench(tag: &str) -> Bench {
+pub(super) fn bench(tag: &str) -> Bench {
     bench_by(tag, FakeBuilder::new(0, Gate::open()), false, true)
 }
 
 impl Bench {
-    fn set_up(&self, parts: &[&str]) -> String {
+    pub(super) fn set_up(&self, parts: &[&str]) -> String {
         let reply = self.r.request(json!({ "parts": parts })).expect("request");
         let id = reply["request"]["id"].as_str().unwrap().to_string();
         let done = self.r.allow_parts(&id, json!(parts)).expect("set up");
@@ -78,17 +92,17 @@ impl Bench {
         id
     }
 
-    fn path(&self) -> Value {
+    pub(super) fn path(&self) -> Value {
         json!({"path": self.r.path()})
     }
 
-    fn plan(&self) -> Value {
+    pub(super) fn plan(&self) -> Value {
         let op = ops::CHECKS_SETUP_UNDO_PLAN;
         let asked = self.r.asks.call(&agent_caller(), op, &self.path());
         asked.expect("a plan")
     }
 
-    fn ask(&self) -> Result<String, ApiError> {
+    pub(super) fn ask(&self) -> Result<String, ApiError> {
         let mut args = self.path();
         args["consent"] = json!({"reason": "not wanted"});
         let op = ops::CHECKS_SETUP_UNDO_REQUEST;
@@ -97,7 +111,7 @@ impl Bench {
         Ok(reply["request"]["id"].as_str().unwrap().to_string())
     }
 
-    fn allow(&self, id: &str) -> Result<Value, ApiError> {
+    pub(super) fn allow(&self, id: &str) -> Result<Value, ApiError> {
         let row = self.r.consent.get_row(id).unwrap();
         let mut args = row.change["apply"]["args"].clone();
         args["consentId"] = json!(id);
@@ -110,45 +124,45 @@ impl Bench {
         )
     }
 
-    fn undo(&self) -> Result<Value, ApiError> {
+    pub(super) fn undo(&self) -> Result<Value, ApiError> {
         let id = self.ask()?;
         self.allow(&id)
     }
 
-    fn file(&self) -> std::path::PathBuf {
+    pub(super) fn file(&self) -> std::path::PathBuf {
         self.r.project.join(CONFIG_PATH)
     }
 
-    fn hooked(&self) -> bool {
+    pub(super) fn hooked(&self) -> bool {
         self.r.checks.gate_slot() == Some(true)
     }
 
-    fn approvals(&self) -> usize {
+    pub(super) fn approvals(&self) -> usize {
         self.r.checks.sets.approvals_ref().unwrap().all().len()
     }
 
-    fn gate(&self) -> notchling_work::checks::gate::ProjectGate {
+    pub(super) fn gate(&self) -> notchling_work::checks::gate::ProjectGate {
         self.r.checks.gate_settings_of(&self.r.path()).unwrap()
     }
 
-    fn set_gate(&self, mut args: Value) {
+    pub(super) fn set_gate(&self, mut args: Value) {
         args["path"] = json!(self.r.path());
         self.r.checks.gate_set(&args).expect("the user's change");
     }
 
-    fn untouched(&self) {
+    pub(super) fn untouched(&self) {
         assert!(self.file().exists(), "the file went");
         assert!(self.gate().on, "the gate went off");
         assert!(self.hooked(), "the hook went");
         assert!(self.approvals() > 0, "the approvals went");
     }
 
-    fn waiting(&self) -> usize {
+    pub(super) fn waiting(&self) -> usize {
         let queue = self.r.checks.upgrades.setup_queue.as_ref().unwrap();
         queue.waiting(None).unwrap().len()
     }
 
-    fn change_row(&self, job: &str, edit: impl Fn(&mut Value)) {
+    pub(super) fn change_row(&self, job: &str, edit: impl Fn(&mut Value)) {
         let file = self.r.data.join("checks/upgrades.json");
         let mut all: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         let rows: Vec<&mut Value> = match &mut all {
@@ -161,7 +175,7 @@ impl Bench {
     }
 }
 
-fn parts_of(list: &Value) -> Vec<String> {
+pub(super) fn parts_of(list: &Value) -> Vec<String> {
     let name = |row: &Value| {
         let words = ["part", "field", "tool", "job", "set", "state", "reason"];
         let found = words.iter().filter_map(|key| row[*key].as_str());
@@ -170,11 +184,11 @@ fn parts_of(list: &Value) -> Vec<String> {
     list.as_array().unwrap().iter().map(name).collect()
 }
 
-fn has(list: &Value, name: &str) -> bool {
+pub(super) fn has(list: &Value, name: &str) -> bool {
     parts_of(list).iter().any(|p| p == name)
 }
 
-fn reason(error: &ApiError) -> String {
+pub(super) fn reason(error: &ApiError) -> String {
     let data = error.data.clone().unwrap_or_default();
     data["reason"].as_str().unwrap_or_default().to_string()
 }

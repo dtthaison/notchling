@@ -1,4 +1,5 @@
 use crate::acting_ops::Room;
+use crate::checks_asks::setup_noted::Busy;
 use crate::checks_gate_run::{post, GateBoard, Runs, Tree, Waited};
 use crate::checks_ops::{folder_path, project_path, ChecksOps};
 pub use crate::checks_project::project_of;
@@ -69,6 +70,7 @@ pub struct Gate {
     blocked: Mutex<std::collections::HashMap<String, (String, i64)>>,
     pub(crate) warm: Option<WarmStore>,
     pub(crate) warm_trees: Mutex<std::collections::HashMap<String, String>>,
+    hook: Mutex<()>,
     pub(crate) install_hook: OnceLock<crate::checks_asks::setup::Installer>,
     pub(crate) setup_runner: OnceLock<crate::checks_asks::setup::SetupRunner>,
     pub(crate) pending: Option<crate::checks_asks::setup_pending::PendingGates>,
@@ -227,6 +229,10 @@ impl ChecksOps {
 
     pub fn link_setup_runner(&self, runner: crate::checks_asks::setup::SetupRunner) {
         let _ = self.gate.setup_runner.set(runner);
+    }
+
+    pub(crate) fn hook_held(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.gate.hook.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(crate) fn gate_slot(&self) -> Option<bool> {
@@ -652,6 +658,7 @@ impl ChecksOps {
             ApiError::bad_request("checks.gate.set takes {\"path\": an absolute project folder, \"on\": true or false}")
         })?;
         let project = root.display().to_string();
+        let _held = self.hook_held();
         let gate = self.apply_gate_edit(&project, args)?;
         if args.get("on").is_some_and(Value::is_boolean) {
             if let Some(pending) = &self.gate.pending {
@@ -681,6 +688,11 @@ impl ChecksOps {
                 return false;
             }
         }
+        let _held = self.hook_held();
+        let undoes = self.upgrades.undo.busy(project) == Some(Busy::Undo);
+        if undoes || self.pending_sets(project).as_ref() != Some(&pending.sets) {
+            return false;
+        }
         let before = self.gate_settings_of(project).ok();
         let mut body = pending.gate.clone();
         body["path"] = json!(project);
@@ -695,7 +707,7 @@ impl ChecksOps {
         }
         if pending.hook && self.gate_slot() == Some(false) {
             let hooked = match self.gate.install_hook.get() {
-                Some(install) => self.hook_noted(install, &noted).is_ok(),
+                Some(install) => self.hook_noted_held(install, &noted).is_ok(),
                 None => false,
             };
             if !hooked {
@@ -722,6 +734,7 @@ impl ChecksOps {
     ) -> Result<Value, ApiError> {
         let settings = self.gate.settings()?;
         let gate = edited(expected.clone(), args)?;
+        let _held = self.hook_held();
         if !settings
             .restore_if(project, expected, gate.clone())
             .map_err(ApiError::internal)?
