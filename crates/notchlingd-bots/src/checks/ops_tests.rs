@@ -11,13 +11,7 @@ fn agent() -> Caller {
 }
 
 fn fixture(name: &str) -> String {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../work/tests/fixtures/checks")
-        .join(name)
-        .join("repo")
-        .canonicalize()
-        .map(|p| p.display().to_string())
-        .unwrap_or_default()
+    crate::checks_fixture_copy::outside_any_checkout(name)
 }
 
 fn ops_at(ms: i64) -> Arc<ChecksOps> {

@@ -1,6 +1,7 @@
 use crate::checks_gate::saved::Turn;
 use crate::checks_gate::{project_of, GATE_WAIT};
 use crate::checks_ops::ChecksOps;
+use crate::checks_projects::project_root;
 use notchling_engine::sessions::Agent;
 use notchling_engine::transcript::codex::{last_end, TurnEnd};
 use notchling_local_api::ApiError;
@@ -202,7 +203,7 @@ impl ChecksOps {
         let root = Some(Path::new(&ended.cwd))
             .filter(|p| p.is_absolute())
             .and_then(project_of)?;
-        let project = root.display().to_string();
+        let project = project_root(&root).display().to_string();
         let settings = self.gate.settings.as_ref()?.get(&project);
         if !settings.on {
             return None;
@@ -280,16 +281,21 @@ pub fn spawn_watch(checks: Weak<ChecksOps>, agents: Agents, claude: Agents) {
     let offer_claude = claude.clone();
     let _ = std::thread::Builder::new()
         .name("checks-offers".to_string())
-        .spawn(move || loop {
-            std::thread::sleep(crate::checks_asks::offers::OFFER_EVERY);
-            let Some(alive) = offer_checks.upgrade() else {
-                return;
-            };
-            alive.offer_tick(&|| {
-                let mut rows = offer_claude();
-                rows.extend(offer_agents());
-                rows
-            });
+        .spawn(move || {
+            if let Some(alive) = offer_checks.upgrade() {
+                alive.fold_allowed();
+            }
+            loop {
+                std::thread::sleep(crate::checks_asks::offers::OFFER_EVERY);
+                let Some(alive) = offer_checks.upgrade() else {
+                    return;
+                };
+                alive.offer_tick(&|| {
+                    let mut rows = offer_claude();
+                    rows.extend(offer_agents());
+                    rows
+                });
+            }
         });
     let warm_checks = checks.clone();
     let warm_agents = agents.clone();

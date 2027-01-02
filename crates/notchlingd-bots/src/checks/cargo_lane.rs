@@ -1,6 +1,7 @@
 use super::cargo_queue::{heavy_cargo, heavy_step, Permit, Place, ALIVE_EVERY, DEFAULT_JOBS};
 use crate::checks_gate_run::Waited;
 use crate::checks_ops::ChecksOps;
+use crate::checks_project::project_of;
 use notchling_local_api::{ApiError, ErrorCode};
 use notchling_locale as t;
 use notchling_work::checks::config::ResolvedSet;
@@ -52,7 +53,6 @@ impl ChecksOps {
 
     pub(crate) fn cargo_permit(
         &self,
-        project: &str,
         root: &Path,
         cancel: &dyn Fn() -> bool,
         session: Option<&str>,
@@ -75,25 +75,26 @@ impl ChecksOps {
                 }
             }
         };
-        let name = folder_name(root, project);
+        let folder = root.display().to_string();
+        let name = folder_name(root, &folder);
         self.gate
             .lane
-            .acquire(project, &name, &|| self.cargo_limit(), &wanted)
+            .acquire(&folder, &name, &|| self.cargo_limit(), &wanted)
             .ok_or_else(|| {
                 ApiError::new(ErrorCode::Unavailable, "The run left the line.")
                     .with_data(json!({"reason": "busy", "cancelled": true}))
             })
     }
 
-    pub(crate) fn queued_on(&self, project: &str) -> Option<String> {
-        match self.gate.lane.place_of(project)? {
+    pub(crate) fn queued_on(&self, folder: &str) -> Option<String> {
+        match self.gate.lane.place_of(folder)? {
             Place::Waiting { on, .. } => Some(on),
             Place::Running { .. } => None,
         }
     }
 
-    pub(crate) fn still_waiting(&self, project: &str) -> Waited {
-        match self.queued_on(project) {
+    pub(crate) fn still_waiting(&self, folder: &str) -> Waited {
+        match self.queued_on(folder) {
             Some(_) => Waited::Queued,
             None => Waited::Running,
         }
@@ -102,16 +103,20 @@ impl ChecksOps {
     pub(crate) fn pass_fields_for(
         &self,
         why: notchling_work::checks::gate::PassReason,
-        project: &str,
+        event: &Value,
     ) -> Value {
         use notchling_work::checks::gate::PassReason;
-        match (why, self.queued_on(project)) {
-            (PassReason::Queued, Some(on)) => json!({
+        let on = (why == PassReason::Queued)
+            .then(|| project_of(Path::new(event["cwd"].as_str()?)))
+            .flatten()
+            .and_then(|root| self.queued_on(&root.display().to_string()));
+        match on {
+            Some(on) => json!({
                 "why": why.as_str(),
                 "waitingFor": on,
                 "note": t::inbox::checks_gate_queued(&on),
             }),
-            _ => super::pass_fields(why),
+            None => super::pass_fields(why),
         }
     }
 

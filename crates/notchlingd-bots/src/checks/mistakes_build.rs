@@ -207,6 +207,9 @@ pub trait Worktrees: Send + Sync {
     fn branch_exists(&self, _project: &Path, _branch: &str) -> bool {
         false
     }
+    fn branch_gone(&self, project: &Path, branch: &str) -> bool {
+        !self.branch_exists(project, branch)
+    }
     fn holds_work(&self, _project: &Path, _branch: &str, _folder: &Path) -> bool {
         true
     }
@@ -602,6 +605,10 @@ impl Worktrees for GitWorktrees {
             full.as_ref(),
         ];
         git_within(project, &args, GIT_SECS).is_ok()
+    }
+
+    fn branch_gone(&self, project: &Path, branch: &str) -> bool {
+        no_rev(project, &format!("refs/heads/{branch}")) == Ok(true)
     }
 
     fn holds_work(&self, project: &Path, branch: &str, folder: &Path) -> bool {

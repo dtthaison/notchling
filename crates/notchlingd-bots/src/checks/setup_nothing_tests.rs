@@ -295,7 +295,7 @@ fn failing_first_run_keeps_file_and_approval_and_activates_gate_on_exact_pass() 
         .sets
         .approvals_ref()
         .unwrap()
-        .get(&r.path(), "fast");
+        .get(&r.path(), "fast", &hash);
     assert_eq!(approval.unwrap().hash, hash);
 
     let pass = RunResult {

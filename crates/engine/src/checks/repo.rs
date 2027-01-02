@@ -1,3 +1,4 @@
+use super::config::CONFIG_PATH;
 use crate::forge::{links, RepoId};
 use std::path::{Path, PathBuf};
 
@@ -67,23 +68,82 @@ fn common_dir(root: &Path) -> Option<PathBuf> {
 }
 
 pub fn main_root(path: &Path) -> Option<PathBuf> {
+    if let Some((_, main)) = std::fs::canonicalize(path)
+        .ok()
+        .and_then(|real| linked_worktree(&real))
+    {
+        return Some(main);
+    }
     let mut at = path.to_path_buf();
     loop {
         let dot = at.join(".git");
-        if dot.is_dir() {
+        if dot.is_dir() || dot.is_file() {
             return Some(at);
-        }
-        if dot.is_file() {
-            let common = common_dir(&at)?;
-            let common = std::fs::canonicalize(&common).unwrap_or(common);
-            return match common.file_name().and_then(|n| n.to_str()) {
-                Some(".git") => common.parent().map(Path::to_path_buf),
-                _ => Some(at),
-            };
         }
         if !at.pop() {
             return None;
         }
+    }
+}
+
+fn linked_worktree(real: &Path) -> Option<(PathBuf, PathBuf)> {
+    let (top, meta) = real.ancestors().find_map(|at| {
+        let meta = std::fs::symlink_metadata(at.join(".git")).ok()?;
+        Some((at, meta))
+    })?;
+    if !meta.is_file() {
+        return None;
+    }
+    let common = linked_common(top, &top.join(".git"))?;
+    if common.file_name().and_then(|n| n.to_str()) != Some(".git") || is_bare(&common) {
+        return None;
+    }
+    let main = common.parent()?;
+    std::fs::symlink_metadata(main.join(".git"))
+        .is_ok_and(|m| m.is_dir())
+        .then(|| (top.to_path_buf(), main.to_path_buf()))
+}
+
+fn is_bare(common: &Path) -> bool {
+    let Some(config) = read_small(&common.join("config")) else {
+        return false;
+    };
+    let mut in_core = false;
+    for line in config.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_core = line.eq_ignore_ascii_case("[core]");
+        } else if let Some((key, value)) = line.split_once('=').filter(|_| in_core) {
+            if key.trim().eq_ignore_ascii_case("bare") {
+                return value.trim().eq_ignore_ascii_case("true");
+            }
+        }
+    }
+    false
+}
+
+fn in_main(real: &Path) -> Option<(PathBuf, PathBuf)> {
+    let (top, main) = linked_worktree(real)?;
+    let inside = real.strip_prefix(&top).ok()?;
+    let same = main.components().chain(inside.components()).collect();
+    Some((main, same))
+}
+
+pub fn place_in_main(folder: &Path) -> Option<PathBuf> {
+    in_main(&std::fs::canonicalize(folder).ok()?).map(|(_, same)| same)
+}
+
+pub fn project_root(folder: &Path) -> PathBuf {
+    let real = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    let Some((main, same)) = in_main(&real) else {
+        return real;
+    };
+    if same.is_dir() {
+        same
+    } else if real.join(CONFIG_PATH).is_file() {
+        real
+    } else {
+        main
     }
 }
 
@@ -142,6 +202,10 @@ pub fn is_repo_key(project: &str) -> bool {
 }
 
 #[cfg(test)]
+#[path = "repo_project_tests.rs"]
+mod repo_project_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -157,6 +221,11 @@ mod tests {
         let tree = main.join(".claude").join("worktrees").join("w1");
         std::fs::create_dir_all(tree.join("src")).unwrap();
         std::fs::write(tree.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+        std::fs::write(
+            gitdir.join("gitdir"),
+            format!("{}\n", tree.join(".git").display()),
+        )
+        .unwrap();
         let main = std::fs::canonicalize(&main).unwrap();
         let found = main_root(&tree.join("src")).map(|p| std::fs::canonicalize(p).unwrap());
         assert_eq!(found, Some(main.clone()));

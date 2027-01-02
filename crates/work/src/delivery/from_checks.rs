@@ -1,5 +1,5 @@
 use super::config::Config;
-use crate::checks::approvals::{Approval, SetState};
+use crate::checks::approvals::{best_of, Approval, SetState};
 use crate::checks::ci::Ci;
 use crate::checks::config::Loaded as ChecksLoaded;
 use serde::Serialize;
@@ -117,10 +117,16 @@ fn role_map(ci: &Ci, role: Role) -> &std::collections::BTreeMap<String, Vec<Stri
     }
 }
 
-fn approval_of<'a>(approvals: &'a [Approval], folder: &str, set: &str) -> Option<&'a Approval> {
-    approvals
+pub fn approval_of<'a>(
+    approvals: &'a [Approval],
+    folder: &str,
+    set: &str,
+    hash: &str,
+) -> Option<&'a Approval> {
+    let held = approvals
         .iter()
-        .find(|a| a.set == set && same_folder(&a.project, folder))
+        .filter(|a| a.set == set && same_folder(&a.project, folder));
+    best_of(held, hash)
 }
 
 fn origin_of(inputs: &Inputs<'_>, role: Role) -> Origin {
@@ -153,7 +159,7 @@ fn origin_of(inputs: &Inputs<'_>, role: Role) -> Origin {
             Some(Ok(hash)) => hash,
             _ => return Origin::delivery(Why::SetBroken, Some(name.clone())),
         };
-        match SetState::of(approval_of(inputs.approvals, folder, name), hash) {
+        match SetState::of(approval_of(inputs.approvals, folder, name, hash), hash) {
             SetState::Approved => {}
             SetState::Changed => return Origin::delivery(Why::Changed, Some(name.clone())),
             SetState::NotApproved => return Origin::delivery(Why::NotApproved, Some(name.clone())),

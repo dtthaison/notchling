@@ -4531,6 +4531,10 @@ pub mod words {
             crate::format(Text(0x02107039), &[Arg::Str(branch), Arg::Str(folder)])
         }
 
+        pub fn checks_upgrades_also_in(places: &str) -> String {
+            crate::format(Text(0x733a75d8), &[Arg::Str(places)])
+        }
+
         pub const CHECKS_UPGRADES_ANSWER: Text = Text(0x355d75c9);
 
         pub fn checks_upgrades_answer() -> &'static str {
@@ -4649,6 +4653,10 @@ pub mod words {
 
         pub fn checks_setup_failed(why: &str) -> String {
             crate::format(Text(0xfe95702c), &[Arg::Str(why)])
+        }
+
+        pub fn checks_setup_worktree_file(folder: &str, project: &str, set: &str) -> String {
+            crate::format(Text(0xb7f948e9), &[Arg::Str(folder), Arg::Str(project), Arg::Str(set)])
         }
 
         pub fn checks_sets_failed(why: &str) -> String {
@@ -6108,6 +6116,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-upgrades-limit-tries", Body::Parts(&[Part::Lit("The builder reached an account's limit "), Part::Str(0), Part::Lit(" times, so this job ended.")])),
         ("settings-checks-upgrades-limit-tries-kept", Body::Parts(&[Part::Lit("The builder reached an account's limit "), Part::Str(0), Part::Lit(" times, so this job ended. Its work is kept on: "), Part::Str(1)])),
         ("settings-checks-upgrades-kept-place", Body::Parts(&[Part::Str(0), Part::Lit(" in "), Part::Str(1)])),
+        ("settings-checks-upgrades-also-in", Body::Parts(&[Part::Lit("Other work on this upgrade is kept: "), Part::Str(0)])),
         ("settings-checks-upgrades-answer", Body::Plain("The answer is start, not_now or open.")),
         ("settings-checks-upgrades-needs-job", Body::Parts(&[Part::Str(0), Part::Lit(" needs a job id.")])),
         ("settings-checks-upgrades-unknown", Body::Parts(&[Part::Lit("No upgrade job "), Part::Str(0), Part::Lit(".")])),
@@ -6132,6 +6141,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-set-up", Body::Plain("Set Up")),
         ("settings-checks-setup-opened", Body::Plain("Opened a setup card in the Inbox.")),
         ("settings-checks-setup-failed", Body::Parts(&[Part::Lit("Couldn't open the setup card: "), Part::Str(0)])),
+        ("settings-checks-setup-worktree-file", Body::Parts(&[Part::Lit("Only the worktree "), Part::Str(0), Part::Lit(" has .notchling/checks.json; "), Part::Str(1), Part::Lit(" doesn't, so nothing was written. In that worktree, run: notchling checks request-approval --set "), Part::Str(2), Part::Lit(". Do the same for each other set. Gate on Stop stays off until the user runs there: notchling checks gate on")])),
         ("settings-checks-sets-failed", Body::Parts(&[Part::Lit("Couldn't read the check sets: "), Part::Str(0)])),
         ("settings-checks-set-approved", Body::Plain("Approved")),
         ("settings-checks-set-changed", Body::Plain("Changed Since Approval")),

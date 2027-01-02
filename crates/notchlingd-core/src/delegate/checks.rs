@@ -3,6 +3,7 @@ use notchling_engine::delegate::deps::{EndChecks, Ended, GateAsk, ReviewLoop, Re
 use notchling_engine::delegate::review_loop::{changes_in, REVIEW_LINE};
 use notchling_local_api::{ops, ApiError, Client, ClientKind};
 use notchling_work::checks::gate::{could_not_run, summary};
+use notchling_work::checks::repo::project_root;
 use notchling_work::checks::runner::{RunResult, Verdict};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -151,29 +152,8 @@ fn real(path: &Path) -> Option<PathBuf> {
 
 pub fn main_project(root: &Path) -> Option<PathBuf> {
     let root = real(root)?;
-    let lines = git_lines(
-        &root,
-        &[
-            "rev-parse",
-            "--path-format=absolute",
-            "--show-toplevel",
-            "--git-common-dir",
-        ],
-    )?;
-    let [top, common] = lines.as_slice() else {
-        return None;
-    };
-    let top = real(Path::new(top))?;
-    let main = real(PathBuf::from(common).parent()?)?;
-    if main == top {
-        return None;
-    }
-    let inside = root.strip_prefix(&top).ok()?;
-    if inside.as_os_str().is_empty() {
-        Some(main)
-    } else {
-        Some(main.join(inside))
-    }
+    let project = plain(project_root(&root));
+    (project != root).then_some(project)
 }
 
 pub fn full_args(root: &Path) -> Value {

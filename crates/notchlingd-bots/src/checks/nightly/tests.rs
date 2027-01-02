@@ -178,6 +178,19 @@ impl Rig {
 }
 
 #[test]
+fn an_approval_a_night_used_is_the_newest_again() {
+    let r = rig();
+    r.approve();
+    let approvals = r.ops.sets.approvals_ref().unwrap();
+    let used = approvals.all()[0].clone();
+    let mut other = used.clone();
+    other.hash = "other".to_string();
+    approvals.put(other).unwrap();
+    r.ops.schedule(&r.root, false).unwrap();
+    assert_eq!(approvals.all()[0], used);
+}
+
+#[test]
 fn dispatch_and_receive_without_a_branch_or_crash_in_status_and_digest_once_per_morning() {
     let r = rig();
     let args = json!({"path":r.root});

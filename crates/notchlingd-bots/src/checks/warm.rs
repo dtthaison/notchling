@@ -1,5 +1,6 @@
 use crate::checks_gate::project_of;
 use crate::checks_ops::ChecksOps;
+use crate::checks_projects::project_root;
 use notchling_engine::sessions::Agent;
 use notchling_work::checks::turn_end::TurnTool;
 use notchling_work::checks::warm::{classify, stale, Event, Found, Seen, WarmWatch};
@@ -86,7 +87,7 @@ impl ChecksOps {
         let root = Some(Path::new(cwd))
             .filter(|p| p.is_absolute())
             .and_then(project_of)?;
-        let project = root.display().to_string();
+        let project = project_root(&root).display().to_string();
         let gate = self.gate.settings.as_ref()?.get(&project);
         (gate.on && gate.warm).then_some((project, root))
     }
@@ -110,12 +111,13 @@ impl ChecksOps {
         let Some((project, root)) = self.warm_target(cwd) else {
             return;
         };
-        let Some(running) = self.running_warm(&project) else {
+        let at = root.display().to_string();
+        let Some(running) = self.running_warm(&at) else {
             return;
         };
         let tree = self.tree_of(&root);
         if stale(running.as_deref(), tree.as_deref())
-            && self.cancel_warm(&project, running.as_deref(), CANCEL_WAIT)
+            && self.cancel_warm(&at, running.as_deref(), CANCEL_WAIT)
         {
             self.warm_note(&project, Event::Cancelled);
         }
@@ -124,28 +126,29 @@ impl ChecksOps {
     fn warm_start(&self, cwd: &str) -> Option<String> {
         let (project, root) = self.warm_target(cwd)?;
         let tree = self.tree_of(&root)?;
-        if lock(&self.gate.warm_trees).get(&project) == Some(&tree) {
+        let at = root.display().to_string();
+        if lock(&self.gate.warm_trees).get(&at) == Some(&tree) {
             return None;
         }
-        if let Some(running) = self.running_warm(&project) {
+        if let Some(running) = self.running_warm(&at) {
             if running.as_deref() == Some(tree.as_str()) {
                 return None;
             }
-            if self.cancel_warm(&project, running.as_deref(), CANCEL_WAIT) {
+            if self.cancel_warm(&at, running.as_deref(), CANCEL_WAIT) {
                 self.warm_note(&project, Event::Cancelled);
             }
         }
         {
             let mut runs = lock(&self.gate.runs.by_project);
-            if let Some(r) = runs.get(&project) {
+            if let Some(r) = runs.get(&at) {
                 if !r.finished() || (r.tree.as_deref() == Some(tree.as_str()) && !r.failed()) {
                     return None;
                 }
-                runs.remove(&project);
+                runs.remove(&at);
             }
-            self.start_run(&mut runs, &project, Some(tree.clone()), true, None)?;
+            self.start_run(&mut runs, &at, Some(tree.clone()), true, None)?;
         }
-        self.warm_seen(&project, Some(&tree));
+        self.warm_seen(&at, Some(&tree));
         Some(project)
     }
 
@@ -160,16 +163,16 @@ impl ChecksOps {
         trees.insert(project.to_string(), tree.to_string());
     }
 
-    pub(crate) fn warm_stop(&self, session: &str, project: &str, tree: Option<&str>) {
+    pub(crate) fn warm_stop(&self, session: &str, at: &str, tree: Option<&str>) {
         let Some(now) = tree else {
             return;
         };
         let (found, stale_tree) = {
             let mut runs = lock(&self.gate.runs.by_project);
-            if runs.get(project).is_some_and(|r| r.warm && r.failed()) {
-                runs.remove(project);
+            if runs.get(at).is_some_and(|r| r.warm && r.failed()) {
+                runs.remove(at);
             }
-            match runs.get(project) {
+            match runs.get(at) {
                 Some(r) => {
                     let finished = r.finished();
                     let found = Found {
@@ -184,8 +187,9 @@ impl ChecksOps {
                 None => (None, None),
             }
         };
+        let project = &project_root(Path::new(at)).display().to_string();
         if let Some(old) = stale_tree {
-            if self.cancel_warm(project, old.as_deref(), Duration::ZERO) {
+            if self.cancel_warm(at, old.as_deref(), Duration::ZERO) {
                 self.warm_note(project, Event::Cancelled);
             }
         }

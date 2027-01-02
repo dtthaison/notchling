@@ -369,7 +369,7 @@ fn not_now_frees_a_lesson_whose_pull_request_was_closed() {
 }
 
 #[test]
-fn a_closed_pull_request_of_a_worktree_is_put_off_in_its_folder() {
+fn a_closed_pull_request_of_a_worktree_folds_into_the_project_and_is_put_off_there() {
     let s = set("off-tree-pull", &[PIN]);
     s.run_all();
     s.says_pull(&[PIN], 77);
@@ -380,17 +380,11 @@ fn a_closed_pull_request_of_a_worktree_is_put_off_in_its_folder() {
     std::fs::write(&file, moved).unwrap();
     let refused = turn_off(&s, PIN).unwrap_err();
     assert_eq!(reason_of(&refused), Some("pull_open"));
-    let command = format!("notchling checks upgrade not-now {PIN} {}", quote(&at));
+    s.r.asks.offer_tick(&[]);
+    let refused = turn_off(&s, PIN).unwrap_err();
+    let command = format!("notchling checks upgrade not-now {PIN} {}", quote(&main));
     assert!(refused.message.contains(&command), "{refused:?}");
-    let refused = s.answer(PIN, "not_now").unwrap_err();
-    let said = t::settings::checks_upgrades_none_here(PIN, &main);
-    assert_eq!(refused.message, said);
-    assert!(Jobs::new(&s.r.data).get(&main, PIN).is_none(), "no new row");
-    let args = json!({"path": at, "job": PIN, "answer": "not_now"});
-    let put_off = s
-        .ops
-        .call(&app_caller(), ops::CHECKS_UPGRADES_ANSWER, &args);
-    put_off.expect("not now");
+    s.answer(PIN, "not_now").expect("not now");
     turn_off(&s, PIN).expect("off");
 }
 

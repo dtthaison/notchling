@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -48,8 +48,31 @@ impl Pids {
     }
 }
 
+impl Pids {
+    pub fn in_folder(&self, folder: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            let all = self.list();
+            let inside = |pid: &u32| {
+                let places = super::procs::places_of(*pid);
+                places.iter().any(|place| place.starts_with(folder))
+            };
+            all.is_empty() || all.iter().any(inside)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = folder;
+            true
+        }
+    }
+}
+
 impl Default for Pids {
     fn default() -> Pids {
         Pids::started_here(Vec::new())
     }
 }
+
+#[cfg(test)]
+#[path = "pids_tests.rs"]
+mod tests;

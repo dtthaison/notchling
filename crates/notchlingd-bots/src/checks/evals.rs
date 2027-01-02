@@ -1,6 +1,7 @@
 use crate::checks_mistakes::{ledger_key, short_name};
 use crate::checks_mistakes_build::{local_clone, no_clone, pick_of, Pick, ROLE};
-use crate::checks_ops::{project_path, ChecksOps};
+use crate::checks_ops::{folder_path, ChecksOps};
+use crate::checks_projects::project_root;
 use crate::inbox_ops::{card_words_or, for_card, Responder, Why};
 use notchling_engine::delegate::second_opinion::Answer;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, State as CardState};
@@ -54,7 +55,7 @@ impl Grader for OpsGrader {
             .sets
             .approvals_ref()
             .ok_or("checks has no data folder")?
-            .get(&project.display().to_string(), set);
+            .get(&project_root(project).display().to_string(), set, hash);
         match crate::checks_sets::state_of(approved.as_ref(), hash) {
             "approved" => Ok(()),
             _ => Err(t::settings::checks_evals_not_approved(set)),
@@ -373,15 +374,14 @@ impl ChecksOps {
         let _ = self.evals.grader.set(grader);
     }
 
+    fn own_grader(&self) -> Arc<dyn Grader> {
+        Arc::new(OpsGrader {
+            ops: self.me.clone(),
+        })
+    }
+
     fn grader(&self) -> Arc<dyn Grader> {
-        self.evals
-            .grader
-            .get_or_init(|| {
-                Arc::new(OpsGrader {
-                    ops: self.me.clone(),
-                })
-            })
-            .clone()
+        self.evals.grader.get_or_init(|| self.own_grader()).clone()
     }
 
     fn eval_pick(&self) -> Result<Pick, String> {
@@ -398,9 +398,10 @@ impl ChecksOps {
     }
 
     pub(crate) fn evals_list(&self, args: &Value) -> Result<Value, ApiError> {
-        let root = project_path(args)?;
+        let root = folder_path(args)?;
         let store = self.evals_store()?;
-        let project = root.as_ref().map(|r| r.display().to_string());
+        let project = root.as_deref().map(project_root);
+        let project = project.map(|r| r.display().to_string());
         let mut runs = store.runs(project.as_deref());
         runs.truncate(MAX_LISTED);
         let found = root.as_deref().map(evals::discover).unwrap_or_default();
@@ -496,7 +497,7 @@ impl ChecksOps {
     }
 
     pub(crate) fn evals_run(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let root = project_path(args)?.ok_or_else(|| {
+        let root = folder_path(args)?.ok_or_else(|| {
             ApiError::bad_request(
                 "checks.evals.run takes {\"path\": the project, \"eval\": its id}",
             )
@@ -513,7 +514,9 @@ impl ChecksOps {
                 _ => return Err(ApiError::bad_request(trials_error())),
             },
         };
-        let project = root.display().to_string();
+        let main = project_root(&root);
+        let project = main.display().to_string();
+        let folder = (root != main).then(|| root.display().to_string());
         if let Some(set) = &eval.grade_set {
             self.grader().ready(&root, set).map_err(|e| {
                 ApiError::new(ErrorCode::NeedsApproval, e)
@@ -544,6 +547,7 @@ impl ChecksOps {
             if let Some(asked) = runs.iter().find(|r| {
                 r.state == RunState::Asked
                     && r.eval == eval.id
+                    && r.folder == folder
                     && r.trials == trials
                     && r.eval_hash.as_deref() == Some(hash.as_str())
                     && now - r.at_ms < CARD_DAYS_MS
@@ -567,6 +571,7 @@ impl ChecksOps {
         run.tool = Some(pick.0.clone());
         run.model = pick.1.clone();
         run.eval_hash = Some(hash);
+        run.folder = folder;
         if caller.tier == Tier::App {
             store.put(run.clone()).map_err(ApiError::internal)?;
             if let Err(e) = self.start_eval(&run.run) {
@@ -638,7 +643,7 @@ impl ChecksOps {
             let error = ApiError::bad_request(not_startable(run.state));
             return Err(for_card(error, t::inbox::refused_settled()));
         }
-        let root = PathBuf::from(&run.project);
+        let root = PathBuf::from(run.folder.as_ref().unwrap_or(&run.project));
         let eval = evals::find(&root, &run.eval).map_err(ApiError::bad_request)?;
         let body = read_subject(&root, &eval.subject).map_err(ApiError::bad_request)?;
         if run.eval_hash.as_deref() != Some(eval_hash(&eval, &body).as_str()) {
@@ -901,6 +906,10 @@ impl ChecksOps {
 #[cfg(test)]
 #[path = "evals_tests.rs"]
 mod checks_evals_tests;
+
+#[cfg(all(test, unix))]
+#[path = "evals_lanes_tests.rs"]
+mod checks_evals_lanes_tests;
 
 #[cfg(test)]
 #[path = "evals_stop_tests.rs"]

@@ -279,6 +279,17 @@ fn a_job_judged_later_is_compared_with_what_it_started_from() {
     s.run_one();
     let spec = job(second).unwrap();
     let head = s.head(first);
+    let ended = row(&s.r, second).builder.unwrap();
+    let again = [
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        &ended.branch,
+        &ended.folder,
+        &head,
+    ];
+    git(&s.r.project, &again);
     Jobs::new(&s.r.data)
         .put(&s.r.path(), spec, |row| {
             row.state = JobState::Failed;

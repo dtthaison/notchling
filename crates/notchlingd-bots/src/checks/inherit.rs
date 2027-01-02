@@ -1,5 +1,6 @@
 use crate::checks_gate::GATE_SET;
 use crate::checks_ops::ChecksOps;
+use crate::checks_projects::project_root;
 use notchling_work::checks::approvals::Approval;
 use notchling_work::checks::gate::ProjectGate;
 use notchling_work::checks::repo::repo_dir;
@@ -37,6 +38,7 @@ impl ChecksOps {
         let Some(approvals) = self.sets.approvals_ref() else {
             return Vec::new();
         };
+        let root = &project_root(root);
         let project = root.display().to_string();
         let all = approvals.all();
         let sources: Vec<Approval> = all
@@ -87,6 +89,7 @@ impl ChecksOps {
     }
 
     pub(crate) fn inherit(&self, root: &Path) -> Vec<String> {
+        let root = &project_root(root);
         let plan = self.reusable(root);
         let Some(approvals) = self.sets.approvals_ref().filter(|_| !plan.is_empty()) else {
             return Vec::new();
