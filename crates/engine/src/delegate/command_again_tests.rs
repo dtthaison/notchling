@@ -140,6 +140,18 @@ fn a_login_that_another_job_uses_is_passed_over_for_the_next_one() {
 }
 
 #[test]
+fn a_job_starts_again_without_a_file_of_models_as_it_did_at_first() {
+    let moved = |session: f64| {
+        let rows = vec![login("in-use", 10.0, 1), login("other", session, 0)];
+        let mut rig = rig_of(AcpFake::new(), Tool::Codex, rows);
+        rig.deps.catalog_file = None;
+        again_on(&rig, Tool::Codex, &["in-use"])
+    };
+    assert_eq!(moved(10.0), Some(("other".to_string(), true)));
+    assert_eq!(moved(100.0), None, "a full login stays closed");
+}
+
+#[test]
 fn a_stalled_job_tells_the_new_choice_how_long_it_waited_and_if_it_is_urgent() {
     let moved = |asked: Asked| {
         let rows = vec![login("in-use", 74.9, 0), login("other", 10.0, 1)];

@@ -199,6 +199,10 @@ fn a_bug_checks_writer_claims_under_the_role_it_was_picked_for() {
         .write(root, "t1", "brief", budget, &CancelToken::new())
         .expect_err("the login was taken meanwhile");
     assert!(writer.held().is_some(), "asks again after a refused claim");
+    told.lock().unwrap().clear();
+    let full = writer.write(root, "t1", "brief", budget, &CancelToken::new());
+    assert_eq!(full, Err(ReproError::NoRoom), "a full pool is no room");
+    assert!(told.lock().unwrap().is_empty(), "no login to claim");
 }
 
 #[test]

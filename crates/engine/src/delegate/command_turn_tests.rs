@@ -375,3 +375,50 @@ fn a_job_says_when_other_jobs_use_every_login_it_could_go_on_with() {
         assert_eq!(out.retried_on, None);
     }
 }
+
+struct Unlisted;
+
+impl Pool for Unlisted {
+    fn accounts(&self, _: Tool, _: Instant) -> Vec<PoolAccount> {
+        Vec::new()
+    }
+}
+
+impl QuotaSwitch for Unlisted {
+    fn current(&self, _: Tool, _: Instant) -> Option<AccountQuota> {
+        Some(AccountQuota {
+            account: "in-use".into(),
+            hits: Vec::new(),
+        })
+    }
+
+    fn report(&self, _: Tool, _: Report, _: Instant) -> Progress {
+        Progress::Switched {
+            account: "other".into(),
+        }
+    }
+}
+
+#[test]
+fn a_job_whose_pool_lists_no_logins_goes_on_at_its_limit_as_before() {
+    for new_choice in [false, true] {
+        let hits = |switched: bool| {
+            let rows = ["in-use", "other"].map(|id| (Tool::Codex, login(id, 10.0, 0)));
+            let mut desk = Desk::new(rows.to_vec(), Some("other"));
+            desk.rig.deps.pool = Some(Arc::new(Unlisted));
+            if !switched {
+                desk.rig.deps.quota_switch = Some(Arc::new(Unlisted));
+            }
+            desk.rig.deps.new_choice = new_choice;
+            desk.rig.codex.push(FakeRun::ok(&[LIMIT]).exiting(1));
+            desk.rig.codex.push(FakeRun::ok(&[SAID, DONE]));
+            (desk.run(HITS), desk.starts().len())
+        };
+        let (out, starts) = hits(true);
+        assert_eq!(starts, 2, "new choice: {new_choice}, {out:?}");
+        assert_eq!(out.reply, "Built.", "{out:?}");
+        assert_eq!(out.retried_on.as_deref(), Some("other"));
+        let (out, starts) = hits(false);
+        assert_eq!(starts, 1, "its full login is still in use: {out:?}");
+    }
+}

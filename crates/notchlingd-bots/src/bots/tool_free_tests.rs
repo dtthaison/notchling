@@ -169,6 +169,9 @@ fn antigravity_reviews_outside_text_but_never_writes_a_test_from_it() {
     let writer =
         DelegateWriter::with_deps(folders(root.path()), make, root.path().join("work"), None);
     assert!(!writer.enforced());
+    let (budget, cancel) = (Duration::from_secs(30), CancelToken::new());
+    let wrote = writer.write(root.path(), "t1", "brief", budget, &cancel);
+    assert_eq!(wrote, Err(ReproError::Unavailable), "no tool may write it");
 }
 
 #[test]

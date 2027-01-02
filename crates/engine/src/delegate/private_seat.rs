@@ -20,6 +20,7 @@ const CHOOSING: &str = "choosing";
 #[derive(Default)]
 pub(super) struct Choice {
     pub private: bool,
+    pub chosen: bool,
     pub no_room: bool,
     pub skipped: Vec<(String, String)>,
     pub seat: Option<File>,
@@ -241,7 +242,12 @@ pub(super) fn chosen_again(
     room: bool,
     (now, deadline): (f64, Instant),
 ) -> Option<String> {
-    let claim = claim(options, deps, deadline)?;
+    let model = spent_model(options, deps);
+    let Some(claim) = claim(options, deps, deadline) else {
+        open.retain(|row| skipped(options.tool, row, model, room, now).is_none());
+        let best = pool::rank(options.tool, model, &open, None, room, now).best;
+        return best.map(|best| best.id);
+    };
     let kept = deps.recorder.as_ref().map(|recorder| recorder.kept());
     let own = kept.filter(|kept| kept.tool == options.tool.raw());
     let counted_on = own.and_then(|kept| kept.account);
@@ -251,7 +257,6 @@ pub(super) fn chosen_again(
             row.jobs = row.jobs.saturating_sub(1);
         }
     }
-    let model = spent_model(options, deps);
     while let Some(first) = open.first() {
         let best = pool::rank(options.tool, model, &open, None, room, now).best;
         let next = best.map_or_else(|| first.id.clone(), |best| best.id);

@@ -81,6 +81,13 @@ enum Retry {
     Never,
 }
 
+fn chooses_a_login(tool: Tool, deps: &Deps, deadline: Instant) -> bool {
+    let has_logins = |pool: &dyn pool::Pool| !pool.accounts(tool, deadline).is_empty();
+    private_seat::by_the_new_choice(deps)
+        && target::of(tool).uses_seats()
+        && deps.pool.as_deref().is_some_and(has_logins)
+}
+
 fn again(
     options: &Options,
     deps: &Deps,
@@ -88,7 +95,7 @@ fn again(
     deadline: Instant,
     said: &mut Vec<String>,
 ) -> Option<Prepared> {
-    if !private_seat::by_the_new_choice(deps) {
+    if !chooses_a_login(options.tool, deps, deadline) {
         return prepare(options, deps, deadline);
     }
     match other_seat(options, deps, avoid, deadline, true) {
@@ -389,7 +396,7 @@ pub(super) fn run(
                 let said = &mut outcome.warnings;
                 if let Some(next) = again(&options, deps, &attempts, deadline, said) {
                     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
-                    let chosen = private_seat::by_the_new_choice(deps) || next.choice.private;
+                    let chosen = next.choice.chosen || next.choice.private;
                     let seat = next
                         .account
                         .as_ref()
@@ -519,11 +526,7 @@ fn other_tool(
     next.model = Some(model).filter(|m| !m.is_empty());
     next.effort = Some(effort).filter(|e| !e.is_empty());
     next.session = None;
-    let has_logins = |pool: &dyn pool::Pool| !pool.accounts(tool, deadline).is_empty();
-    if private_seat::by_the_new_choice(deps)
-        && target::of(tool).uses_seats()
-        && deps.pool.as_deref().is_some_and(has_logins)
-    {
+    if chooses_a_login(tool, deps, deadline) {
         return match other_seat(&next, deps, &[], deadline, true) {
             Retry::Seat(prepared) => Ok((next, prepared)),
             Retry::Refused(why) => Err(Some(why)),
@@ -642,6 +645,7 @@ fn other_seat(
     Retry::Seat(Prepared {
         choice: private_seat::Choice {
             private: !row.active,
+            chosen: deps.new_choice,
             seat,
             turn,
             ..Default::default()

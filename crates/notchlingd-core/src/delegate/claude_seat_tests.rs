@@ -169,7 +169,9 @@ fn a_job_from_another_program_claims_by_what_it_was_given_each_time() {
         assert_eq!(claim["write"], true, "{claim}");
         assert_eq!(claim["waiting_since"], json!(1_800_000_000.0), "{claim}");
     }
-    for claim in sent(false).0 {
+    let (claims, said) = sent(false);
+    assert!(claims.len() > 1, "as many with the switch off: {said:?}");
+    for claim in claims {
         for key in ["choice", "role", "write", "urgent", "waiting_since"] {
             assert!(claim.get(key).is_none(), "{key} as before: {claim}");
         }

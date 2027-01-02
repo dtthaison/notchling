@@ -872,9 +872,12 @@ impl ReproWriter for DelegateWriter {
         budget: Duration,
         cancel: &CancelToken,
     ) -> Result<(), ReproError> {
-        let picks = self.picks().picks;
+        let Said { picks, waits } = self.picks();
         if picks.is_empty() {
-            return Err(ReproError::Unavailable);
+            return Err(match waits {
+                true => ReproError::NoRoom,
+                false => ReproError::Unavailable,
+            });
         }
         let run = fence_token()
             .and_then(|token| RunDir::create(&self.work_root, &token))

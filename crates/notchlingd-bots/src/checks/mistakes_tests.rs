@@ -6,6 +6,8 @@ use crate::checks_ops::ChecksOps;
 use crate::cluster_dispatch_delegate::RealDelegate;
 use crate::inbox_ops::InboxOps;
 use crate::op_group::OpGroup;
+use notchling_engine::delegate::options::Tool;
+use notchling_engine::delegate::outcome::{to_json, Outcome};
 use notchling_engine::inbox::{ActionId, State};
 use notchling_local_api::{ops, Caller, ClientKind, OpSpec, Tier};
 use notchling_work::checks::ledger::{DAY_MS, DECLINE_DAYS};
@@ -335,6 +337,42 @@ fn a_builders_wait_ends_when_its_run_starts_and_not_when_it_is_refused() {
     let one = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
     assert_eq!(one["mistakes"][0]["builder"]["error"], "No room.");
     assert!(pool.still(&build_of(&r.project(), rule), "code"));
+}
+
+struct Says(String, String);
+
+impl crate::cluster_dispatch_delegate::DelegateRunner for Says {
+    fn run(&self, _: &[String]) -> (i32, String, String) {
+        (1, self.0.clone(), self.1.clone())
+    }
+}
+
+#[test]
+fn a_failed_builder_says_why_from_json_and_from_plain_text() {
+    let mut failed = Outcome::new(Tool::Agy);
+    failed.error = Some("Signed out halfway.".into());
+    let json = to_json(&failed);
+    failed.error = None;
+    failed.timed_out = true;
+    for (at, out, err, why) in [
+        ("json", &json, "", "Signed out halfway."),
+        ("both", &json, "Still working.\n", "Signed out halfway."),
+        ("late", &to_json(&failed), "Out of time.\n", "Out of time."),
+        ("plain", &String::new(), "It broke.\n", "It broke."),
+    ] {
+        let r = rig(&format!("builder-says-{at}"));
+        std::fs::create_dir_all(r.dir.join("project").join(".git")).unwrap();
+        let (says, trees) = (Says(out.clone(), err.into()), FakeWorktrees::default());
+        r.checks
+            .link_builder(Arc::new(says), Arc::new(trees), Arc::new(FakePool));
+        r.record("a");
+        let rule = "clippy:needless_borrow";
+        let write = json!({"path": r.project(), "fingerprint": rule, "answer": "write"});
+        r.call(ops::CHECKS_MISTAKES_ANSWER, write);
+        wait(&r);
+        let one = r.call(ops::CHECKS_MISTAKES_LIST, json!({}));
+        assert_eq!(one["mistakes"][0]["builder"]["error"], why, "{at}");
+    }
 }
 
 #[test]

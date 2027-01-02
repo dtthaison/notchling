@@ -3,6 +3,7 @@ use crate::bots_review_real::MakeDeps;
 use crate::bots_tool_free::never_started;
 use crate::cluster_dispatch_delegate::DelegateRunner;
 use notchling_engine::delegate::deps::Deps;
+use notchling_engine::delegate::outcome::from_json;
 use notchling_engine::delegate::role_models::{self, Found};
 use notchling_locale as t;
 use notchling_work::checks::files::{kept_path, Files, Listing, Tally, MAX_READ};
@@ -903,7 +904,8 @@ impl Launcher {
                     builder.state = BuildState::Done;
                 } else {
                     builder.state = BuildState::Failed;
-                    let said = crate::search_redact::mask(&err);
+                    let said = from_json(&out).and_then(|outcome| outcome.error);
+                    let said = crate::search_redact::mask(said.as_deref().unwrap_or(&err));
                     builder.error = said.lines().last().map(|l| l.chars().take(300).collect());
                 }
                 Ok(())
