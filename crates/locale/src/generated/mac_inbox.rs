@@ -1041,6 +1041,38 @@ pub mod words {
             crate::format(Text(0xfd6cfcdf), &[Arg::Str(bot), Arg::Str(project)])
         }
 
+        pub fn bots_level_title(project: &str) -> String {
+            crate::format(Text(0xff6866e0), &[Arg::Str(project)])
+        }
+
+        pub fn bots_level_detail(bot: &str) -> String {
+            crate::format(Text(0x816f4557), &[Arg::Str(bot)])
+        }
+
+        pub const BOTS_WAIT_TITLE: Text = Text(0xe35ce61d);
+
+        pub fn bots_wait_title() -> &'static str {
+            BOTS_WAIT_TITLE.get()
+        }
+
+        pub fn bots_wait_detail(why: &str, item: &str, project: &str, since: &str, next: &str) -> String {
+            crate::format(Text(0x1e2256e0), &[Arg::Str(why), Arg::Str(item), Arg::Str(project), Arg::Str(since), Arg::Str(next)])
+        }
+
+        pub const BOTS_WAIT_NEXT: Text = Text(0x2edc3a1c);
+
+        pub fn bots_wait_next() -> &'static str {
+            BOTS_WAIT_NEXT.get()
+        }
+
+        pub fn bots_wait_next_at(when: &str) -> String {
+            crate::format(Text(0x23879dd6), &[Arg::Str(when)])
+        }
+
+        pub fn bots_wait_more(count: impl Into<Num>) -> String {
+            crate::format(Text(0x91265424), &[Arg::Num(count.into())])
+        }
+
         pub const BOTS_NO_PICK_TITLE: Text = Text(0x881ab865);
 
         pub fn bots_no_pick_title() -> &'static str {
@@ -1137,6 +1169,12 @@ pub mod words {
             BOTS_PLAN_LACKS_SWITCH.get()
         }
 
+        pub const BOTS_PLAN_LACKS_VAULT: Text = Text(0xc07829d2);
+
+        pub fn bots_plan_lacks_vault() -> &'static str {
+            BOTS_PLAN_LACKS_VAULT.get()
+        }
+
         pub fn bots_plan_lacks_builder(project: &str) -> String {
             crate::format(Text(0xc9b84f11), &[Arg::Str(project)])
         }
@@ -1195,6 +1233,12 @@ pub mod words {
 
         pub fn bots_plan_not_yet_detail() -> &'static str {
             BOTS_PLAN_NOT_YET_DETAIL.get()
+        }
+
+        pub const BOTS_PLAN_NO_KEY_DETAIL: Text = Text(0xddfc062c);
+
+        pub fn bots_plan_no_key_detail() -> &'static str {
+            BOTS_PLAN_NO_KEY_DETAIL.get()
         }
 
         pub fn bots_plan_key_title(project: &str) -> String {
@@ -1764,6 +1808,13 @@ pub(super) const MODULE: Module = Module {
         ("inbox-bots-grant-soon-title", Body::Plain("The permission of a maintainer bot ends in two days")),
         ("inbox-bots-grant-today-title", Body::Plain("The permission of a maintainer bot ends today")),
         ("inbox-bots-grant-detail", Body::Parts(&[Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(" stops working when it ends. Install the bot again to renew it.")])),
+        ("inbox-bots-level-title", Body::Parts(&[Part::Lit("A bot in "), Part::Str(0), Part::Lit(" has an unknown level")])),
+        ("inbox-bots-level-detail", Body::Parts(&[Part::Lit("The saved level of "), Part::Str(0), Part::Lit(" is not one Notchling knows, so this bot stays off. The other bots go on. Set its level again in Bots, or with notchling bot level.")])),
+        ("inbox-bots-wait-title", Body::Plain("Bot work is waiting")),
+        ("inbox-bots-wait-detail", Body::Parts(&[Part::Str(0), Part::Lit(" "), Part::Str(1), Part::Lit(" in "), Part::Str(2), Part::Lit(" has waited since "), Part::Str(3), Part::Lit(". "), Part::Str(4), Part::Lit(" To see it: notchling work show "), Part::Str(1), Part::Lit(".")])),
+        ("inbox-bots-wait-next", Body::Plain("It goes on by itself when that changes.")),
+        ("inbox-bots-wait-next-at", Body::Parts(&[Part::Lit("It can go on after the reset at "), Part::Str(0), Part::Lit(".")])),
+        ("inbox-bots-wait-more", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 more waits for the same.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" more wait for the same.")])])),
         ("inbox-bots-no-pick-title", Body::Plain("Maintainer bots have no model to review with")),
         ("inbox-bots-no-pick-detail", Body::Plain("Turn on Claude Code or Antigravity in Settings > Delegation, and check the models in Models & Costs.")),
         ("inbox-bots-review-failed-title", Body::Parts(&[Part::Lit("The Reviewer keeps failing in "), Part::Str(0)])),
@@ -1784,6 +1835,7 @@ pub(super) const MODULE: Module = Module {
         ("inbox-bots-plan-split-detail", Body::Plain("Nothing is built yet. Open Bots and approve each part you want.")),
         ("inbox-bots-plan-waits-title", Body::Parts(&[Part::Lit("The Builder can't start on a plan in "), Part::Str(0), Part::Lit(" yet")])),
         ("inbox-bots-plan-lacks-switch", Body::Plain("Bots are off: turn them on in Settings.")),
+        ("inbox-bots-plan-lacks-vault", Body::Plain("The Secret Vault is off: turn it on in Settings.")),
         ("inbox-bots-plan-lacks-builder", Body::Parts(&[Part::Lit("It isn't installed. Ask an agent to run: notchling bot propose maintainer --project \""), Part::Str(0), Part::Lit("\" --only builder")])),
         ("inbox-bots-plan-lacks-level", Body::Parts(&[Part::Lit("It isn't set to Active. Ask an agent to run: notchling bot level active --project \""), Part::Str(0), Part::Lit("\" --bot builder")])),
         ("inbox-bots-plan-lacks-resume", Body::Plain("It is paused: open Bots and press Resume.")),
@@ -1796,6 +1848,7 @@ pub(super) const MODULE: Module = Module {
         ("inbox-bots-plan-gone-detail", Body::Plain("It was closed, or lost the label notchling:queued, while its plan waited for you. To build it, open the issue and add the label again.")),
         ("inbox-bots-plan-not-yet-title", Body::Parts(&[Part::Lit("A plan you allowed in "), Part::Str(0), Part::Lit(" didn't start")])),
         ("inbox-bots-plan-not-yet-detail", Body::Plain("Notchling couldn't read its issue on GitHub, or couldn't save your answer. The plan's card comes back while the Planner is on. Allow it again.")),
+        ("inbox-bots-plan-no-key-detail", Body::Plain("Notchling needs the bot's GitHub key to read the issue. Turn on the Secret Vault and allow the key. The plan's card comes back while the Planner is on. Allow it again.")),
         ("inbox-bots-plan-key-title", Body::Parts(&[Part::Lit("The Planner can't read the issues of "), Part::Str(0)])),
         ("inbox-bots-plan-access-detail", Body::Plain("GitHub says the repository isn't there, or the bot may not read its issues. Check the repository's name in Bots. On GitHub, check that the bot's app is installed on it and may read issues.")),
         ("inbox-bots-plan-too-big-title", Body::Parts(&[Part::Lit("Issue #"), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(" is too big for the Builder")])),

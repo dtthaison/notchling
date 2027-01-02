@@ -265,7 +265,7 @@ impl BotStore {
                 bot: r.get(0)?,
                 project: r.get(1)?,
                 organization: r.get(2)?,
-                level: parsed(3, Level::parse(&r.get::<_, String>(3)?))?,
+                level: Level::parse(&r.get::<_, String>(3)?).unwrap_or(Level::Off),
                 follow: parsed(4, Follow::parse(&r.get::<_, String>(4)?))?,
                 template: TemplateRef {
                     id: r.get(5)?,

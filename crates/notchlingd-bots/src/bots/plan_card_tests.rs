@@ -27,6 +27,7 @@ struct Rig {
     consent: Arc<ConsentOps>,
     notices: Arc<FakePlanNotices>,
     bots: Arc<SwitchFlag>,
+    vault: Arc<SwitchFlag>,
     pub clock: Arc<AtomicI64>,
     cards: RealPlanCards,
 }
@@ -100,7 +101,9 @@ fn rig_serving(tag: &str, serving: &dyn Fn(&FakeGitHub)) -> Rig {
     let github = Arc::new(FakeGitHub::fake());
     serving(&github);
     let (notices, bots) = (FakePlanNotices::new(), bots_on());
-    let apply = PlanApply::new(store.clone(), github, notices.clone(), bots.clone(), now);
+    let vault = SwitchFlag::in_memory("vault", "The vault is off.", true);
+    let switches = [bots.clone(), vault.clone()];
+    let apply = PlanApply::new(store.clone(), github, notices.clone(), switches, now);
     consent.register(PLAN, apply);
     let item = WorkItem {
         state: State::WaitingForYou(Ask::Plan),
@@ -117,6 +120,7 @@ fn rig_serving(tag: &str, serving: &dyn Fn(&FakeGitHub)) -> Rig {
         consent,
         notices,
         bots,
+        vault,
         clock,
     }
 }
@@ -275,7 +279,7 @@ fn an_agent_view_of_the_card_has_no_model_words() {
         r.store.clone(),
         Arc::new(FakeGitHub::fake()),
         FakePlanNotices::new(),
-        bots_on(),
+        [bots_on(), bots_on()],
         Arc::new(|| 0),
     )
     .shape(&row, &mut view, true);
@@ -382,7 +386,7 @@ fn rereview_a_rejected_parent_closes_new_and_matching_split_children() {
         r.store.clone(),
         Arc::new(FakeGitHub::fake()),
         FakePlanNotices::new(),
-        bots_on(),
+        [bots_on(), bots_on()],
         Arc::new(move || {
             store
                 .apply(ITEM, ItemEvent::Closed, 1_000_001, None)
@@ -587,7 +591,7 @@ fn a_store_that_cannot_be_read_at_approve_refuses_nothing() {
         store.clone(),
         github,
         FakePlanNotices::new(),
-        bots_on(),
+        [bots_on(), bots_on()],
         Arc::new(|| 1_000_001),
     );
     assert_eq!(handler.recheck(&row), Err("unreadable".to_string()));

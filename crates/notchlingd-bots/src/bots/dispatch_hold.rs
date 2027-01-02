@@ -307,12 +307,12 @@ impl Dispatcher {
             return true;
         };
         if let Err(why) = self.admit(&hold.instance, recipe.as_ref(), &hold.items, now) {
-            self.record_hold(
-                &hold.trigger.id,
-                hold.since,
-                why,
-                said_of(why, recipe.as_ref()),
-            );
+            let said = said_of(why, recipe.as_ref());
+            self.record_hold(&hold.trigger.id, hold.since, why, said.clone());
+            for item in &hold.items {
+                let of = (&hold.instance, recipe.as_ref());
+                self.note_wait(item, of, (why, said.clone()), (hold.since, now));
+            }
             report.skip(why);
             return false;
         }
@@ -324,6 +324,8 @@ impl Dispatcher {
         let key = match item.as_deref() {
             Some(item) if hold.trigger.recipe == PLAN_RECIPE => {
                 if let Err(why) = self.check_plan_cap(&hold.instance.project, now) {
+                    let of = (&hold.instance, recipe.as_ref());
+                    self.note_wait(item, of, (why, None), (hold.since, now));
                     report.skip(why);
                     return false;
                 }

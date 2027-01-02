@@ -45,6 +45,7 @@ impl Blocked {
 fn lack_line(project: &str, lack: Lack) -> String {
     match lack {
         Lack::SwitchOff => t::inbox::bots_plan_lacks_switch().to_string(),
+        Lack::VaultOff => t::inbox::bots_plan_lacks_vault().to_string(),
         Lack::NotInstalled => t::inbox::bots_plan_lacks_builder(project),
         Lack::Level => t::inbox::bots_plan_lacks_level(project),
         Lack::Paused => t::inbox::bots_plan_lacks_resume().to_string(),
@@ -97,6 +98,10 @@ fn allowed_text(project: &str, next: &Next) -> (String, String) {
             t::inbox::bots_plan_not_yet_title(project),
             t::inbox::bots_plan_not_yet_detail().to_string(),
         ),
+        Next::NoKey => (
+            t::inbox::bots_plan_not_yet_title(project),
+            t::inbox::bots_plan_no_key_detail().to_string(),
+        ),
     }
 }
 
@@ -110,6 +115,10 @@ fn refused_detail(reason: Reason) -> &'static str {
 
 pub trait PlanNotices: Send + Sync {
     fn blocked(&self, item: &WorkItem, why: Blocked);
+
+    fn answered(&self, item: &WorkItem, why: Blocked, _card: &str) {
+        self.blocked(item, why);
+    }
 }
 
 pub struct NoPlanNotices;
@@ -215,5 +224,11 @@ pub fn blocked_item(item: &WorkItem, why: Blocked, created_ms: i64) -> Item {
 impl PlanNotices for InboxPlanNotices {
     fn blocked(&self, item: &WorkItem, why: Blocked) {
         self.inbox.raise(blocked_item(item, why, now_ms()), None);
+    }
+
+    fn answered(&self, item: &WorkItem, why: Blocked, card: &str) {
+        let mut notice = blocked_item(item, why, now_ms());
+        notice.id = format!("{}:{card}", notice.id);
+        self.inbox.raise(notice, None);
     }
 }

@@ -199,6 +199,16 @@ pub mod words {
             BUILD_STUCK_SECRET.get()
         }
 
+        pub fn build_stuck_secret_entry(entry: &str) -> String {
+            crate::format(Text(0x1d906827), &[Arg::Str(entry)])
+        }
+
+        pub const BUILD_STUCK_CI: Text = Text(0x09e69c02);
+
+        pub fn build_stuck_ci() -> &'static str {
+            BUILD_STUCK_CI.get()
+        }
+
         pub fn build_waiting_title(project: &str) -> String {
             crate::format(Text(0x42780163), &[Arg::Str(project)])
         }
@@ -294,6 +304,8 @@ pub(super) const MODULE: Module = Module {
         ("bots-build-stuck-fetch", Body::Plain("The packages its checks need could not be downloaded after three tries. Read in Bots what the download said. To try again, take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-stuck-packages", Body::Plain("Its checks need packages that aren't here, for example because the change edits Cargo.lock. Checks run without the network, so they can't get them. Add the packages to the main branch yourself. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-stuck-secret", Body::Plain("Its change holds a value saved in your Secret Vault, so it was not sent to GitHub. Change the issue so that the work doesn't need that value. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
+        ("bots-build-stuck-secret-entry", Body::Parts(&[Part::Lit("Its change holds the value of "), Part::Str(0), Part::Lit(" from your Secret Vault, so it was not sent to GitHub. If that value is an ordinary word, change it in the vault. If not, change the issue so that the work doesn't need it. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")])),
+        ("bots-build-stuck-ci", Body::Plain("The CI of its pull request reported no result within an hour, three times. Check that the repository runs CI on pull requests and that a runner is online. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.")),
         ("bots-build-waiting-title", Body::Parts(&[Part::Lit("The Builder needs you on an item in "), Part::Str(0)])),
         ("bots-build-waiting-edited", Body::Plain("The issue was changed after it was queued. Read the new text. To build it, close the Builder's pull request if there is one, then remove and add the label notchling:queued.")),
         ("bots-build-waiting-blocked", Body::Plain("The issue can't be built as it is. Read in Bots why. To start over, take the labels notchling:queued and notchling:stuck off the issue, wait until Bots shows the item as closed, then add notchling:queued again.")),

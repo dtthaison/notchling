@@ -10,12 +10,13 @@ use std::sync::{Arc, Mutex};
 pub const BUILD_PREFIX: &str = "bot-build:";
 const NOTICE_DAYS_MS: i64 = 7 * 86_400_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Told {
     Parked(Detail),
     OldCache,
     Stuck,
     StuckOn(Lasting),
+    StuckOnEntry(String),
     BadTitle,
     Edited,
     Blocked,
@@ -23,11 +24,11 @@ pub enum Told {
 }
 
 impl Told {
-    fn name(self) -> String {
+    fn name(&self) -> String {
         match self {
             Told::Parked(d) => format!("parked-{}", d.as_str()),
             Told::OldCache => "parked-old-cache".to_string(),
-            Told::Stuck | Told::StuckOn(_) => "stuck".to_string(),
+            Told::Stuck | Told::StuckOn(_) | Told::StuckOnEntry(_) => "stuck".to_string(),
             Told::BadTitle => "bad-title".to_string(),
             Told::Edited => "edited".to_string(),
             Told::Blocked => "blocked".to_string(),
@@ -111,6 +112,7 @@ fn stuck_detail(why: Lasting) -> String {
         Lasting::Fetch => t::bots::build_stuck_fetch(),
         Lasting::Packages => t::bots::build_stuck_packages(),
         Lasting::Secret => t::bots::build_stuck_secret(),
+        Lasting::Ci => t::bots::build_stuck_ci(),
         Lasting::Key => t::bots::build_stuck_key(),
         Lasting::Access => t::bots::build_stuck_access(),
         Lasting::Closed => t::bots::build_stuck_closed(),
@@ -152,6 +154,10 @@ pub fn notice_item(item: &WorkItem, what: Told, created_ms: i64) -> Item {
             t::bots::build_stuck_detail().to_string(),
         ),
         Told::StuckOn(why) => (t::bots::build_stuck_title(&item.project), stuck_detail(why)),
+        Told::StuckOnEntry(entry) => (
+            t::bots::build_stuck_title(&item.project),
+            t::bots::build_stuck_secret_entry(&entry),
+        ),
         Told::BadTitle => (
             t::inbox::bots_plan_bad_title_title(&item.project),
             t::inbox::bots_plan_bad_title_detail().to_string(),
@@ -243,13 +249,20 @@ mod tests {
             Told::StuckOn(Lasting::Disk),
             Told::StuckOn(Lasting::Fetch),
             Told::StuckOn(Lasting::Packages),
+            Told::StuckOn(Lasting::Secret),
+            Told::StuckOn(Lasting::Ci),
+            Told::StuckOnEntry("mail-login".to_string()),
             Told::BadTitle,
             Told::Edited,
             Told::Blocked,
         ]
         .map(|told| notice_item(&item, told, 1).detail)
         .into();
-        assert_eq!(said.len(), 17, "{said:?}");
+        assert_eq!(said.len(), 20, "{said:?}");
+        let longest = Told::StuckOnEntry("e".repeat(64));
+        let named = notice_item(&item, longest, 1);
+        assert!(named.detail.contains(&"e".repeat(64)));
+        assert!(named.detail.chars().count() <= named.detail_limit());
         let steps: HashSet<String> = SLOW_STEPS
             .map(|(_, reason)| Told::StuckOn(Lasting::SlowHere(reason)))
             .map(|told| notice_item(&item, told, 1).detail)
@@ -263,6 +276,7 @@ mod tests {
             (Lasting::Statuses, "Commit statuses: read"),
             (Lasting::Large, "too large for one pull request"),
             (Lasting::Packages, "Cargo.lock"),
+            (Lasting::Ci, "CI"),
         ] {
             let detail = notice_item(&item, Told::StuckOn(why), 1).detail;
             assert!(detail.contains(name), "{detail}");

@@ -800,9 +800,10 @@ fn the_queue_closes_an_item_whose_issue_lost_the_label() {
         .to_string(),
         None,
     );
-    let queue = PlanQueue::new(Arc::new(gone));
+    let queue = PlanQueue::new(Arc::new(gone)).with_cards(r.cards.clone());
     assert_eq!(queue.run(ctx(&r), CancelToken::new()), RecipeOutcome::Pass);
     assert_eq!(state(&r, "w-1"), State::Closed);
+    assert_eq!(r.cards.taken(), ["w-1"]);
     assert_eq!(detail(&r, "w-1").as_deref(), Some("unqueued"));
 }
 

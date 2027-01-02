@@ -125,7 +125,10 @@ impl BotsOps {
         out["grants"] = json!(grants);
         out["triggers"] = json!(triggers.len());
         if self.switch.is_on() && found.level != Level::Off && !paused {
-            if let Some((at, reason)) = self.dispatcher().and_then(|d| {
+            if let Some((at, reason, until)) = self.dispatcher().and_then(|d| {
+                if let Some(w) = d.longest_wait(&found.bot, &found.project) {
+                    return Some((w.since, w.text, w.until));
+                }
                 let watched =
                     (found.bot == crate::bots_verify::BOT).then(|| d.verifier_held(&found.project));
                 triggers
@@ -134,9 +137,13 @@ impl BotsOps {
                     .filter_map(|t| d.hold_of(t))
                     .chain(watched.flatten())
                     .min_by_key(|(at, _)| *at)
+                    .map(|(at, reason)| (at, reason, None))
             }) {
                 out["heldSinceMs"] = json!(at);
                 out["heldReason"] = json!(reason);
+                if let Some(until) = until {
+                    out["heldUntilMs"] = json!(until);
+                }
             }
         }
         let failed = self

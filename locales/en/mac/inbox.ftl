@@ -382,6 +382,23 @@ inbox-bots-grant-soon-title = The permission of a maintainer bot ends in two day
 inbox-bots-grant-today-title = The permission of a maintainer bot ends today
 # The line under those titles: what happens and what to do. $bot is the bot and $project is the project.
 inbox-bots-grant-detail = { $bot } in { $project } stops working when it ends. Install the bot again to renew it.
+# Title of an Inbox notice: the saved level of one maintainer bot is a word Notchling doesn't know. $project is the project.
+inbox-bots-level-title = A bot in { $project } has an unknown level
+# The line under that title. $bot is the bot. "notchling bot level" is a command.
+inbox-bots-level-detail = The saved level of { $bot } is not one Notchling knows, so this bot stays off. The other bots go on. Set its level again in Bots, or with notchling bot level.
+# Title of an Inbox notice: work of a maintainer bot has waited for an hour or more.
+inbox-bots-wait-title = Bot work is waiting
+# The line under that title. $why is a sentence that says what it waits for; $item is the id of the work; $project is the project; $since is a time; $next is one of the two sentences below. "notchling work show" is a command.
+inbox-bots-wait-detail = { $why } { $item } in { $project } has waited since { $since }. { $next } To see it: notchling work show { $item }.
+# The end of that line when nobody can say when the cause will change.
+inbox-bots-wait-next = It goes on by itself when that changes.
+# The end of that line when the limit's reset is known. $when is a time, such as 3:00 PM or Sun 3:00 PM.
+inbox-bots-wait-next-at = It can go on after the reset at { $when }.
+# Added to that line when other work waits for the same. $count is how many more.
+inbox-bots-wait-more = { $count ->
+    [one] 1 more waits for the same.
+   *[other] { $count } more wait for the same.
+}
 # Title of an Inbox notice: no model that can run without tools is available, so the Reviewer cannot run.
 inbox-bots-no-pick-title = Maintainer bots have no model to review with
 # The line under that title: what to do.
@@ -420,6 +437,8 @@ inbox-bots-plan-split-detail = Nothing is built yet. Open Bots and approve each 
 inbox-bots-plan-waits-title = The Builder can't start on a plan in { $project } yet
 # Something the Builder lacks: the switch for all bots is off.
 inbox-bots-plan-lacks-switch = Bots are off: turn them on in Settings.
+# Something the Builder lacks: the Secret Vault, which holds its GitHub key, is off.
+inbox-bots-plan-lacks-vault = The Secret Vault is off: turn it on in Settings.
 # Something the Builder lacks: it is not installed in this project. Keep the command as it is. $project is the project's name.
 inbox-bots-plan-lacks-builder = It isn't installed. Ask an agent to run: notchling bot propose maintainer --project "{ $project }" --only builder
 # Something the Builder lacks: its level lets it change nothing. Active is the name of a level. Keep the command as it is. $project is the project's name.
@@ -444,6 +463,8 @@ inbox-bots-plan-gone-detail = It was closed, or lost the label notchling:queued,
 inbox-bots-plan-not-yet-title = A plan you allowed in { $project } didn't start
 # The line under that title: why, and what to do.
 inbox-bots-plan-not-yet-detail = Notchling couldn't read its issue on GitHub, or couldn't save your answer. The plan's card comes back while the Planner is on. Allow it again.
+# The line under that title when the bot can't use its GitHub key to read the issue: what to do.
+inbox-bots-plan-no-key-detail = Notchling needs the bot's GitHub key to read the issue. Turn on the Secret Vault and allow the key. The plan's card comes back while the Planner is on. Allow it again.
 # Title of an Inbox notice: the Planner can't use the bot's GitHub key, so it can't look for issues with the label notchling:queued. $project is the project's name.
 inbox-bots-plan-key-title = The Planner can't read the issues of { $project }
 # The line under that title when GitHub refuses to show the repository's issues: what to check. Bots is the name of a view.

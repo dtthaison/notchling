@@ -30,6 +30,8 @@ pub trait PlanCards: Send + Sync {
         let input = PlanCardInput::of_item(item).ok_or_else(|| "That plan is gone.".to_string())?;
         self.open(item, &input)
     }
+
+    fn withdraw(&self, _item: &str) {}
 }
 
 pub struct NoPlanCards;
@@ -44,6 +46,7 @@ impl PlanCards for NoPlanCards {
 pub struct FakePlanCards {
     opened: Mutex<Vec<(String, PlanCardInput)>>,
     fail: Mutex<bool>,
+    taken: Mutex<Vec<String>>,
 }
 
 impl FakePlanCards {
@@ -61,6 +64,10 @@ impl FakePlanCards {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
+
+    pub fn taken(&self) -> Vec<String> {
+        self.taken.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
 }
 
 impl PlanCards for FakePlanCards {
@@ -71,5 +78,10 @@ impl PlanCards for FakePlanCards {
         let mut opened = self.opened.lock().unwrap_or_else(|e| e.into_inner());
         opened.push((item.id.clone(), plan.clone()));
         Ok(format!("card-{}", opened.len()))
+    }
+
+    fn withdraw(&self, item: &str) {
+        let mut taken = self.taken.lock().unwrap_or_else(|e| e.into_inner());
+        taken.push(item.to_string());
     }
 }

@@ -93,6 +93,10 @@ pub trait Publish: Send + Sync {
         still().map_err(|reason| BuildFailure { reason })?;
         self.publish(request)
     }
+
+    fn secret_found(&self, _item: &str) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

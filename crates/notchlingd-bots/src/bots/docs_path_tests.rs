@@ -357,7 +357,7 @@ fn office(plan: Value, also: Option<&'static str>) -> Office {
         store.clone(),
         github.clone(),
         plan_notices.clone(),
-        bots_on.clone(),
+        [bots_on.clone(), bots_on.clone()],
         now.clone(),
     );
     consent.register(PLAN, allowed);

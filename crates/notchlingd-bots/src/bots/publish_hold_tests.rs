@@ -24,6 +24,12 @@ impl Keys for Vault {
         Ok(())
     }
 
+    fn entry_in(&self, parts: &[&[u8]]) -> Option<String> {
+        self.check_upload(parts)
+            .is_err()
+            .then(|| "mail-login".to_string())
+    }
+
     fn jwt(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Zeroizing<String>, Failure> {
         Ok(Zeroizing::new(FAKE_JWT.to_string()))
     }
@@ -127,6 +133,9 @@ fn a_saved_secret_in_any_commit_of_the_change_keeps_it_on_this_mac() {
         let refused = d.publish.publish(d.push()).unwrap_err();
         assert_eq!(refused.reason, "secret_in_change", "{name}");
         assert!(!d.reached(), "{name}");
+        assert_eq!(d.publish.secret_found("w2"), None, "{name}");
+        let found = d.publish.secret_found("w1");
+        assert_eq!(found.as_deref(), Some("mail-login"), "{name}");
     }
 }
 
@@ -194,9 +203,10 @@ fn a_saved_secret_in_a_title_or_a_text_is_never_sent() {
         _ => (format!("text-{n}"), action),
     }) {
         let mut one = request(action.clone());
-        one.item.item = item;
+        one.item.item = item.clone();
         let refused = d.publish.publish(one).unwrap_err();
         assert_eq!(refused.reason, "secret_in_change", "{action:?}");
+        assert!(d.publish.secret_found(&item).is_some(), "{action:?}");
     }
     assert!(d.write.issues().is_empty());
     assert!(d.write.pulls().is_empty());

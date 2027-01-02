@@ -68,6 +68,10 @@ bots-build-stuck-fetch = The packages its checks need could not be downloaded af
 bots-build-stuck-packages = Its checks need packages that aren't here, for example because the change edits Cargo.lock. Checks run without the network, so they can't get them. Add the packages to the main branch yourself. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # The line under that title when a value from the Secret Vault is in the change or in its text, so nothing was sent to GitHub.
 bots-build-stuck-secret = Its change holds a value saved in your Secret Vault, so it was not sent to GitHub. Change the issue so that the work doesn't need that value. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+# The line under that title when the vault entry with that value is known. $entry is the name of the entry in the Secret Vault.
+bots-build-stuck-secret-entry = Its change holds the value of { $entry } from your Secret Vault, so it was not sent to GitHub. If that value is an ordinary word, change it in the vault. If not, change the issue so that the work doesn't need it. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
+# The line under that title when the CI of the pull request did not finish in an hour, three times. CI is the automatic checks on GitHub.
+bots-build-stuck-ci = The CI of its pull request reported no result within an hour, three times. Check that the repository runs CI on pull requests and that a runner is online. Then take the label notchling:stuck off the issue, if it is there, and remove and add notchling:queued.
 # Title of an Inbox notice: a Builder item needs a decision. $project is the project's name.
 bots-build-waiting-title = The Builder needs you on an item in { $project }
 # The line under that title when the issue's title or text changed after it was queued, so the Builder stopped.

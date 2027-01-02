@@ -6,6 +6,7 @@ use notchling_work::bots::{grants, BotStore, State, StoreError, TriggerKind, Wor
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lack {
     SwitchOff,
+    VaultOff,
     NotInstalled,
     Level,
     Paused,
@@ -22,6 +23,7 @@ pub enum Next {
     Gone(u64),
     Stuck,
     NotYet,
+    NoKey,
 }
 
 impl Next {
@@ -33,15 +35,20 @@ impl Next {
             Next::Gone(_) => "gone",
             Next::Stuck => "stuck",
             Next::NotYet => "not-yet",
+            Next::NoKey => "no-key",
         }
     }
 }
 
-pub fn after_allow(store: &BotStore, bots_on: bool, item: &WorkItem, now: i64) -> Next {
+pub fn after_allow(
+    store: &BotStore,
+    [bots_on, vault_on]: [bool; 2],
+    item: &WorkItem,
+    now: i64,
+) -> Next {
     let mut lacks = Vec::new();
-    if !bots_on {
-        lacks.push(Lack::SwitchOff);
-    }
+    lacks.extend((!bots_on).then_some(Lack::SwitchOff));
+    lacks.extend((!vault_on).then_some(Lack::VaultOff));
     match builder_lacks(store, item, now) {
         Ok(found) => lacks.extend(found),
         Err(_) => lacks.push(Lack::Unread),

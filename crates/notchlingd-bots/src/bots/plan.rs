@@ -1,6 +1,6 @@
 use crate::bots_build::BUILT_SIZE;
 use crate::bots_build_outside::{unread, PULL_CLOSED, STORE_UNREAD};
-use crate::bots_plan_card_port::{PlanCardInput, PlanCards};
+use crate::bots_plan_card_port::{NoPlanCards, PlanCardInput, PlanCards};
 use crate::bots_plan_notices::{Blocked, NoPlanNotices, PlanNotices};
 use crate::bots_plan_session::{begin, FenceDir, Opened, PlanError, PlanSession, PlanStart};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
@@ -34,7 +34,7 @@ const MAX_NEW: usize = 20;
 const GRACE_MS: i64 = 10 * 60_000;
 const DAY_MS: i64 = 86_400_000;
 const BAD_TITLE: &str = "bad_title";
-const TOO_BIG: &str = "too_big";
+pub(crate) const TOO_BIG: &str = "too_big";
 const UNREAD: &str = "github_read";
 const NO_REPOSITORY: &str = "no_repository";
 const NO_REPORT: &str = "no_report";
@@ -62,7 +62,7 @@ fn asks_the_user(reason: Reason) -> bool {
     !reason.closes() && reason != Reason::Stuck
 }
 
-fn needs_key(error: &Error) -> bool {
+pub(crate) fn needs_key(error: &Error) -> bool {
     matches!(
         unread(error),
         Some("vault_off" | "key_not_released" | "key_denied" | "key_invalid" | "no_app_id")
@@ -95,6 +95,7 @@ fn has_new_text(item: &WorkItem, text_sha: &str) -> bool {
 pub struct PlanQueue {
     github: Arc<dyn GitHub>,
     notices: Arc<dyn PlanNotices>,
+    cards: Arc<dyn PlanCards>,
 }
 
 impl PlanQueue {
@@ -102,7 +103,13 @@ impl PlanQueue {
         PlanQueue {
             github,
             notices: Arc::new(NoPlanNotices),
+            cards: Arc::new(NoPlanCards),
         }
+    }
+
+    pub fn with_cards(mut self, cards: Arc<dyn PlanCards>) -> PlanQueue {
+        self.cards = cards;
+        self
     }
 
     pub fn with_notices(mut self, notices: Arc<dyn PlanNotices>) -> PlanQueue {
@@ -212,13 +219,16 @@ impl PlanQueue {
             if value.state == "open" && kept {
                 continue;
             }
-            let _ = ctx.store.apply_by(
+            let closed = ctx.store.apply_by(
                 &item.id,
                 ItemEvent::Closed,
                 ctx.clock.now_ms(),
                 Some(&ctx.run.id),
                 &Actor::code().detail("unqueued"),
             );
+            if closed.is_ok() {
+                self.cards.withdraw(&item.id);
+            }
         }
     }
 }

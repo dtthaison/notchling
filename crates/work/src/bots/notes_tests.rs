@@ -253,3 +253,33 @@ fn a_template_only_list_picks_those_bots_and_every_grant_starts_unfilled() {
     assert_eq!((grant.card_id.as_str(), grant.expires_at), ("", 0));
     assert_eq!(grant.paths, vec!["p".to_string()]);
 }
+
+#[test]
+fn a_bot_with_an_unknown_level_reads_as_off_and_the_others_are_still_listed() {
+    let store = BotStore::in_memory_for_tests();
+    with_instances(&store, &["a", "b"]);
+    let all = store.list_instances(None, None).unwrap().len();
+    assert!(store.unknown_levels().unwrap().is_empty());
+    for (bot, level) in [("builder", ""), ("planner", "turbo")] {
+        store
+            .lock()
+            .execute(
+                "UPDATE bot_instances SET level = ?2 WHERE bot = ?1 AND project = 'a'",
+                params![bot, level],
+            )
+            .unwrap();
+    }
+    let listed = store.list_instances(None, None).unwrap();
+    assert_eq!(listed.len(), all);
+    for i in &listed {
+        let broken = i.project == "a" && ["builder", "planner"].contains(&i.bot.as_str());
+        assert_eq!(i.level == Level::Off, broken, "{} {}", i.bot, i.project);
+    }
+    let named = |bot: &str| (bot.to_string(), "a".to_string());
+    assert_eq!(
+        store.unknown_levels().unwrap(),
+        [named("builder"), named("planner")]
+    );
+    store.set_level(Some("builder"), "a", Level::Watch).unwrap();
+    assert_eq!(store.unknown_levels().unwrap(), [named("planner")]);
+}

@@ -1,9 +1,11 @@
 use super::*;
 use crate::bots_plan_next::{Lack, Next};
 use crate::bots_plan_notices::{blocked_item, Blocked, InboxPlanNotices, PlanNotices};
-use notchling_engine::inbox::DETAIL_MAX;
+use crate::github_watch::read::VAULT_OFF;
+use notchling_engine::inbox::{State as Shown, DETAIL_MAX};
 use notchling_work::bots::grants::{default_powers, step_up_pick, writer_pick};
 use notchling_work::bots::{templates, Level};
+use notchling_work::github::Error;
 
 const HOUR: i64 = 3_600_000;
 
@@ -65,9 +67,12 @@ fn allow_names_each_thing_the_builder_still_lacks() {
         bug.unwrap().id
     };
     type Breaks<'a> = (&'a str, Lack, &'a dyn Fn(&Rig));
-    let breaks: [Breaks<'_>; 8] = [
+    let breaks: [Breaks<'_>; 9] = [
         ("switch", Lack::SwitchOff, &|r| {
             r.bots.set(false);
+        }),
+        ("vault", Lack::VaultOff, &|r| {
+            r.vault.set(false);
         }),
         ("review-only", Lack::Level, &|r| {
             r.store.set_level(None, "p", Level::ReviewOnly).unwrap();
@@ -160,6 +165,78 @@ fn allow_that_starts_nothing_says_why() {
 }
 
 #[test]
+fn allow_of_a_closed_item_says_that_nothing_starts() {
+    let r = rig("next-closed", BODY);
+    builder_in(&r);
+    let card = open(&r, plan());
+    let by = Actor::code().detail("unqueued");
+    r.store
+        .apply_by(ITEM, ItemEvent::Closed, 2, None, &by)
+        .unwrap();
+    r.consent.decide(&card, true, None, "mac", None).unwrap();
+    settled(&r, &card, "withdrawn");
+    let told: Vec<Blocked> = r.notices.told().into_iter().map(|(_, why)| why).collect();
+    assert_eq!(told, [Blocked::Allowed(Next::Gone(5))]);
+}
+
+#[test]
+fn allow_of_a_plan_the_builder_cannot_make_never_says_that_it_starts() {
+    for size in [json!("M"), json!("L"), Value::Null] {
+        let r = rig("next-big", BODY);
+        builder_in(&r);
+        let mut large = plan();
+        large["size"] = size.clone();
+        let told = allowed(&r, large, "withdrawn");
+        assert_eq!(told, [Blocked::TooBig(5)], "{size}");
+        assert_eq!(item(&r).state, State::Blocked(Resume::Planning), "{size}");
+        assert_eq!(item(&r).detail.as_deref(), Some("too_big"), "{size}");
+    }
+}
+
+#[test]
+fn allow_that_cannot_use_the_key_names_the_vault() {
+    let locked = rig_serving("next-key", &|github| {
+        let off = Error::Unavailable(VAULT_OFF);
+        github.transport().fail("repos/dtthaison/r/issues/5", off);
+    });
+    builder_in(&locked);
+    let told = allowed(&locked, plan(), "withdrawn");
+    assert_eq!(told, [Blocked::Allowed(Next::NoKey)]);
+    assert_eq!(item(&locked).state, State::WaitingForYou(Ask::Plan));
+    let said = blocked_item(&item(&locked), told[0].clone(), 1);
+    assert!(said.detail.contains("Secret Vault"), "{}", said.detail);
+}
+
+#[test]
+fn a_second_answer_that_did_not_work_is_told_again() {
+    let tmp = TempDir::new("plan-next-again");
+    let inbox = InboxOps::new(tmp.path("inbox"), Arc::new(FakeRoom::default()));
+    let notices = InboxPlanNotices::new(inbox.clone());
+    let work = WorkItem::new("w-1", "p", "bug", TITLE, 1);
+    let open = || {
+        let all = inbox.items();
+        all.iter().filter(|i| i.state == Shown::Open).count()
+    };
+    notices.answered(&work, Blocked::Allowed(Next::NotYet), "card-1");
+    notices.answered(&work, Blocked::Allowed(Next::NotYet), "card-1");
+    assert_eq!(open(), 1);
+    let first = inbox.items()[0].id.clone();
+    inbox.withdraw(&first);
+    assert_eq!(open(), 0);
+    notices.answered(&work, Blocked::Allowed(Next::NotYet), "card-2");
+    assert_eq!(open(), 1);
+}
+
+#[test]
+fn a_card_of_an_item_the_queue_closed_is_taken_back() {
+    let r = rig("next-taken", BODY);
+    let card = open(&r, plan());
+    r.cards.withdraw(ITEM);
+    settled(&r, &card, "withdrawn");
+    assert!(r.notices.told().is_empty());
+}
+
+#[test]
 fn a_denied_plan_tells_nothing() {
     let r = rig("next-denied", BODY);
     let card = open(&r, plan());
@@ -175,6 +252,7 @@ fn the_notice_names_what_to_change_and_where() {
     let shown = |next: Next| blocked_item(&work, Blocked::Allowed(next), 1);
     let every = [
         (Lack::SwitchOff, "Settings"),
+        (Lack::VaultOff, "Secret Vault"),
         (
             Lack::NotInstalled,
             "notchling bot propose maintainer --project \"p\" --only builder",
@@ -194,8 +272,8 @@ fn the_notice_names_what_to_change_and_where() {
         assert!(one.title.contains("can't start"), "{}", one.title);
     }
     let two = shown(Next::Waits(vec![Lack::NotInstalled, Lack::Powers]));
-    assert!(two.detail.contains(every[1].1), "{}", two.detail);
-    assert!(two.detail.contains(every[4].1), "{}", two.detail);
+    assert!(two.detail.contains(every[2].1), "{}", two.detail);
+    assert!(two.detail.contains(every[5].1), "{}", two.detail);
     let all: Vec<Lack> = every.iter().map(|(lack, _)| *lack).collect();
     let long = shown(Next::Waits(all));
     assert!(long.detail.chars().count() <= DETAIL_MAX);

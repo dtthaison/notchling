@@ -1,6 +1,6 @@
 use crate::acting_ops::now_ms;
 use crate::bots_job_limits::job_reading_of;
-use crate::bots_ports::{Cards, LimitsGate, NoAccount, Notices, Reading, ToolLimits};
+use crate::bots_ports::{Cards, LimitsGate, NoAccount, Notices, Reading, ToolLimits, Waiting};
 use crate::bots_review_ports::{Setup, SetupNotices};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops::LimitsOps;
@@ -9,6 +9,7 @@ use notchling_engine::delegate::quota::{self, Quota, Ready, Window};
 use notchling_engine::delegate::target::{self, claims_account};
 use notchling_engine::forge::github::CLI as FORGE_CLI;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
+use notchling_engine::limits::text::{clock, Zone};
 use notchling_locale as t;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,6 +22,9 @@ pub const REVIEW_FAILED_PREFIX: &str = "bot-review-failed:";
 pub const GRANT_PREFIX: &str = "bot-grant:";
 pub const BUDGET_PREFIX: &str = "bot-budget:";
 pub const BUDGET_UNKNOWN_PREFIX: &str = "bot-budget-unknown:";
+pub const LEVEL_PREFIX: &str = "bot-level:";
+pub const WAIT_PREFIX: &str = "bot-wait:";
+const WHY_MAX: usize = 120;
 const DAY_MS: i64 = 86_400_000;
 
 pub struct RealLimits {
@@ -532,7 +536,96 @@ pub fn unreadable_item(tool: &str, day: i64, created_ms: i64) -> Item {
     }
 }
 
+fn notice(id: String, title: String, detail: String, created_ms: i64) -> Item {
+    Item {
+        id,
+        kind: Kind::Notice,
+        title,
+        detail,
+        source: Source {
+            node: None,
+            session: None,
+            job: None,
+        },
+        created_ms,
+        actions: vec![Action {
+            id: ActionId::Done,
+            label: t::inbox::decided_done().to_string(),
+            primary: false,
+        }],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
+pub fn level_item(bot: &str, project: &str, created_ms: i64) -> Item {
+    notice(
+        format!("{LEVEL_PREFIX}{project}:{bot}"),
+        t::inbox::bots_level_title(project),
+        t::inbox::bots_level_detail(bot),
+        created_ms,
+    )
+}
+
+pub fn wait_item(w: &Waiting, now: i64) -> Item {
+    let time = |at: i64| clock(at as f64 / 1000.0, now as f64 / 1000.0, Zone::LOCAL);
+    let why: String = w.why.chars().take(WHY_MAX).collect();
+    let next = w.until.filter(|at| *at > now).map_or_else(
+        || t::inbox::bots_wait_next().to_string(),
+        |at| t::inbox::bots_wait_next_at(&time(at)),
+    );
+    let mut detail = t::inbox::bots_wait_detail(&why, &w.item, &w.project, &time(w.since), &next);
+    if w.more > 0 {
+        detail = format!("{detail} {}", t::inbox::bots_wait_more(w.more as i64));
+    }
+    Item {
+        expires_ms: Some(w.told_at + DAY_MS),
+        ..notice(
+            format!("{WAIT_PREFIX}{}", w.key),
+            t::inbox::bots_wait_title().to_string(),
+            detail,
+            w.told_at,
+        )
+    }
+}
+
+impl InboxNotices {
+    fn gone(&self, prefix: &str, kept: impl Fn(&str) -> bool) -> Vec<String> {
+        let ids = self.inbox.own_items().into_iter().map(|item| item.id);
+        ids.filter(|id| id.strip_prefix(prefix).is_some_and(|key| !kept(key)))
+            .collect()
+    }
+}
+
 impl Notices for InboxNotices {
+    fn unknown_levels(&self, bots: &[(String, String)]) {
+        let named = |key: &str| bots.iter().any(|(b, p)| key == format!("{p}:{b}"));
+        for id in self.gone(LEVEL_PREFIX, named) {
+            self.inbox.remove(&id);
+        }
+        for (bot, project) in bots {
+            let item = level_item(bot, project, now_ms());
+            if self.inbox.own_item(&item.id).is_none() {
+                self.inbox.raise(item, None);
+            }
+        }
+    }
+
+    fn waits(&self, open: &[Waiting], now: i64) {
+        for id in self.gone(WAIT_PREFIX, |key| open.iter().any(|w| w.key == key)) {
+            self.inbox.withdraw(&id);
+        }
+        for w in open {
+            let item = wait_item(w, now);
+            match self.inbox.own_item(&item.id) {
+                Some(old) if old.created_ms != w.told_at => self.inbox.remove(&old.id),
+                Some(old) if old.state != State::Open || old.detail == item.detail => continue,
+                _ => {}
+            }
+            self.inbox.raise(item, None);
+        }
+    }
+
     fn unreadable(&self, tool: &str, day: i64) {
         self.inbox.raise(unreadable_item(tool, day, now_ms()), None);
     }

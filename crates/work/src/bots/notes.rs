@@ -340,6 +340,16 @@ impl BotStore {
             .is_some_and(|level| templates::level_allows(bot, recipe, level)))
     }
 
+    pub fn unknown_levels(&self) -> Result<Vec<(String, String)>, StoreError> {
+        let db = self.lock();
+        let mut query =
+            db.prepare("SELECT bot, project, level FROM bot_instances ORDER BY project, bot")?;
+        let rows = query.query_map([], |r| Ok(((r.get(0)?, r.get(1)?), r.get::<_, String>(2)?)))?;
+        let rows = rows.collect::<Result<Vec<_>, _>>()?;
+        let unknown = rows.into_iter().filter(|(_, l)| Level::parse(l).is_none());
+        Ok(unknown.map(|(bot, _)| bot).collect())
+    }
+
     pub fn set_level(
         &self,
         bot: Option<&str>,

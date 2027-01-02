@@ -1,3 +1,5 @@
+use crate::bots_build::BUILT_SIZE;
+use crate::bots_plan::{needs_key, TOO_BIG};
 use crate::bots_plan_card_port::{PlanCardInput, PlanCards};
 use crate::bots_plan_next::{after_allow, Next};
 use crate::bots_plan_notices::{Blocked, PlanNotices};
@@ -35,6 +37,10 @@ pub fn spec_hash(spec: &Value) -> String {
 pub fn card_key(item: &str, spec: &Value) -> String {
     let hash = spec_hash(spec);
     format!("plan:{item}:{}", &hash[..KEY_HASH_CHARS])
+}
+
+fn is_split(row: &Consent) -> bool {
+    row.change["split"].as_array().map_or(0, Vec::len) >= 2
 }
 
 fn pick(spec: &Value, key: &str, empty: Value) -> Value {
@@ -113,13 +119,17 @@ impl PlanCards for RealPlanCards {
                 }
             })
     }
+
+    fn withdraw(&self, item: &str) {
+        self.consent.withdraw_others(PLAN, item, "");
+    }
 }
 
 pub struct PlanApply {
     store: Arc<BotStore>,
     github: Arc<dyn GitHub>,
     notices: Arc<dyn PlanNotices>,
-    bots: Arc<SwitchFlag>,
+    switches: [Arc<SwitchFlag>; 2],
     now: Clock,
 }
 
@@ -128,14 +138,14 @@ impl PlanApply {
         store: Arc<BotStore>,
         github: Arc<dyn GitHub>,
         notices: Arc<dyn PlanNotices>,
-        bots: Arc<SwitchFlag>,
+        switches: [Arc<SwitchFlag>; 2],
         now: Clock,
     ) -> Arc<PlanApply> {
         Arc::new(PlanApply {
             store,
             github,
             notices,
-            bots,
+            switches,
             now,
         })
     }
@@ -145,15 +155,19 @@ impl PlanApply {
         let kept = self.store.get_item(text("item")).ok().flatten();
         let item =
             kept.unwrap_or_else(|| WorkItem::new(text("item"), text("project"), "feature", "", 0));
-        self.notices.blocked(&item, why);
+        self.notices.answered(&item, why, &row.id);
     }
 
     fn checked(&self, row: &Consent) -> Result<(), (String, Blocked)> {
         let not_yet = |why: String| (why, Blocked::Allowed(Next::NotYet));
         let item = self.item_of(row).map_err(not_yet)?;
+        let number = row.change["issue"]["number"].as_u64().unwrap_or_default();
+        if item.state.is_terminal() {
+            let gone = Blocked::Allowed(Next::Gone(number));
+            return Err(("That item is closed.".to_string(), gone));
+        }
         Self::fits(&item, row).map_err(not_yet)?;
         let project = row.change["project"].as_str().unwrap_or_default();
-        let number = row.change["issue"]["number"].as_u64().unwrap_or_default();
         let sha = row.change["issue"]["sha256"].as_str().unwrap_or_default();
         let mapped = self
             .store
@@ -170,15 +184,27 @@ impl PlanApply {
             number,
         };
         match queued.check(self.github.as_ref(), Some(sha)) {
+            Ok(Preflight::Ready(_)) if !is_split(row) && row.change["size"] != BUILT_SIZE => {
+                self.refuse(row, ItemEvent::Refused, TOO_BIG);
+                Err((TOO_BIG.to_string(), Blocked::TooBig(number)))
+            }
             Ok(Preflight::Ready(_)) => Ok(()),
             Ok(Preflight::Refused(reason)) => {
-                self.refuse(row, reason);
+                let event = if reason.closes() {
+                    ItemEvent::Closed
+                } else {
+                    ItemEvent::Refused
+                };
+                self.refuse(row, event, reason.code());
                 let told = match reason {
                     Reason::Stuck => Blocked::Allowed(Next::Stuck),
                     _ if reason.closes() => Blocked::Allowed(Next::Gone(number)),
                     _ => Blocked::Refused(number, reason),
                 };
                 Err((reason.code().to_string(), told))
+            }
+            Ok(Preflight::Failed(error)) if needs_key(&error) => {
+                Err(("unreadable".to_string(), Blocked::Allowed(Next::NoKey)))
             }
             Ok(Preflight::Failed(_)) | Err(StoreUnread) => Err(not_yet("unreadable".to_string())),
         }
@@ -223,19 +249,14 @@ impl PlanApply {
         Actor::by(by).card(Some(&row.id)).device(device)
     }
 
-    fn refuse(&self, row: &Consent, reason: Reason) {
+    fn refuse(&self, row: &Consent, event: ItemEvent, why: &'static str) {
         let Ok(item) = self.item_of(row) else {
             return;
         };
         if Self::waiting(&item).is_err() {
             return;
         }
-        let event = if reason.closes() {
-            ItemEvent::Closed
-        } else {
-            ItemEvent::Refused
-        };
-        let actor = Actor::code().card(Some(&row.id)).detail(reason.code());
+        let actor = Actor::code().card(Some(&row.id)).detail(why);
         let _ = self
             .store
             .apply_by(&item.id, event, (self.now)(), None, &actor);
@@ -364,7 +385,7 @@ impl Handler for PlanApply {
         Self::fits(&item, row)?;
         let now = (self.now)();
         let actor = Self::actor(row, by.map_or("app", |a| a.name()), device);
-        let parts = row.change["split"].as_array().map_or(0, Vec::len) >= 2;
+        let parts = is_split(row);
         let (event, made) = if parts {
             (
                 ItemEvent::SplitApproved,
@@ -386,7 +407,8 @@ impl Handler for PlanApply {
         let next = if parts {
             Next::Split
         } else {
-            after_allow(&self.store, self.bots.is_on(), &item, now)
+            let on = self.switches.each_ref().map(|flag| flag.is_on());
+            after_allow(&self.store, on, &item, now)
         };
         self.tell(row, Blocked::Allowed(next));
         Ok(

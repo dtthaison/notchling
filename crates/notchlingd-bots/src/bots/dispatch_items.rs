@@ -210,11 +210,15 @@ impl Dispatcher {
         if matches!(self.parts.store.get_run(&id), Ok(Some(_))) {
             return;
         }
+        let of = (instance, recipe.as_ref());
+        let waits = |why, said| self.note_wait(&item.id, of, (why, said), (now, now));
         if self.lock().holds.contains_key(&trigger.id) {
+            self.note_held(&item.id, of, trigger, now);
             self.note_skip(trigger, now, Why::Held, report);
             return;
         }
         if building && !self.build_powers(instance, now) {
+            waits(Why::NoGrant, None);
             self.skip_fire(trigger, now, Why::NoGrant, report);
             return;
         }
@@ -224,10 +228,12 @@ impl Dispatcher {
             self.check_plan_cap(&instance.project, now)
         };
         if let Err(why) = capped {
+            waits(why, None);
             self.skip_fire(trigger, now, why, report);
             return;
         }
         if let Some(Err((why, said))) = wait {
+            waits(why, Some(said.clone()));
             self.note_skip(trigger, now, why, report);
             self.record_hold(&trigger.id, now, why, Some(said));
             return;
@@ -239,6 +245,7 @@ impl Dispatcher {
             recipe.target()
         };
         if let Err(why) = self.admit_on((true, target), instance, recipe.as_ref(), &items, now) {
+            waits(why, None);
             self.skip_fire(trigger, now, why, report);
             return;
         }
