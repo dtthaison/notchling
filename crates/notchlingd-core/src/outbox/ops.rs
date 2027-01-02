@@ -976,7 +976,7 @@ mod listing;
 mod mine_tests;
 #[path = "resend.rs"]
 mod resend;
-pub use resend::{Press, Resume, StoppedAt};
+pub use resend::{passing_refusal, Press, Resume, StoppedAt};
 #[path = "earlier.rs"]
 mod earlier;
 #[path = "repeat.rs"]

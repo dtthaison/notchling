@@ -9,6 +9,8 @@ const DAY: i64 = 86_400_000;
 const OLD: i64 = T0 - 8 * DAY;
 const TOKEN: &str = "zq7-planted-token";
 
+#[path = "inbox_press_tests.rs"]
+mod press;
 #[path = "inbox_resume_tests.rs"]
 mod resume;
 
@@ -163,7 +165,8 @@ fn send_applies_each_rows_own_action() {
     assert_eq!(e.items().len(), 1);
     let card = e.items()[0].id.clone();
     e.answer(ActionId::Send);
-    assert_eq!(e.state(&ids[0]), Some((State::Queued, None, false)));
+    let may_be_in = (State::Unsure, Some(Why::NotFound), false);
+    assert_eq!(e.state(&ids[0]), Some(may_be_in));
     assert_eq!(e.state(&ids[1]), Some((State::Queued, None, true)));
     assert_eq!(e.state(&ids[2]), Some((State::Queued, None, false)));
     assert_eq!(e.resumed.load(Ordering::SeqCst), 1);
@@ -176,12 +179,11 @@ fn send_applies_each_rows_own_action() {
     assert_eq!(item.answer, Some(ActionId::Send));
     let back = items.iter().find(|item| item.id != card).unwrap();
     assert_eq!(back.state, ItemState::Open);
-    assert!(
-        back.detail
-            .starts_with("The session wasn't found. 2 messages"),
-        "{}",
-        back.detail
+    let said = format!(
+        "The session wasn't found. {} 3 messages",
+        notchling_locale::inbox::outbox_unsure(1u32)
     );
+    assert!(back.detail.starts_with(&said), "{}", back.detail);
 }
 
 impl Env {

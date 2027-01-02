@@ -74,9 +74,12 @@ impl ClaudeCourier {
     }
 
     pub fn resume(&self, row: &Row, press: Press) -> Result<(), ApiError> {
+        let woken = matches!(press, Press::Woken(_));
         let stop = match press {
             Press::Button => self.stop_id(&row.session),
-            Press::Card(shown) if self.ended(&row.session) == Ended::Stopped => {
+            Press::Card(shown) | Press::Woken(shown)
+                if self.ended(&row.session) == Ended::Stopped =>
+            {
                 let now = self.stop_id(&row.session);
                 if now.is_none() || now != shown {
                     let stopped = notchling_locale::chat::outbox_stopped();
@@ -84,14 +87,19 @@ impl ClaudeCourier {
                 }
                 now
             }
-            Press::Card(_) => None,
+            Press::Card(_) | Press::Woken(_) => None,
         };
         {
             let mut memos = lock(&self.memos);
             let memo = memos.entry(row.session.clone()).or_default();
-            memo.respawn = None;
+            if !woken {
+                memo.respawn = None;
+            }
             memo.resumed.remove(&row.id);
             memo.resumed.extend(stop.map(|stop| (row.id.clone(), stop)));
+        }
+        if woken {
+            return Ok(());
         }
         self.start_for(row).inspect_err(|_| self.forget_resume(row))
     }

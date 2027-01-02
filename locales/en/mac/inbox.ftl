@@ -19,8 +19,17 @@ inbox-outbox-untrusted = The session's folder isn't trusted. Use Trust Folder in
 inbox-outbox-signed-out = The session is signed out. Sign in and the messages go by themselves.
 # The first sentence on the card "Messages Not Sent" when the session's terminal input box holds other text.
 inbox-outbox-box = The session's input box has other text. Open Chat to see it.
-# The first sentence on the card "Messages Not Sent" when a message could not be confirmed and may have arrived.
-inbox-outbox-unsure = A message may already be in the session. Check Chat before sending it again.
+# A sentence on the card "Messages Not Sent" when messages on it could not be confirmed and may have arrived. The Send button on the card never sends them again. $count is how many.
+inbox-outbox-unsure = { $count ->
+    [one] 1 message may already be in the session, so Send leaves it alone. Check it in Chat.
+   *[other] { $count } messages may already be in the session, so Send leaves them alone. Check them in Chat.
+}
+# The first sentence on the card "Messages Not Sent" when several tries to send failed since Send was pressed. $why is what the tool said about the last one, on one line and cut when long.
+inbox-outbox-failing = Couldn't send: { $why }.
+# The first sentence on the card "Messages Not Sent" when several tries to send failed since Send was pressed and no reason was given.
+inbox-outbox-failed = Couldn't send. Open Chat to see why.
+# The first sentence on the card "Messages Not Sent" when Send was pressed a long time ago and a message still hasn't gone out.
+inbox-outbox-still-waiting = Still waiting to be sent. Open Chat to see why.
 # The first sentence on the card "Messages Not Sent" when the session no longer exists.
 inbox-outbox-gone = The session wasn't found.
 

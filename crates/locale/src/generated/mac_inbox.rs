@@ -73,10 +73,24 @@ pub mod words {
             OUTBOX_BOX.get()
         }
 
-        pub const OUTBOX_UNSURE: Text = Text(0x01b9edb4);
+        pub fn outbox_unsure(count: impl Into<Num>) -> String {
+            crate::format(Text(0x01b9edb4), &[Arg::Num(count.into())])
+        }
 
-        pub fn outbox_unsure() -> &'static str {
-            OUTBOX_UNSURE.get()
+        pub fn outbox_failing(why: &str) -> String {
+            crate::format(Text(0x988c32b6), &[Arg::Str(why)])
+        }
+
+        pub const OUTBOX_FAILED: Text = Text(0x355f97db);
+
+        pub fn outbox_failed() -> &'static str {
+            OUTBOX_FAILED.get()
+        }
+
+        pub const OUTBOX_STILL_WAITING: Text = Text(0xe9a88cfe);
+
+        pub fn outbox_still_waiting() -> &'static str {
+            OUTBOX_STILL_WAITING.get()
         }
 
         pub const OUTBOX_GONE: Text = Text(0x8cfb1fb5);
@@ -1487,7 +1501,10 @@ pub(super) const MODULE: Module = Module {
         ("inbox-outbox-untrusted", Body::Plain("The session's folder isn't trusted. Use Trust Folder in Chat.")),
         ("inbox-outbox-signed-out", Body::Plain("The session is signed out. Sign in and the messages go by themselves.")),
         ("inbox-outbox-box", Body::Plain("The session's input box has other text. Open Chat to see it.")),
-        ("inbox-outbox-unsure", Body::Plain("A message may already be in the session. Check Chat before sending it again.")),
+        ("inbox-outbox-unsure", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 message may already be in the session, so Send leaves it alone. Check it in Chat.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" messages may already be in the session, so Send leaves them alone. Check them in Chat.")])])),
+        ("inbox-outbox-failing", Body::Parts(&[Part::Lit("Couldn't send: "), Part::Str(0), Part::Lit(".")])),
+        ("inbox-outbox-failed", Body::Plain("Couldn't send. Open Chat to see why.")),
+        ("inbox-outbox-still-waiting", Body::Plain("Still waiting to be sent. Open Chat to see why.")),
         ("inbox-outbox-gone", Body::Plain("The session wasn't found.")),
         ("inbox-agent-card-title", Body::Parts(&[Part::Lit("Notchling Agent wants to use "), Part::Str(0)])),
         ("inbox-agent-card-folder", Body::Parts(&[Part::Lit("Folder: "), Part::Str(0)])),

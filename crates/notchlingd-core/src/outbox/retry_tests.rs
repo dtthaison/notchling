@@ -218,7 +218,9 @@ fn a_slash_command_in_the_box_is_sent_again_only_when_the_person_asks_to_clear_t
     let r = rig();
     let (mut p, row) = ignored_command(&r, "/clear");
     r.deaf.store(false, Ordering::SeqCst);
-    r.ops.resend_row(&row.id, None).unwrap();
+    r.ops
+        .resend_row(&row.id, crate::outbox_ops::Press::Card(None))
+        .unwrap();
     verdicts(&r, Verdict::Sent, 1);
     retry_passes(&r, &mut p, T0 + HOURS_MS);
     assert_eq!(r.row(&row.id), None, "typed once more and sent");

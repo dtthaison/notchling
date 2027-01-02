@@ -5,6 +5,13 @@ use notchling_engine::sessions::fresh::StopId;
 pub enum Press {
     Button,
     Card(Option<StopId>),
+    Woken(Option<StopId>),
+}
+
+const CHANGED_MEANWHILE: &str = "The message changed; try again.";
+
+pub fn passing_refusal(message: &str) -> bool {
+    message == NOTHING_TO_RESEND || message == CHANGED_MEANWHILE
 }
 
 pub type Resume = Arc<dyn Fn(&Row, Press) -> Result<(), ApiError> + Send + Sync>;
@@ -21,20 +28,20 @@ impl OutboxOps {
         read.and_then(|read| read(session))
     }
 
-    pub fn resend_row(&self, id: &str, shown: Option<StopId>) -> Result<Value, ApiError> {
+    pub fn resend_row(&self, id: &str, press: Press) -> Result<Value, ApiError> {
         let args = json!({"id": id, "clear_box": true, "resume": true});
-        self.resend_by(&args, &Whose::User, Press::Card(shown))
+        self.resend_by(&args, &Whose::User, press)
     }
 
-    pub fn wake_row(&self, id: &str, shown: StopId) -> Result<(), ApiError> {
+    pub fn wake_row(&self, id: &str, press: Press) -> Result<bool, ApiError> {
         let row = self.row(&json!({"id": id}))?;
         if self.behind_a_stopped_one(&row)? {
-            return Ok(());
+            return Ok(false);
         }
         let resume = lock(&self.resume)
             .clone()
             .ok_or_else(|| failed("Resume isn't available."))?;
-        resume(&row, Press::Card(Some(shown)))
+        resume(&row, press).map(|()| true)
     }
 
     pub(super) fn resend(&self, args: &Value, whose: &Whose) -> Result<Value, ApiError> {
@@ -68,7 +75,7 @@ impl OutboxOps {
         self.refuse_command(row.tool, &row.text)?;
         self.offer_trust(&row.id);
         let (from, clear_box) = match (row.state, row.why) {
-            (State::Unsure, _) => (State::Unsure, false),
+            (State::Unsure, _) if press == Press::Button => (State::Unsure, false),
             (State::Box, _) => {
                 if !flag(args, "clear_box") {
                     return Err(bad("The box has other text; clear it to send."));
@@ -97,7 +104,7 @@ impl OutboxOps {
             _ => self.store.requeue(&row.id, &[from], clear_box, now),
         })? {
             Change::Done => {}
-            Change::Busy | Change::Stale => return Err(failed("The message changed; try again.")),
+            Change::Busy | Change::Stale => return Err(failed(CHANGED_MEANWHILE)),
             Change::Missing => return Err(bad(NO_MESSAGE)),
         }
         if let Ok(Some(queued)) = self.store.get(&row.id) {

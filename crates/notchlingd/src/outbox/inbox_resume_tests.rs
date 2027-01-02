@@ -7,13 +7,13 @@ const STOPPED_SINCE: &str =
     "The session was stopped after this card appeared. Press Resume and Send to wake it.";
 
 impl Env {
-    fn card(&self) -> Item {
+    pub(super) fn card(&self) -> Item {
         let mut open = self.open();
         assert_eq!(open.len(), 1, "one open card: {open:?}");
         open.remove(0)
     }
 
-    fn press(&self, action: ActionId) {
+    pub(super) fn press(&self, action: ActionId) {
         let id = self.card().id;
         let outcome = self.inbox.ops.decide(&id, action, "mac").unwrap();
         assert!(outcome.answered);
@@ -38,25 +38,31 @@ impl Env {
         id
     }
 
-    fn deliver(&self) {
+    fn boxed(&self, text: &str) -> String {
+        let id = self.add(IDLE, text, OLD);
+        self.put(&id, State::Queued, State::Box, Some(Why::NotCleared));
+        id
+    }
+
+    pub(super) fn deliver(&self) {
         self.r.clock.store(T0, Ordering::SeqCst);
         self.r.postmen.postman(IDLE).pass(T0);
     }
 
-    fn user_stops(&self) {
+    pub(super) fn user_stops(&self) {
         let mut states = self.r.files.states.lock().unwrap();
         states.insert(IDLE.into(), "stopped".into());
         drop(states);
         self.r.files.processes.lock().unwrap().remove(IDLE);
     }
 
-    fn resume_fails(&self, why: &'static str) {
+    pub(super) fn resume_fails(&self, why: &'static str) {
         self.r.ops.set_resume(Arc::new(move |_, _| {
             Err(ApiError::new(ErrorCode::Failed, why))
         }));
     }
 
-    fn waits_on(&self, id: &str, shown: Why) {
+    pub(super) fn waits_on(&self, id: &str, shown: Why) {
         self.r
             .ops
             .store()
@@ -88,13 +94,13 @@ fn a_stopped_sessions_card_says_resume_and_send_and_one_press_sends() {
 fn a_stop_after_a_plain_send_card_wakes_nothing_and_the_card_is_right_now() {
     let e = env();
     e.wakes_for_real();
-    let id = e.unsure("may be in");
+    let id = e.boxed("typed over");
     e.notice.sweep(T0);
     assert_eq!(e.label(), "Send");
     e.user_stops();
     e.press(ActionId::Send);
     assert_eq!(e.respawns(), 0);
-    assert_eq!(e.state(&id).unwrap().0, State::Unsure);
+    assert_eq!(e.state(&id).unwrap().0, State::Box);
     assert_eq!(e.label(), resume_and_send());
     assert!(
         e.card().detail.starts_with(STOPPED_SINCE),
@@ -202,7 +208,7 @@ fn a_message_left_waiting_to_be_signed_in_or_trusted_brings_the_card_back() {
         (Why::Untrusted, "The session's folder isn't trusted."),
     ] {
         let e = env();
-        let id = e.unsure("may be in");
+        let id = e.boxed("typed over");
         e.notice.sweep(T0);
         e.press(ActionId::Send);
         e.notice.sweep(LATER);
@@ -217,7 +223,7 @@ fn a_message_left_waiting_to_be_signed_in_or_trusted_brings_the_card_back() {
 #[test]
 fn a_switch_turned_off_after_the_press_is_said_on_the_card() {
     let e = env();
-    e.unsure("may be in");
+    e.boxed("typed over");
     e.notice.sweep(T0);
     let id = e.card().id;
     let outcome = e.inbox.ops.decide(&id, ActionId::Send, "mac").unwrap();
@@ -234,7 +240,7 @@ fn a_switch_turned_off_after_the_press_is_said_on_the_card() {
 #[test]
 fn a_try_that_failed_in_passing_does_not_bring_the_card_back() {
     let e = env();
-    let id = e.unsure("may be in");
+    let id = e.boxed("typed over");
     e.notice.sweep(T0);
     e.press(ActionId::Send);
     e.r.ops
@@ -328,7 +334,10 @@ fn one_press_also_wakes_for_messages_not_yet_marked_stopped() {
         assert_ne!(state, Some(State::Stopped), "{id}");
     }
     e.notice.sweep(LATER);
-    assert!(e.open().is_empty(), "{:?}", e.open());
+    let card = e.card();
+    let actions: Vec<ActionId> = card.actions.iter().map(|a| a.id).collect();
+    assert_eq!(actions, [ActionId::Discard], "{}", card.detail);
+    assert!(card.detail.contains("1 message to n"), "{}", card.detail);
 }
 
 #[test]
