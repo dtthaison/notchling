@@ -706,7 +706,7 @@ class Check:
 
     def only(self, crates):
         run = ["/bin/sh", str(self.script.parent / ONLY_FILE), *crates, "--"]
-        return ["--config", f"target.'cfg(all())'.runner={json.dumps(run, ensure_ascii=False)}"]
+        return ["--config", f"target.'cfg(unix)'.runner={json.dumps(run, ensure_ascii=False)}"]
 
     def script_for(self, kind):
         mode = ["--changed", self.manifest["base"]] if kind == "docs" else ["--full"]

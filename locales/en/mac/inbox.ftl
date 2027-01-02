@@ -7,8 +7,52 @@ inbox-question-by-main = main session
 inbox-worker-switch-gone = That machine is no longer in the cluster.
 # Title of a request from another machine in the cluster to turn on one of its switches. $switch is what it asks, such as "Turn on Act on Sessions"; $machine is the start of that machine's id.
 inbox-worker-switch-title = { $switch } on machine { $machine }
-# Added to the card "Messages Not Sent" when Send was pressed on it and messages stayed because their session is stopped. Resume and Send is the button on the message in Chat (chat-outbox-resume-send).
-inbox-outbox-still-stopped = The session is stopped. Use Resume and Send in Chat.
+# The first sentence on the card "Messages Not Sent" when it comes back because the session was stopped after the card appeared, so the press woke nothing. Resume and Send is the button on this card (chat-outbox-resume-send).
+inbox-outbox-stopped-since = The session was stopped after this card appeared. Press Resume and Send to wake it.
+# The first sentence on the card "Messages Not Sent" when the session could not be started again. $why is what Claude Code said, on one line and cut when long.
+inbox-outbox-wake = Couldn't wake the session: { $why }.
+# The first sentence on the card "Messages Not Sent" when the session could not be started again and gave no reason.
+inbox-outbox-not-woken = Couldn't wake the session. Open Chat to see why.
+# The first sentence on the card "Messages Not Sent" when the session's folder is not trusted. Trust Folder is the button on the message in Chat (chat-outbox-trust-folder).
+inbox-outbox-untrusted = The session's folder isn't trusted. Use Trust Folder in Chat.
+# The first sentence on the card "Messages Not Sent" when the session's login expired. The messages are sent once the person signs in.
+inbox-outbox-signed-out = The session is signed out. Sign in and the messages go by themselves.
+# The first sentence on the card "Messages Not Sent" when the session's terminal input box holds other text.
+inbox-outbox-box = The session's input box has other text. Open Chat to see it.
+# A sentence on the card "Messages Not Sent" when messages on it could not be confirmed and may have arrived. The card never sends them again. Retry is the button on the message in Chat (chat-outbox-retry-send). $count is how many.
+inbox-outbox-unsure = { $count ->
+    [one] 1 message may already be in the session. Check in Chat, where Retry sends it again.
+   *[other] { $count } messages may already be in the session. Check in Chat, where Retry sends them again.
+}
+# A sentence on the card "Messages Not Sent" when messages wait behind an earlier message that can't go out, so Send can't send them. "It" is that earlier message. $count is how many wait.
+inbox-outbox-behind = { $count ->
+    [one] 1 message waits behind one that can't go out. Open Chat to see it.
+   *[other] { $count } messages wait behind one that can't go out. Open Chat to see it.
+}
+# The first sentence on the card "Messages Not Sent" when the session stopped or ended before it read a message, so the message never arrived.
+inbox-outbox-not-read = The session ended before a message was read.
+# The first sentence on the card "Messages Not Sent" when Send or Discard was pressed but a message had been edited, or others had been added, since the card appeared. Nothing was sent or discarded.
+inbox-outbox-changed = The messages changed after this card appeared, so nothing was done. Check them and press again.
+# The first sentence on the card "Messages Not Sent" when a message on it is open for editing in Chat, so Send left it alone.
+inbox-outbox-editing = A message is being edited in Chat. Finish the edit first.
+# The last sentence on the card "Messages Not Sent". $count is how many messages, $name is the session's name.
+inbox-outbox-waited = { $count ->
+    [one] 1 message to { $name } hasn't gone out for 7 days.
+   *[other] { $count } messages to { $name } haven't gone out for 7 days.
+}
+# The last sentence on the card "Messages Not Sent" when newer messages were put together with one that is over 7 days old. $count is how many messages, $name is the session's name.
+inbox-outbox-not-out = { $count ->
+    [one] 1 message to { $name } hasn't gone out.
+   *[other] { $count } messages to { $name } haven't gone out.
+}
+# The first sentence on the card "Messages Not Sent" when several tries to send failed since Send was pressed. $why is what the tool said about the last one, on one line and cut when long.
+inbox-outbox-failing = Couldn't send: { $why }.
+# The first sentence on the card "Messages Not Sent" when several tries to send failed since Send was pressed and no reason was given.
+inbox-outbox-failed = Couldn't send. Open Chat to see why.
+# The first sentence on the card "Messages Not Sent" when Send was pressed a long time ago and a message still hasn't gone out.
+inbox-outbox-still-waiting = Still waiting to be sent. Open Chat to see why.
+# The first sentence on the card "Messages Not Sent" when the session no longer exists.
+inbox-outbox-gone = The session wasn't found.
 
 ## Notchling Agent's card for one tool call
 

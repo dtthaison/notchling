@@ -83,7 +83,7 @@ fn questions_come_from_the_hook_then_the_transcript_then_the_job_summary() {
         }),
         ..Snapshot::default()
     };
-    m.snapshots.insert("j".into(), snap);
+    m.snapshots.insert("j".into(), snap.into());
     assert_eq!(m.question("j").unwrap().tool_use_id, "tu1");
 
     let mut hook = permission("j");
@@ -156,8 +156,8 @@ fn sizes_through_the_model() {
         last_prompt: Some("fix it".into()),
         ..Snapshot::default()
     };
-    m.snapshots.insert("a".into(), prompted);
-    m.snapshots.insert("c".into(), reply("done"));
+    m.snapshots.insert("a".into(), prompted.into());
+    m.snapshots.insert("c".into(), reply("done").into());
     assert_eq!(m.size(&NotchState::Collapsed), Size::new(201.0, 32.0));
     m.tab = AgentGroup::Working;
     assert_eq!(
@@ -204,6 +204,51 @@ fn opening_the_list_picks_the_tab_most_likely_to_need_you() {
     empty.tab = AgentGroup::Working;
     empty.go(NotchState::List);
     assert_eq!(empty.tab, AgentGroup::NeedsInput);
+}
+
+fn brief(text: &str) -> Arc<Snapshot> {
+    Arc::new(Snapshot {
+        brief: true,
+        ..reply(text)
+    })
+}
+
+#[test]
+fn an_open_row_keeps_its_whole_conversation_until_a_poll_brings_it_again() {
+    let rows = || vec![agent("a", AgentGroup::Working)];
+    let poll = |m: &mut NotchModel, read: Arc<Snapshot>| {
+        m.update(
+            rows(),
+            HashMap::from([("a".to_owned(), read)]),
+            HashMap::new(),
+        );
+    };
+    let said = |m: &NotchModel| {
+        m.snapshot("a")
+            .and_then(Snapshot::last_reply)
+            .map(String::from)
+    };
+    let mut m = model(rows());
+    poll(&mut m, brief("short"));
+    assert_eq!(m.opened(), None);
+    let open = |m: &mut NotchModel, read| {
+        m.open_whole(agent("a", AgentGroup::Working), read, 0);
+    };
+    open(&mut m, Some(reply("the whole of it").into()));
+    assert_eq!(m.opened(), Some("a"));
+    poll(&mut m, brief("short"));
+    assert_eq!(said(&m).as_deref(), Some("the whole of it"));
+    poll(&mut m, reply("the whole of it, and more").into());
+    assert_eq!(said(&m).as_deref(), Some("the whole of it, and more"));
+    m.go(NotchState::Collapsed);
+    poll(&mut m, brief("short"));
+    assert_eq!(
+        said(&m).as_deref(),
+        Some("short"),
+        "a closed row is brief again"
+    );
+    open(&mut m, None);
+    assert_eq!(said(&m).as_deref(), Some("short"), "a file that is gone");
 }
 
 #[test]
@@ -329,7 +374,7 @@ fn updates_peek_for_a_new_question_then_someone_waiting_then_something_done() {
         }),
         ..Snapshot::default()
     };
-    snaps.insert("w3".into(), s);
+    snaps.insert("w3".into(), s.into());
     assert_eq!(m.update(rows, snaps, HashMap::new()).as_deref(), Some("w3"));
 }
 
@@ -344,10 +389,11 @@ fn status_lines_say_what_a_row_waits_on_or_does() {
         activity: Some("Reading main.rs".into()),
         ..Snapshot::default()
     };
-    m.snapshots.insert("w".into(), snap);
+    m.snapshots.insert("w".into(), snap.into());
     assert_eq!(m.status_line(&m.agents[0].clone()), "Reading main.rs");
     assert_eq!(m.status_line(&m.agents[1].clone()), "Needs input");
-    m.snapshots.insert("n".into(), reply("Shall I go on?"));
+    m.snapshots
+        .insert("n".into(), reply("Shall I go on?").into());
     assert_eq!(m.status_line(&m.agents[1].clone()), "Shall I go on?");
 }
 
@@ -409,7 +455,7 @@ fn an_answer_hides_the_prompt_it_answered_and_not_one_that_came_after() {
 #[test]
 fn the_settings_switches_set_the_width_the_peek_text_and_fold_a_hidden_notch() {
     let mut m = model(vec![agent("a", AgentGroup::Completed)]);
-    m.snapshots.insert("a".into(), reply("All done"));
+    m.snapshots.insert("a".into(), reply("All done").into());
     m.go(NotchState::List);
     let medium = m.size(&NotchState::List).w;
     let prefs = NotchPrefs {

@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use notchling_engine::contract::{channel, Tool as ContractTool};
-use notchling_engine::outbox::{holds_command, Kind, State, Tool, Via, Why, UNFOLLOWED};
+use notchling_engine::outbox::{
+    holds_command, standing, Kind, Standing, State, Tool, Via, Why, UNFOLLOWED,
+};
 use notchling_engine::sessions::Agent;
 use notchling_engine::terminal::input_box;
 use notchling_engine::transcript::model::Conversation;
@@ -48,6 +50,10 @@ impl OutboxRow {
     pub fn is_starting(&self) -> bool {
         self.state == State::Sending
             && ContractTool::parse(self.tool.as_str()).is_some_and(channel::answers_once_started)
+    }
+
+    pub fn standing(&self) -> Standing {
+        standing(self.state, self.why, self.held_until_ms.is_some())
     }
 
     pub fn is_taken_back(&self) -> bool {
@@ -177,7 +183,7 @@ fn collapsed(text: &str) -> String {
 
 pub fn bubble(row: &OutboxRow) -> Bubble {
     let (status, buttons) = match row.state {
-        State::Queued | State::Waiting if row.held_until_ms.is_some() => {
+        State::Queued | State::Waiting if row.standing() == Standing::Held => {
             (Status::Editing, Vec::new())
         }
         State::Queued => (Status::Queued, vec![Button::Edit, Button::Remove]),
@@ -230,22 +236,17 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
             vec![Button::Steer, Button::TakeBack],
         ),
         State::InQueue => (Status::QueuedInSession(row.tool), Vec::new()),
-        State::Unsure if row.why == Some(Why::Answer) => (
-            Status::AnswerUnseen,
-            vec![Button::Retry, Button::MarkAsSent],
-        ),
-        State::Unsure if row.is_taken_back() => {
-            (Status::NotSent, vec![Button::Retry, Button::Remove])
-        }
-        State::Unsure if row.why == Some(Why::Lost) => {
+        State::Unsure if row.standing() == Standing::NotSent => {
             let holds = row.aside_at_ms.filter(|_| row.aside_ms.is_none());
-            (
-                Status::NeverRead(holds),
-                vec![Button::Retry, Button::Remove],
-            )
+            let status = match row.is_taken_back() {
+                true => Status::NotSent,
+                false => Status::NeverRead(holds),
+            };
+            (status, vec![Button::Retry, Button::Remove])
         }
         State::Unsure => {
             let status = match (row.aside_ms, row.aside_at_ms) {
+                _ if row.why == Some(Why::Answer) => Status::AnswerUnseen,
                 (None, Some(at)) => Status::MayBeInHolding(at),
                 _ => Status::MayBeIn,
             };

@@ -82,7 +82,7 @@ class PartTests(unittest.TestCase):
         self.assertEqual((argv[1], argv[3:]), ("-I", ["--check", "--base", rig.base]))
         env = env_of(shell)
         name, only = runner_of(env["NOTCHLING_CHECK_TESTS"])
-        self.assertEqual((name, only[0], only[2:]), ("target.'cfg(all())'.runner", "/bin/sh", ["nl-a", "nl_b", "--"]))
+        self.assertEqual((name, only[0], only[2:]), ("target.'cfg(unix)'.runner", "/bin/sh", ["nl-a", "nl_b", "--"]))
         self.assertEqual(env["NOTCHLING_CHECK_SUITES"], "ci try_build")
         self.assertIn("The tests of 2 crates ran here: nl-a, nl_b. The other crates' tests did not run here.\n", log)
 

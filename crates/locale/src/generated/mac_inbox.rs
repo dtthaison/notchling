@@ -39,10 +39,94 @@ pub mod words {
             crate::format(Text(0xb9d16c0c), &[Arg::Str(switch), Arg::Str(machine)])
         }
 
-        pub const OUTBOX_STILL_STOPPED: Text = Text(0x207f7050);
+        pub const OUTBOX_STOPPED_SINCE: Text = Text(0x336c07f8);
 
-        pub fn outbox_still_stopped() -> &'static str {
-            OUTBOX_STILL_STOPPED.get()
+        pub fn outbox_stopped_since() -> &'static str {
+            OUTBOX_STOPPED_SINCE.get()
+        }
+
+        pub fn outbox_wake(why: &str) -> String {
+            crate::format(Text(0xf34db2fa), &[Arg::Str(why)])
+        }
+
+        pub const OUTBOX_NOT_WOKEN: Text = Text(0x452f791a);
+
+        pub fn outbox_not_woken() -> &'static str {
+            OUTBOX_NOT_WOKEN.get()
+        }
+
+        pub const OUTBOX_UNTRUSTED: Text = Text(0x824d17f0);
+
+        pub fn outbox_untrusted() -> &'static str {
+            OUTBOX_UNTRUSTED.get()
+        }
+
+        pub const OUTBOX_SIGNED_OUT: Text = Text(0x1d1f21bb);
+
+        pub fn outbox_signed_out() -> &'static str {
+            OUTBOX_SIGNED_OUT.get()
+        }
+
+        pub const OUTBOX_BOX: Text = Text(0xce9f2df7);
+
+        pub fn outbox_box() -> &'static str {
+            OUTBOX_BOX.get()
+        }
+
+        pub fn outbox_unsure(count: impl Into<Num>) -> String {
+            crate::format(Text(0x01b9edb4), &[Arg::Num(count.into())])
+        }
+
+        pub fn outbox_behind(count: impl Into<Num>) -> String {
+            crate::format(Text(0x5f9b3c56), &[Arg::Num(count.into())])
+        }
+
+        pub const OUTBOX_NOT_READ: Text = Text(0xe5a556e6);
+
+        pub fn outbox_not_read() -> &'static str {
+            OUTBOX_NOT_READ.get()
+        }
+
+        pub const OUTBOX_CHANGED: Text = Text(0xf3fe39ce);
+
+        pub fn outbox_changed() -> &'static str {
+            OUTBOX_CHANGED.get()
+        }
+
+        pub const OUTBOX_EDITING: Text = Text(0x92f5e76a);
+
+        pub fn outbox_editing() -> &'static str {
+            OUTBOX_EDITING.get()
+        }
+
+        pub fn outbox_waited(count: impl Into<Num>, name: &str) -> String {
+            crate::format(Text(0x0d4f97ce), &[Arg::Num(count.into()), Arg::Str(name)])
+        }
+
+        pub fn outbox_not_out(count: impl Into<Num>, name: &str) -> String {
+            crate::format(Text(0x1eec2112), &[Arg::Num(count.into()), Arg::Str(name)])
+        }
+
+        pub fn outbox_failing(why: &str) -> String {
+            crate::format(Text(0x988c32b6), &[Arg::Str(why)])
+        }
+
+        pub const OUTBOX_FAILED: Text = Text(0x355f97db);
+
+        pub fn outbox_failed() -> &'static str {
+            OUTBOX_FAILED.get()
+        }
+
+        pub const OUTBOX_STILL_WAITING: Text = Text(0xe9a88cfe);
+
+        pub fn outbox_still_waiting() -> &'static str {
+            OUTBOX_STILL_WAITING.get()
+        }
+
+        pub const OUTBOX_GONE: Text = Text(0x8cfb1fb5);
+
+        pub fn outbox_gone() -> &'static str {
+            OUTBOX_GONE.get()
         }
 
         pub fn agent_card_title(tool: &str) -> String {
@@ -1445,7 +1529,23 @@ pub(super) const MODULE: Module = Module {
         ("inbox-question-by-main", Body::Plain("main session")),
         ("inbox-worker-switch-gone", Body::Plain("That machine is no longer in the cluster.")),
         ("inbox-worker-switch-title", Body::Parts(&[Part::Str(0), Part::Lit(" on machine "), Part::Str(1)])),
-        ("inbox-outbox-still-stopped", Body::Plain("The session is stopped. Use Resume and Send in Chat.")),
+        ("inbox-outbox-stopped-since", Body::Plain("The session was stopped after this card appeared. Press Resume and Send to wake it.")),
+        ("inbox-outbox-wake", Body::Parts(&[Part::Lit("Couldn't wake the session: "), Part::Str(0), Part::Lit(".")])),
+        ("inbox-outbox-not-woken", Body::Plain("Couldn't wake the session. Open Chat to see why.")),
+        ("inbox-outbox-untrusted", Body::Plain("The session's folder isn't trusted. Use Trust Folder in Chat.")),
+        ("inbox-outbox-signed-out", Body::Plain("The session is signed out. Sign in and the messages go by themselves.")),
+        ("inbox-outbox-box", Body::Plain("The session's input box has other text. Open Chat to see it.")),
+        ("inbox-outbox-unsure", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 message may already be in the session. Check in Chat, where Retry sends it again.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" messages may already be in the session. Check in Chat, where Retry sends them again.")])])),
+        ("inbox-outbox-behind", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 message waits behind one that can't go out. Open Chat to see it.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" messages wait behind one that can't go out. Open Chat to see it.")])])),
+        ("inbox-outbox-not-read", Body::Plain("The session ended before a message was read.")),
+        ("inbox-outbox-changed", Body::Plain("The messages changed after this card appeared, so nothing was done. Check them and press again.")),
+        ("inbox-outbox-editing", Body::Plain("A message is being edited in Chat. Finish the edit first.")),
+        ("inbox-outbox-waited", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 message to "), Part::Str(1), Part::Lit(" hasn't gone out for 7 days.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" messages to "), Part::Str(1), Part::Lit(" haven't gone out for 7 days.")])])),
+        ("inbox-outbox-not-out", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 message to "), Part::Str(1), Part::Lit(" hasn't gone out.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" messages to "), Part::Str(1), Part::Lit(" haven't gone out.")])])),
+        ("inbox-outbox-failing", Body::Parts(&[Part::Lit("Couldn't send: "), Part::Str(0), Part::Lit(".")])),
+        ("inbox-outbox-failed", Body::Plain("Couldn't send. Open Chat to see why.")),
+        ("inbox-outbox-still-waiting", Body::Plain("Still waiting to be sent. Open Chat to see why.")),
+        ("inbox-outbox-gone", Body::Plain("The session wasn't found.")),
         ("inbox-agent-card-title", Body::Parts(&[Part::Lit("Notchling Agent wants to use "), Part::Str(0)])),
         ("inbox-agent-card-folder", Body::Parts(&[Part::Lit("Folder: "), Part::Str(0)])),
         ("inbox-agent-card-why", Body::Parts(&[Part::Lit("Why: "), Part::Str(0)])),

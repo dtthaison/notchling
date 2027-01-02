@@ -75,6 +75,11 @@ TESTS="${NOTCHLING_CHECK_TESTS:-1}"
 ONLY=()
 if [[ "$TESTS" != "0" && "$TESTS" != "1" ]]; then
   ONLY=(--config "$TESTS")
+  if grep -qF "[target.'cfg(unix)']" .cargo/config.toml 2>/dev/null; then
+    every="'cfg(all())'"
+    unix="'cfg(unix)'"
+    ONLY=(--config "${TESTS/"$every"/$unix}")
+  fi
 fi
 SUITES=()
 read -r -a SUITES <<< "${NOTCHLING_CHECK_SUITES:-}"

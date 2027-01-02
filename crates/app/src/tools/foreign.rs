@@ -118,6 +118,7 @@ pub fn snapshot(conversation: &Conversation) -> Snapshot {
         lines,
         question: None,
         subagents_active: 0,
+        brief: false,
     }
 }
 

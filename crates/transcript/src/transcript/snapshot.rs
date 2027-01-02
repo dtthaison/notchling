@@ -1,4 +1,5 @@
 use super::continued;
+use super::limits;
 use super::subagents;
 use super::tail::{Cursors, LineParser, LONG_LINE_SCAN, MAX_LINE_BYTES, TAIL_BYTES};
 use super::tally::{describe, ToolTally};
@@ -8,6 +9,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::sync::OnceLock;
 
+mod row;
+
+pub use row::{row, RowParser};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineKind {
     User,
@@ -15,14 +20,14 @@ pub enum LineKind {
     Tools,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatLine {
     pub id: usize,
     pub kind: LineKind,
     pub text: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestionItem {
     pub header: String,
     pub question: String,
@@ -31,7 +36,7 @@ pub struct QuestionItem {
     pub multi_select: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingQuestion {
     pub tool_use_id: String,
     pub items: Vec<QuestionItem>,
@@ -43,13 +48,14 @@ impl PendingQuestion {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Snapshot {
     pub lines: Vec<ChatLine>,
     pub last_prompt: Option<String>,
     pub activity: Option<String>,
     pub question: Option<PendingQuestion>,
     pub subagents_active: usize,
+    pub brief: bool,
 }
 
 impl Snapshot {
@@ -257,6 +263,7 @@ impl SnapshotParser {
                 self.last_question.clone()
             },
             subagents_active: 0,
+            brief: false,
         }
     }
 }
@@ -281,7 +288,7 @@ pub fn snapshot_cursors() -> Cursors<SnapshotParser, Snapshot> {
     Cursors::new(TAIL_BYTES, SNAPSHOT_PARSERS, SnapshotParser::snapshot)
         .skipping_lines_over(MAX_LINE_BYTES, LONG_LINE_SCAN)
         .keeping_outputs(SNAPSHOT_OUTPUTS)
-        .weighing(SNAPSHOT_OUTPUT_BYTES, snapshot_bytes)
+        .weighing(limits::current().snapshot_bytes, snapshot_bytes)
 }
 
 fn cursors() -> &'static Cursors<SnapshotParser, Snapshot> {
@@ -293,10 +300,14 @@ pub(crate) fn held() -> (usize, usize) {
     cursors().held()
 }
 
-fn carry_earlier(path: &str, snapshot: &mut Snapshot) {
+pub(crate) fn held_rows() -> (usize, usize) {
+    row::held()
+}
+
+fn carry_earlier(path: &str, snapshot: &mut Snapshot, read: impl Fn(&str) -> Snapshot) {
     let mut kept: Vec<Snapshot> = Vec::new();
     for earlier in continued::earlier(path).iter().rev() {
-        let read = cursors().read(earlier).unwrap_or_default();
+        let read = read(earlier);
         let messages = !read.lines.is_empty();
         kept.push(read);
         if messages {
@@ -322,7 +333,9 @@ fn carry_earlier(path: &str, snapshot: &mut Snapshot) {
 pub fn read(path: &str) -> Snapshot {
     let mut snapshot = cursors().read(path).unwrap_or_default();
     if snapshot.lines.is_empty() {
-        carry_earlier(path, &mut snapshot);
+        carry_earlier(path, &mut snapshot, |earlier| {
+            cursors().read(earlier).unwrap_or_default()
+        });
     }
     snapshot.subagents_active = subagents::active_count(path, now_secs());
     snapshot

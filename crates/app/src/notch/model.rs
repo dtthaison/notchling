@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use notchling_engine::sessions::{Agent, AgentGroup};
 use notchling_engine::transcript::snapshot::{PendingQuestion, Snapshot};
@@ -63,7 +64,7 @@ struct Pending {
 #[derive(Clone, Debug)]
 pub struct NotchModel {
     pub agents: Vec<Agent>,
-    pub snapshots: HashMap<String, Snapshot>,
+    pub snapshots: HashMap<String, Arc<Snapshot>>,
     pub requests: HashMap<String, HookRequest>,
     pub state: NotchState,
     pub tab: AgentGroup,
@@ -138,7 +139,7 @@ impl NotchModel {
     }
 
     pub fn snapshot(&self, id: &str) -> Option<&Snapshot> {
-        self.snapshots.get(id)
+        self.snapshots.get(id).map(Arc::as_ref)
     }
 
     pub fn count(&self, group: AgentGroup) -> usize {
@@ -380,6 +381,46 @@ impl NotchModel {
         self.go(NotchState::Detail(id.to_owned()));
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn wait_for_read(&mut self) {
+        self.pending = None;
+    }
+
+    pub fn open_whole(&mut self, agent: Agent, whole: Option<Arc<Snapshot>>, now_ms: i64) {
+        let id = agent.id.clone();
+        if let Some(whole) = whole {
+            self.snapshots.insert(id.clone(), whole);
+        }
+        let left = self.pending.take();
+        self.open(&id);
+        self.detail_agent.get_or_insert(agent);
+        if let Some(left) = left {
+            let due = left.due_ms.min(now_ms + CLOSE_DELAY);
+            self.schedule(NotchState::Collapsed, due, true);
+        }
+    }
+
+    pub fn opened(&self) -> Option<&str> {
+        match &self.state {
+            NotchState::Detail(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    fn take_opened(&mut self) -> Option<(String, Arc<Snapshot>)> {
+        let id = self.opened()?.to_owned();
+        self.snapshots.remove_entry(&id).filter(|(_, s)| !s.brief)
+    }
+
+    fn keep_opened(&mut self, opened: Option<(String, Arc<Snapshot>)>) {
+        let Some((id, whole)) = opened else {
+            return;
+        };
+        if self.snapshots.get(&id).is_none_or(|held| held.brief) {
+            self.snapshots.insert(id, whole);
+        }
+    }
+
     pub fn hover(&mut self, inside: bool, now_ms: i64) {
         if inside == self.hovering {
             return;
@@ -481,7 +522,7 @@ impl NotchModel {
     pub fn update(
         &mut self,
         agents: Vec<Agent>,
-        snapshots: HashMap<String, Snapshot>,
+        snapshots: HashMap<String, Arc<Snapshot>>,
         requests: HashMap<String, HookRequest>,
     ) -> Option<String> {
         let old_questions: HashMap<String, String> = self
@@ -495,7 +536,9 @@ impl NotchModel {
             .map(|(row, r)| (row.clone(), r.id.clone()))
             .collect();
         self.agents = agents;
+        let opened = self.take_opened();
         self.snapshots = snapshots;
+        self.keep_opened(opened);
         self.requests = requests;
         self.refresh_asks();
         self.rebuild_blocking(self.now_ms);
