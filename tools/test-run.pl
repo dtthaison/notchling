@@ -1,4 +1,4 @@
-#!/usr/bin/env perl
+#!/usr/bin/perl
 @run = @ARGV;
 @passed = qw(HUP INT QUIT TERM ALRM USR1 USR2);
 die "usage: test-run.pl program [argument...]\n" unless @run;

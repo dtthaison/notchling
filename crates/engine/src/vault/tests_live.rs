@@ -243,7 +243,7 @@ fn a_captured_run_keeps_its_quick_tick_however_long_it_runs() {
     let looks = looked.lock().unwrap();
     let late: Vec<_> = looks.iter().filter(|at| **at >= from).collect();
     let gaps: Vec<_> = late.windows(2).map(|two| *two[1] - *two[0]).collect();
-    let calm = Duration::from_millis(250);
+    let calm = exec::tick(Duration::from_secs(600), true);
     let quick = gaps.iter().filter(|gap| **gap < calm).count();
     assert!(quick >= 3, "between the looks: {gaps:?}");
 }
