@@ -29,6 +29,8 @@ pub mod layout;
 pub mod model;
 pub mod model_words;
 #[cfg(target_os = "macos")]
+mod opening;
+#[cfg(target_os = "macos")]
 pub mod panel;
 pub mod perch;
 pub mod pet;

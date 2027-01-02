@@ -130,6 +130,7 @@ pub fn open(
                     .filter(|c| c.open)
                     .map(|c| c.conversation)
             }));
+            view.root = Some(source.root.clone());
             view.source = Some(source);
             view.sessions = Some(sessions);
             grow_when_opening(cx);
@@ -261,7 +262,11 @@ async fn poll_forever(this: WeakEntity<NotchView>, cx: &mut AsyncApp) {
         }
         let taken = this.update(cx, |view, _| {
             let answer = view.sessions.as_ref().map(|s| s.view());
-            (view.source.take(), answer)
+            let mut source = view.source.take();
+            if let Some(source) = &mut source {
+                source.opened = view.model.opened().map(str::to_owned);
+            }
+            (source, answer)
         });
         let Ok((source, answer)) = taken else {
             break;

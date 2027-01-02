@@ -212,6 +212,7 @@ fn an_open_conversation_over_the_limit_is_not_read_again_from_its_start() {
         codex_bytes: 50_000,
         joined_bytes: 50_000,
         agent_bytes: 50_000,
+        ..Limits::USUAL
     });
     let kinds: [(&str, Read, Make, Grow); 4] = [
         (
