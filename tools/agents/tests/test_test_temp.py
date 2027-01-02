@@ -8,14 +8,12 @@ import signal
 import subprocess
 import tempfile
 import time
-import tomllib
 import unittest
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[2]
 SCRIPT = TOOLS / "test-temp.sh"
 RUNNER = TOOLS / "test-run.pl"
-CONFIG = TOOLS.parent / ".cargo/config.toml"
 MINE = str(os.getpid())
 TEST_NAME = "probe-0123456789abcdef"
 PROGRAM = """#!/usr/bin/env python3
@@ -301,11 +299,6 @@ class TestRunTests(unittest.TestCase):
             shutil.copy(path, tools / path.name)
         process, said = self.report(runner=tools / RUNNER.name)
         self.assertEqual((process.returncode, Path(said["tmp"]).parent, self.left()), (0, self.root, []))
-
-    def test_cargo_is_told_to_use_it_where_there_is_a_shell(self):
-        targets = tomllib.loads(CONFIG.read_text(encoding="utf-8"))["target"]
-        self.assertEqual(targets, {"cfg(unix)": {"runner": ["tools/test-run.pl"]}})
-        self.assertTrue(os.access(RUNNER, os.X_OK))
 
 
 if __name__ == "__main__":

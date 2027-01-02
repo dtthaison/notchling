@@ -1,5 +1,5 @@
 ---
-kind: fix
+kind: internal
 ---
 
-Plain `cargo test` on macOS and Linux no longer fills the temporary folder: each test program gets a temp folder of its own, which is removed when it ends, also after a failure or Ctrl-C.
+A runner for test programs that gives each one a temp folder of its own and removes it at the end. Plain `cargo test` starts to use it once the installed Notchling's own check knows it.
