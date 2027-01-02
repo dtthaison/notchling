@@ -132,8 +132,8 @@ fn install_records_the_instances_and_one_grant_each() {
         .iter()
         .map(|b| b["bot"].as_str().unwrap())
         .collect();
-    assert_eq!(names.len(), 5);
-    assert!(names.contains(&"planner") && names.contains(&"scout"));
+    assert_eq!(names.len(), 4);
+    assert!(names.contains(&"planner") && !names.contains(&"scout"));
     assert!(names.contains(&"verifier"));
     let got = r
         .agent(
@@ -278,7 +278,8 @@ fn install_adds_the_reviewer_triggers_a_grant_with_no_tools_and_does_it_once() {
     let mut recipes: Vec<&str> = triggers.iter().map(|t| t.recipe.as_str()).collect();
     recipes.sort();
     assert_eq!(recipes, vec!["review_digest", "review_heads"]);
-    assert!(r.store.list_triggers("builder", "p").unwrap().is_empty());
+    assert_eq!(r.store.list_triggers("builder", "p").unwrap().len(), 3);
+    assert_eq!(r.store.list_triggers("planner", "p").unwrap().len(), 3);
     let grants = r.store.live_grants("reviewer", "p", 0).unwrap();
     assert_eq!(grants.len(), 1);
     let grant = &grants[0];

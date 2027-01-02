@@ -408,6 +408,16 @@ inbox-bots-plan-pull-open-detail = The issue starts over, but pull request #{ $n
 inbox-bots-plan-bad-title-title = The title of an issue in { $project } can't be used
 # The line under that title: why, and what to do.
 inbox-bots-plan-bad-title-detail = A pull request can't have it: it has hidden characters, such as those in a joined emoji, or text that looks like a key. Rename the issue, then remove and add notchling:queued.
+# Title of an Inbox notice: the Planner can't use the bot's GitHub key, so it can't look for issues with the label notchling:queued. $project is the project's name.
+inbox-bots-plan-key-title = The Planner can't read the issues of { $project }
+# Title of an Inbox notice: an issue has the label notchling:queued, but the Planner does not start on it. $number is the issue's number and $project is the project's name.
+inbox-bots-plan-refused-title = The Planner leaves issue #{ $number } in { $project } alone
+# The line under that title when the issue's title or text changed after the label was added.
+inbox-bots-plan-refused-edited = The issue was changed after it got the label notchling:queued. Read the new text, then remove the label and add it again.
+# The line under that title when somebody other than the repository's owner added the label.
+inbox-bots-plan-refused-not-maintainer = Only the repository's owner can queue an issue, and somebody else added the label. To plan it, remove notchling:queued and add it yourself.
+# The line under that title when the bots' own GitHub account wrote the issue and Notchling has no record of filing it.
+inbox-bots-plan-refused-not-filed = The bot's GitHub account wrote this issue and Notchling has no record of it. Bots never build an issue of their own. To plan it, write the issue yourself.
 # Title of an Inbox notice: GitHub refused the bots' sign-in for a repository, so the bots stop reading it. $repo is owner/name.
 inbox-github-watch-signed-out-title = The bot can't sign in to GitHub for { $repo }
 # The line under that title: what to do.

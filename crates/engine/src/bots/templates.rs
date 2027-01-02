@@ -40,6 +40,7 @@ pub struct BotSpec {
     pub bot: &'static str,
     pub recipe: &'static str,
     pub enabled: bool,
+    pub was_locked: bool,
     pub tools: &'static [&'static str],
     pub commands: &'static [&'static str],
     pub project_paths: bool,
@@ -60,6 +61,7 @@ const REVIEWER: BotSpec = BotSpec {
     bot: "reviewer",
     recipe: HEADS_RECIPE,
     enabled: true,
+    was_locked: false,
     tools: REVIEW_TOOLS,
     commands: &[],
     project_paths: false,
@@ -80,7 +82,8 @@ const REVIEWER: BotSpec = BotSpec {
 const PLANNER: BotSpec = BotSpec {
     bot: "planner",
     recipe: "plan",
-    enabled: false,
+    enabled: true,
+    was_locked: true,
     tools: &["Read", "Grep", "Glob"],
     commands: &[
         "git log",
@@ -112,7 +115,8 @@ const PLANNER: BotSpec = BotSpec {
 const BUILDER: BotSpec = BotSpec {
     bot: "builder",
     recipe: "build",
-    enabled: false,
+    enabled: true,
+    was_locked: true,
     tools: &["Read", "Grep", "Glob", "Edit", "Write"],
     commands: &[
         "notchling work task",
@@ -143,6 +147,7 @@ const SCOUT: BotSpec = BotSpec {
     bot: "scout",
     recipe: "scout",
     enabled: false,
+    was_locked: true,
     tools: &["Read", "Grep", "Glob"],
     commands: &["notchling work note", "notchling work propose"],
     project_paths: true,
@@ -153,6 +158,7 @@ const VERIFIER: BotSpec = BotSpec {
     bot: "verifier",
     recipe: VERIFY_HEADS_RECIPE,
     enabled: true,
+    was_locked: false,
     tools: &[],
     commands: &[],
     project_paths: false,

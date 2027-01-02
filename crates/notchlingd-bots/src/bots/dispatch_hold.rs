@@ -177,7 +177,14 @@ impl Dispatcher {
         resumed
     }
 
+    fn can_run(&self, bot: &str) -> bool {
+        self.bot_filter.get().is_none_or(|runs| runs(bot))
+    }
+
     pub(super) fn notice_grants(&self, instance: &Instance, now: i64) {
+        if !self.can_run(&instance.bot) {
+            return;
+        }
         let Ok(grants) = self
             .parts
             .store
@@ -434,6 +441,7 @@ impl Dispatcher {
 
     pub fn reconcile(&self) {
         let now = self.parts.clock.now_ms();
+        let _ = self.parts.store.give_first_triggers(now);
         let mut interrupted = 0u64;
         let stop = self.session_stop.get();
         let mut sessions = Vec::new();

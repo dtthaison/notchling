@@ -74,6 +74,8 @@ pub mod bots_gateway;
 pub mod bots_issue;
 #[path = "job_limits.rs"]
 pub mod bots_job_limits;
+#[path = "locked.rs"]
+pub mod bots_locked;
 #[path = "loop.rs"]
 pub mod bots_loop;
 #[path = "marks_ops.rs"]

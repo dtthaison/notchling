@@ -58,6 +58,11 @@ bots-board-level-watch = Watch
 # How active a bot is: it does nothing.
 bots-board-level-off = Off
 
+# In place of how active a bot is: the bot is installed, but this version of Notchling has no work for it yet and never starts it.
+bots-board-level-cannot-run = Doesn't run in this version
+# What an agent reads when it asks for, or looks at, a bot that this version of Notchling never starts. $bot is the bot's name, such as scout.
+bots-board-cannot-run = This version of Notchling doesn't run the bot { $bot } yet.
+
 # What a bot row says about the end of its permission. $date is the day it ends, such as Dec 12.
 bots-board-grant-ends = Ends { $date }
 
@@ -85,6 +90,8 @@ bots-board-schedule-recipe-build-feature = Builds features
 bots-board-schedule-recipe-build-docs = Updates documentation
 # An hourly schedule. $minute is a two-digit minute within the local hour, such as 00.
 bots-board-schedule-hourly = Every hour at :{ $minute }
+# A schedule that runs every few minutes. $minutes is how many minutes, such as 5.
+bots-board-schedule-minutes = Every { $minutes } min
 # A schedule that runs on weekdays. $time is the local 24-hour time, such as 16:00.
 bots-board-schedule-weekdays = Weekdays at { $time }
 # A schedule shown as cron syntax. $cron is the expression; $zone is its time zone.

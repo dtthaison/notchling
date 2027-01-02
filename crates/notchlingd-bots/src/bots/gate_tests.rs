@@ -3,17 +3,24 @@ use crate::bots_plan_card::RealPlanCards;
 use crate::bots_plan_card_port::{PlanCardInput, PlanCards};
 use notchling_local_api::ops;
 use notchling_work::bots::preflight::text_sha256;
+use notchling_work::bots::templates;
 use notchling_work::bots::{Ask, State, WorkItem};
 use serde_json::json;
 
 #[test]
 fn a_trigger_cannot_be_added_for_a_bot_the_template_keeps_off() {
     let r = rig("trigger-disabled", true);
-    r.install("maintainer", "p");
+    for (instance, _) in
+        templates::find("maintainer")
+            .unwrap()
+            .instances("p", "personal", &["scout".to_string()])
+    {
+        r.store.upsert_instance(&instance).unwrap();
+    }
     let err = r
         .app(
             ops::BOTS_TRIGGER_ADD,
-            json!({"bot": "planner", "project": "p", "recipe": "plan", "kind": "manual"}),
+            json!({"bot": "scout", "project": "p", "recipe": "scout", "kind": "manual"}),
         )
         .unwrap_err();
     assert_eq!(reason(err), "bot_off");

@@ -201,6 +201,7 @@ impl BotsOps {
         {
             return Err(bad(&format!("The template has no bot {missing}.")).with_reason("no_bot"));
         }
+        let chosen = crate::bots_locked::chosen(template, &only)?;
         let organization = text_of(args, "organization").unwrap_or(PERSONAL_ID);
         if self
             .store
@@ -216,27 +217,27 @@ impl BotsOps {
         }
         let card = text_of(args, "cardId").unwrap_or("app").to_string();
         let now = self.now();
-        let pairs = template.instances(&project, organization, &only);
-        let first = template
-            .bots
-            .iter()
-            .find(|b| pairs.iter().any(|(i, _)| i.bot == b.bot));
+        let pairs = template.instances(&project, organization, &chosen.bots);
+        let first = template.bots.iter().find(|b| chosen.has(b.bot));
         let scheduled = args.get("schedule").is_some_and(|s| !s.is_null());
         let mut triggers: Vec<Trigger> = template
             .bots
             .iter()
-            .filter(|b| b.enabled && pairs.iter().any(|(i, _)| i.bot == b.bot))
+            .filter(|b| chosen.has(b.bot))
             .flat_map(|b| b.triggers(&project, now))
             .collect();
         if let (Some(schedule), Some(first)) =
             (args.get("schedule").filter(|s| !s.is_null()), first)
         {
             let custom = schedule_trigger(first.bot, &project, first.recipe, schedule, now)?;
-            match triggers
-                .iter_mut()
-                .find(|t| t.recipe == templates::HEADS_RECIPE)
-            {
-                Some(heads) => heads.kind = custom.kind,
+            let timed =
+                |t: &Trigger| t.bot == first.bot && matches!(t.kind, TriggerKind::Cron { .. });
+            let at = triggers
+                .iter()
+                .position(|t| t.recipe == templates::HEADS_RECIPE)
+                .or_else(|| triggers.iter().position(timed));
+            match at.and_then(|at| triggers.get_mut(at)) {
+                Some(found) => found.kind = custom.kind,
                 None => triggers.push(custom),
             }
         }
@@ -265,11 +266,11 @@ impl BotsOps {
             }
             trigger_ids.push(trigger.id);
         }
-        Ok(
+        Ok(chosen.told(
             json!({"installed": installed, "project": project, "template": name,
             "grantExpiresAt": now + GRANT_TTL_MS, "trigger": trigger_ids.first(),
             "triggers": trigger_ids}),
-        )
+        ))
     }
 
     pub fn install_for_rule(
@@ -322,9 +323,7 @@ impl BotsOps {
             self.visible(caller, &project)?;
         }
         self.known_bot(bot, &project)?;
-        if !templates::bot_runs(bot) {
-            return Err(bad("That bot is off.").with_reason("bot_off"));
-        }
+        crate::bots_locked::must_run(bot)?;
         let kind = match text_of(args, "kind").ok_or_else(|| bad(TRIGGER_USAGE))? {
             "cron" => TriggerKind::Cron {
                 expr: need(args, "expr", TRIGGER_USAGE)?.to_string(),

@@ -1,7 +1,7 @@
 use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
 use crate::bots_recipe::told;
 use notchling_local_api::{ApiError, Caller};
-use notchling_work::bots::templates::TEMPLATES;
+use notchling_work::bots::templates::{bot_runs, TEMPLATES};
 use notchling_work::bots::{next_fire, Instance, Level, Run, State, Trigger, TriggerKind};
 use serde_json::{json, Value};
 
@@ -228,8 +228,10 @@ impl BotsOps {
         let list: Vec<Value> = TEMPLATES
             .iter()
             .map(|t| {
+                let mut locked = t.bot_names();
+                locked.retain(|b| !bot_runs(b));
                 json!({"id": t.id, "version": t.version, "level": t.level.as_str(),
-                    "bots": t.bot_names()})
+                    "bots": t.bot_names(), "cannotRun": locked})
             })
             .collect();
         json!({"templates": list})
@@ -276,7 +278,7 @@ impl BotsOps {
         Ok(json!({
             "project": project,
             "organization": instances.first().map(|i| i.organization.clone()),
-            "bots": instances.iter().map(|i| json!({"bot": i.bot, "level": i.level.as_str()})).collect::<Vec<_>>(),
+            "bots": instances.iter().map(|i| json!({"bot": i.bot, "level": i.level.as_str(), "canRun": bot_runs(&i.bot)})).collect::<Vec<_>>(),
             "priority": self.store.project_priority(project).map_err(store_error)?,
             "paused": paused,
             "planShortcut": self.store.plan_shortcut(project).map_err(store_error)?,

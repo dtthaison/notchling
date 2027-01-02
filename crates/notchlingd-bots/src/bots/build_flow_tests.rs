@@ -544,6 +544,9 @@ use rig::{branch_at, Ends, Wire};
 #[path = "build_path_tests.rs"]
 mod path;
 
+#[path = "docs_path_tests.rs"]
+mod docs_path;
+
 #[path = "build_restart_tests.rs"]
 mod restart;
 

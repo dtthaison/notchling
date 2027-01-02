@@ -119,6 +119,16 @@ pub mod words {
             BOARD_LEVEL_OFF.get()
         }
 
+        pub const BOARD_LEVEL_CANNOT_RUN: Text = Text(0xda0569e3);
+
+        pub fn board_level_cannot_run() -> &'static str {
+            BOARD_LEVEL_CANNOT_RUN.get()
+        }
+
+        pub fn board_cannot_run(bot: &str) -> String {
+            crate::format(Text(0x7a81961e), &[Arg::Str(bot)])
+        }
+
         pub fn board_grant_ends(date: &str) -> String {
             crate::format(Text(0x9eec8f66), &[Arg::Str(date)])
         }
@@ -185,6 +195,10 @@ pub mod words {
 
         pub fn board_schedule_hourly(minute: &str) -> String {
             crate::format(Text(0x98549aaa), &[Arg::Str(minute)])
+        }
+
+        pub fn board_schedule_minutes(minutes: &str) -> String {
+            crate::format(Text(0x5bf60d6c), &[Arg::Str(minutes)])
         }
 
         pub fn board_schedule_weekdays(time: &str) -> String {
@@ -819,6 +833,8 @@ pub(super) const MODULE: Module = Module {
         ("bots-board-level-review-only", Body::Plain("Review only")),
         ("bots-board-level-watch", Body::Plain("Watch")),
         ("bots-board-level-off", Body::Plain("Off")),
+        ("bots-board-level-cannot-run", Body::Plain("Doesn't run in this version")),
+        ("bots-board-cannot-run", Body::Parts(&[Part::Lit("This version of Notchling doesn't run the bot "), Part::Str(0), Part::Lit(" yet.")])),
         ("bots-board-grant-ends", Body::Parts(&[Part::Lit("Ends "), Part::Str(0)])),
         ("bots-board-schedule", Body::Plain("Schedule")),
         ("bots-board-schedule-unavailable", Body::Plain("Schedule unavailable")),
@@ -831,6 +847,7 @@ pub(super) const MODULE: Module = Module {
         ("bots-board-schedule-recipe-build-feature", Body::Plain("Builds features")),
         ("bots-board-schedule-recipe-build-docs", Body::Plain("Updates documentation")),
         ("bots-board-schedule-hourly", Body::Parts(&[Part::Lit("Every hour at :"), Part::Str(0)])),
+        ("bots-board-schedule-minutes", Body::Parts(&[Part::Lit("Every "), Part::Str(0), Part::Lit(" min")])),
         ("bots-board-schedule-weekdays", Body::Parts(&[Part::Lit("Weekdays at "), Part::Str(0)])),
         ("bots-board-schedule-cron", Body::Parts(&[Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit(")")])),
         ("bots-board-schedule-once", Body::Parts(&[Part::Lit("Once "), Part::Str(0)])),

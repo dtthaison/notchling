@@ -72,8 +72,8 @@ bots-build-waiting-title = The Builder needs you on an item in { $project }
 bots-build-waiting-edited = The issue was changed after it was queued. Read the new text. To build it, close the Builder's pull request if there is one, then remove and add the label notchling:queued.
 # The line under that title when the issue can't be built as it is, for example because somebody else queued it or its plan can't be read. Bots is the name of a view.
 bots-build-waiting-blocked = The issue can't be built as it is. Read in Bots why. To start over, take the labels notchling:queued and notchling:stuck off the issue, wait until Bots shows the item as closed, then add notchling:queued again.
-# The line under that title when the pull request is too big for one change.
-bots-build-waiting-too-big = The change is over 400 lines or 15 files. Split the plan.
+# The line under that title when the plan or the change made from it is too big for one pull request. S is the smallest size a plan can have.
+bots-build-waiting-too-big = The Builder makes only small changes: a plan of size S, at most 400 lines and 15 files. Split the plan.
 # The line under that title when the change touches a path the plan did not name as protected.
 bots-build-waiting-protected = The change touches a path that needs your review. Check the plan.
 # The line under that title when a test did not fail before the fix.

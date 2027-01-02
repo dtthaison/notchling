@@ -2,6 +2,7 @@ use crate::acting_ops::now_ms;
 use crate::inbox_ops::InboxOps;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
+use notchling_work::bots::preflight::Reason;
 use notchling_work::bots::WorkItem;
 use std::sync::{Arc, Mutex};
 
@@ -10,6 +11,8 @@ const NOTICE_DAYS_MS: i64 = 7 * 86_400_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Blocked {
+    Refused(u64, Reason),
+    Key,
     Failed,
     Question,
     Settings(String),
@@ -18,14 +21,25 @@ pub enum Blocked {
 }
 
 impl Blocked {
-    fn name(&self) -> &'static str {
-        match self {
+    fn name(&self) -> String {
+        let name = match self {
+            Blocked::Refused(_, reason) => return format!("refused-{}", reason.code()),
+            Blocked::Key => "key",
             Blocked::Failed => "failed",
             Blocked::Question => "question",
             Blocked::Settings(_) => "settings",
             Blocked::PullOpen(_) => "pull-open",
             Blocked::Title => "title",
-        }
+        };
+        name.to_string()
+    }
+}
+
+fn refused_detail(reason: Reason) -> &'static str {
+    match reason {
+        Reason::NotMaintainer => t::inbox::bots_plan_refused_not_maintainer(),
+        Reason::NotFiled => t::inbox::bots_plan_refused_not_filed(),
+        _ => t::inbox::bots_plan_refused_edited(),
     }
 }
 
@@ -76,6 +90,14 @@ impl InboxPlanNotices {
 pub fn blocked_item(item: &WorkItem, why: Blocked, created_ms: i64) -> Item {
     let id = format!("{PLAN_PREFIX}{}:{}:{}", why.name(), item.id, item.rev);
     let (title, detail) = match why {
+        Blocked::Refused(issue, reason) => (
+            t::inbox::bots_plan_refused_title(&issue.to_string(), &item.project),
+            refused_detail(reason).to_string(),
+        ),
+        Blocked::Key => (
+            t::inbox::bots_plan_key_title(&item.project),
+            t::bots::build_parked_vault().to_string(),
+        ),
         Blocked::Failed => (
             t::inbox::bots_plan_failed_title(&item.project),
             t::inbox::bots_plan_failed_detail().to_string(),

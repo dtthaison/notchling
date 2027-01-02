@@ -26,6 +26,7 @@ pub use crate::bots_build_reads::{recipe_fits, PROOF_KIND};
 pub const RESUME_KIND: &str = "resume";
 const CUT_RUNS_GIVEN_BACK: u32 = 3;
 const ATTEMPTS_A_ROUND: u32 = 10;
+const BUILT_SIZE: &str = "S";
 const PROOF_MIME: &str = "application/json";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -597,6 +598,12 @@ impl Flow {
             }
             if let Some(Next::Done(out)) = self.landed(first.state) {
                 return out;
+            }
+            if self.spec.size != BUILT_SIZE {
+                return match self.needs_you(Detail::TooBig) {
+                    Next::Done(out) => out,
+                    Next::Continue => RecipeOutcome::Blocked,
+                };
             }
         }
         loop {

@@ -36,6 +36,7 @@ impl BotsOps {
         {
             return Err(bad("The template has no such bot.").with_reason("no_bot"));
         }
+        let chosen = crate::bots_locked::chosen(template, &only)?;
         let purpose = match args.get("purpose").filter(|p| !p.is_null()) {
             Some(Value::String(text)) if text.chars().count() <= PURPOSE_CHARS => {
                 Some(text.trim().to_string()).filter(|t| !t.is_empty())
@@ -48,10 +49,7 @@ impl BotsOps {
             }
             None => None,
         };
-        let first = template
-            .bots
-            .iter()
-            .find(|b| only.is_empty() || only.iter().any(|o| o == b.bot));
+        let first = template.bots.iter().find(|b| chosen.has(b.bot));
         let schedule = match (args.get("schedule").filter(|s| !s.is_null()), first) {
             (Some(schedule), Some(first)) => Some(normalized_schedule(
                 first.bot,
@@ -70,17 +68,13 @@ impl BotsOps {
         apply.insert("template".into(), json!(name));
         apply.insert("project".into(), json!(project));
         apply.insert("organization".into(), json!(organization));
-        if !only.is_empty() {
-            apply.insert("only".into(), json!(only));
+        if !only.is_empty() || !chosen.left_out.is_empty() {
+            apply.insert("only".into(), json!(chosen.bots));
         }
         if let Some(schedule) = &schedule {
             apply.insert("schedule".into(), schedule.clone());
         }
-        let count = template
-            .bots
-            .iter()
-            .filter(|b| only.is_empty() || only.iter().any(|o| o == b.bot))
-            .count();
+        let count = template.bots.iter().filter(|b| chosen.has(b.bot)).count();
         let (reason, expires_in_ms, key) = options(args);
         let request_args =
             json!({"template": name, "project": project, "only": only, "schedule": schedule});
@@ -91,7 +85,7 @@ impl BotsOps {
             if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
                 match self.consent.earlier(caller, BOT_CHANGE, key)? {
                     Some(first) if first.request == request => {
-                        return Ok(shown(&self.consent, &first))
+                        return Ok(chosen.told(shown(&self.consent, &first)))
                     }
                     Some(_) => {
                         return Err(bad(KEY_REUSED).with_reason("key_reused"));
@@ -118,10 +112,10 @@ impl BotsOps {
         };
         if dry_run(args) {
             let would = self.consent.would(&opening)?;
-            return Ok(
+            return Ok(chosen.told(
                 json!({"dryRun": true, "op": ops::BOTS_PROPOSE, "would": "ask",
                 "change": opening.change, "request": would, "error": null}),
-            );
+            ));
         }
         let quota = format!("session:{session}");
         if !self
@@ -132,7 +126,7 @@ impl BotsOps {
             return Err(refuse(CAP, "cap").with_field("capPerDay", json!(PROPOSALS_PER_DAY)));
         }
         let opened = self.consent.open(caller, opening)?;
-        Ok(shown(&self.consent, opened.row()))
+        Ok(chosen.told(shown(&self.consent, opened.row())))
     }
 
     fn propose_repository(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {

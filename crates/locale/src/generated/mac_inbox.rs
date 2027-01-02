@@ -1107,6 +1107,32 @@ pub mod words {
             BOTS_PLAN_BAD_TITLE_DETAIL.get()
         }
 
+        pub fn bots_plan_key_title(project: &str) -> String {
+            crate::format(Text(0x29c0430d), &[Arg::Str(project)])
+        }
+
+        pub fn bots_plan_refused_title(number: &str, project: &str) -> String {
+            crate::format(Text(0xa2d1d8de), &[Arg::Str(number), Arg::Str(project)])
+        }
+
+        pub const BOTS_PLAN_REFUSED_EDITED: Text = Text(0x2f64cfbd);
+
+        pub fn bots_plan_refused_edited() -> &'static str {
+            BOTS_PLAN_REFUSED_EDITED.get()
+        }
+
+        pub const BOTS_PLAN_REFUSED_NOT_MAINTAINER: Text = Text(0xa54e3b8e);
+
+        pub fn bots_plan_refused_not_maintainer() -> &'static str {
+            BOTS_PLAN_REFUSED_NOT_MAINTAINER.get()
+        }
+
+        pub const BOTS_PLAN_REFUSED_NOT_FILED: Text = Text(0xdc62888a);
+
+        pub fn bots_plan_refused_not_filed() -> &'static str {
+            BOTS_PLAN_REFUSED_NOT_FILED.get()
+        }
+
         pub fn github_watch_signed_out_title(repo: &str) -> String {
             crate::format(Text(0x8acc3ac8), &[Arg::Str(repo)])
         }
@@ -1646,6 +1672,11 @@ pub(super) const MODULE: Module = Module {
         ("inbox-bots-plan-pull-open-detail", Body::Parts(&[Part::Lit("The issue starts over, but pull request #"), Part::Str(0), Part::Lit(" is still open. Close it. The new work then starts by itself.")])),
         ("inbox-bots-plan-bad-title-title", Body::Parts(&[Part::Lit("The title of an issue in "), Part::Str(0), Part::Lit(" can't be used")])),
         ("inbox-bots-plan-bad-title-detail", Body::Plain("A pull request can't have it: it has hidden characters, such as those in a joined emoji, or text that looks like a key. Rename the issue, then remove and add notchling:queued.")),
+        ("inbox-bots-plan-key-title", Body::Parts(&[Part::Lit("The Planner can't read the issues of "), Part::Str(0)])),
+        ("inbox-bots-plan-refused-title", Body::Parts(&[Part::Lit("The Planner leaves issue #"), Part::Str(0), Part::Lit(" in "), Part::Str(1), Part::Lit(" alone")])),
+        ("inbox-bots-plan-refused-edited", Body::Plain("The issue was changed after it got the label notchling:queued. Read the new text, then remove the label and add it again.")),
+        ("inbox-bots-plan-refused-not-maintainer", Body::Plain("Only the repository's owner can queue an issue, and somebody else added the label. To plan it, remove notchling:queued and add it yourself.")),
+        ("inbox-bots-plan-refused-not-filed", Body::Plain("The bot's GitHub account wrote this issue and Notchling has no record of it. Bots never build an issue of their own. To plan it, write the issue yourself.")),
         ("inbox-github-watch-signed-out-title", Body::Parts(&[Part::Lit("The bot can't sign in to GitHub for "), Part::Str(0)])),
         ("inbox-github-watch-signed-out-detail", Body::Plain("The bots stop reading this repository until the bot is checked again in Accounts.")),
         ("inbox-github-watch-slowed-title", Body::Parts(&[Part::Lit("GitHub is busy for "), Part::Str(0)])),

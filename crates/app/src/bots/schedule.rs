@@ -77,6 +77,13 @@ pub(super) fn cron_line(expr: &str, tz: &str, local_secs: i64) -> String {
     let [minute, hour, "*", "*", days] = fields.as_slice() else {
         return fallback();
     };
+    let every = minute
+        .strip_prefix("*/")
+        .and_then(|step| step.parse::<i64>().ok())
+        .filter(|step| (1..60).contains(step) && 60 % step == 0);
+    if let (Some(every), "*", "*") = (every, *hour, *days) {
+        return words::board_schedule_minutes(&notchling_locale::fmt::count(every));
+    }
     let (Ok(minute @ 0..=59), Ok(zone)) = (minute.parse::<i64>(), parse_tz(tz)) else {
         return fallback();
     };
