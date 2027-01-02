@@ -19,7 +19,7 @@ pub(super) fn found(id: &str, files: &[(&str, &str)]) -> ItemState {
     item_state(job(id).unwrap(), &card(files))
 }
 
-fn evidence(id: &str, card: &Scorecard) -> Vec<Evidence> {
+pub(super) fn evidence(id: &str, card: &Scorecard) -> Vec<Evidence> {
     let item = &job(id).unwrap().item;
     let items = card.layers.iter().flat_map(|l| &l.items);
     let mut of_it = items.filter(|i| i.item == *item);
@@ -146,21 +146,21 @@ fn a_likely_list_is_found_behind_many_others() {
 fn a_linter_limit_as_an_error_with_no_file_over_it_is_there() {
     let small = "let x = 1;\n".repeat(400);
     let big = "let x = 1;\n".repeat(600);
-    let ci = runs("npm run lint");
+    let ci = runs("npx eslint .");
     let state = |config: (&str, &str), source: &str, ci: &str| {
-        found(SIZE, &[config, ("src/a.ts", source), (CI, ci)])
+        found(SIZE, &[config, ("src/a.js", source), (CI, ci)])
     };
     let eslint = |rule: &str| format!("export default [{{ rules: {{\n {rule}\n }} }}];\n");
     for rule in [
         "\"max-lines\": [\"error\", 500]",
-        "'max-lines': ['error', { max: 500, skipComments: true }]",
+        "'max-lines': ['error', { max: 500 }]",
         "\"max-lines\": [2, 500]",
     ] {
         let text = eslint(rule);
         let config = ("eslint.config.js", text.as_str());
         assert_eq!(state(config, &small, &ci), ItemState::Present, "{rule}");
         assert_eq!(state(config, &big, &ci), ItemState::Partial, "{rule}");
-        let unnamed = runs("npm run build");
+        let unnamed = runs("npx tsc");
         assert_eq!(state(config, &small, &unnamed), ItemState::Partial);
     }
     for rule in [
@@ -178,16 +178,21 @@ fn a_linter_limit_as_an_error_with_no_file_over_it_is_there() {
         "file_length:\n  warning: 400\n  error: 500\n",
     );
     let lint = runs("swiftlint --strict");
-    assert_eq!(state(swift, &small, &lint), ItemState::Present);
+    let swift_state = |config: (&str, &str)| {
+        let source = ("Sources/A.swift", small.as_str());
+        found(SIZE, &[config, source, (CI, &lint)])
+    };
+    assert_eq!(swift_state(swift), ItemState::Present);
     let warns = (".swiftlint.yml", "file_length: 500\n");
-    assert_eq!(state(warns, &small, &lint), ItemState::Partial);
+    assert_eq!(swift_state(warns), ItemState::Partial);
     let pylint = (
         "pyproject.toml",
         "[tool.pylint.format]\nmax-module-lines = 500\n",
     );
     let lint = runs("pylint src");
-    assert_eq!(state(pylint, &small, &lint), ItemState::Present);
-    assert_eq!(state(pylint, &big, &lint), ItemState::Partial);
+    let python_state = |source: &str| found(SIZE, &[pylint, ("src/a.py", source), (CI, &lint)]);
+    assert_eq!(python_state(&small), ItemState::Present);
+    assert_eq!(python_state(&big), ItemState::Partial);
 }
 
 #[test]

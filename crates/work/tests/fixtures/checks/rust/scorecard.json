@@ -1,6 +1,6 @@
 {
   "project": "rust",
-  "detectorVersion": 3,
+  "detectorVersion": 4,
   "stacks": [
     "rust"
   ],

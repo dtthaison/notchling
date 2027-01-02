@@ -1,5 +1,5 @@
-use super::build_files::uncommented;
-use super::detect::{clip, is_ci, Scope};
+use super::ci_walk::{Ci, Held, What};
+use super::detect::{clip, Scope};
 use super::files::{Files, MAX_READ};
 use super::model::Evidence;
 use super::packages::base;
@@ -67,77 +67,10 @@ const DISPLAY: &str = "xvfb-run";
 const TIMERS: &[&str] = &["timeout", "gtimeout"];
 const BUILTINS: &[&str] = &["test", "["];
 const INSTALLS: &[&str] = &["add", "ci", "i"];
+const SIGNAL_FLAGS: &[&str] = &["-s", "--signal"];
 const MAX_WORDS: usize = 6;
 
-struct System {
-    files: &'static str,
-    limit: &'static [&'static str],
-    whole_file: Option<(&'static str, &'static str)>,
-    half: &'static [&'static str],
-    commands: &'static [&'static str],
-    pulls_in: &'static [&'static str],
-}
-
-const INHERITS: &[&str] = &["extends:", "<<:"];
-const SYSTEMS: &[System] = &[
-    System {
-        files: ".gitlab",
-        limit: &["timeout:"],
-        whole_file: None,
-        half: &[],
-        commands: &["script:", "before_script:", "after_script:"],
-        pulls_in: &["include:"],
-    },
-    System {
-        files: ".circleci/",
-        limit: &[],
-        whole_file: None,
-        half: &["no_output_timeout:"],
-        commands: &["run:", "command:"],
-        pulls_in: &[],
-    },
-    System {
-        files: "bitbucket-pipelines",
-        limit: &["max-time:"],
-        whole_file: Some(("options:", "max-time:")),
-        half: &[],
-        commands: &["script:"],
-        pulls_in: &[],
-    },
-    System {
-        files: "azure-pipelines",
-        limit: &["timeoutInMinutes:"],
-        whole_file: None,
-        half: &[],
-        commands: &["script:", "bash:", "pwsh:", "powershell:"],
-        pulls_in: &["template:"],
-    },
-    System {
-        files: ".buildkite/",
-        limit: &["timeout_in_minutes:"],
-        whole_file: None,
-        half: &[],
-        commands: &["command:", "commands:"],
-        pulls_in: &[],
-    },
-];
-const GITLAB_DEFAULT: (&str, &str) = ("default:", "timeout:");
-const UPLOAD: &str = "pipeline upload";
-const MATRIX: &str = "matrix.";
-
-pub(super) struct Run {
-    pub sure: bool,
-    pub free: bool,
-    pub some: bool,
-    pub elsewhere: bool,
-    pub at: Evidence,
-}
-
-#[derive(Default)]
-pub(super) struct Runs {
-    pub all: Vec<Run>,
-    pub unread: bool,
-}
+pub(super) type Run = (Held, Evidence);
 
 pub(super) fn evidence(file: &str, at: usize, line: &str) -> Evidence {
     Evidence {
@@ -147,98 +80,13 @@ pub(super) fn evidence(file: &str, at: usize, line: &str) -> Evidence {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Line<'a> {
-    at: usize,
-    indent: usize,
-    text: &'a str,
-}
-
-impl<'a> Line<'a> {
-    fn is_entry(&self) -> bool {
-        self.text == "-" || self.text.starts_with("- ")
-    }
-
-    fn bare(&self) -> &'a str {
-        self.text.strip_prefix("- ").unwrap_or(self.text).trim()
-    }
-
-    fn inside(&self) -> usize {
-        let key = self.text.strip_prefix("- ").map(str::trim_start);
-        self.indent + key.map_or(0, |key| self.text.len() - key.len())
-    }
-
-    fn value(&self, key: &str) -> Option<&'a str> {
-        self.bare().strip_prefix(key).map(str::trim)
-    }
-
-    fn sets(&self, keys: &[&str]) -> bool {
-        let set = |key: &&str| {
-            let value = self.value(key);
-            value.is_some_and(|v| !v.is_empty() && !no_time(v))
-        };
-        keys.iter().any(set)
-    }
-
-    fn key(&self) -> Option<&'a str> {
-        let (key, _) = self.bare().split_once(':')?;
-        Some(key.trim_matches('"'))
-    }
-}
-
-fn no_time(value: &str) -> bool {
+pub(super) fn no_time(value: &str) -> bool {
     let value = value.trim_matches(['"', '\'']);
     let nothing = |c: char| matches!(c, '0' | '.' | 's' | 'm' | 'h' | 'd');
     value.contains('0') && value.chars().all(nothing)
 }
 
-fn lines(text: &str) -> Vec<Line<'_>> {
-    text.lines()
-        .enumerate()
-        .map(|(at, line)| (at, uncommented(line, "#").trim_end()))
-        .filter(|(_, line)| !line.trim().is_empty())
-        .map(|(at, line)| Line {
-            at,
-            indent: line.len() - line.trim_start().len(),
-            text: line.trim_start(),
-        })
-        .collect()
-}
-
-fn blocks<'a, 'b>(lines: &'b [Line<'a>]) -> Vec<&'b [Line<'a>]> {
-    let Some(top) = lines.first().map(|line| line.indent) else {
-        return Vec::new();
-    };
-    let starts: Vec<usize> = (0..lines.len())
-        .filter(|&i| lines[i].indent <= top)
-        .collect();
-    let ends = starts.iter().skip(1).copied().chain([lines.len()]);
-    starts
-        .iter()
-        .zip(ends)
-        .map(|(&from, to)| &lines[from..to])
-        .collect()
-}
-
-fn joined<'a>(lines: &[Line<'a>]) -> Vec<(Line<'a>, String)> {
-    let mut out: Vec<(Line, String)> = Vec::new();
-    let mut open = false;
-    for line in lines {
-        let text = line.text.strip_suffix('\\');
-        let part = text.unwrap_or(line.text);
-        match out.last_mut().filter(|_| open) {
-            Some((_, command)) => {
-                command.push(' ');
-                command.push_str(part);
-            }
-            None => out.push((*line, part.to_string())),
-        }
-        open = text.is_some();
-    }
-    out
-}
-
-fn test_word(word: &str) -> bool {
+pub(super) fn test_word(word: &str) -> bool {
     word.split(|c: char| !c.is_ascii_alphanumeric())
         .any(|part| TEST_WORDS.contains(&part.to_ascii_lowercase().as_str()))
 }
@@ -279,7 +127,17 @@ fn test_run(words: &[&str], limited: bool) -> Option<bool> {
     if TIMERS.contains(first) {
         let number =
             |w: &str| w.starts_with(['-', '$']) || w.starts_with(|c: char| c.is_ascii_digit());
-        let args = rest.iter().take_while(|w| number(w)).count();
+        let mut args = 0;
+        while let Some(word) = rest.get(args) {
+            if SIGNAL_FLAGS.contains(word) {
+                args += 2;
+            } else if number(word) {
+                args += 1;
+            } else {
+                break;
+            }
+        }
+        let args = args.min(rest.len());
         let limit = rest[..args].last().is_some_and(|time| !no_time(time));
         return test_run(&rest[args..], limited || limit);
     }
@@ -327,267 +185,7 @@ pub(super) fn after_runner(command: &[&str]) -> Vec<String> {
     plain.map(|w| w.to_string()).collect()
 }
 
-fn runs_in(path: &str, line: &Line, command: &str, limited: bool) -> Vec<Run> {
-    parts(command)
-        .filter_map(|words| test_run(&words, limited))
-        .map(|limited| Run {
-            sure: limited,
-            free: !limited,
-            some: limited,
-            elsewhere: false,
-            at: evidence(path, line.at, line.text),
-        })
-        .collect()
-}
-
-fn told(path: &str, line: &Line) -> Run {
-    Run {
-        sure: false,
-        free: false,
-        some: false,
-        elsewhere: true,
-        at: evidence(path, line.at, line.text),
-    }
-}
-
-fn github_runs(path: &str, lines: &[Line], scope: &Scope, outside: &mut Vec<Run>) -> Vec<Run> {
-    let read_here = |file: &str| is_ci(file) && scope.entries.iter().any(|(path, _)| *path == file);
-    let Some(from) = lines
-        .iter()
-        .position(|line| line.indent == 0 && line.text == "jobs:")
-    else {
-        return Vec::new();
-    };
-    let jobs = &lines[from + 1..];
-    let end = jobs.iter().position(|line| line.indent == 0);
-    let limit = |line: &Line| line.sets(&["timeout-minutes:"]);
-    let mut runs = Vec::new();
-    for job in blocks(&jobs[..end.unwrap_or(jobs.len())]) {
-        let keys = job.get(1).map_or(0, |line| line.indent);
-        let own = || {
-            let inner = job[1..].iter();
-            inner.filter(|line| line.indent == keys && !line.is_entry())
-        };
-        let whole = own().any(limit);
-        let called = own().find_map(|line| Some((line, line.value("uses:")?)));
-        if let Some((line, file)) = called {
-            match file.trim_matches(['"', '\'']).strip_prefix("./") {
-                Some(file) if read_here(file) => {}
-                Some(_) => runs.push(told(path, line)),
-                None => outside.push(told(path, line)),
-            }
-        }
-        let Some(steps) = job.iter().position(|line| line.text == "steps:") else {
-            continue;
-        };
-        for step in blocks(&job[steps + 1..]) {
-            let limited = whole || step.iter().any(limit);
-            for (i, line) in step.iter().enumerate() {
-                let Some(inline) = line.value("run:") else {
-                    continue;
-                };
-                runs.extend(runs_in(path, line, inline, limited));
-                let inner = &step[i + 1..];
-                let to = inner.iter().take_while(|l| l.indent > line.inside());
-                for (line, command) in joined(&inner[..to.count()]) {
-                    runs.extend(runs_in(path, &line, &command, limited));
-                }
-            }
-        }
-    }
-    runs
-}
-
-fn mapping_start(lines: &[Line], key: usize) -> usize {
-    let column = lines[key].inside();
-    let mut at = key;
-    while !lines[at].is_entry() {
-        let above = (0..at).rev().find(|&i| lines[i].inside() <= column);
-        match above.filter(|&i| lines[i].inside() == column) {
-            Some(above) => at = above,
-            None => break,
-        }
-    }
-    at
-}
-
-fn siblings<'b>(lines: &'b [Line<'b>], key: usize) -> impl Iterator<Item = &'b Line<'b>> {
-    let column = lines[key].inside();
-    let start = mapping_start(lines, key);
-    let below = lines[start + 1..]
-        .iter()
-        .take_while(move |line| line.indent >= column)
-        .filter(move |line| line.indent == column && !line.is_entry());
-    std::iter::once(&lines[start]).chain(below)
-}
-
-fn parent_key(lines: &[Line], key: usize) -> Option<usize> {
-    let start = mapping_start(lines, key);
-    let first = &lines[start];
-    let above = |i: &usize| {
-        let line = &lines[*i];
-        line.indent < first.indent
-            || (first.is_entry() && line.indent == first.indent && !line.is_entry())
-    };
-    (0..start).rev().find(above)
-}
-
-fn chain(lines: &[Line], key: usize) -> Vec<usize> {
-    std::iter::successors(Some(key), |&key| parent_key(lines, key)).collect()
-}
-
-fn children<'a, 'b>(lines: &'b [Line<'a>], key: usize) -> &'b [Line<'a>] {
-    let column = lines[key].inside();
-    let under = |line: &&Line| line.indent > column || (line.indent == column && line.is_entry());
-    let count = lines[key + 1..].iter().take_while(under).count();
-    &lines[key + 1..key + 1 + count]
-}
-
-fn sets_under(lines: &[Line], (top, key): (&str, &str)) -> Option<usize> {
-    let at = lines
-        .iter()
-        .position(|line| line.indent == 0 && line.text == top)?;
-    let inner = children(lines, at).iter();
-    inner.filter(|line| line.sets(&[key])).map(|l| l.at).next()
-}
-
-fn orb_tests<'b>(lines: &'b [Line<'b>]) -> impl Iterator<Item = &'b Line<'b>> {
-    let orbs = lines.iter().position(|line| line.text == "orbs:");
-    let names: Vec<&str> = orbs
-        .map(|at| children(lines, at))
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|line| line.text.split_once(':'))
-        .map(|(name, _)| name)
-        .collect();
-    lines.iter().filter(move |line| {
-        let job = line.bare().trim_end_matches(':');
-        let of_orb = |(orb, job): (&str, &str)| names.contains(&orb) && test_word(job);
-        line.is_entry() && !job.contains(' ') && job.split_once('/').is_some_and(of_orb)
-    })
-}
-
-pub(super) fn listed(text: &str, keys: &[&str]) -> Vec<(String, bool)> {
-    let lines = lines(text);
-    let under = |line: &Line| {
-        let at = lines.iter().position(|other| other.at == line.at);
-        let above = at.map(|at| chain(&lines, at)).unwrap_or_default();
-        let named = |&at: &usize| lines[at].key().is_some_and(|key| keys.contains(&key));
-        above.iter().skip(1).any(named)
-    };
-    let found = joined(&lines).into_iter();
-    found
-        .map(|(line, command)| {
-            let under = under(&line);
-            (command, under)
-        })
-        .collect()
-}
-
-fn matrix_values(lines: &[Line], name: &str) -> String {
-    let in_matrix = |at: usize| {
-        let mut above = chain(lines, at).into_iter().skip(1);
-        above.any(|at| lines[at].key() == Some("matrix"))
-    };
-    let mut values = String::new();
-    for (at, line) in lines.iter().enumerate() {
-        if line.key() != Some(name) || !in_matrix(at) {
-            continue;
-        }
-        let inline = line.bare().split_once(':').map_or("", |(_, value)| value);
-        let below = children(lines, at).iter().map(Line::bare);
-        for value in std::iter::once(inline).chain(below) {
-            values.push(' ');
-            values.push_str(&value.replace(['[', ']', ','], " "));
-        }
-    }
-    values
-}
-
-pub(super) fn with_matrix(text: &str, command: &str) -> String {
-    if !command.contains(MATRIX) {
-        return command.to_string();
-    }
-    let lines = lines(text);
-    let named = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
-    let mut out = String::new();
-    let mut rest = command;
-    while let Some((before, after)) = rest.split_once(MATRIX) {
-        let end = after.find(|c| !named(c)).unwrap_or(after.len());
-        let (name, left) = after.split_at(end);
-        out.extend([before, MATRIX, name, &matrix_values(&lines, name), " "]);
-        rest = left;
-    }
-    out + rest
-}
-
-fn commands_of<'a>(lines: &[Line<'a>], key: usize, name: &str) -> Vec<(Line<'a>, String)> {
-    let line = lines[key];
-    let inline = line.value(name).unwrap_or_default();
-    if inline.is_empty() && name == "run:" {
-        return Vec::new();
-    }
-    let list = inline.strip_prefix('[').and_then(|v| v.strip_suffix(']'));
-    if let Some(list) = list {
-        return vec![(line, list.replace(',', ";"))];
-    }
-    if !inline.is_empty() && !inline.starts_with(['|', '>']) {
-        return vec![(line, inline.to_string())];
-    }
-    let bare = |line: &Line<'a>| Line {
-        text: line.bare(),
-        ..*line
-    };
-    let inner: Vec<Line> = children(lines, key).iter().map(bare).collect();
-    joined(&inner)
-}
-
-fn system_runs(path: &str, system: &System, lines: &[Line]) -> Vec<Run> {
-    let gitlab = system.files == ".gitlab";
-    let whole = system
-        .whole_file
-        .is_some_and(|whole| sets_under(lines, whole).is_some());
-    let half = gitlab && sets_under(lines, GITLAB_DEFAULT).is_some();
-    let told = |line: &Line| told(path, line);
-    let pulled = |line: &&Line| {
-        let key = |key: &&str| line.value(key).is_some();
-        system.pulls_in.iter().any(key)
-            || (system.files == ".buildkite/" && line.text.contains(UPLOAD))
-    };
-    let mut runs: Vec<Run> = lines.iter().filter(pulled).map(told).collect();
-    if system.files == ".circleci/" {
-        runs.extend(orb_tests(lines).map(told));
-    }
-    for (at, line) in lines.iter().enumerate() {
-        let Some(name) = system.commands.iter().find(|key| line.value(key).is_some()) else {
-            continue;
-        };
-        let above = chain(lines, at);
-        let any = |keys: &[&str]| {
-            let of = |&key: &usize| siblings(lines, key).any(|line| line.sets(keys));
-            above.iter().any(of)
-        };
-        let limited = whole || any(system.limit);
-        let hidden = gitlab
-            && above
-                .last()
-                .is_some_and(|&top| lines[top].text.starts_with('.'));
-        let elsewhere = !limited && (hidden || any(INHERITS));
-        let half = half || any(system.half);
-        for (line, command) in commands_of(lines, at, name) {
-            let found = runs_in(path, &line, &command, limited);
-            runs.extend(found.into_iter().map(|run| Run {
-                some: run.some || half,
-                elsewhere: elsewhere && !run.sure,
-                free: run.free && !elsewhere,
-                ..run
-            }));
-        }
-    }
-    runs
-}
-
-fn set_runs(path: &str, text: &str) -> Option<Run> {
+fn held_set(path: &str, text: &str) -> Option<Run> {
     let config: Value = serde_json::from_str(text).ok()?;
     let sets = config["sets"].as_object()?;
     let mut steps = sets.values().filter_map(|set| set["steps"].as_array());
@@ -596,46 +194,44 @@ fn set_runs(path: &str, text: &str) -> Option<Run> {
         .then(|| {
             let layer = |(_, line): &(usize, &str)| line.contains(TEST_LAYER);
             let (at, line) = text.lines().enumerate().find(layer).unwrap_or((0, ""));
-            Run {
-                sure: true,
-                free: false,
-                some: true,
-                elsewhere: false,
-                at: evidence(path, at, line),
-            }
+            (Held::Yes, evidence(path, at, line))
         })
 }
 
-pub(super) fn test_runs(scope: &Scope, files: &dyn Files) -> Runs {
-    let mut runs = Runs::default();
-    let mut outside = Vec::new();
-    for (path, _) in &scope.entries {
-        if *path != CHECK_SETS && !is_ci(path) {
-            continue;
-        }
-        let Some(text) = files.read(path, MAX_READ) else {
-            runs.unread = true;
-            continue;
+pub(super) fn test_runs(ci: &Ci, scope: &Scope, files: &dyn Files) -> Vec<Run> {
+    let unknown = |at: &Evidence| (Held::Unknown, at.clone());
+    let mut runs = Vec::new();
+    let mut hidden = Vec::new();
+    for said in &ci.said {
+        let limited = said.held == Held::Yes;
+        let text = match &said.what {
+            What::Command(step) => &step.line,
+            What::Tests => {
+                runs.push((said.held, said.at.clone()));
+                continue;
+            }
+            What::Hidden => {
+                let to = if limited { &mut hidden } else { &mut runs };
+                to.push(unknown(&said.at));
+                continue;
+            }
         };
-        if *path == CHECK_SETS {
-            runs.all.extend(set_runs(path, &text));
-            continue;
-        }
-        let whole = text.len() < MAX_READ;
-        let lines = lines(&text);
-        let system = SYSTEMS.iter().find(|system| path.starts_with(system.files));
-        let found = match system {
-            Some(system) => system_runs(path, system, &lines),
-            None => github_runs(path, &lines, scope, &mut outside),
-        };
-        runs.all.extend(found.into_iter().map(|run| Run {
-            sure: run.sure && whole,
-            free: run.free && whole,
-            ..run
-        }));
+        let held = |limited: bool| if limited { Held::Yes } else { said.held };
+        let found = parts(text).filter_map(|words| test_run(&words, limited));
+        runs.extend(found.map(|limited| (held(limited), said.at.clone())));
     }
-    if runs.all.iter().all(|run| run.elsewhere) {
-        runs.all.extend(outside);
+    let mut paths = scope.entries.iter().map(|(path, _)| *path);
+    if let Some(path) = paths.find(|path| *path == CHECK_SETS) {
+        match files.read(path, MAX_READ) {
+            Some(text) => runs.extend(held_set(path, &text)),
+            None => runs.push(unknown(&evidence(path, 0, ""))),
+        }
+    }
+    if runs.is_empty() {
+        runs = hidden;
+    }
+    if runs.iter().all(|(held, _)| *held == Held::Unknown) {
+        runs.extend(ci.outside.iter().map(unknown));
     }
     runs
 }

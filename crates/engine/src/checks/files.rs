@@ -60,6 +60,9 @@ pub trait Files {
     fn failed(&self) -> Option<String> {
         None
     }
+    fn tracked(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Default)]

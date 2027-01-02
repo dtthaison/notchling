@@ -1,6 +1,6 @@
 {
   "project": "swift",
-  "detectorVersion": 3,
+  "detectorVersion": 4,
   "stacks": [
     "swift"
   ],

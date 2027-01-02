@@ -1,11 +1,14 @@
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::ops::Bound;
 
 pub use super::build_files::uncommented;
 use super::build_files::{is_build_file, test_declaration};
 use super::catalogue::{ItemDef, Rule, Src, C_BUILD};
+use super::ci_walk::Ci;
 use super::files::{Files, MAX_READ};
 use super::limits;
+use super::linters;
 use super::model::{Evidence, ItemState, Stack, EVIDENCE_TEXT_MAX};
 use super::packages::{base, c_own, folders_above, parent, vendored, Package};
 
@@ -17,6 +20,8 @@ pub struct Scope<'a> {
     pub ci: &'a [String],
     pub stack: Option<Stack>,
     pub marker: Option<&'a str>,
+    pub(super) walked: OnceCell<Ci>,
+    pub(super) named: OnceCell<limits::Named>,
 }
 
 pub fn wildcard(pattern: &str, text: &str) -> bool {
@@ -256,7 +261,7 @@ fn hit(rule: &Rule, scope: &Scope, files: &dyn Files) -> Option<Evidence> {
             text: None,
         }),
         Src::Ratchet { run } => limits::ratchet(scope, files, run),
-        Src::LinterLimit => limits::linter_limit(scope, files),
+        Src::LinterLimit => linters::linter_limit(scope, files),
         Src::TestLimit { every } => limits::test_limit(scope, files, every),
         Src::Later => None,
     }
@@ -307,7 +312,7 @@ pub fn evaluate(def: &ItemDef, scope: &Scope, files: &dyn Files) -> (ItemState, 
 pub fn unsure(def: &ItemDef, scope: &Scope, files: &dyn Files) -> Option<String> {
     def.rules.iter().find_map(|rule| match rule.src {
         Src::TestLimit { every: true } => limits::test_limit_elsewhere(scope, files),
-        Src::LinterLimit => limits::linter_limit_uncounted(scope, files),
+        Src::LinterLimit => linters::linter_limit_uncounted(scope, files),
         _ => None,
     })
 }
@@ -385,6 +390,8 @@ pub fn package_scopes<'a>(
             ci,
             stack: Some(package.stack),
             marker: Some(package.marker.as_str()),
+            walked: OnceCell::new(),
+            named: OnceCell::new(),
         })
         .collect()
 }
@@ -395,5 +402,7 @@ pub fn repo_scope<'a>(paths: &'a [String], ci: &'a [String]) -> Scope<'a> {
         ci,
         stack: None,
         marker: None,
+        walked: OnceCell::new(),
+        named: OnceCell::new(),
     }
 }

@@ -6,6 +6,7 @@ pub use notchling_engine::checks::ci;
 pub use notchling_engine::checks::config;
 pub mod bot_box;
 mod ci_runs;
+mod ci_walk;
 #[cfg(unix)]
 pub mod clear;
 pub mod corrections;
@@ -21,10 +22,13 @@ pub mod last_runs;
 pub mod ledger;
 pub mod lessons;
 pub mod limits;
+mod lint_runs;
+mod linters;
 pub use notchling_engine::checks::model;
 pub mod nightly;
 pub mod packages;
 pub mod pids;
+mod plain;
 #[cfg(unix)]
 mod procs;
 pub use notchling_engine::checks::repo;
@@ -40,6 +44,7 @@ pub mod turn_gate_judge;
 pub mod upgrades;
 pub mod warm;
 pub mod write_under;
+mod yaml_tree;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -292,6 +297,46 @@ mod limits_tests;
 #[cfg(test)]
 #[path = "limits_review_tests.rs"]
 mod limits_review_tests;
+
+#[cfg(test)]
+#[path = "limits_reading_tests.rs"]
+mod limits_reading_tests;
+
+#[cfg(test)]
+#[path = "limits_points_tests.rs"]
+mod limits_points_tests;
+
+#[cfg(test)]
+#[path = "yaml_tree_tests.rs"]
+mod yaml_tree_tests;
+
+#[cfg(test)]
+#[path = "limits_tree_tests.rs"]
+mod limits_tree_tests;
+
+#[cfg(test)]
+#[path = "limits_projects_tests.rs"]
+mod limits_projects_tests;
+
+#[cfg(test)]
+#[path = "limits_last_tests.rs"]
+mod limits_last_tests;
+
+#[cfg(test)]
+#[path = "linters_tests.rs"]
+mod linters_tests;
+
+#[cfg(test)]
+#[path = "linters_proof_tests.rs"]
+mod linters_proof_tests;
+
+#[cfg(test)]
+#[path = "linters_doubt_tests.rs"]
+mod linters_doubt_tests;
+
+#[cfg(test)]
+#[path = "crafted_tests.rs"]
+mod crafted_tests;
 
 #[cfg(test)]
 #[path = "checks_tests.rs"]
