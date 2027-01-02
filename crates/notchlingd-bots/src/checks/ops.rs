@@ -33,8 +33,14 @@ fn save_cards(path: &Path, cards: &BTreeMap<String, Scorecard>) -> Result<(), St
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
+fn next_older<'a>(older: &'a [PathBuf], last: Option<&PathBuf>) -> Option<&'a PathBuf> {
+    let after = |root: &&PathBuf| last.is_some_and(|last| *root > last);
+    older.iter().find(after).or(older.first())
+}
+
 pub struct ChecksOps {
     kept: Mutex<BTreeMap<String, Scorecard>>,
+    last_older: Mutex<Option<PathBuf>>,
     cards_file: Option<PathBuf>,
     pub(crate) clock: Clock,
     pub(crate) nightly: crate::checks_nightly::Nightly,
@@ -71,6 +77,7 @@ impl ChecksOps {
         let cards_file = data_dir.map(|d| d.join(SCORECARDS_FILE));
         Arc::new_cyclic(|me| ChecksOps {
             kept: Mutex::new(load_cards(cards_file.as_deref())),
+            last_older: Mutex::new(None),
             cards_file,
             clock,
             nightly: crate::checks_nightly::Nightly::new(data_dir, home),
@@ -186,7 +193,11 @@ impl ChecksOps {
             .into_iter()
             .filter(|root| root.is_dir() && self.usable(&label(root)).is_none())
             .partition(|root| self.kept_card(&label(root)).is_some());
-        for root in unseen.iter().chain(older.first()) {
+        let mut last = self.last_older.lock().unwrap_or_else(|e| e.into_inner());
+        *last = next_older(&older, last.as_ref()).cloned();
+        let again = last.clone();
+        drop(last);
+        for root in unseen.iter().chain(&again) {
             self.scan_path(root);
         }
     }

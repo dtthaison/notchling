@@ -22,11 +22,13 @@ pub mod last_runs;
 pub mod ledger;
 pub mod lessons;
 pub mod limits;
+mod lint_runs;
 mod linters;
 pub use notchling_engine::checks::model;
 pub mod nightly;
 pub mod packages;
 pub mod pids;
+mod plain;
 #[cfg(unix)]
 mod procs;
 pub use notchling_engine::checks::repo;
@@ -319,6 +321,14 @@ mod limits_projects_tests;
 #[cfg(test)]
 #[path = "limits_last_tests.rs"]
 mod limits_last_tests;
+
+#[cfg(test)]
+#[path = "linters_tests.rs"]
+mod linters_tests;
+
+#[cfg(test)]
+#[path = "crafted_tests.rs"]
+mod crafted_tests;
 
 #[cfg(test)]
 #[path = "checks_tests.rs"]

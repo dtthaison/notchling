@@ -1,6 +1,7 @@
 use super::ci_runs::{evidence, no_time, test_runs, test_word, Run};
 use super::detect::{commands, is_ci, matches, Scope};
 use super::files::{Files, MAX_READ};
+use super::lint_runs::{ends_in, joined, Folder, Step};
 use super::model::Evidence;
 use super::yaml_tree::{parse, Entry, Kind, Node, MAX_WEIGHT, TEXT_PER_NODE};
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,7 +12,9 @@ const GITHUB: &str = ".github/";
 const GITLAB: &str = ".gitlab";
 const GITLAB_RUNS: &str = "script|before_script|after_script";
 const AZURE: &str = "script|bash|pwsh|powershell";
-const HOOK_RUNS: &str = "run|script|command|commands|entry|id|args";
+const HOOK_RUNS: &str = "run|script|command|commands";
+const PRE_COMMIT: &str = ".pre-commit-config.yaml";
+const FOLDERS: &[&str] = &["working-directory", "working_directory", "workingDirectory"];
 const WITH_RUNS: &str = "command|args";
 const CYPRESS: &str = "cypress-io/github-action";
 const SCANS: &str = "/Security/*|/Workflows/*|/Jobs/SAST*|/Jobs/Secret-Detection*|/Jobs/Dependency-Scanning*|/Jobs/Container-Scanning*|/Jobs/Code-Quality*";
@@ -33,7 +36,7 @@ const GIVEN: &[(&str, &str)] = &[("${{", "}}"), ("<<", ">>"), ("$[[", "]]")];
 const MAX_TEMPLATES: usize = 64;
 const MAX_VARIANTS: usize = 256;
 const MAX_REFERENCES: usize = 10;
-const MAX_WALK: usize = 2 * MAX_WEIGHT;
+pub(super) const MAX_WALK: usize = 2 * MAX_WEIGHT;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Held {
@@ -44,7 +47,7 @@ pub(super) enum Held {
 }
 
 pub(super) enum What {
-    Command(String),
+    Command(Step),
     Tests,
     Hidden,
 }
@@ -59,10 +62,10 @@ pub(super) struct Said {
 pub(super) struct Ci {
     pub said: Vec<Said>,
     pub actions: Vec<String>,
-    pub given: Vec<String>,
+    pub given: Vec<Step>,
     pub outside: Vec<Evidence>,
     pub runs: Vec<Run>,
-    left: usize,
+    pub left: usize,
 }
 
 impl Ci {
@@ -116,6 +119,7 @@ impl Ci {
             orbs: BTreeSet::new(),
             jobs: Jobs::new(),
             deep: 0,
+            folder: Some(String::new()),
             out: self,
         };
         docs.iter().for_each(|doc| walk.top(doc));
@@ -272,12 +276,21 @@ struct Walk<'a> {
     orbs: BTreeSet<String>,
     jobs: Jobs<'a>,
     deep: usize,
+    folder: Folder,
     out: &'a mut Ci,
 }
 
 impl<'a> Walk<'a> {
     fn at(&self, line: usize) -> Evidence {
         evidence(self.path, line, self.lines.get(line).unwrap_or(&""))
+    }
+
+    fn folder_of(&self, map: &Node) -> Folder {
+        let way = FOLDERS.iter().find_map(|key| map.get(key));
+        match way.filter(|_| map.get("steps").is_none()) {
+            Some(way) => joined("", way.text()?),
+            None => self.folder.clone(),
+        }
     }
 
     fn say(&mut self, line: usize, what: What, held: Held) {
@@ -318,6 +331,11 @@ impl<'a> Walk<'a> {
                     None => self.out.outside.push(self.at(uses.line)),
                 }
             }
+            let usual = |map: &'a Node| map.get("defaults")?.get("run");
+            self.folder = Some(String::new());
+            if let Some(usual) = usual(&job.value).or_else(|| usual(top)) {
+                self.folder = self.folder_of(usual);
+            }
             self.matrix.clear();
             let strategy = job.value.get("strategy");
             if let Some(matrix) = strategy.and_then(|strategy| strategy.get("matrix")) {
@@ -351,6 +369,7 @@ impl<'a> Walk<'a> {
                 Ok(None) if half => Held::Half,
                 Ok(None) => Held::No,
             };
+            self.folder = Some(String::new());
             for key in EXTENDED {
                 let command = among(runs, key);
                 match look(&jobs, &job.value, key, &mut self.out.left) {
@@ -393,11 +412,20 @@ impl<'a> Walk<'a> {
             Kind::Text(text) => self.orb(text, node.line),
             Kind::List(items) => items.iter().for_each(|i| self.node(i, held, command)),
             Kind::Map(entries) => {
+                if let Some(hook) = node.get("id").filter(|_| self.path == PRE_COMMIT) {
+                    let words = [node.get("entry").or(Some(hook)), node.get("args")];
+                    let words = words.into_iter().flatten().flat_map(Node::texts);
+                    let line = words.collect::<Vec<_>>().join(" ");
+                    return self.command(&line, node.line, held);
+                }
                 let held = self.held(node, held);
+                let inside = self.folder_of(node);
+                let outside = std::mem::replace(&mut self.folder, inside);
                 if tests_by_itself(node) {
                     self.say(node.line, What::Tests, held);
                 }
                 entries.iter().for_each(|entry| self.entry(entry, held));
+                self.folder = outside;
             }
             Kind::Unknown(path) if command => match self.referred(path) {
                 Some(named) => {
@@ -433,7 +461,11 @@ impl<'a> Walk<'a> {
             let given = entry.value.entries().iter();
             let given = given.filter(|given| among(WITH_RUNS, &given.key));
             let given = given.filter_map(|given| given.value.text());
-            let given = given.flat_map(commands).map(|(_, line)| line);
+            let folder = self.folder_of(&entry.value);
+            let given = given.flat_map(commands).map(|(_, line)| Step {
+                folder: folder.clone(),
+                line,
+            });
             self.out.given.extend(given);
         }
         self.orb(key, entry.line);
@@ -459,11 +491,16 @@ impl<'a> Walk<'a> {
                 for text in text.lines().map(str::trim).filter(|text| !text.is_empty()) {
                     let what = match given(text) {
                         true => What::Hidden,
-                        false => What::Command(text.to_string()),
+                        false => What::Command(Step {
+                            folder: self.folder.clone(),
+                            line: text.to_string(),
+                        }),
                     };
                     self.say(line + below, what, held);
                 }
             }
+            let folder = self.folder.take();
+            self.folder = ends_in(folder, &command);
         }
     }
 }

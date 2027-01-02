@@ -150,7 +150,7 @@ const PROJECTS: &[Project] = &[
             ("Sources/Shop/Cart.swift", "let a = 1\n"),
         ],
         time: State::On,
-        size: State::On,
+        size: State::Unknown,
     },
     Project {
         name: "Python",

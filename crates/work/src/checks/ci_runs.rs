@@ -205,7 +205,7 @@ pub(super) fn test_runs(ci: &Ci, scope: &Scope, files: &dyn Files) -> Vec<Run> {
     for said in &ci.said {
         let limited = said.held == Held::Yes;
         let text = match &said.what {
-            What::Command(text) => text,
+            What::Command(step) => &step.line,
             What::Tests => {
                 runs.push((said.held, said.at.clone()));
                 continue;

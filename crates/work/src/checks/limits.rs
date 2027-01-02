@@ -1,7 +1,9 @@
-use super::ci_runs::{after_runner, evidence, installs, parts, program, CHECK_SETS};
+use super::ci_runs::{after_runner, evidence, parts, CHECK_SETS};
 use super::ci_walk::{Ci, Held, What};
 use super::detect::{commands, is_ci, matches, Scope};
 use super::files::{kept_path, Files, MAX_READ};
+use super::lint_runs::{ends_in, lints, Books, Step, Use};
+use super::linters::Linter;
 use super::model::Evidence;
 use super::packages::{base, parent, vendored};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
@@ -33,14 +35,6 @@ const PACKAGE_FLAGS: &[&str] = &["-m", "-p", "--package", "--bin"];
 const LIKELY: &[&str] = &["size", "line", "length", "loc"];
 const MAX_LISTS: usize = 20;
 pub(super) const MAX_CHECKERS: usize = 400;
-pub(super) const PACKAGE: &str = "package.json";
-const LINT: &str = "lint";
-const TASKS: &[&str] = &[
-    "next", "turbo", "nx", "ng", "lerna", "tox", "nox", "hatch", "pdm", "mise",
-];
-const TOOLS: &str = "eslint|swiftlint|pylint|biome|oxlint|prettier|ruff|stylelint|tsc";
-const SCRIPT_RUNNERS: &str = "npm|npx|pnpm|yarn|bun|bunx|turbo|nx|lerna";
-const OTHER_LINTERS: &[&str] = &["golangci-lint", "ansible-lint", "cfn-lint"];
 const IGNORE_FILE: &str = ".gitignore";
 
 fn line_limit(text: &str) -> Option<(usize, &str)> {
@@ -83,22 +77,7 @@ fn packages_run<'a>(words: &[&'a str]) -> Vec<&'a str> {
     named.chain(alias).collect()
 }
 
-fn tool(word: &str) -> &str {
-    let name = base(word);
-    name.split('@').next().unwrap_or(name)
-}
-
-fn is_linter(word: &str, linter: &str) -> bool {
-    base(word).split(['@', ':', '=']).next() == Some(linter)
-}
-
-fn lint_script(word: &str) -> bool {
-    let name = tool(word);
-    let mut parts = name.split(|c: char| !c.is_ascii_alphanumeric());
-    !OTHER_LINTERS.contains(&name) && parts.any(|part| part == LINT)
-}
-
-pub(super) fn ignoring<'t>(lines: impl Iterator<Item = &'t str>) -> Gitignore {
+fn ignoring<'t>(lines: impl Iterator<Item = &'t str>) -> Gitignore {
     let mut builder = GitignoreBuilder::new("");
     for line in lines {
         builder.add_line(None, line).ok();
@@ -111,7 +90,7 @@ pub(super) struct Own<'a> {
 }
 
 impl<'a> Own<'a> {
-    pub fn read(scope: &Scope<'a>, files: &dyn Files) -> Own<'a> {
+    fn read(scope: &Scope<'a>, files: &dyn Files) -> Own<'a> {
         let walked = !files.tracked();
         let paths = scope.entries.iter().map(|(path, _)| *path);
         let found = paths.filter(|path| {
@@ -126,7 +105,13 @@ impl<'a> Own<'a> {
         }
     }
 
-    pub fn holds(&self, path: &str) -> bool {
+    pub fn paths(scope: &Scope<'a>, files: &dyn Files) -> BTreeSet<&'a str> {
+        let own = Own::read(scope, files);
+        let paths = scope.entries.iter().map(|(path, _)| *path);
+        paths.filter(|path| own.holds(path)).collect()
+    }
+
+    fn holds(&self, path: &str) -> bool {
         kept_path(path) && !vendored(path) && !self.ignored(path)
     }
 
@@ -157,16 +142,9 @@ fn same_file(word: &str, path: &str) -> bool {
     word.contains('/') && (ends_at(path, word) || (path.contains('/') && ends_at(word, path)))
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Use {
-    Spelled,
-    ByName,
-    ByAction,
-}
-
 pub(super) struct Named {
-    commands: Vec<String>,
-    scripts: BTreeMap<String, Vec<String>>,
+    steps: Vec<Step>,
+    lost: bool,
     actions: Vec<String>,
     pub unseen: Option<String>,
     tests: bool,
@@ -184,24 +162,6 @@ fn set_commands(text: &str) -> Vec<String> {
     steps.filter_map(run).collect()
 }
 
-fn package_scripts(text: &str, out: &mut BTreeMap<String, Vec<String>>) {
-    let package: Value = serde_json::from_str(text).unwrap_or_default();
-    for (name, script) in package["scripts"].as_object().into_iter().flatten() {
-        let script = script.as_str().map(str::to_string);
-        out.entry(name.clone()).or_default().extend(script);
-    }
-}
-
-fn by_package(words: &[&str]) -> bool {
-    let mut words = words.iter();
-    words.any(|word| matches(SCRIPT_RUNNERS, tool(word)))
-}
-
-fn runs_scripts(words: &[&str]) -> bool {
-    let clean = |pair: &[&str]| matches!(pair, ["npm" | "pnpm" | "bun", "ci"]);
-    by_package(words) && !words.windows(2).any(clean)
-}
-
 impl Named {
     pub fn of<'s>(scope: &'s Scope, files: &dyn Files) -> &'s Named {
         scope.named.get_or_init(|| Named::read(scope, files))
@@ -211,47 +171,43 @@ impl Named {
         let ci = Ci::of(scope, files);
         let mut hooks = Ci::after(ci);
         let tests = ci.runs.iter().any(|(held, _)| *held != Held::Unknown);
-        let mut all = Vec::new();
-        let mut scripts: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut steps = Vec::new();
         for path in scope.entries.iter().map(|(path, _)| *path) {
-            let package = base(path) == PACKAGE && kept_path(path) && !vendored(path);
-            if !package && path != CHECK_SETS && !matches(HOOKS, path) {
+            if path != CHECK_SETS && !matches(HOOKS, path) {
                 continue;
             }
             let Some(text) = files.read(path, MAX_READ) else {
                 continue;
             };
-            match path {
-                CHECK_SETS => all.extend(set_commands(&text)),
-                _ if package => package_scripts(&text, &mut scripts),
-                _ if matches(TREES, path) => hooks.add(path, &text, scope),
-                _ => all.extend(commands(&text).into_iter().map(|(_, line)| line)),
+            if path == CHECK_SETS {
+                steps.extend(set_commands(&text).into_iter().map(Step::at_root));
+            } else if matches(TREES, path) {
+                hooks.add(path, &text, scope);
+            } else {
+                let mut folder = Some(String::new());
+                for (_, line) in commands(&text) {
+                    let after = ends_in(folder.clone(), &line);
+                    steps.push(Step { folder, line });
+                    folder = after;
+                }
             }
         }
         let said = || ci.said.iter().chain(&hooks.said);
         let hidden = said().filter(|said| matches!(said.what, What::Hidden));
         let hidden = hidden.map(|said| &said.at).chain(&ci.outside).next();
         let unseen = hidden.map(|at| at.file.clone());
-        let commands = said().filter_map(|said| match &said.what {
-            What::Command(text) => Some(text),
+        let found = said().filter_map(|said| match &said.what {
+            What::Command(step) => Some(step),
             _ => None,
         });
         let mut seen = BTreeSet::new();
-        let commands = commands.chain(&ci.given).filter(|text| seen.insert(*text));
-        all.extend(commands.cloned());
-        let mut left: BTreeSet<String> = scripts.keys().cloned().collect();
-        let mut at = 0;
-        while let Some(line) = all.get(at) {
-            let words = parts(line).filter(|words| runs_scripts(words)).flatten();
-            let run = words.filter(|word| left.remove(*word));
-            let run = run.filter_map(|name| scripts.get(name)).flatten();
-            let run: Vec<String> = run.cloned().collect();
-            all.extend(run);
-            at += 1;
-        }
+        let found = found.chain(&ci.given).filter(|step| seen.insert(*step));
+        steps.extend(found.cloned());
+        let own = Own::paths(scope, files);
+        let lost = Books::new(&own, files).follow(&mut steps);
         Named {
-            commands: all,
-            scripts,
+            steps,
+            lost,
             actions: [&ci.actions[..], &hooks.actions].concat(),
             unseen,
             tests,
@@ -287,54 +243,22 @@ impl Named {
                 || after.iter().any(|word| script == Some(word.as_str()))
                 || (!after.is_empty() && packages().iter().any(|name| folders.contains(name)))
         };
-        self.commands.iter().any(|line| {
-            let line = line.replace([',', '[', ']'], " ");
+        self.steps.iter().any(|step| {
+            let line = step.line.replace([',', '[', ']'], " ");
             let mut found = parts(&line).map(of_it);
             found.any(|found| found)
         })
     }
 
-    pub fn names(&self, config: &str) -> bool {
-        let of_it = |word: &str| same_file(word.rsplit('=').next().unwrap_or(word), config);
-        self.commands.iter().any(|line| {
-            let line = line.replace([',', '[', ']'], " ");
-            let mut words = parts(&line).flatten();
-            words.any(of_it)
-        })
-    }
-
-    pub fn lints(&self, linter: &str) -> Option<Use> {
-        let has = |words: &[&str], tool: &str| words.iter().any(|word| is_linter(word, tool));
-        let explained = |script: &str| {
-            let texts = self.scripts.get(script).into_iter().flatten();
-            let mut all = texts.flat_map(|text| parts(text));
-            all.any(|words| TOOLS.split('|').any(|tool| has(&words, tool)))
-        };
-        let of_it = |words: Vec<&str>| {
-            let package = by_package(&words);
-            let by_name = |word: &str| lint_script(word) && !(package && explained(word));
-            let after = after_runner(&words);
-            if installs(&after) || installs(&words) {
-                return None;
-            }
-            if has(&words, linter) {
-                return Some(Use::Spelled);
-            }
-            let itself = program(&words).is_some_and(|(first, rest)| {
-                (first.contains(['/', '.']) && lint_script(first))
-                    || (TASKS.contains(&base(first)) && rest.iter().any(|word| by_name(word)))
-            });
-            (itself || after.iter().any(|word| by_name(word))).then_some(Use::ByName)
-        };
-        let all = self.commands.iter().flat_map(|line| parts(line));
-        let uses: Vec<Use> = all.filter_map(of_it).collect();
-        let named = uses.iter().find(|found| **found == Use::ByName);
+    pub fn lints(&self, linter: &Linter, config: &str) -> Use {
         let in_action = |action: &String| {
             let mut parts = action.split(|c: char| !c.is_ascii_alphanumeric());
-            parts.any(|part| part == linter)
+            parts.any(|part| part == linter.name)
         };
-        let action = self.actions.iter().any(in_action).then_some(Use::ByAction);
-        named.or(uses.first()).copied().or(action)
+        match lints(&self.steps, linter, config) {
+            Use::No if self.lost || self.actions.iter().any(in_action) => Use::Unsure,
+            found => found,
+        }
     }
 }
 

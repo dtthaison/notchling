@@ -18,7 +18,7 @@ pub(super) fn lesson(id: &str, files: &[(&str, &str)]) -> (State, Option<String>
 
 #[test]
 fn a_big_file_is_counted_to_its_end() {
-    let ci = runs("npm run lint");
+    let ci = runs("npx eslint .");
     let lines = |width: usize, count: usize| format!("{}\n", "x".repeat(width)).repeat(count);
     let state = |source: &str| lesson(SIZE, &[ESLINT, ("src/a.ts", source), (CI, &ci)]);
     let over = lines(69, 1200);
@@ -31,7 +31,7 @@ fn a_big_file_is_counted_to_its_end() {
 
 #[test]
 fn a_file_too_big_to_count_is_not_told_unless_another_is_over_the_limit() {
-    let ci = runs("npm run lint");
+    let ci = runs("npx eslint .");
     let huge = "x".repeat(MAX_COUNTED + 1);
     let files = [ESLINT, ("src/a.ts", huge.as_str()), (CI, ci.as_str())];
     let told = (State::Unknown, Some("src/a.ts".to_string()));
@@ -40,7 +40,7 @@ fn a_file_too_big_to_count_is_not_told_unless_another_is_over_the_limit() {
     let over = "x\n".repeat(1001);
     let beside = [&files[..], &[("src/b.ts", over.as_str())]].concat();
     assert_eq!(lesson(SIZE, &beside), (State::Offered, None));
-    let unnamed = runs("npm run build");
+    let unnamed = runs("npx tsc");
     let unrun = [files[0], files[1], (CI, unnamed.as_str())];
     assert_eq!(lesson(SIZE, &unrun), (State::Offered, None));
 }
@@ -79,14 +79,9 @@ fn only_the_linter_of_the_config_or_a_lint_script_counts() {
         "pylint src",
         "python3 -m pylint src",
         "uv run pylint src",
-        "make lint",
-        "bash scripts/run-lint.sh",
-        "./scripts/lint.sh",
-        "sudo tox -e lint",
         "uvx pylint src",
         "uvx pylint@3.3 src",
         "pipx run pylint==3.3.1 src",
-        "mise run lint",
         "docker run --rm -v .:/src registry.example/pylint:3 src",
     ] {
         assert_eq!(state(PYLINT, command), ItemState::Present, "{command}");
@@ -95,12 +90,22 @@ fn only_the_linter_of_the_config_or_a_lint_script_counts() {
         "npx eslint .",
         "npx eslint@9 .",
         "./node_modules/.bin/eslint src",
+    ] {
+        assert_eq!(state(ESLINT, command), ItemState::Present, "{command}");
+    }
+    for command in [
+        "make lint",
+        "bash scripts/run-lint.sh",
+        "./scripts/lint.sh",
+        "sudo tox -e lint",
+        "mise run lint",
         "npm run lint:js",
-        "npm ci && npm run lint",
         "next lint",
         "docker compose run web npm run lint",
     ] {
-        assert_eq!(state(ESLINT, command), ItemState::Present, "{command}");
+        let files = [ESLINT, ("src/a.ts", "x\n"), (CI, &runs(command))];
+        let told = (State::Unknown, Some(ESLINT.0.to_string()));
+        assert_eq!(lesson(SIZE, &files), told, "{command}");
     }
 }
 
@@ -129,7 +134,8 @@ fn a_lint_script_named_by_the_matrix_counts() {
         let job = "  check:\n    strategy:\n      matrix:\n";
         let steps = "    steps:\n      - run: npm run ${{ matrix.task }}\n";
         let ci = workflow(&format!("{job}{matrix}{steps}"));
-        found(SIZE, &[ESLINT, ("src/a.ts", "x\n"), (CI, &ci)])
+        let package = ("package.json", r#"{"scripts": {"lint": "eslint ."}}"#);
+        found(SIZE, &[ESLINT, package, ("src/a.ts", "x\n"), (CI, &ci)])
     };
     for matrix in [
         "        task:\n          - lint\n          - test\n",

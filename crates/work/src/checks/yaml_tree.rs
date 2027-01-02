@@ -80,14 +80,6 @@ impl Node {
     pub fn get(&self, key: &str) -> Option<&Node> {
         self.entry(key).map(|entry| &*entry.value)
     }
-
-    pub fn find<T>(&self, key: &str, of: &dyn Fn(&Entry) -> Option<T>) -> Option<T> {
-        let own = self.entry(key).and_then(of);
-        own.or_else(|| match &self.kind {
-            Kind::List(items) => items.iter().find_map(|item| item.find(key, of)),
-            _ => self.entries().iter().find_map(|e| e.value.find(key, of)),
-        })
-    }
 }
 
 fn map(items: &[Rc<Node>], spent: &mut usize) -> Option<Kind> {

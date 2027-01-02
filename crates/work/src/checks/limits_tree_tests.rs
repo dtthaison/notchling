@@ -1,8 +1,6 @@
 use super::limits_review_tests::{lesson, ESLINT, PYLINT};
-use super::limits_tests::{runs, workflow, CI, LIMITED, SIZE, TIME};
-use crate::checks::files::MAX_READ;
+use super::limits_tests::{workflow, CI, LIMITED, SIZE, TIME};
 use crate::checks::lessons::State;
-use std::time::{Duration, Instant};
 
 type Told = (State, Option<String>);
 
@@ -18,25 +16,6 @@ fn told(file: &str) -> Told {
 
 fn time(file: &str, text: &str) -> Told {
     lesson(TIME, &[(file, text)])
-}
-
-fn rows(count: usize) -> String {
-    "x\n".repeat(count)
-}
-
-#[test]
-fn a_long_file_no_linter_reads_is_over_the_limit_of_a_named_config() {
-    let ci = runs("pylint --rcfile=backend/.pylintrc backend");
-    let state = |name: &str, count: usize| {
-        let long = rows(count);
-        let config = ("backend/.pylintrc", PYLINT.1);
-        let own = ("backend/a.py", "x\n");
-        lesson(SIZE, &[config, own, (name, &long), (CI, &ci)])
-    };
-    assert_eq!(state("web/c.ts", 5000), OFFERED);
-    assert_eq!(state("web/c.ts", 900), ON);
-    assert_eq!(state("scripts/b.py", 5000), OFFERED);
-    assert_eq!(state("scripts/b.py", 900), told("backend/.pylintrc"));
 }
 
 #[test]
@@ -254,151 +233,6 @@ fn a_ci_file_that_is_no_yaml_is_not_told() {
 }
 
 #[test]
-fn a_crafted_file_ends_quickly() {
-    let each =
-        |count: usize, line: &dyn Fn(usize) -> String| -> String { (0..count).map(line).collect() };
-    let jobs = each(1500, &|n| format!("j{n}:\n  extends: .b\n"));
-    let script = "    - npm test\n".repeat(1500);
-    let chain = each(1500, &|n| format!(".c{n}: {{extends: .c{}}}\n", n + 1));
-    let ends = each(1000, &|n| format!("e{n}: {{extends: .c0}}\n"));
-    let merged = each(1500, &|n| format!("m{n}: {{<<: *k}}\n"));
-    let keys = each(1500, &|n| format!("  k{n}: 1\n"));
-    let anchors = each(3000, &|n| format!("- &a{n} x\n- *a{n}\n"));
-    let (long, used) = ("npm test; ".repeat(2000), "*a, ".repeat(9000));
-    for text in [
-        "[".repeat(MAX_READ - 1),
-        "{a: ".repeat(15_000),
-        "- ".repeat(MAX_READ / 2 - 1),
-        format!(".b:\n  script:\n{script}{jobs}"),
-        format!("{chain}{ends}"),
-        format!(".k: &k\n{keys}{merged}"),
-        format!(".a: &a {long}\nb:\n  script: [{used}]\n"),
-        anchors,
-    ] {
-        assert!(text.len() < MAX_READ, "{}", text.len());
-        let from = Instant::now();
-        let (state, _) = time(GITLAB, &text);
-        assert_ne!(state, State::On);
-        let head: String = text.chars().take(40).collect();
-        let took = from.elapsed();
-        assert!(took < Duration::from_secs(8), "{took:?} {head}");
-    }
-}
-
-#[test]
-fn a_shared_config_beside_other_files_is_not_told() {
-    let ci = runs("npm run lint");
-    let ci = (CI, ci.as_str());
-    let source = ("src/a.ts", "x\n");
-    let config = ("config/eslint.config.js", ESLINT.1);
-    let other = ("config/prettier.config.js", "export default {};\n");
-    let script = r#"{"scripts": {"lint": "eslint -c config/eslint.config.js src"}}"#;
-    let package = ("package.json", script);
-    let files = [config, other, package, source, ci];
-    assert_eq!(lesson(SIZE, &files), told(config.0));
-    let step = ("config/setup.ts", "x\n");
-    let files = [config, other, step, package, source, ci];
-    assert_eq!(lesson(SIZE, &files), told(config.0));
-    let shared = ("packages/lint/eslint.config.js", ESLINT.1);
-    let index = ("packages/lint/index.js", "module.exports = {};\n");
-    assert_eq!(lesson(SIZE, &[shared, index, source, ci]), told(shared.0));
-    let rule = ("packages/lint/rules/size.js", "x\n");
-    let named = ("packages/lint/package.json", r#"{"name": "@acme/lint"}"#);
-    let files = [shared, index, rule, named, source, ci];
-    assert_eq!(lesson(SIZE, &files), told(shared.0));
-    let user = (
-        "eslint.config.js",
-        "export { default } from '@acme/lint';\n",
-    );
-    let files = [shared, index, rule, user, source, ci];
-    assert_eq!(lesson(SIZE, &files), told(shared.0));
-    let long = rows(1200);
-    let files = [shared, index, named, ("src/a.ts", long.as_str()), ci];
-    assert_eq!(lesson(SIZE, &files), OFFERED, "over it whoever reads it");
-}
-
-#[test]
-fn a_config_of_one_part_is_offered_to_the_others() {
-    let web = ("web/eslint.config.js", ESLINT.1);
-    let page = ("web/page.ts", "x\n");
-    let ci = runs("npx eslint web");
-    let ci = (CI, ci.as_str());
-    assert_eq!(lesson(SIZE, &[web, page, ci]), ON);
-    let other = ("src/b.ts", "x\n");
-    assert_eq!(lesson(SIZE, &[web, page, other, ci]), OFFERED);
-    let package = ("web/package.json", r#"{"name": "web"}"#);
-    let script = ("api/main.py", "x\n");
-    let files = [web, page, package, script, ci];
-    assert_eq!(lesson(SIZE, &files), OFFERED);
-}
-
-#[test]
-fn a_lint_script_counts_for_the_linter_it_runs() {
-    let ci = runs("npm run lint");
-    let state = |scripts: &str| {
-        let package = format!("{{\"scripts\": {{{scripts}}}}}");
-        let source = ("src/a.ts", "x\n");
-        let files = [ESLINT, ("package.json", &package), source, (CI, &ci)];
-        lesson(SIZE, &files)
-    };
-    for scripts in [
-        r#""lint": "eslint .""#,
-        r#""lint": "npm run lint:js", "lint:js": "eslint .""#,
-        r#""lint": "run-s lint:*", "lint:js": "eslint .""#,
-        r#""lint": "turbo run lint""#,
-        r#""build": "tsc""#,
-    ] {
-        assert_eq!(state(scripts), ON, "{scripts}");
-    }
-    for scripts in [
-        r#""lint": "biome check .""#,
-        r#""lint": "tsc --noEmit && prettier --check .", "old": "eslint .""#,
-    ] {
-        assert_eq!(state(scripts), OFFERED, "{scripts}");
-    }
-}
-
-#[test]
-fn lines_a_rule_skips_matter_only_to_its_own_files() {
-    let config = "export default [{ rules: {\n \"max-lines\": [\"error\", { max: 500, skipComments: true }]\n } }];\n";
-    let ci = runs("npx eslint .");
-    let long = rows(600);
-    let state = |path: &str| {
-        let config = ("eslint.config.js", config);
-        let (a, b) = (("src/a.ts", "x\n"), ("src/b.ts", "x\n"));
-        lesson(SIZE, &[config, a, b, (path, &long), (CI, &ci)])
-    };
-    assert_eq!(state("tools/x.py"), OFFERED);
-    assert_eq!(state("src/c.ts"), told("src/c.ts"));
-}
-
-#[test]
-fn every_way_eslint_takes_a_limit_is_read() {
-    let ci = runs("npx eslint .");
-    let state = |rule: &str, count: usize| {
-        let config = format!("export default [{{\n  rules: {{ 'max-lines': {rule} }},\n}}];\n");
-        let source = rows(count);
-        let config = ("eslint.config.js", config.as_str());
-        lesson(SIZE, &[config, ("src/a.ts", &source), (CI, &ci)])
-    };
-    for rule in [
-        "['error', {max:500}]",
-        "[2,{\"max\":500,},]",
-        "[\n  'error',\n  {\n    max: 500,\n  },\n]",
-        "['error', 500]",
-    ] {
-        assert_eq!(state(rule, 450), ON, "{rule}");
-        assert_eq!(state(rule, 600), OFFERED, "{rule}");
-    }
-    for rule in ["'off'", "0", "['warn', 500]", "[1, 500]"] {
-        assert_eq!(state(rule, 200), OFFERED, "{rule}");
-    }
-    for rule in ["level", "[isCi ? 'error' : 'warn', 500]", "[...base]"] {
-        assert_eq!(state(rule, 200), told("eslint.config.js"), "{rule}");
-    }
-}
-
-#[test]
 fn a_lint_command_behind_an_alias_is_a_lint_run() {
     let gitlab = |lint: &str| {
         let ci = format!("{lint}lint:\n  script: *lint\n");
@@ -418,39 +252,4 @@ fn a_linter_run_by_an_action_is_not_told() {
     assert_eq!(lesson(SIZE, &files), told(config.0));
     let files = [PYLINT, ("a.py", "x\n"), (CI, &ci)];
     assert_eq!(lesson(SIZE, &files), OFFERED);
-}
-
-#[test]
-fn every_way_swiftlint_takes_a_limit_is_read() {
-    let ci = runs("swiftlint");
-    let state = |config: &str, count: usize| {
-        let source = rows(count);
-        let config = (".swiftlint.yml", config);
-        lesson(SIZE, &[config, ("Sources/A.swift", &source), (CI, &ci)])
-    };
-    for config in [
-        "file_length:\n  - 400\n  - 500\n",
-        "file_length:\n- 400\n- 500\n",
-        "file_length: [400, 500]\n",
-        "file_length: {warning: 400, error: 500}\n",
-        "file_length:\n  warning: 400\n  error: 500 # most\n",
-    ] {
-        assert_eq!(state(config, 450), ON, "{config}");
-        assert_eq!(state(config, 600), OFFERED, "{config}");
-    }
-    for warns in [
-        "file_length: 400\n",
-        "file_length: [400]\n",
-        "file_length:\n  warning: 400\n",
-    ] {
-        assert_eq!(state(warns, 300), OFFERED, "{warns}");
-    }
-    let skips = "file_length:\n  error: 500\n  ignore_comment_only_lines: true\n";
-    assert_eq!(state(skips, 450), ON);
-    assert_eq!(state(skips, 600), told("Sources/A.swift"));
-    assert_eq!(state(&skips.replace("true", "false"), 600), OFFERED);
-    let off = "disabled_rules:\n  - file_length\nfile_length:\n  error: 500\n";
-    assert_eq!(state(off, 300), OFFERED);
-    let named = "file_length:\n  error: *most\n";
-    assert_eq!(state(named, 300), told(".swiftlint.yml"));
 }
