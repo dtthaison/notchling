@@ -3805,6 +3805,18 @@ pub mod words {
             CHECKS_GATE_NEEDS_HOOK.get()
         }
 
+        pub const CHECKS_GATE_WAITS_HOOK: Text = Text(0x005c921f);
+
+        pub fn checks_gate_waits_hook() -> &'static str {
+            CHECKS_GATE_WAITS_HOOK.get()
+        }
+
+        pub const CHECKS_GATE_HOOK_UNSHOWN: Text = Text(0x3e117f0f);
+
+        pub fn checks_gate_hook_unshown() -> &'static str {
+            CHECKS_GATE_HOOK_UNSHOWN.get()
+        }
+
         pub const CHECKS_GATE_WARM_TITLE: Text = Text(0xde0a173b);
 
         pub fn checks_gate_warm_title() -> &'static str {
@@ -4665,6 +4677,52 @@ pub mod words {
             CHECKS_UNDO_BUSY.get()
         }
 
+        pub const CHECKS_UNDO_TITLE: Text = Text(0x7254b5b4);
+
+        pub fn checks_undo_title() -> &'static str {
+            CHECKS_UNDO_TITLE.get()
+        }
+
+        pub const CHECKS_UNDO_INTRO: Text = Text(0x499e9e7c);
+
+        pub fn checks_undo_intro() -> &'static str {
+            CHECKS_UNDO_INTRO.get()
+        }
+
+        pub const CHECKS_UNDO_BUTTON: Text = Text(0x9e67e67a);
+
+        pub fn checks_undo_button() -> &'static str {
+            CHECKS_UNDO_BUTTON.get()
+        }
+
+        pub const CHECKS_UNDO_CANCEL: Text = Text(0x25991060);
+
+        pub fn checks_undo_cancel() -> &'static str {
+            CHECKS_UNDO_CANCEL.get()
+        }
+
+        pub const CHECKS_UNDO_RUNNING: Text = Text(0x748bf091);
+
+        pub fn checks_undo_running() -> &'static str {
+            CHECKS_UNDO_RUNNING.get()
+        }
+
+        pub const CHECKS_UNDO_AGAIN: Text = Text(0x2b6e23f2);
+
+        pub fn checks_undo_again() -> &'static str {
+            CHECKS_UNDO_AGAIN.get()
+        }
+
+        pub const CHECKS_UNDO_NEW_PLAN: Text = Text(0xfce835dc);
+
+        pub fn checks_undo_new_plan() -> &'static str {
+            CHECKS_UNDO_NEW_PLAN.get()
+        }
+
+        pub fn checks_undo_couldnt(what: &str) -> String {
+            crate::format(Text(0xca2a5581), &[Arg::Str(what)])
+        }
+
         pub const CHECKS_UNDO_TOO_OLD: Text = Text(0x8c592980);
 
         pub fn checks_undo_too_old() -> &'static str {
@@ -4731,6 +4789,10 @@ pub mod words {
             crate::format(Text(0xd69ae2e4), &[Arg::Str(what)])
         }
 
+        pub fn checks_undo_went_back(what: &str) -> String {
+            crate::format(Text(0x6f212d2c), &[Arg::Str(what)])
+        }
+
         pub fn checks_undo_stays(what: &str, why: &str) -> String {
             crate::format(Text(0xb897c174), &[Arg::Str(what), Arg::Str(why)])
         }
@@ -4763,6 +4825,14 @@ pub mod words {
 
         pub fn checks_undo_back_file(path: &str) -> String {
             crate::format(Text(0xa07343a2), &[Arg::Str(path)])
+        }
+
+        pub fn checks_undo_back_aside(path: &str) -> String {
+            crate::format(Text(0xe5f0d174), &[Arg::Str(path)])
+        }
+
+        pub fn checks_undo_what_aside(path: &str) -> String {
+            crate::format(Text(0xc286c869), &[Arg::Str(path)])
         }
 
         pub fn checks_undo_what_branch(branch: &str, folder: &str) -> String {
@@ -4839,6 +4909,12 @@ pub mod words {
 
         pub fn checks_undo_why_unread() -> &'static str {
             CHECKS_UNDO_WHY_UNREAD.get()
+        }
+
+        pub const CHECKS_UNDO_WHY_THERE: Text = Text(0x573a0263);
+
+        pub fn checks_undo_why_there() -> &'static str {
+            CHECKS_UNDO_WHY_THERE.get()
         }
 
         pub fn checks_sets_failed(why: &str) -> String {
@@ -6158,6 +6234,8 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-gate-turn-on", Body::Plain("Turn On")),
         ("settings-checks-gate-turn-off", Body::Plain("Turn Off")),
         ("settings-checks-gate-needs-hook", Body::Plain("Install Hook in Settings > Agents to add the Stop hook.")),
+        ("settings-checks-gate-waits-hook", Body::Plain("Still off: the checks pass, but Claude Code's Stop hook is missing. Set up Project Checks again to add it.")),
+        ("settings-checks-gate-hook-unshown", Body::Plain("Claude Code's Stop hook is missing and this card didn't say so, so Gate on Stop wasn't changed. Set up Project Checks again to add the hook.")),
         ("settings-checks-gate-warm-title", Body::Plain("Warm Start")),
         ("settings-checks-gate-warm-note", Body::Plain("Runs the fast set once the agent has been quiet for 10 seconds after an edit, so the result is often ready when the turn ends. A newer edit stops that run.")),
         ("settings-checks-gate-warm-rate", Body::Parts(&[Part::Lit("Ready at "), Part::Int(0), Part::Lit("% of turn ends.")])),
@@ -6325,6 +6403,14 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-setup-failed", Body::Parts(&[Part::Lit("Couldn't open the setup card: "), Part::Str(0)])),
         ("settings-checks-setup-worktree-file", Body::Parts(&[Part::Lit("Only the worktree "), Part::Str(0), Part::Lit(" has .notchling/checks.json; "), Part::Str(1), Part::Lit(" doesn't, so nothing was written. In that worktree, run: notchling checks request-approval --set "), Part::Str(2), Part::Lit(". Do the same for each other set. Gate on Stop stays off until the user runs there: notchling checks gate on")])),
         ("settings-checks-undo-busy", Body::Plain("A setup or an undo is running for this project. Try again when it ends.")),
+        ("settings-checks-undo-title", Body::Plain("Setup")),
+        ("settings-checks-undo-intro", Body::Plain("Take back what setting up checks changed in this project.")),
+        ("settings-checks-undo-button", Body::Plain("Undo Setup")),
+        ("settings-checks-undo-cancel", Body::Plain("Cancel")),
+        ("settings-checks-undo-running", Body::Plain("Undoing the setup…")),
+        ("settings-checks-undo-again", Body::Plain("Try Again")),
+        ("settings-checks-undo-new-plan", Body::Plain("Something changed, so nothing was undone. This is the new list.")),
+        ("settings-checks-undo-couldnt", Body::Parts(&[Part::Lit("Couldn't undo: "), Part::Str(0)])),
         ("settings-checks-undo-too-old", Body::Plain("This setup is too old to undo")),
         ("settings-checks-undo-nothing", Body::Plain("No setup is left to undo in this project.")),
         ("settings-checks-undo-changed", Body::Plain("Something changed since this was shown, so nothing was undone. Ask again.")),
@@ -6338,6 +6424,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-undo-plan", Body::Parts(&[Part::Lit("Undo the setup of "), Part::Str(0), Part::Lit(":")])),
         ("settings-checks-undo-done", Body::Parts(&[Part::Lit("Undid the setup of "), Part::Str(0), Part::Lit(":")])),
         ("settings-checks-undo-goes-back", Body::Parts(&[Part::Lit("Goes back: "), Part::Str(0)])),
+        ("settings-checks-undo-went-back", Body::Parts(&[Part::Lit("Went back: "), Part::Str(0)])),
         ("settings-checks-undo-stays", Body::Parts(&[Part::Lit("Stays: "), Part::Str(0), Part::Lit(", because "), Part::Str(1)])),
         ("settings-checks-undo-back-waiting", Body::Parts(&[Part::Lit("take the job "), Part::Str(0), Part::Lit(" out of the queue")])),
         ("settings-checks-undo-back-running", Body::Parts(&[Part::Lit("stop the running job "), Part::Str(0), Part::Lit(", and delete its branch when it has no work")])),
@@ -6346,6 +6433,8 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-undo-back-hook", Body::Plain("remove Claude Code's Stop hook")),
         ("settings-checks-undo-back-approval", Body::Parts(&[Part::Lit("take back the approval of the "), Part::Str(0), Part::Lit(" set")])),
         ("settings-checks-undo-back-file", Body::Parts(&[Part::Lit("delete "), Part::Str(0)])),
+        ("settings-checks-undo-back-aside", Body::Parts(&[Part::Lit("put the check file back from "), Part::Str(0), Part::Lit(", where an earlier undo left it")])),
+        ("settings-checks-undo-what-aside", Body::Parts(&[Part::Str(0), Part::Lit(", which an earlier undo left behind")])),
         ("settings-checks-undo-what-branch", Body::Parts(&[Part::Lit("the branch "), Part::Str(0), Part::Lit(" in "), Part::Str(1)])),
         ("settings-checks-undo-what-hook", Body::Plain("Claude Code's Stop hook")),
         ("settings-checks-undo-what-approval", Body::Parts(&[Part::Lit("the approval of the "), Part::Str(0), Part::Lit(" set")])),
@@ -6360,6 +6449,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-undo-why-work", Body::Plain("it has work on it")),
         ("settings-checks-undo-why-needed", Body::Plain("another project's gate needs it")),
         ("settings-checks-undo-why-unread", Body::Plain("git couldn't say whether it tracks it")),
+        ("settings-checks-undo-why-there", Body::Plain("the project has a check file")),
         ("settings-checks-sets-failed", Body::Parts(&[Part::Lit("Couldn't read the check sets: "), Part::Str(0)])),
         ("settings-checks-set-approved", Body::Plain("Approved")),
         ("settings-checks-set-changed", Body::Plain("Changed Since Approval")),

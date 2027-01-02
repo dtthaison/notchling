@@ -14,10 +14,10 @@ use notchling_work::checks::config::{sha256_hex, CONFIG_PATH};
 use notchling_work::checks::files::{probe_under, Probe};
 use notchling_work::checks::repo::main_root;
 use notchling_work::checks::undo::{
-    self, GateWrote, JobNow, Left, Now, Part, PlaceNow, Plan, Reason, Record, Stay,
+    self, Aside, GateWrote, JobNow, Left, Now, Part, PlaceNow, Plan, Reason, Record, Stay,
 };
 use notchling_work::checks::upgrades::{JobState, Kept, Row};
-use notchling_work::checks::write_under::{self, RemoveFail};
+use notchling_work::checks::write_under::{self, RemoveFail, WriteFail};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Duration;
@@ -55,6 +55,24 @@ fn file_now(root: &Path) -> Option<String> {
         Probe::Missing => None,
         _ => Some(String::new()),
     }
+}
+
+fn asides_now(root: &Path) -> Vec<Aside> {
+    let Some((folder, name)) = CONFIG_PATH.split_once('/') else {
+        return Vec::new();
+    };
+    let read = |file: String| {
+        let path = format!("{folder}/{file}");
+        match probe_under(root, &path, MAX_CONFIG_BYTES as usize) {
+            Probe::File(bytes) => Some(Aside {
+                path,
+                sha256: sha256_hex(&bytes),
+            }),
+            _ => None,
+        }
+    };
+    let found = write_under::asides_under(root, folder, name);
+    found.into_iter().filter_map(read).collect()
 }
 
 fn tracked(root: &Path) -> Option<bool> {
@@ -156,10 +174,14 @@ impl ChecksOps {
             .collect();
         let approvals = self.sets.approvals_ref().map(|all| all.all());
         let of_project = approvals.unwrap_or_default().into_iter();
-        let file = record.file.as_ref().and_then(|_| file_now(root));
+        let wrote = record.file.as_ref();
+        let file = wrote.and_then(|_| file_now(root));
+        let asides = wrote.map(|_| asides_now(root)).unwrap_or_default();
+        let any = file.is_some() || !asides.is_empty();
         Ok(Now {
-            tracked: file.as_ref().and_then(|_| tracked(root)),
+            tracked: any.then(|| tracked(root)).flatten(),
             file,
+            asides,
             approvals: of_project.filter(|a| a.project == record.project).collect(),
             gate: self.gate_settings_of(&record.project)?,
             pending: self.pending_sets(&record.project),
@@ -298,6 +320,22 @@ impl ChecksOps {
         }
     }
 
+    fn take_aside(&self, record: &Record, path: &str, sha256: &str) -> Result<(), String> {
+        let root = Path::new(&record.project);
+        let lock = project_lock(root);
+        let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let same = |aside: &Aside| aside.path == path && aside.sha256 == sha256;
+        if !asides_now(root).iter().any(same) {
+            return Err(moved());
+        }
+        let parts = path.split_once('/').zip(CONFIG_PATH.split_once('/'));
+        let ((folder, aside), (_, name)) = parts.ok_or_else(moved)?;
+        write_under::put_back_under(root, folder, aside, name).map_err(|fail| match fail {
+            WriteFail::Exists => moved(),
+            fail => fail.reason().to_string(),
+        })
+    }
+
     fn take_file(&self, record: &Record) -> Result<(), String> {
         let root = Path::new(&record.project);
         let lock = project_lock(root);
@@ -373,6 +411,7 @@ impl ChecksOps {
                     done => done.map(drop),
                 },
                 Part::Approval { set, hash } => self.take_approval(record, now, set, hash),
+                Part::Aside { path, sha256 } => self.take_aside(record, path, sha256),
                 Part::File { .. } => self.take_file(record),
             };
             taken.add(part, done);

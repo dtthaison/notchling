@@ -22,6 +22,8 @@ use crate::sheets::view::Acts;
 pub mod lessons_view;
 #[path = "rules_view.rs"]
 mod rules_view;
+#[path = "undo_view.rs"]
+mod undo_view;
 #[path = "view_setup.rs"]
 mod view_setup;
 const UPGRADES_EVERY_SECS: u64 = 10;
@@ -32,6 +34,7 @@ pub struct ChecksView {
     actions: Option<Arc<Actions>>,
     rules: rules_view::RulesPane,
     lessons: lessons_view::LessonsPane,
+    undo: super::undo::Undo,
 }
 
 fn approval_dot(approval: Approval) -> Dot {
@@ -107,6 +110,7 @@ impl ChecksView {
             actions: Some(actions),
             rules: Default::default(),
             lessons: Default::default(),
+            undo: Default::default(),
         };
         view.refresh(cx);
         view
@@ -119,6 +123,7 @@ impl ChecksView {
             actions: None,
             rules: Default::default(),
             lessons: Default::default(),
+            undo: Default::default(),
         }
     }
 
@@ -156,6 +161,7 @@ impl ChecksView {
             self.model.load = Load::Loading;
         }
         self.lessons.model.age();
+        self.undo.age();
         self.ask(wire::scorecards(), cx, |view, reply| match reply {
             Ok(reply) => view.model.set_cards(&reply),
             Err(failure) => view.model.failed(&failure.message),
@@ -287,13 +293,8 @@ impl ChecksView {
         if let Some(note) = ChecksModel::gate_platform_note(cfg!(unix)) {
             words = words.child(label(note, TypeRole::Meta, Ink::Needs, a));
         }
-        if on && self.model.needs_slot() {
-            words = words.child(label(
-                t::settings::checks_gate_needs_hook(),
-                TypeRole::Meta,
-                Ink::Needs,
-                a,
-            ));
+        if let Some(note) = self.model.gate_hook_note(project) {
+            words = words.child(label(note, TypeRole::Meta, Ink::Needs, a));
         }
         let row = div()
             .flex()
@@ -552,6 +553,7 @@ impl ChecksView {
                 }
                 view.load_rules(project.clone(), cx);
                 view.load_lessons(project.clone(), cx);
+                view.load_undo(project.clone(), cx);
                 view.sets.begin_load(&project);
                 cx.notify();
             })
@@ -946,6 +948,7 @@ impl Render for ChecksView {
         );
         page = page.child(self.rules_card(a, cx));
         page = page.child(self.gate_card(&card.project, a, cx));
+        page = page.children(self.undo_card(a, cx));
         page = page.child(self.mistakes_card(&card.project, a));
         page = page.child(self.evals_card(&card.project, a, cx));
         page = page.children(self.lessons_card(a, cx));
@@ -976,7 +979,7 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<AnyView> {
     };
     let checks = cx.new(|cx| {
         let view = ChecksView::fixed(fixture()).with_sets(sets_fixture());
-        view.with_lessons(name, cx)
+        view.with_undo(name).with_lessons(name, cx)
     });
     Some(
         cx.new(|_| {

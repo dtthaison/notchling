@@ -141,7 +141,7 @@ fn a_hook_the_user_edits_while_a_job_stops_stays() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
 }
 
-fn pass_all(checks: &crate::checks_ops::ChecksOps, path: &str) -> bool {
+pub(super) fn pass_all(checks: &crate::checks_ops::ChecksOps, path: &str) -> bool {
     let sets = checks.pending_sets(path).expect("a waiting gate");
     for (set, hash) in &sets {
         let run = LastRun {

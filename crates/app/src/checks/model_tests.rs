@@ -169,6 +169,23 @@ fn warm_start_is_off_until_turned_on_and_its_rate_shows_once_given() {
 }
 
 #[test]
+fn the_gate_card_says_why_a_gate_has_no_hook() {
+    let mut model = ChecksModel::default();
+    model.set_gate(&json!({"slot": false, "projects": [
+        {"project": "/kept", "on": false, "why": "hook_missing", "note": "Still off"},
+        {"project": "/on", "on": true},
+        {"project": "/off", "on": false}]}));
+    assert_eq!(model.gate_hook_note("/kept"), Some("Still off"));
+    let needs = t::settings::checks_gate_needs_hook();
+    assert_eq!(model.gate_hook_note("/on"), Some(needs));
+    assert_eq!(model.gate_hook_note("/off"), None);
+    model.gated(Ok(
+        json!({"slot": true, "project": {"project": "/kept", "on": true}}),
+    ));
+    assert_eq!(model.gate_hook_note("/kept"), None);
+}
+
+#[test]
 fn off_unix_the_gate_card_says_it_works_on_macos_and_linux_only() {
     assert_eq!(ChecksModel::gate_platform_note(true), None);
     assert_eq!(

@@ -65,6 +65,7 @@ fn a_gate_that_waits_elsewhere_keeps_the_hook_it_found() {
         sets: sets.into_iter().collect(),
         gate: json!({"on": true}),
         hook: false,
+        no_hook: false,
     };
     let pending = b.r.checks.gate.pending.as_ref().unwrap();
     pending.put("another", waiting).unwrap();

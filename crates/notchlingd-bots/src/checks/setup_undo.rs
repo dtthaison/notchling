@@ -54,6 +54,7 @@ pub(crate) fn back_line(part: &Part) -> String {
         } => t::settings::checks_undo_back_gate(&gate_value(field, *tool), from, to),
         Part::Hook => t::settings::checks_undo_back_hook().to_string(),
         Part::Approval { set, .. } => t::settings::checks_undo_back_approval(set),
+        Part::Aside { path, .. } => t::settings::checks_undo_back_aside(path),
         Part::File { path, .. } => t::settings::checks_undo_back_file(path),
     }
 }
@@ -65,6 +66,7 @@ fn stay_line(stay: &Stay) -> String {
         Part::Gate { field, tool, .. } => gate_value(field, *tool),
         Part::Hook => t::settings::checks_undo_what_hook().to_string(),
         Part::Approval { set, .. } => t::settings::checks_undo_what_approval(set),
+        Part::Aside { path, .. } => t::settings::checks_undo_what_aside(path),
         Part::File { path, .. } => path.to_string(),
     };
     let pull = stay.pull.map(|n| n.to_string()).unwrap_or_default();
@@ -75,6 +77,7 @@ fn stay_line(stay: &Stay) -> String {
         Reason::HasWork => t::settings::checks_undo_why_work().to_string(),
         Reason::Needed => t::settings::checks_undo_why_needed().to_string(),
         Reason::Unread => t::settings::checks_undo_why_unread().to_string(),
+        Reason::FileThere => t::settings::checks_undo_why_there().to_string(),
     };
     t::settings::checks_undo_stays(&what, &why)
 }
@@ -83,12 +86,16 @@ fn goes_line(part: &Part) -> String {
     t::settings::checks_undo_goes_back(&back_line(part))
 }
 
-fn rows_of(back: &[Part], stays: &[Stay]) -> (Value, Value) {
+fn went_line(part: &Part) -> String {
+    t::settings::checks_undo_went_back(&back_line(part))
+}
+
+fn rows_of(back: &[Part], stays: &[Stay], line: fn(&Part) -> String) -> (Value, Value) {
     let with = |mut row: Value, text: String| {
         row["text"] = json!(text);
         row
     };
-    let back: Vec<Value> = back.iter().map(|p| with(json!(p), goes_line(p))).collect();
+    let back: Vec<Value> = back.iter().map(|p| with(json!(p), line(p))).collect();
     let stays: Vec<Value> = stays.iter().map(|s| with(json!(s), stay_line(s))).collect();
     (json!(back), json!(stays))
 }
@@ -165,7 +172,7 @@ impl ChecksAsks {
             Choice::Found(chosen) => chosen,
             none => return Ok(refused(refusal(&none))),
         };
-        let (back, stays) = rows_of(&chosen.plan.back, &chosen.plan.stays);
+        let (back, stays) = rows_of(&chosen.plan.back, &chosen.plan.stays, goes_line);
         Ok(json!({
             "project": project,
             "canUndo": true,
@@ -203,7 +210,7 @@ impl ChecksAsks {
         let mut facts = vec![fact("consent-checks-undo", json!({"project": project}))];
         let line = |line: &String| fact("consent-checks-undo-line", json!({"line": line}));
         facts.extend(lines.iter().map(line));
-        let (back, stays) = rows_of(&chosen.plan.back, &chosen.plan.stays);
+        let (back, stays) = rows_of(&chosen.plan.back, &chosen.plan.stays, goes_line);
         let op = ops::CHECKS_SETUP_UNDO_REQUEST;
         self.open_card(
             caller,
@@ -253,7 +260,7 @@ impl ChecksAsks {
             return Err(forbidden(t::settings::checks_undo_changed(), "changed"));
         }
         let taken = self.checks.take_back(&chosen);
-        let (went, stays) = rows_of(&taken.went, &taken.stays);
+        let (went, stays) = rows_of(&taken.went, &taken.stays, went_line);
         if !taken.failed.is_empty() {
             let words = |(part, why): &(Part, String)| {
                 t::settings::checks_undo_failed_part(&back_line(part), why)

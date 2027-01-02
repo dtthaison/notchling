@@ -329,7 +329,13 @@ impl InstallOps {
             Want::Remove if parts::keep_guard(args) => Want::Leave,
             other => other,
         };
-        let gate = gate_want(want(install::GATE_HOOKS), self.gate_open(), cfg!(unix));
+        let asked = want(install::GATE_HOOKS);
+        let keeps = cfg!(unix) && asked == Want::Install && self.gate_waits();
+        let gate = match gate_want(asked, self.gate_open(), cfg!(unix)) {
+            Want::Remove if keeps && self.gate_hooked() => Want::Install,
+            Want::Remove if keeps => Want::Leave,
+            other => other,
+        };
         let flag = args.get("with_swift_hooks");
         if flag.is_some_and(|f| !f.is_boolean() && !f.is_null()) {
             return Err(bad("with_swift_hooks is true or false"));
@@ -357,6 +363,18 @@ impl InstallOps {
                 .values()
                 .any(|g| g.on)
         })
+    }
+
+    fn gate_waits(&self) -> bool {
+        self.setup.guard_data.as_deref().is_some_and(|data| {
+            let waiting = notchling_work::checks::pending_gate::PendingGates::new(data);
+            !waiting.keys().is_empty()
+        })
+    }
+
+    fn gate_hooked(&self) -> bool {
+        let text = std::fs::read_to_string(&self.setup.settings);
+        text.is_ok_and(|text| install::gate_slot_present(&text))
     }
 
     fn guard_open(&self) -> bool {

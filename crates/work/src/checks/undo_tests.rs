@@ -90,6 +90,7 @@ fn name(part: &Part) -> String {
         }
         Part::Hook => "hook".to_string(),
         Part::Approval { set, hash } => format!("approval {set} {hash}"),
+        Part::Aside { path, .. } => format!("aside {path}"),
         Part::File { path, .. } => path.to_string(),
     }
 }
@@ -416,4 +417,65 @@ fn a_mark_follows_only_the_hook_it_was_taken_of() {
     let marks = setups.all().unwrap().into_iter();
     let marks: Vec<_> = marks.filter_map(|r| r.hook?.mark).collect();
     assert_eq!(marks, ["m2", "theirs"]);
+}
+
+#[test]
+fn a_hook_passed_on_replaces_the_older_note_of_its_heir() {
+    let at = Folder::new("heir-note");
+    let setups = Setups::new(&at.0);
+    for (setup, mark) in [("c1", "now"), ("heir", "gone")] {
+        setups.begin(setup, setup, 1).unwrap();
+        let mark = Some(mark.to_string());
+        let hooked = |r: &mut Record| r.hook = Some(Hooked { mark });
+        setups.change(setup, hooked).unwrap();
+    }
+    setups.pass_hook("c1", |r| r.setup == "heir").unwrap();
+    let rows = setups.all().unwrap();
+    assert_eq!(rows[0].hook, None);
+    let heir = rows[1].hook.as_ref().and_then(|hook| hook.mark.as_deref());
+    assert_eq!(heir, Some("now"));
+}
+
+fn aside(path: &str, sha256: &str) -> Aside {
+    Aside {
+        path: path.to_string(),
+        sha256: sha256.to_string(),
+    }
+}
+
+#[test]
+fn a_file_an_undo_left_aside_comes_back_when_none_is_there() {
+    let only_file = Record {
+        file: record().file,
+        ..Record::default()
+    };
+    let now = |sha: &str, tracked: bool| Now {
+        tracked: Some(tracked),
+        asides: vec![aside("new", sha), aside("old", SHA)],
+        ..Now::default()
+    };
+    for (sha, tracked, back, why) in [
+        (SHA, false, vec!["aside new", CONFIG_PATH], None),
+        (SHA, true, vec!["aside new"], Some(Reason::TrackedByGit)),
+        ("edited", false, vec!["aside new"], Some(Reason::Changed)),
+    ] {
+        let plan = plan(&only_file, &now(sha, tracked));
+        assert_eq!(names(&plan.back), back, "{sha} {tracked}");
+        let second = ("aside old".to_string(), Reason::FileThere);
+        let file = why.map(|why| (CONFIG_PATH.to_string(), why));
+        let stays: Vec<_> = [second].into_iter().chain(file).collect();
+        assert_eq!(kept(&plan), stays, "{sha} {tracked}");
+    }
+}
+
+#[test]
+fn a_file_left_aside_never_takes_the_place_of_another() {
+    let now = Now {
+        asides: vec![aside("left", "edited")],
+        ..as_written()
+    };
+    let plan = plan(&record(), &now);
+    assert!(names(&plan.back).contains(&CONFIG_PATH.to_string()));
+    let left = ("aside left".to_string(), Reason::FileThere);
+    assert_eq!(kept(&plan), [left]);
 }

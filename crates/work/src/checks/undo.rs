@@ -84,9 +84,16 @@ pub struct PlaceNow {
     pub work: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Aside {
+    pub path: String,
+    pub sha256: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Now {
     pub file: Option<String>,
+    pub asides: Vec<Aside>,
     pub tracked: Option<bool>,
     pub approvals: Vec<Approval>,
     pub gate: ProjectGate,
@@ -121,6 +128,10 @@ pub enum Part {
         set: String,
         hash: String,
     },
+    Aside {
+        path: String,
+        sha256: String,
+    },
     File {
         path: &'static str,
         sha256: String,
@@ -136,6 +147,7 @@ pub enum Reason {
     HasWork,
     Needed,
     Unread,
+    FileThere,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -268,7 +280,20 @@ fn approval_parts(wrote: &Approved, now: &[Approval], plan: &mut Plan) {
 }
 
 fn file_part(wrote: &Written, now: &Now, plan: &mut Plan) {
-    let Some(sha256) = &now.file else {
+    let mut asides = now.asides.iter();
+    let comes_back = match now.file {
+        None => asides.next(),
+        Some(_) => None,
+    };
+    let part = |aside: &Aside| Part::Aside {
+        path: aside.path.clone(),
+        sha256: aside.sha256.clone(),
+    };
+    plan.back.extend(comes_back.map(part));
+    for aside in asides {
+        plan.stay(part(aside), Reason::FileThere);
+    }
+    let Some(sha256) = now.file.as_ref().or(comes_back.map(|a| &a.sha256)) else {
         return;
     };
     let part = Part::File {
@@ -406,7 +431,7 @@ impl Setups {
         let Some(hook) = ours.and_then(|r| r.hook.take()) else {
             return Ok(());
         };
-        rows[heir].hook.get_or_insert(hook);
+        rows[heir].hook = Some(hook);
         self.write(&rows)
     }
 

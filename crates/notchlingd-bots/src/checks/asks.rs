@@ -33,8 +33,7 @@ pub struct ChecksAsks {
 #[path = "setup.rs"]
 pub mod setup;
 
-#[path = "setup_pending.rs"]
-pub mod setup_pending;
+pub use notchling_work::checks::pending_gate as setup_pending;
 
 #[path = "setup_parts.rs"]
 pub(crate) mod setup_parts;
@@ -65,6 +64,10 @@ mod setup_undo_meanwhile_tests;
 #[cfg(all(test, unix))]
 #[path = "setup_undo_hook_tests.rs"]
 mod setup_undo_hook_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_gate_hook_tests.rs"]
+mod setup_gate_hook_tests;
 
 #[cfg(all(test, unix))]
 #[path = "setup_parts_tests.rs"]

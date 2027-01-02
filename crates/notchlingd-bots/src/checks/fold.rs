@@ -224,12 +224,16 @@ impl ChecksOps {
             let _ = approvals.fold(&project_of_worktree);
         }
         if let Some(settings) = self.gate.settings.as_ref() {
-            let _held = self.hook_held();
-            for (folder, gate) in settings.all() {
-                let Some(project) = project_of_worktree(&folder) else {
+            let project = |folder: String| Some((project_of_worktree(&folder)?, folder));
+            let folders = settings.all().into_keys();
+            let moving: Vec<(String, String)> = folders.filter_map(project).collect();
+            let _held = (!moving.is_empty()).then(|| self.hook_held());
+            for (project, folder) in moving {
+                let all = settings.all();
+                let Some(gate) = all.get(&folder).cloned() else {
                     continue;
                 };
-                let has_one = settings.all().contains_key(&project);
+                let has_one = all.contains_key(&project);
                 if gate.from.is_none() && !has_one && settings.put(&project, gate).is_err() {
                     continue;
                 }

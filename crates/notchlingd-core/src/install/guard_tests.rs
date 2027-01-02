@@ -217,6 +217,43 @@ fn installing_the_guard_for_a_set_up_made_before_also_writes_the_policy() {
     assert!(policy.exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_waiting_gate_keeps_the_stop_hook_but_never_brings_it_in() {
+    use notchling_work::checks::gate::{GateSettings, ProjectGate};
+    use notchling_work::checks::pending_gate::{PendingGate, PendingGates};
+    let dir = Dir::new("gate-waits");
+    let (ops, _) = ops_for(setup_with_data(&dir, Some(USER_SETTINGS)), true);
+    let gates = GateSettings::new(&dir.path("data"));
+    let waiting = PendingGates::new(&dir.path("data"));
+    let gate_is = |on: bool| {
+        let gate = ProjectGate {
+            on,
+            ..Default::default()
+        };
+        gates.put("shop", gate).unwrap();
+    };
+    let hooked_after_install = || {
+        ops.run(ops::INSTALL_APPLY, &json!({})).unwrap();
+        let stops = entries(&settings_text(&dir), "Stop");
+        stops.iter().any(|g| hook_of(g).0.ends_with("--gate"))
+    };
+    let pending = PendingGate {
+        sets: Default::default(),
+        gate: json!({"on": true}),
+        hook: false,
+        no_hook: false,
+    };
+    waiting.put("shop", pending).unwrap();
+    assert!(!hooked_after_install(), "nobody was shown the hook");
+    gate_is(true);
+    assert!(hooked_after_install());
+    gate_is(false);
+    assert!(hooked_after_install(), "the waiting gate needs its hook");
+    waiting.remove("shop").unwrap();
+    assert!(!hooked_after_install());
+}
+
 #[test]
 fn off_unix_install_hook_never_writes_the_stop_slot() {
     use crate::install_ops::gate_want;

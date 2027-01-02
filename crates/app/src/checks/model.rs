@@ -47,6 +47,7 @@ pub struct ChecksModel {
     pub gate_warm: std::collections::BTreeSet<String>,
     pub gate_tools: std::collections::BTreeMap<String, Value>,
     pub gate_modes: Option<Value>,
+    pub gate_notes: std::collections::BTreeMap<String, String>,
     pub warm_rate: std::collections::BTreeMap<String, u32>,
     pub slot: Option<bool>,
     pub gate_busy: bool,
@@ -563,6 +564,10 @@ impl ChecksModel {
         } else {
             self.gate_warm.remove(project);
         }
+        match row.get("note").and_then(Value::as_str) {
+            Some(note) => self.gate_notes.insert(project.to_owned(), note.to_owned()),
+            None => self.gate_notes.remove(project),
+        };
         match row.get("tools").filter(|tools| tools.is_object()) {
             Some(tools) => {
                 self.gate_tools.insert(project.to_owned(), tools.clone());
@@ -586,6 +591,7 @@ impl ChecksModel {
         self.gate_on.clear();
         self.gate_warm.clear();
         self.gate_tools.clear();
+        self.gate_notes.clear();
         self.warm_rate.clear();
         self.gate_modes = reply
             .get("tools")
@@ -694,6 +700,13 @@ impl ChecksModel {
 
     pub fn needs_slot(&self) -> bool {
         self.slot == Some(false) && !self.gate_on.is_empty()
+    }
+
+    pub fn gate_hook_note(&self, project: &str) -> Option<&str> {
+        match self.gate_is_on(project) {
+            true => self.needs_slot().then(t::settings::checks_gate_needs_hook),
+            false => self.gate_notes.get(project).map(String::as_str),
+        }
     }
 
     pub fn set_mistakes(&mut self, reply: &Value) {

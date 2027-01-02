@@ -491,7 +491,7 @@ impl ChecksAsks {
             }
             gate
         });
-        let hook = self.checks.gate_hook_used() && self.checks.gate_slot() == Some(false);
+        let hook = self.checks.hook_missing();
         Ok(Missing {
             sets,
             gate,
@@ -876,8 +876,8 @@ impl ChecksAsks {
             }
         }
 
+        let hook = args.get("hook").and_then(Value::as_bool) == Some(true);
         if done && run_failed {
-            let hook = args.get("hook").and_then(Value::as_bool) == Some(true);
             let want_sets: BTreeMap<String, String> = sets_arg
                 .iter()
                 .filter_map(|s| {
@@ -891,34 +891,40 @@ impl ChecksAsks {
                 .get("gate")
                 .cloned()
                 .unwrap_or_else(|| json!({"on": true}));
-            noted.note(|r| r.pending = Some(want_sets.clone()));
-            if let Some(store) = &self.checks.gate.pending {
-                let _held = self.checks.hook_held();
-                let _ = store.put(
-                    &project,
-                    PendingGate {
-                        sets: want_sets.clone(),
-                        gate: gate_value,
-                        hook,
-                    },
-                );
-            }
             let waiting_for: Vec<String> = want_sets.keys().cloned().collect();
-            steps.push(json!({
-                "step": "gate",
-                "ok": true,
-                "pending": true,
-                "waitingFor": waiting_for,
-            }));
-            return Ok(json!({
-                "project": project,
-                "done": true,
-                "gateOn": false,
-                "pendingGate": true,
-                "failedStep": failed_step,
-                "firstLines": first_lines,
-                "steps": steps,
-            }));
+            let waits = self.checks.with_hook_shown(&root, hook, || {
+                noted.note(|r| r.pending = Some(want_sets.clone()));
+                let pending = PendingGate {
+                    sets: want_sets,
+                    gate: gate_value,
+                    hook,
+                    no_hook: false,
+                };
+                if let Some(store) = &self.checks.gate.pending {
+                    let _ = store.put(&project, pending);
+                }
+                Ok(())
+            });
+            if let Err(e) = waits {
+                steps.push(step("gate", json!({}), Err(e)).0);
+                done = false;
+            } else {
+                steps.push(json!({
+                    "step": "gate",
+                    "ok": true,
+                    "pending": true,
+                    "waitingFor": waiting_for,
+                }));
+                return Ok(json!({
+                    "project": project,
+                    "done": true,
+                    "gateOn": false,
+                    "pendingGate": true,
+                    "failedStep": failed_step,
+                    "firstLines": first_lines,
+                    "steps": steps,
+                }));
+            }
         }
 
         let mut gate_before = None;
@@ -931,7 +937,9 @@ impl ChecksAsks {
                     noted.gate(before, after);
                 }
             }
-            let (row, ok) = step("gate", json!({}), self.checks.gate_set(&body));
+            let set = || self.checks.gate_set_held(&body);
+            let result = self.checks.with_hook_shown(&root, hook, set);
+            let (row, ok) = step("gate", json!({}), result);
             if !ok {
                 noted.note(|r| r.gate = None);
             }
@@ -944,7 +952,7 @@ impl ChecksAsks {
             steps.push(row);
             done = ok;
         }
-        if done && args.get("hook").and_then(Value::as_bool) == Some(true) {
+        if done && hook {
             let result = match self.checks.gate.install_hook.get() {
                 Some(install) => self.checks.hook_noted(install, &noted),
                 None => Err(ApiError::internal("no installer for the Stop hook")),

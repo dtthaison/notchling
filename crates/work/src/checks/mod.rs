@@ -27,6 +27,7 @@ mod linters;
 pub use notchling_engine::checks::model;
 pub mod nightly;
 pub mod packages;
+pub mod pending_gate;
 pub mod pids;
 mod plain;
 #[cfg(unix)]

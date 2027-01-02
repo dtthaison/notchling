@@ -291,6 +291,24 @@ impl ChecksOps {
         };
         asks.offer_tick(&working_folders(&rows()));
     }
+
+    pub(crate) fn offer_again(&self, root: &Path) {
+        let project = offer_key(root);
+        let items = self.gate.inbox.get().map(|inbox| inbox.items());
+        let open: HashSet<String> = items
+            .into_iter()
+            .flatten()
+            .filter(|item| item.state == State::Open)
+            .map(|item| item.id)
+            .collect();
+        self.offers.change(|book| {
+            book.declined.remove(&project);
+            let closed = |mark: &Mark| !open.contains(&mark.item);
+            if book.offered.get(&project).is_some_and(closed) {
+                book.offered.remove(&project);
+            }
+        });
+    }
 }
 
 impl ChecksAsks {
@@ -415,7 +433,8 @@ impl ChecksAsks {
             }
             return None;
         }
-        if self.checks.pending_setup(root).is_some() {
+        let waiting = self.checks.pending_setup(root);
+        if waiting.is_some_and(|pending| !pending.no_hook) {
             return None;
         }
         if self
@@ -624,7 +643,7 @@ impl ChecksAsks {
                         "writeFile": true,
                         "sets": ["fast"],
                         "gate": true,
-                        "hook": self.checks.gate_hook_used() && self.checks.gate_slot() == Some(false),
+                        "hook": self.checks.hook_missing(),
                     }))
                 } else {
                     self.missing(&root, &loaded, None, None).ok().map(|need| {

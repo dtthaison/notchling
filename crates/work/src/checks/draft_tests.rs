@@ -706,3 +706,31 @@ fn a_file_that_is_not_ours_goes_back_and_never_over_a_newer_one() {
     assert_eq!(remove(&|bytes| bytes == b"newer"), Ok(()));
     assert!(!folder.exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_removal_that_was_cut_short_is_found_and_put_back() {
+    let project = Scratch::new("cut-short");
+    let asides = || write_under::asides_under(&project.0, ".notchling", "checks.json");
+    assert!(asides().is_empty());
+    assert!(!project.0.join(".notchling").exists(), "a look made it");
+
+    let folder = project.0.join(".notchling");
+    let file = folder.join("checks.json");
+    std::fs::create_dir(&folder).unwrap();
+    let half = folder.join(write_under::temp_name("checks.json"));
+    std::fs::write(half, "half writ").unwrap();
+    std::fs::write(folder.join(".checks.json.mine.aside"), "mine").unwrap();
+    let left = write_under::aside_name("checks.json");
+    std::fs::write(folder.join(&left), "whole").unwrap();
+    assert_eq!(asides(), [left.as_str()]);
+
+    let back = || write_under::put_back_under(&project.0, ".notchling", &left, "checks.json");
+    std::fs::write(&file, "another").unwrap();
+    assert_eq!(back(), Err(WriteFail::Exists));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "another");
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(back(), Ok(()));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "whole");
+    assert!(asides().is_empty());
+}
