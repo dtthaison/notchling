@@ -73,7 +73,7 @@ fn seen(text: &str) -> String {
     head.trim_end().to_owned()
 }
 
-fn last_paragraph(text: &str) -> String {
+fn end_shown(text: &str) -> String {
     let paragraph = text.rsplit("\n\n").find(|p| !p.trim().is_empty());
     paragraph
         .unwrap_or(text)
@@ -93,8 +93,8 @@ fn a_row_says_after_every_line_what_the_whole_snapshot_says() {
         let (shown, row) = (whole.snapshot(), brief.row());
         assert_eq!(row.last_reply().map(seen), shown.last_reply().map(seen));
         assert_eq!(
-            row.last_reply().map(last_paragraph),
-            shown.last_reply().map(last_paragraph),
+            row.last_reply().map(end_shown),
+            shown.last_reply().map(end_shown),
             "line {n}"
         );
         assert_eq!(
@@ -139,6 +139,38 @@ fn a_long_prompt_is_cut_and_gives_its_room_back() {
     let prompt = brief.parser.last_prompt.clone().unwrap_or_default();
     assert_eq!(prompt.chars().count(), HEAD_CHARS);
     assert!(brief.parser.messages[0].1.capacity() < 4 * HEAD_CHARS);
+}
+
+fn numbered(from: usize, chars: usize) -> String {
+    let words = (from..).flat_map(|n| format!("{n:05} ").into_bytes());
+    words.take(chars).map(char::from).collect()
+}
+
+#[test]
+fn a_long_reply_is_kept_with_no_word_twice() {
+    let one = numbered(0, 5_000);
+    let mut replies = vec![
+        format!("{one}\n\n\n \n\n"),
+        format!("{}\n\n{}", numbered(0, 1_200), numbered(1_000, 30)),
+        format!("{}\n\n{}", numbered(0, 30), " ".repeat(900)),
+        one,
+    ];
+    for begins in [20, 150, 297, 298, 299, 300, 301, 302, 650, 2_000] {
+        let last = numbered(1_000, 900);
+        replies.push(format!("{}\n\n{last}", numbered(0, begins)));
+    }
+    for reply in replies {
+        let mut kept = reply.clone();
+        shorten(&mut kept);
+        let mut words: Vec<&str> = kept.split_whitespace().filter(|w| w.len() == 5).collect();
+        let all = words.len();
+        words.sort_unstable();
+        words.dedup();
+        assert_eq!(words.len(), all, "{kept:?}");
+        assert_eq!(seen(&kept), seen(&reply));
+        assert_eq!(end_shown(&kept), end_shown(&reply));
+        assert!(kept.chars().count() <= HEAD_CHARS + 2 + PARAGRAPH_CHARS);
+    }
 }
 
 #[test]

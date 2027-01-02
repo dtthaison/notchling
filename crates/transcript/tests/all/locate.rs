@@ -31,6 +31,14 @@ fn append(path: &Path, text: &str) {
     file.write_all(text.as_bytes()).expect("append");
 }
 
+fn write_again(path: &Path, text: &str, at_least: SystemTime) {
+    append(path, text);
+    let file = OpenOptions::new().append(true).open(path).expect("open");
+    let now = file.metadata().and_then(|meta| meta.modified());
+    let at = now.expect("its time").max(at_least);
+    file.set_modified(at).expect("the file's time");
+}
+
 fn clock(ahead: f64) -> f64 {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     now.expect("the time").as_secs_f64() + ahead
@@ -50,6 +58,13 @@ fn set_time(dir: &Path, at: SystemTime) {
 mod polls {
     use super::*;
     use notchling_transcript::transcript::locate::Looked;
+    use std::fs::Permissions;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn readable(path: &Path, yes: bool) {
+        let mode = if yes { 0o600 } else { 0o000 };
+        std::fs::set_permissions(path, Permissions::from_mode(mode)).expect("its mode");
+    }
 
     struct Row {
         path: PathBuf,
@@ -139,7 +154,7 @@ mod polls {
 
         let second = projects.poll("nothing changed");
         assert_eq!((second.lists, second.heads), (0, 0));
-        assert!(second.stats <= rows, "{second:?}");
+        assert_eq!(second.stats, rows + folders, "one more for a successor");
 
         let row = rows - each + 3;
         let new = projects.clear(row, "new", false);
@@ -147,11 +162,11 @@ mod polls {
         let third = projects.poll("one new file in one folder");
         assert_eq!(third.lists, 1);
         assert!(third.heads <= 2, "the new file and the one that grew");
-        assert!(third.stats <= rows + 5 * each, "{third:?}");
+        assert!(third.stats <= rows + folders + 5 * each, "{third:?}");
 
         let fourth = projects.poll("the new file is still young");
         assert_eq!((fourth.lists, fourth.heads), (0, 0));
-        assert!(fourth.stats <= rows + 4 * each, "{fourth:?}");
+        assert!(fourth.stats <= rows + folders + 4 * each, "{fourth:?}");
 
         append(&new, "{}\n");
         let fifth = projects.poll("the young file grew");
@@ -165,7 +180,8 @@ mod polls {
         projects.now += 2.0;
         let seventh = projects.poll("nothing changed, one short file");
         assert_eq!((seventh.lists, seventh.heads), (0, 0));
-        assert!(seventh.stats <= rows + 1, "{seventh:?}");
+        let successors = folders + 1;
+        assert_eq!(seventh.stats, rows + successors + 1, "and the short file");
     }
 
     #[test]
@@ -188,8 +204,91 @@ mod polls {
             projects.now += later;
             let looked = projects.poll("nothing changed, short files");
             assert_eq!((looked.lists, looked.heads), (0, 0));
-            assert!(looked.stats <= rows + files, "{looked:?}");
+            assert_eq!(looked.stats, rows + 50 + files);
         }
+    }
+
+    #[test]
+    fn a_file_that_can_never_be_read_is_tried_once_every_two_seconds() {
+        let mut projects = Projects::new("locate-shut", 1, 50, true);
+        let shut = projects.clear(3, "shut", true);
+        projects.rows[3].now_in = None;
+        readable(&shut, false);
+        let first = projects.poll("the first poll, one file is shut");
+        assert_eq!(first.heads, 52);
+        for (later, heads) in [(1.0, 0), (1.5, 1), (1.0, 0), (1.5, 1)] {
+            projects.now += later;
+            let looked = projects.poll("one file is still shut");
+            assert_eq!((looked.lists, looked.heads), (0, heads));
+            assert_eq!(looked.stats, 51, "no row is searched again");
+            let row = &projects.rows[3];
+            let asked = row.path.to_string_lossy();
+            assert!(!search_at(&asked, &row.name, Way::After, || projects.now).settled);
+        }
+        readable(&shut, true);
+        projects.rows[3].now_in = Some(shut);
+        projects.now += 2.0;
+        assert_eq!(projects.poll("the file can be read").heads, 1);
+        projects.now += 2.0;
+        assert_eq!(projects.poll("nothing changed").heads, 0);
+    }
+
+    #[test]
+    fn an_answer_is_not_settled_while_a_file_it_needs_cannot_be_read() {
+        let root = Folder::new("locate-unread");
+        let first = root.0.join("first.jsonl");
+        write(&first, &named("worker"), true);
+        let middle = made_after(&first, "middle", &named("worker"));
+        let last = made_after(&middle, "last", &cleared("worker"));
+        set_time(&root.0, SystemTime::now() - Duration::from_secs(3_600));
+        let now = clock(100.0);
+        let look = |path: &Path, way, later: f64| {
+            let looked = search_at(&path.to_string_lossy(), "worker", way, || now + later);
+            (looked.found.map(PathBuf::from), looked.settled)
+        };
+        readable(&middle, false);
+        assert_eq!(look(&last, Way::Before, 0.0), (Some(first.clone()), false));
+        assert_eq!(look(&first, Way::After, 0.0), (Some(last.clone()), false));
+        readable(&middle, true);
+        assert_eq!(look(&last, Way::Before, 2.0), (Some(middle.clone()), true));
+        assert_eq!(look(&first, Way::After, 2.0), (Some(last.clone()), true));
+
+        append(&last, "{}\n");
+        readable(&last, false);
+        assert_eq!(look(&last, Way::Before, 4.0), (None, false));
+        assert_eq!(look(&first, Way::After, 4.0), (None, false));
+        readable(&last, true);
+        assert_eq!(look(&last, Way::Before, 6.0), (Some(middle), true));
+        assert_eq!(look(&first, Way::After, 6.0), (Some(last), true));
+    }
+
+    #[test]
+    fn a_session_written_again_after_its_successor_was_made_is_itself_again() {
+        let root = Folder::new("locate-resumed");
+        let [first, second, third] = ["a", "b", "c"].map(|n| root.0.join(format!("{n}.jsonl")));
+        write(&first, &named("worker"), true);
+        write(&second, &cleared("worker"), true);
+        write(&third, &cleared("worker"), true);
+        set_time(&root.0, SystemTime::now() - Duration::from_secs(3_600));
+        let now = clock(0.0);
+        let look = || {
+            let before = looked_on_this_thread();
+            let found = found(&first, "worker", Way::After, now);
+            let after = looked_on_this_thread();
+            let heads = after.heads - before.heads;
+            (found, after.stats - before.stats, heads)
+        };
+        let later = SystemTime::now() + Duration::from_secs(60);
+        assert_eq!(look().0, Some(third.clone()));
+        assert_eq!(look(), (Some(third.clone()), 3, 0));
+        write_again(&third, "{}\n", later);
+        assert_eq!(look(), (Some(third), 3, 0));
+        write_again(&second, "{}\n", later);
+        assert_eq!(look().0, Some(second.clone()));
+        assert_eq!(look(), (Some(second), 2, 0));
+        write_again(&first, "{}\n", later);
+        assert_eq!(look().0, None);
+        assert_eq!(look(), (None, 1, 0));
     }
 
     #[test]
@@ -216,11 +315,11 @@ mod polls {
     }
 }
 
-fn made_after(first: &Path, text: &str) -> PathBuf {
+fn made_after(first: &Path, name: &str, text: &str) -> PathBuf {
     let deadline = Instant::now() + Duration::from_secs(5);
     let first_made = seen(first.to_path_buf()).created;
     for n in 0.. {
-        let path = first.with_file_name(format!("later-{n}.jsonl"));
+        let path = first.with_file_name(format!("{name}-{n}.jsonl"));
         write(&path, text, false);
         if seen(path.clone()).created > first_made {
             return path;
@@ -236,7 +335,7 @@ fn a_name_written_after_a_minute_is_found_though_the_folder_stays_as_it_is() {
     let root = Folder::new("locate-late");
     let old = root.0.join("old.jsonl");
     write(&old, &named("worker"), true);
-    let new = made_after(&old, "{\"content\":\"SessionStart:clear\"}\n");
+    let new = made_after(&old, "new", "{\"content\":\"SessionStart:clear\"}\n");
     let now = clock(0.0);
     let look = |later: f64| {
         let after = found(&old, "worker", Way::After, now + later);
@@ -385,7 +484,15 @@ fn the_answers_are_those_of_a_search_from_scratch_after_every_change() {
             4 | 5 if !files.is_empty() => {
                 let (path, name) = &files[roll(files.len())];
                 let quoted = serde_json::json!(name).to_string();
-                append(path, &cleared(quoted.trim_matches('"')));
+                let text = cleared(quoted.trim_matches('"'));
+                write_again(path, &text, seen(path.clone()).modified);
+            }
+            6 if !files.is_empty() => {
+                let (path, _) = &files[roll(files.len())];
+                let other = seen(files[roll(files.len())].0.clone());
+                let past_it = other.created + Duration::from_micros(10_000_005);
+                let at_least = past_it.max(seen(path.clone()).modified);
+                write_again(path, "{}\n", at_least);
             }
             _ => {}
         }

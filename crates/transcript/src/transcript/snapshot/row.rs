@@ -4,10 +4,12 @@ use super::{
 };
 use crate::transcript::limits;
 use crate::transcript::tail::{Cursors, LineParser, LONG_LINE_SCAN, MAX_LINE_BYTES, TAIL_BYTES};
+use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 pub const HEAD_CHARS: usize = 300;
 pub const PARAGRAPH_CHARS: usize = 400;
+const GAP: &str = "\n\n";
 const ROWS: usize = 20_000;
 
 #[derive(Default)]
@@ -79,26 +81,40 @@ impl RowParser {
     }
 }
 
+fn end_of(text: &str, chars: usize) -> usize {
+    let after = text.char_indices().nth(chars);
+    after.map_or(text.len(), |(end, _)| end)
+}
+
 fn cut(text: &mut String) {
-    if let Some((end, _)) = text.char_indices().nth(HEAD_CHARS) {
+    let end = end_of(text, HEAD_CHARS);
+    if end < text.len() {
         text.truncate(end);
         text.shrink_to_fit();
     }
+}
+
+fn last_paragraph(text: &str) -> Range<usize> {
+    let mut end = text.len();
+    for paragraph in text.rsplit(GAP) {
+        let start = end - paragraph.len();
+        if !paragraph.trim().is_empty() {
+            return start..start + end_of(paragraph, PARAGRAPH_CHARS);
+        }
+        end = start.saturating_sub(GAP.len());
+    }
+    0..end_of(text, PARAGRAPH_CHARS)
 }
 
 fn shorten(text: &mut String) {
     if text.chars().count() <= HEAD_CHARS + PARAGRAPH_CHARS {
         return;
     }
-    let paragraph: String = text
-        .rsplit("\n\n")
-        .find(|paragraph| !paragraph.trim().is_empty())
-        .unwrap_or_default()
-        .chars()
-        .take(PARAGRAPH_CHARS)
-        .collect();
-    cut(text);
-    *text = format!("{text}\n\n{paragraph}");
+    let (head, last) = (end_of(text, HEAD_CHARS), last_paragraph(text));
+    text.truncate(last.end);
+    if last.start > head + GAP.len() {
+        text.replace_range(head..last.start, GAP);
+    }
 }
 
 fn question_bytes(question: &PendingQuestion) -> usize {

@@ -117,24 +117,40 @@ pub enum Way {
     After,
 }
 
+#[derive(Clone, Default)]
 struct Answer {
     file: Option<Box<str>>,
-    settled: bool,
+    open: bool,
+    shut: bool,
+    passed: Box<[(Box<str>, SystemTime)]>,
 }
 
 impl Answer {
-    fn nothing(settled: bool) -> Answer {
-        Answer {
-            file: None,
-            settled,
-        }
+    fn holds(&self, dir: &Path) -> bool {
+        self.passed.iter().all(|(name, modified)| {
+            let now = stat(&dir.join(&**name));
+            now.is_some_and(|now| now.modified == *modified)
+        })
     }
 }
 
 struct Trail {
     been: Vec<Box<str>>,
+    left_at: Vec<SystemTime>,
     looked_from: usize,
-    settled: bool,
+    open: bool,
+    shut: bool,
+}
+
+impl Trail {
+    fn answer(self, file: Option<Box<str>>) -> Answer {
+        Answer {
+            file,
+            open: self.open,
+            shut: self.shut,
+            passed: self.been.into_iter().zip(self.left_at).collect(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -148,8 +164,9 @@ struct Folder {
     unread: BTreeSet<usize>,
     open: BTreeSet<usize>,
     short: BTreeSet<usize>,
+    shut: BTreeSet<usize>,
     cleared: HashMap<Box<str>, BTreeSet<usize>>,
-    answers: HashMap<String, Option<Box<str>>>,
+    answers: HashMap<String, Answer>,
 }
 
 fn folder(dir: &Path) -> Arc<Mutex<Folder>> {
@@ -183,34 +200,37 @@ pub fn search_at(path: &str, name: &str, way: Way, clock: impl FnOnce() -> Times
     let found = answer.file.map(|file| dir.join(&*file));
     Search {
         found: found.map(|path| path.to_string_lossy().into_owned()),
-        settled: answer.settled,
+        settled: !answer.open && !answer.shut,
     }
 }
 
 impl Folder {
     fn answer(&mut self, dir: &Path, file: &str, quoted: &str, way: Way) -> Answer {
         if !self.follow(dir) {
-            return Answer::nothing(true);
+            return Answer::default();
         }
         if (self.now - self.short_seen).abs() >= SHORT_AGAIN_AFTER {
             self.short_seen = self.now;
             for at in self.short.clone() {
                 self.forget_if_grown(dir, at);
             }
+            for at in self.shut.clone() {
+                self.read(dir, at);
+                if !self.shut.contains(&at) {
+                    self.answers.clear();
+                }
+            }
         }
         let key = format!("{way:?}\n{file}\n{quoted}");
-        if let Some(file) = self.answers.get(&key) {
-            return Answer {
-                file: file.clone(),
-                settled: true,
-            };
+        if let Some(kept) = self.answers.get(&key).filter(|kept| kept.holds(dir)) {
+            return kept.clone();
         }
         let answer = match way {
             Way::Before => self.before(dir, file, quoted),
             Way::After => self.after(dir, file, quoted),
         };
-        if answer.settled {
-            self.answers.insert(key, answer.file.clone());
+        if !answer.open {
+            self.answers.insert(key, answer.clone());
         }
         answer
     }
@@ -262,6 +282,7 @@ impl Folder {
         self.unread.clear();
         self.open.clear();
         self.short.clear();
+        self.shut.clear();
         self.cleared.clear();
         self.answers.clear();
         for at in 0..self.files.len() {
@@ -274,6 +295,7 @@ impl Folder {
         self.unread.remove(&at);
         self.open.remove(&at);
         self.short.remove(&at);
+        self.shut.remove(&at);
         let Some(file) = self.files.get(at) else {
             return;
         };
@@ -317,33 +339,42 @@ impl Folder {
         if open {
             self.forget_if_grown(dir, at);
         }
+        if self.unread.contains(&at) {
+            self.read(dir, at);
+        } else if open {
+            self.place(at);
+        }
+    }
+
+    fn read(&mut self, dir: &Path, at: usize) {
         let Some(file) = self.files.get_mut(at) else {
             return;
         };
-        if file.head.is_none() {
-            file.head = Head::read(&dir.join(&*file.name));
-        } else if !open {
-            return;
-        }
+        file.head = Head::read(&dir.join(&*file.name));
+        let shut = file.head.is_none();
         self.place(at);
+        if shut {
+            self.unread.remove(&at);
+            self.shut.insert(at);
+        }
     }
 
     fn after(&mut self, dir: &Path, file: &str, quoted: &str) -> Answer {
         let mut trail = Trail {
             been: vec![file.into()],
+            left_at: Vec::new(),
             looked_from: self.files.len(),
-            settled: true,
+            open: false,
+            shut: false,
         };
         for _ in 0..MAX_HOPS {
             let Some(next) = self.next(dir, quoted, &mut trail) else {
-                return Answer {
-                    file: trail.been.into_iter().skip(1).next_back(),
-                    settled: trail.settled,
-                };
+                let last = trail.been.iter().skip(1).next_back().cloned();
+                return trail.answer(last);
             };
             trail.been.push(next);
         }
-        Answer::nothing(trail.settled)
+        trail.answer(None)
     }
 
     fn next(&mut self, dir: &Path, quoted: &str, trail: &mut Trail) -> Option<Box<str>> {
@@ -364,13 +395,16 @@ impl Folder {
         let cleared = self.cleared.get(quoted);
         let next = cleared.and_then(|files| files.range(from..).copied().find(not_been));
         let until = next.unwrap_or(self.files.len());
-        trail.settled &= !self.open.range(from..until).any(not_been);
-        self.files.get(next?).map(|file| file.name.clone())
+        trail.open |= self.open.range(from..until).any(not_been);
+        trail.shut |= self.shut.range(from..until).any(not_been);
+        let next = self.files.get(next?)?.name.clone();
+        trail.left_at.push(current.modified);
+        Some(next)
     }
 
     fn before(&mut self, dir: &Path, file: &str, quoted: &str) -> Answer {
         let Some(own) = self.files.iter().position(|f| *f.name == *file) else {
-            return Answer::nothing(true);
+            return Answer::default();
         };
         self.look(dir, own);
         let starts = |file: &&File| {
@@ -378,21 +412,25 @@ impl Folder {
             head.is_some_and(|head| head.clear && head.has(quoted))
         };
         let Some(created) = self.files.get(own).filter(starts).map(|f| f.stat.created) else {
-            return Answer::nothing(!self.open.contains(&own));
+            return Answer {
+                open: self.open.contains(&own),
+                shut: self.shut.contains(&own),
+                ..Answer::default()
+            };
         };
         let older = self.files.partition_point(|f| f.stat.created < created);
+        let mut answer = Answer::default();
         for at in (0..older).rev() {
             self.look(dir, at);
+            answer.shut |= self.shut.contains(&at);
             let file = self.files.get(at);
             let named = |file: &&File| file.head.as_ref().is_some_and(|head| head.has(quoted));
             if let Some(file) = file.filter(named) {
-                return Answer {
-                    file: Some(file.name.clone()),
-                    settled: true,
-                };
+                answer.file = Some(file.name.clone());
+                break;
             }
         }
-        Answer::nothing(true)
+        answer
     }
 }
 
