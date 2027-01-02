@@ -274,13 +274,21 @@ pub fn detect(text: &str) -> Result<Vec<Found>, Refused> {
 }
 
 pub fn gate_slot_present(text: &str) -> bool {
-    open(text).is_ok_and(|(work, root)| {
-        survey(&root, &work).iter().any(|e| {
+    gate_slot_mark(text).is_some()
+}
+
+pub fn gate_slot_mark(text: &str) -> Option<String> {
+    let (work, root) = open(text).ok()?;
+    let ours: Vec<Value> = survey(&root, &work)
+        .into_iter()
+        .filter(|e| {
             e.found.managed
                 && e.found.event == GATE_EVENT
                 && e.raw.trim_end().ends_with(&format!(" {GATE_FLAG}"))
         })
-    })
+        .map(|e| json!([e.found.matcher, e.raw, e.timeout]))
+        .collect();
+    (!ours.is_empty()).then(|| super::file::text_hash(&json!(ours).to_string()))
 }
 
 fn describe(slot: &Slot) -> String {

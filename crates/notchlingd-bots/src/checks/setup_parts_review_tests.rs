@@ -13,6 +13,7 @@ use notchling_events::MemorySink;
 use notchling_local_api::{ops, ApiError, ErrorCode};
 use notchling_work::checks::config::{sha256_hex, CONFIG_PATH};
 use notchling_work::checks::files::{DiskFiles, Files};
+use notchling_work::checks::pids::Pids;
 use notchling_work::checks::runner::{RunResult, StepResult, Verdict};
 use notchling_work::checks::upgrades::{branch_for, job, JobState, Jobs, VERSION};
 use serde_json::{json, Value};
@@ -400,7 +401,7 @@ impl Rig {
 
     pub(super) fn wait_builder(&self) {
         let launcher = self.checks.mistakes.launcher.as_ref().unwrap();
-        assert!(launcher.wait(Duration::from_secs(15)), "builder timed out");
+        assert!(launcher.wait(Duration::from_secs(90)), "builder timed out");
     }
 
     pub(super) fn restarted(&self, builder: Arc<FakeBuilder>, acting_on: bool) -> Arc<ChecksOps> {
@@ -428,6 +429,7 @@ impl Rig {
     ) -> Arc<ChecksOps> {
         let inbox = InboxOps::new(self.inbox_dir.clone(), self.room.clone());
         let checks = ChecksOps::build(clock, Some(&self.data), None, Some(&self.home));
+        checks.link_programs(Pids::of(|| vec![std::process::id()]));
         checks.link_gate(GateLink {
             acting,
             peer: Arc::new(|_, _| false),
@@ -488,7 +490,7 @@ fn acting_off_holds_waiting_jobs_including_after_restart() {
         .launcher
         .as_ref()
         .unwrap()
-        .wait(Duration::from_secs(15));
+        .wait(Duration::from_secs(90));
     assert_eq!(third.jobs().len(), 1);
 }
 

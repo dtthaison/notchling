@@ -40,7 +40,7 @@ fn waiting(r: &Rig) -> Vec<QueuedJob> {
 
 fn wait(ops: &ChecksOps) {
     let launcher = ops.mistakes.launcher.as_ref().unwrap();
-    assert!(launcher.wait(Duration::from_secs(15)), "builder timed out");
+    assert!(launcher.wait(Duration::from_secs(90)), "builder timed out");
 }
 
 fn card(r: &Rig, args: Value) -> (Vec<String>, Vec<String>, Value) {

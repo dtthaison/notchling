@@ -88,6 +88,8 @@ fn repos(tag: &str) -> Repos {
     let tree = tmp.path("trees/w1");
     std::fs::create_dir_all(&tree).unwrap();
     std::fs::write(tree.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+    let back = tree.join(".git").display().to_string();
+    std::fs::write(gitdir.join("gitdir"), back).unwrap();
     let clone = tmp.path("clone");
     repo_at(&clone, "https://github.com/Owner/Demo");
     let other = tmp.path("other");
@@ -194,11 +196,7 @@ fn agent() -> Caller {
 }
 
 fn rust_fixture() -> String {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../work/tests/fixtures/checks/rust/repo")
-        .canonicalize()
-        .map(|p| p.display().to_string())
-        .unwrap_or_default()
+    crate::checks_fixture_copy::outside_any_checkout("rust")
 }
 
 fn review_in(card: &Value) -> Value {

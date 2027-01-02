@@ -157,7 +157,10 @@ pub struct InstallOps {
     events: Option<Events>,
     history: Option<PathBuf>,
     auto_updated: OnceLock<Vec<automatic::Updated>>,
+    gate_moved: OnceLock<GateMoved>,
 }
+
+pub type GateMoved = Box<dyn Fn(&str, &str) + Send + Sync>;
 
 fn system_ms() -> u64 {
     std::time::SystemTime::now()
@@ -180,7 +183,12 @@ impl InstallOps {
             events: None,
             history: None,
             auto_updated: OnceLock::new(),
+            gate_moved: OnceLock::new(),
         }
+    }
+
+    pub fn link_gate_moved(&self, told: GateMoved) {
+        let _ = self.gate_moved.set(told);
     }
 
     pub fn with_events(mut self, events: Events) -> InstallOps {
@@ -321,7 +329,13 @@ impl InstallOps {
             Want::Remove if parts::keep_guard(args) => Want::Leave,
             other => other,
         };
-        let gate = gate_want(want(install::GATE_HOOKS), self.gate_open(), cfg!(unix));
+        let asked = want(install::GATE_HOOKS);
+        let keeps = cfg!(unix) && asked == Want::Install && self.gate_waits();
+        let gate = match gate_want(asked, self.gate_open(), cfg!(unix)) {
+            Want::Remove if keeps && self.gate_hooked() => Want::Install,
+            Want::Remove if keeps => Want::Leave,
+            other => other,
+        };
         let flag = args.get("with_swift_hooks");
         if flag.is_some_and(|f| !f.is_boolean() && !f.is_null()) {
             return Err(bad("with_swift_hooks is true or false"));
@@ -349,6 +363,18 @@ impl InstallOps {
                 .values()
                 .any(|g| g.on)
         })
+    }
+
+    fn gate_waits(&self) -> bool {
+        self.setup.guard_data.as_deref().is_some_and(|data| {
+            let waiting = notchling_work::checks::pending_gate::PendingGates::new(data);
+            !waiting.keys().is_empty()
+        })
+    }
+
+    fn gate_hooked(&self) -> bool {
+        let text = std::fs::read_to_string(&self.setup.settings);
+        text.is_ok_and(|text| install::gate_slot_present(&text))
     }
 
     fn guard_open(&self) -> bool {
@@ -427,6 +453,11 @@ impl InstallOps {
             match install::apply_expecting(&self.setup.settings, &wanted, (self.clock)(), expect) {
                 Ok(done) => {
                     self.record_hooks(&done.plan.hooks.text, &wanted);
+                    if let (Some(told), Some((was, now))) =
+                        (self.gate_moved.get(), &done.gate_moved)
+                    {
+                        told(was, now);
+                    }
                     if request.guard == Want::Install {
                         if let Some(data) = self.setup.guard_data.as_deref() {
                             notchling_engine::cost_profile::guard::ensure_policy(data);

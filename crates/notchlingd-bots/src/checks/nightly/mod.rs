@@ -181,7 +181,8 @@ impl ChecksOps {
         let (loaded, scope) = self.nightly.configuration(root);
         let (set, approval) = find(&loaded, SET)?;
         let scope = scope.ok_or_else(|| error("unknown_origin"))?;
-        let stored = self.sets.approvals_ref().and_then(|a| a.get(&path, SET));
+        let approvals = self.sets.approvals_ref();
+        let stored = approvals.and_then(|a| a.get(&path, SET, approval));
         if !stored.is_some_and(|a| a.hash == approval) {
             return Err(ApiError::new(ErrorCode::NeedsApproval, "nightly_approval")
                 .with_reason("nightly_approval"));
@@ -232,8 +233,10 @@ impl ChecksOps {
         let Some(approvals) = self.sets.approvals_ref() else {
             return;
         };
-        for approval in approvals.all().into_iter().filter(|a| a.set == SET) {
-            let root = Path::new(&approval.project);
+        let all = approvals.all().into_iter().filter(|a| a.set == SET);
+        let projects: std::collections::BTreeSet<String> = all.map(|a| a.project).collect();
+        for project in &projects {
+            let root = Path::new(project);
             if root.canonicalize().as_deref().ok() != Some(root) {
                 continue;
             }
@@ -368,6 +371,9 @@ impl ChecksOps {
         let Some(first) = jobs.keys().next().map(|&i| &machines[i]) else {
             return Ok(json!({"jobs":[],"reason":"no_eligible_machine"}));
         };
+        if let Some(approvals) = self.sets.approvals_ref() {
+            let _ = approvals.used(&project.path, SET, &project.approval);
+        }
         let night = project.window.night(first.conditions.local_ms);
         if let Some(problem) = recent
             .iter()

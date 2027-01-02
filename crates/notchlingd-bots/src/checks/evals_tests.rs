@@ -198,7 +198,7 @@ impl Grader for FakeGrader {
 
 pub(super) struct Rig {
     pub dir: PathBuf,
-    now: Arc<AtomicI64>,
+    pub(super) now: Arc<AtomicI64>,
     pub(super) checks: Arc<ChecksOps>,
     pub(super) inbox: Arc<InboxOps>,
     pub(super) brain: Arc<FakeBrain>,

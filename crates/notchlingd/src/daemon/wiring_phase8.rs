@@ -11,6 +11,15 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         )?;
         crate::checks_asks::setup::require_applied(reply)
     }));
+    let install = wired.install.clone();
+    checks.link_remove_hook(std::sync::Arc::new(move || {
+        let reply = install.run(
+            notchling_local_api::ops::INSTALL_REMOVE,
+            &serde_json::json!({"what": [notchling_engine::install::GATE_HOOKS]}),
+        )?;
+        crate::checks_asks::setup::require_applied(reply)
+    }));
+    checks.follow_hook(&wired.install);
     let ops = crate::daemon_wiring_checks::wire(ops, wired.consent.clone(), checks.clone());
     let ops = crate::daemon_wiring_embed::wire(ops, wired, layout);
     let ops = crate::daemon_wiring_machines::wire(ops, wired, layout);

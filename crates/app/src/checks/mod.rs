@@ -3,6 +3,7 @@ pub mod model;
 pub mod renders;
 pub mod rules;
 pub mod sets;
+pub mod undo;
 #[cfg(target_os = "macos")]
 pub mod view;
 pub mod wire;
@@ -17,3 +18,5 @@ mod model_tests;
 mod rules_tests;
 #[cfg(test)]
 mod sets_tests;
+#[cfg(test)]
+mod undo_tests;

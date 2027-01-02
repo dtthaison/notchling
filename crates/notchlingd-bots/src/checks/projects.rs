@@ -1,19 +1,8 @@
 use crate::checks_ops::MAX_KEPT;
 use notchling_work::checks::model::Scorecard;
-use notchling_work::checks::repo::main_root;
+pub use notchling_work::checks::repo::project_root;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-
-pub fn project_root(folder: &Path) -> PathBuf {
-    let real = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
-    if !real.join(".git").is_file() {
-        return real;
-    }
-    main_root(&real)
-        .map(|main| std::fs::canonicalize(&main).unwrap_or(main))
-        .filter(|main| main.is_dir())
-        .unwrap_or(real)
-}
+use std::path::Path;
 
 pub fn project_label(label: &str) -> Option<String> {
     let folder = Path::new(label);
@@ -35,7 +24,7 @@ pub fn group_cards(
         let newer = match grouped.get(&root) {
             None => true,
             Some((had_own, kept)) => {
-                (card.scanned_at.as_ref(), own) > (kept.scanned_at.as_ref(), *had_own)
+                (own, card.scanned_at.as_ref()) > (*had_own, kept.scanned_at.as_ref())
             }
         };
         if newer {

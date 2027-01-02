@@ -2,7 +2,7 @@ use crate::checks_lessons::off_error;
 use crate::checks_mistakes::short_name;
 use crate::checks_mistakes_build::{local_clone, no_clone, BASE, GIT_SECS};
 use crate::checks_ops::ChecksOps;
-use crate::checks_upgrades::row_json;
+use crate::checks_upgrades::{card_id, row_json};
 use crate::delivery_ops::Projects;
 use crate::delivery_propose::{refused, Proposer};
 use crate::inbox_ops::{card_words, for_card, Responder, Why};
@@ -527,6 +527,13 @@ impl ChecksOps {
     pub(crate) fn opening(&self) -> MutexGuard<'_, Vec<String>> {
         let opening = self.upgrades.opening.lock();
         opening.unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn under_way(&self, root: &str, job: &str) -> bool {
+        let starting = card_id(root, job);
+        let opens = |held: &String| *held == root || *held == starting;
+        let opening = self.opening().iter().any(opens);
+        opening || self.unrecorded().iter().any(|pull| pull.root == root)
     }
 
     pub(super) fn opens<'a>(&'a self, root: &'a str) -> Opens<'a> {

@@ -1,7 +1,10 @@
 use crate::acting_ops::Room;
+use crate::checks_asks::setup_noted::Busy;
+use crate::checks_asks::setup_pending::PendingGate;
 use crate::checks_gate_run::{post, GateBoard, Runs, Tree, Waited};
-use crate::checks_ops::{project_path, ChecksOps};
+use crate::checks_ops::{folder_path, project_path, ChecksOps};
 pub use crate::checks_project::project_of;
+use crate::checks_projects::project_root;
 use crate::checks_turn_end::set_feedback;
 use crate::inbox_ops::{InboxOps, Responder};
 use notchling_engine::bridge::model::SessionGate;
@@ -17,6 +20,7 @@ use notchling_work::checks::saved::SavedStore;
 use notchling_work::checks::turn_gate_judge::modes;
 use notchling_work::checks::warm::WarmStore;
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -68,6 +72,7 @@ pub struct Gate {
     blocked: Mutex<std::collections::HashMap<String, (String, i64)>>,
     pub(crate) warm: Option<WarmStore>,
     pub(crate) warm_trees: Mutex<std::collections::HashMap<String, String>>,
+    hook: Mutex<()>,
     pub(crate) install_hook: OnceLock<crate::checks_asks::setup::Installer>,
     pub(crate) setup_runner: OnceLock<crate::checks_asks::setup::SetupRunner>,
     pub(crate) pending: Option<crate::checks_asks::setup_pending::PendingGates>,
@@ -88,7 +93,7 @@ impl Gate {
         }
     }
 
-    fn settings(&self) -> Result<&GateSettings, ApiError> {
+    pub(crate) fn settings(&self) -> Result<&GateSettings, ApiError> {
         self.settings
             .as_ref()
             .ok_or_else(|| ApiError::internal("checks has no data folder"))
@@ -228,6 +233,10 @@ impl ChecksOps {
         let _ = self.gate.setup_runner.set(runner);
     }
 
+    pub(crate) fn hook_held(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.gate.hook.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub(crate) fn gate_slot(&self) -> Option<bool> {
         self.slot()
     }
@@ -239,8 +248,41 @@ impl ChecksOps {
             .is_some_and(|path| path.parent().is_some_and(Path::is_dir))
     }
 
+    pub(crate) fn hook_missing(&self) -> bool {
+        self.gate_hook_used() && self.gate_slot() == Some(false)
+    }
+
+    pub(crate) fn with_hook_shown<T>(
+        &self,
+        root: &Path,
+        hook_named: bool,
+        act: impl FnOnce() -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        let held = self.hook_held();
+        if hook_named || !self.hook_missing() {
+            return act();
+        }
+        drop(held);
+        self.offer_again(root);
+        let why = notchling_locale::settings::checks_gate_hook_unshown();
+        Err(ApiError::bad_request(why).with_reason("stale"))
+    }
+
+    fn gates_without_hook(&self) -> BTreeSet<String> {
+        let waiting = self.gate.pending.as_ref().filter(|_| self.hook_missing());
+        let all = waiting.map(|all| all.all()).unwrap_or_default();
+        let kept_off = all.into_iter().filter(|(_, pending)| pending.no_hook);
+        kept_off.map(|(project, _)| project).collect()
+    }
+
     pub(crate) fn gate_settings_of(&self, project: &str) -> Result<ProjectGate, ApiError> {
         Ok(self.gate.settings()?.get(project))
+    }
+
+    pub(crate) fn gate_mark(&self) -> Option<String> {
+        let path = self.gate.claude_settings.get()?;
+        let text = std::fs::read_to_string(path).ok()?;
+        notchling_engine::install::gate_slot_mark(&text)
     }
 
     fn slot(&self) -> Option<bool> {
@@ -288,7 +330,7 @@ impl ChecksOps {
         else {
             return Ok(self.quiet(session, "", event, PassReason::NoConfig));
         };
-        let project = root.display().to_string();
+        let project = project_root(&root).display().to_string();
         let mut settings = self.gate.settings()?.get(&project);
         if !settings.on && !self.inherit(&root).is_empty() {
             settings = self.gate.settings()?.get(&project);
@@ -332,19 +374,20 @@ impl ChecksOps {
         let max = settings.retries();
         let snapshot = self.gate.tree.get().and_then(|tree| tree(root));
         let tree = snapshot.as_ref().map(|t| t.key.clone());
+        let at = root.display().to_string();
         if settings.warm {
-            self.warm_stop(session, project, tree.as_deref());
+            self.warm_stop(session, &at, tree.as_deref());
         }
-        let waited = match self.finished_run(project, tree.as_deref()) {
+        let waited = match self.finished_run(&at, tree.as_deref()) {
             Some(Waited::Done(result, busy)) => Waited::Done(result, busy),
-            Some(_) => self.gate_run(project, tree.clone(), wait, Some(session)),
+            Some(_) => self.gate_run(&at, tree.clone(), wait, Some(session)),
             None => {
                 if let Some(tree) = tree.as_deref() {
                     if self.book().unchanged(session, tree) {
                         return Ok(Outcome::Pass(PassReason::Unchanged));
                     }
                 }
-                self.gate_run(project, tree.clone(), wait, Some(session))
+                self.gate_run(&at, tree.clone(), wait, Some(session))
             }
         };
         Ok(match waited {
@@ -374,7 +417,7 @@ impl ChecksOps {
                     } else if self.gate.runs.timed_out(project) {
                         self.raise_slow(project, wait.as_secs());
                     }
-                    self.warm_seen(project, tree.as_deref());
+                    self.warm_seen(&at, tree.as_deref());
                     let mut book = self.book();
                     let outcome = if busy {
                         book.busy(session)
@@ -478,7 +521,7 @@ impl ChecksOps {
         }
         match outcome {
             Outcome::Pass(why) => {
-                let fields = self.pass_fields_for(why, project);
+                let fields = self.pass_fields_for(why, event);
                 self.note(row("pass", fields.clone()));
                 pass_of(&fields)
             }
@@ -541,16 +584,33 @@ impl ChecksOps {
 
     pub(crate) fn gate_status(&self, args: &Value) -> Result<Value, ApiError> {
         let settings = self.gate.settings()?;
-        let projects: Vec<Value> = match project_path(args)? {
-            Some(root) => {
-                let project = root.display().to_string();
-                vec![self.with_stats(gate_row(&project, &settings.get(&project)))]
+        let no_hook = self.gates_without_hook();
+        let row_of = |project: &str, gate: &ProjectGate| {
+            let mut row = gate_row(project, gate);
+            if !gate.on && no_hook.contains(project) {
+                row["why"] = json!("hook_missing");
+                row["note"] = json!(notchling_locale::settings::checks_gate_waits_hook());
             }
-            None => settings
-                .all()
-                .iter()
-                .map(|(project, gate)| self.with_stats(gate_row(project, gate)))
-                .collect(),
+            row
+        };
+        let projects: Vec<Value> = match folder_path(args)? {
+            Some(folder) => {
+                let root = project_root(&folder);
+                let project = root.display().to_string();
+                let asked = project_of(&folder).unwrap_or(root).display().to_string();
+                let row = row_of(&project, &settings.get(&project));
+                vec![self.with_stats_in(row, &asked)]
+            }
+            None => {
+                let mut all = settings.all();
+                for project in &no_hook {
+                    let gate = || settings.get(project);
+                    all.entry(project.clone()).or_insert_with(gate);
+                }
+                all.iter()
+                    .map(|(project, gate)| self.with_stats(row_of(project, gate)))
+                    .collect()
+            }
         };
         let session = args.get("session").and_then(Value::as_str);
         let last: Vec<Value> = self
@@ -590,11 +650,9 @@ impl ChecksOps {
         Ok(gate)
     }
 
-    pub fn pending_setup(
-        &self,
-        root: &Path,
-    ) -> Option<crate::checks_asks::setup_pending::PendingGate> {
+    pub fn pending_setup(&self, root: &Path) -> Option<PendingGate> {
         let store = self.gate.pending.as_ref()?;
+        let root = &project_root(root);
         let project = root.display().to_string();
         let pending = store.get(&project)?;
         if self.gate_settings_of(&project).is_ok_and(|g| g.on) {
@@ -630,10 +688,17 @@ impl ChecksOps {
         let Some(store) = &self.gate.pending else {
             return false;
         };
-        store.remove(&root.display().to_string()).unwrap_or(false)
+        store
+            .remove(&project_root(root).display().to_string())
+            .unwrap_or(false)
     }
 
     pub(crate) fn gate_set(&self, args: &Value) -> Result<Value, ApiError> {
+        let _held = self.hook_held();
+        self.gate_set_held(args)
+    }
+
+    pub(crate) fn gate_set_held(&self, args: &Value) -> Result<Value, ApiError> {
         let root = project_path(args)?.ok_or_else(|| {
             ApiError::bad_request("checks.gate.set takes {\"path\": an absolute project folder, \"on\": true or false}")
         })?;
@@ -667,6 +732,28 @@ impl ChecksOps {
                 return false;
             }
         }
+        let held = self.hook_held();
+        let undoes = self.upgrades.undo.busy(project) == Some(Busy::Undo);
+        if undoes || self.pending_sets(project).as_ref() != Some(&pending.sets) {
+            return false;
+        }
+        let on = self.activate_held(project, &pending);
+        let tell = !on && !pending.no_hook && self.hook_missing();
+        if let Some(store) = self.gate.pending.as_ref().filter(|_| tell) {
+            let no_hook = true;
+            let _ = store.put(project, PendingGate { no_hook, ..pending });
+        }
+        drop(held);
+        if tell {
+            self.offer_again(&root);
+        }
+        on
+    }
+
+    fn activate_held(&self, project: &str, pending: &PendingGate) -> bool {
+        if !pending.hook && self.hook_missing() {
+            return false;
+        }
         let before = self.gate_settings_of(project).ok();
         let mut body = pending.gate.clone();
         body["path"] = json!(project);
@@ -675,11 +762,13 @@ impl ChecksOps {
             return false;
         }
         let after = self.gate_settings_of(project).ok();
+        let noted = self.noted_pending(project, &pending.sets);
+        if let Some((before, after)) = before.clone().zip(after.clone()) {
+            noted.gate(before, after);
+        }
         if pending.hook && self.gate_slot() == Some(false) {
             let hooked = match self.gate.install_hook.get() {
-                Some(install) => install()
-                    .and_then(crate::checks_asks::setup::check_hook_reply)
-                    .is_ok(),
+                Some(install) => self.hook_noted_held(install, &noted).is_ok(),
                 None => false,
             };
             if !hooked {
@@ -694,6 +783,7 @@ impl ChecksOps {
         if let Some(store) = &self.gate.pending {
             let _ = store.remove(project);
         }
+        noted.note(|r| r.pending = None);
         true
     }
 
@@ -705,6 +795,7 @@ impl ChecksOps {
     ) -> Result<Value, ApiError> {
         let settings = self.gate.settings()?;
         let gate = edited(expected.clone(), args)?;
+        let _held = self.hook_held();
         if !settings
             .restore_if(project, expected, gate.clone())
             .map_err(ApiError::internal)?

@@ -124,8 +124,8 @@ fn a_job_ends_after_three_tries_that_reached_a_limit() {
         let built = ended.builder.unwrap();
         let error = built.error.unwrap();
         assert!(error.contains("limit 3 times"), "{error}");
-        assert!(Path::new(&built.folder).is_dir(), "{tag}: its folder went");
-        assert_eq!(kept_folders(&r), if edits { 3 } else { 1 }, "{tag}");
+        assert_eq!(Path::new(&built.folder).is_dir(), edits, "{tag}");
+        assert_eq!(kept_folders(&r), if edits { 3 } else { 0 }, "{tag}");
         for folder in runner.folders.lock().unwrap().iter().filter(|_| edits) {
             assert!(error.contains(&branch_at(folder)), "{error}");
         }

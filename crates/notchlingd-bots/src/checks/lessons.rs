@@ -9,12 +9,11 @@ use notchling_locale as t;
 use notchling_work::checks::ledger::BuildState;
 use notchling_work::checks::lessons::{of_card, reason, unread, Lesson, Off, Offs, State};
 use notchling_work::checks::model::{Scorecard, Stack};
-use notchling_work::checks::repo;
 use notchling_work::checks::setup_branch::Held;
 use notchling_work::checks::upgrades::{job, Job, JobState, Row};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub(crate) fn off_error(job: &Job, off: &Off) -> ApiError {
     let because = match off.by_agent {
@@ -154,16 +153,6 @@ fn now_json<'a>(
     out
 }
 
-fn in_main(project: &Path) -> Option<PathBuf> {
-    let has_git = |dir: &&Path| std::fs::symlink_metadata(dir.join(".git")).is_ok();
-    let top = project.ancestors().find(has_git)?;
-    let main = repo::main_root(top)?;
-    let main = std::fs::canonicalize(&main).unwrap_or(main);
-    let inside = project.strip_prefix(top).ok()?;
-    let same: PathBuf = main.components().chain(inside.components()).collect();
-    Some(same).filter(|same| same.is_dir())
-}
-
 fn unknown(id: &str) -> ApiError {
     ApiError::bad_request(t::settings::checks_lessons_no_id(id)).with_reason("unknown_lesson")
 }
@@ -220,8 +209,10 @@ impl ChecksOps {
     pub(crate) fn lesson_project(&self, root: &Path) -> String {
         let temp_roots = self.offers.temp_roots();
         let project = resolve_project(root, self.sets.home.as_deref(), &temp_roots);
-        let project = project.unwrap_or_else(|| root.to_path_buf());
-        in_main(&project).unwrap_or(project).display().to_string()
+        project
+            .unwrap_or_else(|| root.to_path_buf())
+            .display()
+            .to_string()
     }
 
     pub(crate) fn lesson_offs(&self, root: &str) -> Result<Vec<Off>, String> {

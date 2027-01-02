@@ -4,10 +4,12 @@ use notchling_engine::checks::model::Scorecard;
 use super::lessons::Today;
 use super::model::{ChecksModel, Load};
 use super::sets::{parse, SetsModel};
+use crate::actions::SendFailure;
 use crate::views::ViewSpec;
+use notchling_locale as t;
 use serde_json::{json, Value};
 
-pub const VIEWS: [ViewSpec; 6] = [
+pub const VIEWS: [ViewSpec; 8] = [
     ViewSpec {
         name: "checks",
         size: (620.0, 2800.0),
@@ -33,7 +35,41 @@ pub const VIEWS: [ViewSpec; 6] = [
         "checks-lesson-sheet",
         "the sheet that asks for the reason, after a refused Turn Off",
     ),
+    lessons_view(
+        "checks-undo-plan",
+        "Settings > Checks, Undo Setup after the first press: what goes back, what stays and why, with Undo Setup and Cancel",
+    ),
+    lessons_view(
+        "checks-undo-failed",
+        "Settings > Checks, Undo Setup after a part failed: what went back, what couldn't, and Try Again",
+    ),
 ];
+
+pub fn undo_of(name: &str) -> Option<(Value, Option<SendFailure>)> {
+    let back = [
+        "remove Claude Code's Stop hook",
+        "delete .notchling/checks.json",
+    ];
+    let rows = |line: fn(&str) -> String| back.map(|part| json!({ "text": line(part) }));
+    let stays = t::settings::checks_undo_stays(
+        t::settings::checks_undo_gate_retries(),
+        t::settings::checks_undo_why_changed(),
+    );
+    let plan = json!({"canUndo": true, "setup": "s1", "plan": "h1",
+        "goesBack": rows(t::settings::checks_undo_goes_back),
+        "stays": [{ "text": stays }]});
+    let went = rows(t::settings::checks_undo_went_back);
+    let failed = SendFailure {
+        message: String::new(),
+        data: Some(json!({"reason": "undo_failed", "wentBack": [went[1]],
+            "failed": [{ "text": format!("{} (it changed just now)", back[0]) }]})),
+    };
+    match name {
+        "checks-undo-plan" => Some((plan, None)),
+        "checks-undo-failed" => Some((plan, Some(failed))),
+        _ => None,
+    }
+}
 
 const fn lessons_view(name: &'static str, about: &'static str) -> ViewSpec {
     ViewSpec {

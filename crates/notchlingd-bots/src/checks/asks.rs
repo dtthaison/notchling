@@ -1,5 +1,7 @@
+use self::setup_noted::Busy;
 use crate::checks_ops::ChecksOps;
-use crate::checks_sets::{files_of, find, required_path, set_name, state_of};
+use crate::checks_projects::project_root;
+use crate::checks_sets::{files_of, find, required_folder, set_name, state_of};
 use crate::cited::Cited;
 use crate::consent_ops::{options, retry_of, ConsentOps, Failure, Handler, Opening};
 use crate::op_group::OpGroup;
@@ -20,18 +22,18 @@ const ALREADY: &str = "That set is approved on this Mac already, so there is not
 const TOO_LONG: &str =
     "The set is too long to show in full on a card, and a card never hides a step or a file.";
 const NEEDS_CONSENT: &str = "That needs a request the user has allowed.";
+const SETUP_UNDO: &str = "setup_undo";
 
 pub struct ChecksAsks {
     me: Weak<ChecksAsks>,
     consent: Arc<ConsentOps>,
-    checks: Arc<ChecksOps>,
+    pub(crate) checks: Arc<ChecksOps>,
 }
 
 #[path = "setup.rs"]
 pub mod setup;
 
-#[path = "setup_pending.rs"]
-pub mod setup_pending;
+pub use notchling_work::checks::pending_gate as setup_pending;
 
 #[path = "setup_parts.rs"]
 pub(crate) mod setup_parts;
@@ -41,6 +43,31 @@ pub(crate) mod setup_queue;
 
 #[path = "setup_end.rs"]
 pub(crate) mod setup_end;
+
+#[path = "setup_noted.rs"]
+pub(crate) mod setup_noted;
+
+#[path = "setup_undo.rs"]
+pub(crate) mod setup_undo;
+
+#[path = "setup_back.rs"]
+pub(crate) mod setup_back;
+
+#[cfg(all(test, unix))]
+#[path = "setup_undo_tests.rs"]
+mod setup_undo_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_undo_meanwhile_tests.rs"]
+mod setup_undo_meanwhile_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_undo_hook_tests.rs"]
+mod setup_undo_hook_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_gate_hook_tests.rs"]
+mod setup_gate_hook_tests;
 
 #[cfg(all(test, unix))]
 #[path = "setup_parts_tests.rs"]
@@ -53,6 +80,10 @@ mod setup_parts_review_tests;
 #[cfg(all(test, unix))]
 #[path = "setup_queue_tests.rs"]
 mod setup_queue_tests;
+
+#[cfg(all(test, unix))]
+#[path = "setup_lanes_tests.rs"]
+mod setup_lanes_tests;
 
 #[cfg(all(test, unix))]
 #[path = "setup_end_tests.rs"]
@@ -150,6 +181,7 @@ pub fn cites(op: &str, args: &Value) -> bool {
         | ops::CHECKS_GATE_PAUSE
         | ops::CHECKS_CORRECTIONS_SET
         | ops::CHECKS_LESSONS_SET
+        | ops::CHECKS_SETUP_UNDO_APPLY
         | ops::PROJECTS_RULES_SET => args.get("consentId").is_some_and(|id| !id.is_null()),
         _ => false,
     }
@@ -185,9 +217,12 @@ fn bad(text: &str) -> ApiError {
     ApiError::bad_request(text.to_string())
 }
 
+fn reason_of(error: &ApiError) -> Option<&str> {
+    error.data.as_ref().and_then(|data| data["reason"].as_str())
+}
+
 fn refuses(error: &ApiError) -> bool {
-    let reason = error.data.as_ref().and_then(|data| data["reason"].as_str());
-    error.code == ErrorCode::BadRequest && reason.is_some()
+    error.code == ErrorCode::BadRequest && reason_of(error).is_some()
 }
 
 pub fn step_lines(steps: &[config::Step]) -> String {
@@ -284,7 +319,7 @@ impl ChecksAsks {
     fn request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let who = self.consent.who(caller);
         session_of(&who)?;
-        let root = required_path(args, ops::CHECKS_APPROVAL_REQUEST)?;
+        let root = required_folder(args, ops::CHECKS_APPROVAL_REQUEST)?;
         self.checks.inherit(&root);
         let (loaded, scope) = self.checks.nightly.configuration(&root);
         self.request_for(caller, args, &root, &loaded, scope.as_ref())
@@ -299,19 +334,19 @@ impl ChecksAsks {
         scope: Option<&crate::checks_nightly::Scope>,
     ) -> Result<Value, ApiError> {
         let name = set_name(args)?;
-        let project = root.display().to_string();
+        let project = project_root(root).display().to_string();
         let (set, hash) = find(loaded, &name)?;
         let approved = self
             .checks
             .sets
             .approvals_ref()
-            .and_then(|a| a.get(&project, &name));
+            .and_then(|a| a.get(&project, &name, hash));
         let state = state_of(approved.as_ref(), hash);
         if state == "approved" {
             return Err(bad(ALREADY).with_reason("already_approved"));
         }
         let (reason, expires_in_ms, key) = options(args);
-        let inner = json!({"path": project, "set": name, "hash": hash});
+        let inner = json!({"path": root.display().to_string(), "set": name, "hash": hash});
         let request = json!({"op": ops::CHECKS_APPROVAL_REQUEST, "project": project, "set": name, "hash": hash});
         if !dry_run(args) {
             if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
@@ -429,7 +464,7 @@ impl ChecksAsks {
         }
         match row.change["action"].as_str() {
             Some("setup") => return self.setup_fits(row),
-            Some("gate_off") | Some("gate_pause") => return Ok(()),
+            Some("gate_off") | Some("gate_pause") | Some(SETUP_UNDO) => return Ok(()),
             Some("gate_set") => return self.gate_set_fits(row),
             Some("corrections_set") => return self.corrections_fits(row),
             Some("features_set") => return self.features_fits(row),
@@ -443,7 +478,10 @@ impl ChecksAsks {
         let project = row.change["project"].as_str().unwrap_or_default();
         let name = row.change["set"].as_str().unwrap_or_default();
         let shown_hash = row.change["hash"].as_str().unwrap_or_default();
-        let (loaded, _) = self.checks.nightly.configuration(&PathBuf::from(project));
+        let from = row.change["apply"]["args"]["path"]
+            .as_str()
+            .unwrap_or(project);
+        let (loaded, _) = self.checks.nightly.configuration(&PathBuf::from(from));
         match find(&loaded, name) {
             Ok((_, hash)) if hash == shown_hash => Ok(()),
             Ok(_) => Err(format!("the {name} set changed since the card was shown")),
@@ -485,6 +523,15 @@ impl ChecksAsks {
                 "needs_consent",
             ));
         }
+        let busy = match op {
+            ops::CHECKS_SETUP_APPLY => Some(Busy::Setup),
+            ops::CHECKS_SETUP_UNDO_APPLY => Some(Busy::Undo),
+            _ => None,
+        };
+        let project = stored.change["project"].as_str().unwrap_or_default();
+        let _held = busy
+            .map(|busy| self.checks.hold_setup(project, busy))
+            .transpose()?;
         let row = self
             .consent
             .take_for_app(caller, id, CHECKS_APPROVE, Some(&stored.target))?;
@@ -499,7 +546,10 @@ impl ChecksAsks {
             }
         }
         let outcome = if op == ops::CHECKS_SETUP_APPLY {
-            self.setup_apply(caller, &given)
+            self.checks.begin_noted(&row.id, project);
+            self.setup_apply(caller, &given, &row.id)
+        } else if op == ops::CHECKS_SETUP_UNDO_APPLY {
+            self.undo_held(&given)
         } else if op == ops::CHECKS_FEATURES_SET {
             self.features_set(&given)
         } else {
@@ -529,6 +579,14 @@ impl ChecksAsks {
                         "project": row.change["project"],
                         "sha256": result["sha256"],
                         "features": result["features"],
+                        "done": true,
+                    }),
+                    Some(SETUP_UNDO) => json!({
+                        "action": SETUP_UNDO,
+                        "project": row.change["project"],
+                        "setup": row.change["setup"],
+                        "wentBack": result["wentBack"],
+                        "stays": result["stays"],
                         "done": true,
                     }),
                     Some("gate_off") => json!({
@@ -579,6 +637,10 @@ impl ChecksAsks {
                 Ok(result)
             }
             Err(e) if fits_as_it_runs && refuses(&e) => stale(e.message.trim_end_matches('.')),
+            Err(e) if reason_of(&e) == Some("changed") => {
+                self.consent.withdraw_use(&row);
+                Err(e)
+            }
             Err(e) => {
                 self.consent
                     .finish_use_failing(&row, Err(Failure::of_api(&e)));
@@ -622,6 +684,7 @@ impl OpGroup for ChecksAsks {
         match op {
             ops::CHECKS_APPROVAL_REQUEST
             | ops::CHECKS_SETUP_REQUEST
+            | ops::CHECKS_SETUP_UNDO_REQUEST
             | ops::CHECKS_GATE_REQUEST_OFF
             | ops::CHECKS_GATE_REQUEST_SET
             | ops::CHECKS_GATE_REQUEST_PAUSE
@@ -630,10 +693,12 @@ impl OpGroup for ChecksAsks {
             | ops::CHECKS_LESSONS_REQUEST_SET
             | ops::PROJECTS_RULES_REQUEST_SET => Some(OpSpec::AGENT_ACTS),
             ops::CHECKS_SETUP_APPLY
+            | ops::CHECKS_SETUP_UNDO_APPLY
             | ops::CHECKS_CORRECTIONS_SET
             | ops::CHECKS_FEATURES_SET
             | ops::PROJECTS_RULES_SET => Some(OpSpec::APP),
             ops::CHECKS_OFFERS_LIST
+            | ops::CHECKS_SETUP_UNDO_PLAN
             | ops::CHECKS_CORRECTIONS
             | ops::CHECKS_FEATURES
             | ops::CHECKS_FEATURES_DRAFT
@@ -660,9 +725,15 @@ impl OpGroup for ChecksAsks {
             ops::PROJECTS_RULES => self.checks.rules_read(args),
             ops::PROJECTS_RULES_REQUEST_SET => self.rules_request(caller, args),
             ops::PROJECTS_RULES_SET => self.checks.rules_set(args),
-            ops::CHECKS_SETUP_APPLY => {
-                self.apply(caller, op, args, &|given| self.setup_apply(caller, given))
+            ops::CHECKS_SETUP_APPLY => self.apply(caller, op, args, &|_| {
+                Err(forbidden(NEEDS_CONSENT, "needs_consent"))
+            }),
+            ops::CHECKS_SETUP_UNDO_PLAN => self.undo_plan(args),
+            ops::CHECKS_SETUP_UNDO_REQUEST => self.undo_request(caller, args),
+            ops::CHECKS_SETUP_UNDO_APPLY if cites(op, args) => {
+                self.apply(caller, op, args, &|given| self.undo_held(given))
             }
+            ops::CHECKS_SETUP_UNDO_APPLY => self.undo_apply(caller, args),
             ops::CHECKS_FEATURES_SET => {
                 self.apply(caller, op, args, &|given| self.features_set(given))
             }

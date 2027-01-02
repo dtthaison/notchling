@@ -104,13 +104,18 @@ impl ChecksOps {
         }
     }
 
-    pub(super) fn with_stats(&self, mut row: Value) -> Value {
+    pub(super) fn with_stats(&self, row: Value) -> Value {
+        let folder = row["project"].as_str().map(str::to_string);
+        self.with_stats_in(row, folder.as_deref().unwrap_or_default())
+    }
+
+    pub(super) fn with_stats_in(&self, mut row: Value, folder: &str) -> Value {
         if let (Some(project), Some(store)) = (row["project"].as_str(), &self.gate.saved) {
             if let Some(saved) = estimate(&store.history(project), (self.clock)()) {
                 row["saved"] = json!(saved);
             }
         }
-        if let Some(name) = row["project"].as_str().and_then(|p| self.queued_on(p)) {
+        if let Some(name) = self.queued_on(folder) {
             row["waitingFor"] = json!(name);
         }
         self.with_warm(row)

@@ -27,6 +27,7 @@ mod linters;
 pub use notchling_engine::checks::model;
 pub mod nightly;
 pub mod packages;
+pub mod pending_gate;
 pub mod pids;
 mod plain;
 #[cfg(unix)]
@@ -41,6 +42,7 @@ pub use notchling_engine::checks::turn_end;
 pub use notchling_engine::checks::turn_gate;
 pub mod setup_branch;
 pub mod turn_gate_judge;
+pub mod undo;
 pub mod upgrades;
 pub mod warm;
 pub mod write_under;

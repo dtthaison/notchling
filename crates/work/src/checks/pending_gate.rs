@@ -14,6 +14,12 @@ pub struct PendingGate {
     pub gate: Value,
     #[serde(default)]
     pub hook: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub no_hook: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 pub struct PendingGates {
@@ -73,8 +79,12 @@ impl PendingGates {
         Ok(removed)
     }
 
-    pub fn keys(&self) -> Vec<String> {
+    pub fn all(&self) -> BTreeMap<String, PendingGate> {
         let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        self.read().into_keys().collect()
+        self.read()
+    }
+
+    pub fn keys(&self) -> Vec<String> {
+        self.all().into_keys().collect()
     }
 }

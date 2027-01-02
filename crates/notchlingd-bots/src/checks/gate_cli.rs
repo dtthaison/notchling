@@ -132,6 +132,10 @@ fn row_text(row: &Value) -> String {
         text.push_str("  ");
         text.push_str(notchling_locale::inbox::checks_gate_warm_on());
     }
+    if let Some(note) = row["note"].as_str() {
+        text.push_str("  ");
+        text.push_str(note);
+    }
     if let Some(name) = row["waitingFor"].as_str() {
         text.push_str("  ");
         text.push_str(&notchling_locale::inbox::checks_gate_queued(name));

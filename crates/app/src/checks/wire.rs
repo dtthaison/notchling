@@ -138,6 +138,20 @@ pub fn setup(project: &str, lesson: Option<&str>) -> Request {
     }
 }
 
+pub fn undo_plan(project: &str) -> Request {
+    Request {
+        op: ops::CHECKS_SETUP_UNDO_PLAN,
+        args: json!({ "path": project }),
+    }
+}
+
+pub fn undo_apply(project: &str, setup: &str, plan: &str) -> Request {
+    Request {
+        op: ops::CHECKS_SETUP_UNDO_APPLY,
+        args: json!({ "path": project, "setup": setup, "plan": plan }),
+    }
+}
+
 pub fn approve(project: &str, set: &str, hash: &str) -> Request {
     Request {
         op: ops::CHECKS_CONFIG_APPROVE,

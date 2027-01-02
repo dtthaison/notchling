@@ -11,7 +11,6 @@ use crate::op_group::OpGroup;
 use notchling_events::MemorySink;
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, Tier};
 use notchling_work::checks::config::CONFIG_PATH;
-use notchling_work::checks::gate::ProjectGate;
 use notchling_work::checks::turn_end::{Ended, TurnTool};
 use notchling_work::checks::turn_gate::{GateTool, TurnEnd, TurnVerdict};
 use serde_json::{json, Value};
@@ -152,7 +151,7 @@ fn hook_caller() -> Caller {
 }
 
 #[test]
-fn real_worktree_with_changed_checks_asks_and_does_not_inherit() {
+fn real_worktree_with_changed_checks_belongs_to_the_project_and_runs_nothing() {
     let r = rig("wt-changed", &[(CONFIG_PATH, FILE)]);
     r.git(&r.project, &["init", "-b", "main"]);
     r.git(&r.project, &["add", "."]);
@@ -167,24 +166,25 @@ fn real_worktree_with_changed_checks_asks_and_does_not_inherit() {
     let wt = std::fs::canonicalize(&wt).unwrap_or(wt);
     std::fs::write(wt.join(CONFIG_PATH), CHANGED).unwrap();
 
-    let offers = r.asks.offer_tick(std::slice::from_ref(&wt));
-    assert_eq!(offers.len(), 1, "changed worktree must offer setup");
-    assert!(
-        !r.checks
-            .gate_settings_of(&wt.display().to_string())
-            .unwrap()
-            .on
+    assert!(r.asks.offer_tick(std::slice::from_ref(&wt)).is_empty());
+    let run = r.checks.call(
+        &app_caller(),
+        ops::CHECKS_RUN,
+        &json!({"path": wt.display().to_string()}),
     );
-    let opened = r
+    let reason = run.err().and_then(|e| e.data).map(|d| d["reason"].clone());
+    assert_eq!(reason, Some(json!("hash_changed")));
+    let err = r
         .request(&wt, json!({}))
-        .expect("changed worktree must open its own setup card");
-    let id = opened["request"]["id"].as_str().unwrap();
-    let row = r.consent.get_row(id).unwrap();
-    assert_eq!(row.change["project"], json!(wt.display().to_string()));
+        .expect_err("the project is set up; a worktree asks with request-approval");
+    assert_eq!(
+        err.data.as_ref().and_then(|d| d.get("reason")),
+        Some(&json!("already_set_up"))
+    );
 }
 
 #[test]
-fn real_worktree_with_same_checks_inherits_approval_and_gate() {
+fn real_worktree_with_same_checks_is_the_project_and_writes_no_copies() {
     let r = rig("wt-same", &[(CONFIG_PATH, FILE)]);
     r.git(&r.project, &["init", "-b", "main"]);
     r.git(&r.project, &["add", "."]);
@@ -199,26 +199,14 @@ fn real_worktree_with_same_checks_inherits_approval_and_gate() {
     let wt = std::fs::canonicalize(&wt).unwrap_or(wt);
 
     assert!(r.asks.offer_tick(std::slice::from_ref(&wt)).is_empty());
-    let main_gate = r
-        .checks
-        .gate_settings_of(&r.project.display().to_string())
-        .unwrap();
-    let wt_gate = r
-        .checks
-        .gate_settings_of(&wt.display().to_string())
-        .unwrap();
-    assert!(wt_gate.on, "worktree gate must be copied from main");
-    assert_eq!(wt_gate.from, Some(r.project.display().to_string()));
-    assert_eq!(
-        ProjectGate {
-            from: None,
-            ..wt_gate
-        },
-        main_gate
-    );
+    let approvals = r.checks.sets.approvals_ref().expect("approvals");
+    assert!(approvals
+        .all()
+        .iter()
+        .all(|a| a.project == r.project.display().to_string() && a.from.is_none()));
     let err = r
         .request(&wt, json!({}))
-        .expect_err("already inherited worktree is set up");
+        .expect_err("the project is set up");
     assert_eq!(
         err.data.as_ref().and_then(|d| d.get("reason")),
         Some(&json!("already_set_up"))
@@ -525,10 +513,10 @@ fn gate_request_off_from_worktree_or_subfolder_targets_its_gate() {
             ops::CHECKS_GATE_REQUEST_OFF,
             &json!({"path": wt_own.display().to_string(), "reason": "stop"}),
         )
-        .expect("request-off from worktree with own file");
+        .expect("request-off from worktree with other checks");
     let own_id = from_own["request"]["id"].as_str().unwrap().to_string();
     assert_eq!(
         r_own.consent.get_row(&own_id).unwrap().change["project"],
-        json!(wt_own.display().to_string())
+        json!(r_own.project.display().to_string())
     );
 }

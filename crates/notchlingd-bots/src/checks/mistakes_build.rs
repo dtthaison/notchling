@@ -207,6 +207,9 @@ pub trait Worktrees: Send + Sync {
     fn branch_exists(&self, _project: &Path, _branch: &str) -> bool {
         false
     }
+    fn branch_gone(&self, project: &Path, branch: &str) -> bool {
+        !self.branch_exists(project, branch)
+    }
     fn holds_work(&self, _project: &Path, _branch: &str, _folder: &Path) -> bool {
         true
     }
@@ -457,7 +460,7 @@ fn run_git(mut git: Command, secs: u64, max: usize) -> Result<Vec<u8>, String> {
     }
 }
 
-fn git_words(dir: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn git_words(dir: &Path, args: &[&str]) -> Result<String, String> {
     let args: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_ref()).collect();
     git_within(dir, &args, GIT_SECS)
 }
@@ -602,6 +605,10 @@ impl Worktrees for GitWorktrees {
             full.as_ref(),
         ];
         git_within(project, &args, GIT_SECS).is_ok()
+    }
+
+    fn branch_gone(&self, project: &Path, branch: &str) -> bool {
+        no_rev(project, &format!("refs/heads/{branch}")) == Ok(true)
     }
 
     fn holds_work(&self, project: &Path, branch: &str, folder: &Path) -> bool {

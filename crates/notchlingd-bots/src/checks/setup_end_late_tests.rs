@@ -367,8 +367,9 @@ fn the_offer_says_that_set_up_also_starts_agents() {
             item: "checks-offer:x:y:1".to_string(),
             at: 0,
             draft,
+            folder: None,
         };
-        let detail = offer_item("shop", &mark).detail;
+        let detail = offer_item("shop", "work/shop", &mark).detail;
         assert!(
             detail.ends_with(
                 "It also lists upgrade jobs: up to three small ones are ticked, and each one \

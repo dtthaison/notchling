@@ -1,4 +1,4 @@
-#!/usr/bin/env perl
+#!/usr/bin/perl
 @run = @ARGV;
 @passed = qw(HUP INT QUIT TERM ALRM USR1 USR2);
 die "usage: test-run.pl program [argument...]\n" unless @run;
@@ -43,7 +43,7 @@ $status = $?;
 $SIG{$_} = "IGNORE" for @passed;
 system "sh", $helper, "--remove", $folder if $folder;
 if ($status & 127) {
-    $SIG{$_} = "DEFAULT" for @passed, "PIPE";
+    $SIG{$_} = "DEFAULT" for @passed, "PIPE", "FPE";
     kill $status & 127, $$;
     exit 128 + ($status & 127);
 }

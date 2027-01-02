@@ -1,13 +1,15 @@
 use super::features::project_lock;
 use super::setup_pending::PendingGate;
 use super::{bad, card_vars, ChecksAsks, KEY_REUSED};
-use crate::checks_gate::GATE_SET;
-use crate::checks_sets::{find, required_path, state_of};
+use crate::checks_gate::{edited, GATE_SET};
+use crate::checks_projects::project_root;
+use crate::checks_sets::{find, required_folder, required_path, state_of};
 use crate::consent_ops::{options, retry_of, Opening};
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown, switch_off};
 use crate::switches::INSTALL_OFF;
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, Tier};
+use notchling_locale as t;
 use notchling_work::checks::config::{self, CONFIG_PATH};
 use notchling_work::checks::draft::{
     draft_dir, package_scripts, script_preview, stack_hash, MAX_SCRIPT_SHOWN,
@@ -15,6 +17,7 @@ use notchling_work::checks::draft::{
 use notchling_work::checks::files::{probe_under, DiskFiles, Probe, MAX_SCRIPT};
 use notchling_work::checks::gate::RETRIES_RANGE;
 use notchling_work::checks::turn_gate_judge;
+use notchling_work::checks::undo::Written;
 use notchling_work::checks::write_under::{self, WriteFail};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -160,20 +163,29 @@ pub(crate) fn resolve_project(
         stop_at.push(std::fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf()));
     }
     let repo = crate::checks_project::repo_or_dir(folder, &stop_at)?;
-    if let Some(existing) = crate::checks_project::project_of(folder) {
-        if existing.starts_with(&repo) {
-            return Some(existing);
-        }
+    let found = crate::checks_project::project_of(folder)
+        .filter(|existing| existing.starts_with(&repo))
+        .unwrap_or(repo);
+    Some(project_root(&found))
+}
+
+fn only_a_worktree_has_it(given: &Path, root: &Path) -> Result<(), ApiError> {
+    if !matches!(
+        probe_under(root, CONFIG_PATH, MAX_FILE_BYTES),
+        Probe::Missing
+    ) {
+        return Ok(());
     }
-    if repo.join(".git").is_file() {
-        if let Some(main) = notchling_work::checks::repo::main_root(&repo)
-            .map(|m| std::fs::canonicalize(&m).unwrap_or(m))
-            .filter(|m| m.is_dir())
-        {
-            return Some(main);
-        }
-    }
-    Some(repo)
+    let own = crate::checks_project::project_of(given).filter(|own| own != root);
+    let Some(own) = own.filter(|own| project_root(own) == root) else {
+        return Ok(());
+    };
+    let words = t::settings::checks_setup_worktree_file(
+        &own.display().to_string(),
+        &root.display().to_string(),
+        GATE_SET,
+    );
+    Err(bad(&words).with_reason("worktree_own_file"))
 }
 
 pub(crate) fn script_facts(root: &Path, set: &config::ResolvedSet) -> (Vec<Value>, bool) {
@@ -455,7 +467,7 @@ impl ChecksAsks {
             .filter_map(|entry| entry.as_ref().ok())
             .filter(|(set, _)| set.name != NIGHTLY)
             .filter(|(set, hash)| {
-                let approved = approvals.and_then(|a| a.get(&project, &set.name));
+                let approved = approvals.and_then(|a| a.get(&project, &set.name, hash));
                 state_of(approved.as_ref(), hash) != "approved"
             })
             .map(|(set, hash)| (set.name.clone(), hash.clone()))
@@ -479,7 +491,7 @@ impl ChecksAsks {
             }
             gate
         });
-        let hook = self.checks.gate_hook_used() && self.checks.gate_slot() == Some(false);
+        let hook = self.checks.hook_missing();
         Ok(Missing {
             sets,
             gate,
@@ -493,16 +505,19 @@ impl ChecksAsks {
             && caller.client == ClientKind::App
             && args.get("ask").and_then(Value::as_bool) == Some(true)
         {
-            let root = required_path(args, ops::CHECKS_SETUP_REQUEST)?;
+            let given = required_folder(args, ops::CHECKS_SETUP_REQUEST)?;
+            let root = project_root(&given);
+            only_a_worktree_has_it(&given, &root)?;
             return self.set_up_from(&root, args["lesson"].as_str());
         }
         let who = self.consent.who(caller);
         session_of(&who)?;
-        let given_root = required_path(args, ops::CHECKS_SETUP_REQUEST)?;
+        let given_root = required_folder(args, ops::CHECKS_SETUP_REQUEST)?;
         let temp_roots = self.checks.offers.temp_roots();
         let home = self.checks.sets.home.as_deref();
         let root =
             resolve_project(&given_root, home, &temp_roots).unwrap_or_else(|| given_root.clone());
+        only_a_worktree_has_it(&given_root, &root)?;
         let given = file_arg(args)?;
         match probe_under(&root, CONFIG_PATH, MAX_FILE_BYTES) {
             Probe::Refused(why) => return Err(forbidden(&format!("{CONFIG_PATH} {why}"), "link")),
@@ -745,9 +760,31 @@ impl ChecksAsks {
         Ok(())
     }
 
-    pub(super) fn setup_apply(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+    fn failing_sets(&self, root: &Path) -> BTreeMap<String, String> {
+        let project = root.display().to_string();
+        let (loaded, _) = self.checks.nightly.configuration(root);
+        let mut failed = false;
+        let sets = loaded.sets.iter().filter_map(|entry| entry.as_ref().ok());
+        let ran = sets.filter(|(set, _)| set.name != NIGHTLY);
+        let ran = ran.filter_map(|(set, hash)| {
+            let last = self.checks.sets.last_run(&project, &set.name);
+            failed |= last.filter(|last| last.hash == *hash)?.verdict != "pass";
+            Some((set.name.clone(), hash.clone()))
+        });
+        let mut ran: BTreeMap<_, _> = ran.collect();
+        ran.retain(|_, _| failed);
+        ran
+    }
+
+    pub(super) fn setup_apply(
+        &self,
+        caller: &Caller,
+        args: &Value,
+        setup: &str,
+    ) -> Result<Value, ApiError> {
         let root = required_path(args, ops::CHECKS_SETUP_APPLY)?;
         let project = root.display().to_string();
+        let noted = self.checks.noted(setup);
         let mut steps = Vec::new();
         let mut done = true;
         let sets_arg = args["sets"].as_array().cloned().unwrap_or_default();
@@ -760,6 +797,11 @@ impl ChecksAsks {
             let source = file["source"].as_str().unwrap_or_default();
             let want_stack = file["stackHash"].as_str();
             let want_dir = file["dirStamp"].as_str();
+            let ours = Written {
+                sha256: sha256.to_string(),
+                new_folder: want_dir.is_none(),
+            };
+            noted.note(|r| r.file = Some(ours));
             let write_result = verify_write_target(
                 &root, content, sha256, source, want_stack, want_dir, &sets_arg,
             )
@@ -781,6 +823,9 @@ impl ChecksAsks {
             );
             steps.push(row);
             done = ok;
+            if !ok {
+                noted.note(|r| r.file = None);
+            }
         }
 
         if done {
@@ -789,7 +834,7 @@ impl ChecksAsks {
                 let (row, ok) = step(
                     "approve",
                     json!({"set": shown["set"], "hash": shown["hash"]}),
-                    self.checks.approve_op(caller, &body),
+                    self.checks.approve_noted(caller, &body, &noted),
                 );
                 steps.push(row);
                 if !ok {
@@ -847,9 +892,12 @@ impl ChecksAsks {
             }
         }
 
-        if done && run_failed {
-            let hook = args.get("hook").and_then(Value::as_bool) == Some(true);
-            let want_sets: BTreeMap<String, String> = sets_arg
+        let hook = args.get("hook").and_then(Value::as_bool) == Some(true);
+        let turns_on = done && args.get("gate").is_some_and(Value::is_object);
+        let failing = turns_on.then(|| self.failing_sets(&root));
+        let failing = failing.unwrap_or_default();
+        if done && (run_failed || !failing.is_empty()) {
+            let mut want_sets: BTreeMap<String, String> = sets_arg
                 .iter()
                 .filter_map(|s| {
                     Some((
@@ -858,36 +906,45 @@ impl ChecksAsks {
                     ))
                 })
                 .collect();
+            want_sets.extend(failing);
             let gate_value = args
                 .get("gate")
                 .cloned()
                 .unwrap_or_else(|| json!({"on": true}));
-            if let Some(store) = &self.checks.gate.pending {
-                let _ = store.put(
-                    &project,
-                    PendingGate {
-                        sets: want_sets.clone(),
-                        gate: gate_value,
-                        hook,
-                    },
-                );
-            }
             let waiting_for: Vec<String> = want_sets.keys().cloned().collect();
-            steps.push(json!({
-                "step": "gate",
-                "ok": true,
-                "pending": true,
-                "waitingFor": waiting_for,
-            }));
-            return Ok(json!({
-                "project": project,
-                "done": true,
-                "gateOn": false,
-                "pendingGate": true,
-                "failedStep": failed_step,
-                "firstLines": first_lines,
-                "steps": steps,
-            }));
+            let waits = self.checks.with_hook_shown(&root, hook, || {
+                noted.note(|r| r.pending = Some(want_sets.clone()));
+                let pending = PendingGate {
+                    sets: want_sets,
+                    gate: gate_value,
+                    hook,
+                    no_hook: false,
+                };
+                if let Some(store) = &self.checks.gate.pending {
+                    let _ = store.put(&project, pending);
+                }
+                Ok(())
+            });
+            if let Err(e) = waits {
+                steps.push(step("gate", json!({}), Err(e)).0);
+                done = false;
+            } else {
+                steps.push(json!({
+                    "step": "gate",
+                    "ok": true,
+                    "pending": true,
+                    "waitingFor": waiting_for,
+                }));
+                return Ok(json!({
+                    "project": project,
+                    "done": true,
+                    "gateOn": false,
+                    "pendingGate": true,
+                    "failedStep": failed_step,
+                    "firstLines": first_lines,
+                    "steps": steps,
+                }));
+            }
         }
 
         let mut gate_before = None;
@@ -895,7 +952,17 @@ impl ChecksAsks {
             let was = self.checks.gate_settings_of(&project).ok();
             let mut body = gate.clone();
             body["path"] = json!(project);
-            let (row, ok) = step("gate", json!({}), self.checks.gate_set(&body));
+            if let Some(before) = was.clone() {
+                if let Ok(after) = edited(before.clone(), &body) {
+                    noted.gate(before, after);
+                }
+            }
+            let set = || self.checks.gate_set_held(&body);
+            let result = self.checks.with_hook_shown(&root, hook, set);
+            let (row, ok) = step("gate", json!({}), result);
+            if !ok {
+                noted.note(|r| r.gate = None);
+            }
             if ok
                 && was.as_ref().is_some_and(|g| !g.on)
                 && self.checks.gate_settings_of(&project).is_ok_and(|g| g.on)
@@ -905,9 +972,9 @@ impl ChecksAsks {
             steps.push(row);
             done = ok;
         }
-        if done && args.get("hook").and_then(Value::as_bool) == Some(true) {
+        if done && hook {
             let result = match self.checks.gate.install_hook.get() {
-                Some(install) => install().and_then(check_hook_reply),
+                Some(install) => self.checks.hook_noted(install, &noted),
                 None => Err(ApiError::internal("no installer for the Stop hook")),
             };
             let (row, ok) = step("hook", json!({}), result);

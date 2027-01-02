@@ -83,11 +83,11 @@ pub struct GateChange {
     pub stricter: bool,
 }
 
-fn on_off(on: bool) -> String {
+pub(super) fn on_off(on: bool) -> String {
     if on { "on" } else { "off" }.to_string()
 }
 
-fn timeout_word(on_timeout: OnTimeout) -> String {
+pub(super) fn timeout_word(on_timeout: OnTimeout) -> String {
     match on_timeout {
         OnTimeout::Pass => "pass",
         OnTimeout::Block => "block",

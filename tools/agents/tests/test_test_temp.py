@@ -32,7 +32,8 @@ if what == "report":
     print(json.dumps({"tmp": temp, "pid": os.getpid(), "args": sys.argv[2:], "stdin": sys.stdin.read()}))
     sys.exit(int(os.environ.get("PROBE_CODE", "0")))
 if what == "die":
-    os.kill(os.getpid(), signal.SIGKILL)
+    signal.signal(signal.SIGFPE, signal.SIG_DFL)
+    os.kill(os.getpid(), int(sys.argv[2]))
 if what == "catch":
     for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGALRM):
         signal.signal(number, said)
@@ -231,14 +232,20 @@ class TestRunTests(unittest.TestCase):
         self.assertEqual(Path(said["tmp"]), self.root / str(said["pid"]))
         self.assertEqual((self.left(), list(self.temp.iterdir())), ([], []))
 
+    def test_cargo_is_told_to_use_it_where_there_is_a_shell(self):
+        told = (TOOLS.parent / ".cargo/config.toml").read_text()
+        self.assertEqual(told, "[target.'cfg(unix)']\nrunner = [\"tools/test-run.pl\"]\n")
+        self.assertTrue(os.access(RUNNER, os.X_OK))
+
     def test_a_failed_run_ends_the_same_way_and_leaves_nothing(self):
         process, _ = self.report(PROBE_CODE="101")
         self.assertEqual((process.returncode, self.left()), (101, []))
 
     def test_a_program_that_is_killed_ends_the_same_way_and_leaves_nothing(self):
-        process = self.start("die")
-        process.communicate(timeout=30)
-        self.assertEqual((process.returncode, self.left()), (-signal.SIGKILL, []))
+        for number in (signal.SIGKILL, signal.SIGABRT, signal.SIGFPE):
+            process = self.start("die", str(int(number)))
+            process.communicate(timeout=30)
+            self.assertEqual((process.returncode, self.left()), (-number, []), number)
 
     def test_a_signal_for_the_run_reaches_the_test_program(self):
         for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGALRM):

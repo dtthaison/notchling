@@ -352,6 +352,17 @@ fn after_a_repair(work: &str, clear: &dyn Fn(&Rig)) -> bool {
     let r = real_rig("attempts", &[], &builder, true);
     let old = attempt(&r);
     let folder = PathBuf::from(&old.folder);
+    assert!(!folder.exists(), "an empty attempt keeps its checkout");
+    let again = [
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        &old.branch,
+        &old.folder,
+        BASE,
+    ];
+    git(&r.project, &again);
     if work.contains("off the branch") {
         git(&folder, &["checkout", "-q", "--detach"]);
     }

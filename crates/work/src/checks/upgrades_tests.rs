@@ -193,6 +193,7 @@ fn done_only_when_the_item_flips_with_a_fake_builder() {
             unread: None,
             setup: None,
             base: None,
+            also: Vec::new(),
             alone: false,
             updated_ms: T0,
         };

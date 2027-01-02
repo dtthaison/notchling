@@ -31,6 +31,7 @@ pub const INTERNAL: &[Internal] = &[
     internal("agent.reviewed", "hook"),
     internal("checks.gate.request", "hook"),
     internal("checks.setup.apply", "app_ui"),
+    covered("checks.setup.undo.apply", "checks.setup.undo.request"),
     covered("checks.corrections.set", "checks.corrections.request_set"),
     covered("checks.lessons.set", "checks.lessons.request_set"),
     covered("checks.features.set", "checks.features.request_set"),

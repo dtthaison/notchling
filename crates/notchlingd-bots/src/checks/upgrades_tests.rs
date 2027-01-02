@@ -855,7 +855,7 @@ fn a_new_set_is_named_in_the_pull_and_requires_approval_of_the_exact_bytes() {
         .sets
         .approvals_ref()
         .unwrap()
-        .get(&r.project(), "full")
+        .get(&r.project(), "full", "")
         .is_none());
     consent
         .store()

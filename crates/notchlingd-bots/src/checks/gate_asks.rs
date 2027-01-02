@@ -26,7 +26,9 @@ fn own_root(who: &AgentIdentity) -> Option<PathBuf> {
         .folder
         .as_deref()
         .filter(|f| Path::new(f).is_absolute())?;
-    crate::checks_gate::project_of(Path::new(folder)).or_else(|| std::fs::canonicalize(folder).ok())
+    crate::checks_gate::project_of(Path::new(folder))
+        .or_else(|| std::fs::canonicalize(folder).ok())
+        .map(|found| crate::checks_projects::project_root(&found))
 }
 
 fn same_place(a: &Path, b: &Path) -> bool {
@@ -38,7 +40,7 @@ fn owns(who: &AgentIdentity, project: &Path) -> bool {
     own_root(who).is_some_and(|root| same_place(&root, project))
 }
 
-fn tool_name(tool: Option<TurnTool>) -> &'static str {
+pub(super) fn tool_name(tool: Option<TurnTool>) -> &'static str {
     tool.and_then(|t| notchling_engine::contract::Tool::parse(t.as_str()))
         .map_or("", notchling_engine::contract::Tool::title)
 }

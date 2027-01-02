@@ -318,6 +318,39 @@ fn draft_dir_ignores_symlinks_and_write_under_new_never_overwrites() {
     assert!(!outside.0.join("checks.json").exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_file_is_removed_without_following_links_and_its_folder_only_when_empty() {
+    let remove = |at: &Scratch, all| {
+        write_under::remove_under(&at.0, ".notchling", "checks.json", all, &|_| true)
+    };
+    let project = Scratch::new("remove");
+    let folder = project.0.join(".notchling");
+    std::fs::create_dir(&folder).unwrap();
+    for (beside, with_dir, left) in [
+        (true, true, true),
+        (false, false, true),
+        (false, true, false),
+    ] {
+        std::fs::write(folder.join("checks.json"), "{}").unwrap();
+        let other = folder.join("features.json");
+        match beside {
+            true => std::fs::write(&other, "{}").unwrap(),
+            false => drop(std::fs::remove_file(&other)),
+        }
+        assert_eq!(remove(&project, with_dir), Ok(()));
+        assert!(!folder.join("checks.json").exists());
+        assert_eq!((folder.exists(), other.exists()), (left, beside));
+    }
+
+    let outside = Scratch::new("outside-remove");
+    std::fs::write(outside.0.join("checks.json"), "theirs").unwrap();
+    let linked = Scratch::new("linked-remove");
+    std::os::unix::fs::symlink(&outside.0, linked.0.join(".notchling")).unwrap();
+    assert_eq!(remove(&linked, true), Err(WriteFail::Link.into()));
+    assert!(outside.0.join("checks.json").exists());
+}
+
 #[test]
 fn skips_unsafe_package_scripts_placeholder_and_vitest_watch() {
     let cases = [
@@ -627,4 +660,77 @@ fn draft_root_dir_only_reads_root_files_and_root_stamp_tracks_changes() {
     let s2 = super::draft::root_stamp(&proj.0);
     assert_ne!(s1, s2);
     assert!(super::draft::draft_root_dir(&proj.0).is_ok());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_is_not_ours_goes_back_and_never_over_a_newer_one() {
+    let project = Scratch::new("aside");
+    let folder = project.0.join(".notchling");
+    let file = folder.join("checks.json");
+    std::fs::create_dir(&folder).unwrap();
+    let remove = |ours: &dyn Fn(&[u8]) -> bool| {
+        write_under::remove_under(&project.0, ".notchling", "checks.json", true, ours)
+    };
+    let names = || {
+        let all = std::fs::read_dir(&folder).unwrap().flatten();
+        let mut all: Vec<String> = all
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        all.sort();
+        all
+    };
+
+    std::fs::write(&file, "edited").unwrap();
+    let seen = remove(&|bytes| {
+        assert_eq!(bytes, b"edited");
+        assert!(!file.exists(), "still in reach of an editor");
+        false
+    });
+    assert_eq!(seen, Err(write_under::RemoveFail::Changed));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "edited");
+    assert_eq!(names(), ["checks.json"]);
+
+    let Err(write_under::RemoveFail::Aside(kept)) = remove(&|_| {
+        std::fs::write(&file, "newer").unwrap();
+        false
+    }) else {
+        panic!("the edit has no name");
+    };
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "newer");
+    let edit = std::fs::read_to_string(folder.join(&kept));
+    assert_eq!(edit.unwrap(), "edited");
+    assert_eq!(names(), [kept.as_str(), "checks.json"]);
+
+    std::fs::remove_file(folder.join(kept)).unwrap();
+    assert_eq!(remove(&|bytes| bytes == b"newer"), Ok(()));
+    assert!(!folder.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_removal_that_was_cut_short_is_found_and_put_back() {
+    let project = Scratch::new("cut-short");
+    let asides = || write_under::asides_under(&project.0, ".notchling", "checks.json");
+    assert!(asides().is_empty());
+    assert!(!project.0.join(".notchling").exists(), "a look made it");
+
+    let folder = project.0.join(".notchling");
+    let file = folder.join("checks.json");
+    std::fs::create_dir(&folder).unwrap();
+    let half = folder.join(write_under::temp_name("checks.json"));
+    std::fs::write(half, "half writ").unwrap();
+    std::fs::write(folder.join(".checks.json.mine.aside"), "mine").unwrap();
+    let left = write_under::aside_name("checks.json");
+    std::fs::write(folder.join(&left), "whole").unwrap();
+    assert_eq!(asides(), [left.as_str()]);
+
+    let back = || write_under::put_back_under(&project.0, ".notchling", &left, "checks.json");
+    std::fs::write(&file, "another").unwrap();
+    assert_eq!(back(), Err(WriteFail::Exists));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "another");
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(back(), Ok(()));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "whole");
+    assert!(asides().is_empty());
 }

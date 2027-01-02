@@ -1,5 +1,7 @@
+use super::setup_noted::Busy;
 use super::setup_parts::job_title;
 use super::setup_queue::QueuedJob;
+use crate::checks_fold::project_of_worktree;
 use crate::checks_mistakes::short_name;
 use crate::checks_ops::ChecksOps;
 use notchling_engine::consent::{Consent, State as ConsentState, CHECKS_SETUP};
@@ -330,27 +332,36 @@ impl ChecksOps {
         else {
             return Ok(Vec::new());
         };
+        let undone = self.upgrades.undo.undone();
         let cards: Vec<Consent> = consent
             .store()
             .all()?
             .into_iter()
-            .filter(allowed_setup)
-            .filter(|c| project.is_none_or(|p| c.change["project"].as_str() == Some(p)))
+            .filter(|card| allowed_setup(card) && !undone.contains(&card.id))
             .collect();
         if cards.is_empty() {
             return Ok(Vec::new());
         }
-        let waiting = queue.waiting(project)?;
-        let rows = store.read(project)?;
+        let waiting = queue.waiting(None)?;
+        let rows = store.read(None)?;
         let setup = |card: &Consent| {
-            let project = card.change["project"].as_str()?;
+            let of_card = |r: &&Row| r.setup.as_deref() == Some(card.id.as_str());
+            let asked = card.change["project"].as_str()?;
+            let built = rows.iter().filter(of_card).map(|r| &r.project);
+            let queued = waiting.iter().filter(|q| q.consent_id == card.id);
+            let held = built.chain(queued.map(|q| &q.project)).next().cloned();
+            let now = held.or_else(|| project_of_worktree(asked));
+            let now = now.unwrap_or_else(|| asked.to_string());
+            let project = Some(now.as_str()).filter(|now| project.is_none_or(|p| p == *now))?;
             let jobs: Vec<SetupJob> = ticked(card)
                 .into_iter()
                 .map(|id| {
                     let queued = waiting
                         .iter()
-                        .find(|q| q.project == project && q.job == id && q.consent_id == card.id);
-                    let row = rows.iter().find(|r| r.project == project && r.job == id);
+                        .find(|q| q.job == id && q.consent_id == card.id);
+                    let own = rows.iter().filter(of_card).find(|r| r.job == id);
+                    let there = || rows.iter().find(|r| r.project == project && r.job == id);
+                    let row = own.or_else(there);
                     let words = Words {
                         project,
                         home: self.sets.home.as_deref(),
@@ -393,7 +404,8 @@ impl ChecksOps {
         let Some(inbox) = self.gate.inbox.get() else {
             return;
         };
-        if !setup.ended() {
+        let undoes = self.upgrades.undo.busy(&setup.project) == Some(Busy::Undo);
+        if undoes || !setup.ended() {
             return;
         }
         let id = format!("{CHECKS_SETUP_ID_PREFIX}{}", setup.consent_id);

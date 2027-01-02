@@ -257,6 +257,7 @@ fn owns(who: &AgentIdentity, folder: &str) -> bool {
         .and_then(|f| {
             crate::checks_gate::project_of(Path::new(f)).or_else(|| std::fs::canonicalize(f).ok())
         })
+        .map(|found| crate::checks_projects::project_root(&found))
         .is_some_and(|root| same_folder(&root.display().to_string(), folder))
 }
 

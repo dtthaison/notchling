@@ -1,6 +1,7 @@
 use crate::checks_gate::project_of;
 use crate::checks_gate::saved::Turn;
 use crate::checks_ops::ChecksOps;
+use crate::checks_projects::project_root;
 use notchling_work::checks::gate::Outcome;
 use notchling_work::checks::turn_gate::{TurnEnd, TurnGate, TurnVerdict};
 use serde_json::json;
@@ -35,7 +36,7 @@ impl ChecksOps {
         else {
             return TurnVerdict::Pass;
         };
-        let project = root.display().to_string();
+        let project = project_root(&root).display().to_string();
         let Some(mut settings) = self.gate.settings.as_ref().map(|s| s.get(&project)) else {
             return TurnVerdict::Pass;
         };
