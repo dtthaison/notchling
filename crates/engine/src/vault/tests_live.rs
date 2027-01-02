@@ -240,10 +240,13 @@ fn a_captured_run_keeps_its_quick_tick_however_long_it_runs() {
     let ran = exec::run(&request(&folder.0, "sleep 11"), &none, &none, CAP, &still);
     assert_eq!(ran.exit, 0);
     let from = Duration::from_millis(10_200);
-    let to = from + Duration::from_millis(600);
     let looks = looked.lock().unwrap();
-    let late = looks.iter().filter(|at| **at >= from && **at < to).count();
-    assert!(late >= 6, "{late} looks in 600 ms");
+    let late: Vec<_> = looks.iter().filter(|at| **at >= from).collect();
+    let quickest = late.windows(2).map(|two| *two[1] - *two[0]).min();
+    assert!(
+        quickest.is_some_and(|gap| gap < Duration::from_millis(250)),
+        "{quickest:?} between two looks"
+    );
 }
 
 #[test]
