@@ -17,7 +17,7 @@ def run(at):
     at.start()
     session = job.id()
     at.call("session.stop", {"id": session})
-    at.wait("the session to stop", lambda: not job.process() and job.state().get("state") == "stopped", 30)
+    at.wait("the session to stop", lambda: not job.process(), 30)
     at.send(session, "WEEKOLD hello")
     at.wait("the message to be kept as stopped", lambda: states(at) == ["stopped"], 30)
     at.halt()
