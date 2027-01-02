@@ -231,7 +231,10 @@ fn an_open_row_keeps_its_whole_conversation_until_a_poll_brings_it_again() {
     let mut m = model(rows());
     poll(&mut m, brief("short"));
     assert_eq!(m.opened(), None);
-    m.open_whole("a", Some(reply("the whole of it").into()));
+    let open = |m: &mut NotchModel, read| {
+        m.open_whole(agent("a", AgentGroup::Working), read, 0);
+    };
+    open(&mut m, Some(reply("the whole of it").into()));
     assert_eq!(m.opened(), Some("a"));
     poll(&mut m, brief("short"));
     assert_eq!(said(&m).as_deref(), Some("the whole of it"));
@@ -244,7 +247,7 @@ fn an_open_row_keeps_its_whole_conversation_until_a_poll_brings_it_again() {
         Some("short"),
         "a closed row is brief again"
     );
-    m.open_whole("a", None);
+    open(&mut m, None);
     assert_eq!(said(&m).as_deref(), Some("short"), "a file that is gone");
 }
 

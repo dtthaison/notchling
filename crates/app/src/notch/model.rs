@@ -381,11 +381,22 @@ impl NotchModel {
         self.go(NotchState::Detail(id.to_owned()));
     }
 
-    pub fn open_whole(&mut self, id: &str, whole: Option<Arc<Snapshot>>) {
+    pub(super) fn wait_for_read(&mut self) {
+        self.pending = None;
+    }
+
+    pub fn open_whole(&mut self, agent: Agent, whole: Option<Arc<Snapshot>>, now_ms: i64) {
+        let id = agent.id.clone();
         if let Some(whole) = whole {
-            self.snapshots.insert(id.to_owned(), whole);
+            self.snapshots.insert(id.clone(), whole);
         }
-        self.open(id);
+        let left = self.pending.take();
+        self.open(&id);
+        self.detail_agent.get_or_insert(agent);
+        if let Some(left) = left {
+            let due = left.due_ms.min(now_ms + CLOSE_DELAY);
+            self.schedule(NotchState::Collapsed, due, true);
+        }
     }
 
     pub fn opened(&self) -> Option<&str> {

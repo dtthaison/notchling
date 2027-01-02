@@ -72,6 +72,7 @@ impl RowParser {
             } else {
                 cut(&mut line.text);
             }
+            line.text.shrink_to_fit();
         }
         row.brief = true;
         row

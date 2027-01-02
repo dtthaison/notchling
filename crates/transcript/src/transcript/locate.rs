@@ -1,11 +1,17 @@
+mod asked;
+mod folder;
+
 use super::model::Timestamp;
-use super::util::{file_times, modified_secs, now_secs};
-use std::collections::HashMap;
+use super::util::modified_secs;
+use asked::Asked;
+use folder::{search, Way};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
+
+pub use folder::{looked_on_this_thread, Looked};
 
 pub fn project_folder(cwd: &str) -> String {
     cwd.chars()
@@ -50,7 +56,7 @@ pub fn find_transcript_at(
     let known = walked
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .get(&key)
+        .get(&key, now)
         .cloned();
     match known {
         Some(Walked::Found(path)) if Path::new(&path).is_file() => return Some(path),
@@ -72,11 +78,8 @@ pub fn find_transcript_at(
         .find(|p| p.is_file())
         .map(|p| p.to_string_lossy().into_owned());
     let mut cache = walked.lock().unwrap_or_else(|e| e.into_inner());
-    if cache.len() > 2_000 {
-        cache.clear();
-    }
     let entry = found.clone().map_or(Walked::Missed(now), Walked::Found);
-    cache.insert(key, entry);
+    cache.put(key, entry, now);
     found
 }
 
@@ -94,9 +97,9 @@ pub fn folder_walks_on_this_thread() -> u64 {
     WALKS.with(std::cell::Cell::get)
 }
 
-fn walked_cache() -> &'static Mutex<HashMap<String, Walked>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Walked>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+fn walked_cache() -> &'static Mutex<Asked<Walked>> {
+    static CACHE: OnceLock<Mutex<Asked<Walked>>> = OnceLock::new();
+    CACHE.get_or_init(Mutex::default)
 }
 
 pub fn find_in_folders(projects_dir: &str, ids: &[String], cwds: &[&str]) -> Option<String> {
@@ -232,110 +235,18 @@ pub fn job_transcript_on_disk(
     job_transcript(link_scan_path, session_id, worktree_path, modified_secs)
 }
 
-type SuccessorCache = HashMap<String, (SystemTime, Option<String>)>;
-
-fn successor_cache() -> &'static Mutex<SuccessorCache> {
-    static CACHE: OnceLock<Mutex<SuccessorCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
 const HEAD_WINDOW: usize = 16_384;
-const HEAD_PENDING_FOR: f64 = 60.0;
-const MAX_HOPS: usize = 32;
-
-struct Search {
-    found: Option<String>,
-    settled: bool,
-}
-
-enum Head {
-    Clear,
-    Not,
-    Pending,
-}
-
-fn remembered(key: String, dir: &str, search: impl FnOnce() -> Search) -> Option<String> {
-    let Some(dir_modified) = std::fs::metadata(dir).ok().and_then(|m| m.modified().ok()) else {
-        return search().found;
-    };
-    if let Some((stamp, result)) = successor_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&key)
-    {
-        if *stamp == dir_modified {
-            return result.clone();
-        }
-    }
-    let result = search();
-    if result.settled {
-        let mut cache = successor_cache().lock().unwrap_or_else(|e| e.into_inner());
-        if cache.len() > 500 {
-            cache.clear();
-        }
-        cache.insert(key, (dir_modified, result.found.clone()));
-    }
-    result.found
-}
 
 pub fn successor(path: &str, name: &str) -> Option<String> {
-    let dir = Path::new(path).parent()?.to_string_lossy().into_owned();
-    remembered(format!("{path}\n{name}"), &dir, || {
-        search_successor(path, name)
-    })
+    search(path, name, Way::After).found
 }
 
 pub fn successor_pending(path: &str, name: &str) -> bool {
-    !search_successor(path, name).settled
+    !search(path, name, Way::After).settled
 }
 
 pub fn predecessor(path: &str, name: &str) -> Option<String> {
-    let dir = Path::new(path).parent()?.to_string_lossy().into_owned();
-    remembered(format!("before\n{path}\n{name}"), &dir, || {
-        search_predecessor(path, name)
-    })
-}
-
-fn search_predecessor(path: &str, name: &str) -> Search {
-    let none = |settled| Search {
-        found: None,
-        settled,
-    };
-    if name.is_empty() {
-        return none(true);
-    }
-    let Ok(quoted) = serde_json::to_string(name) else {
-        return none(true);
-    };
-    let marker = format!("\"agentName\":{quoted}");
-    match head_state(Path::new(path), &marker) {
-        Head::Clear => {}
-        Head::Not => return none(true),
-        Head::Pending => return none(false),
-    }
-    let Some((_, created)) = file_times(path) else {
-        return none(true);
-    };
-    let Some(Ok(entries)) = Path::new(path).parent().map(std::fs::read_dir) else {
-        return none(true);
-    };
-    let mut candidates: Vec<(Timestamp, String)> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
-        .map(|p| p.to_string_lossy().into_owned())
-        .filter(|p| p != path)
-        .filter_map(|p| file_times(&p).map(|(_, c)| (c, p)))
-        .filter(|(c, _)| *c < created)
-        .collect();
-    candidates.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    Search {
-        found: candidates
-            .into_iter()
-            .map(|c| c.1)
-            .find(|p| head_contains(Path::new(p), &marker)),
-        settled: true,
-    }
+    search(path, name, Way::Before).found
 }
 
 fn head_of(path: &Path) -> Option<(String, bool)> {
@@ -352,91 +263,4 @@ pub fn begins_with_clear(path: &str) -> bool {
             || head.contains(r#""commandRun":{"command":"clear""#)
             || head.contains("SessionStart:clear")
     })
-}
-
-fn head_contains(path: &Path, marker: &str) -> bool {
-    head_of(path).is_some_and(|(head, _)| head.contains(marker))
-}
-
-fn head_state(path: &Path, marker: &str) -> Head {
-    let Some((head, full)) = head_of(path) else {
-        return Head::Not;
-    };
-    if head.contains(marker) && head.contains("SessionStart:clear") {
-        Head::Clear
-    } else if full || !young(path) {
-        Head::Not
-    } else {
-        Head::Pending
-    }
-}
-
-fn young(path: &Path) -> bool {
-    file_times(&path.to_string_lossy())
-        .is_some_and(|(_, created)| now_secs() - created < HEAD_PENDING_FOR)
-}
-
-fn search_successor(path: &str, name: &str) -> Search {
-    let none = Search {
-        found: None,
-        settled: true,
-    };
-    if name.is_empty() {
-        return none;
-    }
-    let Ok(quoted) = serde_json::to_string(name) else {
-        return none;
-    };
-    let marker = format!("\"agentName\":{quoted}");
-    let Some(dir) = Path::new(path).parent().map(Path::to_path_buf) else {
-        return none;
-    };
-
-    let mut current = path.to_string();
-    let mut visited = vec![path.to_string()];
-    let mut found = None;
-    let mut settled = true;
-    let mut ended = false;
-    for _ in 0..MAX_HOPS {
-        let Some(since) = modified_secs(&current).map(|m| m - 10.0) else {
-            ended = true;
-            break;
-        };
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            ended = true;
-            break;
-        };
-        let mut candidates: Vec<(Timestamp, String)> = entries
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
-            .map(|p| p.to_string_lossy().into_owned())
-            .filter(|p| !visited.contains(p))
-            .filter_map(|p| file_times(&p).map(|(_, created)| (created, p)))
-            .filter(|(created, _)| *created > since)
-            .collect();
-        candidates.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        let mut next = None;
-        for (_, candidate) in candidates {
-            match head_state(Path::new(&candidate), &marker) {
-                Head::Clear => {
-                    next = Some(candidate);
-                    break;
-                }
-                Head::Pending => settled = false,
-                Head::Not => {}
-            }
-        }
-        let Some(next) = next else {
-            ended = true;
-            break;
-        };
-        visited.push(next.clone());
-        found = Some(next.clone());
-        current = next;
-    }
-    Search {
-        found: found.filter(|_| ended),
-        settled,
-    }
 }

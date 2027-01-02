@@ -26,7 +26,7 @@ impl Limits {
         joined_bytes: 24_000_000,
         agent_bytes: 32_000_000,
         snapshot_bytes: SNAPSHOT_OUTPUT_BYTES,
-        row_bytes: 8_000_000,
+        row_bytes: 32_000_000,
     };
 
     pub const APP: Limits = Limits {
@@ -38,7 +38,7 @@ impl Limits {
         joined_bytes: 6_000_000,
         agent_bytes: 8_000_000,
         snapshot_bytes: 1_000_000,
-        row_bytes: 8_000_000,
+        row_bytes: 32_000_000,
     };
 }
 

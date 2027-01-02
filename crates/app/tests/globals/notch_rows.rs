@@ -13,6 +13,7 @@ use notchling_app::notch::model::{last_paragraph, one_line, NotchModel};
 use notchling_app::notch::source::{DataRoot, Source};
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::transcript::limits::{self, Limits, Stored};
+use notchling_engine::transcript::locate::looked_on_this_thread;
 use notchling_engine::transcript::snapshot;
 use notchling_engine::transcript::tail::PARSED_BYTES;
 use serde_json::{json, Value};
@@ -32,7 +33,7 @@ const WORKING: usize = 4;
 
 const HELD_MB: f64 = 4.0;
 
-const PEAK_MB: f64 = 16.0;
+const PEAK_MB: f64 = 10.0;
 
 const SEEN_CHARS: usize = 200;
 
@@ -67,6 +68,30 @@ fn prose(seed: usize, bytes: usize) -> String {
     words.repeat(bytes / words.len() + 1)
 }
 
+fn long(n: usize, chars: usize) -> String {
+    const SCRIPTS: [&str; 5] = [
+        "会话读完之后，这一行只留下它要显示的字。",
+        "แถวนี้เก็บเฉพาะคำที่ต้องแสดงเท่านั้น ",
+        "この行は表示する言葉だけを残します。",
+        "แต่ละแถวอ่านบทสนทนาทั้งหมดเมื่อเปิด ",
+        "Hàng này chỉ giữ những chữ mà nó hiện ra. ",
+    ];
+    let words = SCRIPTS[n % SCRIPTS.len()].chars().cycle();
+    words.skip(n).take(chars).collect()
+}
+
+fn last_words(n: usize) -> Vec<Value> {
+    let reply = format!("{}\n\n{}", long(n, 900), long(n, 500 + n));
+    let mut lines = vec![
+        said("user", 30, &long(n, 400)),
+        said("assistant", 30, &reply),
+    ];
+    if !n.is_multiple_of(3) {
+        lines.push(said("user", 31, &long(n, 600)));
+    }
+    lines
+}
+
 fn old_session(dir: &Path, n: usize) -> PathBuf {
     let path = dir.join(format!("written-{n}.jsonl"));
     let lines: String = (0..30)
@@ -76,6 +101,7 @@ fn old_session(dir: &Path, n: usize) -> PathBuf {
                 said("assistant", turn, &prose(n * turn + 1, 430)),
             ]
         })
+        .chain(last_words(n))
         .map(|line| format!("{line}\n"))
         .collect();
     std::fs::write(&path, lines).expect("write");
@@ -85,7 +111,7 @@ fn old_session(dir: &Path, n: usize) -> PathBuf {
 fn row(id: &str, path: &Path, group: AgentGroup) -> Agent {
     Agent {
         id: id.into(),
-        name: String::new(),
+        name: format!("row {id}"),
         project: "bench".into(),
         cwd: "work/bench".into(),
         group,
@@ -219,18 +245,29 @@ fn the_first_polls_over_every_old_row_take_little_at_once() {
     let mut model = NotchModel::default();
     let (_, first) = cost_of(|| poll(&mut source, &mut model, &all));
     told("2,600 rows, the first poll", first);
+    let looked = looked_on_this_thread();
+    assert!(looked.heads >= OLD, "a row with a name is searched for");
+    assert!(looked.heads <= LISTED + OLD, "each file is read once");
+    let held = rows_held();
+    assert_eq!(held.entries, LISTED + OLD);
+    assert!(held.bytes > 8_000_000, "the rows are long ones: {held:?}");
     let parsed = PARSED_BYTES.load(Ordering::Relaxed);
     let (changed, second) = cost_of(|| poll(&mut source, &mut model, &all));
     told("2,600 rows, nothing new", second);
     assert!(!changed, "the same rows draw nothing new");
     let again = PARSED_BYTES.load(Ordering::Relaxed) - parsed;
     assert_eq!(again, 0, "every row is held, so nothing is read twice");
+    let now = looked_on_this_thread();
+    assert_eq!((now.lists, now.heads), (looked.lists, looked.heads));
+    let stats = now.stats - looked.stats;
+    let rows = LISTED + OLD;
+    assert!(stats < 2 * rows, "{stats} stats for {rows} rows");
     assert_eq!(model.agents.len(), LISTED + OLD);
-    for cost in [first, second] {
+    for (cost, new_words) in [(first, held.bytes), (second, 0)] {
+        let beside = cost.peak_mb - new_words as f64 / 1e6;
         assert!(
-            cost.peak_mb < PEAK_MB,
-            "a poll took {:.1} MB for a moment, the limit is {PEAK_MB} MB",
-            cost.peak_mb
+            beside < PEAK_MB,
+            "a poll took {beside:.1} MB for a moment beside its words, the limit is {PEAK_MB} MB"
         );
     }
 }
@@ -255,7 +292,14 @@ fn every_row_says_what_its_whole_conversation_says() {
         assert!(read.lines.len() > 20 && read.last_reply().is_some());
         whole.snapshots.insert(agent.id.clone(), read.into());
     }
+    let mut shortened = 0;
     for agent in &all {
+        let reply = |model: &NotchModel, brief: bool| {
+            let snapshot = model.snapshot(&agent.id).expect("a snapshot");
+            assert_eq!(snapshot.brief, brief, "{}", agent.id);
+            snapshot.last_reply().expect("a reply").len()
+        };
+        shortened += usize::from(reply(&model, true) < reply(&whole, false));
         let words = |model: &NotchModel| {
             let snapshot = model.snapshot(&agent.id).expect("a snapshot");
             (
@@ -269,4 +313,5 @@ fn every_row_says_what_its_whole_conversation_says() {
         };
         assert_eq!(words(&model), words(&whole), "{}", agent.id);
     }
+    assert_eq!(shortened, WRITTEN, "every long reply is cut");
 }

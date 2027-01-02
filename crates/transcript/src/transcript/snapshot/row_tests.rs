@@ -140,3 +140,15 @@ fn a_long_prompt_is_cut_and_gives_its_room_back() {
     assert_eq!(prompt.chars().count(), HEAD_CHARS);
     assert!(brief.parser.messages[0].1.capacity() < 4 * HEAD_CHARS);
 }
+
+#[test]
+fn a_long_reply_takes_no_more_room_than_its_words() {
+    let mut brief = RowParser::default();
+    for n in 0..12 {
+        let text = json!([{"type": "text", "text": reply(n)}]);
+        brief.consume(&line("assistant", text));
+        for line in brief.row().lines {
+            assert_eq!(line.text.capacity(), line.text.len(), "reply {n}");
+        }
+    }
+}
