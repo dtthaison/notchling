@@ -1,15 +1,19 @@
 use crate::contract::{self, Failure};
 use crate::delegate_agent_view::from_session;
+use crate::delegate_claude_cli::ByRule;
 use notchling_engine::bridge::net::crypto::{hex, random_bytes};
 use notchling_engine::delegate::agy_trust::Files;
 use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::outcome::Outcome;
+use notchling_engine::delegate::role_models::NEW_CHOICE;
 use notchling_engine::delegate::watchdog::STALLED;
 use notchling_local_api::wire::ops::{DELEGATE_AGY_ACCOUNT, DELEGATE_AGY_DONE};
 use notchling_local_api::{Client, ClientKind};
 use serde_json::{json, Value};
+use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub(crate) const CALL: Duration = Duration::from_secs(30);
@@ -49,11 +53,14 @@ pub(crate) fn refusal_failure(reply: &Value) -> Option<Failure> {
             .to_string()
     };
     let code = text("code");
-    Some(Failure::new(
+    let mut failure = Failure::new(
         contract::REFUSED,
         if code.is_empty() { "refused" } else { &code },
         text("message"),
-    ))
+    );
+    failure.resets_at = refused.get("resetsAt").and_then(Value::as_f64);
+    failure.waiting_since = refused.get("waitingSince").and_then(Value::as_i64);
+    Some(failure)
 }
 
 pub(crate) fn target_of(reply: &Value) -> Result<Option<AgyTarget>, Failure> {
@@ -94,6 +101,35 @@ pub(crate) fn socket_call(
     }
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct Turn(Arc<Mutex<Option<Arc<File>>>>);
+
+impl Turn {
+    pub(crate) fn take(&self) -> Option<Arc<File>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    pub(crate) fn hold<'a>(
+        &self,
+        mut call: impl FnMut(&str, Value) -> Result<Value, Failure> + 'a,
+        wait: impl Fn() -> Option<Arc<File>> + 'a,
+    ) -> impl FnMut(&str, Value) -> Result<Value, Failure> + 'a {
+        let kept = self.clone();
+        move |op, args| {
+            if op != DELEGATE_AGY_ACCOUNT || args["choice"] != NEW_CHOICE {
+                return call(op, args);
+            }
+            drop(kept.take());
+            let turn = wait();
+            let reply = call(op, args)?;
+            if reply.get("refused").is_none() {
+                *kept.0.lock().unwrap_or_else(|e| e.into_inner()) = turn;
+            }
+            Ok(reply)
+        }
+    }
+}
+
 pub(crate) const LEASE_MARGIN: Duration = Duration::from_secs(300);
 pub(crate) const MAX_TRIES: usize = 3;
 pub(crate) const MIN_RETRY_SECS: u64 = 5;
@@ -105,6 +141,7 @@ pub struct Job {
     pub model: Option<String>,
     pub base: Vec<String>,
     pub timeout: Duration,
+    pub(crate) rule: Option<ByRule>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -129,7 +166,7 @@ impl Seat {
     }
 }
 
-pub(crate) fn job_of(args: &[String], cwd: &Path, real_home: &Path) -> Option<Job> {
+pub(crate) fn job_of(args: &[String], cwd: &Path, real_home: &Path, deps: &Deps) -> Option<Job> {
     if !wants_agy(args) {
         return None;
     }
@@ -140,6 +177,9 @@ pub(crate) fn job_of(args: &[String], cwd: &Path, real_home: &Path) -> Option<Jo
         model: parsed.options.model.clone(),
         base: notchling_engine::delegate::options::to_args(&parsed),
         timeout: parsed.options.timeout,
+        rule: deps
+            .new_choice
+            .then(|| ByRule::of(&parsed, deps.caller_tool)),
     })
 }
 
@@ -148,7 +188,11 @@ pub(crate) fn is_auto(account: &str) -> bool {
     account.is_empty() || account == "auto"
 }
 
-fn ask_args(account: &str, model: Option<&str>, skip: &[String], lease: Duration) -> Value {
+fn ask_args(
+    (account, model, rule): (&str, Option<&str>, Option<&ByRule>),
+    skip: &[String],
+    lease: Duration,
+) -> Value {
     let mut args = json!({
         "account": account,
         "pid": std::process::id(),
@@ -160,18 +204,22 @@ fn ask_args(account: &str, model: Option<&str>, skip: &[String], lease: Duration
     if !skip.is_empty() {
         args["skip"] = json!(skip);
     }
+    if let Some(rule) = rule {
+        rule.tell(&mut args);
+    }
     args
 }
 
 pub(crate) fn seat(
     call: &mut Call<'_>,
-    (account, model): (&str, Option<&str>),
+    (account, job): (&str, &Job),
     skip: &[String],
     lease: Duration,
 ) -> Result<Seat, Failure> {
+    let asked = (account, job.model.as_deref(), job.rule.as_ref());
     let deadline = std::time::Instant::now() + lease.min(CLAIM_BUSY_WAIT);
     let reply = loop {
-        let reply = call(DELEGATE_AGY_ACCOUNT, ask_args(account, model, skip, lease))?;
+        let reply = call(DELEGATE_AGY_ACCOUNT, ask_args(asked, skip, lease))?;
         if reply["refused"]["code"] != "busy" || std::time::Instant::now() >= deadline {
             break reply;
         }
@@ -452,7 +500,7 @@ pub(crate) fn prepare_seat(
     job: &Job,
     places: &Places<'_>,
 ) -> Result<Seat, Failure> {
-    let picked = seat(call, (&job.account, job.model.as_deref()), &[], job.timeout)?;
+    let picked = seat(call, (&job.account, job), &[], job.timeout)?;
     match &picked {
         Seat::Login(target) => {
             if let Err(failure) = point_at(deps, target, places) {
@@ -488,7 +536,7 @@ pub fn begin(
     (args, cwd): (&[String], &Path),
     places: &Places<'_>,
 ) -> Result<Option<AgyTarget>, Failure> {
-    let Some(job) = job_of(args, cwd, places.real_home) else {
+    let Some(job) = job_of(args, cwd, places.real_home, deps) else {
         return Ok(None);
     };
     prepare(call, deps, &job, places)
@@ -603,7 +651,7 @@ pub(crate) fn follow_seat(
         let next = if stop {
             None
         } else {
-            seat(call, ("auto", job.model.as_deref()), &tried, left).ok()
+            seat(call, ("auto", job), &tried, left).ok()
         };
         let Some(next) = next else {
             if !hit {
@@ -682,6 +730,7 @@ pub(crate) fn private_home(
         account: account.to_owned(),
         model: options.model.clone(),
         timeout: options.timeout,
+        rule: None,
     };
     let mut call = socket_call(socket, options.timeout.min(CALL));
     let target = prepare(&mut call, deps, &job, &places)
@@ -817,3 +866,7 @@ pub(crate) fn rerun_deps(
 #[cfg(test)]
 #[path = "agy_cli_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agy_cli_choice_tests.rs"]
+mod choice_tests;

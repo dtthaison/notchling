@@ -143,6 +143,7 @@ pub(super) fn run(
         let deps = watched.as_ref().map_or(outer, |(scoped, _)| scoped);
         options.timeout = deadline.saturating_duration_since(Instant::now());
         let account_id = prepared.account_id();
+        let turn = prepared.choice.turn.take();
         if let Some(id) = &account_id {
             if !prepared.choice.private && !tried.contains(id) {
                 tried.push(id.clone());
@@ -189,6 +190,7 @@ pub(super) fn run(
                     }
                     attempts.push(id.clone());
                 }
+                drop(turn);
                 let moved_from = moving.take();
                 let seat = prepared.choice.seat.take();
                 if let Some(id) = account_id.as_deref().filter(|_| prepared.choice.private) {
@@ -490,12 +492,14 @@ fn other_seat(
         return Retry::Never;
     }
     let tool = options.tool;
+    let turn = private_seat::turn_to_choose(tool, deps, deadline);
     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
-    let model = options.model.as_deref().unwrap_or_default();
-    let rows: Vec<PoolAccount> = pool
-        .accounts(tool, deadline)
-        .into_iter()
+    let model = private_seat::spent_model(options, deps);
+    let all = pool.accounts(tool, deadline);
+    let rows: Vec<PoolAccount> = all
+        .iter()
         .filter(|row| !avoid.contains(&row.id))
+        .cloned()
         .map(|mut row| {
             row.label.clone_from(&row.id);
             row
@@ -514,12 +518,19 @@ fn other_seat(
     });
     let free: Vec<PoolAccount> = rows
         .into_iter()
-        .filter(|row| private_seat::skipped(tool, row, model, room, now).is_none())
+        .filter(|row| private_seat::open(tool, row, (model, room), now, deps))
         .collect();
-    let Some(best) = pool::rank(tool, model, &free, None, room, now).best else {
-        return Retry::Never;
+    let best = match deps.new_choice {
+        true => {
+            let logins = (&all[..], free.clone());
+            private_seat::chosen_again(options, deps, logins, room, (now, deadline))
+        }
+        false => {
+            let ranking = pool::rank(tool, model, &free, None, room, now);
+            ranking.best.map(|best| best.id)
+        }
     };
-    let Some(row) = free.into_iter().find(|row| row.id == best.id) else {
+    let Some(row) = best.and_then(|id| free.into_iter().find(|row| row.id == id)) else {
         return Retry::Never;
     };
     if !clean {
@@ -534,13 +545,13 @@ fn other_seat(
     } else {
         None
     };
-    let seat = if best.active {
+    let seat = if row.active {
         None
     } else {
         let Some(dir) = deps
             .quota
             .as_ref()
-            .and_then(|s| seat_dir(&s.dir, tool, &best.id))
+            .and_then(|s| seat_dir(&s.dir, tool, &row.id))
         else {
             return Retry::Never;
         };
@@ -550,15 +561,16 @@ fn other_seat(
         }
     };
     Retry::Seat(Prepared {
+        choice: private_seat::Choice {
+            private: !row.active,
+            seat,
+            turn,
+            ..Default::default()
+        },
         account: Some(AccountQuota {
             account: row.id,
             hits: row.hits,
         }),
-        choice: private_seat::Choice {
-            private: !best.active,
-            seat,
-            ..Default::default()
-        },
         gate,
     })
 }
@@ -641,3 +653,7 @@ fn report_hit(
 #[cfg(test)]
 #[path = "command_move_tests.rs"]
 mod move_tests;
+
+#[cfg(test)]
+#[path = "command_again_tests.rs"]
+mod again_tests;

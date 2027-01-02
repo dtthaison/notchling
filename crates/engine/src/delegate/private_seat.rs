@@ -12,7 +12,7 @@ use crate::transcript::util::now_secs;
 use crate::words::delegate as words;
 use std::fs::{File, TryLockError};
 use std::path::Path;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const CHOOSING: &str = "choosing";
@@ -23,6 +23,7 @@ pub(super) struct Choice {
     pub no_room: bool,
     pub skipped: Vec<(String, String)>,
     pub seat: Option<File>,
+    pub turn: Option<File>,
     pub out: Option<Out>,
 }
 
@@ -133,22 +134,57 @@ pub(super) fn spent_model<'a>(options: &'a Options, deps: &Deps) -> &'a str {
 pub(super) fn turn_to_choose(tool: Tool, deps: &Deps, deadline: Instant) -> Option<File> {
     let checked = deps.new_choice && deps.pool.is_some();
     let source = deps.quota.as_ref().filter(|_| checked)?;
-    take(tool, &source.dir.join(CHOOSING), deps, deadline)
+    turn_at(&source.dir, tool, &deps.stop, deadline)
 }
 
-pub(super) fn refused_by_the_new_choice(
-    options: &Options,
-    claim: Claim<'_>,
-    deps: &Deps,
-    prepared: &Prepared,
+pub(super) fn turn_at(
+    quota_dir: &Path,
+    tool: Tool,
+    stop: &AtomicBool,
     deadline: Instant,
-) -> Option<String> {
-    let pool = deps.pool.as_ref().filter(|_| deps.new_choice)?;
-    let own = prepared.account_id()?;
-    let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
-    let mut rows = pool.accounts(options.tool, deadline);
-    rows.iter().find(|row| row.id == own)?;
+) -> Option<File> {
+    take(tool, &quota_dir.join(CHOOSING), stop, deadline)
+}
+
+fn claim<'a>(options: &Options, deps: &'a Deps, deadline: Instant) -> Option<Claim<'a>> {
+    let pool = deps.pool.as_ref()?;
+    let others = target::TOOLS.iter().map(|target| target.tool());
+    Some(Claim {
+        catalog_file: deps.catalog_file.as_deref()?,
+        role: deps.asked.role.as_deref(),
+        write: options.write,
+        urgent: deps.asked.urgent,
+        waiting_since: deps.asked.waiting_since,
+        chat: deps.caller_tool,
+        others: others
+            .filter(|tool| *tool != options.tool)
+            .map(|tool| (tool, pool.accounts(tool, deadline)))
+            .filter(|(tool, rows)| !rows.is_empty() || Claim::counts(*tool, deps))
+            .collect(),
+    })
+}
+
+pub(super) fn open(
+    tool: Tool,
+    row: &PoolAccount,
+    (model, room): (&str, bool),
+    now: f64,
+    deps: &Deps,
+) -> bool {
+    match deps.new_choice {
+        true => (room || !row.active) && row.closed(tool, model, now).is_none(),
+        false => skipped(tool, row, model, room, now).is_none(),
+    }
+}
+
+fn has_room(
+    options: &Options,
+    claim: &Claim<'_>,
+    (own, rows): (&str, &[PoolAccount]),
+    now: f64,
+) -> bool {
     let one_at_a_time = !target::of(options.tool).takes_account();
+    let mut rows = rows.to_vec();
     for row in &mut rows {
         if row.id == own {
             row.hits.clear();
@@ -156,22 +192,55 @@ pub(super) fn refused_by_the_new_choice(
             row.off |= one_at_a_time;
         }
     }
-    let others = target::TOOLS.iter().map(|target| target.tool());
-    let claim = Claim {
-        others: others
-            .filter(|tool| *tool != options.tool)
-            .map(|tool| (tool, pool.accounts(tool, deadline)))
-            .filter(|(tool, rows)| !rows.is_empty() || Claim::counts(*tool, deps))
-            .collect(),
-        ..claim
-    };
     let asker = Asker {
         caller: None,
         model: options.model.as_deref().unwrap_or_default(),
         caps: Caps::OWN,
     };
-    let ranking = claim.rank_on(Some(&own), options.tool, &rows, asker, now);
-    if ranking.best.is_some() {
+    let ranking = claim.rank_on(Some(own), options.tool, &rows, asker, now);
+    ranking.best.is_some()
+}
+
+pub(super) fn chosen_again(
+    options: &Options,
+    deps: &Deps,
+    (rows, mut open): (&[PoolAccount], Vec<PoolAccount>),
+    room: bool,
+    (now, deadline): (f64, Instant),
+) -> Option<String> {
+    let claim = claim(options, deps, deadline)?;
+    let counted_on = deps.recorder.as_ref().and_then(|r| r.kept().account);
+    let mut rows = rows.to_vec();
+    for row in &mut rows {
+        if counted_on.as_ref() == Some(&row.id) {
+            row.jobs = row.jobs.saturating_sub(1);
+        }
+    }
+    let model = spent_model(options, deps);
+    while let Some(first) = open.first() {
+        let best = pool::rank(options.tool, model, &open, None, room, now).best;
+        let next = best.map_or_else(|| first.id.clone(), |best| best.id);
+        if has_room(options, &claim, (&next, &rows), now) {
+            return Some(next);
+        }
+        open.retain(|row| row.id != next);
+    }
+    None
+}
+
+pub(super) fn refused_by_the_new_choice(
+    options: &Options,
+    deps: &Deps,
+    prepared: &Prepared,
+    deadline: Instant,
+) -> Option<String> {
+    let pool = deps.pool.as_ref().filter(|_| deps.new_choice)?;
+    let own = prepared.account_id()?;
+    let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
+    let rows = pool.accounts(options.tool, deadline);
+    rows.iter().find(|row| row.id == own)?;
+    let claim = claim(options, deps, deadline)?;
+    if has_room(options, &claim, (&own, &rows), now) {
         return None;
     }
     let none = words::pool_none_has_room();
@@ -209,8 +278,8 @@ pub(super) fn skipped(
     }
 }
 
-fn take(tool: Tool, dir: &Path, deps: &Deps, deadline: Instant) -> Option<File> {
-    while Instant::now() < deadline && !deps.stop.load(Ordering::SeqCst) {
+fn take(tool: Tool, dir: &Path, stop: &AtomicBool, deadline: Instant) -> Option<File> {
+    while Instant::now() < deadline && !stop.load(Ordering::SeqCst) {
         match try_gate(dir, tool, true) {
             Ok(file) => return Some(file),
             Err(TryLockError::WouldBlock) => std::thread::park_timeout(
@@ -254,7 +323,7 @@ pub(super) fn run_private(
     else {
         return failure();
     };
-    let Some(seat) = seat.or_else(|| take(options.tool, &dir, deps, deadline)) else {
+    let Some(seat) = seat.or_else(|| take(options.tool, &dir, &deps.stop, deadline)) else {
         return failure();
     };
     if options.tool == Tool::Agy {

@@ -12,6 +12,7 @@ use crate::switches::SwitchFlag;
 use notchling_engine::cost::CostService;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::pool::HeldLogins;
+use notchling_engine::delegate::role_models::NEW_CHOICE;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_engine::limits::claude::Announce;
 use notchling_engine::limits::mode::{LimitConfig, LimitMode, CLAUDE, PROVIDERS};
@@ -261,10 +262,22 @@ impl LimitsOps {
         let rows = self
             .delegate_quota
             .seat_rows(Tool::Agy, &self.accounts, &self.config, now);
+        let quota = &self.delegate_quota;
+        let file = quota
+            .catalog_file()
+            .filter(|_| args.get("choice").and_then(Value::as_str) == Some(NEW_CHOICE));
+        let rule = file.as_deref().map(|file| {
+            let own = quota.codex_scope();
+            let codex = quota.pool(Tool::Codex, &self.accounts, &self.config, own, now);
+            let claude = self.delegate_claude.pool(now);
+            let others = vec![(Tool::Codex, codex), (Tool::Claude, claude)];
+            crate::delegate_claude_ops::claim_of(args, file, others)
+        });
+        let asked = (args, rule.as_ref());
         if agent {
-            return crate::delegate_agy_ops::account_for_agent(store.as_deref(), &rows, args, now);
+            return crate::delegate_agy_ops::account_for_agent(store.as_deref(), &rows, asked, now);
         }
-        crate::delegate_agy_ops::account(store.as_deref(), &rows, args, now)
+        crate::delegate_agy_ops::account_by(store.as_deref(), &rows, asked, now)
     }
 
     pub fn with_inbox(mut self, inbox: Arc<InboxOps>) -> LimitsOps {

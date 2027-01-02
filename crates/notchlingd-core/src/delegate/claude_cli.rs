@@ -245,6 +245,21 @@ impl ByRule {
             chat,
         }
     }
+
+    pub(crate) fn tell(&self, args: &mut Value) {
+        args["choice"] = json!(NEW_CHOICE);
+        args["write"] = json!(self.write);
+        args["urgent"] = json!(self.urgent);
+        if let Some(role) = &self.role {
+            args["role"] = json!(role);
+        }
+        if let Some(since) = self.waiting_since {
+            args["waiting_since"] = json!(since);
+        }
+        if let Some(chat) = self.chat {
+            args["chat"] = json!(chat.raw());
+        }
+    }
 }
 
 impl Asked {
@@ -273,18 +288,7 @@ fn claim_args(account: Option<&str>, asked: &Asked, timeout: Duration) -> Value 
         args["bot"] = json!(true);
     }
     if let Some(rule) = &asked.choice {
-        args["choice"] = json!(NEW_CHOICE);
-        args["write"] = json!(rule.write);
-        args["urgent"] = json!(rule.urgent);
-        if let Some(role) = &rule.role {
-            args["role"] = json!(role);
-        }
-        if let Some(since) = rule.waiting_since {
-            args["waiting_since"] = json!(since);
-        }
-        if let Some(chat) = rule.chat {
-            args["chat"] = json!(chat.raw());
-        }
+        rule.tell(&mut args);
     }
     args
 }

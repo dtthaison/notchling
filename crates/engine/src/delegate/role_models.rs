@@ -30,7 +30,7 @@ pub use marks::{effort_lines, efforts_json, json_fields, suffix};
 #[path = "role_models_room.rs"]
 pub mod room;
 pub(super) use chosen::chat_tool;
-pub use chosen::{new_choice_is_on, why_chosen, Ask, Claim, NEW_CHOICE, SWITCH};
+pub use chosen::{new_choice_is_on, why_chosen, Ask, Asked, Claim, NEW_CHOICE, SWITCH};
 
 pub fn catalog_name(tool: Tool) -> &'static str {
     match tool {
@@ -638,7 +638,7 @@ pub fn find_elsewhere(role: &str, roles: &Roles, deps: &Deps, away_from: Tool) -
     if deps.new_choice {
         let ask = Ask {
             another_maker: true,
-            ..Ask::default()
+            ..Ask::told(&deps.asked)
         };
         return chosen::find(role, roles, deps, (&[away_from], false), &ask);
     }
@@ -653,7 +653,10 @@ pub(super) fn find_with(
     listed_for: Option<&[String]>,
 ) -> Found {
     if deps.new_choice {
-        let ask = Ask::by(listed_for.unwrap_or_default());
+        let ask = Ask {
+            authors: listed_for.unwrap_or_default().to_vec(),
+            ..Ask::told(&deps.asked)
+        };
         return chosen::find(role, roles, deps, (away, listed_for.is_some()), &ask);
     }
     find_in_order(role, roles, deps, away, listed_for)

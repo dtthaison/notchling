@@ -280,8 +280,14 @@ pub fn run(args: &[String]) -> i32 {
         agy_dir: &folders.antigravity,
         cargo_home: cargo_home.as_deref(),
     };
-    let mut agy_call = agy_delegate::socket_call(&layout.socket, agy_delegate::CALL);
-    let agy_job = agy_delegate::job_of(args, &cwd, &folders.home);
+    let agy_job = agy_delegate::job_of(args, &cwd, &folders.home, &deps);
+    let agy_turn = agy_delegate::Turn::default();
+    let agy_until = started_at + agy_job.as_ref().map_or(Duration::ZERO, |job| job.timeout);
+    let (quota_dir, stopped) = (folders.quota_dir.clone(), stop.clone());
+    let mut agy_call = agy_turn.hold(
+        agy_delegate::socket_call(&layout.socket, agy_delegate::CALL),
+        move || command::turn_at(quota_dir.as_deref()?, Tool::Agy, &stopped, agy_until),
+    );
     let agy_seat = match &agy_job {
         Some(job) => match agy_delegate::prepare_seat(&mut agy_call, &mut deps, job, &places) {
             Ok(seat) => Some(seat),
@@ -293,6 +299,7 @@ pub fn run(args: &[String]) -> i32 {
         Arc::new(std::sync::Mutex::new(None));
     if agy_seat.is_some() {
         deps.outcome_seen = Some(agy_seen(&agy_last));
+        deps.turn = agy_turn.take();
     }
     if let Some(agy_delegate::Seat::Login(target)) = &agy_seat {
         let _ = writeln!(
@@ -333,7 +340,9 @@ pub fn run(args: &[String]) -> i32 {
         let last_seen = move || last.lock().unwrap_or_else(|e| e.into_inner()).take();
         let left = || job.timeout.saturating_sub(started_at.elapsed());
         let mut rerun = |seat: &agy_delegate::Seat, remaining: Duration, stall: bool| {
-            let deps = agy_rerun_deps((&layout, &folders), stop.clone(), &agy_last, seat, &places)?;
+            let places_of = (&layout, &folders);
+            let mut deps = agy_rerun_deps(places_of, stop.clone(), &agy_last, seat, &places)?;
+            deps.turn = agy_turn.take();
             out.clear();
             err.clear();
             let mut retry = claude_delegate::retry_args(&job.base, remaining);

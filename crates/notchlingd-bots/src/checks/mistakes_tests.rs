@@ -214,6 +214,10 @@ impl crate::checks_mistakes_build::Picker for FakePool {
         .map(|(t, m, e)| (t.to_string(), m.to_string(), e.to_string()))
         .collect()
     }
+
+    fn first_ask(&self, _role: &str) -> Vec<String> {
+        ["--waiting-since", "1800000000"].map(String::from).to_vec()
+    }
 }
 
 fn builders(r: &Rig, code: i32) -> (Arc<FakeDelegate>, Arc<FakeWorktrees>) {
@@ -265,6 +269,11 @@ fn write_it_on_the_card_starts_a_builder_in_a_new_worktree() {
             "--folder",
             &added[0].2.display().to_string()
         ]
+    );
+    assert!(
+        seen[0].ends_with(&crate::checks_mistakes_build::Picker::first_ask(
+            &FakePool, "code"
+        ))
     );
     let at = seen[0].iter().position(|a| a == "--prompt-file").unwrap();
     let brief = &seen[0][at + 1];

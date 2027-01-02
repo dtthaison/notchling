@@ -1,5 +1,8 @@
+use crate::bots_first_asks::{clock, FirstAsks};
 use crate::bots_review_real::MakeDeps;
 use crate::cluster_dispatch_delegate::DelegateRunner;
+use notchling_engine::delegate::deps::Deps;
+use notchling_engine::delegate::role_models;
 use notchling_locale as t;
 use notchling_work::checks::files::{kept_path, Files, Listing, Tally, MAX_READ};
 use notchling_work::checks::ledger::{branch_for, BuildState, Builder, Ledger, Row};
@@ -8,6 +11,7 @@ use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
@@ -29,6 +33,9 @@ pub trait Picker: Send + Sync {
     fn with_room(&self, role: &str) -> Result<Vec<Pick>, String> {
         Ok(self.picks(role))
     }
+    fn first_ask(&self, _role: &str) -> Vec<String> {
+        Vec::new()
+    }
     fn turned_off(&self) -> bool {
         false
     }
@@ -40,6 +47,11 @@ pub trait Picker: Send + Sync {
 pub struct PoolPicker {
     make: MakeDeps,
     pooled: MakeDeps,
+    asks: FirstAsks,
+}
+
+fn with_room_key(role: &str) -> String {
+    format!("{role} with room")
 }
 
 impl PoolPicker {
@@ -55,7 +67,11 @@ impl PoolPicker {
     }
 
     pub fn with_deps(make: MakeDeps, pooled: MakeDeps) -> PoolPicker {
-        PoolPicker { make, pooled }
+        PoolPicker {
+            make,
+            pooled,
+            asks: FirstAsks::default(),
+        }
     }
 }
 
@@ -63,14 +79,28 @@ impl Picker for PoolPicker {
     fn picks(&self, role: &str) -> Vec<Pick> {
         let deps = (self.make)(Arc::new(std::sync::atomic::AtomicBool::new(false)));
         let roles = notchling_engine::catalog::roles::Roles::load(deps.catalog_file.as_deref());
-        notchling_engine::delegate::role_models::find(role, &roles, &deps).picks
+        let ask = |deps: &Deps| role_models::find(role, &roles, deps).picks;
+        self.asks.asking(role, &deps, ask, Vec::is_empty)
     }
 
     fn with_room(&self, role: &str) -> Result<Vec<Pick>, String> {
         let deps = (self.pooled)(Arc::new(std::sync::atomic::AtomicBool::new(false)));
         let roles = notchling_engine::catalog::roles::Roles::load(deps.catalog_file.as_deref());
-        notchling_engine::delegate::role_models::room::with_room(role, &roles, &deps)
+        let ask = |deps: &Deps| role_models::room::with_room(role, &roles, deps);
+        self.asks
+            .asking(&with_room_key(role), &deps, ask, |found| {
+                found.as_ref().map_or(true, Vec::is_empty)
+            })
             .map_err(|why| t::settings::checks_upgrades_no_room(&why.join("; ")))
+    }
+
+    fn first_ask(&self, role: &str) -> Vec<String> {
+        let now = clock(&(self.make)(Arc::new(AtomicBool::new(false))));
+        let with_room = self.asks.flag(&with_room_key(role), now);
+        match with_room.is_empty() {
+            true => self.asks.flag(role, now),
+            false => with_room,
+        }
     }
 
     fn turned_off(&self) -> bool {
@@ -711,6 +741,11 @@ impl Launcher {
             .map_err(|why| with_off(pool.as_ref(), tool, why))
     }
 
+    pub fn first_ask(&self) -> Vec<String> {
+        let picker = self.picker.get();
+        picker.map_or_else(Vec::new, |picker| picker.first_ask(ROLE))
+    }
+
     pub fn turned_off(&self) -> bool {
         self.picker.get().is_some_and(|picker| picker.turned_off())
     }
@@ -814,7 +849,8 @@ impl Launcher {
             .add(&root, branch, folder, BASE)
             .map_err(|e| worktree(e.into()))?;
         let base = worktrees.head(folder);
-        let args = delegate_args(pick, folder, brief, &row.fingerprint);
+        let mut args = delegate_args(pick, folder, brief, &row.fingerprint);
+        args.extend(self.first_ask());
         let (project, fingerprint) = (row.project.clone(), row.fingerprint.clone());
         let (folder, mine) = (folder.to_path_buf(), branch.to_string());
         let handle = std::thread::spawn(move || {

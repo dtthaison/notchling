@@ -11,7 +11,6 @@ use notchling_engine::cost_profile::model::{KEY_PICKS, KEY_PRESET, KEY_TOOLS};
 use notchling_engine::delegate::claude_account;
 use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::options::Tool;
-use notchling_engine::delegate::role_models;
 use notchling_engine::delegate::role_picks;
 use notchling_engine::delegate::switches;
 use notchling_engine::delegate::target::claims_account;
@@ -41,7 +40,7 @@ pub fn picks(order: &[&str], deps: &Deps, may: fn(&str) -> bool) -> Vec<Pick> {
     usable(
         order
             .iter()
-            .flat_map(|role| role_models::find(role, &roles, deps).picks),
+            .flat_map(|role| role_picks::of_tools(role, &roles, deps, may)),
         may,
     )
 }
@@ -65,6 +64,9 @@ pub fn every_tool(order: &[&str], deps: &Deps, may: fn(&str) -> bool) -> Vec<Pic
     let deps = &asking_once(deps);
     let roles = Roles::load(deps.catalog_file.as_deref());
     let mut found = picks(order, deps, may);
+    if deps.new_choice && found.is_empty() {
+        return found;
+    }
     for tool in switches::TOOLS {
         if !may(tool.raw()) || found.iter().any(|pick| pick.0 == tool.raw()) {
             continue;

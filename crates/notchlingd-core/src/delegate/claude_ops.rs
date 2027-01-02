@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 pub const SETTINGS_FILE: &str = "settings.json";
-const CATALOG_FILE: &str = "catalog.json";
+pub(crate) const CATALOG_FILE: &str = "catalog.json";
 
 pub(crate) struct ClaudeDelegate {
     data_dir: Option<PathBuf>,
@@ -634,18 +634,7 @@ impl ClaudeDelegate {
         let claim = catalog_file
             .as_deref()
             .filter(|_| by_rule)
-            .map(|file| Claim {
-                catalog_file: file,
-                role: args.get("role").and_then(Value::as_str),
-                write: says("write"),
-                urgent: says("urgent"),
-                waiting_since: args.get("waiting_since").and_then(Value::as_f64),
-                chat: args
-                    .get("chat")
-                    .and_then(Value::as_str)
-                    .and_then(Tool::from_name),
-                others: others(),
-            });
+            .map(|file| claim_of(args, file, others()));
         let wanted = Wanted {
             config_dir: args.get("config_dir").and_then(Value::as_str),
             model: args
@@ -771,6 +760,24 @@ pub(crate) struct Done {
     pub at: f64,
     pub notice: Option<String>,
     pub account: String,
+}
+
+pub(crate) fn claim_of<'a>(
+    args: &'a Value,
+    catalog_file: &'a Path,
+    others: Vec<(Tool, Vec<PoolAccount>)>,
+) -> Claim<'a> {
+    let says = |key: &str| args.get(key).and_then(Value::as_bool) == Some(true);
+    let text = |key: &str| args.get(key).and_then(Value::as_str);
+    Claim {
+        catalog_file,
+        role: text("role"),
+        write: says("write"),
+        urgent: says("urgent"),
+        waiting_since: args.get("waiting_since").and_then(Value::as_f64),
+        chat: text("chat").and_then(Tool::from_name),
+        others,
+    }
 }
 
 fn job_of(args: &Value, op: &str) -> Result<String, ApiError> {

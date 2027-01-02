@@ -877,6 +877,7 @@ impl ChecksOps {
             })?;
         let mut args = delegate_args_for(&pick, &folder, &saved, judge::reason_for(job));
         args.push("--json".to_string());
+        args.extend(launcher.first_ask());
         let clock = self.clock.clone();
         let weak_ops = self.me.clone();
         let mut ended = judge::Ended {

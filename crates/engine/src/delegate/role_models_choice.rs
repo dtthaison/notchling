@@ -39,7 +39,22 @@ pub struct Ask {
     pub explain: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Asked {
+    pub role: Option<String>,
+    pub urgent: bool,
+    pub waiting_since: Option<f64>,
+}
+
 impl Ask {
+    pub(super) fn told(asked: &Asked) -> Ask {
+        Ask {
+            urgent: asked.urgent,
+            waiting_since: asked.waiting_since,
+            ..Ask::default()
+        }
+    }
+
     pub fn by(authors: &[String]) -> Ask {
         Ask {
             authors: authors.to_vec(),

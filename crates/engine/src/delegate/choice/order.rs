@@ -330,14 +330,30 @@ fn at_the_default(seats: &[Seat], looked: &[Looked]) -> Vec<Seat> {
 pub fn choose(job: &Job, seats: &[Seat], now: f64) -> Choice {
     let job = &job.at(now);
     let choice = weigh(job, seats, now);
-    let fits = matches!(choice.decision, Decision::Take { .. });
-    if fits || choice.looked.iter().all(|one| one.seen != Seen::TooBig) {
+    let no_other = |choice: &Choice| {
+        matches!(
+            choice.decision,
+            Decision::Take {
+                why: Why::NoOtherMaker,
+                ..
+            }
+        )
+    };
+    let fits = |choice: &Choice| matches!(choice.decision, Decision::Take { .. });
+    let own_maker = no_other(&choice);
+    let settled = fits(&choice) && !own_maker;
+    if settled || choice.looked.iter().all(|one| one.seen != Seen::TooBig) {
         return choice;
     }
     let again = weigh(job, &at_the_default(seats, &choice.looked), now);
-    match again.decision {
-        Decision::Take { .. } => again,
-        _ => choice,
+    let better = match own_maker {
+        true => !no_other(&again),
+        false => fits(&again),
+    };
+    if better {
+        again
+    } else {
+        choice
     }
 }
 

@@ -1,4 +1,5 @@
 use crate::acting_ops::now_ms;
+use crate::bots_first_asks::FirstAsks;
 use crate::bots_ports::LimitsGate;
 use crate::bots_recipe::CancelToken;
 pub use crate::bots_review_ports::Pick;
@@ -47,6 +48,7 @@ pub struct RealReviewer {
     hits: Option<HitRecorder>,
     limits: Option<Arc<dyn LimitsGate>>,
     picks: Kept,
+    asks: FirstAsks,
     picked_under: Mutex<Option<String>>,
     others: Mutex<HashMap<String, (Instant, Vec<Pick>)>>,
     note: Mutex<Option<String>>,
@@ -84,6 +86,7 @@ impl RealReviewer {
             hits: None,
             limits: None,
             picks: Kept::default(),
+            asks: FirstAsks::default(),
             picked_under: Mutex::new(None),
             others: Mutex::default(),
             note: Mutex::new(None),
@@ -226,11 +229,10 @@ impl RealReviewer {
     fn picks_in_order(&self, stop: &Arc<AtomicBool>) -> Vec<Pick> {
         tool_free::drop_on_new_settings(&self.picks, &self.picked_under, &self.settings_file());
         self.picks.get(PICK_TTL, || {
-            tool_free::every_tool(
-                &REVIEWER_ROLES,
-                &(self.make)(stop.clone()),
-                may_answer_outside_text,
-            )
+            let deps = (self.make)(stop.clone());
+            let ask =
+                |deps: &Deps| tool_free::every_tool(&REVIEWER_ROLES, deps, may_answer_outside_text);
+            self.asks.asking(ROLE, &deps, ask, Vec::is_empty)
         })
     }
 
@@ -446,7 +448,8 @@ impl Delegate for RealReviewer {
         }
         let deps = (self.make)(Arc::new(AtomicBool::new(false)));
         let roles = Roles::load(deps.catalog_file.as_deref());
-        role_models::find(role, &roles, &deps).picks
+        let ask = |deps: &Deps| role_models::find(role, &roles, deps).picks;
+        self.asks.asking(role, &deps, ask, Vec::is_empty)
     }
 
     fn allowed(&self, pick: &Pick) -> Result<(), String> {

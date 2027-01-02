@@ -1,3 +1,4 @@
+use crate::bots_first_asks::FirstAsks;
 use crate::bots_ports::LimitsGate;
 use crate::bots_recipe::CancelToken;
 use crate::bots_review_ports::ReviewError;
@@ -7,6 +8,7 @@ use crate::bots_verify::{ReproError, ReproRequest};
 use crate::bots_verify_repro::{ReproRun, ReproTrees, ReproWriter, TestRun};
 use crate::delegate_claude_seat::ClaudeCall;
 use notchling_engine::delegate::command::{self, Context};
+use notchling_engine::delegate::deps::Deps;
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::target::keeps_tools_off;
 use notchling_engine::machines::runner::{Call, Runner};
@@ -625,6 +627,7 @@ pub struct DelegateWriter {
     claude: Option<ClaudeCall>,
     limits: Option<Arc<dyn LimitsGate>>,
     picks: Kept,
+    asks: FirstAsks,
     picked_under: Mutex<Option<String>>,
 }
 
@@ -648,6 +651,7 @@ impl DelegateWriter {
             claude,
             limits: None,
             picks: Kept::default(),
+            asks: FirstAsks::default(),
             picked_under: Mutex::default(),
         }
     }
@@ -665,7 +669,8 @@ impl DelegateWriter {
         tool_free::drop_on_new_settings(&self.picks, &self.picked_under, &self.settings_file());
         self.picks.get(PICK_TTL, || {
             let deps = writer_deps((self.make)(Arc::new(AtomicBool::new(false))));
-            tool_free::every_tool(&WRITER_ROLES, &deps, keeps_tools_off)
+            let ask = |deps: &Deps| tool_free::every_tool(&WRITER_ROLES, deps, keeps_tools_off);
+            self.asks.asking(WRITER_ROLES[0], &deps, ask, Vec::is_empty)
         })
     }
 }

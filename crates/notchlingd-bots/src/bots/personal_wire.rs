@@ -4,11 +4,13 @@ use std::sync::Arc;
 use notchling_engine::catalog::Tool as CatalogTool;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::target::claims_account;
+use notchling_engine::transcript::util::now_secs;
 use notchling_events::Emit;
 use notchling_work::bots::personal::brain::{Choice, Hold};
 use notchling_work::bots::personal::turns::Spawner;
 use serde_json::Value;
 
+use crate::bots_first_asks::FirstAsks;
 use crate::bots_personal_brain::{
     choices_of, hold_of, key_of, process_run, DelegateBrain, Procs, Run, TurnEdge, TurnSink,
     POOL_TIMEOUT_SECS, TURN_TIMEOUT_SECS,
@@ -46,14 +48,44 @@ pub fn pool_args(role: &str) -> Vec<String> {
     ]
 }
 
+fn turn_key(tool: &str, model: &str) -> String {
+    format!("{tool} {model}")
+}
+
 pub fn pool_from(
     run: &Run,
     role: &str,
+    (asks, now): (&FirstAsks, f64),
     window: &dyn Fn(&str, &str) -> Option<u64>,
 ) -> Result<Vec<Choice>, String> {
-    let out = run(&pool_args(role), &|_| {})?;
+    let first = asks.of(role, now);
+    let args = [pool_args(role), asks.flag(role, now)].concat();
+    let out = run(&args, &|_| {})?;
     let picks: Value = serde_json::from_str(out.trim()).unwrap_or(Value::Null);
-    Ok(choices_of(&picks, window))
+    let choices = choices_of(&picks, window);
+    if !choices.is_empty() {
+        asks.opens(role, now);
+        for (since, choice) in first
+            .iter()
+            .flat_map(|at| choices.iter().map(move |c| (at, c)))
+        {
+            let turn = turn_key(&choice.tool, &choice.model);
+            asks.waits(&turn, *since, now);
+            asks.opens(&turn, now);
+        }
+    } else if let Some(since) = picks["waitingSince"].as_f64() {
+        asks.waits(role, since, now);
+    }
+    Ok(choices)
+}
+
+pub fn telling_first_ask(run: Run, asks: Arc<FirstAsks>, clock: fn() -> f64) -> Run {
+    Arc::new(move |args: &[String], started: &(dyn Fn(u32) + Sync)| {
+        let model = args.iter().skip_while(|arg| *arg != "--model").nth(1);
+        let turn = args.get(1).zip(model);
+        let first = turn.map(|(tool, model)| asks.flag(&turn_key(tool, model), clock()));
+        run(&[args, &first.unwrap_or_default()].concat(), started)
+    })
 }
 
 pub const BRAIN_ENV: &str = "NOTCHLING_BOT_BRAIN";
@@ -109,9 +141,11 @@ pub fn bind_brain(
     }));
     let procs = Procs::default();
     let prompts = layout.data_dir.join("bots").join("prompts");
+    let asks = Arc::new(FirstAsks::default());
+    let telling = |run: Run| telling_first_ask(run, asks.clone(), now_secs);
     let brain: Arc<dyn Spawner> = Arc::new(
         DelegateBrain::new(
-            process_run(exe.clone(), TURN_TIMEOUT_SECS + 60),
+            telling(process_run(exe.clone(), TURN_TIMEOUT_SECS + 60)),
             procs.clone(),
             prompts,
         )
@@ -124,12 +158,13 @@ pub fn bind_brain(
     personal.bind_killer(Arc::new(move |home: &std::path::Path| {
         kill.kill(&key_of(home))
     }));
-    let judge_run = process_run(
+    let judge_run = telling(process_run(
         exe.clone(),
         crate::bots_personal_judge::JUDGE_TIMEOUT_SECS + 60,
-    );
+    ));
     let run = process_run(exe, POOL_TIMEOUT_SECS);
-    bind_judge(personal, layout, judge_run, run.clone(), catalog.clone());
+    let asked = (run.clone(), asks.clone());
+    bind_judge(personal, layout, judge_run, asked, catalog.clone());
     personal.bind_holds(hold_sink(
         limits.clone(),
         Arc::new(crate::cluster_invite::now_ms),
@@ -139,7 +174,7 @@ pub fn bind_brain(
         let window = |tool: &str, model: &str| {
             catalog_tool(tool).and_then(|t| catalog.context_window(t, model))
         };
-        let choices = pool_from(&run, role, &window)?;
+        let choices = pool_from(&run, role, (&asks, now_secs()), &window)?;
         Ok((choices, holds_wired.holds(now_ms as f64 / 1000.0)))
     }));
     Some(procs)
@@ -149,14 +184,15 @@ fn bind_judge(
     personal: &Arc<PersonalOps>,
     layout: &Layout,
     judge_run: Run,
-    pool_run: Run,
+    (pool_run, asks): (Run, Arc<FirstAsks>),
     catalog: Arc<crate::catalog_ops::CatalogService>,
 ) {
     let pool: crate::bots_personal_judge::Pool = Arc::new(move || {
         let window = |tool: &str, model: &str| {
             catalog_tool(tool).and_then(|t| catalog.context_window(t, model))
         };
-        pool_from(&pool_run, crate::bots_personal_judge::JUDGE_ROLE, &window).unwrap_or_default()
+        let role = crate::bots_personal_judge::JUDGE_ROLE;
+        pool_from(&pool_run, role, (&asks, now_secs()), &window).unwrap_or_default()
     });
     personal.bind_judge(crate::bots_personal_judge::delegate_judge(
         judge_run,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::bots_first_asks::FirstAsks;
 use crate::bots_personal_brain::Run;
 use crate::bots_personal_wire::pool_from;
 use crate::delegate_claude_ops::SETTINGS_FILE;
@@ -150,7 +151,8 @@ fn an_assistant_whose_first_account_is_full_gets_the_one_that_resets_first() {
     let suggested = json!({"tool": "claude", "model": "opus", "account": "b"});
     let picks = json!({ "picks": [suggested] }).to_string();
     let run: Run = Arc::new(move |_, _| Ok(picks.clone()));
-    let choices = pool_from(&run, "judge", &|_, _| None).expect("the choices");
+    let asks = (&FirstAsks::default(), NOW);
+    let choices = pool_from(&run, "judge", asks, &|_, _| None).expect("the choices");
     let accounts: Vec<&str> = choices.iter().map(|c| c.account.as_str()).collect();
     assert_eq!(accounts, ["auto"]);
     let claim = json!({"account": accounts[0], "model": "opus", "bot": true});

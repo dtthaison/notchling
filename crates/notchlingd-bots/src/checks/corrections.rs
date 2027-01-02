@@ -175,7 +175,9 @@ impl Classifier for DelegateClassifier {
             let _ = std::fs::remove_file(&file);
             return Err(PROMPT_NOT_WRITTEN.to_string());
         }
-        let (code, out, _) = self.runner.run(&delegate_args(&pick, &self.folder, &file));
+        let mut args = delegate_args(&pick, &self.folder, &file);
+        args.extend(self.picker.first_ask(ROLE));
+        let (code, out, _) = self.runner.run(&args);
         let _ = std::fs::remove_file(&file);
         let answer = Answer::parse(&out).ok_or_else(|| NO_ANSWER.to_string())?;
         if code != 0 || !answer.ok {

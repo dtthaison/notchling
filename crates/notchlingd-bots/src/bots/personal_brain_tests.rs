@@ -81,6 +81,7 @@ use notchling_work::bots::personal::taint::{RunMarks, GUARD_UNSAVED, GUARD_UNSET
 use notchling_work::bots::personal::turns::{BrainEvent, Spawner, TurnRequest};
 use serde_json::json;
 
+use crate::bots_first_asks::FirstAsks;
 use crate::bots_personal_brain::{
     args_of, choices_of, events_of, key_of, process_run, write_private, DelegateBrain, Procs, Run,
     TurnEdge, ACTIVE_ACCOUNT, BUSY, PROMPT_FILE,
@@ -456,7 +457,8 @@ fn the_pool_comes_from_delegate_models_and_leaves_the_claude_account_to_the_clai
         .to_string())
     });
     let window = |tool: &str, _model: &str| (tool == "claude").then_some(200_000);
-    let pool = pool_from(&run, "judge", &window).expect("pool");
+    let asks = FirstAsks::default();
+    let pool = pool_from(&run, "judge", (&asks, 0.0), &window).expect("pool");
     let keys: Vec<String> = pool.iter().map(Choice::key).collect();
     assert_eq!(keys, vec!["claude:auto", "agy:active"]);
     assert_eq!(pool[0].window, Some(200_000));
@@ -466,7 +468,9 @@ fn the_pool_comes_from_delegate_models_and_leaves_the_claude_account_to_the_clai
     assert_eq!(tool_of("agy").map(|t| t.raw()), Some("agy"));
     let failing: Run = Arc::new(|_: &[String], _: &(dyn Fn(u32) + Sync)| Err("gone".into()));
     assert_eq!(
-        pool_from(&failing, "judge", &window).err().as_deref(),
+        pool_from(&failing, "judge", (&asks, 0.0), &window)
+            .err()
+            .as_deref(),
         Some("gone")
     );
 }

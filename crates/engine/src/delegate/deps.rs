@@ -125,6 +125,8 @@ pub struct Deps {
     pub seat_shell: PathBuf,
     pub new_choice: bool,
     pub caller_tool: Option<super::options::Tool>,
+    pub asked: super::role_models::Asked,
+    pub turn: Option<Arc<std::fs::File>>,
 }
 
 impl Deps {

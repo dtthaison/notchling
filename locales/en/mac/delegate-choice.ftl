@@ -111,6 +111,9 @@ delegate-choice-claim-waiting-since = When you ask again for this job, add --wai
 # Refusal when a bot names a Claude account that has no room for its job. { $account } is the account's email.
 delegate-choice-bot-no-room = { $account } has no room for a bot now: it hit a limit, what is left is kept for your own chat, reviews and images, a running job has to end first, or its use isn't known.
 
+# Refusal when a job names an account that has no room for it. { $account } is the account's email.
+delegate-choice-login-no-room = { $account } has no room for this job now.
+
 # Said with that refusal to the bot.
 delegate-choice-bot-no-room-ask = Run the job again later.
 

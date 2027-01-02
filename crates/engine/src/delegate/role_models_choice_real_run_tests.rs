@@ -90,9 +90,9 @@ fn calls_of(copy: &Copied, since: f64, catalog: &Catalog) -> Result<Calls, &'sta
     let ledger = Ledger::open(&file, Vec::new(), Arc::new(catalog.clone()));
     let ledger = ledger.map_err(|_| BROKEN)?;
     let all = ledger.calls_since(since);
-    let last = all.iter().map(|call| call.ts).fold(f64::MIN, f64::max);
+    let read = all.iter().map(|call| call.ts).chain(ledger.scanned());
     Ok(Calls {
-        read_until: Some(ledger.scanned().map_or(last, |at| at.max(last))),
+        read_until: read.reduce(f64::max),
         all,
     })
 }

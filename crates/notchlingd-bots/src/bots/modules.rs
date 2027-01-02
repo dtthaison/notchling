@@ -65,6 +65,8 @@ pub(crate) mod bots_dispatch_tests;
 pub mod bots_eval;
 #[path = "fence.rs"]
 pub mod bots_fence;
+#[path = "first_asks.rs"]
+pub mod bots_first_asks;
 #[cfg(test)]
 #[path = "gate_tests.rs"]
 pub(crate) mod bots_gate_tests;

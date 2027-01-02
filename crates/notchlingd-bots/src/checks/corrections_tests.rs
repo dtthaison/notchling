@@ -416,6 +416,10 @@ impl Picker for ReadPool {
             "low".to_string(),
         )]
     }
+
+    fn first_ask(&self, _role: &str) -> Vec<String> {
+        ["--waiting-since", "1800000000"].map(String::from).to_vec()
+    }
 }
 
 fn two() -> Vec<Candidate> {
@@ -460,6 +464,7 @@ fn the_classifier_runs_the_read_role_without_write_and_parses_the_reply() {
     assert_eq!(args[0], "agy");
     assert!(args.contains(&"--json".to_string()));
     assert!(!args.contains(&"--write".to_string()));
+    assert!(args.ends_with(&ReadPool.first_ask("read")));
     let folder = tmp.path("data").join(FOLDER).display().to_string();
     let at = args.iter().position(|a| a == "--folder").unwrap();
     assert_eq!(args[at + 1], folder);

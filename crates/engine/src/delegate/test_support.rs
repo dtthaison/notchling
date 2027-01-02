@@ -115,6 +115,8 @@ pub fn rig(agy: AcpFake) -> Rig {
         tools_off: false,
         new_choice: false,
         caller_tool: None,
+        asked: super::role_models::Asked::default(),
+        turn: None,
     };
     Rig {
         deps,
