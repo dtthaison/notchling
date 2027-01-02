@@ -148,7 +148,7 @@ fn a_linter_limit_as_an_error_with_no_file_over_it_is_there() {
     let big = "let x = 1;\n".repeat(600);
     let ci = runs("npx eslint .");
     let state = |config: (&str, &str), source: &str, ci: &str| {
-        found(SIZE, &[config, ("src/a.ts", source), (CI, ci)])
+        found(SIZE, &[config, ("src/a.js", source), (CI, ci)])
     };
     let eslint = |rule: &str| format!("export default [{{ rules: {{\n {rule}\n }} }}];\n");
     for rule in [

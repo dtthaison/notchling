@@ -1,4 +1,4 @@
-use super::ci_walk::{Ci, MAX_WALK};
+use super::ci_walk::{Ci, What, MAX_WALK};
 use super::limits_review_tests::{lesson, ESLINT};
 use super::limits_tests::{runs, workflow, CI, LIMITED, SIZE, TIME};
 use crate::checks::detect::repo_scope;
@@ -82,6 +82,34 @@ fn long_target() -> Project {
     vec![(CI.to_string(), ci), ("Makefile".to_string(), target)]
 }
 
+fn many_files_of(text: impl Fn(usize) -> String) -> Project {
+    let file = |n: usize| (format!(".github/workflows/{n}.yml"), runs(&text(n)));
+    (0..25).map(file).collect()
+}
+
+fn deep_folders() -> Project {
+    many_files_of(|n| format!("|{}", format!("\n          cd aaaaa{n}").repeat(2500)))
+}
+
+fn many_targets() -> Project {
+    let mut project = many_files_of(|n| format!("make N={n}{}", " a".repeat(30_000)));
+    let target = format!("a:\n{}", "\tmypy app\n".repeat(5500));
+    project.push(("Makefile".to_string(), target));
+    project
+}
+
+fn many_runs() -> Project {
+    let long = format!("npx eslint src{}", " src/b".repeat(4000));
+    let mut project = many_files_of(|n| format!("{long} {n}; {}", "npx eslint a|".repeat(2500)));
+    project.extend((0..3000).map(|n| (format!("src/{n}.ts"), "x\n".to_string())));
+    project
+}
+
+fn many_hooks() -> Project {
+    let hook = |n: usize| (format!(".husky/{n}"), "mypy app\n".repeat(7000));
+    (0..20).map(hook).collect()
+}
+
 fn shapes() -> Vec<Project> {
     let each =
         |count: usize, line: &dyn Fn(usize) -> String| -> String { (0..count).map(line).collect() };
@@ -156,9 +184,38 @@ fn a_long_target_is_not_followed_for_ever() {
 }
 
 #[test]
+fn a_folder_stays_short_however_often_it_is_changed() {
+    let project = deep_folders();
+    let files = files(&project);
+    let paths: Vec<String> = files.iter().map(|(path, _)| path.to_string()).collect();
+    let files = MemFiles::new(&files);
+    let scope = repo_scope(&paths, &paths);
+    let folders = Ci::of(&scope, &files).said.iter();
+    let folders = folders.filter_map(|said| match &said.what {
+        What::Command(step) => Some(step.folder.as_deref().unwrap_or_default().len()),
+        _ => None,
+    });
+    let (most, count) = (folders.clone().max().unwrap(), folders.count());
+    assert!(
+        most <= 1024 && count > 10_000,
+        "{most} bytes, {count} steps"
+    );
+}
+
+#[test]
+fn hooks_are_read_within_the_same_budget() {
+    let (state, file) = lesson(SIZE, &files(&many_hooks()));
+    assert_eq!(state, State::Unknown);
+    assert!(file.as_ref().unwrap().starts_with(".husky/"), "{file:?}");
+    let one = &many_hooks()[..1].to_vec();
+    assert_eq!(lesson(SIZE, &files(one)), (State::Offered, None));
+}
+
+#[test]
 fn no_crafted_project_takes_long() {
     let mut all = shapes();
     all.extend([own_name(), templates(), orbs(), many_files(), long_target()]);
+    all.extend([deep_folders(), many_targets(), many_runs(), many_hooks()]);
     let count = all.len();
     let (done, end) = channel();
     spawn(move || {

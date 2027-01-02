@@ -1,7 +1,8 @@
-use super::ci_runs::{after_runner, installs, parts, program};
-use super::detect::{commands, matches};
+use super::ci_runs::{after_runner, installs, program, words};
+use super::detect::{clip, commands, matches};
 use super::files::{Files, MAX_READ};
 use super::linters::Linter;
+use super::model::Evidence;
 use super::packages::{base, parent};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,33 +10,71 @@ use std::collections::{BTreeMap, BTreeSet};
 const PACKAGE: &[&str] = &["package.json"];
 const MAKE: &[&str] = &["GNUmakefile", "makefile", "Makefile"];
 const JUST: &[&str] = &["justfile", "Justfile", ".justfile"];
+const CUTS: [char; 3] = [';', '|', '&'];
 const KEYWORDS: &[&str] = &["if", "then", "else", "elif", "do", "while", "!", "{"];
+const ASKS: &[&str] = &["if", "elif", "while", "!"];
+const OR_STOP: &str = "; then exit 1";
 const NPM_RUNS: &[&str] = &["run", "run-script", "test", "t", "start"];
 const NPM_QUIET: &[&str] = &["-s", "--silent", "--if-present"];
 const NO_SCRIPT: &[&str] = &["exec", "dlx", "x"];
+const AROUND: &[&str] = &["", "pre", "post"];
 const TASKS: &str = "next|ng|turbo|nx|lerna|tox|nox|hatch|pdm|mise|task|rake|gradle|gradlew|bazel|moon|wireit|run-s|run-p|npm-run-all|concurrently|sh|bash|zsh|source";
 const READERS: &str = "python|python3|node|deno|ruby|perl|php|tsx|ts-node";
 const SCRIPTS: &str = "*.py|*.js|*.mjs|*.cjs|*.ts|*.mts|*.rb|*.pl|*.php";
 const CONTAINERS: &str = "docker|docker-compose|podman";
+const LISTED: [&str; 2] = ["$(git", "ls-files"];
+const JUST_ARGS: &str = "{{args}}";
+const EXTENSIONS: &str = "--ext";
+const RECURSIVE: &str = "--recursive";
+pub(super) const HOOKED: &str = "$files-of-the-hook";
+const MARKS: [char; 3] = ['@', '-', '+'];
 const LAUNCHERS: &str = "npx|pnpx|bunx|npm|pnpm|yarn|bun|node|uv|uvx|pipx|poetry|pipenv|pdm|hatch|mise|mint|python|python3|bundle|xcrun|timeout|gtimeout|sh|bash";
 const GLUE: &[&str] = &["exec", "dlx", "x", "run", "tool"];
 const OTHER_LINTERS: &[&str] = &["golangci-lint", "ansible-lint", "cfn-lint"];
 const LINT: &str = "lint";
 const MAX_TARGETS: usize = 20;
 const MAX_FOLLOWED: usize = 1 << 20;
+const MAX_FOLDER: usize = 1024;
+pub(super) const MAX_NAMED: usize = 50;
 
 pub(super) type Folder = Option<String>;
 
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Step {
-    pub folder: Folder,
-    pub line: String,
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Shell {
+    pub soft: bool,
+    pub stops: bool,
+    pub pipes: bool,
+    pub last: bool,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Step {
+    pub file: String,
+    pub folder: Folder,
+    pub line: String,
+    pub shell: Shell,
+}
+
+struct Part<'s, 'p> {
+    folder: &'p Folder,
+    words: &'p [&'s str],
+    rest: &'s str,
+    asked: bool,
+    either: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Run {
+    pub named: bool,
+    pub paths: Vec<String>,
+    pub only: Option<String>,
+    pub ends: Option<String>,
+    pub deep: bool,
+}
+
 pub(super) enum Use {
-    Runs { named: bool },
-    Unsure,
+    Runs(Vec<(Run, Evidence)>),
+    Unsure(String),
     No,
 }
 
@@ -51,7 +90,7 @@ pub(super) fn joined(folder: &str, way: &str) -> Folder {
             _ => all.push(dir),
         }
     }
-    Some(all.join("/"))
+    Some(all.join("/")).filter(|folder| folder.len() <= MAX_FOLDER)
 }
 
 pub(super) fn under(path: &str, folder: &str) -> bool {
@@ -67,32 +106,94 @@ fn moved(folder: Folder, words: &[&str]) -> Folder {
     }
 }
 
-fn walk<'s>(from: Folder, line: &'s str, seen: &mut dyn FnMut(&Folder, &[&'s str])) -> Folder {
+fn walk<'s>(from: Folder, line: &'s str, seen: &mut dyn FnMut(&Part<'s, '_>)) -> Folder {
     let shell_inside = line.contains('(') && line.contains("cd ");
+    let either = line.contains("||");
     let mut folder = from.filter(|_| !shell_inside);
-    for words in parts(line) {
+    let mut rest = line;
+    for piece in line.split(CUTS) {
+        rest = &rest[piece.len()..];
+        let words = words(piece);
         let lead = words.iter().take_while(|word| KEYWORDS.contains(word));
-        let words = &words[lead.count()..];
-        seen(&folder, words);
+        let (lead, words) = words.split_at(lead.count());
+        seen(&Part {
+            folder: &folder,
+            words,
+            rest,
+            asked: lead.iter().any(|word| ASKS.contains(word)),
+            either,
+        });
         folder = moved(folder, words);
+        rest = rest.get(1..).unwrap_or_default();
     }
     folder
 }
 
 pub(super) fn ends_in(from: Folder, line: &str) -> Folder {
-    walk(from, line, &mut |_, _| {})
+    walk(from, line, &mut |_| {})
+}
+
+impl Shell {
+    pub const ALONE: Shell = Shell {
+        soft: false,
+        stops: false,
+        pipes: false,
+        last: true,
+    };
+
+    pub fn after(mut self, line: &str) -> Shell {
+        let words = words(line.split(CUTS).next().unwrap_or_default());
+        let Some((&"set", flags)) = words.split_first() else {
+            return self;
+        };
+        let short = |sign: char| {
+            let mut flags = flags.iter();
+            flags.any(|flag| flag.starts_with(sign) && flag.contains('e'))
+        };
+        let (off, stops) = (flags.contains(&"+o"), flags.contains(&"errexit"));
+        let pipes = flags.contains(&"pipefail");
+        self.stops = (self.stops || stops || short('-')) && !short('+') && !(off && stops);
+        self.pipes = (self.pipes || pipes) && !(off && pipes);
+        self
+    }
 }
 
 impl Step {
-    pub fn at_root(line: String) -> Step {
+    pub fn at_root(file: &str, line: String) -> Step {
         Step {
+            file: file.to_string(),
             folder: Some(String::new()),
             line,
+            shell: Shell::ALONE,
         }
     }
 
-    fn walk<'s>(&'s self, seen: &mut dyn FnMut(&Folder, &[&'s str])) {
+    pub fn evidence(&self) -> Evidence {
+        Evidence {
+            file: self.file.clone(),
+            line: None,
+            text: Some(clip(&self.line)),
+        }
+    }
+
+    fn walk<'s>(&'s self, seen: &mut dyn FnMut(&Part<'s, '_>)) {
         walk(self.folder.clone(), &self.line, seen);
+    }
+
+    fn may_pass(&self, part: &Part) -> bool {
+        let shell = self.shell;
+        let to_file = part.words.last().is_some_and(|word| word.ends_with('>'));
+        let rest = part.rest.get(if to_file { 2 } else { 0 }..);
+        let rest = rest.unwrap_or_default().trim_start();
+        let ends = shell.last && !rest.contains(';');
+        let goes_on = match rest.chars().next() {
+            None => !shell.stops && !shell.last,
+            Some(';') => !shell.stops,
+            Some('|') => !shell.pipes || !(ends || shell.stops && !rest.contains('&')),
+            _ => !ends || !rest.starts_with("&&"),
+        };
+        let asked = part.asked && !rest.starts_with(OR_STOP);
+        shell.soft || part.either || asked || goes_on
     }
 }
 
@@ -107,7 +208,7 @@ enum Call<'w> {
     Lost,
 }
 
-fn lint_script(word: &str) -> bool {
+pub(super) fn lint_script(word: &str) -> bool {
     let name = base(word).split('@').next().unwrap_or_default();
     let mut parts = name.split(|c: char| !c.is_ascii_alphanumeric());
     !OTHER_LINTERS.contains(&name) && parts.any(|part| part == LINT)
@@ -145,7 +246,16 @@ fn script<'w>(tool: &str, words: &[&'w str]) -> Call<'w> {
         sure,
     };
     let is_flag = |word: &&str| word.starts_with('-');
+    let behind = |after: &[&str]| {
+        let after = [after, more].concat();
+        let flags = after.iter().take_while(|word| is_flag(word)).count();
+        match hides(&after[flags..]) {
+            true => Call::Lost,
+            false => Call::Nothing,
+        }
+    };
     match (tool, &own[..]) {
+        (_, [first, after @ ..]) if NO_SCRIPT.contains(first) => behind(after),
         ("npm", ["run" | "run-script", name]) if !is_flag(name) => named(name, &[], true),
         ("npm", ["t"]) => named("test", &[], true),
         ("npm", [name @ ("test" | "start")]) => named(name, &[], true),
@@ -156,7 +266,6 @@ fn script<'w>(tool: &str, words: &[&'w str]) -> Call<'w> {
         (_, ["run", ..]) => Call::Lost,
         ("yarn", ["ci", args @ ..]) => named("ci", args, true),
         (_, own) if installs(own) || own.iter().all(is_flag) => Call::Nothing,
-        (_, [first, ..]) if NO_SCRIPT.contains(first) => Call::Nothing,
         (_, [first, ..]) if is_flag(first) || first.starts_with("workspace") => Call::Lost,
         (_, [name, args @ ..]) => named(name, args, false),
         _ => Call::Nothing,
@@ -169,6 +278,8 @@ fn targets<'w>(files: &'static [&'static str], words: &[&'w str]) -> Call<'w> {
             "-C",
             "-f",
             "-d",
+            "-i",
+            "--ignore-errors",
             "--directory",
             "--file",
             "--makefile",
@@ -223,8 +334,9 @@ fn target_book(text: &str) -> Book {
     for (_, line) in commands(text) {
         let line = line.get(1..).unwrap_or_default();
         if line.starts_with(char::is_whitespace) {
-            let recipe = line.trim().trim_start_matches(['@', '-', '+']);
-            for name in open.iter().filter(|_| !recipe.is_empty()) {
+            let recipe = line.trim();
+            let empty = recipe.trim_start_matches(MARKS).is_empty();
+            for name in open.iter().filter(|_| !empty) {
                 let lines = book.entry(name.clone()).or_default();
                 lines.push(recipe.to_string());
             }
@@ -265,7 +377,10 @@ impl<'a> Books<'a> {
         }
     }
 
-    fn lines(&mut self, files: &[&str], folder: &str, name: &str) -> Option<Vec<String>> {
+    fn lines(&mut self, files: &[&str], folder: &str, name: &str) -> Option<(String, Vec<String>)> {
+        if self.left == 0 {
+            return None;
+        }
         let mut paths = files.iter().filter_map(|file| joined(folder, file));
         let path = paths.find(|path| self.own.contains(path.as_str()))?;
         let read = || {
@@ -279,11 +394,11 @@ impl<'a> Books<'a> {
         let lines = book.as_ref()?.get(name)?;
         let cost: usize = lines.iter().map(String::len).sum();
         self.left = self.left.saturating_sub(cost + 1);
-        (self.left > 0).then(|| lines.clone())
+        (self.left > 0).then(|| (path, lines.clone()))
     }
 
-    fn reach(&mut self, folder: &Folder, words: &[&str]) -> (Vec<Step>, bool) {
-        let (files, names, more, sure) = match call(words) {
+    fn reach(&mut self, step: &Step, part: &Part) -> (Vec<Step>, bool) {
+        let (files, names, more, sure) = match call(part.words) {
             Call::Nothing => return (Vec::new(), false),
             Call::Lost => return (Vec::new(), true),
             Call::Named {
@@ -294,30 +409,46 @@ impl<'a> Books<'a> {
             } => (files, names, more, sure),
         };
         let (mut steps, mut lost) = (Vec::new(), false);
-        for name in names {
-            let at = folder.as_deref();
-            let lines = at.and_then(|at| self.lines(files, at, name));
-            lost |= lines.is_none() && (sure || hides(words) || self.left == 0);
-            steps.extend(lines.into_iter().flatten().map(|line| Step {
-                folder: folder.clone(),
-                line: format!("{line} {more}"),
+        let may_pass = step.may_pass(part);
+        let around: &[&str] = if files == PACKAGE { AROUND } else { &[""] };
+        for (name, when) in names
+            .iter()
+            .flat_map(|name| around.iter().map(move |when| (name, when)))
+        {
+            let at = part.folder.as_deref();
+            let found = at.and_then(|at| self.lines(files, at, &format!("{when}{name}")));
+            lost |= found.is_none() && when.is_empty() && (sure || hides(part.words));
+            let (file, lines) = found.unwrap_or_default();
+            steps.extend(lines.into_iter().map(|line| {
+                let recipe = line.trim_start_matches(MARKS);
+                let marks = &line[..line.len() - recipe.len()];
+                let soft = may_pass || !when.is_empty() || marks.contains('-');
+                Step {
+                    file: file.clone(),
+                    folder: part.folder.clone(),
+                    line: format!("{recipe} {more}"),
+                    shell: Shell {
+                        soft,
+                        ..Shell::ALONE.after(recipe)
+                    },
+                }
             }));
         }
-        (steps, lost)
+        (steps, lost || self.left == 0)
     }
 
     pub fn follow(&mut self, steps: &mut Vec<Step>) -> bool {
         let (mut lost, mut deeper) = (false, Vec::new());
         for step in steps.iter() {
-            step.walk(&mut |folder, words| {
-                let (more, hidden) = self.reach(folder, words);
+            step.walk(&mut |part| {
+                let (more, hidden) = self.reach(step, part);
                 lost |= hidden;
                 deeper.extend(more);
             });
         }
         for step in &deeper {
-            step.walk(&mut |folder, words| {
-                let (more, hidden) = self.reach(folder, words);
+            step.walk(&mut |part| {
+                let (more, hidden) = self.reach(step, part);
                 lost |= hidden || !more.is_empty();
             });
         }
@@ -334,9 +465,6 @@ fn launched(head: &[&str]) -> bool {
     let Some((first, rest)) = program(head) else {
         return true;
     };
-    if matches(CONTAINERS, base(first)) {
-        return rest.iter().any(|word| ["run", "exec"].contains(word));
-    }
     let glue = |word: &&str| {
         word.starts_with(|c: char| c == '-' || c.is_ascii_digit())
             || GLUE.contains(word)
@@ -346,64 +474,100 @@ fn launched(head: &[&str]) -> bool {
     matches(LAUNCHERS, base(first)) && !script && rest.iter().all(glue)
 }
 
-fn arguments(args: &[&str], linter: &Linter, folder: &Folder, config: &str) -> Option<bool> {
-    let strange = |arg: &&str, flag: &str| {
-        let known = linter.flags.split('|').any(|known| known == flag);
-        let odd = arg.starts_with('-') && !known;
-        odd || arg.contains("${{") || linter.not_runs.contains(arg)
-    };
-    let mut named = false;
-    for (at, arg) in args.iter().enumerate() {
-        let (flag, value) = arg.split_once('=').unwrap_or((arg, ""));
+fn arguments(args: &[&str], linter: &Linter, folder: &str, config: &str) -> Option<Run> {
+    let mut run = Run::default();
+    let mut args = args.iter().copied().filter(|arg| *arg != JUST_ARGS);
+    while let Some(arg) = args.next() {
+        let (flag, value) = match arg.split_once('=') {
+            Some((flag, value)) => (flag, Some(value)),
+            None => (arg, None),
+        };
         let short = flag.get(..2).filter(|_| !flag.starts_with("--"));
-        let short = short.unwrap_or(flag);
-        if linter.takes_config.contains(&flag) {
-            let next = args.get(at + 1).copied().unwrap_or_default();
-            let way = if value.is_empty() { next } else { value };
-            let path = folder.as_ref().and_then(|folder| joined(folder, way));
-            path.filter(|path| path == config)?;
-            named = true;
-        } else if strange(arg, short) {
+        let (flag, value) = match short.filter(|short| short.len() < flag.len()) {
+            Some(short) => (short, Some(&flag[2..])),
+            None => (flag, value),
+        };
+        let among = |all: &str| all.split('|').any(|one| one == flag);
+        if arg.contains("${{") {
             return None;
+        } else if arg.contains('>') {
+            args.by_ref().take(usize::from(arg.ends_with('>'))).count();
+        } else if arg.starts_with('-') && among(linter.takes) {
+            let value = value.or_else(|| args.next())?;
+            if linter.takes_config.contains(&flag) {
+                joined(folder, value).filter(|path| path == config)?;
+                run.named = true;
+            } else if flag == EXTENSIONS {
+                (!value.contains('*')).then_some(())?;
+                let ends = value.split(',').map(|end| end.trim_start_matches('.'));
+                let ends = run
+                    .ends
+                    .into_iter()
+                    .chain(ends.map(|end| format!("*.{end}")));
+                run.ends = Some(ends.collect::<Vec<_>>().join("|"));
+            } else if flag == RECURSIVE {
+                run.deep = matches!(value, "y" | "yes" | "true");
+            }
+        } else if arg.starts_with('-') {
+            among(linter.flags).then_some(())?;
+        } else if arg == HOOKED {
+            run.paths.push(folder.to_string());
+            run.only = Some(linter.hooked.to_string());
+        } else if arg == LISTED[0] && args.next() == Some(LISTED[1]) {
+            let globs: Vec<&str> = args.by_ref().collect();
+            let plain = |glob: &&str| glob.starts_with("*.") && !glob.contains('/');
+            globs.iter().all(plain).then_some(())?;
+            run.paths.push(folder.to_string());
+            run.only = Some(if globs.is_empty() {
+                "*".into()
+            } else {
+                globs.join("|")
+            });
+        } else if linter.verb != Some(arg) {
+            (!linter.not_runs.contains(&arg)).then_some(())?;
+            run.paths.push(joined(folder, arg)?);
         }
     }
-    Some(named)
+    if run.paths.is_empty() {
+        linter.bare.filter(|bare| matches(bare, config))?;
+        run.paths.push(folder.to_string());
+    }
+    run.paths.truncate(MAX_NAMED);
+    Some(run)
 }
 
-fn spelled(words: &[&str], linter: &Linter, folder: &Folder, config: &str) -> Use {
-    let Some(at) = words.iter().position(|word| is_linter(word, linter.name)) else {
-        return Use::No;
-    };
+fn spelled(part: &Part, linter: &Linter, config: &str) -> Option<Option<Run>> {
+    let words = part.words;
+    let at = words.iter().position(|word| is_linter(word, linter.name))?;
     if installs(&after_runner(words)) || installs(words) {
-        return Use::No;
+        return None;
     }
     let (head, args) = (&words[..at], &words[at + 1..]);
     let set = linter.name.to_ascii_uppercase();
     let changed = words.iter().any(|word| word.starts_with(&set));
-    let named = arguments(args, linter, folder, config);
-    let home = parent(config);
-    let found = home.is_empty() || folder.as_ref().is_some_and(|folder| under(folder, home));
-    match named.filter(|named| launched(head) && !changed && (*named || found)) {
-        Some(named) => Use::Runs { named },
-        None => Use::Unsure,
-    }
+    let folder = part.folder.as_deref();
+    let folder = folder.filter(|_| launched(head) && !changed);
+    let run = folder.and_then(|folder| {
+        let run = arguments(args, linter, folder, config)?;
+        (run.named || under(folder, parent(config))).then_some(run)
+    });
+    Some(run)
 }
 
 pub(super) fn lints(steps: &[Step], linter: &Linter, config: &str) -> Use {
-    let mut found = Use::No;
+    let (mut runs, mut unsure) = (Vec::new(), None);
     for step in steps {
-        let may_pass = step.line.contains("||");
-        step.walk(&mut |folder, words| {
-            let now = match spelled(words, linter, folder, config) {
-                Use::Runs { .. } if may_pass => Use::Unsure,
-                now => now,
-            };
-            found = match (found, now) {
-                (sure @ Use::Runs { named: true }, _) | (sure, Use::No) => sure,
-                (sure @ Use::Runs { .. }, Use::Unsure) => sure,
-                (_, now) => now,
-            };
+        step.walk(&mut |part| match spelled(part, linter, config) {
+            None => {}
+            Some(Some(run)) if runs.len() < MAX_NAMED && !step.may_pass(part) => {
+                runs.push((run, step.evidence()));
+            }
+            Some(_) => unsure = unsure.take().or_else(|| Some(step.file.clone())),
         });
     }
-    found
+    match unsure {
+        _ if !runs.is_empty() => Use::Runs(runs),
+        Some(file) => Use::Unsure(file),
+        None => Use::No,
+    }
 }

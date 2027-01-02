@@ -6,7 +6,7 @@ use crate::checks::upgrades::{fits, job, unsure};
 
 pub(super) const ESLINT: (&str, &str) = (
     "eslint.config.js",
-    "export default [{ rules: {\n \"max-lines\": [\"error\", 1000]\n } }];\n",
+    "import tseslint from 'typescript-eslint';\nexport default [...tseslint.configs.recommended, { rules: {\n \"max-lines\": [\"error\", 1000]\n } }];\n",
 );
 pub(super) const PYLINT: (&str, &str) = (".pylintrc", "[FORMAT]\nmax-module-lines = 1000\n");
 
@@ -82,7 +82,6 @@ fn only_the_linter_of_the_config_or_a_lint_script_counts() {
         "uvx pylint src",
         "uvx pylint@3.3 src",
         "pipx run pylint==3.3.1 src",
-        "docker run --rm -v .:/src registry.example/pylint:3 src",
     ] {
         assert_eq!(state(PYLINT, command), ItemState::Present, "{command}");
     }
@@ -110,7 +109,7 @@ fn only_the_linter_of_the_config_or_a_lint_script_counts() {
 }
 
 #[test]
-fn swiftlint_counts_through_mint_and_docker() {
+fn swiftlint_counts_through_mint_and_not_in_a_container() {
     let config = (
         ".swiftlint.yml",
         "file_length:\n  warning: 400\n  error: 500\n",
@@ -119,12 +118,13 @@ fn swiftlint_counts_through_mint_and_docker() {
         let source = ("Sources/A.swift", "let x = 1\n");
         found(SIZE, &[config, source, (CI, &runs(command))])
     };
-    for command in [
-        "mint run swiftlint --strict",
-        "docker run --rm -v .:/work ghcr.io/realm/swiftlint:0.57.0",
-    ] {
-        assert_eq!(state(command), ItemState::Present, "{command}");
-    }
+    assert_eq!(state("mint run swiftlint --strict"), ItemState::Present);
+    let container = "docker run --rm -v .:/work ghcr.io/realm/swiftlint:0.57.0";
+    assert_eq!(
+        state(container),
+        ItemState::Partial,
+        "what it mounts is not known"
+    );
     assert_eq!(state("mint install swiftlint"), ItemState::Partial);
 }
 

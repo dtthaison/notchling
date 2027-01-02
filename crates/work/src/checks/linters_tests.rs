@@ -5,31 +5,32 @@ use crate::checks::files::{Files, Listing, MemFiles, MAX_COUNTED, MAX_READ};
 use crate::checks::lessons::{of_card, State};
 use crate::checks::{scan, NoSpawn};
 
-type Told = (State, Option<String>);
-type File<'a> = (&'a str, &'a str);
+pub(super) type Told = (State, Option<String>);
+pub(super) type File<'a> = (&'a str, &'a str);
 
-const ON: Told = (State::On, None);
-const OFFERED: Told = (State::Offered, None);
-const TS: File = ("src/a.ts", "x\n");
-const SWIFT: File = (
+pub(super) const ON: Told = (State::On, None);
+pub(super) const OFFERED: Told = (State::Offered, None);
+pub(super) const TS: File = ("src/a.ts", "x\n");
+const JS: File = ("src/a.js", "x\n");
+pub(super) const SWIFT: File = (
     ".swiftlint.yml",
     "file_length:\n  warning: 400\n  error: 1000\n",
 );
 const SETUPS: [(File, &str, &str); 3] = [
     (ESLINT, "src/a.ts", "npx eslint ."),
     (SWIFT, "Sources/A.swift", "swiftlint --strict"),
-    (PYLINT, "app/a.py", "pylint app"),
+    (PYLINT, "app/a.py", "pylint app lib"),
 ];
 
-fn told(file: &str) -> Told {
+pub(super) fn told(file: &str) -> Told {
     (State::Unknown, Some(file.to_string()))
 }
 
-fn rows(count: usize) -> String {
+pub(super) fn rows(count: usize) -> String {
     "x\n".repeat(count)
 }
 
-fn size(files: &[File], command: &str) -> Told {
+pub(super) fn size(files: &[File], command: &str) -> Told {
     lesson(SIZE, &[files, &[(CI, &runs(command))]].concat())
 }
 
@@ -55,7 +56,7 @@ const HEAD: &str = "import js from '@eslint/js';\nimport tseslint from \"typescr
 const RULE: &str = "'max-lines': ['error', 1000]";
 
 fn eslint(path: &str, text: &str) -> Told {
-    size(&[(path, text), TS], "npx eslint .")
+    size(&[(path, text), JS], "npx eslint .")
 }
 
 #[test]
@@ -87,7 +88,7 @@ fn a_usual_eslint_config_is_plain() {
     let yaml = "extends: eslint:recommended\nrules:\n  max-lines:\n    - error\n    # why\n    - max: 1000\n";
     assert_eq!(eslint(".eslintrc.yml", yaml), ON);
     let package = "{\n  \"scripts\": {\"lint\": \"eslint .\"},\n  \"eslintConfig\": {\"rules\": {\"max-lines\": [\"error\", 1000]}}\n}\n";
-    assert_eq!(size(&[("package.json", package), TS], "npm run lint"), ON);
+    assert_eq!(size(&[("package.json", package), JS], "npm run lint"), ON);
 }
 
 #[test]
@@ -101,10 +102,10 @@ fn an_eslint_config_that_is_not_plain_is_not_told() {
     let all = [
         swap("{ rules", "{ files: ['src/ui/**'], rules"),
         swap("{ rules", "{ files: ['app/[id]/**'], rules"),
-        swap("{ rules", "{ ignores: ['gen/**'], rules"),
+        swap("{ rules", "{ ignores: ['src/**'], rules"),
         swap("{ rules", "{ basePath: 'web', rules"),
-        swap("];", ", { ignores: ['gen/**'] }];"),
-        swap("];", ", { name: 'x', ignores: ['gen/**'] }];"),
+        swap("];", ", { ignores: ['src/**'] }];"),
+        swap("];", ", { name: 'x', ignores: ['src/**'] }];"),
         swap("];", ", globalIgnores(['gen/**'])];"),
         swap(
             "];",
@@ -156,8 +157,7 @@ fn an_eslint_config_that_is_not_plain_is_not_told() {
     }
     let rules = "rules:\n  max-lines: [error, 1000]\n";
     for more in [
-        "root: true\n",
-        "ignorePatterns: ['*.gen.ts']\n",
+        "ignorePatterns: ['src/*.js']\n",
         "overrides:\n  - files: '*.test.ts'\n    rules: {eqeqeq: off}\n",
         "extends: ./base.js\n",
         "extends: base.js\n",
@@ -181,7 +181,7 @@ fn a_rule_with_a_like_name_is_no_mention() {
     let both = "export default [{ rules: {\n \"max-lines-per-function\": [\"error\", 50],\n \"max-lines\": [\"error\", 500]\n } }];\n";
     let old = "disabled_rules:\n  - file_length_of_old\nfile_length:\n  error: 500\n";
     for (config, source, command) in [
-        (("eslint.config.js", both), "src/a.ts", "npx eslint ."),
+        (("eslint.config.js", both), "src/a.js", "npx eslint ."),
         ((SWIFT.0, old), "Sources/A.swift", "swiftlint"),
     ] {
         let ci = runs(command);
@@ -207,8 +207,6 @@ fn swiftlint_is_plain_only_with_one_error_for_everything() {
         assert_eq!(state(config), ON, "{config}");
     }
     for more in [
-        "included:\n  - Sources\n",
-        "excluded:\n  - Pods\n",
         "disabled_rules:\n  - file_length\n",
         "only_rules:\n  - todo\n",
         "lenient: true\n",
@@ -344,7 +342,8 @@ fn a_config_that_cannot_be_read_is_not_told() {
         let ci = runs(command);
         let quiet = "a: 1\n";
         let files = [(config.0, quiet), (source, "x\n"), (CI, ci.as_str())];
-        assert_eq!(lesson(SIZE, &files), OFFERED, "{command}");
+        let want = if config == ESLINT { OFFERED } else { ON };
+        assert_eq!(lesson(SIZE, &files), want, "{command}");
         let files = Unreadable(MemFiles::new(&files), config.0);
         let lessons = of_card(&scan("shop", &files, &NoSpawn), &[]);
         let lesson = lessons.into_iter().find(|l| l.job.id == SIZE).unwrap();
@@ -391,7 +390,8 @@ fn a_linter_is_held_to_its_own_language() {
         OFFERED,
         "no linter reads it"
     );
-    assert_eq!(state(("src/b.ts", &long), "swiftlint"), ON);
+    let only = state(("src/b.ts", &long), "swiftlint");
+    assert_eq!(only, told(SWIFT.0), "most files have no linter");
     let (maybe, unsure) = ("swiftlint; npx eslint . --rule x", told(ESLINT.0));
     assert_eq!(state(("src/b.ts", &long), maybe), unsure);
     assert_eq!(state(("Sources/B.swift", &rows(1200)), maybe), OFFERED);
@@ -430,8 +430,8 @@ fn a_command_that_may_change_the_limit_is_not_followed() {
         ("uvx pylint@3.3 -j 4 app", ON),
         ("poetry run pylint app", ON),
         (
-            "docker run --rm -v .:/src registry.example/pylint:3 src",
-            ON,
+            "docker run --rm -v .:/src registry.example/pylint:3 app",
+            told(PYLINT.0),
         ),
         ("pylint --disable=C0302 app", told(PYLINT.0)),
         ("pylint -E app", told(PYLINT.0)),
@@ -530,7 +530,8 @@ fn a_script_is_looked_for_in_the_folder_of_its_step() {
     let state = |root: &str, web: &str, steps: &str| {
         let ci = workflow(&format!("  a:\n{steps}"));
         let packages = [("package.json", root), ("web/package.json", web)];
-        lesson(SIZE, &[&[ESLINT, TS, (CI, &ci)], &packages[..]].concat())
+        let page = ("web/a.ts", "x\n");
+        lesson(SIZE, &[&[ESLINT, page, (CI, &ci)], &packages[..]].concat())
     };
     let step = |run: &str| format!("    steps:\n      - run: {run}\n");
     let root = [
@@ -567,7 +568,8 @@ fn a_script_is_looked_for_in_the_folder_of_its_step() {
     let gitlab = "lint:\n  script:\n    - cd web\n    - npm run lint\nmore:\n  script: npm run x\n";
     let package = ("web/package.json", lint.as_str());
     let other = ("package.json", r#"{"scripts": {"x": "tsc"}}"#);
-    let files = [ESLINT, TS, package, other, (".gitlab-ci.yml", gitlab)];
+    let page = ("web/a.ts", "x\n");
+    let files = [ESLINT, page, package, other, (".gitlab-ci.yml", gitlab)];
     assert_eq!(lesson(SIZE, &files), ON);
 }
 
@@ -606,8 +608,8 @@ fn a_target_is_followed_one_level_deep() {
     }
     let just = "set shell := ['bash']\n\n@lint *args:\n    pylint app {{args}}\n";
     assert_eq!(state("justfile", just, "just lint"), ON);
-    let inside = "cd web && make lint";
-    assert_eq!(state("web/Makefile", plain, inside), ON);
+    let files = [PYLINT, ("web/app/a.py", "x\n"), ("web/Makefile", plain)];
+    assert_eq!(size(&files, "cd web && make lint"), ON);
 }
 
 #[test]

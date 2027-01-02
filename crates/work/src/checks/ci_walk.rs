@@ -1,7 +1,7 @@
 use super::ci_runs::{evidence, no_time, test_runs, test_word, Run};
 use super::detect::{commands, is_ci, matches, Scope};
 use super::files::{Files, MAX_READ};
-use super::lint_runs::{ends_in, joined, Folder, Step};
+use super::lint_runs::{ends_in, joined, Folder, Shell, Step, HOOKED};
 use super::model::Evidence;
 use super::yaml_tree::{parse, Entry, Kind, Node, MAX_WEIGHT, TEXT_PER_NODE};
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,6 +14,13 @@ const GITLAB_RUNS: &str = "script|before_script|after_script";
 const AZURE: &str = "script|bash|pwsh|powershell";
 const HOOK_RUNS: &str = "run|script|command|commands";
 const PRE_COMMIT: &str = ".pre-commit-config.yaml";
+const NARROWS: &str =
+    "files|exclude|types|types_or|exclude_types|stages|default_stages|pass_filenames";
+const TREES: &str = "*.yml|*.yaml|*.json";
+const SOFT: &str = "continue-on-error|continueOnError|allow_failure|soft_fail|on-fail";
+const HUSKY: &str = ".husky/";
+const GOES_ON: &[&str] = &["", "azure-pipelines"];
+const AFTER: &str = "after_script";
 const FOLDERS: &[&str] = &["working-directory", "working_directory", "workingDirectory"];
 const WITH_RUNS: &str = "command|args";
 const CYPRESS: &str = "cypress-io/github-action";
@@ -104,7 +111,8 @@ impl Ci {
         let text = whole.map_or(text, |(whole, _)| whole);
         let lines: Vec<&str> = text.lines().collect();
         let top = evidence(path, 0, lines.first().unwrap_or(&""));
-        let Some(docs) = parse(text) else {
+        let tree = matches(TREES, path);
+        let Some(docs) = (if tree { parse(text) } else { Some(Vec::new()) }) else {
             return self.said.push(unknown(top));
         };
         let mut systems = SYSTEMS.iter().filter(|_| is_ci(path));
@@ -119,10 +127,15 @@ impl Ci {
             orbs: BTreeSet::new(),
             jobs: Jobs::new(),
             deep: 0,
-            folder: Some(String::new()),
+            folder: None,
+            shell: Shell::ALONE,
             out: self,
         };
+        walk.start(false);
         docs.iter().for_each(|doc| walk.top(doc));
+        if !tree {
+            walk.command(text, 0, Held::No);
+        }
         if cut || self.left == 0 {
             let said = self.said[from..].iter_mut();
             said.filter(|said| said.held != Held::Yes)
@@ -260,6 +273,19 @@ fn tests_by_itself(step: &Node) -> bool {
         || (text("task").is_some() && given("inputs", "command") == Some("test"))
 }
 
+fn passes(key: &str, value: &Node) -> bool {
+    match (key, &value.kind) {
+        ("when", _) => value.text() == Some("manual"),
+        ("rules", Kind::List(rules)) => rules.iter().any(|rule| lets_pass(rule)),
+        ("rules", _) => true,
+        _ => among(SOFT, key) && value.text() != Some("false"),
+    }
+}
+
+fn lets_pass(map: &Node) -> bool {
+    map.entries().iter().any(|e| passes(&e.key, &e.value))
+}
+
 fn given(command: &str) -> bool {
     GIVEN.iter().any(|(open, close)| {
         let inner = command.strip_prefix(open).and_then(|c| c.split_once(close));
@@ -277,6 +303,7 @@ struct Walk<'a> {
     jobs: Jobs<'a>,
     deep: usize,
     folder: Folder,
+    shell: Shell,
     out: &'a mut Ci,
 }
 
@@ -291,6 +318,29 @@ impl<'a> Walk<'a> {
             Some(way) => joined("", way.text()?),
             None => self.folder.clone(),
         }
+    }
+
+    fn shell_of(&self, map: &Node) -> Shell {
+        let mut shell = self.shell;
+        let mut keys = map.entries().iter().map(|entry| &entry.key);
+        let narrowed = self.path == PRE_COMMIT && keys.any(|key| among(NARROWS, key));
+        shell.soft |= narrowed || lets_pass(map);
+        if let Some(name) = map.get("shell").and_then(Node::text) {
+            let known = name == "bash" && self.system[0] == GITHUB;
+            shell.stops = known || name.contains(" -e");
+            shell.pipes = known || name.contains("pipefail");
+        }
+        shell
+    }
+
+    fn start(&mut self, soft: bool) {
+        let stops = !GOES_ON.contains(&self.system[0]) || self.path.starts_with(HUSKY);
+        self.folder = Some(String::new());
+        self.shell = Shell {
+            soft,
+            stops,
+            ..Shell::ALONE
+        };
     }
 
     fn say(&mut self, line: usize, what: What, held: Held) {
@@ -332,9 +382,10 @@ impl<'a> Walk<'a> {
                 }
             }
             let usual = |map: &'a Node| map.get("defaults")?.get("run");
-            self.folder = Some(String::new());
+            self.start(lets_pass(&job.value));
             if let Some(usual) = usual(&job.value).or_else(|| usual(top)) {
                 self.folder = self.folder_of(usual);
+                self.shell = self.shell_of(usual);
             }
             self.matrix.clear();
             let strategy = job.value.get("strategy");
@@ -369,8 +420,17 @@ impl<'a> Walk<'a> {
                 Ok(None) if half => Held::Half,
                 Ok(None) => Held::No,
             };
-            self.folder = Some(String::new());
+            let mut soft = false;
+            for key in ["allow_failure", "when", "rules"] {
+                soft |= match look(&jobs, &job.value, key, &mut self.out.left) {
+                    Err(()) => true,
+                    Ok(None) => false,
+                    Ok(Some(node)) => !spend(&mut self.out.left, node.weight) || passes(key, node),
+                };
+            }
+            self.start(soft);
             for key in EXTENDED {
+                self.shell.soft = soft || *key == AFTER;
                 let command = among(runs, key);
                 match look(&jobs, &job.value, key, &mut self.out.left) {
                     Err(()) => self.say(job.line, What::Hidden, held),
@@ -410,13 +470,22 @@ impl<'a> Walk<'a> {
         match &node.kind {
             Kind::Text(text) if command => self.command(text, node.line, held),
             Kind::Text(text) => self.orb(text, node.line),
-            Kind::List(items) => items.iter().for_each(|i| self.node(i, held, command)),
+            Kind::List(items) => {
+                let last = self.shell.last;
+                self.shell.last = last && (!command || items.len() < 2);
+                items.iter().for_each(|i| self.node(i, held, command));
+                self.shell.last = last;
+            }
             Kind::Map(entries) => {
+                let inside = self.shell_of(node);
+                let shell = std::mem::replace(&mut self.shell, inside);
                 if let Some(hook) = node.get("id").filter(|_| self.path == PRE_COMMIT) {
                     let words = [node.get("entry").or(Some(hook)), node.get("args")];
                     let words = words.into_iter().flatten().flat_map(Node::texts);
-                    let line = words.collect::<Vec<_>>().join(" ");
-                    return self.command(&line, node.line, held);
+                    let words: Vec<&str> = words.chain([HOOKED]).collect();
+                    self.command(&words.join(" "), node.line, held);
+                    self.shell = shell;
+                    return;
                 }
                 let held = self.held(node, held);
                 let inside = self.folder_of(node);
@@ -426,6 +495,7 @@ impl<'a> Walk<'a> {
                 }
                 entries.iter().for_each(|entry| self.entry(entry, held));
                 self.folder = outside;
+                self.shell = shell;
             }
             Kind::Unknown(path) if command => match self.referred(path) {
                 Some(named) => {
@@ -463,8 +533,10 @@ impl<'a> Walk<'a> {
             let given = given.filter_map(|given| given.value.text());
             let folder = self.folder_of(&entry.value);
             let given = given.flat_map(commands).map(|(_, line)| Step {
+                file: self.path.to_string(),
                 folder: folder.clone(),
                 line,
+                shell: self.shell,
             });
             self.out.given.extend(given);
         }
@@ -480,7 +552,12 @@ impl<'a> Walk<'a> {
     }
 
     fn command(&mut self, text: &str, line: usize, held: Held) {
-        for (below, command) in commands(text) {
+        let all = commands(text);
+        let end = all.iter().rposition(|(_, line)| !line.trim().is_empty());
+        let last = self.shell.last;
+        for (at, (below, command)) in all.into_iter().enumerate() {
+            self.shell = self.shell.after(&command);
+            self.shell.last = last && Some(at) == end;
             for text in filled(&command, &self.matrix, &mut self.out.left) {
                 if !spend(&mut self.out.left, cost(text.len())) {
                     return;
@@ -492,8 +569,10 @@ impl<'a> Walk<'a> {
                     let what = match given(text) {
                         true => What::Hidden,
                         false => What::Command(Step {
+                            file: self.path.to_string(),
                             folder: self.folder.clone(),
                             line: text.to_string(),
+                            shell: self.shell,
                         }),
                     };
                     self.say(line + below, what, held);
@@ -502,5 +581,6 @@ impl<'a> Walk<'a> {
             let folder = self.folder.take();
             self.folder = ends_in(folder, &command);
         }
+        self.shell.last = last;
     }
 }

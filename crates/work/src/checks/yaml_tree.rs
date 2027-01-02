@@ -26,7 +26,7 @@ pub(super) struct Entry {
 pub(super) struct Node {
     pub line: usize,
     pub kind: Kind,
-    weight: usize,
+    pub weight: usize,
     depth: usize,
 }
 

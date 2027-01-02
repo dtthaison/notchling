@@ -1,8 +1,8 @@
 use super::ci_runs::{after_runner, evidence, parts, CHECK_SETS};
 use super::ci_walk::{Ci, Held, What};
-use super::detect::{commands, is_ci, matches, Scope};
+use super::detect::{is_ci, matches, Scope};
 use super::files::{kept_path, Files, MAX_READ};
-use super::lint_runs::{ends_in, lints, Books, Step, Use};
+use super::lint_runs::{lint_script, lints, Books, Step, Use};
 use super::linters::Linter;
 use super::model::Evidence;
 use super::packages::{base, parent, vendored};
@@ -22,7 +22,7 @@ const PLAIN_DIRS: &[&str] = &[
 ];
 const PLAIN_STEMS: &[&str] = &["main", "mod", "lib", "index", "__main__", "__init__"];
 const HOOKS: &str = "/.husky/*|/githooks/*|/.pre-commit-config.yaml|/lefthook.yml|/lefthook.yaml|/.lefthook.yml|/.lefthook.yaml|/.claude/settings.json";
-const TREES: &str = "*.yml|*.yaml|*.json";
+const EVERY_LINTER: &[&str] = &["super-linter", "megalinter"];
 const LINE_LIMITS: &[&str] = &[
     "max_lines",
     "max-lines",
@@ -77,7 +77,7 @@ fn packages_run<'a>(words: &[&'a str]) -> Vec<&'a str> {
     named.chain(alias).collect()
 }
 
-fn ignoring<'t>(lines: impl Iterator<Item = &'t str>) -> Gitignore {
+pub(super) fn ignoring<'t>(lines: impl Iterator<Item = &'t str>) -> Gitignore {
     let mut builder = GitignoreBuilder::new("");
     for line in lines {
         builder.add_line(None, line).ok();
@@ -147,6 +147,7 @@ pub(super) struct Named {
     lost: bool,
     actions: Vec<String>,
     pub unseen: Option<String>,
+    ci: String,
     tests: bool,
 }
 
@@ -173,22 +174,18 @@ impl Named {
         let tests = ci.runs.iter().any(|(held, _)| *held != Held::Unknown);
         let mut steps = Vec::new();
         for path in scope.entries.iter().map(|(path, _)| *path) {
-            if path != CHECK_SETS && !matches(HOOKS, path) {
+            let hook = hooks.left > 0 && matches(HOOKS, path);
+            if path != CHECK_SETS && !hook {
                 continue;
             }
             let Some(text) = files.read(path, MAX_READ) else {
                 continue;
             };
-            if path == CHECK_SETS {
-                steps.extend(set_commands(&text).into_iter().map(Step::at_root));
-            } else if matches(TREES, path) {
-                hooks.add(path, &text, scope);
-            } else {
-                let mut folder = Some(String::new());
-                for (_, line) in commands(&text) {
-                    let after = ends_in(folder.clone(), &line);
-                    steps.push(Step { folder, line });
-                    folder = after;
+            match hook {
+                true => hooks.add(path, &text, scope),
+                false => {
+                    let lines = set_commands(&text).into_iter();
+                    steps.extend(lines.map(|line| Step::at_root(path, line)));
                 }
             }
         }
@@ -210,6 +207,7 @@ impl Named {
             lost,
             actions: [&ci.actions[..], &hooks.actions].concat(),
             unseen,
+            ci: scope.ci.first().cloned().unwrap_or_default(),
             tests,
         }
     }
@@ -251,12 +249,15 @@ impl Named {
     }
 
     pub fn lints(&self, linter: &Linter, config: &str) -> Use {
-        let in_action = |action: &String| {
+        let by_name = |action: &String| {
             let mut parts = action.split(|c: char| !c.is_ascii_alphanumeric());
             parts.any(|part| part == linter.name)
+                || EVERY_LINTER.iter().any(|every| action.contains(every))
         };
+        let own = |action: &String| action.starts_with("./") && lint_script(action);
+        let may_run = !config.is_empty() && (self.lost || self.actions.iter().any(own));
         match lints(&self.steps, linter, config) {
-            Use::No if self.lost || self.actions.iter().any(in_action) => Use::Unsure,
+            Use::No if may_run || self.actions.iter().any(by_name) => Use::Unsure(self.ci.clone()),
             found => found,
         }
     }

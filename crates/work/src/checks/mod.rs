@@ -327,6 +327,10 @@ mod limits_last_tests;
 mod linters_tests;
 
 #[cfg(test)]
+#[path = "linters_proof_tests.rs"]
+mod linters_proof_tests;
+
+#[cfg(test)]
 #[path = "crafted_tests.rs"]
 mod crafted_tests;
 
