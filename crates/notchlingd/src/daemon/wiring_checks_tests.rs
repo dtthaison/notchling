@@ -27,6 +27,6 @@ fn checks_ask_the_daemons_own_list_who_is_in_a_folder() {
     let programs = checks.programs().expect("the list is linked");
     asked.store(false, Ordering::SeqCst);
     assert!(programs.in_folder(&root));
-    assert!(asked.load(Ordering::SeqCst));
+    assert_eq!(asked.load(Ordering::SeqCst), cfg!(unix));
     let _ = std::fs::remove_dir_all(&root);
 }

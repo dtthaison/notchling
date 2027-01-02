@@ -28,6 +28,8 @@ impl Rig {
     }
 
     fn git(&self, dir: &Path, args: &[&str]) {
+        let plain = |text: &str| text.strip_prefix(r"\\?\").unwrap_or(text).to_string();
+        let args: Vec<String> = args.iter().map(|arg| plain(arg)).collect();
         let out = Command::new("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
             .args([
@@ -37,8 +39,8 @@ impl Rig {
                 "protocol.file.allow=always",
             ])
             .arg("-C")
-            .arg(dir)
-            .args(args)
+            .arg(plain(dir.to_str().unwrap()))
+            .args(&args)
             .env("GIT_CONFIG_GLOBAL", self.base.join("no-config"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .output()
