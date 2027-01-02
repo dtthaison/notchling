@@ -73,6 +73,7 @@ pub struct OutboxOps {
     room: Arc<dyn Room>,
     events: Option<Events>,
     notes: Mutex<HashMap<String, String>>,
+    failures: Mutex<HashMap<String, u32>>,
     shown: Mutex<HashMap<String, Why>>,
     folders: Mutex<HashMap<String, String>>,
     unprompted: Mutex<HashSet<String>>,
@@ -203,6 +204,7 @@ impl OutboxOps {
             room,
             events,
             notes: Mutex::new(HashMap::new()),
+            failures: Mutex::default(),
             shown: Mutex::new(HashMap::new()),
             folders: Mutex::new(HashMap::new()),
             unprompted: Mutex::new(HashSet::new()),
@@ -553,6 +555,7 @@ impl OutboxOps {
 
     pub fn publish_joined(&self, id: &str, session: &str, into: &str) {
         self.settle.removed(id, "joined");
+        self.forget_failures(id);
         self.set_note(id, None);
         self.set_shown(id, None);
         self.set_folder(id, None);
@@ -576,6 +579,7 @@ impl OutboxOps {
     pub fn publish_removed(&self, id: &str, session: &str, why: &str) {
         self.forget_joint(id);
         self.settle.removed(id, why);
+        self.forget_failures(id);
         self.set_note(id, None);
         self.set_shown(id, None);
         self.set_folder(id, None);

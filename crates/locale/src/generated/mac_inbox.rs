@@ -77,6 +77,36 @@ pub mod words {
             crate::format(Text(0x01b9edb4), &[Arg::Num(count.into())])
         }
 
+        pub fn outbox_behind(count: impl Into<Num>) -> String {
+            crate::format(Text(0x5f9b3c56), &[Arg::Num(count.into())])
+        }
+
+        pub const OUTBOX_NOT_READ: Text = Text(0xe5a556e6);
+
+        pub fn outbox_not_read() -> &'static str {
+            OUTBOX_NOT_READ.get()
+        }
+
+        pub const OUTBOX_CHANGED: Text = Text(0xf3fe39ce);
+
+        pub fn outbox_changed() -> &'static str {
+            OUTBOX_CHANGED.get()
+        }
+
+        pub const OUTBOX_EDITING: Text = Text(0x92f5e76a);
+
+        pub fn outbox_editing() -> &'static str {
+            OUTBOX_EDITING.get()
+        }
+
+        pub fn outbox_waited(count: impl Into<Num>, name: &str) -> String {
+            crate::format(Text(0x0d4f97ce), &[Arg::Num(count.into()), Arg::Str(name)])
+        }
+
+        pub fn outbox_not_out(count: impl Into<Num>, name: &str) -> String {
+            crate::format(Text(0x1eec2112), &[Arg::Num(count.into()), Arg::Str(name)])
+        }
+
         pub fn outbox_failing(why: &str) -> String {
             crate::format(Text(0x988c32b6), &[Arg::Str(why)])
         }
@@ -1501,7 +1531,13 @@ pub(super) const MODULE: Module = Module {
         ("inbox-outbox-untrusted", Body::Plain("The session's folder isn't trusted. Use Trust Folder in Chat.")),
         ("inbox-outbox-signed-out", Body::Plain("The session is signed out. Sign in and the messages go by themselves.")),
         ("inbox-outbox-box", Body::Plain("The session's input box has other text. Open Chat to see it.")),
-        ("inbox-outbox-unsure", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 message may already be in the session, so Send leaves it alone. Check it in Chat.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" messages may already be in the session, so Send leaves them alone. Check them in Chat.")])])),
+        ("inbox-outbox-unsure", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 message may already be in the session. Check in Chat, where Retry sends it again.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" messages may already be in the session. Check in Chat, where Retry sends them again.")])])),
+        ("inbox-outbox-behind", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 message waits behind one that can't go out. Open Chat to see it.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" messages wait behind one that can't go out. Open Chat to see it.")])])),
+        ("inbox-outbox-not-read", Body::Plain("The session ended before a message was read.")),
+        ("inbox-outbox-changed", Body::Plain("The messages changed after this card appeared, so nothing was done. Check them and press again.")),
+        ("inbox-outbox-editing", Body::Plain("A message is being edited in Chat. Finish the edit first.")),
+        ("inbox-outbox-waited", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 message to "), Part::Str(1), Part::Lit(" hasn't gone out for 7 days.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" messages to "), Part::Str(1), Part::Lit(" haven't gone out for 7 days.")])])),
+        ("inbox-outbox-not-out", Body::Plural(0, &[(Cat::One, &[Part::Lit("1 message to "), Part::Str(1), Part::Lit(" hasn't gone out.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" messages to "), Part::Str(1), Part::Lit(" haven't gone out.")])])),
         ("inbox-outbox-failing", Body::Parts(&[Part::Lit("Couldn't send: "), Part::Str(0), Part::Lit(".")])),
         ("inbox-outbox-failed", Body::Plain("Couldn't send. Open Chat to see why.")),
         ("inbox-outbox-still-waiting", Body::Plain("Still waiting to be sent. Open Chat to see why.")),

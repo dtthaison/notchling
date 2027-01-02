@@ -31,6 +31,15 @@ fn ignored(r: &Rig, text: &str, tried_at: i64) -> (Postman, Row) {
     (p, tried)
 }
 
+#[test]
+fn a_message_typed_but_not_sent_counts_as_one_failure_until_it_is_gone() {
+    let r = rig();
+    let (_, tried) = ignored(&r, "is it right", T0);
+    assert_eq!(r.ops.failures(&tried.id), 1);
+    r.ops.publish_removed(&tried.id, IDLE, "removed");
+    assert_eq!(r.ops.failures(&tried.id), 0);
+}
+
 fn retry_passes(r: &Rig, p: &mut Postman, from: i64) {
     for step in 0..=4 {
         p.pass(r.at(from + step * TICK_MS));
@@ -218,9 +227,8 @@ fn a_slash_command_in_the_box_is_sent_again_only_when_the_person_asks_to_clear_t
     let r = rig();
     let (mut p, row) = ignored_command(&r, "/clear");
     r.deaf.store(false, Ordering::SeqCst);
-    r.ops
-        .resend_row(&row.id, crate::outbox_ops::Press::Card(None))
-        .unwrap();
+    let (shown, press) = (row.digest(), crate::outbox_ops::Press::Card(None));
+    r.ops.resend_row(&row.id, &shown, press).unwrap();
     verdicts(&r, Verdict::Sent, 1);
     retry_passes(&r, &mut p, T0 + HOURS_MS);
     assert_eq!(r.row(&row.id), None, "typed once more and sent");

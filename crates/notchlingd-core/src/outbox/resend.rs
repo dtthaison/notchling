@@ -1,4 +1,5 @@
 use super::*;
+use notchling_engine::outbox::Standing;
 use notchling_engine::sessions::fresh::StopId;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,9 +29,21 @@ impl OutboxOps {
         read.and_then(|read| read(session))
     }
 
-    pub fn resend_row(&self, id: &str, press: Press) -> Result<Value, ApiError> {
+    pub fn count_failure(&self, id: &str) {
+        *lock(&self.failures).entry(id.to_string()).or_default() += 1;
+    }
+
+    pub fn failures(&self, id: &str) -> u32 {
+        lock(&self.failures).get(id).copied().unwrap_or(0)
+    }
+
+    pub fn forget_failures(&self, id: &str) {
+        lock(&self.failures).remove(id);
+    }
+
+    pub fn resend_row(&self, id: &str, shown: &str, press: Press) -> Result<Value, ApiError> {
         let args = json!({"id": id, "clear_box": true, "resume": true});
-        self.resend_by(&args, &Whose::User, press)
+        self.resend_by(&args, &Whose::User, press, Some(shown))
     }
 
     pub fn wake_row(&self, id: &str, press: Press) -> Result<bool, ApiError> {
@@ -45,7 +58,7 @@ impl OutboxOps {
     }
 
     pub(super) fn resend(&self, args: &Value, whose: &Whose) -> Result<Value, ApiError> {
-        self.resend_by(args, whose, Press::Button)
+        self.resend_by(args, whose, Press::Button, None)
     }
 
     fn behind_a_stopped_one(&self, row: &Row) -> Result<bool, ApiError> {
@@ -56,6 +69,11 @@ impl OutboxOps {
         Ok(rows
             .iter()
             .any(|other| other.n < row.n && other.state == State::Stopped))
+    }
+
+    fn still_says(&self, shown: &Row) -> Result<bool, String> {
+        let now = self.store.get(&shown.id)?;
+        Ok(now.is_none_or(|now| now.text == shown.text))
     }
 
     fn restart(&self, row: &Row, clear_box: bool, now: i64) -> Result<Change, String> {
@@ -70,12 +88,23 @@ impl OutboxOps {
         }
     }
 
-    fn resend_by(&self, args: &Value, whose: &Whose, press: Press) -> Result<Value, ApiError> {
+    fn resend_by(
+        &self,
+        args: &Value,
+        whose: &Whose,
+        press: Press,
+        shown: Option<&str>,
+    ) -> Result<Value, ApiError> {
         let row = self.row(args)?;
+        let standing = row.standing(now_ms());
+        if shown.is_some_and(|shown| shown != row.digest() || standing == Standing::Held) {
+            return Err(failed(CHANGED_MEANWHILE));
+        }
         self.refuse_command(row.tool, &row.text)?;
         self.offer_trust(&row.id);
+        let resends = shown.is_none() || standing == Standing::NotSent;
         let (from, clear_box) = match (row.state, row.why) {
-            (State::Unsure, _) if press == Press::Button => (State::Unsure, false),
+            (State::Unsure, _) if resends => (State::Unsure, false),
             (State::Box, _) => {
                 if !flag(args, "clear_box") {
                     return Err(bad("The box has other text; clear it to send."));
@@ -100,6 +129,7 @@ impl OutboxOps {
         };
         let now = now_ms();
         match self.change(&row.id, whose, || match from {
+            _ if shown.is_some() && !self.still_says(&row)? => Ok(Change::Stale),
             State::Stopped => self.restart(&row, clear_box, now),
             _ => self.store.requeue(&row.id, &[from], clear_box, now),
         })? {

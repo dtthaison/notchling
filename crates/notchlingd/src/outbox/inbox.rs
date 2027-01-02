@@ -3,7 +3,7 @@ use crate::acting_ops::now_ms;
 use crate::inbox_ops::{InboxOps, Responder, Why};
 use crate::outbox_ops::{passing_refusal, OutboxOps, Press};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
-use notchling_engine::outbox::{Row, State as RowState, Why as Held};
+use notchling_engine::outbox::{Row, Standing, State as RowState, Why as Held};
 use notchling_engine::sessions::fresh::StopId;
 use notchling_events::kinds::agents::OutboxThen;
 use notchling_local_api::ApiError;
@@ -14,6 +14,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+#[path = "inbox_card.rs"]
+mod card;
+use card::{never_moves, still_queued, with_those_ahead, Card, Tally};
+
 pub const NOTICE_AFTER_MS: i64 = 7 * 86_400_000;
 pub const SWEEP_EVERY_MS: i64 = 3_600_000;
 const LOOK_EVERY: Duration = Duration::from_secs(60);
@@ -22,6 +26,7 @@ const NAME_MAX: usize = 64;
 const REASON_MAX: usize = 240;
 const TRIES_BEFORE_THE_CARD: u32 = 3;
 const WATCH_FOR_MS: i64 = 30 * 60_000;
+const ONE_LOOK_MS: i64 = 60_000;
 
 enum Msg {
     Answer(String, ActionId),
@@ -53,23 +58,37 @@ impl Responder for Handoff {
     }
 }
 
-struct Card {
-    session: String,
-    ids: Vec<String>,
-    stop: Option<StopId>,
-}
-
 struct Sent {
     session: String,
     ids: Vec<String>,
     stop: Option<StopId>,
-    tries: HashMap<String, u32>,
-    since_ms: Option<i64>,
+    waited_ms: i64,
+    looked_ms: Option<i64>,
+}
+
+impl Sent {
+    fn new(session: String, ids: Vec<String>, stop: Option<StopId>) -> Sent {
+        Sent {
+            session,
+            ids,
+            stop,
+            waited_ms: 0,
+            looked_ms: None,
+        }
+    }
+
+    fn waited_too_long(&mut self, waiting: bool, now_ms: i64) -> bool {
+        let since = self.looked_ms.replace(now_ms).unwrap_or(now_ms);
+        if waiting {
+            self.waited_ms += (now_ms - since).clamp(0, ONE_LOOK_MS);
+        }
+        self.waited_ms >= WATCH_FOR_MS
+    }
 }
 
 enum Fate {
     Going,
-    Left,
+    Left(Option<String>),
     Stuck(Option<String>),
 }
 
@@ -94,58 +113,6 @@ fn plain(text: &str) -> String {
         .collect::<String>()
         .trim()
         .to_string()
-}
-
-fn detail(count: usize, name: &str, why: Option<&str>, unsure: usize) -> String {
-    let waited = match count {
-        1 => format!("1 message to {name} hasn't gone out for 7 days."),
-        n => format!("{n} messages to {name} haven't gone out for 7 days."),
-    };
-    let left_alone = (unsure > 0).then(|| words::outbox_unsure(unsure as u32));
-    let said = [why.map(str::to_string), left_alone, Some(waited)];
-    said.into_iter().flatten().collect::<Vec<_>>().join(" ")
-}
-
-fn at_the_head(row: &Row) -> bool {
-    match row.state {
-        RowState::Sending | RowState::InQueue => true,
-        RowState::Unsure => row.aside_ms.is_none(),
-        _ => false,
-    }
-}
-
-fn blocks(row: &Row) -> bool {
-    match row.state {
-        RowState::Stopped | RowState::Box | RowState::Gone => true,
-        RowState::Unsure => row.aside_ms.is_none(),
-        _ => false,
-    }
-}
-
-fn still_queued(row: &Row) -> bool {
-    row.state != RowState::Unsure || row.aside_ms.is_none()
-}
-
-fn never_moves(row: &Row) -> bool {
-    match row.state {
-        RowState::Gone => true,
-        RowState::Unsure => row.aside_ms.is_none() && row.aside_at_ms.is_none(),
-        _ => false,
-    }
-}
-
-fn with_those_ahead(rows: Vec<Row>, ids: &[String], ahead: fn(&Row) -> bool) -> Vec<Row> {
-    let last = rows
-        .iter()
-        .filter(|row| ids.contains(&row.id))
-        .map(|row| row.n)
-        .max();
-    let mut rows: Vec<Row> = rows
-        .into_iter()
-        .filter(|row| ids.contains(&row.id) || (Some(row.n) < last && ahead(row)))
-        .collect();
-    rows.sort_by_key(|row| (!at_the_head(row), row.n));
-    rows
 }
 
 fn one_line(text: &str) -> String {
@@ -215,11 +182,23 @@ impl OutboxNotice {
     }
 
     fn raise(&self, session: String, ids: Vec<String>, why: Option<&str>, now_ms: i64) {
-        let (ids, unsure, replaced) = self.with_the_others(&session, ids);
-        if ids.is_empty() {
+        let Ok(rows) = self.outbox.store().list(Some(&session)) else {
+            lock(&self.sent).push(Sent::new(session, ids, None));
+            return;
+        };
+        let (ids, replaced) = self.with_the_others(&session, ids);
+        let stop = self.outbox.stopped_at(&session);
+        let rows = with_those_ahead(rows, &ids, |row| {
+            card::blocks(row) || (stop.is_some() && card::on_its_way(row))
+        });
+        if rows.is_empty() {
             return;
         }
-        let stop = self.outbox.stopped_at(&session);
+        for sent in lock(&self.sent).iter_mut() {
+            sent.ids.retain(|id| rows.iter().all(|row| row.id != *id));
+        }
+        let tally = Tally::of(&rows, now_ms);
+        let why = why.or_else(|| card::reason(&rows, now_ms));
         let label = match stop {
             Some(_) => notchling_locale::chat::outbox_resume_send(),
             None => "Send",
@@ -235,7 +214,7 @@ impl OutboxNotice {
             at += 1;
         }
         let id = format!("outbox:{session}:{at}");
-        let send = (ids.len() > unsure).then(|| Action {
+        let send = tally.sends.then(|| Action {
             id: ActionId::Send,
             label: label.to_string(),
             primary: true,
@@ -249,7 +228,7 @@ impl OutboxNotice {
             id: id.clone(),
             kind: Kind::OutboxUnsent,
             title: "Messages Not Sent".to_string(),
-            detail: detail(ids.len(), &name, why, unsure),
+            detail: tally.says(&name, why),
             source: Source {
                 node: None,
                 session: Some(session.clone()),
@@ -267,7 +246,13 @@ impl OutboxNotice {
             switch: None,
             ..Default::default()
         };
-        lock(&self.noticed).insert(id, Card { session, ids, stop });
+        let card = Card {
+            session,
+            shown: rows.iter().map(|r| (r.id.clone(), r.digest())).collect(),
+            stop,
+            sends: tally.sends,
+        };
+        lock(&self.noticed).insert(id, card);
         let responder = Arc::new(Handoff {
             tx: self.tx.clone(),
             acting: self.outbox.acting().clone(),
@@ -276,11 +261,7 @@ impl OutboxNotice {
         self.inbox.raise(item, Some(responder));
     }
 
-    fn with_the_others(
-        &self,
-        session: &str,
-        mut ids: Vec<String>,
-    ) -> (Vec<String>, usize, Vec<String>) {
+    fn with_the_others(&self, session: &str, mut ids: Vec<String>) -> (Vec<String>, Vec<String>) {
         let replaced: Vec<(String, Card)> = {
             let mut cards = lock(&self.noticed);
             let items: Vec<String> = cards
@@ -295,25 +276,17 @@ impl OutboxNotice {
         };
         let mut withdrawn = Vec::new();
         for (item, card) in replaced {
-            ids.extend(card.ids);
+            ids.extend(card.ids());
             self.inbox.resolve(&item, State::Withdrawn, None, None);
             withdrawn.push(item);
         }
-        let Ok(rows) = self.outbox.store().list(Some(session)) else {
-            return (ids, 0, withdrawn);
-        };
-        let rows = with_those_ahead(rows, &ids, blocks);
-        let unsure = rows.iter().filter(|r| r.state == RowState::Unsure).count();
-        let ids: Vec<String> = rows.into_iter().map(|row| row.id).collect();
-        for sent in lock(&self.sent).iter_mut() {
-            sent.ids.retain(|id| !ids.contains(id));
-        }
-        (ids, unsure, withdrawn)
+        (ids, withdrawn)
     }
 
     fn look(&self, now_ms: i64) {
         self.look_at_sent(now_ms, None);
         self.withdraw_gone();
+        self.offer_send_again(now_ms);
     }
 
     fn look_at_sent(&self, now_ms: i64, pressed: Option<&HashMap<String, String>>) {
@@ -323,28 +296,32 @@ impl OutboxNotice {
                 lock(&self.sent).push(sent);
                 continue;
             };
-            rows.retain(|row| sent.ids.contains(&row.id) && row.state != RowState::InQueue);
-            rows.sort_by_key(|row| (!at_the_head(row), row.n));
-            let overdue =
-                pressed.is_none() && now_ms - *sent.since_ms.get_or_insert(now_ms) >= WATCH_FOR_MS;
+            rows.retain(|row| sent.ids.contains(&row.id));
+            card::by_place(&mut rows);
             let (mut going, mut back) = (Vec::new(), Vec::new());
-            let (mut why, mut held_up) = (None, false);
+            let (mut why, mut held_up, mut in_turn) = (None, false, false);
             for row in rows {
                 if held_up {
                     back.push(row.id);
                     continue;
                 }
-                let refused = pressed.and_then(|refused| refused.get(&row.id));
-                match self.fate(&row, &sent, refused) {
-                    Fate::Going => going.push(row.id),
-                    Fate::Left => back.push(row.id),
+                match self.fate(&row, &sent, pressed, now_ms) {
+                    Fate::Going => {
+                        in_turn |= going.is_empty() && card::takes_its_turn(&row);
+                        going.push(row.id);
+                    }
+                    Fate::Left(said) => {
+                        why = why.or(said);
+                        back.push(row.id);
+                    }
                     Fate::Stuck(said) => {
-                        (why, held_up) = (said, true);
+                        (why, held_up) = (said.or(why), true);
                         back.push(row.id);
                     }
                 }
             }
-            if overdue && !going.is_empty() {
+            let watched = pressed.is_none() && !going.is_empty();
+            if watched && sent.waited_too_long(!in_turn, now_ms) {
                 back.append(&mut going);
                 why.get_or_insert_with(|| words::outbox_still_waiting().to_string());
             }
@@ -359,20 +336,41 @@ impl OutboxNotice {
         }
     }
 
-    fn fate(&self, row: &Row, sent: &Sent, refused: Option<&String>) -> Fate {
+    fn fate(
+        &self,
+        row: &Row,
+        sent: &Sent,
+        pressed: Option<&HashMap<String, String>>,
+        now_ms: i64,
+    ) -> Fate {
+        let standing = row.standing(now_ms);
+        if standing == Standing::InQueue {
+            return Fate::Going;
+        }
         if !self.outbox.acting().is_on() {
             return Fate::Stuck(Some(words::refused_acting_off().to_string()));
         }
+        if standing == Standing::Held {
+            return match pressed {
+                Some(_) => Fate::Stuck(Some(words::outbox_editing().to_string())),
+                None => Fate::Going,
+            };
+        }
+        let refused = pressed.and_then(|refused| refused.get(&row.id));
         let stopped = || self.outbox.stopped_at(&row.session);
-        let before = sent.tries.get(&row.id).copied().unwrap_or(0);
-        let tried = row.tries.saturating_sub(before);
         let note = || {
             let note = self.outbox.note(&row.id).map(|note| one_line(&note));
             note.filter(|note| !note.is_empty())
         };
         let said = match (row.state, self.outbox.shown(&row.id).or(row.why)) {
-            (RowState::Unsure, _) if never_moves(row) => return Fate::Stuck(None),
-            (RowState::Unsure, _) => return Fate::Left,
+            (RowState::Unsure, _) => {
+                let unread = || refused.map_or(words::outbox_not_read(), String::as_str);
+                let said = (standing == Standing::NotSent).then(|| unread().to_string());
+                return match refused.is_some() || card::stays_in_front(row) {
+                    true => Fate::Stuck(said),
+                    false => Fate::Left(said),
+                };
+            }
             (RowState::Stopped, _) => match stopped() {
                 Some(now) if Some(&now) != sent.stop.as_ref() => {
                     words::outbox_stopped_since().to_string()
@@ -387,7 +385,9 @@ impl OutboxNotice {
                 Some(note) => words::outbox_wake(&note),
                 None => words::outbox_not_woken().to_string(),
             },
-            (RowState::Waiting, Some(Held::Retry)) if tried >= TRIES_BEFORE_THE_CARD => {
+            (RowState::Waiting, Some(Held::Retry))
+                if self.outbox.failures(&row.id) >= TRIES_BEFORE_THE_CARD =>
+            {
                 match note() {
                     Some(note) => words::outbox_failing(&note),
                     None => words::outbox_failed().to_string(),
@@ -407,7 +407,7 @@ impl OutboxNotice {
     fn withdraw_gone(&self) {
         let open: Vec<(String, Vec<String>)> = lock(&self.noticed)
             .iter()
-            .map(|(id, card)| (id.clone(), card.ids.clone()))
+            .map(|(id, card)| (id.clone(), card.ids()))
             .collect();
         for (item, ids) in open {
             let store = self.outbox.store();
@@ -417,6 +417,23 @@ impl OutboxNotice {
             if !any {
                 lock(&self.noticed).remove(&item);
                 self.inbox.resolve(&item, State::Withdrawn, None, None);
+            }
+        }
+    }
+
+    fn offer_send_again(&self, now_ms: i64) {
+        let without: Vec<(String, Vec<String>)> = lock(&self.noticed)
+            .values()
+            .filter(|card| !card.sends)
+            .map(|card| (card.session.clone(), card.ids()))
+            .collect();
+        for (session, ids) in without {
+            let Ok(rows) = self.outbox.store().list(Some(&session)) else {
+                continue;
+            };
+            let rows = with_those_ahead(rows, &ids, card::blocks);
+            if card::waits_for_a_press(&rows, now_ms) {
+                self.raise(session, ids, None, now_ms);
             }
         }
     }
@@ -440,72 +457,74 @@ impl OutboxNotice {
             return;
         };
         if !self.outbox.acting().is_on() {
-            self.raise_what_is_left(card, words::refused_acting_off());
+            self.raise_again(card, Some(words::refused_acting_off()));
             return;
         }
         match action {
             ActionId::Send => self.send(card),
-            ActionId::Discard => {
-                let Ok(rows) = self.outbox.store().discard_rows(&card.ids) else {
-                    return;
-                };
+            ActionId::Discard => self.discard(card),
+            _ => {}
+        }
+    }
+
+    fn raise_again(&self, card: Card, why: Option<&str>) {
+        let ids = card.ids();
+        self.raise(card.session, ids, why, now_ms());
+    }
+
+    fn discard(&self, card: Card) {
+        match self.outbox.store().discard_rows(&card.shown) {
+            Ok(Some(rows)) => {
                 for row in &rows {
                     self.outbox
                         .publish_removed(&row.id, &row.session, "discarded");
                     self.outbox.emit_then(row, OutboxThen::Discarded);
                 }
             }
-            _ => {}
-        }
-    }
-
-    fn raise_what_is_left(&self, card: Card, why: &str) {
-        let store = self.outbox.store();
-        let left: Vec<String> = card
-            .ids
-            .into_iter()
-            .filter(|id| matches!(store.get(id), Ok(Some(_)) | Err(_)))
-            .collect();
-        if !left.is_empty() {
-            self.raise(card.session, left, Some(why), now_ms());
+            Ok(None) => self.raise_again(card, Some(words::outbox_changed())),
+            Err(_) => self.raise_again(card, None),
         }
     }
 
     fn send(&self, card: Card) {
+        let now = now_ms();
         let stop = self.outbox.stopped_at(&card.session);
         if stop.is_some() && stop != card.stop {
-            self.raise_what_is_left(card, words::outbox_stopped_since());
+            self.raise_again(card, Some(words::outbox_stopped_since()));
             return;
         }
-        let rows = match self.outbox.store().list(Some(&card.session)) {
-            Ok(rows) => with_those_ahead(rows, &card.ids, still_queued),
-            Err(_) => Vec::new(),
-        };
+        let listed = self.outbox.store().list(Some(&card.session));
+        let mut rows = with_those_ahead(listed.unwrap_or_default(), &card.ids(), still_queued);
+        let outdated = |row: &Row| card.outdated_by(row, stop.is_some(), now);
+        if rows.iter().any(outdated) {
+            rows.retain(|row| card.shown(&row.id).is_some() || outdated(row));
+            let ids = rows.into_iter().map(|row| row.id).collect();
+            self.raise(card.session, ids, Some(words::outbox_changed()), now);
+            return;
+        }
         let ids = match rows.is_empty() {
-            true => card.ids,
+            true => card.ids(),
             false => rows.iter().map(|row| row.id.clone()).collect(),
         };
-        let tries = rows.iter().map(|row| match row.state {
-            RowState::Stopped => (row.id.clone(), 0),
-            _ => (row.id.clone(), row.tries),
-        });
-        let sent = Sent {
-            session: card.session,
-            ids,
-            stop: card.stop,
-            tries: tries.collect(),
-            since_ms: None,
-        };
+        for id in &ids {
+            self.outbox.forget_failures(id);
+        }
+        let sent = Sent::new(card.session.clone(), ids, card.stop.clone());
         for other in lock(&self.sent).iter_mut() {
             other.ids.retain(|id| !sent.ids.contains(id));
         }
+        card::by_press(&mut rows, now);
         let mut refused = HashMap::new();
         let mut woken = false;
         for row in rows {
-            if never_moves(&row) {
+            if never_moves(&row, now) {
                 break;
             }
-            let Err(e) = self.send_row(&row.id, sent.stop.as_ref(), &mut woken) else {
+            let Some(shown) = card.shown(&row.id) else {
+                continue;
+            };
+            let tried = self.send_row((&row.id, shown), card.stop.as_ref(), &mut woken);
+            let Err(e) = tried else {
                 continue;
             };
             if passing_refusal(&e.message) {
@@ -520,22 +539,30 @@ impl OutboxNotice {
         self.look_at_sent(now_ms(), Some(&refused));
     }
 
-    fn send_row(&self, id: &str, stop: Option<&StopId>, woken: &mut bool) -> Result<(), ApiError> {
+    fn send_row(
+        &self,
+        (id, shown): (&str, &str),
+        stop: Option<&StopId>,
+        woken: &mut bool,
+    ) -> Result<(), ApiError> {
         let Ok(Some(row)) = self.outbox.store().get(id) else {
             return Ok(());
         };
+        let standing = row.standing(now_ms());
+        let moves = matches!(standing, Standing::NotSent | Standing::Waiting);
+        if !moves || row.digest() != shown {
+            return Ok(());
+        }
         let press = |woken: bool| match woken {
             true => Press::Woken(stop.cloned()),
             false => Press::Card(stop.cloned()),
         };
-        let on_its_way = matches!(row.state, RowState::Queued | RowState::Waiting);
-        let boxed = row.state == RowState::Box;
-        if stop.is_some() && (on_its_way || boxed) {
+        if stop.is_some() && row.state != RowState::Stopped {
             *woken |= self.outbox.wake_row(id, press(*woken))?;
         }
         let retries = row.state == RowState::Waiting && row.why == Some(Held::Retry);
-        if boxed || retries || row.state == RowState::Stopped {
-            self.outbox.resend_row(id, press(*woken))?;
+        if standing == Standing::NotSent || retries {
+            self.outbox.resend_row(id, shown, press(*woken))?;
             *woken |= row.state == RowState::Stopped;
         }
         Ok(())

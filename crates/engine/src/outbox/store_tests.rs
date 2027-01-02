@@ -406,13 +406,9 @@ fn discard_rows_removes_only_the_named_rows_and_never_a_sending_one() {
         .set_state(&b.id, &[State::Queued], State::InQueue, None, None, 5)
         .unwrap();
     store.take(&c.id, 6).unwrap();
-    let ids = vec![
-        a.id.clone(),
-        b.id.clone(),
-        c.id.clone(),
-        "missing".to_string(),
-    ];
-    let gone = store.discard_rows(&ids).unwrap();
+    let mut shown: Vec<_> = [&a, &b, &c].map(|r| (r.id.clone(), r.digest())).into();
+    shown.push(("missing".to_string(), a.digest()));
+    let gone = store.discard_rows(&shown).unwrap().unwrap();
     let texts: Vec<_> = gone.iter().map(|r| r.text.as_str()).collect();
     assert_eq!(texts, vec!["a", "b"]);
     let left: Vec<_> = store

@@ -1,7 +1,7 @@
 use super::outbox::{
     bubble, hidden_by_bubbles, waiting_in, Bubble, Button, OutboxFeed, OutboxRow, Status,
 };
-use notchling_engine::outbox::{State, Tool, Why};
+use notchling_engine::outbox::{standing, Standing, State, Tool, Why};
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::transcript::model::{ChatItem, Conversation, ItemKind};
 use serde_json::{json, Value};
@@ -196,6 +196,24 @@ fn a_session_with_no_process_shows_no_queue_of_its_own() {
     agent.group = AgentGroup::Completed;
     agent.label = "Failed".into();
     assert!(waiting_in(Some(&agent), &queued).is_empty());
+}
+
+#[test]
+fn chat_says_may_be_in_for_the_same_messages_as_the_inbox_card() {
+    for &tool in Tool::ALL {
+        for (&state, &why) in State::ALL
+            .iter()
+            .flat_map(|state| Why::ALL.iter().map(move |why| (state, why)))
+        {
+            let mut row = wire("ob-1", state.as_str(), "first");
+            row["tool"] = json!(tool.as_str());
+            row["why"] = json!(why.as_str());
+            let shown = bubble(&OutboxRow::from_wire(&row).unwrap());
+            let marks = shown.buttons.contains(&Button::MarkAsSent);
+            let may_be_in = standing(state, Some(why), false) == Standing::MayBeIn;
+            assert_eq!(marks, may_be_in, "{tool:?} {state:?} {why:?}");
+        }
+    }
 }
 
 fn moves_on_by_itself(tool: Tool, state: State) -> bool {

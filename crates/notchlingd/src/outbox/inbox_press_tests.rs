@@ -7,6 +7,9 @@ use notchling_engine::reply::exec::Failure;
 use notchling_engine::sessions::fresh::StopId;
 use notchling_local_api::{ApiError, ErrorCode};
 
+#[path = "inbox_standing_tests.rs"]
+mod standing;
+
 const LATER: i64 = T0 + 1_000;
 
 const TOOLS: [(Tool, &str); 4] = [
@@ -97,11 +100,12 @@ fn a_card_behind_a_gone_message_comes_back_saying_so() {
     for (tool, session) in TOOLS {
         let e = env();
         let earlier = e.add_as(tool, session, "earlier", OLD);
-        e.move_to(&earlier, State::Gone, None);
+        e.move_to(&earlier, State::Box, Some(Why::NotCleared));
         e.noticed_before(&earlier);
         let later = e.add_as(tool, session, "later", OLD);
         e.notice.sweep(T0);
         counted(&e.card().detail, 2);
+        e.move_to(&earlier, State::Gone, None);
         e.press(ActionId::Send);
         let detail = e.card().detail;
         assert!(
@@ -118,10 +122,10 @@ fn nothing_is_woken_for_messages_behind_one_that_cannot_move() {
     let e = env();
     e.wakes_for_real();
     let earlier = e.left_stopped("stopped", "earlier");
-    e.move_to(&earlier, State::Gone, None);
     e.noticed_before(&earlier);
     e.add(IDLE, "later", OLD);
     e.notice.sweep(T0);
+    e.move_to(&earlier, State::Gone, None);
     e.press(ActionId::Send);
     assert_eq!(e.respawns(), 0);
     counted(&e.card().detail, 2);
@@ -136,7 +140,7 @@ fn a_message_that_stops_after_the_card_is_up_goes_first() {
     e.noticed_before(&earlier);
     let later = e.add(IDLE, "later", OLD);
     e.notice.sweep(T0);
-    counted(&e.card().detail, 1);
+    counted(&e.card().detail, 2);
     e.move_to(&earlier, State::Stopped, None);
     e.press(ActionId::Send);
     let states = e.states(&[&earlier, &later]);
@@ -196,10 +200,11 @@ fn failing(e: &Env, tool: Tool, note: &str) -> Postmen {
         Tool::Claude => TryEnd::Failed(Failure::NoInput),
         _ => TryEnd::AttachFailed,
     };
-    let courier: Arc<dyn Courier> = Arc::new(Failing {
-        end,
-        note: note.into(),
-    });
+    let note = note.into();
+    delivered_by(e, tool, Arc::new(Failing { end, note }))
+}
+
+fn delivered_by(e: &Env, tool: Tool, courier: Arc<dyn Courier>) -> Postmen {
     let mut couriers = Couriers::claude_only(Arc::new(Refuse));
     match tool {
         Tool::Claude => couriers.claude = courier,
@@ -326,9 +331,10 @@ fn a_message_behind_one_that_never_steps_aside_comes_back_with_it() {
     for (tool, session) in TOOLS {
         let e = env();
         let maybe = e.add_as(tool, session, "may be in", OLD);
-        e.struck_unsure(&maybe);
+        e.move_to(&maybe, State::Box, Some(Why::NotCleared));
         let behind = e.add_as(tool, session, "behind", OLD);
         e.notice.sweep(T0);
+        e.struck_unsure(&maybe);
         e.press(ActionId::Send);
         let states = e.states(&[&maybe, &behind]);
         assert_eq!(states, [State::Unsure, State::Queued], "{tool:?}");
@@ -530,9 +536,10 @@ fn a_watch_ends_and_says_the_message_still_waits() {
         e.move_to(&id, State::Box, Some(Why::NotCleared));
         e.notice.sweep(T0);
         e.press(ActionId::Send);
-        e.move_to(&id, State::Waiting, Some(Why::Turn));
-        e.notice.sweep(LATER);
-        e.notice.sweep(LATER + WATCH_FOR_MS - 1);
+        e.move_to(&id, State::Waiting, Some(Why::Dialog));
+        for at in (0..WATCH_FOR_MS).step_by(ONE_LOOK_MS as usize) {
+            e.notice.sweep(LATER + at);
+        }
         assert!(e.open().is_empty(), "{tool:?}: {:?}", e.open());
         e.notice.sweep(LATER + WATCH_FOR_MS);
         let detail = e.card().detail;

@@ -210,7 +210,8 @@ impl Shared {
         };
         let sent = self.at(&row.session, || {
             let press = crate::outbox_ops::Press::Card(None);
-            self.daemon().r.ops.resend_row(&row.id, press)
+            let ops = self.daemon().r.ops.clone();
+            ops.resend_row(&row.id, &row.digest(), press)
         });
         if sent.is_ok() {
             let mut book = self.book.lock().unwrap();

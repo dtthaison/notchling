@@ -180,8 +180,9 @@ fn send_applies_each_rows_own_action() {
     let back = items.iter().find(|item| item.id != card).unwrap();
     assert_eq!(back.state, ItemState::Open);
     let said = format!(
-        "The session wasn't found. {} 3 messages",
-        notchling_locale::inbox::outbox_unsure(1u32)
+        "The session wasn't found. {} {} 3 messages",
+        notchling_locale::inbox::outbox_unsure(1u32),
+        notchling_locale::inbox::outbox_behind(1u32)
     );
     assert!(back.detail.starts_with(&said), "{}", back.detail);
 }

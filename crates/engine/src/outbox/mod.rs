@@ -4,6 +4,7 @@ mod gate;
 mod model;
 mod outcome;
 mod refusal;
+mod standing;
 mod store;
 mod verdict;
 
@@ -46,6 +47,7 @@ pub use outcome::{after, backoff_ms, forgiven, After, Tried, TryEnd};
 pub use refusal::{
     is_settled, BEING_SENT, BUSY, CHANGED, DELIVERED, IN_QUEUE, NO_MESSAGE, STARTED_REASON,
 };
+pub use standing::{standing, Standing};
 pub use store::{OutboxStore, StopBefore, StopBy, StopRecord};
 pub use verdict::{line_within, queued_verdict, verdict, Listed, QueuedVerdict, Verdict};
 
