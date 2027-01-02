@@ -17,6 +17,7 @@ use notchling_engine::inbox::{Item, State};
 use notchling_events::MemorySink;
 use notchling_local_api::{ops, Caller, ClientKind, Tier};
 use notchling_work::checks::ledger::{BuildState, Builder};
+use notchling_work::checks::pids::Pids;
 use notchling_work::checks::upgrades::{jobs, JobState, Row};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -40,7 +41,19 @@ impl Drop for Rig {
     }
 }
 
+fn seen_by_the_test() -> Vec<u32> {
+    let mut own = Pids::default().list();
+    own.push(std::process::id());
+    own
+}
+
 fn rig(tag: &str, committed: Option<&str>) -> Rig {
+    let r = rig_without_programs(tag, committed);
+    r.checks.link_programs(Pids::of(seen_by_the_test));
+    r
+}
+
+fn rig_without_programs(tag: &str, committed: Option<&str>) -> Rig {
     let tmp = TempDir::new(&format!("checks-one-project-{tag}"));
     let main = tmp.path("app");
     std::fs::create_dir_all(&main).unwrap();

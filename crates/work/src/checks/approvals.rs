@@ -1,3 +1,4 @@
+use super::config;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -44,15 +45,25 @@ fn take_contents(rows: &mut Vec<Approval>, project: &str, set: &str) -> Vec<Appr
     held
 }
 
+fn drop_oldest(rows: &mut Vec<Approval>, project: &str, set: &str) {
+    let loaded = config::load(Path::new(project));
+    let found = loaded.sets.iter().flatten().find(|(s, _)| s.name == set);
+    let now = found.map(|(_, hash)| hash);
+    let last = |any: bool| {
+        rows.iter()
+            .rposition(|a| a.is_for(project, set) && (any || Some(&a.hash) != now))
+    };
+    if let Some(at) = last(false).or_else(|| last(true)) {
+        rows.remove(at);
+    }
+}
+
 fn trim(rows: &mut Vec<Approval>) {
     while rows.len() > MAX_APPROVALS {
         let Some(first) = rows.first().cloned() else {
             return;
         };
-        let oldest = rows
-            .iter()
-            .rposition(|a| a.is_for(&first.project, &first.set));
-        rows.remove(oldest.unwrap_or_default());
+        drop_oldest(rows, &first.project, &first.set);
     }
 }
 
@@ -89,13 +100,29 @@ impl Approvals {
     pub fn put(&self, approval: Approval) -> Result<(), String> {
         let _held = self.gate.lock().unwrap_or_else(|e| e.into_inner());
         let mut rows = self.read();
-        let mut held = take_contents(&mut rows, &approval.project, &approval.set);
+        let (project, set) = (approval.project.clone(), approval.set.clone());
+        let mut held = take_contents(&mut rows, &project, &set);
         held.retain(|a| a.hash != approval.hash);
         held.insert(0, approval);
-        held.truncate(MAX_CONTENTS);
+        if held.len() > MAX_CONTENTS {
+            drop_oldest(&mut held, &project, &set);
+        }
         rows.append(&mut held);
         trim(&mut rows);
         self.write(&rows)
+    }
+
+    pub fn used(&self, project: &str, set: &str, hash: &str) -> Result<bool, String> {
+        let _held = self.gate.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rows = self.read();
+        let mut held = take_contents(&mut rows, project, set);
+        let at = held.iter().position(|a| a.hash == hash);
+        let Some(at) = at.filter(|at| *at > 0) else {
+            return Ok(false);
+        };
+        held[..=at].rotate_right(1);
+        rows.append(&mut held);
+        self.write(&rows).map(|()| true)
     }
 
     pub fn fold(&self, home_of: &dyn Fn(&str) -> Option<String>) -> Result<usize, String> {
@@ -121,11 +148,14 @@ impl Approvals {
                 row.project.clone_from(home);
             }
             row.from = row.from.filter(|from| *from != row.project);
-            let mut held = take_contents(&mut rows, &row.project, &row.set);
+            let (project, set) = (row.project.clone(), row.set.clone());
+            let mut held = take_contents(&mut rows, &project, &set);
             if held.iter().all(|a| a.hash != row.hash) {
-                held.push(row);
-                held.sort_by(|a, b| b.at.cmp(&a.at));
-                held.truncate(MAX_CONTENTS);
+                let older = held.iter().position(|a| a.at < row.at);
+                held.insert(older.unwrap_or(held.len()), row);
+            }
+            if held.len() > MAX_CONTENTS {
+                drop_oldest(&mut held, &project, &set);
             }
             rows.append(&mut held);
         }

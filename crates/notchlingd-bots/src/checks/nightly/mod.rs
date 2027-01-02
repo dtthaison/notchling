@@ -371,6 +371,9 @@ impl ChecksOps {
         let Some(first) = jobs.keys().next().map(|&i| &machines[i]) else {
             return Ok(json!({"jobs":[],"reason":"no_eligible_machine"}));
         };
+        if let Some(approvals) = self.sets.approvals_ref() {
+            let _ = approvals.used(&project.path, SET, &project.approval);
+        }
         let night = project.window.night(first.conditions.local_ms);
         if let Some(problem) = recent
             .iter()

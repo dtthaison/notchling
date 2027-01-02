@@ -14,6 +14,7 @@ use notchling_locale as t;
 use notchling_work::checks::config::{self, CONFIG_PATH};
 use notchling_work::checks::draft::{draft_root_dir, root_stamp, RootStamp};
 use notchling_work::checks::files::{probe_under, Probe};
+use notchling_work::checks::repo::{main_root, place_in_main};
 use notchling_work::checks::write_under;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -36,6 +37,19 @@ pub struct Mark {
     pub at: i64,
     #[serde(default)]
     pub draft: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+}
+
+impl Mark {
+    fn place<'a>(&'a self, key: &'a str) -> &'a str {
+        self.folder.as_deref().unwrap_or(key)
+    }
+}
+
+pub(crate) fn offer_key(root: &Path) -> String {
+    let place = place_in_main(root);
+    place.as_deref().unwrap_or(root).display().to_string()
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -337,10 +351,11 @@ impl ChecksAsks {
         let Some(inbox) = self.checks.gate.inbox.get() else {
             return Vec::new();
         };
-        let mut targets: BTreeMap<PathBuf, (String, bool)> = BTreeMap::new();
+        let mut targets: BTreeMap<String, (PathBuf, String, bool)> = BTreeMap::new();
         for f in folders {
             if let Some((root, hash, is_draft)) = self.offer_target(f.as_path()) {
-                targets.entry(root).or_insert((hash, is_draft));
+                let key = offer_key(&root);
+                targets.entry(key).or_insert((root, hash, is_draft));
             }
         }
         self.fold_worktrees(inbox, folders);
@@ -352,8 +367,8 @@ impl ChecksAsks {
             .collect();
         self.withdraw_gone(inbox, &states);
         targets
-            .into_iter()
-            .filter_map(|(root, (hash, is_draft))| {
+            .into_values()
+            .filter_map(|(root, hash, is_draft)| {
                 self.offer_one(inbox, &states, &root, hash, is_draft)
             })
             .collect()
@@ -367,24 +382,26 @@ impl ChecksAsks {
         hash: String,
         is_draft: bool,
     ) -> Option<String> {
-        let project = root.display().to_string();
+        let project = offer_key(root);
+        let folder = Some(root.display().to_string()).filter(|folder| *folder != project);
+        let same = |m: &Mark| folder.is_some() || m.hash == hash;
         if !is_draft {
             self.checks.inherit(root);
         }
         let book = self.checks.offers.book();
-        if book.declined.get(&project).is_some_and(|m| m.hash == hash) {
+        if book.declined.get(&project).is_some_and(same) {
             return None;
         }
         let earlier = book.offered.get(&project);
         let state = |m: &Mark| states.get(&m.item).copied();
-        if let Some(mark) = earlier.filter(|m| m.hash == hash) {
+        if let Some(mark) = earlier.filter(|m| same(m)) {
             match state(mark) {
                 Some(State::Open) => {
                     if !is_draft && self.set_up_already(root)? {
                         inbox.withdraw(&mark.item);
                         self.offer_not_now(root, &hash, &mark.item);
                     } else if !lock(&self.checks.offers.bound).contains(&mark.item) {
-                        self.raise_offer(inbox, root, mark);
+                        self.raise_offer(inbox, Path::new(mark.place(&project)), mark);
                     }
                     return None;
                 }
@@ -393,7 +410,7 @@ impl ChecksAsks {
             }
         }
         if !is_draft && self.set_up_already(root)? {
-            if let Some(mark) = earlier.filter(|m| m.hash == hash) {
+            if let Some(mark) = earlier.filter(|m| same(m)) {
                 self.offer_not_now(root, &hash, &mark.item);
             }
             return None;
@@ -401,7 +418,10 @@ impl ChecksAsks {
         if self.checks.pending_setup(root).is_some() {
             return None;
         }
-        if self.open_setup(&project, |_| true).is_some() {
+        if self
+            .open_setup(&root.display().to_string(), |_| true)
+            .is_some()
+        {
             return None;
         }
         if let Some(old) = earlier.filter(|m| state(m) == Some(State::Open)) {
@@ -413,6 +433,7 @@ impl ChecksAsks {
             hash,
             at: (self.checks.clock)(),
             draft: is_draft,
+            folder: folder.clone(),
         };
         let open = self.raise_offer(inbox, root, &mark);
         self.checks.offers.change(|b| {
@@ -429,13 +450,13 @@ impl ChecksAsks {
         let offered: Vec<(String, String)> = book
             .offered
             .iter()
-            .filter(|(project, _)| gone(project))
+            .filter(|(project, mark)| gone(mark.place(project)))
             .map(|(project, mark)| (project.clone(), mark.item.clone()))
             .collect();
         let declined: Vec<String> = book
             .declined
             .keys()
-            .filter(|project| gone(project))
+            .filter(|project| gone(project) && main_root(Path::new(project)).is_none())
             .cloned()
             .collect();
         for (_, item) in &offered {
@@ -501,12 +522,13 @@ impl ChecksAsks {
     }
 
     pub(crate) fn mark_offer_handled(&self, root: &Path, hash: &str, item: &str) {
-        let project = root.display().to_string();
+        let project = offer_key(root);
         let mark = Mark {
             hash: hash.to_string(),
             item: item.to_string(),
             at: (self.checks.clock)(),
             draft: false,
+            folder: None,
         };
         self.checks
             .offers
@@ -578,7 +600,7 @@ impl ChecksAsks {
     }
 
     pub(super) fn offers_list(&self, args: &Value) -> Result<Value, ApiError> {
-        let only = crate::checks_ops::project_path(args)?.map(|p| p.display().to_string());
+        let only = crate::checks_ops::project_path(args)?.map(|p| offer_key(&p));
         let open = self
             .checks
             .gate
@@ -594,8 +616,8 @@ impl ChecksAsks {
             .into_iter()
             .filter(|(p, _)| only.as_deref().is_none_or(|o| o == p.as_str()))
             .filter(|(_, m)| open.contains(&m.item))
-            .map(|(project, m)| {
-                let root = PathBuf::from(&project);
+            .map(|(key, m)| {
+                let root = PathBuf::from(m.place(&key));
                 let (loaded, _) = self.checks.nightly.configuration(&root);
                 let missing = if m.draft {
                     Some(json!({
@@ -611,7 +633,7 @@ impl ChecksAsks {
                     })
                 };
                 json!({
-                    "project": project,
+                    "project": m.place(&key),
                     "hash": m.hash,
                     "item": m.item,
                     "offeredMs": m.at,

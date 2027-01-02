@@ -51,14 +51,18 @@ impl Pids {
 impl Pids {
     pub fn in_folder(&self, folder: &Path) -> bool {
         #[cfg(unix)]
-        return self.list().into_iter().any(|pid| {
-            let places = super::procs::places_of(pid);
-            places.iter().any(|place| place.starts_with(folder))
-        });
+        {
+            let all = self.list();
+            let inside = |pid: &u32| {
+                let places = super::procs::places_of(*pid);
+                places.iter().any(|place| place.starts_with(folder))
+            };
+            all.is_empty() || all.iter().any(inside)
+        }
         #[cfg(not(unix))]
         {
             let _ = folder;
-            false
+            true
         }
     }
 }
@@ -68,3 +72,7 @@ impl Default for Pids {
         Pids::started_here(Vec::new())
     }
 }
+
+#[cfg(test)]
+#[path = "pids_tests.rs"]
+mod tests;

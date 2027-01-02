@@ -325,6 +325,9 @@ fn setup_from_a_worktree_whose_branch_alone_has_the_file_writes_nothing() {
         assert_eq!(reason(&refused), "worktree_own_file", "{refused:?}");
         let words = &refused.message;
         assert!(words.contains("notchling checks request-approval"));
+        for left in ["each other set", "notchling checks gate on"] {
+            assert!(words.contains(left), "{words}");
+        }
     }
     let refused = r
         .asks
@@ -464,3 +467,6 @@ fn a_package_only_a_worktree_has_shares_nothing_with_the_project() {
     assert_eq!(r.gated(), [text(&r.main.join("added"))]);
     assert_eq!(r.state(&package), "approved");
 }
+
+#[path = "one_project_last_tests.rs"]
+mod one_project_last_tests;

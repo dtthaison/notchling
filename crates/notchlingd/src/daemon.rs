@@ -371,9 +371,6 @@ pub fn run(
         .push(organizations_event(&migrate_organizations(&layout)));
     let wired = Wired::build(&layout, sessions.clone(), room.clone(), listen);
     let _ = wired.programs.set(options.pids.clone());
-    if let Some(checks) = wired.checks.get() {
-        checks.link_programs(options.pids.clone());
-    }
     wired.set_events(logs.bus.clone(), logs.salt);
     let rescan = Arc::new(AtomicBool::new(false));
     wired.settings.bind_sessions_poke({

@@ -367,6 +367,7 @@ fn the_offer_says_that_set_up_also_starts_agents() {
             item: "checks-offer:x:y:1".to_string(),
             at: 0,
             draft,
+            folder: None,
         };
         let detail = offer_item("shop", "work/shop", &mark).detail;
         assert!(

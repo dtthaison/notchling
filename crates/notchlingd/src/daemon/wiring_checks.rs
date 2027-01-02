@@ -9,6 +9,9 @@ use std::sync::Arc;
 impl Wired {
     pub(crate) fn checks_for(&self, layout: &Layout) -> Arc<ChecksOps> {
         let checks = ChecksOps::for_layout(layout);
+        if let Some(programs) = self.programs.get() {
+            checks.link_programs(programs.clone());
+        }
         let acting = self.acting.clone();
         let peer = self.acting.clone();
         checks.link_gate(GateLink {
@@ -222,3 +225,7 @@ pub fn wire(ops: Ops, consent: Arc<crate::consent_ops::ConsentOps>, checks: Arc<
         .with_group(asks.clone())
         .with_cited(asks)
 }
+
+#[cfg(test)]
+#[path = "wiring_checks_tests.rs"]
+mod tests;

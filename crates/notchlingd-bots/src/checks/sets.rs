@@ -466,6 +466,7 @@ impl ChecksOps {
         if warm {
             self.warm_note(&project, notchling_work::checks::warm::Event::Started);
         }
+        let _ = self.sets.approvals()?.used(&project, &name, hash);
         let result = run_set_until(set, &plan, &env, &still_approved, &|| {
             watch();
             cancel()

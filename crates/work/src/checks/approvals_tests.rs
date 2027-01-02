@@ -110,6 +110,66 @@ fn a_fold_keeps_every_content_once_with_the_newest_first() {
     assert_eq!(s.fold(&home), Ok(0));
 }
 
+fn project_saying(tag: &str, word: &str) -> (PathBuf, String) {
+    let name = format!("nl-approvals-project-{tag}-{}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
+    let step = serde_json::json!({"id": "a", "run": ["/bin/echo", word]});
+    let file = serde_json::json!({"version": 1, "sets": {"fast": {"steps": [step]}}});
+    let path = dir.join(config::CONFIG_PATH);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, file.to_string()).unwrap();
+    let hash = config::load(&dir).sets[0].as_ref().unwrap().1.clone();
+    (dir, hash)
+}
+
+#[test]
+fn an_approval_that_was_used_is_the_newest_again_and_written_only_then() {
+    let s = store("used");
+    for hash in ["a", "b", "c"] {
+        s.put(of("p", hash, 1)).unwrap();
+    }
+    assert_eq!(s.used("p", "fast", "a"), Ok(true));
+    assert_eq!(hashes(&s, "p"), ["a", "c", "b"]);
+    for hash in ["a", "never"] {
+        assert_eq!(s.used("p", "fast", hash), Ok(false), "{hash}");
+    }
+    assert_eq!(hashes(&s, "p"), ["a", "c", "b"]);
+    s.put(of("lane", "new", 1)).unwrap();
+    let home = |p: &str| (p == "lane").then(|| "p".to_string());
+    assert_eq!(s.fold(&home), Ok(1));
+    assert_eq!(hashes(&s, "p")[0], "a");
+}
+
+#[test]
+fn what_the_main_folder_has_now_is_never_the_one_dropped() {
+    let s = store("current");
+    let (dir, now) = project_saying("current", "now");
+    let project = dir.display().to_string();
+    s.put(of(&project, &now, 1)).unwrap();
+    for n in 0..MAX_CONTENTS + 2 {
+        s.put(of(&project, &format!("h{n}"), 2)).unwrap();
+    }
+    let held = hashes(&s, &project);
+    assert_eq!(held.len(), MAX_CONTENTS);
+    assert!(held.contains(&now) && !held.contains(&"h2".to_string()));
+    for n in 0..3 {
+        s.put(of(&format!("lane{n}"), &format!("l{n}"), 3)).unwrap();
+    }
+    let home = |p: &str| p.starts_with("lane").then(|| project.clone());
+    assert_eq!(s.fold(&home), Ok(3));
+    let held = hashes(&s, &project);
+    assert_eq!(held.len(), MAX_CONTENTS);
+    assert!(held.contains(&now) && held.contains(&"l0".to_string()));
+    let mut rows = s.all();
+    rows.extend((rows.len()..MAX_APPROVALS).map(|n| of(&format!("p{n}"), "h", 3)));
+    s.write(&rows).unwrap();
+    for n in 0..MAX_CONTENTS - 1 {
+        s.put(of(&format!("fresh{n}"), "h", 4)).unwrap();
+    }
+    assert_eq!(hashes(&s, &project), [now]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_full_store_loses_the_oldest_content_of_the_project_changed_longest_ago() {
     let s = store("full");

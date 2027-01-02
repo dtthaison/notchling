@@ -1,3 +1,4 @@
+use crate::checks_asks::offers::offer_key;
 use crate::checks_asks::setup_queue::QueuedJob;
 use crate::checks_asks::ChecksAsks;
 use crate::checks_inherit::gone;
@@ -5,13 +6,15 @@ use crate::checks_mistakes_build::{folder_for, Worktrees, WORKTREES};
 use crate::checks_ops::ChecksOps;
 use crate::checks_projects::project_root;
 use crate::checks_upgrades::pull::pull_card_id;
-use crate::checks_upgrades::{card_id, project_key};
+use crate::checks_upgrades::{card_id, project_key, CARD_PREFIX};
 use crate::inbox_ops::InboxOps;
 use notchling_engine::delegate::build_target;
+use notchling_engine::inbox::{Item, State, CHECKS_PULL_ID_PREFIX};
 use notchling_work::checks::pids::Pids;
 use notchling_work::checks::repo::main_root;
 use notchling_work::checks::setup_branch::stood_on;
 use notchling_work::checks::upgrades::{Jobs, Kept, Row};
+use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -52,6 +55,30 @@ fn clone_of(project: &str) -> Option<PathBuf> {
         .flatten()
 }
 
+fn is_open(inbox: &InboxOps, id: &str) -> bool {
+    let card = inbox.own_item(id);
+    card.is_some_and(|card| card.state == State::Open)
+}
+
+fn withdraw_dead(inbox: &InboxOps, cards: &[Item], rows: &[Row]) {
+    let ids = |row: &Row| {
+        [
+            card_id(&row.project, &row.job),
+            pull_card_id(&row.project, &row.job),
+        ]
+    };
+    let known: BTreeSet<String> = rows.iter().flat_map(ids).collect();
+    let asks = |id: &str| {
+        let mut kinds = [CARD_PREFIX, CHECKS_PULL_ID_PREFIX].into_iter();
+        kinds.any(|kind| id.strip_prefix(kind).is_some_and(|key| !key.contains(':')))
+    };
+    for card in cards.iter().filter(|card| card.state == State::Open) {
+        if asks(&card.id) && !known.contains(&card.id) {
+            inbox.withdraw(&card.id);
+        }
+    }
+}
+
 impl ChecksAsks {
     pub(crate) fn fold_worktrees(&self, inbox: &InboxOps, open: &[PathBuf]) {
         self.fold_offers(inbox);
@@ -60,17 +87,18 @@ impl ChecksAsks {
     }
 
     fn fold_offers(&self, inbox: &InboxOps) {
+        let home = |folder: &str| Some(offer_key(Path::new(folder))).filter(|key| key != folder);
         let book = self.checks.offers.book();
         let offered: Vec<(String, String)> = book
             .offered
             .iter()
-            .filter(|(folder, _)| project_of_worktree(folder).is_some())
+            .filter(|(folder, _)| home(folder).is_some())
             .map(|(folder, mark)| (folder.clone(), mark.item.clone()))
             .collect();
         let declined: Vec<(String, String)> = book
             .declined
             .keys()
-            .filter_map(|folder| Some((folder.clone(), project_of_worktree(folder)?)))
+            .filter_map(|folder| Some((folder.clone(), home(folder)?)))
             .collect();
         if offered.is_empty() && declined.is_empty() {
             return;
@@ -97,7 +125,11 @@ impl ChecksAsks {
         let Some(jobs) = self.checks.upgrades.jobs.clone() else {
             return;
         };
-        let rows = jobs.rows(None);
+        let cards = inbox.own_items();
+        let Ok(rows) = jobs.read(None) else {
+            return;
+        };
+        withdraw_dead(inbox, &cards, &rows);
         let mut homes: Homes = rows
             .iter()
             .filter_map(|row| Some((row.project.clone(), home_of(row)?)))
@@ -144,12 +176,23 @@ impl ChecksAsks {
         let Ok(folded) = jobs.fold(&home, &there) else {
             return;
         };
+        let mut asked = BTreeSet::new();
         for row in &folded.settled {
+            let pull = pull_card_id(&row.project, &row.job);
+            if is_open(inbox, &pull) {
+                asked.extend(homes.get(&row.project).map(|home| (home, &row.job)));
+            }
             inbox.withdraw(&card_id(&row.project, &row.job));
-            inbox.withdraw(&pull_card_id(&row.project, &row.job));
+            inbox.withdraw(&pull);
         }
         for row in &folded.replaced {
             inbox.withdraw(&card_id(&row.project, &row.job));
+        }
+        for (home, job) in asked {
+            if !is_open(inbox, &pull_card_id(home, job)) {
+                let args = json!({"path": home, "job": job});
+                let _ = self.checks.upgrades_pull(&args);
+            }
         }
     }
 }
@@ -159,7 +202,11 @@ impl ChecksOps {
         let _ = self.upgrades.programs.set(programs);
     }
 
-    fn fold_allowed(&self) {
+    pub fn programs(&self) -> Option<&Pids> {
+        self.upgrades.programs.get()
+    }
+
+    pub(crate) fn fold_allowed(&self) {
         if let Some(approvals) = self.sets.approvals_ref() {
             let _ = approvals.fold(&project_of_worktree);
         }
@@ -245,7 +292,7 @@ impl ChecksOps {
     fn is_there(&self, project: &str, place: &Kept) -> bool {
         let asked = self.checkouts().zip(clone_of(project));
         Path::new(&place.folder).exists()
-            || asked.is_none_or(|(trees, clone)| trees.branch_exists(&clone, &place.branch))
+            || asked.is_none_or(|(trees, clone)| !trees.branch_gone(&clone, &place.branch))
     }
 
     fn in_use(&self, folder: &Path, open: &[PathBuf]) -> bool {
@@ -256,8 +303,8 @@ impl ChecksOps {
             let at = std::fs::canonicalize(at).unwrap_or_else(|_| at.clone());
             at.starts_with(&folder)
         };
-        let programs = self.upgrades.programs.get().cloned().unwrap_or_default();
-        open.iter().any(inside) || programs.in_folder(&folder)
+        let programs = self.programs();
+        open.iter().any(inside) || programs.is_none_or(|all| all.in_folder(&folder))
     }
 
     pub(crate) fn drop_leftover(&self, row: &Row, rows: &[Row], open: &[PathBuf]) {

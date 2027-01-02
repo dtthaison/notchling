@@ -122,15 +122,22 @@ fn is_bare(common: &Path) -> bool {
     false
 }
 
+fn in_main(real: &Path) -> Option<(PathBuf, PathBuf)> {
+    let (top, main) = linked_worktree(real)?;
+    let inside = real.strip_prefix(&top).ok()?;
+    let same = main.components().chain(inside.components()).collect();
+    Some((main, same))
+}
+
+pub fn place_in_main(folder: &Path) -> Option<PathBuf> {
+    in_main(&std::fs::canonicalize(folder).ok()?).map(|(_, same)| same)
+}
+
 pub fn project_root(folder: &Path) -> PathBuf {
     let real = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
-    let Some((top, main)) = linked_worktree(&real) else {
+    let Some((main, same)) = in_main(&real) else {
         return real;
     };
-    let Ok(inside) = real.strip_prefix(&top) else {
-        return main;
-    };
-    let same: PathBuf = main.components().chain(inside.components()).collect();
     if same.is_dir() {
         same
     } else if real.join(CONFIG_PATH).is_file() {

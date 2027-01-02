@@ -1,4 +1,5 @@
 use crate::checks_asks::setup_queue::{asked_hash, QueuedJob, SetupQueue};
+use crate::checks_inherit::gone;
 use crate::checks_lessons::{off_error, was_json, with_was};
 use crate::checks_mistakes::short_name;
 use crate::checks_mistakes_build::{
@@ -317,6 +318,7 @@ fn also_in(row: &Row) -> Option<String> {
     let places: Vec<String> = row
         .also
         .iter()
+        .filter(|k| !gone(&k.folder))
         .map(|k| t::settings::checks_upgrades_kept_place(&k.branch, &k.folder))
         .collect();
     (!places.is_empty()).then(|| t::settings::checks_upgrades_also_in(&places.join("; ")))

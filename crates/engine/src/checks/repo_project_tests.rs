@@ -1,4 +1,4 @@
-use super::{main_root, project_root};
+use super::{main_root, place_in_main, project_root};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -99,6 +99,9 @@ fn a_new_package_with_its_own_checks_is_its_own_project_until_the_main_checkout_
     std::fs::create_dir_all(&checks).unwrap();
     std::fs::write(checks.join("checks.json"), "{}").unwrap();
     assert_eq!(project_root(&tree.join("added")), tree.join("added"));
+    let place = Some(main.join("added"));
+    assert_eq!(place_in_main(&tree.join("added")), place);
+    assert_eq!(place_in_main(&main), None);
     std::fs::create_dir_all(main.join("added")).unwrap();
     assert_eq!(project_root(&tree.join("added")), main.join("added"));
 }

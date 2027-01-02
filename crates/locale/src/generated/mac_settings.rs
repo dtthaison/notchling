@@ -6141,7 +6141,7 @@ pub(super) const MODULE: Module = Module {
         ("settings-checks-set-up", Body::Plain("Set Up")),
         ("settings-checks-setup-opened", Body::Plain("Opened a setup card in the Inbox.")),
         ("settings-checks-setup-failed", Body::Parts(&[Part::Lit("Couldn't open the setup card: "), Part::Str(0)])),
-        ("settings-checks-setup-worktree-file", Body::Parts(&[Part::Lit("Only the worktree "), Part::Str(0), Part::Lit(" has .notchling/checks.json; "), Part::Str(1), Part::Lit(" doesn't, so nothing was written. In that worktree, run: notchling checks request-approval --set "), Part::Str(2)])),
+        ("settings-checks-setup-worktree-file", Body::Parts(&[Part::Lit("Only the worktree "), Part::Str(0), Part::Lit(" has .notchling/checks.json; "), Part::Str(1), Part::Lit(" doesn't, so nothing was written. In that worktree, run: notchling checks request-approval --set "), Part::Str(2), Part::Lit(". Do the same for each other set. Gate on Stop stays off until the user runs there: notchling checks gate on")])),
         ("settings-checks-sets-failed", Body::Parts(&[Part::Lit("Couldn't read the check sets: "), Part::Str(0)])),
         ("settings-checks-set-approved", Body::Plain("Approved")),
         ("settings-checks-set-changed", Body::Plain("Changed Since Approval")),

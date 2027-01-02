@@ -2304,8 +2304,8 @@ settings-checks-set-up = Set Up
 settings-checks-setup-opened = Opened a setup card in the Inbox.
 # Shown under Check Sets when opening the setup card failed; $why is the reason.
 settings-checks-setup-failed = Couldn't open the setup card: { $why }
-# Why setup was refused: only the branch of a git worktree has .notchling/checks.json, and setup would have written a second, different one. Shown by the command, in Settings and to agents. $folder is the worktree's folder, $project the repository's main folder, $set the check set's name, like fast. Don't translate the file name and the command.
-settings-checks-setup-worktree-file = Only the worktree { $folder } has .notchling/checks.json; { $project } doesn't, so nothing was written. In that worktree, run: notchling checks request-approval --set { $set }
+# Why setup was refused: only the branch of a git worktree has .notchling/checks.json, and setup would have written a second, different one. Shown by the command, in Settings and to agents. $folder is the worktree's folder, $project the repository's main folder, $set the check set's name, like fast. The last two sentences name the steps that are left: approving the other check sets, and turning on Gate on Stop, which only the user can do. Don't translate the file name and the commands.
+settings-checks-setup-worktree-file = Only the worktree { $folder } has .notchling/checks.json; { $project } doesn't, so nothing was written. In that worktree, run: notchling checks request-approval --set { $set }. Do the same for each other set. Gate on Stop stays off until the user runs there: notchling checks gate on
 
 # Under Check Sets when the sets couldn't be read; $why is the reason.
 settings-checks-sets-failed = Couldn't read the check sets: { $why }
