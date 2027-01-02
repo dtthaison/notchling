@@ -1,4 +1,4 @@
-use crate::checks_asks::setup_queue::{QueuedJob, SetupQueue};
+use crate::checks_asks::setup_queue::{asked_hash, QueuedJob, SetupQueue};
 use crate::checks_lessons::{off_error, was_json, with_was};
 use crate::checks_mistakes::short_name;
 use crate::checks_mistakes_build::{
@@ -14,6 +14,7 @@ use notchling_work::checks::item_title;
 use notchling_work::checks::ledger::{BuildState, Builder};
 use notchling_work::checks::lessons::Offs;
 use notchling_work::checks::model::Scorecard;
+use notchling_work::checks::pids::Pids;
 use notchling_work::checks::repo::repo_of;
 use notchling_work::checks::reviewer::overlay;
 use notchling_work::checks::setup_branch::{
@@ -50,6 +51,7 @@ pub struct Upgrades {
     pub(crate) unrecorded: std::sync::Mutex<Vec<pull::Unrecorded>>,
     pub(crate) opening: std::sync::Mutex<Vec<String>>,
     pub(crate) build_root: std::sync::OnceLock<PathBuf>,
+    pub(crate) programs: std::sync::OnceLock<Pids>,
 }
 
 impl Upgrades {
@@ -66,6 +68,7 @@ impl Upgrades {
             unrecorded: std::sync::Mutex::default(),
             opening: std::sync::Mutex::default(),
             build_root: std::sync::OnceLock::new(),
+            programs: std::sync::OnceLock::new(),
         }
     }
 }
@@ -299,9 +302,24 @@ fn runs_json(rows: &[Row]) -> Vec<Value> {
         if let Some(also) = also_holds(rows, row) {
             out["error"] = json!(also);
         }
+        if let Some(places) = also_in(row) {
+            out["error"] = json!(match out["error"].as_str() {
+                Some(said) => format!("{said}\n{places}"),
+                None => places,
+            });
+        }
         out
     };
     rows.iter().map(run).collect()
+}
+
+fn also_in(row: &Row) -> Option<String> {
+    let places: Vec<String> = row
+        .also
+        .iter()
+        .map(|k| t::settings::checks_upgrades_kept_place(&k.branch, &k.folder))
+        .collect();
+    (!places.is_empty()).then(|| t::settings::checks_upgrades_also_in(&places.join("; ")))
 }
 
 fn start_point(
@@ -825,7 +843,7 @@ impl ChecksOps {
         let map = crate::checks_mistakes::map_of(root);
         let text = brief(job, root, &packages_for(job, &shown), map.as_deref());
         if let Some(queued) = queued {
-            if sha256_hex(text.as_bytes()) != queued.brief_hash {
+            if asked_hash(job, root, queued.asked_project(), &shown) != queued.brief_hash {
                 undo();
                 return Err(refuse(
                     "the job brief changed since the card was shown".to_string(),

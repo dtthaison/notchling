@@ -5,7 +5,9 @@ use notchling_work::checks::approvals::{Approval, SetState};
 use notchling_work::checks::ci;
 use notchling_work::checks::config::{self, Loaded};
 use notchling_work::checks::repo::repo_of;
-use notchling_work::delivery::from_checks::{same_folder, Origin, Place, Resolved, Why};
+use notchling_work::delivery::from_checks::{
+    approval_of, same_folder, Origin, Place, Resolved, Why,
+};
 use serde_json::{json, Value};
 
 type Named = Vec<(String, Vec<String>)>;
@@ -23,12 +25,7 @@ fn state_of(loaded: &Loaded, approvals: &[Approval], project: &str, set: &str) -
         _ => None,
     });
     match hash {
-        Some(Some(hash)) => {
-            let approved = approvals
-                .iter()
-                .find(|a| a.set == set && same_folder(&a.project, project));
-            SetState::of(approved, hash).as_str()
-        }
+        Some(Some(hash)) => SetState::of(approval_of(approvals, project, set, hash), hash).as_str(),
         _ => "invalid",
     }
 }

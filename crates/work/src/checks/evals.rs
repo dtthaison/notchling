@@ -745,6 +745,8 @@ pub struct EvalRun {
     pub eval: String,
     pub run: String,
     pub project: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     pub at_ms: i64,
     pub state: RunState,
     pub arms: Vec<Arm>,
@@ -782,6 +784,7 @@ impl EvalRun {
             eval: eval.id.clone(),
             run: run.to_string(),
             project: project.to_string(),
+            folder: None,
             at_ms,
             state: RunState::Asked,
             arms: Arm::BOTH.to_vec(),

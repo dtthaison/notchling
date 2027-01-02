@@ -343,7 +343,7 @@ impl ChecksAsks {
                 targets.entry(root).or_insert((hash, is_draft));
             }
         }
-        self.fold_worktrees(inbox);
+        self.fold_worktrees(inbox, folders);
         let states: HashMap<String, State> = inbox
             .items()
             .into_iter()

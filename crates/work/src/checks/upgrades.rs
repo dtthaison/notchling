@@ -351,6 +351,8 @@ pub struct Row {
     pub setup: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<Base>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<Kept>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub alone: bool,
     pub updated_ms: i64,
@@ -513,6 +515,7 @@ where
         unread: None,
         setup: None,
         base: None,
+        also: Vec::new(),
         alone: false,
         updated_ms: 0,
     });
@@ -988,6 +991,7 @@ pub fn job_json(job: &Job) -> serde_json::Value {
 
 #[path = "upgrades_fold.rs"]
 mod fold;
+pub use fold::{Folded, Kept};
 
 #[cfg(test)]
 #[path = "upgrades_tests.rs"]

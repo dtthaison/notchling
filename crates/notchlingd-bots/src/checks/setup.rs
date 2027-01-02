@@ -9,6 +9,7 @@ use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown, switch_off
 use crate::switches::INSTALL_OFF;
 use notchling_engine::consent::{Consent, CHECKS_APPROVE};
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, Tier};
+use notchling_locale as t;
 use notchling_work::checks::config::{self, CONFIG_PATH};
 use notchling_work::checks::draft::{
     draft_dir, package_scripts, script_preview, stack_hash, MAX_SCRIPT_SHOWN,
@@ -165,6 +166,25 @@ pub(crate) fn resolve_project(
         .filter(|existing| existing.starts_with(&repo))
         .unwrap_or(repo);
     Some(project_root(&found))
+}
+
+fn only_a_worktree_has_it(given: &Path, root: &Path) -> Result<(), ApiError> {
+    if !matches!(
+        probe_under(root, CONFIG_PATH, MAX_FILE_BYTES),
+        Probe::Missing
+    ) {
+        return Ok(());
+    }
+    let own = crate::checks_project::project_of(given).filter(|own| own != root);
+    let Some(own) = own.filter(|own| project_root(own) == root) else {
+        return Ok(());
+    };
+    let words = t::settings::checks_setup_worktree_file(
+        &own.display().to_string(),
+        &root.display().to_string(),
+        GATE_SET,
+    );
+    Err(bad(&words).with_reason("worktree_own_file"))
 }
 
 pub(crate) fn script_facts(root: &Path, set: &config::ResolvedSet) -> (Vec<Value>, bool) {
@@ -446,7 +466,7 @@ impl ChecksAsks {
             .filter_map(|entry| entry.as_ref().ok())
             .filter(|(set, _)| set.name != NIGHTLY)
             .filter(|(set, hash)| {
-                let approved = approvals.and_then(|a| a.get(&project, &set.name));
+                let approved = approvals.and_then(|a| a.get(&project, &set.name, hash));
                 state_of(approved.as_ref(), hash) != "approved"
             })
             .map(|(set, hash)| (set.name.clone(), hash.clone()))
@@ -484,7 +504,9 @@ impl ChecksAsks {
             && caller.client == ClientKind::App
             && args.get("ask").and_then(Value::as_bool) == Some(true)
         {
-            let root = required_path(args, ops::CHECKS_SETUP_REQUEST)?;
+            let given = required_folder(args, ops::CHECKS_SETUP_REQUEST)?;
+            let root = project_root(&given);
+            only_a_worktree_has_it(&given, &root)?;
             return self.set_up_from(&root, args["lesson"].as_str());
         }
         let who = self.consent.who(caller);
@@ -494,6 +516,7 @@ impl ChecksAsks {
         let home = self.checks.sets.home.as_deref();
         let root =
             resolve_project(&given_root, home, &temp_roots).unwrap_or_else(|| given_root.clone());
+        only_a_worktree_has_it(&given_root, &root)?;
         let given = file_arg(args)?;
         match probe_under(&root, CONFIG_PATH, MAX_FILE_BYTES) {
             Probe::Refused(why) => return Err(forbidden(&format!("{CONFIG_PATH} {why}"), "link")),

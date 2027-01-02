@@ -91,6 +91,19 @@ fn a_folder_the_main_checkout_does_not_have_belongs_to_the_main_checkout() {
 }
 
 #[test]
+fn a_new_package_with_its_own_checks_is_its_own_project_until_the_main_checkout_has_it() {
+    let r = Rig::new("new-package");
+    let main = r.repo("app");
+    let tree = r.worktree(&main, &r.base.join("tree"), "tree");
+    let checks = tree.join("added").join(".notchling");
+    std::fs::create_dir_all(&checks).unwrap();
+    std::fs::write(checks.join("checks.json"), "{}").unwrap();
+    assert_eq!(project_root(&tree.join("added")), tree.join("added"));
+    std::fs::create_dir_all(main.join("added")).unwrap();
+    assert_eq!(project_root(&tree.join("added")), main.join("added"));
+}
+
+#[test]
 fn two_clones_stay_two_projects() {
     let r = Rig::new("clones");
     let main = r.repo("app");

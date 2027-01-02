@@ -1,6 +1,6 @@
 use crate::acting_ops::Room;
 use crate::checks_gate_run::{post, GateBoard, Runs, Tree, Waited};
-use crate::checks_ops::{project_path, ChecksOps};
+use crate::checks_ops::{folder_path, project_path, ChecksOps};
 pub use crate::checks_project::project_of;
 use crate::checks_projects::project_root;
 use crate::checks_turn_end::set_feedback;
@@ -480,7 +480,7 @@ impl ChecksOps {
         }
         match outcome {
             Outcome::Pass(why) => {
-                let fields = self.pass_fields_for(why, project);
+                let fields = self.pass_fields_for(why, event);
                 self.note(row("pass", fields.clone()));
                 pass_of(&fields)
             }
@@ -543,10 +543,13 @@ impl ChecksOps {
 
     pub(crate) fn gate_status(&self, args: &Value) -> Result<Value, ApiError> {
         let settings = self.gate.settings()?;
-        let projects: Vec<Value> = match project_path(args)? {
-            Some(root) => {
+        let projects: Vec<Value> = match folder_path(args)? {
+            Some(folder) => {
+                let root = project_root(&folder);
                 let project = root.display().to_string();
-                vec![self.with_stats(gate_row(&project, &settings.get(&project)))]
+                let asked = project_of(&folder).unwrap_or(root).display().to_string();
+                let row = gate_row(&project, &settings.get(&project));
+                vec![self.with_stats_in(row, &asked)]
             }
             None => settings
                 .all()

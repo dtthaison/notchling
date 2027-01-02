@@ -1,3 +1,4 @@
+use crate::checks_fold::project_of_worktree;
 use crate::checks_lessons::off_error;
 use crate::checks_ops::ChecksOps;
 use crate::checks_upgrades::{job_taken, NoStart, Started};
@@ -9,6 +10,7 @@ use notchling_local_api::ApiError;
 use notchling_locale as t;
 use notchling_work::checks::config::sha256_hex;
 use notchling_work::checks::model::Scorecard;
+pub use notchling_work::checks::upgrades::Kept;
 use notchling_work::checks::upgrades::{brief, fits, job, packages_for, Job, JobState, Jobs, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -51,15 +53,23 @@ pub struct QueuedJob {
     pub limit_tries: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Kept {
-    pub branch: String,
-    pub folder: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_for: Option<String>,
 }
 
 impl QueuedJob {
+    pub(crate) fn asked_project(&self) -> &str {
+        self.asked_for.as_deref().unwrap_or(&self.project)
+    }
+
+    fn move_to(&mut self, home: &str, left: Option<Kept>) {
+        let asked = self.asked_project().to_string();
+        self.asked_for = (asked != home).then_some(asked);
+        self.project = home.to_string();
+        self.leftover = None;
+        self.kept.extend(left);
+    }
+
     fn pending(
         project: &str,
         consent_id: &str,
@@ -80,6 +90,7 @@ impl QueuedJob {
             kept: Vec::new(),
             limit_tries: 0,
             tool: None,
+            asked_for: None,
         }
     }
 
@@ -333,6 +344,52 @@ impl SetupQueue {
         self.take(project, job_id).map(drop)
     }
 
+    pub(crate) fn fold(
+        &self,
+        home_of: &dyn Fn(&QueuedJob) -> Option<String>,
+        left: &dyn Fn(&QueuedJob) -> Option<Kept>,
+    ) -> Result<BTreeSet<String>, String> {
+        let mut marks = self.hold();
+        let (mut staying, mut moving) = (Vec::new(), Vec::new());
+        let rows = self.read()?;
+        let at_work = |project: &str| {
+            let started = |r: &QueuedJob| r.project == project && r.state == QueueState::Started;
+            rows.iter().any(started)
+        };
+        for row in &rows {
+            match home_of(row).filter(|_| !at_work(&row.project)) {
+                Some(home) => moving.push((row.clone(), home)),
+                None => staying.push(row.clone()),
+            }
+        }
+        let mut homes = BTreeSet::new();
+        let mut by_hand = Vec::new();
+        for (mut row, home) in moving {
+            by_hand.push((mark_of(&row.project, &row.job), mark_of(&home, &row.job)));
+            let place = left(&row);
+            row.move_to(&home, place);
+            let same = |r: &&mut QueuedJob| r.project == home && r.job == row.job;
+            match staying.iter_mut().find(same) {
+                Some(held) => {
+                    let new = row.kept.into_iter().filter(|k| !held.kept.contains(k));
+                    let new: Vec<Kept> = new.collect();
+                    held.kept.extend(new);
+                }
+                None => staying.push(row),
+            }
+            homes.insert(home);
+        }
+        if !homes.is_empty() {
+            self.write(&staying)?;
+        }
+        for (was, now) in by_hand {
+            if marks.by_hand.remove(&was) {
+                marks.by_hand.insert(now);
+            }
+        }
+        Ok(homes)
+    }
+
     pub fn started_rows(&self) -> Result<Vec<QueuedJob>, String> {
         let marks = self.hold();
         Ok(self
@@ -375,9 +432,10 @@ fn refuse_waiting(store: &Jobs, project: &str, spec: Option<&'static Job>, error
     let _ = store.refuse(project, spec, error, now);
 }
 
-fn hash_of(spec: &Job, project: &str, card: &Scorecard) -> String {
-    let map = crate::checks_mistakes::map_of(project);
-    let text = brief(spec, project, &packages_for(spec, card), map.as_deref());
+pub(crate) fn asked_hash(spec: &Job, root: &str, asked: &str, card: &Scorecard) -> String {
+    let map = crate::checks_mistakes::map_of(root)
+        .and_then(|map| Some(format!("{asked}{}", map.strip_prefix(root)?)));
+    let text = brief(spec, asked, &packages_for(spec, card), map.as_deref());
     sha256_hex(text.as_bytes())
 }
 
@@ -437,8 +495,9 @@ impl ChecksOps {
         if consent.by.as_deref() != Some("mac") || consent.answer_on != AnswerOn::Mac {
             return Err("that waiting job's consent card was not allowed on this Mac".to_string());
         }
-        if consent.change["project"].as_str() != Some(row.project.as_str())
-            || consent.target != format!("{}#setup", row.project)
+        let asked = row.asked_project();
+        if consent.change["project"].as_str() != Some(asked)
+            || consent.target != format!("{asked}#setup")
         {
             return Err("that waiting job's consent card is for another project".to_string());
         }
@@ -636,7 +695,7 @@ impl ChecksOps {
                 });
                 continue;
             }
-            if hash_of(spec, project, &card) != next.brief_hash {
+            if asked_hash(spec, project, next.asked_project(), &card) != next.brief_hash {
                 let err = "the job brief changed since the card was shown".to_string();
                 refuse_waiting(&store, project, Some(spec), &err, now);
                 self.drop_waiting(&queue, &next, &mut left);
@@ -734,8 +793,15 @@ impl ChecksOps {
         let queue = queue.ok_or_else(|| failed("no setup queue on this daemon".to_string()))?;
         let store = self.upgrade_jobs()?;
         let card = self.base_card(Path::new(root)).map_err(failed)?;
-        let item = (job.id.clone(), job.rev, hash_of(job, root, &card));
+        let consent = self.upgrades.consent.get().and_then(Weak::upgrade);
+        let named = consent
+            .and_then(|consent| consent.find_row(setup).ok().flatten())
+            .and_then(|card| card.change["project"].as_str().map(str::to_string))
+            .filter(|named| project_of_worktree(named).as_deref() == Some(root));
+        let hash = asked_hash(job, root, named.as_deref().unwrap_or(root), &card);
+        let item = (job.id.clone(), job.rev, hash);
         let mut asked = QueuedJob::pending(root, setup, item, (self.clock)());
+        asked.asked_for = named;
         with(&mut asked);
         let waiting = queue.queued_jobs(root).map_err(failed)?;
         if !waiting.contains(&job.id) {

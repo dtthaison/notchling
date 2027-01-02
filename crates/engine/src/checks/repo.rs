@@ -1,3 +1,4 @@
+use super::config::CONFIG_PATH;
 use crate::forge::{links, RepoId};
 use std::path::{Path, PathBuf};
 
@@ -132,6 +133,8 @@ pub fn project_root(folder: &Path) -> PathBuf {
     let same: PathBuf = main.components().chain(inside.components()).collect();
     if same.is_dir() {
         same
+    } else if real.join(CONFIG_PATH).is_file() {
+        real
     } else {
         main
     }

@@ -236,7 +236,7 @@ impl ChecksOps {
             .iter()
             .map(|entry| match entry {
                 Ok((set, hash)) => {
-                    let approved = approvals.get(&project, &set.name);
+                    let approved = approvals.get(&project, &set.name, hash);
                     let mut row = json!({
                         "name": set.name,
                         "hash": hash,
@@ -380,9 +380,9 @@ impl ChecksOps {
         let root = worktree_of(args, &given)?;
         let loaded = config::load(&root);
         let (set, hash) = find(&loaded, &name)?;
-        let mut approved = self.sets.approvals()?.get(&project, &name);
+        let mut approved = self.sets.approvals()?.get(&project, &name, hash);
         if state_of(approved.as_ref(), hash) != "approved" && !self.inherit(&main).is_empty() {
-            approved = self.sets.approvals()?.get(&project, &name);
+            approved = self.sets.approvals()?.get(&project, &name, hash);
         }
         let lane = root != main;
         match state_of(approved.as_ref(), hash) {
@@ -429,7 +429,7 @@ impl ChecksOps {
             project: running_at,
         };
         let _permit = if self.heavy_set(set, &root) {
-            Some(self.cargo_permit(&project, &root, cancel, session)?)
+            Some(self.cargo_permit(&root, cancel, session)?)
         } else {
             None
         };

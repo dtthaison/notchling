@@ -248,7 +248,7 @@ impl ChecksOps {
         }
         let refused = ended.refused;
         if let Ok(row) = self.save_end(store, trees, ended) {
-            self.drop_leftover(&row, &store.rows(None));
+            self.drop_leftover(&row, &store.rows(None), &[]);
         }
         if refused {
             self.note_job_setup(&project, &job.id);

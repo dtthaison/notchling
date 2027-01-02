@@ -56,6 +56,10 @@ mod setup_parts_review_tests;
 mod setup_queue_tests;
 
 #[cfg(all(test, unix))]
+#[path = "setup_lanes_tests.rs"]
+mod setup_lanes_tests;
+
+#[cfg(all(test, unix))]
 #[path = "setup_end_tests.rs"]
 mod setup_end_tests;
 
@@ -306,7 +310,7 @@ impl ChecksAsks {
             .checks
             .sets
             .approvals_ref()
-            .and_then(|a| a.get(&project, &name));
+            .and_then(|a| a.get(&project, &name, hash));
         let state = state_of(approved.as_ref(), hash);
         if state == "approved" {
             return Err(bad(ALREADY).with_reason("already_approved"));

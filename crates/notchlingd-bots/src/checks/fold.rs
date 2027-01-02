@@ -1,16 +1,22 @@
-use crate::checks_asks::setup_queue::QueueState;
+use crate::checks_asks::setup_queue::QueuedJob;
 use crate::checks_asks::ChecksAsks;
 use crate::checks_inherit::gone;
-use crate::checks_mistakes_build::WORKTREES;
+use crate::checks_mistakes_build::{folder_for, Worktrees, WORKTREES};
 use crate::checks_ops::ChecksOps;
 use crate::checks_projects::project_root;
 use crate::checks_upgrades::pull::pull_card_id;
-use crate::checks_upgrades::{card_id, clear_attempt};
+use crate::checks_upgrades::{card_id, project_key};
 use crate::inbox_ops::InboxOps;
 use notchling_engine::delegate::build_target;
+use notchling_work::checks::pids::Pids;
 use notchling_work::checks::repo::main_root;
-use notchling_work::checks::upgrades::{JobState, Row};
+use notchling_work::checks::setup_branch::stood_on;
+use notchling_work::checks::upgrades::{Jobs, Kept, Row};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+type Homes = BTreeMap<String, String>;
 
 pub fn project_of_worktree(path: &str) -> Option<String> {
     let folder = Path::new(path);
@@ -31,11 +37,26 @@ fn home_of(row: &Row) -> Option<String> {
     })
 }
 
+fn is_own_checkout(data: &Path, folder: &Path) -> bool {
+    let real = std::fs::canonicalize(folder).ok().or_else(|| {
+        let parent = std::fs::canonicalize(folder.parent()?).ok()?;
+        Some(parent.join(folder.file_name()?))
+    });
+    let ours = std::fs::canonicalize(data.join(WORKTREES)).ok();
+    ours.is_some() && real.as_deref().and_then(Path::parent) == ours.as_deref()
+}
+
+fn clone_of(project: &str) -> Option<PathBuf> {
+    (!gone(project))
+        .then(|| main_root(Path::new(project)))
+        .flatten()
+}
+
 impl ChecksAsks {
-    pub(crate) fn fold_worktrees(&self, inbox: &InboxOps) {
+    pub(crate) fn fold_worktrees(&self, inbox: &InboxOps, open: &[PathBuf]) {
         self.fold_offers(inbox);
         self.checks.fold_allowed();
-        self.fold_upgrades(inbox);
+        self.fold_upgrades(inbox, open);
     }
 
     fn fold_offers(&self, inbox: &InboxOps) {
@@ -72,57 +93,77 @@ impl ChecksAsks {
         });
     }
 
-    fn fold_upgrades(&self, inbox: &InboxOps) {
+    fn fold_upgrades(&self, inbox: &InboxOps, open: &[PathBuf]) {
         let Some(jobs) = self.checks.upgrades.jobs.clone() else {
             return;
         };
-        if let Some(queue) = &self.checks.upgrades.setup_queue {
-            for row in queue.waiting(None).unwrap_or_default() {
-                let waits = row.state != QueueState::Started;
-                if waits && project_of_worktree(&row.project).is_some() {
-                    let _ = queue.remove(&row.project, &row.job);
-                }
+        let rows = jobs.rows(None);
+        let mut homes: Homes = rows
+            .iter()
+            .filter_map(|row| Some((row.project.clone(), home_of(row)?)))
+            .collect();
+        for row in &rows {
+            let at_home = homes.get(&row.project);
+            let held = |project: &String| self.checks.under_way(project, &row.job);
+            if at_home.is_some_and(|home| held(home) || held(&row.project)) {
+                homes.remove(&row.project);
             }
         }
-        let before = jobs.rows(None);
-        let stale: Vec<&Row> = before.iter().filter(|row| home_of(row).is_some()).collect();
-        if stale.is_empty() {
-            return;
+        self.checks.fold_waiting(&rows, &homes, open);
+        if !homes.is_empty() {
+            self.fold_jobs(inbox, &jobs, &rows, &homes, open);
         }
-        let Ok(dropped) = jobs.fold(&home_of) else {
+    }
+
+    fn fold_jobs(
+        &self,
+        inbox: &InboxOps,
+        jobs: &Jobs,
+        rows: &[Row],
+        homes: &Homes,
+        open: &[PathBuf],
+    ) {
+        for row in rows {
+            if homes.contains_key(&row.project) && !row.stays_put(rows) {
+                self.checks.drop_leftover(row, rows, open);
+            }
+        }
+        let met: BTreeSet<&String> = homes.iter().flat_map(|(was, home)| [was, home]).collect();
+        let left: BTreeMap<Kept, bool> = rows
+            .iter()
+            .filter(|row| met.contains(&row.project))
+            .filter_map(|row| {
+                let place = row.place()?;
+                let home = homes.get(&row.project).unwrap_or(&row.project);
+                let there = self.checks.is_there(home, &place);
+                Some((place, there))
+            })
+            .collect();
+        let home = |row: &Row| homes.get(&row.project).cloned();
+        let there = |place: &Kept| left.get(place).copied().unwrap_or(true);
+        let Ok(folded) = jobs.fold(&home, &there) else {
             return;
         };
-        for row in stale {
+        for row in &folded.settled {
             inbox.withdraw(&card_id(&row.project, &row.job));
             inbox.withdraw(&pull_card_id(&row.project, &row.job));
         }
-        for row in &dropped {
-            self.checks.drop_leftover(row, &before);
+        for row in &folded.replaced {
+            inbox.withdraw(&card_id(&row.project, &row.job));
         }
     }
 }
 
 impl ChecksOps {
+    pub fn link_programs(&self, programs: Pids) {
+        let _ = self.upgrades.programs.set(programs);
+    }
+
     fn fold_allowed(&self) {
-        let approvals = self.sets.approvals_ref();
-        let settings = self.gate.settings.as_ref();
-        if let Some(approvals) = approvals {
-            let all = approvals.all();
-            for row in &all {
-                let Some(project) = project_of_worktree(&row.project) else {
-                    continue;
-                };
-                if row.from.is_none() && approvals.get(&project, &row.set).is_none() {
-                    let mut moved = row.clone();
-                    moved.project = project;
-                    if approvals.put(moved).is_err() {
-                        continue;
-                    }
-                }
-                let _ = approvals.remove(&row.project, &row.set);
-            }
+        if let Some(approvals) = self.sets.approvals_ref() {
+            let _ = approvals.fold(&project_of_worktree);
         }
-        if let Some(settings) = settings {
+        if let Some(settings) = self.gate.settings.as_ref() {
             for (folder, gate) in settings.all() {
                 let Some(project) = project_of_worktree(&folder) else {
                     continue;
@@ -143,34 +184,115 @@ impl ChecksOps {
         }
     }
 
-    pub(crate) fn drop_leftover(&self, row: &Row, rows: &[Row]) {
-        let ended_empty = match row.state {
-            JobState::Unfilled => true,
-            JobState::Failed => row.unread.is_none(),
-            _ => false,
-        };
-        let trees = self
-            .mistakes
-            .launcher
-            .as_ref()
-            .and_then(|l| l.worktrees.get().cloned());
-        let (true, Some(builder), Some(trees), Some(data)) =
-            (ended_empty, &row.builder, trees, &self.upgrades.data_dir)
+    fn fold_waiting(&self, rows: &[Row], homes: &Homes, open: &[PathBuf]) {
+        let (Some(queue), Some(data)) = (&self.upgrades.setup_queue, &self.upgrades.data_dir)
         else {
             return;
         };
-        let folder = PathBuf::from(&builder.folder);
-        let ours = folder.starts_with(data.join(WORKTREES));
-        let clone = main_root(&folder).or_else(|| main_root(Path::new(&row.project)));
-        let (true, Some(clone)) = (ours, clone) else {
+        let waiting = queue.waiting(None).unwrap_or_default();
+        let works = |project: &str| rows.iter().any(|r| r.project == project && r.busy());
+        let held: BTreeSet<&String> = waiting
+            .iter()
+            .filter(|row| self.under_way(&row.project, &row.job))
+            .map(|row| &row.project)
+            .collect();
+        let moving: Homes = waiting
+            .iter()
+            .filter(|row| !works(&row.project) && !held.contains(&row.project))
+            .map(|row| row.project.clone())
+            .filter_map(|project| {
+                let home = homes.get(&project).cloned();
+                let home = home.or_else(|| project_of_worktree(&project))?;
+                Some((project, home))
+            })
+            .collect();
+        if moving.is_empty() {
+            return;
+        }
+        let place = |row: &QueuedJob| {
+            let branch = row.leftover.clone()?;
+            let name = format!("{}-{branch}", project_key(&row.project));
+            let folder = folder_for(data, &name).display().to_string();
+            Some(Kept { branch, folder })
+        };
+        let mut left: Vec<Kept> = Vec::new();
+        for row in &waiting {
+            if let Some((home, place)) = moving.get(&row.project).zip(place(row)) {
+                self.drop_empty(home, &place, rows, open);
+                left.extend(Some(place).filter(|place| self.is_there(home, place)));
+            }
+        }
+        let home = |row: &QueuedJob| moving.get(&row.project).cloned();
+        let kept = |row: &QueuedJob| place(row).filter(|place| left.contains(place));
+        for project in queue.fold(&home, &kept).unwrap_or_default() {
+            self.pump_later(project);
+        }
+    }
+
+    fn pump_later(&self, project: String) {
+        let Some(ops) = self.me.upgrade() else {
+            return;
+        };
+        let _ = std::thread::Builder::new()
+            .name("checks-setup-queue".to_string())
+            .spawn(move || ops.pump_setup_queue(&project));
+    }
+
+    fn checkouts(&self) -> Option<Arc<dyn Worktrees>> {
+        self.mistakes.launcher.as_ref()?.worktrees.get().cloned()
+    }
+
+    fn is_there(&self, project: &str, place: &Kept) -> bool {
+        let asked = self.checkouts().zip(clone_of(project));
+        Path::new(&place.folder).exists()
+            || asked.is_none_or(|(trees, clone)| trees.branch_exists(&clone, &place.branch))
+    }
+
+    fn in_use(&self, folder: &Path, open: &[PathBuf]) -> bool {
+        let Ok(folder) = std::fs::canonicalize(folder) else {
+            return false;
+        };
+        let inside = |at: &PathBuf| {
+            let at = std::fs::canonicalize(at).unwrap_or_else(|_| at.clone());
+            at.starts_with(&folder)
+        };
+        let programs = self.upgrades.programs.get().cloned().unwrap_or_default();
+        open.iter().any(inside) || programs.in_folder(&folder)
+    }
+
+    pub(crate) fn drop_leftover(&self, row: &Row, rows: &[Row], open: &[PathBuf]) {
+        if let Some(place) = row.place().filter(|_| !row.busy() && !row.ready()) {
+            self.drop_empty(&row.project, &place, rows, open);
+        }
+    }
+
+    fn drop_empty(&self, project: &str, place: &Kept, rows: &[Row], open: &[PathBuf]) {
+        let (Some(trees), Some(data)) = (self.checkouts(), &self.upgrades.data_dir) else {
+            return;
+        };
+        let folder = PathBuf::from(&place.folder);
+        let clone = main_root(&folder).or_else(|| clone_of(project));
+        let Some(clone) = clone.filter(|_| is_own_checkout(data, &folder)) else {
             return;
         };
         let shared = self.upgrades.build_root.get().cloned();
         let shared = shared.unwrap_or_else(build_target::shared_root);
-        let build = crate::checks_sets::job_build(&shared, &folder, Some(&builder.folder));
-        clear_attempt(trees.as_ref(), &clone, builder, rows, &row.project);
-        if let Some(build) = build.filter(|_| !folder.exists()) {
+        let build = crate::checks_sets::job_build(&shared, &folder, Some(&place.folder));
+        let home = project_of_worktree(project);
+        let built_on = |project: &str| stood_on(rows, project, &place.branch);
+        if built_on(project)
+            || home.as_deref().is_some_and(built_on)
+            || trees.holds_work(&clone, &place.branch, &folder)
+            || self.in_use(&folder, open)
+            || build
+                .as_deref()
+                .is_some_and(|build| self.in_use(build, &[]))
+        {
+            return;
+        }
+        if let Some(build) = build {
             let _ = std::fs::remove_dir_all(build);
         }
+        let _ = trees.remove(&clone, &place.branch, &folder);
     }
 }

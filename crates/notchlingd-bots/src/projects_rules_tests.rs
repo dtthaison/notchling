@@ -298,6 +298,27 @@ fn turning_proven_on_in_its_own_project_applies_with_no_card() {
 }
 
 #[test]
+fn a_stricter_rule_from_a_worktree_of_the_project_applies_with_no_card() {
+    use crate::git_testkit::git;
+    let r = rig("lane");
+    r.approve();
+    git(&r.project, &["init", "-q", "-b", "main"]);
+    git(&r.project, &["add", "."]);
+    git(&r.project, &["commit", "-q", "-m", "first"]);
+    let lane = r._tmp.path("lane");
+    let at = lane.display().to_string();
+    git(&r.project, &["worktree", "add", "-q", "-b", "lane", &at]);
+    let _me = notchling_local_api::bind_identity(Some(AgentIdentity {
+        folder: Some(at),
+        ..crate::consent_testkit::verified("s-test")
+    }));
+    let reply = r.ask(json!({"rule": "proven", "on": true})).expect("free");
+    assert_eq!(reply["free"], true, "{reply}");
+    assert!(r.checks.gate_settings_of(&r.path()).unwrap().on);
+    assert_eq!(r.open_cards(), 0);
+}
+
+#[test]
 fn turning_a_rule_off_asks_on_one_card_and_changes_nothing_until_yes() {
     let r = rig("off");
     r.user_sets("proven", true);

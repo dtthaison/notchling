@@ -369,10 +369,13 @@ fn an_approval_asked_from_a_worktree_is_for_the_project_and_what_the_worktree_ha
     assert_eq!(r.approved(), [text(&r.main)]);
     assert_eq!(r.config(&tree)["sets"][0]["state"], "approved");
     assert_eq!(r.config(&r.main)["sets"][0]["state"], "changed");
+    r.set_up(&r.main);
+    assert_eq!(r.config(&r.main)["sets"][0]["state"], "approved");
+    assert_eq!(r.config(&tree)["sets"][0]["state"], "approved");
 }
 
 #[test]
-fn records_of_a_worktree_keep_only_what_ended_with_a_result() {
+fn records_of_a_worktree_keep_what_ended_with_a_result_or_holds_work() {
     let r = rig("records", Some(FILE));
     let (kept, gone) = (r.trees[0].clone(), r.trees[1].clone());
     let done = r.checkout("done");
@@ -389,6 +392,7 @@ fn records_of_a_worktree_keep_only_what_ended_with_a_result() {
     r.asks.offer_tick(&[]);
     let mut expected = vec![
         (jobs()[0].id.clone(), text(&r.main)),
+        (jobs()[2].id.clone(), text(&r.main)),
         (jobs()[3].id.clone(), text(&r.main)),
     ];
     expected.sort();
@@ -425,7 +429,8 @@ fn an_upgrade_that_ended_empty_takes_its_checkout_and_build_folder_along() {
         }
         let dir = built(&folder);
         let row = r.record(&r.main, at, state, &folder);
-        r.checks.drop_leftover(&row, std::slice::from_ref(&row));
+        r.checks
+            .drop_leftover(&row, std::slice::from_ref(&row), &[]);
         assert_eq!(folder.is_dir(), stays, "{at}");
         assert_eq!(dir.is_dir(), stays, "{at}");
     }
@@ -437,7 +442,8 @@ fn a_folder_outside_notchlings_own_is_never_removed() {
     r.checkout("warm-up");
     let tree = r.trees[0].clone();
     let row = r.record(&r.main, 0, JobState::Unfilled, &tree);
-    r.checks.drop_leftover(&row, std::slice::from_ref(&row));
+    r.checks
+        .drop_leftover(&row, std::slice::from_ref(&row), &[]);
     assert!(tree.is_dir());
 }
 
@@ -509,3 +515,6 @@ fn a_worktree_with_other_checks_runs_nothing_until_they_are_approved() {
         .expect("gate off");
     assert!(r.gated().is_empty(), "{:?}", r.gated());
 }
+
+#[path = "one_project_lanes_tests.rs"]
+mod one_project_lanes_tests;
