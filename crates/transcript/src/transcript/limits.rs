@@ -1,4 +1,5 @@
 use super::conversation::{SESSION_TAILS, SUBAGENT_TAILS};
+use super::snapshot::SNAPSHOT_OUTPUT_BYTES;
 use super::{agent, codex, conversation, snapshot};
 use std::sync::OnceLock;
 
@@ -11,6 +12,8 @@ pub struct Limits {
     pub codex_bytes: usize,
     pub joined_bytes: usize,
     pub agent_bytes: usize,
+    pub snapshot_bytes: usize,
+    pub row_bytes: usize,
 }
 
 impl Limits {
@@ -22,6 +25,8 @@ impl Limits {
         codex_bytes: 32_000_000,
         joined_bytes: 24_000_000,
         agent_bytes: 32_000_000,
+        snapshot_bytes: SNAPSHOT_OUTPUT_BYTES,
+        row_bytes: 8_000_000,
     };
 
     pub const APP: Limits = Limits {
@@ -32,6 +37,8 @@ impl Limits {
         codex_bytes: 12_000_000,
         joined_bytes: 6_000_000,
         agent_bytes: 8_000_000,
+        snapshot_bytes: 1_000_000,
+        row_bytes: 8_000_000,
     };
 }
 
@@ -57,7 +64,8 @@ pub fn held() -> Vec<Stored> {
         ("sessions", conversation::held_sessions()),
         ("subagents", conversation::held_subagents()),
         ("joined", conversation::held_joined()),
-        ("sessionRows", snapshot::held()),
+        ("sessionRows", snapshot::held_rows()),
+        ("snapshots", snapshot::held()),
         ("codex", codex::held()),
         ("codexRows", codex::held_rows()),
         ("agent", agent::held()),

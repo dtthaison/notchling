@@ -102,7 +102,7 @@ impl DataRoot {
 #[derive(Clone, Debug, Default)]
 pub struct Loaded {
     pub agents: Vec<Agent>,
-    pub snapshots: HashMap<String, Snapshot>,
+    pub snapshots: HashMap<String, Arc<Snapshot>>,
     pub requests: HashMap<String, HookRequest>,
 }
 
@@ -116,6 +116,7 @@ pub struct Source {
     agy_list: AgyList,
     pub agy_reader: Option<AgyReader>,
     pub others: Option<Others>,
+    pub opened: Option<String>,
 }
 
 impl Source {
@@ -132,6 +133,7 @@ impl Source {
             keep_everything,
             agy_reader: None,
             others: None,
+            opened: None,
         }
     }
 
@@ -191,7 +193,13 @@ impl Source {
                 continue;
             }
             if let Some(path) = self.locator.find(agent, &projects, now_ms) {
-                snapshots.insert(agent.id.clone(), snapshot::read(&path.to_string_lossy()));
+                let path = path.to_string_lossy();
+                let read = if self.opened.as_deref() == Some(agent.id.as_str()) {
+                    Arc::new(snapshot::read(&path))
+                } else {
+                    snapshot::row(&path)
+                };
+                snapshots.insert(agent.id.clone(), read);
             }
         }
         self.locator.retain(&agents);
@@ -211,7 +219,7 @@ impl Source {
                 _ => None,
             };
             if let Some(conversation) = conversation {
-                snapshots.insert(agent.id.clone(), foreign::snapshot(&conversation));
+                snapshots.insert(agent.id.clone(), Arc::new(foreign::snapshot(&conversation)));
             }
             agents.push(agent);
         }
@@ -221,7 +229,7 @@ impl Source {
             }
             if let Some(path) = agent.transcript_path.as_deref() {
                 let conversation = transcript_agent::latest(path);
-                snapshots.insert(agent.id.clone(), foreign::snapshot(&conversation));
+                snapshots.insert(agent.id.clone(), Arc::new(foreign::snapshot(&conversation)));
             }
             agents.push(agent);
         }
@@ -274,6 +282,12 @@ impl Source {
         rows.retain(|row| !delegated.contains(&row.id));
         rows
     }
+}
+
+pub fn whole(root: &DataRoot, agent: &Agent, now_ms: i64) -> Option<Arc<Snapshot>> {
+    let mut locator = Locator::new(root.fixture.clone());
+    let path = locator.find(agent, &root.projects_dir(), now_ms)?;
+    Some(Arc::new(snapshot::read(&path.to_string_lossy())))
 }
 
 pub fn now_ms() -> i64 {

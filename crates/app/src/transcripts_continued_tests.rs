@@ -111,7 +111,11 @@ fn chat_shows_the_earlier_messages_of_a_session_that_was_continued_in() {
 fn the_notch_row_of_a_session_that_was_continued_in_has_the_earlier_history() {
     let mut source = fixture().notch_source();
     let first = source.load(0);
-    let loaded = source.load(fixture_clock(&first.agents));
+    let now = fixture_clock(&first.agents);
+    let row = source.load(now).snapshots[&first.agents[0].id].clone();
+    assert!(row.brief && row.last_reply().is_some(), "{row:?}");
+    source.opened = Some(first.agents[0].id.clone());
+    let loaded = source.load(now);
     assert_eq!(loaded.agents.len(), 1);
     let shot = &loaded.snapshots[&loaded.agents[0].id];
     assert_eq!(
@@ -119,4 +123,6 @@ fn the_notch_row_of_a_session_that_was_continued_in_has_the_earlier_history() {
         Some("Now do the archive folder too.")
     );
     assert!(shot.lines.len() >= 4, "{:?}", shot.lines);
+    assert_eq!(row.last_prompt, shot.last_prompt);
+    assert_eq!(row.last_reply(), shot.last_reply());
 }
