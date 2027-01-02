@@ -886,11 +886,14 @@ impl Postman {
             }
             After::Wait { why, next_ms } => {
                 self.never_entered(row, why, tried);
-                if why == Why::Retry && forgiven(&end, tried) {
-                    let _ = self.inner.ops.store().forgive_wake(&taken.id);
-                }
                 match why {
                     Why::Retry => {
+                        let store = self.inner.ops.store();
+                        let slow =
+                            forgiven(&end, tried) && store.forgive_wake(&taken.id) == Ok(true);
+                        if !slow {
+                            self.inner.ops.count_failure(&taken.id);
+                        }
                         self.inner.ops.set_note(&taken.id, note);
                         let shown =
                             matches!(&end, TryEnd::Failed(Failure::Wake(_))).then_some(Why::Wake);

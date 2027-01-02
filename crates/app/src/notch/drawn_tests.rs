@@ -28,18 +28,18 @@ fn agent(id: &str, since_ms: i64) -> Agent {
     }
 }
 
-fn snapshot(text: &str) -> Snapshot {
-    Snapshot {
+fn snapshot(text: &str) -> Arc<Snapshot> {
+    Arc::new(Snapshot {
         lines: vec![ChatLine {
             id: 0,
             kind: LineKind::Assistant,
             text: text.into(),
         }],
         ..Snapshot::default()
-    }
+    })
 }
 
-fn poll(model: &mut NotchModel, agents: Vec<Agent>, snapshots: HashMap<String, Snapshot>) {
+fn poll(model: &mut NotchModel, agents: Vec<Agent>, snapshots: HashMap<String, Arc<Snapshot>>) {
     model.update(agents, snapshots, HashMap::new());
 }
 

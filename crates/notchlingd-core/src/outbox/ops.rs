@@ -73,12 +73,14 @@ pub struct OutboxOps {
     room: Arc<dyn Room>,
     events: Option<Events>,
     notes: Mutex<HashMap<String, String>>,
+    failures: Mutex<HashMap<String, u32>>,
     shown: Mutex<HashMap<String, Why>>,
     folders: Mutex<HashMap<String, String>>,
     unprompted: Mutex<HashSet<String>>,
     wake: Mutex<Option<Wake>>,
     forget: Mutex<Option<Wake>>,
     resume: Mutex<Option<Resume>>,
+    stopped_at: Mutex<Option<StoppedAt>>,
     looks: Mutex<Option<earlier::Looks>>,
     tell: Mutex<Option<Tell>>,
     remote: Mutex<Option<Arc<dyn RemoteRows>>>,
@@ -202,12 +204,14 @@ impl OutboxOps {
             room,
             events,
             notes: Mutex::new(HashMap::new()),
+            failures: Mutex::default(),
             shown: Mutex::new(HashMap::new()),
             folders: Mutex::new(HashMap::new()),
             unprompted: Mutex::new(HashSet::new()),
             wake: Mutex::new(None),
             forget: Mutex::new(None),
             resume: Mutex::new(None),
+            stopped_at: Mutex::new(None),
             looks: Mutex::new(None),
             tell: Mutex::new(None),
             remote: Mutex::new(None),
@@ -335,6 +339,7 @@ impl OutboxOps {
         lock(&self.wake).take();
         lock(&self.forget).take();
         lock(&self.resume).take();
+        lock(&self.stopped_at).take();
         lock(&self.looks).take();
         lock(&self.tell).take();
         lock(&self.remote).take();
@@ -550,6 +555,7 @@ impl OutboxOps {
 
     pub fn publish_joined(&self, id: &str, session: &str, into: &str) {
         self.settle.removed(id, "joined");
+        self.forget_failures(id);
         self.set_note(id, None);
         self.set_shown(id, None);
         self.set_folder(id, None);
@@ -573,6 +579,7 @@ impl OutboxOps {
     pub fn publish_removed(&self, id: &str, session: &str, why: &str) {
         self.forget_joint(id);
         self.settle.removed(id, why);
+        self.forget_failures(id);
         self.set_note(id, None);
         self.set_shown(id, None);
         self.set_folder(id, None);
@@ -973,7 +980,7 @@ mod listing;
 mod mine_tests;
 #[path = "resend.rs"]
 mod resend;
-pub use resend::{Press, Resume};
+pub use resend::{passing_refusal, Press, Resume, StoppedAt};
 #[path = "earlier.rs"]
 mod earlier;
 #[path = "repeat.rs"]

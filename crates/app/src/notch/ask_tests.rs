@@ -275,7 +275,7 @@ fn an_answered_question_never_hides_an_ask_card() {
     m.set_asks(&open);
     m.update(
         agents,
-        HashMap::from([("row-j1".to_owned(), snap)]),
+        HashMap::from([("row-j1".to_owned(), snap.into())]),
         HashMap::new(),
     );
     m.mark_answered_key("tu1");

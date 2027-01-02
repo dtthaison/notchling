@@ -12,7 +12,6 @@ use notchling_kit::metric::SPACE;
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{
     card, compact_button, hsla, icon_button_small, label, scrollable, window_appearance, KitPart,
-    KitStyled,
 };
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 use notchling_locale as t;
@@ -527,11 +526,7 @@ impl InboxPanelView {
             .gap(px(SPACE[0] / 2.0))
             .child(head(row, row.enabled, a))
             .children(super::rows::chips(row, a))
-            .children((!row.detail.is_empty()).then(|| {
-                label(&row.detail, TypeRole::Meta, Ink::TextMuted, a)
-                    .w_full()
-                    .elide()
-            }));
+            .children((!row.detail.is_empty()).then(|| super::rows::detail(row, a)));
         if row.enabled && row.open.as_ref().and_then(target).is_some() {
             let (open, id) = (row.open.clone(), row.id.clone());
             body = body

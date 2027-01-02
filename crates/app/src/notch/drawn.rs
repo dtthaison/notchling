@@ -5,11 +5,12 @@ use super::model::{ago, NotchModel};
 use super::requests::HookRequest;
 use notchling_engine::sessions::{Agent, AgentGroup};
 use notchling_engine::transcript::snapshot::Snapshot;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawn {
     agents: Vec<Agent>,
-    snapshots: Vec<(String, Snapshot)>,
+    snapshots: Vec<(String, Arc<Snapshot>)>,
     requests: Vec<(String, HookRequest)>,
     state: NotchState,
     tab: AgentGroup,

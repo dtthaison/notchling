@@ -9,6 +9,11 @@ const DAY: i64 = 86_400_000;
 const OLD: i64 = T0 - 8 * DAY;
 const TOKEN: &str = "zq7-planted-token";
 
+#[path = "inbox_press_tests.rs"]
+mod press;
+#[path = "inbox_resume_tests.rs"]
+mod resume;
+
 struct Env {
     r: Rig,
     inbox: InboxRig,
@@ -158,25 +163,33 @@ fn send_applies_each_rows_own_action() {
     let queued = e.add(IDLE, "later", OLD);
     e.notice.sweep(T0);
     assert_eq!(e.items().len(), 1);
+    let card = e.items()[0].id.clone();
     e.answer(ActionId::Send);
-    assert_eq!(e.state(&ids[0]), Some((State::Queued, None, false)));
+    let may_be_in = (State::Unsure, Some(Why::NotFound), false);
+    assert_eq!(e.state(&ids[0]), Some(may_be_in));
     assert_eq!(e.state(&ids[1]), Some((State::Queued, None, true)));
     assert_eq!(e.state(&ids[2]), Some((State::Queued, None, false)));
     assert_eq!(e.resumed.load(Ordering::SeqCst), 1);
     assert_eq!(e.state(&ids[3]).unwrap().0, State::Gone);
     assert_eq!(e.state(&ids[4]).unwrap().0, State::InQueue);
     assert_eq!(e.state(&queued).unwrap().0, State::Queued);
-    let item = e.items().remove(0);
+    let items = e.items();
+    let item = items.iter().find(|item| item.id == card).unwrap();
     assert_eq!(item.state, ItemState::Answered);
     assert_eq!(item.answer, Some(ActionId::Send));
+    let back = items.iter().find(|item| item.id != card).unwrap();
+    assert_eq!(back.state, ItemState::Open);
+    let said = format!(
+        "The session wasn't found. {} {} 3 messages",
+        notchling_locale::inbox::outbox_unsure(1u32),
+        notchling_locale::inbox::outbox_behind(1u32)
+    );
+    assert!(back.detail.starts_with(&said), "{}", back.detail);
 }
 
 impl Env {
     fn wakes_for_real(&self) {
-        let courier = self.r.courier.clone();
-        self.r
-            .ops
-            .set_resume(Arc::new(move |row, press| courier.resume(row, press)));
+        self.r.courier.wakes_for(&self.r.ops);
     }
 
     fn left_stopped(&self, job: &str, text: &str) -> String {
@@ -197,32 +210,6 @@ impl Env {
 
     fn respawns(&self) -> usize {
         self.r.launched.runs.lock().unwrap().len()
-    }
-}
-
-#[test]
-fn send_never_wakes_a_session_the_user_stopped_and_the_card_says_so() {
-    let e = env();
-    e.wakes_for_real();
-    let unsure = e.add(IDLE, "unsure", OLD);
-    e.put(&unsure, State::Queued, State::Unsure, Some(Why::NotFound));
-    let stopped = e.left_stopped("stopped", "stopped");
-    let behind = e.add(IDLE, "behind it", OLD);
-    e.notice.sweep(T0);
-    e.answer(ActionId::Send);
-    assert_eq!(e.respawns(), 0);
-    assert_eq!(e.state(&unsure).unwrap().0, State::Queued);
-    assert_eq!(e.state(&stopped).unwrap().0, State::Stopped);
-    let open = e.open();
-    assert_eq!(open.len(), 1, "the card is back for the messages left");
-    assert_eq!(
-        open[0].detail,
-        "3 messages to n haven't gone out for 7 days. \
-         The session is stopped. Use Resume and Send in Chat."
-    );
-    e.answer(ActionId::Discard);
-    for id in [&unsure, &stopped, &behind] {
-        assert_eq!(e.state(id), None, "Discard covers every message left");
     }
 }
 

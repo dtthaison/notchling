@@ -458,6 +458,11 @@ pub(super) fn scene_from(shown: Shown, root: DataRoot) -> Scene {
         }
     };
     model.go(state.unwrap_or(NotchState::List));
+    if let Some(id) = model.opened().map(str::to_owned) {
+        source.opened = Some(id.clone());
+        let read = source.load(now).snapshots.remove(&id);
+        model.snapshots.extend(read.map(|whole| (id, whole)));
+    }
     if let Ok(how) = std::env::var(MESSAGE_ENV) {
         model.tab = if how == "done" {
             AgentGroup::Completed

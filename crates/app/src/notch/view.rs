@@ -29,7 +29,7 @@ use super::panel::CanvasWindow;
 use super::perch::{AxFrame, Perch, PetMode};
 use super::pet::Walk;
 use super::prefs::NotchPrefs;
-use super::source::Source;
+use super::source::{DataRoot, Source};
 use crate::acting::{Acting, Control};
 use crate::actions::Actions;
 use crate::chat::prompt_flow::Sending;
@@ -45,6 +45,8 @@ pub struct NotchView {
     pub(super) canvas: Canvas,
     pub(super) canvas_window: Option<Rc<dyn CanvasWindow>>,
     pub(super) source: Option<Source>,
+    pub(super) root: Option<DataRoot>,
+    pub(super) opening: Option<String>,
     pub(super) sessions: Option<Arc<SessionSource>>,
     scroll: ScrollHandle,
     scrolled_for: Option<(String, usize)>,
@@ -81,6 +83,8 @@ impl NotchView {
             canvas: Canvas::default(),
             canvas_window: None,
             source: None,
+            root: None,
+            opening: None,
             sessions: None,
             scroll: ScrollHandle::new(),
             scrolled_for: None,
@@ -455,8 +459,7 @@ impl NotchView {
             .child(first)
             .children(lines.into_iter().map(|l| l.elide()))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.model.open(&id);
-                cx.notify();
+                this.open_row(&id, cx);
             }))
             .part_at("Notch Session Row", Corner::TopTrailing, A, cx)
     }
@@ -508,8 +511,7 @@ impl NotchView {
                     )
                     .children(text_line.map(|t| text(t, TypeRole::Body, Ink::Text).line_clamp(3)))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.model.open(&open);
-                        cx.notify();
+                        this.open_row(&open, cx);
                     }))
                     .part_at("Peek", Corner::Trailing, A, cx),
             ),
